@@ -170,12 +170,10 @@ public class ZoneScaleTest {
      * Pins ADDR-19 (a zone's cell size is a property of the zone: a moon gets a cell of its own and a cell contains the sphere of the body it names).
      */
     @Pins("ADDR-19")
-    @LegacyWitness(prose = "2026-09-29, twice. With {@code ZoneScale#cellsAcrossZone} at {@code return 1} answering 2 for a"
-            + " childless body, this fails with \"a childless body's zone is not divided expected:&lt;1&gt; but"
-            + " was:&lt;2&gt;\". With `ZoneScale.cellBlocks` sizing a one-cell zone from the realization cap"
-            + " instead of the sphere, it fails with \"...so its one cell spans exactly its sphere"
-            + " expected:&lt;529462.0&gt; but was:&lt;3.2E7&gt;\" — which it could NOT do before that day: its moon"
-            + " was built on a frame of its own, its sphere was the cap itself, and the two readings coincided.")
+    @RedWitness(verdict = "spans its sphere", member = "ZoneScale#cellBlocks",
+            at = "long radius = realizedRadiusBlocks(body, primary, tick);",
+            replacedBy = "long radius = GalacticCoord.HALF_CELL;",
+            fails = "...so its one cell spans exactly its sphere", on = "2026-10-19")
     @RedWitness(verdict = "not divided", member = "ZoneScale#cellsAcrossZone", at = "return 1;", replacedBy = "return 2;",
             fails = "a childless body's zone is not divided expected:<1> but was:<2>", on = "2026-10-17")
     @Test
@@ -220,8 +218,8 @@ public class ZoneScaleTest {
      * Pins ADDR-19 (a zone's cell size is a property of the zone: a moon gets a cell of its own and a cell contains the sphere of the body it names).
      */
     @Pins("ADDR-19")
-    @RedWitness(member = "ZoneScale#cellsAcrossZone", at = "int count = 1;", replacedBy = "if (true) return (int) needed; int count = 1;",
-            fails = "which is not a power of two", on = "2026-10-17")
+    @RedWitness(member = "ZoneScale#cellsAcrossZone", at = "int count = 1;", replacedBy = "if (Boolean.TRUE) return (int) needed; int count = 1;",
+            fails = "which is not a power of two", on = "2026-10-19")
     @Test
     public void theCountIsAPowerOfTwo() {
         for (Planet p : solarSystem) {

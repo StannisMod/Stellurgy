@@ -51,12 +51,6 @@ import java.util.stream.Stream;
  */
 final class WitnessReplay {
 
-    /** Where a member may be declared: the roots the test runtime compiles, the test root last. */
-    private static String[] roots() {
-        return new String[]{"src/main/java", "valkyrienskies/src/main/java", "testframework/src/main/java",
-                "src/test/java"};
-    }
-
     /**
      * How many records one JVM replays in process. Each in-process record loads the whole test runtime -- the
      * game included -- into a class loader of its own, and the loaders are not collected: measured 2026-10-17,
@@ -74,6 +68,7 @@ final class WitnessReplay {
     private final boolean changedOnly;
     /** This JVM's share, {slice, of}; {0, 1} for the whole set. */
     private final int[] slice;
+    private final WitnessLocator locator;
 
     private WitnessReplay(Path root, List<String> tiers, boolean throughGradle) {
         this(root, tiers, throughGradle, false, new int[]{0, 1});
@@ -85,6 +80,7 @@ final class WitnessReplay {
         this.throughGradle = throughGradle;
         this.changedOnly = changedOnly;
         this.slice = slice;
+        this.locator = new WitnessLocator(root);
     }
 
     /**
@@ -192,30 +188,7 @@ final class WitnessReplay {
 
     /** Null when the record's fragment occurs exactly once in its member; otherwise why not. */
     private String locate(Record r) throws IOException {
-        String cls = r.member.substring(0, r.member.indexOf('#'));
-        Path file = typeFile(cls);
-        if (file == null) {
-            return "MISSING no type " + cls;
-        }
-        String src = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
-        int[] body = memberBody(src, r.member.substring(r.member.indexOf('#') + 1));
-        if (body == null) {
-            return "MISSING no member " + r.member;
-        }
-        int hits = occurrences(src, body, r.at);
-        return hits == 1 ? null : (hits == 0 ? "MISSING" : "AMBIGUOUS") + " the fragment occurs " + hits + " times";
-    }
-
-    private static int occurrences(String src, int[] body, String at) {
-        // NOT-A-PROBE-REPLY: Java source -- the record's fragment, whitespace-insensitive, inside its member.
-        Matcher m = Pattern.compile(Arrays.stream(at.trim().split("\\s+")).map(Pattern::quote)
-                .collect(Collectors.joining("\\s*"))).matcher(src);
-        m.region(body[0], body[1]);
-        int n = 0;
-        while (m.find()) {
-            n++;
-        }
-        return n;
+        return locator.locate(r.member, r.at).problem;
     }
 
     /** One replayable record: its test, and the member, fragment, replacement and quote it carries. */
@@ -260,7 +233,7 @@ final class WitnessReplay {
             } else {
                 List<Record> kept = new ArrayList<>();
                 for (Record r : all) {
-                    Path member = typeFile(r.member.substring(0, r.member.indexOf('#')));
+                    Path member = locator.locate(r.member, r.at).file;
                     if (changed.contains(relative(Paths.get(r.file))) || (member != null && changed.contains(relative(member)))) {
                         kept.add(r);
                     }
@@ -373,31 +346,19 @@ final class WitnessReplay {
     }
 
     private String replay(Record r) throws Exception {
-        String cls = r.member.substring(0, r.member.indexOf('#'));
-        String member = r.member.substring(r.member.indexOf('#') + 1);
-        Path file = typeFile(cls);
-        if (file == null) {
-            return "MISSING no type " + cls;
+        WitnessLocator.Located at = locator.locate(r.member, r.at);
+        if (at.problem != null) {
+            return at.problem;
         }
+        Path file = at.file;
         String src = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
-        int[] body = memberBody(src, member);
-        if (body == null) {
-            return "MISSING no member " + r.member;
+        String replaced = src.substring(0, at.start) + r.replacedBy + src.substring(at.end);
+        String failure;
+        try {
+            failure = throughGradle ? throughGradle(file, replaced, r) : inProcess(file, replaced, r);
+        } catch (Uncompilable e) {
+            return "UNCOMPILABLE the replacement does not compile: " + e.getMessage();
         }
-        // NOT-A-PROBE-REPLY: Java source -- the record's fragment, whitespace-insensitive, inside its member.
-        Pattern fragment = Pattern.compile(Arrays.stream(r.at.trim().split("\\s+")).map(Pattern::quote)
-                .collect(Collectors.joining("\\s*")));
-        Matcher m = fragment.matcher(src);
-        m.region(body[0], body[1]);
-        List<int[]> hits = new ArrayList<>();
-        while (m.find()) {
-            hits.add(new int[]{m.start(), m.end()});
-        }
-        if (hits.size() != 1) {
-            return (hits.isEmpty() ? "MISSING" : "AMBIGUOUS") + " the fragment occurs " + hits.size() + " times";
-        }
-        String replaced = src.substring(0, hits.get(0)[0]) + r.replacedBy + src.substring(hits.get(0)[1]);
-        String failure = throughGradle ? throughGradle(file, replaced, r) : inProcess(file, replaced, r);
         if (failure == null) {
             return "NOT-RED the method passed with the replacement applied";
         }
@@ -411,74 +372,41 @@ final class WitnessReplay {
         return s.replaceAll("\\s+", " ").trim();
     }
 
-    private Path typeFile(String cls) throws IOException {
-        for (String base : roots()) {
-            try (Stream<Path> walk = Files.walk(root.resolve(base))) {
-                List<Path> hit = walk.filter(p -> p.getFileName().toString().equals(cls + ".java"))
-                        .collect(Collectors.toList());
-                if (!hit.isEmpty()) {
-                    return hit.get(0);
-                }
-            }
+    /** The replacement did not compile: a verdict of its own, never read as the test's failure. */
+    private static final class Uncompilable extends Exception {
+        Uncompilable(String detail) {
+            super(detail);
         }
-        // NOT-A-PROBE-REPLY: Java source -- a nested type's declaration, to find the file that holds it.
-        Pattern decl = Pattern.compile("\\b(?:class|enum|interface)\\s+" + Pattern.quote(cls) + "\\b");
-        List<Path> found = new ArrayList<>();
-        for (String base : roots()) {
-            try (Stream<Path> walk = Files.walk(root.resolve(base))) {
-                for (Path p : walk.filter(q -> q.toString().endsWith(".java")).collect(Collectors.toList())) {
-                    if (decl.matcher(new String(Files.readAllBytes(p), StandardCharsets.UTF_8)).find()) {
-                        found.add(p);
-                    }
-                }
-            }
-        }
-        return found.size() == 1 ? found.get(0) : null;
     }
 
     /**
-     * The span inside the braces of the first declaration of {@code member}, or null. A declaration's name
-     * follows its return type or a modifier, separated by whitespace; a call site's name follows an operator
-     * or a bracket. A call such as "if (!canFire()) {" has the shape of a declaration otherwise, and was taken
-     * for one, so a record on the member it called was looked for in the method that called it.
+     * The failure message of the record's method with the replaced file loaded first; null if it passed. A
+     * source file is compiled alone into the scratch classes; a resource is copied there under its own path.
      */
-    private static int[] memberBody(String src, String member) {
-        // NOT-A-PROBE-REPLY: Java source -- a member's declaration.
-        Matcher m = Pattern.compile("(?<=[\\w>\\]])\\s+" + Pattern.quote(member)
-                + "\\s*\\([^;{]*\\)\\s*(?:throws[^{;]*)?\\{").matcher(src);
-        if (!m.find()) {
-            return null;
-        }
-        int depth = 1;
-        int i = m.end();
-        while (i < src.length() && depth > 0) {
-            char c = src.charAt(i);
-            depth += c == '{' ? 1 : c == '}' ? -1 : 0;
-            i++;
-        }
-        return new int[]{m.end(), i - 1};
-    }
-
-    /** The failure message of the record's method with the replaced file compiled first; null if it passed. */
     private String inProcess(Path file, String replaced, Record r) throws Exception {
         Path scratch = Files.createTempDirectory("witness-replay");
         try {
-            Path srcDir = scratch.resolve("src").resolve(packageOf(replaced).replace('.', File.separatorChar));
-            Files.createDirectories(srcDir);
-            Path copy = srcDir.resolve(file.getFileName());
-            Files.write(copy, replaced.getBytes(StandardCharsets.UTF_8));
             Path classes = Files.createDirectories(scratch.resolve("classes"));
             String classpath = System.getProperty("java.class.path");
-            JavaCompiler javac = ToolProvider.getSystemJavaCompiler();
-            if (javac == null) {
-                throw new IllegalStateException("no system Java compiler: the replay runs on a JDK");
-            }
-            ByteArrayOutputStream errors = new ByteArrayOutputStream();
-            int code = javac.run(null, null, errors, "-d", classes.toString(), "-cp", classpath, "-encoding",
-                    "UTF-8", "-nowarn", "-proc:none", copy.toString());
-            if (code != 0) {
-                throw new IllegalStateException("the replaced file does not compile: "
-                        + new String(errors.toByteArray(), StandardCharsets.UTF_8));
+            if (file.toString().endsWith(".java")) {
+                Path srcDir = scratch.resolve("src").resolve(packageOf(replaced).replace('.', File.separatorChar));
+                Files.createDirectories(srcDir);
+                Path copy = srcDir.resolve(file.getFileName());
+                Files.write(copy, replaced.getBytes(StandardCharsets.UTF_8));
+                JavaCompiler javac = ToolProvider.getSystemJavaCompiler();
+                if (javac == null) {
+                    throw new IllegalStateException("no system Java compiler: the replay runs on a JDK");
+                }
+                ByteArrayOutputStream errors = new ByteArrayOutputStream();
+                int code = javac.run(null, null, errors, "-d", classes.toString(), "-cp", classpath, "-encoding",
+                        "UTF-8", "-nowarn", "-proc:none", copy.toString());
+                if (code != 0) {
+                    throw new Uncompilable(firstError(new String(errors.toByteArray(), StandardCharsets.UTF_8)));
+                }
+            } else {
+                Path copy = classes.resolve(root.resolve("src/main/resources").relativize(file).toString());
+                Files.createDirectories(copy.getParent());
+                Files.write(copy, replaced.getBytes(StandardCharsets.UTF_8));
             }
             List<URL> urls = new ArrayList<>();
             urls.add(classes.toUri().toURL());
@@ -511,6 +439,7 @@ final class WitnessReplay {
                 : "server".equals(r.tier) ? "testServer" : "client".equals(r.tier) ? "testClient" : "testMilestone";
         Path xml = root.resolve("build/test-results/" + task + "/TEST-" + testClassName(r) + ".xml");
         Files.deleteIfExists(xml);
+        Path log = log(r);
         byte[] original = Files.readAllBytes(file);
         try {
             Files.write(file, replaced.getBytes(StandardCharsets.UTF_8));
@@ -520,17 +449,22 @@ final class WitnessReplay {
             List<String> cmd = Arrays.asList(wrapper, task, "--tests", "*" + r.testClass + "." + r.method,
                     "--rerun", "-x", "checkTestBindings", "--no-daemon");
             Process p = new ProcessBuilder(cmd).directory(root.toFile()).redirectErrorStream(true)
-                    .redirectOutput(root.resolve("build/witness-replay-" + r.testClass + ".log").toFile()).start();
+                    .redirectOutput(log.toFile()).start();
             if (!p.waitFor(40, TimeUnit.MINUTES)) {
+                String killed = killDescendants();
                 p.destroyForcibly();
-                throw new IllegalStateException("the run exceeded 40 minutes");
+                throw new IllegalStateException("the run exceeded 40 minutes; " + killed);
             }
         } finally {
             Files.write(file, original);
         }
         if (!Files.isRegularFile(xml)) {
-            throw new IllegalStateException("no result for " + testClassName(r) + " (a compile error under the"
-                    + " replacement, or a task that failed first)");
+            String output = Files.isRegularFile(log) ? new String(Files.readAllBytes(log), StandardCharsets.UTF_8) : "";
+            if (output.contains("Compilation failed")) {
+                throw new Uncompilable(firstError(output));
+            }
+            throw new IllegalStateException("no result for " + testClassName(r) + " (a task that failed first; see "
+                    + root.relativize(log) + ")");
         }
         NodeList cases = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(xml.toFile())
                 .getElementsByTagName("testcase");
@@ -543,6 +477,65 @@ final class WitnessReplay {
             return failures.getLength() == 0 ? null : ((Element) failures.item(0)).getAttribute("message");
         }
         throw new IllegalStateException("the method did not run");
+    }
+
+    private Path log(Record r) {
+        return root.resolve("build/witness-replay-" + r.testClass + ".log");
+    }
+
+    /** The first line of a compiler's output that names an error, else the output's start. */
+    private static String firstError(String output) {
+        for (String line : output.split("\\R")) {
+            if (line.contains("error:")) {
+                return line.trim();
+            }
+        }
+        return output.substring(0, Math.min(300, output.length())).trim();
+    }
+
+    /**
+     * Kills every process this JVM started, children's children included, and says how many. A Gradle run past
+     * its cap leaves its daemon, its test JVM and the game it booted running when only the wrapper is destroyed,
+     * and every run after it then fails at once on the locks they hold. Java 8 gives no child's id, so the tree
+     * is read from the operating system, rooted at this JVM's own.
+     */
+    private String killDescendants() {
+        try {
+            String self = java.lang.management.ManagementFactory.getRuntimeMXBean().getName().split("@")[0];
+            boolean windows = File.separatorChar == '\\';
+            String listing = new String(readAll(new ProcessBuilder(windows
+                    ? Arrays.asList("powershell", "-NoProfile", "-Command",
+                    "Get-CimInstance Win32_Process | ForEach-Object { '{0} {1}' -f $_.ProcessId, $_.ParentProcessId }")
+                    : Arrays.asList("ps", "-A", "-o", "pid=", "-o", "ppid=")).start().getInputStream()),
+                    StandardCharsets.UTF_8);
+            java.util.Map<String, List<String>> children = new java.util.HashMap<>();
+            for (String line : listing.split("\\R")) {
+                String[] pp = line.trim().split("\\s+");
+                if (pp.length == 2) {
+                    children.computeIfAbsent(pp[1], k -> new ArrayList<>()).add(pp[0]);
+                }
+            }
+            List<String> tree = new ArrayList<>();
+            java.util.Deque<String> todo = new java.util.ArrayDeque<>(children.getOrDefault(self, new ArrayList<>()));
+            while (!todo.isEmpty()) {
+                String pid = todo.pop();
+                if (!tree.contains(pid)) {
+                    tree.add(pid);
+                    todo.addAll(children.getOrDefault(pid, new ArrayList<>()));
+                }
+            }
+            if (tree.isEmpty()) {
+                return "it had started no process still running";
+            }
+            List<String> kill = new ArrayList<>(windows ? Arrays.asList("taskkill", "/F") : Arrays.asList("kill", "-9"));
+            for (String pid : tree) {
+                kill.addAll(windows ? Arrays.asList("/PID", pid) : java.util.Collections.singletonList(pid));
+            }
+            new ProcessBuilder(kill).redirectErrorStream(true).start().waitFor(1, TimeUnit.MINUTES);
+            return "killed the " + tree.size() + " process(es) it had started";
+        } catch (IOException | InterruptedException | RuntimeException e) {
+            return "the processes it started could not be killed (" + e + "); they may still hold the build's locks";
+        }
     }
 
     private String testClassName(Record r) {

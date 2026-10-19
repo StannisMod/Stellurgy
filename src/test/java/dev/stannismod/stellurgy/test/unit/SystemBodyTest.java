@@ -230,8 +230,8 @@ public class SystemBodyTest {
      * the orbit beyond the face lands on one spot and the body looks as if it stopped moving.
      */
     @RedWitness(member = "SystemBody#requireInsideOwnCell", at = "if (!offsetLaw.staysWithin(-half, half - 1L))",
-            replacedBy = "if (false)", fails = "a moon whose orbit is wider than the cell that names it must be refused",
-            on = "2026-10-17")
+            replacedBy = "if (Boolean.FALSE)", fails = "a moon whose orbit is wider than the cell that names it must be refused",
+            on = "2026-10-19")
     @Test
     public void aBodyWhoseOffsetLeavesItsOwnCellIsRefusedWhenBuilt() {
         GalacticCoord giantCell = GalacticCoord.ofSectorLocal(9, 0, -3, 0, 0, 0);

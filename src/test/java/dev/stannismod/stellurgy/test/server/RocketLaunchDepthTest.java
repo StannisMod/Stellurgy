@@ -441,8 +441,8 @@ public class RocketLaunchDepthTest extends AbstractSharedServerTest {
             fails = "another planet of the same star lies outside this world's planetary system", on = "2026-10-17")
     @RedWitness(verdict = "far moon", member = "PlanetaryTravelHelper#isTravelBetweenBodiesWithinPlanetarySystem",
             at = "for (int moonDimID : launchworldProperties.getParentProperties().getChildPlanets()) { if (destinationDimensionID == moonDimID) {",
-            replacedBy = "for (int moonDimID : launchworldProperties.getParentProperties().getChildPlanets()) { if (true) {",
-            fails = "the moon of another planet lies outside this world's planetary system", on = "2026-10-17")
+            replacedBy = "for (int moonDimID : launchworldProperties.getParentProperties().getChildPlanets()) { if (Boolean.TRUE) {",
+            fails = "the moon of another planet lies outside this world's planetary system", on = "2026-10-19")
     @RedWitness(verdict = "own moon", member = "PlanetaryTravelHelper#isTravelBetweenBodiesWithinPlanetarySystem",
             at = "isPlanetMoonSystem = (destinationDimensionID == launchworldProperties.getParentPlanet());",
             replacedBy = "isPlanetMoonSystem = false;",
@@ -509,12 +509,12 @@ public class RocketLaunchDepthTest extends AbstractSharedServerTest {
             fails = "another planet lies outside the moon's planetary system", on = "2026-10-17")
     @RedWitness(verdict = "its planet", member = "PlanetaryTravelHelper#isTravelBetweenBodiesWithinPlanetarySystem",
             at = "for (int moonDimID : launchworldProperties.getChildPlanets()) { if (destinationDimensionID == moonDimID) {",
-            replacedBy = "for (int moonDimID : launchworldProperties.getChildPlanets()) { if (false) {",
-            fails = "a craft on a moon must be accepted for the planet that moon orbits", on = "2026-10-17")
+            replacedBy = "for (int moonDimID : launchworldProperties.getChildPlanets()) { if (Boolean.FALSE) {",
+            fails = "a craft on a moon must be accepted for the planet that moon orbits", on = "2026-10-19")
     @RedWitness(verdict = "sibling moon", member = "PlanetaryTravelHelper#isTravelBetweenBodiesWithinPlanetarySystem",
             at = "for (int moonDimID : launchworldProperties.getParentProperties().getChildPlanets()) { if (destinationDimensionID == moonDimID) {",
-            replacedBy = "for (int moonDimID : launchworldProperties.getParentProperties().getChildPlanets()) { if (false) {",
-            fails = "a craft on a moon must be accepted for another moon of the same planet", on = "2026-10-17")
+            replacedBy = "for (int moonDimID : launchworldProperties.getParentProperties().getChildPlanets()) { if (Boolean.FALSE) {",
+            fails = "a craft on a moon must be accepted for another moon of the same planet", on = "2026-10-19")
     @Test
     public void aRocketOnAMoonMayGoToItsPlanetAndASiblingMoonButNotToAnotherPlanet()
             throws Exception {
@@ -648,8 +648,8 @@ public class RocketLaunchDepthTest extends AbstractSharedServerTest {
             fails = "with the weight system on, a threshold no finite ratio reaches must refuse", on = "2026-10-17")
     @RedWitness(verdict = "system off", member = "StatsRocket#canLaunch",
             at = "if (!StellurgyConfiguration.getCurrentConfig().advancedWeightSystem)",
-            replacedBy = "if (false)",
-            fails = "with the weight system off the same craft, under the same threshold, must", on = "2026-10-17")
+            replacedBy = "if (Boolean.FALSE)",
+            fails = "with the weight system off the same craft, under the same threshold, must", on = "2026-10-19")
     @Test
     public void turningTheWeightSystemOffLiftsTheWeightGate() throws Exception {
         String weightSystemWas = configValue("advancedWeightSystem");
@@ -767,10 +767,11 @@ public class RocketLaunchDepthTest extends AbstractSharedServerTest {
             at = "float localWeight = getWeightNewtons(gravitationalMultiplier);",
             replacedBy = "float localWeight = getWeightNewtons(1f);",
             fails = "a craft whose ratio at the moon's gravity (", on = "2026-10-17")
-    @LegacyWitness(prose = "with {@code EntityRocket#launch} at"
-            + " {@code this.stats.canLaunch(DimensionManager.getInstance()} handed {@code 1f} instead of the"
-            + " world's gravity, this fails at the verdict the same way (2026-10-03,"
-            + " {@code logs/bugs-a-601-red2.log}).")
+    @RedWitness(verdict = "the gate's gravity", member = "EntityRocket#launch",
+            at = "this.stats.canLaunch(DimensionManager.getInstance()"
+                    + " .getDimensionProperties(this.world.provider.getDimension()) .getGravitationalMultiplier())",
+            replacedBy = "this.stats.canLaunch(1f)",
+            fails = "a craft whose ratio at the moon's gravity (", on = "2026-10-19")
     @Test
     public void aCraftOnALowGravityMoonIsWeighedAtThatMoonsGravity() throws Exception {
         String weightSystemWas = configValue("advancedWeightSystem");

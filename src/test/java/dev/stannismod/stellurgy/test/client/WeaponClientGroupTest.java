@@ -219,9 +219,9 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
      */
     @RedWitness(member = "ProximityBroadcast#sendNearSegment",
             at = "if (distanceSqToSegment(player.posX, player.posY, player.posZ, from, to) > radiusSq) {",
-            replacedBy = "if (false) {",
+            replacedBy = "if (Boolean.FALSE) {",
             fails = "a beam burning four kilometres away was replicated to this client anyway",
-            on = "2026-10-16")
+            on = "2026-10-19")
     @Wait(shape = Wait.Shape.STIMULUS, at = "String farLit = server.awaitMatching(burning, \"turret_beam\",",
             why = "the link is the far gun's own lit edge on turret_beam, and it is what this waits on; the act"
                     + " between its reads is the gun's supply, refilled only when the gun reports it has gone dark"
@@ -321,9 +321,9 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
      */
     @RedWitness(member = "ProximityBroadcast#sendNearSegment",
             at = "if (distanceSqToSegment(player.posX, player.posY, player.posZ, from, to) > radiusSq) {",
-            replacedBy = "if (false) {",
+            replacedBy = "if (Boolean.FALSE) {",
             fails = "a round fired four kilometres away was replicated to this client anyway",
-            on = "2026-10-16")
+            on = "2026-10-19")
     @Pins("MECH-SHOT-14")
     @Test
     public void aRoundFiredNearbyIsDrawnByTheClientAndOneFiredFarAwayIsNot() throws Exception {
@@ -358,9 +358,9 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
      * whose end never reaches the client is drawn flying on through the wall it stopped in.
      */
     @RedWitness(verdict = "the end is told", member = "ShotReplication#announceEnd",
-            at = "if (world == null || world.isRemote || point == null) {", replacedBy = "if (true) {",
+            at = "if (world == null || world.isRemote || point == null) {", replacedBy = "if (Boolean.TRUE) {",
             fails = "a round that stopped in a wall beside the player was never told to the client as over",
-            on = "2026-10-16")
+            on = "2026-10-19")
     @RedWitness(verdict = "the reason is the structure", member = "ShotSubstrate#step",
             at = "shot.setPosition(structure.point.add(direction.scale(contact.distance)));"
                     + " shot.setVelocity(new Vec3d(0.0D, 0.0D, 0.0D)); return ShotEndReason.STRUCTURE_IMPACT;",
@@ -565,8 +565,8 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
      * the friend in a sweep, which that verdict reds first.</p>
      */
     @RedWitness(verdict = "the friend is never a contact", member = "TacticalScan#trackOf",
-            at = "if (CodeUtils.entityHasMatchingCode(candidate, friendlyCode)) {", replacedBy = "if (false) {",
-            fails = "a player carrying the installation's code entered the target list", on = "2026-10-16")
+            at = "if (CodeUtils.entityHasMatchingCode(candidate, friendlyCode)) {", replacedBy = "if (Boolean.FALSE) {",
+            fails = "a player carrying the installation's code entered the target list", on = "2026-10-19")
     @RedWitness(verdict = "the round is fired on an acquisition", member = "TileFireControlSensor#publish",
             at = "state.setAcquiredTrack(contacts.get(0), world.getTotalWorldTime(), hold);",
             replacedBy = "state.setTargetEntity(contacts.get(0).getEntity());",
@@ -1090,10 +1090,10 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
      * this is the wiring from a hand to it.
      */
     @RedWitness(verdict = "the use reaches the repair", member = "ItemRepairWelder#onItemUse",
-            at = "if (world.isRemote) {", replacedBy = "if (true) {",
+            at = "if (world.isRemote) {", replacedBy = "if (Boolean.TRUE) {",
             fails = "a charged welder in a player's hand, used on a damaged block with its materials in the"
                     + " inventory, repaired nothing",
-            on = "2026-10-16")
+            on = "2026-10-19")
     @RedWitness(verdict = "the write starts from the damage", member = "ItemRepairWelder#weld",
             at = "setStoredEnergy(tool, storedEnergy(tool) - energyCost); DamageState.setStage(world, pos, stage - 1);",
             replacedBy = "setStoredEnergy(tool, storedEnergy(tool) - energyCost);"

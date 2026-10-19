@@ -93,7 +93,7 @@ public class ClientBootBaselineGroupTest extends AbstractSharedClientTest {
      * model's purple-and-black cube. The item ships a model file; what decides whether the client
      * finds it is the item's mapping in {@code ClientProxy#preInitItems}.
      */
-    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ClientProxy#preInitItems",
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "dev.stannismod.stellurgy.client.ClientProxy#preInitItems",
             at = "ModelLoader.setCustomModelResourceLocation(StellurgyItems.itemRepairWelder, 0,"
                     + " new ModelResourceLocation(\"stellurgy:repairWelder\", \"inventory\"));",
             replacedBy = "", fails = "the repair welder is drawn with the missing model: its item has no model mapping",
@@ -119,7 +119,7 @@ public class ClientBootBaselineGroupTest extends AbstractSharedClientTest {
      * id -1, decodes to {@code null}, and the client's task executor swallows the NPE: the sound
      * silently never plays. Nothing persistent changes, which is what keeps this in this group.</p>
      */
-    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "AudioRegistry#registerSoundEvents",
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "AudioRegistry.RegistrationHandler#registerSoundEvents",
             at = "basicLaser, combustionRocket,", replacedBy = "basicLaser,",
             fails = "combustionRocket must be present in ForgeRegistries at send time", on = "2026-10-18")
     @Test

@@ -142,9 +142,16 @@ public class ObservatoryOnAMoonTest extends AbstractSharedServerTest {
     @RedWitness(verdict = "from its system's cell", member = "TileObservatory#scanOrigin",
             at = ".map(GalacticCoord::galacticCell).orElse(null);", replacedBy = ".orElse(null);",
             fails = "an observatory on the moon must survey from its system's galactic cell", on = "2026-10-17")
-    @LegacyWitness(prose = "with {@code TelescopeScan#characterise} at {@code for (SystemBody body : registry.systemBodiesAt(anchor))}'s body loop skipping a {@code MOON}: \"the"
-            + " moon's local radar must name the moon it stands on\"; and skipping a {@code PLANET}: \"and the"
-            + " world that moon orbits … crystalDims:[2]\" — one inversion per run, 2026-09-30.")
+    @RedWitness(verdict = "names the moon", member = "TelescopeScan#characterise",
+            at = "for (SystemBody body : registry.systemBodiesAt(anchor)) {",
+            replacedBy = "for (SystemBody body : registry.systemBodiesAt(anchor)) {"
+                    + " if (body.kind() == SystemBodyKind.MOON) { continue; }",
+            fails = "the moon's local radar must name the moon it stands on", on = "2026-10-19")
+    @RedWitness(verdict = "names the world it orbits", member = "TelescopeScan#characterise",
+            at = "for (SystemBody body : registry.systemBodiesAt(anchor)) {",
+            replacedBy = "for (SystemBody body : registry.systemBodiesAt(anchor)) {"
+                    + " if (body.kind() == SystemBodyKind.PLANET) { continue; }",
+            fails = "and the world that moon orbits", on = "2026-10-19")
     @Test
     public void anObservatoryOnTheMoonSurveysFromItsSystemsGalacticCell() throws Exception {
         defaultGameLocalRadar();

@@ -111,23 +111,23 @@ public class PlanetFileStatesItsAirTest {
     }
 
     @RedWitness(member = "XMLPlanetLoader#resolveCopy", at = "if (chain.contains(self)) {",
-            replacedBy = "if (chain.contains(self)) { if (true) return;",
-            fails = "the load must be refused, not completed with a default air for 'Ping'", on = "2026-10-17")
+            replacedBy = "if (chain.contains(self)) { if (Boolean.TRUE) return;",
+            fails = "the load must be refused, not completed with a default air for 'Ping'", on = "2026-10-19")
     @Test
     public void aCircleOfCopiesRefusesTheLoad() throws Exception {
         assertRefused(planet("Ping", copyOf("Pong")) + planet("Pong", copyOf("Ping")), "Ping");
     }
 
     @RedWitness(member = "XMLPlanetLoader#resolveCopy", at = "if (named == null || named.isEmpty())",
-            replacedBy = "if (false)", fails = "the refusal must name the body whose air could not be resolved: null",
-            on = "2026-10-17")
+            replacedBy = "if (Boolean.FALSE)", fails = "the refusal must name the body whose air could not be resolved: null",
+            on = "2026-10-19")
     @Test
     public void aCopyOfANameNoBodyHasRefusesTheLoad() throws Exception {
         assertRefused(planet("Orphan", copyOf("Nowhere")), "Orphan");
     }
 
-    @RedWitness(member = "XMLPlanetLoader#resolveCopy", at = "if (named.size() > 1)", replacedBy = "if (false)",
-            fails = "the load must be refused, not completed with a default air for 'Reader'", on = "2026-10-17")
+    @RedWitness(member = "XMLPlanetLoader#resolveCopy", at = "if (named.size() > 1)", replacedBy = "if (Boolean.FALSE)",
+            fails = "the load must be refused, not completed with a default air for 'Reader'", on = "2026-10-19")
     @Test
     public void aCopyOfANameTwoBodiesShareRefusesTheLoad() throws Exception {
         assertRefused(planet("Twin", stated(1L, 1L)) + planet("Twin", stated(2L, 2L))
@@ -135,8 +135,8 @@ public class PlanetFileStatesItsAirTest {
     }
 
     @RedWitness(member = "XMLPlanetLoader#readPlanetFromNode",
-            at = "if ((statedAir != null || airCopyOf != null) && totalStated)", replacedBy = "if (false)",
-            fails = "a body stating a composition AND a total must be refused", on = "2026-10-17")
+            at = "if ((statedAir != null || airCopyOf != null) && totalStated)", replacedBy = "if (Boolean.FALSE)",
+            fails = "a body stating a composition AND a total must be refused", on = "2026-10-19")
     @Test
     public void aCompositionBesideATotalRefusesThatBodyAndNoOther() throws Exception {
         DimensionPropertyCoupling read = read(

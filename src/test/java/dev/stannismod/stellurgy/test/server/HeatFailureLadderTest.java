@@ -152,14 +152,21 @@ public class HeatFailureLadderTest extends AbstractSharedServerTest {
      */
     @Pins("INV-HEAT-25")
     @RedWitness(verdict = "not wound up", member = "JumpTrigger#press", at = "if (!verdict.allowed())",
-            replacedBy = "if (false)", fails = "a refused jump must not wind the drive up", on = "2026-10-17")
+            replacedBy = "if (Boolean.FALSE)", fails = "a refused jump must not wind the drive up", on = "2026-10-19")
     @RedWitness(verdict = "costs nothing", member = "JumpTrigger#press", at = "spool.clearWarning();",
             replacedBy = "nav.drive().fireBurst(now); spool.clearWarning();",
             fails = "and must cost the pilot nothing", on = "2026-10-17")
     @RedWitness(verdict = "remembers nothing", member = "JumpTrigger#press", at = "spool.clearWarning();",
             replacedBy = "spool.clearWarning(); computer.setTarget(null);",
             fails = "cooling the ship is the whole of the fix", on = "2026-10-17")
-    @LegacyWitness(prose = "one inversion per verdict, 2026-09-30. MUST NOT FIRE — {@code JumpGate#check} at {@code return ship.driveCoolantKelvin() < refusalKelvin ? null} raising the refusal 10000 K: \"a drive whose coolant is past the threshold must not fire: … \\\"allowed\\\":true\". WHICH REFUSAL — {@code JumpGate#check} at {@code : new Objection(Severity.HARD, MSG_DRIVE_OVERHEATED);} raising the no-drive message instead: \"and the pilot must be told which of the refusals this is: … \\\"message\\\":\\\"msg.jumpgate.nodrive\\\"\".")
+    @RedWitness(verdict = "must not fire", member = "JumpGate#clauses",
+            at = "return ship.driveCoolantKelvin() < refusalKelvin ? null",
+            replacedBy = "return ship.driveCoolantKelvin() < refusalKelvin + 10000 ? null",
+            fails = "a drive whose coolant is past the threshold must not fire", on = "2026-10-19")
+    @RedWitness(verdict = "which refusal", member = "JumpGate#clauses",
+            at = ": new Objection(Severity.HARD, MSG_DRIVE_OVERHEATED);",
+            replacedBy = ": new Objection(Severity.HARD, MSG_NO_DRIVE);",
+            fails = "and the pilot must be told which of the refusals this is", on = "2026-10-19")
     @Test
     public void anOverheatedDriveRefusesToFireAndTheRefusalIsFree() throws Exception {
         standShip("an armed ship with coolant laid against its drive");
@@ -218,7 +225,10 @@ public class HeatFailureLadderTest extends AbstractSharedServerTest {
     @RedWitness(verdict = "nothing to read", member = "ShipDrive#coolantKelvin", at = "double hottest = 0.0D;",
             replacedBy = "double hottest = 293.0D;",
             fails = "with nothing bolted to the drive there is nothing to read", on = "2026-10-17")
-    @LegacyWitness(prose = "one inversion per verdict, 2026-09-30. ALLOWED — {@code JumpGate#check} at {@code return ship.driveCoolantKelvin() < refusalKelvin ? null} refusing an unmeasured drive: \"and an unmeasured drive must still be allowed to jump: … \\\"allowed\\\":false\".")
+    @RedWitness(verdict = "allowed", member = "JumpGate#clauses",
+            at = "return ship.driveCoolantKelvin() < refusalKelvin ? null",
+            replacedBy = "return ship.driveCoolantKelvin() > 0 && ship.driveCoolantKelvin() < refusalKelvin ? null",
+            fails = "and an unmeasured drive must still be allowed to jump", on = "2026-10-19")
     @Test
     public void aDriveWithNoCoolantAgainstItIsNotMeasuredAndNotRefused() throws Exception {
         standShip("an armed ship with nothing against its drive");

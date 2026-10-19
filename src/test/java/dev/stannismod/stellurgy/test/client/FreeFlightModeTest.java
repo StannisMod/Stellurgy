@@ -1292,8 +1292,8 @@ public class FreeFlightModeTest extends AbstractSharedClientTest {
     }
 
     @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "progress", member = "KeyBindings#freeFlightHudLines",
-            at = "if (engineStartHoldTicks > 0) {", replacedBy = "if (false) {",
-            fails = "HUD must show engine-start progress while holding", on = "2026-10-18")
+            at = "if (engineStartHoldTicks > 0) {", replacedBy = "if (Boolean.FALSE) {",
+            fails = "HUD must show engine-start progress while holding", on = "2026-10-19")
     @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "pre-launch HUD back", member = "KeyBindings#onClientTick",
             at = "if (pilot.engineStartHoldTicks > 0) kbTrace(\"engine-start hold released at \" + pilot.engineStartHoldTicks);",
             replacedBy = "if (pilot.engineStartHoldTicks > 0 && !pilot.engineStartSent) PacketHandler.sendToServer("
@@ -1450,8 +1450,8 @@ public class FreeFlightModeTest extends AbstractSharedClientTest {
             Pattern.compile("VRT ([+-][0-9.]+)/([+-][0-9.]+)");
 
     @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "pair", member = "KeyBindings#freeFlightHudLines",
-            at = "if (state.flightAssistOn) {", replacedBy = "if (false) {",
-            fails = "HUD must render the VRT setpoint/actual pair", on = "2026-10-18")
+            at = "if (state.flightAssistOn) {", replacedBy = "if (Boolean.FALSE) {",
+            fails = "HUD must render the VRT setpoint/actual pair", on = "2026-10-19")
     @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "cut", member = "FreeFlightPhysics#rampSetpoint",
             at = "if (input.cutActive) return new double[] {0, 0, 0};", replacedBy = "",
             fails = "the cut must zero the VRT setpoint the pilot's HUD shows", on = "2026-10-18")
@@ -1508,11 +1508,12 @@ public class FreeFlightModeTest extends AbstractSharedClientTest {
     @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "on reaches the HUD", member = "KeyBindings#freeFlightHudLines",
             at = "state.flightAssistOn ? \"msg.ff.hud.fa.on\" : \"msg.ff.hud.fa.off\"", replacedBy = "\"msg.ff.hud.fa.off\"",
             fails = "switching Flight Assist back on must reach the pilot's HUD", on = "2026-10-18")
-    @LegacyWitness(prose = "(kept as prose: a break in DATA, which neither replay addresses — it resolves Java types"
-            + " only) 2026-09-28. OFF IS LABELLED — {@code assets/stellurgy/lang/en_US.lang#msg.ff.hud.fa.off} reading"
-            + " just \"OFF\": \"HUD must label the Newtonian mode when FA is off\". ON DROPS THE LABEL —"
-            + " {@code assets/stellurgy/lang/en_US.lang#msg.ff.hud.fa.on} reading \"ON — Newtonian\": \"HUD"
-            + " must drop the Newtonian label when FA is back on\".")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "off is labelled",
+            member = "assets/stellurgy/lang/en_US.lang#msg.ff.hud.fa.off", at = "OFF — Newtonian", replacedBy = "OFF",
+            fails = "HUD must label the Newtonian mode when FA is off", on = "2026-10-19")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "on drops the label",
+            member = "assets/stellurgy/lang/en_US.lang#msg.ff.hud.fa.on", at = "ON", replacedBy = "ON — Newtonian",
+            fails = "HUD must drop the Newtonian label when FA is back on", on = "2026-10-19")
     @Test
     public void hudShowsNewtonianLabelWhenFlightAssistIsOff() throws Exception {
         // FA state is part of the perception contract: with FA off the HUD

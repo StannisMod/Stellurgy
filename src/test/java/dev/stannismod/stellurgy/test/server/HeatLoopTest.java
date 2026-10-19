@@ -64,8 +64,8 @@ public class HeatLoopTest extends AbstractSharedServerTest {
      * Pins INV-HEAT-01 (A machine's waste heat ends up in the loop touching it, and raises its temperature above ambient).
      */
     @Pins("INV-HEAT-01")
-    @RedWitness(member = "HeatNetwork#collectGeneration", at = "if (pending > 0)", replacedBy = "if (false)",
-            fails = "the plant's waste heat must end up in the loop it touches", on = "2026-10-17")
+    @RedWitness(member = "HeatNetwork#collectGeneration", at = "if (pending > 0)", replacedBy = "if (Boolean.FALSE)",
+            fails = "the plant's waste heat must end up in the loop it touches", on = "2026-10-19")
     @RedWitness(member = "WasteHeat#spend", at = "if (pending < cap) pending = (int) Math.min(cap, pending + made);",
             replacedBy = "pending = (int) Math.max(0L, Math.min(cap, pending + made));",
             fails = "the plant's waste heat must end up in the loop it touches (stored=0", on = "2026-10-06")
@@ -170,8 +170,8 @@ public class HeatLoopTest extends AbstractSharedServerTest {
     @RedWitness(verdict = "stores no heat", member = "HeatNetwork#enabled",
             at = "return StellurgyConfiguration.getCurrentConfig().shipHeat;", replacedBy = "return true;",
             fails = "with the thermal system off a loop must store no heat", on = "2026-10-17")
-    @RedWitness(verdict = "heats again", member = "HeatNetwork#collectGeneration", at = "if (pending > 0)", replacedBy = "if (false)",
-            fails = "the same rig with the flag back on must heat", on = "2026-10-17")
+    @RedWitness(verdict = "heats again", member = "HeatNetwork#collectGeneration", at = "if (pending > 0)", replacedBy = "if (Boolean.FALSE)",
+            fails = "the same rig with the flag back on must heat", on = "2026-10-19")
     @RedWitness(verdict = "at ambient", member = "HeatNetwork#tickThermodynamics",
             at = "if (!enabled()) { state.setThermalState(0L, 0L, ambientKelvin(), 0);",
             replacedBy = "if (!enabled()) { state.setThermalState(0L, 0L, 0.0D, 0);",

@@ -29,6 +29,13 @@ import static org.junit.Assert.assertArrayEquals;
  */
 public class SubsystemNetworkFairShareTest {
 
+    /**
+     * The red witnesses' replacement for a tier's fair share: every tier sink's edge opened to its request
+     * and one plain max flow run, the shape the solver shipped with before it shared.
+     */
+    private static final String PLAIN_MAX_FLOW = "for (int i : tierSinks) { sinkRefs.get(i).setCapacity(requestedBySink[i]); }"
+            + " maxFlow += solver.maxFlow(superSource, superSink);";
+
     /** This test's own domain, so nothing the mod registers can join its networks. */
     private final SubsystemNetworkDomain domain = new SubsystemNetworkDomain("FairShareTest") {
     };
@@ -61,11 +68,11 @@ public class SubsystemNetworkFairShareTest {
      * Two sinks of one priority asking 100 each from a source of 100 get 50 each — not 100 and 0 in
      * whatever order a path search reached them.
      */
-    @LegacyWitness(prose = "with {@code SubsystemNetworkManager#solve} at {@code maxFlow += shareTier(solver, superSource, superSink, sinkRefs, requestedBySink, tierSinks);}"
-            + " replaced by opening every tier sink's edge to its request and running one plain max flow (the"
-            + " shape it shipped with), this fails with \"two equal sinks must split a scarce supply evenly"
-            + " (west, east): arrays first differed at element [0]; expected:&lt;50&gt; but was:&lt;100&gt;\""
-            + " (2026-10-06).")
+    @RedWitness(member = "SubsystemNetworkManager.ComponentTopology#solve",
+            at = "maxFlow += shareTier(solver, superSource, superSink, sinkRefs, requestedBySink, tierSinks);",
+            replacedBy = PLAIN_MAX_FLOW,
+            fails = "two equal sinks must split a scarce supply evenly (west, east): arrays first differed at element [0]",
+            on = "2026-10-19")
     @Test
     public void equalSinksSplitAScarceSupplyEvenly() throws Exception {
         SubsystemNetworkManager manager = new SubsystemNetworkManager();
@@ -110,9 +117,12 @@ public class SubsystemNetworkFairShareTest {
      * The share is computed through the cables: a sink behind a cable carrying 10 gets 10, and the
      * other sink gets everything else — the tier still receives its whole max flow.
      */
-    @LegacyWitness(prose = "with {@code SubsystemNetworkManager#solve} at {@code maxFlow += shareTier(solver, superSource, superSink, sinkRefs, requestedBySink, tierSinks);}"
-            + " replaced by one plain max flow per tier (the shipped shape), this fails with \"... arrays first"
-            + " differed at element [0]; expected:&lt;10&gt; but was:&lt;0&gt;\" (2026-10-06).")
+    @RedWitness(verdict = "the cable-limited sink is served", member = "SubsystemNetworkManager.ComponentTopology#solve",
+            at = "maxFlow += shareTier(solver, superSource, superSink, sinkRefs, requestedBySink, tierSinks);",
+            replacedBy = PLAIN_MAX_FLOW,
+            fails = "the sink behind a 10-a-tick cable gets what the cable carries and the open one the rest"
+                    + " (behind the cable, open): arrays first differed at element [0]",
+            on = "2026-10-19")
     @RedWitness(verdict = "a bottleneck retires only its own sink", member = "SubsystemNetworkManager#shareTier",
             at = "trialFlow(solver, from, to, refs, given, Collections.singletonList(i), requested, 1) > 0",
             replacedBy = "false", fails = "(behind the cable, open): arrays first differed at element [1]", on = "2026-10-17")
@@ -137,12 +147,18 @@ public class SubsystemNetworkFairShareTest {
      * Tiers still go in priority order, and the fair share is within a tier: a priority-1 sink is
      * filled first, and the two priority-0 sinks split what is left.
      */
-    @LegacyWitness(prose = "with {@code SubsystemNetworkManager#solve} at {@code TreeSet<Integer> priorityTiers = new TreeSet<>(Collections.reverseOrder());}"
-            + " built in natural (ascending) order, this fails with \"... (high, west, east): arrays first"
-            + " differed at element [0]; expected:&lt;100&gt; but was:&lt;0&gt;\" (2026-10-06).")
-    @LegacyWitness(prose = "with {@code SubsystemNetworkManager#solve} at {@code maxFlow += shareTier(solver, superSource, superSink, sinkRefs, requestedBySink, tierSinks);}"
-            + " replaced by one plain max flow per tier (the shipped shape), this fails with \"... arrays first"
-            + " differed at element [1]; expected:&lt;25&gt; but was:&lt;50&gt;\" (2026-10-06).")
+    @RedWitness(verdict = "the higher tier first", member = "SubsystemNetworkManager.ComponentTopology#solve",
+            at = "TreeSet<Integer> priorityTiers = new TreeSet<>(Collections.reverseOrder());",
+            replacedBy = "TreeSet<Integer> priorityTiers = new TreeSet<>();",
+            fails = "the high-priority sink is filled first and the lower tier splits what is left"
+                    + " (high, west, east): arrays first differed at element [0]",
+            on = "2026-10-19")
+    @RedWitness(verdict = "the lower tier shares", member = "SubsystemNetworkManager.ComponentTopology#solve",
+            at = "maxFlow += shareTier(solver, superSource, superSink, sinkRefs, requestedBySink, tierSinks);",
+            replacedBy = PLAIN_MAX_FLOW,
+            fails = "the high-priority sink is filled first and the lower tier splits what is left"
+                    + " (high, west, east): arrays first differed at element [1]",
+            on = "2026-10-19")
     @Test
     public void aHigherTierIsFilledBeforeTheLowerTierShares() throws Exception {
         SubsystemNetworkManager manager = new SubsystemNetworkManager();

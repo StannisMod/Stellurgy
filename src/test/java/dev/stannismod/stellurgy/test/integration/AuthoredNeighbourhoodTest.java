@@ -73,17 +73,17 @@ public class AuthoredNeighbourhoodTest {
      */
     @Pins("ADDR-23")
     @RedWitness(verdict = "a survey offers no reaching seat", member = "UniverseRegistry#anchorsInTerritory",
-            at = "if (clearOfAuthored(seat))", replacedBy = "if (true)",
+            at = "if (clearOfAuthored(seat))", replacedBy = "if (Boolean.TRUE)",
             fails = "a survey's territory may not offer a seat that reaches the authored neighbourhood",
-            on = "2026-10-17")
+            on = "2026-10-19")
     @RedWitness(verdict = "no cell is attributed to a reaching seat", member = "UniverseRegistry#anchorForCell",
             at = "return seat.isPresent() && clearOfAuthored(seat.get()) ? seat : Optional.<GalacticCoord>empty();",
             replacedBy = "return seat;",
             fails = "no cell may be attributed to a seat that reaches the authored neighbourhood", on = "2026-10-17")
     @RedWitness(verdict = "the generator names its seat's neighbourhood",
             member = "ClusteredGalaxyGenerator#neighbourhoodOf",
-            at = "if (!seated.isPresent() || !seated.get().sameCell(here))", replacedBy = "if (true)",
-            fails = "the generator must say what its own seat", on = "2026-10-17")
+            at = "if (!seated.isPresent() || !seated.get().sameCell(here))", replacedBy = "if (Boolean.TRUE)",
+            fails = "the generator must say what its own seat", on = "2026-10-19")
     @Test
     public void noSeatThatReachesAnAuthoredNeighbourhoodIsASystem() {
         GalacticCoord authored = GalacticCoord.ORIGIN.cellCentre();
@@ -152,12 +152,12 @@ public class AuthoredNeighbourhoodTest {
      */
     @Pins("ADDR-23")
     @RedWitness(verdict = "a pin clears nothing", member = "UniverseRegistry#authoredBySuperIndex",
-            at = "if (pinnedSystems.containsKey(anchor.cellKey()))", replacedBy = "if (false)",
-            fails = "a pinned system is not authored and must not clear its sibling", on = "2026-10-17")
+            at = "if (pinnedSystems.containsKey(anchor.cellKey()))", replacedBy = "if (Boolean.FALSE)",
+            fails = "a pinned system is not authored and must not clear its sibling", on = "2026-10-19")
     @RedWitness(verdict = "the generator names its seat's neighbourhood",
             member = "ClusteredGalaxyGenerator#neighbourhoodOf",
-            at = "if (!seated.isPresent() || !seated.get().sameCell(here))", replacedBy = "if (true)",
-            fails = "the generator must say what its own seat", on = "2026-10-17")
+            at = "if (!seated.isPresent() || !seated.get().sameCell(here))", replacedBy = "if (Boolean.TRUE)",
+            fails = "the generator must say what its own seat", on = "2026-10-19")
     @Test
     public void aPinnedSystemClearsNothingAroundIt() {
         long reach = config.minSpacing / 2L;

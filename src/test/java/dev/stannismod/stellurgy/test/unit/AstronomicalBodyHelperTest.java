@@ -585,9 +585,9 @@ public class AstronomicalBodyHelperTest {
      * removed, that leg stayed green).</p>
      */
     @RedWitness(verdict = "a zero period is not NaN", member = "AstronomicalBodyHelper#getMoonOrbitalThetaAt",
-            at = "if (!(periodTicks > 0d) || Double.isInfinite(periodTicks))", replacedBy = "if (false)",
+            at = "if (!(periodTicks > 0d) || Double.isInfinite(periodTicks))", replacedBy = "if (Boolean.FALSE)",
             fails = "a moon at zero distance has a zero period, and must not answer NaN expected:<0.0> but was:<NaN>",
-            on = "2026-10-17")
+            on = "2026-10-19")
     @RedWitness(verdict = "a massless parent holds its moon still", member = "AstronomicalBodyHelper#getMoonOrbitalPeriod",
             at = "/ planetaryMass, 0.5d)", replacedBy = "/ Math.max(planetaryMass, 0.05f), 0.5d)",
             fails = "expected:<0.0> but was:<3.4454888921967097E-6>", on = "2026-10-17")

@@ -365,14 +365,12 @@ public class TurretOnAShipTest extends AbstractSharedServerTest {
      * is not fired on; the same hull under "no ship is a friend" is. One battery, one quarry, the rule
      * switched between the two verdicts.
      */
-    @LegacyWitness(prose = "with {@code HullAllegianceRule#isFriend} at {@code if (ours.isEmpty() || shipId == null) {}"
-            + " in {@code CODE_ON_WEAPONS} inverted to refuse every named ship, this fails at \"the battery never"
-            + " decided about the hull its code vouches for — no `turret_fire_decided` carrying … friendly = true\""
-            + " (2026-10-05).")
-    @LegacyWitness(prose = "with {@code HullAllegianceRule#isFriend} at {@code return false;} in {@code NONE}"
-            + " answering {@code return true;}, this fails at"
-            + " \"under \\\"no ship is a friend\\\" the battery never decided about the same hull again — no"
-            + " `turret_fire_decided` carrying … friendly = false\" (2026-10-05).")
+    @RedWitness(verdict = "spared under the code rule", member = "HullAllegianceRule#CODE_ON_WEAPONS",
+            at = "if (ours.isEmpty() || shipId == null) {", replacedBy = "if (ours.isEmpty() || shipId != null) {",
+            fails = "the battery never decided about the hull its code vouches for", on = "2026-10-19")
+    @RedWitness(verdict = "engaged under none", member = "HullAllegianceRule#NONE",
+            at = "return false;", replacedBy = "return true;",
+            fails = "under \"no ship is a friend\" the battery never decided about the same hull again", on = "2026-10-19")
     @Test
     public void aHullWhoseWeaponsCarryOurCodeIsSparedOnlyUnderThatRule() throws Exception {
         Engagement engagement = arrangeEngagement(1, "CODE_ON_WEAPONS");

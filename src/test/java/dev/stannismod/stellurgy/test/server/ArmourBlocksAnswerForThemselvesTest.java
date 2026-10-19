@@ -51,11 +51,11 @@ public class ArmourBlocksAnswerForThemselvesTest extends AbstractSharedServerTes
      * table and the eighth of a voxel it fills, and it breaks like the glass it is.</p>
      */
     @RedWitness(verdict = "returns a beam", member = "BlockMirrorPlating#onContact",
-            at = "if (!isRadiant(contact.getKind()))", replacedBy = "if (true)",
-            fails = "a beam fired at a mirror was never sent back", on = "2026-10-17")
+            at = "if (!isRadiant(contact.getKind()))", replacedBy = "if (Boolean.TRUE)",
+            fails = "a beam fired at a mirror was never sent back", on = "2026-10-19")
     @RedWitness(verdict = "a solid round is not bounced", member = "BlockMirrorPlating#onContact",
-            at = "if (!isRadiant(contact.getKind()))", replacedBy = "if (false)",
-            fails = "a solid round bounced off glass and foil", on = "2026-10-17")
+            at = "if (!isRadiant(contact.getKind()))", replacedBy = "if (Boolean.FALSE)",
+            fails = "a solid round bounced off glass and foil", on = "2026-10-19")
     @RedWitness(verdict = "smashed by a solid round", member = "BlockMirrorPlating#onContact",
             at = "return ContactResult.noOpinion();",
             replacedBy = "return ContactResult.passedThrough(contact.getEnergy());",

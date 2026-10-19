@@ -101,6 +101,24 @@ commands need `stellurgy.tests`. Headless CI skips server+client tiers.
   own-boot base that declares `@RunWith(ClassScopeRunner.class)` and its own `@ClassScope` shares one
   pair across its scenarios and is judged as a group (maintainer ruling 2026-10-16) [V]
   [T `BootDeclarationTest#aClassThatSharesItsOwnPairIsAGroupAndOneThatDoesNotOwesAReason`].
+- **MECH-TST-10 — a red-witness record names exactly one place in the tree, or it does not locate.**
+  `member` names every declaration of that name whose innermost NAMED enclosing type is the one
+  addressed — methods and constructors (all overloads), fields (through the `,`/`;` that ends them),
+  enum constants (arguments and body); a nested named type's member is never its outer type's, and a
+  method of an anonymous class or a constant's body is reached through the member containing it. A
+  type is a simple name (a top-level type first, else the single nested one), or a path
+  `Outer.Inner`, optionally package-led, where the simple name is declared more than once; two
+  declarations answering one address do not locate. `#name(A, B)` keeps the overloads with those
+  parameter types; `path#key` is a resource line's value (`.lang`/`.cfg`/`.properties`) or a whole
+  file. The fragment `at` must occur exactly once across all of it, and neither a declaration nor an
+  occurrence counts when it starts in a comment. The bindings check, the build's replay and the
+  hand tools all read a record through this one rule (`WitnessLocator#locate`), so a record means one
+  thing to each. A replacement whose condition is the constant `true`/`false` is refused: javac drops
+  the code it rules out, and a test mixin aimed there leaves the server unable to boot (`TestBindingsCheck#recordProblem`) [V]
+  [T `RedWitnessRecordFormTest#aFieldAConstantAndAConstructorAfterItsJavadocAreMembers`,
+  `#anOverloadIsTheOneItsFragmentOrItsSignatureNames`, `#aNestedTypesMemberIsItsOwnAndAnAnonymousClassesIsItsNamedTypes`,
+  `#aCallSiteACommentAndALocalAreNeverDeclarations`, `#aSimpleNameDeclaredTwiceNeedsItsPath`,
+  `#aLangKeyIsItsOwnLinesValue`, `#aConstantConditionIsRefusedAndTheSameDecisionThroughBooleanTrueIsNot`].
 
 ## Subsystem → test coverage map
 

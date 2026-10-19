@@ -293,8 +293,8 @@ public class ShipTransitManagerTest {
             replacedBy = "} catch (IllegalArgumentException full) {",
             fails = "no free slot and no evict-eligible cell", on = "2026-10-06")
     @RedWitness(verdict = "told once", member = "ShipTransitManager#tickTransits",
-            at = "if (!t.arrivalDelayed) {", replacedBy = "if (true) {",
-            fails = "the crew is told once, not once per tick", on = "2026-10-06")
+            at = "if (!t.arrivalDelayed) {", replacedBy = "if (Boolean.TRUE) {",
+            fails = "the crew is told once, not once per tick", on = "2026-10-19")
     @Test
     public void anArrivalIntoAFullPoolWaitsInItsLaneAndLandsOnceASlotFrees() {
         SpaceManager space = new SpaceManager(new FakeBinder(10), () -> 0L, never());

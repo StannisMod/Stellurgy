@@ -56,8 +56,8 @@ public class SurveyTerritoryTest {
             at = "for (long i = 0; i < k; i++)", replacedBy = "for (long i = 0; i < 1; i++)",
             fails = "missed seats that point resolution finds in it", on = "2026-10-17")
     @RedWitness(verdict = "more than one seat", member = "ClusteredGalaxyGenerator#anchorsInTerritory",
-            at = "if (k <= 1 || seats > Math.max(1, limit))", replacedBy = "if (true)",
-            fails = "no look returned more than one seat", on = "2026-10-17")
+            at = "if (k <= 1 || seats > Math.max(1, limit))", replacedBy = "if (Boolean.TRUE)",
+            fails = "no look returned more than one seat", on = "2026-10-19")
     @RedWitness(verdict = "its own territory", member = "ClusteredGalaxyGenerator#anchorsInTerritory",
             at = "Lattice.of(supX, supY, supZ, i, j, m, k, s, local.ownField,",
             replacedBy = "Lattice.of(supX + 1, supY, supZ, i, j, m, k, s, local.ownField,",

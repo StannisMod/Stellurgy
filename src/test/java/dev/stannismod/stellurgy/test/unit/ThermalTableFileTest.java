@@ -39,8 +39,8 @@ public class ThermalTableFileTest {
     @RedWitness(verdict = "resolves", member = "ThermalMaterials#read", at = "parsed.put(shipped.getKey(), shipped.getValue());",
             replacedBy = "", fails = "a material the file predates must still resolve", on = "2026-10-17")
     @RedWitness(verdict = "the file wins", member = "ThermalMaterials#read",
-            at = "if (!parsed.containsKey(shipped.getKey()))", replacedBy = "if (true)",
-            fails = "a row the file holds keeps the file's density", on = "2026-10-17")
+            at = "if (!parsed.containsKey(shipped.getKey()))", replacedBy = "if (Boolean.TRUE)",
+            fails = "a row the file holds keeps the file's density", on = "2026-10-19")
     @RedWitness(verdict = "written", member = "ThermalMaterials#read", at = "save(file, parsed);", replacedBy = "",
             fails = "the added material must be written into the file", on = "2026-10-17")
     @Test

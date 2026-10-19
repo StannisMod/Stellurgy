@@ -39,10 +39,10 @@ public class BootDeclarationTest {
 
     @Test
     @Pins("MECH-TST-09")
-    @RedWitness(verdict = "a class-scoped group declares nothing", member = "TestBindingsCheck#checkBootDeclaration",
+    @RedWitness(verdict = "a class-scoped group declares nothing", member = "TestBindingsCheck.Corpus#checkBootDeclaration",
             at = "ownBoot &= !classScopedGroup;", replacedBy = "",
             fails = "a class sharing its own pair across its scenarios was owed a reason", on = "2026-10-16")
-    @RedWitness(verdict = "an own-boot class owes its reason", member = "TestBindingsCheck#checkBootDeclaration",
+    @RedWitness(verdict = "an own-boot class owes its reason", member = "TestBindingsCheck.Corpus#checkBootDeclaration",
             at = "withoutReason.add(k.getName());", replacedBy = "",
             fails = "a class taking a boot of its own and naming no reason was let through", on = "2026-10-16")
     public void aClassThatSharesItsOwnPairIsAGroupAndOneThatDoesNotOwesAReason() {

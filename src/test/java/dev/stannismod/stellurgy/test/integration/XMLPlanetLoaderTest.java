@@ -156,9 +156,9 @@ public class XMLPlanetLoaderTest {
     }
 
     @RedWitness(verdict = "refused", member = "XMLPlanetLoader#nonProcedural", at = "if (!knobs.isEmpty())",
-            replacedBy = "if (false)",
+            replacedBy = "if (Boolean.FALSE)",
             fails = "a density beside procedural=\"false\" tunes a population the pack asked not to have",
-            on = "2026-10-17")
+            on = "2026-10-19")
     @RedWitness(verdict = "the knob named", member = "XMLPlanetLoader#nonProcedural",
             at = "setting; remove \" + knobs", replacedBy = "setting\"",
             fails = "the refusal must name the knob the pack must remove", on = "2026-10-17")
@@ -176,8 +176,8 @@ public class XMLPlanetLoaderTest {
     }
 
     @RedWitness(verdict = "refused", member = "XMLPlanetLoader#readGalaxyGen",
-            at = "if (!\"true\".equalsIgnoreCase(value))", replacedBy = "if (false)",
-            fails = "procedural=\"no\" is neither answer", on = "2026-10-17")
+            at = "if (!\"true\".equalsIgnoreCase(value))", replacedBy = "if (Boolean.FALSE)",
+            fails = "procedural=\"no\" is neither answer", on = "2026-10-19")
     @RedWitness(verdict = "the attribute named", member = "XMLPlanetLoader#readGalaxyGen",
             at = "throw new RuntimeException(\"<galaxyGen procedural=\\\"\" + procedural + \"\\\">: procedural is \"",
             replacedBy = "throw new RuntimeException(\"value \" + value + \" is neither \"",

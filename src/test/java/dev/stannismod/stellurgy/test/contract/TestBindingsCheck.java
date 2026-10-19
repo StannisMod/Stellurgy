@@ -73,8 +73,13 @@ public final class TestBindingsCheck {
     /** A constant: a compiled {@link Pattern} is immutable (every matcher holds its own state). */
     private static final Pattern DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
     /** A constant: a compiled {@link Pattern} is immutable. */
-    private static final Pattern MEMBER = Pattern.compile(
-            "[A-Za-z_$][\\w$]*#[A-Za-z_$][\\w$]*|[\\w./-]+\\.(?:lang|json|cfg|xml|txt)#[\\w.:-]+");
+    private static final Pattern MEMBER = Pattern.compile("[A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*)*#[A-Za-z_$][\\w$]*"
+            + "(?:\\([\\w$.,\\[\\]\\s]*\\))?|[\\w./-]+\\.(?:lang|json|cfg|xml|txt|properties)#[\\w.:-]+");
+    /**
+     * A replacement whose condition is a compile-time constant. A constant: a compiled {@link Pattern} is
+     * immutable.
+     */
+    private static final Pattern CONSTANT_CONDITION = Pattern.compile("\\b(?:if|while)\\s*\\(\\s*!?\\s*(?:true|false)\\s*\\)");
     /** A constant: a compiled {@link Pattern} is immutable. */
     private static final Pattern ADDED_DEF = Pattern.compile("^\\+[ \\t]*-[ \\t]*\\*\\*(" + PinMap.ANCHOR + ")\\b");
     private static final String E2E_NAME = "E2ETest";
@@ -453,6 +458,7 @@ public final class TestBindingsCheck {
             case "BridgeCommand":       // the client bridge's command table and the kind of each
             case "E2EConfinement":      // the build's confinement of e2e and mechanics test code
             case "PinMap":              // what pins a clause
+            case "WitnessLocator":      // where a red-witness record points
             case "TestBindingsCheck":   // this check
                 return true;
             default:
@@ -484,10 +490,15 @@ public final class TestBindingsCheck {
         for (String[] record : records) {
             String member = record[1];
             String owner = member.substring(0, member.indexOf('#'));
+            // A path's type is its last segment, and a judge is listed by its top-level class, the path's first
+            // type; a signature does not change whose member it is.
+            String type = owner.substring(owner.lastIndexOf('.') + 1);
+            String topLevel = owner.replaceAll("^(?:[a-z_$][\\w$]*\\.)*", "").replaceAll("\\..*", "");
+            String name = member.substring(member.indexOf('#') + 1).replaceAll("\\(.*", "");
             boolean isProduction = owner.contains("/")
                     ? Files.isRegularFile(root.resolve("src/main/resources").resolve(owner))
-                    : production.contains(owner);
-            if (!isProduction && !isJudge(member)) {
+                    : production.contains(type);
+            if (!isProduction && !isJudge(topLevel + "#" + name)) {
                 failures.add(record[0] + ": @RedWitness names " + member
                         + ", which is no production code (src/main/java outside command/test,"
                         + " valkyrienskies/src/main/java, src/main/resources) and none of the test system's own"
@@ -614,6 +625,11 @@ public final class TestBindingsCheck {
         }
         if (RedWitness.NOT_GIVEN.equals(replacedBy)) {
             missing.add("replacedBy (\"\" to drop the fragment)");
+        } else if (CONSTANT_CONDITION.matcher(replacedBy).find()) {
+            // javac drops the branch a constant rules out, and the code after a constant `if (true) return`: a
+            // test mixin aimed there then has no target, and the server refuses to boot instead of the verdict
+            // failing. Boolean.TRUE / Boolean.FALSE decide the same and leave the bytecode in place.
+            missing.add("a replacedBy whose condition is not a constant (Boolean.TRUE / Boolean.FALSE, not true / false)");
         }
         if (fails.trim().isEmpty()) {
             missing.add("fails");

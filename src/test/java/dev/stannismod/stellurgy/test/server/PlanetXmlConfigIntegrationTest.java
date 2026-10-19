@@ -88,11 +88,9 @@ public class PlanetXmlConfigIntegrationTest extends AbstractSharedServerTest {
                     + " config.galaxySpacing, config.galaxyDensity, config.starTypes, config.galaxyTypes,"
                     + " config.reservedGalaxies), new BodyDerivationV0(types), laws())",
             fails = "built from the shipped configuration", on = "2026-10-17")
-    @LegacyWitness(prose = "with"
-            + " {@code DimensionPropertyCoupling#galaxyGenConfig} at {@code GalaxyGenConfig.defaults()} replaced"
-            + " by {@code GalaxyGenConfig.nonProcedural()}, it fails"
-            + " with \"a planetDefs.xml with no <galaxyGen> must run the shipped procedural galaxy:"
-            + " {\"generator\":\"EmptyGalaxyGenerator\",\"config\":null}\", 2026-10-05.")
+    @RedWitness(verdict = "the shipped procedural galaxy", member = "XMLPlanetLoader.DimensionPropertyCoupling#galaxyGenConfig",
+            at = "GalaxyGenConfig.defaults()", replacedBy = "GalaxyGenConfig.nonProcedural()",
+            fails = "a planetDefs.xml with no <galaxyGen> must run the shipped procedural galaxy", on = "2026-10-19")
     @Test
     public void fixtureXmlRoundTripsThroughServerStart() throws Exception {
 

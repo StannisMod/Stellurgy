@@ -191,8 +191,8 @@ public class RunningSilentTest extends AbstractSharedServerTest {
     @Pins("INV-HEAT-30")
     @RedWitness(verdict = "one body", member = "ThermalBody#loopsOf",
             at = "if (shipId == null && (hull == null || hull.isEmpty()))",
-            replacedBy = "if (true)",
-            fails = "two loops in one sealed room are ONE body", on = "2026-10-17")
+            replacedBy = "if (Boolean.TRUE)",
+            fails = "two loops in one sealed room are ONE body", on = "2026-10-19")
     @RedWitness(verdict = "hotter skin", member = "ThermalBody#skinKelvin",
             at = "return environmentKelvin + skinFraction() * above;",
             replacedBy = "return environmentKelvin;",

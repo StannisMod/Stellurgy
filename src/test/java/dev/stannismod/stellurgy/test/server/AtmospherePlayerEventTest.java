@@ -55,6 +55,18 @@ public class AtmospherePlayerEventTest extends AbstractSharedServerTest {
     private static final String PLAYER_ATMOS = "atmosphere";
     private static final String PLAYER_BREATHABLE = "breathable";
 
+    /** The red witnesses' replacement for the entity gate's fallback: an unbreathable dimension answers nothing. */
+    private static final String DECLARED_ONLY_IF_BREATHABLE = "Atmosphere declared = DimensionManager.getInstance()"
+            + ".getDimensionProperties(dimId).getAtmosphere(); return declared.isBreathable() ? declared : null;";
+
+    /**
+     * The red witnesses' replacement that resolves an unbreathable dimension as breathable air. Only there: an
+     * answer changed everywhere leaves the player's atmosphere unchanged on arrival, which the arrival wait reads.
+     */
+    private static final String DECLARED_OR_BREATHABLE = "Atmosphere declared = DimensionManager.getInstance()"
+            + ".getDimensionProperties(dimId).getAtmosphere(); return declared.isBreathable() ? declared"
+            + " : Atmosphere.PRESSURIZEDAIR;";
+
     @Override
     protected void seedGameDirectory(GameDirSeed seed) {
         new Galaxy().seed(seed);
@@ -178,10 +190,14 @@ public class AtmospherePlayerEventTest extends AbstractSharedServerTest {
     /**
      * An airless planet resolves as unbreathable for a player standing on it.
      */
-    @LegacyWitness(prose = "one inversion per verdict, 2026-09-30. SOMETHING — {@code AtmosphereHandler#getAtmosphereType} at {@code return DimensionManager.getInstance().getDimensionProperties(dimId).getAtmosphere();} answering nothing for an unbreathable dimension: \"the gate must answer"
-            + " SOMETHING for a player on a Stellurgy planet: … \\\"hasAtmosphere\\\":false\". UNBREATHABLE — the"
-            + " same line answering {@code AIR} for every dimension: \"a planet declared with zero atmosphere"
-            + " must resolve as unbreathable … \\\"breathable\\\":true\".")
+    @RedWitness(verdict = "something", member = "AtmosphereHandler#getAtmosphereType(Entity)",
+            at = "return DimensionManager.getInstance().getDimensionProperties(dimId).getAtmosphere();",
+            replacedBy = DECLARED_ONLY_IF_BREATHABLE,
+            fails = "the gate must answer SOMETHING for a player on a Stellurgy planet", on = "2026-10-19")
+    @RedWitness(verdict = "unbreathable", member = "AtmosphereHandler#getAtmosphereType(Entity)",
+            at = "return DimensionManager.getInstance().getDimensionProperties(dimId).getAtmosphere();",
+            replacedBy = DECLARED_OR_BREATHABLE,
+            fails = "a planet declared with zero atmosphere must resolve as unbreathable", on = "2026-10-19")
     @Test
     public void aPlayerOnAnAirlessPlanetResolvesUnbreathableAir() throws Exception {
         startFromTheOverworld();
@@ -201,10 +217,14 @@ public class AtmospherePlayerEventTest extends AbstractSharedServerTest {
      * airless planet's atmosphere does not survive the move, because it is implied by the two
      * breathability verdicts either side of it.</p>
      */
-    @LegacyWitness(prose = "one inversion per verdict, 2026-09-30, all at {@code AtmosphereHandler#getAtmosphereType} at {@code return DimensionManager.getInstance().getDimensionProperties(dimId).getAtmosphere();}."
-            + " SOMETHING BEFORE — answering nothing for an unbreathable dimension: \"the airless planet must"
-            + " resolve to SOMETHING before the move\". UNBREATHABLE BEFORE — answering {@code AIR} everywhere:"
-            + " \"the airless planet must resolve as unbreathable before the move: … \\\"breathable\\\":true\".")
+    @RedWitness(verdict = "something before", member = "AtmosphereHandler#getAtmosphereType(Entity)",
+            at = "return DimensionManager.getInstance().getDimensionProperties(dimId).getAtmosphere();",
+            replacedBy = DECLARED_ONLY_IF_BREATHABLE,
+            fails = "the airless planet must resolve to SOMETHING before the move", on = "2026-10-19")
+    @RedWitness(verdict = "unbreathable before", member = "AtmosphereHandler#getAtmosphereType(Entity)",
+            at = "return DimensionManager.getInstance().getDimensionProperties(dimId).getAtmosphere();",
+            replacedBy = DECLARED_OR_BREATHABLE,
+            fails = "the airless planet must resolve as unbreathable before the move", on = "2026-10-19")
     @RedWitness(verdict = "breathable after", member = "DimensionProperties#getAtmosphere",
             at = "boolean oxygen = hasOxygen();", replacedBy = "boolean oxygen = false;",
             fails = "the breathable planet must resolve as breathable after the move", on = "2026-10-17")

@@ -39,8 +39,8 @@ public class PoisonedAirTest extends AbstractSharedServerTest {
     /** EXPERIMENT: how long the golem breathes each air — the dose is this time. Ten seconds. */
     private static final int EXPOSURE_TICKS = 200;
 
-    @RedWitness(verdict = "hurt", member = "Poisoning#tick", at = "if (toxic && damage > 0.0F)", replacedBy = "if (false)",
-            fails = "the same golem, the same time, in poisoned air is hurt", on = "2026-10-17")
+    @RedWitness(verdict = "hurt", member = "Poisoning#tick", at = "if (toxic && damage > 0.0F)", replacedBy = "if (Boolean.FALSE)",
+            fails = "the same golem, the same time, in poisoned air is hurt", on = "2026-10-19")
     @RedWitness(verdict = "said to be poisonous outdoors", member = "AtmosphereAssertions#holdsAt",
             at = "return around != null && around.isToxic();", replacedBy = "return air != null && air.isToxic();",
             fails = "air with carbon monoxide past its limit is said to be poisonous, outdoors too", on = "2026-10-17")

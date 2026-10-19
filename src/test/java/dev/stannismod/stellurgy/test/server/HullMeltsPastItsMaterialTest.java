@@ -187,8 +187,8 @@ public class HullMeltsPastItsMaterialTest extends AbstractSharedServerTest {
      * nothing about the rule.</p>
      */
     @RedWitness(member = "HullMelting#meltIfPast", at = "if (block.getBlockHardness(state, world, pos) < 0.0F)",
-            replacedBy = "if (false)", fails = "a block the world refuses to let be broken is never taken by heat",
-            on = "2026-10-17")
+            replacedBy = "if (Boolean.FALSE)", fails = "a block the world refuses to let be broken is never taken by heat",
+            on = "2026-10-19")
     @Test
     public void aBlockTheWorldWillNotLetBeBrokenIsNeverMelted() throws Exception {
         int xBedrock = stand("a coolant loop with a block of bedrock against it");

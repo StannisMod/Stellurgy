@@ -98,7 +98,7 @@ public class ShipMotionLawsTest {
             replacedBy = "java.util.Arrays.fill(upper, 0.5D);", fails = "forward is twice the one braking engine",
             on = "2026-10-17")
     @RedWitness(verdict = "braking", member = "ShipCapability#solveOne", at = "if (!direction.isPositive())",
-            replacedBy = "if (false)", fails = "braking is the one forward engine", on = "2026-10-17")
+            replacedBy = "if (Boolean.FALSE)", fails = "braking is the one forward engine", on = "2026-10-19")
     @Test
     public void aSignIsNotASymmetry() {
         List<Actuator> hull = new ArrayList<>();
@@ -281,7 +281,7 @@ public class ShipMotionLawsTest {
             at = "if (lambda < 1.0D) { saturated = true;", replacedBy = "if (lambda < 1.0D) {",
             fails = "the command was more than the hull had, so it reports saturation", on = "2026-10-17")
     @RedWitness(verdict = "the proportions, scaled", member = "CleanAxisScheme#allocate", at = "if (lambda < 1.0D)",
-            replacedBy = "if (false)", fails = "the proportions asked for", on = "2026-10-17")
+            replacedBy = "if (Boolean.FALSE)", fails = "the proportions asked for", on = "2026-10-19")
     @RedWitness(verdict = "the proportions, not clipped", member = "CleanAxisScheme#allocate", at = "u[i] *= lambda;",
             replacedBy = "u[i] = Math.min(u[i], 1.0D);", fails = "the proportions asked for", on = "2026-10-17")
     @Test
@@ -601,8 +601,8 @@ public class ShipMotionLawsTest {
     @RedWitness(verdict = "never past empty", member = "CleanAxisScheme#desaturate", at = "Math.min(1.0D, -held / rate))",
             replacedBy = "Math.min(1.0D, Math.signum(-held)))", fails = "the wheel never unloads past empty", on = "2026-10-17")
     @RedWitness(verdict = "keeps what it holds", member = "CleanAxisScheme#desaturate", at = "if (holding == null) {",
-            replacedBy = "if (holding == null) { holding = new double[n]; } if (false) {",
-            fails = "a wheel nothing can hold the hull against keeps what it holds", on = "2026-10-17")
+            replacedBy = "if (holding == null) { holding = new double[n]; } if (Boolean.FALSE) {",
+            fails = "a wheel nothing can hold the hull against keeps what it holds", on = "2026-10-19")
     @Test
     public void anIdleWheelIsGivenBackByTheThrustersWithoutTurningTheHull() {
         double torque = 2.0D * T; // inside the couple's 4T, so the thrusters can cancel all of it
@@ -866,8 +866,8 @@ public class ShipMotionLawsTest {
      * Pins INV-SFM-12 (a command the hull can hold is delivered exactly from any wheel state).
      */
     @Pins("INV-SFM-12")
-    @RedWitness(member = "CleanAxisScheme#allocate", at = "if (!(recipe.authority > 0.0D))", replacedBy = "if (true)",
-            fails = "a command the hull can hold was flagged saturated", on = "2026-10-17")
+    @RedWitness(member = "CleanAxisScheme#allocate", at = "if (!(recipe.authority > 0.0D))", replacedBy = "if (Boolean.TRUE)",
+            fails = "a command the hull can hold was flagged saturated", on = "2026-10-19")
     @Test
     public void whatTheHullCanHoldIsDeliveredExactlyFromAnyWheelState() {
         ShipMotionCases.Hull hull = ShipMotionCases.symmetricHull();

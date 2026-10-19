@@ -150,10 +150,15 @@ public class VentilationNetworkTest extends AbstractSharedServerTest {
      * than either of them alone could absorb: under a real deficit the high-priority room must be
      * served and the normal one must not, rather than both getting half.
      */
-    @LegacyWitness(prose = "one inversion per verdict, 2026-09-30. SERVED — {@code ComponentTopology#solve} at {@code requested, sink.sink.getPriority()} negating each sink's priority: \"the prioritised room must be"
-            + " served (before=149526317 after=149526317)\". NOT A SHARE — a pass before the priority tiers"
-            + " ({@code ComponentTopology#solve} at {@code int maxFlow = 0;}) that opens every sink to a small fixed share: \"and under a"
-            + " deficit the normal-priority room must get nothing, not a share: … \\\"airCO2\\\":133579125\".")
+    @RedWitness(verdict = "served", member = "SubsystemNetworkManager.ComponentTopology#solve",
+            at = "requested, sink.sink.getPriority()", replacedBy = "requested, -sink.sink.getPriority()",
+            fails = "the prioritised room must be served", on = "2026-10-19")
+    @RedWitness(verdict = "not a share", member = "SubsystemNetworkManager.ComponentTopology#solve",
+            at = "int maxFlow = 0;",
+            replacedBy = "int maxFlow = 0; for (int i = 0; i < sinkRefs.size(); i++) {"
+                    + " sinkRefs.get(i).setCapacity(Math.min(requestedBySink[i], 500)); }"
+                    + " maxFlow += solver.maxFlow(superSource, superSink);",
+            fails = "and under a deficit the normal-priority room must get nothing, not a share", on = "2026-10-19")
     @Test
     public void underADeficitTheHigherPriorityZoneIsServedFirst() throws Exception {
         int roomA = stand("two stale rooms on one plant, one of them prioritised");
@@ -215,8 +220,8 @@ public class VentilationNetworkTest extends AbstractSharedServerTest {
             replacedBy = "return true;", fails = "a port with no plant on its network must hold no zone",
             on = "2026-10-05")
     @RedWitness(verdict = "paid", member = "LifeSupportNetwork#payPortUpkeep", at = "if (supply.payUpkeep(fe))",
-            replacedBy = "if (false)", fails = "with a powered plant on the duct the port must be paid and hold its room",
-            on = "2026-10-05")
+            replacedBy = "if (Boolean.FALSE)", fails = "with a powered plant on the duct the port must be paid and hold its room",
+            on = "2026-10-19")
     @Test
     public void aPortIsPoweredThroughItsDuctsByAPlant() throws Exception {
         int cx = stand("a room with a port, first with no plant behind it, then with one");

@@ -91,8 +91,8 @@ public class ThermalMaterialsTest {
                 withoutMargin - withMargin);
     }
 
-    @RedWitness(member = "ThermalMaterial#joulesPerCubicMetre", at = "if (usable <= 0L)", replacedBy = "if (false)",
-            fails = "a slug in a room hotter than the slug melts is not a heat sink", on = "2026-10-17")
+    @RedWitness(member = "ThermalMaterial#joulesPerCubicMetre", at = "if (usable <= 0L)", replacedBy = "if (Boolean.FALSE)",
+            fails = "a slug in a room hotter than the slug melts is not a heat sink", on = "2026-10-19")
     @Test
     public void aMaterialAlreadyPastItsCeilingCarriesNothing() {
         ThermalMaterial lead = material("lead");
@@ -242,9 +242,10 @@ public class ThermalMaterialsTest {
         assertEquals("and nine nuggets to an ingot", ingot / 9, nugget);
     }
 
-    @LegacyWitness(prose = "with {@code ThermalMaterials#volumeMillilitres} at {@code return 0L;} answering an ingot's volume for a shape it"
-            + " does not know: \"an unrecognised shape must not be silently given a size expected:&lt;0&gt; but"
-            + " was:&lt;111111&gt;\", 2026-09-30.")
+    @RedWitness(member = "ThermalMaterials#volumeMillilitres(String)",
+            at = "return prefix.getValue(); } } return 0L;",
+            replacedBy = "return prefix.getValue(); } } return PREFIX_VOLUMES.get(\"ingot\");",
+            fails = "an unrecognised shape must not be silently given a size", on = "2026-10-19")
     @Test
     public void aShapeNobodyDescribedIsNoVolumeRatherThanADefaultOne() {
         assertEquals("an unrecognised shape must not be silently given a size", 0L,

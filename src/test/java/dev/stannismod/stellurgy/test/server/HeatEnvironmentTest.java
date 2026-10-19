@@ -252,8 +252,8 @@ public class HeatEnvironmentTest extends AbstractSharedServerTest {
      */
     @Pins({"INV-HEAT-16", "HEAT-10"})
     @RedWitness(verdict = "most", member = "HeatEnvironment#incidentFluxPerCell",
-            at = "if (ShieldCoverage.isCovered(shieldGenerators, world, pos))", replacedBy = "if (false)",
-            fails = "a raised shield must take most of the incident flux off the ship", on = "2026-10-17")
+            at = "if (ShieldCoverage.isCovered(shieldGenerators, world, pos))", replacedBy = "if (Boolean.FALSE)",
+            fails = "a raised shield must take most of the incident flux off the ship", on = "2026-10-19")
     @RedWitness(verdict = "not all", member = "HeatEnvironment#shieldAttenuation",
             at = "return Math.max(0.0D, Math.min(MAX_SHIELD_ATTENUATION, asked));", replacedBy = "return Math.max(0.0D, asked);",
             fails = "and it must NOT take all of it, however much the configuration asks for", on = "2026-10-17")

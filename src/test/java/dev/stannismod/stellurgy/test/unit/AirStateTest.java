@@ -171,7 +171,7 @@ public class AirStateTest {
     }
 
     @RedWitness(member = "AirState#deriveAtmosphere", at = "if (getTotalPressure() <= VACUUM_CEILING)",
-            replacedBy = "if (false)", fails = "expected same:", on = "2026-10-17")
+            replacedBy = "if (Boolean.FALSE)", fails = "expected same:", on = "2026-10-19")
     @Test
     public void aZoneWithNoGasInItIsVacuumWhateverItsComposition() {
         assertSame(Atmosphere.VACUUM, AirState.vacuum().deriveAtmosphere());
@@ -290,7 +290,7 @@ public class AirStateTest {
     @RedWitness(verdict = "nothing left", member = "AirState#draw", at = "set(gas, partialPressure(gas) - taken);",
             replacedBy = "set(gas, partialPressure(gas) - taken / 2);", fails = "nothing is left of it", on = "2026-10-17")
     @RedWitness(verdict = "not in the composition", member = "AirState#set", at = "if (clamped == 0L)",
-            replacedBy = "if (false)", fails = "and it is not in the composition either", on = "2026-10-17")
+            replacedBy = "if (Boolean.FALSE)", fails = "and it is not in the composition either", on = "2026-10-19")
     @Test
     public void whatIsGoneIsAbsentEverywhereRatherThanKeptAsAZero() {
         AirState air = new AirState(ppm(790_000), ppm(210_000), ppm(1));

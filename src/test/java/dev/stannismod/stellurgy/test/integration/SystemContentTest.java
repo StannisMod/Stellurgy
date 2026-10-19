@@ -307,10 +307,10 @@ public class SystemContentTest {
      */
     @Pins("ADDR-1")
     @RedWitness(member = "SystemBody#addressAt", at = "BlockDelta offset = inCellOffsetAt(tick);",
-            replacedBy = "AbsolutePos live = absoluteAt(tick); if (true) return GalacticCoord.ofSectorLocal("
+            replacedBy = "AbsolutePos live = absoluteAt(tick); if (Boolean.TRUE) return GalacticCoord.ofSectorLocal("
                     + "live.sectorX(), live.sectorY(), live.sectorZ(), live.localX(), live.localY(), live.localZ());"
                     + " BlockDelta offset = inCellOffsetAt(tick);",
-            fails = "half an orbit later the body is still addressed by the same cell", on = "2026-10-17")
+            fails = "half an orbit later the body is still addressed by the same cell", on = "2026-10-19")
     @Test
     public void aBodysCellIsTheSameCellHalfAnOrbitLater() {
         StellarBody star = new StellarBody();

@@ -228,8 +228,8 @@ public class LifeSupportZoneTest extends AbstractSharedServerTest {
      */
     @RedWitness(verdict = "pulls CO2", member = "TileGasSeparator#split",
             at = "if (!moveToTank(air, cell, StellurgyFluids.fluidCarbonDioxide, rate))",
-            replacedBy = "if (true)",
-            fails = "the separator must pull CO2 out of the room", on = "2026-10-17")
+            replacedBy = "if (Boolean.TRUE)",
+            fails = "the separator must pull CO2 out of the room", on = "2026-10-19")
     @RedWitness(verdict = "spares oxygen", member = "TileGasSeparator#moveToTank",
             at = "? air.drawCarbonDioxide(take)",
             replacedBy = "? air.drawCarbonDioxide(take) + air.drawOxygen(take)",
@@ -545,8 +545,8 @@ public class LifeSupportZoneTest extends AbstractSharedServerTest {
             replacedBy = "this.drain((int) Math.ceil(volume * FLOW_PER_BLOCK), true); if (missing <= 0L)",
             fails = "a vent must spend nothing on a room that lacks nothing", on = "2026-10-05")
     @RedWitness(verdict = "pays when lacking", member = "TileOxygenVent#supplyOxygen", at = "if (missing <= 0L)",
-            replacedBy = "if (true)",
-            fails = "and the same vent must pay out of its tank once the room lacks oxygen", on = "2026-10-05")
+            replacedBy = "if (Boolean.TRUE)",
+            fails = "and the same vent must pay out of its tank once the room lacks oxygen", on = "2026-10-19")
     @Test
     public void aVentSpendsNothingOnARoomThatLacksNothing() throws Exception {
         int cx = stand("a sealed room already at sea level, with a full vent");
@@ -596,8 +596,8 @@ public class LifeSupportZoneTest extends AbstractSharedServerTest {
             replacedBy = "return new AirState(790_000 * AirState.PER_PPM, 0L, 0L);",
             fails = "and no air at all", on = "2026-10-05")
     @RedWitness(verdict = "supplied", member = "TileOxygenVent#supplyOxygen", at = "if (missing <= 0L)",
-            replacedBy = "if (true)",
-            fails = "oxygen must reach the room once its vent's tank pays for it", on = "2026-10-05")
+            replacedBy = "if (Boolean.TRUE)",
+            fails = "oxygen must reach the room once its vent's tank pays for it", on = "2026-10-19")
     @Test
     public void aRoomSealedOnAnAirlessWorldStartsAsVacuum() throws Exception {
         Reply luna = read("stellurgytest planet named Luna");
@@ -856,8 +856,8 @@ public class LifeSupportZoneTest extends AbstractSharedServerTest {
             at = "if (config.scrubberRequiresCartrige) { wanted = Math.min(wanted, remainingCharges() * perCharge - absorbedUnpaid); }",
             replacedBy = "", fails = "a scrubber with no cartridge must take no CO2 out of its room", on = "2026-10-05")
     @RedWitness(verdict = "takes CO2", member = "TileOxygenVent#scrub", at = "if (scrubber.absorb(air, volume))",
-            replacedBy = "if (false)", fails = "a charged scrubber must take CO2 out of its sealed room",
-            on = "2026-10-05")
+            replacedBy = "if (Boolean.FALSE)", fails = "a charged scrubber must take CO2 out of its sealed room",
+            on = "2026-10-19")
     @RedWitness(verdict = "pays", member = "TileCO2Scrubber#absorb",
             at = "while (absorbedUnpaid >= perCharge && useCharge())",
             replacedBy = "while (absorbedUnpaid < 0L && useCharge())",
@@ -931,8 +931,8 @@ public class LifeSupportZoneTest extends AbstractSharedServerTest {
     @Pins("MECH-ATM-25")
     @RedWitness(member = "SealedZone#checkSeal",
             at = "if (!ok && (handler.isFilling(owner) || handler.lastFillClosed(owner) == null))",
-            replacedBy = "if (false)", fails = "a reloaded sealed room must keep its nitrogen and CO2",
-            on = "2026-10-05")
+            replacedBy = "if (Boolean.FALSE)", fails = "a reloaded sealed room must keep its nitrogen and CO2",
+            on = "2026-10-19")
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "runT2Seconds(site, 6);",
             why = "six seconds of the reloaded vent running, longer than one whole seal-check interval, so a"
                     + " room that came back unsealed has had time to be found sealed again; the verdict compares"
@@ -1057,9 +1057,9 @@ public class LifeSupportZoneTest extends AbstractSharedServerTest {
             at = "if (entity == null || !config.breathingRequiresO2)", replacedBy = "if (entity == null)",
             fails = "with breathing not needing oxygen nobody may turn it into CO2", on = "2026-10-06")
     @RedWitness(verdict = "on", member = "AtmosphereHandler#respire",
-            at = "if (entity == null || !config.breathingRequiresO2)", replacedBy = "if (true)",
+            at = "if (entity == null || !config.breathingRequiresO2)", replacedBy = "if (Boolean.TRUE)",
             fails = "and the same golem breathes the room's oxygen into CO2 once it needs oxygen",
-            on = "2026-10-06")
+            on = "2026-10-19")
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.server(), BREATHING_OFF_TICKS);",
             why = "the dose is five seconds of the golem living in the room with breathing off; the verdict"
                     + " compares the room's oxygen and CO2 before and after it.")

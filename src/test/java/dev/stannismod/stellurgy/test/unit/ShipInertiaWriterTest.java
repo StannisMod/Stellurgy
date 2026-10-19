@@ -36,7 +36,7 @@ public class ShipInertiaWriterTest {
     }
 
     @RedWitness(verdict = "accepted", member = "ShipInertiaWriter#applyTo", at = "if (!isInvertible(tensor))",
-            replacedBy = "if (true)", fails = "a well-formed frame must be accepted", on = "2026-10-17")
+            replacedBy = "if (Boolean.TRUE)", fails = "a well-formed frame must be accepted", on = "2026-10-19")
     @RedWitness(verdict = "mass", member = "ShipInertiaWriter#applyTo", at = "record.setGameTickMass(frame.getTotalMass());",
             replacedBy = "", fails = "total mass must be the frame's", on = "2026-10-17")
     @RedWitness(verdict = "centre", member = "ShipInertiaWriter#applyTo",

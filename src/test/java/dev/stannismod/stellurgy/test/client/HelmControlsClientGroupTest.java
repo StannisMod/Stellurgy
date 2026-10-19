@@ -228,8 +228,8 @@ public class HelmControlsClientGroupTest extends AbstractSharedVsClientTest {
                     + " gs.keyBindPickBlock.setKeyConflictContext(StellurgyKeyConflictContext.NOT_PILOTING);",
             replacedBy = "", fails = "from the helm the cursor acted on the world", on = "2026-10-18")
     @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "outlines nothing", member = "KeyBindings#onHelmBlockHighlight",
-            at = "if (StellurgyKeyConflictContext.PILOTING.isActive()) {", replacedBy = "if (false) {",
-            fails = "from the helm a block was outlined as the one about to be hit", on = "2026-10-18")
+            at = "if (StellurgyKeyConflictContext.PILOTING.isActive()) {", replacedBy = "if (Boolean.FALSE) {",
+            fails = "from the helm a block was outlined as the one about to be hit", on = "2026-10-19")
     @Test
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "bot().waitWorldTicks(1);",
             why = "one client tick after the block reached his client's world (linked above): the tick in which"

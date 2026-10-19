@@ -384,8 +384,8 @@ public class HyperdriveTest extends AbstractSharedServerTest {
     @Pins("INV-HYP-04")
     @RedWitness(verdict = "not the neighbour's", member = "ShipDrive#componentsOfType",
             at = "if (!withinXZ(yard, component.getPos()))",
-            replacedBy = "if (false)",
-            fails = "the neighbour, asked first while the new machines were nobody's, must not have taken them", on = "2026-10-17")
+            replacedBy = "if (Boolean.FALSE)",
+            fails = "the neighbour, asked first while the new machines were nobody's, must not have taken them", on = "2026-10-19")
     @RedWitness(verdict = "the builder's", member = "ShipDrive#componentsOfType",
             at = "component.linkToFlightComputer(flightComputerPos);",
             replacedBy = "",
@@ -460,8 +460,9 @@ public class HyperdriveTest extends AbstractSharedServerTest {
             at = "new Objection(Severity.ADVISORY, MSG_WINDOW_UNDERSIZED)",
             replacedBy = "new Objection(Severity.HARD, MSG_WINDOW_UNDERSIZED)",
             fails = "which is a warning, never a veto", on = "2026-10-17")
-    @LegacyWitness(prose = "{@code Verdict#needsConfirmation} at {@code return allowed() && !objections.isEmpty();}"
-            + " (answering false) fails \"and he is told before he makes it\" with confirm false, 2026-10-05")
+    @RedWitness(verdict = "told before", member = "JumpGate.Verdict#needsConfirmation",
+            at = "return allowed() && !objections.isEmpty();", replacedBy = "return false;",
+            fails = "and he is told before he makes it", on = "2026-10-19")
     @RedWitness(verdict = "its own message", member = "JumpGate#clauses",
             at = "new Objection(Severity.ADVISORY, MSG_WINDOW_UNDERSIZED)",
             replacedBy = "new Objection(Severity.ADVISORY, MSG_ENERGY_SHORTFALL)",
@@ -525,8 +526,8 @@ public class HyperdriveTest extends AbstractSharedServerTest {
      */
     @RedWitness(verdict = "unarmed", member = "JumpTrigger#press",
             at = "if (!computer.isArmed())",
-            replacedBy = "if (false)",
-            fails = "with the console unarmed the press winds nothing up", on = "2026-10-17")
+            replacedBy = "if (Boolean.FALSE)",
+            fails = "with the console unarmed the press winds nothing up", on = "2026-10-19")
     @RedWitness(verdict = "armed", member = "JumpTrigger#press",
             at = "spool.begin(now);",
             replacedBy = "",

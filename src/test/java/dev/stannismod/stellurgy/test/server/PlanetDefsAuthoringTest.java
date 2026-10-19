@@ -468,8 +468,8 @@ public class PlanetDefsAuthoringTest implements ScopedTest<PlanetDefsAuthoringTe
             fails = "a parent must list exactly the moons that are its own", on = "2026-10-17")
     @RedWitness(verdict = "the holder kept", member = "DimensionManager#detachFromParseParent",
             at = "if (holder != null && holder.getParentPlanet() == parentId)",
-            replacedBy = "if (false)",
-            fails = "a parent must list exactly the moons that are its own", on = "2026-10-17")
+            replacedBy = "if (Boolean.FALSE)",
+            fails = "a parent must list exactly the moons that are its own", on = "2026-10-19")
     @Test
     public void aRefusedMoonIsNoLongerItsParentsChild() throws Exception {
         DimList dims = dims();
@@ -574,8 +574,8 @@ public class PlanetDefsAuthoringTest implements ScopedTest<PlanetDefsAuthoringTe
      */
     @RedWitness(member = "XMLPlanetLoader#readPlanetFromNode",
             at = "if (ores.isEmpty())",
-            replacedBy = "if (false)",
-            fails = "a body naming an unresolvable ore must stay a world", on = "2026-10-17")
+            replacedBy = "if (Boolean.FALSE)",
+            fails = "a body naming an unresolvable ore must stay a world", on = "2026-10-19")
     @Test
     public void aLaserDrillOreThatResolvesToNothingIsSkippedAndThePlanetKept() throws Exception {
         Reply unresolved = probe("stellurgytest oredict get " + RESERVED_EMPTY_ORE);
@@ -798,8 +798,8 @@ public class PlanetDefsAuthoringTest implements ScopedTest<PlanetDefsAuthoringTe
     @Pins("ADDR-24")
     @RedWitness(verdict = "derived", member = "UniverseRegistry#withDerivedRetinue",
             at = "if (asked <= 0 || generator == null)",
-            replacedBy = "if (true)",
-            fails = "an authored system holds its declared bodies and the count its pack asked for", on = "2026-10-17")
+            replacedBy = "if (Boolean.TRUE)",
+            fails = "an authored system holds its declared bodies and the count its pack asked for", on = "2026-10-19")
     @RedWitness(verdict = "nothing else", member = "UniverseRegistry#withDerivedRetinue",
             at = "int asked = star.getMaxRetinueBodies();",
             replacedBy = "int asked = Math.max(1, star.getMaxRetinueBodies());",

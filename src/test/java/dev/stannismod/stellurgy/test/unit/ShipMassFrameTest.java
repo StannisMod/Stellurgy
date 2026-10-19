@@ -245,7 +245,7 @@ public class ShipMassFrameTest {
     @RedWitness(verdict = "weighs nothing", member = "ShipMassFrame#empty", at = "new ShipMassFrame(0.0D, 0.0D, 0.0D,",
             replacedBy = "new ShipMassFrame(1.0D, 0.0D, 0.0D,", fails = "an empty frame weighs nothing", on = "2026-10-17")
     @RedWitness(verdict = "the origin", member = "ShipMassFrameBuilder#build", at = "if (total <= 0.0D)",
-            replacedBy = "if (false)", fails = "an empty frame's centre is the origin, not a 0/0", on = "2026-10-17")
+            replacedBy = "if (Boolean.FALSE)", fails = "an empty frame's centre is the origin, not a 0/0", on = "2026-10-19")
     @Test
     public void anEmptyFrameIsWellFormedRatherThanUndefined() {
         ShipMassFrame frame = new ShipMassFrameBuilder().build();

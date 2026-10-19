@@ -71,8 +71,8 @@ public class ArmourAnswersByKindAndAngleTest extends AbstractSharedServerTest {
      * boiling material away costs more per joule than pushing through it, not by how much.
      */
     @RedWitness(member = "WeightEngine#getResistance", at = "if (kind == null || !isThermalChannel(kind))",
-            replacedBy = "if (true)", fails = "a beam dug as deep as a slug carrying the same energy",
-            on = "2026-10-17")
+            replacedBy = "if (Boolean.TRUE)", fails = "a beam dug as deep as a slug carrying the same energy",
+            on = "2026-10-19")
     @Test
     public void aBeamBuysFarLessDepthThanASlugOfTheSameEnergy() throws Exception {
         prepare(SLUG_Z);
@@ -144,8 +144,8 @@ public class ArmourAnswersByKindAndAngleTest extends AbstractSharedServerTest {
      * it arrived with.</p>
      */
     @RedWitness(member = "StructureDamageEngine#tooFaintToDrill", at = "if (!WeightEngine.isThermalChannel(kind))",
-            replacedBy = "if (true)", fails = "a beam below the intensity threshold removed material anyway",
-            on = "2026-10-17")
+            replacedBy = "if (Boolean.TRUE)", fails = "a beam below the intensity threshold removed material anyway",
+            on = "2026-10-19")
     @Test
     public void aBeamBelowTheIntensityThresholdRemovesNothingWhileAStrongerOneDigs() throws Exception {
         prepare(FAINT_Z);
@@ -191,8 +191,8 @@ public class ArmourAnswersByKindAndAngleTest extends AbstractSharedServerTest {
      * table — so the only thing separating these two walls is that one of them is mostly air.</p>
      */
     @RedWitness(member = "StructureDamageEngine#occupancyOf", at = "if (world == null || pos == null)",
-            replacedBy = "if (true)", fails = "a wall of panes cost the same to bore as a wall of solid glass",
-            on = "2026-10-17")
+            replacedBy = "if (Boolean.TRUE)", fails = "a wall of panes cost the same to bore as a wall of solid glass",
+            on = "2026-10-19")
     @Test
     public void aRoundGoesFurtherThroughWhatIsMostlyAir() throws Exception {
         prepare(SOLID_Z);
@@ -226,7 +226,7 @@ public class ArmourAnswersByKindAndAngleTest extends AbstractSharedServerTest {
      */
     @RedWitness(verdict = "digs into wood", member = "ContactResolver#ricochet",
             at = "if (!dev.stannismod.stellurgy.Stellurgy.weights().isMetal(world, contact.getPos()))",
-            replacedBy = "if (false)", fails = "the same round at the same angle skipped off WOOD", on = "2026-10-17")
+            replacedBy = "if (Boolean.FALSE)", fails = "the same round at the same angle skipped off WOOD", on = "2026-10-19")
     @RedWitness(verdict = "skips off steel", member = "ContactResolver#ricochet",
             at = "return worldVelocity == null ? null : ContactResult.deflected(worldVelocity, body.getEnergy());",
             replacedBy = "return null;", fails = "a round grazing a steel plate never skipped", on = "2026-10-17")

@@ -176,19 +176,19 @@ public class E2EModeRefusesAtTheCallTest extends AbstractMechanicsTest {
             + " `stellurgytest chunk forceload …` RAN …]\" — each row at its own entry. ProbeVerbKind is a probe-side"
             + " table (command/test), no member a replayable record may name.")
     @RedWitness(verdict = "refused at the call", member = "E2EModeGate#staticCallRefusal",
-            at = "if (E2EInstrument.named(className, methodName) != null)", replacedBy = "if (true)",
-            fails = "these were not: [`stellurgytest invoke-static", on = "2026-10-18")
+            at = "if (E2EInstrument.named(className, methodName) != null)", replacedBy = "if (Boolean.TRUE)",
+            fails = "these were not: [`stellurgytest invoke-static", on = "2026-10-19")
     @RedWitness(verdict = "refused at the call", member = "E2EModeGate#refusalOf",
             at = "if (args.length > ITEM_TAG_FROM) { return refusal(name, name, \"COMMAND\", \"a give",
-            replacedBy = "if (false) { return refusal(name, name, \"COMMAND\", \"a give",
-            fails = "these were not: [`give @a minecraft:stone 1 0 {display:", on = "2026-10-18")
+            replacedBy = "if (Boolean.FALSE) { return refusal(name, name, \"COMMAND\", \"a give",
+            fails = "these were not: [`give @a minecraft:stone 1 0 {display:", on = "2026-10-19")
     @RedWitness(verdict = "refused at the call", member = "E2EModeGate#refusalOf",
             at = "return args.length > ITEM_TAG_FROM ? refusal(name, name, \"COMMAND\", \"a clear",
             replacedBy = "return false ? refusal(name, name, \"COMMAND\", \"a clear",
             fails = "these were not: [`clear @a minecraft:stone 0 1 {display:{}}`", on = "2026-10-18")
     @RedWitness(verdict = "refused at the call", member = "E2EModeGate#refusalOf",
-            at = "if (args[i].indexOf('{') >= 0)", replacedBy = "if (false)",
-            fails = "these were not: [`fill 300 90 300 300 90 300 minecraft:chest", on = "2026-10-18")
+            at = "if (args[i].indexOf('{') >= 0)", replacedBy = "if (Boolean.FALSE)",
+            fails = "these were not: [`fill 300 90 300 300 90 300 minecraft:chest", on = "2026-10-19")
     @RedWitness(verdict = "refused at the call", member = "E2EModeGate#unobtainableBlock",
             at = "return UNOBTAINABLE.contains(id) ? refusal(", replacedBy = "return false ? refusal(",
             fails = "these were not: [`fill 300 90 300 300 90 300 bedrock`", on = "2026-10-18")
@@ -196,49 +196,49 @@ public class E2EModeRefusesAtTheCallTest extends AbstractMechanicsTest {
             at = "Item item = Item.getByNameOrId(text);", replacedBy = "Item item = null;",
             fails = "these were not: [`give @a minecraft:bedrock 1` RAN", on = "2026-10-18")
     @RedWitness(verdict = "refused at the call", member = "ForgeTestClientBootstrap#refusedInE2E",
-            at = "if (ClientInstruments.kindOf(className, methodName) == null)", replacedBy = "if (false)",
-            fails = "these were not: [invoke_static_int RAN", on = "2026-10-18")
+            at = "if (ClientInstruments.kindOf(className, methodName) == null)", replacedBy = "if (Boolean.FALSE)",
+            fails = "these were not: [invoke_static_int RAN", on = "2026-10-19")
     @RedWitness(verdict = "refused at the call", member = "ForgeTestClientBootstrap#handleCommand",
             at = "if (Float.isNaN(askedYaw) || Float.isInfinite(askedYaw)"
                     + " || Float.isNaN(askedPitch) || Float.isInfinite(askedPitch))",
-            replacedBy = "if (false)", fails = "these were not: [set_look RAN", on = "2026-10-18")
+            replacedBy = "if (Boolean.FALSE)", fails = "these were not: [set_look RAN", on = "2026-10-19")
     @RedWitness(verdict = "answered", member = "ForgeTestClientBootstrap#refusedInE2E",
-            at = "if (ClientInstruments.kindOf(className, methodName) == null)", replacedBy = "if (true)",
+            at = "if (ClientInstruments.kindOf(className, methodName) == null)", replacedBy = "if (Boolean.TRUE)",
             fails = "every read, build and input an e2e is made of must be answered; these were not: [the client"
-                    + " refused an admitted command", on = "2026-10-18")
+                    + " refused an admitted command", on = "2026-10-19")
     @RedWitness(verdict = "answered", member = "E2EModeGate#refusalOf",
             at = "if (!kind.admittedInE2E()) {", replacedBy = "if (!kind.admittedInE2E() || kind == ProbeVerbKind.READ) {",
             fails = "every read, build and input an e2e is made of must be answered; these were not: [`stellurgytest"
                     + " space bodies`", on = "2026-10-18")
     @RedWitness(verdict = "refused at the console, not thrown", member = "E2EModeGate#refuse",
-            at = "if (HARNESS_BRIDGE_SENDER.equals(sender.getClass().getName())) {", replacedBy = "if (true) {",
-            fails = "Server bridge exchange failed for:", on = "2026-10-18")
+            at = "if (HARNESS_BRIDGE_SENDER.equals(sender.getClass().getName())) {", replacedBy = "if (Boolean.TRUE) {",
+            fails = "Server bridge exchange failed for:", on = "2026-10-19")
     @RedWitness(verdict = "refused at the call", member = "E2EModeGate#placeRefusal",
-            at = "if (dx > BUILD_REACH || dy > BUILD_REACH || dz > BUILD_REACH)", replacedBy = "if (false)",
-            fails = "these were not: [`stellurgytest place 0 ", on = "2026-10-12")
+            at = "if (dx > BUILD_REACH || dy > BUILD_REACH || dz > BUILD_REACH)", replacedBy = "if (Boolean.FALSE)",
+            fails = "these were not: [`stellurgytest place 0 ", on = "2026-10-19")
     @RedWitness(verdict = "refused at the call", member = "E2EModeGate#placeRefusal",
-            at = "if (dim != playerDim)", replacedBy = "if (false)",
-            fails = "these were not: [`stellurgytest place -1 ", on = "2026-10-12")
+            at = "if (dim != playerDim)", replacedBy = "if (Boolean.FALSE)",
+            fails = "these were not: [`stellurgytest place -1 ", on = "2026-10-19")
     @RedWitness(verdict = "refused at the call", member = "E2EModeGate#vanillaFillPlace",
-            at = "if (box == null) {", replacedBy = "if (box == null) { return null; } if (false) {",
-            fails = "these were not: [`fill ~1 ~1 ~1 ~1 ~1 ~1 minecraft:stone`", on = "2026-10-12")
+            at = "if (box == null) {", replacedBy = "if (box == null) { return null; } if (Boolean.FALSE) {",
+            fails = "these were not: [`fill ~1 ~1 ~1 ~1 ~1 ~1 minecraft:stone`", on = "2026-10-19")
     @RedWitness(verdict = "refused at the call", member = "E2EModeGate#buildRefusal",
-            at = "if (!CREATIVE_PLUG_FIXTURE.equals(variant))", replacedBy = "if (false)",
-            fails = "these were not: [`stellurgytest fixture rocket 0 ", on = "2026-10-12")
+            at = "if (!CREATIVE_PLUG_FIXTURE.equals(variant))", replacedBy = "if (Boolean.FALSE)",
+            fails = "these were not: [`stellurgytest fixture rocket 0 ", on = "2026-10-19")
     @RedWitness(verdict = "refused at the call", member = "E2EModeGate#afterTheWalk",
             at = "return walkBegan ?", replacedBy = "return false ?",
             fails = "`give @a minecraft:stone 1` RAN", on = "2026-10-12")
     @RedWitness(verdict = "refused at the call", member = "ForgeTestClientBootstrap#handleCommand",
             at = "if (Float.isNaN(askedDeltaYaw) || Float.isInfinite(askedDeltaYaw)"
                     + " || Float.isNaN(askedDeltaPitch) || Float.isInfinite(askedDeltaPitch))",
-            replacedBy = "if (false)",
-            fails = "these were not: [turn_look RAN, turn_look RAN", on = "2026-10-12")
+            replacedBy = "if (Boolean.FALSE)",
+            fails = "these were not: [turn_look RAN, turn_look RAN", on = "2026-10-19")
     @RedWitness(verdict = "refused at the call", member = "ForgeTestClientBootstrap#offTheSlider",
-            at = "if (value < min || value > max || option.snapToStepClamp(value) != value)", replacedBy = "if (false)",
-            fails = "these were not: [set_render_distance RAN", on = "2026-10-12")
+            at = "if (value < min || value > max || option.snapToStepClamp(value) != value)", replacedBy = "if (Boolean.FALSE)",
+            fails = "these were not: [set_render_distance RAN", on = "2026-10-19")
     @RedWitness(verdict = "refused at the call", member = "ForgeTestClientBootstrap#inputNoHandProduces",
-            at = "if (count > HUMAN_PRESSES_PER_TICK)", replacedBy = "if (false)",
-            fails = "these were not: [input RAN", on = "2026-10-12")
+            at = "if (count > HUMAN_PRESSES_PER_TICK)", replacedBy = "if (Boolean.FALSE)",
+            fails = "these were not: [input RAN", on = "2026-10-19")
     @RedWitness(verdict = "refused at the console", member = "E2EModeGate#refuse",
             at = "CONSOLE_JUDGED + \"refused \"", replacedBy = "CONSOLE_JUDGED + \"admitted \"",
             fails = "a command the e2e gate refuses at the CONSOLE must reach the test as a refusal too", on = "2026-10-13")

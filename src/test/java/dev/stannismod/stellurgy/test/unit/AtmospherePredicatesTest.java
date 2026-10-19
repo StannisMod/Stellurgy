@@ -48,11 +48,11 @@ public class AtmospherePredicatesTest {
      * Nothing burns in a vacuum, whatever the config says, because there is no oxidiser there.
      */
     @RedWitness(verdict = "no burning", member = "AirState#allowsCombustion",
-            at = "if (getTotalPressure() <= VACUUM_CEILING) { return false; }", replacedBy = "if (true) { return true; }",
-            fails = "an empty composition has no oxidiser to burn", on = "2026-10-17")
+            at = "if (getTotalPressure() <= VACUUM_CEILING) { return false; }", replacedBy = "if (Boolean.TRUE) { return true; }",
+            fails = "an empty composition has no oxidiser to burn", on = "2026-10-19")
     @RedWitness(verdict = "no breathing", member = "AirState#isBreathableAir",
-            at = "if (getTotalPressure() <= VACUUM_CEILING) { return false; }", replacedBy = "if (true) { return true; }",
-            fails = "and nothing to breathe", on = "2026-10-17")
+            at = "if (getTotalPressure() <= VACUUM_CEILING) { return false; }", replacedBy = "if (Boolean.TRUE) { return true; }",
+            fails = "and nothing to breathe", on = "2026-10-19")
     @Test
     public void aVacuumBurnsNothing() {
         assertFalse("an empty composition has no oxidiser to burn", AirState.vacuum().allowsCombustion());
@@ -186,17 +186,16 @@ public class AtmospherePredicatesTest {
     @RedWitness(verdict = "findable by name", member = "GasRegistry#byName", at = "index.put(gas.name(), gas);",
             replacedBy = "index.put(gas.name().toUpperCase(java.util.Locale.ROOT), gas);",
             fails = "a gas must be findable by the name its save data uses:", on = "2026-10-17")
-    @LegacyWitness(prose = "one inversion per verdict, 2026-09-30. EVERY GAS HAS A ROLE - a DOUBLE"
+    @RedWitness(verdict = "every hazard has a gas", member = "GasRegistry#WATER", at = "GasRole.SOLVENT",
+            replacedBy = "GasRole.INERT", fails = "a predicate keys on SOLVENT and nothing in the registry can raise it",
+            on = "2026-10-19")
+    @RedWitness(verdict = "every poison has a limit", member = "GasRegistry#AMMONIA", at = "239.8D, 300,",
+            replacedBy = "239.8D, 0,", fails = "a poison with no limit can never poison anyone", on = "2026-10-19")
+    @LegacyWitness(prose = "2026-09-30. EVERY GAS HAS A ROLE - a DOUBLE"
             + " inversion, the {@code GasRegistry#HELIUM} at {@code new Gas(\"helium\", \"helium\", 4.0D, 4.2D, 0, GasRole.INERT)} row declared with no role AND {@code Gas#Gas} at"
             + " {@code if (roles.length == 0)} made never to hold: \"a gas with no role has no reason to be"
-            + " modelled: Gas[helium []]\". FINDABLE BY NAME - {@code GasRegistry#byName} at"
-            + " {@code index.put(gas.name(), gas);} keying by the upper-cased name: \"a gas must be findable by"
-            + " the name its save data uses: Gas[nitrogen [INERT]] … but was:&lt;null&gt;\". EVERY HAZARD HAS A"
-            + " GAS - the {@code GasRegistry#WATER} at {@code new Gas(\"water\", \"water\", 18.0D, 373.1D, 0, GasRole.SOLVENT)} row made inert: \"a predicate keys on SOLVENT and nothing in"
-            + " the registry can raise it\". EVERY POISON HAS A LIMIT - the {@code GasRegistry#AMMONIA} at {@code new Gas(\"ammonia\", \"ammonia\", 17.0D, 239.8D, 300, GasRole.TOXIC, GasRole.FUEL)} row given"
-            + " no limit: \"a poison with no limit can never poison anyone: Gas[ammonia [FUEL, TOXIC]]\". (The last"
-            + " two were taken while each row was still wrapped in {@code register(...)}; the rows' values are"
-            + " unchanged since.)")
+            + " modelled: Gas[helium []]\". Kept as prose: the verdict reddens only with both fragments broken"
+            + " in one run (the constructor refuses a role-less row).")
     @Test
     public void everyGasHasAJobAndEveryHazardHasAGas() {
         for (Gas gas : GasRegistry.all()) {
@@ -224,12 +223,12 @@ public class AtmospherePredicatesTest {
     @RedWitness(verdict = "found by name", member = "GasRegistry#byName", at = "index.put(gas.name(), gas);",
             replacedBy = "index.put(gas.name().toUpperCase(java.util.Locale.ROOT), gas);",
             fails = "declared gas NITROGEN must be found by its saved name", on = "2026-10-17")
-    @LegacyWitness(prose = "one inversion per verdict, 2026-09-30, each in {@code GasRegistry}. LISTED —"
-            + " {@code HELIUM} left out of {@code ALL}: \"declared gas HELIUM is missing from the registry's"
-            + " list\". FOUND BY NAME — {@code GasRegistry#byName} at {@code index.put(gas.name(), gas);} keying"
-            + " by the upper-cased name: \"declared gas NITROGEN must be found by its saved name … but"
-            + " was:&lt;null&gt;\". NOTHING EXTRA — {@code NITROGEN} listed in {@code ALL} twice: \"and the list"
-            + " holds nothing the registry does not declare expected:&lt;11&gt; but was:&lt;12&gt;\".")
+    @RedWitness(verdict = "listed", member = "GasRegistry#ALL", at = "HYDROGEN, HELIUM, METHANE",
+            replacedBy = "HYDROGEN, METHANE", fails = "declared gas HELIUM is missing from the registry's list",
+            on = "2026-10-19")
+    @RedWitness(verdict = "nothing extra", member = "GasRegistry#ALL", at = "NITROGEN, OXYGEN,",
+            replacedBy = "NITROGEN, NITROGEN, OXYGEN,",
+            fails = "and the list holds nothing the registry does not declare", on = "2026-10-19")
     @Test
     public void everyDeclaredGasIsOneASaveCanName() throws Exception {
         int declared = 0;
@@ -277,19 +276,9 @@ public class AtmospherePredicatesTest {
             replacedBy = "Gas into = GasRegistry.byName(name) == null ? GasRegistry.NITROGEN : GasRegistry.byName(name);"
                     + " state.set(into, state.partialPressure(into) + gases.getLong(name));",
             fails = "a substance this game no longer knows is DROPPED, never guessed at", on = "2026-10-17")
-    @LegacyWitness(prose = "one inversion per verdict, 2026-09-30. OXYGEN - {@code AirState#writeToNBT} at {@code gases.setLong(entry.getKey().name(), entry.getValue());} writing"
-            + " oxygen at half: \"oxygen comes back expected:&lt;210000000&gt; but was:&lt;105000000&gt;\"."
-            + " NITROGEN - {@code AirState#writeToNBT} at {@code gases.setLong(entry.getKey().name(), entry.getValue());} writing nitrogen at half: \"so does the nitrogen"
-            + " expected:&lt;790000000&gt; but was:&lt;395000000&gt;\". METHANE - {@code AirState#readFromNBT} at {@code state.set(GasRegistry.byName(name), gases.getLong(name));} skipping"
-            + " methane on read: \"and so does a gas the old three keys could not have named"
-            + " expected:&lt;1234&gt; but was:&lt;0&gt;\". TEMPERATURE - {@code AirState#writeToNBT} at {@code nbt.setInteger(\"airK\", temperatureMilliK);} writing half the"
-            + " temperature: \"and the temperature with them expected:&lt;293000&gt; but was:&lt;146500&gt;\"."
-            + " DROPPED - {@code AirState#readFromNBT} at {@code state.set(GasRegistry.byName(name), gases.getLong(name));} reading an unknown gas as nitrogen: \"a substance this game no"
-            + " longer knows is DROPPED, never guessed at expected:&lt;1000001234&gt; but"
-            + " was:&lt;1000006234&gt;\". NOT REACHABLE BY NAME -"
-            + " {@code GasRegistry#byName} at {@code return name == null ? null : BY_NAME.get(name);} answering helium for a name it does not know: \"a substance this game does"
-            + " not know is not reachable by name expected null, but was:&lt;Gas[helium [INERT]]&gt;\". The known-gas line is a premise"
-            + " and is not witnessed.")
+    @RedWitness(verdict = "not reachable by name", member = "GasRegistry#byName(String)", at = "BY_NAME.get(name)",
+            replacedBy = "(BY_NAME.containsKey(name) ? BY_NAME.get(name) : HELIUM)",
+            fails = "a substance this game does not know is not reachable by name", on = "2026-10-19")
     @Test
     public void aCompositionSurvivesASaveAndAnUnknownGasIsDropped() {
         AirState written = roomWithOxygen(ppm(210_000));

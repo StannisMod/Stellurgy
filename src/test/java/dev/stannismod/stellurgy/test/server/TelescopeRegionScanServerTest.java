@@ -703,8 +703,9 @@ public class TelescopeRegionScanServerTest extends AbstractSharedServerTest {
             at = "return StellurgyConfiguration.getCurrentConfig().telescopeLimitingMagnitude;",
             replacedBy = "return StellurgyConfiguration.DEFAULT_TELESCOPE_LIMITING_MAGNITUDE;",
             fails = "an aperture one magnitude deeper must register the star the shipped one missed", on = "2026-10-18")
-    @LegacyWitness(prose = "with {@code TelescopeScan#characterise} at {@code if (wholeSystem && hit.resolvable() && !isObscuredAt(hit.extinctionMagnitudes()))} reading {@code if (false)}, this fails with \"a sun-like"
-            + " star 2.98… ly away must be NAMED by the shipped telescope\", 2026-10-02.")
+    @RedWitness(verdict = "named", member = "TelescopeScan#characterise",
+            at = "if (wholeSystem && hit.resolvable() && !isObscuredAt(hit.extinctionMagnitudes()))",
+            replacedBy = "if (Boolean.FALSE)", fails = "a sun-like star", on = "2026-10-19")
     @Test
     public void theShippedApertureNamesANearSunSeesAFarOneAsALightAndMissesOneBeyondIt()
             throws Exception {
@@ -832,11 +833,14 @@ public class TelescopeRegionScanServerTest extends AbstractSharedServerTest {
             at = "return threshold > 0d && extinctionMagnitudes >= threshold;",
             replacedBy = "return false;",
             fails = "behind dust thicker than the threshold the system must still be written down", on = "2026-10-18")
-    @LegacyWitness(prose = "with {@code TelescopeScan#characterise} at {@code !isObscuredAt(hit.extinctionMagnitudes())} comparing the column ({@code hit.extinctionMagnitudes() / Nebula.MAGNITUDES_PER_DENSITY_LIGHT_YEAR}),"
-            + " this fails with \"behind dust thinner than the threshold the system must be named\"; with"
-            + " {@code TelescopeScan#characterise} at {@code if (!namedSomething)} also requiring the look unobscured,"
-            + " with \"behind dust thicker than the threshold the system must still be written down - its address"
-            + " alone, never nothing\" (nothing was written) — one inversion per run, 2026-10-02.")
+    @RedWitness(verdict = "thin dust, read in magnitudes", member = "TelescopeScan#characterise",
+            at = "!isObscuredAt(hit.extinctionMagnitudes())",
+            replacedBy = "!isObscuredAt(hit.extinctionMagnitudes() / Nebula.MAGNITUDES_PER_DENSITY_LIGHT_YEAR)",
+            fails = "behind dust thinner than the threshold the system must be named", on = "2026-10-19")
+    @RedWitness(verdict = "thick dust, its address", member = "TelescopeScan#characterise",
+            at = "if (!namedSomething)",
+            replacedBy = "if (!namedSomething && !isObscuredAt(hit.extinctionMagnitudes()))",
+            fails = "behind dust thicker than the threshold the system must still be written down", on = "2026-10-19")
     @Test
     public void thickDustLeavesASystemItsAddressAndThinDustHidesNothing() throws Exception {
         FixtureSite site = site();
@@ -948,13 +952,25 @@ public class TelescopeRegionScanServerTest extends AbstractSharedServerTest {
             at = "here.discoverPlanet(dimId);",
             replacedBy = "",
             fails = "and must teach the world it stands on that Earth is there", on = "2026-10-18")
-    @LegacyWitness(prose = "with {@code TelescopeScan#characterise} at {@code if (wholeSystem && hit.resolvable() && !isObscuredAt(hit.extinctionMagnitudes()))} dropping {@code wholeSystem}, this fails with \"recording"
-            + " positions only writes the home system's address alone\"; with every body of the system reported to"
-            + " {@code named} inside {@code if (!namedSomething)}, with \"and teaches the world it stands on nothing\";"
-            + " with the same report made only when {@code wholeSystem}, with \"and a point of light teaches the world"
-            + " it stands on nothing\"; at {@code if (memory.record(entryFor(body, observedTick, nameOf)))} skipping a"
-            + " body with a dimension, with \"a look that made the home system out must name Earth on the crystal\""
-            + " — one inversion per run, 2026-10-02.")
+    @RedWitness(verdict = "positions only", member = "TelescopeScan#characterise",
+            at = "if (wholeSystem && hit.resolvable() && !isObscuredAt(hit.extinctionMagnitudes()))",
+            replacedBy = "if (hit.resolvable() && !isObscuredAt(hit.extinctionMagnitudes()))",
+            fails = "recording positions only writes the home system's address alone", on = "2026-10-19")
+    @RedWitness(verdict = "an address teaches nothing", member = "TelescopeScan#characterise",
+            at = "if (!namedSomething) {",
+            replacedBy = "if (!namedSomething) { if (named != null) { for (SystemBody b : registry.systemBodiesAt(anchor)) {"
+                    + " if (b.dimId() != Constants.INVALID_PLANET) { named.accept(b.dimId()); } } }",
+            fails = "and teaches the world it stands on nothing", on = "2026-10-19")
+    @RedWitness(verdict = "a point of light teaches nothing", member = "TelescopeScan#characterise",
+            at = "if (!namedSomething) {",
+            replacedBy = "if (!namedSomething) { if (named != null && wholeSystem) { for (SystemBody b"
+                    + " : registry.systemBodiesAt(anchor)) { if (b.dimId() != Constants.INVALID_PLANET) {"
+                    + " named.accept(b.dimId()); } } }",
+            fails = "and a point of light teaches the world it stands on nothing", on = "2026-10-19")
+    @RedWitness(verdict = "names Earth", member = "TelescopeScan#characterise",
+            at = "if (memory.record(entryFor(body, observedTick, nameOf)))",
+            replacedBy = "if (body.dimId() == Constants.INVALID_PLANET && memory.record(entryFor(body, observedTick, nameOf)))",
+            fails = "a look that made the home system out must name Earth on the crystal", on = "2026-10-19")
     @Test
     public void onlyWhatALookMadeOutTeachesTheWorldItStandsOn() throws Exception {
         int moon = homeMoon();
@@ -1102,8 +1118,9 @@ public class TelescopeRegionScanServerTest extends AbstractSharedServerTest {
             at = "if (clearOfAuthored(seat))",
             replacedBy = "if (clearOfAuthored(seat) || seat != null)",
             fails = "expected:<seated=[0 home=0]>", on = "2026-10-18")
-    @LegacyWitness(prose = "with {@code TelescopeScan#characterise} at {@code if (!namedSomething)} reading {@code if (false)}, this fails with \"must have written both addresses\" (\"expected:&lt;seated=[true"
-            + " home=tru]e&gt; but was:&lt;seated=[false home=fals]e&gt;\"), 2026-10-03.")
+    @RedWitness(verdict = "both addresses", member = "TelescopeScan#characterise",
+            at = "if (!namedSomething)", replacedBy = "if (Boolean.FALSE)",
+            fails = "must have written both addresses", on = "2026-10-19")
     @Test
     public void aSurveyWritesASystemOnceAndNoNeighbouringSeatUnderItsName() throws Exception {
         FixtureSite site = site();

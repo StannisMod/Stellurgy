@@ -51,10 +51,12 @@ public class BreachAndIsolationTest extends AbstractSharedServerTest {
             at = "if (air == null || air.getTotalPressure() <= 0L)",
             replacedBy = "if (air == null || air.getTotalPressure() <= AirState.ONE_ATM / 2L)",
             fails = "and keep leaving until the room is vacuum", on = "2026-10-17")
-    @LegacyWitness(prose = "one inversion per verdict, 2026-09-30. IN NO ZONE —"
-            + " {@code AtmosphereHandler#getBlobContaining} at {@code if (blob instanceof AtmosphereBlob && blob.contains(pos))} also answering the zone of a vent standing next to the"
-            + " position: \"the position is in no zone any more — that is what the breach did: …"
-            + " \\\"airSource\\\":\\\"zone\\\"\". STILL REACHABLE — {@code AtmosphereHandler#getAirState} at {@code return blob instanceof AtmosphereBlob ? ((AtmosphereBlob) blob).getAirState() : null;} handing back no air"
+    @RedWitness(verdict = "in no zone", member = "AtmosphereHandler#getBlobContaining",
+            at = "if (blob instanceof AtmosphereBlob && blob.contains(pos))",
+            replacedBy = "if (blob instanceof AtmosphereBlob && (blob.contains(pos)"
+                    + " || blob.getRootPosition().getDistance(pos) <= 1.5D))",
+            fails = "the position is in no zone any more — that is what the breach did", on = "2026-10-19")
+    @LegacyWitness(prose = "2026-09-30. STILL REACHABLE — {@code AtmosphereHandler#getAirState} at {@code return blob instanceof AtmosphereBlob ? ((AtmosphereBlob) blob).getAirState() : null;} handing back no air"
             + " for a zone with no cells: \"but the air must still be reachable from the VENT … \\\"ventHasAir\\\":false\".")
     @Test
     public void aBreachedRoomLosesItsAirToSpaceInsteadOfLosingItToBookkeeping() throws Exception {

@@ -56,8 +56,9 @@ public class CombustionFollowsTheOxidiserTest extends AbstractSharedServerTest {
             at = "return config.lifeSupportMaxPartialO2 <= config.lifeSupportMinPartialO2"
                     + " || roleTotal(GasRole.OXIDISER) >= config.lifeSupportMinPartialO2;",
             replacedBy = "return false;", fails = "and is breathable", on = "2026-10-17")
-    @LegacyWitness(prose = "one inversion per verdict, 2026-09-30. LABEL — the {@code Atmosphere#LOWOXYGEN} at {@code new Atmosphere(true, false, true, \"lowO2\")} constant building {@code lowO2}"
-            + " non-combustible: \"the label's own flag is unchanged, and it is WRONG … \\\"labelCombustible\\\":false\".")
+    @RedWitness(verdict = "label", member = "Atmosphere#LOWOXYGEN", at = "new Atmosphere(true, false, true, \"lowO2\")",
+            replacedBy = "new Atmosphere(true, false, false, \"lowO2\")",
+            fails = "the label's own flag is unchanged, and it is WRONG", on = "2026-10-19")
     @Test
     public void aRoomTooThinToBurnRefusesFireWhileItsLabelStillSaysOtherwise() throws Exception {
         buildRoomWithVent();

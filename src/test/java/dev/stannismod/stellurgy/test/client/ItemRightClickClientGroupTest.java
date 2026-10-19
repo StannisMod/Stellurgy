@@ -354,7 +354,7 @@ public class ItemRightClickClientGroupTest extends AbstractSharedClientTest {
      */
     @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ItemOreScanner#onItemRightClick",
             at = "if (satellite instanceof SatelliteOreMapping && satellite.getDimensionId() == worldIn.provider.getDimension())",
-            replacedBy = "if (true)", fails = "an unbound ore scanner must never ask the server for a GUI", on = "2026-10-18")
+            replacedBy = "if (Boolean.TRUE)", fails = "an unbound ore scanner must never ask the server for a GUI", on = "2026-10-19")
     @Test
     public void rightClickWithEmptySatelliteIdOpensNoGuiAndDoesNotCrash() throws Exception {
         scenario().arranging("equip an ore scanner with no satellite bound");

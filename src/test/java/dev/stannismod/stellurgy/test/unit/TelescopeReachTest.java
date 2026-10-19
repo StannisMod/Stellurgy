@@ -42,7 +42,7 @@ public class TelescopeReachTest {
             replacedBy = "break;", fails = "an aperture too good for the budget must be shortened, not refused",
             on = "2026-10-17")
     @RedWitness(verdict = "under its ceiling", member = "Tuning#fit", at = "if (aimed.totalLooks() <= maxCells)",
-            replacedBy = "if (true)", fails = "the survey must fit under its ceiling", on = "2026-10-17")
+            replacedBy = "if (Boolean.TRUE)", fails = "the survey must fit under its ceiling", on = "2026-10-19")
     @RedWitness(verdict = "still a survey", member = "Tuning#fit", at = "int depth = Math.max(1, steps);",
             replacedBy = "int depth = 1;", fails = "and it must still be a survey past the instrument's own territory",
             on = "2026-10-17")

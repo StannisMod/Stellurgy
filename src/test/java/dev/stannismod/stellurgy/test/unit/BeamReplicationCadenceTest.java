@@ -144,9 +144,10 @@ public class BeamReplicationCadenceTest {
     /**
      * The tracker is the client's whole memory of what is burning; it starts and ends empty.
      */
-    @LegacyWitness(prose = "with {@code ClientBeamTracker#ClientBeamTracker} (an empty body) made to put one"
-            + " beam into a new tracker, this fails at \"the client's beam tracker did not start"
-            + " empty expected:&lt;0&gt; but was:&lt;1&gt;\" (2026-09-30).")
+    @RedWitness(verdict = "starts empty", member = "ClientBeamTracker#beams", at = "new ConcurrentHashMap<>()",
+            replacedBy = "new ConcurrentHashMap<>(java.util.Collections.singletonMap(Long.MIN_VALUE,"
+                    + " new ClientBeam(java.util.Arrays.asList(Vec3d.ZERO, Vec3d.ZERO))))",
+            fails = "the client's beam tracker did not start empty", on = "2026-10-19")
     @RedWitness(verdict = "lit is drawn", member = "ClientBeamTracker#lit", at = "beams.put(gun, new ClientBeam(path));",
             replacedBy = "", fails = "a beam the client was told about is not being drawn", on = "2026-10-17")
     @RedWitness(verdict = "out is not drawn", member = "ClientBeamTracker#extinguished", at = "beams.remove(gun);",

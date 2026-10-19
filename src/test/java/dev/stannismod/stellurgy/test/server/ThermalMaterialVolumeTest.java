@@ -105,9 +105,9 @@ public class ThermalMaterialVolumeTest extends AbstractSharedServerTest {
      * slab, so without this the thing in your hand is nothing at all - while the identical block on
      * the ground is half a cubic metre.
      */
-    @LegacyWitness(prose = "with {@code ThermalMaterials#volumeMillilitres} at {@code return fromBlock * stack.getCount();} doubling the volume an item's block"
-            + " answers for: \"an item the ore dictionary cannot name still has the shape of what it places: …"
-            + " expected:&lt;500000&gt; but was:&lt;1000000&gt;\", 2026-09-30.")
+    @RedWitness(member = "ThermalMaterials#volumeMillilitres(ItemStack)", at = "return fromBlock * stack.getCount();",
+            replacedBy = "return 2 * fromBlock * stack.getCount();",
+            fails = "an item the ore dictionary cannot name still has the shape of what it places", on = "2026-10-19")
     @Test
     public void aSlabInTheHandIsTheSameHalfBlockAsASlabOnTheGround() throws Exception {
         Reply held = read("stellurgytest heat item minecraft:stone_slab").requireOk();

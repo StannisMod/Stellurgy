@@ -50,8 +50,8 @@ public class AUnitHearsWhatBrokeItTest extends AbstractSharedServerTest {
      * stage it moved to — not a verdict, because the consequence is the unit's own to compute.
      */
     @RedWitness(verdict = "delivered", member = "ShipDamageService#tellTheUnits",
-            at = "if (walk == null || walk.touched.isEmpty())", replacedBy = "if (true)",
-            fails = "nothing was delivered to a unit that was just damaged", on = "2026-10-17")
+            at = "if (walk == null || walk.touched.isEmpty())", replacedBy = "if (Boolean.TRUE)",
+            fails = "nothing was delivered to a unit that was just damaged", on = "2026-10-19")
     @RedWitness(verdict = "names the cause", member = "ShipDamageService#tellTheUnits",
             at = "unit.onDamage(new DamageOccurrence(request.getCause(), request.getKind(), world,",
             replacedBy = "unit.onDamage(new DamageOccurrence(DamageCause.COLLISION, request.getKind(), world,",
@@ -111,11 +111,11 @@ public class AUnitHearsWhatBrokeItTest extends AbstractSharedServerTest {
      * have one of those.</p>
      */
     @RedWitness(verdict = "told", member = "ShipDamageService#tellTheUnits",
-            at = "if (walk == null || walk.touched.isEmpty())", replacedBy = "if (true)",
-            fails = "a unit destroyed outright was told NOTHING", on = "2026-10-17")
+            at = "if (walk == null || walk.touched.isEmpty())", replacedBy = "if (Boolean.TRUE)",
+            fails = "a unit destroyed outright was told NOTHING", on = "2026-10-19")
     @RedWitness(verdict = "arrangement: destroyed", member = "StructureDamageEngine#spendInto",
-            at = "if (!mayRemove(world, pos, state))", replacedBy = "if (true)",
-            fails = "the unit is still standing, so this run never tested a destruction at all", on = "2026-10-17")
+            at = "if (!mayRemove(world, pos, state))", replacedBy = "if (Boolean.TRUE)",
+            fails = "the unit is still standing, so this run never tested a destruction at all", on = "2026-10-19")
     @RedWitness(verdict = "told it died", member = "DamageOccurrence#isDestroyed",
             at = "return stageAfter >= maxStage;", replacedBy = "return stageAfter < maxStage;",
             fails = "the unit was told, but not that it had DIED", on = "2026-10-17")
@@ -180,8 +180,8 @@ public class AUnitHearsWhatBrokeItTest extends AbstractSharedServerTest {
                     + " for (StructureDamageEngine.Touched t : walk.touched)",
             fails = "a listening unit the blow never touched was handed an occurrence", on = "2026-10-17")
     @RedWitness(verdict = "the bystander struck directly is told", member = "ShipDamageService#tellTheUnits",
-            at = "if (walk == null || walk.touched.isEmpty())", replacedBy = "if (true)",
-            fails = "the bystander, struck directly, was not told either", on = "2026-10-17")
+            at = "if (walk == null || walk.touched.isEmpty())", replacedBy = "if (Boolean.TRUE)",
+            fails = "the bystander, struck directly, was not told either", on = "2026-10-19")
     @LegacyWitness(prose = "2026-09-30:"
             + " <ul>"
             + " <li>(taken on the pre-merge form, when the recorder lived in the probe command and wrote"
