@@ -23,6 +23,15 @@ import static org.junit.Assert.*;
  */
 public class SystemRetinueTest {
 
+    /**
+     * The configuration in force is read on the way (with no proxy it is the process's own defaults), and
+     * reading it loads the mod class, whose static initializer reaches vanilla's registries.
+     */
+    @org.junit.BeforeClass
+    public static void bootstrapVanilla() {
+        dev.stannismod.stellurgy.test.MinecraftBootstrap.ensure();
+    }
+
     private static final long SEED = 0xA57E401DL;
 
     private static GalacticCoord cell(long sx, long sy, long sz) {
@@ -337,9 +346,10 @@ public class SystemRetinueTest {
         assertTrue(checked > MIN_SYSTEMS_FOR_STAR_COUNTS);
     }
 
-    @LegacyWitness(prose = "2026-09-30, with {@code ClusteredGalaxyGenerator#claimSeat} at {@code phiDegrees, false, periodTicks, AstronomicalBodyHelper.BLOCKS_PER_DISTANCE_UNIT)} placing orbits at"
-            + " twice the blocks per distance unit, this fails with \"a companion stands at the separation its"
-            + " own elements state expected:&lt;4.31384E7&gt; but was:&lt;8.627679969687484E7&gt;\".")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ClusteredGalaxyGenerator#claimSeat",
+            at = "phiDegrees, false, periodTicks, AstronomicalBodyHelper.BLOCKS_PER_DISTANCE_UNIT)",
+            replacedBy = "phiDegrees, false, periodTicks, 2 * AstronomicalBodyHelper.BLOCKS_PER_DISTANCE_UNIT)",
+            fails = "a companion stands at the separation its own elements state", on = "2026-10-19")
     @Test
     public void aCompanionIsABodyOfItsSystemStandingAtItsOwnSeparation() {
         // A companion that existed only on the star object would light the worlds here and appear at

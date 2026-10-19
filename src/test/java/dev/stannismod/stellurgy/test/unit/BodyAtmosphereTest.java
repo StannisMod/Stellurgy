@@ -23,18 +23,44 @@ import static org.junit.Assert.*;
  */
 public class BodyAtmosphereTest {
 
+    /**
+     * The configuration in force is read on the way (with no proxy it is the process's own defaults), and
+     * reading it loads the mod class, whose static initializer reaches vanilla's registries.
+     */
+    @org.junit.BeforeClass
+    public static void bootstrapVanilla() {
+        dev.stannismod.stellurgy.test.MinecraftBootstrap.ensure();
+    }
+
     private static final long ONE_ATM = AirState.ONE_ATM;
+
+    /** The red witnesses' fragment for the escape rule. */
+    private static final String ESCAPES = "boolean escapes = retention * gas.molarMass() < ESCAPE_THRESHOLD;";
+
+    /** The red witnesses' fragment for the cold trap. */
+    private static final String FROZEN = "boolean frozen = !gasGiant && kelvin < gas.boilingKelvin();";
+
+    /** The red witnesses' fragment for how well a body holds its air. */
+    private static final String RETENTION = "return (massEarths / radiusEarths) / (kelvin / EARTH_SURFACE_KELVIN);";
+
+    /** Its inversion: radius over mass. */
+    private static final String RETENTION_INVERTED = "return (radiusEarths / massEarths) / (kelvin / EARTH_SURFACE_KELVIN);";
 
     /**
      * A world the derivation gave oxygen breathes Earth's mix, whatever its pressure.
      */
-    @LegacyWitness(prose = "one inversion per verdict, 2026-09-30. SHARED OUT — {@code BodyAtmosphere#derive}"
-            + " at {@code air.add(entry.getKey(), Math.round(totalPressure * (entry.getValue() / share)), kelvin);}"
-            + " halving every amount: \"the whole stated pressure is shared out expected:&lt;2.0E9&gt; but"
-            + " was:&lt;1.0E9&gt;\". OXYGEN — {@code BodyAtmosphere#derive} at {@code if (oxygenated)} made never to"
-            + " hold: \"oxygen share expected 0.21 but was 0.0\". NITROGEN — {@code BodyAtmosphere#derive} at"
-            + " {@code kept.put(entry.getKey(), (double) entry.getValue());} followed by moving a tenth of the"
-            + " nitrogen into helium: \"expected:&lt;0.79&gt; but was:&lt;0.711&gt;\".")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "shared out", member = "BodyAtmosphere#derive",
+            at = "Math.round(totalPressure * (entry.getValue() / share))",
+            replacedBy = "Math.round(totalPressure * (entry.getValue() / share) / 2)",
+            fails = "the whole stated pressure is shared out", on = "2026-10-19")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "oxygen", member = "BodyAtmosphere#derive",
+            at = "if (oxygenated)", replacedBy = "if (Boolean.FALSE)", fails = "oxygen share expected", on = "2026-10-19")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "nitrogen", member = "BodyAtmosphere#derive",
+            at = "kept.put(entry.getKey(), (double) entry.getValue());",
+            replacedBy = "kept.put(entry.getKey(), entry.getKey() == GasRegistry.NITROGEN ? 0.9D * entry.getValue()"
+                    + " : (double) entry.getValue()); if (entry.getKey() == GasRegistry.NITROGEN) {"
+                    + " kept.put(GasRegistry.HELIUM, 0.1D * entry.getValue()); }",
+            fails = "expected:<0.7", on = "2026-10-19")
     @Test
     public void anOxygenatedWorldBreathesEarthsMix() {
         AirState air = BodyAtmosphere.derive(1.0D, 1.0D, 288, false, true, 2L * ONE_ATM);
@@ -50,13 +76,12 @@ public class BodyAtmosphereTest {
      * Venus: heavy, hot, never rearranged by life — the outgassed air itself, carbon dioxide over
      * nitrogen, with its trace of water still airborne because nothing is cold enough to trap it.
      */
-    @LegacyWitness(prose = "one inversion per verdict, 2026-09-30. WHAT IT HOLDS — {@code BodyAtmosphere#derive}"
-            + " at {@code boolean escapes = retention * gas.molarMass() < ESCAPE_THRESHOLD;} with the threshold"
-            + " raised from 4.6 to 8.0: \"Venus holds [nitrogen, carbondioxide], expected [carbondioxide,"
-            + " nitrogen, water]\". DOMINANT — {@code BodyAtmosphere#derive} at"
-            + " {@code for (Map.Entry<Gas, Double> entry : (gasGiant ? NEBULAR : OUTGASSED).entrySet())} reading"
-            + " an outgassed inventory with its carbon dioxide and nitrogen fractions swapped: \"carbon dioxide"
-            + " dominates Venus: AirState{…carbondioxide…=1609967800, …nitrogen…=44389112218…}\".")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "what it holds", member = "BodyAtmosphere#derive",
+            at = ESCAPES, replacedBy = "boolean escapes = retention * gas.molarMass() < 8.0D;",
+            fails = "Venus holds", on = "2026-10-19")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "dominant", member = "BodyAtmosphere#OUTGASSED",
+            at = "0.965D, 0.035D", replacedBy = "0.035D, 0.965D", fails = "carbon dioxide dominates Venus",
+            on = "2026-10-19")
     @Test
     public void venusKeepsItsOutgassedAir() {
         AirState air = BodyAtmosphere.derive(0.815D, 0.949D, 737, false, false, 92L * ONE_ATM);
@@ -69,11 +94,12 @@ public class BodyAtmosphereTest {
      * Titan: too cold for carbon dioxide to stay airborne, heavy enough for the cold to keep its
      * nitrogen — a nitrogen world, as it really is.
      */
-    @LegacyWitness(prose = "with {@code BodyAtmosphere#derive} at"
-            + " {@code boolean frozen = !gasGiant && kelvin < gas.boilingKelvin();} made false, this fails with"
-            + " \"Titan holds [carbondioxide, nitrogen], expected [nitrogen]\"; and with the threshold at"
-            + " {@code boolean escapes = retention * gas.molarMass() < ESCAPE_THRESHOLD;} raised to 8.0, with"
-            + " \"Titan holds [], expected [nitrogen]\" (2026-09-30).")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "its carbon dioxide is ice", member = "BodyAtmosphere#derive",
+            at = FROZEN, replacedBy = "boolean frozen = false;", fails = "Titan holds [",
+            on = "2026-10-19")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "it keeps its nitrogen", member = "BodyAtmosphere#derive",
+            at = ESCAPES, replacedBy = "boolean escapes = retention * gas.molarMass() < 8.0D;",
+            fails = "Titan holds [],", on = "2026-10-19")
     @Test
     public void titanIsANitrogenWorldBecauseItsCarbonDioxideIsIce() {
         AirState air = BodyAtmosphere.derive(0.0225D, 0.404D, 94, false, false, 145L * ONE_ATM / 100L);
@@ -84,12 +110,12 @@ public class BodyAtmosphereTest {
      * Mars: light but cold enough to hold both of its outgassed bulk gases, and cold enough that its
      * water lies on the ground rather than in the air.
      */
-    @LegacyWitness(prose = "one inversion per verdict, 2026-09-30. KEEPS NITROGEN — {@code BodyAtmosphere#derive}"
-            + " at {@code boolean escapes = retention * gas.molarMass() < ESCAPE_THRESHOLD;} with the threshold"
-            + " raised to 8.0: \"Mars holds [carbondioxide], expected [carbondioxide, nitrogen]\". FREEZES ITS"
-            + " WATER — {@code BodyAtmosphere#derive} at"
-            + " {@code boolean frozen = !gasGiant && kelvin < gas.boilingKelvin();} made false: \"Mars holds"
-            + " [carbondioxide, nitrogen, water], expected [carbondioxide, nitrogen]\".")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "keeps nitrogen", member = "BodyAtmosphere#derive",
+            at = ESCAPES, replacedBy = "boolean escapes = retention * gas.molarMass() < 8.0D;",
+            fails = "Mars holds [carbondioxide],", on = "2026-10-19")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "freezes its water", member = "BodyAtmosphere#derive",
+            at = FROZEN, replacedBy = "boolean frozen = false;", fails = "Mars holds [",
+            on = "2026-10-19")
     @Test
     public void marsKeepsCarbonDioxideAndNitrogenAndFreezesItsWater() {
         AirState air = BodyAtmosphere.derive(0.107D, 0.532D, 210, false, false, 6L * ONE_ATM / 1000L);
@@ -102,15 +128,17 @@ public class BodyAtmosphereTest {
      * nothing. Ganymede is the one that separates this from Titan — nearly the same size and cold,
      * and its nitrogen still escapes.
      */
-    @LegacyWitness(prose = "one inversion per verdict, 2026-09-30, each at {@code BodyAtmosphere#derive}."
-            + " MERCURY — at {@code boolean escapes = retention * gas.molarMass() < ESCAPE_THRESHOLD;} with the"
-            + " threshold lowered to 4.0: \"Mercury holds [carbondioxide], expected []\". GANYMEDE — the same line"
-            + " with the threshold at 4.3, which Mercury still clears: \"Ganymede holds [nitrogen], expected []\";"
-            + " and {@code boolean frozen = !gasGiant && kelvin < gas.boilingKelvin();} made false: \"Ganymede"
-            + " holds [carbondioxide], expected []\". MOON — {@code BodyAtmosphere#retention} at"
-            + " {@code return (massEarths / radiusEarths) / (kelvin / EARTH_SURFACE_KELVIN);} inverted to radius"
-            + " over mass: \"Moon holds [nitrogen, carbondioxide], expected []\". The closing total is not"
-            + " witnessed apart from the Moon's gas set: a vacuum with no gas in it has nothing to total.")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "Mercury", member = "BodyAtmosphere#derive",
+            at = ESCAPES, replacedBy = "boolean escapes = retention * gas.molarMass() < 4.0D;",
+            fails = "Mercury holds", on = "2026-10-19")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "Ganymede escapes", member = "BodyAtmosphere#derive",
+            at = ESCAPES, replacedBy = "boolean escapes = retention * gas.molarMass() < 4.3D;",
+            fails = "Ganymede holds [nitrogen]", on = "2026-10-19")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "Ganymede freezes", member = "BodyAtmosphere#derive",
+            at = FROZEN, replacedBy = "boolean frozen = false;", fails = "Ganymede holds [carbondioxide]",
+            on = "2026-10-19")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "Moon", member = "BodyAtmosphere#retention",
+            at = RETENTION, replacedBy = RETENTION_INVERTED, fails = "Moon holds", on = "2026-10-19")
     @Test
     public void airlessBodiesAreAVacuumWhateverTheyAreAskedToHold() {
         assertGases("Moon", BodyAtmosphere.derive(0.0123D, 0.273D, 250, false, false, ONE_ATM));
@@ -124,12 +152,11 @@ public class BodyAtmosphereTest {
      * A giant keeps the nebula it formed from — hydrogen, helium and methane — while a hot one has
      * burnt its methane to carbon monoxide.
      */
-    @LegacyWitness(prose = "one inversion per verdict, 2026-09-30. HOT — {@code BodyAtmosphere#derive} at"
-            + " {@code boolean burnt = gasGiant && gas == GasRegistry.METHANE && kelvin >= METHANE_CEILING_KELVIN;}"
-            + " made false: \"hot Jupiter holds [helium, methane, hydrogen], expected [hydrogen, helium]\"."
-            + " KEEPS — {@code BodyAtmosphere#retention} at"
-            + " {@code return (massEarths / radiusEarths) / (kelvin / EARTH_SURFACE_KELVIN);} inverted to radius"
-            + " over mass: \"Jupiter holds [], expected [hydrogen, helium, methane]\".")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "hot", member = "BodyAtmosphere#derive",
+            at = "boolean burnt = gasGiant && gas == GasRegistry.METHANE && kelvin >= METHANE_CEILING_KELVIN;",
+            replacedBy = "boolean burnt = false;", fails = "hot Jupiter holds", on = "2026-10-19")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "keeps", member = "BodyAtmosphere#retention",
+            at = RETENTION, replacedBy = RETENTION_INVERTED, fails = "Jupiter holds", on = "2026-10-19")
     @Test
     public void aGiantKeepsItsNebulaAndAHotOneLosesItsMethane() {
         assertGases("Jupiter", BodyAtmosphere.derive(317.8D, 11.21D, 165, true, false, 10L * ONE_ATM),
@@ -142,9 +169,8 @@ public class BodyAtmosphereTest {
      * Neptune is colder than methane's boiling point and still holds it: a giant has no surface to
      * freeze onto. This is what keeps the cold trap a rule about rocky worlds.
      */
-    @LegacyWitness(prose = "with {@code BodyAtmosphere#derive} at"
-            + " {@code boolean frozen = !gasGiant && kelvin < gas.boilingKelvin();} applied to giants too, this"
-            + " fails with \"Neptune holds [helium, hydrogen], expected [hydrogen, helium, methane]\" (2026-09-30).")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "BodyAtmosphere#derive", at = FROZEN,
+            replacedBy = "boolean frozen = kelvin < gas.boilingKelvin();", fails = "Neptune holds", on = "2026-10-19")
     @Test
     public void aGiantHasNoColdTrap() {
         assertGases("Neptune", BodyAtmosphere.derive(17.15D, 3.883D, 72, true, false, 10L * ONE_ATM),
@@ -156,10 +182,8 @@ public class BodyAtmosphereTest {
      * one of the same size and temperature keeps too. (Temperature has no such rule — colder holds
      * against escape but freezes out — which is why this sweeps mass alone.)
      */
-    @LegacyWitness(prose = "with {@code BodyAtmosphere#retention} at"
-            + " {@code return (massEarths / radiusEarths) / (kelvin / EARTH_SURFACE_KELVIN);} inverted to radius"
-            + " over mass, this fails with \"mass 2.919292602539063 kept nitrogen, mass 4.378938903808595 did not"
-            + " (T=250)\" (2026-09-30). The closing count is the sweep's own premise and is not witnessed.")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "BodyAtmosphere#retention", at = RETENTION,
+            replacedBy = RETENTION_INVERTED, fails = "mass", on = "2026-10-19")
     @Test
     public void moreMassNeverCostsABodyAGas() {
         int gasesSeen = 0;
@@ -191,9 +215,9 @@ public class BodyAtmosphereTest {
      * A body with no mass or no size has nothing to hold air with, and the rule refuses rather than
      * answers.
      */
-    @LegacyWitness(prose = "with {@code BodyAtmosphere#derive} at"
-            + " {@code if (!(massEarths > 0.0D) || !(radiusEarths > 0.0D))} made never to hold, this fails with"
-            + " \"no refusal for mass 0\" (2026-09-30).")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "BodyAtmosphere#derive",
+            at = "if (!(massEarths > 0.0D) || !(radiusEarths > 0.0D))", replacedBy = "if (Boolean.FALSE)",
+            fails = "no refusal for mass 0", on = "2026-10-19")
     @Test
     public void aBodyWithoutBulkIsRefused() {
         try {

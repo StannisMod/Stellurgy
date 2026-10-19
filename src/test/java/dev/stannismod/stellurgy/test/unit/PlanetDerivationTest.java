@@ -26,6 +26,15 @@ import static org.junit.Assert.*;
  */
 public class PlanetDerivationTest {
 
+    /**
+     * The configuration in force is read on the way (with no proxy it is the process's own defaults), and
+     * reading it loads the mod class, whose static initializer reaches vanilla's registries.
+     */
+    @org.junit.BeforeClass
+    public static void bootstrapVanilla() {
+        dev.stannismod.stellurgy.test.MinecraftBootstrap.ensure();
+    }
+
     private static final long SEED = 0xBEEF1234L;
 
     // ---- SAMPLE BARS -----------------------------------------------------------------------
@@ -665,9 +674,9 @@ public class PlanetDerivationTest {
      * every gas escapes or freezes out would scan as an atmosphere and land as a vacuum — and keep the
      * warmth of a greenhouse it does not have.
      */
-    @LegacyWitness(prose = "with {@code PlanetDerivation#derive} at {@code if (pressure > 0 && BodyAtmosphere.derive(}"
-            + " made {@code if (false && …}, this fails listing ice worlds reported at {@code p=1} to {@code p=38}"
-            + " at 53-59 K (2026-10-01).")
+    @RedWitness(member = "PlanetDerivation#derive", at = "if (pressure > 0 && BodyAtmosphere.derive(",
+            replacedBy = "if (Boolean.FALSE && BodyAtmosphere.derive(",
+            fails = "a world the scan reports with air must keep some", on = "2026-10-19")
     @Test
     public void aPressureTheScanReportsIsAirTheWorldKeeps() {
         int withAir = 0;

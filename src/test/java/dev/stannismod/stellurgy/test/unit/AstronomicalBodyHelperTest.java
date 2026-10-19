@@ -24,6 +24,15 @@ import static org.junit.Assert.assertTrue;
 public class AstronomicalBodyHelperTest {
 
     /**
+     * The configuration in force is read on the way (with no proxy it is the process's own defaults), and
+     * reading it loads the mod class, whose static initializer reaches vanilla's registries.
+     */
+    @org.junit.BeforeClass
+    public static void bootstrapVanilla() {
+        dev.stannismod.stellurgy.test.MinecraftBootstrap.ensure();
+    }
+
+    /**
      * What a close companion does to the light, as a FACTOR of the lone star's.
      *
      * <p>The TEST'S OWN, and the pair is the claim: a companion beside the star nearly doubles the
@@ -46,6 +55,13 @@ public class AstronomicalBodyHelperTest {
      * against the constant, these cases say what they mean and survive the next change of unit.</p>
      */
     private static final int AU = AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU;
+
+    /** The red witnesses' fragment: the planet's orbit converted to AU at the current distance unit. */
+    private static final String OLD_DISTANCE_UNIT_AT =
+            "float planetaryOrbitalRadius = orbitalDistance / (float) DISTANCE_UNITS_PER_AU;";
+
+    /** Its replacement: the old unit, when a distance unit meant a hundredth of an AU. */
+    private static final String OLD_DISTANCE_UNIT = "float planetaryOrbitalRadius = orbitalDistance / (float) 100;";
 
     private static StellarBody sunLikeStar() {
         StellarBody star = new StellarBody();
@@ -354,9 +370,10 @@ public class AstronomicalBodyHelperTest {
         assertEquals(1.0 / 1.5, halfFlux, 1e-9);
     }
 
-    @LegacyWitness(prose = "2026-09-30, with {@code AstronomicalBodyHelper#getAverageTemperature} at {@code return (int) (averageWithoutAtmosphere} dropping"
-            + " the atmosphere multiplier, this fails with \"thicker atmosphere must imply higher surface"
-            + " temperature\".")
+    @RedWitness(member = "AstronomicalBodyHelper#getAverageTemperature",
+            at = "averageWithoutAtmosphere * Math.max(1, 1.125d * Math.pow(atmospheres, 0.25))",
+            replacedBy = "averageWithoutAtmosphere",
+            fails = "thicker atmosphere must imply higher surface temperature", on = "2026-10-19")
     @Test
     public void averageTemperatureIsThicknessSensitive() {
         StellarBody star = sunLikeStar();
@@ -368,8 +385,9 @@ public class AstronomicalBodyHelperTest {
                 thickAtmosphereTemp > thinAtmosphereTemp);
     }
 
-    @LegacyWitness(prose = "2026-09-30, with {@code AstronomicalBodyHelper#fluxOf} at {@code return luminosity / Math.pow(orbitalRadiusAu, 2)} dividing by the distance"
-            + " to the power -2 instead of 2, this fails with \"planet farther from the star must be cooler\".")
+    @RedWitness(member = "AstronomicalBodyHelper#fluxOf", at = "return luminosity / Math.pow(orbitalRadiusAu, 2)",
+            replacedBy = "return luminosity / Math.pow(orbitalRadiusAu, -2)",
+            fails = "planet farther from the star must be cooler", on = "2026-10-19")
     @Test
     public void averageTemperatureIsDistanceSensitive() {
         StellarBody star = sunLikeStar();
@@ -426,9 +444,9 @@ public class AstronomicalBodyHelperTest {
      * Pins INV-NAV-10 (A darker world runs hotter and a more reflective one colder, and the albedo-less call still means Earth's albedo).
      */
     @Pins("INV-NAV-10")
-    @LegacyWitness(prose = "2026-09-29, with {@code AstronomicalBodyHelper#getStellarBrightness} at {@code float planetaryOrbitalRadius = orbitalDistance / (float) DISTANCE_UNITS_PER_AU} back on the"
-            + " old distance unit, this fails with \"a darker surface absorbs more and runs hotter\" — every"
-            + " temperature collapses to a couple of kelvin and the albedo stops making a difference.")
+    @RedWitness(verdict = "a darker surface runs hotter", member = "AstronomicalBodyHelper#getStellarBrightness",
+            at = OLD_DISTANCE_UNIT_AT, replacedBy = OLD_DISTANCE_UNIT,
+            fails = "a darker surface absorbs more and runs hotter", on = "2026-10-19")
     @Test
     public void albedoCoolsAWorldAndTheDefaultIsEarths() {
         StellarBody star = sunLikeStar();
@@ -515,8 +533,8 @@ public class AstronomicalBodyHelperTest {
     /**
      * One AU under one atmosphere is 287 K.
      */
-    @LegacyWitness(prose = "2026-09-29, with {@code AstronomicalBodyHelper#getStellarBrightness} at {@code float planetaryOrbitalRadius = orbitalDistance / (float) DISTANCE_UNITS_PER_AU} back on the"
-            + " old distance unit, this fails with \"expected:&lt;287&gt; but was:&lt;2&gt;\".")
+    @RedWitness(member = "AstronomicalBodyHelper#getStellarBrightness", at = OLD_DISTANCE_UNIT_AT,
+            replacedBy = OLD_DISTANCE_UNIT, fails = "expected:<287>", on = "2026-10-19")
     @Test
     public void temperatureAtOneAuUnderOneAtmosphereIsPinned() {
         // 1 AU, one atmosphere: the radiative balance times the greenhouse term.
@@ -526,8 +544,8 @@ public class AstronomicalBodyHelperTest {
     /**
      * A vacuum world at one AU gets the bare radiative balance, 255 K.
      */
-    @LegacyWitness(prose = "2026-09-29, with {@code AstronomicalBodyHelper#getStellarBrightness} at {@code float planetaryOrbitalRadius = orbitalDistance / (float) DISTANCE_UNITS_PER_AU} back on the"
-            + " old distance unit, this fails with \"expected:&lt;255&gt; but was:&lt;2&gt;\".")
+    @RedWitness(member = "AstronomicalBodyHelper#getStellarBrightness", at = OLD_DISTANCE_UNIT_AT,
+            replacedBy = OLD_DISTANCE_UNIT, fails = "expected:<255>", on = "2026-10-19")
     @Test
     public void aVacuumWorldGetsTheBareRadiativeBalance() {
         // atmPressure 0 falls to the max(1, ...) floor — no greenhouse lift at all.
@@ -537,8 +555,8 @@ public class AstronomicalBodyHelperTest {
     /**
      * Four AU under one atmosphere is 143 K.
      */
-    @LegacyWitness(prose = "2026-09-29, with {@code AstronomicalBodyHelper#getStellarBrightness} at {@code float planetaryOrbitalRadius = orbitalDistance / (float) DISTANCE_UNITS_PER_AU} back on the"
-            + " old distance unit, this fails with \"expected:&lt;143&gt; but was:&lt;1&gt;\".")
+    @RedWitness(member = "AstronomicalBodyHelper#getStellarBrightness", at = OLD_DISTANCE_UNIT_AT,
+            replacedBy = OLD_DISTANCE_UNIT, fails = "expected:<143>", on = "2026-10-19")
     @Test
     public void temperatureAtFourAuIsPinned() {
         assertEquals(143, AstronomicalBodyHelper.getAverageTemperature(sunLikeStar(), AU * 4, 100));
