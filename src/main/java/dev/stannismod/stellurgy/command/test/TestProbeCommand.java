@@ -124,6 +124,9 @@ public class TestProbeCommand extends CommandBase {
                 case "arrange":
                     handleTypedArrangement(server, sender, tail(args));
                     break;
+                case "gravity":
+                    handleGravity(server, sender, tail(args));
+                    break;
                 case "registry":
                     handleRegistry(sender, tail(args));
                     break;
@@ -15091,9 +15094,57 @@ public class TestProbeCommand extends CommandBase {
      *   <li>{@code charged-item <player> <item> <energy>} — one {@code item} charged through its Forge Energy
      *       capability ({@code receiveEnergy}, what a charger calls), into the player's inventory;</li>
      *   <li>{@code held-target <dim> <x> <y> <z> <uuidMost> <uuidLeast>} — a zombie with no AI that takes no
-     *       damage, of the given uuid, through the entity's own setters, spawned at that point.</li>
+     *       damage, of the given uuid, through the entity's own setters, spawned at that point;</li>
+     *   <li>{@code gravity-field <dim> <x> <y> <z> <face> <hundredths> [radius [shape]]} — an area gravity block
+     *       with {@code face} alone on, toward a target of {@code hundredths} of a g, its radius slider at
+     *       {@code radius} when given (else left as it stands), its shape {@code shape} when given (a
+     *       {@code TileAreaGravityController.FieldShape} name, the shape button's packet 6), pressed through its GUI's
+     *       server handler ({@code useNetworkData}, packets 4 and 3); answers the block's state as
+     *       {@code tile gravity-field} reads it.</li>
      * </ul>
      */
+    /**
+     * An area gravity block's settings and ramp, out of its own save writer: {@code gravity} (the target,
+     * hundredths of a g), {@code currGravity} (where the ramp stands, in g), {@code radius} (the slider),
+     * {@code sides} (the six face selectors, by {@code EnumFacing} index), {@code reachBlocks} (the box's
+     * half-side). A key the writer did not write answers {@code null}.
+     */
+    private static String gravityBlockState(dev.stannismod.stellurgy.tile.multiblock.TileAreaGravityController block) {
+        net.minecraft.nbt.NBTTagCompound nbt = block.writeToNBT(new net.minecraft.nbt.NBTTagCompound());
+        StringBuilder sides = new StringBuilder("[");
+        byte[] states = nbt.hasKey("BDFstates") ? nbt.getByteArray("BDFstates") : null;
+        for (int i = 0; states != null && i < states.length; i++) {
+            sides.append(i == 0 ? "" : ",").append(states[i]);
+        }
+        return "{\"gravity\":" + (nbt.hasKey("gravity") ? nbt.getShort("gravity") : null)
+                + ",\"currGravity\":" + (nbt.hasKey("currGravity") ? nbt.getFloat("currGravity") : null)
+                + ",\"radius\":" + (nbt.hasKey("radius") ? nbt.getShort("radius") : null)
+                + ",\"sides\":" + (states == null ? null : sides.append("]").toString())
+                + ",\"shape\":" + (nbt.hasKey("shape") ? nbt.getByte("shape") : null)
+                + ",\"blend\":" + (nbt.hasKey("blend") ? nbt.getByte("blend") : null)
+                + ",\"reachBlocks\":" + block.getRadius() + "}";
+    }
+
+    /**
+     * {@code /stellurgytest gravity field-at <dim> <x> <y> <z>} — READ: the sum of every gravity field at a
+     * world point, in g on world axes, as production's resolution answers it ({@code GravityResolution#fieldAt}).
+     */
+    private void handleGravity(MinecraftServer server, ICommandSender sender, String[] args) {
+        if (args.length >= 5 && "field-at".equalsIgnoreCase(args[0])) {
+            WorldServer world = server.getWorld(parseIntOr(args[1], Integer.MIN_VALUE));
+            if (world == null) {
+                send(sender, "{\"error\":\"world not loaded\"}");
+                return;
+            }
+            net.minecraft.util.math.Vec3d f = dev.stannismod.stellurgy.gravity.GravityResolution.fieldAt(world,
+                    new net.minecraft.util.math.Vec3d(parseDoubleOr(args[2], 0), parseDoubleOr(args[3], 0),
+                            parseDoubleOr(args[4], 0)));
+            send(sender, "{\"ok\":true,\"x\":" + f.x + ",\"y\":" + f.y + ",\"z\":" + f.z + "}");
+            return;
+        }
+        send(sender, "{\"error\":\"usage: gravity field-at <dim> <x> <y> <z>\"}");
+    }
+
     private void handleTypedArrangement(MinecraftServer server, ICommandSender sender, String[] args) {
         String sub = args.length > 0 ? args[0].toLowerCase(java.util.Locale.ROOT) : "";
         try {
@@ -15145,6 +15196,45 @@ public class TestProbeCommand extends CommandBase {
                     }
                     int received = energy.receiveEnergy(Integer.parseInt(args[3]), false);
                     handOver(sender, player, stack, "\"received\":" + received + ",\"stored\":" + energy.getEnergyStored());
+                    return;
+                }
+                case "gravity-field": {
+                    WorldServer world = net.minecraftforge.common.DimensionManager.getWorld(Integer.parseInt(args[1]));
+                    BlockPos pos = new BlockPos(Integer.parseInt(args[2]), Integer.parseInt(args[3]), Integer.parseInt(args[4]));
+                    TileEntity tile = world == null ? null : world.getTileEntity(pos);
+                    if (!(tile instanceof dev.stannismod.stellurgy.tile.multiblock.TileAreaGravityController)) {
+                        send(sender, "{\"error\":\"no area gravity block at " + pos + " in dim " + args[1] + "\"}");
+                        return;
+                    }
+                    net.minecraft.util.EnumFacing face = net.minecraft.util.EnumFacing.byName(args[5].toLowerCase(java.util.Locale.ROOT));
+                    if (face == null) {
+                        send(sender, "{\"error\":\"face is down, up, north, south, west or east, not " + escapeJson(args[5]) + "\"}");
+                        return;
+                    }
+                    dev.stannismod.stellurgy.tile.multiblock.TileAreaGravityController block =
+                            (dev.stannismod.stellurgy.tile.multiblock.TileAreaGravityController) tile;
+                    EntityPlayerMP operator = net.minecraftforge.common.util.FakePlayerFactory.getMinecraft(world);
+                    // The server half of the block's GUI: packet 4 carries the six face selectors, packet 3
+                    // the two sliders, each through useNetworkData as a click's packet arrives.
+                    byte[] sides = new byte[6];
+                    sides[face.getIndex()] = 1;
+                    net.minecraft.nbt.NBTTagCompound sideData = new net.minecraft.nbt.NBTTagCompound();
+                    sideData.setByteArray("bytes", sides);
+                    block.useNetworkData(operator, net.minecraftforge.fml.relauncher.Side.SERVER, (byte) 4, sideData);
+                    net.minecraft.nbt.NBTTagCompound sliders = new net.minecraft.nbt.NBTTagCompound();
+                    sliders.setShort("progress", (short) (Integer.parseInt(args[6]) - 5));
+                    sliders.setShort("radius", (short) (args.length >= 8 ? Integer.parseInt(args[7]) : block.getProgress(1)));
+                    // The blend slider stays where it stands: its slider position is the width less one block.
+                    sliders.setShort("blend", (short) (block.getProgress(2) + 1));
+                    block.useNetworkData(operator, net.minecraftforge.fml.relauncher.Side.SERVER, (byte) 3, sliders);
+                    if (args.length >= 9) {
+                        // The shape button's packet, as its server handler receives it.
+                        net.minecraft.nbt.NBTTagCompound shapeData = new net.minecraft.nbt.NBTTagCompound();
+                        shapeData.setByte("shape", (byte) dev.stannismod.stellurgy.tile.multiblock
+                                .TileAreaGravityController.FieldShape.valueOf(args[8].toUpperCase(java.util.Locale.ROOT)).ordinal());
+                        block.useNetworkData(operator, net.minecraftforge.fml.relauncher.Side.SERVER, (byte) 6, shapeData);
+                    }
+                    send(sender, "{\"ok\":true," + gravityBlockState(block).substring(1));
                     return;
                 }
                 case "held-target": {
@@ -16234,6 +16324,19 @@ public class TestProbeCommand extends CommandBase {
             net.minecraft.nbt.NBTTagCompound nbt = tile.writeToNBT(new net.minecraft.nbt.NBTTagCompound());
             send(sender, "{\"ok\":true,\"id\":\"" + escapeJson(nbt.getString("id"))
                     + "\",\"tileClass\":\"" + tile.getClass().getName() + "\"}");
+            return;
+        }
+        if (args.length >= 5 && "gravity-field".equalsIgnoreCase(args[0])) {
+            // tile gravity-field <dim> <x> <y> <z> — what an area gravity block is set to and where its
+            // ramp stands, as the block's own save writer records it.
+            net.minecraft.world.WorldServer world = server.getWorld(parseIntOr(args[1], Integer.MIN_VALUE));
+            TileEntity tile = world == null ? null : world.getTileEntity(
+                    new BlockPos(parseIntOr(args[2], 0), parseIntOr(args[3], 0), parseIntOr(args[4], 0)));
+            if (!(tile instanceof dev.stannismod.stellurgy.tile.multiblock.TileAreaGravityController)) {
+                send(sender, "{\"error\":\"no area gravity block there\"}");
+                return;
+            }
+            send(sender, gravityBlockState((dev.stannismod.stellurgy.tile.multiblock.TileAreaGravityController) tile));
             return;
         }
         if (args.length >= 6 && "force-tick".equalsIgnoreCase(args[0])) {

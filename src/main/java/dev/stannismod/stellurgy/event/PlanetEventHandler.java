@@ -3,6 +3,7 @@ package dev.stannismod.stellurgy.event;
 import dev.stannismod.stellurgy.Stellurgy;
 import dev.stannismod.stellurgy.advancements.StellurgyAdvancements;
 import dev.stannismod.stellurgy.api.IPlanetaryProvider;
+import dev.stannismod.stellurgy.util.GravityHandler;
 import dev.stannismod.stellurgy.api.StellurgyBlocks;
 import dev.stannismod.stellurgy.api.StellurgyConfiguration;
 import dev.stannismod.stellurgy.api.StellurgyItems;
@@ -618,12 +619,9 @@ public class PlanetEventHandler {
     }
 
 
-    //Make sure the player doesnt die on low gravity worlds
+    /** A fall is weighed by the gravity the body felt along its frame's down, fields included. */
     @SubscribeEvent
     public void fallEvent(LivingFallEvent event) {
-        if (event.getEntity().world.provider instanceof IPlanetaryProvider) {
-            IPlanetaryProvider planet = (IPlanetaryProvider) event.getEntity().world.provider;
-            event.setDistance((float) (event.getDistance() * planet.getGravitationalMultiplier(event.getEntity().getPosition())));
-        }
+        event.setDistance((float) (event.getDistance() * GravityHandler.fallWeight(event.getEntity())));
     }
 }

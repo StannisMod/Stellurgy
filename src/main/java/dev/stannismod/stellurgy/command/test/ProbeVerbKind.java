@@ -364,6 +364,8 @@ enum ProbeVerbKind {
             case "telescope starter":
             case "terraforming info":
             case "terraforming terminal-info":
+            case "gravity field-at":
+            case "tile gravity-field":
             case "tile multiblock-state":
             case "tile nbt-id":
             case "tile warp-state":
@@ -428,6 +430,7 @@ enum ProbeVerbKind {
                 return BUILD;
             case "arrange charged-item":
             case "arrange coded-item":
+            case "arrange gravity-field":
             case "arrange held-target":
             case "arrange wheel-momentum":
             case "atmosphere detector-set-mode":

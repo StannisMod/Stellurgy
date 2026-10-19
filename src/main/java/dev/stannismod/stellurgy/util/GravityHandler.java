@@ -5,6 +5,8 @@ import dev.stannismod.stellurgy.api.IGravityManager;
 import dev.stannismod.stellurgy.api.IPlanetaryProvider;
 import dev.stannismod.stellurgy.api.StellurgyAPI;
 import dev.stannismod.stellurgy.dimension.DimensionManager;
+import dev.stannismod.stellurgy.gravity.BodyPull;
+import dev.stannismod.stellurgy.gravity.GravityResolution;
 import dev.stannismod.stellurgy.integration.vs.VSIntegration;
 import dev.stannismod.stellurgy.world.provider.WorldProviderSpace;
 import net.minecraft.entity.Entity;
@@ -14,6 +16,7 @@ import net.minecraft.entity.item.*;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.projectile.EntityArrow;
 import net.minecraft.entity.projectile.EntityThrowable;
+import net.minecraft.util.math.Vec3d;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -84,6 +87,14 @@ public class GravityHandler implements IGravityManager {
         //So I cannot, without much more effort than it's worth, set elytra flight. Therefore, they're magic.
         if ((!(entity instanceof EntityPlayer) && !(entity instanceof EntityFlying)) || (!(entity instanceof EntityFlying) && !(((EntityPlayer) entity).capabilities.isFlying || ((EntityLivingBase) entity).isElytraFlying()))) {
 
+            // Every gravity field acts through this one resolution, on the axes the body's update runs
+            // in now, beside the pull its frame already gives it; no source writes a body's motion itself.
+            double pull = classPull(entity);
+            Vec3d field = GravityResolution.fieldOnBody(entity);
+            entity.motionX += pull * field.x;
+            entity.motionY += pull * field.y;
+            entity.motionZ += pull * field.z;
+
             // A body a deck holds is being updated in that deck's own frame right now (this hook runs
             // inside its update), where -Y IS deck-down and vanilla's own pull for its class is
             // exactly the craft's ~1G. The dimension's gravity is not the craft's: scaling that pull
@@ -112,18 +123,7 @@ public class GravityHandler implements IGravityManager {
                 else
                     gravMult = DimensionManager.getInstance().getDimensionProperties(entity.world.provider.getDimension()).gravitationalMultiplier;
 
-                if (entity instanceof EntityItem)
-                    entity.motionY -= (gravMult * OTHER_OFFSET - OTHER_OFFSET);
-                else if (isOtherEntity(entity))
-                    entity.motionY -= (gravMult * OTHER_OFFSET - OTHER_OFFSET);
-                else if (entity instanceof EntityThrowable)
-                    entity.motionY -= (gravMult * THROWABLE_OFFSET - THROWABLE_OFFSET);
-                else if (entity instanceof EntityArrow)
-                    entity.motionY -= (gravMult * ARROW_OFFSET - ARROW_OFFSET);
-                else if (entity instanceof EntityLivingBase && entity.isInWater() || entity.isInLava())
-                    entity.motionY -= (gravMult * FLUID_LIVING_OFFSET - FLUID_LIVING_OFFSET);
-                else if (entity instanceof EntityLivingBase)
-                    entity.motionY -= (gravMult * LIVING_OFFSET - LIVING_OFFSET);
+                entity.motionY -= gravMult * pull - pull;
 
             } else {
                 //GC handling
@@ -137,6 +137,38 @@ public class GravityHandler implements IGravityManager {
                 }
             }
         }
+    }
+
+    /**
+     * How far one g moves {@code entity} in a tick — the scale every gravity term is applied at: its
+     * class's own pull ({@link BodyPull#perG}), except that a living body in water or lava, and a body
+     * of a class with no pull of its own in lava, take the fluid pull. Zero for a class vanilla gives no
+     * gravity: it feels neither the dimension's gravity nor a field.
+     */
+    private static double classPull(Entity entity) {
+        double own = BodyPull.perG(entity.getClass());
+        if (!(entity instanceof EntityLivingBase) && own != 0)
+            return own;
+        if (entity instanceof EntityLivingBase && entity.isInWater() || entity.isInLava())
+            return FLUID_LIVING_OFFSET;
+        return own;
+    }
+
+    /**
+     * What a fall {@code body} lands from is weighed by: the gravity it feels along its own frame's
+     * down, in g — the craft's one g while a deck holds it, the dimension's otherwise, and every field's
+     * share along that down. Never negative: a body a field pulls up did not fall.
+     */
+    public static double fallWeight(Entity body) {
+        double frame;
+        if (dev.stannismod.stellurgy.integration.vs.DeckFrameTick.holds(body)) {
+            frame = 1;
+        } else if (body.world.provider instanceof IPlanetaryProvider) {
+            frame = ((IPlanetaryProvider) body.world.provider).getGravitationalMultiplier(body.getPosition());
+        } else {
+            frame = 1;
+        }
+        return Math.max(0, frame - GravityResolution.fieldOnBody(body).y);
     }
 
     public static boolean isOtherEntity(Entity entity) {

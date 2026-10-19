@@ -176,7 +176,7 @@ nothing about whether it triggers.
 - `server/PlanetDimensionLoadTest.java:30` — `@Ignore` (hangs at suite scale,
   ~44th testServer class). **Live disabled coverage gap.**
 - `client/InventoryBypassRedirectE2ETest.java:102` — un-ignored rewrite of an earlier ignored test.
-- `server/AreaGravityControllerFallDistanceResetTest.java:22`, `ModRegistrationsAfterBootTest.java:23`,
+- `server/ModRegistrationsAfterBootTest.java:23`,
   `TilePumpFillsFromAdjacentWaterSourceTest.java:27`, `unit/XMLPlanetLoaderTest.java:149` —
   each documents a former `@Ignore`d test now superseded by a discriminating server-tier version.
 

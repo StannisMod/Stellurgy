@@ -92,7 +92,8 @@ reaches LOADED entities only. The pending dismount/boarding seed is per client w
 - **CREW-C5 (gravity)** `[A]` ABOARD bodies accelerate toward subspace −Y at vanilla
   living magnitude at ANY attitude — their own vanilla update runs in the deck's frame
   (`DeckFrameTick.runInDeckFrame:493`); the dimension's gravity is not applied to them
-  (`GravityHandler.java:91`, the deck-hold early return). Pinned:
+  (`GravityHandler.java:102`, the deck-hold early return, after every gravity field's share has been
+  added on the deck's axes — gravity-field MECH-GRV-04). Pinned:
   `VSShipFlightTelemetryTest#crewStaysOnASteeplyRolledDeckInsteadOfBeingFlungIntoACorner` (75°), which
   carries no witness (measured 2026-10-17) — so the clause is not pinned.
   > **Design — the clause above describes the code and stays true under `shipGravityByDefault = true`.**
@@ -388,7 +389,10 @@ held point is re-imaged through the craft's current pose at tick end (`DeckFollo
   0.41 blocks for an armor stand slewing to 150°, 7.5e-9 held.
 - **Deck gravity for a held body is the craft's, not the dimension's** `[T]` `GravityHandler.apply`:
   vanilla's own per-class pull, which in the deck's frame points deck-down (CREW-C5's ~1G for the
-  living, 0.04 for an item), so an item in a world without gravity does not hang above its deck.
+  living, 0.04 for an item), so an item in a world without gravity does not hang above its deck. Every
+  gravity field covering the body adds to it on the deck's axes (gravity-field INV-GRV-04), and the fall
+  a held body lands from is weighed by the same one g, never by the dimension's
+  (`GravityHandler.fallWeight`).
 - **A mob plans in the deck's frame** `[T]`: its pathfinder sees the deck where its blocks are; a
   panicking cow ran 1.2 blocks about a 60° deck and stayed on it.
 - **Environment (C30 ENT-9, ruled)**: a held body's ENCLOSURE facts are its shipyard point's

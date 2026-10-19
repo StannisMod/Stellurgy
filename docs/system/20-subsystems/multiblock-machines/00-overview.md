@@ -73,7 +73,7 @@ registers **no** Stellurgy-owned packets.
 | MECH-MBM-24 | Railgun cargo transfer (linked dest, dim-load, fire status) | [transport-and-field](./transport-and-field.md) |
 | MECH-MBM-25 | Space-elevator tether link + capsule summon | [transport-and-field](./transport-and-field.md) |
 | MECH-MBM-26 | Warp core — dilithium → station warp fuel | [transport-and-field](./transport-and-field.md) |
-| MECH-MBM-27 | Area gravity controller — per-side field, radius, slider | [transport-and-field](./transport-and-field.md) |
+| MECH-MBM-27 | Area gravity block — a field source: per-side pull, radius, slider | [transport-and-field](./transport-and-field.md) |
 | MECH-MBM-28 | Beacon — register/unregister landing location | [transport-and-field](./transport-and-field.md) |
 | MECH-MBM-29 | Observatory region survey — aim in star territories, sweep, write a crystal | [planetary-data](./planetary-data.md) |
 
