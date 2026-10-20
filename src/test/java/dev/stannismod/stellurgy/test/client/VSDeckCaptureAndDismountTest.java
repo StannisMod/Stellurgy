@@ -68,6 +68,13 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
     private static final int DECK_LINK_BUDGET_TICKS = 240;
 
     /**
+     * How far east of the site the player arrives while a ship is built, in blocks: past the fixture's pad
+     * ({@link FixtureSite#PAD}) and whatever stands on it, so no deck is under him, and well inside the
+     * distance at which his client is sent the ship.
+     */
+    private static final int APPROACH_OFFSET = 12;
+
+    /**
      * Attitude-slew windows, in ticks of the hull's WORLD clock — the same numbers these slews were
      * given in client ticks before, moved onto the clock the hull's world advances on. Nothing
      * publishes "the attitude has arrived" (the hold never decides it has), so each slew is a
@@ -2122,9 +2129,15 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
         scenarioShipId = awaitShipSpawned(events, spawnMark,
                 "assembly must create a NEW VS ship in the queryable registry (async spawn)");
 
-        long approachMark = clientEvents().mark();
-        arrange("tp @a " + (bx + 0.5) + " " + (by + 6) + " " + (bz + 0.5) + " 0 0");
-        awaitClientPlacedNear(approachMark, bx + 0.5, bz + 0.5,
+        // He arrives BESIDE the ship, on a floor of his own, never over its deck: dropped over the deck
+        // he was taken by it here, before any scenario's own teleport onto it — which then opened no
+        // episode, and every scenario that waits for its capture EDGE waited for one that had already
+        // happened (seen: a parked deck holding him from the first record after the scenario's mark,
+        // no entry and no release in the window). Close enough to pull the ship's chunks.
+        Reply.of(arrange("stellurgytest fill 0 " + (bx + APPROACH_OFFSET - 1) + " " + by + " " + (bz - 1) + " "
+                + (bx + APPROACH_OFFSET + 1) + " " + by + " " + (bz + 1) + " minecraft:stone").raw())
+                .requireOk("a floor beside the ship to arrive on");
+        standOnFloorTheClientHolds(bx + APPROACH_OFFSET + 0.5, by + 1, bz + 0.5, 0.0F, 0.0F,
                 "the client's ARRIVAL is what pulls the ship's chunks, so what is asked of the"
                         + " ship below is only answerable because a client got here");
 

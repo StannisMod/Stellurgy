@@ -248,11 +248,25 @@ public class HelmControlsClientGroupTest extends AbstractSharedVsClientTest {
         FixtureSite foot = FixtureSite.openAir(0, FOOT_X, FOOT_Z);
         requireOk("a floor", arrange("stellurgytest fill 0 " + (foot.x - 2) + " " + foot.y + " " + (foot.z - 2) + " "
                 + (foot.x + 4) + " " + foot.y + " " + (foot.z + 2) + " minecraft:stone").raw());
-        long walked = client.mark();
-        arrange("tp " + PLAYER + " " + (foot.x + 0.5D) + " " + (foot.y + 1) + " " + (foot.z + 0.5D) + " -90 50");
-        ClientEvents.awaitPlacedNear(client, walked, foot.x + 0.5D, foot.z + 0.5D,
-                "he must stand on the control's floor", ROUND_TRIP_TICKS);
+        // Onto a floor his CLIENT holds: a teleport into a column it was never sent drops him through the
+        // blank stand-in chunk before the real one arrives (seen: y 34-41 under a floor the server held).
+        standOnFloorTheClientHolds(foot.x + 0.5D, foot.y + 1, foot.z + 0.5D, -90.0F, 50.0F,
+                "he must stand on the control's floor");
+        // The outline is linked BEFORE any press: the left button breaks the floor block he looks at
+        // (creative), and an outline linked after it waits on a frame that had to render between the mark
+        // and the blow — with the block gone, none ever comes.
         long footMark = client.mark();
+        String outlined;
+        try {
+            outlined = client.awaitRecordWithFields(footMark, "client_block_outlined",
+                    "on foot, looking at the floor, no block was ever outlined", ROUND_TRIP_TICKS, "outlined", "true");
+        } catch (AssertionError none) {
+            // An expiry here has been seen alone, before any press, with nothing in its window to say
+            // why; what the crosshair was on and how his client held him is what tells the modes apart.
+            throw new AssertionError(none.getMessage() + " | his crosshair at expiry: " + bot().reportMouseOver()
+                    + " | his client at expiry: " + bot().reportState() + " | the server's floor under him at expiry: "
+                    + read("stellurgytest block at 0 " + foot.x + " " + foot.y + " " + foot.z).raw(), none);
+        }
         long longest = 0;
         for (int button : new int[]{MOUSE_LEFT, MOUSE_RIGHT, MOUSE_MIDDLE}) {
             long pressedAt = client.mark();
@@ -263,8 +277,6 @@ public class HelmControlsClientGroupTest extends AbstractSharedVsClientTest {
                     "button", String.valueOf(button));
             longest = Math.max(longest, clientTicks() - ticksBefore);
         }
-        String outlined = client.awaitRecordWithFields(footMark, "client_block_outlined",
-                "on foot, looking at the floor, no block was ever outlined", ROUND_TRIP_TICKS, "outlined", "true");
         System.out.println("[measure] on foot: slowest act within " + longest + " client ticks; outline " + outlined);
 
         // ---- at the helm: a parked ship, him in its seat, a block before its nose
