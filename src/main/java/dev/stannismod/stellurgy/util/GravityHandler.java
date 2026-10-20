@@ -3,10 +3,13 @@ package dev.stannismod.stellurgy.util;
 import dev.stannismod.stellurgy.Stellurgy;
 import dev.stannismod.stellurgy.api.IGravityManager;
 import dev.stannismod.stellurgy.api.IPlanetaryProvider;
+import dev.stannismod.stellurgy.api.StatsRocket;
 import dev.stannismod.stellurgy.api.StellurgyAPI;
+import dev.stannismod.stellurgy.api.StellurgyConfiguration;
 import dev.stannismod.stellurgy.dimension.DimensionManager;
 import dev.stannismod.stellurgy.gravity.BodyPull;
 import dev.stannismod.stellurgy.gravity.GravityResolution;
+import dev.stannismod.stellurgy.integration.vs.DeckGravity;
 import dev.stannismod.stellurgy.integration.vs.VSIntegration;
 import dev.stannismod.stellurgy.world.provider.WorldProviderSpace;
 import net.minecraft.entity.Entity;
@@ -16,6 +19,8 @@ import net.minecraft.entity.item.*;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.projectile.EntityArrow;
 import net.minecraft.entity.projectile.EntityThrowable;
+import net.minecraft.block.state.IBlockState;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
 
 import java.lang.reflect.InvocationTargetException;
@@ -100,6 +105,19 @@ public class GravityHandler implements IGravityManager {
             // exactly the craft's ~1G. The dimension's gravity is not the craft's: scaling that pull
             // by it left an item let go above a deck in a world without gravity hanging where it was.
             if (dev.stannismod.stellurgy.integration.vs.DeckFrameTick.holds(entity)) {
+                // Without built-in ship gravity that pull is taken back, and the body feels only what is
+                // real aboard: the world's gravity less the craft's own acceleration (C8 CREW-C5).
+                // Both terms land as vanilla's own pull does, so that taking it back leaves exactly
+                // nothing: see framePhase.
+                if (!StellurgyConfiguration.getCurrentConfig().shipGravityByDefault
+                        && dev.stannismod.stellurgy.integration.vs.DeckFrameTick.inDeckFrame(entity)) {
+                    double frame = framePull(entity);
+                    double[] phase = framePhase(entity);
+                    Vec3d felt = DeckGravity.inertialOnDeck(entity);
+                    entity.motionX += phase[0] * frame * felt.x;
+                    entity.motionY += phase[1] * frame * (felt.y + 1);
+                    entity.motionZ += phase[2] * frame * felt.z;
+                }
                 return;
             }
 
@@ -155,14 +173,55 @@ public class GravityHandler implements IGravityManager {
     }
 
     /**
+     * The pull vanilla's own update gives {@code entity} this tick, in its frame — what a term that takes
+     * that pull back must take back exactly. {@link #classPull}, except a living body out of fluid, which
+     * vanilla pulls by its literal 0.08 ({@code EntityLivingBase.travel}) and {@link #LIVING_OFFSET} under-states.
+     */
+    private static double framePull(Entity entity) {
+        if (entity instanceof EntityLivingBase && !entity.isInWater() && !entity.isInLava())
+            return StatsRocket.GRAVITY_BLOCKS_PER_TICK_SQUARED;
+        return classPull(entity);
+    }
+
+    /**
+     * Per axis of the frame {@code entity} is updated in, what this hook must scale a pull by for it to
+     * land as vanilla's own pull does. This hook runs at the head of the update, before the move. Every
+     * class but a living one takes its pull before its move, or after its damping, which is the same
+     * moment: 1. A living body takes it AFTER its move and is then damped
+     * ({@code EntityLivingBase.travel}), so a term added before the move is one damping step early, and
+     * left undamped it is not the same pull: taking vanilla's 0.08 back that way left a body that should
+     * float drifting off at 0.08 blocks a tick. Its damping is 0.98 vertically and, horizontally, the
+     * ground's slipperiness times 0.91 on the ground and 0.91 off it; 0.8 in water, 0.5 in lava. A depth
+     * strider's change to the water damping is not modelled.
+     */
+    private static double[] framePhase(Entity entity) {
+        if (!(entity instanceof EntityLivingBase))
+            return new double[]{1, 1, 1};
+        if (entity.isInWater())
+            return new double[]{0.8, 0.8, 0.8};
+        if (entity.isInLava())
+            return new double[]{0.5, 0.5, 0.5};
+        double horizontal = 0.91;
+        if (entity.onGround) {
+            BlockPos under = new BlockPos(entity.posX, entity.getEntityBoundingBox().minY - 1.0D, entity.posZ);
+            IBlockState state = entity.world.getBlockState(under);
+            horizontal = state.getBlock().getSlipperiness(state, entity.world, under, entity) * 0.91F;
+        }
+        return new double[]{horizontal, 0.98F, horizontal};
+    }
+
+    /**
      * What a fall {@code body} lands from is weighed by: the gravity it feels along its own frame's
-     * down, in g — the craft's one g while a deck holds it, the dimension's otherwise, and every field's
-     * share along that down. Never negative: a body a field pulls up did not fall.
+     * down, in g — while a deck holds it, the craft's built-in one g or, without it, what the body feels
+     * there of the world (C8 CREW-C5); the dimension's otherwise; and every field's share along that down.
+     * Never negative: a body a field pulls up did not fall.
      */
     public static double fallWeight(Entity body) {
         double frame;
         if (dev.stannismod.stellurgy.integration.vs.DeckFrameTick.holds(body)) {
-            frame = 1;
+            frame = !StellurgyConfiguration.getCurrentConfig().shipGravityByDefault
+                    && dev.stannismod.stellurgy.integration.vs.DeckFrameTick.inDeckFrame(body)
+                    ? -DeckGravity.inertialOnDeck(body).y : 1;
         } else if (body.world.provider instanceof IPlanetaryProvider) {
             frame = ((IPlanetaryProvider) body.world.provider).getGravitationalMultiplier(body.getPosition());
         } else {

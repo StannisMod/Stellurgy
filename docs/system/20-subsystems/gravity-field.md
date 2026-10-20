@@ -56,7 +56,11 @@ multiblock-machines MECH-MBM-27).
 - **MECH-GRV-04 — the field at a body.** Asked once per body per tick by the gravity application: the
   field sum at the middle of the body's box, on the axes of the frame its update is running in — the deck's
   while a deck runs it there, the world's otherwise. `[V]` `GravityResolution.java:71-98`, consumed at
-  `GravityHandler.java:92-96`.
+  `GravityHandler.java:92-99`. For a body a deck holds it is `g_field` of C8 CREW-C5: with
+  `shipGravityByDefault` off the deck adds `g_world − a_ship` beside it and takes its own one g back
+  (`GravityHandler.java:107-120`); the field share itself lands one damping step early on a living body
+  (the deck's term does not), so it is not quite vanilla's pull for that many g: 2 % strong vertically, 1.83×
+  sideways on the ground — a known defect, not yet corrected. `[V]` `GravityHandler.java:197`.
 
 ## Invariants
 

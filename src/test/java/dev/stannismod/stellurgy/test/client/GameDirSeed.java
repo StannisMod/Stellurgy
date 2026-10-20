@@ -55,9 +55,14 @@ public final class GameDirSeed implements StartFiles {
      * scenario whose subject is not fuel must not stand or fall on whether a fixture's tanks reach it.
      * A scenario whose subject IS a fuel gate turns the requirement on at runtime
      * ({@code stellurgytest config set rocketRequireFuel true}) and restores it.
+     *
+     * <p>And a craft's deck holds its crew at one g ({@code general/shipGravityByDefault=true}): the config
+     * exists so the tests run on that (C8 CREW-C5), and a scenario about what a body aboard feels without it
+     * turns it off at runtime the same way.</p>
      */
     public static GameDirSeed forTheSharedHarness() {
-        return new GameDirSeed().config("rockets", "B:rocketsRequireFuel", false, GameDirSeed.class);
+        return new GameDirSeed().config("rockets", "B:rocketsRequireFuel", false, GameDirSeed.class)
+                .config("general", "B:shipGravityByDefault", true, GameDirSeed.class);
     }
 
     /**

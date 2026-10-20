@@ -637,6 +637,7 @@ enum ProbeVerbKind {
             case "vs force-rot-by-id":
             case "vs force-vel-at":
             case "vs force-vel-by-id":
+            case "vs force-vel-pose-by-id":
             case "vs load-ship":
             case "vs permaload":
             case "vs point-at":

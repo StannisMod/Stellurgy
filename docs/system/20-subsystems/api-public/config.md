@@ -126,7 +126,7 @@ see C4).
 `blockEnergyHatchCapacityMultiplier`, `blockLiquidHatchCapacityMultiplier`, `crystalliserMaximumGravity`,
 `enableLaserDrill`, `spaceLaserPowerMult`, `laserDrillPlanet`, `laserBlackListDims`,
 `enableTerraforming`, `terraformSpeed†`, `terraformRequiresFluid`, `terraformliquidRate`,
-`allowTerraformNonStellurgy`, `enableGravityController`, `allowNonStellurgyBiomesInTerraforming`,
+`allowTerraformNonStellurgy`, `allowNonStellurgyBiomesInTerraforming`,
 `enableOrbitalRegistry`, `lavaCentrifugeOutputs`, `lavaCentrifugePower`, `lavaCentrifugeTime`.
 
 **Client** (`CLIENT`, `:502-509`): `stationSkyOverride`, `planetSkyOverride`, `skyOverride`,

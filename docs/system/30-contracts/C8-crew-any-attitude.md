@@ -89,26 +89,42 @@ reaches LOADED entities only. The pending dismount/boarding seed is per client w
   A body stepping onto world terrain is not released by this clause: the deck refuses terrain at
   admission only, and a held body over world ground is held by the keep test — consistent with
   CREW-C17's consequence 1.
-- **CREW-C5 (gravity)** `[A]` ABOARD bodies accelerate toward subspace −Y at vanilla
-  living magnitude at ANY attitude — their own vanilla update runs in the deck's frame
-  (`DeckFrameTick.runInDeckFrame:493`); the dimension's gravity is not applied to them
-  (`GravityHandler.java:102`, the deck-hold early return, after every gravity field's share has been
-  added on the deck's axes — gravity-field MECH-GRV-04). Pinned:
-  `VSShipFlightTelemetryTest#crewStaysOnASteeplyRolledDeckInsteadOfBeingFlungIntoACorner` (75°), which
-  carries no witness (measured 2026-10-17) — so the clause is not pinned.
-  > **Design — the clause above describes the code and stays true under `shipGravityByDefault = true`.**
-  > With the config at its default `false`, an aboard body
-  > accelerates by **`g_felt = (g_world − a_ship) + g_field`** in the ship frame: the world's field minus the
-  > ship's own acceleration (landed → the planet's gravity; coasting → zero; thrusting → toward the stern),
-  > plus the gravity device's body force (`C25` HYPER-33), which steers the sum to its group's setpoint along
-  > the deck's −Y within its capacity and coverage. **No device ⇒ no deck gravity.** The direction and
-  > magnitude both come from `g_felt`, through the deck frame's gravity input (not built); rotational
-  > pseudo-forces are left out. `shipGravityByDefault = true` restores exactly the clause above — the
-  > test harness sets it. *Stress-test*: falsifiable (a coasting ship with no device holds no one to its deck;
-  > a landed one does; a thrusting one pushes its crew aft; with a 1 g device every case reads 1 g toward the
-  > deck within capacity; with the config true the 75° pin passes unchanged); code: absent; consistent with
-  > CREW-C16 (harm reads `|g_felt|`), HYPER-33, STAT-14; edge — a body with `|g_felt|` ≈ 0
-  > needs zero-g locomotion, which does not exist yet.
+- **CREW-C5 (gravity)** `[T]` What an ABOARD body falls toward is decided by the config
+  `shipGravityByDefault` (`C4`; synced, because the client runs its own player's update aboard). Its
+  own vanilla update runs in the deck's frame (`DeckFrameTick.runInDeckFrame:493`), where vanilla's
+  pull for its class points subspace −Y; the dimension's gravity is not applied to it
+  (`GravityHandler.java:107`, the deck-hold branch, after every gravity field's share has been added
+  on the deck's axes — gravity-field MECH-GRV-04). Then:
+  - **`true` — built-in ship gravity.** That pull stands: every aboard body accelerates toward subspace
+    −Y at vanilla magnitude at ANY attitude, as if a one-g device were built into every craft. The test
+    harness runs on this. Pinned at 75° by
+    `VSShipFlightTelemetryTest#crewStaysOnASteeplyRolledDeckInsteadOfBeingFlungIntoACorner`, which
+    carries no witness (measured 2026-10-17); the CONTROL legs of the `false` scenarios below read this
+    half on the same craft (a stand at rest on a 30° deck, held on an overturned one).
+  - **`false` (the default) — no gravity but what is real.** The frame's pull is taken back and the body
+    feels **`g_felt = (g_world − a_ship) + g_field`** on the deck's axes (`GravityHandler.java:112-120`,
+    `DeckGravity.inertialOnDeck:31`): the world's gravity as the physics engine accelerates the craft by
+    (`StellurgyWorldGravity`, so a craft falling freely reads exactly zero), less the craft's own LINEAR
+    acceleration — the change of its declared velocity over the last game tick
+    (`CraftAcceleration.linear:46`; absent on a tick whose previous tick was not sampled, then the term is
+    left out) — turned onto the deck's axes; plus every gravity field's share, `g_field`, as above. A
+    craft at rest or hovering on a planet gives the planet's gravity, a coasting or falling one nothing, a
+    thrusting one a push toward the stern. **The ship's gravity device is the area gravity block placed on
+    the craft** (ruled 2026-10-19: the same block as on a planet, its field a force that adds; it does not
+    steer the sum to a setpoint — a compensating dampener is `C25` HYPER-33's, not built). Rotational
+    pseudo-forces are left out. Both the take-back and `g_felt` land as vanilla's own pull does: for a
+    living body, after its move and before its damping, so a body whose `g_felt` is zero coasts with
+    vanilla's drag and does not drift (`GravityHandler.framePhase:197`). A fall aboard is weighed by
+    `g_felt` along the deck's down (`fallWeight:219`).
+  Who is aboard does not change with the config: the hold (CREW-C17's interim region) is the same;
+  only what a held body feels does. Pinned: `VSLivingBodyOnADeckTest#aStandOnARolledDeckSlidesDownhillWhenTheCraftHasNoGravityOfItsOwn`
+  (the world's gravity turned onto a 30° deck: the slide's step and direction, against `true`'s rest on the
+  same craft), `#anOverturnedCraftWithNoGravityOfItsOwnLetsItsCrewFallAway` (the take-back: an
+  overturned craft lets its crew go, against `true`'s hold), and
+  `#aStandOnTheRolledDeckOfAClimbingCraftSlidesAsTheClimbAddsToItsWeight` (`a_ship`, a joint: the craft's
+  measured climb against the stand's slide). Not pinned: a sideways or braking thrust; a field and
+  `g_world − a_ship` together (each is pinned alone; they add in one branch); a body in fluid. *Edge*: a body
+  with `|g_felt|` ≈ 0 has no locomotion of its own — zero-g movement does not exist yet.
 - **CREW-C6 (walking + look)** `[T]` On the deck at any attitude: WASD walks the deck
   plane along the HELD deck heading, jump is deck-up, step assist works. The local
   player's look is STORED deck-frame (`client/DeckLook.java`); the mouse turns it

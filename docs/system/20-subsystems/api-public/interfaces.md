@@ -111,7 +111,7 @@ Capabilities: no NBT (INV-API-23).
 
 ## Config surface
 
-`enableGravityController` (gates `IGravityManager` machine), seal-handler block lists from
+Seal-handler block lists from
 `sealableBlockWhiteList`/`sealableBlockBlackList`/`torchBlocks` (loadPostInit). No config gates the
 capabilities or `StellarBody`.
 

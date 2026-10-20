@@ -2452,6 +2452,29 @@ public class TestProbeCommand extends CommandBase {
                     parseDoubleOr(args[4], 0), parseDoubleOr(args[5], 0)}, null);
             return;
         }
+        // force-vel-pose-by-id <dim> <shipId> <vx> <vy> <vz> <qw> <qx> <qy> <qz> — `force-vel-by-id` while
+        // the same command HOLDS an attitude: the one command the controller already flies when it holds
+        // a pose while hovering, with a velocity in place of the zero. `force-vel-by-id` drops any
+        // attitude, so a craft driven by it at a commanded roll is left free to turn under its own thrust.
+        if (args.length >= 10 && "force-vel-pose-by-id".equalsIgnoreCase(args[0])) {
+            net.minecraft.world.WorldServer world = vsWorld(sender, parseIntOr(args[1], Integer.MIN_VALUE));
+            if (world == null) {
+                send(sender, "{\"error\":\"world not loaded\"}");
+                return;
+            }
+            dev.stannismod.stellurgy.tile.TileAdvancedFlightComputer afc =
+                    probeTargetComputer(sender, world, args[2]);
+            if (afc == null) {
+                return;
+            }
+            afc.probeCommand = dev.stannismod.stellurgy.ship.control.FlightCommand.of(
+                    new double[]{parseDoubleOr(args[3], 0), parseDoubleOr(args[4], 0), parseDoubleOr(args[5], 0)},
+                    null,
+                    new double[]{parseDoubleOr(args[6], 0), parseDoubleOr(args[7], 0), parseDoubleOr(args[8], 0),
+                            parseDoubleOr(args[9], 0)});
+            send(sender, "{\"commanded\":true,\"shipFound\":true,\"afcResolved\":true}");
+            return;
+        }
         // force-rot-by-id <dim> <shipId> <wx> <wy> <wz> — command a world-frame angular velocity
         // (rad/s) on the ship NAMED by shipId, realized as TORQUE by the same controller; linear is
         // zeroed so the ship hovers in place while it rotates.
@@ -14950,6 +14973,9 @@ public class TestProbeCommand extends CommandBase {
                     // heats slower has to be able to CHANGE the capacity, or it is asserting a
                     // tuned number rather than the relation between capacity and temperature.
                     "shipHeat",
+                    // Built-in ship gravity, read every tick of a held body's update: the tests run
+                    // with it on, and a scenario about what a body aboard feels without it turns it off.
+                    "shipGravityByDefault",
                     // What air and coolant sit at with nothing in them. Read far more often than
                     // written: a test that arranges a zone hotter than the room has to know what the
                     // room IS, and hard-coding it would restate a tuned number.

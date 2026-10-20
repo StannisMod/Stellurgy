@@ -1,6 +1,9 @@
 package dev.stannismod.stellurgy.test.server;
 
+import dev.stannismod.stellurgy.api.FreeFlightPhysics;
+import dev.stannismod.stellurgy.test.ConfigFlag;
 import dev.stannismod.stellurgy.test.Events;
+import dev.stannismod.stellurgy.test.Window;
 import dev.stannismod.stellurgy.test.GameTicks;
 import dev.stannismod.stellurgy.test.Reply;
 import dev.stannismod.stellurgy.test.ShipInfo;
@@ -1090,5 +1093,314 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
             System.out.println("[deck-living] mobLanded yaw=" + mob.textOr("rotationYaw", "?"));
         }
         return id;
+    }
+
+    // -- what a body aboard feels when the craft has no gravity of its own -------------------------
+
+    /**
+     * Vanilla's own damping of a living body's sideways motion each tick after its move, on an iron
+     * floor: the block's slipperiness times 0.91 ({@code EntityLivingBase.travel}). Iron keeps
+     * {@code Block}'s default slipperiness, 0.6 — only ice, packed ice and slime set another — and the
+     * pilot-deck fixture lays its deck in iron, which {@link #requireIronUnder} checks where it is used.
+     * Taken in float, as vanilla computes it.
+     */
+    private static final double IRON_FRICTION = 0.6F * 0.91F;
+
+    /** One g, as vanilla pulls a living body: blocks per tick per tick ({@code EntityLivingBase.travel}). */
+    private static final double ONE_G = 0.08;
+
+    /** How far a measured slide may be from the one the clause predicts, as a fraction of it. */
+    private static final double SLIDE_TOLERANCE = 0.02;
+
+    /** The roll the downhill scenarios hold the deck at: steep enough to slide, shallow enough to stay grounded. */
+    private static final double SLIDE_ROLL_DEG = 30.0;
+
+    /**
+     * Ticks a body sliding on the deck is left before the window opens. Its step converges on the steady
+     * one as the friction to the n-th power: after 10 ticks 0.546^10 = 2.4e-3 of the start is left, an
+     * eighth of {@link #SLIDE_TOLERANCE}.
+     */
+    private static final int SLIDE_SETTLE_TICKS = 10;
+
+    /** The window a sliding body is measured over, in server ticks: about half a block at one g. */
+    private static final int SLIDE_WINDOW_TICKS = 10;
+
+    /**
+     * The climbing scenario's settle and window, shorter because its slide is about three and a half times
+     * as fast: 8 ticks leave 0.546^8 = 7.9e-3 of the start, under half of {@link #SLIDE_TOLERANCE}, and the
+     * stand crosses about three blocks of the deck between its drop and the window's end.
+     */
+    private static final int CLIMB_SETTLE_TICKS = 8;
+    private static final int CLIMB_WINDOW_TICKS = 6;
+
+    /**
+     * Where across the deck a sliding stand starts, from the seat: the uphill side. Rolled +30 degrees about
+     * X the world's down runs toward +Z on the deck, so a stand put at -1.8 has four blocks of iron ahead of
+     * it before the deck's edge at +2.5 less its own half-width.
+     */
+    private static final double UPHILL_DZ = -1.8;
+
+    /** Deadline for an overturned deck to let go of a body that falls away from it: a link, not a dose. */
+    private static final int RELEASE_LINK_TICKS = 100;
+
+    /**
+     * The climb the craft is told to reach, in blocks per WALL second: well above what it gets to in the
+     * scenario's few dozen ticks, so its thrust stays at its limit and its acceleration is constant
+     * across the window, which the scenario checks rather than assumes.
+     */
+    private static final double CLIMB_COMMAND = 80.0;
+
+    /** Wall seconds per tick: the physics engine's velocities are per wall second ({@code VSBridge}). */
+    private static final double SECONDS_PER_TICK = 0.05;
+
+    /**
+     * Pins C8 CREW-C5 (no built-in ship gravity): a craft hovering in a world of one g, rolled 30 degrees,
+     * with gravity of its own nowhere. The world's gravity, turned into the deck's frame, has a share
+     * ALONG the deck of {@code sin(roll)} g, so a stand on it slides downhill — as vanilla slides a
+     * living body on iron under that pull: a steady step of {@code f·a/(1−f)} a tick, {@code a} the pull
+     * along the deck and {@code f} the iron's damping. The prediction is computed from the deck's
+     * attitude measured in the window, and its direction too.
+     *
+     * <p>Control, on the same craft and the same stand: with built-in gravity, before the switch, the
+     * stand rests ({@link #AT_REST}). Does not see the thrust term ({@code a_ship}): the craft hovers.
+     * Does not see a body no deck holds.</p>
+     */
+    @RedWitness(verdict = "must let a stand slide downhill", member = "DeckGravity#inertialOnDeck",
+            at = "double[] onDeck = VSIntegration.rotateToShipFrameFor(world, craft, x, y, z);",
+            replacedBy = "double[] onDeck = {x, y, z};",
+            fails = "with no gravity of its own, a craft's rolled deck must let a stand slide downhill",
+            on = "2026-10-19")
+    @RedWitness(verdict = "must let a stand slide downhill", member = "GravityHandler#framePhase",
+            at = "return new double[]{horizontal, 0.98F, horizontal};",
+            replacedBy = "return new double[]{1, 0.98F, 1};",
+            fails = "with no gravity of its own, a craft's rolled deck must let a stand slide downhill",
+            on = "2026-10-19")
+    @Pins("CREW-C5")
+    @Test
+    @Wait(shape = Wait.Shape.WINDOW, at = "Window<double[]> resting = Window.over(",
+            why = "a rest is a value read twice over a stretch the scenario spends in full; nothing announces it")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.server(), SLIDE_SETTLE_TICKS);",
+            why = "the dose that lets the slide's start die away (SLIDE_SETTLE_TICKS); the window after it is the reading")
+    @Wait(shape = Wait.Shape.WINDOW, at = "Window<double[]> sliding = Window.over(",
+            why = "a steady slide is a rate, read as the change of two positions over the ticks the body was simulated")
+    public void aStandOnARolledDeckSlidesDownhillWhenTheCraftHasNoGravityOfItsOwn() throws Exception {
+        requireOneGOverworld();
+        Craft craft = buildCraft();
+        int stand = standOnTheDeck(craft, 1.0, UPHILL_DZ);
+        rollTo(craft, SLIDE_ROLL_DEG);
+        onTheDeckTop(craft, stand, "the rolled deck");
+        requireIronUnder(craft, stand);
+
+        Window<double[]> resting = Window.over(() -> deckPoint(craft, stand), client(), GameTicks.server(),
+                ticks -> GameTicks.advance(client(), GameTicks.server(), ticks), SLIDE_WINDOW_TICKS);
+        requireArranged("the world must have simulated the stand across the control window: " + resting,
+                resting.change(p -> p[3]) >= SLIDE_WINDOW_TICKS / 2.0);
+        double restAlong = Math.hypot(resting.change(p -> p[0]), resting.change(p -> p[2]));
+        assertTrue("CONTROL: with the craft's built-in gravity, a stand on its rolled deck must rest, or the"
+                + " slide below is not the switch's (" + restAlong + " blocks along it, " + resting + ")",
+                restAlong <= AT_REST);
+
+        try (ConfigFlag noShipGravity = ConfigFlag.set(commands(), "shipGravityByDefault", false)) {
+            GameTicks.advance(client(), GameTicks.server(), SLIDE_SETTLE_TICKS);
+            Window<double[]> sliding = Window.over(() -> deckPoint(craft, stand), client(), GameTicks.server(),
+                    ticks -> GameTicks.advance(client(), GameTicks.server(), ticks), SLIDE_WINDOW_TICKS);
+            ShipInfo pose = ShipInfo.byId(c -> read(c).raw(), 0, craft.shipId);
+            requireHeldBy(craft, stand, "the slide must be the deck's own: the stand is still held");
+
+            double[] down = toDeck(pose, 0.0, -1.0, 0.0);
+            double[] expected = steadySlide(down);
+            assertSlide("with no gravity of its own, a craft's rolled deck must let a stand slide downhill"
+                    + " under the world's gravity", sliding, SLIDE_WINDOW_TICKS, expected);
+        }
+    }
+
+    /**
+     * Pins C8 CREW-C5 (no built-in ship gravity): a craft hovering upside down in a world of one g. The
+     * world's gravity points AWAY from the deck in its frame, and nothing of the craft's holds the body
+     * to it, so the stand falls away and the deck lets it go — the link {@code deck_released}, naming
+     * the stand.
+     *
+     * <p>Control, on the same craft and the same stand: with built-in gravity, before the switch, the
+     * deck holds it through a window, read off the hold itself. Does not see how fast it falls: the
+     * downhill scenario reads a magnitude, this one the direction of the pull across the deck.</p>
+     */
+    @RedWitness(verdict = "must let its crew fall away from the deck", member = "GravityHandler#apply",
+            at = "entity.motionY += phase[1] * frame * (felt.y + 1);",
+            replacedBy = "entity.motionY += phase[1] * frame * felt.y;",
+            fails = "with no gravity of its own, an overturned craft must let its crew fall away from the deck",
+            on = "2026-10-19")
+    @Pins("CREW-C5")
+    @Test
+    @Wait(shape = Wait.Shape.WINDOW, at = "Window<double[]> held = Window.over(",
+            why = "a rest is a value read twice over a stretch the scenario spends in full; nothing announces it")
+    public void anOverturnedCraftWithNoGravityOfItsOwnLetsItsCrewFallAway() throws Exception {
+        Craft craft = buildCraft();
+        int stand = standOnTheDeck(craft, 1.0, 1.0);
+        rollTo(craft, 180.0);
+        onTheDeckTop(craft, stand, "the overturned deck");
+
+        Window<double[]> held = Window.over(() -> deckPoint(craft, stand), client(), GameTicks.server(),
+                ticks -> GameTicks.advance(client(), GameTicks.server(), ticks), SLIDE_WINDOW_TICKS);
+        requireArranged("the world must have simulated the stand across the control window: " + held,
+                held.change(p -> p[3]) >= SLIDE_WINDOW_TICKS / 2.0);
+        requireHeldBy(craft, stand, "CONTROL: with the craft's built-in gravity its overturned deck holds the"
+                + " stand, or the release below is not the switch's");
+        assertTrue("CONTROL: with the craft's built-in gravity, a stand on its overturned deck must rest ("
+                + held + ")", Math.abs(held.change(p -> p[1])) <= AT_REST);
+
+        long mark = deckLog.markInstrumented();
+        try (ConfigFlag noShipGravity = ConfigFlag.set(commands(), "shipGravityByDefault", false)) {
+            deckLog.awaitRecordWithFields(mark, "deck_released",
+                    "with no gravity of its own, an overturned craft must let its crew fall away from the deck",
+                    RELEASE_LINK_TICKS, "e", String.valueOf(stand));
+        }
+    }
+
+    /**
+     * Pins C8 CREW-C5's thrust term ({@code a_ship}): the downhill scenario's craft, now CLIMBING at its
+     * thrust limit. What the stand feels is the world's gravity less the craft's own acceleration, so the
+     * climb adds to the pull along the deck in proportion — {@code (g_world − a_ship)} turned into the
+     * deck's frame, with {@code a_ship} the craft's acceleration as its own velocity measures it across
+     * the same window. A joint: the craft's motion is the physics engine's, the stand's slide is the deck
+     * frame's, and the verdict compares the two.
+     *
+     * <p>Premises read, not assumed: the climb is steady (its acceleration is at least half a g and the
+     * craft has not reached the climb it was told to), and the deck kept its roll across the window.
+     * Does not see a sideways or a braking thrust, only one whose share along the deck the slide shows.</p>
+     */
+    @RedWitness(verdict = "must let a stand slide as the climb adds", member = "DeckGravity#inertialOnDeck",
+            at = "double[] a = CraftAcceleration.of(world).linear(world, craft);",
+            replacedBy = "double[] a = null;",
+            fails = "with no gravity of its own, a climbing craft's rolled deck must let a stand slide",
+            on = "2026-10-19")
+    @Pins("CREW-C5")
+    @Test
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.server(), CLIMB_SETTLE_TICKS);",
+            why = "the dose that lets the slide's start die away (CLIMB_SETTLE_TICKS); the window after it is the reading")
+    @Wait(shape = Wait.Shape.WINDOW, at = "Window<double[]> climbing = Window.over(",
+            why = "the craft's acceleration and the stand's slide are both rates over one stretch, read at its two ends")
+    public void aStandOnTheRolledDeckOfAClimbingCraftSlidesAsTheClimbAddsToItsWeight() throws Exception {
+        requireOneGOverworld();
+        Craft craft = buildCraft();
+        int stand = standOnTheDeck(craft, 1.0, UPHILL_DZ);
+        rollTo(craft, SLIDE_ROLL_DEG);
+        onTheDeckTop(craft, stand, "the rolled deck");
+        requireIronUnder(craft, stand);
+        ShipInfo start = ShipInfo.byId(c -> read(c).raw(), 0, craft.shipId);
+
+        try (ConfigFlag noShipGravity = ConfigFlag.set(commands(), "shipGravityByDefault", false)) {
+            requireArranged("the computer must take the climb at the held roll",
+                    arrange("stellurgytest vs force-vel-pose-by-id 0 " + craft.shipId + " 0 " + CLIMB_COMMAND
+                            + " 0 " + start.qw + " " + start.qx + " " + start.qy + " " + start.qz).bool("commanded"));
+            try {
+                GameTicks.advance(client(), GameTicks.server(), CLIMB_SETTLE_TICKS);
+                Window<double[]> climbing = Window.over(() -> standAndCraft(craft, stand), client(),
+                        GameTicks.server(), ticks -> GameTicks.advance(client(), GameTicks.server(), ticks),
+                        CLIMB_WINDOW_TICKS);
+                requireHeldBy(craft, stand, "the slide must be the deck's own: the stand is still held");
+
+                double span = climbing.tickSpan();
+                double[] accel = {
+                        climbing.change(r -> r[4]) * SECONDS_PER_TICK / span,
+                        climbing.change(r -> r[5]) * SECONDS_PER_TICK / span,
+                        climbing.change(r -> r[6]) * SECONDS_PER_TICK / span};
+                double climbRate = Math.sqrt(accel[0] * accel[0] + accel[1] * accel[1] + accel[2] * accel[2]);
+                requireArranged("the craft must be climbing at its thrust limit across the window, at least half a"
+                        + " g (" + climbRate / ONE_G + " g, " + climbing + ")", climbRate >= 0.5 * ONE_G);
+                ShipInfo pose = ShipInfo.byId(c -> read(c).raw(), 0, craft.shipId);
+                requireArranged("the craft must not have reached its commanded climb, or its acceleration fell"
+                        + " inside the window (" + pose.velY + " of " + CLIMB_COMMAND + " blocks/s)",
+                        pose.velY < 0.9 * CLIMB_COMMAND);
+                requireArranged("the deck must have kept its roll while it climbed (deck-up world Y " + deckUpY(craft)
+                        + ", wanted " + Math.cos(Math.toRadians(SLIDE_ROLL_DEG)) + ")",
+                        Math.abs(deckUpY(craft) - Math.cos(Math.toRadians(SLIDE_ROLL_DEG))) <= DECK_UP_Y_TOLERANCE);
+
+                double[] felt = toDeck(pose, -accel[0] / ONE_G, -1.0 - accel[1] / ONE_G, -accel[2] / ONE_G);
+                double[] expected = steadySlide(felt);
+                assertSlide("with no gravity of its own, a climbing craft's rolled deck must let a stand slide as the"
+                        + " climb adds to the world's gravity", climbing, CLIMB_WINDOW_TICKS, expected);
+            } finally {
+                arrange("stellurgytest vs point-by-id 0 " + craft.shipId + " " + start.qw + " " + start.qx + " "
+                        + start.qy + " " + start.qz);
+            }
+        }
+    }
+
+    /** The server's log, read for the deck frame's records about this scenario's body. */
+    private final Events deckLog =
+            new Events(c -> read(c).raw(), ticks -> GameTicks.advanceWorld(client(), 0, ticks), evictionReports());
+
+    /**
+     * A stand let go a twentieth of a block above the deck at {@code (dx, dz)} from the seat, and held by
+     * it: the link {@code deck_entered} naming it.
+     */
+    private int standOnTheDeck(Craft craft, double dx, double dz) throws Exception {
+        double[] at = toWorld(craft, dx, 0.05, dz);
+        long mark = deckLog.markInstrumented();
+        Reply dropped = arrange("stellurgytest vs drop-stand 0 " + at[0] + " " + at[1] + " " + at[2]);
+        int id = dropped.integer("entityId");
+        deckLog.awaitRecordWithFields(mark, "deck_entered", "the deck must take the stand let go above it",
+                RELEASE_LINK_TICKS, "e", String.valueOf(id));
+        requireTicked(craft, id);
+        return id;
+    }
+
+    /**
+     * Premise: the overworld's gravity is one g, the world's gravity every prediction here is computed
+     * with. A scenario of this class sets it and puts it back ({@link #withOverworldGravity}).
+     */
+    private void requireOneGOverworld() throws Exception {
+        double g = read("stellurgytest planet info 0").number("gravity");
+        requireArranged("the overworld's gravity multiplier must read 1 (reads " + g + ")", Math.abs(g - 1.0) <= 1e-4);
+    }
+
+    /** Premise: the block under the stand is iron, the floor {@link #IRON_FRICTION} is the damping of. */
+    private void requireIronUnder(Craft craft, int stand) throws Exception {
+        double[] p = deckPoint(craft, stand);
+        Reply under = read("stellurgytest block at 0 " + (int) Math.floor(p[0]) + " " + (int) Math.floor(p[1] - 0.01)
+                + " " + (int) Math.floor(p[2]));
+        requireArranged("the stand must stand on iron, whose damping the predicted slide is computed with: " + under,
+                "minecraft:iron_block".equals(under.textOr("block", "")));
+    }
+
+    /** Premise: the deck that holds {@code stand} now is {@code craft}'s, read off the hold itself. */
+    private void requireHeldBy(Craft craft, int stand, String why) throws Exception {
+        Reply r = read("stellurgytest vs player-ship-data 0 " + stand + " " + craft.shipId);
+        requireArranged(why + ": " + r, craft.shipId.equals(r.textOr("deckHeldBy", "")));
+    }
+
+    /** One read of the stand on the deck and one of the craft: {x, y, z, ticksExisted, velX, velY, velZ}. */
+    private double[] standAndCraft(Craft craft, int stand) throws Exception {
+        double[] p = deckPoint(craft, stand);
+        ShipInfo ship = ShipInfo.byId(c -> read(c).raw(), 0, craft.shipId);
+        return new double[]{p[0], p[1], p[2], p[3], ship.velX, ship.velY, ship.velZ};
+    }
+
+    /** A world-frame vector on the axes of {@code pose}'s deck: the inverse of its body-to-world turn. */
+    private static double[] toDeck(ShipInfo pose, double x, double y, double z) {
+        return new FreeFlightPhysics.Quat(pose.qw, -pose.qx, -pose.qy, -pose.qz).rotate(x, y, z);
+    }
+
+    /**
+     * The steady step a tick of a living body on iron under a pull of {@code felt} g, on the deck's axes:
+     * vanilla's sideways law — the pull lands after the move and the iron damps it — gives {@code f·a/(1−f)}
+     * along the deck; across it the body is on the floor and does not move.
+     */
+    private static double[] steadySlide(double[] felt) {
+        double k = IRON_FRICTION * ONE_G / (1.0 - IRON_FRICTION);
+        return new double[]{k * felt[0], 0.0, k * felt[2]};
+    }
+
+    /** The verdict of a slide: the step a simulated tick along the deck, against {@code expected}. */
+    private static void assertSlide(String what, Window<double[]> w, int window, double[] expected) {
+        double ticked = w.change(p -> p[3]);
+        requireArranged("the world must have simulated the stand across the window: " + w, ticked >= window / 2.0);
+        double sx = w.change(p -> p[0]) / ticked;
+        double sz = w.change(p -> p[2]) / ticked;
+        double wanted = Math.hypot(expected[0], expected[2]);
+        double off = Math.hypot(sx - expected[0], sz - expected[2]);
+        assertTrue(what + ": a step of (" + sx + ", " + sz + ") blocks a tick along the deck, predicted ("
+                + expected[0] + ", " + expected[2] + "), off by " + off / wanted + " of it (" + w + ")",
+                off <= SLIDE_TOLERANCE * wanted);
     }
 }

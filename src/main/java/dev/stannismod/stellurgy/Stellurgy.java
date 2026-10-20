@@ -764,8 +764,7 @@ public class Stellurgy {
         GameRegistry.registerTileEntity(dev.stannismod.stellurgy.tile.sensor.TileFireControlSensor.class,
                 new ResourceLocation(Constants.modId, "ARfireControlSensor"));
 
-        if (dev.stannismod.stellurgy.api.StellurgyConfiguration.getCurrentConfig().enableGravityController)
-            GameRegistry.registerTileEntity(TileAreaGravityController.class, "StellurgyGravityMachine");
+        GameRegistry.registerTileEntity(TileAreaGravityController.class, "StellurgyGravityMachine");
 
 
         //Register machine recipes
@@ -1028,8 +1027,7 @@ public class Stellurgy {
         if (StellurgyConfiguration.getCurrentConfig().enableTerraforming)
             //StellurgyBlocks.blockAtmosphereTerraformer = new BlockMultiblockMachine(TileAtmosphereTerraformer.class, GuiHandler.guiId.MODULARNOINV.ordinal()).setUnlocalizedName("atmosphereTerraformer").setCreativeTab(tabAdvRocketry).setHardness(3f);
             StellurgyBlocks.blockAtmosphereTerraformer = new BlockAtmosphereTerraformer(TileAtmosphereTerraformer.class, GuiHandler.guiId.MODULARNOINV.ordinal()).setUnlocalizedName("atmosphereTerraformer").setCreativeTab(tabAdvRocketry).setHardness(3f);
-        if (StellurgyConfiguration.getCurrentConfig().enableGravityController)
-            StellurgyBlocks.blockGravityMachine = new BlockMultiblockMachine(TileAreaGravityController.class, GuiHandler.guiId.MODULARNOINV.ordinal()).setUnlocalizedName("gravityMachine").setCreativeTab(tabAdvRocketry).setHardness(3f);
+        StellurgyBlocks.blockGravityMachine = new BlockMultiblockMachine(TileAreaGravityController.class, GuiHandler.guiId.MODULARNOINV.ordinal()).setUnlocalizedName("gravityMachine").setCreativeTab(tabAdvRocketry).setHardness(3f);
         if (StellurgyConfiguration.getCurrentConfig().enableLaserDrill)
             StellurgyBlocks.blockSpaceLaser = new BlockOrbitalLaserDrill().setHardness(2f).setCreativeTab(tabAdvRocketry);
         if (StellurgyConfiguration.getCurrentConfig().enableOrbitalRegistry)
@@ -1285,8 +1283,7 @@ public class Stellurgy {
         //Configurable stuff
         if (StellurgyConfiguration.getCurrentConfig().enableTerraforming)
             LibVulpesBlocks.registerBlock(StellurgyBlocks.blockAtmosphereTerraformer.setRegistryName("terraformer"));
-        if (dev.stannismod.stellurgy.api.StellurgyConfiguration.getCurrentConfig().enableGravityController)
-            LibVulpesBlocks.registerBlock(StellurgyBlocks.blockGravityMachine.setRegistryName("gravityMachine"));
+        LibVulpesBlocks.registerBlock(StellurgyBlocks.blockGravityMachine.setRegistryName("gravityMachine"));
         if (dev.stannismod.stellurgy.api.StellurgyConfiguration.getCurrentConfig().enableLaserDrill)
             LibVulpesBlocks.registerBlock(StellurgyBlocks.blockSpaceLaser.setRegistryName("spaceLaser"));
 
@@ -1595,8 +1592,7 @@ public class Stellurgy {
         //Config-controlled machines
         if (StellurgyConfiguration.getCurrentConfig().enableTerraforming)
             ((ItemProjector) LibVulpesItems.itemHoloProjector).registerMachine(new TileAtmosphereTerraformer(), (BlockTile) StellurgyBlocks.blockAtmosphereTerraformer);
-        if (dev.stannismod.stellurgy.api.StellurgyConfiguration.getCurrentConfig().enableGravityController)
-            ((ItemProjector) LibVulpesItems.itemHoloProjector).registerMachine(new TileAreaGravityController(), (BlockTile) StellurgyBlocks.blockGravityMachine);
+        ((ItemProjector) LibVulpesItems.itemHoloProjector).registerMachine(new TileAreaGravityController(), (BlockTile) StellurgyBlocks.blockGravityMachine);
         if (dev.stannismod.stellurgy.api.StellurgyConfiguration.getCurrentConfig().enableLaserDrill)
             ((ItemProjector) LibVulpesItems.itemHoloProjector).registerMachine(new TileOrbitalLaserDrill(), (BlockTile) StellurgyBlocks.blockSpaceLaser);
 

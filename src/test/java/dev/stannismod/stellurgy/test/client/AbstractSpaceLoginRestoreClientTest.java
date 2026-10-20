@@ -289,6 +289,10 @@ public abstract class AbstractSpaceLoginRestoreClientTest extends AbstractMechan
                         AbstractOwnBootClientTest.PROP_CLIENT_ENABLED, "false")));
 
         root = ServerRoot.fresh("forge-client-space-login-restore-");
+        // A crew member these scenarios hold on a deck in a space cell stands at the craft's built-in one g;
+        // without it the cell's gravity is none, and what he feels aboard is the subject of its own scenarios
+        // (C8 CREW-C5), not of a relog.
+        root.seed(new GameDirSeed().config("general", "B:shipGravityByDefault", true, getClass()));
     }
 
     @After

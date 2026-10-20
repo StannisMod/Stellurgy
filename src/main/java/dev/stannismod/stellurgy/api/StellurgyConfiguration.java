@@ -400,8 +400,6 @@ public class StellurgyConfiguration {
     public boolean lowGravityBoots;
     @ConfigProperty
     public float jetPackThrust;
-    @ConfigProperty
-    public boolean enableGravityController;
     @ConfigProperty(needsSync = true)
     public boolean planetsMustBeDiscovered;
     @ConfigProperty
@@ -507,6 +505,9 @@ public class StellurgyConfiguration {
     public float crystalliserMaximumGravity;
     @ConfigProperty
     public boolean allowZeroGSpacestations;
+    /** Synced: the client runs its own player's update aboard, so both sides must weigh it alike. */
+    @ConfigProperty(needsSync = true)
+    public boolean shipGravityByDefault;
     @ConfigProperty
     public float blackHolePowerMultiplier;
     @ConfigProperty
@@ -832,8 +833,8 @@ public class StellurgyConfiguration {
         stellurgyConfig.terraformRequiresFluid = config.get(Configuration.CATEGORY_GENERAL, "TerraformerRequiresFluids", true, "Require fluids to run the Terraformer.").getBoolean();
         stellurgyConfig.terraformliquidRate = config.get(Configuration.CATEGORY_GENERAL, "TerraformerFluidConsumeRate", 40, "mB/t used by the Terraformer.").getInt();
         stellurgyConfig.allowTerraformNonStellurgy = config.get(Configuration.CATEGORY_GENERAL, "allowTerraformingNonStellurgyWorlds", false, "Allow terraforming in non-Stellurgy dimensions, including the overworld.").getBoolean();
-        stellurgyConfig.enableGravityController = config.get(Configuration.CATEGORY_GENERAL, "enableGravityMachine", true, "Enable the gravity controller.").getBoolean();
-        stellurgyConfig.allowNonStellurgyBiomesInTerraforming = config.get(Configuration.CATEGORY_GENERAL, "allowNonStellurgyBiomesInTerraforming", false, "non-Stellurgy biomes from mods with custom world gen cannot be decorated in terraforming. If you want fully decorated terraforming with only default biomes, set this to false").getBoolean();
+        stellurgyConfig.shipGravityByDefault = config.get(Configuration.CATEGORY_GENERAL, "shipGravityByDefault", false, "Every craft's deck holds its crew down at one g, as if a gravity device were built into it. When false a body aboard feels only what is real: the world's gravity less the craft's own acceleration (none while coasting, the planet's while landed, toward the stern under thrust), plus the field of any area gravity block placed on the craft.").getBoolean();
+        stellurgyConfig.allowNonStellurgyBiomesInTerraforming =config.get(Configuration.CATEGORY_GENERAL, "allowNonStellurgyBiomesInTerraforming", false, "non-Stellurgy biomes from mods with custom world gen cannot be decorated in terraforming. If you want fully decorated terraforming with only default biomes, set this to false").getBoolean();
         stellurgyConfig.enableOrbitalRegistry = config.get(Configuration.CATEGORY_GENERAL,"EnableOrbitalRegistry",true, "Enable the orbital registry.").getBoolean();
 
 

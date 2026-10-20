@@ -62,7 +62,7 @@ registration site is uniformly `misc-oddities`.
 
 - **R1 — config-gated ids drop out when the flag is off [V].** `biomeChanger` / `weatherController`
   items (gated on `enableTerraforming`, `Stellurgy.java:933`), `terraformer` (`enableTerraforming`,
-  `:1291`), `gravityMachine` (`enableGravityController`, `:1293`), `spaceLaser` (`enableLaserDrill`,
+  `:1291`), `spaceLaser` (`enableLaserDrill`,
   `:1295`) and `orbitalRegistry` (`enableOrbitalRegistry`, `:1349`) are registered only when their flag
   is on. With the flag off the id is never registered and any world with that block / item placed loses
   it (no remapper — R6). Reversible only by re-enabling the flag. **Not safely disableable.**
