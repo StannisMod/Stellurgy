@@ -75,6 +75,18 @@ public class WorldServerShipManager implements IPhysObjectWorld {
      * ({@link #abandonDeparture}); there is no clock on it.</p>
      */
     private final Map<UUID, Integer> departing;
+    /**
+     * The claim chunks of ships this manager unloaded that have not yet left the world, as
+     * {@link net.minecraft.util.math.ChunkPos#asLong} — re-queued at the head of every provider tick by
+     * {@link #requeueReleasedChunks} until each one goes.
+     *
+     * <p>One queueing does not unload a chunk: the provider unloads at most a hundred a tick, and any
+     * access in between (the ship's own tiles go on ticking) takes the chunk's mark away, after which the
+     * provider drops it from the queue still loaded and nothing ever queues it again. A ship released
+     * together with many others therefore left some of its chunks — and the machines in them — in memory,
+     * ticking and unsaved, while it was reported unloaded.</p>
+     */
+    private final Set<Long> releasedChunks;
 
     public WorldServerShipManager(World world) {
         this.world = (WorldServer) world;
@@ -88,6 +100,7 @@ public class WorldServerShipManager implements IPhysObjectWorld {
         this.loadingInBackground = new HashSet<>();
         this.pendingLifecycle = new ArrayList<>();
         this.departing = new HashMap<>();
+        this.releasedChunks = new HashSet<>();
         this.threadSafeLoadedShips = ImmutableList.of();
         this.physicsThread = new Thread(physicsLoop);
         this.physicsThread.start();
@@ -763,6 +776,7 @@ public class WorldServerShipManager implements IPhysObjectWorld {
                 System.out.println("Attempting to unload " + physicsObject);
             }
             physicsObject.unload();
+            releasedChunks.addAll(physicsObject.getChunkClaim().getClaimedChunks());
             boolean success = loadedShips.remove(toUnloadID, physicsObject);
             if (!success) {
                 throw new IllegalStateException("How did we fail to unload " + physicsObject.getShipData());
@@ -911,6 +925,36 @@ public class WorldServerShipManager implements IPhysObjectWorld {
             held.addAll(shipDataOptional.get().getChunkClaim().getClaimedChunks());
         }
         return held;
+    }
+
+    /**
+     * Queues again, for this provider tick, every released claim chunk still in the world; forgets one
+     * that has left, that a ship holds again ({@link #getHeldShipChunks()}), or that the provider will
+     * not drop ({@code canDropChunk} refused the queueing). Called at the head of the provider's tick, so
+     * the mark it sets is the one the sweep reads unless something touches the chunk in between — and a
+     * chunk the sweep did not reach is queued again on the next tick.
+     */
+    public void requeueReleasedChunks() throws CalledFromWrongThreadException {
+        enforceGameThread();
+        if (releasedChunks.isEmpty()) {
+            return;
+        }
+        Set<Long> held = new HashSet<>();
+        for (Long chunk : getHeldShipChunks()) {
+            held.add(chunk);
+        }
+        ChunkProviderServer provider = world.getChunkProvider();
+        for (Iterator<Long> released = releasedChunks.iterator(); released.hasNext();) {
+            long key = released.next();
+            Chunk chunk = held.contains(key) ? null
+                    : provider.getLoadedChunk((int) key, (int) (key >> 32));
+            if (chunk != null) {
+                provider.queueUnload(chunk);
+            }
+            if (chunk == null || !chunk.unloadQueued) {
+                released.remove();
+            }
+        }
     }
 
     @java.lang.SuppressWarnings("all")

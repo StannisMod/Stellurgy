@@ -156,7 +156,16 @@ tiles, events, GUI, commands). **ship id** = the substrate's ship identity as a 
   by `WorldServerShipManager.getHeldShipChunks` — the claims of the loaded ships and of the ships
   loading in the background — out of the provider's unload set at the head of each tick; a ship that
   unloads queues its claim (`PhysicsObject.unload`) and leaves `loadedShips` in the same pass
-  (`WorldServerShipManager.java`), so the next tick no longer holds it. **Why the hook is needed at
+  (`WorldServerShipManager.java`), so the next tick no longer holds it. **And an unloaded ship's chunks
+  LEAVE.** One queueing does not unload a chunk: the provider unloads at most a hundred a tick, any
+  access in between clears the chunk's mark, and a visited entry without its mark is dropped from the
+  queue still loaded — so a ship released together with many others (their claims are 225 chunks
+  apiece) kept the chunks the first hundred did not reach, its tiles ticking in them unsaved, while it was
+  reported unloaded. The manager therefore remembers the claim of every ship it unloads and, in the same
+  hook, after the hold, queues again each of those chunks still in the world, until it has left, a ship
+  holds it again, or the provider refuses to drop it (`WorldServerShipManager.requeueReleasedChunks`)
+  [T `HyperdriveTest#anUnloadedShipsChunksLeaveEvenWhenReachedBeforeTheSweep`].
+  **Why the hook is needed at
   all**: nothing else holds these chunks, and the default config only hides it — the substrate loads a
   ship only with a player near it in the same world, and a player's presence stops vanilla's mass unload.
   Without one, a world whose provider forbids respawning queues EVERY loaded chunk for unload on every
@@ -164,7 +173,7 @@ tiles, events, GUI, commands). **ship id** = the substrate's ship identity as a 
   (`VSConfig.SHIP_LOADING_SETTINGS.permanentlyLoaded`, the probe's `vs permaload`) and nobody in it.
   A hook that held only the background claims would let such a ship keep its tiles only where
   something happened to touch their chunk every tick: measured on a settled 25-block craft, 691 chunks of
-  its slot dropped at 100 a tick, the AFC's chunk alone surviving. UNPINNED: maintainer ruling
+  its slot dropped at 100 a tick, the AFC's chunk alone surviving. The HOLD is UNPINNED: maintainer ruling
   2026-10-07, *"не user-facing поломка, а херовый контракт"* (not a user-facing breakage but a bad
   contract) — fixed without a red test.
 

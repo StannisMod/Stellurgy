@@ -23,7 +23,9 @@ public class MixinChunkProviderServer {
 
     /**
      * Keeps every chunk a ship holds — loaded or loading in the background — out of this tick's
-     * unload pass; see {@link WorldServerShipManager#getHeldShipChunks()}.
+     * unload pass, and queues again the chunks of ships that let theirs go and still have them in
+     * the world; see {@link WorldServerShipManager#getHeldShipChunks()} and
+     * {@link WorldServerShipManager#requeueReleasedChunks()}.
      */
     @Inject(method = "tick", at = @At("HEAD"))
     private void preTick(CallbackInfoReturnable<Boolean> cir) {
@@ -31,5 +33,6 @@ public class MixinChunkProviderServer {
         for (Long chunkPos : physObjectWorld.getHeldShipChunks()) {
             droppedChunksSet.remove(chunkPos);
         }
+        physObjectWorld.requeueReleasedChunks();
     }
 }

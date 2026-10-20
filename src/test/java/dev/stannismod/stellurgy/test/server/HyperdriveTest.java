@@ -797,10 +797,11 @@ public class HyperdriveTest extends AbstractSharedServerTest {
             at = "this.unloadQueue.add(shipID);",
             replacedBy = "",
             fails = "the ship must unload once nothing holds it", on = "2026-10-17")
-    @RedWitness(verdict = "chunk leaves", member = "PhysicsObject#unload",
-            at = "provider.queueUnload(claimedChunkCache.getChunkAt(chunkPos.x, chunkPos.z));",
-            replacedBy = "",
-            fails = "the capacitor's chunk must leave memory", on = "2026-10-17")
+    @RedWitness(verdict = "chunk leaves", member = "WorldServerShipManager#loadAndUnloadShips",
+            at = "physicsObject.unload(); releasedChunks.addAll(physicsObject.getChunkClaim().getClaimedChunks());",
+            replacedBy = "physicsObject.unload(); physicsObject.getChunkClaim().getClaimedChunks().forEach("
+                    + "k -> world.getChunkProvider().getLoadedChunk((int) (long) k, (int) (k >> 32)));",
+            fails = "the capacitor's chunk must leave memory", on = "2026-10-20")
     @RedWitness(verdict = "comes back", member = "WorldServerShipManager#tick",
             at = "pendingLifecycle.add(new ShipLifecycleEvent.ShipUsable(world, data.getUuid(), data.getStellurgyDurableId()));",
             replacedBy = "",
@@ -834,5 +835,51 @@ public class HyperdriveTest extends AbstractSharedServerTest {
         DriveInfo after = drive(ship);
         assertEquals("a bank that came back from disk holds what it held: " + after.raw(), before,
                 after.charge);
+    }
+
+    /**
+     * An unloaded ship's chunks leave memory even when something reaches them between the ship letting
+     * them go and the provider's sweep.
+     *
+     * <p>One queueing does not unload a chunk: an access in between withdraws it, and the provider then
+     * drops the entry with the chunk still loaded. On a crowded server that access is the ship's own
+     * tiles reaching a chunk the sweep's hundred did not; here the instrument
+     * ({@code ReleasedClaimTouchArming}) makes it once, to every chunk of this ship's claim, in the
+     * instant the claim is queued. The LINK is production's own chunk unload of the capacitor's chunk.</p>
+     *
+     * <p>Contract: this fails if production breaks the contract that a ship's claim leaves the world
+     * once the ship has unloaded (PORT-15).</p>
+     */
+    @Pins("PORT-15")
+    @RedWitness(member = "WorldServerShipManager#requeueReleasedChunks",
+            at = "provider.queueUnload(chunk);", replacedBy = "",
+            fails = "an unloaded ship's chunk must leave memory although it was reached", on = "2026-10-20")
+    @Test
+    public void anUnloadedShipsChunksLeaveEvenWhenReachedBeforeTheSweep() throws Exception {
+        JumpCraft ship = jumpCraft(site(), "the jump craft whose claim is let go");
+        int[] capacitor = ship.at("capacitor");
+        int cx = capacitor[0] >> 4, cz = capacitor[2] >> 4;
+        ServerWindow touch = ServerWindow.open(c -> read(c).raw(),
+                "dev.stannismod.stellurgy.test.trace.ReleasedClaimTouchArming", DIM, cx, cz);
+
+        long unloadMark = events.mark();
+        ShipReadiness.letShipsUnload(c -> arrange(c).raw(), "the subject is what becomes of a released claim");
+        try {
+            events.awaitRecordWithField(unloadMark, "ship_unloaded", "vsShip", ship.craft.physicsId,
+                    "the ship must unload once nothing holds it", AssembledCraft.LINK_BUDGET_TICKS);
+            long closeMark = events.mark();
+            touch.close();
+            List<String> spent = Events.records(events.since(closeMark, "released_claim_touch"));
+            requireArranged("the claim must have been reached as it was let go, or nothing below is tested: "
+                    + spent, spent.size() == 1 && spent.get(0).contains("\"spent\":true")
+                    && Events.number(spent.get(0), "touched") > 0);
+            events.awaitRecordWithFields(unloadMark, "chunk_unloaded",
+                    "an unloaded ship's chunk must leave memory although it was reached",
+                    AssembledCraft.LINK_BUDGET_TICKS, "dim", String.valueOf(DIM),
+                    "cx", String.valueOf(cx), "cz", String.valueOf(cz));
+        } finally {
+            touch.close();
+            ShipReadiness.holdShipsLoaded(c -> arrange(c).raw(), "the craft is disposed of loaded");
+        }
     }
 }

@@ -104,6 +104,9 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
                 + " permaload verb");
         rows.put("MixinShipFrameTravelShove", "moves a body when a test arms it: the disturbance a frame-travel"
                 + " scenario needs and no player input produces on a headless server");
+        rows.put("MixinPhysicsObjectReleasedTouch", "accesses an unloading ship's chunks when a test arms it: the"
+                + " access that withdraws a queued unload, which a crowded server makes by chance and a scenario"
+                + " needs on purpose");
         return rows;
     }
 

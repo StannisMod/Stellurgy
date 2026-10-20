@@ -54,6 +54,7 @@
     "MixinWorldPhysicsColliderContacts",
     "MixinPhysicsObjectEvents",
     "MixinPhysicsObjectTeleportAdoption",
+    "MixinPhysicsObjectReleasedTouch",
     "MixinSpaceEventHandlerEvents",
     "MixinCrewTransferEvents",
     "MixinAssemblyCrewRebindEvents",
