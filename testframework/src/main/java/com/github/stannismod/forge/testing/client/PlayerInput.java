@@ -210,7 +210,9 @@ public final class PlayerInput {
      * The head turned to an absolute yaw and pitch (degrees; negative pitch is up), by the delta from where
      * it is, through {@code Entity.turn}. A pitch past straight up or down stops there; NaN or an infinity is
      * refused ({@code refusedKind} {@code ARGUMENTS}). The reply's {@code yaw} / {@code pitch} are where the
-     * head ended up. What the crosshair then picks is vanilla's trace — confirm it with
+     * head ended up. The head yaw is set with it (a look given at once is a look already held), so the very next
+     * pick — the next frame's, and the next tick's before its clicks — is along this direction; a raw
+     * {@link #turnLook} keeps vanilla's tick of head lag. What the crosshair then picks is vanilla's trace — confirm it with
      * {@link ClientReads#reportMouseOver()} before a press: a mouse button pressed after a look nobody
      * confirmed is refused ({@link #setKey}).
      */

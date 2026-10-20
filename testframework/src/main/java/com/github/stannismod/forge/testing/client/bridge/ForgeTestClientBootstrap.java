@@ -919,6 +919,16 @@ public final class ForgeTestClientBootstrap {
                         float dYaw = net.minecraft.util.math.MathHelper.wrapDegrees(askedYaw - mc.player.rotationYaw);
                         float dPitch = pitch - mc.player.rotationPitch;
                         mc.player.turn((float) (dYaw / TURN_SCALE), (float) (-dPitch / TURN_SCALE));
+                        // The crosshair is picked along the HEAD yaw (EntityLivingBase#getLook): at the start of
+                        // every tick, before that tick's clicks, and every frame between, interpolated from the
+                        // head's previous value. The head takes rotationYaw only in the player's own tick, after
+                        // the clicks, and its previous value one tick later — so for two ticks a turned look picks
+                        // with the old or a part-way yaw and the new pitch, and a click in the first lands there.
+                        // A look given at once is a look already held: the head is put where the player's tick
+                        // puts it (EntityPlayer#updateEntityActionState: rotationYawHead = rotationYaw), its previous
+                        // value with it.
+                        mc.player.rotationYawHead = mc.player.rotationYaw;
+                        mc.player.prevRotationYawHead = mc.player.rotationYaw;
                         response.addProperty("applied", true);
                         response.addProperty("yaw", mc.player.rotationYaw);
                         response.addProperty("pitch", mc.player.rotationPitch);

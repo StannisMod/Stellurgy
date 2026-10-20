@@ -952,20 +952,11 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
     /**
      * Turns his head to look from his eye at {@code point}, and waits for the SERVER to hold that
      * look: the item-use packet carries no rotation, so a click sent before the look arrives is traced
-     * along his previous one. Then one more client tick, so the CLIENT's crosshair is his new look too:
-     * every rendered frame re-picks it ({@code EntityRenderer.java:1294}) along
-     * {@code EntityLivingBase.getLook(partialTicks)}, which interpolates the HEAD yaw from
-     * {@code prevRotationYawHead} ({@code :2782}), and that catches up with the turn only at the start of
-     * the tick after the one that sent it ({@code :402}). Read inside that window, the pick carries the
-     * new pitch and a yaw part-way round — measured 2026-10-16: two of four group runs picked the floor
-     * behind him with yaw -146.3 and pitch 31.85 held on both sides.
+     * along his previous one. The client's crosshair needs no wait: {@code set_look} turns the head yaw with
+     * the look, so the next pick is along it.
      *
      * @return his eye, as the look was computed from it
      */
-    @Wait(shape = Wait.Shape.STIMULUS, at = "bot().waitWorldTicks(HEAD_YAW_CATCH_UP_TICKS);",
-            why = "the client tick that sets prevRotationYawHead to the turned head yaw (EntityLivingBase:402);"
-                    + " no record publishes it, and the server's player_pose_received above proves only the tick"
-                    + " that sent the look, after which frames still interpolate the head yaw")
     private double[] lookAt(Events server, double[] point) throws Exception {
         JsonObject state = bot().reportState();
         double[] eye = {state.get("playerX").getAsDouble(), state.get("playerY").getAsDouble() + EYE_HEIGHT,
@@ -979,12 +970,8 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
                 seen -> holdsLook(seen, yaw, pitch),
                 "yaw " + yaw + " pitch " + pitch, "the server must hold his look before he clicks",
                 ROUND_TRIP_TICKS);
-        bot().waitWorldTicks(HEAD_YAW_CATCH_UP_TICKS);
         return eye;
     }
-
-    /** The one client tick after the look was sent, whose start brings the head yaw's previous value round. */
-    private static final int HEAD_YAW_CATCH_UP_TICKS = 1;
 
     /** Within {@link #LOOK_TOLERANCE_DEGREES}: the look the server holds is not bit-identical to the one set. */
     private static boolean holdsLook(String sinceReply, float yaw, float pitch) {
