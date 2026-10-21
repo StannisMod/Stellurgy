@@ -142,12 +142,12 @@ public class ObservatoryOnAMoonTest extends AbstractSharedServerTest {
     @RedWitness(verdict = "from its system's cell", member = "TileObservatory#scanOrigin",
             at = ".map(GalacticCoord::galacticCell).orElse(null);", replacedBy = ".orElse(null);",
             fails = "an observatory on the moon must survey from its system's galactic cell", on = "2026-10-17")
-    @RedWitness(verdict = "names the moon", member = "TelescopeScan#characterise",
+    @RedWitness(verdict = "names the moon", member = "TelescopeScan#characterise(UniverseRegistry,Detection,CrystalMemory,long,IntFunction,boolean,IntConsumer)",
             at = "for (SystemBody body : registry.systemBodiesAt(anchor)) {",
             replacedBy = "for (SystemBody body : registry.systemBodiesAt(anchor)) {"
                     + " if (body.kind() == SystemBodyKind.MOON) { continue; }",
             fails = "the moon's local radar must name the moon it stands on", on = "2026-10-19")
-    @RedWitness(verdict = "names the world it orbits", member = "TelescopeScan#characterise",
+    @RedWitness(verdict = "names the world it orbits", member = "TelescopeScan#characterise(UniverseRegistry,Detection,CrystalMemory,long,IntFunction,boolean,IntConsumer)",
             at = "for (SystemBody body : registry.systemBodiesAt(anchor)) {",
             replacedBy = "for (SystemBody body : registry.systemBodiesAt(anchor)) {"
                     + " if (body.kind() == SystemBodyKind.PLANET) { continue; }",

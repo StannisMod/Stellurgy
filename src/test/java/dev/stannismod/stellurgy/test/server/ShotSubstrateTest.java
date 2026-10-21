@@ -163,7 +163,7 @@ public class ShotSubstrateTest extends AbstractSharedServerTest {
                 wall.integer("stage") > 0 || wall.bool("wasDestroyed"));
     }
 
-    @RedWitness(verdict = "not in another world", member = "ShotRegistry#get",
+    @RedWitness(verdict = "not in another world", member = "ShotRegistry#get(World)",
             at = "MapStorage storage = world.getPerWorldStorage();",
             replacedBy = "MapStorage storage = net.minecraftforge.common.DimensionManager.getWorld(0).getPerWorldStorage();",
             fails = "a shot fired in one world turned up in another", on = "2026-10-18")

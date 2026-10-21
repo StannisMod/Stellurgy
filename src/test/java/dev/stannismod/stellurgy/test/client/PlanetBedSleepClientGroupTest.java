@@ -173,7 +173,7 @@ public class PlanetBedSleepClientGroupTest extends AbstractSharedClientTest {
 
     // ── the shipped default: a bed does not bring a planet's morning ─────────────────────────────
 
-    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the policy", member = "TimeSkipPolicy#allows",
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the policy", member = "TimeSkipPolicy#allows(boolean,boolean,boolean,boolean)",
             at = "return allowOnPlanets;", replacedBy = "return true;",
             fails = "no `time_skip_decided` refusing the skip on dim", on = "2026-10-18")
     @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the clock", member = "MixinWorldServer#ar$roundSleepWakeToRotationalPeriod",

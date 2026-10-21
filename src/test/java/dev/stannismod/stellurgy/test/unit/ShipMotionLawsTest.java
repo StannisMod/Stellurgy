@@ -1054,7 +1054,7 @@ public class ShipMotionLawsTest {
     @Pins("INV-SFM-15")
     @RedWitness(verdict = "the copy in", member = "FlightCommand#copy", at = "return part.clone();", replacedBy = "return part;",
             fails = "INV-SFM-15: the velocity a step flies is the one published", on = "2026-10-17")
-    @RedWitness(verdict = "the copy out", member = "FlightCommand#velocity", at = "velocity.clone()", replacedBy = "velocity",
+    @RedWitness(verdict = "the copy out", member = "FlightCommand#velocity()", at = "velocity.clone()", replacedBy = "velocity",
             fails = "INV-SFM-15: the velocity a step flies is the one published", on = "2026-10-17")
     @Test
     public void aPublishedCommandCannotChangeUnderItsReader() {

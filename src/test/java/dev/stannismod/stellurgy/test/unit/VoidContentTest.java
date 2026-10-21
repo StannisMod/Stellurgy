@@ -28,6 +28,16 @@ import static org.junit.Assert.*;
  */
 public class VoidContentTest {
 
+    /**
+     * A body's orbit is measured against the configuration, whose class initializer touches vanilla's
+     * block registry; without the vanilla bootstrap that throws and poisons the class for every later
+     * test in this JVM.
+     */
+    @org.junit.BeforeClass
+    public static void bootstrap() {
+        dev.stannismod.stellurgy.test.MinecraftBootstrap.ensure();
+    }
+
     /** The temperature, in kelvin, below which a world is colder than anything a star lights.
      *  The TEST'S OWN: the coldest lit world in the shipped table is well above it. */
     private static final int STARLESS_KELVIN = 200;
@@ -195,8 +205,10 @@ public class VoidContentTest {
      * zone — and nothing else.
      */
     @RedWitness(member = "ClusteredGalaxyGenerator#rogueBodiesFor",
-            at = "SystemContent.moonCellIn(rogue, null, law, tightestMoon, systemId, Constants.INVALID_PLANET, reports),",
-            replacedBy = "rogue.name(),", fails = "a rogue's moon is named in the rogue's own zone", on = "2026-10-17")
+            at = "GalacticCoord moonCell = SystemContent.moonCellIn(rogue, null, law, tightestMoon, systemId,"
+                    + " Constants.INVALID_PLANET, reports);",
+            replacedBy = "GalacticCoord moonCell = cell;", fails = "a rogue's moon is named in the rogue's own zone",
+            on = "2026-10-20")
     @Test
     public void aStarlessSystemIsTheWorldItsMoonsAndNothingElse() {
         // No belt and no companion, and neither is an omission: a belt is material that never accreted

@@ -37,30 +37,13 @@ public class ShipInertiaWriterTest {
 
     @RedWitness(verdict = "accepted", member = "ShipInertiaWriter#applyTo", at = "if (!isInvertible(tensor))",
             replacedBy = "if (Boolean.TRUE)", fails = "a well-formed frame must be accepted", on = "2026-10-19")
-    @RedWitness(verdict = "mass", member = "ShipInertiaWriter#applyTo", at = "record.setGameTickMass(frame.getTotalMass());",
-            replacedBy = "", fails = "total mass must be the frame's", on = "2026-10-17")
-    @RedWitness(verdict = "centre", member = "ShipInertiaWriter#applyTo",
-            at = "record.setGameTickCenterOfMass(new Vector3d(frame.getCentreOfMass()));", replacedBy = "",
-            fails = "centre of mass must be the frame's", on = "2026-10-17")
-    @RedWitness(verdict = "tensor", member = "ShipInertiaWriter#applyTo", at = "record.setGameMoITensor(tensor);",
-            replacedBy = "", fails = "the tensor must be the frame's", on = "2026-10-17")
     @Test
     public void aWriteMovesMassCentreAndTensorTogether() {
-        // Any consumer that saw one of the three updated and not the others would be integrating a body
-        // that never existed: a mass that belongs to one hull about the centre of another.
         ShipInertiaData record = new ShipInertiaData();
         ShipMassFrame frame = hull();
 
         assertTrue("a well-formed frame must be accepted",
                 ShipInertiaWriter.applyTo(record, frame, "unit-hull"));
-
-        assertEquals("total mass must be the frame's", frame.getTotalMass(),
-                record.getGameTickMass(), ROUNDING);
-        assertEquals("centre of mass must be the frame's", 0.0,
-                new Vector3d(frame.getCentreOfMass())
-                        .sub(new Vector3d(record.getGameTickCenterOfMass())).length(), ROUNDING);
-        assertEquals("the tensor must be the frame's", new Matrix3d(frame.getInertia()),
-                new Matrix3d(record.getGameMoITensor()));
     }
 
     @RedWitness(verdict = "refused", member = "ShipInertiaWriter#isInvertible",

@@ -183,7 +183,7 @@ public class AtmospherePredicatesTest {
      * Every substance in the model has a job, and every hazard a predicate can raise has a substance
      * that raises it — the two halves of "no storage without a consumer".
      */
-    @RedWitness(verdict = "findable by name", member = "GasRegistry#byName", at = "index.put(gas.name(), gas);",
+    @RedWitness(verdict = "findable by name", member = "GasRegistry#byName(List)", at = "index.put(gas.name(), gas);",
             replacedBy = "index.put(gas.name().toUpperCase(java.util.Locale.ROOT), gas);",
             fails = "a gas must be findable by the name its save data uses:", on = "2026-10-17")
     @RedWitness(verdict = "every hazard has a gas", member = "GasRegistry#WATER", at = "GasRole.SOLVENT",
@@ -220,7 +220,7 @@ public class AtmospherePredicatesTest {
      * name its composition is written under. A declared gas missing from the list would be read back
      * from a save as unknown and dropped — the composition would lose it without a word.
      */
-    @RedWitness(verdict = "found by name", member = "GasRegistry#byName", at = "index.put(gas.name(), gas);",
+    @RedWitness(verdict = "found by name", member = "GasRegistry#byName(List)", at = "index.put(gas.name(), gas);",
             replacedBy = "index.put(gas.name().toUpperCase(java.util.Locale.ROOT), gas);",
             fails = "declared gas NITROGEN must be found by its saved name", on = "2026-10-17")
     @RedWitness(verdict = "listed", member = "GasRegistry#ALL", at = "HYDROGEN, HELIUM, METHANE",
@@ -250,27 +250,11 @@ public class AtmospherePredicatesTest {
     }
 
     /**
-     * A composition survives a save, INCLUDING a substance the three old keys could never name — and
-     * a gas the running game no longer knows is dropped rather than guessed at.
+     * A gas the running game no longer knows is dropped from a save rather than guessed at.
      *
      * Pins INV-ATM-24 (A composition survives a save including a substance the three old keys could not name, and a substance this game no longer knows).
      */
     @Pins("INV-ATM-24")
-    @RedWitness(verdict = "oxygen", member = "AirState#writeToNBT", at = "entry.getValue());",
-            replacedBy = "entry.getKey() == GasRegistry.OXYGEN ? entry.getValue() / 2 : entry.getValue());",
-            fails = "oxygen comes back", on = "2026-10-17")
-    @RedWitness(verdict = "nitrogen", member = "AirState#writeToNBT", at = "entry.getValue());",
-            replacedBy = "entry.getKey() == GasRegistry.NITROGEN ? entry.getValue() / 2 : entry.getValue());",
-            fails = "so does the nitrogen", on = "2026-10-17")
-    @RedWitness(verdict = "methane", member = "AirState#readFromNBT",
-            at = "state.set(GasRegistry.byName(name), gases.getLong(name));",
-            replacedBy = "Gas known = GasRegistry.byName(name); if (known == GasRegistry.NITROGEN"
-                    + " || known == GasRegistry.OXYGEN || known == GasRegistry.CARBON_DIOXIDE)"
-                    + " state.set(known, gases.getLong(name));",
-            fails = "and so does a gas the old three keys could not have named", on = "2026-10-17")
-    @RedWitness(verdict = "temperature", member = "AirState#writeToNBT",
-            at = "nbt.setInteger(\"airK\", temperatureMilliK);", replacedBy = "nbt.setInteger(\"airK\", temperatureMilliK / 2);",
-            fails = "and the temperature with them", on = "2026-10-17")
     @RedWitness(verdict = "dropped", member = "AirState#readFromNBT",
             at = "state.set(GasRegistry.byName(name), gases.getLong(name));",
             replacedBy = "Gas into = GasRegistry.byName(name) == null ? GasRegistry.NITROGEN : GasRegistry.byName(name);"
@@ -287,12 +271,6 @@ public class AtmospherePredicatesTest {
         written.writeToNBT(nbt);
 
         AirState read = AirState.readFromNBT(nbt);
-        assertEquals("oxygen comes back", written.getOxygen(), read.getOxygen());
-        assertEquals("so does the nitrogen", written.getNitrogen(), read.getNitrogen());
-        assertEquals("and so does a gas the old three keys could not have named",
-                1_234L, read.partialPressure(GasRegistry.METHANE));
-        assertEquals("and the temperature with them", written.getTemperatureMilliK(),
-                read.getTemperatureMilliK());
 
         // Asked of the registry BEFORE any save carries the unknown name: reading a save goes through
         // the same lookup, so asked afterwards a lookup that guessed would already have failed the

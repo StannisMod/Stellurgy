@@ -110,7 +110,7 @@ public class DiagonalBoreTest extends AbstractSharedServerTest {
                 0, holes.size());
     }
 
-    @RedWitness(member = "SweptVolume#visit", at = "List<BlockPos> blocks = new ArrayList<BlockPos>(1);",
+    @RedWitness(member = "SweptVolume#traverseAsRay", at = "List<BlockPos> blocks = new ArrayList<BlockPos>(1);",
             replacedBy = "if ((pos.getX() & 1) == 0) { pos = pos.south(); } List<BlockPos> blocks = new ArrayList<BlockPos>(1);",
             fails = "a straight shot along X wandered off its row", on = "2026-10-17")
     @Test

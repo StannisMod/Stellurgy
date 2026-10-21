@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import dev.stannismod.stellurgy.test.*;
 import dev.stannismod.stellurgy.test.contract.LegacyWitness;
 import dev.stannismod.stellurgy.test.contract.Wait;
+import dev.stannismod.stellurgy.test.trace.ClientShipPickable;
 import org.junit.FixMethodOrder;
 import org.junit.Test;
 import org.junit.runners.MethodSorters;
@@ -565,15 +566,21 @@ public class VSAssembledShipRealRightClickBoardingTest extends AbstractSharedVsC
     }
 
     /**
-     * Builds and assembles the fixture, waits for the CLIENT's copy of the ship to exist, puts the bot
-     * on the deck beside the seat, and sweeps his look over {@link #AIM_PITCHES}. Returns the first
-     * pitch's deck block, in the sweep's order, with his look left on it — that block's SUBSPACE
-     * address, the raytrace's own answer, never a computed one.
+     * Builds and assembles the fixture, waits until the client can pick the ship, puts the bot on the
+     * deck beside the seat, and reads the crosshair at every pitch of {@link #AIM_PITCHES}, then takes
+     * the first that names a ship deck block. Returns that block's SUBSPACE address — the raytrace's own
+     * answer, never a computed one.
      */
-    @Wait(shape = Wait.Shape.STIMULUS, at = "for (int pass = 0; pass < AIM_PITCHES.length; pass++) {",
-            why = "a search over a fixed list of candidates: each pass IS input, a look at the next pitch, and"
-                    + " every pitch is read before the choice is made after the loop -- no pass ends it early."
-                    + " Nothing in production decides that a crosshair is on a block, so the pick is read.")
+    @Wait(shape = Wait.Shape.STIMULUS, at = "for (int i = 0; i < AIM_PITCHES.length; i++) {",
+            why = "each pass looks at the next pitch of the fixed list and reads the crosshair there; the"
+                    + " loop leaves by its bound only and the choice is made after it. What it used to wait"
+                    + " for — the client's copy of the ship becoming pickable — is the client_ship_pickable"
+                    + " link above it.")
+    @Wait(shape = Wait.Shape.STIMULUS, at = "bot().waitWorldTicks(5); readings[i] = bot().reportMouseOver();",
+            why = "the raytrace refreshes once per client tick, so the new rotation needs a tick.")
+    @Wait(shape = Wait.Shape.STIMULUS, at = "bot().waitWorldTicks(5); JsonObject resting = bot().reportMouseOver();",
+            why = "the raytrace refreshes once per client tick, so the look restored to the chosen pitch needs a"
+                    + " tick.")
     private Deck standOnTheDeckAndAimAtIt() throws Exception {
         final FixtureSite site = site();
         final int bx = site.x, by = site.y, bz = site.z;
@@ -593,7 +600,8 @@ public class VSAssembledShipRealRightClickBoardingTest extends AbstractSharedVsC
         shipUuid = ArrangementFailure.arranged(() -> awaitShipSpawned(events, spawnMark, "the assembly"
                 + " must create a VS ship before anything can be aimed at it (the spawn is asynchronous)"));
 
-        long approachMark = clientEvents().mark();
+        Events client = clientEvents();
+        long approachMark = client.mark();
         arrange("tp @a " + (bx + 0.5) + " " + (by + 8) + " " + (bz + 0.5) + " 0 0");
         awaitClientPlacedNear(approachMark, bx + 0.5, bz + 0.5,
                 "the client's arrival is what loads the ship here");
@@ -601,6 +609,11 @@ public class VSAssembledShipRealRightClickBoardingTest extends AbstractSharedVsC
         String atBase = shipInfoAtBase();
         scenario().requireArranged("the ship must LOAD with the client present: " + atBase,
                 ShipInfo.isLoaded(atBase));
+        Events.assertInstrumentRan(client.since(approachMark), ClientShipPickable.RECORD,
+                "the client's ship-pickable record");
+        ArrangementFailure.arranged(() -> client.awaitRecordWithFields(approachMark,ClientShipPickable.RECORD,
+                "the client must hold this ship AND every chunk it claims before its crosshair can strike"
+                        + " the deck", LINK_BUDGET_TICKS, "ship", shipUuid));
 
         // The CLIENT's copy of the ship, which is what his crosshair is traced against. The server
         // sends a newly watched ship's claimed chunks first and its load after them, and his client
@@ -614,63 +627,51 @@ public class VSAssembledShipRealRightClickBoardingTest extends AbstractSharedVsC
         PilotSeat seat = findSeat()
                 .requireFound("find-seat must resolve the assembled ship's subspace seat");
         int[] seatSub = {seat.seatX, seat.seatY, seat.seatZ};
-        scenario().requireArranged("the seat resolved, so the ship must report its world pose before he is"
-                + " stood on its deck: " + seat.raw(), !Double.isNaN(seat.shipWorldX));
+        scenario().requireArranged("the seat resolved, so the ship must report its world pose: " + seat.raw(),
+                !Double.isNaN(seat.shipWorldX));
         double[] seatWorld = {seat.shipWorldX, seat.shipWorldY, seat.shipWorldZ};
 
         // A teleport arrives as a pos-look that vanilla applies with setPositionAndRotation, overwriting
-        // any aim set before it — so he is stood first, once, and the sweep follows.
-        long standMark = clientEvents().mark();
+        // any aim set before it — so the stand comes first and the aim after.
+        long standMark = client.mark();
         double standX = seatWorld[0] + EDIT_STAND_OFF_X;
         arrange("tp @a " + standX + " " + (seatWorld[1] + 1.0) + " " + seatWorld[2] + " 0 0");
         awaitClientPlacedNear(standMark, standX, seatWorld[2],
                 "the stand on the deck must reach the client before he aims from it");
 
-        JsonObject[] picks = new JsonObject[AIM_PITCHES.length];
-        for (int pass = 0; pass < AIM_PITCHES.length; pass++) {
-            picks[pass] = lookAndPick(0.0F, AIM_PITCHES[pass]);
+        JsonObject[] readings = new JsonObject[AIM_PITCHES.length];
+        for (int i = 0; i < AIM_PITCHES.length; i++) {
+            bot().setLook(0.0F, AIM_PITCHES[i]);
+            bot().waitWorldTicks(5); readings[i] = bot().reportMouseOver();
         }
-        int chosen = -1;
-        for (int i = 0; i < picks.length && chosen < 0; i++) {
-            if (isShipDeckHit(picks[i], seatSub)) {
-                chosen = i;
+        JsonObject aim = null;
+        float usedPitch = 0.0F;
+        for (int i = 0; i < AIM_PITCHES.length && aim == null; i++) {
+            if (isShipDeckHit(readings[i], seatSub)) {
+                aim = readings[i];
+                usedPitch = AIM_PITCHES[i];
             }
         }
 
         String diag = " seatWorld=" + java.util.Arrays.toString(seatWorld) + " seatSubY=" + seat.seatY
-                + " picks over " + java.util.Arrays.toString(AIM_PITCHES) + "=" + java.util.Arrays.toString(picks);
-        scenario().requireArranged("the crosshair must resolve a BLOCK of the assembled ship when aimed"
-                + " at the deck the bot is standing on. A MISS here means the raytrace never reaches the"
-                + " ship, which is a finding in its own right - and it makes every click below"
-                + " unmeasurable." + diag, chosen >= 0);
+                + " readings=" + java.util.Arrays.toString(readings);
+        scenario().requireArranged("the crosshair must resolve a BLOCK of the assembled ship at one of the"
+                + " pitches " + java.util.Arrays.toString(AIM_PITCHES) + " from the stand on its deck, the"
+                + " client having confirmed it holds the ship and its chunks. A MISS here means the raytrace"
+                + " does not reach a ship the client holds, which is a finding in its own right - and it"
+                + " makes every click below unmeasurable." + diag, aim != null);
 
-        // His look goes back to the chosen pitch -- the sweep left it on the last one -- and the pick is
-        // read again there: a press is aimed by where he LOOKS, so the block handed back is the one under
-        // the look he is left with.
-        float usedPitch = AIM_PITCHES[chosen];
-        JsonObject aim = lookAndPick(0.0F, usedPitch);
-        scenario().requireArranged("looking back at the chosen pitch, his crosshair must rest on the deck block"
-                + " the sweep found there: " + aim + diag, isBlockAt(aim, picks[chosen].get("blockX").getAsInt(),
-                picks[chosen].get("blockY").getAsInt(), picks[chosen].get("blockZ").getAsInt()));
+        // The scan left the look at the LAST pitch; the clicks below act on the chosen one.
+        bot().setLook(0.0F, usedPitch);
+        bot().waitWorldTicks(5); JsonObject resting = bot().reportMouseOver();
+        scenario().requireArranged("back at the chosen pitch the crosshair must rest on the block it named"
+                + " in the scan. resting=" + resting + diag + " aim=" + aim, isBlockAt(resting,
+                aim.get("blockX").getAsInt(), aim.get("blockY").getAsInt(), aim.get("blockZ").getAsInt()));
 
         return new Deck(aim.get("blockX").getAsInt(), aim.get("blockY").getAsInt(),
                 aim.get("blockZ").getAsInt(),
                 aim.has("sideHit") ? aim.get("sideHit").getAsString() : "",
                 0.0F, usedPitch, diag + " aim=" + aim);
-    }
-
-    /**
-     * Turn his view to {@code yaw} / {@code pitch} and answer what his crosshair picks once his client
-     * has re-derived it from that look.
-     */
-    @Wait(shape = Wait.Shape.STIMULUS, at = "bot().waitWorldTicks(5);",
-            why = "the look held for client ticks before the pick is read: vanilla re-derives the crosshair's"
-                    + " target from the look once a tick (Minecraft.runTick -> getMouseOver). Nothing records a"
-                    + " pick, and the read after is those ticks' result.")
-    private JsonObject lookAndPick(float yaw, float pitch) throws Exception {
-        bot().setLook(yaw, pitch);
-        bot().waitWorldTicks(5);
-        return bot().reportMouseOver();
     }
 
     /** The use key pressed, held across client ticks and let go — as a mouse button is. */

@@ -449,22 +449,26 @@ public final class TestBindingsCheck {
 
     /**
      * The test system's own judges, whose decisions a test may break as its subject: what they refuse is
-     * a decision of code, not the reply of an instrument. A member is admitted by its class, or, where the
-     * class also holds instruments, by the member itself. A list, not a pattern -- a new judge is named here.
+     * a decision of code, not the reply of an instrument. A member is admitted by its class (the outermost
+     * type of an {@code Outer.Inner} chain), or, where the class also holds instruments, by the member itself.
+     * A list, not a pattern -- a new judge is named here.
      */
     static boolean isJudge(String member) {
-        switch (member.substring(0, member.indexOf('#'))) {
+        String owner = member.substring(0, member.indexOf('#'));
+        switch (owner.split("\\.")[0]) {
             case "E2EModeGate":         // the server child's mode gate: what a command may do, per mode
             case "BridgeCommand":       // the client bridge's command table and the kind of each
             case "E2EConfinement":      // the build's confinement of e2e and mechanics test code
             case "PinMap":              // what pins a clause
-            case "WitnessLocator":      // where a red-witness record points
             case "TestBindingsCheck":   // this check
+            case "WitnessReplay":       // which member a red-witness record names, and its replay
+            case "MemberAddress":       // where in a file that member is, or why the record names none
                 return true;
             default:
                 break;
         }
-        switch (member) {
+        int params = member.indexOf('(');
+        switch (params < 0 ? member : member.substring(0, params)) {
             // The client bridge's admission; the rest of the class serves the commands it admits.
             case "ForgeTestClientBootstrap#handleCommand":
             case "ForgeTestClientBootstrap#refusedInE2E":
@@ -490,15 +494,12 @@ public final class TestBindingsCheck {
         for (String[] record : records) {
             String member = record[1];
             String owner = member.substring(0, member.indexOf('#'));
-            // A path's type is its last segment, and a judge is listed by its top-level class, the path's first
-            // type; a signature does not change whose member it is.
-            String type = owner.substring(owner.lastIndexOf('.') + 1);
-            String topLevel = owner.replaceAll("^(?:[a-z_$][\\w$]*\\.)*", "").replaceAll("\\..*", "");
-            String name = member.substring(member.indexOf('#') + 1).replaceAll("\\(.*", "");
+            Matcher lead = WitnessReplay.PACKAGE_LEAD.matcher(owner);
+            String type = lead.find() ? owner.substring(lead.end()) : owner;
             boolean isProduction = owner.contains("/")
                     ? Files.isRegularFile(root.resolve("src/main/resources").resolve(owner))
-                    : production.contains(type);
-            if (!isProduction && !isJudge(topLevel + "#" + name)) {
+                    : production.contains(type.split("\\.")[0]);
+            if (!isProduction && !isJudge(member)) {
                 failures.add(record[0] + ": @RedWitness names " + member
                         + ", which is no production code (src/main/java outside command/test,"
                         + " valkyrienskies/src/main/java, src/main/resources) and none of the test system's own"

@@ -1224,7 +1224,7 @@ public class FreeFlightModeTest extends AbstractSharedClientTest {
         return rocketId;
     }
 
-    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "still lit", member = "EntityRocket#useNetworkData",
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "still lit", member = "EntityRocket#useAcceptedNetworkData",
             at = "ffTrace(\"ENGINE_START accepted\"); startFreeFlight();",
             replacedBy = "ffTrace(\"ENGINE_START accepted\"); startFreeFlight(); setInFlight(false);",
             fails = "3 s Space hold must start the engines (isInFlight=true)", on = "2026-10-18")

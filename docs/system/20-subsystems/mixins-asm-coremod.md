@@ -36,7 +36,8 @@ per-dim weather/time (`world/weather/*`, `dimension/`), FF camera
 
 > **No production mixin targets code this mod COMPILES.** The vendored engine and our own tiles are edited in place:
 > `TileAdvancedFlightComputer` itself `implements IPhysicsBlockController` (its `onPhysicsTick` is the force controller), and
-> `mixins.stellurgy.json` lists mixins over vanilla and Forge only.
+> `mixins.stellurgy.json` lists mixins over vanilla and Forge only. `StellurgyMixinPlugin` does not probe the classpath for VS
+> (it is compiled in).
 >
 > **The flight recorder and the spawn diagnostics are test-side.** Production carries the control law and nothing that records; the
 > per-physics-step sample is taken by the TEST mixin `MixinPhysicsCalculationsMotionSample` around the physics loop's own call into
@@ -132,7 +133,7 @@ No NBT owned. Reads config flag `Planet.perDimWorldInfo` (default true) directly
 
 ## Invariants
 
-- **INV-MIX-01 [A][BEH]** The 3 WorldInfo mixins weave iff `perDimWorldInfo` is on; all other
+- **INV-MIX-01 [T][BEH]** The 3 WorldInfo mixins weave iff `perDimWorldInfo` is on; all other
   mixins always weave. `StellurgyMixinPluginTest.java:46-69` Pinned by `StellurgyMixinPluginTest#worldInfoMixinsApplyWhenPerDimWorldInfoEnabled`, `StellurgyMixinPluginTest#worldInfoMixinsSkippedWhenPerDimWorldInfoDisabled`, `StellurgyMixinPluginTest#nonWorldInfoMixinsAlwaysApplyRegardlessOfFlag`.
 - **INV-MIX-02 [V]** Coremod never touches `spongepowered.asm.*` (avoids the AppClassLoader
   LinkageError / "no mixin host service" crash). `asm/StellurgyPlugin.java:14-34`

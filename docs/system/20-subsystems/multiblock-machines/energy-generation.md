@@ -34,9 +34,9 @@ changes. Each server tick it walks the satellite ids from `ItemSatelliteIdentifi
 its input hatches, and for each `IUniversalEnergyTransmitter` satellite in the same planetary
 system (`PlanetaryTravelHelper.isTravelAnywhereInPlanetarySystem`) adds `transmitEnergy(UP,false)`,
 scaled by `2 × insolation`. Every 100 ticks while producing it also **destroys** the first solid
-block above each panel column and sets nearby entities on fire (`powerMadeLastTick/10`). Hatch
-contents are snapshotted/restored across (de)construction (MECH-MBM-02). [V]
-`TileMicrowaveReciever.java:200-324,245-270`.
+block above each panel column and sets nearby entities on fire (`powerMadeLastTick/10`). Its hatches
+keep their contents across (de)construction by libVulpes' own rule; its former snapshot/restore is gone
+(MECH-MBM-02). [V] `TileMicrowaveReciever.java:157-290,202-226`.
 
 ### MECH-MBM-14 — Black-hole generator
 Fires only when `enabled` **and** the tile orbits a star whose `getStarData().isBlackHole()`.
@@ -48,8 +48,8 @@ produces `500 × blackHolePowerMultiplier` RF/t. [V] `TileBlackHoleGenerator.jav
 ## State & persistence
 
 These producers persist almost nothing bespoke — power is recomputed each tick. The description-packet / update-tag keys (client
-render only: `amtPwr`, `canRender`, `numPanels`, and the alternative `powerMadeLastTick` key on the `SolarArray` tag path) and the
-`MicrowaveReciever` persisted hatch snapshot (MECH-MBM-02) are listed in `C1-nbt-persistence`.
+render only: `amtPwr`, `canRender`, `numPanels`, and the alternative `powerMadeLastTick` key on the `SolarArray` tag path) are listed
+in `C1-nbt-persistence`. The microwave receiver persists no hatch snapshot (MECH-MBM-02).
 
 ## Integration seams
 
@@ -65,16 +65,16 @@ Config: see `C4-config-surface`. There is no single "disable" flag for these pro
 
 ## Invariants
 
-- **INV-MBM-09** [A][BEH] The solar array validates only with all panels + flanking `p` plug present,
+- **INV-MBM-09** [T][BEH] The solar array validates only with all panels + flanking `p` plug present,
   and a stone-filled `*` wildcard cell breaks formation.
   `SolarArrayMultiblockTest.java:29-88`. Pinned by `SolarArrayMultiblockTest#solarArrayMultiblockValidatesWhenFixtureIsBuilt`, `SolarArrayMultiblockTest#solarArrayMultiblockInvalidatesWhenFlankingPlugRemoved`, `SolarArrayMultiblockTest#solarArrayMultiblockInvalidatesWhenWildcardCellFilledWithStone`.
 - **INV-MBM-10** [V][BEH] The black-hole generator produces power **iff** it orbits a black-hole star
   and is enabled; `isAroundBlackHole` returns false off a black hole. `TileBlackHoleGenerator.java:166-208`.
-- **INV-MBM-11** [A][BEH] The microwave receiver validates as a multiblock and loses its structure when a
+- **INV-MBM-11** [T][BEH] The microwave receiver validates as a multiblock and loses its structure when a
   corner or adjacent panel is removed. Production from a connected transmitter satellite is not asserted. Pinned by `MicrowaveReceiverMultiblockTest#microwaveReceiverMultiblockValidatesWhenFixtureIsBuilt`, `MicrowaveReceiverMultiblockTest#microwaveReceiverMultiblockInvalidatesWhenCornerPanelRemoved`, `MicrowaveReceiverMultiblockTest#microwaveReceiverMultiblockInvalidatesWhenAdjacentPanelRemoved`.
-- **INV-MBM-12** [A] All power math is recomputed every tick from live inputs, so a server
+- **INV-MBM-12** [V] All power math is recomputed every tick from live inputs, so a server
   restart cannot desync stored "last tick power" — assumed, since no producer persists it to disk
-  (only to the description packet). `TileSolarArray.java:126-156`.
+  (only to the description packet). `TileSolarArray.java:156-163` (recomputed each tick; `:170-173` is the description packet), `TileBlackHoleGenerator.java:201,237-241`, `TileMicrowaveReciever.java:303,326`.
 
 ## Test coverage
 

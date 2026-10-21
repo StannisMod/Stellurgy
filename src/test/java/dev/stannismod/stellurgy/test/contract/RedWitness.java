@@ -30,12 +30,12 @@ public @interface RedWitness {
     String verdict() default "";
 
     /**
-     * The production member broken: {@code Class#member} -- a method by its name (every overload, or
-     * {@code Class#member(Type, Type)} for one), a constructor as {@code Class#Class}, a field or an enum
-     * constant by its name; an inner class by its own simple name or, where that name is declared more than
-     * once, by its path {@code Outer.Inner} (package-led if need be); an anonymous class's method through the
-     * named type around it -- or a resource and key, {@code assets/stellurgy/lang/en_US.lang#msg.key}. The
-     * whole rule is {@link WitnessLocator}'s.
+     * The production member broken: {@code Class#member} -- a method by its name, an overloaded one with its
+     * parameter types ({@code Class#member(Type,Type)}), a constructor as {@code Class#Class}, a field or an
+     * enum constant by its name; a nested type's member through {@code Outer.Inner}, an enum constant body's
+     * through {@code Enum.CONSTANT#m}; a type whose file name several files bear led by its package,
+     * {@code dev.x.ClientProxy#m} -- or a resource and key, {@code assets/stellurgy/lang/en_US.lang#msg.key}.
+     * The whole rule is {@code MemberAddress}'s; a record naming no single member is refused, never picked.
      */
     String member() default "";
 

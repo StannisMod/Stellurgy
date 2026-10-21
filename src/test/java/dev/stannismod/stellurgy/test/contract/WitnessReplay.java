@@ -22,7 +22,10 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
@@ -49,7 +52,7 @@ import java.util.stream.Stream;
  * <p><b>What it does not see.</b> Whether the replacement is a SEMANTIC inversion of the member's decision
  * (a reader's question); a record whose quote is so short that any failure contains it.</p>
  */
-final class WitnessReplay {
+public final class WitnessReplay {
 
     /**
      * How many records one JVM replays in process. Each in-process record loads the whole test runtime -- the
@@ -62,13 +65,24 @@ final class WitnessReplay {
     /** The branch a change is measured against, as the bindings check measures debt growth. */
     private static final String MERGE_TARGET = "origin/1.12";
 
+    /**
+     * The package that leads a record's type, its lower-case segments before the first type name. A constant: a
+     * compiled {@link Pattern} is immutable.
+     */
+    static final Pattern PACKAGE_LEAD = Pattern.compile("^((?:[a-z_$][\\w$]*\\.)*[a-z_$][\\w$]*)\\.(?=[A-Z_$])");
+
+    /** Where a member may be declared: the roots the test runtime compiles, the test root last. */
+    private static String[] roots() {
+        return new String[]{"src/main/java", "valkyrienskies/src/main/java", "testframework/src/main/java",
+                "src/test/java"};
+    }
+
     private final Path root;
     private final List<String> tiers;
     private final boolean throughGradle;
     private final boolean changedOnly;
     /** This JVM's share, {slice, of}; {0, 1} for the whole set. */
     private final int[] slice;
-    private final WitnessLocator locator;
 
     private WitnessReplay(Path root, List<String> tiers, boolean throughGradle) {
         this(root, tiers, throughGradle, false, new int[]{0, 1});
@@ -80,7 +94,6 @@ final class WitnessReplay {
         this.throughGradle = throughGradle;
         this.changedOnly = changedOnly;
         this.slice = slice;
-        this.locator = new WitnessLocator(root);
     }
 
     /**
@@ -107,6 +120,8 @@ final class WitnessReplay {
             } else if ("--slice".equals(args[i])) {
                 String[] kn = args[++i].split("/");
                 slice = new int[]{Integer.parseInt(kn[0]), Integer.parseInt(kn[1])};
+            } else {
+                throw new IllegalArgumentException("unknown argument `" + args[i] + "`: --tiers, --gradle, --root, --changed, --slice");
             }
         }
         if (tiers.isEmpty()) {
@@ -186,9 +201,114 @@ final class WitnessReplay {
         return "red witnesses: " + records.size() + " replayable record(s) located, " + stale + " stale";
     }
 
+    /**
+     * Whether a record naming {@code member} ({@code Type#name}, {@code Outer.Inner#name},
+     * {@code Type#name(T1,T2)}, {@code Type#FIELD}) with fragment {@code at} locates in the tree under
+     * {@code root}: null when the fragment occurs exactly once in the one member the record names; otherwise
+     * why not -- MISSING, AMBIGUOUS, or REFUSED when the record names no single member (an overloaded name with
+     * no parameter list, a type name declared in several places).
+     */
+    public static String locate(Path root, String member, String at) throws IOException {
+        return new WitnessReplay(root, new ArrayList<>(), false).find(member, at).problem;
+    }
+
     /** Null when the record's fragment occurs exactly once in its member; otherwise why not. */
     private String locate(Record r) throws IOException {
-        return locator.locate(r.member, r.at).problem;
+        return find(r.member, r.at).problem;
+    }
+
+    /** Where a record's fragment is: its file, that file's text and the fragment's span -- or the problem. */
+    private static final class Found {
+        Path file;
+        String src;
+        int start;
+        int end;
+        String problem;
+    }
+
+    private Found find(String member, String at) throws IOException {
+        Found f = new Found();
+        int hash = member.indexOf('#');
+        if (hash < 0) {
+            f.problem = "REFUSED `" + member + "` names no member (Type#member)";
+            return f;
+        }
+        String type = member.substring(0, hash);
+        int[] span = type.contains("/") ? resourceSpan(f, type, member.substring(hash + 1)) : memberSpan(f, type,
+                member.substring(hash + 1));
+        if (span == null) {
+            return f;
+        }
+        // NOT-A-PROBE-REPLY: Java source or a resource -- the record's fragment, whitespace-insensitive, inside its member.
+        Matcher m = Pattern.compile(Arrays.stream(at.trim().split("\\s+")).map(Pattern::quote)
+                .collect(Collectors.joining("\\s*"))).matcher(f.src);
+        m.region(span[0], span[1]);
+        int hits = 0;
+        while (m.find()) {
+            if (hits++ == 0) {
+                f.start = m.start();
+                f.end = m.end();
+            }
+        }
+        if (hits != 1) {
+            f.problem = (hits == 0 ? "MISSING" : "AMBIGUOUS") + " the fragment occurs " + hits + " times";
+        }
+        return f;
+    }
+
+    /**
+     * The span of a Java member, its file read into {@code f}; null with {@code f.problem} set when there is none.
+     * A type led by its package ({@code dev.x.Outer#m}) is looked for in that package alone.
+     */
+    private int[] memberSpan(Found f, String type, String member) throws IOException {
+        Matcher lead = PACKAGE_LEAD.matcher(type);
+        String pkg = "";
+        if (lead.find()) {
+            pkg = lead.group(1);
+            type = type.substring(lead.end());
+        }
+        Object where = typeFile(type, pkg);
+        if (where instanceof String) {
+            f.problem = (String) where;
+            return null;
+        }
+        f.file = (Path) where;
+        f.src = new String(Files.readAllBytes(f.file), StandardCharsets.UTF_8);
+        MemberAddress span = MemberAddress.resolve(f.src, type, member);
+        if (span.refusal != null) {
+            f.problem = (span.refusal.startsWith("no ") ? "MISSING " : "REFUSED ") + span.refusal;
+            return null;
+        }
+        return new int[]{span.start, span.end};
+    }
+
+    /**
+     * The span of a resource's key, {@code path#key} under {@code src/main/resources}: in a {@code .lang},
+     * {@code .cfg} or {@code .properties} file the value of that key's line, in any other the whole file, which
+     * must contain the key. Null with {@code f.problem} set when there is none.
+     */
+    private int[] resourceSpan(Found f, String path, String key) throws IOException {
+        Path file = root.resolve("src/main/resources").resolve(path);
+        if (!Files.isRegularFile(file)) {
+            f.problem = "MISSING no resource src/main/resources/" + path;
+            return null;
+        }
+        f.file = file;
+        f.src = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
+        if (path.endsWith(".lang") || path.endsWith(".cfg") || path.endsWith(".properties")) {
+            Matcher line = Pattern.compile("(?m)^[ \\t]*" + Pattern.quote(key) + "[ \\t]*=").matcher(f.src);
+            if (!line.find()) {
+                f.problem = "MISSING no key " + key + " in " + path;
+                return null;
+            }
+            int eol = f.src.indexOf('\n', line.end());
+            return new int[]{line.end(), eol < 0 ? f.src.length() : eol};
+        }
+        if (!f.src.contains(key)) {
+            f.problem = "MISSING no key " + key + " in " + path;
+            return null;
+        }
+        return new int[]{0, f.src.length()};
     }
 
     /** One replayable record: its test, and the member, fragment, replacement and quote it carries. */
@@ -233,7 +353,7 @@ final class WitnessReplay {
             } else {
                 List<Record> kept = new ArrayList<>();
                 for (Record r : all) {
-                    Path member = locator.locate(r.member, r.at).file;
+                    Path member = find(r.member, r.at).file;
                     if (changed.contains(relative(Paths.get(r.file))) || (member != null && changed.contains(relative(member)))) {
                         kept.add(r);
                     }
@@ -346,16 +466,14 @@ final class WitnessReplay {
     }
 
     private String replay(Record r) throws Exception {
-        WitnessLocator.Located at = locator.locate(r.member, r.at);
-        if (at.problem != null) {
-            return at.problem;
+        Found f = find(r.member, r.at);
+        if (f.problem != null) {
+            return f.problem;
         }
-        Path file = at.file;
-        String src = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
-        String replaced = src.substring(0, at.start) + r.replacedBy + src.substring(at.end);
+        String replaced = f.src.substring(0, f.start) + r.replacedBy + f.src.substring(f.end);
         String failure;
         try {
-            failure = throughGradle ? throughGradle(file, replaced, r) : inProcess(file, replaced, r);
+            failure = throughGradle ? throughGradle(f.file, replaced, r) : inProcess(f.file, replaced, r);
         } catch (Uncompilable e) {
             return "UNCOMPILABLE the replacement does not compile: " + e.getMessage();
         }
@@ -377,6 +495,54 @@ final class WitnessReplay {
         Uncompilable(String detail) {
             super(detail);
         }
+    }
+
+    /** Every source file of the compiled roots, by the simple names of the types it declares; built once. */
+    private Map<String, List<Path>> declaring;
+
+    /**
+     * The file that holds the type a record names (its outermost name, for an {@code Outer.Inner} chain), or
+     * why there is no single one. A type is the file that bears its name; a nested type, with no file of its
+     * own, is the one file that declares it. Two files bearing the name, or -- for a nested type -- two files
+     * declaring it, are REFUSED, naming them: the record names it through a type that is unique, or leads it
+     * with its package ({@code pkg}, empty for none), which keeps only the files in that package's directory.
+     */
+    private Object typeFile(String type, String pkg) throws IOException {
+        String outer = type.split("\\.")[0];
+        if (declaring == null) {
+            declaring = new HashMap<>();
+            for (String base : roots()) {
+                Path dir = root.resolve(base);
+                if (!Files.isDirectory(dir)) {
+                    continue;
+                }
+                try (Stream<Path> walk = Files.walk(dir)) {
+                    for (Path p : walk.filter(q -> q.toString().endsWith(".java")).collect(Collectors.toList())) {
+                        String src = new String(Files.readAllBytes(p), StandardCharsets.UTF_8);
+                        for (String name : new LinkedHashSet<>(MemberAddress.declaredTypes(src))) {
+                            declaring.computeIfAbsent(name, k -> new ArrayList<>()).add(p);
+                        }
+                    }
+                }
+            }
+        }
+        String dir = "/" + pkg.replace('.', '/');
+        List<Path> all = declaring.getOrDefault(outer, new ArrayList<>()).stream()
+                .filter(p -> pkg.isEmpty() || p.getParent().toString().replace('\\', '/').endsWith(dir))
+                .collect(Collectors.toList());
+        List<Path> named = all.stream().filter(p -> p.getFileName().toString().equals(outer + ".java"))
+                .collect(Collectors.toList());
+        List<Path> pick = named.isEmpty() ? all : named;
+        if (pick.size() == 1) {
+            return pick.get(0);
+        }
+        if (pick.isEmpty()) {
+            return "MISSING no type " + outer;
+        }
+        return "REFUSED the type " + outer + " is declared in " + pick.size() + " files ("
+                + pick.stream().map(p -> root.relativize(p).toString().replace('\\', '/'))
+                .collect(Collectors.joining(", ")) + ") -- name it through a type that is unique, as Outer."
+                + outer + "#member, or lead it with its package, as pkg." + outer + "#member";
     }
 
     /**

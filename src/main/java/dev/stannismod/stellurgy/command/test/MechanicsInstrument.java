@@ -25,7 +25,11 @@ enum MechanicsInstrument {
     PHYSICS_STEP_WINDOW_CLOSE("dev.stannismod.stellurgy.test.trace.PhysicsStepWindow", "close", Kind.RECORDER),
     RELEASED_CLAIM_TOUCH_OPEN("dev.stannismod.stellurgy.test.trace.ReleasedClaimTouchArming", "open", Kind.RECORDER),
     RELEASED_CLAIM_TOUCH_CLOSE("dev.stannismod.stellurgy.test.trace.ReleasedClaimTouchArming", "close", Kind.RECORDER),
-    SIDE_TRACE_DISCARD_WINDOWS("dev.stannismod.stellurgy.test.trace.SideTrace", "discardServerWindows", Kind.RECORDER);
+    SIDE_TRACE_DISCARD_WINDOWS("dev.stannismod.stellurgy.test.trace.SideTrace", "discardServerWindows", Kind.RECORDER),
+    // A window the behaviour mixin MixinArrivalSpawnMountRefusal reads to refuse that many seat mounts; open and
+    // close write only the window's own count.
+    MOUNT_REFUSAL_ARMING_OPEN("dev.stannismod.stellurgy.test.trace.MountRefusalArming", "open", Kind.RECORDER),
+    MOUNT_REFUSAL_ARMING_CLOSE("dev.stannismod.stellurgy.test.trace.MountRefusalArming", "close", Kind.RECORDER);
 
     /** What an instrument does; the kind is the claim a reviewer checks against the body. */
     enum Kind {

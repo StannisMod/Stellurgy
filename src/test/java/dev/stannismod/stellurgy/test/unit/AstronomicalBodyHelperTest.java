@@ -370,7 +370,7 @@ public class AstronomicalBodyHelperTest {
         assertEquals(1.0 / 1.5, halfFlux, 1e-9);
     }
 
-    @RedWitness(member = "AstronomicalBodyHelper#getAverageTemperature",
+    @RedWitness(member = "AstronomicalBodyHelper#getAverageTemperature(StellarBody,long,int,double)",
             at = "averageWithoutAtmosphere * Math.max(1, 1.125d * Math.pow(atmospheres, 0.25))",
             replacedBy = "averageWithoutAtmosphere",
             fails = "thicker atmosphere must imply higher surface temperature", on = "2026-10-19")
@@ -517,6 +517,8 @@ public class AstronomicalBodyHelperTest {
 
     /** Pins INV-NAV-08 (a moon's period follows its parent's mass). */
     @Pins("INV-NAV-08")
+    @RedWitness(member = "AstronomicalBodyHelper#getMoonOrbitalPeriod", at = "/ planetaryMass", replacedBy = "",
+            fails = "expected:<13.66> but was:<27.32>", on = "2026-10-19")
     @Test
     public void moonPeriodScalesWithParentMassAndDistanceExactly() {
         // The SCALING is what this pins, and it is unchanged by the reference the law is anchored on:

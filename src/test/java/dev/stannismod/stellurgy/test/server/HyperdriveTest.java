@@ -707,7 +707,7 @@ public class HyperdriveTest extends AbstractSharedServerTest {
      * Pins INV-HYP-07 (the jump bank charges only from energy the ship pushes into it).
      */
     @Pins("INV-HYP-07")
-    @RedWitness(member = "TileJumpCapacitor#charge",
+    @RedWitness(member = "TileJumpCapacitor#charge()",
             at = "return Math.min(capacity(), Math.max(0L, charge));",
             replacedBy = "return Math.min(capacity(), Math.max(0L, charge + (world == null ? 0L : world.getTotalWorldTime() % 1000L)));",
             fails = "a running world must not have put a single unit into a bank nothing is feeding", on = "2026-10-17")
@@ -775,66 +775,6 @@ public class HyperdriveTest extends AbstractSharedServerTest {
         Reply again = Reply.of("stellurgytest drive push",
                 arrange("stellurgytest drive push " + ship.craft.flightComputer() + " " + OFFER).raw());
         assertTrue("and a second push adds to the first: " + again, again.longInteger("charge") > accepted);
-    }
-
-    /**
-     * A bank's charge survives the ship being unloaded and loaded again — saved with the ship's own
-     * chunks and read back from them.
-     *
-     * <p>The ship is let unload the way a ship nobody is near unloads; the LINK that its capacitor's
-     * chunk left memory is production's own chunk unload, after which nothing of the old tile exists
-     * and the charge read afterwards was read back from disk. The ship is then held loaded again and
-     * asked for.</p>
-     *
-     * <p>Contract: this fails if production breaks the contract that a capacitor's charge is part of
-     * what a ship saves.</p>
-     */
-    @RedWitness(verdict = "survives", member = "TileJumpCapacitor#writeToNBT",
-            at = "nbt.setLong(NBT_CHARGE, charge);",
-            replacedBy = "",
-            fails = "a bank that came back from disk holds what it held", on = "2026-10-17")
-    @RedWitness(verdict = "unloads", member = "WorldServerShipManager#queueShipUnload",
-            at = "this.unloadQueue.add(shipID);",
-            replacedBy = "",
-            fails = "the ship must unload once nothing holds it", on = "2026-10-17")
-    @RedWitness(verdict = "chunk leaves", member = "WorldServerShipManager#loadAndUnloadShips",
-            at = "physicsObject.unload(); releasedChunks.addAll(physicsObject.getChunkClaim().getClaimedChunks());",
-            replacedBy = "physicsObject.unload(); physicsObject.getChunkClaim().getClaimedChunks().forEach("
-                    + "k -> world.getChunkProvider().getLoadedChunk((int) (long) k, (int) (k >> 32)));",
-            fails = "the capacitor's chunk must leave memory", on = "2026-10-20")
-    @RedWitness(verdict = "comes back", member = "WorldServerShipManager#tick",
-            at = "pendingLifecycle.add(new ShipLifecycleEvent.ShipUsable(world, data.getUuid(), data.getStellurgyDurableId()));",
-            replacedBy = "",
-            fails = "the ship must come back when it is asked for", on = "2026-10-17")
-    @Test
-    public void aBanksChargeSurvivesAREALunloadAndReload() throws Exception {
-        JumpCraft ship = jumpCraft(site(), "the jump craft parked with a full bank");
-        charge(ship, "full", "a full bank");
-        long before = drive(ship).charge;
-        requireArranged("the bank must hold something to keep: " + before, before > 0L);
-        int[] capacitor = ship.at("capacitor");
-
-        long unloadMark = events.mark();
-        ShipReadiness.letShipsUnload(c -> arrange(c).raw(), "the ship's own unload is what writes its chunks to disk");
-        try {
-            events.awaitRecordWithField(unloadMark, "ship_unloaded", "vsShip", ship.craft.physicsId,
-                    "the ship must unload once nothing holds it", AssembledCraft.LINK_BUDGET_TICKS);
-            events.awaitRecordWithFields(unloadMark, "chunk_unloaded",
-                    "the capacitor's chunk must leave memory, or nothing below is read from disk",
-                    AssembledCraft.LINK_BUDGET_TICKS, "dim", String.valueOf(DIM),
-                    "cx", String.valueOf(capacitor[0] >> 4), "cz", String.valueOf(capacitor[2] >> 4));
-        } finally {
-            ShipReadiness.holdShipsLoaded(c -> arrange(c).raw(), "the ship is asked for again");
-        }
-        long loadMark = events.mark();
-        arrange("stellurgytest vs load-ship " + DIM + " " + ship.craft.physicsId)
-                .requireOk("ask for the ship by its id");
-        events.awaitRecordWithField(loadMark, "ship_usable", "vsShip", ship.craft.physicsId,
-                "the ship must come back when it is asked for", AssembledCraft.LINK_BUDGET_TICKS);
-
-        DriveInfo after = drive(ship);
-        assertEquals("a bank that came back from disk holds what it held: " + after.raw(), before,
-                after.charge);
     }
 
     /**

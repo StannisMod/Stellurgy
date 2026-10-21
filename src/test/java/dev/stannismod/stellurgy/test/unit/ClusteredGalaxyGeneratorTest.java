@@ -49,11 +49,12 @@ import static org.junit.Assert.*;
 public class ClusteredGalaxyGeneratorTest {
 
     /**
-     * The configuration in force is read on the way (with no proxy it is the process's own defaults), and
-     * reading it loads the mod class, whose static initializer reaches vanilla's registries.
+     * A body's orbit is measured against the configuration, whose class initializer touches vanilla's
+     * block registry; without the vanilla bootstrap that throws and poisons the class for every later
+     * test in this JVM.
      */
     @org.junit.BeforeClass
-    public static void bootstrapVanilla() {
+    public static void bootstrap() {
         dev.stannismod.stellurgy.test.MinecraftBootstrap.ensure();
     }
 

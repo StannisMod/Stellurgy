@@ -157,11 +157,11 @@ public class StructuralDamageContractTest extends AbstractSharedServerTest {
      * Pins INV-DMG-03 (the same impact identity applied twice damages once).
      */
     @Pins("INV-DMG-03")
-    @RedWitness(verdict = "damages once", member = "ShipDamageService#apply",
+    @RedWitness(verdict = "damages once", member = "ShipDamageService#apply(World,ImpactRequest)",
             at = "if (isDuplicate(world, request.getImpactId()))",
             replacedBy = "if (isDuplicate(world, request.getImpactId()) && world == null)",
             fails = "the same impact identity was applied a second time", on = "2026-10-18")
-    @RedWitness(verdict = "a fresh identity", member = "ShipDamageService#apply",
+    @RedWitness(verdict = "a fresh identity", member = "ShipDamageService#apply(World,ImpactRequest)",
             at = "if (isDuplicate(world, request.getImpactId()))",
             replacedBy = "if (isDuplicate(world, request.getImpactId()) || isDuplicate(world, request.getImpactId() - 1))",
             fails = "a fresh impact identity was refused as a duplicate", on = "2026-10-18")

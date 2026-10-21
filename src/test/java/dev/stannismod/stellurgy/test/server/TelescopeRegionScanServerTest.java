@@ -6,6 +6,7 @@ import dev.stannismod.stellurgy.test.*;
 import dev.stannismod.stellurgy.test.contract.LegacyWitness;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.test.contract.Pins;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.test.contract.Wait;
 import dev.stannismod.stellurgy.universe.GalaxyGenConfig;
 import dev.stannismod.stellurgy.universe.Nebula;
@@ -703,7 +704,7 @@ public class TelescopeRegionScanServerTest extends AbstractSharedServerTest {
             at = "return StellurgyConfiguration.getCurrentConfig().telescopeLimitingMagnitude;",
             replacedBy = "return StellurgyConfiguration.DEFAULT_TELESCOPE_LIMITING_MAGNITUDE;",
             fails = "an aperture one magnitude deeper must register the star the shipped one missed", on = "2026-10-18")
-    @RedWitness(verdict = "named", member = "TelescopeScan#characterise",
+    @RedWitness(verdict = "named", member = "TelescopeScan#characterise(UniverseRegistry,Detection,CrystalMemory,long,IntFunction,boolean,IntConsumer)",
             at = "if (wholeSystem && hit.resolvable() && !isObscuredAt(hit.extinctionMagnitudes()))",
             replacedBy = "if (Boolean.FALSE)", fails = "a sun-like star", on = "2026-10-19")
     @Test
@@ -814,7 +815,7 @@ public class TelescopeRegionScanServerTest extends AbstractSharedServerTest {
      * comparing the threshold against the extinction in magnitudes.</p>
      *
      * <p>The cloud is a real one of the shipped procedural sky ({@code space nebula-find}), the
-     * system is seated on the far side of it along the instrument's own aim, and the dust on that
+     * system is seated a quarter of the way into it along the instrument's own aim, and the dust on that
      * sight line is MEASURED ({@code space extinction}); the two thresholds straddle that one reading,
      * so the only thing that differs between the two looks is which side of the threshold the same
      * dust falls. The thin one sits midway between the dust in magnitudes and the same dust as a
@@ -833,11 +834,11 @@ public class TelescopeRegionScanServerTest extends AbstractSharedServerTest {
             at = "return threshold > 0d && extinctionMagnitudes >= threshold;",
             replacedBy = "return false;",
             fails = "behind dust thicker than the threshold the system must still be written down", on = "2026-10-18")
-    @RedWitness(verdict = "thin dust, read in magnitudes", member = "TelescopeScan#characterise",
+    @RedWitness(verdict = "thin dust, read in magnitudes", member = "TelescopeScan#characterise(UniverseRegistry,Detection,CrystalMemory,long,IntFunction,boolean,IntConsumer)",
             at = "!isObscuredAt(hit.extinctionMagnitudes())",
             replacedBy = "!isObscuredAt(hit.extinctionMagnitudes() / Nebula.MAGNITUDES_PER_DENSITY_LIGHT_YEAR)",
             fails = "behind dust thinner than the threshold the system must be named", on = "2026-10-19")
-    @RedWitness(verdict = "thick dust, its address", member = "TelescopeScan#characterise",
+    @RedWitness(verdict = "thick dust, its address", member = "TelescopeScan#characterise(UniverseRegistry,Detection,CrystalMemory,long,IntFunction,boolean,IntConsumer)",
             at = "if (!namedSomething)",
             replacedBy = "if (!namedSomething && !isObscuredAt(hit.extinctionMagnitudes()))",
             fails = "behind dust thicker than the threshold the system must still be written down", on = "2026-10-19")
@@ -868,9 +869,13 @@ public class TelescopeRegionScanServerTest extends AbstractSharedServerTest {
                 requireArranged("the aim at the cloud must fit the instrument's integer aim: " + cloud,
                         Math.abs(component) <= Integer.MAX_VALUE);
             }
-            // The first whole territory past the cloud's far edge, along the aim: the look of that
-            // shell lands on the axis, `k` strides out.
-            int k = (int) Math.ceil((cloudCells + cloud.number("radiusCells")) / stride) + 1;
+            // The first whole territory a quarter of the cloud deep from its near edge, along the aim:
+            // the look of that shell lands on the axis, `k` strides out. Not past its far edge: a whole
+            // cloud read end to end is more dust than any aperture a player can configure sees a star
+            // through (measured 2026-10-07 on the shipped sky: 36.7 magnitudes across this cloud, a star
+            // of m=44 behind it; past its centre, 24.5 magnitudes and an aperture of 39.4 against the
+            // ceiling of 40), and a quarter of it is still dust on the line.
+            int k = (int) Math.ceil((cloudCells - cloud.number("radiusCells") / 2d) / stride) + 1;
             long[] aim = {(long) toCloud[0], (long) toCloud[1], (long) toCloud[2]};
             long[] seat = {home[0] + Math.round(toCloud[0] / cloudCells * k * stride),
                     home[1] + Math.round(toCloud[1] / cloudCells * k * stride),
@@ -952,22 +957,22 @@ public class TelescopeRegionScanServerTest extends AbstractSharedServerTest {
             at = "here.discoverPlanet(dimId);",
             replacedBy = "",
             fails = "and must teach the world it stands on that Earth is there", on = "2026-10-18")
-    @RedWitness(verdict = "positions only", member = "TelescopeScan#characterise",
+    @RedWitness(verdict = "positions only", member = "TelescopeScan#characterise(UniverseRegistry,Detection,CrystalMemory,long,IntFunction,boolean,IntConsumer)",
             at = "if (wholeSystem && hit.resolvable() && !isObscuredAt(hit.extinctionMagnitudes()))",
             replacedBy = "if (hit.resolvable() && !isObscuredAt(hit.extinctionMagnitudes()))",
             fails = "recording positions only writes the home system's address alone", on = "2026-10-19")
-    @RedWitness(verdict = "an address teaches nothing", member = "TelescopeScan#characterise",
+    @RedWitness(verdict = "an address teaches nothing", member = "TelescopeScan#characterise(UniverseRegistry,Detection,CrystalMemory,long,IntFunction,boolean,IntConsumer)",
             at = "if (!namedSomething) {",
             replacedBy = "if (!namedSomething) { if (named != null) { for (SystemBody b : registry.systemBodiesAt(anchor)) {"
                     + " if (b.dimId() != Constants.INVALID_PLANET) { named.accept(b.dimId()); } } }",
             fails = "and teaches the world it stands on nothing", on = "2026-10-19")
-    @RedWitness(verdict = "a point of light teaches nothing", member = "TelescopeScan#characterise",
+    @RedWitness(verdict = "a point of light teaches nothing", member = "TelescopeScan#characterise(UniverseRegistry,Detection,CrystalMemory,long,IntFunction,boolean,IntConsumer)",
             at = "if (!namedSomething) {",
             replacedBy = "if (!namedSomething) { if (named != null && wholeSystem) { for (SystemBody b"
                     + " : registry.systemBodiesAt(anchor)) { if (b.dimId() != Constants.INVALID_PLANET) {"
                     + " named.accept(b.dimId()); } } }",
             fails = "and a point of light teaches the world it stands on nothing", on = "2026-10-19")
-    @RedWitness(verdict = "names Earth", member = "TelescopeScan#characterise",
+    @RedWitness(verdict = "names Earth", member = "TelescopeScan#characterise(UniverseRegistry,Detection,CrystalMemory,long,IntFunction,boolean,IntConsumer)",
             at = "if (memory.record(entryFor(body, observedTick, nameOf)))",
             replacedBy = "if (body.dimId() == Constants.INVALID_PLANET && memory.record(entryFor(body, observedTick, nameOf)))",
             fails = "a look that made the home system out must name Earth on the crystal", on = "2026-10-19")
@@ -1118,7 +1123,7 @@ public class TelescopeRegionScanServerTest extends AbstractSharedServerTest {
             at = "if (clearOfAuthored(seat))",
             replacedBy = "if (clearOfAuthored(seat) || seat != null)",
             fails = "expected:<seated=[0 home=0]>", on = "2026-10-18")
-    @RedWitness(verdict = "both addresses", member = "TelescopeScan#characterise",
+    @RedWitness(verdict = "both addresses", member = "TelescopeScan#characterise(UniverseRegistry,Detection,CrystalMemory,long,IntFunction,boolean,IntConsumer)",
             at = "if (!namedSomething)", replacedBy = "if (Boolean.FALSE)",
             fails = "must have written both addresses", on = "2026-10-19")
     @Test

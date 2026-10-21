@@ -47,7 +47,7 @@ public class ThermalMaterialVolumeTest extends AbstractSharedServerTest {
         return read;
     }
 
-    @RedWitness(verdict = "a cubic metre", member = "ThermalMaterials#volumeMillilitres",
+    @RedWitness(verdict = "a cubic metre", member = "ThermalMaterials#volumeMillilitres(World,BlockPos)",
             at = "return (long) (cubicMetres * 1_000_000L);",
             replacedBy = "return (long) (cubicMetres * 2_000_000L);",
             fails = "a full block is a cubic metre", on = "2026-10-18")
@@ -65,7 +65,7 @@ public class ThermalMaterialVolumeTest extends AbstractSharedServerTest {
                 iron.longInteger("capacity") > 0);
     }
 
-    @RedWitness(member = "ThermalMaterials#volumeMillilitres",
+    @RedWitness(member = "ThermalMaterials#volumeMillilitres(World,BlockPos)",
             at = "return (long) (cubicMetres * 1_000_000L);",
             replacedBy = "return (long) (cubicMetres * 2_000_000L);",
             fails = "half the shape is half the substance", on = "2026-10-18")
@@ -80,11 +80,11 @@ public class ThermalMaterialVolumeTest extends AbstractSharedServerTest {
     /**
      * The discriminator: the outline of a staircase is a full cube, and its substance is not.
      */
-    @RedWitness(verdict = "not a whole block", member = "ThermalMaterials#volumeMillilitres",
+    @RedWitness(verdict = "not a whole block", member = "ThermalMaterials#volumeMillilitres(World,BlockPos)",
             at = "return (long) (cubicMetres * 1_000_000L);",
             replacedBy = "return (long) (cubicMetres * 2_000_000L);",
             fails = "a staircase must not read as a whole block", on = "2026-10-18")
-    @RedWitness(verdict = "three quarters", member = "ThermalMaterials#volumeMillilitres",
+    @RedWitness(verdict = "three quarters", member = "ThermalMaterials#volumeMillilitres(World,BlockPos)",
             at = "cubicMetres += (box.maxX - box.minX) * (box.maxY - box.minY) * (box.maxZ - box.minZ);",
             replacedBy = "cubicMetres += (box.maxX - box.minX) * (box.maxY - box.minY) * (box.maxZ - box.minZ); break;",
             fails = "it is the half slab plus the quarter step", on = "2026-10-18")
@@ -161,7 +161,7 @@ public class ThermalMaterialVolumeTest extends AbstractSharedServerTest {
      * <p>Its capacity is not asserted: a capacity is material times volume, and with no volume it is
      * zero whatever the material — so "it can hold no heat" is this verdict again.</p>
      */
-    @RedWitness(member = "ThermalMaterials#volumeMillilitres",
+    @RedWitness(member = "ThermalMaterials#volumeMillilitres(World,BlockPos)",
             at = "double cubicMetres = 0.0D;",
             replacedBy = "double cubicMetres = boxes.isEmpty() ? 1.0D : 0.0D;",
             fails = "air is not a small lump of something", on = "2026-10-18")

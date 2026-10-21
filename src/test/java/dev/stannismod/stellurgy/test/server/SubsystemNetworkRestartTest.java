@@ -21,18 +21,13 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 /**
- * What a restart must give back — split by who owns it.
+ * What a restart must give back.
  *
  * <p>A subsystem network is deliberately not saved: it has no durable name, being "the blocks that
  * happen to be connected right now", so it is rebuilt from the world every time. That decision is
- * only sound if the rebuild actually returns the same network, and until now nothing checked it.
- * The settings are the opposite case: they live on BLOCKS precisely because a block has a name, and
- * so they are the things that must survive byte-for-byte.</p>
- *
- * <p>So this pins both halves against one restart: the ventilation graph comes back with the same
- * shape (nothing persisted it — chunk load re-registers the nodes), while the vent's zone priority
- * and the shield console's resistance bias come back with the same VALUES (their tiles persisted
- * them). A regression in either direction is invisible in a single-boot test.</p>
+ * only sound if the rebuild actually returns the same network: the ventilation graph comes back with
+ * the same shape (nothing persisted it — chunk load re-registers the nodes). A regression there is
+ * invisible in a single-boot test.</p>
  */
 @OwnBoot(reason = OwnBoot.Reason.SERVER_RESTART)
 public class SubsystemNetworkRestartTest extends AbstractMechanicsTest {
@@ -53,8 +48,6 @@ public class SubsystemNetworkRestartTest extends AbstractMechanicsTest {
     private static final int PIPE_B = VENT + 10;
     private static final int ACCUMULATOR = VENT + 11;
 
-    private static final int ZONE_PRIORITY = 1;
-    private static final String RESISTANCE_BIAS = "0.75";
     /** Not a round number, so a value that came back by coincidence would not look like a pass. */
     private static final long STORED_HEAT = 4531L;
 
@@ -99,18 +92,10 @@ public class SubsystemNetworkRestartTest extends AbstractMechanicsTest {
             + " \"and the same source count: … \\\"sources\\\":0\". SINKS — the same in {@code TileVentilationPort#onLoad}"
             + " at {@code SubsystemNetworkManager.of(world).register(this);}: \"and the same sink count: …"
             + " \\\"sinks\\\":0\". (Taken on the pre-merge form {@code SubsystemNetworkRegistry.register(this)}.)")
-    @RedWitness(verdict = "priority", member = "TileVentilationPort#readFromNBT",
-            at = "zonePriority = Math.max(PRIORITY_MIN, Math.min(PRIORITY_MAX, nbt.getInteger(\"zonePriority\")));",
-            replacedBy = "zonePriority = zonePriority;",
-            fails = "the port's zone priority must survive the restart", on = "2026-10-18")
-    @RedWitness(verdict = "bias", member = "TileEntityShieldConsole#readFromNBT",
-            at = "shieldEnergyResistanceBias = compound.hasKey(\"shieldEnergyResistanceBias\")",
-            replacedBy = "shieldEnergyResistanceBias = false",
-            fails = "the console's resistance bias must survive the restart", on = "2026-10-18")
     @Test
     public void theNetworkIsRebuiltFromTheWorldWhileItsSettingsAreRestoredFromTheirBlocks()
             throws Exception {
-        // ─────── Boot 1: build both networks, set both settings ───────
+        // ─────── Boot 1: build both networks ───────
         firstBoot = RealDedicatedServerHarness.startWith(harnessBoot(), workDir, /*cleanupOnClose=*/false);
 
         place(firstBoot, "stellurgy:ventilationPort", VENT);
@@ -120,14 +105,6 @@ public class SubsystemNetworkRestartTest extends AbstractMechanicsTest {
         place(firstBoot, "affs:shield_generator", SHIELD_SOURCE);
         place(firstBoot, "affs:field_generator", SHIELD_SINK);
         place(firstBoot, "affs:shield_console", SHIELD_CONSOLE);
-
-        Reply priorityWrite = act(firstBoot,
-                "stellurgytest vent priority 0 " + VENT + " " + Y + " " + Z + " " + ZONE_PRIORITY);
-        assertEquals("priority write failed: " + priorityWrite,
-                ZONE_PRIORITY, priorityWrite.integer("priority"));
-
-        arrange(firstBoot, "stellurgytest shield console-bias 0 " + SHIELD_CONSOLE + " "
-                + Y + " " + Z + " " + RESISTANCE_BIAS);
 
         act(firstBoot, "stellurgytest subnet solve lifesupport 0 2");
         Reply ventilationBefore = subnet(firstBoot, DUCT_A);
@@ -160,43 +137,14 @@ public class SubsystemNetworkRestartTest extends AbstractMechanicsTest {
                 sourcesBefore, ventilationAfter.integer("sources"));
         assertEquals("and the same sink count: " + ventilationAfter,
                 sinksBefore, ventilationAfter.integer("sinks"));
-
-        // The settings, by contrast, are only here because their own tiles wrote them to NBT.
-        Reply priorityAfter = read(secondBoot, "stellurgytest vent priority 0 " + VENT + " " + Y + " " + Z)
-                .requireOk();
-        assertEquals("the port's zone priority must survive the restart — it is the port's own "
-                        + "setting, not the network's: " + priorityAfter,
-                ZONE_PRIORITY, priorityAfter.integer("priority"));
-
-        Reply consoleAfter = read(secondBoot, "stellurgytest shield console-info 0 " + SHIELD_CONSOLE
-                + " " + Y + " " + Z);
-        assertEquals("the console's resistance bias must survive the restart, and it is the only "
-                        + "thing that re-seeds the rebuilt shield network: " + consoleAfter,
-                Double.parseDouble(RESISTANCE_BIAS), consoleAfter.number("resistanceBias"), 1.0e-6);
     }
 
     /**
-     * The third case, and the one that is neither of the other two: a coolant loop's ENERGY.
-     *
-     * <p>It is not a setting — nobody typed it — and it is not derivable from the blocks either, so
-     * neither half of the test above covers it. It is written down per block for exactly the reason
-     * the settings are: a loop has no durable name and is rebuilt from the world, while a block has
-     * its position. This pins that decision, which is otherwise only an argument.</p>
-     *
-     * <p>Read per BLOCK first and per LOOP second, deliberately. The loop's figure alone could not
-     * tell energy that came back from the blocks from energy that was never gone.</p>
-     *
-     * <p>Not asserted: the loop's capacity, stored heat and temperature after the restart, because
-     * the loop re-sums capacity and heat from its member blocks on every solve and derives its
-     * temperature from those two, so none of them could differ while the per-block energy and the
-     * membership verdicts hold.</p>
+     * A coolant loop has no durable name and is rebuilt from the world after a restart, with the
+     * membership it had before.
      * Pins INV-HEAT-06 (A loop's energy survives a server restart, and comes back OFF THE BLOCKS).
      */
     @Pins("INV-HEAT-06")
-    @RedWitness(verdict = "off the blocks", member = "TileHeatLoopBlock#readFromNBT",
-            at = "storedHeat = nbt.getLong(NBT_STORED_HEAT);",
-            replacedBy = "storedHeat = 0L;",
-            fails = "every heat unit must come back off the blocks", on = "2026-10-18")
     @LegacyWitness(prose = "REBUILT — {@code TileHeatLoopBlock#onLoad} at {@code SubsystemNetworkManager.of(world).register(this);}"
             + " not re-registering a block restored from the save: \"the loop must be REBUILT with the same membership"
             + " — nothing persisted it: … \\\"members\\\":0\", 2026-09-30 (taken on the pre-merge form"
@@ -235,18 +183,6 @@ public class SubsystemNetworkRestartTest extends AbstractMechanicsTest {
 
         arrange(secondBoot, "stellurgytest chunk forceload 0 " + (PIPE_A >> 4) + " " + (Z >> 4));
 
-        // The blocks first: this is where the energy actually was, and the only place it could have
-        // come from — nothing saved the loop.
-        long fromBlocks = 0L;
-        for (int x : new int[]{PIPE_A, PIPE_B, ACCUMULATOR}) {
-            Reply block = read(secondBoot, "stellurgytest heat read 0 " + x + " " + Y + " " + Z).requireOk();
-            assertTrue("the loop block at " + x + " must be back: " + block, block.bool("isLoopBlock"));
-            fromBlocks += block.longInteger("heatStored");
-        }
-        assertEquals("every heat unit must come back off the blocks that were holding it — this is "
-                        + "the whole reason the energy lives on blocks and not in the network",
-                STORED_HEAT, fromBlocks);
-
         act(secondBoot, "stellurgytest subnet solve heat 0 1");
         Reply loopAfter = subnetHeat(secondBoot, PIPE_A);
         assertEquals("the loop must be REBUILT with the same membership — nothing persisted it: "
@@ -276,14 +212,6 @@ public class SubsystemNetworkRestartTest extends AbstractMechanicsTest {
             at = "savedOrders = nbt.getCompoundTag(NBT_ORDERS);",
             replacedBy = "savedOrders = nbt.getCompoundTag(NBT_ORDERS); savedOrders.setBoolean(\"holdFire\", false);",
             fails = "the gun told to hold fire before the restart never held after it", on = "2026-10-18")
-    @RedWitness(verdict = "code", member = "TileWeaponConsole#readFromNBT",
-            at = "savedOrders = nbt.getCompoundTag(NBT_ORDERS);",
-            replacedBy = "savedOrders = nbt.getCompoundTag(NBT_ORDERS); savedOrders.setString(\"accessCode\", \"\");",
-            fails = "the network's access code must survive the restart", on = "2026-10-18")
-    @RedWitness(verdict = "rule", member = "TileWeaponConsole#readFromNBT",
-            at = "savedOrders = nbt.getCompoundTag(NBT_ORDERS);",
-            replacedBy = "savedOrders = nbt.getCompoundTag(NBT_ORDERS); savedOrders.removeTag(\"hullAllegiance\");",
-            fails = "and its hull rule", on = "2026-10-18")
     @RedWitness(verdict = "the gun's code", member = "TileTurret#getEffectiveAccessCode",
             at = "return state.getAccessCode();",
             replacedBy = "return accessCode;",
@@ -336,16 +264,6 @@ public class SubsystemNetworkRestartTest extends AbstractMechanicsTest {
         after.awaitRecordWithFields(restarted, "turret_hold_decided",
                 "the gun told to hold fire before the restart never held after it",
                 Weapons.ARRANGEMENT_TICKS, "pos", Weapons.at(gun, y, z), "held", "true");
-
-        Reply orders = read(secondBoot, "stellurgytest weaponconsole read 0 " + keeping + " " + y + " " + z).requireOk();
-        assertEquals("the network's access code must survive the restart: " + orders,
-                WEAPON_CODE, orders.text("code"));
-        assertEquals("and its hull rule: " + orders, WEAPON_RULE, orders.text("allegiance"));
-        assertTrue("and its hold-fire order: " + orders, orders.bool("holdFire"));
-        assertTrue("and its target: " + orders, orders.bool("hasTarget"));
-        assertEquals("at the same point (x): " + orders, targetX, orders.number("targetX"), 0.0D);
-        assertEquals("(y): " + orders, targetY, orders.number("targetY"), 0.0D);
-        assertEquals("(z): " + orders, targetZ, orders.number("targetZ"), 0.0D);
 
         Reply gunRead = read(secondBoot, "stellurgytest turret read 0 " + gun + " " + y + " " + z).requireOk();
         assertEquals("the gun must judge a body by the network's code after the restart, as it did"

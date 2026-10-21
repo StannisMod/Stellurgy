@@ -57,8 +57,7 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
             "MixinCrewTransferEvents", "MixinAssemblyCrewRebindEvents", "MixinDeckHoldEvents",
             "MixinGuiHandlerEvents", "MixinTileRocketAssemblingMachineEvents", "MixinTileObservatoryEvents",
             "MixinTilePlanetSelectorEvents", "MixinTileNavigationComputerEvents", "MixinTileTurretEvents",
-            "MixinBeamReplicationEvents", "MixinTileWeaponConsolePressEvents",
-            "MixinTileFireControlSensorPressEvents", "MixinWeaponOrdersSeedEvents", "MixinLinkerDesignationEvents",
+            "MixinBeamReplicationEvents", "MixinWeaponOrdersSeedEvents", "MixinLinkerDesignationEvents",
             "MixinServerPlayerPoseEvents", "MixinShotEvents", "MixinShotRegistryEvents", "MixinDamageStateEvents",
             "MixinTileFireControlSensorEvents", "MixinSubsystemNetworkRebuildEvents",
             "MixinSubsystemNodeReleaseEvents", "MixinTurretMuzzleEvents", "MixinShipDesignationEvents",
@@ -84,7 +83,11 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
             "MixinDimensionManagerEvents", "MixinSpaceClockSyncEvents", "MixinKeyBindingsEvents",
             "MixinClientProxyEvents", "MixinPacketShipReadoutEvents", "MixinClientBeamTrackerEvents",
             "MixinClientShotTrackerEvents", "MixinTileWeaponConsoleReadoutEvents",
-            "MixinPacketThreadUtilRespawnWindow", "MixinTestClientMuteEvents", "MixinMinecraftSideTrace")));
+            "MixinPacketThreadUtilRespawnWindow", "MixinTestClientMuteEvents", "MixinMinecraftSideTrace",
+            "MixinEntityRocketClientGateEvents", "MixinPacketSenderReachEvents",
+            "MixinTileMultiBlockFormationEvents", "MixinTileOxygenVentScrubEvents",
+            "MixinWorldClientShipManagerPickable", "MixinNetHandlerChunkDataPickable",
+            "MixinPacketSatelliteEvents")));
 
     /**
      * Mixins that change what the game does — the declared ENVIRONMENT of a mechanics child, each with the
@@ -107,6 +110,9 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
         rows.put("MixinPhysicsObjectReleasedTouch", "accesses an unloading ship's chunks when a test arms it: the"
                 + " access that withdraws a queued unload, which a crowded server makes by chance and a scenario"
                 + " needs on purpose");
+        rows.put("MixinArrivalSpawnMountRefusal", "refuses a seat mount's spawn while a test arms it: the refusal a"
+                + " world can give a mount and a test server never gives on its own, which the rebind and the"
+                + " arrival must answer");
         return rows;
     }
 

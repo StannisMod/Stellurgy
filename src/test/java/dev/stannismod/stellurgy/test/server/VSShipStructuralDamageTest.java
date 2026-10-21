@@ -54,7 +54,7 @@ public class VSShipStructuralDamageTest extends AbstractSharedServerTest {
         }
     }
 
-    @RedWitness(verdict = "struck the ship", member = "ShipDamageService#apply",
+    @RedWitness(verdict = "struck the ship", member = "ShipDamageService#apply(World,ImpactRequest)",
             at = "String shipId = shipAt(world, point, request.getDirection());",
             replacedBy = "String shipId = null;",
             fails = "an impact at the ship's world position struck nothing", on = "2026-10-18")

@@ -49,13 +49,13 @@ public class StellarMagnitudeTest {
      * <p>Fails if {@code StellarMagnitude#luminositySuns} stops deciding brightness by
      * {@code R^2 (T/T_sun)^4}.</p>
      */
-    @RedWitness(verdict = "one Sun", member = "StellarMagnitude#luminositySuns", at = "return r * r * t * t * t * t;",
+    @RedWitness(verdict = "one Sun", member = "StellarMagnitude#luminositySuns(double,double)", at = "return r * r * t * t * t * t;",
             replacedBy = "return 2 * r * r * t * t * t * t;", fails = "the Sun is one Sun expected:<1.0> but was:<2.0>",
             on = "2026-10-17")
-    @RedWitness(verdict = "the square of the size", member = "StellarMagnitude#luminositySuns",
+    @RedWitness(verdict = "the square of the size", member = "StellarMagnitude#luminositySuns(double,double)",
             at = "return r * r * t * t * t * t;", replacedBy = "return r * t * t * t * t;",
             fails = "twice the size is four times the light expected:<4.0> but was:<2.0>", on = "2026-10-17")
-    @RedWitness(verdict = "the fourth power of the temperature", member = "StellarMagnitude#luminositySuns",
+    @RedWitness(verdict = "the fourth power of the temperature", member = "StellarMagnitude#luminositySuns(double,double)",
             at = "return r * r * t * t * t * t;", replacedBy = "return r * r * t * t * t;",
             fails = "twice the temperature is sixteen times the light expected:<16.0> but was:<8.0>", on = "2026-10-17")
     @Test
@@ -146,10 +146,10 @@ public class StellarMagnitudeTest {
      * unstated (zero) temperature means the Sun's — the decision that keeps a pack's size-only star
      * from being written as an invisible one.</p>
      */
-    @RedWitness(verdict = "unstated is the Sun's", member = "StellarMagnitude#luminositySuns",
+    @RedWitness(verdict = "unstated is the Sun's", member = "StellarMagnitude#luminositySuns(StellarBody)",
             at = "temperature > 0 ? temperature : SOLAR_TEMPERATURE_UNITS", replacedBy = "temperature",
             fails = "a star of two Suns' size and no stated temperature shines like", on = "2026-10-19")
-    @RedWitness(verdict = "stated is used", member = "StellarMagnitude#luminositySuns",
+    @RedWitness(verdict = "stated is used", member = "StellarMagnitude#luminositySuns(StellarBody)",
             at = "temperature > 0 ? temperature : SOLAR_TEMPERATURE_UNITS", replacedBy = "SOLAR_TEMPERATURE_UNITS",
             fails = "and a stated temperature is the one used", on = "2026-10-19")
     @Test
@@ -170,7 +170,7 @@ public class StellarMagnitudeTest {
      * hole is dark, or {@code StellarMagnitude#absoluteMagnitude} stops answering infinity for a
      * star that emits nothing.</p>
      */
-    @RedWitness(verdict = "a black hole is dark", member = "StellarMagnitude#luminositySuns",
+    @RedWitness(verdict = "a black hole is dark", member = "StellarMagnitude#luminositySuns(StellarBody)",
             at = "if (star.isBlackHole())", replacedBy = "if (Boolean.FALSE)", fails = "a black hole is dark",
             on = "2026-10-19")
     @RedWitness(verdict = "infinitely faint", member = "StellarMagnitude#absoluteMagnitude",
@@ -196,7 +196,7 @@ public class StellarMagnitudeTest {
      * star is dark (the detection stage hands it the empty answer of {@code starAt} for a starless
      * system).</p>
      */
-    @RedWitness(verdict = "no star is infinitely faint", member = "StellarMagnitude#luminositySuns",
+    @RedWitness(verdict = "no star is infinitely faint", member = "StellarMagnitude#luminositySuns(StellarBody)",
             at = "if (star == null) { return 0d; }", replacedBy = "if (star == null) { return 1d; }",
             fails = "a world with no star looks infinitely faint at any distance", on = "2026-10-19")
     @RedWitness(verdict = "no aperture reaches it", member = "StellarMagnitude#detectionRangeLightYears",

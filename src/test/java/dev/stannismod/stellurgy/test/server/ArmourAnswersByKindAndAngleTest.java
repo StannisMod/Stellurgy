@@ -70,7 +70,7 @@ public class ArmourAnswersByKindAndAngleTest extends AbstractSharedServerTest {
      * be the same. Priced off the wall rather than asserted as a number: what is claimed is that
      * boiling material away costs more per joule than pushing through it, not by how much.
      */
-    @RedWitness(member = "WeightEngine#getResistance", at = "if (kind == null || !isThermalChannel(kind))",
+    @RedWitness(member = "WeightEngine#getResistance(Block,ImpactKind)", at = "if (kind == null || !isThermalChannel(kind))",
             replacedBy = "if (Boolean.TRUE)", fails = "a beam dug as deep as a slug carrying the same energy",
             on = "2026-10-19")
     @Test
