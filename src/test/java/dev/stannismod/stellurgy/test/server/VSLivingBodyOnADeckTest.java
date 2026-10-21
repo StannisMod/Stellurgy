@@ -1577,6 +1577,78 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
         }
     }
 
+    /**
+     * Pins C8 CREW-C17 (the hold is the craft's field): a craft's field holds only the bodies its region covers.
+     * The deck is extended by a strip of stone along +X and a gravity device stands at the strip's far end, so
+     * its region (at least ten blocks around it) covers the strip's far part and not the deck. With no built-in
+     * ship gravity, a stand let go on the strip inside the region is taken ({@code deck_entered}); a stand let go
+     * on the deck, outside it, is not — read over the same chain, from an instrumented mark, with the deck's
+     * admission instrument asserted to have run in it.
+     *
+     * <p>Premises read through production's own resolution: a field where the first stand is let go, none where
+     * the second is. Does not see the region's blended edge (the stands stand well inside it and well outside),
+     * nor a body that walks across the edge — the keep there is the release the device-broken scenario pins.</p>
+     */
+    @RedWitness(member = "GravityResolution#craftFieldCovers",
+            at = "&& entry.getValue().coverage(subspacePoint) > 0",
+            replacedBy = "&& entry.getValue().coverage(subspacePoint) >= 0",
+            fails = "a craft's field must hold no body outside its region", on = "2026-10-21")
+    @Pins("CREW-C17")
+    @Test
+    @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advance(client(), GameTicks.server(), OUTSIDE_WINDOW_TICKS);",
+            why = "no deck taking the outside stand is a state over a stretch; a capture would publish deck_entered")
+    public void aCraftsFieldHoldsOnlyTheBodiesItsRegionCovers() throws Exception {
+        Craft craft = buildCraft();
+        int x0 = (int) Math.floor(craft.seat.seatX), deckY = (int) Math.floor(craft.seat.seatY) - 1,
+                z0 = (int) Math.floor(craft.seat.seatZ);
+        arrange("stellurgytest fill 0 " + (x0 + STRIP_FROM) + " " + deckY + " " + z0 + " " + (x0 + STRIP_TO) + " "
+                + deckY + " " + (z0 + 1) + " minecraft:stone").requireOk();
+        CraftGravityDevice device = CraftGravityDevice.offTheSeat(c -> read(c).raw(), c -> arrange(c).raw(),
+                c -> act(c).raw(), deckLog, RELEASE_LINK_TICKS, 0, craft.seat.seatX, craft.seat.seatY,
+                craft.seat.seatZ, FAR_DEVICE_OFF_THE_SEAT, DEVICE_HUNDREDTHS);
+        double[] inside = toWorld(craft, INSIDE_DX, 0.05, 1.0);
+        double[] outside = toWorld(craft, OUTSIDE_DX, 0.05, 1.0);
+        device.requireFieldAt(c -> read(c).raw(), inside[0], inside[1], inside[2], "on the strip, inside its region");
+        device.requireNoFieldAt(c -> read(c).raw(), outside[0], outside[1], outside[2], "on the deck, outside it");
+
+        try (ConfigFlag noShipGravity = ConfigFlag.set(commands(), "shipGravityByDefault", false)) {
+            long mark = deckLog.markInstrumented();
+            int out = arrange("stellurgytest vs drop-stand 0 " + outside[0] + " " + outside[1] + " " + outside[2])
+                    .integer("entityId");
+            int in = arrange("stellurgytest vs drop-stand 0 " + inside[0] + " " + inside[1] + " " + inside[2])
+                    .integer("entityId");
+            deckLog.awaitRecordWithFields(mark, "deck_entered", "a craft's field must hold a body inside its region",
+                    RELEASE_LINK_TICKS, "e", String.valueOf(in));
+            GameTicks.advance(client(), GameTicks.server(), OUTSIDE_WINDOW_TICKS);
+            String window = deckLog.since(mark);
+            Events.assertInstrumentRan(window, "deck_capture_events",
+                    "that no deck took the outside stand is read from the log the deck's admission writes to");
+            java.util.List<String> taken = Events.recordsWhereAll(window, "type", "deck_entered", "e",
+                    String.valueOf(out));
+            assertTrue("a craft's field must hold no body outside its region: " + taken, taken.isEmpty());
+        }
+    }
+
+    /** The strip extending the deck along +X, from and to this many blocks off the seat, in its deck layer. */
+    private static final int STRIP_FROM = 3;
+    private static final int STRIP_TO = 14;
+
+    /**
+     * The far device: its controller this far off the seat, two past the strip's end so its cross stands clear
+     * of it. Its region (the block grown by its reach, ten at least) spans 6 to 27 off the seat — the deck's far
+     * edge is at 2.5, so no point of the deck is in it.
+     */
+    private static final int FAR_DEVICE_OFF_THE_SEAT = 16;
+
+    /** Where the inside stand is let go: on the strip, six inside the region's near face. */
+    private static final double INSIDE_DX = 12.0;
+
+    /** Where the outside stand is let go: on the deck, five short of the region's near face. */
+    private static final double OUTSIDE_DX = 1.0;
+
+    /** The stretch the outside stand is watched after the inside one was taken: it lies on the deck from the start. */
+    private static final int OUTSIDE_WINDOW_TICKS = 40;
+
     /** The window a stand on a deck with a gravity device is watched staying held, in server ticks. */
     private static final int FIELD_HOLD_WINDOW_TICKS = 60;
 

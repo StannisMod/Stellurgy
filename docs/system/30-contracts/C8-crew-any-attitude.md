@@ -369,8 +369,10 @@ reaches LOADED entities only. The pending dismount/boarding seed is per client w
   (no device: his client's deck does not take him, and refuses the deck point sent at his dismount; a device:
   it takes him; the device broken: it lets him go) and, for C7's remote bodies,
   `#aBodyIsDrawnAlongTheDeckOnlyWhereTheCraftsFieldReachesIt` (a cow on a rolled deck drawn upright without
-  a device, along the deck within one's field). Not pinned: a field covering part of a deck; the placed hold
-  (`holdAt`). An armor stand is never reached by the model gate at all, field or not (its renderer skips the
+  a device, along the deck within one's field); and the region's boundary,
+  `VSLivingBodyOnADeckTest#aCraftsFieldHoldsOnlyTheBodiesItsRegionCovers` (a device whose region covers a strip
+  extending the deck and not the deck itself: a stand on the strip is taken, a stand on the deck is not). Not
+  pinned: the placed hold (`holdAt`, a carried body put back down after a crossing). An armor stand is never reached by the model gate at all, field or not (its renderer skips the
   method the gate hooks).
 
 ## Beyond crew — a deck holds items, and every living body

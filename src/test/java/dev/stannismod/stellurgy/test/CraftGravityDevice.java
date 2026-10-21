@@ -45,7 +45,20 @@ public final class CraftGravityDevice {
     public static CraftGravityDevice besideTheDeck(Events.Probe read, Events.Probe arrange, Events.Probe act,
                                                    Events serverLog, int linkTicks, int dim, double seatX,
                                                    double seatY, double seatZ, int hundredths) throws Exception {
-        int x = (int) Math.floor(seatX) + OFF_THE_SEAT, y = (int) Math.floor(seatY), z = (int) Math.floor(seatZ) + 1;
+        return offTheSeat(read, arrange, act, serverLog, linkTicks, dim, seatX, seatY, seatZ, OFF_THE_SEAT,
+                hundredths);
+    }
+
+    /**
+     * {@link #besideTheDeck}, with the controller {@code offX} blocks along the craft's +X from the seat instead
+     * of {@link #OFF_THE_SEAT} — for a field whose region a scenario places against the deck on purpose. The
+     * cells it fills must be the craft's (on a strip the scenario laid, or beside the deck), and air.
+     */
+    public static CraftGravityDevice offTheSeat(Events.Probe read, Events.Probe arrange, Events.Probe act,
+                                                Events serverLog, int linkTicks, int dim, double seatX,
+                                                double seatY, double seatZ, int offX, int hundredths)
+            throws Exception {
+        int x = (int) Math.floor(seatX) + offX, y = (int) Math.floor(seatY), z = (int) Math.floor(seatZ) + 1;
         int[][] cells = {{x, y, z}, {x, y - 1, z}, {x + 1, y - 1, z}, {x - 1, y - 1, z}, {x, y - 1, z + 1},
                 {x, y - 1, z - 1}};
         for (int[] c : cells) {
@@ -71,10 +84,20 @@ public final class CraftGravityDevice {
 
     /** Premise: production's own resolution reads a field at world point {@code (wx, wy, wz)}. */
     public void requireFieldAt(Events.Probe read, double wx, double wy, double wz, String where) throws Exception {
+        double g = fieldAt(read, wx, wy, wz);
+        requireArranged("the craft's device must make a field " + where + ": " + g + " g", g > 0);
+    }
+
+    /** Premise: production's own resolution reads NO field at world point {@code (wx, wy, wz)}. */
+    public void requireNoFieldAt(Events.Probe read, double wx, double wy, double wz, String where) throws Exception {
+        double g = fieldAt(read, wx, wy, wz);
+        requireArranged("the craft's device must make no field " + where + ": " + g + " g", g == 0);
+    }
+
+    private double fieldAt(Events.Probe read, double wx, double wy, double wz) throws Exception {
         Reply field = Reply.of(read.exec("stellurgytest gravity field-at " + dim + " " + wx + " " + wy + " " + wz));
-        requireArranged("the craft's device must make a field " + where + ": " + field,
-                Math.sqrt(field.number("x") * field.number("x") + field.number("y") * field.number("y")
-                        + field.number("z") * field.number("z")) > 0);
+        return Math.sqrt(field.number("x") * field.number("x") + field.number("y") * field.number("y")
+                + field.number("z") * field.number("z"));
     }
 
     /** Break the controller: the block's field goes with it. */
