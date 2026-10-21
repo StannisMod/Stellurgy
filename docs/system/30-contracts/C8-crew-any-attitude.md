@@ -1,7 +1,7 @@
 ---
 id: C8
 covers: any-attitude crew behaviour on a tier-2 (VS) ship — the deck's hold, frames, camera, interaction
-owner-subsystem: integration-vs — the code is tier-2 VS integration in integration/vs + client + mixin; CREW-C17 is a ruled design, unbuilt
+owner-subsystem: integration-vs — the code is tier-2 VS integration in integration/vs + client + mixin; CREW-C17's field term is built, its region is not
 see-also: [C2 (wire — PacketDeckCapture ship id), C30 (what a deck does to any entity it holds), C31 (the hold lifecycle)]
 confidence: high
 ---
@@ -54,7 +54,8 @@ reaches LOADED entities only. The pending dismount/boarding seed is per client w
   pilot seat of S, or (b) first contact: feet supported by S's blocks in S's subspace
   (STANDING support — box top at/below feet: `DeckFrameTick.java:917`) AND NOT
   simultaneously supported by world terrain (`:889`), both in the deck's admission
-  (`DeckFrameTick.admissionFor:870`). A body on world terrain never
+  (`DeckFrameTick.admissionFor:870`), and either path only where S's field reaches the feet (CREW-C17's
+  field term). A body on world terrain never
   becomes ABOARD. Pinned: `VSCrewCaptureContractTest#walkingOnTheGroundBesideAParkedShipNeverEntersItsFrame`
   (its positive precondition is the deck frame's own admission decision, recorded
   per tick at `admissionFor`'s return).
@@ -77,8 +78,9 @@ reaches LOADED entities only. The pending dismount/boarding seed is per client w
 - **CREW-C3 (stay)** `[T]` ABOARD persists inside S's subspace region grown by a margin
   (measured in SUBSPACE — attitude-invariant; `DeckFrameTick.java:543-548`). Jumping/
   falling above the deck does not release. Pinned: `VSCrewCaptureContractTest#jumpingOnTheTopDeckKeepsTheCaptureAndLandsBackOnIt`.
-- **CREW-C4 (release)** `[A]` ABOARD(S) ends only on: S unloading; leaving the grown region; no deck
-  below and no enclosure (`noDeckBelow`, `DeckBoarding.deckMayKeep:719`); entering a state that gives
+- **CREW-C4 (release)** `[A]` ABOARD(S) ends only on: S unloading; leaving the grown region; S's field no
+  longer at the feet (`noField`, CREW-C17's field term — asked before every test below, a flyer
+  included); no deck below and no enclosure (`noDeckBelow`, `DeckBoarding.deckMayKeep:719`); entering a state that gives
   the body ANOTHER owner (riding, elytra, creative flight — only when NOT aboard/claimable
   (`DeckBoarding.flyCaptureEligible:68`)). **Water, lava, ladders, levitation and no-gravity do NOT end
   it** — superseded 2026-10-17 by C30 ENT-1's R4 ruling (a medium aboard is the craft's; the world's acts
@@ -116,8 +118,11 @@ reaches LOADED entities only. The pending dismount/boarding seed is per client w
     living body, after its move and before its damping, so a body whose `g_felt` is zero coasts with
     vanilla's drag and does not drift (`GravityHandler.framePhase:197`). A fall aboard is weighed by
     `g_felt` along the deck's down (`fallWeight:219`).
-  Who is aboard does not change with the config: the hold (CREW-C17's interim region) is the same;
-  only what a held body feels does. Pinned: `VSLivingBodyOnADeckTest#aStandOnARolledDeckSlidesDownhillWhenTheCraftHasNoGravityOfItsOwn`
+  Who is aboard changes with the config through CREW-C17's field term alone: under `true` every craft has
+  its built-in field and the hold is as before; under `false` a craft holds only where a gravity device
+  standing on it covers the body, so each scenario below fits its craft with one whose field points into
+  the deck (it adds nothing along the deck, and far less than the one g an overturned crew falls away by).
+  Pinned: `VSLivingBodyOnADeckTest#aStandOnARolledDeckSlidesDownhillWhenTheCraftHasNoGravityOfItsOwn`
   (the world's gravity turned onto a 30° deck: the slide's step and direction, against `true`'s rest on the
   same craft), `VSLivingBodyOnADeckTest#anOverturnedCraftWithNoGravityOfItsOwnLetsItsCrewFallAway` (the take-back: an
   overturned craft lets its crew go, against `true`'s hold), and
@@ -275,7 +280,7 @@ reaches LOADED entities only. The pending dismount/boarding seed is per client w
   prices what holding it costs) and with C10's rider (the control system argues against high g and
   never refuses). Edge: creative and spectator players are exempt as for every other damage source.
 
-- **CREW-C17 (a deck holds where its artificial gravity reaches — RULED 2026-10-03, design, unbuilt)** `[A]`
+- **CREW-C17 (a deck holds where its artificial gravity reaches — RULED 2026-10-03; its field term built 2026-10-21, its region not)** `[A]`
   The rulings, in order, verbatim. First a definition, then its refinement, which supersedes it:
   *"Если в BB корабля - на корабле, иначе - не на корабле..."*; *"BB, а не AABB. OBB у нас вроде
   существуют"*; *"И захват тоже. Ступни, да"* — then: *"в идеале тело должно захватываться только в
@@ -337,10 +342,30 @@ reaches LOADED entities only. The pending dismount/boarding seed is per client w
      unless the outer hull is carved out of FIELD(S) — e.g. the field is on the deck side only — and that
      is a question about the field's SHAPE, which the coarse SDF does not answer.
   Falsifiable: feet at d_S = 1.9 → held and drawn ship-aligned; 2.1 → neither; a held body over world
-  ground with no deck beneath it in S's frame stands on the ground. Code: absent — first contact is
-  support-based (`DeckFrameTick.java:889`, `:917`); no SDF exists (`FieldSurfaceMath.
-  compositeHullDistance` is a union of spheres around shield emitters, not a hull); the held sweep is
-  subspace-only.
+  ground with no deck beneath it in S's frame stands on the ground. Code: the REGION is absent — first
+  contact is still support-based (`DeckFrameTick.admissionFor:909`); no SDF exists (`FieldSurfaceMath.
+  compositeHullDistance` is a union of spheres around shield emitters, not a hull). The held sweep meets
+  the world's blocks (integration-vs MECH-VSI-23).
+  **Built — the field TERM, not the region** `[T]`. Every hold of S begins and lasts only while S's gravity
+  acts at the body's feet, one predicate (`DeckBoarding.craftFieldReaches:769`) asked by the deck's
+  admission for each candidate craft (`DeckFrameTick.java:944`, declined `noField`), by the enclosed
+  interior and the flyer's eligibility (`DeckBoarding.interiorCandidate:787`, `firstContactCandidate:91`),
+  by the two direct placements (`DeckFrameTick.holdAt:201`, `holdSeeded:839`), and by the keep, flying or
+  not, before every geometric test (`DeckFrameTick.java:284`, `:579`, released `noField`). Under
+  `shipGravityByDefault` the craft's built-in field is taken to reach wherever the geometric tests reach —
+  the standing probe, the enclosed interior and `deckMayKeep` stay its interim SHAPE — so nothing changes
+  under it. Without it, FIELD(S) is the union of the fields standing ON S: an area gravity block whose
+  emitter S manages, read in S's subspace (`GravityResolution.craftFieldCovers:71`); feet covered by any
+  of them at any magnitude are in it, and **a craft with no gravity device holds nobody** — its crew is the
+  physics substrate's (ruled 2026-10-21, on the fork between that and a hold kept at zero felt gravity:
+  *"вот этот вариант"* — this option). A field in the world, or on another craft, is not S's field (it
+  gives a body a frame of its own, unbuilt). Still unbuilt: the SDF region and the retirement of the
+  geometric terms, and with them the four cases above where a field's region and C4 / C11 / C12 disagree.
+  Pinned: `VSLivingBodyOnADeckTest#aCraftWithNoGravityDeviceHoldsNobodyWithoutShipGravity` (a stand held
+  under `true` is let go for want of a field when it turns off) and
+  `#aGravityBlockOnTheCraftHoldsTheCrewItCoversAndLetsItGoWhenItGoes` (a block on the craft holds it, and
+  breaking the block lets it go). Not pinned: a player, whose client asks the same predicate of its own
+  copy of the sources; a field covering part of a deck; the seeded and placed holds.
 
 ## Beyond crew — a deck holds items, and every living body
 

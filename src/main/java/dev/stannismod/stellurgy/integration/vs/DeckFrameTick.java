@@ -200,7 +200,8 @@ public final class DeckFrameTick {
      */
     public static boolean holdAt(Entity entity, String shipId, double subX, double subY, double subZ) {
         if (!(entity instanceof DeckHeld) || shipId == null || entity instanceof EntityPlayer
-                || !admissible(entity)) {
+                || !admissible(entity)
+                || !DeckBoarding.craftFieldReaches(entity, shipId, new double[]{subX, subY, subZ})) {
             return false;
         }
         forgetPath(entity);
@@ -277,6 +278,10 @@ public final class DeckFrameTick {
         AxisAlignedBB stay = VSIntegration.subspaceStayRegion(world, shipId, STAY_REGION_MARGIN);
         if (local == null || stay == null || !stay.contains(new Vec3d(local[0], local[1], local[2]))) {
             release(player, local == null || stay == null ? "shipUnloaded" : "leftShipRegion");
+            return false;
+        }
+        if (!DeckBoarding.craftFieldReaches(player, shipId, local)) {
+            release(player, "noField");
             return false;
         }
         if (!isFlying(player) && !DeckBoarding.deckMayKeep(player, shipId, local)) {
@@ -570,6 +575,10 @@ public final class DeckFrameTick {
             release(entity, local == null || stay == null ? "shipUnloaded" : "leftShipRegion");
             return false;
         }
+        if (!DeckBoarding.craftFieldReaches(entity, shipId, local)) {
+            release(entity, "noField");
+            return false;
+        }
         // Off the deck's edge, or out on the outer hull: the world's, not the deck's.
         if (!isFlying(entity) && !DeckBoarding.deckMayKeep(entity, shipId, local)) {
             release(entity, "noDeckBelow");
@@ -829,7 +838,8 @@ public final class DeckFrameTick {
      */
     static boolean holdSeeded(Entity entity, String shipId, double subX, double subY, double subZ,
                               double[] world) {
-        if (!isLocalPlayer(entity) || !admissible(entity)) {
+        if (!isLocalPlayer(entity) || !admissible(entity)
+                || !DeckBoarding.craftFieldReaches(entity, shipId, new double[]{subX, subY, subZ})) {
             return false;
         }
         Episode episode = open(entity, shipId);
@@ -928,6 +938,10 @@ public final class DeckFrameTick {
             double[] motion = VSIntegration.rotateToShipFrameFor(world, shipId,
                     entity.motionX, entity.motionY, entity.motionZ);
             if (local == null || motion == null) {
+                continue;
+            }
+            if (!DeckBoarding.craftFieldReaches(entity, shipId, local)) {
+                trace(entity, "decline noField ship=" + shipId);
                 continue;
             }
             if (DeckBoarding.worldMediumReaches(entity, shipId, local)) {

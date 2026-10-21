@@ -98,12 +98,13 @@ public final class DeckBoarding {
         // A hold has no client half: a client body declares nothing.
         String declared = entity.world.isRemote ? null
                 : dev.stannismod.stellurgy.Stellurgy.serverState().deckHolds.heldShipId(entity);
-        if (declared != null && shipSupportObstacleCountFor(entity, declared) > 0) {
+        if (declared != null && craftFieldReachesFor(entity, declared)
+                && shipSupportObstacleCountFor(entity, declared) > 0) {
             return declared;
         }
         for (String shipId : VSIntegration.shipIdsAt(
                 entity.world, entity.posX, entity.posY, entity.posZ)) {
-            if (shipSupportObstacleCountFor(entity, shipId) > 0) {
+            if (craftFieldReachesFor(entity, shipId) && shipSupportObstacleCountFor(entity, shipId) > 0) {
                 return shipId;
             }
         }
@@ -426,7 +427,9 @@ public final class DeckBoarding {
 
     /**
      * The id of the ship {@code entity} has STANDING support from, measured spatially in that
-     * ship's subspace, or {@code null} when no loaded ship carries it.
+     * ship's subspace, or {@code null} when no loaded ship carries it. Only a ship whose gravity acts
+     * at the feet ({@link #craftFieldReaches}): on any other the body stands as on terrain, upright
+     * in the world.
      *
      * <p>The question a consumer asks about a body whose movement THIS side never decides - on a
      * client that is every body but the local player - and so has no hold to read: without it,
@@ -756,6 +759,27 @@ public final class DeckBoarding {
         return false;
     }
 
+    /**
+     * Whether craft {@code shipId}'s gravity acts at the feet of {@code entity}, which stand at its
+     * subspace point {@code local}: the one condition every hold of that craft begins and lasts under
+     * (C8 CREW-C17). With built-in ship gravity the craft's field is everywhere the deck's geometric
+     * tests reach; without it, only where a field standing on the craft covers the feet - a craft with
+     * no gravity device holds nobody, and its crew is the physics substrate's.
+     */
+    static boolean craftFieldReaches(Entity entity, String shipId, double[] local) {
+        if (dev.stannismod.stellurgy.api.StellurgyConfiguration.getCurrentConfig().shipGravityByDefault) {
+            return true;
+        }
+        return local != null && dev.stannismod.stellurgy.gravity.GravityResolution.craftFieldCovers(
+                entity.world, shipId, new net.minecraft.util.math.Vec3d(local[0], local[1], local[2]));
+    }
+
+    /** {@link #craftFieldReaches}, at the body's own position mapped into craft {@code shipId}. */
+    private static boolean craftFieldReachesFor(Entity entity, String shipId) {
+        return craftFieldReaches(entity, shipId, VSIntegration.toShipFrameFor(
+                entity.world, shipId, entity.posX, entity.posY, entity.posZ));
+    }
+
     /** The ship whose ENCLOSED interior contains the body - inside the margin-0 block region,
      *  with a deck below AND a roof above in that ship's frame - or null. The interior-boarding
      *  candidate (a hatch entry, an inverted cockpit): such a body is the deck's to claim even
@@ -771,6 +795,7 @@ public final class DeckBoarding {
             AxisAlignedBB region = VSIntegration.subspaceStayRegion(entity.world, shipId, 0.0);
             if (region != null
                     && region.contains(new net.minecraft.util.math.Vec3d(sub[0], sub[1], sub[2]))
+                    && craftFieldReaches(entity, shipId, sub)
                     && hasDeckBelowFor(entity, shipId)
                     // Enclosure, not just containment: the block-bounds region includes the
                     // OPEN air over a deck, and claiming that hijacked a body merely flying

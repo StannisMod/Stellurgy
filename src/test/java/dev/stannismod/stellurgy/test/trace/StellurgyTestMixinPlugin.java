@@ -88,7 +88,7 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
             "MixinDeckBoardingEvents", "MixinDeckFramePlayerUpdate", "MixinDeckFrameReseatPass",
             "MixinDeckFrameTickEvents", "MixinDeckPlayerClaim", "MixinDeclaredMotionPoseTrace",
             "MixinEntityDummyDismountWindow", "MixinEntityDummyGlueTrace", "MixinRiderMoveTrace", "MixinRiderGravityTrace", "MixinSeatRiderShownTrace", "MixinSeatRiderPlacedTrace","MixinGuiGameOverReady",
-            "MixinPacketDeckCaptureEvents")));
+            "MixinPacketDeckCaptureEvents", "MixinAreaGravityControllerEvents")));
 
     /**
      * Mixins that change what the game does — the declared ENVIRONMENT of a mechanics child, each with the

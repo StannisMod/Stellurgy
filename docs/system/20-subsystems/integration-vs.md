@@ -193,13 +193,16 @@ asks, in order: may a deck hold this body at all (`admissible`, `:753` — an it
 living body that is not riding or ridden, on the server and on a client only the player it plays; and none of
 `DeckBoarding#excludedStateOf`, `DeckBoarding.java:43-66`: no-gravity, riding, elytra, water, lava, ladder,
 levitation, and creative flight unless a deck already holds the flyer or may claim him); a DECLARED craft
-(`DeckHold.Holds#heldShipId`) first; a body supported by world terrain is never admitted (`:889`); each
-candidate craft tested in its own frame for STANDING support (`SUPPORT_PROBE` 0.30 extended by fall speed,
+(`DeckHold.Holds#heldShipId`) first; a body supported by world terrain is never admitted (`:889`); a
+candidate craft whose gravity does not reach the feet is declined (`noField`, `DeckBoarding#craftFieldReaches`
+— always true under `shipGravityByDefault`, else a gravity block standing on the craft must cover them;
+`C8` CREW-C17's field term); each remaining candidate tested in its own frame for STANDING support (`SUPPORT_PROBE` 0.30 extended by fall speed,
 `STANDING_TOLERANCE` 0.05, `:917`) — a declared craft is boarded by the keep test instead; else an enclosed
 interior (`DeckBoarding#interiorCandidate`, `:750`: inside the margin-0 region, a deck below and a roof
 above). **Stay**: the craft's own subspace region grown by `STAY_REGION_MARGIN` = 4.0, so a jump above the
 deck never exits (`:45`, `:543-548`). **Release reasons**, each reported through the `noteReleased` seam:
-`excludedState`, `declaredElsewhere`, `shipUnloaded`, `leftShipRegion`, `noDeckBelow` (the keep test
+`excludedState`, `declaredElsewhere`, `shipUnloaded`, `leftShipRegion`, `noField` (the same predicate, asked
+before the keep test and of a flyer too), `noDeckBelow` (the keep test
 `DeckBoarding#deckMayKeep`, `:719`: a floor within `FLOOR_PROBE_DEPTH` = 6.0 below the feet, or inside the
 craft's own region under a roof; a flyer is let go only by leaving the region), `shipGoneDuringUpdate`
 (`DeckFrameTick.java:549-551`, `:623`). `[T]` jump keeps the hold

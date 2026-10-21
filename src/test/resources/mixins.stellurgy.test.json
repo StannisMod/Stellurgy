@@ -36,6 +36,7 @@
     "MixinLoginRestoreEvents",
     "MixinDeckBoardingEvents",
     "MixinDeckFrameTickEvents",
+    "MixinAreaGravityControllerEvents",
     "MixinShipAboardTagEvents",
     "MixinShipEntryControllerEvents",
     "MixinDescentControllerEvents",

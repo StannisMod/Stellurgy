@@ -2,6 +2,7 @@ package dev.stannismod.stellurgy.test.server;
 
 import dev.stannismod.stellurgy.api.FreeFlightPhysics;
 import dev.stannismod.stellurgy.test.ConfigFlag;
+import dev.stannismod.stellurgy.test.CraftGravityDevice;
 import dev.stannismod.stellurgy.test.Events;
 import dev.stannismod.stellurgy.test.Window;
 import dev.stannismod.stellurgy.test.GameTicks;
@@ -1164,6 +1165,10 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
      * <p>Control, on the same craft and the same stand: with built-in gravity, before the switch, the
      * stand rests ({@link #AT_REST}). Does not see the thrust term ({@code a_ship}): the craft hovers.
      * Does not see a body no deck holds.</p>
+     *
+     * <p>The craft carries a gravity device ({@link #fitAGravityDevice}): without one it holds nobody once
+     * the switch is off (CREW-C17). Its field is into the deck, so the share along the deck is the world's
+     * alone.</p>
      */
     @RedWitness(verdict = "must let a stand slide downhill", member = "DeckGravity#inertialOnDeck",
             at = "double[] onDeck = VSIntegration.rotateToShipFrameFor(world, craft, x, y, z);",
@@ -1187,6 +1192,7 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
         requireOneGOverworld();
         Craft craft = buildCraft();
         int stand = standOnTheDeck(craft, 1.0, UPHILL_DZ);
+        fitAGravityDevice(craft, stand);
         rollTo(craft, SLIDE_ROLL_DEG);
         onTheDeckTop(craft, stand, "the rolled deck");
         requireIronUnder(craft, stand);
@@ -1223,6 +1229,10 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
      * <p>Control, on the same craft and the same stand: with built-in gravity, before the switch, the
      * deck holds it through a window, read off the hold itself. Does not see how fast it falls: the
      * downhill scenario reads a magnitude, this one the direction of the pull across the deck.</p>
+     *
+     * <p>The craft carries a gravity device ({@link #fitAGravityDevice}), or the deck would let the stand go
+     * for want of a field (CREW-C17) and the take-back would go unread; its {@link #DEVICE_HUNDREDTHS} into
+     * the deck are far below the one g the stand falls away by.</p>
      */
     @RedWitness(verdict = "must let its crew fall away from the deck", member = "GravityHandler#apply",
             at = "entity.motionY += phase[1] * frame * (felt.y + 1);",
@@ -1236,6 +1246,7 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
     public void anOverturnedCraftWithNoGravityOfItsOwnLetsItsCrewFallAway() throws Exception {
         Craft craft = buildCraft();
         int stand = standOnTheDeck(craft, 1.0, 1.0);
+        fitAGravityDevice(craft, stand);
         rollTo(craft, 180.0);
         onTheDeckTop(craft, stand, "the overturned deck");
 
@@ -1267,6 +1278,9 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
      * <p>Premises read, not assumed: the climb is steady (its acceleration is at least half a g and the
      * craft has not reached the climb it was told to), and the deck kept its roll across the window.
      * Does not see a sideways or a braking thrust, only one whose share along the deck the slide shows.</p>
+     *
+     * <p>The craft carries a gravity device ({@link #fitAGravityDevice}), whose field into the deck adds
+     * nothing along it.</p>
      */
     @RedWitness(verdict = "must let a stand slide as the climb adds", member = "DeckGravity#inertialOnDeck",
             at = "double[] a = CraftAcceleration.of(world).linear(world, craft);",
@@ -1283,6 +1297,7 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
         requireOneGOverworld();
         Craft craft = buildCraft();
         int stand = standOnTheDeck(craft, 1.0, UPHILL_DZ);
+        fitAGravityDevice(craft, stand);
         rollTo(craft, SLIDE_ROLL_DEG);
         onTheDeckTop(craft, stand, "the rolled deck");
         requireIronUnder(craft, stand);
@@ -1339,6 +1354,9 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
      * craft, and the physics substrate has nothing of the world to push the craft with. At 30° each cell is
      * a TURNED box in the deck's frame, so the law of a turned obstacle (INV-VSI-19) is what stops the stand.
      * Does not see depenetration (not built), nor a world block under a body no deck of the craft holds up.</p>
+     *
+     * <p>The craft carries a gravity device ({@link #fitAGravityDevice}) so that its deck holds the stand
+     * with the switch off; its field is into the deck and adds nothing to the slide.</p>
      */
     @RedWitness(verdict = "and the deck keep it", member = "DeckWorldCollision#onCollisionBoxes",
             at = "out.add(turned);", replacedBy = "",
@@ -1357,6 +1375,7 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
         requireOneGOverworld();
         Craft craft = buildCraft();
         int stand = standOnTheDeck(craft, 1.0, WALL_START_DZ);
+        fitAGravityDevice(craft, stand);
         rollTo(craft, SLIDE_ROLL_DEG);
         onTheDeckTop(craft, stand, "the rolled deck");
         requireIronUnder(craft, stand);
@@ -1482,6 +1501,104 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
         // The cell crosses the stand's lane (its box spans 0.75 to 1.25 across the deck): world cells sit on
         // the world's grid, a fraction off the deck's, so two neighbours share the lane between them.
         return laneLo < 1.25 && laneHi > 0.75;
+    }
+
+    /**
+     * Pins C8 CREW-C17 (the hold is the craft's field): with no built-in ship gravity a craft that carries no
+     * gravity device has no field, so its deck holds nobody — a stand the deck holds while the config gives
+     * every craft one g is let go the moment it stops, for want of a field: the link {@code deck_released}
+     * naming the stand and that reason.
+     *
+     * <p>Positive precondition on the same instrument: the deck took the stand ({@code deck_entered}) and holds
+     * it before the switch. Does not see where the stand goes once let go (the physics substrate's), a player,
+     * nor the client's own hold of its player.</p>
+     */
+    @RedWitness(member = "DeckBoarding#craftFieldReaches",
+            at = "return local != null && dev.stannismod.stellurgy.gravity.GravityResolution.craftFieldCovers(",
+            replacedBy = "return true || dev.stannismod.stellurgy.gravity.GravityResolution.craftFieldCovers(",
+            fails = "with no ship gravity, a craft with no gravity device must hold nobody", on = "2026-10-21")
+    @Pins("CREW-C17")
+    @Test
+    public void aCraftWithNoGravityDeviceHoldsNobodyWithoutShipGravity() throws Exception {
+        Craft craft = buildCraft();
+        int stand = standOnTheDeck(craft, 1.0, 1.0);
+        requireHeldBy(craft, stand, "CONTROL: with built-in ship gravity the deck holds the stand, or the release"
+                + " below is not the switch's");
+
+        long mark = deckLog.markInstrumented();
+        try (ConfigFlag noShipGravity = ConfigFlag.set(commands(), "shipGravityByDefault", false)) {
+            deckLog.awaitRecordWithFields(mark, "deck_released",
+                    "with no ship gravity, a craft with no gravity device must hold nobody",
+                    RELEASE_LINK_TICKS, "e", String.valueOf(stand), "reason", "noField");
+        }
+    }
+
+    /**
+     * Pins C8 CREW-C17 (the hold is the craft's field): with no built-in ship gravity an area gravity block
+     * standing on the craft is its gravity device, and its field holds the crew it covers — a stand on the deck
+     * stays held across a window after the switch — and its crew goes when the block does: the block broken, the
+     * deck lets the stand go for want of a field.
+     *
+     * <p>The device's field points into the deck ({@link #fitAGravityDevice}). The held verdict is a chain:
+     * no {@code deck_released} naming the stand from an instrumented mark, and the hold read off the stand at
+     * the window's end. Does not see a field that covers only part of a deck (the block's reach is at least ten
+     * blocks, past every edge of this one), a field on another craft or in the world, nor the client's half.</p>
+     */
+    @RedWitness(verdict = "must hold the crew it covers", member = "GravityResolution#craftFieldCovers",
+            at = "&& entry.getValue().coverage(subspacePoint) > 0", replacedBy = "&& false",
+            fails = "a gravity block on a craft must hold the crew it covers", on = "2026-10-21")
+    @RedWitness(verdict = "must let its crew go when the block goes", member = "DeckFrameTick#runInDeckFrame",
+            at = "if (!DeckBoarding.craftFieldReaches(entity, shipId, local)) {", replacedBy = "if (false) {",
+            fails = "a craft whose gravity block is broken must let its crew go", on = "2026-10-21")
+    @Pins("CREW-C17")
+    @Test
+    @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advance(client(), GameTicks.server(), FIELD_HOLD_WINDOW_TICKS);",
+            why = "staying held is a state over a stretch; the release a failure would publish is read over all of it")
+    public void aGravityBlockOnTheCraftHoldsTheCrewItCoversAndLetsItGoWhenItGoes() throws Exception {
+        Craft craft = buildCraft();
+        int stand = standOnTheDeck(craft, 1.0, 1.0);
+        CraftGravityDevice device = fitAGravityDevice(craft, stand);
+
+        long mark = deckLog.markInstrumented();
+        try (ConfigFlag noShipGravity = ConfigFlag.set(commands(), "shipGravityByDefault", false)) {
+            GameTicks.advance(client(), GameTicks.server(), FIELD_HOLD_WINDOW_TICKS);
+            Reply hold = read("stellurgytest vs player-ship-data 0 " + stand + " " + craft.shipId);
+            boolean released = !Events.recordsWhere(deckLog.since(mark, "deck_released"), "e",
+                    String.valueOf(stand)).isEmpty();
+            assertTrue("a gravity block on a craft must hold the crew it covers: held by "
+                    + hold.textOr("deckHeldBy", "none") + ", released in the window " + released,
+                    !released && craft.shipId.equals(hold.textOr("deckHeldBy", "")));
+
+            long broken = deckLog.markInstrumented();
+            device.breakIt(c -> arrange(c).raw());
+            deckLog.awaitRecordWithFields(broken, "deck_released",
+                    "a craft whose gravity block is broken must let its crew go",
+                    RELEASE_LINK_TICKS, "e", String.valueOf(stand), "reason", "noField");
+        }
+    }
+
+    /** The window a stand on a deck with a gravity device is watched staying held, in server ticks. */
+    private static final int FIELD_HOLD_WINDOW_TICKS = 60;
+
+    /**
+     * The device's pull, in hundredths of a g: into the deck, so it adds nothing ALONG the deck — the share the
+     * slide scenarios predict — and far below the one g an overturned deck's crew must fall away against.
+     */
+    private static final int DEVICE_HUNDREDTHS = 10;
+
+    /**
+     * A craft with a gravity device of its own ({@link CraftGravityDevice#besideTheDeck}), pulling
+     * {@link #DEVICE_HUNDREDTHS} into the deck; and the premise that production's own resolution reads its
+     * field where {@code stand} stands.
+     */
+    private CraftGravityDevice fitAGravityDevice(Craft craft, int stand) throws Exception {
+        CraftGravityDevice device = CraftGravityDevice.besideTheDeck(c -> read(c).raw(), c -> arrange(c).raw(),
+                c -> act(c).raw(), deckLog, RELEASE_LINK_TICKS, 0, craft.seat.seatX, craft.seat.seatY,
+                craft.seat.seatZ, DEVICE_HUNDREDTHS);
+        double[] p = deckPoint(craft, stand);
+        double[] w = toWorld(craft, p[0] - craft.seat.seatX, p[1] - craft.seat.seatY, p[2] - craft.seat.seatZ);
+        device.requireFieldAt(c -> read(c).raw(), w[0], w[1], w[2], "where the stand stands");
+        return device;
     }
 
     /** The server's log, read for the deck frame's records about this scenario's body. */

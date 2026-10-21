@@ -119,7 +119,7 @@ the reverse (a raytrace through subspace both ways).
 
 | clause | what the code does instead | where |
 |---|---|---|
-| ENT-1 | admission by CLASS: `EntityItem` and `EntityLivingBase` only — a minecart, boat, XP orb, TNT or falling block is never held. The field (CREW-C17) is absent: admission is a 0.30 standing probe, an enclosed interior, or a declared craft | `DeckFrameTick.admissible:753-770`, `admissionFor:870-929` `[V]` |
+| ENT-1 | admission by CLASS: `EntityItem` and `EntityLivingBase` only — a minecart, boat, XP orb, TNT or falling block is never held. The field's REGION (CREW-C17) is absent: admission is a 0.30 standing probe, an enclosed interior, or a declared craft — each only where the craft's field reaches (its built-in one under `shipGravityByDefault`, else a gravity block on the craft) | `DeckFrameTick.admissible:753-770`, `admissionFor:870-929` `[V]` |
 | ENT-2 | foreign pushes are not replayed: `moveHeld` takes `PLAYER` only, so `PISTON` / `SHULKER` / `SHULKER_BOX` go through the world pipeline; a world block the craft's motion carries INTO a resting held body is not resolved (no depenetration). World collision itself is built: integration-vs MECH-VSI-23 | `DeckFrameTick.moveHeld:367`; vanilla callers `TileEntityPiston:202,297`, `EntityShulker:386`, `TileEntityShulkerBox:191` `[V]` |
 | ENT-6 | unimplemented — see ENT-2; a ship-mounted piston's subspace-facing delta is applied as a world translation | as above `[V]` |
 | ENT-8 | a ridden mount is never held: admission refuses `isBeingRidden()` | `DeckFrameTick.admissible:754` `[V]` |

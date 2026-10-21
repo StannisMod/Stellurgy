@@ -64,6 +64,23 @@ public final class GravityResolution {
     }
 
     /**
+     * Whether a field standing on craft {@code craft} acts at {@code subspacePoint}, a point of that craft's
+     * subspace: some source whose emitter the craft manages covers it at all, whatever its magnitude. A
+     * source in the world, or on another craft, is not this craft's field however it covers the point.
+     */
+    public static boolean craftFieldCovers(World world, String craft, Vec3d subspacePoint) {
+        for (Map.Entry<BlockPos, GravitySource> entry : GravitySources.of(world).entries()) {
+            BlockPos emitter = entry.getKey();
+            if (VSIntegration.isBlockInShipyard(emitter)
+                    && craft.equals(VSIntegration.registeredShipIdManagingBlock(world, emitter))
+                    && entry.getValue().coverage(subspacePoint) > 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * The field sum at the middle of {@code body}'s box, in g, on the axes of the frame its update runs in
      * NOW: its deck's while a deck runs it there ({@link DeckFrameTick#inDeckFrame}), the world's
      * otherwise. Applied as a velocity along those same axes, it is the field's whole effect on the body.
