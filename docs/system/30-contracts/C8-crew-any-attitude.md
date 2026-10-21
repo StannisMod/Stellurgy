@@ -364,8 +364,14 @@ reaches LOADED entities only. The pending dismount/boarding seed is per client w
   Pinned: `VSLivingBodyOnADeckTest#aCraftWithNoGravityDeviceHoldsNobodyWithoutShipGravity` (a stand held
   under `true` is let go for want of a field when it turns off) and
   `#aGravityBlockOnTheCraftHoldsTheCrewItCoversAndLetsItGoWhenItGoes` (a block on the craft holds it, and
-  breaking the block lets it go). Not pinned: a player, whose client asks the same predicate of its own
-  copy of the sources; a field covering part of a deck; the seeded and placed holds.
+  breaking the block lets it go); on the player's own client, under the config as it ships (it reaches a
+  client once, at login), `ACraftsFieldHoldsItsCrewOnTheClientTest#theClientsDeckHoldsThePlayerOnlyWhereTheCraftsFieldReachesHim`
+  (no device: his client's deck does not take him, and refuses the deck point sent at his dismount; a device:
+  it takes him; the device broken: it lets him go) and, for C7's remote bodies,
+  `#aBodyIsDrawnAlongTheDeckOnlyWhereTheCraftsFieldReachesIt` (a cow on a rolled deck drawn upright without
+  a device, along the deck within one's field). Not pinned: a field covering part of a deck; the placed hold
+  (`holdAt`). An armor stand is never reached by the model gate at all, field or not (its renderer skips the
+  method the gate hooks).
 
 ## Beyond crew — a deck holds items, and every living body
 
