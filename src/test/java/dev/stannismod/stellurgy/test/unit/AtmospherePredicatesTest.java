@@ -1,5 +1,6 @@
 package dev.stannismod.stellurgy.test.unit;
 
+import dev.stannismod.stellurgy.api.atmosphere.Atmosphere;
 import dev.stannismod.stellurgy.atmosphere.AirState;
 import dev.stannismod.stellurgy.atmosphere.gas.Gas;
 import dev.stannismod.stellurgy.atmosphere.gas.GasRegistry;
@@ -13,6 +14,12 @@ import net.minecraft.nbt.NBTTagCompound;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
 import static org.junit.Assert.*;
 
 /**
@@ -283,5 +290,81 @@ public class AtmospherePredicatesTest {
         AirState afterRemoval = AirState.readFromNBT(nbt);
         assertEquals("a substance this game no longer knows is DROPPED, never guessed at",
                 read.getTotalPressure(), afterRemoval.getTotalPressure());
+    }
+
+    /**
+     * INV-ATM-03: a built-in atmosphere runs a tick on the bodies in it exactly when it is hostile — the
+     * breathable ones do nothing to anybody, every other one acts. Stated as the relation over the whole
+     * built-in table (every public constant of {@link Atmosphere}), so a row added later is judged too.
+     */
+    @Pins("INV-ATM-03")
+    @RedWitness(member = "Atmosphere#AIR", at = "new Atmosphere(false, true, \"air\")",
+            replacedBy = "new Atmosphere(true, true, \"air\")",
+            fails = "INV-ATM-03:", on = "2026-10-21")
+    @Test
+    public void aBuiltInAtmosphereTicksExactlyWhenItIsHostile() throws IllegalAccessException {
+        Map<String, Atmosphere> builtIns = builtInAtmospheres();
+        int breathable = 0;
+        int hostile = 0;
+        for (Map.Entry<String, Atmosphere> row : builtIns.entrySet()) {
+            Atmosphere atmosphere = row.getValue();
+            breathable += atmosphere.isBreathable() ? 1 : 0;
+            hostile += atmosphere.isBreathable() ? 0 : 1;
+        }
+        requireArranged("the table holds breathable rows, got " + breathable, breathable >= 2);
+        requireArranged("the table holds hostile rows, got " + hostile, hostile >= 4);
+
+        for (Map.Entry<String, Atmosphere> row : builtIns.entrySet()) {
+            Atmosphere atmosphere = row.getValue();
+            assertEquals("INV-ATM-03: " + row.getKey() + " (breathable=" + atmosphere.isBreathable()
+                    + ") ticks=" + atmosphere.canTick(), !atmosphere.isBreathable(), atmosphere.canTick());
+        }
+    }
+
+    /**
+     * INV-ATM-04: the two airs are breathable, and vacuum and every no-oxygen built-in are not.
+     * The rows are found by the constant names the clause states — {@code AIR}, {@code PRESSURIZEDAIR},
+     * {@code VACUUM} and every {@code *NOO2} — so a no-oxygen row added later is judged too. The clause's
+     * last half (the constructor keeps the name it is given) is storage read back, and is not a subject.
+     */
+    @Pins("INV-ATM-04")
+    @RedWitness(verdict = "breathable", member = "Atmosphere#AIR", at = "new Atmosphere(false, true, \"air\")",
+            replacedBy = "new Atmosphere(false, false, \"air\")",
+            fails = "INV-ATM-04 breathable:", on = "2026-10-21")
+    @RedWitness(verdict = "not breathable", member = "Atmosphere#NOO2", at = "new Atmosphere(true, false, false, \"NoO2\")",
+            replacedBy = "new Atmosphere(true, true, false, \"NoO2\")",
+            fails = "INV-ATM-04 not breathable:", on = "2026-10-21")
+    @Test
+    public void theAirsAreBreathableAndVacuumAndEveryNoOxygenRowAreNot() throws IllegalAccessException {
+        Map<String, Atmosphere> builtIns = builtInAtmospheres();
+        int noOxygenRows = 0;
+        for (String name : builtIns.keySet()) {
+            noOxygenRows += name.endsWith("NOO2") ? 1 : 0;
+        }
+        requireArranged("the table has AIR, PRESSURIZEDAIR and VACUUM",
+                builtIns.containsKey("AIR") && builtIns.containsKey("PRESSURIZEDAIR") && builtIns.containsKey("VACUUM"));
+        requireArranged("the table has no-oxygen rows, got " + noOxygenRows, noOxygenRows >= 2);
+
+        for (String name : new String[]{"AIR", "PRESSURIZEDAIR"}) {
+            assertTrue("INV-ATM-04 breathable: " + name + " is not breathable", builtIns.get(name).isBreathable());
+        }
+        for (Map.Entry<String, Atmosphere> row : builtIns.entrySet()) {
+            if (row.getKey().equals("VACUUM") || row.getKey().endsWith("NOO2")) {
+                assertFalse("INV-ATM-04 not breathable: " + row.getKey() + " is breathable",
+                        row.getValue().isBreathable());
+            }
+        }
+    }
+
+    /** Every public constant of {@link Atmosphere} that holds an atmosphere, by its constant name. */
+    private static Map<String, Atmosphere> builtInAtmospheres() throws IllegalAccessException {
+        Map<String, Atmosphere> table = new LinkedHashMap<>();
+        for (Field field : Atmosphere.class.getFields()) {
+            int modifiers = field.getModifiers();
+            if (Modifier.isStatic(modifiers) && Modifier.isFinal(modifiers) && field.getType() == Atmosphere.class) {
+                table.put(field.getName(), (Atmosphere) field.get(null));
+            }
+        }
+        return table;
     }
 }

@@ -410,12 +410,15 @@ TE id `ARairRecirculator`. No atmosphere is registered by name any more: there i
   (overrideGCAir || dimId!=getMoonId() || isNativeDimension)` (the galaxy's Moon id).
   `AtmosphereHandler#registerWorld`.
 - **INV-ATM-02** — retired.
-- **INV-ATM-03 [V][SYS]** Breathable types (`AIR`,`PRESSURIZEDAIR`) do not tick; hostile types
+- **INV-ATM-03 [T][SYS]** Breathable types (`AIR`,`PRESSURIZEDAIR`) do not tick; hostile types
   (`VACUUM`,`LOWOXYGEN`,`HIGHPRESSURE`,`VERYHOT`,…) do — by the `canTick` constructor argument of each
-  built-in. `api/atmosphere/Atmosphere.java:41-56,64-73`. FOR: INV-ATM-05.
-- **INV-ATM-04 [V][SYS]** `AIR`/`PRESSURIZEDAIR` breathable; `VACUUM` and all `*NOO2` not breathable —
+  built-in. `api/atmosphere/Atmosphere.java:41-56,64-73`. FOR: INV-ATM-05. Pinned by
+  `AtmospherePredicatesTest#aBuiltInAtmosphereTicksExactlyWhenItIsHostile`.
+- **INV-ATM-04 [T][SYS]** `AIR`/`PRESSURIZEDAIR` breathable; `VACUUM` and all `*NOO2` not breathable —
   the `isBreathable` constructor argument of each built-in; the constructor keeps the given name.
-  `api/atmosphere/Atmosphere.java:41-56,64-73`. FOR: INV-ATM-05.
+  `api/atmosphere/Atmosphere.java:41-56,64-73`. FOR: INV-ATM-05. Pinned (the breathability table; the
+  name kept is storage and no subject) by
+  `AtmospherePredicatesTest#theAirsAreBreathableAndVacuumAndEveryNoOxygenRowAreNot`.
 - **INV-ATM-05 [V][BEH]** Unprotected entities are affected; immunity requires creative/spectator, a
   rocket/capsule ride, the grace window, or helm+chest (+legs+feet where a hazard acts on the whole
   body rather than on what is breathed). All of it or none of it: an entity that fails the strictest

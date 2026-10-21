@@ -73,18 +73,21 @@ world NBT themselves. `OreGenProperties` keeps a process-wide static
 - **INV-XML-01 [T][BEH]** A malformed planet definition is skipped, not fatal; the rest of the
   galaxy still loads. `test/server/PlanetDefsFaultToleranceTest.java`,
   `test/integration/XMLPlanetLoaderTest.java`, `test/unit/XMLPlanetLoaderTest.java`. Pinned by `PlanetDefsFaultToleranceTest#serverBootsWithMalformedPlanetSkipped`.
-- **INV-XML-02 [V][SYS]** `readAllPlanets` throws if `<galaxy>` is absent.
+- **INV-XML-02 [T][SYS]** `readAllPlanets` throws if `<galaxy>` is absent.
   `XMLPlanetLoader.java:1139-1141`. FOR: public API: planetDefs.xml schema read by pack authors.
-- **INV-XML-03 [V][SYS]** Ore `<oreGen>` with neither `pressure` nor `temp` is skipped.
+  Pinned by `XMLLoadersTest#aPlanetFileWithoutAGalaxyIsRefusedByName` (the refusal names the element).
+- **INV-XML-03 [T][SYS]** Ore `<oreGen>` with neither `pressure` nor `temp` is skipped.
   `XMLOreLoader.java:303-307`. FOR: public API: planetDefs.xml schema read by pack authors.
+  Pinned by `XMLLoadersTest#anOreGenStatingNeitherPressureNorTempIsSkipped`.
 - **INV-XML-04 [V][SYS]** Ore heights are clamped into legal world range at parse time, so no
   out-of-range `OreEntry` reaches world-gen. `XMLOreLoader.java:73,89,105,121`. FOR: public API: planetDefs.xml schema read by pack authors.
 - **INV-XML-05 [T][BEH]** An asteroid dimension's chunk generator lays its fill block, so the
   dimension actually contains asteroids (`ChunkProviderAsteroids.java:136`;
   `test/server/AsteroidDimensionContainsAsteroidsTest.java`, which creates the dimension through a
   probe — the XML load path is not exercised). Pinned by `AsteroidDimensionContainsAsteroidsTest#asteroidDimGeneratesFillBlocks`.
-- **INV-XML-06 [V][SYS]** `XMLAsteroidLoader.getStack` accepts both `;`-delimited (new) and
+- **INV-XML-06 [T][SYS]** `XMLAsteroidLoader.getStack` accepts both `;`-delimited (new) and
   space-delimited (legacy) `name;meta` forms. `XMLAsteroidLoader.java:31-56`. FOR: public API: asteroid definition forms read by pack authors.
+  Pinned by `XMLLoadersTest#anAsteroidStackReadsTheSameInEitherForm`.
 - **INV-XML-07 [A][BEH]** `Asteroid.getHarvest` output is deterministic for a fixed seed
   (shared static RNG is reseeded each call). `Asteroid.java:64` (not directly unit-tested;
   covered indirectly by mission tests).

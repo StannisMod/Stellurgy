@@ -5,6 +5,7 @@ import dev.stannismod.stellurgy.network.PacketSystemBodiesSync.RenderBody;
 import dev.stannismod.stellurgy.space.*;
 import dev.stannismod.stellurgy.space.SystemBodiesProducer.BodyLookup;
 import dev.stannismod.stellurgy.test.contract.Pins;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.universe.BodyEphemeris;
 import dev.stannismod.stellurgy.universe.CellFrame;
 import dev.stannismod.stellurgy.universe.SystemBody;
@@ -13,6 +14,7 @@ import org.junit.Test;
 
 import java.util.*;
 
+import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
 import static org.junit.Assert.*;
 
 /**
@@ -48,6 +50,10 @@ public class SystemBodiesProducerTest {
 
     /** Pins CON-C14-09 (a body's local vector is the observer to body vector, sector-aware). */
     @Pins("CON-C14-09")
+    @RedWitness(member = "SystemBodiesProducer#buildByDim(Map,Map,BodyLookup,CellFrames,long)",
+            at = "b.absoluteAt(worldTick).minus(observer)",
+            replacedBy = "b.absoluteAt(worldTick).minus(AbsolutePos.ORIGIN)",
+            fails = "dx = body-ship", on = "2026-10-21")
     @Test
     public void aBodyAtTheCellCentreIsCarriedAsTheDirectionFromTheShipThatIsThere() {
         // Ship parked OFF the cell centre; a planet sitting AT the cell centre (local 0,0,0).
@@ -118,6 +124,12 @@ public class SystemBodiesProducerTest {
 
     /** Pins CON-C14-06 (the sky feed is cell-keyed, not ship-keyed). */
     @Pins("CON-C14-06")
+    @RedWitness(member = "SystemBodiesProducer#buildByDim(Map,Map,BodyLookup,CellFrames,long)",
+            at = "if (slotDim == null || slotDim == SpaceManager.UNBOUND_SLOT || cell == null) {",
+            replacedBy = "if (slotDim == null || slotDim == SpaceManager.UNBOUND_SLOT || cell == null"
+                    + " || snapshot == null || snapshot.values().stream().noneMatch(e -> e != null"
+                    + " && e.state == ShipLedger.State.SETTLED && e.coord != null && e.coord.sameCell(cell))) {",
+            fails = "the live cell is keyed whatever its ship is doing", on = "2026-10-21")
     @Test
     public void aLiveCellWhoseOnlyShipIsMidJumpStillShowsItsBodies() {
         // The measured shape of the blank-sky report: a pilot sitting in a live cell world whose ship
@@ -285,6 +297,9 @@ public class SystemBodiesProducerTest {
 
     /** Pins CON-C14-07 (only live cells bound to a slot are keyed). */
     @Pins("CON-C14-07")
+    @RedWitness(member = "SystemBodiesProducer#buildByDim(Map,Map,BodyLookup,CellFrames,long)",
+            at = "slotDim == SpaceManager.UNBOUND_SLOT ||", replacedBy = "",
+            fails = "neither an unbound nor an absent cell keys anything", on = "2026-10-21")
     @Test
     public void anUnboundOrMalformedBindingIsNeverKeyed() {
         // The "no world" sentinel must never become a dimension key, and neither must a cell key the
@@ -328,6 +343,9 @@ public class SystemBodiesProducerTest {
      * Pins CON-C14-15 (the fed vector is evaluated live through both frames).
      */
     @Pins({"ADDR-13", "CON-C14-15"})
+    @RedWitness(member = "SystemBodiesProducer#buildByDim(Map,Map,BodyLookup,CellFrames,long)",
+            at = "b.absoluteAt(worldTick)", replacedBy = "b.absoluteAt(0L)",
+            fails = "a quarter turn later that whole radius has swung off +X", on = "2026-10-21")
     @Test
     public void aBodyInAMovingCellIsFedFromWhereItIsNotFromWhereItsNameSays() {
         GalacticCoord here = GalacticCoord.ofSectorLocal(0L, 0L, 0L, 0L, 0L, 0L);
@@ -429,5 +447,191 @@ public class SystemBodiesProducerTest {
                 SystemBodiesProducer.buildByDim(live(cell, 1), null, lookupIn(cell, planet));
         assertEquals("a live cell is fed even with no ledger", 1, byDim.size());
         assertEquals(800L, byDim.get(1).get(0).localY);
+    }
+
+    // ── CON-C14-08 and CON-C14-10: what is keyed, and from where it is seen ─────────────────────
+
+    /**
+     * Pins CON-C14-08: a live cell that holds no body is keyed PRESENT-AND-EMPTY — never left absent, and
+     * never carrying another cell's bodies — because the empty entry is what tells the client to clear a
+     * stale sky, where an absent one leaves it standing.
+     *
+     * <p>Visits, in one call: a live cell with a body (the positive half on the same instrument), a
+     * live cell whose lookup answers an empty list, and a live cell whose lookup answers nothing at
+     * all.</p>
+     *
+     * <p>What it does NOT see: the absent half for a dimension that is no live cell — no input can name
+     * such a dimension here, so a verdict on it would be true by construction; the unbound binding is
+     * {@link #anUnboundOrMalformedBindingIsNeverKeyed}'s.</p>
+     */
+    @Pins("CON-C14-08")
+    @RedWitness(verdict = "the positive half", member = "SystemBodiesProducer#buildByDim(Map,Map,BodyLookup,CellFrames,long)",
+            at = "if (found != null) {", replacedBy = "if (Boolean.FALSE) {",
+            fails = "the positive half: the live cell with a body is keyed with that body", on = "2026-10-21")
+    @RedWitness(verdict = "the empty-list cell is keyed EMPTY",
+            member = "SystemBodiesProducer#buildByDim(Map,Map,BodyLookup,CellFrames,long)",
+            at = "List<RenderBody> bodies = new ArrayList<>();",
+            replacedBy = "List<RenderBody> bodies = byDim.isEmpty() ? new ArrayList<RenderBody>()"
+                    + " : byDim.values().iterator().next();",
+            fails = "CON-C14-08: the empty-list cell is keyed EMPTY", on = "2026-10-21")
+    @RedWitness(verdict = "the cell whose lookup answered nothing is keyed",
+            member = "SystemBodiesProducer#buildByDim(Map,Map,BodyLookup,CellFrames,long)",
+            at = "List<SystemBody> found = lookup.skyBodiesAt(cell);",
+            replacedBy = "List<SystemBody> found = lookup.skyBodiesAt(cell); if (found == null) { continue; }",
+            fails = "CON-C14-08: a live cell whose lookup answered nothing is keyed", on = "2026-10-21")
+    @RedWitness(verdict = "the cell whose lookup answered nothing is keyed EMPTY",
+            member = "SystemBodiesProducer#buildByDim(Map,Map,BodyLookup,CellFrames,long)",
+            at = "byDim.put(slotDim, linkMoonsToTheirParents(found, bodies));",
+            replacedBy = "byDim.put(slotDim, found == null && !byDim.isEmpty() ? byDim.values().iterator().next()"
+                    + " : linkMoonsToTheirParents(found, bodies));",
+            fails = "CON-C14-08: the cell whose lookup answered nothing is keyed EMPTY", on = "2026-10-21")
+    @RedWitness(verdict = "the empty-list cell is keyed",
+            member = "SystemBodiesProducer#buildByDim(Map,Map,BodyLookup,CellFrames,long)",
+            at = "byDim.put(slotDim, linkMoonsToTheirParents(found, bodies));",
+            replacedBy = "if (!bodies.isEmpty()) { byDim.put(slotDim, linkMoonsToTheirParents(found, bodies)); }",
+            fails = "CON-C14-08: a live cell whose lookup answered an empty list is keyed", on = "2026-10-21")
+    @Test
+    public void aLiveCellThatHoldsNothingIsKeyedPresentAndEmpty() {
+        final GalacticCoord occupied = GalacticCoord.ofSectorLocal(-3L, 2L, 9L, 0L, 0L, 0L);
+        final GalacticCoord bare = GalacticCoord.ofSectorLocal(11L, 0L, -4L, 0L, 0L, 0L);
+        GalacticCoord silent = GalacticCoord.ofSectorLocal(0L, -6L, 1L, 0L, 0L, 0L);
+        final SystemBody planet = SystemBody.fixedAt(
+                GalacticCoord.ofSectorLocal(-3L, 2L, 9L, 4_000L, 0L, 0L), SystemBodyKind.PLANET, 3, 7);
+        BodyLookup lookup = asked -> asked.sameCell(occupied) ? Collections.singletonList(planet)
+                : asked.sameCell(bare) ? Collections.<SystemBody>emptyList() : null;
+
+        Map<GalacticCoord, Integer> bound = new LinkedHashMap<>();
+        bound.put(occupied, 21);
+        bound.put(bare, 22);
+        bound.put(silent, 23);
+        Map<Integer, List<RenderBody>> byDim = SystemBodiesProducer.buildByDim(bound,
+                new ShipLedger((shipId, coord) -> { }).snapshot(), lookup);
+
+        assertEquals("the positive half: the live cell with a body is keyed with that body",
+                1, byDim.containsKey(21) ? byDim.get(21).size() : -1);
+        assertTrue("CON-C14-08: a live cell whose lookup answered an empty list is keyed",
+                byDim.containsKey(22));
+        assertTrue("CON-C14-08: the empty-list cell is keyed EMPTY", byDim.get(22).isEmpty());
+        assertTrue("CON-C14-08: a live cell whose lookup answered nothing is keyed", byDim.containsKey(23));
+        assertTrue("CON-C14-08: the cell whose lookup answered nothing is keyed EMPTY", byDim.get(23).isEmpty());
+    }
+
+    /**
+     * Pins CON-C14-10: one observer per cell. The sky of a cell is seen from a ship the ledger places in
+     * THAT cell — a SETTLED one in preference to any other — else from the cell centre, and the one
+     * direction set that yields is what the cell's dimension is keyed with.
+     *
+     * <p>The observer is read back from the fed vector: the body stands at a declared in-cell point,
+     * so the observer is that point minus what was fed. Visits: no ship anywhere; a settled ship only in
+     * ANOTHER cell; only a non-settled ship in the cell; a settled and a non-settled ship in the cell,
+     * with the two ids swapped between two runs so both iteration orders of the ledger are met; and two
+     * live cells in one call, each with its own settled ship.</p>
+     */
+    @Pins("CON-C14-10")
+    @RedWitness(verdict = "no ship anywhere", member = "SystemBodiesProducer#observerIn",
+            at = "return fallback == null ? cell : fallback;", replacedBy = "return fallback;",
+            fails = "CON-C14-10 [no ship anywhere]: seen from", on = "2026-10-21")
+    @RedWitness(verdict = "a settled ship only in another cell", member = "SystemBodiesProducer#observerIn",
+            at = "if (e == null || e.coord == null || !e.coord.sameCell(cell)) {",
+            replacedBy = "if (e == null || e.coord == null) {",
+            fails = "CON-C14-10 [a settled ship only in another cell]: seen from", on = "2026-10-21")
+    @RedWitness(verdict = "only an in-transit ship in the cell", member = "SystemBodiesProducer#observerIn",
+            at = "if (fallback == null) {", replacedBy = "if (Boolean.FALSE) {",
+            fails = "CON-C14-10 [only an in-transit ship in the cell]: seen from", on = "2026-10-21")
+    @RedWitness(verdict = "settled and in-transit, A settled", member = "SystemBodiesProducer#observerIn",
+            at = "if (e.state == ShipLedger.State.SETTLED) {",
+            replacedBy = "if (e.state != ShipLedger.State.SETTLED) {",
+            fails = "CON-C14-10 [settled and in-transit, A settled]: seen from", on = "2026-10-21")
+    @RedWitness(verdict = "settled and in-transit, B settled", member = "SystemBodiesProducer#observerIn",
+            at = "if (e.state == ShipLedger.State.SETTLED) {", replacedBy = "if (Boolean.FALSE) {",
+            fails = "CON-C14-10 [settled and in-transit, B settled]: seen from", on = "2026-10-21")
+    @RedWitness(verdict = "two live cells, this one",
+            member = "SystemBodiesProducer#buildByDim(Map,Map,BodyLookup,CellFrames,long)",
+            at = "observerIn(cell, snapshot)",
+            replacedBy = "observerIn(new ArrayList<GalacticCoord>(loadedCells.keySet()).get(loadedCells.size() - 1),"
+                    + " snapshot)",
+            fails = "CON-C14-10 [two live cells, this one]: seen from", on = "2026-10-21")
+    @RedWitness(verdict = "two live cells, the other one",
+            member = "SystemBodiesProducer#buildByDim(Map,Map,BodyLookup,CellFrames,long)",
+            at = "observerIn(cell, snapshot)",
+            replacedBy = "observerIn(loadedCells.keySet().iterator().next(), snapshot)",
+            fails = "CON-C14-10 [two live cells, the other one]: seen from", on = "2026-10-21")
+    @Test
+    public void eachCellIsSeenFromOneObserverPreferringItsSettledShip() {
+        final GalacticCoord cell = GalacticCoord.ofSectorLocal(5L, -1L, 2L, 0L, 0L, 0L);
+        final GalacticCoord other = GalacticCoord.ofSectorLocal(6L, -1L, 2L, 0L, 0L, 0L);
+        final long[] inCellAt = {3_000L, -200L, 50L};
+        final long[] inOtherAt = {-1_500L, 0L, 900L};
+        final SystemBody inCell = SystemBody.fixedAt(GalacticCoord.ofSectorLocal(5L, -1L, 2L,
+                inCellAt[0], inCellAt[1], inCellAt[2]), SystemBodyKind.PLANET, 3, 7);
+        final SystemBody inOther = SystemBody.fixedAt(GalacticCoord.ofSectorLocal(6L, -1L, 2L,
+                inOtherAt[0], inOtherAt[1], inOtherAt[2]), SystemBodyKind.PLANET, 4, 7);
+        BodyLookup lookup = asked -> asked.sameCell(cell) ? Collections.singletonList(inCell)
+                : asked.sameCell(other) ? Collections.singletonList(inOther) : null;
+        GalacticCoord transitAt = GalacticCoord.ofSectorLocal(5L, -1L, 2L, -700L, 40L, 12L);
+        GalacticCoord settledAt = GalacticCoord.ofSectorLocal(5L, -1L, 2L, 250L, -9L, 600L);
+        GalacticCoord otherSettledAt = GalacticCoord.ofSectorLocal(6L, -1L, 2L, 80L, 80L, -80L);
+        UUID a = new UUID(0L, 1L);
+        UUID b = new UUID(0L, 2L);
+
+        ShipLedger none = new ShipLedger((shipId, coord) -> { });
+        assertObservedFrom("no ship anywhere", fedFrom(live(cell, 30), none, lookup), 30, inCellAt,cell);
+
+        ShipLedger elsewhere = new ShipLedger((shipId, coord) -> { });
+        elsewhere.settle(a, otherSettledAt);
+        assertObservedFrom("a settled ship only in another cell",
+                fedFrom(live(cell, 30), elsewhere, lookup), 30, inCellAt,cell);
+
+        ShipLedger transitOnly = new ShipLedger((shipId, coord) -> { });
+        transitOnly.beginTransit(a, transitAt);
+        assertObservedFrom("only an in-transit ship in the cell",
+                fedFrom(live(cell, 30), transitOnly, lookup), 30, inCellAt,transitAt);
+
+        ShipLedger aSettled = new ShipLedger((shipId, coord) -> { });
+        aSettled.beginTransit(b, transitAt);
+        aSettled.settle(a, settledAt);
+        assertObservedFrom("settled and in-transit, A settled",
+                fedFrom(live(cell, 30), aSettled, lookup), 30, inCellAt,settledAt);
+
+        ShipLedger bSettled = new ShipLedger((shipId, coord) -> { });
+        bSettled.beginTransit(a, transitAt);
+        bSettled.settle(b, settledAt);
+        assertObservedFrom("settled and in-transit, B settled",
+                fedFrom(live(cell, 30), bSettled, lookup), 30, inCellAt,settledAt);
+
+        ShipLedger two = new ShipLedger((shipId, coord) -> { });
+        two.settle(a, settledAt);
+        two.settle(b, otherSettledAt);
+        Map<GalacticCoord, Integer> both = new LinkedHashMap<>();
+        both.put(cell, 30);
+        both.put(other, 31);
+        Map<Integer, List<RenderBody>> fed = fedFrom(both, two, lookup);
+        assertObservedFrom("two live cells, this one", fed, 30, inCellAt,settledAt);
+        assertObservedFrom("two live cells, the other one", fed, 31, inOtherAt, otherSettledAt);
+    }
+
+    private static Map<Integer, List<RenderBody>> fedFrom(Map<GalacticCoord, Integer> bound, ShipLedger ledger,
+                                                          BodyLookup lookup) {
+        return SystemBodiesProducer.buildByDim(bound, ledger.snapshot(), lookup);
+    }
+
+    /**
+     * The CON-C14-10 verifier: once the dimension is keyed with the one body its lookup holds (the
+     * arrangement the reading needs), the vector to that body is the one seen from {@code observer},
+     * judged on all three axes at once. Body and observer share a cell, so the vector is the
+     * difference of their in-cell offsets — computed here from the DECLARED body point
+     * ({@code bodyAt}), never from anything production computed.
+     */
+    private static void assertObservedFrom(String region, Map<Integer, List<RenderBody>> byDim, int dim,
+                                           long[] bodyAt, GalacticCoord observer) {
+        List<RenderBody> set = byDim.get(dim);
+        requireArranged("[" + region + "] dimension " + dim + " is keyed", set != null);
+        requireArranged("[" + region + "] the one body the lookup holds is fed: " + set.size() + " fed",
+                set.size() == 1);
+        RenderBody seen = set.get(0);
+        assertArrayEquals("CON-C14-10 [" + region + "]: seen from " + observer,
+                new long[] {bodyAt[0] - observer.localX(), bodyAt[1] - observer.localY(),
+                        bodyAt[2] - observer.localZ()},
+                new long[] {seen.localX, seen.localY, seen.localZ});
     }
 }

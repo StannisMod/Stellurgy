@@ -98,4 +98,41 @@ public class ArmorComponentContractTest {
         assertEquals("tier 2 tank capacity = 4× base", 32000, tank.getCapacity(tier2));
     }
 
+    /**
+     * The jetpack's on/off state is persisted in the stack under the key {@code enabled}: enabling
+     * writes it, disabling clears it, and a fresh jetpack reads as disabled. Read and written only
+     * through the item's own {@code setEnabledState} / {@code isEnabled}, plus a look at the compound
+     * for the key the clause names (the save format).
+     */
+    @Pins("INV-ITM-08")
+    @RedWitness(verdict = "fresh is disabled", member = "ItemJetpack#isEnabled",
+            at = "stack.hasTagCompound() && stack.getTagCompound().getBoolean(\"enabled\")",
+            replacedBy = "!stack.hasTagCompound() || stack.getTagCompound().getBoolean(\"enabled\")",
+            fails = "INV-ITM-08 a fresh jetpack reads as enabled", on = "2026-10-21")
+    @RedWitness(verdict = "enabling writes the key", member = "ItemJetpack#setEnabledState",
+            at = "nbt.setBoolean(\"enabled\", state);\n            stack.setTagCompound(nbt);",
+            replacedBy = "stack.setTagCompound(nbt);",
+            fails = "INV-ITM-08 enabling wrote no enabled=true", on = "2026-10-21")
+    @RedWitness(verdict = "disabling clears it", member = "ItemJetpack#setEnabledState",
+            at = "nbt = stack.getTagCompound();\n            nbt.setBoolean(\"enabled\", state);",
+            replacedBy = "nbt = stack.getTagCompound();",
+            fails = "INV-ITM-08 disabling left enabled=true", on = "2026-10-21")
+    @Test
+    public void jetpackEnabledStateIsPersistedUnderItsKey() {
+        ItemJetpack jetpack = new ItemJetpack();
+        ItemStack stack = new ItemStack(jetpack);
+
+        assertFalse("INV-ITM-08 a fresh jetpack reads as enabled", jetpack.isEnabled(stack));
+
+        jetpack.setEnabledState(stack, true);
+        assertTrue("INV-ITM-08 enabling wrote no enabled=true: " + stack.getTagCompound(),
+                stack.hasTagCompound() && stack.getTagCompound().getBoolean("enabled"));
+        assertTrue("the reader sees the enabled state just written", jetpack.isEnabled(stack));
+
+        jetpack.setEnabledState(stack, false);
+        assertFalse("INV-ITM-08 disabling left enabled=true: " + stack.getTagCompound(),
+                stack.getTagCompound().getBoolean("enabled"));
+        assertFalse("the reader sees the disabled state just written", jetpack.isEnabled(stack));
+    }
+
 }

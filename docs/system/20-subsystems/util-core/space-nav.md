@@ -126,8 +126,8 @@ keys). `GravityHandler` keeps an INSTANCE `WeakHashMap<Entity,Double>` of custom
   distance; brightness is monotone in distance, equals 1 at Earth baseline, and is reduced
   for black holes. `test/unit/AstronomicalBodyHelperTest.java:41,47,63,74,81`; orbital
   theta pinned by `test/integration/AstronomicalBodyHelperOrbitalThetaTest.java`. Pinned by `AstronomicalBodyHelperTest#orbitalPeriodGrowsWithDistance`, `AstronomicalBodyHelperTest#orbitalPeriodAtEarthDistanceIsBaseline`, `AstronomicalBodyHelperTest#stellarBrightnessMonotonicWithDistance`, `AstronomicalBodyHelperTest#stellarBrightnessAtEarthBaselineEqualsOne`, `AstronomicalBodyHelperTest#blackHoleStarReducesBrightness`.
-- **INV-NAV-04 [V][SYS]** `getStellarBrightness` never returns 0, NaN or ∞ (floored to `1e-9`).
-  `AstronomicalBodyHelper.java:120,149-153`. FOR: INV-NAV-03.
+- **INV-NAV-04 [T][SYS]** `getStellarBrightness` never returns 0, NaN or ∞ (floored to `1e-9`).
+  `AstronomicalBodyHelper.java:511-547`. Pinned by `AstronomicalBodyHelperTest#noStarAndNoOrbitCanMakeTheInsolationZeroOrNotANumber`, `AstronomicalBodyHelperTest#anOrdinaryStarsLightIsTheInverseSquareOfItsDistanceAndTheFloorDoesNotTouchIt`. FOR: INV-NAV-03.
 - **INV-NAV-07 [T][BEH]** Every star lights the world: two identical stars give exactly twice one star's
   brightness, and a black hole with an ordinary companion is lit by both on their own terms
   (`0.25·L_hole + L_companion`) — never as though the hole had stopped being one.

@@ -41,9 +41,10 @@ Ruled by the maintainer on 2026-08-19. The clause numbers here are permanent ide
 - **CON-C21-03** `[A][SYS]` A gas is in the model only when a mechanic READS it: every registry row
   declares its roles, and every declared role is read by at least one predicate. Storage without a
   consumer is what keeps a model from growing to chemistry's size. FOR: INV-ATM-18.
-- **CON-C21-04** `[A][SYS]` Resolution and range are stated, and the FLOOR is honest: what falls below the
+- **CON-C21-04** `[T][SYS]` Resolution and range are stated, and the FLOOR is honest: what falls below the
   smallest representable partial pressure is zero, never secretly retained. A model that rounds a
-  trace to zero must answer "there is none" consistently everywhere. FOR: INV-ATM-18.
+  trace to zero must answer "there is none" consistently everywhere. FOR: INV-ATM-18. Pinned by
+  `AtmosphereModelContractTest#whatIsGoneIsAbsentEverywhereAndTheSmallestTraceIsPresentEverywhere`.
 
 ## Derivation — everything else is a predicate
 
@@ -70,21 +71,30 @@ Ruled by the maintainer on 2026-08-19. The clause numbers here are permanent ide
 - **CON-C21-11** `[A][BEH]` Where a composition is not authored it is **derived**, from the body's own
   properties (gravity and temperature — thermal escape), by the same rule everywhere. Authoring
   overrides derivation; derivation never overrides authoring.
-- **CON-C21-11b** `[A][SYS]` Authoring happens ONCE, at creation, and the body's own saved state is the
+- **CON-C21-11b** `[T][SYS]` Authoring happens ONCE, at creation, and the body's own saved state is the
   authority ever after. An authored body either states a composition or **names another body of the
   same definition file**, which is resolved by COPY — never by alias, so nothing that changes the
   exemplar later reaches through the reference. A cycle, a dangling name and an ambiguous name are
   load errors, never a silent default. There is no partial override: a composition is stated whole,
   because a total pressure is the SUM of its parts and "change one gas" has no single meaning. FOR: INV-ATM-18.
+  Pinned by `AtmosphereModelContractTest#aSavedWorldsAirOutlivesTheFileItIsReReadFrom`,
+  `…#aBodyNamingAnotherTakesItsWholeComposition`, `…#copiesThatRunInACircleRefuseTheLoad`,
+  `…#aCopyNamingNoBodyRefusesTheLoad`, `…#aCopyNamingTwoBodiesRefusesTheLoad`,
+  `…#aCopyThatAlsoStatesGasesIsNotLoaded`. The never-by-alias half has no pin: the exemplar's air is
+  copied twice on the way (once when it is read out, once when it is authored), so no single break of
+  either makes the copier alias it.
 
 ## The client
 
 - **CON-C21-12** `[A][SYS]` The client **decides nothing** about an atmosphere. Every threshold, damage,
   consumption and gate is resolved server-side; what crosses to the client exists to be displayed, and
   its staleness may never change an outcome. FOR: INV-ATM-18.
-- **CON-C21-13** `[A][SYS]` Because of CON-C21-12 the routine sync is **cheap and per-player phased** — no
+- **CON-C21-13** `[T][SYS]` Because of CON-C21-12 the routine sync is **cheap and per-player phased** — no
   shared clock may stack every player's update onto one tick — and the full composition crosses only
-  when something that displays numbers asks for it. FOR: INV-ATM-18.
+  when something that displays numbers asks for it. FOR: INV-ATM-18. Pinned (the decision of when a
+  player of a given age is told) by `AtmosphereModelContractTest#everyPlayerIsToldOnceASecondNeverMoreAndNeverLess`,
+  `…#playersWhoJoinedAtDifferentMomentsAreNeverToldOnOneTick`; that the server asks it with the
+  player's own age, and the on-request half, need a booted pair and have no pin.
 
 ## Hazards
 
@@ -102,8 +112,11 @@ Ruled by the maintainer on 2026-08-19. The clause numbers here are permanent ide
 - **CON-C21-17** `[A][BEH]` Thresholds are config; the RELATIONS are not. **No configuration may make an
   atmosphere lie about its composition** — a zone with no oxygen may not be configured breathable, and
   a vacuum may not be configured combustible.
-- **CON-C21-18** `[A][SYS]` Adding a gas is a **registry row plus thresholds** — never a class, never a
+- **CON-C21-18** `[T][SYS]` Adding a gas is a **registry row plus thresholds** — never a class, never a
   per-type lang key, never a name on the wire. The cost of a new substance is data. FOR: INV-ATM-18.
+  Pinned (every row is judged by the roles and limit it declares) by
+  `AtmosphereModelContractTest#eachGasIsJudgedByTheRolesAndLimitItsRowDeclares`; the lang-key and wire
+  halves have no pin.
 
 ## Zones — where a compartment's air comes from
 

@@ -169,4 +169,36 @@ public class SpecialPurposeItemContractTest {
         item.useNetworkData(null, Side.SERVER, (byte) 0, nbt, unbound);
         // Reaching here without a NullPointerException is the contract.
     }
+
+    /**
+     * The weather controller's packet carries three ints, and the reader stores them, in wire
+     * order, under {@code mode_id}, {@code floodlevel}, {@code last_mode_id} - the keys the server
+     * side then applies. Each payload's three values are distinct, so a swapped or dropped lane
+     * cannot match by coincidence; the second payload carries both ends of {@code int}.
+     */
+    @Pins("INV-ITM-12")
+    @RedWitness(member = "ItemWeatherController#readDataFromNetwork",
+            at = "\"mode_id\", byteBuf.readInt()", replacedBy = "\"floodlevel\", byteBuf.readInt()",
+            fails = "INV-ITM-12 the three ints were not stored in wire order", on = "2026-10-21")
+    @Test
+    public void weatherControllerReaderStoresTheThreeIntsInWireOrder() {
+        ItemWeatherController item = new ItemWeatherController();
+        ItemStack stack = new ItemStack(item, 1);
+        int[][] payloads = {{2, 117, 1}, {Integer.MIN_VALUE, 0, Integer.MAX_VALUE}};
+
+        for (int[] payload : payloads) {
+            ByteBuf wire = Unpooled.buffer();
+            for (int lane : payload) {
+                wire.writeInt(lane);
+            }
+            NBTTagCompound nbt = new NBTTagCompound();
+
+            item.readDataFromNetwork(wire, (byte) 0, nbt, stack);
+
+            int[] stored = {nbt.getInteger("mode_id"), nbt.getInteger("floodlevel"), nbt.getInteger("last_mode_id")};
+            org.junit.Assert.assertArrayEquals("INV-ITM-12 the three ints were not stored in wire order: " + nbt,
+                    payload, stored);
+            assertEquals("the reader consumed exactly the three lanes", 0, wire.readableBytes());
+        }
+    }
 }

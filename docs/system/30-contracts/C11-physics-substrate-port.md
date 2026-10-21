@@ -75,13 +75,14 @@ tiles, events, GUI, commands). **ship id** = the substrate's ship identity as a 
 - **PORT-7** `[V][SYS]` Read/convert operations expose an **id-keyed** variant (the `…For` family).
   Positional resolution is the MINTING event at first contact only; per-tick consumers resolve by id.
   Rationale: positional first-match is non-deterministic under overlapping ship AABBs. FOR: PORT-13.
-- **PORT-8** `[V][SYS]` The **command and state-read** family is id-keyed — `pushShipById`, `spinShipById`,
+- **PORT-8** `[T][SYS]` The **command and state-read** family is id-keyed — `pushShipById`, `spinShipById`,
   `shipStateById`, `shipAngularVelocityById`, `enableShipPhysicsById` — and **every caller is
   `command/test/TestProbeCommand`**: zero production callers. It is a **probe surface**, not a
   production hazard. The one positional lookup left, `VSBridge.shipUuidNear`, answers only for a PARKED
   ship (a parked ship does not move, and hyperspace lanes are 2048 blocks apart, so a radius well under
   half that spacing admits no neighbour). A PRODUCTION command path must be id-keyed (PORT-7); adding
-  a production caller of the probe family is a violation of this clause. FOR: PORT-13.
+  a production caller of the probe family is a violation of this clause. Pinned on the compiled classes,
+  facade and bridge both, by `VSBoundaryContainmentTest#theProbeFamilyHasNoProductionCaller`. FOR: PORT-13.
 
 **Wrapping substrate operations**
 
@@ -90,12 +91,14 @@ tiles, events, GUI, commands). **ship id** = the substrate's ship identity as a 
   by the physics loop in the same tick — the working recipe needs the force-transform guard flags,
   copied from the substrate's own `MainCommand.teleportShipToPosition` (`teleportShipToByUuid`,
   `VSBridge.java`). Disassemble the upstream recipe before wrapping. FOR: design decision: VS is a swappable substrate behind a Stellurgy-owned port.
-- **PORT-10** `[V][SYS]` Substrate physics runs **off the main thread**, and the substrate updates ship mass /
+- **PORT-10** `[T][SYS]` Substrate physics runs **off the main thread**, and the substrate updates ship mass /
   centre-of-mass / MOI **incrementally on every block change** (`MixinChunk.java` →
   `ShipDataMethods.onSetBlockState` → `BasicCenterOfMassProvider`). Stellurgy keeps no second mass
   accumulator beside it: its own mass frame reaches the physics record only through the one boundary writer
   `ShipInertiaWriter` as the authority over the engine's deltas (C10 STAT-20), and C10's stat vector is a
-  Stellurgy-facing VIEW, not a physics input. FOR: design decision: VS is a swappable substrate behind a Stellurgy-owned port.
+  Stellurgy-facing VIEW, not a physics input. The one-writer half is pinned on the compiled classes by
+  `VSBoundaryContainmentTest#onlyTheBoundaryWriterSetsThePhysicsInertiaRecord`; the threading and the
+  incremental update are the substrate's `[V]`. FOR: design decision: VS is a swappable substrate behind a Stellurgy-owned port.
 
 **Version-agnosticism & optional capabilities**
 

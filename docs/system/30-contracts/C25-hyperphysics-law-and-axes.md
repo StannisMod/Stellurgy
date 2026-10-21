@@ -41,9 +41,11 @@ about the physics, which is what makes this law **derived** rather than invented
 - **HYPER-6** `[A][BEH]` **A route's total ENERGY does not read drive power at all.** Ticks go as `d·m/(η·P)`
   and the draw as `P`, so power cancels: a bigger drive changes how fast the bill is paid, never its size.
   **BUILT** — `JumpSpeed.routeEnergy`, checked against the flown route. Pinned by `DriveLadderTest#aRoutesENERGYdoesNotDependOnHowBigTheDriveIs`.
-- **HYPER-7** `[A][SYS]` **η is DERIVED, never picked.** A generation's efficiency **is** the ratio of the bands
+- **HYPER-7** `[T][SYS]` **η is DERIVED, never picked.** A generation's efficiency **is** the ratio of the bands
   it spans, so it keeps meaning "one band" when either constant is retuned. A third generation's η falls
   out of the galaxy→intergalactic ratio the same way or the property is gone. FOR: HYPER-8.
+  Pinned by `DriveLadderTest#aGenerationsEfficiencyIsTheRatioOfTheBandsItSpans` — the value against the
+  declared bands; a literal equal to today's ratio is not visible to it.
 - **HYPER-8** `[A][BEH]` **The ladder identity**: a full build of each generation crosses **its own** band in the
   same time. That identity, not any duration, is what a test asserts, and a new generation inherits it.
 - **HYPER-9** `[A][BEH]` **NO REACH LICENSE.** A tier is a coefficient on the speed law and nothing else — no

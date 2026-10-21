@@ -182,6 +182,9 @@ public class GalacticCoordZoneTest {
      * Pins ADDR-9 (cross-cell distance is evaluated through both frames at a tick and refuses two lattices).
      */
     @Pins("ADDR-9")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "GalacticCoord#staticFrameDistanceSqTo",
+            at = "if (!java.util.Objects.equals(zone, other.zone)) {", replacedBy = "if (Boolean.FALSE) {",
+            fails = "a distance across two lattices must refuse", on = "2026-10-21")
     @Test
     public void thereIsNoStaticDistanceAcrossTwoLattices() {
         GalacticCoord galactic = GalacticCoord.ofSectorLocal(19, 0, 0, 0, 0, 0);

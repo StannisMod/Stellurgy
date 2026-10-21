@@ -106,9 +106,11 @@ own private packet ids (0–4) not the `PacketType` enum `EntityElevatorCapsule.
   `RocketPacketSenderClientGroupTest#aRocketTakesItsStateOnlyFromTheServer`,
   `RocketPacketSenderClientGroupTest#aRocketScreenPacketFromBeyondItsScreenRangeIsRefused`,
   `RocketPacketSenderClientGroupTest#aDeployedRocketsGasSelectionIsWeighedByTheRocketsRule`.
-- **INV-RKT-17 [V][SYS]** `flightMode` is written unconditionally (even for CLASSIC) so
+- **INV-RKT-17 [T][SYS]** `flightMode` is written unconditionally (even for CLASSIC) so
   the field round-trips without "missing == default" ambiguity `:3094`; missing key
-  still degrades safely to CLASSIC via `readFromNBT` `RocketFlightMode.java:29`. FOR: save format: flightMode key.
+  still degrades safely to CLASSIC via `readFromNBT` `RocketFlightMode.java:29`. Pinned by
+  `RocketFlightModeWireTest#everyModeIsWrittenAndReadsBackAsItself` (the writer and reader in
+  `RocketFlightMode`); that `writeNetworkableNBT` calls the writer unconditionally is `[V]`. FOR: save format: flightMode key.
 - **INV-RKT-18 [V][SYS]** `writeNetworkableNBT` omits `data`/`lastDimensionFrom`; a
   `RECIEVENBT` client rebuild pulls `data` separately over the `9987`/`RECIEVENBT`
   channels `EntityRocket.java:3162`,`:3221`. FOR: wire format: rocket network NBT.

@@ -71,27 +71,29 @@ Layer-1 terms (**cell**, **slot dimension**) keep their C13 meanings and are not
 These state, as numbered clauses, the rules implemented in `SystemBodiesProducer`, so a later change
 cannot quietly drop them.
 
-- **CON-C14-06 (cell-keyed, not ship-keyed)** `[V][SYS]` The feed is built from the cell→slot bindings
+- **CON-C14-06 (cell-keyed, not ship-keyed)** `[T][SYS]` The feed is built from the cell→slot bindings
   (`SpaceManager.loadedCells`), never from a ship's lifecycle state
   (`SystemBodiesProducer.java, 87-92`; pinned by `SystemBodiesFeedFollowsTheCellTest`).
   Everyone in a live cell sees that cell's surroundings: a pilot mid-jump, a passenger, a crew
   member who walked off the hull, someone a departing ship left behind. Pinned by `SystemBodiesFeedFollowsTheCellTest#aLiveCellWithNoShipInItIsStillToldWhatIsAroundIt`, `SystemBodiesFeedFollowsTheCellTest#aLiveCellWhoseOnlyShipIsMidJumpIsStillToldWhatIsAroundIt`, `SystemBodiesProducerTest#aLiveCellWhoseOnlyShipIsMidJumpStillShowsItsBodies`. FOR: CON-C14-14.
-- **CON-C14-07 (only cells are keyed)** `[V][SYS]` A dimension that is not a live cell is keyed by
+- **CON-C14-07 (only cells are keyed)** `[T][SYS]` A dimension that is not a live cell is keyed by
   nothing. A cell bound to no slot keys nothing, because there is no world whose sky it would be
   (`SystemBodiesProducer.java`). Pinned by `SystemBodiesProducerTest#aShipWhoseCellIsInNoSlotContributesNothing`, `SystemBodiesProducerTest#anUnboundOrMalformedBindingIsNeverKeyed`. FOR: CON-C14-14.
-- **CON-C14-08 (an empty cell is keyed empty)** `[V][SYS]` A live cell holding no body still gets a
+- **CON-C14-08 (an empty cell is keyed empty)** `[T][SYS]` A live cell holding no body still gets a
   present-but-empty entry, so the client clears stale bodies and draws bare sky
   (`SystemBodiesProducer.java, 108`). "Present and empty" and "absent" are different states
-  and must not be collapsed. FOR: CON-C14-13.
-- **CON-C14-09 (direction, not position)** `[A][SYS]` A body's `localX/Y/Z` is the **observer→body**
+  and must not be collapsed. Pinned by
+  `SystemBodiesProducerTest#aLiveCellThatHoldsNothingIsKeyedPresentAndEmpty`. FOR: CON-C14-13.
+- **CON-C14-09 (direction, not position)** `[T][SYS]` A body's `localX/Y/Z` is the **observer→body**
   vector, sector-aware (`SystemBodiesProducer.java`). A body's own in-cell offset is not that
   vector: a planet sits at its own cell centre, so sending the offset yields a zero vector and
   `BoundarySky.drawBody` bails at `|dir| < 1e-6` (`BoundarySky.java`) — the descend target
   renders nothing. (A ship block's `BlockPos` is subspace and entities are world-frame: the vector is
   computed in the universe frame, never from either.) Pinned by `SystemBodiesProducerTest#aBodyAtTheCellCentreIsCarriedAsTheDirectionFromTheShipThatIsThere`, `SystemBodiesProducerTest#crossCellBodyDirectionIncludesTheSectorTerm`. FOR: CON-C14-14.
-- **CON-C14-10 (one observer per cell)** `[V][SYS]` The observer point is a ship the ship registry places
+- **CON-C14-10 (one observer per cell)** `[T][SYS]` The observer point is a ship the ship registry places
   in the cell, preferring `SETTLED`, else the cell centre (`SystemBodiesProducer.java`). It is
-  one direction set per dimension — the sky is camera-centred, so every viewer in the cell shares it. FOR: CON-C14-14.
+  one direction set per dimension — the sky is camera-centred, so every viewer in the cell shares it.
+  Pinned by `SystemBodiesProducerTest#eachCellIsSeenFromOneObserverPreferringItsSettledShip`. FOR: CON-C14-14.
 - **CON-C14-11 (the highlight means "you can land here", not "a world already exists")** `[V][BEH]`
   The feed's `descendTarget` flag is `body.kind().canDescend()` — a render HINT about the KIND of
   body — and not `isDescendTarget()`, which additionally requires a realized dimension
@@ -105,7 +107,7 @@ cannot quietly drop them.
 Both clauses below are OWNED BY C15 (ADDR-1 "a name, not a place" and ADDR-13 "the geometry the
 player feels stays live"); the anchors are permanent.
 
-- **CON-C14-12 (a body's cell is durable)** `[A][SYS]` A body owns ONE cell; orbital motion moves it
+- **CON-C14-12 (a body's cell is durable)** `[T][SYS]` A body owns ONE cell; orbital motion moves it
   WITHIN its cell and never BETWEEN cells. See C15 ADDR-1. Scale, for why this is not a corner case:
   a cell is 32 000 000 blocks (`GalacticCoord.CELL`) and one AU is about 6·10⁸ chart blocks
   (`AstronomicalBodyHelper.BLOCKS_PER_AU`), so a body crosses a cell boundary within a few percent of an
@@ -113,7 +115,8 @@ player feels stays live"); the anchors are permanent.
   an address derived from the LIVE ephemeris (`positionOf(planet, NOW)` →
   `DimensionProperties.getPlanetPosition()` → `positionFor(this.orbitTheta)`, with `orbitTheta`
   rewritten every tick by `updateOrbit():1147-1150`) would make `bodiesAt` (which filters
-  `b.address().sameCell(cell)`, `UniverseRegistry.java`) drop a body out of the cell it was in. FOR: ADDR-11.
+  `b.address().sameCell(cell)`, `UniverseRegistry.java`) drop a body out of the cell it was in.
+  Pinned by `SystemContentTest#aBodysCellIsTheSameCellHalfAnOrbitLater`. FOR: ADDR-11.
 - **CON-C14-13 (what the sky shows is what the cell holds)** `[A][BEH]` A viewer parked in a cell sees a
   body appear or disappear only when something really changed about that body — never because time
   passed while he sat still. This is the player-facing form of CON-C14-12 and C15 ADDR-13.
@@ -139,7 +142,7 @@ of CON-C14-09's vector.
   empty for an unattributed cell and aggregates POIs of BODY cells only — its own javadoc says a
   void cell's own POIs are readable via `bodiesAt`/`poisAt` (`:344-353`) `[V]` — so a straight
   swap would erase an orbital station standing in the observer's own void cell. Pinned by `UniverseRegistryTest#theSkyFeedUnionsTheSystemWithTheObserversOwnCell`, `UniverseRegistryTest#interstellarVoidIsFedNothing`.
-- **CON-C14-15 (direction AND distance, evaluated live)** `[A][SYS]` The vector is
+- **CON-C14-15 (direction AND distance, evaluated live)** `[T][SYS]` The vector is
   `body.absoluteAt(tick)` minus `frames.absoluteOf(observer, tick)`; pinned by
   `SystemBodiesProducerTest.aBodyInAMovingCellIsFedFromWhereItIsNotFromWhereItsNameSays` and
   `...aBodyInTheObserversOwnMovingCellDoesNotDriftAwayFromHim`. Each fed body

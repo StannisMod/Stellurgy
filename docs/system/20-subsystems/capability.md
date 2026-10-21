@@ -68,8 +68,9 @@ serialized — they are pure live views over item/tile state.
 
 - **INV-CAP-01 [V]** The attach handler is idempotent: it early-returns if `KEY` is already on the
   stack, so re-fired events never double-register. `CapabilityProtectiveArmor.java:22-24`.
-- **INV-CAP-02 [V][SYS]** The capability key string is the contractual literal
-  `stellurgy:ProtectiveArmor`. `CapabilityProtectiveArmor.java:13`. FOR: public API / save format: the capability key is a promise to dependent mods (CLAUDE.md: preserve the public API dependent mods import).
+- **INV-CAP-02 [T][SYS]** The capability key string is the contractual literal
+  `stellurgy:ProtectiveArmor`. `CapabilityProtectiveArmor.java:14`. Pinned by
+  `CapabilityLawsTest#suitProviderIsAttachedUnderTheContractualKey`. FOR: public API / save format: the capability key is a promise to dependent mods (CLAUDE.md: preserve the public API dependent mods import).
 - **INV-CAP-03 [V]** The provider attached for a suit stack is the shared `Item` singleton (not a
   per-stack object); it is safe only because `ItemSpaceArmor`'s cap resolution is stateless and
   takes the `ItemStack` as a parameter (`IProtectiveArmor.protectsFromSubstance(atm, stack, …)`).
@@ -123,7 +124,8 @@ is no `StellurgyConfiguration` flag in these files.
 
 - INV-CAP-07 → `src/test/java/dev/stannismod/stellurgy/test/server/MachineDomainSmokeSuite.java:388-399`
   (also referenced by `OxygenSuitClientStateE2ETest.java:24`).
-- INV-CAP-01..06, 08 — no dedicated unit test; verified by code read.
+- INV-CAP-02 → `CapabilityLawsTest#suitProviderIsAttachedUnderTheContractualKey`.
+- INV-CAP-01, 03..06, 08 — no dedicated unit test; verified by code read.
 
 ## Open questions
 

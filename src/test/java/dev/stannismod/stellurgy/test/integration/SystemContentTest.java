@@ -304,8 +304,10 @@ public class SystemContentTest {
      * {@link #aMoonIsAimedAtWhereItIsNotAtItsParentsCellCentre}.</p>
      *
      * Pins ADDR-1 (a body's cell name is the same at every tick while its place is not).
+     * Pins CON-C14-12 (a body owns one cell: orbital motion moves it within that cell, never between
+     * cells) — the same verdict, whose witness re-derives the address from the live ephemeris.
      */
-    @Pins("ADDR-1")
+    @Pins({"ADDR-1", "CON-C14-12"})
     @RedWitness(member = "SystemBody#addressAt", at = "BlockDelta offset = inCellOffsetAt(tick);",
             replacedBy = "AbsolutePos live = absoluteAt(tick); if (Boolean.TRUE) return GalacticCoord.ofSectorLocal("
                     + "live.sectorX(), live.sectorY(), live.sectorZ(), live.localX(), live.localY(), live.localZ());"

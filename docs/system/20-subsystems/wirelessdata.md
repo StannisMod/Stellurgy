@@ -101,8 +101,9 @@ transient wire field in `readDataFromNetwork` (never written to disk).
   `side.isServer()`. `TileWirelessTransceiver.java:536`
 - **INV-WDT-07 [V][BEH]** Within a `DataType` tick, committed inserted == committed extracted (paired
   re-trim). `DataNetwork.java:203-231`
-- **INV-WDT-08 [V][SYS]** Redirect resolution terminates even on a corrupt cycle (visited-set guard,
+- **INV-WDT-08 [T][SYS]** Redirect resolution terminates even on a corrupt cycle (visited-set guard,
   returns original id). `HandlerDataNetwork.java:59-92` FOR: INV-WDT-03.
+  Pinned by `WirelessDataNetworkTest#aRedirectCycleResolvesToTheIdAskedAbout`.
 - **INV-WDT-09 [V][BEH]** Only the single highest priority band with capacity transfers on each side
   per type; lower bands are inert while it is active. `DataNetwork.java:158-166,275-289`
 - **INV-WDT-10 [V][BEH]** Disabled tile offers/accepts zero (`addData`/`extractData` early-return),

@@ -96,8 +96,8 @@ between two patterns that both match.
 
 - **INV-WGT-01 [V][BEH]** Empty stack or null registry name ⇒ weight `0`.
   `WeightEngine.java:86-88`.
-- **INV-WGT-02 [V][SYS]** `individual` override survives a JSON save→load round-trip.
-  `WeightEngine.java:546` write, `:420` read. FOR: save format: weight config file.
+- **INV-WGT-02 [T][V][SYS]** `individual` override survives a JSON save→load round-trip.
+  `WeightEngine.java:546` write, `:420` read. FOR: save format: weight config file. Pinned by `WeightEngineUnitTest#anIndividualOverrideSurvivesASaveAndALoad`.
 - **INV-WGT-03 [T][BEH]** Fluid weight is strictly positive and linear in amount, and scales
   with `fuelMassScale` — decided in `WeightEngine#getWeight(Fluid, float)`, the table's mass times the scale
   (`WeightEngine.java:315-317`). `test/unit/WeightEngineUnitTest.java:43,61`. (Every test builds its own engine

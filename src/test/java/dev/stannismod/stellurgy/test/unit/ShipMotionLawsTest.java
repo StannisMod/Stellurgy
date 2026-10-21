@@ -1077,4 +1077,242 @@ public class ShipMotionLawsTest {
         assertArrayEquals("INV-SFM-15: the attitude a step flies is the one published",
                 new double[]{0.5D, 0.5D, -0.5D, 0.5D}, published.attitude(), 0.0D);
     }
+
+    // ── C10 ship stats: the stat-surface laws (STAT-1, STAT-7, STAT-7b) ───────────────────────────
+    //
+    // These methods build their hulls through production's own factories — ChemicalMotor.at,
+    // ReactionWheel.at, the mass frame builder fed blocks at their cell centres as the hull walk feeds
+    // them — and solve in production's helm frame (ControlFrame.HELM: forward +Z, right +X, up +Y).
+    // Every expected value is computed from the declared inputs: block masses, block positions and the
+    // thrust each motor is built with.
+
+    /**
+     * Relative precision a clean recipe claims for itself: the allocation's residual bound, 1e-6 of
+     * the largest actuator figure (AllocationTolerances.FORCE_RESIDUAL). Adequate here: the figures
+     * compared are single-step authorities, and an error of 1e-6 of a motor is far below the
+     * difference any verdict below separates (a whole motor, or a factor of a hull's mass).
+     */
+    private static final double STAT_RESIDUAL = 1.0e-6D;
+
+    /**
+     * A 3x3x3 cube of equal blocks around block (0, 0, 0), each priced {@code blockKg}, entered at its
+     * cell centre: centre of mass (0.5, 0.5, 0.5), and an inertia the same about every axis through it.
+     */
+    private static ShipMassFrame statCube(double blockKg) {
+        ShipMassFrameBuilder b = new ShipMassFrameBuilder();
+        for (int x = -1; x <= 1; x++) {
+            for (int y = -1; y <= 1; y++) {
+                for (int z = -1; z <= 1; z++) {
+                    b.add(MassContributor.ofBlock(x + 0.5D, y + 0.5D, z + 0.5D, blockKg, Kind.STRUCTURAL));
+                }
+            }
+        }
+        return b.build();
+    }
+
+    /**
+     * STAT-1: a hull's flight figures are derived from THAT hull. The same motors on a hull k times as
+     * heavy accelerate it k times less, and twice the motors twice as much — the acceleration is the
+     * motors' force over the declared mass, never a figure every craft shares; the same wheel turns a
+     * hull of k times the inertia k times more slowly, behind the same torque.
+     */
+    @Pins("STAT-1")
+    @RedWitness(verdict = "linear", member = "ShipReadout#acceleration", at = "return m > 0.0D ? f / m : 0.0D;",
+            replacedBy = "return f;", fails = "STAT-1: surge is the motors' force over this hull's mass",
+            on = "2026-10-21")
+    @RedWitness(verdict = "angular", member = "ShipCapability#solveOne",
+            at = "Vector3d t = mass.getInertia().transform(new Vector3d(axis));", replacedBy = "Vector3d t = new Vector3d(axis);",
+            fails = "STAT-1: yaw on a hull of k times the inertia is k times slower", on = "2026-10-21")
+    @RedWitness(verdict = "torque", member = "ShipCapability#torque",
+            at = "return authority(direction, endurance) * inertiaAlong(frame.axis(direction.axis())).length();",
+            replacedBy = "return authority(direction, endurance);",
+            fails = "STAT-1: behind the wheel's own torque, whatever the hull", on = "2026-10-21")
+    @Test
+    public void aHullsFiguresAreItsOwnNeverAConstant() {
+        double thrust = 490_500.0D; // input: a basic motor's rating (C10 STAT-6's thrust table)
+        double blockKg = 1_000.0D;  // input: one block's price in the experiment's hull
+        int blocks = 27;
+        double[] scales = {0.5D, 1.0D, 2.0D, 3.0D, 7.5D};
+
+        List<Actuator> two = new ArrayList<>();
+        two.add(ChemicalMotor.at(-1, 0, -3, 0, 0, -1, thrust));
+        two.add(ChemicalMotor.at(1, 0, -3, 0, 0, -1, thrust));
+        List<Actuator> four = new ArrayList<>(two);
+        four.add(ChemicalMotor.at(0, -1, -3, 0, 0, -1, thrust));
+        four.add(ChemicalMotor.at(0, 1, -3, 0, 0, -1, thrust));
+        for (double k : scales) {
+            ShipMassFrame hull = statCube(k * blockKg);
+            double mass = k * blockKg * blocks;
+            for (List<Actuator> motors : java.util.Arrays.asList(two, four)) {
+                ShipReadout readout = ShipFlightModel.solve(1L, hull, motors, motors, ControlFrame.HELM).readout(0.0D);
+                double expected = motors.size() * thrust / mass;
+                assertEquals("STAT-1: surge is the motors' force over this hull's mass (" + motors.size()
+                                + " motors, scale " + k + ")",
+                        expected, readout.acceleration(ShipReadout.View.LIVE, ControlDirection.SURGE_POSITIVE,
+                                Endurance.SUSTAINED), expected * STAT_RESIDUAL);
+            }
+        }
+
+        List<Actuator> wheel = ReactionWheel.at(0, 0, 0);
+        ShipReadout unit = ShipFlightModel.solve(1L, statCube(blockKg), wheel, wheel, ControlFrame.HELM).readout(0.0D);
+        double unitYaw = unit.acceleration(ShipReadout.View.LIVE, ControlDirection.YAW_POSITIVE, Endurance.BURST);
+        requireArranged("the wheel turns the unit hull at all", unitYaw > 0.0D);
+        for (double k : scales) {
+            ShipReadout readout = ShipFlightModel.solve(1L, statCube(k * blockKg), wheel, wheel, ControlFrame.HELM)
+                    .readout(0.0D);
+            assertEquals("STAT-1: yaw on a hull of k times the inertia is k times slower (k=" + k + ")",
+                    unitYaw / k, readout.acceleration(ShipReadout.View.LIVE, ControlDirection.YAW_POSITIVE,
+                            Endurance.BURST), unitYaw / k * STAT_RESIDUAL);
+            assertEquals("STAT-1: behind the wheel's own torque, whatever the hull (k=" + k + ")",
+                    ReactionWheel.TORQUE, readout.torque(ShipReadout.View.LIVE, ControlDirection.YAW_POSITIVE,
+                            Endurance.BURST), ReactionWheel.TORQUE * STAT_RESIDUAL);
+        }
+    }
+
+    /**
+     * STAT-7: rotation is BUILT from where the motors stand. Two motors pushing opposite ways a lever
+     * {@code d} either side of the centre of mass turn the hull with exactly {@code 2·d·T} — the torque
+     * of their thrust applied at their own points — and nothing else aboard grants it.
+     */
+    @Pins("STAT-7")
+    @RedWitness(member = "Actuator#wrenchAbout", at = "Vector3d torque = arm.cross(maxForce, new Vector3d()).add(maxTorque);",
+            replacedBy = "Vector3d torque = new Vector3d(maxTorque);",
+            fails = "STAT-7: a couple of lever", on = "2026-10-21")
+    @Test
+    public void aCoupleTurnsTheHullByItsLeverArm() {
+        double thrust = 490_500.0D; // input: a basic motor's rating (C10 STAT-6's thrust table)
+        ShipMassFrame hull = statCube(1_000.0D);
+        for (int d = 1; d <= 8; d++) {
+            List<Actuator> couple = new ArrayList<>();
+            // +Z thrust at +d along X and -Z thrust at -d: (d,0,0) x (0,0,T) + (-d,0,0) x (0,0,-T) = (0,-2dT,0)
+            couple.add(ChemicalMotor.at(d, 0, 0, 0, 0, -1, thrust));
+            couple.add(ChemicalMotor.at(-d, 0, 0, 0, 0, 1, thrust));
+            ShipReadout readout = ShipFlightModel.solve(1L, hull, couple, couple, ControlFrame.HELM).readout(0.0D);
+            double expected = 2.0D * d * thrust;
+            assertEquals("STAT-7: a couple of lever " + d + " turns the hull about -up with 2·d·T",
+                    expected, readout.torque(ShipReadout.View.LIVE, ControlDirection.YAW_NEGATIVE, Endurance.SUSTAINED),
+                    expected * STAT_RESIDUAL);
+        }
+    }
+
+    /** Hulls the true-centre-of-mass sweep draws: enough for each of its two regions to be met often. */
+    private static final int BALANCE_CASES = 400;
+
+    /**
+     * A region is visited at least this often: a quarter of a uniform share of the two regions, so a
+     * generator that stopped reaching one would show long before the region fell silent.
+     */
+    private static final int BALANCE_MIN_PER_REGION = BALANCE_CASES / 8;
+
+    /**
+     * STAT-7, about the TRUE centre of mass: two forward motors balance about wherever the hull's mass
+     * actually is. With a row of blocks and a cargo block drawn anywhere, the centre of mass lies at a
+     * distance {@code a} behind one motor's line and {@code b} before the other's; clean forward thrust
+     * is then {@code T·(1 + min(a,b)/max(a,b))} while the centre lies between them, and none once it
+     * lies outside — computed from the declared masses and positions, never from the frame the solver
+     * was handed.
+     *
+     * <p>Visits: the centre between the motors, and the centre beyond either one, each counted.</p>
+     */
+    @Pins("STAT-7")
+    @RedWitness(member = "Actuator#wrenchAbout", at = "Vector3d arm = new Vector3d(position).sub(centre);",
+            replacedBy = "Vector3d arm = new Vector3d(position);",
+            fails = "STAT-7: clean surge balances about the true centre of mass", on = "2026-10-21")
+    @Test
+    public void forwardThrustBalancesAboutTheTrueCentreOfMass() {
+        double thrust = 490_500.0D; // input: a basic motor's rating (C10 STAT-6's thrust table)
+        Random rng = new Random(0x57A77L);
+        int between = 0;
+        int beyond = 0;
+        for (int c = 0; c < BALANCE_CASES; c++) {
+            int left = -6 + rng.nextInt(6);            // -6..-1
+            int right = left + 1 + rng.nextInt(7);     // left+1..left+7
+            int cargoAt = -9 + rng.nextInt(19);        // -9..9
+            double cargoKg = 50.0D + rng.nextDouble() * 8_000.0D;
+
+            ShipMassFrameBuilder b = new ShipMassFrameBuilder();
+            double moment = 0.0D;
+            double total = 0.0D;
+            for (int x = -3; x <= 3; x++) {
+                b.add(MassContributor.ofBlock(x + 0.5D, 0.5D, 0.5D, 500.0D, Kind.STRUCTURAL));
+                moment += 500.0D * (x + 0.5D);
+                total += 500.0D;
+            }
+            b.add(MassContributor.ofBlock(cargoAt + 0.5D, 0.5D, 0.5D, cargoKg, Kind.CONTENT));
+            moment += cargoKg * (cargoAt + 0.5D);
+            total += cargoKg;
+            double centreX = moment / total;
+
+            List<Actuator> motors = new ArrayList<>();
+            motors.add(ChemicalMotor.at(left, 0, -3, 0, 0, -1, thrust));
+            motors.add(ChemicalMotor.at(right, 0, -3, 0, 0, -1, thrust));
+            double a = centreX - (left + 0.5D);
+            double bArm = (right + 0.5D) - centreX;
+            double expected;
+            if (a >= 0.0D && bArm >= 0.0D) {
+                between++;
+                expected = thrust * (1.0D + Math.min(a, bArm) / Math.max(a, bArm));
+            } else {
+                beyond++;
+                expected = 0.0D;
+            }
+            ShipReadout readout = ShipFlightModel.solve(1L, b.build(), motors, motors, ControlFrame.HELM)
+                    .readout(0.0D);
+            assertEquals("STAT-7: clean surge balances about the true centre of mass (case " + c + ": motors at "
+                            + left + " and " + right + ", cargo " + cargoKg + " kg at " + cargoAt
+                            + ", centre x " + centreX + ")",
+                    expected, readout.authority(ShipReadout.View.LIVE, ControlDirection.SURGE_POSITIVE,
+                            Endurance.SUSTAINED), thrust * STAT_RESIDUAL);
+        }
+        requireArranged("arrival: the centre fell between the motors " + between + " times, at least "
+                + BALANCE_MIN_PER_REGION, between >= BALANCE_MIN_PER_REGION);
+        requireArranged("arrival: the centre fell beyond a motor " + beyond + " times, at least "
+                + BALANCE_MIN_PER_REGION, beyond >= BALANCE_MIN_PER_REGION);
+    }
+
+    /**
+     * STAT-7b: a command is a share of the SIGNED axis's own authority. On a hull with two motors aft
+     * and one forward, a forward command for a fraction f of what pushing forward can give is
+     * delivered as {@code f·2T}, and a backward one as {@code f·T} — each sign's share of its own
+     * figure, and a share the hull holds is not reported as less.
+     *
+     * <p>Fractions stop short of one by more than the residual, so a figure divided and multiplied back
+     * cannot land an ulp past the authority and read as saturated. That the command acts on no axis it
+     * does not name is INV-SFM-12's law, pinned beside it.</p>
+     */
+    @Pins("STAT-7b")
+    @RedWitness(verdict = "share", member = "CleanAxisScheme#allocate",
+            at = "ControlDirection direction = ControlDirection.of(axis, want > 0.0D);",
+            replacedBy = "ControlDirection direction = ControlDirection.of(axis, Boolean.TRUE);",
+            fails = "STAT-7b: a backward command is its share of the backward authority", on = "2026-10-21")
+    @RedWitness(verdict = "not saturated", member = "CleanAxisScheme#allocate", at = "if (fraction > 1.0D)",
+            replacedBy = "if (Boolean.TRUE)", fails = "STAT-7b: a share the hull holds is not flagged saturated",
+            on = "2026-10-21")
+    @Test
+    public void eachSignDeliversItsShareOfItsOwnAuthority() {
+        double thrust = 490_500.0D; // input: a basic motor's rating (C10 STAT-6's thrust table)
+        double mass = 27 * 1_000.0D;
+        List<Actuator> hull = new ArrayList<>();
+        hull.add(ChemicalMotor.at(-1, 0, -3, 0, 0, -1, thrust));
+        hull.add(ChemicalMotor.at(1, 0, -3, 0, 0, -1, thrust));
+        hull.add(ChemicalMotor.at(0, 0, 3, 0, 0, 1, thrust));
+        ShipCapability live = ShipFlightModel.solve(1L, statCube(1_000.0D), hull, hull, ControlFrame.HELM).live();
+        Vector3d forward = new Vector3d(ControlFrame.HELM.axis(ControlAxis.SURGE));
+        double[] fractions = {0.01D, 0.25D, 0.5D, 0.75D, 0.999D};
+        double dt = 0.05D; // input: one game tick's hold; no stored-momentum device aboard depends on it
+
+        for (double f : fractions) {
+            for (int sign : new int[] {1, -1}) {
+                double authority = sign > 0 ? 2.0D * thrust : thrust;
+                double force = sign * f * authority;
+                ActuatorCommand command = ControlScheme.cleanAxes().allocate(live,
+                        new Vector3d(forward).mul(force / mass), new Vector3d(), new MomentumStore(), dt);
+                String what = (sign > 0 ? "a forward" : "a backward") + " command is its share of the "
+                        + (sign > 0 ? "forward" : "backward") + " authority (f=" + f + ")";
+                assertFalse("STAT-7b: a share the hull holds is not flagged saturated (f=" + f + ", sign "
+                        + sign + ")", command.isSaturated());
+                assertEquals("STAT-7b: " + what, force, command.force().dot(forward), thrust * STAT_RESIDUAL);
+            }
+        }
+    }
 }

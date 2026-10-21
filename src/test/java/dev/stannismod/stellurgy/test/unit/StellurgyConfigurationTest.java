@@ -1,8 +1,20 @@
 package dev.stannismod.stellurgy.test.unit;
 
 import dev.stannismod.stellurgy.api.StellurgyConfiguration;
+import dev.stannismod.stellurgy.api.StellurgyConfiguration.ConfigProperty;
+import dev.stannismod.stellurgy.test.contract.Pins;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
+import io.netty.buffer.Unpooled;
+import net.minecraft.network.PacketBuffer;
 import org.junit.Test;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
+import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
 import static org.junit.Assert.*;
 
 /**
@@ -119,5 +131,219 @@ public class StellurgyConfigurationTest {
             fields.put(name, reason);
         }
         return java.util.Collections.unmodifiableMap(fields);
+    }
+
+    // ---- the config sync wire format (api-public/config INV-API-01, -02, -05) -------------------
+    //
+    // What these do NOT see: the packet that carries the buffer, the client's adoption of what it read
+    // (a server view in a booted pair), and the disk load. They see the writer and the reader of one
+    // configuration object, entered the way the sync packet enters them.
+
+    /**
+     * INV-API-01: only the fields declared {@code needsSync} cross the wire, in name order, and the
+     * reader takes each one the writer sent. The wire is walked by this class's own reading of the
+     * format (a key, then the value's width), not by the production reader, so a writer that sends a
+     * field it should not is seen whether or not the reader would notice.
+     */
+    @Test
+    @Pins("INV-API-01")
+    @RedWitness(verdict = "only the synced fields, in name order",
+            member = "StellurgyConfiguration#writeConfigToNetwork",
+            at = "field.isAnnotationPresent(ConfigProperty.class) && field.getAnnotation(ConfigProperty.class).needsSync()",
+            replacedBy = "field.isAnnotationPresent(ConfigProperty.class)",
+            fails = "INV-API-01: the wire carries",
+            on = "2026-10-21")
+    @RedWitness(verdict = "the reader takes every synced value",
+            member = "StellurgyConfiguration#readConfigFromNetwork",
+            at = "fieldList.sort(Comparator.comparing(Field::getName));",
+            replacedBy = "",
+            fails = "INV-API-01: synced field",
+            on = "2026-10-21")
+    public void onlyTheSyncedFieldsCrossTheWireAndTheReaderTakesEachOne() throws Exception {
+        List<Field> synced = declaredSynced();
+        requireArranged("the configuration declares no synced field, so there is no wire to judge",
+                !synced.isEmpty());
+        StellurgyConfiguration sent = perturbed();
+        PacketBuffer wire = new PacketBuffer(Unpooled.buffer());
+        sent.writeConfigToNetwork(wire);
+
+        List<String> carried = namesOnTheWire(wire);
+
+        List<String> expected = new ArrayList<>();
+        for (Field field : synced) expected.add(field.getName());
+        assertEquals("INV-API-01: the wire must carry exactly the needsSync fields, in name order",
+                expected, carried);
+
+        wire.readerIndex(0);
+        StellurgyConfiguration received = new StellurgyConfiguration();
+        received.readConfigFromNetwork(wire);
+        for (Field field : synced) {
+            assertEquals("INV-API-01: synced field '" + field.getName() + "' did not arrive with the value sent",
+                    field.get(sent), field.get(received));
+        }
+    }
+
+    /**
+     * INV-API-02: a synced field's wire key is its NAME's {@code String.hashCode()}. The expected key is
+     * computed here from the declared names; the keys are read positionally off the wire, each value
+     * skipped by its declared type, so a key minted any other way is caught at the field it belongs to.
+     */
+    @Test
+    @Pins("INV-API-02")
+    @RedWitness(member = "StellurgyConfiguration#writeConfigToNetwork",
+            at = "int hash = field.getName().hashCode();",
+            replacedBy = "int hash = field.getName().hashCode() + 1;",
+            fails = "INV-API-02: wire key #0",
+            on = "2026-10-21")
+    public void aSyncedFieldsWireKeyIsItsNamesHashCode() throws Exception {
+        List<Field> synced = declaredSynced();
+        requireArranged("the configuration declares no synced field, so there is no key to judge",
+                !synced.isEmpty());
+        PacketBuffer wire = new PacketBuffer(Unpooled.buffer());
+        perturbed().writeConfigToNetwork(wire);
+
+        for (int i = 0; i < synced.size(); i++) {
+            Field field = synced.get(i);
+            int key = wire.readInt();
+            assertEquals("INV-API-02: wire key #" + i + " is not the name hash of '" + field.getName() + "'",
+                    field.getName().hashCode(), key);
+            skipValue(wire, field);
+        }
+    }
+
+    /**
+     * INV-API-05: a key that disagrees stops the read there. Fields before it carry what was sent;
+     * the field whose key disagreed, and every field after it, keep what the receiving configuration
+     * already held. The mismatch is planted in the MIDDLE of a real writer's stream, with the value
+     * behind it left aligned, so a reader that ran on would read that value correctly and assign it.
+     *
+     * <p>Not pinned: the clause's remark that the trailing sentinel is left unread. That is a
+     * description of the buffer after the refusal, not something the refusal decides.</p>
+     */
+    @Test
+    @Pins("INV-API-05")
+    @RedWitness(verdict = "nothing at or after the mismatch is assigned",
+            member = "StellurgyConfiguration#readConfigFromNetwork",
+            at = "return this; //Bail",
+            replacedBy = "{}",
+            fails = "INV-API-05: field",
+            on = "2026-10-21")
+    @RedWitness(verdict = "the fields before the mismatch are read",
+            member = "StellurgyConfiguration#readConfigFromNetwork",
+            at = "field.set(this, data);",
+            replacedBy = "",
+            fails = "INV-API-05: the fields before the mismatch",
+            on = "2026-10-21")
+    public void aKeyThatDisagreesStopsTheReadAtThatField() throws Exception {
+        List<Field> synced = declaredSynced();
+        requireArranged("a mismatch in the middle needs at least three synced fields, the configuration declares "
+                + synced.size(), synced.size() >= 3);
+        StellurgyConfiguration sent = perturbed();
+        PacketBuffer wire = new PacketBuffer(Unpooled.buffer());
+        sent.writeConfigToNetwork(wire);
+
+        int broken = synced.size() / 2;
+        int keyOffset = -1;
+        for (int i = 0; i <= broken; i++) {
+            keyOffset = wire.readerIndex();
+            wire.readInt();
+            skipValue(wire, synced.get(i));
+        }
+        wire.setInt(keyOffset, wire.getInt(keyOffset) + 1);
+        wire.readerIndex(0);
+
+        StellurgyConfiguration untouched = new StellurgyConfiguration();
+        StellurgyConfiguration received = new StellurgyConfiguration();
+        received.readConfigFromNetwork(wire);
+
+        for (int i = 0; i < broken; i++) {
+            Field field = synced.get(i);
+            assertEquals("INV-API-05: the fields before the mismatch must be read; '" + field.getName()
+                    + "' was not", field.get(sent), field.get(received));
+        }
+        for (int i = broken; i < synced.size(); i++) {
+            Field field = synced.get(i);
+            assertEquals("INV-API-05: field '" + field.getName() + "' was assigned from a stream whose key "
+                    + "had already disagreed at '" + synced.get(broken).getName() + "'",
+                    field.get(untouched), field.get(received));
+        }
+    }
+
+    /** The fields the configuration DECLARES synced, in the order the clause fixes: by name. */
+    private static List<Field> declaredSynced() {
+        List<Field> synced = new ArrayList<>();
+        for (Field field : StellurgyConfiguration.class.getDeclaredFields()) {
+            ConfigProperty property = field.getAnnotation(ConfigProperty.class);
+            if (property != null && property.needsSync() && !Modifier.isStatic(field.getModifiers())) {
+                field.setAccessible(true);
+                synced.add(field);
+            }
+        }
+        synced.sort(Comparator.comparing(Field::getName));
+        return synced;
+    }
+
+    /**
+     * A configuration in which every {@code @ConfigProperty} field of a scalar type holds a value its
+     * class default does not, so a value that did not cross reads differently from one that did.
+     */
+    private static StellurgyConfiguration perturbed() throws IllegalAccessException {
+        StellurgyConfiguration config = new StellurgyConfiguration();
+        int step = 0;
+        for (Field field : StellurgyConfiguration.class.getDeclaredFields()) {
+            if (field.getAnnotation(ConfigProperty.class) == null || Modifier.isStatic(field.getModifiers())) {
+                continue;
+            }
+            field.setAccessible(true);
+            step++;
+            Class<?> type = field.getType();
+            if (type == int.class) field.setInt(config, field.getInt(config) + 100 + step);
+            else if (type == long.class) field.setLong(config, field.getLong(config) + 100 + step);
+            else if (type == double.class) field.setDouble(config, field.getDouble(config) + 0.5 + step);
+            else if (type == float.class) field.setFloat(config, field.getFloat(config) + 0.25f + step);
+            else if (type == boolean.class) field.setBoolean(config, !field.getBoolean(config));
+            else if (type == String.class) field.set(config, field.get(config) + "~" + step);
+        }
+        return config;
+    }
+
+    /**
+     * The field names a wire carries, in order, read by the format alone: an int key, then the value.
+     * A key is resolved against EVERY {@code @ConfigProperty} field, so a field that should not be on
+     * the wire is named as soon as its key is met, before its width is needed. Stops at the trailer
+     * (one sentinel byte and one sentinel long).
+     */
+    private static List<String> namesOnTheWire(PacketBuffer wire) {
+        List<String> names = new ArrayList<>();
+        while (wire.readableBytes() > Byte.BYTES + Long.BYTES) {
+            int key = wire.readInt();
+            Field field = annotatedFieldWithKey(key);
+            assertNotNull("INV-API-01: the wire carries key " + key + ", which names no configuration field", field);
+            assertTrue("INV-API-01: the wire carries '" + field.getName() + "', which is not declared needsSync",
+                    field.getAnnotation(ConfigProperty.class).needsSync());
+            names.add(field.getName());
+            skipValue(wire, field);
+        }
+        return names;
+    }
+
+    private static Field annotatedFieldWithKey(int key) {
+        for (Field field : StellurgyConfiguration.class.getDeclaredFields()) {
+            if (field.getAnnotation(ConfigProperty.class) != null && field.getName().hashCode() == key) {
+                return field;
+            }
+        }
+        return null;
+    }
+
+    /** Skips one value of {@code field}'s declared type, by the width the wire format gives that type. */
+    private static void skipValue(PacketBuffer wire, Field field) {
+        Class<?> type = field.getType();
+        if (type == int.class || type == float.class) wire.skipBytes(Integer.BYTES);
+        else if (type == long.class || type == double.class) wire.skipBytes(Long.BYTES);
+        else if (type == boolean.class) wire.skipBytes(1);
+        else if (type == String.class) wire.readString(Short.MAX_VALUE);
+        else requireArranged("synced field '" + field.getName() + "' is a " + type.getName()
+                    + ", a type this walk of the wire has no width for", false);
     }
 }

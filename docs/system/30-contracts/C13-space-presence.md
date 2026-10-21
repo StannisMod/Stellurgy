@@ -48,12 +48,13 @@ Presence is the wider term: every aboard player has presence; not every present 
   crew member — pilot, seated passenger, or someone on his feet — falls back to S's PILOT SEAT
   point (R7). One rule for all roles; simultaneous returners may overlap for an instant, accepted
   explicitly.
-- **PRES-5 (durability of the reference)** `[A][SYS]` Every stored reference must survive a
+- **PRES-5 (durability of the reference)** `[T][SYS]` Every stored reference must survive a
   re-assembly: ship identity is the Stellurgy durable ship id
   (`TileAdvancedFlightComputer.shipIdOrNull`) `[V]`, never the VS ship id; and a
   ship-relative point is stored relative to the flight computer, never as a raw subspace
   coordinate. A VS id and a raw subspace point are what a re-assembly invalidates, so the crew system
-  persists neither. FOR: PRES-4.
+  persists neither. The point half is pinned by
+  `ShipRelativePointTest#aStoredDeckPointIsMeasuredFromTheComputerAndSurvivesAnyReassembly`. FOR: PRES-4.
 - **PRES-6 (write cadence, ONE writer)** `[A][SYS]` The durable record has exactly ONE writer and is
   refreshed at most once a second (20 ticks), plus on the events that precede a read — logout and
   world save. It is NOT maintained per tick (R6). Ruling R9 (2026-07-26): the crew system has no deck

@@ -46,7 +46,7 @@ One row per clause; `[T]` pinned by a test · `[V]` verified against code · `[A
 | JUMP-11 | every body aboard is carried by its ship-relative point | `[T]` crew and loose bodies alike |
 | JUMP-12 | a cut leaves nothing bound to what it removed | `[T]` the match; the sweep itself `[V]` |
 | JUMP-13 | a jump acts on the ship it NAMES, at every step | `[V]` |
-| JUMP-14 | one lane, one ship | `[V]` |
+| JUMP-14 | one lane, one ship | `[T]` the allocator; a craft parked per lane `[V]` |
 | JUMP-15 | an arrival has NO failure path | `[A]` |
 
 ## Clauses
@@ -200,7 +200,7 @@ One row per clause; `[T]` pinned by a test · `[V]` verified against code · `[A
   by REFUSING a positively-wrong hull.) Measured: `byDurableId=<uuid> cutting=<same uuid>` with the
   computer's tick counter still at zero. **Its precondition is JUMP-14**: a position is a valid handle
   on a ship only where the position is unambiguous.
-- **JUMP-14 (one lane, one ship)** `[V][SYS]` A hyperspace parking lane holds at most one registered
+- **JUMP-14 (one lane, one ship)** `[T][SYS]` A hyperspace parking lane holds at most one registered
   craft. The lane allocator is therefore a property of the hyperspace WORLD
   (`HyperspaceWorld#lanes()` on the server's one `HyperspaceWorld`, held by its `ServerState`)
   rather than of a transit manager: an allocator can only
@@ -209,6 +209,9 @@ One row per clause; `[T]` pinned by a test · `[V]` verified against code · `[A
   position, with the durable id of a third jump on the computer standing there).
   **A violation is silent** — nothing throws, and the next position-keyed lookup
   simply answers about the wrong hull. FOR: JUMP-13.
+  Pinned by `LivingThroughAJumpTest#aLaneIsNeverHandedOutWhileItIsHeld` — the allocator half: no position
+  is handed out while held, every draw asking the world afresh; that one craft is then parked per lane
+  stays `[V]`.
 - **JUMP-15 (an arrival has NO failure path)** `[A][BEH]` A crossing that has departed ARRIVES. There is no
   outcome in which it does not — no budget after which it stops trying, and nothing the crew is told
   about an arrival that never happened. An arrival that does not complete is a DEFECT to be found,
@@ -294,6 +297,9 @@ client harness cannot span a server restart at all.
   JUMP-9 is uncovered — the parked ship is unmanned.
   `VSShipTransitPersistTest` pins the snapshot path JUMP-9 demotes to repair.
 - **JUMP-6** — `ShipTransitManagerTest.anAbortedDepartureIsANoOpForTheCrew`.
+- **JUMP-14** — `LivingThroughAJumpTest.aLaneIsNeverHandedOutWhileItIsHeld` (unit): a seeded sweep of
+  draws, give-backs, retirements and restored lanes against one hyperspace world, the law checked at
+  every draw; red-witnessed on a world that answers each asker with an allocator of its own.
 - **JUMP-16** — `VSCrossingLeavesNoShipBehindTest.aShipFinishedWhileABackgroundLoadHoldsItIsCollected`
   (server tier): the craft let unload, the load hold put back, its background request linked on its own
   record, then declared finished; links on its `DESTROYED`.

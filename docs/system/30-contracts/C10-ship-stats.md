@@ -25,10 +25,10 @@ whose `ShipData.getUuid()` Stellurgy owns; **foreign ship** = any other physo.
 ## Clauses
 
 **Derivation & recompute**
-- **STAT-1** `[A][SYS]` Every tier-2 flight characteristic (linear authority per axis, angular authority,
+- **STAT-1** `[T][SYS]` Every tier-2 flight characteristic (linear authority per axis, angular authority,
   mass, drivePower, shield capacity-per-direction, energy gen/draw) is DERIVED from the built hull,
   never a compile-time constant; a force that cancels mass exactly (`force = accel·mass`) would make
-  every craft fly identically. FOR: INV-SFM-10.
+  every craft fly identically. FOR: INV-SFM-10. Pinned by `ShipMotionLawsTest#aHullsFiguresAreItsOwnNeverAConstant`.
 - **STAT-2** `[A][SYS]` The vector is a live-recomputed VIEW — it re-derives on hull change (build, damage,
   repair) with no re-assembly. No derived stat is persisted (persisting it re-introduces the
   staleness this design exists to avoid). FOR: INV-SFM-10.
@@ -90,7 +90,7 @@ whose `ShipData.getUuid()` Stellurgy owns; **foreign ship** = any other physo.
     separate quantity and is not scaled with the mass table: `weight-mass` MECH-WGT-07.
 
 **Authority (couples C9)**
-- **STAT-7** `[A][SYS]` Linear translation + braking authority is GEOMETRIC — thrust applied at each
+- **STAT-7** `[T][SYS]` Linear translation + braking authority is GEOMETRIC — thrust applied at each
   engine's own point (`PhysicsCalculations.addForceAtPoint`, public) so torque about the true centre
   of mass is produced for free; it must be BUILT, not granted. Attitude ADDITIONALLY admits
   an ADDITIVE, placement-independent, TORQUE-ONLY reaction wheel: count-additive,
@@ -98,10 +98,11 @@ whose `ShipData.getUuid()` Stellurgy owns; **foreign ship** = any other physo.
   combines geometric-thruster torque + additive wheel torque against pilot intent. **AMENDS C9
   SHIPCTL-2** ("motion corresponding to the input in axis and sign"): a hull is weak on an axis it
   cannot cleanly deliver and never forced to yaw when the pilot presses forward (STAT-7b). FOR: INV-SFM-10.
+  Pinned by `ShipMotionLawsTest#aCoupleTurnsTheHullByItsLeverArm`, `ShipMotionLawsTest#forwardThrustBalancesAboutTheTrueCentreOfMass`.
 - **STAT-7a** `[A][SYS]` A stat-derived authority must never exceed Stellurgy's own solver-stability speed guard
   (a force-level ceiling bounding an OUTCOME, not merely a setpoint). In the built flight model the
   bound is the velocity SETPOINT cap (`SHIP_MAX_SPEED`), not authority. FOR: INV-SFM-10.
-- **STAT-7b** `[A][SYS]` Realising pilot intent is a **PER-AXIS AUTHORITY** model, signed, inertia-aware and
+- **STAT-7b** `[T][SYS]` Realising pilot intent is a **PER-AXIS AUTHORITY** model, signed, inertia-aware and
   solved under constraints (STAT-15..18), not a coupled wrench solve: for each of 6 axes the hull
   exposes a max CLEAN force/torque from geometry + the LIVE working-thruster state (fuel/power this
   tick); input is a signed % per axis; the system delivers that % of the axis authority. A degenerate
@@ -111,7 +112,7 @@ whose `ShipData.getUuid()` Stellurgy owns; **foreign ship** = any other physo.
   one; STAT-7a still binds whatever regime is live. The intent→per-thruster mapping is a swappable
   `ControlScheme` seam: the clean per-axis force above is the DEFAULT implementation; alternative
   schemes plug into the same seam over the same substrate, and the player selects the active one via
-  a synced setting (allocation stays server-side). FOR: INV-SFM-10.
+  a synced setting (allocation stays server-side). FOR: INV-SFM-10. Pinned by `ShipMotionLawsTest#eachSignDeliversItsShareOfItsOwnAuthority`.
 
 **System-projected readouts (the vector is assembled, not authored)**
 - **STAT-8** `[A][SYS]` Shield capacity enters the vector as a capacity-per-direction READOUT — a

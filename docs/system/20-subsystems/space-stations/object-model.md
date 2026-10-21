@@ -83,9 +83,10 @@ dropped in 0.1.0 with the warp core; it is neither written nor read.)
 
 ## Invariants
 
-- **INV-STN-01 [V][SYS]** Placement (`registerSpaceObject`, `:163-183`) and lookup
+- **INV-STN-01 [T][SYS]** Placement (`registerSpaceObject`, `:163-183`) and lookup
   (`getSpaceStationFromBlockCoords`, `:119-138`) are inverse encodings of the same square spiral
   over `2*stationSize` cells; a divergence corrupts every tile→station resolution. FOR: INV-STN-02.
+  Pinned by `StationObjectModelTest#aStationIsFoundWherePlacementPutIt` (rings 1-3, at each spawn point).
 - **INV-STN-02 [T][BEH]** Distinct stations registered in the same orbit get distinct ids
   (SpaceStationDepthTest:51-63). Pinned by `SpaceStationDepthTest#multipleStationsCoexistWithDistinctIds`.
 - **INV-STN-03 [T][BEH]** `useFuel(amt)` consumes nothing and returns 0 when `amt > stock`; a partial

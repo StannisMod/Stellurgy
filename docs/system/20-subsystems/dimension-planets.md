@@ -315,8 +315,8 @@ offers a different list than the pad on the planet below. The shape is `SpaceSta
   load). `DimensionProperties.java:81`, `:1673`.
 - **INV-DIM-14 [V][SYS]** `temp.dat`/`planetDefs.xml` writes are crash-atomic: fsync'd tmp file then
   `ATOMIC_MOVE` (fallback non-atomic). `DimensionManager.java:655`, `:687`. FOR: save format: a crash never loses the galaxy.
-- **INV-DIM-15 [V][SYS]** `saveDimensions` refuses to write when there are no stars or no dims (throws),
-  guarding against clobbering a good file with an empty galaxy. `DimensionManager.java:592`. FOR: save format: a crash never loses the galaxy.
+- **INV-DIM-15 [T][SYS]** `saveDimensions` refuses to write when there are no stars or no dims (throws),
+  guarding against clobbering a good file with an empty galaxy. `DimensionManager.java:788`. Pinned by `DimensionPlanetsLawsTest#anEmptyGalaxyIsNeverWrittenAndAFullOneIsNotRefused`. FOR: save format: a crash never loses the galaxy.
 - **INV-DIM-16 [A][BEH]** A registered planet uses `WorldProviderPlanet`:
   `PlanetDimensionLoadTest#providerClassIsWorldProviderPlanet`. The "registered planets are preloaded / the overworld reports
   loaded" half is `[A]` (no test pins it); the class also pins
@@ -324,10 +324,10 @@ offers a different list than the pad on the planet below. The shape is `SpaceSta
 - **INV-DIM-18 [V][BEH]** An authored gravity always wins (`DimensionProperties.java:633-639`): with `gravityAuthored` set, `setBulk` may change
   `mass`/`radius` but never `gravitationalMultiplier`. This is the compatibility guarantee of MECH-DIM-19
   — no planet in an existing catalogue changes when bulk properties arrive.
-- **INV-DIM-19 [V][SYS]** `mass`, `radius`, `gravityAuthored`, `tidallyLocked` and `metallicity` are written
+- **INV-DIM-19 [T][SYS]** `mass`, `radius`, `gravityAuthored`, `tidallyLocked` and `metallicity` are written
   **only when non-default**, so a planet that states none of them produces byte-identical NBT to the
   one it produced before these keys existed (the `terrainSource` / `originalAtmosphereDensity` idiom;
-  `DimensionProperties.java:2402-2420`). FOR: maintainer ruling 2026-09-30 (0.1.0 clean break): no marker, byte-identical NBT when nothing is stated.
+  `DimensionProperties.java:2421-2438`). Pinned by `DimensionPlanetsLawsTest#aPlanetWritesTheOptionalKeysItStatesAndNoneItDoesNot`. FOR: maintainer ruling 2026-09-30 (0.1.0 clean break): no marker, byte-identical NBT when nothing is stated.
 - **INV-DIM-20 [V]** A per-planet ore table is never the shared climate object: `getOreGenProperties`
   returns either the planet's own `oreProperties`, the shared table unchanged (metallicity 1), or a
   **copy** with metals scaled. Nothing mutates a table another world is reading.
@@ -369,11 +369,13 @@ Config: see `C4-config-surface`. Galaxy regeneration is driven by the presence/`
 
 ## Test coverage
 
-INV-DIM-06 → `test/integration/DimensionPropertiesTest.java`. INV-DIM-02..05, 07, 08 and 18, 19 are code-verified `[V]`: no test round-trips a populated `DimensionProperties`. INV-DIM-16 → `test/server/PlanetDimensionLoadTest.java` (provider
+INV-DIM-06 → `test/integration/DimensionPropertiesTest.java`. INV-DIM-15, 19 → `test/unit/DimensionPlanetsLawsTest.java`
+(the refusal, and the writer's optional keys; the reader is not entered — it resolves the star through the
+side's galaxy). INV-DIM-02..05, 07, 08 and 18 are code-verified `[V]`: no test round-trips a populated `DimensionProperties`. INV-DIM-16 → `test/server/PlanetDimensionLoadTest.java` (provider
 class only). INV-DIM-17 → same (celestial angle, soft).
 Additional oracles: `XMLPlanetLoaderTest`, `PacketSerializationTest`, `PlanetaryTravelHelperTest`,
 `AsteroidDimensionContainsAsteroidsTest`, `TerraformerMultiblockTest`, `BeaconEnableCycleTest`.
-INV-DIM-09..15 are code-verified, not directly pinned by a unit test.
+INV-DIM-09..14 are code-verified, not directly pinned by a unit test.
 
 ## Open questions
 

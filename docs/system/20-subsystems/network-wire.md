@@ -106,18 +106,25 @@ written to disk.
 - **INV-NW-03 [V]** `PacketBackToRocketGui` is the only Stellurgy packet with a real `executeServer`;
   it re-validates via `RocketGuiNavigation`, not trusting client-sent coords blindly.
   `PacketBackToRocketGui.java:58`.
-- **INV-NW-04 [V][SYS]** NBT-envelope packets round-trip byte-for-byte through
+- **INV-NW-04 [T][SYS]** NBT-envelope packets round-trip byte-for-byte through
   `writeCompoundTag`/`readCompoundTag`: each writes its compound and reads it back with the
   matching call at the same point of the stream — `PacketDimInfo.java:52,88`,
   `PacketSatellite.java:43,49`, `PacketStationUpdate.java:71,112`,
-  `PacketSpaceStationInfo.java:51,81`. FOR: wire format: same build on both sides.
+  `PacketSpaceStationInfo.java:51,81`. Pinned by `NetworkWireLawsTest#aDimensionReadsItsCompoundWhereItWasWritten`,
+  `NetworkWireLawsTest#aSatelliteReadsItsCompoundWhereItWasWritten`,
+  `NetworkWireLawsTest#aStationPropertyUpdateReadsItsCompoundWhereItWasWritten` (that each read
+  consumes the stream exactly where the write put it; the decoded compound is not exposed outside the
+  packet, so its content is `[V]`); the `PacketSpaceStationInfo` half is `[V]` (its writer needs a real station and the mod's registered
+  station type names). FOR: wire format: same build on both sides.
 - **INV-NW-05 [V]** `PacketMoveRocketInSpace` is dead: never `addDiscriminator`'d
   (absent from `Stellurgy.java:334-352`) and never constructed anywhere in `src/main`. A sentinel
   records only that its `read` NPEs (`PacketSerializationTest#packetMoveRocketInSpaceDocumentsKnownBugs`),
   not that it stays unregistered.
-- **INV-NW-06 [V][SYS]** `PacketStationUpdate.Type` ordinal is the wire value
+- **INV-NW-06 [T][SYS]** `PacketStationUpdate.Type` ordinal is the wire value
   (`writeInt(type.ordinal())` / `Type.values()[readInt()]`); reordering the enum is a
-  breaking wire change. `PacketStationUpdate.java:44,88`. FOR: wire format: same build on both sides.
+  breaking wire change. `PacketStationUpdate.java:44,88`. Pinned by
+  `NetworkWireLawsTest#aStationUpdateCarriesItsTypeAsTheOrdinal` (the write half; the read half is `[V]`:
+  the decoded type is not exposed outside the packet). FOR: wire format: same build on both sides.
 - **INV-NW-07 [V]** A hostile out-of-range `Type` ordinal fails bounded (no OOB read past a
   bad buffer) — inferred from the read at `PacketStationUpdate.java:85` (`Type.values()[in.readInt()]`,
   which throws on an out-of-range index rather than reading past anything). No test pins it.

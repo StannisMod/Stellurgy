@@ -260,8 +260,10 @@ blocks each session, so nothing about topology can rot in a save [V].
   grouping and priority untouched. `ShieldPriorityGroupControlTest` Pinned by `ShieldPriorityGroupControlTest#rotatingAccessCodeChangesCredentialButNotGrouping`.
 - **INV-SHD-12** [T][BEH] A single cable carries more than a single emitter can absorb, so plumbing is not the
   ordinary limiter. `ShieldLimiterBalanceTest` Pinned by `ShieldLimiterBalanceTest#cableCarriesMoreThanASingleEmitterAbsorbs`.
-- **INV-SHD-13** [V][SYS] With a single priority value the tiered solve is one augmentation pass, so the
+- **INV-SHD-13** [T][SYS] With a single priority value the tiered solve is one augmentation pass, so the
   default configuration behaves exactly as plain max-flow. `SubsystemNetworkManager.java:421-429` FOR: INV-SHD-04.
+  Pinned by `ShieldConditionTest#aSinglePriorityNetworkMovesExactlyItsMaxFlow` — the total moved, over
+  generated networks, against an independent min-cut; per-sink fairness is not this clause.
 - **INV-SHD-14** [A] The per-tick network solve cost stays acceptable on large hulls; the solve is run per
   dimension every tick against cached topology, but no load test exists. (unconfirmed)
 - **INV-SHD-15** [T][BEH] Two strikes identical but for a declared body diverge only in outcome, never in

@@ -7,6 +7,7 @@ import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.util.AstronomicalBodyHelper;
 import org.junit.Test;
 
+import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
@@ -646,6 +647,152 @@ public class AstronomicalBodyHelperTest {
                 AstronomicalBodyHelper.getSizeMultiplierAtHeight(200f)};
         org.junit.Assert.assertArrayEquals("size at heights 100, 190, 200: "
                 + java.util.Arrays.toString(actual), expected, actual, 0f);
+    }
+
+    /**
+     * The floor the insolation law guarantees, from INV-NAV-04: never zero, never NaN, never infinite,
+     * never below {@code 1e-9}. The figure is the clause's own; it is the bound every consumer that
+     * takes a logarithm of the answer (the eye's light level) or divides by it rests on.
+     */
+    private static final double BRIGHTNESS_FLOOR = 1.0e-9d;
+
+    /** INV-NAV-04's law, one verifier: the answer is a finite number at or above the floor. */
+    private static void assertBrightnessIsUsable(String kase, double brightness) {
+        assertTrue("INV-NAV-04: getStellarBrightness answered " + brightness + " for " + kase
+                        + " -- it must be finite and at least " + BRIGHTNESS_FLOOR,
+                Double.isFinite(brightness) && brightness >= BRIGHTNESS_FLOOR);
+    }
+
+    /**
+     * INV-NAV-04, the safety half: whatever the star and the orbit, the insolation is a usable number.
+     *
+     * <p>Generated over the whole input domain, the absurd included, by class: no star at all; an orbit
+     * at or below zero; a dark star (zero size, or zero temperature) whose physical flux is exactly 0; a
+     * star whose size is NaN; a star whose size is infinite (whose flux is infinite, or NaN where the
+     * temperature is 0); a real star so far out that its flux falls below the floor; and an ordinary
+     * star at an ordinary orbit, the case that keeps the sweep honest about the floor not being the
+     * only answer. Each class is counted at the call and must be visited at least
+     * {@link #MIN_VISITS_PER_CLASS} times. Black holes and their ordinary twins are both drawn.</p>
+     *
+     * <p>What this does not see: the liveness half (the floor never swallows a real answer) is
+     * {@link #anOrdinaryStarsLightIsTheInverseSquareOfItsDistanceAndTheFloorDoesNotTouchIt}.</p>
+     */
+    @Pins("INV-NAV-04")
+    @RedWitness(verdict = "not a number", member = "AstronomicalBodyHelper#getStellarBrightness",
+            at = "!Double.isFinite(brightness) ||", replacedBy = "",
+            fails = "INV-NAV-04: getStellarBrightness answered NaN", on = "2026-10-21")
+    @RedWitness(verdict = "zero", member = "AstronomicalBodyHelper#getStellarBrightness",
+            at = "|| brightness < MIN_BRIGHTNESS", replacedBy = "",
+            fails = "INV-NAV-04: getStellarBrightness answered 0.0", on = "2026-10-21")
+    @Test
+    public void noStarAndNoOrbitCanMakeTheInsolationZeroOrNotANumber() {
+        int au = AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU;
+        float[] sizes = {0f, 1e-30f, 1f, 40f, Float.MAX_VALUE, Float.NaN, Float.POSITIVE_INFINITY};
+        int[] temperatures = {0, 1, AstronomicalBodyHelper.TEMPERATURE_UNITS_PER_SOL, 1_000, Integer.MAX_VALUE, -50};
+        long[] distances = {Long.MIN_VALUE, -1L, 0L, 1L, au, 30L * au, 1_000_000L * au, Long.MAX_VALUE};
+
+        int noStar = 0;
+        int noOrbit = 0;
+        int dark = 0;
+        int nanSize = 0;
+        int infiniteSize = 0;
+        int ordinary = 0;
+        for (long distance : distances) {
+            assertBrightnessIsUsable("no star at distance " + distance,
+                    AstronomicalBodyHelper.getStellarBrightness(null, distance));
+            noStar++;
+            for (float size : sizes) {
+                for (int temperature : temperatures) {
+                    for (boolean blackHole : new boolean[]{false, true}) {
+                        StellarBody star = new StellarBody();
+                        star.setSize(size);
+                        star.setTemperature(temperature);
+                        star.setBlackHole(blackHole);
+                        String kase = "size " + size + ", temperature " + temperature + ", black hole "
+                                + blackHole + ", distance " + distance;
+
+                        double brightness = AstronomicalBodyHelper.getStellarBrightness(star, distance);
+
+                        assertBrightnessIsUsable(kase, brightness);
+                        if (distance <= 0) {
+                            noOrbit++;
+                        } else if (Float.isNaN(size)) {
+                            nanSize++;
+                        } else if (Float.isInfinite(size)) {
+                            infiniteSize++;
+                        } else if (size == 0f || temperature == 0) {
+                            dark++;
+                        } else {
+                            ordinary++;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Arrival: the sweep reached every class the law is about.
+        requireArranged("visits: no star " + noStar, noStar >= MIN_VISITS_PER_CLASS);
+        requireArranged("visits: no orbit " + noOrbit, noOrbit >= MIN_VISITS_PER_CLASS);
+        requireArranged("visits: dark star " + dark, dark >= MIN_VISITS_PER_CLASS);
+        requireArranged("visits: NaN size " + nanSize, nanSize >= MIN_VISITS_PER_CLASS);
+        requireArranged("visits: infinite size " + infiniteSize, infiniteSize >= MIN_VISITS_PER_CLASS);
+        requireArranged("visits: ordinary " + ordinary, ordinary >= MIN_VISITS_PER_CLASS);
+    }
+
+    /**
+     * The least number of calls each input class of the floor sweep must receive. Derived from the
+     * sweep's size: the smallest class, "no star", gets one call per drawn distance (8), so 8 is what
+     * the grid delivers when nothing is skipped; any class below it means a branch of the generator
+     * stopped reaching the subject.
+     */
+    private static final int MIN_VISITS_PER_CLASS = 8;
+
+    /**
+     * INV-NAV-04, the liveness half: the floor is a guard, not an answer. For a star with exactly Sol's
+     * size and temperature (no companions, no black hole) the light at {@code d} AU is {@code 1 / d^2}
+     * of the light at one AU -- the inverse-square law, with INV-NAV-03's "1 at Earth baseline" as its
+     * unit -- and that is what comes back, including just above the floor, where a guard that clamped
+     * too eagerly would answer the floor instead.
+     *
+     * <p>The oracle is the physics, not the subject: the expected value is {@code 1 / d^2} computed here
+     * from the declared distance. The tolerance is the precision the code claims for the orbit: it
+     * converts the distance to AU in {@code float} (a relative error of at most 2^-24 per rounding,
+     * squared into the answer), so {@code 1e-6} relative is two orders above what the conversion can
+     * cost and below anything a wrong exponent or a clamp could produce.</p>
+     */
+    @Pins("INV-NAV-04")
+    @RedWitness(member = "AstronomicalBodyHelper#getStellarBrightness", at = "return brightness;",
+            replacedBy = "return MIN_BRIGHTNESS;", fails = "INV-NAV-04 liveness: a Sol at 0.5 AU", on = "2026-10-21")
+    @Test
+    public void anOrdinaryStarsLightIsTheInverseSquareOfItsDistanceAndTheFloorDoesNotTouchIt() {
+        double relativeTolerance = 1e-6d;
+        // The last two sit just either side of the floor: 1/d^2 = 2e-9 and 0.5e-9.
+        double[] distancesAu = {0.5d, 1d, 2d, 10d, 1_000d, Math.sqrt(1d / 2e-9d), Math.sqrt(1d / 0.5e-9d)};
+        StellarBody sol = new StellarBody();
+        sol.setSize(1f);
+        sol.setTemperature(AstronomicalBodyHelper.TEMPERATURE_UNITS_PER_SOL);
+
+        int aboveTheFloor = 0;
+        for (double au : distancesAu) {
+            // An orbit is a whole number of distance units, so the orbit actually placed is the rounded
+            // one, and the expected light is computed from THAT orbit (in AU, by the unit's definition)
+            // -- rounding to the unit is the experiment's quantisation, not the subject's error.
+            long distance = Math.round(au * AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU);
+            double placedAu = distance / (double) AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU;
+            double physical = 1d / (placedAu * placedAu);
+            double expected = Math.max(physical, BRIGHTNESS_FLOOR);
+
+            double brightness = AstronomicalBodyHelper.getStellarBrightness(sol, distance);
+
+            assertEquals("INV-NAV-04 liveness: a Sol at " + au + " AU must deliver 1/d^2 = " + physical
+                            + " (or the floor where that is below it), got " + brightness,
+                    expected, brightness, expected * relativeTolerance);
+            if (physical > BRIGHTNESS_FLOOR) {
+                aboveTheFloor++;
+            }
+        }
+        requireArranged("every distance but the last is above the floor: " + aboveTheFloor + " of "
+                + distancesAu.length, distancesAu.length - 1 == aboveTheFloor);
     }
 
 }

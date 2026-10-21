@@ -63,8 +63,8 @@ one compound per lane. `WorldDummy`/`MapStorageDummy`/`DummySaveHandler` persist
   world.
 - **INV-WGEN-19 [V][BEH]** `TeleporterSeekBlock` returns the base position unchanged if
   no 2-high air gap exists below world height (`TeleporterSeekBlock.java:17-23`).
-- **INV-WGEN-20 [V][SYS]** `MultiData` lanes survive an NBT round-trip with their type
-  preserved even at amount 0 (`MultiData.java:112-121`). FOR: save format: MultiData.
+- **INV-WGEN-20 [T][SYS]** `MultiData` lanes survive an NBT round-trip with their type
+  preserved even at amount 0 (`MultiData.java:112-121`). Pinned by `MultiDataTest#everyLaneComesBackAsItsOwnTypeEvenWhenItIsEmpty`. FOR: save format: MultiData.
 - **INV-WGEN-21 [V]** `MultiData.SUPPORTED_TYPES` (`:23-28`) is declared but never
   referenced; assumed dead / documentation-only. Low impact. Searched `src/main/java`, `src/test/java`, `valkyrienskies/` and `testframework/`: the only other `SUPPORTED_TYPES` is `ItemMultiData`'s own.
 
@@ -84,6 +84,7 @@ None — this cluster reads no `StellurgyConfiguration` flags.
 
 ## Test coverage
 
+- `MultiData` lanes across a save (INV-WGEN-20) → `unit/MultiDataTest`.
 - `MultiData`/`DataStorage` NBT → `unit/ItemDataCarrierNBTRoundTripTest`,
   `unit/SpecialPurposeItemContractTest` (indirect, via the satellite data path).
 - No direct tests for `WorldDummy` / teleporters found.

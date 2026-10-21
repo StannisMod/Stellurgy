@@ -83,9 +83,12 @@ the server is inert (INV-NW-02).
   (Reg#4) — shifts every subsequent packet's id. Client and server must be the **exact same build** or
   ids silently map to the wrong class. No version handshake exists in `src/main`. FOR: wire format: same build on both sides (INV-NW-01).
 
-- **CON-C2-04 [V][SYS] — `PacketStationUpdate.Type` ordinal is the wire value.** `writeInt(type.ordinal())` /
+- **CON-C2-04 [T][SYS] — `PacketStationUpdate.Type` ordinal is the wire value.** `writeInt(type.ordinal())` /
   `Type.values()[readInt()]`; reordering the enum is a breaking wire change. INV-NW-06. A hostile
-  out-of-range ordinal fails bounded (INV-NW-07, `[A]`: no test pins it). FOR: wire format: same build on both sides (INV-NW-01).
+  out-of-range ordinal fails bounded (INV-NW-07, `[A]`: no test pins it). Pinned by
+  `NetworkWireLawsTest#aStationUpdateCarriesItsTypeAsTheOrdinal` (the writer, at every type; the reader's
+  half is `[V]` — what it decodes is held in fields the packet does not expose, and only `executeClient`,
+  which needs a client world, acts on it). FOR: wire format: same build on both sides (INV-NW-01).
 
 - **CON-C2-05 [V] — client-trusted input surface.** The libVulpes C→S packets (`PacketMachine`,
   `PacketEntity`, `PacketItemModifcation`, `PacketChangeKeyState`) are judged by one sender check —

@@ -46,10 +46,12 @@ what the assist holds against and (b) what a pilot is told.
   and outside a system's it is the system barycentre. "Deep space" is a frame like any other, and a
   craft may never be in two. FOR: FRAME-5.
 
-- **FRAME-2 (the frame is the INNERMOST SOI containing the craft)** `[A][SYS]` Frames nest — a moon's
+- **FRAME-2 (the frame is the INNERMOST SOI containing the craft)** `[T][SYS]` Frames nest — a moon's
   inside its planet's inside its star's. Membership is decided by geometry at a tick and by nothing
   else: not by cell membership (`CON-MET-02` forbids that for bodies and it holds here), not
-  by where the craft launched from, not by what it is aimed at. FOR: FRAME-5.
+  by where the craft launched from, not by what it is aimed at. Pinned on generated systems, a craft at
+  one position held under two addresses, by
+  `ReferenceFramesTest#aCraftsFrameIsTheInnermostSphereContainingItWhateverAddressItHeld`. FOR: FRAME-5.
 
   **Built: the zone-sphere crossing; not built: the craft's own frame.** Frames genuinely nest
   (`CellFrame.within`), a moon's cell rides the moon, and the zone lattice is coarse enough that a
@@ -103,11 +105,12 @@ what the assist holds against and (b) what a pilot is told.
   names the moons apart" do not conflict.
 
 - **FRAME-3 (the boundary is a MASS ratio and an orbital radius — never a radius, never a surface
-  gravity)** `[A][SYS]` `r_SOI` depends on `m/M` and on `a`. A body's own radius does not appear in it, and
+  gravity)** `[T][SYS]` `r_SOI` depends on `m/M` and on `a`. A body's own radius does not appear in it, and
   surface gravity `g = GM/R²` conflates the two inputs, so two worlds with equal `g` can have SOIs
   differing by orders of magnitude. Both inputs exist per body: mass from `setBulk`, `a` from
-  `orbitalDistance`; a body without bulk has no SOI. Reference values, converted at
-  `METRES_PER_CHART_BLOCK = 250` (`AstronomicalBodyHelper.java:40`) `[V]`: FOR: FRAME-5.
+  `orbitalDistance`; a body without bulk has no SOI. Pinned as relations both admissible radii satisfy by
+  `ReferenceFramesTest#aSpheresRadiusIsAFunctionOfTheMassRatioAndTheDistanceAlone`. Reference values,
+  converted at `METRES_PER_CHART_BLOCK = 250` (`AstronomicalBodyHelper.java:40`) `[V]`: FOR: FRAME-5.
 
   | body | `r_SOI` | chart blocks |
   |---|---|---|
@@ -157,10 +160,12 @@ what the assist holds against and (b) what a pilot is told.
   determined. What may be persisted is the SETPOINT, and it is
   persisted *with the name of the frame it was expressed in*, or it means nothing after a reload. FOR: FRAME-7.
 
-- **FRAME-11 (a handover is EVALUATED on the space clock)** `[A][SYS]` SOI membership depends on where the
+- **FRAME-11 (a handover is EVALUATED on the space clock)** `[T][SYS]` SOI membership depends on where the
   bodies are, which is a question with no answer except at a tick; per C16 CLOCK-1 that tick is the
   space clock. A handover decided on a world clock would fire at different times in different
-  dimensions. FOR: CLOCK-2.
+  dimensions. The crossing judges membership at the tick of the clock it is built with, and at no
+  other — `ReferenceFramesTest#aHandoverIsJudgedAtTheClocksTickAndAtNoOther`; that the subsystem builds
+  it with the space clock is its one construction site (`SpaceSubsystem.java:89`) `[V]`. FOR: CLOCK-2.
 
 ## What exists, and what does not
 

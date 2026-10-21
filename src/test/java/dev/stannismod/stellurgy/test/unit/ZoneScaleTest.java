@@ -4,6 +4,7 @@ import dev.stannismod.stellurgy.api.Constants;
 import dev.stannismod.stellurgy.space.AbsolutePos;
 import dev.stannismod.stellurgy.space.DescentShell;
 import dev.stannismod.stellurgy.space.GalacticCoord;
+import dev.stannismod.stellurgy.space.ReferenceFrames;
 import dev.stannismod.stellurgy.space.ZoneScale;
 import dev.stannismod.stellurgy.test.contract.LegacyWitness;
 import dev.stannismod.stellurgy.test.contract.NotYetRed;
@@ -15,6 +16,7 @@ import dev.stannismod.stellurgy.universe.SystemBody;
 import dev.stannismod.stellurgy.universe.SystemBodyKind;
 import org.junit.Test;
 
+import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
 import static org.junit.Assert.*;
 
 /**
@@ -422,5 +424,119 @@ public class ZoneScaleTest {
         return SystemBody.fixedAt(GalacticCoord.ORIGIN, SystemBodyKind.STAR,
                         Constants.INVALID_PLANET, 1)
                 .withBulk(SOL_MASS_EARTHS, 109.17d);
+    }
+
+    // ── ADDR-18: a zone's EXTENT is the body's sphere of influence; the cell only REALIZES it ─────
+
+    /**
+     * A constant: a primitive literal. An input of the experiment, not a fact read from production: the Sun's mass in Earth masses
+     * (1.989e30 kg / 5.972e24 kg), the primary every swept body orbits.
+     */
+    private static final double PRIMARY_MASS_EARTHS = 332_946d;
+    /**
+     * A constant: a primitive literal. How far a computed extent may sit from the law: the extent is a whole number of blocks, so a
+     * correct answer truncates by less than one.
+     */
+    private static final double ONE_BLOCK = 1d;
+    /**
+     * A constant: a primitive literal. Minimum cases on EACH side of the half-cell, of the 42 the sweep draws (6 masses x 7 distances):
+     * by the Laplace sphere, 10 cases lie above it and 32 below, so five on each side is reached with room
+     * (and still is under the wider Hill sphere C19 also admits), and a sweep that stopped reaching the
+     * side where a cap on the extent would differ fails as an arrangement.
+     */
+    private static final int MIN_PER_SIDE = 5;
+
+    /**
+     * Pins ADDR-18: a zone's extent is the body's sphere of influence, UNCAPPED — it may run many cells
+     * past the half-cell — while the radius the lattice realizes is that extent capped at the half-cell;
+     * a body with no primary extends to the half-cell, and a massless body has no zone.
+     *
+     * <p>Swept over six real body masses at seven distances from a Sun-massed primary standing at the
+     * origin. The sphere a zone's extent must equal is the one the frame law answers for the same body
+     * and primary ({@code ReferenceFrames.soiRadiusBlocks}, C19 FRAME-3, which admits either the Laplace or
+     * the Hill radius): the zone deferring to the frame law, rather than holding a sphere of its own, IS
+     * the decision ADDR-18 makes, so the sphere is not re-derived here. Regions visited and counted: extent above
+     * the half-cell (where a cap on the EXTENT, the reading the clause rules out, would differ), extent
+     * below it, no primary, no mass. NOT visited: a primary that moves, so the "live at a tick" half of
+     * the extent is this test's blind spot.</p>
+     */
+    @Pins("ADDR-18")
+    @RedWitness(verdict = "[below the half-cell] the extent is the sphere", member = "ZoneScale#extentRadiusBlocks",
+            at = "return soi > 0d ? (long) soi : GalacticCoord.HALF_CELL;",
+            replacedBy = "return soi > 0d ? Math.max((long) soi, GalacticCoord.HALF_CELL) : GalacticCoord.HALF_CELL;",
+            fails = "ADDR-18 [below the half-cell]: the extent is the uncapped sphere of influence",
+            on = "2026-10-21")
+    @RedWitness(verdict = "[below the half-cell] the realized radius is the sphere",
+            member = "ZoneScale#realizedRadiusBlocks",
+            at = "Math.min(extentRadiusBlocks(body, primary, tick), GalacticCoord.HALF_CELL)",
+            replacedBy = "Math.max(extentRadiusBlocks(body, primary, tick), GalacticCoord.HALF_CELL)",
+            fails = "ADDR-18 [below the half-cell]: the realized radius is the extent capped at the half-cell",
+            on = "2026-10-21")
+    @RedWitness(verdict = "[no primary] extends to the half-cell", member = "ZoneScale#extentRadiusBlocks",
+            at = ": GalacticCoord.HALF_CELL;", replacedBy = ": 0L;",
+            fails = "ADDR-18 [no primary]: a body with no primary extends to the half-cell", on = "2026-10-21")
+    @RedWitness(verdict = "[no mass] has no zone", member = "ZoneScale#extentRadiusBlocks",
+            at = "if (body == null || !(body.massEarths() > 0d)) {", replacedBy = "if (body == null) {",
+            fails = "ADDR-18 [no mass]: a massless body has no zone", on = "2026-10-21")
+    @RedWitness(verdict = "the extent is uncapped", member = "ZoneScale#extentRadiusBlocks",
+            at = "return soi > 0d ? (long) soi : GalacticCoord.HALF_CELL;",
+            replacedBy = "return soi > 0d ? Math.min((long) soi, GalacticCoord.HALF_CELL) : GalacticCoord.HALF_CELL;",
+            fails = "ADDR-18 [above the half-cell]: the extent is the uncapped sphere of influence",
+            on = "2026-10-21")
+    @RedWitness(verdict = "the realized radius is capped", member = "ZoneScale#realizedRadiusBlocks",
+            at = "Math.min(extentRadiusBlocks(body, primary, tick), GalacticCoord.HALF_CELL)",
+            replacedBy = "extentRadiusBlocks(body, primary, tick)",
+            fails = "ADDR-18 [above the half-cell]: the realized radius is the extent capped at the half-cell",
+            on = "2026-10-21")
+    @Test
+    public void aZoneExtendsToItsSphereOfInfluenceAndOnlyItsRealizationIsCapped() {
+        SystemBody primary = SystemBody.fixedAt(GalacticCoord.ORIGIN, SystemBodyKind.STAR,
+                Constants.INVALID_PLANET, 1).withBulk(PRIMARY_MASS_EARTHS, 109d);
+        double[] massesEarths = {0.0123d, 0.107d, 1d, 14.5d, 95.2d, 317.8d};
+        long[] distanceCells = {1L, 2L, 5L, 10L, 20L, 40L, 160L};
+
+        int above = 0;
+        int below = 0;
+        for (double m : massesEarths) {
+            for (long k : distanceCells) {
+                SystemBody body = SystemBody.fixedAt(GalacticCoord.ofSectorLocal(k, 0L, 0L, 0L, 0L, 0L),
+                        SystemBodyKind.PLANET, 3, 1).withBulk(m, 1d);
+                double sphere = ReferenceFrames.soiRadiusBlocks(body, primary, 0L);
+                boolean wide = sphere > GalacticCoord.HALF_CELL;
+                if (wide) {
+                    above++;
+                } else {
+                    below++;
+                }
+                assertZone(wide ? "above the half-cell" : "below the half-cell",
+                        "mass " + m + " at " + k + " cells", body, primary, sphere);
+            }
+        }
+
+        SystemBody rogue = SystemBody.fixedAt(GalacticCoord.ofSectorLocal(3L, 0L, 0L, 0L, 0L, 0L),
+                SystemBodyKind.PLANET, 3, 1).withBulk(5d, 1d);
+        assertEquals("ADDR-18 [no primary]: a body with no primary extends to the half-cell",
+                GalacticCoord.HALF_CELL, ZoneScale.extentRadiusBlocks(rogue, null, 0L));
+        SystemBody massless = SystemBody.fixedAt(GalacticCoord.ofSectorLocal(3L, 0L, 0L, 0L, 0L, 0L),
+                SystemBodyKind.PLANET, 3, 1);
+        assertEquals("ADDR-18 [no mass]: a massless body has no zone", 0L,
+                ZoneScale.extentRadiusBlocks(massless, primary, 0L));
+
+        requireArranged("cases with the sphere above the half-cell, " + above + " >= " + MIN_PER_SIDE,
+                above >= MIN_PER_SIDE);
+        requireArranged("cases with the sphere below the half-cell, " + below + " >= " + MIN_PER_SIDE,
+                below >= MIN_PER_SIDE);
+    }
+
+    /** The ADDR-18 verifier for one body: extent against the law, realization against the cap. */
+    private static void assertZone(String region, String which, SystemBody body, SystemBody primary,
+                                   double sphere) {
+        long extent = ZoneScale.extentRadiusBlocks(body, primary, 0L);
+        assertEquals("ADDR-18 [" + region + "]: the extent is the uncapped sphere of influence (" + which + ")",
+                sphere, extent, ONE_BLOCK);
+        assertEquals("ADDR-18 [" + region + "]: the realized radius is the extent capped at the half-cell ("
+                        + which + ")",
+                Math.min(sphere, GalacticCoord.HALF_CELL), ZoneScale.realizedRadiusBlocks(body, primary, 0L),
+                ONE_BLOCK);
     }
 }

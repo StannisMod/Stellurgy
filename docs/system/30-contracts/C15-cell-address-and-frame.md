@@ -92,15 +92,15 @@ splits **cell** in three; a clause that conflates the three is a bug in the clau
   it is built with a static frame. That is correct under ADDR-7's degenerate reading and it is a
   perfectly addressable body, but a generated asteroid does not yet move, which the ruling says it
   should. Authoring generator orbits is the one piece of ADDR-6 still owed. Pinned by `UniverseRegistryTest#aBodyCellRidesItsPrimaryWhileAVoidCellStandsStill`, `SystemBodyTest#aPrimarySitsAtItsOwnFramesOrigin`, `SystemBodyTest#aBodyStillMovesAfterAnNbtRoundTrip`. FOR: ADDR-15.
-- **ADDR-7 (a void cell's frame is static)** `[A][SYS]` A cell is VOID iff it holds no entity whose
+- **ADDR-7 (a void cell's frame is static)** `[T][SYS]` A cell is VOID iff it holds no entity whose
   position is computable in time — i.e. it has no primary. Then
   `frameOriginAt(name, t) = sector·CELL`, at every tick. (Satisfied by construction — that formula
   *is* `GalacticCoord.absoluteX/Y/Z` `[V]` — so its witness is only meaningful as ADDR-6's control.) Pinned by `CellFramesTest#aVoidCellSitsWhereItsNameSaysForever`. FOR: ADDR-11.
-- **ADDR-8 (a cell name never changes as a result of motion)** `[A][SYS]` Membership is decided by name.
+- **ADDR-8 (a cell name never changes as a result of motion)** `[T][SYS]` Membership is decided by name.
   A ship's own flight, and its frame's motion, may not re-derive its name; it keeps its in-cell
   position and is carried by the frame. This is free, not a per-tick write: the slot world's frame
   IS the cell frame. Pinned by `CellWorldMapperTest#aReportedPosePastTheCellEdgeStaysInItsOwnCell`. FOR: ADDR-11.
-- **ADDR-9 (distance exists only at a tick)** `[A][SYS]` Within one cell, distance is the local delta,
+- **ADDR-9 (distance exists only at a tick)** `[T][SYS]` Within one cell, distance is the local delta,
   evaluated at a stated tick whenever either endpoint's in-cell position is itself live (a POI or a
   station standing in a cell it is not the primary of — a moon IS its cell's primary and sits at its
   origin); a tick is redundant only between two settled objects.
@@ -160,7 +160,7 @@ splits **cell** in three; a clause that conflates the three is a bug in the clau
   speed is not a modelling error — the period is right (27.29 game days against a real 27.32); a game
   day is 24 000 ticks, so time runs 72× and every honest period is 72× faster in blocks per tick than
   physical intuition suggests. Pinned by `SystemRetinueTest#moonsExistAndGetTheirOwnCellsInsideTheirParentsZone`, `SystemRetinueTest#aMoonIsSomewhereElseThanItsParentAndKeepsMoving`, `SystemBodyTest#onlyBodiesWithMassDefineACellsFrame`, `ZoneScaleTest#everyRealMoonGetsACellOfItsOwn`. FOR: ADDR-11.
-- **ADDR-18 (a zone is a SET of cells, all of which ride the body)** `[A][SYS]` A zone's EXTENT is the
+- **ADDR-18 (a zone is a SET of cells, all of which ride the body)** `[T][SYS]` A zone's EXTENT is the
   body's sphere of influence (C19 FRAME-3), which is live at a tick; the cell is the granularity of
   REALIZATION, not the extent. Every cell of the zone rides the body (ADDR-6). **Measured**, at
   `CELL = 32·10⁶` chart blocks: Luna 0.02 cells across, Earth 0.23, Jupiter 12.05 (~916 cells),
@@ -173,7 +173,9 @@ splits **cell** in three; a clause that conflates the three is a bug in the clau
   massless body) is the radius a craft is carried OUT of and INTO a zone by
   (`SpaceSubsystem#sphereRadiusOf`, the inward branch of `zoneMembershipIn`);
   `realizedRadiusBlocks` = `min(extent, HALF_CELL)` is the REALIZATION bound for `cellBlocks` /
-  `cellsAcrossZone`. Pinned by `VSShipZoneSphereCrossingTest` on a planet with a 2 838 272 986-block
+  `cellsAcrossZone`. The law (extent uncapped, realization capped, no primary, no mass) is pinned by
+  `ZoneScaleTest#aZoneExtendsToItsSphereOfInfluenceAndOnlyItsRealizationIsCapped`; the crossing by
+  `VSShipZoneSphereCrossingTest` on a planet with a 2 838 272 986-block
   sphere. `[T]` for the EXIT; the ENTRY half is `[V]` only — no shipped child has a sphere past
   HALF_CELL (largest measured ~253 000 blocks), so no test can tell the two forms apart without an
   authored heavy wide-orbit moon; maintainer 2026-10-06: *"Ладно, а."* (accept the written reason,
@@ -277,7 +279,7 @@ splits **cell** in three; a clause that conflates the three is a bug in the clau
   *Applied at `TileAdvancedFlightComputer`'s descent proximity scan; it is the only tick-path caller
   of a coordinate that can arrive width-less.* FOR: ADDR-10.
 
-- **ADDR-20 (one distance unit, derived from the metric)** `[V][SYS]` One quantity, one unit: **100 km**,
+- **ADDR-20 (one distance unit, derived from the metric)** `[T][SYS]` One quantity, one unit: **100 km**,
   with `BLOCKS_PER_DISTANCE_UNIT = 100 000 / METRES_PER_CHART_BLOCK` (400 at `D = 250`). The unit is
   stated as a LENGTH and the block count follows from the metric, so changing `D` moves everything
   together. There is no second (moon) unit: two units for one quantity (an orbit unit of 1 495 979 km
@@ -288,7 +290,8 @@ splits **cell** in three; a clause that conflates the three is a bug in the clau
   getters, NBT and the planet file), so the named reach of 5 000 AU and the 2 000 AU companion band
   are representable (`UniverseScale`, `ClusteredGalaxyGenerator`) `[V]`. Every authored value is
   in this unit (Earth 1 495 979, Luna 3 844); a half-converted catalogue would be a field meaning
-  different things on different rows. FOR: ADDR-13.
+  different things on different rows. Pinned by
+  `CellAddressAndFrameTest#aBoundOnADistanceIsAThousandAuInTheOneUnit`. FOR: ADDR-13.
 
   **A bound on a physical quantity is written as that quantity**, or a change of unit moves it
   without moving a character of it. `PlanetDerivation.orbitalDistanceOf` clamps at

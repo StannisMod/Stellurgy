@@ -56,8 +56,9 @@ released (`ServerState.java:121`), so a fill queued at stop never runs against t
 - **INV-SEAL-01 [T][BEH]** Default banned materials load and gate detection; explicit
   allow-list overrides detection, ban-list overrides allow; re-adding a block does not
   duplicate. `test/integration/SealableBlockHandlerTest.java:34,53,69,82`. Pinned by `SealableBlockHandlerTest#defaultSealableBlocksLoaded`, `SealableBlockHandlerTest#whitelistOverridesDetection`, `SealableBlockHandlerTest#blacklistOverridesDetection`, `SealableBlockHandlerTest#addingSameBlockTwiceDoesNotDuplicate`.
-- **INV-SEAL-02 [V][SYS]** `addUnsealableBlock`/`addSealableBlock` are mutually exclusive:
+- **INV-SEAL-02 [T][SYS]** `addUnsealableBlock`/`addSealableBlock` are mutually exclusive:
   adding to one list removes from the other. `SealableBlockHandler.java:161-174`. FOR: INV-SEAL-01.
+  Pinned by `SealableBlockHandlerTest#aBlockIsNeverOnTheAllowAndTheBanListAtOnce`.
 - **INV-SEAL-03 [V][BEH]** A server-side unloaded chunk is treated as unsealed (never
   force-loaded for a seal check). `SealableBlockHandler.java:123-125`.
 - **INV-SEAL-04 [V][SYS]** Airlock-door seal recursion cannot loop: a position already on the

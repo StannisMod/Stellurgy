@@ -111,10 +111,13 @@ re-derived each tick from redstone + chip, and `powergen`/`blockpertick` exist o
   `SatelliteTickBehaviourTest.java:63,88` Pinned by `SatelliteTickBehaviourTest#baseSatelliteTickAccruesAtApproximatelyPowerGenRate`, `SatelliteTickBehaviourTest#baseSatelliteBatteryCapsAtPowerStorage`.
 - **INV-SAT-02** [T][BEH] `DataStorage.addData` is capped at `maxData`; a data satellite fires the
   data gate ~`ticks/collectionTime` times. `SatelliteTickBehaviourTest.java:112,134` Pinned by `SatelliteTickBehaviourTest#dataSatelliteAccumulatesDataOverTime`, `SatelliteTickBehaviourTest#dataSatelliteRespectsMaxDataCap`.
-- **INV-SAT-03** [V][SYS] Weather `mode_id`/`last_mode_id`/`floodlevel` round-trip through NBT; the
+- **INV-SAT-03** [T][SYS] Weather `mode_id`/`last_mode_id`/`floodlevel` round-trip through NBT; the
   `floodlevel==-1` sentinel must survive so the lazy sea-level fallback fires.
   `SatelliteWeatherController.java:372-374` write, `:379-381` read; the fallback `:52-53`. FOR: save format: satellite survives reload.
-- **INV-SAT-04** [V][SYS] Microwave `teir` byte round-trips through NBT. `SatelliteMicrowaveEnergy.java:78` write, `:84` read. FOR: save format: satellite survives reload.
+  Pinned by `SatelliteSaveTest#aWeatherControllerKeepsItsModesAndFloodLevelAcrossASave` (the round trip and
+  the sentinel; the fallback itself reads a running server's galaxy and is not pinned here).
+- **INV-SAT-04** [T][SYS] Microwave `teir` byte round-trips through NBT. `SatelliteMicrowaveEnergy.java:78` write, `:84` read. FOR: save format: satellite survives reload.
+  Pinned by `SatelliteSaveTest#aMicrowaveSatelliteKeepsItsTierAcrossASave`.
 - **INV-SAT-05** [T][BEH] Builder stamps the *same* fresh `satelliteId` into both the chassis item
   (`satId`) and the id chip (`satelliteId`); chassis slot is consumed, output stays empty until
   `completionTime`. `SatelliteBuilderPressBuildContractTest.java:76` Pinned by `SatelliteBuilderPressBuildContractTest#pressBuildAssemblesOpticalSatellite`.
