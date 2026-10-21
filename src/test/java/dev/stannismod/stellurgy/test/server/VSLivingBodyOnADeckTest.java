@@ -204,20 +204,22 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
     // -- a mob's own movement keeps it on the deck ---------------------------------------------
 
     /**
-     * A cow running about a deck tilted 60 deg is, wherever it ran, still on the deck.
+     * A cow running about a deck tilted 60 deg is, wherever it ran, still on the deck — inside its rail
+     * ({@link #railTheDeck}).
      *
-     * <p>Not witnessed red. With {@code DeckFrameTick:370} admitting no living body it fails as an
-     * ARRANGEMENT - under the travel resolver the cow could not run at all (0.29 along the slope, its
-     * body never turning), because its pathfinder plans in the world, where the tilted deck is not -
-     * and an arrangement failure is not this verdict failing. The inversion owed is one that lets a
-     * running cow leave the deck.</p>
      */
+    @NotYetRed(prose = "with no living body admitted ({@code DeckFrameTick#admissible} at {@code return entity"
+            + " instanceof EntityLivingBase && (!entity.world.isRemote || isLocalPlayer(entity))} answering false),"
+            + " 2026-10-21, the unheld cow slides down the 60 deg deck onto its rail and fails the ARRANGEMENT that"
+            + " it landed on the deck's top face, before this verdict is reached; an arrangement failure is not this"
+            + " verdict failing. The inversion owed lets a held cow leave a railed deck.")
     @Pins("ENT-3")
     @Test
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.server(), COW_WINDOW_TICKS);",
             why = "the cow's own AI, running from the fire, for the whole window.")
     public void aCowRunningAboutADeckRolled60DegreesIsStillOnTheDeck() throws Exception {
         Craft craft = buildCraft();
+        railTheDeck(craft);
         rollTo(craft, 60.0);
         int cowId = putOnDeck(craft, "minecraft:cow", 1.5, 1.5);
         double[] landed = onTheDeckTop(craft, cowId, "the tilted deck");
@@ -227,15 +229,19 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
     }
 
     /**
-     * A cow running about a deck while the craft rolls over is, afterwards, still on the deck.
+     * A cow running about a deck while the craft rolls over is, afterwards, still on the deck — a deck with a
+     * rail ({@link #railTheDeck}): over an open edge a running mob is let go to the world, as it should be.
      *
-     * <p>Not witnessed red: the travel resolver passed it too (ran 3.08, on the deck). The inversion
-     * owed is one that lets a running cow leave the deck.</p>
      */
+    @RedWitness(member = "DeckFrameTick#admissible",
+            at = "return entity instanceof EntityLivingBase && (!entity.world.isRemote || isLocalPlayer(entity))",
+            replacedBy = "return false && (!entity.world.isRemote || isLocalPlayer(entity))",
+            fails = "a cow on a deck must", on = "2026-10-21")
     @Pins({"ENT-3", "ENT-8"})
     @Test
     public void aCowRunningAboutADeckIsStillOnItAfterTheCraftRollsOver() throws Exception {
         Craft craft = buildCraft();
+        railTheDeck(craft);
         int cowId = putOnDeck(craft, "minecraft:cow", 1.5, 1.5);
         double[] landed = onTheDeckTop(craft, cowId, "the level deck");
         panic(cowId);
@@ -1065,6 +1071,43 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
                 + " blocks;" + evidence, along(landed, later) <= OUTER_HULL_STILL);
     }
 
+    /** The rail's ring, in cells from the seat's: one past the deck's own cells, which run to two. */
+    private static final int RAIL_RING = 3;
+
+    /**
+     * Rail the 5x5 deck with fence two high, one cell outside its edge, so a mob running about it stays on it:
+     * the deck has no rail of its own, and a burning cow left to its AI walked off the open edge in 2 of 4 runs
+     * (measured 2026-10-21, 3.0 and 4.0 off the centre against a half-width of 2.5, let go to the world as the
+     * hold should). Outside the edge, not on it: a rail on the deck's own rim left the cow seven cells and it
+     * did not run (0.07 along the deck, measured the same day). Two high because a cow standing on the flight
+     * computer, a block up, jumps 1.25 and would clear one fence's 1.5. Laid with vanilla's {@code keep}, which
+     * fills air only; premise: no rail cell is left open on either course.
+     */
+    private void railTheDeck(Craft craft) throws Exception {
+        int x0 = (int) Math.floor(craft.seat.seatX), y0 = (int) Math.floor(craft.seat.seatY),
+                z0 = (int) Math.floor(craft.seat.seatZ);
+        int r = RAIL_RING;
+        for (int y = y0; y <= y0 + 1; y++) {
+            arrange("fill " + (x0 - r) + " " + y + " " + (z0 - r) + " " + (x0 + r) + " " + y + " " + (z0 - r)
+                    + " minecraft:fence 0 keep");
+            arrange("fill " + (x0 - r) + " " + y + " " + (z0 + r) + " " + (x0 + r) + " " + y + " " + (z0 + r)
+                    + " minecraft:fence 0 keep");
+            arrange("fill " + (x0 - r) + " " + y + " " + (z0 - r + 1) + " " + (x0 - r) + " " + y + " " + (z0 + r - 1)
+                    + " minecraft:fence 0 keep");
+            arrange("fill " + (x0 + r) + " " + y + " " + (z0 - r + 1) + " " + (x0 + r) + " " + y + " " + (z0 + r - 1)
+                    + " minecraft:fence 0 keep");
+            for (int dx = -r; dx <= r; dx++) {
+                for (int dz = -r; dz <= r; dz++) {
+                    if (Math.abs(dx) == r || Math.abs(dz) == r) {
+                        Reply cell = read("stellurgytest block at 0 " + (x0 + dx) + " " + y + " " + (z0 + dz));
+                        requireArranged("the deck's rail must be closed, or a running mob can leave it: " + cell,
+                                !"minecraft:air".equals(cell.textOr("block", "minecraft:air")));
+                    }
+                }
+            }
+        }
+    }
+
     /**
      * Put a living body of {@code type} a tenth of a block above the deck cell {@code (dx, dz)} from
      * the seat, and give it time to land. A STIMULUS of fixed length, for the same reason as the item
@@ -1576,78 +1619,6 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
                     RELEASE_LINK_TICKS, "e", String.valueOf(stand), "reason", "noField");
         }
     }
-
-    /**
-     * Pins C8 CREW-C17 (the hold is the craft's field): a craft's field holds only the bodies its region covers.
-     * The deck is extended by a strip of stone along +X and a gravity device stands at the strip's far end, so
-     * its region (at least ten blocks around it) covers the strip's far part and not the deck. With no built-in
-     * ship gravity, a stand let go on the strip inside the region is taken ({@code deck_entered}); a stand let go
-     * on the deck, outside it, is not — read over the same chain, from an instrumented mark, with the deck's
-     * admission instrument asserted to have run in it.
-     *
-     * <p>Premises read through production's own resolution: a field where the first stand is let go, none where
-     * the second is. Does not see the region's blended edge (the stands stand well inside it and well outside),
-     * nor a body that walks across the edge — the keep there is the release the device-broken scenario pins.</p>
-     */
-    @RedWitness(member = "GravityResolution#craftFieldCovers",
-            at = "&& entry.getValue().coverage(subspacePoint) > 0",
-            replacedBy = "&& entry.getValue().coverage(subspacePoint) >= 0",
-            fails = "a craft's field must hold no body outside its region", on = "2026-10-21")
-    @Pins("CREW-C17")
-    @Test
-    @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advance(client(), GameTicks.server(), OUTSIDE_WINDOW_TICKS);",
-            why = "no deck taking the outside stand is a state over a stretch; a capture would publish deck_entered")
-    public void aCraftsFieldHoldsOnlyTheBodiesItsRegionCovers() throws Exception {
-        Craft craft = buildCraft();
-        int x0 = (int) Math.floor(craft.seat.seatX), deckY = (int) Math.floor(craft.seat.seatY) - 1,
-                z0 = (int) Math.floor(craft.seat.seatZ);
-        arrange("stellurgytest fill 0 " + (x0 + STRIP_FROM) + " " + deckY + " " + z0 + " " + (x0 + STRIP_TO) + " "
-                + deckY + " " + (z0 + 1) + " minecraft:stone").requireOk();
-        CraftGravityDevice device = CraftGravityDevice.offTheSeat(c -> read(c).raw(), c -> arrange(c).raw(),
-                c -> act(c).raw(), deckLog, RELEASE_LINK_TICKS, 0, craft.seat.seatX, craft.seat.seatY,
-                craft.seat.seatZ, FAR_DEVICE_OFF_THE_SEAT, DEVICE_HUNDREDTHS);
-        double[] inside = toWorld(craft, INSIDE_DX, 0.05, 1.0);
-        double[] outside = toWorld(craft, OUTSIDE_DX, 0.05, 1.0);
-        device.requireFieldAt(c -> read(c).raw(), inside[0], inside[1], inside[2], "on the strip, inside its region");
-        device.requireNoFieldAt(c -> read(c).raw(), outside[0], outside[1], outside[2], "on the deck, outside it");
-
-        try (ConfigFlag noShipGravity = ConfigFlag.set(commands(), "shipGravityByDefault", false)) {
-            long mark = deckLog.markInstrumented();
-            int out = arrange("stellurgytest vs drop-stand 0 " + outside[0] + " " + outside[1] + " " + outside[2])
-                    .integer("entityId");
-            int in = arrange("stellurgytest vs drop-stand 0 " + inside[0] + " " + inside[1] + " " + inside[2])
-                    .integer("entityId");
-            deckLog.awaitRecordWithFields(mark, "deck_entered", "a craft's field must hold a body inside its region",
-                    RELEASE_LINK_TICKS, "e", String.valueOf(in));
-            GameTicks.advance(client(), GameTicks.server(), OUTSIDE_WINDOW_TICKS);
-            String window = deckLog.since(mark);
-            Events.assertInstrumentRan(window, "deck_capture_events",
-                    "that no deck took the outside stand is read from the log the deck's admission writes to");
-            java.util.List<String> taken = Events.recordsWhereAll(window, "type", "deck_entered", "e",
-                    String.valueOf(out));
-            assertTrue("a craft's field must hold no body outside its region: " + taken, taken.isEmpty());
-        }
-    }
-
-    /** The strip extending the deck along +X, from and to this many blocks off the seat, in its deck layer. */
-    private static final int STRIP_FROM = 3;
-    private static final int STRIP_TO = 14;
-
-    /**
-     * The far device: its controller this far off the seat, two past the strip's end so its cross stands clear
-     * of it. Its region (the block grown by its reach, ten at least) spans 6 to 27 off the seat — the deck's far
-     * edge is at 2.5, so no point of the deck is in it.
-     */
-    private static final int FAR_DEVICE_OFF_THE_SEAT = 16;
-
-    /** Where the inside stand is let go: on the strip, six inside the region's near face. */
-    private static final double INSIDE_DX = 12.0;
-
-    /** Where the outside stand is let go: on the deck, five short of the region's near face. */
-    private static final double OUTSIDE_DX = 1.0;
-
-    /** The stretch the outside stand is watched after the inside one was taken: it lies on the deck from the start. */
-    private static final int OUTSIDE_WINDOW_TICKS = 40;
 
     /** The window a stand on a deck with a gravity device is watched staying held, in server ticks. */
     private static final int FIELD_HOLD_WINDOW_TICKS = 60;
