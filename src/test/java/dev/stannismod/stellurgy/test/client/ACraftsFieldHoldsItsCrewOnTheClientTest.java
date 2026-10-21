@@ -190,7 +190,8 @@ public class ACraftsFieldHoldsItsCrewOnTheClientTest extends AbstractOwnBootClie
      * ship-aligned only where the craft's field reaches its feet. A cow (no AI, so it holds still) on the
      * 30°-rolled deck of a craft with no gravity device stands there as on terrain and is drawn UPRIGHT (no
      * decision of the model gate pushes a rotation for it); the same cow, once a device's field covers it, is
-     * drawn along the deck.
+     * drawn along the deck; and so is an armor stand in that field, whose renderer turns it by a method of its
+     * own that the base hook never reaches.
      *
      * <p>The observation is the client's own model gate ({@code ShipFrameCamera.modelRotationFor}), summed
      * over a window per leg ({@code remote_model_window}); each leg first links on the window's first decision
@@ -202,6 +203,10 @@ public class ACraftsFieldHoldsItsCrewOnTheClientTest extends AbstractOwnBootClie
             at = "if (craftFieldReachesFor(entity, shipId) && shipSupportObstacleCountFor(entity, shipId) > 0) {",
             replacedBy = "if (shipSupportObstacleCountFor(entity, shipId) > 0) {",
             fails = "a body on a craft with no gravity device must be drawn upright", on = "2026-10-21")
+    @RedWitness(verdict = "an armor stand drawn along the deck", member = "MixinRenderArmorStandShipRoll#stellurgy$rollWithShip",
+            at = "double[] rotation = ShipFrameCamera.modelRotationFor(entity, partialTicks);",
+            replacedBy = "double[] rotation = null;",
+            fails = "an armor stand in a craft's field must be drawn along the deck", on = "2026-10-21")
     @Pins("CREW-C17")
     @Test
     @Wait(shape = Wait.Shape.WINDOW, at = "step.ticks(ROLL_SLEW_TICKS);",
@@ -250,7 +255,7 @@ public class ACraftsFieldHoldsItsCrewOnTheClientTest extends AbstractOwnBootClie
             ClientEvents.awaitPlacedNear(client, placed, eye.number("worldX"), eye.number("worldZ"),
                     "the player must arrive beside the cow on his client", LINK_TICKS);
 
-            String unaligned = drawnOver(client, step, cow);
+            String unaligned = drawnOver(client, step, cow, DRAWN);
             assertTrue("a body on a craft with no gravity device must be drawn upright: " + unaligned,
                     Events.number(unaligned, "rotated") == 0);
 
@@ -259,9 +264,20 @@ public class ACraftsFieldHoldsItsCrewOnTheClientTest extends AbstractOwnBootClie
                     DEVICE_HUNDREDTHS);
             device.requireFieldAt(c -> read(c).raw(), at.number("worldX"), at.number("worldY"),
                     at.number("worldZ"), "where the cow stands");
-            String aligned = drawnOver(client, step, cow);
+            String aligned = drawnOver(client, step, cow, DRAWN);
             assertTrue("a body in the field of a craft's gravity device must be drawn along the deck: " + aligned,
                     Events.number(aligned, "rotated") > 0);
+
+            // -- an armor stand in the same field: its renderer has a turn of its own, past the base one.
+            // The cow is sent far off the craft first, so no rotation in the window can be the cow's.
+            arrange("tp @e[type=minecraft:cow] " + at.number("worldX") + " " + (at.number("worldY") + COW_AWAY_Y)
+                    + " " + at.number("worldZ"));
+            int stand = arrange("stellurgytest vs drop-stand " + OVERWORLD + " " + at.number("worldX") + " "
+                    + at.number("worldY") + " " + at.number("worldZ")).integer("entityId");
+            String standing = drawnOver(client, step, stand,
+                    "an armor stand in a craft's field must be drawn along the deck: it must reach the model gate");
+            assertTrue("an armor stand in a craft's field must be drawn along the deck: " + standing,
+                    Events.number(standing, "rotated") > 0);
         } finally {
             Disposal.ship(c -> arrange(c).raw(), server, OVERWORLD, ship);
         }
@@ -279,6 +295,13 @@ public class ACraftsFieldHoldsItsCrewOnTheClientTest extends AbstractOwnBootClie
     /** The stretch the model gate's decisions are summed over, once the body has been drawn. */
     private static final int MODEL_WINDOW_TICKS = 40;
 
+    /** What a body's first decision by the model gate is waited on as, where reaching the gate is a premise. */
+    private static final String DRAWN = "the body must be drawn on his client before what its model gate decided"
+            + " can be read";
+
+    /** How far above the craft the cow is sent before the stand's leg: off the craft, out of the field. */
+    private static final int COW_AWAY_Y = 60;
+
     /** The test-side accumulator behind a model-gate window. */
     private static final String REMOTE_MODEL_WINDOW = "dev.stannismod.stellurgy.test.trace.RemoteModelWindow";
 
@@ -289,12 +312,11 @@ public class ACraftsFieldHoldsItsCrewOnTheClientTest extends AbstractOwnBootClie
      */
     @Wait(shape = Wait.Shape.WINDOW, at = "step.ticks(MODEL_WINDOW_TICKS);",
             why = "the model gate decides every frame and publishes only the window's sum, read at its close")
-    private String drawnOver(Events client, Events.Step step, int body) throws Exception {
+    private String drawnOver(Events client, Events.Step step, int body, String drawn) throws Exception {
         long mark = client.mark();
         ClientWindow window = ClientWindow.open(bot(), REMOTE_MODEL_WINDOW);
         try {
-            client.awaitField(mark, "remote_model_first_sample", "e", body,
-                    "the body must be drawn on his client before what its model gate decided can be read", LINK_TICKS);
+            client.awaitField(mark, "remote_model_first_sample", "e", body, drawn, LINK_TICKS);
             step.ticks(MODEL_WINDOW_TICKS);
         } finally {
             window.close();

@@ -68,6 +68,7 @@ explicitly; `cfg` = no explicit `require`, so the config default 0 applies and a
 | MixinNetHandlerClientTeleportCount | NetHandlerPlayClient | `@Inject handlePlayerPosLook` TAIL — the client half: counts a position-look that puts the player somewhere other than the previous one did (C31 HOLD-2) `[V]` | **client** | — | cfg |
 | MixinEntityRendererShipEye | EntityRenderer | `@Redirect` the `GlStateManager.translate(0,-eyeHeight,0)` in `orientCamera` — offsets the camera along the SHIP's up | **client** | — | req 0 |
 | MixinRenderLivingBaseShipRoll | RenderLivingBase | `@Inject applyRotations` HEAD + `@ModifyVariable` (yaw) — stands an aboard model on its deck | **client** | — | req 0 |
+| MixinRenderArmorStandShipRoll, MixinRenderSquidShipRoll | RenderArmorStand, RenderSquid | the same two hooks on each renderer's own `applyRotations(EntityArmorStand/EntitySquid;FFF)V` — vanilla's override of the method above calls no `super`, so the base hook never runs for these bodies (`build/rfg/minecraft-src/…/RenderArmorStand.java:52`). `RenderDragon` skips `super` too and is left: it turns by its own movement offsets, not `rotationYaw`, and no deck holds a dragon `[V]` | **client** | — | req 0 |
 | MixinEntityDeckLookTurn | Entity | `@Inject turn` HEAD, cancellable — raw mouse-look in the DECK frame for the local player resolved aboard | **client** | — | cfg |
 
 Client/server split (`mixins.stellurgy.json`): `client` = the client mixins above (never woven on a
