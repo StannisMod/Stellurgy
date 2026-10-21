@@ -23,6 +23,8 @@ enum MechanicsInstrument {
     SEAT_DELIVERY_WINDOW_CLOSE("dev.stannismod.stellurgy.test.trace.SeatDeliveryWindow", "close", Kind.RECORDER),
     PHYSICS_STEP_WINDOW_OPEN("dev.stannismod.stellurgy.test.trace.PhysicsStepWindow", "open", Kind.RECORDER),
     PHYSICS_STEP_WINDOW_CLOSE("dev.stannismod.stellurgy.test.trace.PhysicsStepWindow", "close", Kind.RECORDER),
+    CONTACT_COST_WINDOW_OPEN("dev.stannismod.stellurgy.test.trace.ContactCostWindow", "open", Kind.RECORDER),
+    CONTACT_COST_WINDOW_CLOSE("dev.stannismod.stellurgy.test.trace.ContactCostWindow", "close", Kind.RECORDER),
     SIDE_TRACE_DISCARD_WINDOWS("dev.stannismod.stellurgy.test.trace.SideTrace", "discardServerWindows", Kind.RECORDER);
 
     /** What an instrument does; the kind is the claim a reviewer checks against the body. */

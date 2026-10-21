@@ -18182,10 +18182,16 @@ public class TestProbeCommand extends CommandBase {
             boolean deckFuelTank = "with-pilot-deck-and-fuel-tank".equals(variant);
             boolean includeDeckTank = "with-pilot-deck-and-tank".equals(variant) || deckFuelTank;
             boolean seatHullVariant = bareHull || wheelOnlyHull;
+            // A LARGE hull resting on its pad: with-pilot-seat standing on a 16x16 floor of iron that
+            // fills the whole pad, the widest pad the assembler accepts (TileRocketAssemblingMachine's
+            // MAX_SIZE). The floor is the hull's underside, so every one of its 256 blocks rests on a
+            // pad block — the most contact a fixture can give the collider in one craft.
+            boolean slabHull = "with-pilot-seat-on-slab".equals(variant);
             boolean includeEngines = !"invalid-no-engine".equals(variant) && !bareHull && !wheelOnlyHull;
             boolean includeFuelTanks = !"invalid-no-fuel-tank".equals(variant);
             boolean includeSeat = !"invalid-no-seat".equals(variant)
                     && !"with-pilot-seat".equals(variant) // pilot seat replaces the generic seat
+                    && !slabHull
                     && !"with-shield-emitter".equals(variant)
                     && !"with-jump-drive".equals(variant)
                     && !jumpMast
@@ -18194,6 +18200,7 @@ public class TestProbeCommand extends CommandBase {
             boolean includeGuidance = !"invalid-no-guidance".equals(variant)
                     && !"advanced-flight-computer-only".equals(variant)
                     && !"with-pilot-seat".equals(variant) // AFC is the ship's brain — no guidance
+                    && !slabHull
                     && !"with-shield-emitter".equals(variant)
                     && !"with-jump-drive".equals(variant)
                     && !jumpMast
@@ -18275,7 +18282,7 @@ public class TestProbeCommand extends CommandBase {
             // one hull emitter to wrap the craft. Nothing is linked here: welding a ship's machines
             // to its flight computer is the assembling machine's job, and a fixture that pre-linked
             // them would hide the very failure a jump-capable-ship test exists to catch.
-            boolean includePilotSeat = "with-pilot-seat".equals(variant) || seatHullVariant
+            boolean includePilotSeat = "with-pilot-seat".equals(variant) || seatHullVariant || slabHull
                     || includePilotDeck
                     || includeShieldEmitter || includeJumpDrive;
             boolean includeNavComputer = "with-nav-computer".equals(variant);
@@ -18373,8 +18380,9 @@ public class TestProbeCommand extends CommandBase {
                 return;
             }
 
-            int padSize = 5;
-            // Launchpad (5×5).
+            // The loop below lays padSize + 1 cells a side: 6x6, or 16x16 for the slab hull.
+            int padSize = slabHull ? 15 : 5;
+            // Launchpad.
             for (int dx = 0; dx <= padSize; dx++) {
                 for (int dz = 0; dz <= padSize; dz++) {
                     world.setBlockState(new BlockPos(baseX + dx, baseY, baseZ + dz),
@@ -18389,8 +18397,9 @@ public class TestProbeCommand extends CommandBase {
             // spare course.
             // The powered jump craft's plug stands on the capacitor (rocketY+6), so its tower rises
             // one course more for the same spare course above it.
+            // The slab hull's craft stands one course higher, on its floor, so its tower rises one more.
             int towerTop = includeRoofedDeck ? 9 : (jumpMast ? 13 : (poweredJumpDrive ? 8
-                    : (includeJumpDrive ? 7 : 6)));
+                    : (includeJumpDrive || slabHull ? 7 : 6)));
             if (structureTower != null) {
                 for (int dy = 0; dy <= towerTop; dy++) {
                     world.setBlockState(new BlockPos(baseX - 1, baseY + dy, baseZ + padSize / 2),
@@ -18417,8 +18426,22 @@ public class TestProbeCommand extends CommandBase {
                 world.setBlockState(builderPos.up(), creativePlug.getDefaultState());
             }
 
-            // Rocket structure (centered around baseX+3, y+1, baseZ+3).
+            // Rocket structure (centered around baseX+3, y+1, baseZ+3); on the slab hull, centred on the
+            // 16x16 floor and standing on it.
             int rocketX = baseX + 3, rocketY = baseY + 1, rocketZ = baseZ + 3;
+            if (slabHull) {
+                // From the second row and column of the pad: the first stays bare, so the floor does not
+                // stand flush against the structure tower (west of the pad) or the assembler (north of it).
+                for (int dx = 1; dx <= padSize; dx++) {
+                    for (int dz = 1; dz <= padSize; dz++) {
+                        world.setBlockState(new BlockPos(baseX + dx, baseY + 1, baseZ + dz),
+                                net.minecraft.init.Blocks.IRON_BLOCK.getDefaultState());
+                    }
+                }
+                rocketX = baseX + 7;
+                rocketY = baseY + 2;
+                rocketZ = baseZ + 7;
+            }
             net.minecraft.block.Block engineBlock = replaceEnginesWithNuclear ? nuclearMotor : advEngine;
             if (includeEngines) {
                 world.setBlockState(new BlockPos(rocketX - 1, rocketY, rocketZ), engineBlock.getDefaultState());

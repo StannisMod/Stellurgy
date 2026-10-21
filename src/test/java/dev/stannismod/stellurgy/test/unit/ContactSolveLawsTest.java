@@ -16,6 +16,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.function.Supplier;
 
 import static org.junit.Assert.assertTrue;
 
@@ -109,9 +110,9 @@ public class ContactSolveLawsTest {
         List<Vector3d> points = underside();
         List<ContactSolve.Contact> step = new ArrayList<>();
         for (int i = 0; i < points.size(); i++) {
-            ContactSolve.Key key = new ContactSolve.Key(i, 0L, 0);
+            ContactSolve.Key key = new ContactSolve.Key(i, 0, ContactSolve.face(down()));
             ContactSolve.Contact c = new ContactSolve.Contact(key,
-                    points.get(i).sub(com, new Vector3d()), new Vector3d(0, -1, 0), DEPTH);
+                    points.get(i).sub(com, new Vector3d()), down(), DEPTH);
             ContactSolve.Contact previous = last.get(key);
             if (previous != null) {
                 c.carryOver(previous);
@@ -234,6 +235,187 @@ public class ContactSolveLawsTest {
         assertTrue("INV-VSK-14 weak gravity: arriving at " + weakArrival + " under g " + weakG + " the hull leaves at "
                         + weak + "; below the engine's slop it leaves at its position correction " + correction,
                 Math.abs(weak - correction) <= BOUNCE_SHARE * e * weakArrival);
+    }
+
+    /**
+     * INV-VSK-16: one point of the hull pushed against one face is ONE contact of the step however many world
+     * blocks report it, and the solve answers the merged step as it answers every report.
+     *
+     * <p>The reports are laid as a floor makes them: each underside point of the centred slab reported by between
+     * one and five world blocks — five being the blocks under and beside a resting hull block whose neighbourhood
+     * reaches its point — each report the same point and face. Three regions: every report of a point at one depth;
+     * a point's reports at several depths, the deepest reported LAST, so a merge that keeps whichever came first is
+     * caught; and the points on the slab's +x edge pressed against a wall as well as the floor — two faces of one
+     * point, two contacts.</p>
+     *
+     * <p>Two verdicts, per region and per arrival. The MERGE: the step holds one contact for each distinct point and
+     * face the arrangement declared. The EQUIVALENCE: from each of three arrivals — settling at two steps of gravity,
+     * dropped at four, and nudged sideways while settling — the hull's velocity and turn after the merged step is
+     * solved to convergence equal those after every report is, to within the creep bound INV-VSK-15 is judged by: a
+     * difference any larger is one a resting hull could show. Both sides are production's own solve; the comparison
+     * is relative, and the solve is the quantity that cancels by design. The liveness half: both solves carried the
+     * hull — at least its weight over the step was pushed — so neither side agrees by doing nothing.</p>
+     *
+     * <p>Not judged here: the collider's own eight passes, at which neither side has converged — what a hull does
+     * there step after step is INV-VSK-15's; and the equivalence in the two-faces region, where the solve reaches no
+     * conclusion at all (a hull pressed into a floor and a wall at once: its answer wanders by ~1e-2 blocks/s from 8 to
+     * 16 000 passes, merged or not), so there only the merge is judged.</p>
+     */
+    @Pins("INV-VSK-16")
+    @Regions(of = "INV-VSK-16", value = {"one depth", "several depths", "two faces"})
+    @RedWitness(verdict = "INV-VSK-16 merge", member = "ContactSolve#equals",
+            at = "return hull == k.hull && corner == k.corner && face == k.face;", replacedBy = "return this == k;",
+            fails = "INV-VSK-16 merge", on = "2026-10-21")
+    @RedWitness(verdict = "INV-VSK-16 equivalence", member = "ContactSolve#offer",
+            at = "if (held == null || contact.depth > held.depth) {", replacedBy = "if (held == null) {",
+            fails = "INV-VSK-16 equivalence", on = "2026-10-21")
+    @Test
+    public void aPointReportedByManyBlocksIsOneContact() {
+        int judged = 0;
+        judged += judgeTheMerge("one depth", false, false);
+        judged += judgeTheMerge("several depths", true, false);
+        judged += judgeTheMerge("two faces", false, true);
+        requireRegion("three regions, three arrivals each, must each have been judged: " + judged, judged == 9);
+    }
+
+    /**
+     * The step of {@link #aPointReportedByManyBlocksIsOneContact} in one region, from each of its three arrivals,
+     * judged; answers how many arrivals were judged.
+     */
+    private static int judgeTheMerge(String region, boolean severalDepths, boolean wall) {
+        Vector3d[] arrivals = {new Vector3d(0.0D, -2.0D * G * DT, 0.0D), new Vector3d(0.0D, -4.0D * G * DT, 0.0D),
+                new Vector3d(NUDGE, -2.0D * G * DT, 0.0D)};
+        int judged = 0;
+        Supplier<List<ContactSolve.Contact>> everyReport = () -> reports(severalDepths, wall);
+        Supplier<List<ContactSolve.Contact>> mergedStep = () -> {
+            ContactSolve.StepContacts step = new ContactSolve.StepContacts();
+            for (ContactSolve.Contact report : reports(severalDepths, wall)) {
+                step.offer(report);
+            }
+            return step.contacts();
+        };
+        for (Vector3d arrival : arrivals) {
+            List<ContactSolve.Contact> every = everyReport.get();
+            List<ContactSolve.Contact> merged = mergedStep.get();
+            // The arrangement's own count: 36 underside points against the floor, and the six on the +x edge
+            // against the wall when there is one.
+            int distinct = 36 + (wall ? 6 : 0);
+            requireRegion(region + ": the reports must name some point more than once (" + every.size() + " reports of "
+                    + distinct + " points and faces)", every.size() > distinct);
+            assertTrue("INV-VSK-16 merge, " + region + ": " + every.size() + " reports of " + distinct
+                    + " distinct points and faces left " + merged.size() + " contacts", merged.size() == distinct);
+
+            judged++;
+            if (wall) {
+                // Against a floor and a wall at once the solve reaches no conclusion to compare: its answer to one
+                // step wanders by ~1e-2 blocks/s however many passes it is given, merged or not (measured
+                // 2026-10-21: 8 to 16 000 passes). Only the merge is judged here.
+                continue;
+            }
+            double[] everyAnswer = converged(everyReport, arrival, region + ", every report");
+            double[] mergedAnswer = converged(mergedStep, arrival, region + ", merged");
+            double apart = apart(everyAnswer, mergedAnswer);
+            assertTrue("INV-VSK-16 equivalence, " + region + ", arriving at " + arrival + ": the merged step leaves the"
+                    + " hull at " + java.util.Arrays.toString(mergedAnswer) + ", every report at "
+                    + java.util.Arrays.toString(everyAnswer) + " — " + apart + " blocks/s apart at its farthest point,"
+                    + " above the creep bound " + CREEP, apart <= CREEP);
+        }
+        return judged;
+    }
+
+    /**
+     * A constant: the passes a step is solved with to be CONVERGED — an experiment input. The law of INV-VSK-16 is
+     * about what the solve concludes, and at the collider's own eight passes neither the merged step nor every report
+     * has finished concluding (measured 2026-10-21 in this class: at eight passes the two answers to one fresh step
+     * stood 3.5e-5 blocks/s apart, twice the creep bound). {@link #converged} checks that this many is enough, against
+     * twice as many.
+     */
+    private static final int CONVERGED_PASSES = 2000;
+    /**
+     * The hull's velocity and turn, {@code [vx, vy, vz, wx, wy, wz]}, after a fresh {@code step} is solved to
+     * convergence from {@code arrival}. Arranged, not judged: the answer must not move by more than a hundredth of
+     * the creep bound when the passes are doubled, and the solve must have carried the hull, at least its weight over
+     * the step — so no side agrees with the other by doing nothing.
+     */
+    private static double[] converged(Supplier<List<ContactSolve.Contact>> step, Vector3d arrival, String what) {
+        double[] answer = solvedFresh(step, arrival, CONVERGED_PASSES);
+        double[] longer = solvedFresh(step, arrival, 2 * CONVERGED_PASSES);
+        requireRegion(what + ": the solve must have converged — doubling its passes moved its answer by "
+                + apart(answer, longer), apart(answer, longer) <= CREEP / 100.0D);
+        requireRegion(what + ": the solve must carry the hull, pushing at least its weight over the step ("
+                + answer[6] + " against " + MASS * G * DT + ")", answer[6] >= MASS * G * DT);
+        return answer;
+    }
+
+    /** {@link #converged}'s one solve: {@code [vx, vy, vz, wx, wy, wz, total push]}. */
+    private static double[] solvedFresh(Supplier<List<ContactSolve.Contact>> step, Vector3d arrival, int passes) {
+        List<ContactSolve.Contact> fresh = step.get();
+        Vector3d v = new Vector3d(arrival);
+        Vector3d w = new Vector3d();
+        ContactSolve.solve(fresh, v, w, 1.0D / MASS, invInertia(), ContactSolve.restitutionThreshold(G, DT),
+                WorldPhysicsCollider.COEFFICIENT_OF_RESTITUTION, WorldPhysicsCollider.KINETIC_FRICTION_COEFFICIENT,
+                passes);
+        return new double[]{v.x, v.y, v.z, w.x, w.y, w.z, pushed(fresh)};
+    }
+
+    /** How far apart two answers leave the slab's farthest point, blocks per engine second. */
+    private static double apart(double[] a, double[] b) {
+        double dv = Math.sqrt(square(a[0] - b[0]) + square(a[1] - b[1]) + square(a[2] - b[2]));
+        double dw = Math.sqrt(square(a[3] - b[3]) + square(a[4] - b[4]) + square(a[5] - b[5]));
+        return dv + dw * farthestPoint();
+    }
+
+    private static double square(double x) {
+        return x * x;
+    }
+
+    /**
+     * Fresh reports of the centred slab's step: each underside point {@code i} reported by {@code 1 + i % 5} world
+     * blocks against the floor — at {@link #DEPTH}, or at {@code DEPTH × (1 + j)} for its {@code j}-th report when
+     * {@code severalDepths} — and, with a {@code wall}, each point on the slab's +x edge reported twice against it.
+     */
+    private static List<ContactSolve.Contact> reports(boolean severalDepths, boolean wall) {
+        List<Vector3d> points = underside();
+        List<ContactSolve.Contact> out = new ArrayList<>();
+        for (int i = 0; i < points.size(); i++) {
+            // A key of its own for every report, as the collider makes one per report: one point and face are one
+            // contact by the key's VALUE, never by sharing an object.
+            for (int j = 0; j < 1 + i % 5; j++) {
+                out.add(new ContactSolve.Contact(new ContactSolve.Key(i / 4, i % 4, ContactSolve.face(down())),
+                        points.get(i), down(), severalDepths ? DEPTH * (1 + j) : DEPTH));
+            }
+            if (wall && points.get(i).x > 1.0D) {
+                for (int j = 0; j < 2; j++) {
+                    out.add(new ContactSolve.Contact(new ContactSolve.Key(i / 4, i % 4, ContactSolve.face(east())),
+                            points.get(i), east(), DEPTH));
+                }
+            }
+        }
+        return out;
+    }
+
+    /** The total push a solved step's contacts applied. */
+    private static double pushed(List<ContactSolve.Contact> contacts) {
+        double total = 0.0D;
+        for (ContactSolve.Contact c : contacts) {
+            total += c.pushed();
+        }
+        return total;
+    }
+
+    /** The slab's farthest point from its centre, blocks: a corner of its 3 × 1 × 3 box. */
+    private static double farthestPoint() {
+        return Math.sqrt(1.5D * 1.5D + 0.5D * 0.5D + 1.5D * 1.5D);
+    }
+
+    /** A contact's axis against the floor: from the hull into the block under it. */
+    private static Vector3d down() {
+        return new Vector3d(0.0D, -1.0D, 0.0D);
+    }
+
+    /** A contact's axis against a wall on the slab's +x side. */
+    private static Vector3d east() {
+        return new Vector3d(1.0D, 0.0D, 0.0D);
     }
 
     /** The vertical speed the centred slab leaves with, arriving straight down at {@code closing} onto fresh contacts. */

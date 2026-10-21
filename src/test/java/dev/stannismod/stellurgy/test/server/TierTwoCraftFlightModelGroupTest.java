@@ -2074,6 +2074,105 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
                 + ticks + " ticks (" + after + ")", after.omega < AT_REST_OMEGA);
     }
 
+    /**
+     * A LARGE hull rests on its pad as a small one does: 225 blocks of floor standing on the pad, left alone,
+     * stay where they were built.
+     *
+     * <p>This test fails if production breaks the contract that <b>a hull at rest on its support stays
+     * where it stands</b> (INV-VSK-15) at the far end of the contact count — the most contact one craft
+     * of the fixtures can bring to the collider, where a resting solve has the most rows to agree on and
+     * the most room to rock a hull it cannot settle. The small craft's rest is
+     * {@link #anAssembledShipStaysWhereItWasBuilt}'s; the law over every visiting order is
+     * {@code ContactSolveLawsTest}'s.</p>
+     *
+     * <p>Read where the decision lands: a material point of the hull — its flight computer — mapped into the
+     * world through the hull's own pose, before and after. A turn shows there only as far as the computer
+     * stands off the turn's axis; the hull's angular speed is printed, not judged.</p>
+     *
+     * <p>Beside its verdict it reads what the collider SPENT on the hull ({@code ContactCostWindow}, fed
+     * from the collider itself): the contacts it found and the contacts it solved per physics step, and
+     * the wall time of its candidate scan, its per-pair processing and its resolve. Those are printed,
+     * never asserted — wall time is the box's.</p>
+     *
+     * <p>Not seen: the collision tasks' parallel neighbourhood search (not timed), and a hull larger
+     * than the assembler's widest pad.</p>
+     */
+    @Pins("INV-VSK-15")
+    @Regions(of = "INV-VSK-15", value = {"at rest"})
+    @RedWitness(member = "ContactSolve#solve",
+            at = "double pushed = Math.max(0.0D, c.pushed + (normal - c.target) / c.normalInvMass);",
+            replacedBy = "double pushed = c.pushed + Math.max(0.0D, (normal - c.target) / c.normalInvMass);",
+            fails = "a large hull built on its pad must rest there", on = "2026-10-21")
+    @Wait(shape = Wait.Shape.WINDOW, at = "long ticks = GameTicks.advanceObserved(client(), GameTicks.server(), SLAB_REST_TICKS);",
+            why = "a hull at rest is a value that does not converge to anything — it holds, or the solve moves"
+                    + " it. Two reads of the pose with the observed ticks between them, and the verdict names both;"
+                    + " the same span is the cost window's sample.")
+    @Test
+    public void aLargeHullRestsOnItsPadAsASmallOneDoes() throws Exception {
+        String what = "a 16x16 hull resting on its pad";
+        FixtureSite site = site();
+        Reply fixture = AssembledCraft.lay(site, c -> arrange(c).raw(), "with-pilot-seat-on-slab", SLAB_HALO,
+                HEIGHT, what);
+        AssembledCraft craft = assembleLaid(site, fixture, what);
+
+        ServerWindow cost = ServerWindow.open(c -> read(c).raw(),
+                "dev.stannismod.stellurgy.test.trace.ContactCostWindow", DIM, craft.afcX, craft.afcY, craft.afcZ);
+        // A material point of the hull — its flight computer — in the world, not the ship's reported
+        // position: that position is the centre of mass the engine settles on once the hull is weighed, so it
+        // can move with nothing moving (measured 2026-10-21: 3.2 blocks between the first and the 500th
+        // physics step of this hull, at a velocity of 3e-4 — logs/l829-before3.log).
+        Reply before = afcInTheWorld(craft);
+        long ticks = GameTicks.advanceObserved(client(), GameTicks.server(), SLAB_REST_TICKS);
+        Reply afterPoint = afcInTheWorld(craft);
+        ShipInfo after = ShipInfo.byId(c -> read(c).raw(), DIM, craft.physicsId);
+        long closeMark = events.mark();
+        cost.close();
+        String reply = events.since(closeMark, "contact_cost_window");
+        List<String> records = Events.records(reply);
+        requireArranged(what + " — closing the cost window must write exactly its one record: " + reply,
+                records.size() == 1);
+        Events.assertInstrumentRan(reply, "server_ship_contact_solve",
+                what + " — the solve's own call is what the window counts");
+        String record = records.get(0);
+        requireArranged(what + " — the collider must have run steps for this hull while the window was open: "
+                + record, Reply.of(record).bool("bound") && Events.number(record, "steps") > 1);
+        requireArranged(what + " — the hull must have been standing ON its pad, the collider solving its contacts: "
+                + record, Events.number(record, "solvedMax") > 0);
+
+        double moved = Math.sqrt(square(afterPoint.number("worldX") - before.number("worldX"))
+                + square(afterPoint.number("worldY") - before.number("worldY"))
+                + square(afterPoint.number("worldZ") - before.number("worldZ")));
+        System.out.println("[measure] large hull at rest: over " + ticks + " ticks moved " + moved
+                + " blocks, omega " + after.omega + " rad/s; collider cost " + record);
+        assertTrue("a large hull built on its pad must rest there: over " + ticks + " ticks its flight computer"
+                + " moved " + moved + " blocks (" + before + " -> " + afterPoint + ")", moved < AT_REST_BLOCKS);
+    }
+
+    /** Where the craft's flight computer stands in the world now: its subspace address through the hull's pose. */
+    private Reply afcInTheWorld(AssembledCraft craft) throws Exception {
+        return Reply.of("stellurgytest vs to-world", read("stellurgytest vs to-world " + DIM + " id " + craft.physicsId
+                + " " + craft.afcX + " " + craft.afcY + " " + craft.afcZ).raw()).requireOk("map the flight computer");
+    }
+
+    private static double square(double v) {
+        return v * v;
+    }
+
+    /**
+     * How far past the slab hull's footprint the working volume reaches, in blocks. The fixture's pad is
+     * 16 a side from the site's corner while a site's volume is measured from a 6-cell pad, so 11 is what
+     * makes the volume cover the far edge (6 + 11 = 17 cells, the pad's 16 and one of air); it is within
+     * the halo a plot's own site allows.
+     */
+    private static final int SLAB_HALO = 11;
+
+    /**
+     * EXPERIMENT dose of the large hull's rest, in game ticks: ten seconds, about six hundred physics steps
+     * at the engine's 60 a second, so the cost window's 99th percentile is a sample of six steps rather than
+     * one, and a push off the pad has five times the small craft's window to show as distance.
+     */
+    private static final int SLAB_REST_TICKS = 200;
+
     /** THE TEST'S OWN: a block is 1.0, so a twentieth separates "where it was built" from the one-block
      *  lift with nothing in between that a pasted craft could legitimately land at. */
     private static final double BUILT_IN_PLACE_BLOCKS = 0.05;

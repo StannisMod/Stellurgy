@@ -69,8 +69,9 @@ public class WorldPhysicsCollider {
     // The closing speed below which this step's contacts take no restitution; set once per step from
     // this world's gravity and the step length, before any contact is resolved.
     private double restitutionThreshold = ContactSolve.ENGINE_SLOP;
-    // This step's contacts, gathered by the collision tasks and answered together by resolveContacts().
-    private final List<ContactSolve.Contact> stepContacts = new ArrayList<>();
+    // This step's contacts, gathered by the collision tasks — one per hull point and face, however many
+    // world blocks report it — and answered together by resolveContacts().
+    private final ContactSolve.StepContacts stepContacts = new ContactSolve.StepContacts();
     // The previous step's contacts by key, each with the push it ended that step with: where the same
     // contact appears again, the solve starts from it.
     private final java.util.Map<ContactSolve.Key, ContactSolve.Contact> previousContacts = new java.util.HashMap<>();
@@ -285,7 +286,7 @@ public class WorldPhysicsCollider {
                     }
                 }
                 handleCollision(shipBlockInGlobal, axis, response,
-                        new ContactSolve.Key(inWorldPos.toLong(), inLocalPos.toLong(), i));
+                        new ContactSolve.Key(inLocalPos.toLong(), i, ContactSolve.face(axis)));
             }
         }
 
@@ -315,7 +316,8 @@ public class WorldPhysicsCollider {
     }
 
     // Records the contact for this step's solve (resolveContacts) instead of answering it at once: the
-    // contact's geometry is fixed for the step, its impulse is not.
+    // contact's geometry is fixed for the step, its impulse is not. A point and face another world block
+    // already reported this step is one contact, kept at the deeper report (ContactSolve.StepContacts).
     private void handleCollision(final Vector3dc collisionPos, final Vector3dc axis, final Vector3dc offsetVector,
                                  final ContactSolve.Key key) {
         Vector3d inBody = new Vector3d(
@@ -327,24 +329,26 @@ public class WorldPhysicsCollider {
         if (previous != null) {
             contact.carryOver(previous);
         }
-        stepContacts.add(contact);
+        stepContacts.offer(contact);
     }
 
     /**
-     * Answers every contact this step found, together ({@link ContactSolve}), then forgets them. Called
+     * Answers every contact this step found, one per hull point and face, together ({@link ContactSolve}),
+     * then forgets them. Called
      * once per physics step, after every collision task of the step has been processed and before the
      * step integrates.
      */
     public void resolveContacts() {
         previousContacts.clear();
         try {
-            if (!stepContacts.isEmpty()) {
-                ContactSolve.solve(stepContacts, calculator.getLinearVelocity(), calculator.getAngularVelocity(),
+            List<ContactSolve.Contact> contacts = stepContacts.contacts();
+            if (!contacts.isEmpty()) {
+                ContactSolve.solve(contacts, calculator.getLinearVelocity(), calculator.getAngularVelocity(),
                         calculator.getInvMass(), calculator.getPhysInvMOITensor(), restitutionThreshold,
                         COEFFICIENT_OF_RESTITUTION, KINETIC_FRICTION_COEFFICIENT, CONTACT_SOLVER_PASSES);
                 int supporting = 0;
-                for (int i = 0; i < stepContacts.size(); i++) {
-                    ContactSolve.Contact c = stepContacts.get(i);
+                for (int i = 0; i < contacts.size(); i++) {
+                    ContactSolve.Contact c = contacts.get(i);
                     previousContacts.put(c.key(), c);
                     // The world block lies the way gravity pulls, and the contact pushed: a floor that
                     // carried the hull, never a wall it brushed.

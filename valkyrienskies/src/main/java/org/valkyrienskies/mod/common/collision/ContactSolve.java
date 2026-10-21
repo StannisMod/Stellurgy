@@ -85,19 +85,29 @@ public final class ContactSolve {
     }
 
     /**
-     * Which contact this is from one step to the next: the world block, the hull block and which of the
-     * hull block's eight sample points touched it. Equal keys in two consecutive steps are the same
-     * contact.
+     * Which contact this is, within a step and from one step to the next: the hull block, which of its
+     * eight sample points, and the face that point is pushed against. Equal keys are one contact.
+     *
+     * <p>The world block is not part of it. One point pressed against one face is one constraint
+     * however many world blocks report it — and a floor reports it many times over: a world block with
+     * solid neighbours answers for a sample point standing over its neighbour as well as its own, so a
+     * hull block resting on flat ground is reported by up to five blocks under it, with the same point,
+     * face and depth each time.</p>
      */
     public static final class Key {
-        private final long world;
         private final long hull;
         private final int corner;
+        private final int face;
 
-        public Key(long world, long hull, int corner) {
-            this.world = world;
+        /**
+         * @param hull   the hull block, as {@code BlockPos#toLong}
+         * @param corner which of its eight sample points
+         * @param face   the face the point is pushed against, {@link #face}
+         */
+        public Key(long hull, int corner, int face) {
             this.hull = hull;
             this.corner = corner;
+            this.face = face;
         }
 
         @Override
@@ -106,12 +116,58 @@ public final class ContactSolve {
                 return false;
             }
             Key k = (Key) o;
-            return world == k.world && hull == k.hull && corner == k.corner;
+            return hull == k.hull && corner == k.corner && face == k.face;
         }
 
         @Override
         public int hashCode() {
-            return 31 * (31 * Long.hashCode(world) + Long.hashCode(hull)) + corner;
+            return 31 * (31 * Long.hashCode(hull) + corner) + face;
+        }
+    }
+
+    /**
+     * The face of a block a contact along the axis-aligned unit {@code axis} pushes against, 0 to 5: the
+     * axis's coordinate (x, y, z) times two, plus one when it points the positive way.
+     */
+    public static int face(Vector3dc axis) {
+        if (axis.x() != 0.0D) {
+            return axis.x() > 0.0D ? 1 : 0;
+        }
+        if (axis.y() != 0.0D) {
+            return axis.y() > 0.0D ? 3 : 2;
+        }
+        return axis.z() > 0.0D ? 5 : 4;
+    }
+
+    /**
+     * One step's contacts, as the collider reports them: each {@link Key} once, at the deepest report.
+     *
+     * <p>Why this does not change what the solve concludes: reports with one key are one point pushed
+     * along one axis, so they are the same row of the solve and differ only in the speed they ask the
+     * point to leave at. The solve keeps a point no slower than every row asks — the deepest report asks
+     * the most, by both the position correction and the restitution its closing speed decides — so with
+     * the deepest kept the others ask nothing more. What merging removes is only work: a row visited once
+     * instead of five times in every pass.</p>
+     */
+    public static final class StepContacts {
+        private final java.util.Map<Key, Contact> byKey = new java.util.LinkedHashMap<>();
+
+        /** Take one report: kept when its key is new, or when it is deeper than the report held. */
+        public void offer(Contact contact) {
+            Contact held = byKey.get(contact.key);
+            if (held == null || contact.depth > held.depth) {
+                byKey.put(contact.key, contact);
+            }
+        }
+
+        /** The contacts held, one per key, in the order their keys were first reported. */
+        public List<Contact> contacts() {
+            return new java.util.ArrayList<>(byKey.values());
+        }
+
+        /** Forget this step's contacts. */
+        public void clear() {
+            byKey.clear();
         }
     }
 

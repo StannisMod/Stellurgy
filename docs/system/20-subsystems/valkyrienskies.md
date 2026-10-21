@@ -222,8 +222,11 @@ The collider finds each step's contacts — eight sample points per hull block a
 overlap and its depth — and answers them **together**, once every collision task of the step has run and before the step integrates
 [V] `VS/mod/common/collision/WorldPhysicsCollider.java` (`handleCollision`, `resolveContacts`), `VSWorldPhysicsLoop.java` (`tickThePhysicsAndCollision`).
 The solve is a sequential-impulse one with accumulated, warm-started impulses: every contact is visited in each of 8 passes, its total push
-is moved toward what its point needs and never below zero, and a contact present in the previous step (same world block, hull block and
-sample point) starts from the push it ended that step with [V] `VS/mod/common/collision/ContactSolve.java` (`solve`). Per contact:
+is moved toward what its point needs and never below zero, and a contact present in the previous step (same hull block, sample point
+and face) starts from the push it ended that step with [V] `VS/mod/common/collision/ContactSolve.java` (`solve`). A contact is one hull
+point pushed against one face: the reports of it by several world blocks — a block with solid neighbours answers for a point over its
+neighbour too, so flat ground reports a resting point up to five times — are one contact, kept at the deepest report (INV-VSK-16)
+[V] `ContactSolve.java` (`Key`, `StepContacts`). Per contact:
 - **restitution only for an impact** — a contact closing at or below `max(0.5, 3·|g|·dt)` blocks per engine second does not bounce
   (INV-VSK-14); one closing faster leaves at 0.52 of its closing speed;
 - **position correction** — a sunken point is asked to separate at 2 × its depth per second;
@@ -282,9 +285,25 @@ hopped, rocked at 0.1–0.3 rad/s and walked 0.04–0.1 blocks in two seconds (m
 - **INV-VSK-15** `[T][SYS]` A hull standing at rest on its support under gravity, step after step, is left with no velocity across the
   support and no turn — under one texture pixel (1/16 block) of drift per hour — whatever order its contacts are visited in; and nudged
   sideways within its friction cone, it stops. Pinned by `ContactSolveLawsTest#aHullAtRestOnItsSupportStaysWhereItStands`,
-  `ContactSolveLawsTest#aHullNudgedOnItsSupportStopsInTheStep`. REGIONS: `at rest`, `nudged`. FOR: the same ruling.
+  `ContactSolveLawsTest#aHullNudgedOnItsSupportStopsInTheStep`, and in a running game, for the largest hull a pad takes, by
+  `TierTwoCraftFlightModelGroupTest#aLargeHullRestsOnItsPadAsASmallOneDoes`. REGIONS: `at rest`, `nudged`. FOR: the same ruling.
+- **INV-VSK-16** `[T][SYS]` One point of a hull pushed against one face is ONE contact of the step, however many world blocks report
+  it, and it asks the hull for as much as the most any report asks: where the solve converges, it answers the merged step as it
+  answers every report (a hull pressed into a floor and a wall at once is where it does not — Failure modes).
+  Pinned by `ContactSolveLawsTest#aPointReportedByManyBlocksIsOneContact`. REGIONS: `one depth`, `several depths`, `two faces`.
+  FOR: INV-VSK-15 — a hull's rest must not depend on how many world blocks happen to report the same point under it.
 
 ## Failure modes & edge cases
+
+- **The contact solve has no answer in a corner `[A]`.** A hull pressed into a floor and a wall at once is a step whose answer
+  wanders by ~1e-2 blocks per engine second between 8 and 16 000 passes, merged or not — the friction of the two faces never
+  settles (measured 2026-10-21 against `ContactSolve.solve`; noted, not asserted, in `ContactSolveLawsTest#aPointReportedByManyBlocksIsOneContact`).
+- **A large hull is collided against a sample of its support.** `ShipCollisionTask#call` runs its index from the task's start
+  to `tasksToCheck + 1` rather than to `taskStartIndex + tasksToCheck`, so of a ship's world candidates only the first task's
+  ~46 are ever processed in a step (the list is shuffled each step, so a different ~46) [V] `VS/mod/common/collision/ShipCollisionTask.java`
+  (`call`, constructor); with fewer candidates than that the index runs past the end of the list, and the exception that ends the
+  task is dropped by the pool `[A]`. Measured 2026-10-21 on a 15×15-floored hull resting on its pad: 660 contacts a step, about
+  46 pad blocks' worth of its 225.
 
 - **Refused assembly is silent to the caller.** Too big, or bedrock reached: `System.err` only, the entry is skipped, and the claim allocated at
   `createNewShip` stays spent [V] `WorldServerShipManager.java:195-207`, `ShipChunkAllocator.java:84-86`.
