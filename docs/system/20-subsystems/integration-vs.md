@@ -321,6 +321,18 @@ quickly" correction are not counted. A seed, the dismount window and a resolved 
 count they began at, and a different count voids them (C31 HOLD-2). `[V]` `DeckHeld.java:26-28`,
 `DeckBoarding.java:148-197`, `DeckHold.java:397-398`. `[T]` `DismountPendingSeedTest#aSeedWhoseBodyWasPutElsewhereOrMountedIsVoidAndNeverApplies`.
 
+- **MECH-VSI-23 — A held body collides with the world's blocks, turned into the deck's frame.** `[T][BEH]`
+  While a body's update runs in its deck's frame, every collision query vanilla makes for it
+  (`World.getCollisionBoxes(entity, box)`, answered at its subspace position) is extended through Forge's
+  `GetCollisionBoxesEvent`: the world's block boxes under the query's world bounds are asked with no entity,
+  each is turned into the deck's frame as an `OrientedBox` (INV-VSI-19), and those that meet the query are
+  added — so vanilla's own move, step-up and ground contact see the world's blocks where the body really is.
+  Blocks only, no world entity's box. Not built: depenetration of a world block the craft's motion carries
+  INTO a resting body (a body already inside a turned box is not stopped by it). `[V]`
+  `DeckWorldCollision.java`, registered at `VSIntegration.init`. Pinned:
+  `VSLivingBodyOnADeckTest#aStandSlidingOnARolledDeckStopsAgainstTheWorldsStoneStandingOnIt` (a 30° deck, world
+  stone standing on it: the stand stops held and at rest).
+
 ## State & persistence
 
 Nothing in this package writes NBT of its own. What it touches: the engine's per-ship record
@@ -372,6 +384,18 @@ timestamps and the announcer's memory are runtime state — on the entity, the w
   `ClientProxy#preinit`). A null port therefore means "dedicated server" and nothing else.
 - **INV-VSI-17 [V]** Ship-meets-ship holding is a no-op, with no event and no cost beyond one config read,
   while `shipsCollide` is false (`ShipMeetingStop.java:83-87`).
+- **INV-VSI-19 [T][SYS] A turned box stops a body where the two would first overlap, and nowhere before.** A
+  box moved along one axis against a box turned by any rotation is stopped at the first point of the move at
+  which the two would overlap: moved by the clipped amount it does not overlap the turned box beyond contact,
+  and moved any further the same way it would; faces that only touch do not stop a move along them; a body
+  that already overlaps the turned box is not stopped by it; and turned by a right angle about any axis the
+  box answers exactly as vanilla's axis-aligned box of the same bounds does. FOR: `C8` CREW-C17 (*world collision
+  while held … seen from S's frame a world block is an oriented box, so this is a swept-SAT of a box against
+  oriented boxes*, ruled 2026-10-03; folded into `C30` ENT-2). REGIONS:
+  `right-angle turn`, `any turn`, `already overlapping`, `touching`, `separated for the whole move`.
+  `[V]` `util/OrientedBox.java`. Pinned: `OrientedBoxLawsTest#aBoxTurnedByARightAngleAnswersAsVanillasBoxOfTheSameBounds`
+  (against vanilla's own box), `OrientedBoxLawsTest#aBoxTurnedAnyWayStopsABodyWhereTheyFirstOverlapAndNowhereBefore` (against an
+  exact linear program over both boxes' faces).
 
 ## Failure modes & edge cases
 

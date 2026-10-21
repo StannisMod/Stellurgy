@@ -119,9 +119,9 @@ reaches LOADED entities only. The pending dismount/boarding seed is per client w
   Who is aboard does not change with the config: the hold (CREW-C17's interim region) is the same;
   only what a held body feels does. Pinned: `VSLivingBodyOnADeckTest#aStandOnARolledDeckSlidesDownhillWhenTheCraftHasNoGravityOfItsOwn`
   (the world's gravity turned onto a 30° deck: the slide's step and direction, against `true`'s rest on the
-  same craft), `#anOverturnedCraftWithNoGravityOfItsOwnLetsItsCrewFallAway` (the take-back: an
+  same craft), `VSLivingBodyOnADeckTest#anOverturnedCraftWithNoGravityOfItsOwnLetsItsCrewFallAway` (the take-back: an
   overturned craft lets its crew go, against `true`'s hold), and
-  `#aStandOnTheRolledDeckOfAClimbingCraftSlidesAsTheClimbAddsToItsWeight` (`a_ship`, a joint: the craft's
+  `VSLivingBodyOnADeckTest#aStandOnTheRolledDeckOfAClimbingCraftSlidesAsTheClimbAddsToItsWeight` (`a_ship`, a joint: the craft's
   measured climb against the stand's slide). Not pinned: a sideways or braking thrust; a field and
   `g_world − a_ship` together (each is pinned alone; they add in one branch); a body in fluid. *Edge*: a body
   with `|g_felt|` ≈ 0 has no locomotion of its own — zero-g movement does not exist yet.

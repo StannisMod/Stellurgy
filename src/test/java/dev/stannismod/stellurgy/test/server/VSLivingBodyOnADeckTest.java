@@ -1326,6 +1326,164 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
         }
     }
 
+    /**
+     * Pins integration-vs MECH-VSI-23: a body a deck holds collides with the WORLD's blocks where it really
+     * is, turned into the deck's frame. The downhill scenario's stand, sliding on the 30° deck, meets a wall
+     * of world stone that stands ON the deck — above its top, across the stand's lane, clear of every block
+     * of the craft — and stops against it, held and at rest. Without the world's blocks in the deck's
+     * collision the stand slides through the stone, off the deck's edge.
+     *
+     * <p>The wall is chosen from the deck's own frame: every world cell whose eight corners all lie above the
+     * deck's top, inside its footprint ahead of the stand and across the stand's lane — read through the
+     * craft's own world mapping, three points of it inverted (a rigid map). So no cell of it touches the
+     * craft, and the physics substrate has nothing of the world to push the craft with. At 30° each cell is
+     * a TURNED box in the deck's frame, so the law of a turned obstacle (INV-VSI-19) is what stops the stand.
+     * Does not see depenetration (not built), nor a world block under a body no deck of the craft holds up.</p>
+     */
+    @RedWitness(verdict = "and the deck keep it", member = "DeckWorldCollision#onCollisionBoxes",
+            at = "out.add(turned);", replacedBy = "",
+            fails = "the world's stone standing on the deck must stop a stand sliding into it", on = "2026-10-21")
+    @Pins("MECH-VSI-23")
+    @Test
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.server(), SLIDE_SETTLE_TICKS);",
+            why = "the dose that lets the slide's start die away (SLIDE_SETTLE_TICKS); the window after it is the reading")
+    @Wait(shape = Wait.Shape.WINDOW, at = "Window<double[]> approaching = Window.over(",
+            why = "the slide toward the wall is a rate, read as the change of two positions")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.server(), WALL_REACH_TICKS);",
+            why = "the dose that carries the stand to the wall: its distance over the slowest slide, twice")
+    @Wait(shape = Wait.Shape.WINDOW, at = "Window<double[]> stopped = Window.over(",
+            why = "a rest is a value read twice over a stretch the scenario spends in full; nothing announces it")
+    public void aStandSlidingOnARolledDeckStopsAgainstTheWorldsStoneStandingOnIt() throws Exception {
+        requireOneGOverworld();
+        Craft craft = buildCraft();
+        int stand = standOnTheDeck(craft, 1.0, WALL_START_DZ);
+        rollTo(craft, SLIDE_ROLL_DEG);
+        onTheDeckTop(craft, stand, "the rolled deck");
+        requireIronUnder(craft, stand);
+
+        int placed = buildWallOnTheDeck(craft);
+        requireArranged("the wall must stand across the stand's lane: " + placed + " cells", placed >= 2);
+
+        try (ConfigFlag noShipGravity = ConfigFlag.set(commands(), "shipGravityByDefault", false)) {
+            GameTicks.advance(client(), GameTicks.server(), SLIDE_SETTLE_TICKS);
+            Window<double[]> approaching = Window.over(() -> deckPoint(craft, stand), client(), GameTicks.server(),
+                    ticks -> GameTicks.advance(client(), GameTicks.server(), ticks), SLIDE_WINDOW_TICKS);
+            double ticked = approaching.change(p -> p[3]);
+            requireArranged("the stand must be sliding toward the wall before it reaches it (" + approaching + ")",
+                    ticked >= SLIDE_WINDOW_TICKS / 2.0 && approaching.change(p -> p[2]) / ticked > 0.5 * steadySlide(
+                            new double[]{0, 0, Math.sin(Math.toRadians(SLIDE_ROLL_DEG))})[2]);
+
+            GameTicks.advance(client(), GameTicks.server(), WALL_REACH_TICKS);
+            Window<double[]> stopped = Window.over(() -> deckPoint(craft, stand), client(), GameTicks.server(),
+                    ticks -> GameTicks.advance(client(), GameTicks.server(), ticks), SLIDE_WINDOW_TICKS);
+            Reply hold = read("stellurgytest vs player-ship-data 0 " + stand + " " + craft.shipId);
+            assertTrue("the world's stone standing on the deck must stop a stand sliding into it, and the deck keep"
+                    + " it: held by " + hold.textOr("deckHeldBy", "none") + " (" + stopped + ")",
+                    craft.shipId.equals(hold.textOr("deckHeldBy", "")));
+            requireArranged("the world must have simulated the stand across the window: " + stopped,
+                    stopped.change(p -> p[3]) >= SLIDE_WINDOW_TICKS / 2.0);
+            double along = Math.hypot(stopped.change(p -> p[0]), stopped.change(p -> p[2]));
+            assertTrue("the world's stone standing on the deck must stop a stand sliding into it: it moved " + along
+                    + " blocks along the deck (" + stopped + ")", along <= AT_REST);
+        }
+    }
+
+    /**
+     * Where across the deck the stand that slides into the wall starts, from the seat's corner: a block uphill
+     * of the seat's row, so it slides about two blocks before it meets stone at {@link #WALL_NEAR_DZ}.
+     */
+    private static final double WALL_START_DZ = -1.0;
+
+    /**
+     * The nearest a wall cell may come to the seat's row, across the deck, from the seat's corner: the seat
+     * and the flight computer stand in the row from 0 to 1, so 1.2 keeps every cell clear of the craft.
+     */
+    private static final double WALL_NEAR_DZ = 1.2;
+
+    /**
+     * The farthest a wall cell's near face may be across the deck: a stand stopped by it stands a quarter
+     * block nearer, at 2.15 or less, well short of the deck's far edge at 3.
+     */
+    private static final double WALL_FAR_DZ = 2.4;
+
+    /** The highest a wall cell's lowest corner may be above the deck: well under the stand's own 1.975. */
+    private static final double WALL_LOWEST = 1.5;
+
+    /**
+     * Ticks given for the stand to reach the wall: the farthest it can be from the wall, about two and a
+     * half blocks, over the 30° slide's steady step (~0.048), twice.
+     */
+    private static final int WALL_REACH_TICKS = 110;
+
+    /**
+     * Place world stone in every cell whose eight corners, in the deck's frame, lie above the deck's top, at
+     * least {@link #WALL_NEAR_DZ} across it and not past its far edge, and in the stand's lane; answers how
+     * many were placed. The deck's frame is read as a rigid map out of three points of the craft's own
+     * {@code to-world}, and inverted here.
+     */
+    private int buildWallOnTheDeck(Craft craft) throws Exception {
+        double[] o = toWorld(craft, 0, 0, 0);
+        double[][] basis = new double[3][];
+        for (int i = 0; i < 3; i++) {
+            double[] w = toWorld(craft, i == 0 ? 1 : 0, i == 1 ? 1 : 0, i == 2 ? 1 : 0);
+            basis[i] = new double[]{w[0] - o[0], w[1] - o[1], w[2] - o[2]};
+        }
+        double[] lo = {Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY};
+        double[] hi = {Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY};
+        for (int i = 0; i < 8; i++) {
+            double[] d = {(i & 1) == 0 ? -0.5 : 2.5, (i & 2) == 0 ? 0 : 3.5, (i & 4) == 0 ? WALL_NEAR_DZ : 4};
+            for (int k = 0; k < 3; k++) {
+                double w = o[k] + d[0] * basis[0][k] + d[1] * basis[1][k] + d[2] * basis[2][k];
+                lo[k] = Math.min(lo[k], w);
+                hi[k] = Math.max(hi[k], w);
+            }
+        }
+        int placed = 0;
+        for (int x = (int) Math.floor(lo[0]); x <= (int) Math.floor(hi[0]); x++) {
+            for (int y = (int) Math.floor(lo[1]); y <= (int) Math.floor(hi[1]); y++) {
+                for (int z = (int) Math.floor(lo[2]); z <= (int) Math.floor(hi[2]); z++) {
+                    if (cellOnTheDeckInTheLane(o, basis, x, y, z)) {
+                        arrange("stellurgytest place 0 " + x + " " + y + " " + z + " minecraft:stone").requireOk();
+                        placed++;
+                    }
+                }
+            }
+        }
+        return placed;
+    }
+
+    /**
+     * Whether world cell (x, y, z), in the deck's frame, can stand in the wall: wholly above the deck's top and
+     * at least {@link #WALL_NEAR_DZ} across it (so it touches no block of the craft — the seat and the
+     * computer stand nearer), low enough that the stand cannot pass beneath it, near enough that the stand
+     * meets it while still over the deck, and across the stand's lane.
+     */
+    private static boolean cellOnTheDeckInTheLane(double[] o, double[][] basis, int x, int y, int z) {
+        double laneLo = Double.POSITIVE_INFINITY, laneHi = Double.NEGATIVE_INFINITY;
+        double lowest = Double.POSITIVE_INFINITY, nearest = Double.POSITIVE_INFINITY;
+        for (int i = 0; i < 8; i++) {
+            double[] w = {x + (i & 1), y + ((i >> 1) & 1), z + ((i >> 2) & 1)};
+            double[] r = {w[0] - o[0], w[1] - o[1], w[2] - o[2]};
+            // The basis is orthonormal, so its inverse is its transpose.
+            double dx = r[0] * basis[0][0] + r[1] * basis[0][1] + r[2] * basis[0][2];
+            double dy = r[0] * basis[1][0] + r[1] * basis[1][1] + r[2] * basis[1][2];
+            double dz = r[0] * basis[2][0] + r[1] * basis[2][1] + r[2] * basis[2][2];
+            if (dy < 0.05 || dz < WALL_NEAR_DZ || dx < -0.3 || dx > 2.3) {
+                return false;
+            }
+            laneLo = Math.min(laneLo, dx);
+            laneHi = Math.max(laneHi, dx);
+            lowest = Math.min(lowest, dy);
+            nearest = Math.min(nearest, dz);
+        }
+        if (lowest > WALL_LOWEST || nearest > WALL_FAR_DZ) {
+            return false;
+        }
+        // The cell crosses the stand's lane (its box spans 0.75 to 1.25 across the deck): world cells sit on
+        // the world's grid, a fraction off the deck's, so two neighbours share the lane between them.
+        return laneLo < 1.25 && laneHi > 0.75;
+    }
+
     /** The server's log, read for the deck frame's records about this scenario's body. */
     private final Events deckLog =
             new Events(c -> read(c).raw(), ticks -> GameTicks.advanceWorld(client(), 0, ticks), evictionReports());
