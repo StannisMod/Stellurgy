@@ -219,21 +219,28 @@ write stores an empty array [V] `VSDefaultCapability.java:96-98`, `:108-117`. Th
 would register an unspawned ship [V] `ShipData.java:189-192`. A uuid may be re-used when a ship crosses worlds (MECH-VSK-04's remnant rule).
 
 ### MECH-VSK-17 — Ship against terrain: one contact solve per step, with a resting regime
-The collider finds each step's contacts — eight sample points per hull block against the world blocks near them, each with the axis of least
-overlap and its depth — and answers them **together**, once every collision task of the step has run and before the step integrates
-[V] `VS/mod/common/collision/WorldPhysicsCollider.java` (`handleCollision`, `resolveContacts`), `VSWorldPhysicsLoop.java` (`tickThePhysicsAndCollision`).
+The hull meets terrain as SHAPES, not as block pairs. The game thread bakes the hull's distance and surface points
+(`HullDistance`, INV-VSK-17..20) whenever its construction revision moved and publishes the bake through one volatile reference;
+each physics step reads it once with the physics pose [V] `VS/mod/common/ships/ship_world/PhysicsObject.java` (`bakeHullIfChanged`,
+`hullDistance`). Each step the collider walks the exposed terrain blocks within a block of the hull's box and finds two kinds of
+contact, as one task per ship on the physics pool: a hull SURFACE POINT sunk into a solid block, pushed out along terrain's way out
+(`TerrainShape.distance`, INV-VSK-21); and a point of a terrain block's CONVEX EDGE sunk into the hull, pushed out along the hull's own
+normal (INV-VSK-22) — the one direction a hull tipped over an edge must be pushed. A terrain block is solid by the same octree it always
+was (`Material.isSolid`, a whole cube). The contact's arm runs from the centre of mass at that step's physics pose. The contacts are
+answered **together**, once every ship's search has run and before the step integrates
+[V] `VS/mod/common/collision/WorldPhysicsCollider.java` (`findContacts`, `handleCollision`, `resolveContacts`), `VSWorldPhysicsLoop.java` (`tickThePhysicsAndCollision`).
 The solve is a sequential-impulse one with accumulated, warm-started impulses: every contact is visited in each of 8 passes, its total push
-is moved toward what its point needs and never below zero, and a contact present in the previous step (same hull block, sample point
-and face) starts from the push it ended that step with [V] `VS/mod/common/collision/ContactSolve.java` (`solve`). A contact is one hull
-point pushed against one face: the reports of it by several world blocks — a block with solid neighbours answers for a point over its
-neighbour too, so flat ground reports a resting point up to five times — are one contact, kept at the deepest report (INV-VSK-16)
-[V] `ContactSolve.java` (`Key`, `StepContacts`). Per contact:
+is moved toward what its point needs and never below zero, and a contact present in the previous step (same point — a hull surface
+point by its block and index, a terrain edge point by its block and index) starts from the push it ended that step with
+[V] `VS/mod/common/collision/ContactSolve.java` (`solve`). A contact is one point of a step, kept once at its deepest report however
+many terrain blocks reach it (INV-VSK-16) [V] `ContactSolve.java` (`Key`, `StepContacts`). Per contact:
 - **restitution only for an impact** — a contact closing at or below `max(0.5, 3·|g|·dt)` blocks per engine second does not bounce
   (INV-VSK-14); one closing faster leaves at 0.52 of its closing speed;
 - **position correction** — a sunken point is asked to separate at 2 × its depth per second;
 - **Coulomb friction with a static cone** — friction up to 0.74 × the contact's push stops the point sliding; beyond it the point slides
   against the kinetic 0.15.
-A contact takes part only when its point lies on the centre-of-mass side of the block it touches (the engine's own rule). Gravity for the
+A contact takes part only when what it touches lies beyond its point as seen from the centre of mass (`axis · arm > 0`, the
+engine's own rule). Gravity for the
 threshold is asked of `StellurgyWorldGravity`, the function the integrator applies (MECH-VSK-09). After the solve the collider counts the
 contacts that **carried** the hull — pushed, against a world block lying the way gravity pulls — for the ship's controller to take once per
 step (`takeSupportingContacts`); a wall brushed sideways is not support, and nothing rests on anything without gravity [V].
@@ -308,19 +315,32 @@ hopped, rocked at 0.1–0.3 rad/s and walked 0.04–0.1 blocks in two seconds (m
 - **INV-VSK-19** `[T][SYS]` Where the distance is exact off a face (INV-VSK-18), the gradient of a hull's distance is that face's
   outward unit normal. Pinned by `HullDistanceLawsTest#offAFaceTheGradientIsItsNormal`. REGIONS: `six faces`.
   FOR: INV-VSK-15 — a hull at rest is pushed along its support's normal, and a tilted normal walks it sideways.
+- **INV-VSK-20** `[T][SYS]` A hull's SURFACE POINTS are four on every exposed face of its envelope — a face whose neighbour across
+  it is not envelope — at the quarter points of the face, and none anywhere else. Pinned by
+  `HullDistanceLawsTest#surfacePointsCoverEveryExposedFaceAndNothingElse`. REGIONS: `exposed face`, `face against the envelope`,
+  `enclosed air`. FOR: INV-VSK-15 — a hull rests on the whole of the face it stands on, so its points are spread over that face.
+- **INV-VSK-21** `[T][SYS]` Terrain's distance at a point is the exact signed distance to the union of the solid blocks around it —
+  below zero inside one — with its gradient the way out, as far as the reach it is asked for; past that reach it reads the reach,
+  with its sign. Pinned by `HullDistanceLawsTest#theTerrainDistanceIsExactWithinItsReach`. REGIONS: `in air`, `in a block`,
+  `past the reach`. FOR: the maintainer ruling of INV-VSK-17 — terrain is collided by its distance, computed where it is asked.
+- **INV-VSK-22** `[T][SYS]` A solid block offers a point to the hull at the quarter points of every CONVEX edge it has — an edge
+  whose two faces and the block diagonally beyond it are all open — and at no other edge. Pinned by
+  `HullDistanceLawsTest#convexEdgesAndOnlyThoseOfferPoints`. REGIONS: `convex edge`, `edge into a wall`, `edge on a flat floor`,
+  `inner corner`. FOR: INV-VSK-15 — a hull tipped over a terrain edge must be pushed along its own face's normal, which only a
+  point on that edge, judged against the hull, gives.
+- **INV-VSK-23** `[T][BEH]` A craft parked on terrain under no command stays where it stands — under one texture pixel (1/16 block)
+  of drift an hour, INV-VSK-15's bound — when it is pressed against a wall as well as standing on its floor, and when it overhangs
+  an edge with its centre of mass over its support; a craft whose centre of mass lies past the edge tips off it. Pinned by
+  `TierTwoCraftFlightModelGroupTest#aCraftParkedAgainstAWallStaysWhereItStands`,
+  `TierTwoCraftFlightModelGroupTest#aCraftParkedOverhangingAnEdgeWithItsMassOverItsSupportStaysWhereItStands`,
+  `TierTwoCraftFlightModelGroupTest#aCraftWhoseMassLiesPastTheEdgeTipsOffIt`. REGIONS:
+  `against a wall`, `overhanging an edge`, `past the edge`.
 
 ## Failure modes & edge cases
 
 - **The contact solve has no answer in a corner `[A]`.** A hull pressed into a floor and a wall at once is a step whose answer
   wanders by ~1e-2 blocks per engine second between 8 and 16 000 passes, merged or not — the friction of the two faces never
   settles (measured 2026-10-21 against `ContactSolve.solve`; noted, not asserted, in `ContactSolveLawsTest#aPointReportedByManyBlocksIsOneContact`).
-- **A large hull is collided against a sample of its support.** `ShipCollisionTask#call` runs its index from the task's start
-  to `tasksToCheck + 1` rather than to `taskStartIndex + tasksToCheck`, so of a ship's world candidates only the first task's
-  ~46 are ever processed in a step (the list is shuffled each step, so a different ~46) [V] `VS/mod/common/collision/ShipCollisionTask.java`
-  (`call`, constructor); with fewer candidates than that the index runs past the end of the list, and the exception that ends the
-  task is dropped by the pool `[A]`. Measured 2026-10-21 on a 15×15-floored hull resting on its pad: 660 contacts a step, about
-  46 pad blocks' worth of its 225.
-
 - **Refused assembly is silent to the caller.** Too big, or bedrock reached: `System.err` only, the entry is skipped, and the claim allocated at
   `createNewShip` stays spent [V] `WorldServerShipManager.java:195-207`, `ShipChunkAllocator.java:84-86`.
 - **No extent check against the claim `[A]`.** The flood reaches ±128 blocks of the infuser (`SpatialDetector.java:39-40`), the paste maps the infuser to the claim centre, and only

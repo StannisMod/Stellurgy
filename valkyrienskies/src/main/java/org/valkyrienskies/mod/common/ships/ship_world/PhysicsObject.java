@@ -13,6 +13,7 @@ import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.ChunkCache;
 import net.minecraft.world.World;
 import net.minecraft.world.chunk.Chunk;
+import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 import net.minecraft.world.gen.ChunkProviderServer;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
@@ -20,7 +21,9 @@ import org.joml.Quaterniondc;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
 import org.valkyrienskies.mod.client.render.PhysObjectRenderManager;
+import org.valkyrienskies.mod.common.collision.HullDistance;
 import org.valkyrienskies.mod.common.collision.Polygon;
+import org.valkyrienskies.mod.common.collision.WorldPhysicsCollider;
 import org.valkyrienskies.mod.common.physics.IPhysicsBlockController;
 import org.valkyrienskies.mod.common.physics.PhysicsCalculations;
 import org.valkyrienskies.mod.common.ships.ShipData;
@@ -32,6 +35,7 @@ import org.valkyrienskies.mod.common.ships.interpolation.ITransformInterpolator;
 import org.valkyrienskies.mod.common.ships.interpolation.SimpleEMATransformInterpolator;
 import org.valkyrienskies.mod.common.ships.ship_transform.ShipTransform;
 import org.valkyrienskies.mod.common.ships.ship_transform.ShipTransformationManager;
+import org.valkyrienskies.mod.common.util.datastructures.ITerrainOctreeProvider;
 import valkyrienwarfare.api.IPhysicsEntity;
 import valkyrienwarfare.api.TransformType;
 import javax.annotation.Nonnull;
@@ -94,6 +98,16 @@ public class PhysicsObject implements IPhysicsEntity {
     private int ticksSinceShipTeleport;
     // Counts the number of ticks this PhysicsObject (not ShipData) has existed. Used to disable physics for the first DISABLE_PHYSICS_FOR_X_INITIAL_TICKS ticks.
     private int ticksExisted;
+    /**
+     * The hull's baked distance and surface points, which the terrain collider meets the world with. Written by the
+     * GAME thread ({@link #bakeHullIfChanged}, in the server tick) whenever the hull's construction revision moved;
+     * read by the PHYSICS thread once per step ({@link WorldPhysicsCollider#tickUpdatingTheCollisionCache}). One
+     * immutable object behind one volatile reference, so a step sees one whole bake or the next, never part of one.
+     * Null before the first bake and for a hull with no blocks.
+     */
+    private volatile HullDistance hullDistance;
+    /** Game thread only: the construction revision {@link #hullDistance} was baked at; none before the first. */
+    private int hullDistanceRevision = Integer.MIN_VALUE;
 
     // endregion
     // region Methods
@@ -146,6 +160,7 @@ public class PhysicsObject implements IPhysicsEntity {
     void onTick() {
         if (!world.isRemote) {
             cachedSurroundingChunks.updateChunkCache();
+            bakeHullIfChanged();
             final boolean forceToUseShipDataTransformLocalCopy = forceToUseShipDataTransform;
             forceToUseShipDataTransform = false;
             if (forceToUseShipDataTransformLocalCopy) {
@@ -417,6 +432,47 @@ public class PhysicsObject implements IPhysicsEntity {
         public boolean isMustBeAlignedBeforeDeconstruct() {
             return this.mustBeAlignedBeforeDeconstruct;
         }
+    }
+
+    /** The hull's baked distance and surface points as last published, or null; see {@link #hullDistance}. */
+    @Nullable
+    public HullDistance getHullDistance() {
+        return hullDistance;
+    }
+
+    /**
+     * Game thread: re-bakes the hull when a block of it changed since the last bake ({@code ShipData}'s construction
+     * revision moved), over the box its blocks span, a block solid where its terrain octree says so — the same
+     * solidity the world's blocks have to the collider.
+     */
+    private void bakeHullIfChanged() {
+        int revision = getShipData().getConstructionRevision();
+        if (revision == hullDistanceRevision) {
+            return;
+        }
+        hullDistanceRevision = revision;
+        AxisAlignedBB blocks = getBlockPositions().makeAABB();
+        if (blocks == null) {
+            hullDistance = null;
+            return;
+        }
+        int minX = (int) Math.floor(blocks.minX);
+        int minY = (int) Math.floor(blocks.minY);
+        int minZ = (int) Math.floor(blocks.minZ);
+        hullDistance = HullDistance.bake(minX, minY, minZ, (int) Math.floor(blocks.maxX) - minX + 1,
+                (int) Math.floor(blocks.maxY) - minY + 1, (int) Math.floor(blocks.maxZ) - minZ + 1,
+                this::isHullBlockSolid, WorldPhysicsCollider.HULL_BAND);
+    }
+
+    /** Whether the hull's block at subspace {@code (x, y, z)} is solid, by its chunk's terrain octree. */
+    private boolean isHullBlockSolid(int x, int y, int z) {
+        if (y < 0 || y >= 256 || !getChunkClaim().containsChunk(x >> 4, z >> 4)) {
+            return false;
+        }
+        Chunk chunk = getChunkAt(x >> 4, z >> 4);
+        ExtendedBlockStorage storage = chunk == null ? null : chunk.storageArrays[y >> 4];
+        return storage != null
+                && ((ITerrainOctreeProvider) storage.getData()).getSolidOctree().get(x & 15, y & 15, z & 15);
     }
 
     public AxisAlignedBB getPhysicsTransformAABB() {

@@ -6,6 +6,7 @@ import dev.stannismod.stellurgy.test.contract.Regions;
 import org.joml.Vector3d;
 import org.junit.Test;
 import org.valkyrienskies.mod.common.collision.HullDistance;
+import org.valkyrienskies.mod.common.collision.TerrainShape;
 
 import java.util.HashSet;
 import java.util.Random;
@@ -14,10 +15,11 @@ import java.util.Set;
 import static org.junit.Assert.assertTrue;
 
 /**
- * The LAWS of a hull's baked distance ({@code valkyrienskies} INV-VSK-17, INV-VSK-18, INV-VSK-19): what the
- * envelope is, how near the baked distance is to the true one, and which way it says is out.
+ * The LAWS of the shapes the terrain collider meets ({@code valkyrienskies} INV-VSK-17 to INV-VSK-22): a hull's
+ * envelope, how near its baked distance is to the true one, which way it says is out, and its surface points; the
+ * terrain's distance computed on the spot, and the points its convex edges offer.
  *
- * <p>The subject is {@link HullDistance#bake} and {@link HullDistance#at}. The ORACLE is the experiment's own:
+ * <p>The subjects are {@link HullDistance} and {@link TerrainShape}. The ORACLE is the experiment's own:
  * every hull here is built so its envelope is known by construction — a shell whose enclosed interior the test
  * names, or a height field, which encloses no air — and the expected distance is a brute-force minimum over
  * that declared cell set, sharing nothing with the bake.</p>
@@ -256,6 +258,299 @@ public class HullDistanceLawsTest {
             }
         }
         assertTrue("arrival: points judged " + judged, judged == 300);
+    }
+
+    /**
+     * INV-VSK-20: a hull's surface points are four on every exposed face of its envelope, at the face's quarter
+     * points, and none elsewhere — over a closed shell (whose inner faces meet enclosed air), the same shell opened,
+     * and the swept height fields. The expected set is built from the envelope each hull is known to have.
+     */
+    @Pins("INV-VSK-20")
+    @Regions(of = "INV-VSK-20", value = {"exposed face", "face against the envelope", "enclosed air"})
+    @RedWitness(verdict = "INV-VSK-20 exposed face", member = "HullDistance#surface",
+            at = "for (int quarter = 0; quarter < 4; quarter++) {", replacedBy = "for (int quarter = 0; quarter < 3; quarter++) {",
+            fails = "INV-VSK-20 exposed face", on = "2026-10-23")
+    @RedWitness(verdict = "INV-VSK-20 face against the envelope", member = "HullDistance#surface",
+            at = "if (neighbour) {", replacedBy = "if (false) {", fails = "INV-VSK-20 face against the envelope",
+            on = "2026-10-23")
+    @RedWitness(verdict = "INV-VSK-20 enclosed air", member = "HullDistance#envelope",
+            at = "envelope[c] = solid[c] || !outside[((x + 1) * ey + y + 1) * ez + z + 1];",
+            replacedBy = "envelope[c] = solid[c];", fails = "INV-VSK-20 enclosed air", on = "2026-10-23")
+    @Test
+    public void surfacePointsCoverEveryExposedFaceAndNothingElse() {
+        // R11-OK: the point set is HullDistance#surface's decision, asserted in pointsMatch.
+        Set<Long> shell = shell(5);
+        Set<Long> interior = new HashSet<>();
+        for (int x = 1; x < 4; x++) {
+            for (int y = 1; y < 4; y++) {
+                for (int z = 1; z < 4; z++) {
+                    interior.add(key(x, y, z));
+                }
+            }
+        }
+        Set<Long> closedEnvelope = new HashSet<>(shell);
+        closedEnvelope.addAll(interior);
+        int faces = pointsMatch("closed shell", bake(shell), closedEnvelope, interior);
+
+        Set<Long> open = new HashSet<>(shell);
+        open.remove(key(2, 4, 2));
+        faces += pointsMatch("open shell", bake(open), open, new HashSet<>());
+        for (int seed = 0; seed < HULLS; seed++) {
+            Set<Long> cells = heightField(new Random(seed));
+            faces += pointsMatch("height field " + seed, bake(cells), cells, new HashSet<>());
+        }
+        assertTrue("arrival: exposed faces judged " + faces, faces >= HULLS * SIZE * SIZE);
+    }
+
+    /**
+     * Checks a hull's surface points against the faces of {@code envelope} that face out of it: every expected point
+     * present, and no other — an extra point named by what lies across its face, a block of
+     * the hull or enclosed air ({@code enclosed}, which the envelope contains). Answers how many faces were expected.
+     */
+    private static int pointsMatch(String hull, HullDistance subject, Set<Long> envelope, Set<Long> enclosed) {
+        Set<String> expected = new HashSet<>();
+        int faces = 0;
+        for (long cell : envelope) {
+            int cx = cellX(cell);
+            int cy = cellY(cell);
+            int cz = cellZ(cell);
+            for (int face = 0; face < 6; face++) {
+                int[] n = normalOf(face);
+                if (envelope.contains(key(cx + n[0], cy + n[1], cz + n[2]))) {
+                    continue;
+                }
+                faces++;
+                for (double u : new double[]{0.25D, 0.75D}) {
+                    for (double v : new double[]{0.25D, 0.75D}) {
+                        expected.add(onFace(cx, cy, cz, n, u, v));
+                    }
+                }
+            }
+        }
+        Set<String> actual = new HashSet<>();
+        for (HullDistance.SurfacePoint p : subject.surfacePoints()) {
+            actual.add(point(p.x(), p.y(), p.z()));
+        }
+        for (String e : expected) {
+            assertTrue("INV-VSK-20 exposed face: the " + hull + " has no surface point at " + e, actual.contains(e));
+        }
+        // An extra point is named by what lies across its face: a block of the hull first, then enclosed air.
+        for (boolean acrossEnclosedAir : new boolean[]{false, true}) {
+            for (HullDistance.SurfacePoint p : subject.surfacePoints()) {
+                String at = point(p.x(), p.y(), p.z());
+                if (expected.contains(at)) {
+                    continue;
+                }
+                int[] n = normalOf(p.index() / 4);
+                boolean enclosedAcross = enclosed.contains(key(p.cellX() + n[0], p.cellY() + n[1], p.cellZ() + n[2]));
+                if (enclosedAcross != acrossEnclosedAir) {
+                    continue;
+                }
+                assertTrue("INV-VSK-20 " + (acrossEnclosedAir ? "enclosed air" : "face against the envelope")
+                        + ": the " + hull + " has a surface point at " + at
+                        + " on a face that does not face out of its envelope", false);
+            }
+        }
+        return faces;
+    }
+
+    private static int cellX(long k) {
+        return (int) (k >> 20) - 512;
+    }
+
+    private static int cellY(long k) {
+        return (int) ((k >> 10) & 1023) - 512;
+    }
+
+    private static int cellZ(long k) {
+        return (int) (k & 1023) - 512;
+    }
+
+    /** The normal of face {@code face}, numbered as {@code ContactSolve#face} numbers them: −x, +x, −y, +y, −z, +z. */
+    private static int[] normalOf(int face) {
+        int[] n = new int[3];
+        n[face / 2] = face % 2 == 1 ? 1 : -1;
+        return n;
+    }
+
+    /** The point on the face of cell {@code (x, y, z)} with outward normal {@code n}, at {@code (u, v)} across it. */
+    private static String onFace(int x, int y, int z, int[] n, double u, double v) {
+        int axis = n[0] != 0 ? 0 : n[1] != 0 ? 1 : 2;
+        double[] p = {x, y, z};
+        int first = axis == 0 ? 1 : 0;
+        int second = axis == 2 ? 1 : 2;
+        p[axis] += n[axis] > 0 ? 1.0D : 0.0D;
+        p[first] += u;
+        p[second] += v;
+        return point(p[0], p[1], p[2]);
+    }
+
+    private static String point(double x, double y, double z) {
+        return x + "," + y + "," + z;
+    }
+
+    /**
+     * INV-VSK-21: terrain's distance is the exact signed distance to the union of its solid blocks within the reach
+     * asked, with its gradient the way out, and the reach with its sign past it — swept over random block fields,
+     * judged by a brute-force oracle over every block of the field (everything outside the field is open).
+     */
+    @Pins("INV-VSK-21")
+    @Regions(of = "INV-VSK-21", value = {"in air", "in a block", "past the reach"})
+    @RedWitness(verdict = "INV-VSK-21 in air", member = "TerrainShape#distance",
+            at = "double sign = inside ? -1.0D : 1.0D;", replacedBy = "double sign = -1.0D;",
+            fails = "INV-VSK-21 in air", on = "2026-10-23")
+    @RedWitness(verdict = "INV-VSK-21 in a block", member = "TerrainShape#distance",
+            at = "return inside ? -distance : distance;", replacedBy = "return distance;",
+            fails = "INV-VSK-21 in a block", on = "2026-10-23")
+    @RedWitness(verdict = "INV-VSK-21 past the reach", member = "TerrainShape#distance",
+            at = "double best = reach * reach;", replacedBy = "double best = Double.MAX_VALUE;",
+            fails = "INV-VSK-21 past the reach", on = "2026-10-23")
+    @Test
+    public void theTerrainDistanceIsExactWithinItsReach() {
+        int inAir = 0;
+        int inBlock = 0;
+        int past = 0;
+        for (int seed = 0; seed < HULLS; seed++) {
+            Random random = new Random(2_000_000L + seed);
+            Set<Long> blocks = new HashSet<>();
+            double density = 0.1D + 0.6D * random.nextDouble();
+            for (int x = 0; x < SIZE; x++) {
+                for (int y = 0; y < SIZE; y++) {
+                    for (int z = 0; z < SIZE; z++) {
+                        if (random.nextDouble() < density) {
+                            blocks.add(key(x, y, z));
+                        }
+                    }
+                }
+            }
+            TerrainShape.Solid solid = (x, y, z) -> blocks.contains(key(x, y, z));
+            for (int p = 0; p < POINTS; p++) {
+                // Over the field grown by twice the reach, so points past the reach are drawn as well as near ones.
+                double x = -2 * REACH + random.nextDouble() * (SIZE + 4 * REACH);
+                double y = -2 * REACH + random.nextDouble() * (SIZE + 4 * REACH);
+                double z = -2 * REACH + random.nextDouble() * (SIZE + 4 * REACH);
+                double truth = exact(blocks, x, y, z);
+                Vector3d gradient = new Vector3d();
+                double read = TerrainShape.distance(solid, x, y, z, REACH, gradient);
+                if (Math.abs(truth) > REACH) {
+                    past++;
+                    assertTrue("INV-VSK-21 past the reach: field " + seed + " at (" + x + ", " + y + ", " + z
+                                    + ") is " + truth + " from its blocks and reads " + read,
+                            Math.abs(read - Math.signum(truth) * REACH) <= EXACT);
+                    continue;
+                }
+                String region = truth < 0.0D ? "in a block" : "in air";
+                if (truth < 0.0D) {
+                    inBlock++;
+                } else {
+                    inAir++;
+                }
+                assertTrue("INV-VSK-21 " + region + ": field " + seed + " at (" + x + ", " + y + ", " + z + ") is "
+                        + truth + " from its blocks and reads " + read, Math.abs(read - truth) <= EXACT);
+                // The way out: a short step along the gradient moves the oracle's distance up by that step.
+                if (Math.abs(truth) > 2.0D * STEP) {
+                    double after = exact(blocks, x + STEP * gradient.x, y + STEP * gradient.y, z + STEP * gradient.z);
+                    assertTrue("INV-VSK-21 " + region + ": field " + seed + " at (" + x + ", " + y + ", " + z
+                            + ") the gradient " + gradient + " is not the way out (" + truth + " then " + after + ")",
+                            Math.abs(after - truth - STEP) <= 0.01D * STEP && Math.abs(gradient.length() - 1.0D) <= EXACT);
+                }
+            }
+        }
+        // Arrival: a fifth of the draw falls in the field's box, about half of that in a block; a twenty-fifth of the
+        // points each way is a floor that a draw reaching one region by chance alone would not pass.
+        assertTrue("arrival: in air " + inAir, inAir >= HULLS * POINTS / 25);
+        assertTrue("arrival: in a block " + inBlock, inBlock >= HULLS * POINTS / 25);
+        assertTrue("arrival: past the reach " + past, past >= HULLS * POINTS / 25);
+    }
+
+    /** A constant: the reach terrain is asked to, blocks — an experiment input, below the field's half-width. */
+    private static final double REACH = 1.5D;
+
+    /** A constant: doubles throughout the terrain distance, so a few ulps of the largest distance asked. */
+    private static final double EXACT = 1e-12;
+
+    /**
+     * A constant: the step the gradient is judged over, blocks — short against the distances judged, so a straight
+     * line from the point stays nearest the same feature of the oracle's union.
+     */
+    private static final double STEP = 1e-7;
+
+    /**
+     * INV-VSK-22: a solid block offers points at the quarter points of every convex edge and none other — alone in
+     * the air (all twelve edges), against a wall (the four edges on the wall's face give none), in the middle of a
+     * one-layer floor (none), and with a block across one edge's corner (that edge gives none).
+     */
+    @Pins("INV-VSK-22")
+    @Regions(of = "INV-VSK-22", value = {"convex edge", "edge into a wall", "edge on a flat floor", "inner corner"})
+    @RedWitness(verdict = "INV-VSK-22 convex edge", member = "TerrainShape#forEachConvexEdgePoint",
+            at = "p[along] += quarter == 0 ? 0.25D : 0.75D;", replacedBy = "p[along] += 0.5D;",
+            fails = "INV-VSK-22 convex edge", on = "2026-10-23")
+    @RedWitness(verdict = "INV-VSK-22 edge into a wall", member = "TerrainShape#forEachConvexEdgePoint",
+            at = "if (solid.solid(x + da[0], y + da[1], z + da[2])", replacedBy = "if (false",
+            fails = "INV-VSK-22 edge into a wall", on = "2026-10-23")
+    @RedWitness(verdict = "INV-VSK-22 inner corner", member = "TerrainShape#forEachConvexEdgePoint",
+            at = "|| solid.solid(x + da[0] + db[0], y + da[1] + db[1], z + da[2] + db[2])) {", replacedBy = ") {",
+            fails = "INV-VSK-22 inner corner", on = "2026-10-23")
+    @Test
+    public void convexEdgesAndOnlyThoseOfferPoints() {
+        // R11-OK: the offered points are TerrainShape#forEachConvexEdgePoint's decision, asserted in edgesAre.
+        Set<Long> alone = new HashSet<>();
+        alone.add(key(0, 0, 0));
+        edgesAre("convex edge", alone, cubeEdgePoints(edge -> true));
+
+        // A wall block against +x: every edge with an end on the +x face gives none.
+        Set<Long> wall = new HashSet<>(alone);
+        wall.add(key(1, 0, 0));
+        edgesAre("edge into a wall", wall, cubeEdgePoints(edge -> edge[0] != 1));
+
+        // The middle of a 3 × 3 one-layer floor: each edge has a face against a neighbour.
+        Set<Long> floor = new HashSet<>();
+        for (int x = -1; x <= 1; x++) {
+            for (int z = -1; z <= 1; z++) {
+                floor.add(key(x, 0, z));
+            }
+        }
+        edgesAre("edge on a flat floor", floor, new HashSet<>());
+
+        // A block across the corner of the (+x, +y) edge, both faces of that edge open.
+        Set<Long> corner = new HashSet<>(alone);
+        corner.add(key(1, 1, 0));
+        edgesAre("inner corner", corner, cubeEdgePoints(edge -> !(edge[0] == 1 && edge[1] == 1)));
+    }
+
+    /**
+     * The quarter points of the edges of the unit cube at the origin that {@code keep} accepts; an edge is given as
+     * its fixed coordinates, {@code -1} on the axis it runs along.
+     */
+    private static Set<String> cubeEdgePoints(java.util.function.Predicate<int[]> keep) {
+        Set<String> points = new HashSet<>();
+        for (int along = 0; along < 3; along++) {
+            for (int a = 0; a <= 1; a++) {
+                for (int b = 0; b <= 1; b++) {
+                    int[] edge = new int[3];
+                    edge[along] = -1;
+                    edge[(along + 1) % 3] = a;
+                    edge[(along + 2) % 3] = b;
+                    if (!keep.test(edge)) {
+                        continue;
+                    }
+                    for (double q : new double[]{0.25D, 0.75D}) {
+                        double[] p = {edge[0], edge[1], edge[2]};
+                        p[along] = q;
+                        points.add(point(p[0], p[1], p[2]));
+                    }
+                }
+            }
+        }
+        return points;
+    }
+
+    private static void edgesAre(String region, Set<Long> blocks, Set<String> expected) {
+        Set<String> offered = new HashSet<>();
+        TerrainShape.forEachConvexEdgePoint((x, y, z) -> blocks.contains(key(x, y, z)), 0, 0, 0,
+                (x, y, z, index) -> offered.add(point(x, y, z)));
+        assertTrue("INV-VSK-22 " + region + ": the block at the origin offers " + offered + ", expected " + expected,
+                offered.equals(expected));
     }
 
     /** A closed cubic shell of side {@code n}: every cell on the box's surface, the interior enclosed air. */

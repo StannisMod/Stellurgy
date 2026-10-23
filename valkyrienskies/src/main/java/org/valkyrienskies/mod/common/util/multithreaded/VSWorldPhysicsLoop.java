@@ -9,8 +9,8 @@ import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 import org.valkyrienskies.mod.common.EventsCommon;
 import org.valkyrienskies.mod.common.ValkyrienSkiesMod;
-import org.valkyrienskies.mod.common.collision.ShipCollisionTask;
 import org.valkyrienskies.mod.common.collision.WaterForcesTask;
+import org.valkyrienskies.mod.common.collision.WorldPhysicsCollider;
 import org.valkyrienskies.mod.common.config.VSConfig;
 import org.valkyrienskies.mod.common.ships.ship_world.IHasShipManager;
 import org.valkyrienskies.mod.common.ships.ship_world.PhysicsObject;
@@ -160,7 +160,7 @@ public class VSWorldPhysicsLoop implements Runnable {
      * Ticks physics and collision for the List of PhysicsWrapperEntity passed in.
      */
     private void tickThePhysicsAndCollision(List<PhysicsObject> shipsWithPhysics, double timeStep) {
-        final List<ShipCollisionTask> collisionTasks = new ArrayList<>(shipsWithPhysics.size() * 2);
+        final List<Callable<Void>> collisionTasks = new ArrayList<>(shipsWithPhysics.size());
         final List<WaterForcesTask> waterForcesTasks = new ArrayList<>();
         for (PhysicsObject wrapper : shipsWithPhysics) {
             // Update the physics simulation
@@ -170,10 +170,14 @@ public class VSWorldPhysicsLoop implements Runnable {
                 wrapper.getPhysicsCalculations().getWorldWaterCollider().tickUpdatingTheCollisionCache();
                 // Add water forces tasks to be processed in parallel
                 waterForcesTasks.addAll(wrapper.getPhysicsCalculations().getWorldWaterCollider().generateWaterForceTasks());
-                // Update the collision task if necessary
-                wrapper.getPhysicsCalculations().getWorldCollision().tickUpdatingTheCollisionCache();
-                // Take the big collision and split into tiny ones
-                wrapper.getPhysicsCalculations().getWorldCollision().splitIntoCollisionTasks(collisionTasks);
+                // This step's hull, pose and gravity, then the ship's contacts with the terrain as one pool task:
+                // each task writes only its own ship's step state.
+                final WorldPhysicsCollider collider = wrapper.getPhysicsCalculations().getWorldCollision();
+                collider.tickUpdatingTheCollisionCache();
+                collisionTasks.add(() -> {
+                    collider.findContacts();
+                    return null;
+                });
             } catch (Exception e) {
                 e.printStackTrace();
             }
@@ -190,11 +194,6 @@ public class VSWorldPhysicsLoop implements Runnable {
         // Handle the results of water force tasks
         for (final WaterForcesTask waterForcesTask : waterForcesTasks) {
             waterForcesTask.addForcesToShip();
-        }
-        // Then those collision points have to be processed sequentially afterwards, all in
-        // this thread. Thankfully this step is not cpu intensive.
-        for (ShipCollisionTask task : collisionTasks) {
-            task.getToTask().processCollisionTask(task);
         }
         for (PhysicsObject wrapper : shipsWithPhysics) {
             try {

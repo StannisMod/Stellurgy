@@ -25,13 +25,13 @@ import java.util.List;
  * ship and the world the collider finds in a step — the ship was TOUCHED. Both feed the windows
  * watching that ship, so a window's zero contacts can be told from a collider that never ran.</p>
  *
- * <p>The cost hooks read the wall clock at the entry and the return of the collider's sequential phases —
- * the candidate scan, each collision task's processing, the resolve — and the size of the list the
- * resolve hands to the contact solve. Each announces itself under its own name, so a window's empty record
- * can be told from a hook that never ran.</p>
+ * <p>The cost hooks read the wall clock at the entry and the return of the collider's phases — the step's
+ * preparation, the search for the ship's contacts (one task on the physics pool), the resolve — and the size
+ * of the list the resolve hands to the contact solve. Each announces itself under its own name, so a window's
+ * empty record can be told from a hook that never ran.</p>
  *
- * <p>What it is silent about: contacts between two ships (another collider path), a ship no window
- * has bound yet, and the collision tasks' parallel neighbourhood search.</p>
+ * <p>What it is silent about: contacts between two ships (another collider path), and a ship no window
+ * has bound yet.</p>
  */
 @Mixin(value = WorldPhysicsCollider.class, remap = false)
 public abstract class MixinWorldPhysicsColliderContacts {
@@ -53,12 +53,12 @@ public abstract class MixinWorldPhysicsColliderContacts {
         ContactCostWindow.cacheEnded(parent, System.nanoTime());
     }
 
-    @Inject(method = "processCollisionTask", at = @At("HEAD"), remap = false, require = 1)
+    @Inject(method = "findContacts", at = @At("HEAD"), remap = false, require = 1)
     private void stellurgyTest$taskProcessingBegan(CallbackInfo ci) {
         ContactCostWindow.begin(parent, System.nanoTime());
     }
 
-    @Inject(method = "processCollisionTask", at = @At("RETURN"), remap = false, require = 1)
+    @Inject(method = "findContacts", at = @At("RETURN"), remap = false, require = 1)
     private void stellurgyTest$taskProcessingEnded(CallbackInfo ci) {
         TestTrace.instrument(parent.getWorld(), "server_ship_collider_task_processing");
         ContactCostWindow.processEnded(parent, System.nanoTime());

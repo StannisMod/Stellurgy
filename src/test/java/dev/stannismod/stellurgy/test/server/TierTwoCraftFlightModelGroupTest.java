@@ -3633,4 +3633,472 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
             this.id = id;
         }
     }
+
+    // ---- 9. a parked craft against the shape of the terrain it stands on (INV-VSK-23) -----------------
+
+    /**
+     * The craft of this family: the large hull the fixture verb lays as {@code with-pilot-seat-on-slab} — a
+     * tier-2 craft standing on a floor of iron one block thick, from the pad's second row and column to its
+     * last ({@code TestProbeCommand#handleFixture}, the slab layout). The floor is the hull's whole underside,
+     * so what the terrain does to the hull it does to that one flat face, and a wall or an edge can be laid
+     * against it after assembly where nothing else of the craft is near.
+     */
+    private static final String PARKED_SLAB = "with-pilot-seat-on-slab";
+
+    /** The floor's first and last cell along each horizontal axis, counted from the site's corner (the layout above). */
+    private static final int FLOOR_FIRST = 1;
+    private static final int FLOOR_LAST = 15;
+
+    /**
+     * A third of the floor's length, in cells: how much of it overhangs the edge when the craft's mass is over its
+     * support, and how much of it stays on the pad when its mass lies past the edge. Whether the centre of mass
+     * then lies on the side each scenario needs is measured, never assumed from this.
+     */
+    private static final int FLOOR_THIRD = (FLOOR_LAST - FLOOR_FIRST + 1) / 3;
+
+    /** The pad's last cell along each horizontal axis, counted from the site's corner: it is 16 cells a side. */
+    private static final int SLAB_PAD_LAST = 15;
+
+    /** The pad's own block, the terrain a parked craft of this family stands on. */
+    private static final String SLAB_PAD_BLOCK = "stellurgy:launchpad";
+
+    /**
+     * How far past a 6-cell pad's footprint this family's working volume reaches, in blocks. A site measures
+     * its volume from {@link FixtureSite#PAD}; the slab pad's far side is {@link #SLAB_PAD_LAST} from the
+     * corner, so this reaches one cell of air beyond it.
+     */
+    private static final int PARKED_HALO = SLAB_PAD_LAST + 1 - FixtureSite.PAD;
+
+    /**
+     * INV-VSK-15's bound, which INV-VSK-23 takes: under one texture pixel of drift an hour. A pixel is a
+     * sixteenth of a block, the least a player can see a block move by.
+     */
+    private static final double DRIFT_BLOCKS_PER_HOUR = 1.0 / 16.0;
+
+    /** An hour of play in game ticks: vanilla's twenty ticks a second, times 3600. */
+    private static final double TICKS_PER_HOUR = 20.0 * 3600.0;
+
+    /**
+     * What "touching" means for a wall laid beside the hull: the hull's face within one texture pixel of the
+     * wall's, the same least visible distance the drift bound is counted in.
+     */
+    private static final double TOUCHING_BLOCKS = 1.0 / 16.0;
+
+    /**
+     * What "level" means for the premise of a hull standing flat on its pad: its two ends, the floor's length
+     * apart, at heights within one texture pixel of each other — as the slope of its own long axis.
+     */
+    private static final double LEVEL_SLOPE = (1.0 / 16.0) / (FLOOR_LAST - FLOOR_FIRST + 1);
+
+    /**
+     * EXPERIMENT dose between changing the terrain under a parked craft and the first read of its drift, in
+     * game ticks, so the window reads the craft parked on the terrain as it now is and not settling onto it.
+     * Measured 2026-10-23 (logs/p2-beh-1.log): with a twentieth of this, the overhanging hull's end was still
+     * rising back from a 1.4e-3-block dip when the window opened — 2.8e-3 blocks/s at its first step — and was
+     * at rest, 1.3e-12 blocks/s, two hundred ticks later; at this dose the same window read 9e-8 blocks an hour
+     * (logs/p2-beh-2.log). A dose, never a verdict: on a slower box it only leaves more of the settle outside.
+     */
+    private static final int RESETTLE_TICKS = 200;
+
+    /**
+     * WINDOW span of a parked craft's drift, in game ticks: two of the flight computer's mass rounds
+     * ({@link TileAdvancedFlightComputer#MASS_ROUND_TICKS}), so a re-weighing of the hull, and any re-centring
+     * of its pose on the centre of mass it brings, falls inside the window rather than beside it. At the
+     * bound the craft moves 1.7e-4 blocks in it, which the reading, a double at a coordinate of a few
+     * thousand, resolves to eleven orders of magnitude.
+     */
+    private static final int DRIFT_WINDOW_TICKS = 2 * TileAdvancedFlightComputer.MASS_ROUND_TICKS;
+
+    /**
+     * EXPERIMENT dose of a craft whose centre of mass lies past the edge, as samples of its pose and the game
+     * ticks between them. Derived: a uniform 15-block slab pivoting on an edge 2.5 blocks from its centre of
+     * mass turns with an angular acceleration of g·d / (L²/12 + d²) ≈ 32·2.5 / 25 ≈ 3 rad/s², so it passes the
+     * twenty-odd degrees at which its centre of mass sinks below the edge in about half a second and 45° within
+     * under one; sixty ticks are three seconds of game time, several times that.
+     */
+    private static final int TIP_SAMPLES = 30;
+    private static final int TIP_SAMPLE_GAP_TICKS = 2;
+
+    /** The world block that stands flush against the hull, and the one the terrain is made of. */
+    private static final String WALL_BLOCK = "minecraft:stone";
+    private static final String IRON = "minecraft:iron_block";
+
+    /**
+     * The large craft parked on its pad, and where its laid blocks went: every block of the build is moved into
+     * the ship as one rigid body, so a cell laid at {@code (x, y, z)} is aboard at {@code (x, y, z) + shift}.
+     */
+    private static final class ParkedSlab {
+        final FixtureSite site;
+        final AssembledCraft craft;
+        final int[] shift;
+
+        ParkedSlab(FixtureSite site, AssembledCraft craft, int[] shift) {
+            this.site = site;
+            this.craft = craft;
+            this.shift = shift;
+        }
+
+        /** The hull point aboard that was laid at {@code (site + dx, site + dy, site + dz)}. */
+        double[] aboard(double dx, double dy, double dz) {
+            return new double[]{site.x + dx + shift[0], site.y + dy + shift[1], site.z + dz + shift[2]};
+        }
+    }
+
+    /** The registry name of the block at a position, as {@code block at} reads it. */
+    private String blockId(double x, double y, double z) throws Exception {
+        Reply r = read("stellurgytest block at " + DIM + " " + (int) Math.floor(x) + " " + (int) Math.floor(y)
+                + " " + (int) Math.floor(z));
+        requireArranged("the block at " + x + "," + y + "," + z + " must be readable: " + r, r.has("block"));
+        return r.text("block");
+    }
+
+    /** A point of the hull, given aboard, where the hull's pose puts it in the world now. */
+    private Reply inTheWorld(ParkedSlab slab, double[] aboard) throws Exception {
+        return read("stellurgytest vs to-world " + DIM + " id " + slab.craft.physicsId + " " + aboard[0] + " "
+                + aboard[1] + " " + aboard[2]).requireOk("map a point of the hull into the world");
+    }
+
+    /**
+     * The slope of the hull's own long axis in the world — the y of the unit vector its {@code +x} axis is turned
+     * into by the attitude of one {@code ship-info} read: negative when the hull's {@code +x} end is the lower.
+     * The y of the first column of the rotation a unit quaternion (w, x, y, z) is: 2(xy + wz).
+     */
+    private static double plusXSlope(ShipInfo pose) {
+        return 2.0 * (pose.qx * pose.qy + pose.qw * pose.qz);
+    }
+
+    /**
+     * Lay the large craft on its pad, MEASURE where its floor is, assemble it, and measure where the floor went.
+     *
+     * <p>Every cell a verdict or a premise of this family names is read, never taken from the layout: the floor's
+     * corners are iron as laid and the cells beyond its ends are air; after assembly the same corners are iron
+     * aboard at the computer's offset, and the floor has left the world. And the craft stands level, its long
+     * axis turned into the world as laid, which is what lets a world edge be compared with the hull's own
+     * cells.</p>
+     */
+    private ParkedSlab parkSlab(String what) throws Exception {
+        FixtureSite site = site();
+        Reply fixture = AssembledCraft.lay(site, c -> arrange(c).raw(), PARKED_SLAB, PARKED_HALO, HEIGHT, what);
+        int[] laid = fixture.requireBlockPos("flightComputer");
+        String[] floorAsLaid = {
+                blockId(site.x + FLOOR_FIRST, site.y + 1, site.z + FLOOR_FIRST),
+                blockId(site.x + FLOOR_LAST, site.y + 1, site.z + FLOOR_LAST),
+                blockId(site.x + FLOOR_FIRST - 1, site.y + 1, site.z + FLOOR_FIRST),
+                blockId(site.x + FLOOR_LAST + 1, site.y + 1, site.z + FLOOR_LAST),
+                blockId(site.x + SLAB_PAD_LAST, site.y, site.z + SLAB_PAD_LAST)};
+        requireArranged(what + " — the floor must be laid iron from cell " + FLOOR_FIRST + " to " + FLOOR_LAST
+                        + " with air beyond both ends, on a pad reaching cell " + SLAB_PAD_LAST + ": "
+                        + java.util.Arrays.toString(floorAsLaid),
+                IRON.equals(floorAsLaid[0]) && IRON.equals(floorAsLaid[1]) && "minecraft:air".equals(floorAsLaid[2])
+                        && "minecraft:air".equals(floorAsLaid[3]) && SLAB_PAD_BLOCK.equals(floorAsLaid[4]));
+        AssembledCraft craft = assembleLaid(site, fixture, what);
+        ParkedSlab slab = new ParkedSlab(site, craft,
+                new int[]{craft.afcX - laid[0], craft.afcY - laid[1], craft.afcZ - laid[2]});
+        double[] first = slab.aboard(FLOOR_FIRST, 1, FLOOR_FIRST);
+        double[] last = slab.aboard(FLOOR_LAST, 1, FLOOR_LAST);
+        String[] floorAboard = {blockId(first[0], first[1], first[2]), blockId(last[0], last[1], last[2]),
+                blockId(site.x + FLOOR_FIRST, site.y + 1, site.z + FLOOR_FIRST)};
+        requireArranged(what + " — the floor must be aboard at the flight computer's offset " + java.util.Arrays
+                        .toString(slab.shift) + ", and gone from the world: " + java.util.Arrays.toString(floorAboard),
+                IRON.equals(floorAboard[0]) && IRON.equals(floorAboard[1]) && "minecraft:air".equals(floorAboard[2]));
+        ShipInfo pose = ShipInfo.byId(c -> read(c).raw(), DIM, craft.physicsId);
+        requireArranged(what + " — the craft must stand level, its long axis as it was laid (slope "
+                + plusXSlope(pose) + "): " + pose, Math.abs(plusXSlope(pose)) <= LEVEL_SLOPE);
+        return slab;
+    }
+
+    /**
+     * The craft's centre of mass ABOARD: production's own, read off the physics record ({@code ship-info}'s
+     * {@code comX/Y/Z}). {@link #inTheWorld} says where the hull's pose puts it.
+     */
+    private double[] centreOfMassAboard(ParkedSlab slab, String what) throws Exception {
+        Reply info = read("stellurgytest vs ship-info " + DIM + " id " + slab.craft.physicsId);
+        // absence is the answer "no such ship here": the verb's error object (world not loaded) carries no
+        // `managed` at all, and either way there is no centre of mass to read.
+        requireArranged(what + " — the craft's physics record must carry its centre of mass: " + info,
+                info.boolOr("managed", false) && info.has("comX") && info.has("massKg"));
+        return new double[]{info.number("comX"), info.number("comY"), info.number("comZ")};
+    }
+
+    /**
+     * Take the pad out from {@code edgeCell} to its far side, so its edge runs across the hull's underside at
+     * world {@code x = site + edgeCell}, and MEASURE that it does: the fill changed exactly the pad's cells there,
+     * the last cell before the edge is still pad and the first past it air.
+     */
+    private void cutThePadAt(ParkedSlab slab, int edgeCell, String what) throws Exception {
+        FixtureSite site = slab.site;
+        Reply cut = arrange("stellurgytest fill " + DIM + " " + (site.x + edgeCell) + " " + site.y + " " + site.z
+                + " " + (site.x + SLAB_PAD_LAST) + " " + site.y + " " + (site.z + SLAB_PAD_LAST) + " minecraft:air");
+        int padCells = (SLAB_PAD_LAST + 1 - edgeCell) * (SLAB_PAD_LAST + 1);
+        requireArranged(what + " — the pad must be cut away past cell " + edgeCell + ", every one of its " + padCells
+                + " cells there: " + cut, cut.ok() && cut.integer("placed") == padCells);
+        int midZ = site.z + (SLAB_PAD_LAST + 1) / 2;
+        String[] across = {blockId(site.x + edgeCell - 1, site.y, midZ), blockId(site.x + edgeCell, site.y, midZ)};
+        requireArranged(what + " — the pad's edge must run at cell " + edgeCell + ": "
+                + java.util.Arrays.toString(across),
+                SLAB_PAD_BLOCK.equals(across[0]) && "minecraft:air".equals(across[1]));
+    }
+
+    /**
+     * The verdict of the two regions in which a parked craft STAYS: its drift over {@link #DRIFT_WINDOW_TICKS},
+     * as a rate over the ticks that passed, against INV-VSK-15's bound — the drift of the hull point that moved
+     * the most, among the eight corners of the floor's box. A rigid body's displacement is an affine function of
+     * the point, so its length over a box is largest at a corner: a slide, a sink and a turn all show there in
+     * full. Each read is ONE {@code ship-info} reply — pose, attitude and centre of mass together — and a corner's
+     * world position is that pose applied to it ({@link #worldOf}), checked once against production's own
+     * {@code to-world} before the window. Never the reported position alone: it follows the centre of mass the
+     * engine re-centres on, so it can move with nothing moving.
+     *
+     * <p>Its positive half, on the same span: the physics step window ({@code PhysicsStepWindow}, fed from the
+     * craft's own controller and from the collider) says the craft was being SIMULATED — stepped, the collider
+     * listening — and was TOUCHED, the collider finding contacts between it and the world. A craft nobody
+     * simulates is exactly as still as one that is held.</p>
+     */
+    @Wait(shape = Wait.Shape.WINDOW, at = "Window<Reply> drift = Window.over(",
+            why = "a parked craft's position is a value that holds or creeps, never one production announces"
+                    + " reaching; two reads of its pose with the world's own ticks between them, and the"
+                    + " verdict is the rate over that span, naming both")
+    private void requireItStaysWhereItStands(ParkedSlab slab, String what) throws Exception {
+        AssembledCraft craft = slab.craft;
+        // The instrument's own check: production's to-world read just before and just after the ship-info read,
+        // so a craft that is moving puts its point somewhere on the way between the two, and the pose's mapping
+        // must land there too.
+        double[] computer = {craft.afcX + 0.5, craft.afcY + 0.5, craft.afcZ + 0.5};
+        Reply before = inTheWorld(slab, computer);
+        double[] byPose = worldOf(poseOf(slab, what), computer);
+        Reply after = inTheWorld(slab, computer);
+        double offTheWay = distance(before, byPose) + distance(after, byPose) - distance(before, after);
+        requireArranged(what + " — a point mapped through one ship-info read must land where production's to-world"
+                + " puts it, within " + TOUCHING_BLOCKS + " blocks: " + java.util.Arrays.toString(byPose) + " against "
+                + before + " then " + after, offTheWay <= TOUCHING_BLOCKS);
+        double[][] corners = new double[8][];
+        for (int c = 0; c < 8; c++) {
+            corners[c] = slab.aboard((c & 1) == 0 ? FLOOR_FIRST : FLOOR_LAST + 1, (c & 2) == 0 ? 1 : 2,
+                    (c & 4) == 0 ? FLOOR_FIRST : FLOOR_LAST + 1);
+        }
+        ServerWindow stepping = ServerWindow.open(c -> read(c).raw(),
+                "dev.stannismod.stellurgy.test.trace.PhysicsStepWindow", DIM, craft.afcX, craft.afcY, craft.afcZ);
+        GameTicks.Clock world = GameTicks.world(DIM);
+        Window<Reply> drift = Window.over(() -> poseOf(slab, what), client(), world,
+                ticks -> GameTicks.advance(client(), world, ticks), DRIFT_WINDOW_TICKS);
+        long closeMark = events.mark();
+        stepping.close();
+        String reply = events.since(closeMark, "physics_step_window");
+        List<String> records = Events.records(reply);
+        requireArranged(what + " — closing the step window must write exactly its one record: " + reply,
+                records.size() == 1);
+        Events.assertInstrumentRan(reply, "server_ship_world_collider",
+                what + " — the collider's own step is what counts the contacts");
+        String record = records.get(0);
+        double blocksPerHour = 0.0;
+        int worst = 0;
+        for (int c = 0; c < 8; c++) {
+            double[] corner = corners[c];
+            double rateX = drift.rate(r -> worldOf(r, corner)[0]);
+            double rateY = drift.rate(r -> worldOf(r, corner)[1]);
+            double rateZ = drift.rate(r -> worldOf(r, corner)[2]);
+            double rate = Math.sqrt(rateX * rateX + rateY * rateY + rateZ * rateZ) * TICKS_PER_HOUR;
+            if (rate > blocksPerHour) {
+                blocksPerHour = rate;
+                worst = c;
+            }
+        }
+        System.out.println("[measure] " + what + ": drift " + blocksPerHour + " blocks/hour at floor corner " + worst
+                + " (" + drift + "); steps " + record);
+        assertTrue(what + " — the craft must be simulated and standing on the terrain while it is watched: the"
+                        + " solver stepped it, the collider listened and found contacts: " + record,
+                Events.number(record, "steps") > 1 && Events.number(record, "colliderTicks") > 0
+                        && Events.number(record, "contacts") > 0);
+        assertTrue(what + " — a parked craft must stay where it stands, under " + DRIFT_BLOCKS_PER_HOUR
+                        + " blocks of drift an hour; its floor's corner " + worst + " drifts " + blocksPerHour
+                        + " blocks an hour (" + drift + ")",
+                blocksPerHour < DRIFT_BLOCKS_PER_HOUR);
+    }
+
+    /** How far apart a {@code to-world} reply and a world point are. */
+    private static double distance(Reply mapped, double[] point) {
+        return Math.sqrt(square(mapped.number("worldX") - point[0]) + square(mapped.number("worldY") - point[1])
+                + square(mapped.number("worldZ") - point[2]));
+    }
+
+    /** How far apart two {@code to-world} replies are. */
+    private static double distance(Reply a, Reply b) {
+        return distance(a, new double[]{b.number("worldX"), b.number("worldY"), b.number("worldZ")});
+    }
+
+    /** One {@code ship-info} read of the craft — its pose, attitude and centre of mass in one reply. */
+    private Reply poseOf(ParkedSlab slab, String what) throws Exception {
+        Reply info = read("stellurgytest vs ship-info " + DIM + " id " + slab.craft.physicsId);
+        // absence is the answer "no such ship here": the verb's error object (world not loaded) carries no
+        // `managed` at all, and either way there is no pose to read.
+        requireArranged(what + " — the craft must be loaded, its physics record carrying its centre of mass: "
+                + info, info.boolOr("managed", false) && info.has("comX"));
+        return info;
+    }
+
+    /**
+     * Where one {@code ship-info} read puts a point given aboard: the pose places the centre of mass at
+     * {@code pos} and turns the hull about it by the attitude {@code q}, so {@code p} lands at
+     * {@code pos + q (p - com) q*}. The rotation of a vector by a unit quaternion (w, u):
+     * {@code v + 2w (u × v) + 2 u × (u × v)}.
+     */
+    private static double[] worldOf(Reply info, double[] aboard) {
+        double vx = aboard[0] - info.number("comX");
+        double vy = aboard[1] - info.number("comY");
+        double vz = aboard[2] - info.number("comZ");
+        double w = info.number("qw");
+        double ux = info.number("qx");
+        double uy = info.number("qy");
+        double uz = info.number("qz");
+        double cx = uy * vz - uz * vy;
+        double cy = uz * vx - ux * vz;
+        double cz = ux * vy - uy * vx;
+        double ccx = uy * cz - uz * cy;
+        double ccy = uz * cx - ux * cz;
+        double ccz = ux * cy - uy * cx;
+        return new double[]{info.number("posX") + vx + 2 * (w * cx + ccx),
+                info.number("posY") + vy + 2 * (w * cy + ccy),
+                info.number("posZ") + vz + 2 * (w * cz + ccz)};
+    }
+
+    /**
+     * A craft parked on its pad with a wall flush against its side stays where it stands, as one standing on its
+     * floor alone does.
+     *
+     * <p>The wall is world stone laid after assembly in the pad's bare first column, three blocks high so the
+     * floor meets its FACE and never its top edge, along the whole of the floor's west face; laid before, it
+     * would have been taken into the ship. The arrangement MEASURES that it touches: the hull's west face, mapped
+     * through the pose, within {@link #TOUCHING_BLOCKS} of the wall's east face.</p>
+     *
+     * <p>Not seen: a hull PUSHED into a wall by something — a command, a second craft — which is a corner the
+     * contact solve has no fixed point for (Failure modes); this one is pressed against it by nothing but
+     * standing there, which is how a craft is parked in a hangar. Contract: this fails if production breaks the
+     * contract that a craft parked against a wall stays where it stands.</p>
+     */
+    @Pins("INV-VSK-23")
+    @Regions(of = "INV-VSK-23", value = {"against a wall"})
+    @RedWitness(verdict = "a parked craft must stay where it stands", member = "WorldPhysicsCollider#findContacts",
+            at = "gradient.negate(new Vector3d())", replacedBy = "new Vector3d(gradient)",
+            fails = "a parked craft must stay where it stands, under 0.0625 blocks of drift an hour", on = "2026-10-23")
+    @RedWitness(verdict = "simulated and standing on the terrain", member = "WorldPhysicsCollider#findContacts",
+            at = "if (exposedBlocks.isEmpty()) {", replacedBy = "if (true) {",
+            fails = "the craft must be simulated and standing on the terrain while it is watched", on = "2026-10-23")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.world(DIM), RESETTLE_TICKS);",
+            why = "the dose that keeps the step in which the wall appeared out of the drift window; no record says"
+                    + " a craft is parked, and none is needed: the window that follows is the verdict")
+    @Test
+    public void aCraftParkedAgainstAWallStaysWhereItStands() throws Exception {
+        String what = "a large craft parked flush against a wall";
+        ParkedSlab slab = parkSlab(what);
+        FixtureSite site = slab.site;
+        Reply wall = arrange("stellurgytest fill " + DIM + " " + (site.x + FLOOR_FIRST - 1) + " " + (site.y + 1) + " "
+                + (site.z + FLOOR_FIRST) + " " + (site.x + FLOOR_FIRST - 1) + " " + (site.y + 3) + " "
+                + (site.z + FLOOR_LAST) + " " + WALL_BLOCK);
+        int wallCells = 3 * (FLOOR_LAST - FLOOR_FIRST + 1);
+        requireArranged(what + " — the wall must stand along the floor's whole west face, all " + wallCells
+                + " of its cells laid: " + wall, wall.ok() && wall.integer("placed") == wallCells);
+        Reply westFace = inTheWorld(slab, slab.aboard(FLOOR_FIRST, 1.5, (FLOOR_FIRST + FLOOR_LAST + 1) / 2.0));
+        double gap = westFace.number("worldX") - (site.x + FLOOR_FIRST);
+        requireArranged(what + " — the hull's west face must touch the wall's east face, within " + TOUCHING_BLOCKS
+                + " blocks: the gap is " + gap + " (" + westFace + ")", Math.abs(gap) <= TOUCHING_BLOCKS);
+        System.out.println("[measure] " + what + ": the hull's west face stands " + gap + " blocks off the wall");
+        GameTicks.advance(client(), GameTicks.world(DIM), RESETTLE_TICKS);
+        requireItStaysWhereItStands(slab, what);
+    }
+
+    /**
+     * A craft parked overhanging the edge of its pad, its centre of mass over the part that is left, stays where
+     * it stands.
+     *
+     * <p>The pad is cut away under the floor's last five columns, so the edge runs across the hull's underside
+     * and a third of the floor hangs over air. The arrangement MEASURES the edge (the cut's own count, and the
+     * cells on either side of it) and the centre of mass: production's own, mapped into the world, on the pad's
+     * side of the edge.</p>
+     *
+     * <p>Contract: this fails if production breaks the contract that a craft overhanging an edge, its centre of
+     * mass over its support, stays where it stands.</p>
+     */
+    @Pins("INV-VSK-23")
+    @Regions(of = "INV-VSK-23", value = {"overhanging an edge"})
+    @RedWitness(verdict = "a parked craft must stay where it stands", member = "WorldPhysicsCollider#findContacts",
+            at = "gradient.negate(new Vector3d())", replacedBy = "new Vector3d(gradient)",
+            fails = "a parked craft must stay where it stands, under 0.0625 blocks of drift an hour", on = "2026-10-23")
+    @RedWitness(verdict = "simulated and standing on the terrain", member = "WorldPhysicsCollider#findContacts",
+            at = "if (exposedBlocks.isEmpty()) {", replacedBy = "if (true) {",
+            fails = "the craft must be simulated and standing on the terrain while it is watched", on = "2026-10-23")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.world(DIM), RESETTLE_TICKS);",
+            why = "the dose that keeps the step in which the support was cut out of the drift window; no record"
+                    + " says a craft is parked, and none is needed: the window that follows is the verdict")
+    @Test
+    public void aCraftParkedOverhangingAnEdgeWithItsMassOverItsSupportStaysWhereItStands() throws Exception {
+        String what = "a large craft parked overhanging the edge of its pad";
+        ParkedSlab slab = parkSlab(what);
+        int edgeCell = FLOOR_LAST + 1 - FLOOR_THIRD;
+        Reply mass = inTheWorld(slab, centreOfMassAboard(slab, what));
+        double edgeX = slab.site.x + edgeCell;
+        requireArranged(what + " — the centre of mass must lie over the support, short of the edge at x=" + edgeX
+                + ": " + mass, mass.number("worldX") < edgeX);
+        System.out.println("[measure] " + what + ": centre of mass " + (edgeX - mass.number("worldX"))
+                + " blocks short of the edge");
+        cutThePadAt(slab, edgeCell, what);
+        GameTicks.advance(client(), GameTicks.world(DIM), RESETTLE_TICKS);
+        requireItStaysWhereItStands(slab, what);
+    }
+
+    /**
+     * A craft parked overhanging the edge of its pad so far that its centre of mass lies past it tips off it.
+     *
+     * <p>The pad is cut away under all but the floor's first five columns, so two thirds of the floor hang over
+     * air. The arrangement MEASURES the edge and the centre of mass, production's own, mapped into the world past
+     * the edge — read before the cut, since the cut sets the craft going.</p>
+     *
+     * <p>The verdict, sampled over {@link #TIP_SAMPLES} reads {@link #TIP_SAMPLE_GAP_TICKS} ticks apart, each
+     * read one {@code ship-info} reply: at some read the hull has turned toward the overhang — its long axis
+     * sloping down at that end ({@link #plusXSlope}) — past the angle at which its centre of mass sinks below the
+     * top of the edge it pivots on. That angle is computed from the arrangement as measured: the centre of mass
+     * stands {@code h} above the pad's top and {@code d} past the edge, and turning about the edge by θ lowers it
+     * below the edge's top once {@code tan θ > h / d}. From there the pad has nothing that could stand it back
+     * up: it is OFF. A hull that sank or fell flat keeps its axis level, and one shoved the other way raises the
+     * overhanging end; neither passes.</p>
+     *
+     * <p>Contract: this fails if production breaks the contract that a craft whose centre of mass lies past the
+     * edge tips off it.</p>
+     */
+    @Pins("INV-VSK-23")
+    @Regions(of = "INV-VSK-23", value = {"past the edge"})
+    @RedWitness(member = "ContactSolve#solve",
+            at = "double pushed = Math.max(0.0D, c.pushed + (normal - c.target) / c.normalInvMass);",
+            replacedBy = "double pushed = c.pushed + (normal - c.target) / c.normalInvMass;",
+            fails = "it must tip OFF the edge", on = "2026-10-23")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.observe(client(), GameTicks.world(DIM), TIP_SAMPLES, TIP_SAMPLE_GAP_TICKS,",
+            why = "the number is the dose: the craft is let go over the edge and watched for a fixed number of"
+                    + " reads; the verdict is the steepest slope any of them saw")
+    @Test
+    public void aCraftWhoseMassLiesPastTheEdgeTipsOffIt() throws Exception {
+        String what = "a large craft parked with its centre of mass past the edge of its pad";
+        ParkedSlab slab = parkSlab(what);
+        int edgeCell = FLOOR_FIRST + FLOOR_THIRD;
+        Reply mass = inTheWorld(slab, centreOfMassAboard(slab, what));
+        double edgeX = slab.site.x + edgeCell;
+        double padTop = slab.site.y + 1;
+        double past = mass.number("worldX") - edgeX;
+        double above = mass.number("worldY") - padTop;
+        requireArranged(what + " — the centre of mass must lie past the edge at x=" + edgeX + ", above the pad's"
+                + " top at y=" + padTop + ": " + mass, past > 0.0 && above > 0.0);
+        double offSlope = Math.sin(Math.atan2(above, past));
+        cutThePadAt(slab, edgeCell, what);
+        double[] steepest = {Double.POSITIVE_INFINITY};
+        ShipInfo[] last = {null};
+        GameTicks.observe(client(), GameTicks.world(DIM), TIP_SAMPLES, TIP_SAMPLE_GAP_TICKS,
+                () -> {
+                    last[0] = ShipInfo.byId(c -> read(c).raw(), DIM, slab.craft.physicsId);
+                    steepest[0] = Math.min(steepest[0], plusXSlope(last[0]));
+                });
+        System.out.println("[measure] " + what + ": centre of mass " + past + " past the edge and " + above
+                + " above it, off past slope " + offSlope + "; steepest slope " + steepest[0] + "; last " + last[0]);
+        assertTrue(what + " — it must tip OFF the edge: at some read the hull's long axis must slope down toward the"
+                        + " overhang by more than " + offSlope + ", where its centre of mass sinks below the edge it"
+                        + " pivots on; its steepest was " + steepest[0] + " (last read " + last[0] + ")",
+                steepest[0] < -offSlope);
+    }
 }

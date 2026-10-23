@@ -2,6 +2,10 @@ package org.valkyrienskies.mod.common.collision;
 
 import org.joml.Vector3d;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
 /**
  * A hull's signed distance, baked once into a grid: how far a point of the hull's own frame lies from the
  * hull, below zero inside it, and which way is out.
@@ -11,6 +15,9 @@ import org.joml.Vector3d;
  * grid's nodes and interpolated between them; nodes stand every {@link #SPACING} blocks, so every block face lies
  * on a plane of nodes and a flat face reads its true distance. Only a band around the surface is resolved:
  * beyond it a point reads the band, which is all a caller asking "is anything near" needs.</p>
+ *
+ * <p>It also holds the hull's SURFACE POINTS — four on every exposed face of the envelope — which is where the
+ * hull is asked whether it touches anything.</p>
  *
  * <p>Coordinates are the hull's block coordinates: the block at {@code (x, y, z)} fills {@code [x, x+1)} on each
  * axis. Immutable once baked, so one physics step may read it from any thread.</p>
@@ -25,6 +32,59 @@ public final class HullDistance {
         boolean solid(int x, int y, int z);
     }
 
+    /**
+     * A point of the hull's surface: one of the four quarter points of an exposed envelope face, in the hull's block
+     * coordinates, with the identity it keeps from one bake to the next while its cell and face stay.
+     */
+    public static final class SurfacePoint {
+        private final double x;
+        private final double y;
+        private final double z;
+        private final int cellX;
+        private final int cellY;
+        private final int cellZ;
+        private final int index;
+
+        SurfacePoint(double x, double y, double z, int cellX, int cellY, int cellZ, int index) {
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.cellX = cellX;
+            this.cellY = cellY;
+            this.cellZ = cellZ;
+            this.index = index;
+        }
+
+        public double x() {
+            return x;
+        }
+
+        public double y() {
+            return y;
+        }
+
+        public double z() {
+            return z;
+        }
+
+        public int cellX() {
+            return cellX;
+        }
+
+        public int cellY() {
+            return cellY;
+        }
+
+        public int cellZ() {
+            return cellZ;
+        }
+
+        /** Which point of its cell this is, 0 to 23: the face (as {@link ContactSolve#face} numbers them) times four, plus the quarter. */
+        public int index() {
+            return index;
+        }
+    }
+
     private final double band;
     private final double originX;
     private final double originY;
@@ -33,9 +93,14 @@ public final class HullDistance {
     private final int nodesY;
     private final int nodesZ;
     private final float[] distance;
+    /** Unmodifiable, built once at the bake: the physics step walks it every step. */
+    private final List<SurfacePoint> surface;
+    /** The box the hull was baked over, its first block and one past its last on each axis. */
+    private final int[] box;
 
     private HullDistance(double band, double originX, double originY, double originZ, int nodesX, int nodesY,
-                         int nodesZ, float[] distance) {
+                         int nodesZ, float[] distance, List<SurfacePoint> surface, int[] box) {
+        this.box = box;
         this.band = band;
         this.originX = originX;
         this.originY = originY;
@@ -44,6 +109,7 @@ public final class HullDistance {
         this.nodesY = nodesY;
         this.nodesZ = nodesZ;
         this.distance = distance;
+        this.surface = surface;
     }
 
     /**
@@ -71,12 +137,45 @@ public final class HullDistance {
             double d = toEnvelope[i] > 0.0D ? Math.sqrt(toEnvelope[i]) : -Math.sqrt(toAir[i]);
             distance[i] = (float) Math.max(-band, Math.min(band, d));
         }
-        return new HullDistance(band, minX - reach, minY - reach, minZ - reach, nodesX, nodesY, nodesZ, distance);
+        return new HullDistance(band, minX - reach, minY - reach, minZ - reach, nodesX, nodesY, nodesZ, distance,
+                Collections.unmodifiableList(surface(minX, minY, minZ, sizeX, sizeY, sizeZ, envelope)),
+                new int[]{minX, minY, minZ, minX + sizeX, minY + sizeY, minZ + sizeZ});
+    }
+
+    /** The first block of the box the hull was baked over, on x. */
+    public int minX() {
+        return box[0];
+    }
+
+    public int minY() {
+        return box[1];
+    }
+
+    public int minZ() {
+        return box[2];
+    }
+
+    /** One past the last block of the box the hull was baked over, on x. */
+    public int maxX() {
+        return box[3];
+    }
+
+    public int maxY() {
+        return box[4];
+    }
+
+    public int maxZ() {
+        return box[5];
     }
 
     /** How far from the surface this grid resolves, blocks; a farther point reads this, with its sign. */
     public double band() {
         return band;
+    }
+
+    /** Every surface point of the hull, unmodifiable, in no stated order. */
+    public List<SurfacePoint> surfacePoints() {
+        return surface;
     }
 
     /**
@@ -128,6 +227,47 @@ public final class HullDistance {
                     (dz0 + (dz1 - dz0) * tx) / SPACING);
         }
         return c0 + (c1 - c0) * tx;
+    }
+
+    /**
+     * The four quarter points of every exposed envelope face — a face whose neighbour across it is not envelope
+     * (outside the box is never envelope).
+     */
+    private static List<SurfacePoint> surface(int minX, int minY, int minZ, int sizeX, int sizeY, int sizeZ,
+                                              boolean[] envelope) {
+        List<SurfacePoint> points = new ArrayList<>();
+        for (int x = 0; x < sizeX; x++) {
+            for (int y = 0; y < sizeY; y++) {
+                for (int z = 0; z < sizeZ; z++) {
+                    if (!envelope[(x * sizeY + y) * sizeZ + z]) {
+                        continue;
+                    }
+                    for (int face = 0; face < 6; face++) {
+                        int axis = face / 2;
+                        int step = face % 2 == 1 ? 1 : -1;
+                        int nx = x + (axis == 0 ? step : 0);
+                        int ny = y + (axis == 1 ? step : 0);
+                        int nz = z + (axis == 2 ? step : 0);
+                        boolean neighbour = nx >= 0 && ny >= 0 && nz >= 0 && nx < sizeX && ny < sizeY && nz < sizeZ
+                                && envelope[(nx * sizeY + ny) * sizeZ + nz];
+                        if (neighbour) {
+                            continue;
+                        }
+                        // On the face's plane, at the quarter points of its two other axes.
+                        double plane = step > 0 ? 1.0D : 0.0D;
+                        for (int quarter = 0; quarter < 4; quarter++) {
+                            double u = (quarter & 1) == 0 ? 0.25D : 0.75D;
+                            double v = (quarter & 2) == 0 ? 0.25D : 0.75D;
+                            double px = minX + x + (axis == 0 ? plane : u);
+                            double py = minY + y + (axis == 1 ? plane : axis == 0 ? u : v);
+                            double pz = minZ + z + (axis == 2 ? plane : v);
+                            points.add(new SurfacePoint(px, py, pz, minX + x, minY + y, minZ + z, face * 4 + quarter));
+                        }
+                    }
+                }
+            }
+        }
+        return points;
     }
 
     /**
