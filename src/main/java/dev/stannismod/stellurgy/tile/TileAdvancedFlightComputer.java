@@ -1873,7 +1873,7 @@ public class TileAdvancedFlightComputer extends TileEntity
     private int stellurgyFlightControllerPriority;
 
     /**
-     * Set on the PHYSICS thread when the controller finds the craft resting on the world under an idle
+     * Set on the PHYSICS thread when the controller finds the craft resting on its support under an idle
      * command; taken on the game thread by {@link #update()}, which disarms the hold. Not persisted: the
      * hold it clears is.
      */
@@ -1889,12 +1889,6 @@ public class TileAdvancedFlightComputer extends TileEntity
 
     private static boolean isZero(double[] c) {
         return c == null || c.length < 3 || (c[0] == 0.0 && c[1] == 0.0 && c[2] == 0.0);
-    }
-
-    private boolean isResting(Vector3dc v, double dt) {
-        Vector3dc g = dev.stannismod.stellurgy.integration.vs.StellurgyWorldGravity.of(world);
-        double bound = 2.0 * g.length() * dt;
-        return v.lengthSquared() <= bound * bound;
     }
 
     @Override
@@ -1914,22 +1908,24 @@ public class TileAdvancedFlightComputer extends TileEntity
         if (flying == null) {
             flying = flightCommand;
         }
-        // Taken every step, so a count never carries over from a step this controller skipped.
-        int contacts = calc.getWorldCollision().takeSupportingContacts();
+        // Taken every step, so a support never carries over from a step this controller skipped.
+        org.valkyrienskies.mod.common.collision.WorldPhysicsCollider.Support support =
+                calc.getWorldCollision().takeSupportingContacts();
         if (flying == null || flying.asksNothing()) {
             return;
         }
         double[] vCmd = flying.velocity();
         double[] wCmd = flying.angularVelocity();
         double[] attCmd = flying.attitude();
-        // A craft resting on the world under an idle command is held up by the blocks, not by its
-        // engines: commanding a hover there spends propellant to push against the ground. "Resting" is
-        // a floor that carried it in the last step and a speed no greater than two steps of free fall
-        // (a body standing on support carries about none into a step; one that has just landed, one).
+        // A craft resting on something under an idle command is held up by it, not by its engines:
+        // commanding a hover there spends propellant to push against the ground, or against the deck of
+        // the ship it stands on. "Resting" is the collider's (Support#holdsAtRest): carried from below in
+        // the last step, and moving relative to what carried it by no more than two steps of free fall.
         // Any command that asks for motion lifts it as before.
         // The flight law's own command only: a bring-up probe's is flown exactly as written.
-        if (flying != probeCommand && contacts > 0 && isIdle(vCmd, wCmd)
-                && isResting(calc.getLinearVelocity(), dt)) {
+        if (flying != probeCommand && support.count() > 0 && isIdle(vCmd, wCmd) && support.holdsAtRest(
+                calc.getLinearVelocity(), dev.stannismod.stellurgy.integration.vs.StellurgyWorldGravity.of(world).length(),
+                dt)) {
             touchedDown = true;
             return;
         }

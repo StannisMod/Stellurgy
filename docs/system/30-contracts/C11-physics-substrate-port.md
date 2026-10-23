@@ -174,7 +174,7 @@ tiles, events, GUI, commands). **ship id** = the substrate's ship identity as a 
   system can silently assume away. Cheapest correct case: the fallback IS the baseline it replaces — a
   substrate without hull-against-hull collision lets ships pass through each other, which breaks nothing.
   Hull collision itself is a SUBSTRATE capability, solved inside the substrate's own physics step beside its
-  terrain contacts (design decision, not built), so a backend swap brings its own and the port carries only
+  terrain contacts (built: valkyrienskies MECH-VSK-17), so a backend swap brings its own and the port carries only
   the query. FOR: design decision: VS is a swappable substrate behind a Stellurgy-owned port.
 
 ## Known violated / residue

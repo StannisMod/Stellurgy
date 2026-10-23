@@ -400,7 +400,7 @@ rungs is the mechanic and is not configurable; where they sit is balance.
 
 | key | section | default | what OFF/zero does |
 |---|---|---|---|
-| `shipsCollide` | `ROCKET`, synced (`@ConfigProperty(needsSync = true)`, field `api/StellurgyConfiguration.java:541`) | `true` | Two craft whose world boxes overlap are no longer held at rest and no `ShipCollisionEvent` is posted — they pass through each other (`integration/vs/ShipMeetingStop`) `[V]`. Being synced, it is part of the join-time config packet's layout. |
+| `shipsCollide` | `ROCKET`, synced (`@ConfigProperty(needsSync = true)`, field `api/StellurgyConfiguration.java:541`) | `true` | Two craft no longer collide with each other and no `ShipCollisionEvent` is posted — they pass through each other; collision with terrain is unaffected (read once per physics step, `VS/mod/common/util/multithreaded/VSWorldPhysicsLoop.java` `collideAndSolve`; valkyrienskies INV-VSK-29, -30) `[V]`. Being synced, it is part of the join-time config packet's layout. |
 
 **There is no `enableSpaceSubsystem` flag** (`PERFORMANCE`). Space registers on every server
 (`SpaceSubsystem.shouldRegister` answers only "not already built", `space/SpaceSubsystem.java:202`)

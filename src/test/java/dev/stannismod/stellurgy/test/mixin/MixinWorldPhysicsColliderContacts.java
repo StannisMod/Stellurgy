@@ -8,8 +8,8 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.valkyrienskies.mod.common.collision.ContactSolve;
 import org.valkyrienskies.mod.common.collision.WorldPhysicsCollider;
 import org.valkyrienskies.mod.common.ships.ship_world.PhysicsObject;
 
@@ -26,12 +26,15 @@ import java.util.List;
  * watching that ship, so a window's zero contacts can be told from a collider that never ran.</p>
  *
  * <p>The cost hooks read the wall clock at the entry and the return of the collider's phases — the step's
- * preparation, the search for the ship's contacts (one task on the physics pool), the resolve — and the size
- * of the list the resolve hands to the contact solve. Each announces itself under its own name, so a window's
- * empty record can be told from a hook that never ran.</p>
+ * preparation, the search for the ship's terrain contacts (one task on the physics pool) — and, where the ship
+ * keeps what its island's solve answered ({@code settle}), how many contacts that island held. The ship's whole
+ * collision step runs from the first of these to the last: the physics loop prepares every ship's collider first,
+ * this one among them, and has each keep what it solved last, after every search and every island's solve, so the
+ * span between them holds the step's whole collision and solve. Each announces itself under its own name, so a
+ * window's empty record can be told from a hook that never ran.</p>
  *
- * <p>What it is silent about: contacts between two ships (another collider path), and a ship no window
- * has bound yet.</p>
+ * <p>What it is silent about: each contact between two ships (found by another collider, the pair's, with no
+ * ship of its own to report to — counted only inside the island's size), and a ship no window has bound yet.</p>
  */
 @Mixin(value = WorldPhysicsCollider.class, remap = false)
 public abstract class MixinWorldPhysicsColliderContacts {
@@ -44,7 +47,9 @@ public abstract class MixinWorldPhysicsColliderContacts {
     private void stellurgyTest$colliderListened(CallbackInfo ci) {
         TestTrace.instrument(parent.getWorld(), "server_ship_world_collider");
         PhysicsStepWindow.colliderTick(parent.getWorld(), parent);
-        ContactCostWindow.begin(parent, System.nanoTime());
+        long now = System.nanoTime();
+        ContactCostWindow.stepBegan(parent, now);
+        ContactCostWindow.begin(parent, now);
     }
 
     @Inject(method = "tickUpdatingTheCollisionCache", at = @At("RETURN"), remap = false, require = 1)
@@ -70,23 +75,16 @@ public abstract class MixinWorldPhysicsColliderContacts {
         ContactCostWindow.found(parent);
     }
 
-    @Inject(method = "resolveContacts", at = @At("HEAD"), remap = false, require = 1)
-    private void stellurgyTest$resolveBegan(CallbackInfo ci) {
-        ContactCostWindow.begin(parent, System.nanoTime());
-    }
-
-    @ModifyArg(method = "resolveContacts", at = @At(value = "INVOKE",
-            target = "Lorg/valkyrienskies/mod/common/collision/ContactSolve;solve(Ljava/util/List;Lorg/joml/Vector3d;"
-                    + "Lorg/joml/Vector3d;DLorg/joml/Matrix3dc;DDDI)V"), index = 0, remap = false, require = 1)
-    private List<?> stellurgyTest$solving(List<?> contacts) {
+    @Inject(method = "settle", at = @At("HEAD"), remap = false, require = 1)
+    private void stellurgyTest$solved(ContactSolve.Body body, List<ContactSolve.Contact> terrain,
+                                      List<ContactSolve.Contact> island, CallbackInfo ci) {
         TestTrace.instrument(parent.getWorld(), "server_ship_contact_solve");
-        ContactCostWindow.solving(parent, contacts.size());
-        return contacts;
+        ContactCostWindow.solving(parent, island.size());
     }
 
-    @Inject(method = "resolveContacts", at = @At("RETURN"), remap = false, require = 1)
-    private void stellurgyTest$resolveEnded(CallbackInfo ci) {
-        TestTrace.instrument(parent.getWorld(), "server_ship_collider_resolve");
-        ContactCostWindow.resolveEnded(parent, System.nanoTime());
+    @Inject(method = "settle", at = @At("RETURN"), remap = false, require = 1)
+    private void stellurgyTest$stepEnded(CallbackInfo ci) {
+        TestTrace.instrument(parent.getWorld(), "server_ship_collider_settled");
+        ContactCostWindow.stepEnded(parent, System.nanoTime());
     }
 }

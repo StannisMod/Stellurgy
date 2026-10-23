@@ -9,9 +9,14 @@ import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 import org.valkyrienskies.mod.common.EventsCommon;
 import org.valkyrienskies.mod.common.ValkyrienSkiesMod;
+import org.valkyrienskies.mod.common.collision.ContactIslands;
+import org.valkyrienskies.mod.common.collision.ContactSolve;
+import org.valkyrienskies.mod.common.collision.HullDistance;
+import org.valkyrienskies.mod.common.collision.ShipPairCollider;
 import org.valkyrienskies.mod.common.collision.WaterForcesTask;
 import org.valkyrienskies.mod.common.collision.WorldPhysicsCollider;
 import org.valkyrienskies.mod.common.config.VSConfig;
+import org.valkyrienskies.mod.common.ships.ship_transform.ShipTransform;
 import org.valkyrienskies.mod.common.ships.ship_world.IHasShipManager;
 import org.valkyrienskies.mod.common.ships.ship_world.PhysicsObject;
 import java.util.*;
@@ -37,6 +42,10 @@ public class VSWorldPhysicsLoop implements Runnable {
     private ImmutableList<PhysicsObject> immutableShipsList;
     private final ConcurrentLinkedQueue<IPhysTimeTask> recurringTasks;
     private final String name;
+    /** This world's pairs of ships near each other, from one step to the next; the physics thread's. */
+    private final ShipPairCollider shipPairs = new ShipPairCollider();
+    /** The islands already reported past what their solve is known to hold; the physics thread's. */
+    private final Set<String> islandsReportedPast = new HashSet<>();
 
     public VSWorldPhysicsLoop(World host) {
         // Named for the world it runs, which is what a thread dump reader needs to know.
@@ -160,8 +169,8 @@ public class VSWorldPhysicsLoop implements Runnable {
      * Ticks physics and collision for the List of PhysicsWrapperEntity passed in.
      */
     private void tickThePhysicsAndCollision(List<PhysicsObject> shipsWithPhysics, double timeStep) {
-        final List<Callable<Void>> collisionTasks = new ArrayList<>(shipsWithPhysics.size());
         final List<WaterForcesTask> waterForcesTasks = new ArrayList<>();
+        final List<PhysicsObject> stepped = new ArrayList<>(shipsWithPhysics.size());
         for (PhysicsObject wrapper : shipsWithPhysics) {
             // Update the physics simulation
             try {
@@ -170,24 +179,13 @@ public class VSWorldPhysicsLoop implements Runnable {
                 wrapper.getPhysicsCalculations().getWorldWaterCollider().tickUpdatingTheCollisionCache();
                 // Add water forces tasks to be processed in parallel
                 waterForcesTasks.addAll(wrapper.getPhysicsCalculations().getWorldWaterCollider().generateWaterForceTasks());
-                // This step's hull, pose and gravity, then the ship's contacts with the terrain as one pool task:
-                // each task writes only its own ship's step state.
-                final WorldPhysicsCollider collider = wrapper.getPhysicsCalculations().getWorldCollision();
-                collider.tickUpdatingTheCollisionCache();
-                collisionTasks.add(() -> {
-                    collider.findContacts();
-                    return null;
-                });
+                stepped.add(wrapper);
             } catch (Exception e) {
                 e.printStackTrace();
             }
         }
-        final List<Callable<Void>> allTasks = new ArrayList<>();
-        allTasks.addAll(collisionTasks);
-        allTasks.addAll(waterForcesTasks);
         try {
-            // Run all the block collision and water physics tasks
-            ValkyrienSkiesMod.getPhysicsThreadPool().invokeAll(allTasks);
+            ValkyrienSkiesMod.getPhysicsThreadPool().invokeAll(waterForcesTasks);
         } catch (Exception e) {
             e.printStackTrace();
         }
@@ -195,15 +193,154 @@ public class VSWorldPhysicsLoop implements Runnable {
         for (final WaterForcesTask waterForcesTask : waterForcesTasks) {
             waterForcesTask.addForcesToShip();
         }
-        for (PhysicsObject wrapper : shipsWithPhysics) {
+        collideAndSolve(stepped);
+        for (PhysicsObject wrapper : stepped) {
             try {
-                // The contacts the tasks above gathered, answered together for this ship.
-                wrapper.getPhysicsCalculations().getWorldCollision().resolveContacts();
                 wrapper.getPhysicsCalculations().rawPhysTickPostCol();
             } catch (Exception e) {
                 e.printStackTrace();
             }
         }
+    }
+
+    /**
+     * The step's collision, after the forces and before the integration: every ship's contacts with the terrain
+     * and with every other ship near it are found, then every island of ships joined by contacts is solved as one
+     * ({@link ContactIslands}), the islands in parallel, and each ship keeps what it solved.
+     *
+     * <p>Ship against ship is the world's to switch off ({@code shipsCollide}): off, ships pass through one another
+     * and only their terrain contacts are found.</p>
+     */
+    private void collideAndSolve(List<PhysicsObject> ships) {
+        final List<Callable<Void>> searches = new ArrayList<>(ships.size());
+        final List<UUID> ids = new ArrayList<>(ships.size());
+        final List<HullDistance> hulls = new ArrayList<>(ships.size());
+        final List<ShipTransform> poses = new ArrayList<>(ships.size());
+        for (PhysicsObject wrapper : ships) {
+            // This step's hull, pose and gravity, then the ship's contacts with the terrain as one pool task:
+            // each task writes only its own ship's step state.
+            final WorldPhysicsCollider collider = wrapper.getPhysicsCalculations().getWorldCollision();
+            HullDistance hull = null;
+            ShipTransform pose = null;
+            try {
+                collider.tickUpdatingTheCollisionCache();
+                hull = collider.stepHull();
+                pose = collider.stepPose();
+                searches.add(() -> {
+                    collider.findContacts();
+                    return null;
+                });
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+            ids.add(wrapper.getShipData().getUuid());
+            hulls.add(hull);
+            poses.add(pose);
+        }
+        // Each encounter of two ships near each other, as one more pool task that writes only that encounter.
+        final List<ShipPairCollider.Encounter> encounters = shipPairs.beginStep(ids, hulls, poses,
+                dev.stannismod.stellurgy.api.StellurgyConfiguration.getCurrentConfig().shipsCollide);
+        for (final ShipPairCollider.Encounter encounter : encounters) {
+            searches.add(() -> {
+                encounter.search();
+                return null;
+            });
+        }
+        try {
+            ValkyrienSkiesMod.getPhysicsThreadPool().invokeAll(searches);
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+        // Every contact bound to the bodies it moves: a ship's terrain contacts to it, a pair's to both ships.
+        final List<ContactSolve.Body> bodies = new ArrayList<>(ships.size());
+        final List<List<ContactSolve.Contact>> terrain = new ArrayList<>(ships.size());
+        final List<ContactSolve.Contact> contacts = new ArrayList<>();
+        for (PhysicsObject wrapper : ships) {
+            WorldPhysicsCollider collider = wrapper.getPhysicsCalculations().getWorldCollision();
+            ContactSolve.Body body = collider.stepBody();
+            bodies.add(body);
+            List<ContactSolve.Contact> own = collider.terrainContacts(body);
+            terrain.add(own);
+            contacts.addAll(own);
+        }
+        for (ShipPairCollider.Encounter encounter : encounters) {
+            ContactSolve.Body first = bodies.get(encounter.firstIndex());
+            ContactSolve.Body second = bodies.get(encounter.secondIndex());
+            for (ContactSolve.Contact c : encounter.firstInSecond()) {
+                contacts.add(c.between(first, second));
+            }
+            for (ContactSolve.Contact c : encounter.secondInFirst()) {
+                contacts.add(c.between(second, first));
+            }
+        }
+        final List<ContactIslands.Island> islands = ContactIslands.of(bodies, contacts);
+        final double threshold = ships.isEmpty() ? ContactSolve.ENGINE_SLOP
+                : ships.get(0).getPhysicsCalculations().getWorldCollision().restitutionThreshold();
+        final List<Callable<Void>> solves = new ArrayList<>(islands.size());
+        for (final ContactIslands.Island island : islands) {
+            solves.add(() -> {
+                island.solve(threshold, WorldPhysicsCollider.COEFFICIENT_OF_RESTITUTION,
+                        WorldPhysicsCollider.KINETIC_FRICTION_COEFFICIENT);
+                return null;
+            });
+        }
+        try {
+            if (solves.size() == 1) {
+                solves.get(0).call();
+            } else {
+                ValkyrienSkiesMod.getPhysicsThreadPool().invokeAll(solves);
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+        reportIslandsPastWhatTheyHold(islands, bodies, ids);
+        // Each ship keeps what it solved; a ship in no island had nothing to solve.
+        final java.util.Map<ContactSolve.Body, ContactIslands.Island> islandOf = new java.util.IdentityHashMap<>();
+        for (ContactIslands.Island island : islands) {
+            for (ContactSolve.Body body : island.bodies()) {
+                islandOf.put(body, island);
+            }
+        }
+        for (int i = 0; i < ships.size(); i++) {
+            ContactIslands.Island island = islandOf.get(bodies.get(i));
+            try {
+                ships.get(i).getPhysicsCalculations().getWorldCollision().settle(bodies.get(i), terrain.get(i),
+                        island == null ? java.util.Collections.<ContactSolve.Contact>emptyList() : island.contacts());
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        }
+        shipPairs.endStep();
+    }
+
+    /**
+     * Says, once for each island when it forms, that its solve is past what its passes are known to hold
+     * ({@link ContactSolve#pastWhatItHolds}): its ships still collide, and nothing has shown that they rest.
+     */
+    private void reportIslandsPastWhatTheyHold(List<ContactIslands.Island> islands, List<ContactSolve.Body> bodies,
+                                               List<UUID> ids) {
+        final Set<String> past = new HashSet<>();
+        for (ContactIslands.Island island : islands) {
+            double ratio = island.massRatio();
+            if (!ContactSolve.pastWhatItHolds(ratio)) {
+                continue;
+            }
+            List<String> members = new ArrayList<>();
+            for (ContactSolve.Body body : island.bodies()) {
+                members.add(ids.get(bodies.indexOf(body)).toString());
+            }
+            Collections.sort(members);
+            String key = String.join(",", members);
+            past.add(key);
+            if (!islandsReportedPast.contains(key)) {
+                log.warn(name + ": ships " + key + " collide with a mass ratio of " + ratio + ", past the "
+                        + ContactSolve.KNOWN_TO_HOLD_RATIO + " their contact solve is known to hold at its most "
+                        + ContactSolve.passCeiling(ratio) + " passes; whether the lighter holds the heavier up is not"
+                        + " known");
+            }
+        }
+        islandsReportedPast.clear();
+        islandsReportedPast.addAll(past);
     }
 
     /**
@@ -234,5 +371,10 @@ public class VSWorldPhysicsLoop implements Runnable {
     @java.lang.SuppressWarnings("all")
     public String getName() {
         return this.name;
+    }
+
+    /** This world's pairs of ships near each other; the game thread drains their meetings from it. */
+    public ShipPairCollider getShipPairs() {
+        return shipPairs;
     }
 }

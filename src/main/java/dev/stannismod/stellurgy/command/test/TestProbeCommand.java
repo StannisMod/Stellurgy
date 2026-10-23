@@ -14804,6 +14804,10 @@ public class TestProbeCommand extends CommandBase {
                     // whatever an earlier scenario left, and can take it to zero to show that zero
                     // makes everything detectable resolvable.
                     "telescopeResolveMarginMagnitudes",
+                    // Ship against ship. Read by the physics loop at every step, so a runtime flip reaches
+                    // the next one: a collision scenario runs its control — the same two craft passing
+                    // through each other — in the same server, off and then back on.
+                    "shipsCollide",
                     // The research master switch. A survey is instant without it and paced by the
                     // time curve with it, so both halves of boundary B need it flippable at runtime.
                     "planetsMustBeDiscovered",

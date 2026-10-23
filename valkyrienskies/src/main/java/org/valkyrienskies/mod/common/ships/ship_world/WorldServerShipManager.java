@@ -183,6 +183,10 @@ public class WorldServerShipManager implements IPhysObjectWorld {
     }
 
     public void tick() {
+        // Two ships whose hulls first touched in a physics step since the last tick: announced here, on the game
+        // thread, where the bus's subscribers expect to be called.
+        physicsLoop.getShipPairs().drainMeetings((a, b) -> MinecraftForge.EVENT_BUS.post(
+                new dev.stannismod.stellurgy.api.event.ShipCollisionEvent(world, a.toString(), b.toString())));
         // First destroy any ships that want to be destroyed (copy blocks from ship to world, and then unload)
         Iterator<Map.Entry<UUID, PhysicsObject>> iterator = loadedShips.entrySet().iterator();
         while (iterator.hasNext()) {

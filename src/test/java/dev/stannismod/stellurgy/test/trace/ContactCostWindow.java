@@ -19,20 +19,19 @@ import java.util.List;
  *
  * <h2>What a step is, and what each number covers</h2>
  *
- * <p>A step closes when the collider's {@code resolveContacts} returns for the bound ship — the last thing
- * the collider does for it in a physics step. Per step:</p>
+ * <p>A step opens when the collider's {@code tickUpdatingTheCollisionCache} begins for the bound ship and
+ * closes when its {@code settle} returns — the first and the last thing the collider does for it in a physics
+ * step, with every ship's contact search and every island's solve between them. Per step:</p>
  * <ul>
- *   <li>{@code found} — calls of the collider's {@code handleCollision}: every contact the narrowphase
- *       produced, before anything merges them;</li>
- *   <li>{@code solved} — the size of the list handed to {@code ContactSolve.solve};</li>
- *   <li>{@code cacheNs} — {@code tickUpdatingTheCollisionCache}: the candidate scan of the world blocks
- *       near the hull;</li>
- *   <li>{@code processNs} — every {@code processCollisionTask} of the ship in the step: the per-pair
- *       sample-point test, on the physics loop's own thread;</li>
- *   <li>{@code resolveNs} — {@code resolveContacts}: the contact solve and its bookkeeping.</li>
+ *   <li>{@code found} — calls of the collider's {@code handleCollision}: every terrain contact the
+ *       narrowphase produced, before anything merges them;</li>
+ *   <li>{@code solved} — the contacts of the island the ship was solved in, terrain and ship against ship;</li>
+ *   <li>{@code cacheNs} — {@code tickUpdatingTheCollisionCache}: the step's hull, pose and gravity;</li>
+ *   <li>{@code processNs} — {@code findContacts}: the ship's terrain contact search, one task on the
+ *       physics pool;</li>
+ *   <li>{@code stepNs} — the whole span: every contact search of the step (terrain and ship against ship, in
+ *       parallel on the pool), every island's solve, and this ship keeping what it solved.</li>
  * </ul>
- * <p>What it does NOT time: the 27-cell neighbourhood search of the collision tasks, which runs in
- * parallel on the physics pool between the cache update and the processing.</p>
  *
  * <p>Wall time is the box's, not the craft's: the record names how many steps it covers, and its
  * percentiles are over those steps. Test source set: absent from a released jar. The physics thread
@@ -59,14 +58,16 @@ public final class ContactCostWindow implements TraceWindow {
     private final int[] solved = new int[KEPT];
     private final long[] cacheNs = new long[KEPT];
     private final long[] processNs = new long[KEPT];
-    private final long[] resolveNs = new long[KEPT];
+    private final long[] stepNs = new long[KEPT];
 
-    // The step in progress: what the collider has reported for the bound ship since its last resolve.
+    // The step in progress: what the collider has reported for the bound ship since its step opened.
     private int stepFound;
     private int stepSolved;
     private long stepCacheNs;
     private long stepProcessNs;
     private long phaseStart;
+    private long stepStart;
+    private boolean stepOpen;
 
     private ContactCostWindow(int dim, int x, int y, int z) {
         this.dim = dim;
@@ -126,11 +127,19 @@ public final class ContactCostWindow implements TraceWindow {
         }
     }
 
-    /** The resolve ended for {@code ship}, at {@code nanos}: the step is complete. */
-    public static void resolveEnded(PhysicsObject ship, long nanos) {
+    /** The collider began its step for {@code ship}, at {@code nanos}. */
+    public static void stepBegan(PhysicsObject ship, long nanos) {
         List<ContactCostWindow> open = windowsOf(ship);
         for (int i = 0; i < open.size(); i++) {
-            open.get(i).stepEnded(ship, nanos);
+            open.get(i).stepOpened(ship, nanos);
+        }
+    }
+
+    /** The collider kept what it solved for {@code ship}, at {@code nanos}: the step is complete. */
+    public static void stepEnded(PhysicsObject ship, long nanos) {
+        List<ContactCostWindow> open = windowsOf(ship);
+        for (int i = 0; i < open.size(); i++) {
+            open.get(i).stepClosed(ship, nanos);
         }
     }
 
@@ -180,16 +189,28 @@ public final class ContactCostWindow implements TraceWindow {
         }
     }
 
-    private synchronized void stepEnded(PhysicsObject of, long nanos) {
+    private synchronized void stepOpened(PhysicsObject of, long nanos) {
+        if (watches(of)) {
+            stepStart = nanos;
+            stepOpen = true;
+        }
+    }
+
+    private synchronized void stepClosed(PhysicsObject of, long nanos) {
         if (!watches(of)) {
             return;
         }
+        // A step the window saw only the end of — it was opened in the middle of one — is not a step it timed.
+        if (!stepOpen) {
+            return;
+        }
+        stepOpen = false;
         if (kept < KEPT) {
             found[kept] = stepFound;
             solved[kept] = stepSolved;
             cacheNs[kept] = stepCacheNs;
             processNs[kept] = stepProcessNs;
-            resolveNs[kept] = nanos - phaseStart;
+            stepNs[kept] = nanos - stepStart;
             kept++;
         }
         steps++;
@@ -211,7 +232,7 @@ public final class ContactCostWindow implements TraceWindow {
         percentiles(p, "solved", toLongs(solved));
         percentiles(p, "cacheNs", cacheNs);
         percentiles(p, "processNs", processNs);
-        percentiles(p, "resolveNs", resolveNs);
+        percentiles(p, "stepNs", stepNs);
         TestTrace.recordServer("contact_cost_window", p.toString());
     }
 

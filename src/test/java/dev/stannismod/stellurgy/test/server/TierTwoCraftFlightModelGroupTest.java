@@ -2091,11 +2091,10 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      *
      * <p>Beside its verdict it reads what the collider SPENT on the hull ({@code ContactCostWindow}, fed
      * from the collider itself): the contacts it found and the contacts it solved per physics step, and
-     * the wall time of its candidate scan, its per-pair processing and its resolve. Those are printed,
-     * never asserted — wall time is the box's.</p>
+     * the wall time of its step preparation, its terrain search and its whole collision step. Those are
+     * printed, never asserted — wall time is the box's.</p>
      *
-     * <p>Not seen: the collision tasks' parallel neighbourhood search (not timed), and a hull larger
-     * than the assembler's widest pad.</p>
+     * <p>Not seen: a hull larger than the assembler's widest pad.</p>
      */
     @Pins("INV-VSK-15")
     @Regions(of = "INV-VSK-15", value = {"at rest"})
@@ -2540,8 +2539,8 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
     @Pins("SHIPCTL-21")
     @Regions(of = "SHIPCTL-21", value = {"nobody aboard"})
     @RedWitness(verdict = "SHIPCTL-21 nobody aboard", member = "TileAdvancedFlightComputer#onPhysicsTick",
-            at = "contacts > 0 && isIdle(vCmd, wCmd)", replacedBy = "contacts < 0 && isIdle(vCmd, wCmd)",
-            fails = "SHIPCTL-21 nobody aboard", on = "2026-10-19")
+            at = "support.count() > 0 && isIdle(vCmd, wCmd)", replacedBy = "support.count() < 0 && isIdle(vCmd, wCmd)",
+            fails = "SHIPCTL-21 nobody aboard", on = "2026-10-23")
     @RedWitness(verdict = "SHIPCTL-21 touchdown", member = "TileAdvancedFlightComputer#onPhysicsTick",
             at = "touchedDown = true;", replacedBy = "", fails = "SHIPCTL-21 touchdown", on = "2026-10-19")
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "String window = watch(craft, PARKED_TICKS,",
@@ -4100,5 +4099,192 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
                         + " overhang by more than " + offSlope + ", where its centre of mass sinks below the edge it"
                         + " pivots on; its steepest was " + steepest[0] + " (last read " + last[0] + ")",
                 steepest[0] < -offSlope);
+    }
+
+    // ---- ship against ship ------------------------------------------------------------------------------------
+
+    /**
+     * EXPERIMENT dose between taking the stand out from under the craft and the first read of its rest on the
+     * deck, in game ticks. Derived: a fall of one block under 32 blocks per engine second² takes 0.25 engine
+     * seconds and arrives at 8 blocks a second; it bounces at 0.52 of that and the bounces shrink geometrically, so
+     * every bounce is over in 0.25 × (1 + 2 × 0.52 / 0.48) ≈ 0.8 seconds — under a second, against the five this
+     * gives. A dose, never a verdict: on a slower box it only leaves more of the landing outside the window.
+     */
+    private static final int LANDING_TICKS = 100;
+
+    /**
+     * WINDOW span of the craft's rest on the deck, in game ticks: two of the flight computer's mass rounds
+     * ({@link TileAdvancedFlightComputer#MASS_ROUND_TICKS}), so a re-weighing of either hull, and any re-centring of
+     * its pose it brings, falls inside the window rather than beside it.
+     */
+    private static final int DECK_REST_TICKS = 2 * TileAdvancedFlightComputer.MASS_ROUND_TICKS;
+
+    /**
+     * EXPERIMENT dose of the control, in game ticks: the craft let go with ship collision switched off falls the
+     * deck's one block in a quarter of a second, through the deck and onto whatever is under it; two seconds.
+     */
+    private static final int FALL_THROUGH_TICKS = 40;
+
+    /** What "on the deck" means: the craft's underside within one texture pixel of the deck's top, the least visible distance. */
+    private static final double ON_THE_DECK_BLOCKS = 1.0 / 16.0;
+
+    /**
+     * What "through the deck" means for the control: the craft's underside more than half a block below the deck's
+     * top, which a hull resting on it — sunk by its resting regime's hundredths — never is.
+     */
+    private static final double THROUGH_THE_DECK_BLOCKS = 0.5;
+
+    /**
+     * Two ships that meet do not pass through each other: a craft let down onto another ship's deck comes to rest
+     * on it and stays there; and the same craft, with ship collision switched off, falls through (INV-VSK-30).
+     *
+     * <p>The carrier is the large hull of the parked family's fixture ({@code with-pilot-seat-on-slab}), standing on
+     * its pad; the craft is the small one ({@code with-pilot-seat}), laid on a stand of its own pad set ON the
+     * carrier's deck, over the deck's free corner, and assembled there. Then the craft's stand — its pad, tower and
+     * assembler, world blocks — is taken away, and the craft drops a block onto the deck. Both are ships: what holds
+     * the craft up from then on is the collision between two hulls, nothing else.</p>
+     *
+     * <p>Seen, each through production's own pose ({@code vs to-world}): a point of the craft's underside and the
+     * deck's top under it. Verdict: after its landing the craft's underside stands ON the deck, within a pixel, and
+     * over a window of two mass rounds it neither sinks into the deck nor rises off it by a pixel. Its motion ACROSS
+     * the deck is printed, not judged: this craft, one block wide across its engines, dropped the same block onto
+     * plain terrain, keeps walking there too (measured 2026-10-23, logs/p3-server7-terrain-drop.log: 96 blocks an
+     * hour after 45 seconds, against 18 on the deck) — a defect of the resting solve on a narrow base, which the
+     * deck inherits and does not cause. The meeting is announced: one {@code ShipCollisionEvent} naming the two craft (INV-VSK-29,
+     * the game thread's half). Then the control, the same two hulls: ship collision switched off, the craft falls
+     * through the deck. Beside it the collider's cost on the carrier is printed — the acceptance of the large hull
+     * with a fixture craft on its deck, p99 collision and solve per step — never asserted: wall time is the box's.</p>
+     *
+     * <p>Not seen: the craft's flight computer idling on the deck (its support relative to the deck is
+     * INV-VSK-28's law, pinned in the fast tier); a craft set down by a pilot; a moving carrier.</p>
+     */
+    @Pins({"INV-VSK-30", "INV-VSK-29"})
+    @Regions(of = "INV-VSK-30", value = {"rests on a deck", "switched off"})
+    @Regions(of = "INV-VSK-29", value = {"first touch"})
+    @RedWitness(verdict = "rests on the deck", member = "VSWorldPhysicsLoop#collideAndSolve",
+            at = "encounter.search();", replacedBy = "",
+            fails = "the craft must come to rest ON the carrier's deck", on = "2026-10-23")
+    @RedWitness(verdict = "the meeting is announced", member = "WorldServerShipManager#tick",
+            at = "MinecraftForge.EVENT_BUS.post(", replacedBy = "java.util.Objects.requireNonNull(",
+            fails = "the meeting must be announced once", on = "2026-10-23")
+    @RedWitness(verdict = "switched off", member = "VSWorldPhysicsLoop#collideAndSolve",
+            at = "dev.stannismod.stellurgy.api.StellurgyConfiguration.getCurrentConfig().shipsCollide",
+            replacedBy = "true", fails = "with ship collision switched off the craft must fall through", on = "2026-10-23")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.world(DIM), LANDING_TICKS);",
+            why = "the dose of the landing, kept out of the rest window; the craft's fall is not announced by any"
+                    + " record, and the window that follows is the verdict")
+    @Wait(shape = Wait.Shape.WINDOW, at = "Window<double[]> rest = Window.over(",
+            why = "the craft's place on the deck is a value that holds or creeps, never one production announces"
+                    + " reaching; two reads with the world's own ticks between them, and the verdict names both")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.world(DIM), FALL_THROUGH_TICKS);",
+            why = "the control's dose: the craft is let go with collision off and read after it; a fall through a"
+                    + " deck is announced by nothing")
+    @Test
+    public void aCraftLetDownOnAnotherShipsDeckRestsThere() throws Exception {
+        String what = "a craft let down onto another ship's deck";
+        FixtureSite site = site();
+        Reply carrierFixture = AssembledCraft.lay(site, c -> arrange(c).raw(), PARKED_SLAB, PARKED_HALO, HEIGHT, what);
+        int[] carrierLaid = carrierFixture.requireBlockPos("flightComputer");
+        AssembledCraft carrier = assembleLaid(site, carrierFixture, what + " (the carrier)");
+        int[] carrierShift = {carrier.afcX - carrierLaid[0], carrier.afcY - carrierLaid[1], carrier.afcZ - carrierLaid[2]};
+
+        // The craft's stand: its own pad laid ON the deck's top, over the deck's free corner (cells 10..15, clear of
+        // the carrier's own craft at cells 6..8), the deck being the floor's top at the site's y + 2.
+        FixtureSite stand = FixtureSite.onGround(DIM, site.x + 10, site.y + 2, site.z + 10,
+                "the carrier's deck is what the craft stands on: its stand is laid on it");
+        Reply craftFixture = AssembledCraft.lay(stand, c -> arrange(c).raw(), "with-pilot-seat", HALO, HEIGHT, what);
+        int[] craftLaid = craftFixture.requireBlockPos("flightComputer");
+        // A point of the craft's underside: the bottom face of the engine at the stand's (2, 1, 3), and the deck's top
+        // under it, the floor's iron at the site's y + 1.
+        int[] engine = {stand.x + 2, stand.y + 1, stand.z + 3};
+        Reply engineCell = read("stellurgytest block at " + DIM + " " + engine[0] + " " + engine[1] + " " + engine[2]);
+        Reply floorCell = read("stellurgytest block at " + DIM + " " + engine[0] + " " + (site.y + 1) + " " + engine[2]);
+        requireArranged(what + " — the craft's underside must be laid at " + java.util.Arrays.toString(engine)
+                        + " over the carrier's floor, which is aboard the carrier and air in the world: " + engineCell
+                        + ", " + floorCell,
+                engineCell.has("block") && !"minecraft:air".equals(engineCell.text("block"))
+                        && "minecraft:air".equals(floorCell.text("block")));
+        AssembledCraft craft = assembleLaid(stand, craftFixture, what + " (the craft)");
+        int[] craftShift = {craft.afcX - craftLaid[0], craft.afcY - craftLaid[1], craft.afcZ - craftLaid[2]};
+        double[] underside = {engine[0] + 0.5 + craftShift[0], engine[1] + craftShift[1], engine[2] + 0.5 + craftShift[2]};
+        double[] deckTop = {engine[0] + 0.5 + carrierShift[0], site.y + 2 + carrierShift[1],
+                engine[2] + 0.5 + carrierShift[2]};
+        Reply deckIron = read("stellurgytest block at " + DIM + " " + (engine[0] + carrierShift[0]) + " "
+                + (site.y + 1 + carrierShift[1]) + " " + (engine[2] + carrierShift[2]));
+        requireArranged(what + " — the deck under the craft must be the carrier's floor, aboard (" + deckIron + ")",
+                deckIron.has("block") && IRON.equals(deckIron.text("block")));
+
+        // Take the stand away — pad, tower and assembler, every world block of it — and let the craft drop.
+        long meetingMark = events.mark();
+        Reply cleared = arrange("stellurgytest fill " + DIM + " " + (stand.x - 1) + " " + stand.y + " " + (stand.z - 1)
+                + " " + (stand.x + FixtureSite.PAD) + " " + (stand.y + HEIGHT) + " " + (stand.z + FixtureSite.PAD)
+                + " minecraft:air");
+        Reply standGone = read("stellurgytest block at " + DIM + " " + engine[0] + " " + stand.y + " " + engine[2]);
+        requireArranged(what + " — the craft's stand must be taken away, the pad under it air: " + cleared + ", "
+                + standGone, cleared.ok() && cleared.integer("placed") > 0 && standGone.has("block")
+                && "minecraft:air".equals(standGone.text("block")));
+        GameTicks.advance(client(), GameTicks.world(DIM), LANDING_TICKS);
+
+        // The cost of the craft at rest on the deck: the window opens after the landing.
+        ServerWindow cost = ServerWindow.open(c -> read(c).raw(),
+                "dev.stannismod.stellurgy.test.trace.ContactCostWindow", DIM, carrier.afcX, carrier.afcY, carrier.afcZ);
+        GameTicks.Clock world = GameTicks.world(DIM);
+        Window<double[]> rest = Window.over(() -> gapToTheDeck(craft, underside, carrier, deckTop), client(), world,
+                ticks -> GameTicks.advance(client(), world, ticks), DECK_REST_TICKS);
+        long closeMark = events.mark();
+        cost.close();
+        String costReply = events.since(closeMark, "contact_cost_window");
+        List<String> costRecords = Events.records(costReply);
+        requireArranged(what + " — closing the cost window must write exactly its one record: " + costReply,
+                costRecords.size() == 1);
+        String meetings = events.since(meetingMark, "ship_collision");
+        double gap = gapToTheDeck(craft, underside, carrier, deckTop)[1];
+        double sank = rest.change(r -> r[1]);
+        double acrossPerHour = Math.hypot(rest.rate(r -> r[0]), rest.rate(r -> r[2])) * TICKS_PER_HOUR;
+        System.out.println("[measure] " + what + ": underside to deck top " + gap + " blocks, it moved " + sank
+                + " up the deck over " + rest + " and " + acrossPerHour + " blocks/hour across it; carrier collider cost "
+                + costRecords.get(0) + "; meetings " + meetings);
+        assertTrue(what + " — the craft must come to rest ON the carrier's deck: its underside stands " + gap
+                        + " blocks from the deck's top, and moved " + sank + " up it over the window, each against "
+                        + ON_THE_DECK_BLOCKS + " (" + rest + ")",
+                Math.abs(gap) <= ON_THE_DECK_BLOCKS && Math.abs(sank) <= ON_THE_DECK_BLOCKS);
+        // The log must have been recording: an absence of the record is then the verdict "no meeting was posted".
+        requireArranged(what + " — the server's event log must be recording: " + meetings,
+                Reply.of(meetings).bool("recording"));
+        List<String> ours = new java.util.ArrayList<>();
+        for (String record : Events.records(meetings)) {
+            java.util.Set<String> named = new java.util.HashSet<>(java.util.Arrays.asList(Events.text(record, "a"),
+                    Events.text(record, "b")));
+            if (named.equals(new java.util.HashSet<>(java.util.Arrays.asList(carrier.physicsId, craft.physicsId)))) {
+                ours.add(record);
+            }
+        }
+        assertTrue(what + " — the meeting must be announced once, naming the carrier " + carrier.physicsId + " and the"
+                + " craft " + craft.physicsId + "; " + ours.size() + " such records (dropped "
+                + Events.droppedOf(meetings, "ship_collision") + "): " + meetings, ours.size() == 1);
+
+        // The control: the same two hulls, ship collision switched off.
+        try (ConfigFlag off = ConfigFlag.set(commands(), "shipsCollide", false)) {
+            GameTicks.advance(client(), GameTicks.world(DIM), FALL_THROUGH_TICKS);
+            double fallen = gapToTheDeck(craft, underside, carrier, deckTop)[1];
+            System.out.println("[measure] " + what + ", collision off: underside to deck top " + fallen + " blocks");
+            assertTrue(what + " — with ship collision switched off the craft must fall through the deck: its underside"
+                    + " stands " + fallen + " blocks from the deck's top, not below " + -THROUGH_THE_DECK_BLOCKS,
+                    fallen < -THROUGH_THE_DECK_BLOCKS);
+        }
+    }
+
+    /**
+     * The craft's underside point less the deck's top point under it, in the world — {@code [dx, dy, dz]} — each
+     * mapped through its own ship's pose by production ({@code vs to-world}): two reads, one per hull.
+     */
+    private double[] gapToTheDeck(AssembledCraft craft, double[] underside, AssembledCraft carrier, double[] deckTop)
+            throws Exception {
+        Reply c = read("stellurgytest vs to-world " + DIM + " id " + craft.physicsId + " " + underside[0] + " "
+                + underside[1] + " " + underside[2]).requireOk("map the craft's underside into the world");
+        Reply d = read("stellurgytest vs to-world " + DIM + " id " + carrier.physicsId + " " + deckTop[0] + " "
+                + deckTop[1] + " " + deckTop[2]).requireOk("map the deck's top into the world");
+        return new double[]{c.number("worldX") - d.number("worldX"), c.number("worldY") - d.number("worldY"),
+                c.number("worldZ") - d.number("worldZ")};
     }
 }

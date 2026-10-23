@@ -4,6 +4,7 @@ import net.minecraft.world.ChunkCache;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 import org.joml.Vector3d;
+import org.joml.Vector3dc;
 import org.valkyrienskies.mod.common.config.VSConfig;
 import org.valkyrienskies.mod.common.physics.PhysicsCalculations;
 import org.valkyrienskies.mod.common.ships.ship_transform.ShipTransform;
@@ -22,11 +23,13 @@ import java.util.List;
  * is its solid blocks, measured on the spot ({@link TerrainShape}). Two kinds of point meet: a hull surface point
  * sunk into terrain, pushed out along the terrain's way out; and a point of a terrain block's convex edge sunk into
  * the hull, pushed out along the hull's own way out — which is what a hull tipped over an edge needs, because there
- * the terrain's way out is not the hull face's normal. Every contact of a step is answered together
- * ({@link ContactSolve}).</p>
+ * the terrain's way out is not the hull face's normal. Every contact of a step is answered together with every other
+ * contact of the ship's island ({@link ContactIslands}), its contacts with other ships included
+ * ({@link ShipPairCollider}).</p>
  *
- * <p>Threads: {@link #tickUpdatingTheCollisionCache} and {@link #resolveContacts} run on the physics thread;
- * {@link #findContacts} runs on the physics pool, one task per ship, and writes only this ship's own step state.</p>
+ * <p>Threads: {@link #tickUpdatingTheCollisionCache}, {@link #stepBody}, {@link #terrainContacts} and
+ * {@link #settle} run on the physics thread; {@link #findContacts} runs on the physics pool, one task per ship, and
+ * writes only this ship's own step state.</p>
  */
 public class WorldPhysicsCollider {
 
@@ -59,8 +62,8 @@ public class WorldPhysicsCollider {
     // The closing speed below which this step's contacts take no restitution; set once per step from
     // this world's gravity and the step length, before any contact is resolved.
     private double restitutionThreshold = ContactSolve.ENGINE_SLOP;
-    // This step's contacts — one per point and face kind, however many terrain blocks report it — and answered
-    // together by resolveContacts().
+    // This step's contacts — one per point and face kind, however many terrain blocks report it — handed to the
+    // island's solve by terrainContacts() and forgotten by settle().
     private final ContactSolve.StepContacts stepContacts = new ContactSolve.StepContacts();
     // The previous step's contacts by key, each with the push it ended that step with: where the same
     // contact appears again, the solve starts from it.
@@ -71,11 +74,13 @@ public class WorldPhysicsCollider {
     // the same hull at the same place.
     private HullDistance stepHull;
     private ShipTransform stepPose;
-    // Contacts that carried the hull against gravity since the last takeSupportingContacts(): counted
-    // after each solve, taken by the ship's controller once per physics step, so a craft can tell it is
-    // resting ON the world and not merely touching it.
-    private final java.util.concurrent.atomic.AtomicInteger contactsSinceTaken =
-            new java.util.concurrent.atomic.AtomicInteger();
+    // What carried the hull against gravity since the last takeSupportingContacts(): counted after each solve,
+    // taken by the ship's controller once per physics step, so a craft can tell it is resting ON something and not
+    // merely touching it. One immutable value behind one reference: written by settle() on the physics thread
+    // after the step's solve, taken on the same thread by the controller in the next step's forces; a count and
+    // the velocity that belongs to it are therefore never read apart.
+    private final java.util.concurrent.atomic.AtomicReference<Support> supportSinceTaken =
+            new java.util.concurrent.atomic.AtomicReference<>(Support.NONE);
 
     public WorldPhysicsCollider(PhysicsCalculations calculations) {
         this.calculator = calculations;
@@ -108,7 +113,7 @@ public class WorldPhysicsCollider {
             return;
         }
         // The hull's box in the world, grown by a block: a sunk point lies within it.
-        double[] box = worldBox(hull, pose);
+        double[] box = ShipPairCollider.worldBox(hull, pose);
         int minX = (int) Math.floor(box[0]) - 1;
         int minY = Math.max(0, (int) Math.floor(box[1]) - 1);
         int minZ = (int) Math.floor(box[2]) - 1;
@@ -174,27 +179,8 @@ public class WorldPhysicsCollider {
                 || !terrain.solid(x, y - 1, z) || !terrain.solid(x, y, z + 1) || !terrain.solid(x, y, z - 1);
     }
 
-    /** The world-aligned box, min then max, around the hull's baked box turned by {@code pose}. */
-    private static double[] worldBox(HullDistance hull, ShipTransform pose) {
-        double[] box = {Double.MAX_VALUE, Double.MAX_VALUE, Double.MAX_VALUE,
-                -Double.MAX_VALUE, -Double.MAX_VALUE, -Double.MAX_VALUE};
-        Vector3d corner = new Vector3d();
-        for (int c = 0; c < 8; c++) {
-            corner.set((c & 1) == 0 ? hull.minX() : hull.maxX(), (c & 2) == 0 ? hull.minY() : hull.maxY(),
-                    (c & 4) == 0 ? hull.minZ() : hull.maxZ());
-            pose.transformPosition(corner, TransformType.SUBSPACE_TO_GLOBAL);
-            box[0] = Math.min(box[0], corner.x);
-            box[1] = Math.min(box[1], corner.y);
-            box[2] = Math.min(box[2], corner.z);
-            box[3] = Math.max(box[3], corner.x);
-            box[4] = Math.max(box[4], corner.y);
-            box[5] = Math.max(box[5], corner.z);
-        }
-        return box;
-    }
-
     /** One long per block, {@code BlockPos#toLong}'s layout, for a contact's identity across steps. */
-    private static long blockKey(int x, int y, int z) {
+    static long blockKey(int x, int y, int z) {
         return ((long) (x & 0x3FFFFFF) << 38) | ((long) (y & 0xFFF) << 26) | (z & 0x3FFFFFF);
     }
 
@@ -220,7 +206,7 @@ public class WorldPhysicsCollider {
         return octree.get(posX & 15, posY & 15, posZ & 15);
     }
 
-    // Records the contact for this step's solve (resolveContacts) instead of answering it at once: the
+    // Records the contact for this step's solve (its island's) instead of answering it at once: the
     // contact's geometry is fixed for the step, its impulse is not. A point another terrain block already
     // reported this step is one contact, kept at the deeper report (ContactSolve.StepContacts). The arm runs
     // from the centre of mass at THIS step's pose — the one the point was placed by.
@@ -237,28 +223,67 @@ public class WorldPhysicsCollider {
     }
 
     /**
-     * Answers every contact this step found together ({@link ContactSolve}), then forgets them. Called once per
-     * physics step, after every ship's contacts of the step have been found and before the step integrates.
+     * This ship as a body of the step's solve: its velocities, which the solve changes in place, its mass and
+     * inertia as this step's forces left them, and how far its farthest hull point lies from its centre of mass.
+     * Called once per step, after {@link #tickUpdatingTheCollisionCache}.
      */
-    public void resolveContacts() {
+    public ContactSolve.Body stepBody() {
+        double reach = 0.0D;
+        HullDistance hull = stepHull;
+        ShipTransform pose = stepPose;
+        if (hull != null && pose != null) {
+            org.joml.Vector3dc com = pose.getCenterCoord();
+            for (int c = 0; c < 8; c++) {
+                double dx = ((c & 1) == 0 ? hull.minX() : hull.maxX()) - com.x();
+                double dy = ((c & 2) == 0 ? hull.minY() : hull.maxY()) - com.y();
+                double dz = ((c & 4) == 0 ? hull.minZ() : hull.maxZ()) - com.z();
+                reach = Math.max(reach, Math.sqrt(dx * dx + dy * dy + dz * dz));
+            }
+        }
+        return new ContactSolve.Body(calculator.getLinearVelocity(), calculator.getAngularVelocity(),
+                calculator.getInvMass(), calculator.getPhysInvMOITensor(), reach);
+    }
+
+    /** This step's contacts with the terrain, one per point and face kind, each bound to {@code body}. */
+    public List<ContactSolve.Contact> terrainContacts(ContactSolve.Body body) {
+        List<ContactSolve.Contact> contacts = stepContacts.contacts();
+        for (int i = 0; i < contacts.size(); i++) {
+            contacts.get(i).between(body, null);
+        }
+        return contacts;
+    }
+
+    /** The closing speed at or below which this step's contacts take no restitution ({@link ContactSolve#restitutionThreshold}). */
+    public double restitutionThreshold() {
+        return restitutionThreshold;
+    }
+
+    /** This step's hull, as read at its start; null for a hull with no blocks. */
+    public HullDistance stepHull() {
+        return stepHull;
+    }
+
+    /** This step's physics pose, as read at its start. */
+    public ShipTransform stepPose() {
+        return stepPose;
+    }
+
+    /**
+     * Once per step, after this ship's island has been solved: keeps the terrain contacts it solved, for the next
+     * step to start from, and counts what supported the ship among every contact of its island
+     * ({@link Support#of}) for its controller to take ({@link #takeSupportingContacts}). Then forgets the step.
+     */
+    public void settle(ContactSolve.Body body, List<ContactSolve.Contact> terrain,
+                       List<ContactSolve.Contact> island) {
         previousContacts.clear();
         try {
-            List<ContactSolve.Contact> contacts = stepContacts.contacts();
-            if (!contacts.isEmpty()) {
-                ContactSolve.solve(contacts, calculator.getLinearVelocity(), calculator.getAngularVelocity(),
-                        calculator.getInvMass(), calculator.getPhysInvMOITensor(), restitutionThreshold,
-                        COEFFICIENT_OF_RESTITUTION, KINETIC_FRICTION_COEFFICIENT, CONTACT_SOLVER_PASSES);
-                int supporting = 0;
-                for (int i = 0; i < contacts.size(); i++) {
-                    ContactSolve.Contact c = contacts.get(i);
-                    previousContacts.put(c.key(), c);
-                    // The terrain lies the way gravity pulls, and the contact pushed: a floor that carried the
-                    // hull, never a wall it brushed.
-                    if (c.pushed() > 0.0D && c.axis.dot(gravity) > 0.0D) {
-                        supporting++;
-                    }
-                }
-                contactsSinceTaken.addAndGet(supporting);
+            for (int i = 0; i < terrain.size(); i++) {
+                ContactSolve.Contact c = terrain.get(i);
+                previousContacts.put(c.key(), c);
+            }
+            Support step = Support.of(body, island, gravity);
+            if (step.count() > 0) {
+                supportSinceTaken.accumulateAndGet(step, Support::plus);
             }
         } finally {
             stepContacts.clear();
@@ -266,18 +291,103 @@ public class WorldPhysicsCollider {
     }
 
     /**
-     * Passes of the contact solve per step: 8, the velocity iteration count Box2D's manual recommends for
-     * its sequential-impulse solver ("The suggested iteration count for Box2D is 8 for velocity", Box2D
-     * v2 manual, "Simulating the World"). A cited value, not a measurement.
+     * What carried this ship against gravity since the previous call, and resets it: how many contacts pushed it
+     * from below — a floor of terrain, or a deck of another ship — and how fast that support moved where it
+     * touched. {@link Support#NONE} where there is no gravity: nothing can rest on anything.
      */
-    private static final int CONTACT_SOLVER_PASSES = 8;
+    public Support takeSupportingContacts() {
+        return supportSinceTaken.getAndSet(Support.NONE);
+    }
 
     /**
-     * How many contacts carried this ship against gravity since the previous call — a floor under it
-     * that pushed — and resets the count. Zero where there is no gravity: nothing can rest on anything.
+     * What carried a ship against gravity: the contacts that did, and the support's velocity where they touched.
+     *
+     * <p>A contact SUPPORTS the hull it pushed when what it touches lies the way gravity pulls from it — a floor
+     * that carried the hull, never a wall it brushed — whether that is terrain or another ship's deck: the other
+     * ship is then the support, and the same contact, seen from the other ship, points against gravity and supports
+     * nothing. Terrain moves nowhere; a ship's deck moves at its own velocity plus its turn at the point.</p>
+     *
+     * <p>Immutable: built once by the physics step that solved it and handed whole to the ship's controller, so a
+     * controller reads one count with the velocity that belongs to it.</p>
      */
-    public int takeSupportingContacts() {
-        return contactsSinceTaken.getAndSet(0);
+    public static final class Support {
+        /**
+         * Nothing carried the ship. Effectively final, process lifetime: built once at class initialisation; an
+         * immutable value (every field final, nothing mutable reachable), so no reader can change it.
+         */
+        public static final Support NONE = new Support(0, 0.0D, 0.0D, 0.0D);
+
+        private final int count;
+        /** The sum, over the supporting contacts, of the support's velocity where each touched. */
+        private final double vx;
+        private final double vy;
+        private final double vz;
+
+        private Support(int count, double vx, double vy, double vz) {
+            this.count = count;
+            this.vx = vx;
+            this.vy = vy;
+            this.vz = vz;
+        }
+
+        /**
+         * What supported {@code body} among a solved step's {@code contacts} (the contacts of its island, bound to
+         * their bodies), under {@code gravity}: every contact that pushed it from something lying the way gravity
+         * pulls, with that something's velocity at the point.
+         */
+        public static Support of(ContactSolve.Body body, List<ContactSolve.Contact> contacts, Vector3dc gravity) {
+            int count = 0;
+            Vector3d sum = new Vector3d();
+            Vector3d at = new Vector3d();
+            for (int i = 0; i < contacts.size(); i++) {
+                ContactSolve.Contact c = contacts.get(i);
+                if (!(c.pushed() > 0.0D)) {
+                    continue;
+                }
+                if (c.self() == body && c.axis.dot(gravity) > 0.0D) {
+                    count++;
+                    if (c.other() != null) {
+                        sum.add(c.other().velocityAt(c.inOther, at));
+                    }
+                } else if (c.other() == body && -c.axis.dot(gravity) > 0.0D) {
+                    count++;
+                    sum.add(c.self().velocityAt(c.inBody, at));
+                }
+            }
+            return count == 0 ? NONE : new Support(count, sum.x, sum.y, sum.z);
+        }
+
+        /** Both supports together: their contacts, and their velocities averaged over all of them. */
+        public Support plus(Support other) {
+            return new Support(count + other.count, vx + other.vx, vy + other.vy, vz + other.vz);
+        }
+
+        /** How many contacts carried the ship. */
+        public int count() {
+            return count;
+        }
+
+        /** The support's velocity where it carried the ship, averaged over its contacts; zero for none, or terrain. */
+        public Vector3d velocity() {
+            return count == 0 ? new Vector3d() : new Vector3d(vx / count, vy / count, vz / count);
+        }
+
+        /**
+         * Whether a craft moving at {@code velocity} RESTS on this support under a gravity of magnitude
+         * {@code gravity}, in a step of {@code dt}: it was carried, and it moves relative to the support by no more
+         * than two steps of free fall — a body standing on support carries about none into a step, one that has just
+         * landed one. Against terrain the support stands still, so this is the craft's own speed.
+         */
+        public boolean holdsAtRest(Vector3dc velocity, double gravity, double dt) {
+            if (count == 0) {
+                return false;
+            }
+            double bound = 2.0D * Math.abs(gravity) * dt;
+            double dx = velocity.x() - vx / count;
+            double dy = velocity.y() - vy / count;
+            double dz = velocity.z() - vz / count;
+            return dx * dx + dy * dy + dz * dz <= bound * bound;
+        }
     }
 
     public PhysicsObject getParent() {

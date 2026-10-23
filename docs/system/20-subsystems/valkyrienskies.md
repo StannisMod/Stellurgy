@@ -48,8 +48,11 @@ interfaces (`TransformType`, `IPhysicsEntity`) — those come from a binary jar,
 | `physics/PhysicsCalculations` | the rigid-body integrator for one ship (forces, torque, integration) |
 | `util/multithreaded/VSWorldPhysicsLoop` | the per-world physics thread and its step order |
 | `block_relocation/MoveBlocks`, `SpatialDetector` | block/tile copy between frames; flood-fill of the assembling structure |
-| `collision/WorldPhysicsCollider` + `entity_interaction/EntityCollisionInjector` | ship-vs-terrain on the physics thread; entity-vs-ship on the game thread |
-| `collision/HullDistance` | a hull's signed distance to its envelope, baked into a grid (INV-VSK-17..19); built, not yet read by the collider |
+| `collision/WorldPhysicsCollider` + `entity_interaction/EntityCollisionInjector` | ship-vs-terrain on the physics thread, and what supported the ship (`Support`); entity-vs-ship on the game thread |
+| `collision/HullDistance` | a hull's signed distance to its envelope, baked into a grid, and its surface points (INV-VSK-17..20); what every collider meets a hull by |
+| `collision/ShipPairCollider` | ship-vs-ship: the encounters of a world's ships, their contacts both ways (INV-VSK-27), and their meetings (INV-VSK-29) |
+| `collision/ContactIslands` | which ships are solved together in a step, and their one solve each (INV-VSK-25, -26) |
+| `collision/ContactSolve` | the contact solve itself, one body or two per contact (INV-VSK-14..16, -24, -26) |
 | `entity_interaction/EntityDraggable` | carries entities with the hull they stand on |
 | `EventsCommon` | Forge-bus glue: manager creation, the world-tick drive, pose send, shipyard guards |
 | `mixin/**` (`mixins.valkyrienskies.json`) | the vanilla seams: `World`, `Chunk`, `Entity`, `ChunkProviderServer`, `WorldBorder`, net handlers, rendering |
@@ -145,9 +148,9 @@ event sets, after the current step [V] `:212-215`, `EventsCommon.java:294-298`. 
 each step reads the immutable list the manager built at the end of its last tick [V] `VSWorldPhysicsLoop.java:126`,
 `WorldServerShipManager.java:179`. Ships step only after 20 existing ticks, with physics enabled and a surrounding chunk cache [V]
 `VSWorldPhysicsLoop.java:133-137`, `PhysicsObject.java:51`, `:441-443`. Step order [V] `VSWorldPhysicsLoop.java:124-157`, `:162-206`: recurring and queued tasks;
-per ship, `rawPhysTickPreCol` (forces), water and terrain collision caches; the collision and water tasks fan out on the pool
-(`threadCount` threads, built in pre-init); their contacts are gathered sequentially and each ship's are solved together (MECH-VSK-17);
-`rawPhysTickPostCol` integrates. A step that produces
+per ship, `rawPhysTickPreCol` (forces) and the water cache; the water tasks fan out on the pool (`threadCount` threads, built in
+pre-init); then the collision: every ship's terrain search and every encounter of two ships fan out on the pool, and each island of ships
+joined by contacts is solved as one, the islands on the pool too (MECH-VSK-17); `rawPhysTickPostCol` integrates. A step that produces
 velocity² > 50 000 or a non-finite value freezes the ship and clears its velocities [V] `VS/mod/common/physics/PhysicsCalculations.java:99-109`, `:131-137`.
 Per-ship exceptions are caught and printed, never rethrown [V] `VSWorldPhysicsLoop.java:177-179`, `:202-204`.
 
@@ -218,21 +221,33 @@ write stores an empty array [V] `VSDefaultCapability.java:96-98`, `:108-117`. Th
 `ShipData.java:100-117`, `:174-178`, `VS/mod/common/ships/QueryableShipData.java:65-71`, `:142-158`. `setStellurgyDurableIdBeforeRegistration` exists because the indexed setter
 would register an unspawned ship [V] `ShipData.java:189-192`. A uuid may be re-used when a ship crosses worlds (MECH-VSK-04's remnant rule).
 
-### MECH-VSK-17 — Ship against terrain: one contact solve per step, with a resting regime
-The hull meets terrain as SHAPES, not as block pairs. The game thread bakes the hull's distance and surface points
+### MECH-VSK-17 — Ship against terrain and against ship: one contact solve per island per step, with a resting regime
+The hull meets terrain, and another hull, as SHAPES, not as block pairs. The game thread bakes the hull's distance and surface points
 (`HullDistance`, INV-VSK-17..20) whenever its construction revision moved and publishes the bake through one volatile reference;
 each physics step reads it once with the physics pose [V] `VS/mod/common/ships/ship_world/PhysicsObject.java` (`bakeHullIfChanged`,
 `hullDistance`). Each step the collider walks the exposed terrain blocks within a block of the hull's box and finds two kinds of
 contact, as one task per ship on the physics pool: a hull SURFACE POINT sunk into a solid block, pushed out along terrain's way out
 (`TerrainShape.distance`, INV-VSK-21); and a point of a terrain block's CONVEX EDGE sunk into the hull, pushed out along the hull's own
 normal (INV-VSK-22) — the one direction a hull tipped over an edge must be pushed. A terrain block is solid by the same octree it always
-was (`Material.isSolid`, a whole cube). The contact's arm runs from the centre of mass at that step's physics pose. The contacts are
-answered **together**, once every ship's search has run and before the step integrates
-[V] `VS/mod/common/collision/WorldPhysicsCollider.java` (`findContacts`, `handleCollision`, `resolveContacts`), `VSWorldPhysicsLoop.java` (`tickThePhysicsAndCollision`).
-The solve is a sequential-impulse one with accumulated, warm-started impulses: every contact is visited in each of 8 passes, its total push
+was (`Material.isSolid`, a whole cube). The contact's arm runs from the centre of mass at that step's physics pose.
+**Ship against ship** (on unless `shipsCollide` is off): every pair of loaded physics ships whose world boxes, each grown by a block,
+overlap is an ENCOUNTER, searched as one more pool task; each hull's surface points are placed in the other's frame and measured against
+its baked distance, both ways, and a point inside the other is a contact pushed out along the other's normal turned into the world
+(INV-VSK-27), with an arm on each hull from its centre of mass at the step's pose [V] `VS/mod/common/collision/ShipPairCollider.java`
+(`beginStep`, `findContacts`, `endStep`). A pair contact starts from the push it ended the previous step with while the encounter lasts.
+The contacts are answered **together**, once every search of the step has run and before the step integrates: the ships joined by pair
+contacts form an ISLAND, terrain joining nothing, and each island is one solve over all its ships' contacts (INV-VSK-25); islands share no
+ship and are solved in parallel on the physics pool [V] `VS/mod/common/collision/ContactIslands.java` (`of`, `Island#solve`),
+`VSWorldPhysicsLoop.java` (`collideAndSolve`), `WorldPhysicsCollider.java` (`findContacts`, `handleCollision`, `terrainContacts`, `settle`).
+The solve is a sequential-impulse one with accumulated, warm-started impulses: every contact is visited in each pass, its total push
 is moved toward what its point needs and never below zero, and a contact present in the previous step (same point — a hull surface
 point by its block and index, a terrain edge point by its block and index) starts from the push it ended that step with
-[V] `VS/mod/common/collision/ContactSolve.java` (`solve`). A contact is one point of a step, kept once at its deepest report however
+[V] `VS/mod/common/collision/ContactSolve.java` (`solve`). Between two hulls it is the same contact with the terrain's side made finite:
+equal and opposite impulses, both hulls' effective masses, the laws applied to the relative motion (INV-VSK-24). An island is given 8 passes
+up to a mass ratio of ten, four times as many for every tenfold beyond, at most 128, and stops after the first pass that moved no hull's
+fastest point faster than INV-VSK-15's creep bound (INV-VSK-26); an island past a ratio of 100, the largest its passes are measured to hold,
+is logged as a warning once while it stands, naming its ships [V] `ContactSolve.java` (`passCeiling`, `pastWhatItHolds`),
+`VSWorldPhysicsLoop.java` (`reportIslandsPastWhatTheyHold`). A contact is one point of a step, kept once at its deepest report however
 many terrain blocks reach it (INV-VSK-16) [V] `ContactSolve.java` (`Key`, `StepContacts`). Per contact:
 - **restitution only for an impact** — a contact closing at or below `max(0.5, 3·|g|·dt)` blocks per engine second does not bounce
   (INV-VSK-14); one closing faster leaves at 0.52 of its closing speed;
@@ -240,10 +255,14 @@ many terrain blocks reach it (INV-VSK-16) [V] `ContactSolve.java` (`Key`, `StepC
 - **Coulomb friction with a static cone** — friction up to 0.74 × the contact's push stops the point sliding; beyond it the point slides
   against the kinetic 0.15.
 A contact takes part only when what it touches lies beyond its point as seen from the centre of mass (`axis · arm > 0`, the
-engine's own rule). Gravity for the
+engine's own rule) — and, between two hulls, from both centres of mass, so a push acts on both hulls or on neither. Gravity for the
 threshold is asked of `StellurgyWorldGravity`, the function the integrator applies (MECH-VSK-09). After the solve the collider counts the
-contacts that **carried** the hull — pushed, against a world block lying the way gravity pulls — for the ship's controller to take once per
-step (`takeSupportingContacts`); a wall brushed sideways is not support, and nothing rests on anything without gravity [V].
+contacts that **carried** the hull — pushed, against terrain or another hull lying the way gravity pulls — with the velocity of that
+support where it touched, as one immutable value for the ship's controller to take once per step (`takeSupportingContacts`, `Support`);
+a wall brushed sideways is not support, and nothing rests on anything without gravity (INV-VSK-28) [V]. The flight computer idles on
+it when the craft moves relative to that support by no more than two steps of free fall (`Support#holdsAtRest`). The first step of an
+encounter in which two hulls touch is a MEETING, queued and posted as `ShipCollisionEvent` by the manager's next game tick
+(INV-VSK-29) [V] `WorldServerShipManager.java` (`tick`).
 Before this solve each contact was answered once from whatever velocity the contacts before it left behind, with restitution above an
 absolute 0.5 — under a gravity of 32 blocks per engine second², below one step's gain (0.533) — so a released hull standing on its pad
 hopped, rocked at 0.1–0.3 rad/s and walked 0.04–0.1 blocks in two seconds (measured 2026-10-19; INV-VSK-15).
@@ -335,12 +354,77 @@ hopped, rocked at 0.1–0.3 rad/s and walked 0.04–0.1 blocks in two seconds (m
   `TierTwoCraftFlightModelGroupTest#aCraftParkedOverhangingAnEdgeWithItsMassOverItsSupportStaysWhereItStands`,
   `TierTwoCraftFlightModelGroupTest#aCraftWhoseMassLiesPastTheEdgeTipsOffIt`. REGIONS:
   `against a wall`, `overhanging an edge`, `past the edge`.
+- **INV-VSK-24** `[T][SYS]` A contact between two hulls pushes them apart with EQUAL AND OPPOSITE impulses at its one
+  point, against both hulls' effective mass there, turn included, and the three laws of a contact (INV-VSK-14's
+  threshold, the position correction, the static cone) are applied to the RELATIVE motion of the two hulls' points
+  there; so a solve leaves the pair's linear momentum, and its angular momentum about any point, as it found them. It
+  acts on both hulls or on neither: only where the point lies, as seen from EACH hull's centre of mass, toward the
+  other hull. A contact against terrain is the same contact against a side of infinite mass: it answers as one
+  against a hull of infinite mass and inertia does. Pinned by
+  `ContactSolveLawsTest#twoHullsPushEachOtherApartAndKeepTheirMomentum`. REGIONS: `head-on`, `glancing`, `resting`,
+  `beyond a centre`, `against terrain`. FOR: maintainer ruling 2026-10-21, *"идем на сетку и для земли"* — hulls
+  collide with each other as they collide with terrain.
+- **INV-VSK-25** `[T][SYS]` The ships that one another's contacts join in a step are ONE island, solved as one over
+  every contact its ships made — against terrain and against each other; terrain joins nothing. So a heavy hull
+  resting off-centre on one ten times lighter, which rests on terrain, holds: its centre of mass travels across the
+  light hull by no more than 1e-3 blocks from the first second to the tenth (the acceptance ruled for it, measured as
+  the spike that set it measured); and two hulls that touch only the same ground are each answered exactly as it
+  would be alone. Pinned by `ContactSolveLawsTest#aStackOfHullsIsSolvedAsOne`. REGIONS:
+  `stacked`, `side by side`. FOR: maintainer ruling 2026-10-22 on the collision mechanics, *"ок"* — islands are the
+  union over ship pairs with contacts, terrain not a node, each solved as one.
+- **INV-VSK-26** `[T][SYS]` A solve is given its passes by its island's mass ratio — the base count up to ten to
+  one, more as the ratio grows, never fewer, and at a hundred to one no fewer than the 32 measured to hold it — and
+  ends early only after a pass that moved no body's fastest point faster than INV-VSK-15's creep bound; ended there,
+  a hull at rest on its support still stays where it stands, step after step, and is answered in fewer passes than
+  its ceiling. A ratio past the largest its ceiling is known to hold is told apart from one within it. Pinned by
+  `ContactSolveLawsTest#aSolveIsGivenThePassesItsMassRatioNeedsAndStopsWhenSettled`. REGIONS: `base`, `growing`,
+  `at rest`, `past what it holds`. FOR: INV-VSK-15.
+- **INV-VSK-27** `[T][SYS]` Between two hulls posed in the world, every SURFACE POINT of either hull (INV-VSK-20) that
+  lies inside the other is one contact of the step, pushed out along the other hull's outward normal there turned
+  into the world, as deep as it lies inside; a point outside makes none; and both hulls' points are asked, so a
+  hull's edge pressed into another's face is met by the face's points even where none of the edge's own points sink.
+  Pinned by `HullDistanceLawsTest#twoHullsMeetAtEachOnesPointsInTheOther`. REGIONS: `face on face`, `edge on face`,
+  `turned`, `apart`. FOR: maintainer ruling 2026-10-21, *"идем на сетку и для земли"*.
+- **INV-VSK-28** `[T][SYS]` A contact that pushed SUPPORTS the hull it pushed when what it touches lies the way
+  gravity pulls from it — terrain, or another hull's deck; seen from that other hull the same contact points against
+  gravity and supports nothing. A support moves where it touches at its own velocity plus its turn there; terrain
+  stands still. A craft RESTS on its support when it was carried and moves relative to the support by no more than
+  two steps of free fall; on terrain that is the craft's own speed, as it always was. Nothing supports anything
+  without gravity. Pinned by `ContactSolveLawsTest#aDeckSupportsWhatStandsOnItAndRestIsRelativeToIt`. REGIONS:
+  `on terrain`, `on a deck`, `under a deck`, `on a moving deck`, `zero g`. FOR: maintainer rulings 2026-10-22,
+  *"Палуба корабля да, считается"* and, on support and rest relative to the support, *"Пункты утверждаю"*.
+- **INV-VSK-29** `[T][SYS]` Two ships MEET once per encounter — from the step their world boxes, each grown by a
+  block, first overlap to the step they no longer do — on the first step of it in which their hulls touch; a pair
+  resting on one another meets once however often a contact comes and goes; a pair that parts and comes back meets
+  again; two ships whose boxes overlap while their hulls never touch do not meet; with ship collision switched off
+  nothing meets. A meeting is posted as `ShipCollisionEvent` on the game thread. Pinned by
+  `HullDistanceLawsTest#twoShipsMeetOncePerEncounter`. REGIONS: `first touch`, `resting`, `parted and back`,
+  `near but apart`, `switched off`. FOR: maintainer ruling 2026-10-22 on the collision mechanics, *"ок"* —
+  `ShipCollisionEvent` posted on a pair's first contact, marshalled to the game thread.
+- **INV-VSK-30** `[T][BEH]` Two ships that meet do not pass through each other: a craft let down onto another
+  ship's deck comes to rest ON it — its underside within a texture pixel of the deck's top, neither sinking into
+  it nor rising off it — and stays on it; with ship collision switched off it falls through. (Whether it then
+  stays still across the deck is the terrain rest's question too — Failure modes.) Pinned by `TierTwoCraftFlightModelGroupTest#aCraftLetDownOnAnotherShipsDeckRestsThere`. REGIONS:
+  `rests on a deck`, `switched off`.
+- **INV-VSK-31** `[BEH]` A heavy craft rests on a light one, ten times lighter, as a light one rests on a heavy
+  one. UNPINNED: pinned by INV-VSK-25 on another tier.
+- **INV-VSK-32** `[BEH]` Momentum is conserved when two ships collide: what one loses the other gains. UNPINNED:
+  pinned by INV-VSK-24 on another tier.
 
 ## Failure modes & edge cases
 
 - **The contact solve has no answer in a corner `[A]`.** A hull pressed into a floor and a wall at once is a step whose answer
   wanders by ~1e-2 blocks per engine second between 8 and 16 000 passes, merged or not — the friction of the two faces never
   settles (measured 2026-10-21 against `ContactSolve.solve`; noted, not asserted, in `ContactSolveLawsTest#aPointReportedByManyBlocksIsOneContact`).
+- **A narrow-based craft that lands does not come to rest `[A]`.** The small fixture craft, one block wide across its
+  engines, dropped one block onto flat terrain is still walking 45 seconds later — ~96 blocks an hour, rocking at
+  ~1e-3 rad/s — while the same craft assembled in place rests to ~1e-3 blocks an hour; let down onto a ship's deck it
+  walks the same way (~18 blocks an hour) (measured 2026-10-23 in a running game). Not asserted anywhere; the parked
+  craft of INV-VSK-23 is the wide one.
+- **Two hulls can pass through each other between steps `[A]`.** Ship against ship is discrete: a pair is searched only once
+  its grown boxes overlap and a contact only once a point is inside the other, so a thin hull moving more than about a block a step
+  (60 blocks per engine second) can be mis-resolved or tunnel (measured on the same algorithm, 2026-10-21, by a spike outside the
+  test tree). A ship the physics loop does not step — the first 20 ticks after it loads, or physics off — is not collided with at all.
 - **Refused assembly is silent to the caller.** Too big, or bedrock reached: `System.err` only, the entry is skipped, and the claim allocated at
   `createNewShip` stays spent [V] `WorldServerShipManager.java:195-207`, `ShipChunkAllocator.java:84-86`.
 - **No extent check against the claim `[A]`.** The flood reaches ±128 blocks of the infuser (`SpatialDetector.java:39-40`), the paste maps the infuser to the claim centre, and only
@@ -364,7 +448,9 @@ hopped, rocked at 0.1–0.3 rad/s and walked 0.04–0.1 blocks in two seconds (m
   `IPhysicsBlockController` itself.
 - **VS → Stellurgy (calls this tree makes into Stellurgy code).** Regenerate the list with
   `grep -rn "dev.stannismod.stellurgy" valkyrienskies/` — it is the hosting (`Stellurgy.instance.valkyrienSkies`), `WorldRuntime` parts (altitude band, pose clock, client
-  render state), `DamageState` (carry, MECH-VSK-04/12), and `AtmosphereDensity`/`FreeFlightPhysics` (drag, MECH-VSK-09). Each new such call is a coupling this doc and C11 should name.
+  render state), `DamageState` (carry, MECH-VSK-04/12), `AtmosphereDensity`/`FreeFlightPhysics` (drag, MECH-VSK-09), `StellurgyWorldGravity`
+  (gravity, MECH-VSK-09/17), the config flag `shipsCollide` read once per physics step and `ShipCollisionEvent` posted on the game thread
+  (MECH-VSK-17). Each new such call is a coupling this doc and C11 should name.
 - **Mixins (our own, against vanilla).** `mixins.valkyrienskies.json` — see `mixins-asm-coremod` and C6. No production mixin targets this
   tree: it is edited in place.
 - **Forge bus.** `EventsCommon` subscribes at HIGHEST priority to world load/unload/tick, entity join, player tick/login, block, explosion and interact events (`EventsCommon.java:78-352`).
@@ -374,7 +460,8 @@ hopped, rocked at 0.1–0.3 rad/s and walked 0.04–0.1 blocks in two seconds (m
 
 `VSConfig` is a Forge `@Config` rewritten on reload [V] `VSConfig.java:21`, `:201-215`. Load-bearing for Stellurgy: `targetTps` 57, `threadCount` 75, `maxDetectedShipSize` 83,
 `ticksToStickToShip` 100, `SHIP_LOADING_SETTINGS` 133-174 (`permanentlyLoaded` is flipped by Stellurgy's port), `shipLowerLimit`/`shipUpperLimit` 25/28 (widened per world, MECH-VSK-09), `doGravity`, `doPhysicsBlocks`.
-Tunable; values are not pinned here.
+Tunable; values are not pinned here. One Stellurgy flag is read here: `shipsCollide` (C4) — off, ships pass through one another and
+nothing meets (MECH-VSK-17, INV-VSK-29, -30); terrain collision is not optional.
 
 ## Test coverage
 
@@ -387,6 +474,9 @@ Tunable; values are not pinned here.
 | MECH-VSK-13 | `test/unit/StandingOnAHullCountsAsBeingAtItTest.java:47` |
 | MECH-VSK-15 | `test/server/SpaceSlotVsShipPersistTest.java:65` |
 | INV-VSK-13 | `test/server/VsVendorSmokeTest.java:42`, `test/server/VSShipMotionServerTest.java:94` |
+| INV-VSK-24, -25, -26, -28, -31, -32 | `test/unit/ContactSolveLawsTest.java` (the two-body solve, islands, passes, support) |
+| INV-VSK-27, -29 | `test/unit/HullDistanceLawsTest.java` (ship-against-ship contacts, meetings) |
+| INV-VSK-29, -30 | `test/server/TierTwoCraftFlightModelGroupTest.java` (`aCraftLetDownOnAnotherShipsDeckRestsThere`) |
 
 (All under `src/test/java/dev/stannismod/stellurgy/`.) **No test found** for: the pose-send watchdog, the claim allocator, a failed capability read, the client index handler, the deconstruct states, or the
 terrain collider — a grep of `src/test` and `testframework` for `poseSendIsOverdue`, `allocateNextChunkClaim`, `VSDefaultCapability`, `ShipIndexDataMessage`, `DeconstructState`,

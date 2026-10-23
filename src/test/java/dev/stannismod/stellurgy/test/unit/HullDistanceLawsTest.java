@@ -3,15 +3,27 @@ package dev.stannismod.stellurgy.test.unit;
 import dev.stannismod.stellurgy.test.contract.Pins;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.test.contract.Regions;
+import org.joml.Quaterniond;
 import org.joml.Vector3d;
 import org.junit.Test;
+import org.valkyrienskies.mod.common.collision.ContactSolve;
 import org.valkyrienskies.mod.common.collision.HullDistance;
+import org.valkyrienskies.mod.common.collision.ShipPairCollider;
 import org.valkyrienskies.mod.common.collision.TerrainShape;
+import org.valkyrienskies.mod.common.collision.WorldPhysicsCollider;
+import org.valkyrienskies.mod.common.ships.ship_transform.ShipTransform;
+import valkyrienwarfare.api.TransformType;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Random;
 import java.util.Set;
+import java.util.UUID;
 
+import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -694,5 +706,280 @@ public class HullDistanceLawsTest {
 
     private static long key(int x, int y, int z) {
         return ((long) (x + 512) << 20) | ((long) (y + 512) << 10) | (z + 512);
+    }
+
+    // ---- two hulls ----------------------------------------------------------------------------------------------
+
+    /** A constant: how far one hull is sunk into another, blocks — less than a quarter block, so no side point sinks. */
+    private static final double SINK = 0.1D;
+
+    /** A constant: the gap between two hulls held apart, blocks. */
+    private static final double GAP = 0.1D;
+
+    /** A constant: how close a contact's axis and depth must come to the construction's — the rounding of a few
+     *  transforms of world coordinates near a hundred blocks, each exact to a part in 1e16. */
+    private static final double TURNED_ROUNDING = 1.0e-9D;
+
+    /** A constant: by construction, the slab's top points under the cube's edge and inside it — x = 0.25, |z| < 1. */
+    private static final int UNDER_THE_EDGE = 4;
+
+    /** A constant: by construction, the points of a 3 × 3 face — nine cells, four each. */
+    private static final int FACE_POINTS = 36;
+
+    /** A constant: by construction, a 3 × 3 face's points at least a grid spacing inside the other slab's sides, both ways. */
+    private static final int WELL_INSIDE_BOTH_WAYS = 2 * 16;
+
+    /** A constant: the steps of the resting stretch that touch — every second one of ten. */
+    private static final int TOUCHING_STEPS = 5;
+
+    /** A constant: how exactly an arrangement's own position is checked — a few double operations near a block. */
+    private static final double PLACED_ROUNDING = 1.0e-12D;
+
+    /** A solid box hull of {@code nx × ny × nz} blocks, from the subspace origin, baked with production's band. */
+    private static HullDistance box(int nx, int ny, int nz) {
+        return HullDistance.bake(0, 0, 0, nx, ny, nz, (x, y, z) -> true, WorldPhysicsCollider.HULL_BAND);
+    }
+
+    /** A pose putting the box's middle {@code (nx/2, ny/2, nz/2)} — its centre of mass — at {@code at}, turned by {@code q}. */
+    private static ShipTransform pose(Vector3d at, Quaterniond q, int nx, int ny, int nz) {
+        return new ShipTransform(at.x, at.y, at.z, q, new Vector3d(nx / 2.0D, ny / 2.0D, nz / 2.0D));
+    }
+
+    /**
+     * INV-VSK-27: two hulls meet at each one's surface points inside the other, along the other's way out turned into
+     * the world, as deep as each point lies.
+     *
+     * <p>In this order, so the inversion of each verdict reddens that verdict first. APART: two 3 × 1 × 3 slabs a
+     * {@link #GAP} apart, turned, so each one's world box takes in points of the other outside its hull — none.
+     * EDGE ON FACE: a 2 × 2 × 2 cube turned 45° to stand on an edge sunk {@link #SINK} into a slab's top — none of the
+     * cube's own points sink (the nearest lie a quarter block up its faces, 0.18 above the edge), and by construction
+     * four of the slab's top points lie under the edge, inside the cube: only a collider asking both hulls meets it,
+     * and those contacts push the slab's points out of the cube. FACE ON FACE: a slab sunk {@link #SINK} into another's
+     * top — by construction the upper one's 36 underside points lie inside the lower one, against its top's normal,
+     * and the lower one's 36 top points inside the upper one, against the upper one's underside's normal; no side
+     * point lies in either. TURNED: the same pair, both turned by one rotation and carried far from the origin: the
+     * same contacts, their axes turned with them.</p>
+     *
+     * <p>The oracle is the construction; the distances come from production's bake. INV-VSK-18 makes a distance exact
+     * where its grid cell lies nearest one face — every point at least a grid spacing inside the other hull's sides,
+     * judged exactly (16 each way) — and bounds the rest by half a cell's diagonal, which is what they are judged
+     * by.</p>
+     */
+    @Pins("INV-VSK-27")
+    @Regions(of = "INV-VSK-27", value = {"face on face", "edge on face", "turned", "apart"})
+    @RedWitness(verdict = "INV-VSK-27 face on face", member = "ShipPairCollider#pointsOfIn",
+            at = "axis, -d);", replacedBy = "axis, -d * 0.5D);", fails = "INV-VSK-27 face on face",
+            on = "2026-10-23")
+    @RedWitness(verdict = "INV-VSK-27 edge on face", member = "ShipPairCollider#findContacts",
+            at = "pointsOfIn(second, secondPose, first, firstPose, SECOND_IN_FIRST, previous, secondInFirst);",
+            replacedBy = "", fails = "INV-VSK-27 edge on face", on = "2026-10-23")
+    @RedWitness(verdict = "INV-VSK-27 turned", member = "ShipPairCollider#pointsOfIn",
+            at = "otherPose.transformDirection(axis, TransformType.SUBSPACE_TO_GLOBAL);", replacedBy = "",
+            fails = "INV-VSK-27 turned", on = "2026-10-23")
+    @RedWitness(verdict = "INV-VSK-27 apart", member = "ShipPairCollider#pointsOfIn",
+            at = "if (!(d < 0.0D) || gradient.lengthSquared() == 0.0D) {",
+            replacedBy = "if (gradient.lengthSquared() == 0.0D) {", fails = "INV-VSK-27 apart", on = "2026-10-23")
+    @Test
+    public void twoHullsMeetAtEachOnesPointsInTheOther() {
+        HullDistance slab = box(3, 1, 3);
+        Quaterniond level = new Quaterniond();
+        Quaterniond turn = new Quaterniond().rotationAxis(Math.toRadians(30.0D), 1.0D / Math.sqrt(2.0D),
+                1.0D / Math.sqrt(2.0D), 0.0D);
+        Vector3d far = new Vector3d(100.0D, 64.0D, -50.0D);
+
+        // Apart: the turned pair, so each one's world box takes in points of the other that lie outside its hull.
+        ContactSolve.StepContacts upper = new ContactSolve.StepContacts();
+        ContactSolve.StepContacts lower = new ContactSolve.StepContacts();
+        ShipPairCollider.findContacts(slab, pose(turn.transform(new Vector3d(0, 1.0D + GAP, 0)).add(far), turn, 3, 1, 3),
+                slab, pose(new Vector3d(far), turn, 3, 1, 3), new HashMap<>(), upper, lower);
+        assertTrue("INV-VSK-27 apart: two slabs " + GAP + " apart must make no contact; they made "
+                + upper.contacts().size() + " and " + lower.contacts().size(), upper.contacts().isEmpty()
+                && lower.contacts().isEmpty());
+
+        // Edge on face: the cube's lowest edge (subspace x = y = 0) turned to stand under its centre.
+        HullDistance cube = box(2, 2, 2);
+        ShipTransform floor = pose(new Vector3d(), level, 3, 1, 3);
+        ShipTransform onEdge = pose(new Vector3d(0.25D, 0.5D + Math.sqrt(2.0D) - SINK, 0.0D),
+                new Quaterniond().rotationZ(Math.toRadians(45.0D)), 2, 2, 2);
+        Vector3d lowest = new Vector3d(0, 0, 1);
+        onEdge.transformPosition(lowest, TransformType.SUBSPACE_TO_GLOBAL);
+        requireArranged("edge on face: the cube's lowest edge must stand " + SINK + " into the slab's top at x = 0.25 ("
+                + lowest + ")", Math.abs(lowest.x - 0.25D) < PLACED_ROUNDING
+                && Math.abs(lowest.y - (0.5D - SINK)) < PLACED_ROUNDING);
+        ContactSolve.StepContacts cubeInSlab = new ContactSolve.StepContacts();
+        ContactSolve.StepContacts slabInCube = new ContactSolve.StepContacts();
+        ShipPairCollider.findContacts(cube, onEdge, slab, floor, new HashMap<>(), cubeInSlab, slabInCube);
+        java.util.List<ContactSolve.Contact> fromSlab = slabInCube.contacts();
+        boolean intoTheCube = true;
+        for (ContactSolve.Contact c : fromSlab) {
+            intoTheCube &= c.axis().y > 0 && c.depth() > 0;
+        }
+        assertTrue("INV-VSK-27 edge on face: none of the cube's points sink (" + cubeInSlab.contacts().size() + "), and the"
+                        + " four slab points under its edge must each push out of the cube (" + fromSlab.size()
+                        + " contacts, each up and sunk: " + intoTheCube + ")",
+                cubeInSlab.contacts().isEmpty() && fromSlab.size() == UNDER_THE_EDGE && intoTheCube);
+
+        facesMeet("face on face", slab, new Vector3d(), level);
+        facesMeet("turned", slab, far, turn);
+    }
+
+    /**
+     * {@link #twoHullsMeetAtEachOnesPointsInTheOther}'s face-on-face pair, turned by {@code q} and carried to
+     * {@code at}: the upper slab's 36 underside points in the lower one, the lower one's 36 top points in the upper one,
+     * each along its own turned axis and sunk {@link #SINK}.
+     */
+    private static void facesMeet(String region, HullDistance slab, Vector3d at, Quaterniond q) {
+        Vector3d upperAt = q.transform(new Vector3d(0, 1.0D - SINK, 0)).add(at);
+        ShipTransform upperPose = pose(upperAt, q, 3, 1, 3);
+        ShipTransform lowerPose = pose(new Vector3d(at), q, 3, 1, 3);
+        ContactSolve.StepContacts upper = new ContactSolve.StepContacts();
+        ContactSolve.StepContacts lower = new ContactSolve.StepContacts();
+        ShipPairCollider.findContacts(slab, upperPose, slab, lowerPose, new HashMap<>(), upper, lower);
+        String verdict = "turned".equals(region) ? "INV-VSK-27 turned" : "INV-VSK-27 face on face";
+        assertTrue(verdict + ": the upper slab's 36 underside points must meet the lower slab and its 36 top points"
+                + " the upper one; they made " + upper.contacts().size() + " and " + lower.contacts().size(),
+                upper.contacts().size() == FACE_POINTS && lower.contacts().size() == FACE_POINTS);
+        int exact = judgeFace(verdict, "an underside point", upper.contacts(), upperAt, lowerPose,
+                q.transform(new Vector3d(0, -1, 0)));
+        exact += judgeFace(verdict, "a top point", lower.contacts(), at, upperPose, q.transform(new Vector3d(0, 1, 0)));
+        // By construction: of each face's 36 points, the 16 at least a grid spacing inside the other slab's sides.
+        requireArranged(region + ": 16 points each way must lie a grid spacing inside the other slab's sides (" + exact
+                + ")", exact == WELL_INSIDE_BOTH_WAYS);
+    }
+
+    /**
+     * Judges one way of a face-on-face pair: every contact pushes along {@code into} (its axis within the angle and its
+     * depth within the bound INV-VSK-18 gives the distance between nodes), and where its point lies at least a grid
+     * spacing inside every side of the other hull — so its grid cell lies nearest that hull's face — exactly so, at
+     * exactly {@link #SINK}. Answers how many it judged exactly.
+     */
+    private static int judgeFace(String verdict, String what, List<ContactSolve.Contact> contacts, Vector3d ownCentre,
+                                 ShipTransform otherPose, Vector3d into) {
+        int exact = 0;
+        for (ContactSolve.Contact c : contacts) {
+            Vector3d inOther = c.inBody().add(ownCentre);
+            otherPose.transformPosition(inOther, TransformType.GLOBAL_TO_SUBSPACE);
+            boolean wellInside = inOther.x >= HullDistance.SPACING && inOther.x <= 3.0D - HullDistance.SPACING
+                    && inOther.z >= HullDistance.SPACING && inOther.z <= 3.0D - HullDistance.SPACING;
+            if (wellInside) {
+                exact++;
+                assertTrue(verdict + ": " + what + " well inside the other slab must push along " + into + ", " + SINK
+                                + " deep; it pushes along " + c.axis() + ", " + c.depth() + " deep",
+                        c.axis().distance(into) <= TURNED_ROUNDING && Math.abs(c.depth() - SINK) <= TURNED_ROUNDING);
+            } else {
+                assertTrue(verdict + ": " + what + " near the other slab's side must still push into it, along " + into
+                                + " within the grid's bound, no deeper than " + (SINK + BETWEEN) + "; it pushes along "
+                                + c.axis() + ", " + c.depth() + " deep",
+                        c.axis().dot(into) > 0 && c.depth() > 0 && c.depth() <= SINK + BETWEEN);
+            }
+        }
+        return exact;
+    }
+
+    /**
+     * INV-VSK-29: two ships meet once per encounter, on its first step with a touch.
+     *
+     * <p>Two 3 × 1 × 3 slabs, one above the other, through the steps a physics loop takes ({@link
+     * ShipPairCollider#beginStep}, each encounter's search, {@link ShipPairCollider#endStep}) and the game thread's
+     * drain. The upper one is moved between steps: far ({@code 3} blocks up, beyond the boxes' block of reach), NEAR
+     * BUT APART (half a block over the lower one's top: an encounter, no touch), FIRST TOUCH (sunk {@link #SINK}: one
+     * meeting, naming the lesser identity first), RESTING (sunk and lifted off by {@link #GAP} in turn for ten steps:
+     * the touch comes and goes inside one encounter — no meeting), PARTED AND BACK (far, then sunk again: one meeting),
+     * SWITCHED OFF (far, then sunk with collision switched off: none — and switched back on while still touching: one,
+     * which shows it was the switch).</p>
+     */
+    @Pins("INV-VSK-29")
+    @Regions(of = "INV-VSK-29", value = {"first touch", "resting", "parted and back", "near but apart", "switched off"})
+    @RedWitness(verdict = "INV-VSK-29 first touch", member = "ShipPairCollider#endStep",
+            at = "meetings.add(new UUID[]{e.pair.first, e.pair.second});", replacedBy = "",
+            fails = "INV-VSK-29 first touch", on = "2026-10-23")
+    @RedWitness(verdict = "INV-VSK-29 resting", member = "ShipPairCollider#endStep",
+            at = "if (!e.met && !e.previous.isEmpty()) {", replacedBy = "if (!e.previous.isEmpty()) {",
+            fails = "INV-VSK-29 resting", on = "2026-10-23")
+    @RedWitness(verdict = "INV-VSK-29 near but apart", member = "ShipPairCollider#endStep",
+            at = "if (!e.met && !e.previous.isEmpty()) {", replacedBy = "if (!e.met) {",
+            fails = "INV-VSK-29 near but apart", on = "2026-10-23")
+    @RedWitness(verdict = "INV-VSK-29 parted and back", member = "ShipPairCollider#beginStep",
+            at = "encounters.clear();", replacedBy = "", fails = "INV-VSK-29 parted and back", on = "2026-10-23")
+    @RedWitness(verdict = "INV-VSK-29 switched off", member = "ShipPairCollider#beginStep", at = "if (collide) {",
+            replacedBy = "if (true) {", fails = "INV-VSK-29 switched off", on = "2026-10-23")
+    @Test
+    public void twoShipsMeetOncePerEncounter() {
+        HullDistance slab = box(3, 1, 3);
+        UUID lesser = new UUID(0L, 1L);
+        UUID greater = new UUID(0L, 2L);
+        ShipPairCollider pairs = new ShipPairCollider();
+        Encounters run = new Encounters(pairs, slab, Arrays.asList(greater, lesser));
+
+        run.step(3.0D, true);
+        requireArranged("far: three blocks up the pair is no encounter (" + run.encounters + ")", run.encounters == 0);
+        List<UUID[]> met = run.step(0.5D, true);
+        requireArranged("near but apart: half a block over the top the pair is an encounter (" + run.encounters + ")",
+                run.encounters == 1);
+        assertTrue("INV-VSK-29 near but apart: boxes near, hulls apart: no meeting; there were " + met.size(),
+                met.isEmpty());
+        met = run.step(-SINK, true);
+        assertTrue("INV-VSK-29 first touch: the first touch of the encounter must be one meeting naming " + lesser
+                        + " then " + greater + "; there were " + met.size() + (met.isEmpty() ? "" : ": "
+                        + met.get(0)[0] + ", " + met.get(0)[1]),
+                met.size() == 1 && lesser.equals(met.get(0)[0]) && greater.equals(met.get(0)[1]));
+        int again = 0;
+        int touching = 0;
+        for (int s = 0; s < 10; s++) {
+            boolean sunk = s % 2 == 1;
+            again += run.step(sunk ? -SINK : GAP, true).size();
+            touching += sunk && run.touched ? 1 : 0;
+        }
+        requireArranged("resting: the touch must have come and gone, five touching steps (" + touching + ")",
+                touching == TOUCHING_STEPS);
+        assertTrue("INV-VSK-29 resting: a touch coming and going in one encounter is no further meeting; there were "
+                + again, again == 0);
+        run.step(3.0D, true);
+        met = run.step(-SINK, true);
+        assertTrue("INV-VSK-29 parted and back: parted and touching again, the pair meets again, once; it met "
+                + met.size() + " times", met.size() == 1);
+        run.step(3.0D, true);
+        int off = 0;
+        for (int s = 0; s < 3; s++) {
+            off += run.step(-SINK, false).size();
+        }
+        assertTrue("INV-VSK-29 switched off: with ship collision off nothing meets; there were " + off + " meetings",
+                off == 0);
+        met = run.step(-SINK, true);
+        requireArranged("switched off: switched back on, still touching, the pair must meet (" + met.size() + ")",
+                met.size() == 1);
+    }
+
+    /** The steps of {@link #twoShipsMeetOncePerEncounter}: a lower slab at the origin and an upper one moved between steps. */
+    private static final class Encounters {
+        private final ShipPairCollider pairs;
+        private final List<HullDistance> hulls;
+        private final List<UUID> ids;
+        int encounters;
+        boolean touched;
+
+        Encounters(ShipPairCollider pairs, HullDistance slab, List<UUID> ids) {
+            this.pairs = pairs;
+            this.hulls = Arrays.asList(slab, slab);
+            this.ids = ids;
+        }
+
+        /** One step with the upper slab's underside {@code over} above the lower one's top; the meetings it made. */
+        List<UUID[]> step(double over, boolean collide) {
+            Quaterniond level = new Quaterniond();
+            List<ShipTransform> poses = Arrays.asList(pose(new Vector3d(0, 1.0D + over, 0), level, 3, 1, 3),
+                    pose(new Vector3d(), level, 3, 1, 3));
+            List<ShipPairCollider.Encounter> found = pairs.beginStep(ids, hulls, poses, collide);
+            encounters = found.size();
+            touched = false;
+            for (ShipPairCollider.Encounter e : found) {
+                e.search();
+                touched |= !e.firstInSecond().isEmpty() || !e.secondInFirst().isEmpty();
+            }
+            pairs.endStep();
+            List<UUID[]> met = new ArrayList<>();
+            pairs.drainMeetings((a, b) -> met.add(new UUID[]{a, b}));
+            return met;
+        }
     }
 }

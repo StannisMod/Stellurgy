@@ -546,9 +546,10 @@ public class StellurgyConfiguration {
     @ConfigProperty(needsSync = true)
     public boolean wearCriticalBlocksLaunch = false;
     /**
-     * Whether two craft refuse to pass through one another. Until this existed they simply
-     * overlapped and nothing happened; what it does is crude on purpose — both stop while their
-     * boxes overlap, nothing is conserved — so it is a switch a server can turn off whole.
+     * Whether two craft collide with one another: their hulls meet as shapes, push each other apart with
+     * equal and opposite impulses, and one can rest on another's deck. Off, they pass through each other as
+     * though the other were not there, and no collision event is posted. Collision with terrain is not
+     * governed by this and is never off.
      */
     @ConfigProperty(needsSync = true)
     public boolean shipsCollide = true;
@@ -1014,7 +1015,7 @@ public class StellurgyConfiguration {
         stellurgyConfig.wearThrustPenaltyMax = config.get(ROCKET, "wearThrustPenaltyMax", 0.5, "Fraction of thrust a fully-worn rocket motor loses. 0.5 means a motor at max wear produces half thrust; 0 disables the thrust penalty entirely (condition then only affects the failure roll). Independent of partsWearSystem, which gates only whether wear ACCRUES").getDouble();
         stellurgyConfig.wearWarnProbability = config.get(ROCKET, "wearWarnProbability", 0.05, "Failure probability (0..1) at or above which the pilot is warned before launch that the rocket is worn. Also the threshold that blocks launch when wearCriticalBlocksLaunch is true").getDouble();
         stellurgyConfig.wearCriticalBlocksLaunch = config.get(ROCKET, "wearCriticalBlocksLaunch", false, "If true, a rocket whose failure probability is at/above wearWarnProbability is refused launch (no explosion). If false, the pilot is warned but may still launch and risk the stochastic explosion").getBoolean();
-        stellurgyConfig.shipsCollide = config.get(ROCKET, "shipsCollide", true, "If true, two ships whose bounding boxes overlap are both held at rest while they overlap, and a collision event naming both is posted. Crude by design: nothing is conserved, no momentum is transferred and the hulls are compared as boxes rather than blocks. Set false to restore the old behaviour, in which two ships pass through each other").getBoolean();
+        stellurgyConfig.shipsCollide = config.get(ROCKET, "shipsCollide", true, "If true, ships collide with one another: their hulls push each other apart, momentum passes from one to the other, and a ship can rest on another's deck; a collision event naming both is posted when two hulls first touch. If false, ships pass through each other. Collision with terrain is always on").getBoolean();
         stellurgyConfig.serviceStationStandaloneRepairMultiplier = config.get(ROCKET, "serviceStationStandaloneRepairMultiplier", 3.0, "Resource cost multiplier when the service station repairs a worn part WITHOUT a linked PrecisionAssembler (consumes the repair recipe's non-part ingredients times this factor). The assembler-backed path stays at 1x").getDouble();
         stellurgyConfig.repairCostPerStageFraction = config.get(ROCKET, "repairCostPerStageFraction", 1.0, "Share of a block's own crafting recipe charged for a FULL hand repair with the welder, spread evenly over its damage stages (1.0 = repairing a block from its worst stage costs about what crafting it costs). Ingredient counts round up, so no stage is ever free").getDouble();
         stellurgyConfig.repairWelderEnergyPerStage = config.get(ROCKET, "repairWelderEnergyPerStage", 2000, "Forge Energy the repair welder spends per stage of damage removed").getInt();

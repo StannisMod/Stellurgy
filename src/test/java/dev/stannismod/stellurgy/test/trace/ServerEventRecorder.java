@@ -151,6 +151,18 @@ public final class ServerEventRecorder {
                         + ",\"player\":\"" + event.getEntityPlayer().getName() + "\"");
     }
 
+    /**
+     * Two ships MET — the physics engine's meeting of a pair, posted on the game thread the tick after the step
+     * in which their hulls first touched ({@code ShipCollisionEvent}). Names both by their substrate identity,
+     * in the event's own order, and the world they met in.
+     */
+    @SubscribeEvent
+    public static void onShipCollision(dev.stannismod.stellurgy.api.event.ShipCollisionEvent event) {
+        instrument(event.world, "server_bus_ship_collision");
+        record(event.world, "ship_collision", "\"a\":\"" + event.a + "\",\"b\":\"" + event.b + "\",\"dim\":"
+                + (event.world == null ? 0 : event.world.provider.getDimension()));
+    }
+
     /** He was asleep and is not any more — the only bus-visible proof the sleep happened. */
     @SubscribeEvent
     public static void onWakeUp(PlayerWakeUpEvent event) {

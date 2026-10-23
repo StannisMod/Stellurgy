@@ -61,9 +61,6 @@ public final class VSIntegration {
         // Forge fires no world tick event on that side; both are pure Stellurgy types, so this line loads
         // nothing VS-importing of its own.
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(new DeckFollowsItsShip());
-        // Two craft stop when they meet. Its own module, deletable in one piece — see its javadoc
-        // for what it deliberately does not do.
-        ShipMeetingStop.register();
     }
 
     /**

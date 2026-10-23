@@ -607,8 +607,7 @@ final class VSBridge {
      * recomputes velocity from forces on every physics step and overwrites what is written here
      * ({@link #pushShipById} records the measurement: 25 setpoints a tick apart moved a craft by
      * −0.6 blocks). So a caller that means "stay stopped" has to keep saying it, every tick, for as
-     * long as it means it — which is exactly what the collision module does while two hulls
-     * overlap.</p>
+     * long as it means it.</p>
      */
     static boolean haltShipById(World world, String shipId) {
         PhysicsObject physo = shipById(world, shipId);
