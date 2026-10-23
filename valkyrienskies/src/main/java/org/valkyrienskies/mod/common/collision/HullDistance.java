@@ -1,0 +1,298 @@
+package org.valkyrienskies.mod.common.collision;
+
+import org.joml.Vector3d;
+
+/**
+ * A hull's signed distance, baked once into a grid: how far a point of the hull's own frame lies from the
+ * hull, below zero inside it, and which way is out.
+ *
+ * <p>The hull it measures is the ENVELOPE — the hull's blocks plus every air cell of its box that air from
+ * outside cannot reach — so a closed cabin is solid to it while an open bay is not. Distances are exact at the
+ * grid's nodes and interpolated between them; nodes stand every {@link #SPACING} blocks, so every block face lies
+ * on a plane of nodes and a flat face reads its true distance. Only a band around the surface is resolved:
+ * beyond it a point reads the band, which is all a caller asking "is anything near" needs.</p>
+ *
+ * <p>Coordinates are the hull's block coordinates: the block at {@code (x, y, z)} fills {@code [x, x+1)} on each
+ * axis. Immutable once baked, so one physics step may read it from any thread.</p>
+ */
+public final class HullDistance {
+
+    /** Distance between neighbouring grid nodes, blocks: two nodes per block, so faces, edges and corners are nodes. */
+    public static final double SPACING = 0.5D;
+
+    /** Which blocks of the hull's box are its blocks. */
+    public interface Cells {
+        boolean solid(int x, int y, int z);
+    }
+
+    private final double band;
+    private final double originX;
+    private final double originY;
+    private final double originZ;
+    private final int nodesX;
+    private final int nodesY;
+    private final int nodesZ;
+    private final float[] distance;
+
+    private HullDistance(double band, double originX, double originY, double originZ, int nodesX, int nodesY,
+                         int nodesZ, float[] distance) {
+        this.band = band;
+        this.originX = originX;
+        this.originY = originY;
+        this.originZ = originZ;
+        this.nodesX = nodesX;
+        this.nodesY = nodesY;
+        this.nodesZ = nodesZ;
+        this.distance = distance;
+    }
+
+    /**
+     * Bakes the distance of the hull whose blocks are {@code cells} within the box of {@code sizeX × sizeY × sizeZ}
+     * blocks starting at {@code (minX, minY, minZ)}, resolved to {@code band} blocks either side of its surface.
+     */
+    public static HullDistance bake(int minX, int minY, int minZ, int sizeX, int sizeY, int sizeZ, Cells cells,
+                                    double band) {
+        if (sizeX <= 0 || sizeY <= 0 || sizeZ <= 0 || !(band > 0.0D)) {
+            throw new IllegalArgumentException("a hull box of " + sizeX + "×" + sizeY + "×" + sizeZ
+                    + " blocks with a band of " + band);
+        }
+        boolean[] envelope = envelope(minX, minY, minZ, sizeX, sizeY, sizeZ, cells);
+        // The grid reaches a whole block past the band, so a point outside it is farther than the band from
+        // every envelope cell, and it starts on a block boundary, so block faces fall on node planes.
+        int reach = (int) Math.ceil(band) + 1;
+        int nodesX = (int) Math.round((sizeX + 2 * reach) / SPACING) + 1;
+        int nodesY = (int) Math.round((sizeY + 2 * reach) / SPACING) + 1;
+        int nodesZ = (int) Math.round((sizeZ + 2 * reach) / SPACING) + 1;
+        Box box = new Box(sizeX, sizeY, sizeZ, envelope, -reach, nodesX, nodesY, nodesZ, band);
+        double[] toEnvelope = box.squaredDistance(false);
+        double[] toAir = box.squaredDistance(true);
+        float[] distance = new float[toEnvelope.length];
+        for (int i = 0; i < distance.length; i++) {
+            double d = toEnvelope[i] > 0.0D ? Math.sqrt(toEnvelope[i]) : -Math.sqrt(toAir[i]);
+            distance[i] = (float) Math.max(-band, Math.min(band, d));
+        }
+        return new HullDistance(band, minX - reach, minY - reach, minZ - reach, nodesX, nodesY, nodesZ, distance);
+    }
+
+    /** How far from the surface this grid resolves, blocks; a farther point reads this, with its sign. */
+    public double band() {
+        return band;
+    }
+
+    /**
+     * The signed distance at {@code (x, y, z)}, blocks, with its gradient — the way out, unit length where the
+     * distance is exact — written into {@code gradient} unless it is null. Beyond the grid the gradient is zero.
+     */
+    public double at(double x, double y, double z, Vector3d gradient) {
+        double fx = (x - originX) / SPACING;
+        double fy = (y - originY) / SPACING;
+        double fz = (z - originZ) / SPACING;
+        if (!(fx >= 0.0D && fy >= 0.0D && fz >= 0.0D && fx <= nodesX - 1 && fy <= nodesY - 1 && fz <= nodesZ - 1)) {
+            if (gradient != null) {
+                gradient.zero();
+            }
+            return band;
+        }
+        int i = Math.min((int) fx, nodesX - 2);
+        int j = Math.min((int) fy, nodesY - 2);
+        int k = Math.min((int) fz, nodesZ - 2);
+        double tx = fx - i;
+        double ty = fy - j;
+        double tz = fz - k;
+        int strideX = nodesY * nodesZ;
+        int base = (i * nodesY + j) * nodesZ + k;
+        double c000 = distance[base];
+        double c001 = distance[base + 1];
+        double c010 = distance[base + nodesZ];
+        double c011 = distance[base + nodesZ + 1];
+        double c100 = distance[base + strideX];
+        double c101 = distance[base + strideX + 1];
+        double c110 = distance[base + strideX + nodesZ];
+        double c111 = distance[base + strideX + nodesZ + 1];
+        // Along z, then y, then x; the gradient is the interpolant's own, so it is exact where the distance is.
+        double c00 = c000 + (c001 - c000) * tz;
+        double c01 = c010 + (c011 - c010) * tz;
+        double c10 = c100 + (c101 - c100) * tz;
+        double c11 = c110 + (c111 - c110) * tz;
+        double c0 = c00 + (c01 - c00) * ty;
+        double c1 = c10 + (c11 - c10) * ty;
+        if (gradient != null) {
+            double dz00 = c001 - c000;
+            double dz01 = c011 - c010;
+            double dz10 = c101 - c100;
+            double dz11 = c111 - c110;
+            double dz0 = dz00 + (dz01 - dz00) * ty;
+            double dz1 = dz10 + (dz11 - dz10) * ty;
+            gradient.set((c1 - c0) / SPACING,
+                    ((c01 - c00) + ((c11 - c10) - (c01 - c00)) * tx) / SPACING,
+                    (dz0 + (dz1 - dz0) * tx) / SPACING);
+        }
+        return c0 + (c1 - c0) * tx;
+    }
+
+    /**
+     * The envelope over the box, indexed {@code (x · sizeY + y) · sizeZ + z}: a block, or an air cell that air
+     * from outside the box cannot reach by stepping face to face.
+     */
+    private static boolean[] envelope(int minX, int minY, int minZ, int sizeX, int sizeY, int sizeZ, Cells cells) {
+        boolean[] solid = new boolean[sizeX * sizeY * sizeZ];
+        for (int x = 0; x < sizeX; x++) {
+            for (int y = 0; y < sizeY; y++) {
+                for (int z = 0; z < sizeZ; z++) {
+                    solid[(x * sizeY + y) * sizeZ + z] = cells.solid(minX + x, minY + y, minZ + z);
+                }
+            }
+        }
+        // Air reachable from outside: a flood over the box grown by one ring of air on every side.
+        int ex = sizeX + 2;
+        int ey = sizeY + 2;
+        int ez = sizeZ + 2;
+        boolean[] outside = new boolean[ex * ey * ez];
+        int[] queue = new int[ex * ey * ez];
+        int head = 0;
+        int tail = 0;
+        outside[0] = true;
+        queue[tail++] = 0;
+        while (head < tail) {
+            int cell = queue[head++];
+            int x = cell / (ey * ez);
+            int y = (cell / ez) % ey;
+            int z = cell % ez;
+            for (int face = 0; face < 6; face++) {
+                int nx = x + (face == 0 ? 1 : face == 1 ? -1 : 0);
+                int ny = y + (face == 2 ? 1 : face == 3 ? -1 : 0);
+                int nz = z + (face == 4 ? 1 : face == 5 ? -1 : 0);
+                if (nx < 0 || ny < 0 || nz < 0 || nx >= ex || ny >= ey || nz >= ez) {
+                    continue;
+                }
+                int next = (nx * ey + ny) * ez + nz;
+                boolean inBox = nx >= 1 && ny >= 1 && nz >= 1 && nx <= sizeX && ny <= sizeY && nz <= sizeZ;
+                if (outside[next] || inBox && solid[((nx - 1) * sizeY + ny - 1) * sizeZ + nz - 1]) {
+                    continue;
+                }
+                outside[next] = true;
+                queue[tail++] = next;
+            }
+        }
+        boolean[] envelope = new boolean[solid.length];
+        for (int x = 0; x < sizeX; x++) {
+            for (int y = 0; y < sizeY; y++) {
+                for (int z = 0; z < sizeZ; z++) {
+                    int c = (x * sizeY + y) * sizeZ + z;
+                    envelope[c] = solid[c] || !outside[((x + 1) * ey + y + 1) * ez + z + 1];
+                }
+            }
+        }
+        return envelope;
+    }
+
+    /**
+     * One bake's working state: the envelope and the node lattice laid over it, in box-relative block units
+     * (the box's first block at the origin, the first node at {@code offset} on every axis).
+     */
+    private static final class Box {
+        private final int sizeX;
+        private final int sizeY;
+        private final int sizeZ;
+        private final boolean[] envelope;
+        private final double offset;
+        private final int nodesX;
+        private final int nodesY;
+        private final int nodesZ;
+        /** Cells farther than this along one axis cannot be the nearest of a point within the band. */
+        private final int window;
+        private final double clamp;
+
+        Box(int sizeX, int sizeY, int sizeZ, boolean[] envelope, double offset, int nodesX, int nodesY, int nodesZ,
+            double band) {
+            this.sizeX = sizeX;
+            this.sizeY = sizeY;
+            this.sizeZ = sizeZ;
+            this.envelope = envelope;
+            this.offset = offset;
+            this.nodesX = nodesX;
+            this.nodesY = nodesY;
+            this.nodesZ = nodesZ;
+            this.window = (int) Math.ceil(band) + 1;
+            // Anything at or beyond the band reads the band; a little above it, so the clamp, not rounding, decides.
+            this.clamp = (band + SPACING) * (band + SPACING);
+        }
+
+        /**
+         * The squared distance at every node to the nearest cell of the asked kind — an envelope cell, or an air
+         * cell (every cell outside the box is air) — exact up to the band and capped above it.
+         *
+         * <p>Separable: the squared distance from a point to a block is a sum of one term per axis, so the
+         * nearest block is found axis after axis — along x for every row of cells, then y over those, then z.</p>
+         */
+        double[] squaredDistance(boolean toAir) {
+            // The cell domain: the box, and for air one ring around it, which stands for all the air outside.
+            int lo = toAir ? -1 : 0;
+            int cellsX = sizeX + (toAir ? 2 : 0);
+            int cellsY = sizeY + (toAir ? 2 : 0);
+            int cellsZ = sizeZ + (toAir ? 2 : 0);
+            double[] alongX = new double[nodesX * cellsY * cellsZ];
+            for (int cy = 0; cy < cellsY; cy++) {
+                for (int cz = 0; cz < cellsZ; cz++) {
+                    for (int n = 0; n < nodesX; n++) {
+                        double p = offset + n * SPACING;
+                        double best = clamp;
+                        int from = Math.max(0, (int) Math.floor(p) - window - lo);
+                        int to = Math.min(cellsX - 1, (int) Math.floor(p) + window - lo);
+                        for (int cx = from; cx <= to; cx++) {
+                            if (isKind(cx + lo, cy + lo, cz + lo, toAir)) {
+                                best = Math.min(best, axis(p, cx + lo));
+                            }
+                        }
+                        alongX[(n * cellsY + cy) * cellsZ + cz] = best;
+                    }
+                }
+            }
+            double[] alongY = new double[nodesX * nodesY * cellsZ];
+            for (int nx = 0; nx < nodesX; nx++) {
+                for (int n = 0; n < nodesY; n++) {
+                    double p = offset + n * SPACING;
+                    int from = Math.max(0, (int) Math.floor(p) - window - lo);
+                    int to = Math.min(cellsY - 1, (int) Math.floor(p) + window - lo);
+                    for (int cz = 0; cz < cellsZ; cz++) {
+                        double best = clamp;
+                        for (int cy = from; cy <= to; cy++) {
+                            best = Math.min(best, alongX[(nx * cellsY + cy) * cellsZ + cz] + axis(p, cy + lo));
+                        }
+                        alongY[(nx * nodesY + n) * cellsZ + cz] = best;
+                    }
+                }
+            }
+            double[] all = new double[nodesX * nodesY * nodesZ];
+            for (int nx = 0; nx < nodesX; nx++) {
+                for (int ny = 0; ny < nodesY; ny++) {
+                    int row = (nx * nodesY + ny) * cellsZ;
+                    for (int n = 0; n < nodesZ; n++) {
+                        double p = offset + n * SPACING;
+                        int from = Math.max(0, (int) Math.floor(p) - window - lo);
+                        int to = Math.min(cellsZ - 1, (int) Math.floor(p) + window - lo);
+                        double best = clamp;
+                        for (int cz = from; cz <= to; cz++) {
+                            best = Math.min(best, alongY[row + cz] + axis(p, cz + lo));
+                        }
+                        all[(nx * nodesY + ny) * nodesZ + n] = best;
+                    }
+                }
+            }
+            return all;
+        }
+
+        /** Whether the cell at box-relative {@code (x, y, z)} is of the asked kind; outside the box is air. */
+        private boolean isKind(int x, int y, int z, boolean toAir) {
+            boolean inEnvelope = x >= 0 && y >= 0 && z >= 0 && x < sizeX && y < sizeY && z < sizeZ
+                    && envelope[(x * sizeY + y) * sizeZ + z];
+            return inEnvelope != toAir;
+        }
+
+        /** The squared distance along one axis from coordinate {@code p} to the block spanning {@code [c, c+1)}. */
+        private static double axis(double p, int c) {
+            double t = Math.abs(p - c - 0.5D) - 0.5D;
+            return t > 0.0D ? t * t : 0.0D;
+        }
+    }
+}

@@ -49,6 +49,7 @@ interfaces (`TransformType`, `IPhysicsEntity`) — those come from a binary jar,
 | `util/multithreaded/VSWorldPhysicsLoop` | the per-world physics thread and its step order |
 | `block_relocation/MoveBlocks`, `SpatialDetector` | block/tile copy between frames; flood-fill of the assembling structure |
 | `collision/WorldPhysicsCollider` + `entity_interaction/EntityCollisionInjector` | ship-vs-terrain on the physics thread; entity-vs-ship on the game thread |
+| `collision/HullDistance` | a hull's signed distance to its envelope, baked into a grid (INV-VSK-17..19); built, not yet read by the collider |
 | `entity_interaction/EntityDraggable` | carries entities with the hull they stand on |
 | `EventsCommon` | Forge-bus glue: manager creation, the world-tick drive, pose send, shipyard guards |
 | `mixin/**` (`mixins.valkyrienskies.json`) | the vanilla seams: `World`, `Chunk`, `Entity`, `ChunkProviderServer`, `WorldBorder`, net handlers, rendering |
@@ -292,6 +293,21 @@ hopped, rocked at 0.1–0.3 rad/s and walked 0.04–0.1 blocks in two seconds (m
   answers every report (a hull pressed into a floor and a wall at once is where it does not — Failure modes).
   Pinned by `ContactSolveLawsTest#aPointReportedByManyBlocksIsOneContact`. REGIONS: `one depth`, `several depths`, `two faces`.
   FOR: INV-VSK-15 — a hull's rest must not depend on how many world blocks happen to report the same point under it.
+- **INV-VSK-17** `[T][SYS]` A hull's ENVELOPE is its blocks plus every air cell of its box that no six-connected path of air
+  reaches from outside the box, and a hull's distance is signed to the envelope: below zero inside it, above zero outside.
+  Pinned by `HullDistanceLawsTest#theDistanceIsSignedToTheEnvelope`. REGIONS: `solid`, `enclosed air`, `open cavity`, `outside`.
+  FOR: maintainer ruling 2026-10-21, *"идем на сетку и для земли"* — a hull collides as a baked signed-distance grid of itself,
+  ship against ship and ship against terrain.
+- **INV-VSK-18** `[T][SYS]` Within the band of the envelope's surface a hull's distance is the exact signed distance to the
+  envelope at every grid node, and between nodes differs from it by no more than half a grid cell's diagonal (the trilinear
+  interpolant of a function that changes by at most the distance moved); at a point whose whole grid cell lies nearest the
+  inside of one face, it is exact. Farther than the band from the surface it keeps its sign and reads no nearer than the band less
+  half a cell's diagonal, and more than a cell's diagonal past the band it reads the band itself. Pinned by
+  `HullDistanceLawsTest#theDistanceIsExactWhereItMustBeAndBoundedElsewhere`. REGIONS: `node`, `off a face`, `between nodes`,
+  `beyond the band`. FOR: the same ruling — a flat hull resting on a flat support must read its true gap.
+- **INV-VSK-19** `[T][SYS]` Where the distance is exact off a face (INV-VSK-18), the gradient of a hull's distance is that face's
+  outward unit normal. Pinned by `HullDistanceLawsTest#offAFaceTheGradientIsItsNormal`. REGIONS: `six faces`.
+  FOR: INV-VSK-15 — a hull at rest is pushed along its support's normal, and a tilted normal walks it sideways.
 
 ## Failure modes & edge cases
 

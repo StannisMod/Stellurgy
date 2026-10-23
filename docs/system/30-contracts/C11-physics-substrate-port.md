@@ -171,8 +171,11 @@ tiles, events, GUI, commands). **ship id** = the substrate's ship identity as a 
 - **PORT-12** `[A][SYS]` AStellurgy feature MAY depend on a capability the current backend lacks, provided the port
   exposes a **capability query** (`hasShipSupport` is the built instance, in `VSBridge` `[V]`), Stellurgy
   gates on it at ONE point, and the fallback is a **COMPLETE** behaviour — never a half-state another
-  system can silently assume away. Cheapest correct case: the fallback IS today's baseline (ship-ship
-  collision absent ⇒ ships pass through, as they already do). FOR: design decision: VS is a swappable substrate behind a Stellurgy-owned port.
+  system can silently assume away. Cheapest correct case: the fallback IS the baseline it replaces — a
+  substrate without hull-against-hull collision lets ships pass through each other, which breaks nothing.
+  Hull collision itself is a SUBSTRATE capability, solved inside the substrate's own physics step beside its
+  terrain contacts (design decision, not built), so a backend swap brings its own and the port carries only
+  the query. FOR: design decision: VS is a swappable substrate behind a Stellurgy-owned port.
 
 ## Known violated / residue
 
