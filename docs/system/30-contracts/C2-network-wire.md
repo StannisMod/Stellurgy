@@ -72,10 +72,13 @@ the server is inert (INV-NW-02).
   dereferences the null `position` from the no-arg ctor → NPE if ever received
   (`PacketMoveRocketInSpace.java:30-34,51-52`). Pinned by `integration/PacketSerializationTest`. FOR: wire format: same build on both sides (INV-NW-01).
 
-- **CON-C2-02 [V][SYS] — read without matching write (buffer desync).** `PacketStationUpdate.FUEL_UPDATE`
-  writes the fuel int only `if (spaceObject instanceof SpaceStationObject)` but `readClient` reads it
-  **unconditionally** → wire desync when the `ISpaceObject` is a different subtype
-  (`PacketStationUpdate.java:52-54` vs `:94-96`). FOR: wire format: same build on both sides (INV-NW-01).
+- **CON-C2-02 [T][SYS] — a read consumes exactly what the write produced.** `PacketStationUpdate.FUEL_UPDATE`
+  carries one fuel int for every `ISpaceObject`, and `readClient` takes exactly that int: the writer puts
+  the station's fuel for a `SpaceStationObject` and `0` for any other subtype, so the reader neither runs
+  past the packet nor leaves bytes behind whatever the object is; only a station applies the value
+  (`PacketStationUpdate.java:51-55` vs `:94-96`, `:141-144`). Pinned by
+  `NetworkWireLawsTest#aFuelUpdateIsReadAsItWasWrittenForAnySpaceObject`, on a space object that is not a
+  station. FOR: wire format: same build on both sides (INV-NW-01).
 
 - **CON-C2-03 [V][SYS] — discriminator index instability across builds.** Wire id is pure registration order
   (INV-NW-01). Inserting, removing or reordering **any** entry in `declared()` — including libVulpes

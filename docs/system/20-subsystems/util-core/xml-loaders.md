@@ -49,7 +49,7 @@ node, never abort the whole file).
   `(pressure, temp)` with `-1` meaning wildcard. Order MUST be preserved (LinkedList).
   `XMLOreLoader.java:247-327`.
 - **MECH-XML-05 — ore entry parse.** `loadOre` reads `block`(required)/`meta`/`minHeight`
-  /`maxHeight`/`clumpSize`/`chancePerChunk`; heights clamped (`minHeight≥1`, `maxHeight`
+  /`maxHeight`/`clumpSize`/`chancePerChunk`; heights clamped (`minHeight` into [1,255], `maxHeight`
   into [min,255], clump/chance into [1,255]); unknown block name ⇒ warn+skip; returns
   null if no valid entries. `XMLOreLoader.java:33-148`.
 - **MECH-XML-06 — asteroid harvest RNG.** `Asteroid.getHarvest(seed,uncertainty)` seeds a
@@ -79,8 +79,11 @@ world NBT themselves. `OreGenProperties` keeps a process-wide static
 - **INV-XML-03 [T][SYS]** Ore `<oreGen>` with neither `pressure` nor `temp` is skipped.
   `XMLOreLoader.java:303-307`. FOR: public API: planetDefs.xml schema read by pack authors.
   Pinned by `XMLLoadersTest#anOreGenStatingNeitherPressureNorTempIsSkipped`.
-- **INV-XML-04 [V][SYS]** Ore heights are clamped into legal world range at parse time, so no
-  out-of-range `OreEntry` reaches world-gen. `XMLOreLoader.java:73,89,105,121`. FOR: public API: planetDefs.xml schema read by pack authors.
+- **INV-XML-04 [T][SYS]** Whatever heights an `<ore>` states, the `OreEntry` parsed from it has both
+  heights inside the world's block range [1, 255] and `minHeight ≤ maxHeight`, so no out-of-range or
+  inverted entry reaches world-gen; an entry stated in range and in order loads as written.
+  `XMLOreLoader.java:73,89`. Pinned by `XMLLoadersTest#anOreEntrysHeightsAreInsideTheWorldAndOrdered`.
+  FOR: public API: planetDefs.xml schema read by pack authors.
 - **INV-XML-05 [T][BEH]** An asteroid dimension's chunk generator lays its fill block, so the
   dimension actually contains asteroids (`ChunkProviderAsteroids.java:136`;
   `test/server/AsteroidDimensionContainsAsteroidsTest.java`, which creates the dimension through a
@@ -117,7 +120,7 @@ these run unconditionally at boot.
 
 ## Test coverage
 
-`XMLPlanetLoaderTest` (unit+integration), `PlanetDefsFaultToleranceTest`,
+`XMLLoadersTest` (unit: INV-XML-02, -03, -04, -06), `XMLPlanetLoaderTest` (unit+integration), `PlanetDefsFaultToleranceTest`,
 `AsteroidDimensionContainsAsteroidsTest`, and mission tests exercising asteroid harvest.
 
 ## Open questions

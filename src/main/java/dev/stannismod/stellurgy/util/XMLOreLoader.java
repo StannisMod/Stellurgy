@@ -70,7 +70,7 @@ public class XMLOreLoader {
 
                 if (node != null) {
                     try {
-                        minHeight = Math.max(Integer.parseInt(node.getTextContent()), 1);
+                        minHeight = MathHelper.clamp(Integer.parseInt(node.getTextContent()), 1, 0xFF);
                     } catch (NumberFormatException e) {
                         Stellurgy.logger.warn("Invalid \"minHeight\" attribute from ore node");
                         childNode = childNode.getNextSibling();

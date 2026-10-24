@@ -49,8 +49,9 @@ public class PacketStationUpdate extends BasePacket {
                 out.writeInt(spaceObject.getOrbitingPlanetId());
                 break;
             case FUEL_UPDATE:
-                if (spaceObject instanceof SpaceStationObject)
-                    out.writeInt(((SpaceStationObject) spaceObject).getFuelAmount());
+                // Written for every space object, because readClient takes the int for every one; only a
+                // station holds fuel, and only a station applies it on arrival.
+                out.writeInt(spaceObject instanceof SpaceStationObject ? ((SpaceStationObject) spaceObject).getFuelAmount() : 0);
                 break;
             case ROTANGLE_UPDATE:
                 out.writeDouble(spaceObject.getRotation(EnumFacing.EAST));

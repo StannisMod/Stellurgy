@@ -27838,19 +27838,13 @@ public class TestProbeCommand extends CommandBase {
                 send(sender, "{\"error\":\"not a ship uuid\",\"got\":\"" + escapeJson(args[3]) + "\"}");
                 return;
             }
-            org.valkyrienskies.mod.common.network.ShipIndexDataMessage index =
-                    new org.valkyrienskies.mod.common.network.ShipIndexDataMessage();
             int dim = parseIntOr(args[1], Integer.MIN_VALUE);
-            index.setDimensionID(dim);
-            if ("load".equalsIgnoreCase(args[2])) {
-                index.addLoadUUID(ship);
-            } else if ("unload".equalsIgnoreCase(args[2])) {
-                index.addUnloadUUID(ship);
-            } else {
+            boolean load = "load".equalsIgnoreCase(args[2]);
+            if (!load && !"unload".equalsIgnoreCase(args[2])) {
                 send(sender, "{\"error\":\"vs-index <dim> load|unload <uuid>\"}");
                 return;
             }
-            Stellurgy.instance.valkyrienSkies.physWrapperNetwork.sendTo(index, from);
+            dev.stannismod.stellurgy.integration.vs.VSIntegration.sendShipIndexEntry(from, dim, ship, load);
             send(sender, "{\"ok\":true,\"dim\":" + dim + ",\"to\":\"" + escapeJson(from.getName()) + "\"}");
             return;
         }

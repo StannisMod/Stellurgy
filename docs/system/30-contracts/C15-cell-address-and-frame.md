@@ -67,9 +67,13 @@ splits **cell** in three; a clause that conflates the three is a bug in the clau
   audit compares a moon only against its siblings in the same zone. Station slots stay exempt (no
   mass, no zone: ADDR-17). Under ADDR-1/2 this is a STATIC property, decidable at load — though
   nothing evaluates it at load (the audit runs inside `bodiesOf` on every query,
-  `SystemContent.auditOneRealBodyPerCell`) `[V]`. Violated structurally in one place:
-  `HALF_CELL/ORBIT_UNIT = 2`, so any orbit radius < 2 is permanently inside its star's cell (one
-  permanent collision in the shipped save); POIs are never audited. FOR: ADDR-15.
+  `SystemContent.auditOneRealBodyPerCell`) `[V]`. Violated structurally in one place: the star sits at
+  its cell's centre (`SystemContent.java:170-178`) and a planet is named by where its orbit puts it at the
+  naming tick (`SystemContent.java:306-314`), so with `HALF_CELL / BLOCKS_PER_DISTANCE_UNIT` =
+  16 000 000 / 400 = 40 000 units (`GalacticCoord.java:56`, `AstronomicalBodyHelper.java:113`) any orbit
+  of radius under 40 000 units (about 0.027 AU) is named into its star's cell, and an authored orbit may be
+  as small as `DimensionProperties.MIN_DISTANCE` = 1 (`XMLPlanetLoader.java:1411`) `[V]`. Whether a
+  shipped or default galaxy holds such an orbit is unverified `[A]`. POIs are never audited. FOR: ADDR-15.
 - **ADDR-5** — retired. (Superseded by ADDR-17: a moon has a name of its own.)
 
 ## Clauses — the frame
@@ -489,5 +493,5 @@ e2e asserts a body visibly recedes on the real sky.
 - **Extended structures.** An asteroid belt is the size of an ORBIT; "a primary owns one name"
   cannot express it, and neither can this contract. Unowned.
 - **Procedural bodies do not move** (ADDR-6): generator orbits are unauthored.
-- **ADDR-4's structural collision** (orbit radius < 2 inside the star's cell) and the load-time audit
+- **ADDR-4's structural collision** (orbit radius under 40 000 units inside the star's cell) and the load-time audit
   site that does not exist.

@@ -28,24 +28,33 @@ tiles, events, GUI, commands). **ship id** = the substrate's ship identity as a 
 
 **Containment — who may name substrate types**
 
-- **PORT-1** `[A][SYS]` Only four roles may import `org.valkyrienskies` in `src/main`: the port package
-  (`integration/vs/`), the mixins that weave into substrate internals (`mixin/`), the mod entry
-  point that gates/registers the integration (`Stellurgy.java`), and the ONE tile the engine calls back
-  into (`tile/TileAdvancedFlightComputer`, the force-controller callback). Pinned by
-  `test/unit/VSBoundaryContainmentTest.java`, which asserts by ROLE (not a file list) and carries an
-  instrument-fire control so a broken scan cannot read as a pass. (The test source set names engine types
-  freely; the rule is about business logic.) Pinned by `VSBoundaryContainmentTest#physicsEngineTypesStayConfinedToThePortAndMixins`. FOR: design decision: VS is a swappable substrate behind a Stellurgy-owned port.
+- **PORT-1** `[T][SYS]` Only four roles REFERENCE a substrate type (`org.valkyrienskies.*`, and its API
+  module `valkyrienwarfare.*`) in the Stellurgy main classes: the port package (`integration/vs/`), the
+  mixins that weave into substrate internals (`mixin/`), the mod entry point that registers the
+  integration (`Stellurgy.java`), and the ONE tile the engine calls back into
+  (`tile/TileAdvancedFlightComputer`, the force-controller callback). A reference is anything that puts
+  the type in a class's constant pool — an import, a fully qualified name, or a field or method signature
+  that carries it — so a test probe reaches the substrate through a port method too
+  (`VSIntegration#sendShipIndexEntry`). A name in a string literal handed to a class loader is outside
+  the rule. Pinned by `VSBoundaryContainmentTest#physicsEngineTypesStayConfinedToThePortAndMixins`, which
+  reads every compiled Stellurgy main class, asserts by ROLE (not a file list) and carries an
+  instrument-fire control (the bridge must be seen referencing substrate types). (The test source set
+  names engine types freely; the rule is about the mod.) FOR: design decision: VS is a swappable substrate behind a Stellurgy-owned port.
 - **PORT-2** `[V][SYS]` The bridge is **package-private** — `final class VSBridge`
   (`integration/vs/VSBridge.java`), referenced only from classes of its own package (the facade
   `VSIntegration` and the port's hull / mass classes). Business logic therefore *cannot* call it even by
   accident; PORT-1 is enforced by the compiler, not only by review. FOR: design decision: VS is a swappable substrate behind a Stellurgy-owned port.
-- **PORT-3** `[V][SYS]` The facade carries no substrate types: `VSIntegration` imports `org.valkyrienskies`
-  **zero** times. The rule is stated in the bridge's own javadoc
-  (`VSBridge.java`): *"Every reference to an `org.valkyrienskies.*` type lives in this package's
-  bridge classes, never in `VSIntegration`."* FOR: design decision: VS is a swappable substrate behind a Stellurgy-owned port.
-- **PORT-4** `[V][SYS]` The bridge class is loaded only when `VSIntegration.isAvailable()` is true
-  (`VSBridge.java`), so substrate imports never need to resolve on aStellurgy install without the
-  substrate. Absence of the engine is a class-loading concern, never a business-logic branch. FOR: design decision: VS is a swappable substrate behind a Stellurgy-owned port.
+- **PORT-3** `[T][SYS]` The facade carries no substrate types: `VSIntegration`'s compiled classes
+  reference none — not by import, not by a fully qualified name, and not through the return or parameter
+  type of a bridge member it calls, so a bridge member the facade calls answers in Stellurgy or JDK types
+  (`VSBridge#isShipRegistered` answers the boolean the facade exposes). The rule is stated in the
+  bridge's own javadoc (`VSBridge.java`): *"Every reference to an `org.valkyrienskies.*` type lives in
+  this package's bridge classes, never in `VSIntegration`."* Pinned by
+  `VSBoundaryContainmentTest#theFacadeReferencesNoSubstrateType`. FOR: design decision: VS is a swappable substrate behind a Stellurgy-owned port.
+- **PORT-4** `[V][SYS]` The substrate is compiled into the Stellurgy jar (vendored under `valkyrienskies/`,
+  `build.gradle:175`); it is not an optional dependency, and the facade offers no presence query
+  (`VSIntegration.java:40-48`). A build without it fails at class load, where the cause is legible; no
+  business logic branches on its presence. FOR: design decision: VS is a swappable substrate behind a Stellurgy-owned port.
 
 **Operation inventory — the migration map**
 

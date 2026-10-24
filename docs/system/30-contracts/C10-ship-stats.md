@@ -100,8 +100,18 @@ whose `ShipData.getUuid()` Stellurgy owns; **foreign ship** = any other physo.
   cannot cleanly deliver and never forced to yaw when the pilot presses forward (STAT-7b). FOR: INV-SFM-10.
   Pinned by `ShipMotionLawsTest#aCoupleTurnsTheHullByItsLeverArm`, `ShipMotionLawsTest#forwardThrustBalancesAboutTheTrueCentreOfMass`.
 - **STAT-7a** `[A][SYS]` A stat-derived authority must never exceed Stellurgy's own solver-stability speed guard
-  (a force-level ceiling bounding an OUTCOME, not merely a setpoint). In the built flight model the
-  bound is the velocity SETPOINT cap (`SHIP_MAX_SPEED`), not authority. FOR: INV-SFM-10.
+  (a force-level ceiling bounding an OUTCOME, not merely a setpoint). That bound is technical and belongs
+  to the solver and the environment, not to the game: the substrate freezes a ship whose linear or
+  angular velocity squared exceeds 50 000 (about 223 blocks/s,
+  `valkyrienskies/.../physics/PhysicsCalculations.java:135-141`, acted on at `:104-112`) `[V]`, and
+  collision is resolved per physics step, so a ship travelling many blocks per step can step through
+  geometry (`TileAdvancedFlightComputer.java:213-214`) `[A]`. `SHIP_MAX_SPEED`
+  (`TileAdvancedFlightComputer.java:216`) is NOT that bound: it is a game-tuning number, chosen for how
+  long a climb to orbit takes (its javadoc, `:205-208`). By design the game sets no speed limit — maintainer,
+  2026-10-21: *"Я писал, что скорость не ограничивается игрой. Граница устойчивости решателя - это
+  технический ньюанс"* (I wrote that speed is not limited by the game; the solver's stability bound is a
+  technical nuance) — so where the built flight model still caps a commanded velocity at `SHIP_MAX_SPEED`,
+  that cap is a tuning stopgap, not the bound this clause names. FOR: INV-SFM-10.
 - **STAT-7b** `[T][SYS]` Realising pilot intent is a **PER-AXIS AUTHORITY** model, signed, inertia-aware and
   solved under constraints (STAT-15..18), not a coupled wrench solve: for each of 6 axes the hull
   exposes a max CLEAN force/torque from geometry + the LIVE working-thruster state (fuel/power this

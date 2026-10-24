@@ -17,7 +17,10 @@ import org.junit.BeforeClass;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
+import org.w3c.dom.Element;
 
+import javax.xml.parsers.DocumentBuilderFactory;
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -27,7 +30,7 @@ import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
 import static org.junit.Assert.*;
 
 /**
- * The pack-author-facing rules of the XML loaders (util-core/xml-loaders): INV-XML-02, -03, -06.
+ * The pack-author-facing rules of the XML loaders (util-core/xml-loaders): INV-XML-02, -03, -04, -06.
  *
  * <p>Each file is written by the test as a pack author would write it and handed to the loader's own
  * file entry. What these do NOT see: what a loaded galaxy, ore table or asteroid list then does in a
@@ -116,6 +119,72 @@ public class XMLLoadersTest {
         }
         assertTrue("INV-XML-03: an <oreGen> stating only pressure must be kept", pressureKept);
         assertTrue("INV-XML-03: an <oreGen> stating only temp must be kept", tempKept);
+    }
+
+    /**
+     * INV-XML-04: whatever heights a pack author writes on an {@code <ore>}, the entry the loader makes
+     * has both inside the world's block range [1, 255] (y 0 is the bedrock floor, 255 the top block of a
+     * 256-high world) and {@code minHeight <= maxHeight}. The pairs visit each way a pair can be wrong:
+     * a bound above the world, a bound below it, the two bounds swapped, and both wrong at once; the
+     * first pair is in range and ordered, and must load as written (the loader repairs, it does not
+     * invent).
+     */
+    @Test
+    @Pins("INV-XML-04")
+    @RedWitness(verdict = "in range",
+            member = "XMLOreLoader#loadOre",
+            at = "minHeight = MathHelper.clamp(Integer.parseInt(node.getTextContent()), 1, 0xFF);",
+            replacedBy = "minHeight = Math.max(Integer.parseInt(node.getTextContent()), 1);",
+            fails = "INV-XML-04: an ore entry's heights must lie in [1, 255]",
+            on = "2026-10-21")
+    @RedWitness(verdict = "ordered",
+            member = "XMLOreLoader#loadOre",
+            at = "maxHeight = MathHelper.clamp(Integer.parseInt(node.getTextContent()), minHeight, 0xFF);",
+            replacedBy = "maxHeight = MathHelper.clamp(Integer.parseInt(node.getTextContent()), 1, 0xFF);",
+            fails = "INV-XML-04: an ore entry's minHeight must not exceed its maxHeight",
+            on = "2026-10-21")
+    public void anOreEntrysHeightsAreInsideTheWorldAndOrdered() throws Exception {
+        int[][] written = {{10, 40}, {1000, 1000}, {0, -5}, {300, 20}, {-50, 400}, {200, 100}};
+        StringBuilder xml = new StringBuilder("<oreGen pressure=\"1\">");
+        for (int[] pair : written) {
+            xml.append("<ore block=\"minecraft:iron_ore\" minHeight=\"").append(pair[0])
+                    .append("\" maxHeight=\"").append(pair[1]).append("\" clumpSize=\"8\" chancePerChunk=\"4\"/>");
+        }
+        xml.append("</oreGen>");
+        Element oreGen = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+                .parse(new ByteArrayInputStream(xml.toString().getBytes(StandardCharsets.UTF_8)))
+                .getDocumentElement();
+
+        OreGenProperties loaded = XMLOreLoader.loadOre(oreGen);
+
+        requireArranged("every <ore> must load, one entry per pair written",
+                loaded != null && loaded.getOreEntries().size() == written.length);
+        int aboveTheWorld = 0;
+        int belowTheWorld = 0;
+        int swapped = 0;
+        for (int[] pair : written) {
+            aboveTheWorld += (pair[0] > 255 || pair[1] > 255) ? 1 : 0;
+            belowTheWorld += (pair[0] < 1 || pair[1] < 1) ? 1 : 0;
+            swapped += pair[0] > pair[1] ? 1 : 0;
+        }
+        requireArranged("pairs above the world, below it and swapped were all written: " + aboveTheWorld + ", "
+                + belowTheWorld + ", " + swapped, aboveTheWorld >= 2 && belowTheWorld >= 2 && swapped >= 2);
+
+        for (int i = 0; i < written.length; i++) {
+            OreGenProperties.OreEntry entry = loaded.getOreEntries().get(i);
+            String pair = "written " + written[i][0] + ".." + written[i][1] + ", loaded "
+                    + entry.getMinHeight() + ".." + entry.getMaxHeight();
+            assertTrue("INV-XML-04: an ore entry's heights must lie in [1, 255]: " + pair,
+                    entry.getMinHeight() >= 1 && entry.getMinHeight() <= 255
+                            && entry.getMaxHeight() >= 1 && entry.getMaxHeight() <= 255);
+            assertTrue("INV-XML-04: an ore entry's minHeight must not exceed its maxHeight: " + pair,
+                    entry.getMinHeight() <= entry.getMaxHeight());
+        }
+        OreGenProperties.OreEntry inRange = loaded.getOreEntries().get(0);
+        assertEquals("INV-XML-04: an ore written in range and in order must load as written (min)",
+                written[0][0], inRange.getMinHeight());
+        assertEquals("INV-XML-04: an ore written in range and in order must load as written (max)",
+                written[0][1], inRange.getMaxHeight());
     }
 
     /**

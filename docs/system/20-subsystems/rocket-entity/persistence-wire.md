@@ -98,8 +98,7 @@ own private packet ids (0–4) not the `PacketType` enum `EntityElevatorCapsule.
 
 ## Invariants
 
-- **INV-RKT-15 [V][SYS]** `PacketType` is append-only; the four FF ids sit at the end so
-  saved/old-client wire ids do not shift `EntityRocket.java:3848`. FOR: wire format: packet type ids.
+- **INV-RKT-15** — retired.
 - **INV-RKT-16 [V][T]** No sub-packet acts for a client the rocket's per-id table does not
   accept — passenger, screen range or hull reach as the id requires; an unlisted id is the
   server's alone `EntityRocket.java:3367-3369,3565-3597`; `RocketPacketSenderClientGroupTest`. Pinned by

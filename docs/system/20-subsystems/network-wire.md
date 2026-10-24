@@ -136,9 +136,6 @@ written to disk.
 
 ## Failure modes & edge cases
 
-- `PacketStationUpdate.FUEL_UPDATE` writes the fuel int only `if (spaceObject instanceof
-  SpaceStationObject)`, but `readClient` reads it unconditionally → buffer desync when the
-  object is not a `SpaceStationObject`. `PacketStationUpdate.java:52-55,98-100`..
 - `PacketMoveRocketInSpace.write` inverts its own guard: `hasWorld = position.world == null`
   then `if (hasWorld) writeInt(position.world.getId())` → NPE when world is null; `read`
   dereferences a null `position`. Dead code so unreachable in practice.

@@ -27,7 +27,8 @@ import static org.junit.Assert.fail;
 
 /**
  * The wire laws of network-wire and its contract C2 that a packet's own code decides, entered without a
- * channel: CON-C2-04 / INV-NW-06 (a station update's {@code Type} is written as its ordinal) and INV-NW-04
+ * channel: CON-C2-04 / INV-NW-06 (a station update's {@code Type} is written as its ordinal), CON-C2-02 (a
+ * station fuel update is read as it was written, whatever the space object) and INV-NW-04
  * (an NBT-envelope packet reads its compound at the point in the stream where it wrote it). Each packet is
  * driven through its production {@code write} and {@code readClient}; what crosses is checked against the
  * shape the clause states, computed from inputs the test declares, and observed through the bytes — what a
@@ -71,6 +72,32 @@ public class NetworkWireLawsTest {
             assertEquals("CON-C2-04: the writer must put the type's ordinal on the wire for " + type,
                     type.ordinal(), wire.getInt(4));
         }
+    }
+
+    /**
+     * CON-C2-02, {@code PacketStationUpdate.FUEL_UPDATE} for a space object that is not a station: the
+     * client's read consumes exactly what the server's write produced, so the read neither runs past the
+     * end of the packet nor leaves bytes behind. (What it does not see is in {@link #bytesLeftAfterRead}.)
+     *
+     * <p>What it also does not see: the same update for a {@code SpaceStationObject}. A station cannot be
+     * built here — its constructor reads the world clock through the side proxy, which only a running
+     * game sets — so the station's fuel crossing the wire is not checked by this method.</p>
+     */
+    @Pins("CON-C2-02")
+    @RedWitness(member = "PacketStationUpdate#write",
+            at = "out.writeInt(spaceObject instanceof SpaceStationObject ? ((SpaceStationObject) spaceObject).getFuelAmount() : 0);",
+            replacedBy = "if (spaceObject instanceof SpaceStationObject) out.writeInt(((SpaceStationObject) spaceObject).getFuelAmount());",
+            fails = "CON-C2-02: a fuel update's read must consume exactly what its write produced",
+            on = "2026-10-21")
+    @Test
+    public void aFuelUpdateIsReadAsItWasWrittenForAnySpaceObject() {
+        ISpaceObject notAStation = spaceObject(13, compoundOf("unused", 0));
+        ByteBuf wire = Unpooled.buffer();
+        new PacketStationUpdate(notAStation, PacketStationUpdate.Type.FUEL_UPDATE).write(wire);
+
+        String verdict = "CON-C2-02: a fuel update's read must consume exactly what its write produced;";
+        assertEquals(verdict + " bytes left after the read", 0,
+                bytesLeftAfterRead(new PacketStationUpdate(), wire, verdict));
     }
 
     /**

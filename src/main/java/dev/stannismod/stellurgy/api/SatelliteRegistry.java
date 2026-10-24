@@ -130,17 +130,20 @@ public class SatelliteRegistry {
 
     /**
      * @param stack Satellite Chip or Satellite Chassis to get the ID of
-     * @return ID of the satellite, or -1 if not found
+     * @return ID of the satellite, or -1 if the stack carries none. Ids are handed out from 0, so a
+     *         missing key must not be read as the 0 {@code getLong} answers for it.
      */
     public static long getSatelliteId(@Nonnull ItemStack stack) {
         if (stack.hasTagCompound()) {
             NBTTagCompound nbt = stack.getTagCompound();
 
             if (nbt != null) {
-                if (stack.getItem() instanceof ItemSatelliteIdentificationChip)
-                    return nbt.getLong("satelliteId");
-                else
+                if (stack.getItem() instanceof ItemSatelliteIdentificationChip) {
+                    if (nbt.hasKey("satelliteId", net.minecraftforge.common.util.Constants.NBT.TAG_ANY_NUMERIC))
+                        return nbt.getLong("satelliteId");
+                } else if (nbt.hasKey("satId", net.minecraftforge.common.util.Constants.NBT.TAG_ANY_NUMERIC)) {
                     return nbt.getLong("satId");
+                }
             }
         }
         return -1;

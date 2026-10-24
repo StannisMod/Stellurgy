@@ -44,54 +44,106 @@ import static org.junit.Assert.assertTrue;
  * may name engine types), not by a hardcoded file list, so renaming or splitting a port class is
  * free while a new importer in business code fails.</p>
  *
- * <p>Anchors (C11): PORT-1 (by source imports), PORT-8 and PORT-10 (by the compiled classes' constant
- * pools). <b>What the class-file laws do not see</b>: a type reached only by reflection or by a
+ * <p>Anchors (C11): PORT-1, PORT-3, PORT-8 and PORT-10, all read off the compiled classes' constant
+ * pools. <b>What the class-file laws do not see</b>: a type reached only by reflection or by a
  * string handed to a class loader names nothing in a constant pool; and a class compiled into some other
  * root than the Stellurgy package directories the loader lists is outside the scan.</p>
  */
 public class VSBoundaryContainmentTest {
 
-    /** Matched as a prefix, so {@code org.valkyrienskies.*} in any form counts. */
-    private static final String ENGINE_IMPORT = "import org.valkyrienskies";
-
     private static final String PKG = "dev/stannismod/stellurgy/";
 
-    /** Pins PORT-1 (only four roles may import the physics substrate in main). */
+    /**
+     * C11 PORT-1: only the four roles reference a substrate type — no other Stellurgy main class names
+     * one in its constant pool, whether its source imported the type, spelled it out in full, or reached
+     * it through a field or a method whose signature carries it.
+     *
+     * <p>This test fails if production breaks the contract that business logic reaches the substrate
+     * only through the port: a class outside the port package, the mixins, the mod entry point and the
+     * force-controller tile that references an {@code org.valkyrienskies} or {@code valkyrienwarfare}
+     * type is such a reach.</p>
+     *
+     * <p>The positive half on the same instrument: the bridge is found referencing substrate types, so a
+     * scan that cannot see a reference would fail here first.</p>
+     */
     @Pins("PORT-1")
+    @RedWitness(member = "SpaceStationObject#getFuelAmount", at = "return fuelAmount;",
+            replacedBy = "java.util.Objects.requireNonNull(org.valkyrienskies.mod.common.ships.ShipData.class);"
+                    + " return fuelAmount;",
+            fails = "PORT-1: a class outside the four roles references a substrate type", on = "2026-10-21")
     @Test
     public void physicsEngineTypesStayConfinedToThePortAndMixins() throws IOException {
-        Path sourceRoot = resolveMainSourceRoot();
-        List<String> importers = enginetypeImporters(sourceRoot);
+        Map<String, ClassFile> main = mainClasses();
+        Map<String, Set<String>> referencing = new TreeMap<>();
+        for (Map.Entry<String, ClassFile> e : main.entrySet()) {
+            if (!e.getValue().substrateRefs.isEmpty()) {
+                referencing.put(e.getKey(), e.getValue().substrateRefs);
+            }
+        }
+        requireArranged("the scan does not see the bridge reference a substrate type, so it cannot be"
+                        + " trusted to see any other class do so; classes seen referencing one: " + referencing.keySet(),
+                referencing.containsKey(BRIDGE));
 
-        // Instrument-fire control FIRST: the port itself names engine types, so an empty result
-        // means the scan is broken (wrong root, unreadable files) — not that the invariant holds.
-        // Without this leg a silently non-functional walk would read as a permanent pass.
-        assertFalse("the boundary scan found NO file importing the engine at all, so the scan"
-                        + " itself is broken (root=" + sourceRoot.toAbsolutePath() + ");"
-                        + " the port class is expected to import it",
-                importers.isEmpty());
-
-        List<String> offenders = importers.stream()
-                .filter(rel -> !mayNameEngineTypes(rel))
-                .collect(Collectors.toList());
-
-        assertTrue("engine types must stay inside the port package and the engine mixins, but "
-                        + offenders.size() + " other file(s) import them: " + offenders
-                        + " — add the operation to the port instead of reaching for an engine type"
-                        + " here (all importers seen: " + importers + ")",
+        Map<String, Set<String>> offenders = new TreeMap<>();
+        for (Map.Entry<String, Set<String>> e : referencing.entrySet()) {
+            if (!mayNameEngineTypes(e.getKey())) {
+                offenders.put(e.getKey(), e.getValue());
+            }
+        }
+        assertTrue("PORT-1: a class outside the four roles references a substrate type — add the operation"
+                        + " to the port instead of reaching for a substrate type there: " + offenders,
                 offenders.isEmpty());
     }
 
     /**
-     * The roles allowed to name engine types: the port package (the bridge + the flight backend),
-     * the mixins that weave into engine internals, the mod entry point that gates/registers the
-     * integration, and the ONE tile the engine calls back into (below).
+     * C11 PORT-3: the facade carries no substrate type — {@code VSIntegration}, and any class nested in
+     * it, references none in its constant pool, not even through the return type of a bridge member it
+     * calls.
+     *
+     * <p>This test fails if production breaks the contract that the Stellurgy-facing API of the port is
+     * free of substrate types: any substrate reference in the facade's compiled classes is one.</p>
+     *
+     * <p>The positive half on the same instrument: the bridge is found referencing substrate types.</p>
      */
-    private static boolean mayNameEngineTypes(String relativePath) {
-        return relativePath.startsWith(PKG + "integration/vs/")
-                || relativePath.startsWith(PKG + "mixin/")
-                || relativePath.equals(PKG + "Stellurgy.java")
-                || relativePath.equals(FORCE_CONTROLLER_TILE);
+    @Pins("PORT-3")
+    @RedWitness(member = "VSIntegration#isShipRegistered", at = "VSBridge.isShipRegistered(world, shipUuid)",
+            replacedBy = "(world != null && shipUuid != null && VSBridge.shipDataByUuid(world, shipUuid) != null)",
+            fails = "PORT-3: the facade references a substrate type", on = "2026-10-21")
+    @Test
+    public void theFacadeReferencesNoSubstrateType() throws IOException {
+        Map<String, ClassFile> main = mainClasses();
+        requireArranged("the scan does not see the bridge reference a substrate type, so it cannot be"
+                        + " trusted to see the facade do so",
+                main.containsKey(BRIDGE) && !main.get(BRIDGE).substrateRefs.isEmpty());
+        requireArranged("the facade is among the classes read", main.containsKey(FACADE));
+
+        Map<String, Set<String>> facade = new TreeMap<>();
+        for (Map.Entry<String, ClassFile> e : main.entrySet()) {
+            if (outerClassOf(e.getKey()).equals(FACADE) && !e.getValue().substrateRefs.isEmpty()) {
+                facade.put(e.getKey(), e.getValue().substrateRefs);
+            }
+        }
+        assertTrue("PORT-3: the facade references a substrate type: " + facade, facade.isEmpty());
+    }
+
+    /**
+     * The four roles C11 PORT-1 lets reference substrate types, by internal class name: the port package,
+     * the mixins that weave into substrate internals, the mod entry point that registers the integration,
+     * and the ONE tile the substrate calls back into (below). A nested or anonymous class belongs to the
+     * role of the class it is written in.
+     */
+    private static boolean mayNameEngineTypes(String internalName) {
+        String outer = outerClassOf(internalName);
+        return internalName.startsWith(PKG + "integration/vs/")
+                || internalName.startsWith(PKG + "mixin/")
+                || outer.equals(PKG + "Stellurgy")
+                || outer.equals(FORCE_CONTROLLER_TILE);
+    }
+
+    /** The top-level class a compiled class is written in: its internal name up to the first {@code $}. */
+    private static String outerClassOf(String internalName) {
+        int nested = internalName.indexOf('$');
+        return nested < 0 ? internalName : internalName.substring(0, nested);
     }
 
     /**
@@ -113,25 +165,7 @@ public class VSBoundaryContainmentTest {
      * wants an engine type is a design question, and it should fail here so somebody asks it.</p>
      */
     private static final String FORCE_CONTROLLER_TILE =
-            PKG + "tile/TileAdvancedFlightComputer.java";
-
-    private static List<String> enginetypeImporters(Path sourceRoot) throws IOException {
-        List<Path> javaFiles;
-        try (Stream<Path> walk = Files.walk(sourceRoot)) {
-            javaFiles = walk.filter(Files::isRegularFile)
-                    .filter(p -> p.getFileName().toString().endsWith(".java"))
-                    .collect(Collectors.toList());
-        }
-        List<String> importers = new ArrayList<>();
-        for (Path file : javaFiles) {
-            String body = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
-            if (body.contains(ENGINE_IMPORT)) {
-                importers.add(sourceRoot.relativize(file).toString().replace('\\', '/'));
-            }
-        }
-        java.util.Collections.sort(importers);
-        return importers;
-    }
+            PKG + "tile/TileAdvancedFlightComputer";
 
     // ---- the port's laws read off the COMPILED classes ------------------------------------------
     //
@@ -143,6 +177,9 @@ public class VSBoundaryContainmentTest {
 
     /** The internal-name prefix of every substrate type. */
     private static final String ENGINE_INTERNAL = "org/valkyrienskies/";
+
+    /** The internal-name prefix of the substrate's API module ({@code libs/valkyrienskies-api-*.jar}). */
+    private static final String ENGINE_API_INTERNAL = "valkyrienwarfare/";
 
     /** The facade, as an internal name. */
     private static final String FACADE = PKG + "integration/vs/VSIntegration";
@@ -311,10 +348,21 @@ public class VSBoundaryContainmentTest {
         return out;
     }
 
-    /** The part of a class file's constant pool these laws read: the members it references. */
+    /**
+     * The part of a class file's constant pool these laws read: the members it references, and the
+     * substrate types it names.
+     */
     private static final class ClassFile {
         /** Every field and method reference, as {@code owner#name}. */
         final Set<String> memberRefs = new TreeSet<>();
+
+        /**
+         * Every constant-pool name that carries a substrate type — a class entry, a field or method
+         * descriptor, a generic signature, an annotation's type. A string literal is not a reference to a
+         * type (a name handed to a class loader is outside these laws), so an entry that only a string
+         * constant points at is not read.
+         */
+        final Set<String> substrateRefs = new TreeSet<>();
 
         static ClassFile read(InputStream raw) throws IOException {
             DataInputStream in = new DataInputStream(new BufferedInputStream(raw));
@@ -368,6 +416,18 @@ public class VSBoundaryContainmentTest {
                 }
             }
             ClassFile cf = new ClassFile();
+            Set<Integer> literalOnly = new TreeSet<>();
+            for (int i = 1; i < count; i++) {
+                if (tags[i] == 8) {
+                    literalOnly.add(classIndex[i]);
+                }
+            }
+            for (int i = 1; i < count; i++) {
+                if (tags[i] == 1 && !literalOnly.contains(i)
+                        && (utf[i].contains(ENGINE_INTERNAL) || utf[i].contains(ENGINE_API_INTERNAL))) {
+                    cf.substrateRefs.add(utf[i]);
+                }
+            }
             for (int i = 1; i < count; i++) {
                 if (tags[i] == 9 || tags[i] == 10 || tags[i] == 11) {
                     String owner = utf[classIndex[pair[i][0]]];
@@ -377,23 +437,5 @@ public class VSBoundaryContainmentTest {
             }
             return cf;
         }
-    }
-
-    /**
-     * Locates {@code src/main/java} by walking up from the working directory, so the guard works
-     * whether the test runs from the project dir or a nested one. Fails loudly rather than skipping:
-     * a guard that quietly does nothing is worse than no guard.
-     */
-    private static Path resolveMainSourceRoot() {
-        Path dir = Paths.get("").toAbsolutePath();
-        for (int up = 0; up < 4 && dir != null; up++) {
-            Path candidate = dir.resolve("src").resolve("main").resolve("java");
-            if (Files.isDirectory(candidate)) {
-                return candidate;
-            }
-            dir = dir.getParent();
-        }
-        throw new AssertionError("could not locate src/main/java from working directory "
-                + Paths.get("").toAbsolutePath() + "; the boundary guard cannot run");
     }
 }

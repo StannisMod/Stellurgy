@@ -108,6 +108,48 @@ public class ApiPublicLawsTest {
     }
 
     /**
+     * INV-API-13: a stack that carries no satellite id answers {@code -1}, the "no satellite" every caller
+     * tests for - whether it has no tag at all or a tag without its class's id key - and a stack that
+     * carries one answers it, {@code 0} included: satellite ids are handed out from 0, so 0 is the first
+     * satellite of a world and never a stand-in for "none". Both item classes that carry an id are
+     * visited in all three states; the id is written under the key the clause pairs with each class
+     * (INV-API-14).
+     */
+    @Pins("INV-API-13")
+    @RedWitness(verdict = "chip without id", member = "SatelliteRegistry#getSatelliteId",
+            at = "nbt.hasKey(\"satelliteId\", net.minecraftforge.common.util.Constants.NBT.TAG_ANY_NUMERIC)",
+            replacedBy = "Boolean.TRUE",
+            fails = "INV-API-13 a chip whose tag has no id must answer -1", on = "2026-10-21")
+    @RedWitness(verdict = "chassis without id", member = "SatelliteRegistry#getSatelliteId",
+            at = "nbt.hasKey(\"satId\", net.minecraftforge.common.util.Constants.NBT.TAG_ANY_NUMERIC)",
+            replacedBy = "Boolean.TRUE",
+            fails = "INV-API-13 a chassis whose tag has no id must answer -1", on = "2026-10-21")
+    @Test
+    public void aStackWithoutASatelliteIdAnswersMinusOne() {
+        ItemStack[] stacks = {new ItemStack(new ItemSatelliteIdentificationChip()), new ItemStack(new ItemSatellite())};
+        String[] names = {"chip", "chassis"};
+        String[] keys = {"satelliteId", "satId"};
+        for (int i = 0; i < stacks.length; i++) {
+            ItemStack stack = stacks[i];
+            requireArranged("the " + names[i] + " starts without a tag", !stack.hasTagCompound());
+            assertEquals("INV-API-13 a " + names[i] + " without a tag must answer -1", -1L,
+                    SatelliteRegistry.getSatelliteId(stack));
+
+            NBTTagCompound withoutId = new NBTTagCompound();
+            withoutId.setString("dataType", "anyType");
+            stack.setTagCompound(withoutId);
+            assertEquals("INV-API-13 a " + names[i] + " whose tag has no id must answer -1, tag " + withoutId, -1L,
+                    SatelliteRegistry.getSatelliteId(stack));
+
+            NBTTagCompound withIdZero = new NBTTagCompound();
+            withIdZero.setLong(keys[i], 0L);
+            stack.setTagCompound(withIdZero);
+            assertEquals("INV-API-13 a " + names[i] + " carrying id 0 must answer 0, tag " + withIdZero, 0L,
+                    SatelliteRegistry.getSatelliteId(stack));
+        }
+    }
+
+    /**
      * INV-API-25: a star's map coordinates are signed 16-bit: an int assigned outside that range wraps
      * modulo 2^16 (the expected value is computed by that arithmetic, not by a cast), and a coordinate
      * survives the star's own save and load. Inputs cover zero, both ends of the range, one past each

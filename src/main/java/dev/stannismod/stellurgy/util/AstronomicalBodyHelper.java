@@ -126,8 +126,9 @@ public class AstronomicalBodyHelper {
      * derivation should BE that derivation.</p>
      *
      * <p>What it costs, said plainly: a bigger cell buys reach and spends inner resolution. At a 32M
-     * cell this is 6 units = 0.06 AU, so a contact binary or a body orbiting closer than that cannot
-     * be a separate destination — it is not generated rather than being generated unreachable.</p>
+     * cell and {@link #BLOCKS_PER_DISTANCE_UNIT} = 400 this is 80 000 units — 8 million km, about
+     * 0.053 AU — so a contact binary or a body orbiting closer than that cannot be a separate
+     * destination; it is not generated rather than being generated unreachable.</p>
      */
     public static final int MIN_ADDRESSABLE_ORBIT_UNITS = (int) Math.max(1L,
             (dev.stannismod.stellurgy.space.GalacticCoord.CELL + BLOCKS_PER_DISTANCE_UNIT - 1L)
