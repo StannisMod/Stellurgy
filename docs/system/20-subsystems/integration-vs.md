@@ -117,8 +117,8 @@ is overwritten by the physics step; the ship comes out **parked** and the caller
 later (`:1025-1032`). The world's altitude band is widened to cover the whole space-cell pose range before
 the first ship arrives (`:320`, called from `SpaceSubsystemEvents.java:58`); `teleportShip` widens it
 again only for a destination outside the band (`VSBridge.java:996-1000`) and never narrows an operator's setting.
-Velocity writes (`haltShipById`, `pushShipById`) are overwritten by the next physics step, so "stay
-stopped" must be re-said every tick (`VSBridge.java:575-583`, `:1105-1123`). `[V]` C11 PORT-9.
+A velocity write (`pushShipById`) is overwritten by the next physics step, so a setpoint must be re-said
+every tick (`VSBridge.java:1118-1145`). `[V]` C11 PORT-9.
 
 **MECH-VSI-07 — The crossing recipe: cut a ship out of one world, paste and re-assemble it in another.**
 `crossShip(src…, srcShipUuid, dst…)` (`VSIntegration.java:479-639`) in order: resolve the shipyard box

@@ -72,15 +72,6 @@ public final class VSIntegration {
     }
 
     /**
-     * Bring the ship named by {@code shipId} to rest — both velocities zeroed. A WRITE the substrate
-     * overwrites on its next physics step, so a caller that means "stay stopped" says it every tick;
-     * {@code VSBridge.haltShipById} carries the measurement.
-     */
-    public static boolean haltShip(World world, String shipId) {
-        return VSBridge.haltShipById(world, shipId);
-    }
-
-    /**
      * Assemble the craft standing in the given block footprint into a movable ship, under the
      * identity its own flight computer carries.
      *
