@@ -35,16 +35,13 @@ import org.valkyrienskies.mod.common.item.ItemShipTracker;
 import org.valkyrienskies.mod.common.network.*;
 import org.valkyrienskies.mod.common.piloting.PilotControlsMessage;
 import org.valkyrienskies.mod.common.piloting.PilotControlsMessageHandler;
-import org.valkyrienskies.mod.common.ships.deprecated_api.VS_APIPhysicsEntityManager;
 import org.valkyrienskies.mod.common.tileentity.TileEntityBoatChair;
 import org.valkyrienskies.mod.common.tileentity.TileEntityCaptainsChair;
 import org.valkyrienskies.mod.common.tileentity.TileEntityPassengerChair;
 import org.valkyrienskies.mod.common.tileentity.TileEntityWaterPump;
 import org.valkyrienskies.mod.fixes.darkness_lib_fix.VSDarknessLibAPILightProvider;
 import org.valkyrienskies.mod.proxy.CommonProxy;
-import valkyrienwarfare.api.IPhysicsEntityManager;
 import java.lang.reflect.Field;
-import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ForkJoinPool;
@@ -149,21 +146,6 @@ public class ValkyrienSkiesMod {
 		registerNetworks(event);
 		VSCapabilityRegistry.registerCapabilities();
 		proxy.preInit(event);
-		log.debug("Initializing the VS API.");
-		try {
-			Field instanceField = IPhysicsEntityManager.class.getDeclaredField("INSTANCE");
-			// Make the field accessible
-			instanceField.setAccessible(true);
-			// Remove the final modifier
-			Field modifiersField = Field.class.getDeclaredField("modifiers");
-			modifiersField.setAccessible(true);
-			modifiersField.setInt(instanceField, instanceField.getModifiers() & ~Modifier.FINAL);
-			// Finally set the new value of the field.
-			instanceField.set(null, new VS_APIPhysicsEntityManager());
-		} catch (Exception e) {
-			e.printStackTrace();
-			log.fatal("FAILED TO INITIALIZE VS API!");
-		}
 		registerItems();
 		registerBlocks();
 		registerDarknessLib();

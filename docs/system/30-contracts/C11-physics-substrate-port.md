@@ -28,8 +28,8 @@ tiles, events, GUI, commands). **ship id** = the substrate's ship identity as a 
 
 **Containment — who may name substrate types**
 
-- **PORT-1** `[T][SYS]` Only four roles REFERENCE a substrate type (`org.valkyrienskies.*`, and its API
-  module `valkyrienwarfare.*`) in the Stellurgy main classes: the port package (`integration/vs/`), the
+- **PORT-1** `[T][SYS]` Only four roles REFERENCE a substrate type (`org.valkyrienskies.*`) in the
+  Stellurgy main classes: the port package (`integration/vs/`), the
   mixins that weave into substrate internals (`mixin/`), the mod entry point that registers the
   integration (`Stellurgy.java`), and the ONE tile the engine calls back into
   (`tile/TileAdvancedFlightComputer`, the force-controller callback). A reference is anything that puts

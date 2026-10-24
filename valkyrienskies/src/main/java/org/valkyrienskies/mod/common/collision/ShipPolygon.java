@@ -4,7 +4,7 @@ import net.minecraft.util.math.AxisAlignedBB;
 import org.joml.Vector3dc;
 import org.valkyrienskies.mod.common.ships.ship_transform.ShipTransform;
 import org.valkyrienskies.mod.common.ships.ship_world.PhysicsObject;
-import valkyrienwarfare.api.TransformType;
+import org.valkyrienskies.api.TransformType;
 
 public class ShipPolygon extends Polygon {
 

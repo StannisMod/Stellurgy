@@ -9,24 +9,18 @@ import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Enumeration;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -60,8 +54,7 @@ public class VSBoundaryContainmentTest {
      *
      * <p>This test fails if production breaks the contract that business logic reaches the substrate
      * only through the port: a class outside the port package, the mixins, the mod entry point and the
-     * force-controller tile that references an {@code org.valkyrienskies} or {@code valkyrienwarfare}
-     * type is such a reach.</p>
+     * force-controller tile that references an {@code org.valkyrienskies} type is such a reach.</p>
      *
      * <p>The positive half on the same instrument: the bridge is found referencing substrate types, so a
      * scan that cannot see a reference would fail here first.</p>
@@ -177,9 +170,6 @@ public class VSBoundaryContainmentTest {
 
     /** The internal-name prefix of every substrate type. */
     private static final String ENGINE_INTERNAL = "org/valkyrienskies/";
-
-    /** The internal-name prefix of the substrate's API module ({@code libs/valkyrienskies-api-*.jar}). */
-    private static final String ENGINE_API_INTERNAL = "valkyrienwarfare/";
 
     /** The facade, as an internal name. */
     private static final String FACADE = PKG + "integration/vs/VSIntegration";
@@ -424,7 +414,7 @@ public class VSBoundaryContainmentTest {
             }
             for (int i = 1; i < count; i++) {
                 if (tags[i] == 1 && !literalOnly.contains(i)
-                        && (utf[i].contains(ENGINE_INTERNAL) || utf[i].contains(ENGINE_API_INTERNAL))) {
+                        && utf[i].contains(ENGINE_INTERNAL)) {
                     cf.substrateRefs.add(utf[i]);
                 }
             }

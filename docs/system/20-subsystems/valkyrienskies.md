@@ -28,9 +28,9 @@ ship persistence, block relocation, the control-seat blocks (captain / passenger
 **Does NOT own**: how Stellurgy resolves, names or commands a ship (`integration-vs.md`, C11 — it is the
 only code allowed to import this package, [C11](../30-contracts/C11-physics-substrate-port.md)
 PORT-1); what happens to a ship in space (cells, crossings — `space-model`, [space](./space/00-overview.md));
-what damage a block holds (carried here, owned by structural damage); the `valkyrienwarfare.api`
-interfaces (`TransformType`, `IPhysicsEntity`) — those come from a binary jar, not this tree
-(`gradle/scripts/dependencies.gradle:146`) [V].
+what damage a block holds (carried here, owned by structural damage). The one type left of VS's legacy
+API module, the `TransformType` enum (`org/valkyrienskies/api/TransformType.java`), is source in this tree
+and compiled into the mod; the module's external manager API is not carried [V].
 
 ## Key types
 

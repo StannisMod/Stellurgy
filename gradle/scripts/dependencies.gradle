@@ -140,9 +140,6 @@ dependencies {
     implementation fileTree(dir: "${rootDir}/libs/vs-deps", include: '*.jar')
     implementation 'javax.inject:javax.inject:1'
     implementation 'info.picocli:picocli:4.0.1'
-    // VS's small legacy API module (package valkyrienwarfare.api); pure interfaces
-    // with no MC references, so a plain committed jar (no deobf needed).
-    implementation files("${rootDir}/libs/valkyrienskies-api-1.0.0.9.jar")
     // Optional Mouse Tweaks API annotations, e.g. @MouseTweaksIgnore
     compileOnly(rfg.deobf("curse.maven:mouse-tweaks-unofficial-461660:5876158")) {
         transitive = false
