@@ -34,6 +34,13 @@ import java.util.List;
  *       kinetic coefficient the caller gives.</li>
  * </ul>
  *
+ * <p>A contact may also be a GAP: a point that has not reached what it faces but lies within the step's
+ * {@link #skin} of it, its depth below zero. A gap asks only that the point close it no faster than it can in one
+ * step, so a hull flying at a wall meets it on the step it would reach it, however fast, instead of passing
+ * through between two steps. A gap takes no position correction and no restitution of its own: it stops the point
+ * at the surface, and the bounce comes on the next step, where the point touches — at the coefficient of
+ * restitution times the speed the gap closed at, when that speed is an impact.</p>
+ *
  * <p>Two finite bodies meet the way a body meets terrain, with the terrain's side made finite: a contact
  * between two hulls pushes them apart with equal and opposite impulses at the one point, against the sum of
  * both bodies' effective masses there, rotation included; and a contact whose other side is terrain is the
@@ -145,11 +152,38 @@ public final class ContactSolve {
     }
 
     /**
+     * What a skin keeps beyond the farthest two points can close in a step, blocks: 0.05, the margin of the spike
+     * that measured speculative contacts (2026-10-21, spike 2 §5: nothing passed or tunnelled to 300 blocks per
+     * second). It is what lets a hull standing on its support see the support: at rest the closing bound is near
+     * zero, and the point sits within hundredths of a block of the face.
+     */
+    public static final double SKIN_MARGIN = 0.05D;
+
+    /**
+     * How near a point of {@code self} must lie to what it faces to be a contact of this step, blocks: the farthest
+     * the two can close in a step of {@code dt} — the bodies' relative speed plus each one's turn times its
+     * {@link Body#reach}, which bounds the speed of any of its points — plus {@link #SKIN_MARGIN}; never past
+     * {@code band}, the distance beyond which what it faces is not measured. {@code other} null is terrain, which
+     * does not move.
+     */
+    public static double skin(Body self, Body other, double dt, double band) {
+        double speed;
+        if (other == null) {
+            speed = self.v.length() + self.w.length() * self.reach;
+        } else {
+            speed = Math.sqrt(self.v.distanceSquared(other.v)) + self.w.length() * self.reach
+                    + other.w.length() * other.reach;
+        }
+        return Math.min(band, speed * dt + SKIN_MARGIN);
+    }
+
+    /**
      * One body of a solve: the velocities the solve changes in place, and what it takes to change them.
      *
-     * <p>{@code reach} is how far from the centre of mass the body's farthest point lies, blocks: it turns a
-     * change of the body's turn into the speed of that point, which is what {@link #SETTLED_SPEED} is judged
-     * by. Zero for a body whose solve is never stopped early.</p>
+     * <p>{@code reach} is how far from the centre of mass the body's farthest point lies, blocks: it turns the
+     * body's turn into the speed of that point, which is what {@link #SETTLED_SPEED} is judged by and what bounds
+     * how far a point can move in a step ({@link #skin}). Zero for a body whose solve is never stopped early and
+     * whose skin is never asked.</p>
      */
     public static final class Body {
         final Vector3d v;
@@ -250,7 +284,8 @@ public final class ContactSolve {
     }
 
     /**
-     * One step's contacts, as the collider reports them: each {@link Key} once, at the deepest report.
+     * One step's contacts, as the collider reports them: each {@link Key} once, at the deepest report — of two
+     * gaps, the narrower.
      *
      * <p>Why this does not change what the solve concludes: reports with one key are one point pushed
      * along one axis, so they are the same row of the solve and differ only in the speed they ask the
@@ -295,10 +330,17 @@ public final class ContactSolve {
         final Vector3d inOther;
         /** Unit vector from the hull into what it touches; that pushes back along its negative. */
         final Vector3d axis;
-        /** How far the point has sunk in along {@link #axis}, blocks. */
+        /** How far the point has sunk in along {@link #axis}, blocks; below zero, the gap still open before it. */
         final double depth;
         /** Total push applied here this step, along {@code -axis}; never negative. */
         double pushed;
+        /** The speed this point closed at along {@link #axis} as it arrived in this step, before any push. */
+        double approach;
+        /**
+         * The speed the gap this contact was in the previous step closed at, where that gap closed — its row pushed,
+         * stopping the point at the surface; zero otherwise. What this step's restitution is decided on.
+         */
+        double impact;
         /** Total friction impulse applied here this step, across the contact. */
         final Vector3d friction = new Vector3d();
         /** The velocity along {@link #axis} this point is driven to, fixed on the contact's arrival. */
@@ -369,15 +411,19 @@ public final class ContactSolve {
             return new Vector3d(axis);
         }
 
-        /** How far the point has sunk into what it touches, blocks. */
+        /** How far the point has sunk into what it touches, blocks; below zero, the gap still open before it. */
         public double depth() {
             return depth;
         }
 
-        /** Start from what the same contact ended the previous step with. */
+        /**
+         * Start from what the same contact ended the previous step with: its push, and — where it was a gap that
+         * closed — the speed it closed at, for this step's restitution.
+         */
         public void carryOver(Contact previous) {
             pushed = previous.pushed;
             friction.set(previous.friction);
+            impact = previous.depth < 0.0D && previous.pushed > 0.0D ? previous.approach : 0.0D;
         }
 
         /** Total push applied here this step. */
@@ -401,18 +447,25 @@ public final class ContactSolve {
      * another hull, on the side of THAT hull's centre of mass toward this one as well: a push acts on both hulls or
      * on neither, because an impulse applied to one side only would create momentum. A contact carrying a push
      * over from the previous step ({@link Contact#carryOver}) has it applied before the first pass; its
-     * restitution is decided on the velocity it arrived with, before that.</p>
+     * restitution is decided on the velocity it arrived with, before that — or, where it was a gap that closed in
+     * the previous step, on the speed that gap closed at, whichever is the greater.</p>
+     *
+     * <p>A gap (depth below zero) asks its point to close no faster than the gap in one step of {@code dt}.</p>
      *
      * <p>With {@code untilSettled} the passes end early, after the first pass that moved no body's fastest point
      * by more than {@link #SETTLED_SPEED}; without it, all {@code passes} run.</p>
      *
+     * @param dt                   length of the physics step, engine seconds
      * @param restitutionThreshold see {@link #restitutionThreshold}
      * @param restitution          the fraction of an impact's closing speed it leaves at
      * @param kineticFriction      the friction coefficient of a point that slides
      * @param passes               the most visits of every contact
      */
-    public static int solve(List<Contact> contacts, double restitutionThreshold, double restitution,
+    public static int solve(List<Contact> contacts, double dt, double restitutionThreshold, double restitution,
                             double kineticFriction, int passes, boolean untilSettled) {
+        if (!(dt > 0.0D)) {
+            throw new IllegalArgumentException("a contact solve over a step of " + dt + " seconds");
+        }
         Vector3d tmp = new Vector3d();
         Vector3d point = new Vector3d();
         Vector3d impulse = new Vector3d();
@@ -433,9 +486,15 @@ public final class ContactSolve {
                 continue;
             }
             c.normalInvMass = invMass(c, c.axis, tmp);
-            double closing = relativeVelocity(c, point).dot(c.axis) + POSITION_CORRECTION * c.depth;
-            double bounce = closing > restitutionThreshold ? restitution : 0.0D;
-            c.target = -POSITION_CORRECTION * c.depth - bounce * closing;
+            c.approach = relativeVelocity(c, point).dot(c.axis);
+            // A gap still open is no impact yet: only the gap that closed onto it in the previous step can be.
+            double sunk = Math.max(0.0D, c.depth);
+            double closing = c.depth < 0.0D ? c.impact : Math.max(c.approach + POSITION_CORRECTION * sunk, c.impact);
+            if (closing > restitutionThreshold) {
+                c.target = -POSITION_CORRECTION * sunk - restitution * closing;
+            } else {
+                c.target = c.depth < 0.0D ? -c.depth / dt : -POSITION_CORRECTION * c.depth;
+            }
         }
         for (int i = 0; i < contacts.size(); i++) {
             Contact c = contacts.get(i);
@@ -494,16 +553,17 @@ public final class ContactSolve {
 
     /**
      * Resolves {@code contacts} of one hull against terrain, the hull moving at {@code v} and {@code w}, changing
-     * both: {@link #solve(List, double, double, double, int, boolean)} with every contact's other side terrain,
-     * all {@code passes} run.
+     * both: {@link #solve(List, double, double, double, double, int, boolean)} with every contact's other side
+     * terrain, all {@code passes} run.
      */
     public static void solve(List<Contact> contacts, Vector3d v, Vector3d w, double invMass, Matrix3dc invInertia,
-                             double restitutionThreshold, double restitution, double kineticFriction, int passes) {
+                             double dt, double restitutionThreshold, double restitution, double kineticFriction,
+                             int passes) {
         Body hull = new Body(v, w, invMass, invInertia, 0.0D);
         for (int i = 0; i < contacts.size(); i++) {
             contacts.get(i).between(hull, null);
         }
-        solve(contacts, restitutionThreshold, restitution, kineticFriction, passes, false);
+        solve(contacts, dt, restitutionThreshold, restitution, kineticFriction, passes, false);
     }
 
     private static void addOnce(List<Body> bodies, Body body) {

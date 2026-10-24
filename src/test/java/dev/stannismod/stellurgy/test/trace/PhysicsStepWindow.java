@@ -49,6 +49,24 @@ import java.util.List;
  * zero {@code contacts} means "free air" only beside a non-zero {@code colliderTicks}. The ship is bound
  * at the window's first sample, so a contact before that sample is not counted.</p>
  *
+ * <h2>The underside, and the vertical extremes — how a craft meets the ground</h2>
+ *
+ * <p>Each sample also carries the world altitude of the hull's UNDERSIDE at the physics pose — the lowest
+ * corner of the box of the hull's blocks, turned by that pose, which for a hull whose lowest layer is a face
+ * is that face — and the window keeps the lowest any sample carried ({@code minBottomY}) and the last
+ * ({@code bottomY1}); and the most downward and most upward vertical velocity any sample carried
+ * ({@code minVy}, {@code maxVy}). A craft that lands is read on every physics step, so the step on which it
+ * reached the ground, and how deep its underside then stood, is among the samples whatever the game tick
+ * was doing. {@code null} where no sample carried a hull (none baked yet).</p>
+ *
+ * <h2>A window that ends on the physics clock</h2>
+ *
+ * <p>Opened with a SPAN, in engine milliseconds, the window stops taking samples — and contacts — at the
+ * first sample at which that much physics time has passed since its first, and writes its record then,
+ * state {@code spanned}, once, from the physics thread. A test waits on that record as a link: the span is
+ * the experiment's dose on the craft's own clock, so how many game ticks the box needed to step it is no
+ * part of the verdict. Closed afterwards, it writes the same numbers again as {@code closed}.</p>
+ *
  * <p>Test source set: absent from a released jar. The physics thread writes, the server thread
  * closes, so every accumulator is read and written under the window's own monitor.</p>
  */
@@ -58,6 +76,15 @@ public final class PhysicsStepWindow implements TraceWindow {
     private final int x;
     private final int y;
     private final int z;
+    /** Engine seconds of physics time after which the window stops taking samples; infinite without a span. */
+    private final double span;
+    /** The handle the side registered this window under, for the record a span writes on its own. */
+    private int handle;
+    private boolean spanned;
+    private double minBottomY = Double.POSITIVE_INFINITY;
+    private double lastBottomY = Double.NaN;
+    private double minVy = Double.POSITIVE_INFINITY;
+    private double maxVy = Double.NEGATIVE_INFINITY;
 
     /** The physics object this window's computer steps with, bound at the first sample. */
     private Object ship;
@@ -85,16 +112,33 @@ public final class PhysicsStepWindow implements TraceWindow {
     private final double[] satDv = new double[3];
     private final double[] satDw = new double[3];
 
-    private PhysicsStepWindow(int dim, int x, int y, int z) {
+    private PhysicsStepWindow(int dim, int x, int y, int z, double span) {
         this.dim = dim;
         this.x = x;
         this.y = y;
         this.z = z;
+        this.span = span;
     }
 
     /** Open a window on the flight computer at this address (a subspace one on an assembled ship). */
     public static int open(int dim, int x, int y, int z) {
-        return SideTrace.here().open(new PhysicsStepWindow(dim, x, y, z));
+        return SideTrace.here().open(new PhysicsStepWindow(dim, x, y, z, Double.POSITIVE_INFINITY));
+    }
+
+    /**
+     * Open a window on the flight computer at this address that ends itself after {@code spanMillis} of
+     * physics time — engine milliseconds summed over the steps it samples — writing its record, state
+     * {@code spanned}, at that step.
+     */
+    public static int open(int dim, int x, int y, int z, int spanMillis) {
+        if (spanMillis <= 0) {
+            throw new IllegalArgumentException("a physics step window over " + spanMillis + " engine ms");
+        }
+        PhysicsStepWindow window = new PhysicsStepWindow(dim, x, y, z, spanMillis / 1000.0);
+        synchronized (window) {
+            window.handle = SideTrace.here().open(window);
+            return window.handle;
+        }
     }
 
     /** Write the window's numbers as they stand, without ending it. */
@@ -112,13 +156,13 @@ public final class PhysicsStepWindow implements TraceWindow {
     /** Feed every open window watching this computer — called by the controller mixin at entry. */
     public static void enter(World world, Object ship, int x, int y, int z, double dt,
                              double vx, double vy, double vz, double wx, double wy, double wz,
-                             double mass, double poseY) {
+                             double mass, double poseY, double bottomY) {
         List<PhysicsStepWindow> open = SideTrace.of(world).windows(PhysicsStepWindow.class);
         int dim = world.provider.getDimension();
         for (int i = 0; i < open.size(); i++) {
             PhysicsStepWindow w = open.get(i);
             if (w.dim == dim && w.x == x && w.y == y && w.z == z) {
-                w.sample(ship, dt, vx, vy, vz, wx, wy, wz, mass, poseY);
+                w.sample(ship, dt, vx, vy, vz, wx, wy, wz, mass, poseY, bottomY);
             }
         }
     }
@@ -140,7 +184,7 @@ public final class PhysicsStepWindow implements TraceWindow {
     }
 
     private synchronized void collider(Object of, boolean impulse) {
-        if (ship == null || ship != of) {
+        if (ship == null || ship != of || spanned) {
             return;
         }
         if (impulse) {
@@ -163,7 +207,11 @@ public final class PhysicsStepWindow implements TraceWindow {
     }
 
     private synchronized void sample(Object of, double dt, double vx, double vy, double vz,
-                                     double wx, double wy, double wz, double mass, double poseY) {
+                                     double wx, double wy, double wz, double mass, double poseY,
+                                     double bottomY) {
+        if (spanned) {
+            return;
+        }
         if (steps == 0) {
             ship = of;
             firstV[0] = vx; firstV[1] = vy; firstV[2] = vz;
@@ -188,11 +236,21 @@ public final class PhysicsStepWindow implements TraceWindow {
         lastMass = mass;
         lastY = poseY;
         maxY = Math.max(maxY, poseY);
+        minVy = Math.min(minVy, vy);
+        maxVy = Math.max(maxVy, vy);
+        if (!Double.isNaN(bottomY)) {
+            minBottomY = Math.min(minBottomY, bottomY);
+        }
+        lastBottomY = bottomY;
         steps++;
+        if (seconds >= span) {
+            spanned = true;
+            write(handle, "spanned");
+        }
     }
 
     private synchronized void verdict(boolean saturated) {
-        if (steps == 0) {
+        if (steps == 0 || spanned) {
             return; // the return of a step whose entry this window did not see
         }
         returnedSteps++;
@@ -219,6 +277,10 @@ public final class PhysicsStepWindow implements TraceWindow {
                 .append(",\"y0\":").append(steps > 0 ? num(firstY) : "null")
                 .append(",\"y1\":").append(steps > 0 ? num(lastY) : "null")
                 .append(",\"maxY\":").append(steps > 0 ? num(maxY) : "null")
+                .append(",\"minBottomY\":").append(num(minBottomY))
+                .append(",\"bottomY1\":").append(num(lastBottomY))
+                .append(",\"minVy\":").append(num(minVy))
+                .append(",\"maxVy\":").append(num(maxVy))
                 .append(",\"colliderTicks\":").append(colliderTicks)
                 .append(",\"contacts\":").append(contacts);
         String[] axes = {"X", "Y", "Z"};

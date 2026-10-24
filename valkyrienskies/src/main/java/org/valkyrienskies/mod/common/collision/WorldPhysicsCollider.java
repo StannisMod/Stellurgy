@@ -23,9 +23,10 @@ import java.util.List;
  * is its solid blocks, measured on the spot ({@link TerrainShape}). Two kinds of point meet: a hull surface point
  * sunk into terrain, pushed out along the terrain's way out; and a point of a terrain block's convex edge sunk into
  * the hull, pushed out along the hull's own way out — which is what a hull tipped over an edge needs, because there
- * the terrain's way out is not the hull face's normal. Every contact of a step is answered together with every other
- * contact of the ship's island ({@link ContactIslands}), its contacts with other ships included
- * ({@link ShipPairCollider}).</p>
+ * the terrain's way out is not the hull face's normal. A point of either kind not yet sunk but within the hull's
+ * SKIN of what it faces ({@link ContactSolve#skin}) is a contact too, a gap the hull can close within the step.
+ * Every contact of a step is answered together with every other contact of the ship's island
+ * ({@link ContactIslands}), its contacts with other ships included ({@link ShipPairCollider}).</p>
  *
  * <p>Threads: {@link #tickUpdatingTheCollisionCache}, {@link #stepBody}, {@link #terrainContacts} and
  * {@link #settle} run on the physics thread; {@link #findContacts} runs on the physics pool, one task per ship, and
@@ -40,11 +41,14 @@ public class WorldPhysicsCollider {
     public static final double KINETIC_FRICTION_COEFFICIENT = .15D;
 
     /**
-     * How far around its surface a hull's distance is baked, blocks: four — past the 3.73 blocks a hull moves in one
-     * 1/60 step at the fastest the engine lets it go (it freezes a body at |v|² > 50 000, 223.6 blocks per second),
-     * so a contact can be seen coming from as far as any one step can carry it.
+     * How far around its surface a hull's distance is baked, blocks: six — past the skin of two hulls closing at 300
+     * blocks per second, the fastest the collision's acceptance names (5 blocks in a 1/60 step, plus
+     * {@link ContactSolve#SKIN_MARGIN}), so a contact can be seen coming from as far as that step carries it. Four, the
+     * travel of one hull at the fastest the engine lets it go (it freezes a body at |v|² > 50 000, 223.6 blocks per
+     * second), let a plate flown into a wall at 300 pass through it (measured 2026-10-23,
+     * {@code CollisionLawsTest#aGapClosesNoFasterThanItselfAndAFastHullDoesNotPassThrough}: one of eight phases).
      */
-    public static final double HULL_BAND = 4.0D;
+    public static final double HULL_BAND = 6.0D;
 
     /**
      * How far terrain is searched from a sunk hull point for the way out, blocks: two. A resting or landing point
@@ -68,8 +72,9 @@ public class WorldPhysicsCollider {
     // The previous step's contacts by key, each with the push it ended that step with: where the same
     // contact appears again, the solve starts from it.
     private final java.util.Map<ContactSolve.Key, ContactSolve.Contact> previousContacts = new java.util.HashMap<>();
-    // This step's gravity, set with the threshold above.
+    // This step's gravity and length, set with the threshold above.
     private final Vector3d gravity = new Vector3d();
+    private double stepSeconds;
     // The hull and its pose this step, read once each at its start so every contact of the step is found against
     // the same hull at the same place.
     private HullDistance stepHull;
@@ -95,31 +100,34 @@ public class WorldPhysicsCollider {
         } else {
             gravity.zero();
         }
-        restitutionThreshold = ContactSolve.restitutionThreshold(gravity.length(),
-                calculator.getPhysicsTimeDeltaPerPhysTick());
+        stepSeconds = calculator.getPhysicsTimeDeltaPerPhysTick();
+        restitutionThreshold = ContactSolve.restitutionThreshold(gravity.length(), stepSeconds);
         stepHull = parent.getHullDistance();
         stepPose = parent.getShipTransformationManager().getCurrentPhysicsTransform();
     }
 
     /**
-     * Finds this step's contacts between the hull and the terrain around it: the exposed terrain blocks within a block
-     * of the hull's box are gathered; then every hull surface point standing in a solid block is measured against the
-     * terrain, and every convex edge point of those blocks against the hull.
+     * Finds this step's contacts between the hull, moving as {@code body} moves, and the terrain around it: the
+     * exposed terrain blocks within a block and the hull's skin of its box are gathered; then every hull surface point
+     * standing in a solid block, or within the skin of one, is measured against the terrain, and every convex edge
+     * point of those blocks against the hull.
      */
-    public void findContacts() {
+    public void findContacts(ContactSolve.Body body) {
         HullDistance hull = stepHull;
         ShipTransform pose = stepPose;
         if (hull == null || pose == null || parent.getCachedSurroundingChunks() == null) {
             return;
         }
-        // The hull's box in the world, grown by a block: a sunk point lies within it.
+        double skin = ContactSolve.skin(body, null, stepSeconds, hull.band());
+        // The hull's box in the world, grown by a block and the skin: a point within the skin lies within it.
         double[] box = ShipPairCollider.worldBox(hull, pose);
-        int minX = (int) Math.floor(box[0]) - 1;
-        int minY = Math.max(0, (int) Math.floor(box[1]) - 1);
-        int minZ = (int) Math.floor(box[2]) - 1;
-        int maxX = (int) Math.floor(box[3]) + 1;
-        int maxY = Math.min(255, (int) Math.floor(box[4]) + 1);
-        int maxZ = (int) Math.floor(box[5]) + 1;
+        int grow = 1 + (int) Math.ceil(skin);
+        int minX = (int) Math.floor(box[0]) - grow;
+        int minY = Math.max(0, (int) Math.floor(box[1]) - grow);
+        int minZ = (int) Math.floor(box[2]) - grow;
+        int maxX = (int) Math.floor(box[3]) + grow;
+        int maxY = Math.min(255, (int) Math.floor(box[4]) + grow);
+        int maxZ = (int) Math.floor(box[5]) + grow;
         if (minY > 255 || maxY < 0) {
             return;
         }
@@ -140,16 +148,19 @@ public class WorldPhysicsCollider {
         if (exposedBlocks.isEmpty()) {
             return;
         }
-        // Every hull surface point once: a point standing in an open block cannot be sunk, so only those in a solid
-        // one are measured.
+        // Every hull surface point once: a point standing in a solid block is sunk; one in an open block is measured
+        // only where a solid block lies within the skin of it, the nearest it could reach in the step.
         Vector3d inWorld = new Vector3d();
         for (HullDistance.SurfacePoint p : hull.surfacePoints()) {
             pose.transformPosition(inWorld.set(p.x(), p.y(), p.z()), TransformType.SUBSPACE_TO_GLOBAL);
-            if (!terrain.solid((int) Math.floor(inWorld.x), (int) Math.floor(inWorld.y), (int) Math.floor(inWorld.z))) {
+            boolean sunk = terrain.solid((int) Math.floor(inWorld.x), (int) Math.floor(inWorld.y),
+                    (int) Math.floor(inWorld.z));
+            if (!sunk && !solidWithin(terrain, inWorld, skin)) {
                 continue;
             }
-            double d = TerrainShape.distance(terrain, inWorld.x, inWorld.y, inWorld.z, TERRAIN_REACH, gradient);
-            if (d < 0.0D && gradient.lengthSquared() > 0.0D) {
+            double d = TerrainShape.distance(terrain, inWorld.x, inWorld.y, inWorld.z, sunk ? TERRAIN_REACH : skin,
+                    gradient);
+            if (d < skin && gradient.lengthSquared() > 0.0D) {
                 // The terrain pushes the hull out its way out: the axis points into it.
                 handleCollision(new Vector3d(inWorld), gradient.negate(new Vector3d()), -d,
                         new ContactSolve.Key(blockKey(p.cellX(), p.cellY(), p.cellZ()), p.index(), HULL_POINT));
@@ -161,7 +172,7 @@ public class WorldPhysicsCollider {
             TerrainShape.forEachConvexEdgePoint(terrain, block[0], block[1], block[2], (ex, ey, ez, index) -> {
                 pose.transformPosition(inShip.set(ex, ey, ez), TransformType.GLOBAL_TO_SUBSPACE);
                 double d = hull.at(inShip.x, inShip.y, inShip.z, gradient);
-                if (d < 0.0D && gradient.lengthSquared() > 0.0D) {
+                if (d < skin && gradient.lengthSquared() > 0.0D) {
                     // The hull is pushed off the edge along its own way out, turned into the world.
                     Vector3d axis = new Vector3d(gradient);
                     pose.transformDirection(axis, TransformType.SUBSPACE_TO_GLOBAL);
@@ -171,6 +182,23 @@ public class WorldPhysicsCollider {
                 }
             });
         }
+    }
+
+    /** Whether any block the box of {@code reach} around {@code p} touches is solid. */
+    private static boolean solidWithin(TerrainShape.Solid terrain, Vector3dc p, double reach) {
+        int x1 = (int) Math.floor(p.x() + reach);
+        int y1 = (int) Math.floor(p.y() + reach);
+        int z1 = (int) Math.floor(p.z() + reach);
+        for (int x = (int) Math.floor(p.x() - reach); x <= x1; x++) {
+            for (int y = (int) Math.floor(p.y() - reach); y <= y1; y++) {
+                for (int z = (int) Math.floor(p.z() - reach); z <= z1; z++) {
+                    if (terrain.solid(x, y, z)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     /** Whether a solid terrain block has an open face — one a hull can meet. */
@@ -251,6 +279,11 @@ public class WorldPhysicsCollider {
             contacts.get(i).between(body, null);
         }
         return contacts;
+    }
+
+    /** This step's length, engine seconds, as read at its start. */
+    public double stepSeconds() {
+        return stepSeconds;
     }
 
     /** The closing speed at or below which this step's contacts take no restitution ({@link ContactSolve#restitutionThreshold}). */

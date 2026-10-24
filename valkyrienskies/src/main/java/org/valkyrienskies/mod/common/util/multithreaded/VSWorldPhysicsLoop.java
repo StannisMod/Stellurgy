@@ -216,29 +216,40 @@ public class VSWorldPhysicsLoop implements Runnable {
         final List<UUID> ids = new ArrayList<>(ships.size());
         final List<HullDistance> hulls = new ArrayList<>(ships.size());
         final List<ShipTransform> poses = new ArrayList<>(ships.size());
+        // Every ship as a body of the step's solve, its velocities as this step's forces left them: how fast it
+        // moves is how far ahead its contacts are looked for.
+        final List<ContactSolve.Body> bodies = new ArrayList<>(ships.size());
         for (PhysicsObject wrapper : ships) {
             // This step's hull, pose and gravity, then the ship's contacts with the terrain as one pool task:
             // each task writes only its own ship's step state.
             final WorldPhysicsCollider collider = wrapper.getPhysicsCalculations().getWorldCollision();
             HullDistance hull = null;
             ShipTransform pose = null;
+            boolean ready = false;
             try {
                 collider.tickUpdatingTheCollisionCache();
                 hull = collider.stepHull();
                 pose = collider.stepPose();
-                searches.add(() -> {
-                    collider.findContacts();
-                    return null;
-                });
+                ready = true;
             } catch (Exception e) {
                 e.printStackTrace();
+            }
+            final ContactSolve.Body body = collider.stepBody();
+            if (ready) {
+                searches.add(() -> {
+                    collider.findContacts(body);
+                    return null;
+                });
             }
             ids.add(wrapper.getShipData().getUuid());
             hulls.add(hull);
             poses.add(pose);
+            bodies.add(body);
         }
+        final double dt = ships.isEmpty() ? 0.0D
+                : ships.get(0).getPhysicsCalculations().getWorldCollision().stepSeconds();
         // Each encounter of two ships near each other, as one more pool task that writes only that encounter.
-        final List<ShipPairCollider.Encounter> encounters = shipPairs.beginStep(ids, hulls, poses,
+        final List<ShipPairCollider.Encounter> encounters = shipPairs.beginStep(ids, hulls, poses, bodies, dt,
                 dev.stannismod.stellurgy.api.StellurgyConfiguration.getCurrentConfig().shipsCollide);
         for (final ShipPairCollider.Encounter encounter : encounters) {
             searches.add(() -> {
@@ -252,14 +263,11 @@ public class VSWorldPhysicsLoop implements Runnable {
             e.printStackTrace();
         }
         // Every contact bound to the bodies it moves: a ship's terrain contacts to it, a pair's to both ships.
-        final List<ContactSolve.Body> bodies = new ArrayList<>(ships.size());
         final List<List<ContactSolve.Contact>> terrain = new ArrayList<>(ships.size());
         final List<ContactSolve.Contact> contacts = new ArrayList<>();
-        for (PhysicsObject wrapper : ships) {
-            WorldPhysicsCollider collider = wrapper.getPhysicsCalculations().getWorldCollision();
-            ContactSolve.Body body = collider.stepBody();
-            bodies.add(body);
-            List<ContactSolve.Contact> own = collider.terrainContacts(body);
+        for (int i = 0; i < ships.size(); i++) {
+            WorldPhysicsCollider collider = ships.get(i).getPhysicsCalculations().getWorldCollision();
+            List<ContactSolve.Contact> own = collider.terrainContacts(bodies.get(i));
             terrain.add(own);
             contacts.addAll(own);
         }
@@ -279,7 +287,7 @@ public class VSWorldPhysicsLoop implements Runnable {
         final List<Callable<Void>> solves = new ArrayList<>(islands.size());
         for (final ContactIslands.Island island : islands) {
             solves.add(() -> {
-                island.solve(threshold, WorldPhysicsCollider.COEFFICIENT_OF_RESTITUTION,
+                island.solve(dt, threshold, WorldPhysicsCollider.COEFFICIENT_OF_RESTITUTION,
                         WorldPhysicsCollider.KINETIC_FRICTION_COEFFICIENT);
                 return null;
             });

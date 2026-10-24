@@ -2083,7 +2083,7 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      * of the fixtures can bring to the collider, where a resting solve has the most rows to agree on and
      * the most room to rock a hull it cannot settle. The small craft's rest is
      * {@link #anAssembledShipStaysWhereItWasBuilt}'s; the law over every visiting order is
-     * {@code ContactSolveLawsTest}'s.</p>
+     * {@code CollisionLawsTest}'s.</p>
      *
      * <p>Read where the decision lands: a material point of the hull — its flight computer — mapped into the
      * world through the hull's own pose, before and after. A turn shows there only as far as the computer
@@ -4099,6 +4099,175 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
                         + " overhang by more than " + offSlope + ", where its centre of mass sinks below the edge it"
                         + " pivots on; its steepest was " + steepest[0] + " (last read " + last[0] + ")",
                 steepest[0] < -offSlope);
+    }
+
+    // ---- 10. a craft that falls onto terrain (INV-VSK-35) --------------------------------------------------------
+
+    /**
+     * How far above where it stands the dropped craft is lifted, blocks. Derived from the two things the drop must
+     * show. In vacuum it arrives at {@code √(2·g·h)}, 80 blocks per engine second under 32 per second², so in its last
+     * step it travels 80/60 = 1.33 blocks: a collider that found the ground only once the hull had sunk into it would
+     * have let the underside in by anything up to that — sixteen pixels and more — on the step of arrival. And 80 is
+     * fifty times INV-VSK-14's threshold (1.6 at this field and step), so the strike is an impact by a wide margin.
+     */
+    private static final int DROP_BLOCKS = 100;
+
+    /**
+     * The dropped craft's window on the physics clock, engine milliseconds: the fall, every bounce, and the craft at
+     * rest after them. Derived: the fall takes √(2h/g) = 2.5 s; it bounces at e = 0.52 of its strike and each bounce
+     * after at e of the one before, so the bounces fill 2·e·V / (g·(1 − e)) = 2 × 0.52 × 80 / (32 × 0.48) ≈ 5.4 s; the
+     * craft has stopped bouncing about 7.9 s after it is let go, and the four seconds after that are it at rest.
+     */
+    private static final int DROP_SPAN_MILLIS = 12_000;
+
+    /**
+     * The LINK deadline for the dropped craft's window to fill its span, in game ticks: expiry means the physics
+     * solver did not step the craft through twelve engine seconds. Derived generously — at one physics step per
+     * game tick, the slowest the solver is ever handed this craft, twelve seconds are 720 steps — and only ever
+     * loosened.
+     */
+    private static final int DROP_SPAN_LINK_TICKS = 1_200;
+
+    /** What "no deeper" and "on the ground" are counted in: one texture pixel, the least a player can see a block move by. */
+    private static final double PIXEL_BLOCKS = 1.0 / 16.0;
+
+    /**
+     * How far the strike must carry the craft in its arrival step for the drop to be the one the contract is about,
+     * blocks: a whole block, sixteen pixels — the depth a collider that saw the ground only once the hull was in it
+     * could have let the underside sink to on that step.
+     */
+    private static final double STRUCK_TRAVEL_BLOCKS = 1.0;
+
+    /** INV-VSK-28's rest: a craft at rest moves relative to its support by no more than two steps of free fall. */
+    private static final double REST_FREE_FALL_STEPS = 2.0;
+
+    /**
+     * A craft dropped onto terrain stops at the ground on the step it reaches it — its underside no deeper in the
+     * ground than where it comes to rest — and, having struck the ground, bounces back up at the coefficient of
+     * restitution times the speed it struck at (INV-VSK-35).
+     *
+     * <p>The craft is the parked family's large hull ({@link #PARKED_SLAB}): its underside is one flat iron face, and
+     * it falls level onto its own pad, so how deep the underside stands is one number on every step. In vacuum, so
+     * the strike speed is the drop's alone and the bounce is not bled by air ({@link #standInVacuum}); a craft
+     * falling onto an airless body is the ordinary case of this, and the contract does not mention air. Built and
+     * standing on its pad, it is lifted {@link #DROP_BLOCKS} above where it stands, by its own identity, and let go
+     * ({@link ShipLift}).</p>
+     *
+     * <p>Seen through one window on the PHYSICS clock ({@code PhysicsStepWindow}, fed by a test mixin at the flight
+     * computer's controller, which the solver enters on every physics step of this craft): on every step, the
+     * underside's world altitude at the physics pose, and the craft's vertical velocity as the step is handed it.
+     * The window opens before the lift, ends itself after {@link #DROP_SPAN_MILLIS} of physics time, and is read
+     * once, from its own record. So the step on which the craft reached the ground is among the samples however
+     * the box shares out game ticks, and the verdict compares numbers of one read:</p>
+     * <ul>
+     *   <li>the craft STRUCK: its fastest fall, as the step it arrived on was handed it, carries it more than a
+     *   block in that step — the depth a collider that saw the ground only once the hull was in it could have let
+     *   the underside sink to — and is above INV-VSK-14's threshold; the craft CAME DOWN and ENDED AT REST on the
+     *   ground: its underside at the last step within a pixel of the pad's top, moving by no more than two steps of
+     *   free fall (INV-VSK-28's rest), the collider listening and finding it touching;</li>
+     *   <li>it STOPPED AT THE GROUND (region {@code struck}, and the last landings, slower than the threshold, of
+     *   region {@code settled}): the lowest the underside stood on any step is no more than a pixel below the
+     *   ground's top, nor below where it ends at rest — judged first, because a collider that lets the hull into
+     *   the ground on the step of arrival can let it through a one-block pad altogether (measured 2026-10-23 with
+     *   the skin taken away: the craft ended 117 blocks under the pad), and then where it ends is no rest;</li>
+     *   <li>it BOUNCED: the fastest it rose, which is the first rebound, is {@code e·(V + g·dt)} for a strike sampled
+     *   at {@code V} — the window samples a step before the solver adds that step's gravity, so the arrival step
+     *   closed at {@code V + g·dt} — within one step of free fall, the resolution of a velocity read once per
+     *   step.</li>
+     * </ul>
+     *
+     * <p>Not visited: a strike faster than the 80 blocks a second a fall in this world gives, up to what one step
+     * can carry; the contact law is swept there by INV-VSK-33's and INV-VSK-34's fast tests. A craft that lands
+     * tilted, on an edge or on a slope; and the narrow-based craft that walks after landing (Failure modes) — this
+     * one is wide. Contract: this fails if production breaks the contract that a craft falling onto terrain stops
+     * at the ground on the step it reaches it, and bounces when it strikes it.</p>
+     */
+    @Pins("INV-VSK-35")
+    @Regions(of = "INV-VSK-35", value = {"struck", "settled"})
+    @RedWitness(verdict = "it must stop at the ground", member = "WorldPhysicsCollider#findContacts",
+            at = "ContactSolve.skin(body, null, stepSeconds, hull.band())", replacedBy = "0.0D",
+            fails = "a large craft dropped onto its pad — it must stop at the ground on the step it reaches it",
+            on = "2026-10-23")
+    @RedWitness(verdict = "it must bounce back up", member = "ContactSolve#carryOver",
+            at = "previous.depth < 0.0D && previous.pushed > 0.0D ? previous.approach : 0.0D", replacedBy = "0.0D",
+            fails = "a large craft dropped onto its pad — having struck the ground at", on = "2026-10-23")
+    @Wait(shape = Wait.Shape.EXPERIMENT,
+            at = "ShipLift.toAltitude(commands(), events, client(), DIM, craft.physicsId, liftTo,",
+            why = "the lift lets the craft go and spends its own unparked ticks inside it; nothing read after it is"
+                    + " decided by them — the verdict is the physics step window's own record, a link, which the"
+                    + " window writes on the physics clock once its span has passed")
+    @Test
+    public void aCraftDroppedOntoTheGroundStopsAtItAndBounces() throws Exception {
+        String what = "a large craft dropped onto its pad";
+        standInVacuum();
+        ParkedSlab slab = parkSlab(what);
+        AssembledCraft craft = slab.craft;
+        double padTop = slab.site.y + 1;
+        double standsAt = ShipInfo.byId(c -> read(c).raw(), DIM, craft.physicsId).y;
+        int liftTo = (int) Math.round(standsAt) + DROP_BLOCKS;
+        double g = PhysicsUnits.ENGINE_GRAVITY;
+        double predictedStrike = Math.sqrt(2.0 * g * (liftTo - standsAt));
+
+        long mark = events.mark();
+        ServerWindow window = ServerWindow.open(c -> read(c).raw(),
+                "dev.stannismod.stellurgy.test.trace.PhysicsStepWindow", DIM, craft.afcX, craft.afcY, craft.afcZ,
+                DROP_SPAN_MILLIS);
+        ShipLift.toAltitude(commands(), events, client(), DIM, craft.physicsId, liftTo,
+                what + " — it is dropped from above where it stands");
+        events.awaitRecordWithFields(mark, "physics_step_window",
+                what + " — the solver must step the craft through the window's whole span", DROP_SPAN_LINK_TICKS,
+                "afcX", String.valueOf(craft.afcX), "afcY", String.valueOf(craft.afcY),
+                "afcZ", String.valueOf(craft.afcZ), "state", "spanned");
+        window.close();
+        String reply = events.since(mark, "physics_step_window");
+        Events.assertInstrumentRan(reply, "server_flight_controller_physics_step",
+                what + " — the controller's own steps are what the window reads");
+        Events.assertInstrumentRan(reply, "server_ship_world_collider",
+                what + " — the collider's own step is what counts the contacts");
+        List<String> spanned = Events.recordsWhereAll(reply, "afcX", String.valueOf(craft.afcX),
+                "afcY", String.valueOf(craft.afcY), "afcZ", String.valueOf(craft.afcZ), "state", "spanned");
+        requireArranged(what + " — the window must write its span's record exactly once: " + reply,
+                spanned.size() == 1);
+        String drop = spanned.get(0);
+        double steps = Events.number(drop, "steps");
+        double dt = Events.number(drop, "engineSeconds") / (steps - 1);
+        double strike = -Events.number(drop, "minVy");
+        double rose = Events.number(drop, "maxVy");
+        double lowest = Events.number(drop, "minBottomY");
+        double rests = Events.number(drop, "bottomY1");
+        double restVy = Events.number(drop, "v1Y");
+        double e = org.valkyrienskies.mod.common.collision.WorldPhysicsCollider.COEFFICIENT_OF_RESTITUTION;
+        double threshold = org.valkyrienskies.mod.common.collision.ContactSolve.restitutionThreshold(g, dt);
+        // The window samples a step as the controller is entered, before the solver adds that step's gravity: the
+        // step the craft arrived on closed at the strike plus one step of gravity, and the rebound is sampled
+        // on entry to the step after the bounce, before any gravity of its own.
+        double rebound = e * (strike + g * dt);
+        System.out.println("[measure] " + what + ": stood at y=" + standsAt + ", lifted to " + liftTo + ", strike "
+                + strike + " (predicted " + predictedStrike + ") over a step of " + dt + "; underside lowest " + lowest
+                + ", at rest " + rests + " (pad top " + padTop + "), rest vy " + restVy + "; rose at " + rose
+                + " against e·(V + g·dt) = " + rebound + "; " + drop);
+
+        requireArranged(what + " — it must STRIKE the ground: its fastest fall, " + strike + " blocks a second, must"
+                        + " carry it more than " + STRUCK_TRAVEL_BLOCKS + " block in its step of " + dt + " s and exceed"
+                        + " the restitution threshold " + threshold + " (predicted " + predictedStrike + "): " + drop,
+                strike * dt > STRUCK_TRAVEL_BLOCKS && strike > threshold);
+        // Judged against the ground's top first: a collider that lets the hull into the ground on the step of arrival
+        // may let it through the ground altogether, and then where it ends is no rest to compare with.
+        assertTrue(what + " — it must stop at the ground on the step it reaches it: its underside stood as low as "
+                        + lowest + ", " + (padTop - lowest) + " below the ground's top " + padTop + " and "
+                        + (rests - lowest) + " below where it comes to rest (" + rests + "), each against "
+                        + PIXEL_BLOCKS + "; it struck at " + strike + " blocks a second",
+                lowest >= padTop - PIXEL_BLOCKS && lowest >= rests - PIXEL_BLOCKS);
+        assertTrue(what + " — it must come down onto the ground and end at rest there: its underside at the last step"
+                        + " must stand within " + PIXEL_BLOCKS + " of the pad's top " + padTop + " (it stands at " + rests
+                        + "), moving by no more than " + REST_FREE_FALL_STEPS + " steps of free fall (" + restVy
+                        + " blocks a second), the collider listening and finding it touching: " + drop,
+                Math.abs(rests - padTop) <= PIXEL_BLOCKS && Math.abs(restVy) <= REST_FREE_FALL_STEPS * g * dt
+                        && Events.number(drop, "colliderTicks") > 0 && Events.number(drop, "contacts") > 0);
+        assertTrue(what + " — having struck the ground at " + strike + " blocks a second it must bounce back up at"
+                        + " e·(V + g·dt) = " + rebound + ", within one step of free fall " + (g * dt) + "; it rose at "
+                        + rose,
+                Math.abs(rose - rebound) <= g * dt);
     }
 
     // ---- ship against ship ------------------------------------------------------------------------------------

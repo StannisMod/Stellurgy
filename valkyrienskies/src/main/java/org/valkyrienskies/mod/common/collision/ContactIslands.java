@@ -53,8 +53,8 @@ public final class ContactIslands {
          * needs ({@link ContactSolve#passCeiling}) and stopping once a pass changes nothing a player could see;
          * answers how many passes ran.
          */
-        public int solve(double restitutionThreshold, double restitution, double kineticFriction) {
-            return ContactSolve.solve(contacts, restitutionThreshold, restitution, kineticFriction,
+        public int solve(double dt, double restitutionThreshold, double restitution, double kineticFriction) {
+            return ContactSolve.solve(contacts, dt, restitutionThreshold, restitution, kineticFriction,
                     ContactSolve.passCeiling(massRatio()), true);
         }
     }

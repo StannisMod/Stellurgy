@@ -225,16 +225,24 @@ would register an unspawned ship [V] `ShipData.java:189-192`. A uuid may be re-u
 The hull meets terrain, and another hull, as SHAPES, not as block pairs. The game thread bakes the hull's distance and surface points
 (`HullDistance`, INV-VSK-17..20) whenever its construction revision moved and publishes the bake through one volatile reference;
 each physics step reads it once with the physics pose [V] `VS/mod/common/ships/ship_world/PhysicsObject.java` (`bakeHullIfChanged`,
-`hullDistance`). Each step the collider walks the exposed terrain blocks within a block of the hull's box and finds two kinds of
-contact, as one task per ship on the physics pool: a hull SURFACE POINT sunk into a solid block, pushed out along terrain's way out
-(`TerrainShape.distance`, INV-VSK-21); and a point of a terrain block's CONVEX EDGE sunk into the hull, pushed out along the hull's own
-normal (INV-VSK-22) — the one direction a hull tipped over an edge must be pushed. A terrain block is solid by the same octree it always
-was (`Material.isSolid`, a whole cube). The contact's arm runs from the centre of mass at that step's physics pose.
+`hullDistance`). Each step the collider walks the exposed terrain blocks within a block and the hull's skin of the hull's box and
+finds two kinds of contact, as one task per ship on the physics pool: a hull SURFACE POINT sunk into a solid block, pushed out along
+terrain's way out (`TerrainShape.distance`, INV-VSK-21); and a point of a terrain block's CONVEX EDGE sunk into the hull, pushed out
+along the hull's own normal (INV-VSK-22) — the one direction a hull tipped over an edge must be pushed. A point of either kind not yet
+sunk but within the step's SKIN of what it faces — the farthest the two can close in the step, plus 0.05 — is a contact too, a GAP
+(INV-VSK-33); a surface point in an open block is measured only where a solid block lies within the skin of it. A skin never
+exceeds the band a hull's distance is baked to, six blocks — past the skin of two hulls closing at 300 blocks per second, the
+fastest the acceptance names; at four a plate flown into a wall at 300 passed through it [V] `WorldPhysicsCollider.java`
+(`HULL_BAND`). A terrain block is
+solid by the same octree it always was (`Material.isSolid`, a whole cube). The contact's arm runs from the centre of mass at that
+step's physics pose [V] `WorldPhysicsCollider.java` (`findContacts`, `solidWithin`), `ContactSolve.java` (`skin`).
 **Ship against ship** (on unless `shipsCollide` is off): every pair of loaded physics ships whose world boxes, each grown by a block,
-overlap is an ENCOUNTER, searched as one more pool task; each hull's surface points are placed in the other's frame and measured against
-its baked distance, both ways, and a point inside the other is a contact pushed out along the other's normal turned into the world
-(INV-VSK-27), with an arm on each hull from its centre of mass at the step's pose [V] `VS/mod/common/collision/ShipPairCollider.java`
-(`beginStep`, `findContacts`, `endStep`). A pair contact starts from the push it ended the previous step with while the encounter lasts.
+lie within the pair's skin of each other is an ENCOUNTER, searched as one more pool task; each hull's surface points are placed in the
+other's frame and measured against its baked distance, both ways, and a point inside the other, or within the skin of it, is a contact
+pushed out along the other's normal turned into the world (INV-VSK-27, INV-VSK-33), with an arm on each hull from its centre of mass at
+the step's pose [V] `VS/mod/common/collision/ShipPairCollider.java` (`beginStep`, `findContacts`, `endStep`). The skin needs the
+ships' velocities, so every ship is a body of the step's solve before any search runs [V] `VSWorldPhysicsLoop.java`
+(`collideAndSolve`). A pair contact starts from the push it ended the previous step with while the encounter lasts.
 The contacts are answered **together**, once every search of the step has run and before the step integrates: the ships joined by pair
 contacts form an ISLAND, terrain joining nothing, and each island is one solve over all its ships' contacts (INV-VSK-25); islands share no
 ship and are solved in parallel on the physics pool [V] `VS/mod/common/collision/ContactIslands.java` (`of`, `Island#solve`),
@@ -251,6 +259,10 @@ is logged as a warning once while it stands, naming its ships [V] `ContactSolve.
 many terrain blocks reach it (INV-VSK-16) [V] `ContactSolve.java` (`Key`, `StepContacts`). Per contact:
 - **restitution only for an impact** — a contact closing at or below `max(0.5, 3·|g|·dt)` blocks per engine second does not bounce
   (INV-VSK-14); one closing faster leaves at 0.52 of its closing speed;
+- **a gap closes no faster than itself** — a gap (depth below zero) asks its point to close it in the step and no faster, with no
+  position correction and no bounce of its own; a gap whose row pushed — the solve stopped the point at the surface — hands the speed it
+  closed at to the same contact in the next step, which bounces on it as an impact (INV-VSK-34) [V] `ContactSolve.java` (`solve`,
+  `Contact#carryOver`);
 - **position correction** — a sunken point is asked to separate at 2 × its depth per second;
 - **Coulomb friction with a static cone** — friction up to 0.74 × the contact's push stops the point sliding; beyond it the point slides
   against the kinetic 0.15.
@@ -261,8 +273,8 @@ contacts that **carried** the hull — pushed, against terrain or another hull l
 support where it touched, as one immutable value for the ship's controller to take once per step (`takeSupportingContacts`, `Support`);
 a wall brushed sideways is not support, and nothing rests on anything without gravity (INV-VSK-28) [V]. The flight computer idles on
 it when the craft moves relative to that support by no more than two steps of free fall (`Support#holdsAtRest`). The first step of an
-encounter in which two hulls touch is a MEETING, queued and posted as `ShipCollisionEvent` by the manager's next game tick
-(INV-VSK-29) [V] `WorldServerShipManager.java` (`tick`).
+encounter in which two hulls touch — a point inside the other, or a gap the solve had to close — is a MEETING, queued and posted as
+`ShipCollisionEvent` by the manager's next game tick (INV-VSK-29) [V] `WorldServerShipManager.java` (`tick`).
 Before this solve each contact was answered once from whatever velocity the contacts before it left behind, with restitution above an
 absolute 0.5 — under a gravity of 32 blocks per engine second², below one step's gain (0.533) — so a released hull standing on its pad
 hopped, rocked at 0.1–0.3 rad/s and walked 0.04–0.1 blocks in two seconds (measured 2026-10-19; INV-VSK-15).
@@ -306,22 +318,22 @@ hopped, rocked at 0.1–0.3 rad/s and walked 0.04–0.1 blocks in two seconds (m
   a commanded ship translates under the physics loop (`src/test/java/dev/stannismod/stellurgy/test/server/VSShipMotionServerTest.java:94`).
 - **INV-VSK-14** `[T][SYS]` A contact closing no faster than three steps of the world's gravity (and never less than 0.5 blocks per engine
   second) takes no restitution; one closing faster bounces at the coefficient of restitution. Pinned by
-  `ContactSolveLawsTest#aHullSettlingOntoItsSupportDoesNotBounceAndOneDroppedOntoItDoes`. REGIONS: `settling`, `dropped`, `weak gravity`.
+  `CollisionLawsTest#aHullSettlingOntoItsSupportDoesNotBounceAndOneDroppedOntoItDoes`. REGIONS: `settling`, `dropped`, `weak gravity`.
   FOR: maintainer ruling 2026-10-19, *"И починку в VS тогда"* — a released ship on the ground must not creep (the resting-contact regime of the
   fork it chose).
 - **INV-VSK-15** `[T][SYS]` A hull standing at rest on its support under gravity, step after step, is left with no velocity across the
   support and no turn — under one texture pixel (1/16 block) of drift per hour — whatever order its contacts are visited in; and nudged
-  sideways within its friction cone, it stops. Pinned by `ContactSolveLawsTest#aHullAtRestOnItsSupportStaysWhereItStands`,
-  `ContactSolveLawsTest#aHullNudgedOnItsSupportStopsInTheStep`, and in a running game, for the largest hull a pad takes, by
+  sideways within its friction cone, it stops. Pinned by `CollisionLawsTest#aHullAtRestOnItsSupportStaysWhereItStands`,
+  `CollisionLawsTest#aHullNudgedOnItsSupportStopsInTheStep`, and in a running game, for the largest hull a pad takes, by
   `TierTwoCraftFlightModelGroupTest#aLargeHullRestsOnItsPadAsASmallOneDoes`. REGIONS: `at rest`, `nudged`. FOR: the same ruling.
 - **INV-VSK-16** `[T][SYS]` One point of a hull pushed against one face is ONE contact of the step, however many world blocks report
   it, and it asks the hull for as much as the most any report asks: where the solve converges, it answers the merged step as it
   answers every report (a hull pressed into a floor and a wall at once is where it does not — Failure modes).
-  Pinned by `ContactSolveLawsTest#aPointReportedByManyBlocksIsOneContact`. REGIONS: `one depth`, `several depths`, `two faces`.
+  Pinned by `CollisionLawsTest#aPointReportedByManyBlocksIsOneContact`. REGIONS: `one depth`, `several depths`, `two faces`.
   FOR: INV-VSK-15 — a hull's rest must not depend on how many world blocks happen to report the same point under it.
 - **INV-VSK-17** `[T][SYS]` A hull's ENVELOPE is its blocks plus every air cell of its box that no six-connected path of air
   reaches from outside the box, and a hull's distance is signed to the envelope: below zero inside it, above zero outside.
-  Pinned by `HullDistanceLawsTest#theDistanceIsSignedToTheEnvelope`. REGIONS: `solid`, `enclosed air`, `open cavity`, `outside`.
+  Pinned by `CollisionLawsTest#theDistanceIsSignedToTheEnvelope`. REGIONS: `solid`, `enclosed air`, `open cavity`, `outside`.
   FOR: maintainer ruling 2026-10-21, *"идем на сетку и для земли"* — a hull collides as a baked signed-distance grid of itself,
   ship against ship and ship against terrain.
 - **INV-VSK-18** `[T][SYS]` Within the band of the envelope's surface a hull's distance is the exact signed distance to the
@@ -329,22 +341,22 @@ hopped, rocked at 0.1–0.3 rad/s and walked 0.04–0.1 blocks in two seconds (m
   interpolant of a function that changes by at most the distance moved); at a point whose whole grid cell lies nearest the
   inside of one face, it is exact. Farther than the band from the surface it keeps its sign and reads no nearer than the band less
   half a cell's diagonal, and more than a cell's diagonal past the band it reads the band itself. Pinned by
-  `HullDistanceLawsTest#theDistanceIsExactWhereItMustBeAndBoundedElsewhere`. REGIONS: `node`, `off a face`, `between nodes`,
+  `CollisionLawsTest#theDistanceIsExactWhereItMustBeAndBoundedElsewhere`. REGIONS: `node`, `off a face`, `between nodes`,
   `beyond the band`. FOR: the same ruling — a flat hull resting on a flat support must read its true gap.
 - **INV-VSK-19** `[T][SYS]` Where the distance is exact off a face (INV-VSK-18), the gradient of a hull's distance is that face's
-  outward unit normal. Pinned by `HullDistanceLawsTest#offAFaceTheGradientIsItsNormal`. REGIONS: `six faces`.
+  outward unit normal. Pinned by `CollisionLawsTest#offAFaceTheGradientIsItsNormal`. REGIONS: `six faces`.
   FOR: INV-VSK-15 — a hull at rest is pushed along its support's normal, and a tilted normal walks it sideways.
 - **INV-VSK-20** `[T][SYS]` A hull's SURFACE POINTS are four on every exposed face of its envelope — a face whose neighbour across
   it is not envelope — at the quarter points of the face, and none anywhere else. Pinned by
-  `HullDistanceLawsTest#surfacePointsCoverEveryExposedFaceAndNothingElse`. REGIONS: `exposed face`, `face against the envelope`,
+  `CollisionLawsTest#surfacePointsCoverEveryExposedFaceAndNothingElse`. REGIONS: `exposed face`, `face against the envelope`,
   `enclosed air`. FOR: INV-VSK-15 — a hull rests on the whole of the face it stands on, so its points are spread over that face.
 - **INV-VSK-21** `[T][SYS]` Terrain's distance at a point is the exact signed distance to the union of the solid blocks around it —
   below zero inside one — with its gradient the way out, as far as the reach it is asked for; past that reach it reads the reach,
-  with its sign. Pinned by `HullDistanceLawsTest#theTerrainDistanceIsExactWithinItsReach`. REGIONS: `in air`, `in a block`,
+  with its sign. Pinned by `CollisionLawsTest#theTerrainDistanceIsExactWithinItsReach`. REGIONS: `in air`, `in a block`,
   `past the reach`. FOR: the maintainer ruling of INV-VSK-17 — terrain is collided by its distance, computed where it is asked.
 - **INV-VSK-22** `[T][SYS]` A solid block offers a point to the hull at the quarter points of every CONVEX edge it has — an edge
   whose two faces and the block diagonally beyond it are all open — and at no other edge. Pinned by
-  `HullDistanceLawsTest#convexEdgesAndOnlyThoseOfferPoints`. REGIONS: `convex edge`, `edge into a wall`, `edge on a flat floor`,
+  `CollisionLawsTest#convexEdgesAndOnlyThoseOfferPoints`. REGIONS: `convex edge`, `edge into a wall`, `edge on a flat floor`,
   `inner corner`. FOR: INV-VSK-15 — a hull tipped over a terrain edge must be pushed along its own face's normal, which only a
   point on that edge, judged against the hull, gives.
 - **INV-VSK-23** `[T][BEH]` A craft parked on terrain under no command stays where it stands — under one texture pixel (1/16 block)
@@ -361,7 +373,7 @@ hopped, rocked at 0.1–0.3 rad/s and walked 0.04–0.1 blocks in two seconds (m
   acts on both hulls or on neither: only where the point lies, as seen from EACH hull's centre of mass, toward the
   other hull. A contact against terrain is the same contact against a side of infinite mass: it answers as one
   against a hull of infinite mass and inertia does. Pinned by
-  `ContactSolveLawsTest#twoHullsPushEachOtherApartAndKeepTheirMomentum`. REGIONS: `head-on`, `glancing`, `resting`,
+  `CollisionLawsTest#twoHullsPushEachOtherApartAndKeepTheirMomentum`. REGIONS: `head-on`, `glancing`, `resting`,
   `beyond a centre`, `against terrain`. FOR: maintainer ruling 2026-10-21, *"идем на сетку и для земли"* — hulls
   collide with each other as they collide with terrain.
 - **INV-VSK-25** `[T][SYS]` The ships that one another's contacts join in a step are ONE island, solved as one over
@@ -369,7 +381,7 @@ hopped, rocked at 0.1–0.3 rad/s and walked 0.04–0.1 blocks in two seconds (m
   resting off-centre on one ten times lighter, which rests on terrain, holds: its centre of mass travels across the
   light hull by no more than 1e-3 blocks from the first second to the tenth (the acceptance ruled for it, measured as
   the spike that set it measured); and two hulls that touch only the same ground are each answered exactly as it
-  would be alone. Pinned by `ContactSolveLawsTest#aStackOfHullsIsSolvedAsOne`. REGIONS:
+  would be alone. Pinned by `CollisionLawsTest#aStackOfHullsIsSolvedAsOne`. REGIONS:
   `stacked`, `side by side`. FOR: maintainer ruling 2026-10-22 on the collision mechanics, *"ок"* — islands are the
   union over ship pairs with contacts, terrain not a node, each solved as one.
 - **INV-VSK-26** `[T][SYS]` A solve is given its passes by its island's mass ratio — the base count up to ten to
@@ -377,29 +389,32 @@ hopped, rocked at 0.1–0.3 rad/s and walked 0.04–0.1 blocks in two seconds (m
   ends early only after a pass that moved no body's fastest point faster than INV-VSK-15's creep bound; ended there,
   a hull at rest on its support still stays where it stands, step after step, and is answered in fewer passes than
   its ceiling. A ratio past the largest its ceiling is known to hold is told apart from one within it. Pinned by
-  `ContactSolveLawsTest#aSolveIsGivenThePassesItsMassRatioNeedsAndStopsWhenSettled`. REGIONS: `base`, `growing`,
+  `CollisionLawsTest#aSolveIsGivenThePassesItsMassRatioNeedsAndStopsWhenSettled`. REGIONS: `base`, `growing`,
   `at rest`, `past what it holds`. FOR: INV-VSK-15.
 - **INV-VSK-27** `[T][SYS]` Between two hulls posed in the world, every SURFACE POINT of either hull (INV-VSK-20) that
   lies inside the other is one contact of the step, pushed out along the other hull's outward normal there turned
-  into the world, as deep as it lies inside; a point outside makes none; and both hulls' points are asked, so a
+  into the world, as deep as it lies inside; a point outside makes none beyond the step's skin (within it, a gap —
+  INV-VSK-33); and both hulls' points are asked, so a
   hull's edge pressed into another's face is met by the face's points even where none of the edge's own points sink.
-  Pinned by `HullDistanceLawsTest#twoHullsMeetAtEachOnesPointsInTheOther`. REGIONS: `face on face`, `edge on face`,
+  Pinned by `CollisionLawsTest#twoHullsMeetAtEachOnesPointsInTheOther`. REGIONS: `face on face`, `edge on face`,
   `turned`, `apart`. FOR: maintainer ruling 2026-10-21, *"идем на сетку и для земли"*.
 - **INV-VSK-28** `[T][SYS]` A contact that pushed SUPPORTS the hull it pushed when what it touches lies the way
   gravity pulls from it — terrain, or another hull's deck; seen from that other hull the same contact points against
   gravity and supports nothing. A support moves where it touches at its own velocity plus its turn there; terrain
   stands still. A craft RESTS on its support when it was carried and moves relative to the support by no more than
   two steps of free fall; on terrain that is the craft's own speed, as it always was. Nothing supports anything
-  without gravity. Pinned by `ContactSolveLawsTest#aDeckSupportsWhatStandsOnItAndRestIsRelativeToIt`. REGIONS:
+  without gravity. Pinned by `CollisionLawsTest#aDeckSupportsWhatStandsOnItAndRestIsRelativeToIt`. REGIONS:
   `on terrain`, `on a deck`, `under a deck`, `on a moving deck`, `zero g`. FOR: maintainer rulings 2026-10-22,
   *"Палуба корабля да, считается"* and, on support and rest relative to the support, *"Пункты утверждаю"*.
 - **INV-VSK-29** `[T][SYS]` Two ships MEET once per encounter — from the step their world boxes, each grown by a
-  block, first overlap to the step they no longer do — on the first step of it in which their hulls touch; a pair
+  block, first come within the pair's skin of each other to the step they no longer do — on the first step of it in
+  which their hulls touch: a point of one inside the other, or a gap between them (INV-VSK-33) the step's solve had
+  to close; a gap the step leaves open is no touch. A pair
   resting on one another meets once however often a contact comes and goes; a pair that parts and comes back meets
-  again; two ships whose boxes overlap while their hulls never touch do not meet; with ship collision switched off
+  again; two ships whose boxes are near while their hulls never touch do not meet; with ship collision switched off
   nothing meets. A meeting is posted as `ShipCollisionEvent` on the game thread. Pinned by
-  `HullDistanceLawsTest#twoShipsMeetOncePerEncounter`. REGIONS: `first touch`, `resting`, `parted and back`,
-  `near but apart`, `switched off`. FOR: maintainer ruling 2026-10-22 on the collision mechanics, *"ок"* —
+  `CollisionLawsTest#twoShipsMeetOncePerEncounter`. REGIONS: `first touch`, `resting`, `parted and back`,
+  `near but apart`, `switched off`, `gap left open`, `gap closed`. FOR: maintainer ruling 2026-10-22 on the collision mechanics, *"ок"* —
   `ShipCollisionEvent` posted on a pair's first contact, marshalled to the game thread.
 - **INV-VSK-30** `[T][BEH]` Two ships that meet do not pass through each other: a craft let down onto another
   ship's deck comes to rest ON it — its underside within a texture pixel of the deck's top, neither sinking into
@@ -410,12 +425,40 @@ hopped, rocked at 0.1–0.3 rad/s and walked 0.04–0.1 blocks in two seconds (m
   one. UNPINNED: pinned by INV-VSK-25 on another tier.
 - **INV-VSK-32** `[BEH]` Momentum is conserved when two ships collide: what one loses the other gains. UNPINNED:
   pinned by INV-VSK-24 on another tier.
+- **INV-VSK-33** `[T][SYS]` A surface point of one hull within the step's SKIN of another hull is a contact of the
+  step though it has not touched it — a GAP, as far below zero as the point lies outside; the skin is the farthest the
+  two can close in the step — their relative speed plus each one's turn times its farthest point's distance from its
+  centre of mass — plus a margin, never more than the distance the hulls' grids resolve; a point farther than the skin
+  is no contact. A gap asks its point to close no faster than the gap in the step: one the point would close faster is
+  closed exactly, the point stopped at the surface, and one it would not close is left as it was. So a hull flown at
+  another meets it on the step it would reach it and never passes through it: a one-block plate flown into a one-block
+  wall at up to 300 blocks per second, from every phase of the step, is turned back — it neither passes through
+  having touched nor tunnels through untouched. Pinned by
+  `CollisionLawsTest#aGapClosesNoFasterThanItselfAndAFastHullDoesNotPassThrough`. REGIONS: `beyond the skin`,
+  `within the skin`, `closing in the step`, `not closing`, `plate into wall`. FOR: maintainer ruling 2026-10-22 on
+  the collision mechanics, *"ок"* — speculative contacts that remember their closing speed — and the acceptance
+  numbers ruled the same day, *"ок"* — plate into wall at 300 b/s: 0 passed, 0 tunnelled.
+- **INV-VSK-34** `[T][SYS]` A gap the step's solve closed — its point stopped at the surface — at a closing speed above
+  INV-VSK-14's threshold is an IMPACT: on the next step, the same point touching, it leaves at the coefficient of
+  restitution times the speed the gap closed at; a gap closed at or below the threshold does not bounce, and a gap left
+  open hands nothing on. So two equal hulls meeting head-on keep (1 + e²) / 2 of their kinetic energy — 0.635, within
+  0.05, the acceptance ruled — at every closing speed from just past the threshold to the fastest their skin covers.
+  Pinned by `CollisionLawsTest#aGapThatClosesOnAnImpactBouncesOnTheNextStep`. REGIONS: `impact`, `settling`,
+  `left open`, `head-on`. FOR: maintainer ruling 2026-10-22 on the collision mechanics, *"ок"* — "on the step its gap
+  closes, its target is −e·closing when above the threshold" — and the acceptance ruled the same day, *"ок"* —
+  head-on 1:1 KE kept 0.635 ± 0.05.
+- **INV-VSK-35** `[T][BEH]` A craft that falls onto terrain stops at the ground on the step it reaches it, its
+  underside sinking into the ground no deeper than it does at rest — within a texture pixel (1/16 block) of where it
+  comes to rest — however fast it fell within what one step can carry; and fallen fast enough to strike it, faster
+  than INV-VSK-14's threshold, it bounces, leaving the ground at the coefficient of restitution times the speed it
+  struck at (INV-VSK-34). Pinned by `TierTwoCraftFlightModelGroupTest#aCraftDroppedOntoTheGroundStopsAtItAndBounces`.
+  REGIONS: `struck`, `settled`.
 
 ## Failure modes & edge cases
 
 - **The contact solve has no answer in a corner `[A]`.** A hull pressed into a floor and a wall at once is a step whose answer
   wanders by ~1e-2 blocks per engine second between 8 and 16 000 passes, merged or not — the friction of the two faces never
-  settles (measured 2026-10-21 against `ContactSolve.solve`; noted, not asserted, in `ContactSolveLawsTest#aPointReportedByManyBlocksIsOneContact`).
+  settles (measured 2026-10-21 against `ContactSolve.solve`; noted, not asserted, in `CollisionLawsTest#aPointReportedByManyBlocksIsOneContact`).
 - **A narrow-based craft that lands does not come to rest `[A]`.** The small fixture craft, one block wide across its
   engines, dropped one block onto flat terrain is still walking 45 seconds later — ~96 blocks an hour, rocking at
   ~1e-3 rad/s — while the same craft assembled in place rests to ~1e-3 blocks an hour; let down onto a ship's deck it
@@ -474,8 +517,8 @@ nothing meets (MECH-VSK-17, INV-VSK-29, -30); terrain collision is not optional.
 | MECH-VSK-13 | `test/unit/StandingOnAHullCountsAsBeingAtItTest.java:47` |
 | MECH-VSK-15 | `test/server/SpaceSlotVsShipPersistTest.java:65` |
 | INV-VSK-13 | `test/server/VsVendorSmokeTest.java:42`, `test/server/VSShipMotionServerTest.java:94` |
-| INV-VSK-24, -25, -26, -28, -31, -32 | `test/unit/ContactSolveLawsTest.java` (the two-body solve, islands, passes, support) |
-| INV-VSK-27, -29 | `test/unit/HullDistanceLawsTest.java` (ship-against-ship contacts, meetings) |
+| INV-VSK-14..22, -24..29, -31..34 | `test/unit/CollisionLawsTest.java` (the solve, the shapes, ship-against-ship contacts, meetings, gaps) |
+| INV-VSK-35 | `test/server/TierTwoCraftFlightModelGroupTest.java` (`aCraftDroppedOntoTheGroundStopsAtItAndBounces`) |
 | INV-VSK-29, -30 | `test/server/TierTwoCraftFlightModelGroupTest.java` (`aCraftLetDownOnAnotherShipsDeckRestsThere`) |
 
 (All under `src/test/java/dev/stannismod/stellurgy/`.) **No test found** for: the pose-send watchdog, the claim allocator, a failed capability read, the client index handler, the deconstruct states, or the

@@ -22,15 +22,17 @@ import java.util.function.BiConsumer;
  * second in the first's. A point that lies inside the other hull is a contact, pushed out along the other hull's
  * own way out, turned into the world. Both ways, because a hull meets another at its own points: tested one way
  * only, a heavy hull's edge resting on a light one's face meets it at nothing but the light one's corners, and the
- * stack tilts.</p>
+ * stack tilts. A point not yet inside the other but within the pair's SKIN of it ({@link ContactSolve#skin}) is a
+ * contact too, a gap: the two can close it within the step, and the solve lets them close it and no more.</p>
  *
- * <p>Which pairs are tested: those whose world boxes, each grown by a block, overlap — a point that could be inside
- * the other hull lies in the other's box.</p>
+ * <p>Which pairs are tested: those whose world boxes, each grown by a block, lie within the pair's skin of each
+ * other — a point within the skin of the other hull lies within the skin of the other's box.</p>
  *
- * <p>A pair is an ENCOUNTER from the step its grown boxes first overlap to the step they no longer do. The first
- * contact of an encounter is a MEETING, handed to the game thread ({@link #drainMeetings}); further contacts of the
- * same encounter are not, so two hulls resting on one another meet once, however often a resting point comes and
- * goes between steps.</p>
+ * <p>A pair is an ENCOUNTER from the step its grown boxes first come within the skin to the step they no longer do.
+ * The first step of an encounter in which the hulls TOUCH — a point inside the other, or a gap the solve had to
+ * close — is a MEETING, handed to the game thread ({@link #drainMeetings}); further contacts of the same encounter
+ * are not, so two hulls resting on one another meet once, however often a resting point comes and goes between
+ * steps.</p>
  *
  * <p>Threads: {@link #beginStep}, {@link #endStep} and the encounters' state are the physics thread's;
  * {@link Encounter#search} runs on the physics pool, one task per encounter, and writes only that encounter's own
@@ -89,6 +91,7 @@ public final class ShipPairCollider {
         private HullDistance secondHull;
         private ShipTransform firstPose;
         private ShipTransform secondPose;
+        private double skin;
         private List<ContactSolve.Contact> firstContacts = new ArrayList<>();
         private List<ContactSolve.Contact> secondContacts = new ArrayList<>();
 
@@ -100,7 +103,7 @@ public final class ShipPairCollider {
         public void search() {
             firstInSecond.clear();
             secondInFirst.clear();
-            findContacts(firstHull, firstPose, secondHull, secondPose, previous, firstInSecond, secondInFirst);
+            findContacts(firstHull, firstPose, secondHull, secondPose, skin, previous, firstInSecond, secondInFirst);
             firstContacts = firstInSecond.contacts();
             secondContacts = secondInFirst.contacts();
         }
@@ -127,12 +130,13 @@ public final class ShipPairCollider {
 
     /**
      * Physics thread, before the step's contacts are searched: the encounters of this step among {@code ids}, their
-     * hulls and poses (a null hull or pose is a ship that meets nothing), each ready to {@link Encounter#search}. A
-     * pair whose grown boxes no longer overlap ends its encounter; with {@code collide} false every encounter ends
-     * and none begins — ships pass through one another.
+     * hulls, poses and bodies (a null hull or pose is a ship that meets nothing), each ready to
+     * {@link Encounter#search} with its pair's skin over a step of {@code dt}. A pair whose grown boxes are no longer
+     * within that skin ends its encounter; with {@code collide} false every encounter ends and none begins — ships
+     * pass through one another.
      */
     public List<Encounter> beginStep(List<UUID> ids, List<HullDistance> hulls, List<ShipTransform> poses,
-                                     boolean collide) {
+                                     List<ContactSolve.Body> bodies, double dt, boolean collide) {
         Map<Pair, Encounter> now = new HashMap<>();
         if (collide) {
             double[][] boxes = new double[ids.size()][];
@@ -141,7 +145,12 @@ public final class ShipPairCollider {
             }
             for (int i = 0; i < ids.size(); i++) {
                 for (int j = i + 1; j < ids.size(); j++) {
-                    if (boxes[i] == null || boxes[j] == null || !boxesMeet(boxes[i], boxes[j])) {
+                    if (boxes[i] == null || boxes[j] == null) {
+                        continue;
+                    }
+                    double skin = ContactSolve.skin(bodies.get(i), bodies.get(j), dt,
+                            Math.min(hulls.get(i).band(), hulls.get(j).band()));
+                    if (!boxesMeet(boxes[i], boxes[j], skin)) {
                         continue;
                     }
                     Pair pair = new Pair(ids.get(i), ids.get(j));
@@ -156,6 +165,7 @@ public final class ShipPairCollider {
                     e.secondHull = hulls.get(e.secondIndex);
                     e.firstPose = poses.get(e.firstIndex);
                     e.secondPose = poses.get(e.secondIndex);
+                    e.skin = skin;
                     e.firstContacts = new ArrayList<>();
                     e.secondContacts = new ArrayList<>();
                     now.put(pair, e);
@@ -169,18 +179,21 @@ public final class ShipPairCollider {
 
     /**
      * Physics thread, after the step's solve: each encounter keeps the contacts it ended the step with, for the next
-     * step to start from, and the first step of an encounter with a contact is queued as a meeting.
+     * step to start from, and the first step of an encounter in which the hulls touched is queued as a meeting.
      */
     public void endStep() {
         for (Encounter e : encounters.values()) {
             e.previous.clear();
+            boolean touched = false;
             for (ContactSolve.Contact c : e.firstContacts) {
                 e.previous.put(c.key(), c);
+                touched |= touches(c);
             }
             for (ContactSolve.Contact c : e.secondContacts) {
                 e.previous.put(c.key(), c);
+                touched |= touches(c);
             }
-            if (!e.met && !e.previous.isEmpty()) {
+            if (!e.met && touched) {
                 e.met = true;
                 meetings.add(new UUID[]{e.pair.first, e.pair.second});
             }
@@ -189,6 +202,11 @@ public final class ShipPairCollider {
             e.firstPose = null;
             e.secondPose = null;
         }
+    }
+
+    /** Whether a solved contact had the hulls touch: its point inside the other, or a gap the solve had to close. */
+    private static boolean touches(ContactSolve.Contact c) {
+        return c.depth() >= 0.0D || c.pushed() > 0.0D;
     }
 
     /** Game thread: hands every meeting not yet handed over to {@code post}, the lesser identity first, and forgets it. */
@@ -202,39 +220,40 @@ public final class ShipPairCollider {
 
     /**
      * The contacts between two hulls posed in the world, both ways: each surface point of {@code first} that lies in
-     * {@code second} into {@code firstInSecond}, and each of {@code second}'s in {@code first} into
-     * {@code secondInFirst}. A contact starts from the push the same contact ended the previous step with, when
-     * {@code previous} holds it.
+     * {@code second}, or within {@code skin} of it, into {@code firstInSecond}, and each of {@code second}'s in or
+     * near {@code first} into {@code secondInFirst}. A contact starts from what the same contact ended the previous
+     * step with, when {@code previous} holds it.
      *
      * <p>A contact's point is the surface point, in the world; its axis runs from its own hull into the other, along
-     * the other's way out turned into the world; its depth is how far inside the other the point lies; its arms run
-     * from each hull's centre of mass at its pose.</p>
+     * the other's way out turned into the world; its depth is how far inside the other the point lies — below zero,
+     * how far outside; its arms run from each hull's centre of mass at its pose.</p>
      */
     public static void findContacts(HullDistance first, ShipTransform firstPose, HullDistance second,
-                                    ShipTransform secondPose, Map<ContactSolve.Key, ContactSolve.Contact> previous,
+                                    ShipTransform secondPose, double skin,
+                                    Map<ContactSolve.Key, ContactSolve.Contact> previous,
                                     ContactSolve.StepContacts firstInSecond, ContactSolve.StepContacts secondInFirst) {
-        pointsOfIn(first, firstPose, second, secondPose, FIRST_IN_SECOND, previous, firstInSecond);
-        pointsOfIn(second, secondPose, first, firstPose, SECOND_IN_FIRST, previous, secondInFirst);
+        pointsOfIn(first, firstPose, second, secondPose, skin, FIRST_IN_SECOND, previous, firstInSecond);
+        pointsOfIn(second, secondPose, first, firstPose, skin, SECOND_IN_FIRST, previous, secondInFirst);
     }
 
-    /** Every surface point of {@code own} that lies inside {@code other}, as a contact of {@code own} against it. */
+    /** Every surface point of {@code own} inside {@code other} or within {@code skin} of it, as a contact against it. */
     private static void pointsOfIn(HullDistance own, ShipTransform ownPose, HullDistance other, ShipTransform otherPose,
-                                   int kind, Map<ContactSolve.Key, ContactSolve.Contact> previous,
+                                   double skin, int kind, Map<ContactSolve.Key, ContactSolve.Contact> previous,
                                    ContactSolve.StepContacts out) {
-        // A point inside the other hull lies inside its box; the box is only a filter.
+        // A point within the skin of the other hull lies within the skin of its box; the box is only a filter.
         double[] box = worldBox(other, otherPose);
         Vector3d inWorld = new Vector3d();
         Vector3d inOther = new Vector3d();
         Vector3d gradient = new Vector3d();
         for (HullDistance.SurfacePoint p : own.surfacePoints()) {
             ownPose.transformPosition(inWorld.set(p.x(), p.y(), p.z()), TransformType.SUBSPACE_TO_GLOBAL);
-            if (inWorld.x < box[0] || inWorld.y < box[1] || inWorld.z < box[2] || inWorld.x > box[3]
-                    || inWorld.y > box[4] || inWorld.z > box[5]) {
+            if (inWorld.x < box[0] - skin || inWorld.y < box[1] - skin || inWorld.z < box[2] - skin
+                    || inWorld.x > box[3] + skin || inWorld.y > box[4] + skin || inWorld.z > box[5] + skin) {
                 continue;
             }
             otherPose.transformPosition(inOther.set(inWorld), TransformType.GLOBAL_TO_SUBSPACE);
             double d = other.at(inOther.x, inOther.y, inOther.z, gradient);
-            if (!(d < 0.0D) || gradient.lengthSquared() == 0.0D) {
+            if (!(d < skin) || gradient.lengthSquared() == 0.0D) {
                 continue;
             }
             // The other hull pushes this one out its own way out: the axis points into the other hull.
@@ -275,9 +294,10 @@ public final class ShipPairCollider {
         return box;
     }
 
-    /** Whether two world boxes, min then max, overlap once each is grown by a block on every side. */
-    public static boolean boxesMeet(double[] a, double[] b) {
-        return a[0] - 1.0D <= b[3] + 1.0D && b[0] - 1.0D <= a[3] + 1.0D && a[1] - 1.0D <= b[4] + 1.0D
-                && b[1] - 1.0D <= a[4] + 1.0D && a[2] - 1.0D <= b[5] + 1.0D && b[2] - 1.0D <= a[5] + 1.0D;
+    /** Whether two world boxes, min then max, each grown by a block on every side, lie within {@code skin} of each other. */
+    public static boolean boxesMeet(double[] a, double[] b, double skin) {
+        double gap = 2.0D + skin;
+        return a[0] - gap <= b[3] && b[0] - gap <= a[3] && a[1] - gap <= b[4] && b[1] - gap <= a[4]
+                && a[2] - gap <= b[5] && b[2] - gap <= a[5];
     }
 }

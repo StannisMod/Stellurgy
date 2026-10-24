@@ -3,6 +3,7 @@ package dev.stannismod.stellurgy.test.mixin;
 import dev.stannismod.stellurgy.test.trace.ContactCostWindow;
 import dev.stannismod.stellurgy.test.trace.PhysicsStepWindow;
 import dev.stannismod.stellurgy.test.trace.TestTrace;
+import org.joml.Vector3d;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -22,7 +23,8 @@ import java.util.List;
  *
  * <p>{@code tickUpdatingTheCollisionCache} runs once per physics step for every ship with physics —
  * the collider was LISTENING for that ship; {@code handleCollision} runs once per contact between that
- * ship and the world the collider finds in a step — the ship was TOUCHED. Both feed the windows
+ * ship and the world the collider finds in a step — the ship was TOUCHED where the contact's point has reached
+ * the terrain, and a gap it could still close counts only toward the cost. Both feed the windows
  * watching that ship, so a window's zero contacts can be told from a collider that never ran.</p>
  *
  * <p>The cost hooks read the wall clock at the entry and the return of the collider's phases — the step's
@@ -70,8 +72,13 @@ public abstract class MixinWorldPhysicsColliderContacts {
     }
 
     @Inject(method = "handleCollision", at = @At("HEAD"), remap = false)
-    private void stellurgyTest$contact(CallbackInfo ci) {
-        PhysicsStepWindow.contact(parent.getWorld(), parent);
+    private void stellurgyTest$contact(Vector3d collisionPos, Vector3d axis, double depth, ContactSolve.Key key,
+                                       CallbackInfo ci) {
+        // A gap the hull could close within the step is a contact the solve answers, and costs what one costs;
+        // the ship was touched only where the point has reached the terrain.
+        if (depth >= 0.0D) {
+            PhysicsStepWindow.contact(parent.getWorld(), parent);
+        }
         ContactCostWindow.found(parent);
     }
 
