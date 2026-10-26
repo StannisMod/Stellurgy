@@ -761,8 +761,8 @@ public class VSPreAssemblyBoardingPilotControlTest extends AbstractSharedVsClien
                         + " placementsSinceTheStand=" + clientEvents().since(standMark, "client_pos_look_applied")
                         // Measured 2026-10-15: the stand put him at y=151 over the pad at 150, his client
                         // held the pad, and ten ticks later he was at 148 and falling - THROUGH it. A body
-                        // a deck holds collides with its craft's blocks only (C30 ENT-2), so whether a deck
-                        // held him is the next question.
+                        // a deck holds runs its update in the craft's subspace (C30 ENT-2), so whether a
+                        // deck held him is the next question.
                         + " deckEntered=" + clientEvents().since(standMark, "deck_entered")
                         + " deckReleased=" + clientEvents().since(standMark, "deck_released")
                         + " seeds=" + clientEvents().since(standMark, "ship_frame_seed")
