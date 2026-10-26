@@ -76,12 +76,13 @@ public class VSShipAssemblyExtentTest extends AbstractSharedServerTest {
      * <p>Contract: this fails if {@code WorldServerShipManager#shipyardOffset} stops fitting a hull
      * into the world's height when it reaches more than half of it above its anchor.</p>
      *
-     * <p>red-witnessed: with {@code WorldServerShipManager#shipyardOffset} at {@code if (minY <= maxY)}
-     * made never to apply, the server's world tick threw {@code IllegalArgumentException: Cannot store
-     * block position at <19200000,268,51200>} from {@code spawnNewShips}, the server crashed and the wait
-     * failed with "Server bridge exchange failed" (2026-10-06).</p>
+     * <p>Without the fit the copy writes past the world's top: the server's world tick throws
+     * {@code IllegalArgumentException: Cannot store block position} from {@code spawnNewShips} and the
+     * server goes down, which is why the witness's failure is the bridge's and not an assertion's.</p>
      */
     @Pins("INV-VSK-14")
+    @RedWitness(member = "WorldServerShipManager#shipyardOffset", at = "if (minY <= maxY) {",
+            replacedBy = "if (Boolean.FALSE) {", fails = "Server bridge exchange failed", on = "2026-10-26")
     @Test
     public void aHullStandingFarAboveItsComputerIsAssembledWhole() throws Exception {
         int dim = emptyWorld();
@@ -104,12 +105,12 @@ public class VSShipAssemblyExtentTest extends AbstractSharedServerTest {
      * <p>Contract: this fails if the claim {@code WorldServerShipManager#spawnNewShips} fills stops
      * covering everything {@code SpatialDetector} can find, i.e. if {@code VSChunkClaim#RADIUS} and
      * {@code SpatialDetector#MAX_REACH} come apart.</p>
-     *
-     * <p>red-witnessed: with {@code VSChunkClaim#RADIUS} at {@code (org.valkyrienskies.mod.common.ships.block_relocation.SpatialDetector.MAX_REACH + 15) / 16;}
-     * lowered by one (back to the old 7), this fails with "expected:&lt;257&gt; but was:&lt;240&gt;" — the
-     * 16 blocks at x = -128..-113 and the one at x = 128 copied outside the claim (2026-10-06).</p>
      */
     @Pins("INV-VSK-08")
+    @RedWitness(member = "VSChunkClaim#RADIUS",
+            at = "(org.valkyrienskies.mod.common.ships.block_relocation.SpatialDetector.MAX_REACH + 15) / 16;",
+            replacedBy = "(org.valkyrienskies.mod.common.ships.block_relocation.SpatialDetector.MAX_REACH + 15) / 16 - 1;",
+            fails = "every block of the hull must stand in the ship's shipyard after assembly", on = "2026-10-26")
     @Test
     public void aHullReachingTheFullDetectionReachKeepsEveryBlock() throws Exception {
         int dim = emptyWorld();
@@ -134,14 +135,14 @@ public class VSShipAssemblyExtentTest extends AbstractSharedServerTest {
      *
      * <p>Contract: this fails if {@code WorldServerShipManager#refusalOf} stops refusing a structure
      * whose detection reported {@code SpatialDetector#reachExceeded}.</p>
-     *
-     * <p>red-witnessed on the pre-merge form, when the decision was {@code spawnRefusal} at
-     * {@code if (detector.reachExceeded)}: made never to refuse, this failed with "must be REFUSED by the
-     * substrate" and the outcome was a {@code ship_spawned} record for the craft (2026-10-06). The code
-     * now stands as {@code WorldServerShipManager#refusalOf} at
-     * {@code return detector.reachExceeded ? SpawnRefusal.REACH_EXCEEDED : null;}.</p>
      */
     @Pins("INV-VSK-14")
+    @RedWitness(verdict = "refused", member = "WorldServerShipManager#refusalOf",
+            at = "return detector.reachExceeded ? SpawnRefusal.REACH_EXCEEDED : null;", replacedBy = "return null;",
+            fails = "must be REFUSED by the substrate", on = "2026-10-26")
+    @RedWitness(verdict = "not also registered", member = "WorldServerShipManager#spawnNewShips",
+            at = "continue; // Skip ship construction", replacedBy = "",
+            fails = "a refused hull must not ALSO be registered as a ship", on = "2026-10-26")
     @Test
     public void aHullContinuingPastTheReachIsRefusedAndLeftStanding() throws Exception {
         int dim = emptyWorld();

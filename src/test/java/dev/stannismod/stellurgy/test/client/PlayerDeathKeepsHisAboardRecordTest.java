@@ -54,6 +54,7 @@ public class PlayerDeathKeepsHisAboardRecordTest extends AbstractSharedClientTes
     /**
      * The record survives a death and a respawn through the death screen.
      */
+    @dev.stannismod.stellurgy.test.contract.Pins("PRES-11")
     @dev.stannismod.stellurgy.test.contract.RedWitness(member = "CapabilityPlayerBindings#carryAcrossDeath",
             at = "fresh.setAboard(old.aboard());", replacedBy = "",
             fails = "a player who dies must still know which ship he belongs to", on = "2026-10-18")

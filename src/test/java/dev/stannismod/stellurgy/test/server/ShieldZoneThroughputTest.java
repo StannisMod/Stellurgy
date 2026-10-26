@@ -70,7 +70,7 @@ public class ShieldZoneThroughputTest extends AbstractSharedServerTest {
     }
 
     /** Pins INV-SHD-03 (an emitter never receives more than its recharge throughput in a tick). */
-    @Pins("INV-SHD-03")
+    @Pins({"INV-SHD-03", "FIELD-7"})
     @RedWitness(member = "TileEntityFieldGenerator#getRequested",
             at = "return Math.min(getFreeCapacity(), getRechargeThroughput());", replacedBy = "return Math.min(getFreeCapacity(), getRechargeThroughput() + 1);",
             fails = "the emitter asked the network for more (or less) than its throughput", on = "2026-10-19")

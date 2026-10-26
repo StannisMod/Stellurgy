@@ -93,9 +93,7 @@ dropped in 0.1.0 with the warp core; it is neither written nor read.)
   drain leaves `stock-amt` and returns `amt` (SpaceStationDepthTest:95-131). Pinned by `SpaceStationDepthTest#fuelUseAllOrNothingWhenInsufficient`, `SpaceStationDepthTest#fuelUseExactAmountDrains`.
 - **INV-STN-04 [T][BEH]** `addFuel` clamps at `MAX_FUEL` and returns only the amount actually added
   (SpaceStationDepthTest:70-88). Pinned by `SpaceStationDepthTest#fuelAddRespectsMaxCapacity`.
-- **INV-STN-05 [V][BEH]** A freshly created station holds `fuelAmount = 0` (an unset field,
-  `SpaceStationObject.java:48`) and reports the planet it was created to orbit
-  (`setOrbitingBody`, `:603`).
+- **INV-STN-05** — retired.
 - **INV-STN-06 [V][SYS]** Pads survive a save/reload round-trip with their `occupied`, `name` and
   `allowAutoLand` fields intact; `autoLand` is read from its own key, not tied to `occupied`
   (written `SpaceStationObject.java:748-754`, read `:813-823`, and an absent `autoLand` key reads

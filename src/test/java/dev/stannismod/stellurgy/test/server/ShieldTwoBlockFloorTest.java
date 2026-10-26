@@ -178,7 +178,7 @@ public class ShieldTwoBlockFloorTest extends AbstractSharedServerTest {
      * <p>One inversion per verdict, 2026-10-07, after a healthy run:</p>
      * Pins INV-SHD-25 (A charged emitter in the shipyard that no ship claims projects no shell and spends nothing from its coil, beside a control at).
      */
-    @Pins("INV-SHD-25")
+    @Pins({"INV-SHD-25", "INV-VSI-13"})
     @RedWitness(verdict = "projected a shell", member = "FieldFrames#forBlock",
             at = "return VSIntegration.isOnUnnamedShip(world, pos) ? new UnnamedShipFieldFrame() : WorldFieldFrame.INSTANCE;",
             replacedBy = "return WorldFieldFrame.INSTANCE;",

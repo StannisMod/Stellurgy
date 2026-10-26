@@ -3,6 +3,8 @@ package dev.stannismod.stellurgy.test.server;
 import dev.stannismod.stellurgy.test.EnergyStore;
 import dev.stannismod.stellurgy.test.Reply;
 import dev.stannismod.stellurgy.test.StationInfo;
+import dev.stannismod.stellurgy.test.contract.Pins;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -99,6 +101,11 @@ public class BlackHoleGeneratorPoweredCycleTest extends AbstractSharedServerTest
     /** Happy path: station orbits a black-hole Sol, BHG is on the space
      *  dim, input hatch has an item, force-ticks ≥ defaultItemTimeBlackHole
      *  &rarr; output energy buffer accumulates a non-zero amount. */
+    @Pins("INV-MBM-10")
+    @RedWitness(member = "TileBlackHoleGenerator#isAroundBlackHole",
+            at = "return properties != null && (properties.isStar() && properties.getStarData().isBlackHole());",
+            replacedBy = "return false;",
+            fails = "BHG around black-hole produced no energy", on = "2026-10-26")
     @Test
     public void bhgOnStationAroundBlackHoleProducesEnergy() throws Exception {
         flipSolBlackHole(true);
@@ -119,6 +126,11 @@ public class BlackHoleGeneratorPoweredCycleTest extends AbstractSharedServerTest
 
     /** Counter-test: Sol not a black hole &rarr; isAroundBlackHole() false &rarr;
      *  attemptFire skips &rarr; producePower never called &rarr; no energy. */
+    @Pins("INV-MBM-10")
+    @RedWitness(member = "TileBlackHoleGenerator#isAroundBlackHole",
+            at = "return properties != null && (properties.isStar() && properties.getStarData().isBlackHole());",
+            replacedBy = "return properties != null && properties.isStar();",
+            fails = "BHG without black-hole star produced energy anyway", on = "2026-10-26")
     @Test
     public void bhgWithoutBlackHoleStarDoesNotProduce() throws Exception {
         flipSolBlackHole(false);
@@ -141,6 +153,9 @@ public class BlackHoleGeneratorPoweredCycleTest extends AbstractSharedServerTest
      *  isAroundBlackHole() short-circuits to false on the first guard
      *  ({@code world.provider.getDimension() == spaceDimId}). Pins the
      *  dim-gate even when a black-hole star exists. */
+    @Pins("INV-MBM-10")
+    @RedWitness(member = "TileBlackHoleGenerator#isAroundBlackHole", at = "return false;", replacedBy = "return true;",
+            fails = "BHG on overworld produced energy anyway", on = "2026-10-26")
     @Test
     public void bhgOnOverworldDoesNotProduceEvenWithBlackHoleStar() throws Exception {
         flipSolBlackHole(true);

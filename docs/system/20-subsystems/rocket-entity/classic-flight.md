@@ -129,16 +129,18 @@ persists `destDimId`, `landingx/y/z`, `stationMapping` (list of `pos` int[3] + `
   `EntityRocket.java:2112`, `:2193`. FOR: INV-RKT-01.
 - **INV-RKT-03 [V][BEH]** An unreachable destination aborts the launch with
   `setError("error.rocket.cannotGetThere")` before flight begins
-  `EntityRocket.java:2723`.
+  `EntityRocket.java:2793-2796`. Pinned by `RocketLaunchDepthTest#launchWithoutDestinationReportsCannotGetThereError`.
 - **INV-RKT-04 [T][SYS]** `RocketFlightMode.DEFAULT == CLASSIC_LAUNCH`, so a legacy
   save with no `flightMode` key loads onto this path `RocketFlightMode.java:20`;
   pinned by `RocketFlightModeNbtTest` (missing-key → DEFAULT)
   `RocketFlightModeNbtTest.java:29`. Pinned by `RocketFlightModeNbtTest#missingNbtKeyReadsDefault`. FOR: save format: flightMode key.
 - **INV-RKT-05 [V][BEH]** `toggleRCS` never mutates `RCS_MODE` or launch state — it only
   messages `EntityRocket.java:441`; a deprecation notice cannot abort a launch.
-- **INV-RKT-06 [V][BEH]** `deltaTime`-scaled acceleration assumes `getAcceleration`
-  is a per-tick value; after a multi-tick stall the single catch-up step can
-  overshoot altitude. Read at `EntityRocket.java:1755,2142,2155` and `StatsRocket.java:279-289`; not test-pinned.
+- **INV-RKT-06 [V][BEH]** A rocket's climb does not depend on server lag: a stall of n ticks, caught up,
+  leaves the rocket where n ordinary ticks would. **VIOLATED TODAY**: the catch-up adds `a·n` to the
+  velocity (`EntityRocket.java:2145`) and then moves by the new velocity times n (`:2158`), so it climbs
+  ≈ `a·n²` where per-tick steps give ≈ `a·n²/2`, and can step past the altitude it was to stop at
+  (`deltaTime` at `:1758`).
 
 ## Failure modes & edge cases
 

@@ -61,21 +61,21 @@ Presence is the wider term: every aboard player has presence; not every present 
   anchor of its own — `RelogDeckHold` reads the unified record — rather than two records kept in sync.
   CREW-C14's same-dimension relog reads the unified record and is pinned against it
   (`VSCrewRelogPersistenceTest`). The one writer is `AboardRecord.reconcile`. FOR: PRES-4.
-- **PRES-7 (hull)** `[A][BEH]` A hull-stander is NOT aboard — CREW-C11 keeps its meaning — but HAS
+- **PRES-7 (hull)** `[PLANNED][BEH]` A hull-stander is NOT aboard — CREW-C11 keeps its meaning — but HAS
   presence, and returns where he stood (R4). **No live producer today**: the record is dropped
   exactly on the hull-stand transition (`ShipFrameTravel`) `[V]`.
 - **PRES-8 (dismantle ejects)** `[A][BEH]` Dismantling or landing a ship with crew aboard puts each crew
   member out at a safe position beside the site AT THAT MOMENT (R3). No record is expected to
   describe a ship that no longer exists — the problem is solved at write time, not at read time.
-- **PRES-9 (a present player claims his cell)** `[A][BEH]` A player restored into a cell that is not
+- **PRES-9 (a present player claims his cell)** `[T][BEH]` A player restored into a cell that is not
   materialized causes it to be materialized and takes an occupant refcount, exactly as a restored
   ship's owner does (R8). The claim MUST be paired with his logout, and the pairing gives back the
   cell that was CLAIMED — never whichever cell his ship stands in by then. The existing pairing is
   `SpaceEventHandler.ServerPart.heldCells`, player → claimed coordinate (claimed at login from
   `LoginRestore.Placement.claimedCell`, `SpaceEventHandler.java:190`; given back at logout,
-  `:324`) `[V][T]` `SpaceCellRelogGroupTest.java:511`, held in the server's `ServerState.spaceEvents`
-  so it dies with the server. An unpaired claim pins one of a small fixed pool of slot worlds for the
-  life of the server.
+  `:324`), held in the server's `ServerState.spaceEvents` so it dies with the server. An unpaired claim
+  pins one of a small fixed pool of slot worlds for the life of the server. Pinned by
+  `SpaceCellRelogGroupTest#aRestoredPlayerGivesBackTheCellHeClaimedAtLoginAfterHisShipHasLeftIt`.
 
 - **PRES-10 (a release lets go of EVERYTHING, and says what it let go)** `[A][BEH]` Returning a player to
   the plain world is ONE operation, not a coincidence of subscribers: every subsystem that binds him
@@ -102,8 +102,14 @@ Presence is the wider term: every aboard player has presence; not every present 
   the body should END UP differs by situation.
   **Live producer**: `LoginRestore.Reason.SHIP_UNKNOWN` — a player who returns aboard a ship the
   ship registry has no record of (`SpaceEventHandler.java` `[V]`).
+  Pinned by `PlayerReleaseContractTest#anAboardRecordIsReportedThenReleasedThenGone`,
+  `PlayerReleaseContractTest#theTransferGraceIsAlsoABindingAndIsReleasedWithTheRest`,
+  `PlayerReleaseContractTest#twoBindingsAtOnceAreBothReportedAndBothReleased` and
+  `PlayerReleaseContractTest#aReturningPlayerWhoseShipIsGoneIsReleasedFromEverything` — the operation and two of its
+  five participants (the aboard record, the transfer grace); the deck hold, the cell claim and the drift run are not
+  exercised, and neither is the logout that must not share the path.
 
-- **PRES-11 (the record survives what the PLAYER survives)** `[A][BEH]` The aboard record is a fact about
+- **PRES-11 (the record survives what the PLAYER survives)** `[T][BEH]` The aboard record is a fact about
   the player, so it outlives every event he outlives — a logout, a restart and **a death**. It lives
   in his own `IPlayerBindings` capability (`player/`), written by that capability's storage through
   `ShipAboardTag`'s NBT codec so the shape on disk has ONE definition, and copied on
@@ -113,6 +119,9 @@ Presence is the wider term: every aboard player has presence; not every present 
   at all, so a player who died aboard his ship would lose the only record of which ship it was — and
   PRES-3's authority and PRES-4's same-point return, which are written about "a returning crew
   member", would quietly not hold for him. To a player the two cases are indistinguishable.
+  Pinned by `PlayerDeathKeepsHisAboardRecordTest#aPlayerWhoDiesStillKnowsWhichShipHeBelongsTo` (a death) and
+  `SpaceLoginRestoreSeatedPilotTest#aPilotWhoLoggedOutSeatedOnHisShipComesBackAboardItAfterAServerRestart` (a logout
+  and a restart).
   **What this clause does NOT decide**: whether a RESPAWN then places him aboard. Keeping the record
   is what makes that possible; where a death puts you is a separate mechanic and is not ruled here.
   **Not every per-player binding is durable** — see PRES-10's list. THREE are live state and stay
@@ -177,5 +186,6 @@ behaviour and quietly becomes fiction.
 - **Falsifiability witness** for every "he is aboard" oracle in that class `[T]`
   `…aPlayerWhoWasNeverAboardIsNotRestoredOntoTheShip` — same world, same entry, same ship, nobody
   boards, and the oracles answer no.
-- PRES-4, PRES-6..PRES-9 — no coverage. (PRES-6's cadence is exercised incidentally: the legs above
+- PRES-9, PRES-10, PRES-11 — pinned in their clauses.
+- PRES-4, PRES-6..PRES-8 — no coverage. (PRES-6's cadence is exercised incidentally: the legs above
   poll for the record rather than sampling it on the mount tick.)

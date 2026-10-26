@@ -98,6 +98,10 @@ public class VSUnassembledCraftTakesNoOrdersTest extends AbstractSharedVsClientT
 
     /** Pins SHIPCTL-9 (an unassembled craft takes no pilot input and the refusal is surfaced). */
     @Pins("SHIPCTL-9")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "TilePilotSeat#forShipPilot",
+            at = "return seat != null && seat.isLinked() && seat.isManagedByShip(world) ? seat : null;",
+            replacedBy = "return seat != null && seat.isLinked() ? seat : null;",
+            fails = "a craft that never became a ship must not be COMMANDED", on = "2026-10-26")
     @Test
     public void aCraftThatNeverBecameAShipTakesNoOrdersFromItsPilot() throws Exception {
 

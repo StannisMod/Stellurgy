@@ -69,7 +69,9 @@ Config: see `C4-config-surface`. There is no single "disable" flag for these pro
   and a stone-filled `*` wildcard cell breaks formation.
   `SolarArrayMultiblockTest.java:29-88`. Pinned by `SolarArrayMultiblockTest#solarArrayMultiblockValidatesWhenFixtureIsBuilt`, `SolarArrayMultiblockTest#solarArrayMultiblockInvalidatesWhenFlankingPlugRemoved`, `SolarArrayMultiblockTest#solarArrayMultiblockInvalidatesWhenWildcardCellFilledWithStone`.
 - **INV-MBM-10** [V][BEH] The black-hole generator produces power **iff** it orbits a black-hole star
-  and is enabled; `isAroundBlackHole` returns false off a black hole. `TileBlackHoleGenerator.java:166-208`.
+  and is enabled; `isAroundBlackHole` returns false off a black hole. `TileBlackHoleGenerator.java:166-208`. Pinned by
+  `BlackHoleGeneratorPoweredCycleTest#bhgOnStationAroundBlackHoleProducesEnergy`, `…#bhgWithoutBlackHoleStarDoesNotProduce`,
+  `…#bhgOnOverworldDoesNotProduceEvenWithBlackHoleStar`.
 - **INV-MBM-11** [T][BEH] The microwave receiver validates as a multiblock and loses its structure when a
   corner or adjacent panel is removed. Production from a connected transmitter satellite is not asserted. Pinned by `MicrowaveReceiverMultiblockTest#microwaveReceiverMultiblockValidatesWhenFixtureIsBuilt`, `MicrowaveReceiverMultiblockTest#microwaveReceiverMultiblockInvalidatesWhenCornerPanelRemoved`, `MicrowaveReceiverMultiblockTest#microwaveReceiverMultiblockInvalidatesWhenAdjacentPanelRemoved`.
 - **INV-MBM-12** — retired.

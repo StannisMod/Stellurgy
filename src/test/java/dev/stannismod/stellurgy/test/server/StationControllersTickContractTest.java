@@ -57,10 +57,14 @@ public class StationControllersTickContractTest extends AbstractSharedServerTest
      * impl — only that the walk is non-zero in the right direction.</p>
      * Pins INV-STN-10 (the altitude controller walks the station's orbital distance toward its target).
      */
-    @Pins("INV-STN-10")
-    @RedWitness(member = "TileStationAltitudeController#update", at = "double next = current +",
+    @Pins({"INV-STN-10", "INV-STN-14"})
+    @RedWitness(verdict = "toward the target", member = "TileStationAltitudeController#update", at = "double next = current +",
             replacedBy = "double next = current -",
             fails = "station's orbitalDistance must move toward the target", on = "2026-10-19")
+    @RedWitness(verdict = "ramps", member = "TileStationAltitudeController#update",
+            at = "double next = current + (diff < 0 ? Math.max(diff, -acc) : Math.min(diff, acc));",
+            replacedBy = "double next = current + diff;",
+            fails = "a target change must ramp rather than snap", on = "2026-10-26")
     @Test
     public void altitudeControllerWalksStationOrbitalDistanceTowardTarget()
             throws Exception {
@@ -116,6 +120,13 @@ public class StationControllersTickContractTest extends AbstractSharedServerTest
                         + "(not away from it); preDist=" + preDist
                         + " postDist=" + postDist + " target=" + target,
                 Math.abs(postDist - target) < Math.abs(preDist - target));
+        // A target fifty units away is a RAMP, not a jump: after these ticks the station is on its way
+        // and not yet there. A walk that took the whole difference in one step lands on the target
+        // exactly (current + difference), which no amount of floating-point drift turns into this.
+        assertTrue("a target change must ramp rather than snap: after 200 ticks the station must be on"
+                        + " its way and not yet at the target; preDist=" + preDist + " postDist=" + postDist
+                        + " target=" + target,
+                postDist != target);
     }
 
     /**
@@ -130,10 +141,14 @@ public class StationControllersTickContractTest extends AbstractSharedServerTest
      * target that differs from where it began.</p>
      * Pins INV-STN-11 (the gravity controller walks the station's gravity toward its target).
      */
-    @Pins("INV-STN-11")
-    @RedWitness(member = "TileStationGravityController#update",
+    @Pins({"INV-STN-11", "INV-STN-14"})
+    @RedWitness(verdict = "toward the target", member = "TileStationGravityController#update",
             at = "spaceObject.getProperties().setGravitationalMultiplier((float) finalVel);", replacedBy = "",
             fails = "station's gravity must move toward the controller's target", on = "2026-10-19")
+    @RedWitness(verdict = "ramps", member = "TileStationGravityController#update",
+            at = "double finalVel = angVel + (difference < 0 ? Math.max(difference, -acc) : Math.min(difference, acc));",
+            replacedBy = "double finalVel = angVel + difference;",
+            fails = "a gravity target must be ramped toward rather than snapped to", on = "2026-10-26")
     @Test
     public void gravityControllerWalksStationGravityTowardTarget() throws Exception {
         arrange("stellurgytest dim load " + SPACE_DIM);
@@ -152,12 +167,15 @@ public class StationControllersTickContractTest extends AbstractSharedServerTest
         Reply redstone = arrange("stellurgytest station controller-set-redstone "
                 + SPACE_DIM + " " + cx + " " + cy + " " + cz + " OFF");
         assertTrue("controller-set-redstone OFF must succeed: " + redstone, redstone.ok());
+        // The start is read BEFORE the slider moves: the controller ticks with the world between two
+        // probe calls, so a start read after the slider would already include whatever the walk did
+        // in those ticks — and a walk that snapped would have arrived before it was read.
+        double preGravity = station(stationId).gravity();
         Reply setTarget = act("stellurgytest station controller-set-target "
                 + SPACE_DIM + " " + cx + " " + cy + " " + cz + " 0 50");
         assertTrue("controller-set-target must succeed: " + setTarget, setTarget.ok());
 
         StationInfo before = station(stationId);
-        double preGravity = before.gravity();
         double targetGravity = before.targetGravityPercent() / 100D;
         dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged(
                 "the slider's target must differ from where the station's gravity starts: "
@@ -171,7 +189,16 @@ public class StationControllersTickContractTest extends AbstractSharedServerTest
         assertTrue("station's gravity must move toward the controller's target; pre=" + preGravity
                         + " post=" + postGravity + " target=" + targetGravity + " info=" + after.raw(),
                 Math.abs(postGravity - targetGravity) < Math.abs(preGravity - targetGravity));
+        // The same ramp on gravity. The multiplier is stored as a float, so "arrived" is read to the
+        // float's resolution at this magnitude (2^-23 of one, about 1.2e-7) and not to the double's.
+        assertTrue("a gravity target must be ramped toward rather than snapped to: after 200 ticks the"
+                        + " station must be on its way and not yet at the target; pre=" + preGravity
+                        + " post=" + postGravity + " target=" + targetGravity + " info=" + after.raw(),
+                Math.abs(postGravity - targetGravity) > FLOAT_RESOLUTION_AT_ONE);
     }
+
+    /** One unit in the last place of a float near 1.0, 2^-23 — the finest "arrived" a float can say. */
+    private static final double FLOAT_RESOLUTION_AT_ONE = Math.ulp(1.0f);
 
     /**
      * Pin: orientation controller writes target rotations-per-hour into

@@ -127,7 +127,8 @@ One row per clause; `[T]` pinned by a test · `[V]` verified against code · `[A
   **HOLDS for the SHIP `[T]`; the CREW half is `[A]`.** A real
   two-boot restart puts one ship into hyperspace and gets one back, with a different dimension id on
   each boot, and the restored jump is carrying its HULL rather than its snapshot
-  (`HyperspaceSurvivesARestartTest`, asserting `transitsParked >= 1` before the ship count).
+  (`HyperspaceSurvivesARestartTest`, asserting `transitsParked >= 1` before the ship count). The ship half is
+  pinned by `HyperspaceSurvivesARestartTest#aShipParkedInHyperspaceIsStillThereAfterTheServerRestarts`.
   Nothing is wiped: the chunk folder is named after the world, and the physics mod's per-world ship
   registry lives inside it and round-trips (`hyperspace/data/capabilities.dat` ≈ 1.3 KB holding a
   ship). Two things make this work, and neither is the registry: the boot restore LOADS hyperspace
@@ -150,7 +151,7 @@ One row per clause; `[T]` pinned by a test · `[V]` verified against code · `[A
   lane and how far along its flight is — while the physics mod's per-world data supplies the BODY; a
   disagreement resolves in favour of the record. The block snapshot stays the repair path for a
   record whose ship did not come back, not the normal way a jump resumes.
-- **JUMP-10 (nothing is left in hyperspace unaccounted for)** `[A][BEH]` At boot every ship in hyperspace
+- **JUMP-10 (nothing is left in hyperspace unaccounted for)** `[T][BEH]` At boot every ship in hyperspace
   is matched against the restored records: matched ships resume their flight, an unmatched one is
   disposed of rather than left an untracked, keep-loaded ghost. This is the obligation JUMP-9 takes
   on: a durable hyperspace reconciles instead of wiping.
@@ -159,7 +160,9 @@ One row per clause; `[T]` pinned by a test · `[V]` verified against code · `[A
   An unclaimed hull is debris by definition, so a durability test must give production the claim.
   Deregistering a ship whose chunks are still queued must not throw out of the world tick in the
   physics chunk provider: "nothing loaded" is one question — `WorldServerShipManager.isShipInUse` —
-  covering loaded, queued and streaming. Pinned by `ShipTransitManagerTest#bootDisposesOfEveryParkedShipNoRecordClaims`, `ShipTransitManagerTest#anOrphanIsFoundInALaneNoSurvivingRecordCameNear`.
+  covering loaded, queued and streaming. Pinned by `ShipTransitManagerTest#bootDisposesOfEveryParkedShipNoRecordClaims`, `ShipTransitManagerTest#anOrphanIsFoundInALaneNoSurvivingRecordCameNear`
+  (the disposal, unit tier) and `HyperspaceSurvivesARestartTest#aShipParkedInHyperspaceIsStillThereAfterTheServerRestarts`
+  (a matched ship is kept, across a real restart).
 - **JUMP-11 (a body aboard is carried by its ship-relative point, at rest)** `[A][BEH]` A crossing carries
   every body aboard the ship — not only its crew, and not only what sits on a seat: each one's
   position is taken as an offset from the ship's flight computer before the cut and re-established
@@ -179,6 +182,7 @@ One row per clause; `[T]` pinned by a test · `[V]` verified against code · `[A
   is the anchor. The hold is server-authoritative and may cost the client a couple of ticks of its own
   movement, and it must HOLD rather than suppress input: the far side is retried for up to 200 ticks,
   and a rare slow case would otherwise read as a hang. Pinned by `VSTransitCrewGroupTest#aWalkingCrewMemberTravelsWithHisShipThroughHyperspace`, `VSJumpCarriesLooseBodiesTest#aJumpCarriesTheBodiesLyingOnItsDeck`.
+  The loose-body half holds on the second; the crew half's class is held under `@Ignore`, so that half is not run.
 - **JUMP-12 (a cut leaves nothing bound to what it removed)** `[V][BEH]` A crossing that cuts a ship's
   blocks also removes the entities bound to those blocks — the seat dummies above all. A rider left
   mounted on a chair whose ship no longer exists is an inconsistent state, and it needs no

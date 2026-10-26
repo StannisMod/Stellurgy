@@ -328,6 +328,7 @@ public class TurretStandaloneTest extends AbstractSharedServerTest {
      * coordinates: the same eight blocks, placed the same way, assemble and fire — which is also what
      * proves the assembly and fire recorders were live for the silence at the shipyard.</p>
      */
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-VSI-13")
     @RedWitness(member = "TileTurret#update",
             at = "if (VSIntegration.isOnUnnamedShip(world, pos))",
             replacedBy = "if (VSIntegration.isOnUnnamedShip(world, pos) && world == null)",

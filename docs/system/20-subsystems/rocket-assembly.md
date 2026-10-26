@@ -171,10 +171,7 @@ holds the blob's block-damage stages (MECH-RASM-15), absent ⇒ an undamaged blo
 - **INV-RASM-04 [T][BEH]** The pad assembler spawns `EntityRocket` (never
   `EntityStationDeployedRocket`); the UV assembler spawns `EntityStationDeployedRocket`.
   `UvAssemblerOutputEntityClassTest.java:59,81`. Pinned by `UvAssemblerOutputEntityClassTest#rocketAssemblerProducesEntityRocketNotStationDeployed`, `UvAssemblerOutputEntityClassTest#uvAssemblerProducesEntityStationDeployedRocket`.
-- **INV-RASM-05 [V][BEH]** UV size caps are `MAX_SIZE=MAX_SIZE_Y=17` and are strictly smaller than
-  the pad assembler's `MAX_SIZE_Y=128`, so the two tiles remain distinct machines.
-  `TileUnmannedVehicleAssembler.java:33`; `TileRocketAssemblingMachine.java:70`. Unpinned on
-  purpose: a relation between two constants executes no decision.
+- **INV-RASM-05** — retired.
 - **INV-RASM-06 [T][BEH]** With `rocketRequireFuel=false`, `hasEnoughFuel` returns `true`
   unconditionally so a valid structure still assembles (never collapses to `NOFUEL`).
   `TileRocketAssemblingMachine.java:237`; `RocketRequireFuelDisableAssemblesTest.java:77`. Pinned by `RocketRequireFuelDisableAssemblesTest#validRocketAssemblesWhenFuelNotRequired`.
@@ -190,9 +187,10 @@ holds the blob's block-damage stages (MECH-RASM-15), absent ⇒ an undamaged blo
 - **INV-RASM-11 [V][BEH]** Biprop engines gate assembly on BOTH bipropellant and oxidizer capacity
   (`NOFUEL` otherwise), but only when `rocketRequireFuel` is on.
   `TileRocketAssemblingMachine.java:544`, `:570`.
-- **INV-RASM-12 [V][BEH]** The stat ladder assumes the three scan implementations (pad tile, UV
-  tile, `StorageChunk.recalculateStats`) stay numerically consistent; nothing enforces it
- . `StorageChunk.java:207`, `TileRocketAssemblingMachine.java:578`, `TileUnmannedVehicleAssembler.java:298`.
+- **INV-RASM-12 [A][BEH]** A structure flies with the stats its assembler showed: the scan on the pad
+  tile, on the UV tile and `StorageChunk.recalculateStats` on the assembled craft agree for the same
+  blocks. They are three implementations with nothing shared, so only a test holds them together.
+  `StorageChunk.java:207`, `TileRocketAssemblingMachine.java:578`, `TileUnmannedVehicleAssembler.java:298`.
 - **INV-RASM-13 [T][BEH]** The burn-distance `NOFUEL` ("can its tanks carry it to orbit",
   `hasEnoughFuel`) is asked of a ROCKET only — a build with no Advanced Flight Computer. A ship is
   flown, and is a legitimate craft for flights that never leave the planet (maintainer 2026-10-05;
@@ -279,7 +277,6 @@ assembler's world's transfer line, `DimensionManager.transferLineOf` (`metric-bo
 | INV-RASM-02 | `RocketAssemblySmokeTest.java:56` |
 | INV-RASM-03 | `RocketAssemblySmokeTest.java:33` |
 | INV-RASM-04 | `UvAssemblerOutputEntityClassTest.java:59,81` |
-| INV-RASM-05 | — (constants only; see the invariant) |
 | INV-RASM-06 | `RocketRequireFuelDisableAssemblesTest.java:77` |
 | INV-RASM-07 | `WearAccrualDisableTest.java:76,81` |
 | (stat/nbt) | `NuclearEngineRocketAssemblyTest`, `RocketAssemblerMiningDrillStatTest`, `ItemPackedStructureNbtRoundTripTest`, `RocketInfrastructureSmokeTest`, `ServiceStationFullRepairCycleTest` |

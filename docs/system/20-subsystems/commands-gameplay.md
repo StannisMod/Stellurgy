@@ -127,8 +127,9 @@ No NBT owned. Command-driven persistence is delegated:
 - **INV-CMD-05 [V][SYS]** Station creation flips `created=true` (`beginTransition(0)`) BEFORE
   `registerSpaceObject`, so the broadcast `PacketSpaceStationInfo` carries a valid station.
   `CreateStationCommand.java:66-70`. FOR: INV-STN-22.
-- **INV-CMD-06 [V][BEH]** `reloadRecipes` deliberately never calls `createAutoGennedRecipes` — those
-  register into Forge's frozen recipe registry and would throw at runtime. `ReloadRecipesCommand.java:41-46`.
+- **INV-CMD-06 [T][BEH]** `reloadRecipes` deliberately never calls `createAutoGennedRecipes` — those
+  register into Forge's frozen recipe registry and would throw at runtime. `ReloadRecipesCommand.java:41-46`. Pinned by
+  `WorldCommandStarMiscContractTest#reloadRecipesEmitsSuccessConfirmationMessage`.
 - **INV-CMD-07 [A][BEH]** `/ar` primary command and its help/usage survive server registration and a
   malformed invocation without crashing the server. `[T]` for registration and help only —
   `CommandsSmokeTest.java:21,36`; the malformed-invocation half is `[A]` (no test pins it). Pinned by `CommandsSmokeTest#primaryCommandsAreRegistered`, `CommandsSmokeTest#stellurgyHelpCommandPrintsUsageWithoutCrash`.

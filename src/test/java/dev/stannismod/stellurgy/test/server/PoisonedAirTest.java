@@ -5,6 +5,7 @@ import dev.stannismod.stellurgy.test.GameTicks;
 import dev.stannismod.stellurgy.test.PlanetAir;
 import dev.stannismod.stellurgy.test.Reply;
 import dev.stannismod.stellurgy.test.contract.LegacyWitness;
+import dev.stannismod.stellurgy.test.contract.Pins;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.test.contract.Wait;
 import org.junit.Test;
@@ -39,8 +40,13 @@ public class PoisonedAirTest extends AbstractSharedServerTest {
     /** EXPERIMENT: how long the golem breathes each air — the dose is this time. Ten seconds. */
     private static final int EXPOSURE_TICKS = 200;
 
+    @Pins("CON-C21-14")
     @RedWitness(verdict = "hurt", member = "Poisoning#tick", at = "if (toxic && damage > 0.0F)", replacedBy = "if (Boolean.FALSE)",
             fails = "the same golem, the same time, in poisoned air is hurt", on = "2026-10-19")
+    @RedWitness(verdict = "hurt in breathable air", member = "Poisoning#tick",
+            at = "double index = air == null ? 0.0D : air.toxicIndex();",
+            replacedBy = "double index = air == null || air.isBreathableAir() ? 0.0D : air.toxicIndex();",
+            fails = "the same golem, the same time, in poisoned air is hurt", on = "2026-10-26")
     @RedWitness(verdict = "said to be poisonous outdoors", member = "AtmosphereAssertions#holdsAt",
             at = "return around != null && around.isToxic();", replacedBy = "return air != null && air.isToxic();",
             fails = "air with carbon monoxide past its limit is said to be poisonous, outdoors too", on = "2026-10-17")
@@ -82,8 +88,14 @@ public class PoisonedAirTest extends AbstractSharedServerTest {
 
             Reply.of(arrange("stellurgytest planet add-gas " + OVERWORLD + " carbonmonoxide " + MONOXIDE).raw())
                     .requireOk("poison the world's air");
+            java.util.List<String> poisonedAir = statements(x, y, z);
             assertTrue("air with carbon monoxide past its limit is said to be poisonous, outdoors too",
-                    statements(x, y, z).contains("TOXIC"));
+                    poisonedAir.contains("TOXIC"));
+            // The poison is ADDED to the world's air, so the air keeps the oxygen it had: the golem is
+            // hurt in air a person could breathe, which is the case "enough air is a defence" would
+            // decide the other way.
+            assertTrue("premise: the poisoned air is still said to be breathable: " + poisonedAir,
+                    poisonedAir.contains("BREATHABLE"));
 
             long poisonedTicks = GameTicks.advanceObserved(client(), GameTicks.world(OVERWORLD), EXPOSURE_TICKS);
             Reply poisoned = info(golem);

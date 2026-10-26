@@ -132,6 +132,10 @@ public class RocketLaunchDepthTest extends AbstractSharedServerTest {
                 info.hasError());
     }
 
+    @Pins("INV-RKT-03")
+    @RedWitness(verdict = "the error", member = "EntityRocket#launch",
+            at = "setError(\"error.rocket.cannotGetThere\"); return;", replacedBy = "return;",
+            fails = "rocket must report a cannot-get-there error message", on = "2026-10-26")
     @Test
     public void launchWithoutDestinationReportsCannotGetThereError() throws Exception {
         // No set-destination call -> guidance computer slot 0 is empty ->

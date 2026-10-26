@@ -119,7 +119,8 @@ Config read: `oxygenVentSize` (C4). Constants: `ENGINE_START_HOLD_TICKS=60` (con
 - **INV-CLR-10 [V][BEH]** Exactly one binding is active per shared key: each steering key and its
   overridden partner carry complementary contexts. `KeyBindings.java:206-235`.
 - **INV-CLR-11 [V][BEH]** `ENGINE_START_HOLD_TICKS` (60) is the sole gate for the one-shot engine-start
-  send (`engineStartSent` guards the single dispatch). `KeyBindings.java:100,367-372`.
+  send (`engineStartSent` guards the single dispatch). `KeyBindings.java:127,499-516`. Pinned by
+  `FreeFlightModeTest#realSpaceHoldStartsEnginesAndHoversOneBlock`, `…#spaceEarlyReleaseCancelsEngineStart`.
 - **INV-CLR-12 [V][BEH]** HUD lines read the player's live bound keys, so a rebind reflows the legend.
   `KeyBindings.java:242-243,280-287`.
 

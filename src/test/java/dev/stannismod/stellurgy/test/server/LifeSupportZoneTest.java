@@ -93,6 +93,7 @@ public class LifeSupportZoneTest extends AbstractSharedServerTest {
      *  that matters: an unmaintained room is not a room full of stale air, it is a room the system
      *  has no opinion about.
      */
+    @Pins("INV-ATM-07")
     @RedWitness(member = "TileOxygenVent#keepZone",
             at = "if (zone.tick(atmhandler, pos, isTurnedOn() && hasEnoughEnergy(getPowerPerOperation())))",
             replacedBy = "if (zone.tick(atmhandler, pos, isTurnedOn()))",
@@ -488,7 +489,7 @@ public class LifeSupportZoneTest extends AbstractSharedServerTest {
      * breathes in this room at all, and an instrument that never fired is not reported as the
      * defect.</p>
      */
-    @Pins("CON-C21-19")
+    @Pins({"CON-C21-19", "INV-ATM-09"})
     @RedWitness(member = "TileOxygenVent#isMaintainingAtmosphere", at = "return zone.isSealed();",
             replacedBy = "return zone.isSealed() && hasFluid;",
             fails = "a room whose vent has no oxygen must still be breathed down", on = "2026-10-05")

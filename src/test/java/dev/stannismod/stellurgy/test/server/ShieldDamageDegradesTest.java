@@ -55,7 +55,7 @@ public class ShieldDamageDegradesTest extends AbstractSharedServerTest {
      * Pins INV-SHD-18 (a damaged emitter covers strictly less ground than the same emitter pristine).
      * Pins INV-SHD-19 (damage never moves the declared radius nor the cycle cost).
      */
-    @Pins({"INV-SHD-18", "INV-SHD-19"})
+    @Pins({"INV-SHD-18", "INV-SHD-19", "FIELD-9"})
     @RedWitness(verdict = "SMALLER field", member = "TileEntityFieldGenerator#refreshEffectiveRadius",
             at = "int derived = ShieldCondition.effectiveRadius(world, pos, radius, MIN_RADIUS);",
             replacedBy = "int derived = radius;",

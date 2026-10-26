@@ -63,7 +63,10 @@ detectable emission a ship cannot avoid. **slug** = a chargeable, ejectable heat
 - **HEAT-5** `[A][BEH]` Generation is DERIVED, never an authored per-ship constant: machines through the
   tile-heat registry, blocks through the material table. The registry must actually be populated —
   the upstream `HeatHandler.heatHandlers` map has no registration path and therefore always answers
-  zero `[V]`.
+  zero `[V]`. Pinned by `HeatLoopTest#aMachineOnACoolantLoopWarmsIt` (a running machine's work heats its
+  loop), `EveryPoweredMachineOffersWasteHeatTest#anElectrolyserOffersItsWasteHeat`, `…#anArcFurnaceOffersItsWasteHeat`,
+  `…#anObservatoryOffersItsWasteHeat`, `…#aRailgunOffersItsWasteHeat`, `…#theLifeSupportPlantOffersItsWasteHeatToo`
+  and `…#aTileThatIsNotAMachineOffersNothing` (the machine half).
 - **HEAT-6** `[T][BEH]` The chiller is a **heat pump**: it consumes work `W` to move heat `Q` to a higher
   temperature, and the hot side receives `Q + W`. A chiller whose own work does not enter the loop is
   a violation. Pinned by `HeatChillerTest#theHotLoopReceivesTheHeatPlusTheWork`.
@@ -96,7 +99,7 @@ detectable emission a ship cannot avoid. **slug** = a chargeable, ejectable heat
   `tunable`; the order and the subjects are the contract.
 - **HEAT-12** `[A][BEH]` Machine throttling is NOT a consequence of overheating. Block damage carries that
   role.
-- **HEAT-13** `[A][BEH]` Fire requires an atmosphere: no heat-driven ignition in vacuum.
+- **HEAT-13** `[PLANNED][BEH]` Fire requires an atmosphere: no heat-driven ignition in vacuum.
 - **HEAT-14** `[A][BEH]` Crew heat damage REUSES the existing hostile-atmosphere types and their suit
   immunity chain — the `VERYHOT` / `SUPERHEATED` rows of the hazard table and its one immunity question
   (`atmosphere/hazard/AtmosphereHazards`, C21) `[V]` — rather than introducing a parallel damage path. This
@@ -140,7 +143,7 @@ two rungs have no heat-driven trigger. Owning subsystem doc: `20-subsystems/ship
 | HEAT-2 temperature exists per loop, no ship scalar | `[V]` built | `HeatNetworkState` is the only carrier; there is no ship-wide field to violate it with |
 | HEAT-3 one `Q`, one `C`, one `T` per connected loop | `[T]` built | `HeatLoopTest.theSameHeatInALongerLoopIsALowerTemperature` — falsified by reverting the capacity term |
 | HEAT-4 conservation | `[T]` built for the reservoir | distribution loses nothing (the last member takes the remainder), and the reload round-trip is `[V]` (each block persists its own `heatStored`, `TileHeatLoopBlock.java:114,120`). The exits are pinned under HEAT-6/7/17 |
-| HEAT-5 generation derived, the registry actually populated | `[A]` built, unpinned | a Forge capability rather than a registry — a foreign tile can be GIVEN one. Every powered machine carries it through `WasteHeat` and the two `TileWasteHeat*` bases. A unit pin would need a loaded configuration (an unloaded one has `shipHeat` off and a waste fraction of 0); the pin belongs in a server group and is not written |
+| HEAT-5 generation derived, the registry actually populated | `[T]` built | a Forge capability rather than a registry — a foreign tile can be GIVEN one. Every powered machine carries it through `WasteHeat` and the two `TileWasteHeat*` bases. A unit pin would need a loaded configuration (an unloaded one has `shipHeat` off and a waste fraction of 0), so the machine half is pinned on the server tier (the clause names the methods) |
 | HEAT-6b **which** coefficient prices the pump | `[T]` built | The duty is COOLING, so the price is `W = Qc · (Th − Tc) / Tc` — the coefficient is `Tc / (Th − Tc)`, scaled by `shipHeatChillerCopFraction`. **A cooling coefficient below one is legal and must stay legal**: it says the work costs more than the heat it moves, which is the regime a wide gradient puts you in, and it is what makes "driving the hot side further costs more for less" true rather than decorative. Any floor at 1.0 removes the Carnot ceiling this mechanic is built on. HEAT-6 pins only `Qh = Qc + W`, an identity that holds for ANY coefficient, so this clause is what pins the coefficient. The ceiling on the curve is `shipHeatChillerMaxCop` |
 | HEAT-7 rejection is `k·A·(T_rad⁴ − T_amb⁴)`, in floating point | `[T]` built | `HeatRejectionTest` — area linear and temperature quartic, each falsified separately in production |
 | HEAT-9 one-way, N blocks clear, checked in the SHIP frame, blocked reported | `[T]` built | `HeatRejectionTest.anObstructedCellShedsNothingAndSaysWhereTheBlockIs`. The ship-frame half is ship-heat MECH-HEAT-10, and it is not exercised on a moving ship |

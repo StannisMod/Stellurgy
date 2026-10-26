@@ -3,6 +3,8 @@ package dev.stannismod.stellurgy.test.server;
 import dev.stannismod.stellurgy.test.FixtureSite;
 import dev.stannismod.stellurgy.test.MachineInfo;
 import dev.stannismod.stellurgy.test.Reply;
+import dev.stannismod.stellurgy.test.contract.Pins;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
@@ -41,6 +43,11 @@ public class ObservatoryMultiblockTest extends AbstractSharedServerTest {
     private static final int CY = FixtureSite.OPEN_AIR_Y;
     private static final int CZ = 4000;
 
+    @Pins("INV-LVP-07")
+    @RedWitness(member = "TileMultiBlock#completeStructure(IBlockState)",
+            at = "&& !getAllowableBlocks(structure[y][z][x]).contains(new BlockMeta(block,meta))",
+            replacedBy = "&& Boolean.TRUE",
+            fails = "observatory multiblock didn't validate", on = "2026-10-26")
     @Test
     public void observatoryMultiblockValidatesWhenFixtureIsBuilt() throws Exception {
         String fixture = join(client().arrange(
@@ -61,6 +68,11 @@ public class ObservatoryMultiblockTest extends AbstractSharedServerTest {
                 Reply.of(tryComplete).bool("isComplete"));
     }
 
+    @Pins("INV-LVP-07")
+    @RedWitness(member = "TileMultiBlock#completeStructure(IBlockState)",
+            at = "LibVulpes.proxy.spawnParticle(\"errorBox\", world, globalX, globalY, globalZ, 0, 0, 0); return false;",
+            replacedBy = "LibVulpes.proxy.spawnParticle(\"errorBox\", world, globalX, globalY, globalZ, 0, 0, 0);",
+            fails = "structure stayed complete after central lens removal", on = "2026-10-26")
     @Test
     public void observatoryMultiblockInvalidatesWhenCentralLensIsRemoved() throws Exception {
         int cx = CX + 30, cy = CY, cz = CZ;
@@ -85,6 +97,11 @@ public class ObservatoryMultiblockTest extends AbstractSharedServerTest {
                 (!Reply.of(broken).bool("isComplete")));
     }
 
+    @Pins("INV-LVP-07")
+    @RedWitness(member = "TileMultiBlock#completeStructure(IBlockState)",
+            at = "LibVulpes.proxy.spawnParticle(\"errorBox\", world, globalX, globalY, globalZ, 0, 0, 0); return false;",
+            replacedBy = "LibVulpes.proxy.spawnParticle(\"errorBox\", world, globalX, globalY, globalZ, 0, 0, 0);",
+            fails = "structure stayed complete after motor removal", on = "2026-10-26")
     @Test
     public void observatoryMultiblockInvalidatesWhenMotorIsRemoved() throws Exception {
         int cx = CX + 60, cy = CY, cz = CZ;
@@ -109,6 +126,11 @@ public class ObservatoryMultiblockTest extends AbstractSharedServerTest {
                 (!Reply.of(broken).bool("isComplete")));
     }
 
+    @Pins("INV-LVP-07")
+    @RedWitness(member = "TileMultiBlock#completeStructure(IBlockState)",
+            at = "LibVulpes.proxy.spawnParticle(\"errorBox\", world, globalX, globalY, globalZ, 0, 0, 0); return false;",
+            replacedBy = "LibVulpes.proxy.spawnParticle(\"errorBox\", world, globalX, globalY, globalZ, 0, 0, 0);",
+            fails = "structure stayed complete after air-chamber fill", on = "2026-10-26")
     @Test
     public void observatoryMultiblockInvalidatesWhenAirChamberIsFilled() throws Exception {
         int cx = CX + 90, cy = CY, cz = CZ;

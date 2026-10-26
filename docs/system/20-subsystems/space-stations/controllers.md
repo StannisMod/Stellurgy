@@ -80,8 +80,10 @@ Config: see `C4-config-surface` (controllers only tick when `world.provider inst
   nothing about ticking on a station. Pinned by `StationControllersSmokeTest#altitudeControllerPlacesAndTicksWithoutCrash`.
 - **INV-STN-14 [V][BEH]** Convergence steps are bounded per tick (altitude `0.02`, gravity `0.001`,
   orientation `getMaxRotationalAcceleration`) so a target change ramps rather than snaps; the exact
-  rates are `tunable` (`TileStationAltitudeController.java:183`, `TileStationGravityController.java:210`,
-  `TileStationOrientationController.java:168`).
+  rates are `tunable` (`TileStationAltitudeController.java:186-190`, `TileStationGravityController.java:213-217`,
+  `TileStationOrientationController.java:169-173`). Pinned by
+  `StationControllersTickContractTest#altitudeControllerWalksStationOrbitalDistanceTowardTarget`,
+  `…#gravityControllerWalksStationGravityTowardTarget`.
 - **INV-STN-15 [V][SYS]** Controllers never mutate physics while `world.isRemote`; the write path is
   gated server-side in each `update()` (`:164,192,150`). FOR: INV-STN-10.
 

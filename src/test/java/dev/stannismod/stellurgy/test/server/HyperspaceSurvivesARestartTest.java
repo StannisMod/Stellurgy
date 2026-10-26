@@ -192,6 +192,20 @@ public class HyperspaceSurvivesARestartTest extends AbstractMechanicsTest {
         }
     }
 
+    @dev.stannismod.stellurgy.test.contract.Pins({"JUMP-9", "JUMP-10", "INV-SPC-14"})
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "carrying its parked hull", member = "SpaceSlotPool#hyperspaceSubfolder",
+            at = "return \"advRocketry/hyperspace\";",
+            replacedBy = "return \"advRocketry/hyperspace\" + java.lang.management.ManagementFactory.getRuntimeMXBean().getStartTime();",
+            fails = "a jump restored across the restart must still be carrying its parked hull", on = "2026-10-26")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "carrying its parked hull",
+            member = "ShipTransitManager#importTransit",
+            at = "boolean parked = record.hyperAnchor != null && crosser.parkedShipPresent(record.hyperAnchor);",
+            replacedBy = "boolean parked = Boolean.FALSE;",
+            fails = "a jump restored across the restart must still be carrying its parked hull", on = "2026-10-26")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "still parked",
+            member = "ShipTransitManager#reconcileParkedShips",
+            at = "if (lane == null || claimed.contains(lane)) {", replacedBy = "if (lane == null) {",
+            fails = "a ship parked in hyperspace must still be parked in hyperspace after a real", on = "2026-10-26")
     @Test
     public void aShipParkedInHyperspaceIsStillThereAfterTheServerRestarts() throws Exception {
         // ── boot 1: put a real ship into hyperspace and shut the server down under it ────────────

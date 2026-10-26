@@ -1224,6 +1224,11 @@ public class FreeFlightModeTest extends AbstractSharedClientTest {
         return rocketId;
     }
 
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-CLR-11")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the hold lights them", member = "KeyBindings#onClientTick",
+            at = "if (pilot.engineStartHoldTicks >= ENGINE_START_HOLD_TICKS && !pilot.engineStartSent) {",
+            replacedBy = "if (pilot.engineStartHoldTicks >= ENGINE_START_HOLD_TICKS + 1 && !pilot.engineStartSent) {",
+            fails = "a 3 s hold of the real Space key must start THIS rocket's engines", on = "2026-10-26")
     @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "still lit", member = "EntityRocket#useAcceptedNetworkData",
             at = "ffTrace(\"ENGINE_START accepted\"); startFreeFlight();",
             replacedBy = "ffTrace(\"ENGINE_START accepted\"); startFreeFlight(); setInFlight(false);",
@@ -1291,6 +1296,11 @@ public class FreeFlightModeTest extends AbstractSharedClientTest {
         arrange("stellurgytest player dismount");
     }
 
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-CLR-11")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "an early release never lit them", member = "KeyBindings#onClientTick",
+            at = "if (pilot.engineStartHoldTicks >= ENGINE_START_HOLD_TICKS && !pilot.engineStartSent) {",
+            replacedBy = "if (pilot.engineStartHoldTicks >= ENGINE_START_HOLD_TICKS / 6 && !pilot.engineStartSent) {",
+            fails = "HUD must show engine-start progress while holding", on = "2026-10-26")
     @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "progress", member = "KeyBindings#freeFlightHudLines",
             at = "if (engineStartHoldTicks > 0) {", replacedBy = "if (Boolean.FALSE) {",
             fails = "HUD must show engine-start progress while holding", on = "2026-10-19")

@@ -39,7 +39,9 @@ designed against a floor price and a working ancestor, and both constrain it.
   damaged block and placing a fresh one repairs that position at the cost of one block, clearing its
   record (`DamageInvalidationHandler.java` `[V]`). Every rung is priced against this: a rung
   that costs MORE than hand replacement for the same result is dead content, and one that costs less
-  must say what the player gave up instead — a machine, its energy, or the time it took.
+  must say what the player gave up instead — a machine, its energy, or the time it took. Pinned by
+  `ShipDamageSurvivesRelocationTest#breakingAndReplacingTheFlightComputerDoesNotRepairTheHull` (a replaced
+  block clears no other position's record).
 - **REPAIR-3 (nothing is created from nothing)** `[T][BEH]` Every stage restored and every hole filled is paid
   for with material that leaves an inventory. No rung invents a generic "matter"; T2/T3 consume the
   real items the ship's economy already makes. **Falsifiable:** run a bay with a reserve that

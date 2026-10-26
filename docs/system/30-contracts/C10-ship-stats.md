@@ -39,7 +39,7 @@ whose `ShipData.getUuid()` Stellurgy owns; **foreign ship** = any other physo.
 **Identity & split**
 - **STAT-4** `[A][SYS]` Exactly one stat vector per ship, keyed on the AFC `shipId` (single ship marker).
   A hull with no AFC has no vector. FOR: INV-SFM-10.
-- **STAT-5** `[A][BEH]` On a craft split, the AFC-bearing fragment keeps its `shipId` and live-recomputes
+- **STAT-5** `[PLANNED][BEH]` On a craft split, the AFC-bearing fragment keeps its `shipId` and live-recomputes
   its now-reduced vector; an AFC-less fragment is inert debris (no vector, no jump, no controllable
   flight). Installing an AFC into a debris fragment mints a fresh `shipId`
   (`getOrCreateShipId`) `[V]` and recomputes a vector from its blocks — the ordinary marker path, no

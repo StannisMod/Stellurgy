@@ -74,13 +74,13 @@ bind. **INPUT** = the momentary per-tick command (the AFC's `pilotInput`). **FA 
   (`TilePilotSeat.java`) is the only legitimate resolution.
 
 **Assembly stage**
-- **SHIPCTL-8** *(R1)* `[A][BEH]` A player who boards BEFORE assembly STAYS SEATED and controls the ship
+- **SHIPCTL-8** *(R1)* `[T][BEH]` A player who boards BEFORE assembly STAYS SEATED and controls the ship
   IMMEDIATELY after a successful assembly — no re-seat. "Immediately" runs from the physics object
   going live. Aboard-ness is CREW-C1/C4's; this clause owns delivery. Falsifier: the red repro
   `VSPreAssemblyBoardingPilotControlTest` (both cells). Pinned by `VSPreAssemblyBoardingPilotControlTest#aPilotWhoRightClickedTheSeatBeforeAssemblyCanFlyTheShip`, `VSPreAssemblyBoardingPilotControlTest#aPilotBoardedByProbeBeforeAssemblyCanFlyTheShip`
   (he flies it), and `…#aPilotWhoseRebindIsRefusedAMountIsReboundOnceTheWorldTakesOne` (he stays its pilot
   when the world refuses his new mount at first; that method does not fly the ship).
-- **SHIPCTL-9** *(R2+R8)* `[A][BEH]` (`VSUnassembledCraftTakesNoOrdersTest`, client, both directions in
+- **SHIPCTL-9** *(R2+R8)* `[T][BEH]` (`VSUnassembledCraftTakesNoOrdersTest`, client, both directions in
   one run) An UNASSEMBLED ship does NOT accept pilot input, and the refusal is
   SURFACED **server-side at mount time**: seating on an unassembled craft answers with an action-bar
   message ("ship not assembled — assemble it to fly"). Feedback for a pilot already seated when the
@@ -89,6 +89,8 @@ bind. **INPUT** = the momentary per-tick command (the AFC's `pilotInput`). **FA 
   destruction, unload), a pilot INPUT tick is at worst **dropped** — no INPUT survives the
   transition or its rider. A non-zero INPUT still steering after key release + transition
   completion is a violation. Motion under a retained FA SETTING is NOT a violation (SHIPCTL-18).
+  Pinned by `VSPilotStationDestructionTest#breakingTheOccupiedSeatDismountsThePilotAndHoldsTheShip` for the
+  destruction transition only; assembly, crossing and unload have no test of this clause.
 
 **Independence axes**
 - **SHIPCTL-11** `[A][BEH]` Every clause holds at any attitude the ship can OCCUPY (upright through
@@ -102,20 +104,22 @@ bind. **INPUT** = the momentary per-tick command (the AFC's `pilotInput`). **FA 
   contract's domain); entry/descent trigger bands behave per their own contracts.
 
 **Lifecycle**
-- **SHIPCTL-13** *(R3+R15; PRECONDITIONED — no tier-2 disassembly mechanic exists yet `[V][BEH]`)* `[A]`
+- **SHIPCTL-13** `[PLANNED][BEH]` *(R3+R15; PRECONDITIONED — no tier-2 disassembly mechanic exists yet)*
   WHEN disassembly exists: disassembling with a seated pilot leaves him SEATED on the now-loose
   seat; at the disassembly moment he receives a message ("ship disassembled — controls offline");
   while unassembled his input is refused (SHIPCTL-9 semantics); re-assembly restores control with
   no re-seat. The binding follows the seat into the world frame (SHIPCTL-5 (iii)).
-- **SHIPCTL-14** *(R4+R13+R14)* `[A][BEH]` Destroying an occupied pilot seat — or the linked computer —
+- **SHIPCTL-14** *(R4+R13+R14)* `[T][BEH]` Destroying an occupied pilot seat — or the linked computer —
   by any cause outside a crossing's own cut: the rider is dismounted (frame handling is CREW-Cn's),
   the seat's bound dummy is removed, and within a bounded window the computer's INPUT and the FA
   **setpoint** are zeroed — the ship reverts to unmanned station-hold (never a runaway). The FA **mode** is retained. On AFC destruction the pilot receives a
-  "flight computer destroyed" message.
-- **SHIPCTL-15** *(R5+R16)* `[A][BEH]` Right-clicking a pilot seat whose dummy carries a DIFFERENT
+  "flight computer destroyed" message. Pinned by
+  `VSPilotStationDestructionTest#breakingTheOccupiedSeatDismountsThePilotAndHoldsTheShip`,
+  `VSPilotStationDestructionTest#breakingTheLinkedComputerDismountsThePilotAndNeverThrusts`.
+- **SHIPCTL-15** *(R5+R16)* `[T][BEH]` Right-clicking a pilot seat whose dummy carries a DIFFERENT
   passenger does not mount and answers with an action-bar message naming the occupant. Occupied
   refusal takes precedence over the SHIPCTL-9 message — exactly one message per click. Self-click:
-  silent no-op.
+  silent no-op. Pinned by `VSPilotSeatMountMessagesTest#theSeatAnswersTheClickerInsteadOfFailingSilently`.
 - **SHIPCTL-16** *(R6+R18+R19)* `[T][BEH]` A pilot who logs out seated logs back in SEATED (CREW-C14)
   **with a working control chain** — held input moves the ship within a bounded window, no re-board
   — on planet-side and slot-cell ships ALIKE. If the seat was TAKEN while offline, the occupant
@@ -128,7 +132,10 @@ bind. **INPUT** = the momentary per-tick command (the AFC's `pilotInput`). **FA 
   not survive (outcome-pinned). A REFUSED crossing leaves the pilot SEATED with a message — capture
   only after the grant. The only permitted non-seated end state is the surfaced abandoned-settle.
 - **SHIPCTL-18** *(R9 STRONG + R14 boundary)* `[V][BEH]` **FA state is a SETTING, not an INPUT, and it is
-  the unmanned MODE SWITCH.** On a VOLUNTARY dismount the INPUT is released (the SHIPCTL-6 one-shot)
+  the unmanned MODE SWITCH.** Pinned by
+  `VSShipUnmannedCruiseTest#aDismountedPilotsShipKeepsCruisingAndSurvivesRemount` for FA ON (keeps cruising, the
+  setting comes back on re-mount); the FA OFF fall has no test.
+  On a VOLUNTARY dismount the INPUT is released (the SHIPCTL-6 one-shot)
   and the SETTING is retained **and keeps EXECUTING**:
   - **FA ON** — an unmanned ship with a non-zero retained setpoint KEEPS CRUISING at it; a zero
     setpoint degenerates to station-hold (hover).
@@ -233,26 +240,31 @@ against the swept box (`Entity.move`), and free flight there is bounded by accel
 
 Which test pins which clause, and what is still violated.
 
-- **SHIPCTL-5/8** `[T]`: the binding is re-expressed across assembly (`AssemblyCrewRebind` +
-  `CrewTransfer.rebindAcrossAssembly`; `VSPreAssemblyBoardingPilotControlTest`, both cells). The
+- **SHIPCTL-8** `[T]`, **SHIPCTL-5** owed: the binding is re-expressed across assembly
+  (`AssemblyCrewRebind` + `CrewTransfer.rebindAcrossAssembly`; `VSPreAssemblyBoardingPilotControlTest`,
+  both cells). SHIPCTL-5 is not pinned there: a wrong re-expression surfaces as the arrangement
+  failing (`arrangementFailed` on the REBOUND wait), not as a verdict. The
   rebind queue is the running server's `SpaceSubsystem.crewRebind`, ticked by `SpaceSubsystemEvents`,
   so a rebind pending at server stop dies with that server.
-- **SHIPCTL-10/14** `[T]`: seat/AFC destruction does not latch input. `BlockPilotSeat.breakBlock` +
+- **SHIPCTL-14** `[T]`, **SHIPCTL-10** owed (destruction is its only pinned transition; assembly,
+  crossing and unload are not): seat/AFC destruction does not latch input. `BlockPilotSeat.breakBlock` +
   `BlockAdvancedFlightComputer.breakBlock` (dismount rider, remove dummy, message on AFC loss) +
   `TileAdvancedFlightComputer.onControlStationLost` (INPUT + setpoint zeroed, FA mode +
   stationKeeping retained) + `invalidate()` (channels die with the tile). Gated off during
   relocation cuts by `StorageChunk.isRelocationInProgress()`. Pinned by
   `VSPilotStationDestructionTest` (client, both targets).
-- **SHIPCTL-18** `[T]`: the unmanned branch EXECUTES the retained FA setting (FA-on + setpoint =
+- **SHIPCTL-18** owed: the unmanned branch EXECUTES the retained FA setting (FA-on + setpoint =
   cruise via `shipVelocityCommand` over an idle input; zero setpoint = station-hold; FA-off =
-  released and falls); no zeroing, no re-capture. Pinned by `VSShipUnmannedCruiseTest` (client).
-- **SHIPCTL-4** `[T]`: every dummy-producing path (right-click, probes, crossing reseat, assembly
-  rebind) reuses the seat's single bound dummy via `BlockPilotSeat.boundDummyAt`. Pinned by
-  `VSPilotSeatDummyReuseTest` (server).
-- **SHIPCTL-7** `[T]`: the world-distance fallback does not exist (exact binding only) and every
-  reseat path filters candidate seats by the durable ship id
-  (`CrewTransfer.matchSeat(..., expectedShipId, resolver)`). Pinned by `CrewTransferSeatMatchTest`
-  (unit).
+  released and falls); no zeroing, no re-capture. `VSShipUnmannedCruiseTest` (client) holds FA ON;
+  the FA-OFF fall has no test.
+- **SHIPCTL-4** owed: every dummy-producing path (right-click, probes, crossing reseat, assembly
+  rebind) reuses the seat's single bound dummy via `BlockPilotSeat.boundDummyAt`.
+  `VSPilotSeatDummyReuseTest` (server) observes the probe's own reuse decision, not a production
+  spawn site, so it does not pin this.
+- **SHIPCTL-7** owed at the harness tier: the world-distance fallback does not exist (exact binding
+  only) and every reseat path filters candidate seats by the durable ship id
+  (`CrewTransfer.matchSeat(..., expectedShipId, resolver)`). Asserted by `CrewTransferSeatMatchTest`
+  (unit); a `[BEH]` clause is pinned by a mechanics test or an e2e.
 - **SHIPCTL-9/15** `[T]`: `BlockPilotSeat.onBlockActivated` — occupied refusal names the occupant
   (wins, one message per click), self-click silent, not-assembled action-bar notice on a successful
   sit (`msg.pilotseat.*`, en+ru). Pinned by `VSPilotSeatMountMessagesTest` (client).

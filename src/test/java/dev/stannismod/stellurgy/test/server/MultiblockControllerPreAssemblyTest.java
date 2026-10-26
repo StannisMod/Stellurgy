@@ -3,6 +3,8 @@ package dev.stannismod.stellurgy.test.server;
 import dev.stannismod.stellurgy.test.FixtureSite;
 import dev.stannismod.stellurgy.test.MachineInfo;
 import dev.stannismod.stellurgy.test.Reply;
+import dev.stannismod.stellurgy.test.contract.Pins;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
@@ -124,6 +126,11 @@ public class MultiblockControllerPreAssemblyTest extends AbstractSharedServerTes
         forceTickSafely(16, 0, 5);
     }
 
+    @Pins("INV-LVP-07")
+    @RedWitness(member = "TileMultiBlock#completeStructure(IBlockState)",
+            at = "LibVulpes.proxy.spawnParticle(\"errorBox\", world, globalX, globalY, globalZ, 0, 0, 0); return false;",
+            replacedBy = "LibVulpes.proxy.spawnParticle(\"errorBox\", world, globalX, globalY, globalZ, 0, 0, 0);",
+            fails = "isolated observatory must NOT be complete", on = "2026-10-26")
     @Test
     public void observatoryPreAssemblyContract() throws Exception {
         // TileObservatory — for stellar data collection.

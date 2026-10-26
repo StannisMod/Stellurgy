@@ -138,11 +138,9 @@ seam-registry, seam-packets, seam-mixin.
 - **INV-JEI-01 [V][BEH]** Each `RecipeHandler.getRecipeCategoryUid` returns the same
   `StellurgyJeiPlugin.*UUID` constant used to register that category's recipes; mismatch = empty
   tab. [LatheRecipeHandler.java:16, StellurgyJeiPlugin.java:251]
-- **INV-JEI-02 [V][BEH]** Gas-giant UID is defined once (`GasGiantCategory.UID`) and reused
-  via `StellurgyJeiPlugin.gasGiantsUUID`; runtime add/remove must use that same UID. [GasGiantCategory.java:22, StellurgyJeiPlugin.java:101,135,144]
+- **INV-JEI-02** — retired.
 - **INV-JEI-03** — retired.
-- **INV-JEI-04 [V][BEH]** Paged wrappers page-size is contract-fixed per tab: asteroids 12
-  (6×2), laser drill 36 (6×6). [AsteroidWrapper.java:18-20, OrbitalLaserDrillWrapper.java:21-22]
+- **INV-JEI-04** — retired.
 - **INV-JEI-05** — retired.
 - **INV-JEI-06 [V][BEH]** Laser-drill tab visibility is decided solely by
   `enableLaserDrill && !laserDrillPlanet`; the same predicate gates category, handler,

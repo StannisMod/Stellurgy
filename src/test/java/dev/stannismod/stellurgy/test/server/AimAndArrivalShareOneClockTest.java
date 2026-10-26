@@ -218,7 +218,13 @@ public class AimAndArrivalShareOneClockTest extends AbstractSharedServerTest {
      * "it moved" assertion green. That compares deltas, not values, so the clocks stay decoupled.</p>
      * Pins CLOCK-5 (the subsystem owns the counter: it advances once per tick, is independent of world clocks, and survives a reboot).
      */
-    @Pins("CLOCK-5")
+    @Pins({"CLOCK-5", "INV-SPC-07"})
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "advance by itself", member = "ServerState#advanceSpaceClock",
+            at = "spaceTick++;", replacedBy = "",
+            fails = "the space clock must advance by itself", on = "2026-10-26")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "ONCE per server tick", member = "ServerState#advanceSpaceClock",
+            at = "spaceTick++;", replacedBy = "spaceTick += 2;",
+            fails = "...and it must advance ONCE per server tick", on = "2026-10-26")
     @Test
     @Wait(shape = Wait.Shape.WINDOW, at = "dev.stannismod.stellurgy.test.GameTicks.advance(client(),",
             why = "both clocks read on either side of the stretch; the rate check compares the two deltas over the"

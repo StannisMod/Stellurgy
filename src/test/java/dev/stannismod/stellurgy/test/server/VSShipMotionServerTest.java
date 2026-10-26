@@ -86,6 +86,7 @@ public class VSShipMotionServerTest extends AbstractSharedServerTest {
      * A velocity commanded through the ship's own flight computer moves it; a raw substrate setpoint
      * does not (the control).
      */
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-VSK-13")
     @RedWitness(verdict = "translates", member = "TileAdvancedFlightComputer#onPhysicsTick",
             at = "force.set(command.force()).mul(k);",
             replacedBy = "force.set(command.force()).mul(0.0D);",

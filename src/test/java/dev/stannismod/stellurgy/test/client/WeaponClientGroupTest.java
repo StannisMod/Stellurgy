@@ -686,7 +686,14 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
     @RedWitness(verdict = "leg 3, back onto the block", member = "TileWeaponConsole#onLinkAimed",
             at = "state.clearTarget();", replacedBy = "",
             fails = "the gun must turn off the zombie and back onto the block", on = "2026-10-16")
-    @Pins("MECH-GUN-39")
+    @RedWitness(verdict = "leg 1, the block twenty blocks off", member = "ItemLinker#lineOfSight",
+            at = "Vec3d end = eye.add(player.getLook(1.0F).scale(range));",
+            replacedBy = "Vec3d end = eye.add(player.getLook(1.0F).scale(4.0D));",
+            fails = "his right-click must hand the console what he was looking at", on = "2026-10-26")
+    @RedWitness(verdict = "leg 2, the creature", member = "ItemLinker#lineOfSight",
+            at = "if (distance < nearest) {", replacedBy = "if (Boolean.FALSE) {",
+            fails = "his right-click on the zombie must hand the console the zombie", on = "2026-10-26")
+    @Pins({"MECH-GUN-39", "INV-LVP-22"})
     @Test
     public void aPlayerNamesTheBatteryItsTargetByLookingAtItThroughALinker() throws Exception {
         Events server = serverEvents();

@@ -309,6 +309,11 @@ public class BoundarySkyRendersInSlotCellTest extends AbstractSharedClientTest {
         return TestArtefacts.where(SCREENSHOTS, name);
     }
 
+    @dev.stannismod.stellurgy.test.contract.Pins("CON-C14-16")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "drawn LARGER", member = "BoundarySky#drawBody",
+            at = "float half = ApparentSize.halfSizeFor(body.radiusBlocks, len);",
+            replacedBy = "float half = ApparentSize.MAX_HALF_SIZE;",
+            fails = "the nearer body must be drawn LARGER than the far one", on = "2026-10-26")
     @Test
     public void aPilotInASlotCellSeesTheBodiesAndStars() throws Exception {
         // Command feedback must not reach the player's chat overlay: a chat line appearing between two

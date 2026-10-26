@@ -97,8 +97,7 @@ the tile (progress/enabled) or wall-clock; no client-side persistence.
 - **INV-CLR-18 [V][BEH]** Progress animation is normalised `getProgress(0)/getTotalProgress(0)`, so it is
   independent of the (tunable) recipe duration. `RendererLathe.java:52`.
 - **INV-CLR-19** — retired.
-- **INV-CLR-20 [V][BEH]** Real-time (`System.currentTimeMillis()`) animations keep spinning while the
-  game is paused and are not tick-synced — assumed cosmetic-only. `RenderBeacon.java:52`.
+- **INV-CLR-20** — retired.
 
 ## Failure modes & edge cases
 

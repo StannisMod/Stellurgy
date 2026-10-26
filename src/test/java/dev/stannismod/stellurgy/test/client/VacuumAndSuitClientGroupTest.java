@@ -485,8 +485,13 @@ public class VacuumAndSuitClientGroupTest extends AbstractSharedClientTest {
      * is not recorded — and only the flip itself is guaranteed to be an edge: the tank starts with
      * oxygen, so the run of {@code true}s before it is what makes the {@code false} a change.</p>
      */
+    @Pins("INV-ATM-13")
     @RedWitness(verdict = "damage", member = "HazardExposure#applyTo", at = "if (row.damage() != null)",
             replacedBy = "if (Boolean.FALSE)", fails = "vacuum damage must apply once the tank is drained", on = "2026-10-18")
+    @RedWitness(verdict = "an empty tank protects nobody", member = "ItemSpaceChest#protectsFrom",
+            at = "boolean commitAndDecrement = commitProtection && ((IFillableArmor) StellurgyItems.itemSpaceSuit_Chest).decrementAir(stack, 1) > 0;",
+            replacedBy = "boolean commitAndDecrement = commitProtection && ((IFillableArmor) StellurgyItems.itemSpaceSuit_Chest).decrementAir(stack, 1) >= 0;",
+            fails = "vacuum damage must apply once the tank is drained", on = "2026-10-26")
     @LegacyWitness(prose = "(kept as prose: the replay's locator takes the comment \"Calls onTick(EntityLiving"
             + " base)\" in Atmosphere for the member's declaration) 2026-09-30. REFUSAL RECORDED — {@code Atmosphere#onTick} at {@code if (dev.stannismod.stellurgy.atmosphere.hazard.AtmosphereHazards.isImmune(exposure, player))} applying"
             + " the exposure even to a player the suit protects: \"the suit gate must be recorded turning the"
@@ -689,8 +694,13 @@ public class VacuumAndSuitClientGroupTest extends AbstractSharedClientTest {
      * whole suit was consulted and the chest was asked to pay. Only then does the silence in
      * {@code living_hurt} say the suit held rather than that the atmosphere never looked at him.</p>
      */
-    @RedWitness(member = "ItemAirUtils#decrementAir", at = "nbt.setInteger(\"air\", newAmt);", replacedBy = "",
+    @Pins("INV-HLP-05")
+    @RedWitness(verdict = "the buffer on the client", member = "ItemAirUtils#decrementAir", at = "nbt.setInteger(\"air\", newAmt);", replacedBy = "",
             fails = "the drained buffer must reach the client's chest slot", on = "2026-10-18")
+    @RedWitness(verdict = "the chest pays", member = "ItemAirUtils.ItemAirWrapper#protectsFrom",
+            at = "return commitProtection ? decrementAir(stack, 1) == 1 : getAirRemaining(stack) > 0;",
+            replacedBy = "return getAirRemaining(stack) > 0;",
+            fails = "the vacuum must reach the enchanted suit's buffer", on = "2026-10-26")
     @Test
     public void suitedPlayerInVacuumLosesChestAirOverTime() throws Exception {
         PlanetAir originalAir = PlanetAir.snapshot(c -> read(c).raw(), plot().dim);
@@ -874,9 +884,14 @@ public class VacuumAndSuitClientGroupTest extends AbstractSharedClientTest {
      * mean the suit held. The gate's own {@code immune:true} is not asserted, because that recorder
      * writes only on a CHANGE and an unbroken run of protection may produce no record at all.</p>
      */
-    @RedWitness(member = "ItemSpaceChest#decrementAir", at = "fluidDrained = fluidItem.drain(amtDrained, true);",
+    @Pins("INV-ATM-13")
+    @RedWitness(verdict = "the drained tank on the client", member = "ItemSpaceChest#decrementAir", at = "fluidDrained = fluidItem.drain(amtDrained, true);",
             replacedBy = "fluidDrained = fluidItem.drain(amtDrained, false);",
             fails = "the drained tank must reach the client's chest slot", on = "2026-10-18")
+    @RedWitness(verdict = "the suit pays", member = "ItemSpaceChest#protectsFrom",
+            at = "boolean commitAndDecrement = commitProtection && ((IFillableArmor) StellurgyItems.itemSpaceSuit_Chest).decrementAir(stack, 1) > 0;",
+            replacedBy = "boolean commitAndDecrement = commitProtection && ((IFillableArmor) StellurgyItems.itemSpaceSuit_Chest).getAirRemaining(stack) > 0;",
+            fails = "the vacuum must drain the chest's pressure tank through the COMPONENT route", on = "2026-10-26")
     @Test
     public void vacuumDrainsOxygenFromChestSubInventoryTank() throws Exception {
         PlanetAir originalAir = PlanetAir.snapshot(c -> read(c).raw(), plot().dim);
@@ -1462,8 +1477,9 @@ public class VacuumAndSuitClientGroupTest extends AbstractSharedClientTest {
      * nothing, and the head-and-chest case is the one a mask would be), and the suit's tank running
      * dry.</p>
      */
+    @Pins({"CON-C21-08", "INV-ATM-05"})
     @RedWitness(verdict = "partial exposed", member = "AtmosphereHazards#immune", at = "if (exposure.needsFullSuit()",
-            replacedBy = "if (false", fails = "a helmet and a chest with a supply must NOT keep poisoned air out", on = "2026-10-18")
+            replacedBy = "if (Boolean.FALSE", fails = "a helmet and a chest with a supply must NOT keep poisoned air out", on = "2026-10-26")
     @RedWitness(verdict = "partial rises", member = "Poisoning#nextDose", at = "return dose + toxicIndex;",
             replacedBy = "return dose;", fails = "and the poison must get in", on = "2026-10-18")
     @RedWitness(verdict = "whole protected", member = "AtmosphereHazards#immune",
@@ -1607,7 +1623,11 @@ public class VacuumAndSuitClientGroupTest extends AbstractSharedClientTest {
      * The same with the Stellurgy chest, whose air is the oxygen in its pressure tank: protected, and
      * not one unit of the tank spent until breathing needs oxygen again.
      */
-    @Pins("MECH-ATM-35")
+    @Pins({"MECH-ATM-35", "INV-ATM-13"})
+    @RedWitness(verdict = "free where no supply is asked", member = "ItemSpaceChest#protectsFrom",
+            at = "if (!needsSuppliedOxygen) return true;", replacedBy = "if (Boolean.FALSE) return true;",
+            fails = "with breathing not needing oxygen a suit in vacuum must spend no air and still keep him whole",
+            on = "2026-10-26")
     @RedWitness(verdict = "off", member = "HazardExposure#withoutOxygenNeed",
             at = "return new HazardExposure(kept, false);", replacedBy = "return new HazardExposure(kept, true);",
             fails = "with breathing not needing oxygen a suit in vacuum must spend no air and still keep him whole",

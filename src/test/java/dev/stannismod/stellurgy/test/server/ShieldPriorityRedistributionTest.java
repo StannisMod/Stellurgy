@@ -30,6 +30,11 @@ public class ShieldPriorityRedistributionTest extends AbstractSharedServerTest {
     private static final int FE_PER_ITERATION = 4000;
     private static final String STORED = "shieldStored";
 
+    @dev.stannismod.stellurgy.test.contract.Pins("FIELD-10")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "was not powered", member = "ComponentTopology#solve",
+            at = "TreeSet<Integer> priorityTiers = new TreeSet<>(Collections.reverseOrder());",
+            replacedBy = "TreeSet<Integer> priorityTiers = new TreeSet<>();",
+            fails = "the higher-priority emitter A(high) was not powered under the deficit", on = "2026-10-26")
     @Test
     public void underDeficitTheHigherPriorityEmitterIsFedAndFollowsTheSetting() throws Exception {
         // A - generator - B, all adjacent: one network, the generator between the two emitters. It

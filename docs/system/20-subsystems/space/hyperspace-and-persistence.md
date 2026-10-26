@@ -167,9 +167,12 @@ Pre-0.1.0: no migration anywhere in this root; a changed format changes in place
   (`ShipLedger.java:11-16`; `SpaceManager.java:284-290`; `ShipLedgerDataTest.java:80`). FOR: INV-SPC-14.
 - **INV-SPC-07** [V][BEH] The space clock advances exactly once per server tick, is monotonic across saves and is not
   rolled back by a declined fleet write (`SpaceSubsystemEvents.java:76,166-176`; `ShipLedgerDataTest.java:199`).
+  Pinned by `AimAndArrivalShareOneClockTest#theClockAdvancesWithoutBeingTold` (it advances, once per tick).
 - **INV-SPC-08** [V][BEH] The fleet write is all-or-nothing and a save-point failure never reaches the server
   (`ShipLedgerData.java:127-169`; `SpaceSubsystemEvents.java:208-220`; `ShipLedgerDataTest.java:134`;
-  `SpaceRestartPersistenceTest.java:303`).
+  `SpaceRestartPersistenceTest.java:303`). Pinned by
+  `SpaceRestartPersistenceTest#aSavePointThatCannotRecordAFlyingShipKeepsTheFleetItAlreadyPersisted` (a write
+  that would lose a ship writes nothing).
 - **INV-SPC-09** [V][BEH] A transit whose crew is not aboard stays open; it never reports an arrival around a stranded
   player (`ShipTransitManager.java:690-703`; `ShipTransitManagerTest.java:1057`).
 - **INV-SPC-11** [V][BEH] A hyperspace lane holds at most one ship: the allocator belongs to the world and a reclaimed
@@ -178,8 +181,9 @@ Pre-0.1.0: no migration anywhere in this root; a changed format changes in place
   not on it (`AboardRecord.java:100-110`). FOR: INV-SPC-13.
 - **INV-SPC-13 [V][BEH]**  `LoginRestore.resolve` is total — no null, no throw, a loggable `Reason` for every fallback
   (`LoginRestore.java:159-234`; `LoginRestoreTest.java:270`).
-- **INV-SPC-14** [V][BEH] Hyperspace's saved content is named after the world, never after the per-boot dimension id
-  (`SpaceSlotPool.java:403-405`; `HyperspaceSurvivesARestartTest.java:201`).
+- **INV-SPC-14** [T][BEH] Hyperspace's saved content is named after the world, never after the per-boot dimension id
+  (`SpaceSlotPool.java:403-405`; `HyperspaceSurvivesARestartTest.java:201`). Pinned by
+  `HyperspaceSurvivesARestartTest#aShipParkedInHyperspaceIsStillThereAfterTheServerRestarts`.
 - **INV-SPC-18** [V][SYS] Statics here are effectively final and written once by the mod in pre-init (`SpaceSlotPool.java:69`,
   `HyperspaceWorld.java:35`); every other per-server fact lives in `SpaceSubsystem` / `ServerState` and dies with the
   server (`SlotBindings.java:17`; `SpaceSubsystemOwnershipTest.java:58,86`). FOR: design decision, maintainer ruling 2026-10-01: «все static поля в моде обязаны быть effective final, не важно, final они там в коде или нет» (every static field in the mod must be effectively final, whether or not it is declared final).

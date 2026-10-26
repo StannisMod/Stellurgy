@@ -40,6 +40,10 @@ public class NavLookupNamesItsOwnShipTest extends AbstractSharedServerTest {
     private static final int SHIP_A_X = 6100, SHIP_A_Y = FixtureSite.OPEN_AIR_Y, SHIP_A_Z = 6100;
     private static final int SHIP_B_X = 6164, SHIP_B_Y = FixtureSite.OPEN_AIR_Y, SHIP_B_Z = 6100;
 
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-NVG-09")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ShipNavigation#findNavComputer",
+            at = "if (flightComputerPos.equals(nav.getFlightComputerPos())) {", replacedBy = "if (Boolean.FALSE) {",
+            fails = "ship A carries a navigation computer built into it", on = "2026-10-26")
     @Test
     public void eachShipsNavigationLookupAnswersForItsOwnShip() throws Exception {
 

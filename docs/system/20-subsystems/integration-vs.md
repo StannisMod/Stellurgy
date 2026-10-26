@@ -319,9 +319,11 @@ timestamps and the announcer's memory are runtime state — on the entity, the w
 - **INV-VSI-03 [V][BEH]** A tier-2 assembly happens only through a flight computer found in the footprint, under
   its durable name; the one way the two ids can still differ is a live holder of the name, and that is logged
   at ERROR (`VSIntegration.java:155-163`, `:235-251`; `VSBridge.java:160-166`).
-- **INV-VSI-04 [V][BEH]** A crossing leaves no registered ship behind in the world it left, whether the source
-  was loaded or not (`VSCrossingLeavesNoShipBehindTest.java:78`, `:141`); the source is marked finished,
-  never deregistered by hand first (`VSIntegration.java:509-537`).
+- **INV-VSI-04 [T][BEH]** A crossing leaves no registered ship behind in the world it left, whether the source
+  was loaded or not; the source is marked finished, never deregistered by hand first (`VSIntegration.java:509-537`).
+  Pinned by `VSCrossingLeavesNoShipBehindTest#aCrossingDoesNotLeaveAShipInTheWorldItLeft` (loaded source) and
+  `VSCrossingLeavesNoShipBehindTest#aCrossingOutOfAnUnloadedSourceLeavesNoRegistryEntry` (unloaded source); both pin the
+  outcome — four collectors can end the source's registration, and neither test says which one did.
 - **INV-VSI-05 [V][BEH]** The departure is declared before the cut and taken back if nothing was cut; the
   announcer therefore never reports a crossing as a destruction (`VSIntegration.java:553-566`).
 - **INV-VSI-06** — retired.
@@ -330,17 +332,24 @@ timestamps and the announcer's memory are runtime state — on the entity, the w
   `:448-468`).
 - **INV-VSI-08 [V][SYS]** The relative motion of an aboard body is recovered by subtracting exactly the carry
   written at its last commit (`ShipFrameTravel.java:1597-1603`, `:2183-2197`). FOR: INV-VSI-07.
-- **INV-VSI-09 [V][BEH]** A held body is re-imaged on its deck point after the substrate has advanced the
-  ships (`DeckFollowsItsShip.java:27` priority; `VSCrewRidesRollingDeckTest.java:95`).
+- **INV-VSI-09 [T][BEH]** A held body is re-imaged on its deck point after the substrate has advanced the
+  ships (`DeckFollowsItsShip.java:27` priority). Pinned by
+  `VSCrewRidesRollingDeckTest#aStandingCrewMemberStaysOnTheDeckWhenTheShipRolls`; its witness removes the re-imaging, not
+  the ordering the priority buys.
 - **INV-VSI-10 [V][SYS]** The pending-seed state machine: a taken seed no-ops every re-send; a capture that
   predates the slot wins for a dismount and loses for a restore; an excluded body is waited for; an expired
   slot never snaps (`DismountPendingSeedTest.java:38-114`). `ShipFrameTravel.java:714-731`. FOR: INV-VSI-12.
 - **INV-VSI-11 [V][BEH]** The server's deck bound refuses a step no input plus the deck's carry could produce and
-  has no opinion about an uncaptured body (`VSCrewCaptureContractTest.java:1246`; `DeckMovementBound.java:93-96`).
+  has no opinion about an uncaptured body (`DeckMovementBound.java:93-96`). Pinned by
+  `VSCrewCaptureContractTest#aWildClientSideStepOnADeckNeverBecomesADeclaredPosition` for the refusal; the uncaptured
+  half has no test.
 - **INV-VSI-12 [V][BEH]** A deck hold ends only by capture on its own ship, an excluded state, the destruction
   of its craft, or an announced give-up; it survives a departure (`DeckHold.java:349-363`, `:559-565`).
-- **INV-VSI-13 [V][BEH]** A machine on a shipyard block no ship claims does nothing
-  (`TurretStandaloneTest.java:334`). `TileTurret.java:114`, `TileWeaponConsole.java:103`, `TileFireControlSensor.java:125`, `TileEntityFieldGenerator.java:108`, all on `VSIntegration.java:1168`.
+- **INV-VSI-13 [V][BEH]** A machine on a shipyard block no ship claims does nothing.
+  `TileTurret.java:114`, `TileWeaponConsole.java:103`, `TileFireControlSensor.java:125`, `TileEntityFieldGenerator.java:108`, all on `VSIntegration.java:1168`.
+  Pinned by `TurretStandaloneTest#aGunAboardAnUnnamedShipDoesNothingAtAll` (the turret) and
+  `ShieldTwoBlockFloorTest#anEmitterInTheShipyardThatNoShipClaimsProjectsNothing` (the field generator); the weapon
+  console and the fire-control sensor have no test.
 - **INV-VSI-14 [V][BEH]** Hull sweep: an obstacle a pass starts inside never clips it; a shallow embed is lifted
   and then stands; a face within 45° of up holds, a steeper one sheds (`HullSweepTest.java:184`, `:171`,
   `:136`, `:146`). `HullSweep.java:34,59-70,104`, `:289-291`.

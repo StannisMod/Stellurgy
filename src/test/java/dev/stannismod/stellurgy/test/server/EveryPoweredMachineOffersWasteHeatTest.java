@@ -35,6 +35,7 @@ public class EveryPoweredMachineOffersWasteHeatTest extends AbstractSharedServer
     /**
      * A recipe machine — the branch of the hierarchy under {@code TileWasteHeatMachine}.
      */
+    @dev.stannismod.stellurgy.test.contract.Pins("HEAT-5")
     @RedWitness(member = "TileWasteHeatMachine#getCapability", at = "if (capability == CapabilityHeatEmitter.HEAT_EMITTER)",
             replacedBy = "if (Boolean.FALSE)", fails = "stellurgy:electrolyser must offer a coolant loop its waste heat",
             on = "2026-10-19")
@@ -43,6 +44,7 @@ public class EveryPoweredMachineOffersWasteHeatTest extends AbstractSharedServer
         assertOffersWasteHeat("stellurgy:electrolyser");
     }
 
+    @dev.stannismod.stellurgy.test.contract.Pins("HEAT-5")
     @RedWitness(member = "TileWasteHeatMachine#getCapability", at = "if (capability == CapabilityHeatEmitter.HEAT_EMITTER)",
             replacedBy = "if (Boolean.FALSE)", fails = "stellurgy:arcfurnace must offer a coolant loop its waste heat",
             on = "2026-10-19")
@@ -54,6 +56,7 @@ public class EveryPoweredMachineOffersWasteHeatTest extends AbstractSharedServer
     /**
      * A plain power consumer — the other branch, under {@code TileWasteHeatPowerConsumer}.
      */
+    @dev.stannismod.stellurgy.test.contract.Pins("HEAT-5")
     @RedWitness(member = "TileWasteHeatPowerConsumer#getCapability", at = "if (capability == CapabilityHeatEmitter.HEAT_EMITTER)",
             replacedBy = "if (Boolean.FALSE)", fails = "stellurgy:observatory must offer a coolant loop its waste heat",
             on = "2026-10-19")
@@ -62,6 +65,7 @@ public class EveryPoweredMachineOffersWasteHeatTest extends AbstractSharedServer
         assertOffersWasteHeat("stellurgy:observatory");
     }
 
+    @dev.stannismod.stellurgy.test.contract.Pins("HEAT-5")
     @RedWitness(member = "TileWasteHeatPowerConsumer#getCapability", at = "if (capability == CapabilityHeatEmitter.HEAT_EMITTER)",
             replacedBy = "if (Boolean.FALSE)", fails = "stellurgy:railgun must offer a coolant loop its waste heat",
             on = "2026-10-19")
@@ -75,6 +79,7 @@ public class EveryPoweredMachineOffersWasteHeatTest extends AbstractSharedServer
      * others so that all three cases — both bases and the hand-written one — answer to one rule
      * rather than to one rule and one habit.
      */
+    @dev.stannismod.stellurgy.test.contract.Pins("HEAT-5")
     @RedWitness(member = "TileLifeSupportPlant#getCapability", at = "if (capability == CapabilityHeatEmitter.HEAT_EMITTER)",
             replacedBy = "if (Boolean.FALSE)", fails = "stellurgy:lifeSupportPlant must offer a coolant loop its waste heat",
             on = "2026-10-19")
@@ -110,6 +115,7 @@ public class EveryPoweredMachineOffersWasteHeatTest extends AbstractSharedServer
      * {@code present:false} from its own no-tile branch without consulting the capability at all. A
      * chest is a tile entity that does no work, so its {@code false} is the capability's answer.</p>
      */
+    @dev.stannismod.stellurgy.test.contract.Pins("HEAT-5")
     @RedWitness(member = "CapabilityHeatEmitter#get", at = "return te.getCapability(HEAT_EMITTER, null);",
             replacedBy = "return te.getCapability(HEAT_EMITTER, null) != null ? te.getCapability(HEAT_EMITTER, null)"
                     + " : new DefaultHeatEmitter();",

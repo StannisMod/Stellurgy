@@ -487,6 +487,13 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
      * the player-visible ones with a live client, so a client/server desync in the teleport path
      * would surface here where the server-only test is blind.</p>
      */
+    @Pins("INV-LVP-11")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "arrives at the destination's output",
+            member = "TileRailgun#attemptCargoTransfer", at = "dest.onReceiveCargo(tfrStack);", replacedBy = "",
+            fails = "destination output port must contain >= 16 cobblestone after firing", on = "2026-10-26")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "leaves the source's input",
+            member = "TileRailgun#attemptCargoTransfer", at = "inv2.setInventorySlotContents(index, ItemStack.EMPTY);",
+            replacedBy = "", fails = "source input port must be drained after firing", on = "2026-10-26")
     @Test
     public void cargoTransitsBetweenLinkedRailgunsClientSide() throws Exception {
         int dim = plot().dim;
@@ -567,9 +574,15 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
      * and the result synced back. Slots are addressed by the container slot number the report gives,
      * never by guessed coordinates.
      */
-    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "TileGuidanceComputer#setInventorySlotContents",
+    @Pins("INV-LVP-18")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the machine holds it",
+            member = "TileGuidanceComputer#setInventorySlotContents",
             at = "super.setInventorySlotContents(slot, stack);", replacedBy = "",
             fails = "`slots` holds no element whose `item` is stellurgy:planetidchip", on = "2026-10-18")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the quick-move routes it to the machine",
+            member = "ContainerModular#transferStackInSlot",
+            at = "else if (!this.mergeItemStack(itemstack1, 0, slotId, false))", replacedBy = "else if (Boolean.TRUE)",
+            fails = "`slots` holds no element whose `item` is stellurgy:planetidchip", on = "2026-10-26")
     @Test
     public void shiftClickingChipMovesItIntoTheGuidanceComputer() throws Exception {
         int[] at = placeMachineAndStandOnIt("stellurgy:guidanceComputer");
@@ -1485,6 +1498,14 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
      * Pins INV-HLP-02 (a bypass player keeps a container open regardless of distance).
      */
     @Pins("INV-HLP-02")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the bypass keeps it open",
+            member = "RocketInventoryHelper#shouldAllowContainerInteract",
+            at = "if (canPlayerBypassInvChecks(player)) {", replacedBy = "if (Boolean.FALSE) {",
+            fails = "with inv-bypass active the server must not CLOSE the container", on = "2026-10-26")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "without it, the container decides",
+            member = "RocketInventoryHelper#shouldAllowContainerInteract",
+            at = "return container.canInteractWith(player);", replacedBy = "return true;",
+            fails = "removing the bypass must let vanilla's reach check REFUSE the interaction", on = "2026-10-26")
     @Test
     public void mixinRedirectKeepsContainerOpenAcrossDistance() throws Exception {
         int dim = plot().dim;

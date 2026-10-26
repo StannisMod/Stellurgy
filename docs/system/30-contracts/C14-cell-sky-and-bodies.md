@@ -167,7 +167,7 @@ of CON-C14-09's vector.
   moon to the neighbourhood bound (10⁹ blocks and more), so an unclamped 1/d law draws the star at a
   fraction of a pixel; and at the near end `BoundarySky.drawBody` already bails at `|dir| < 1e-6`
   (`:141-142`) `[V]`, i.e. a body vanishes exactly when it is closest. Without this clause
-  CON-C14-13 and C15 ADDR-13 have no rendering and "the planet crawls away" is unobservable. Pinned by `ApparentSizeTest#sizeFallsAsTheSameBodyRecedes`, `ApparentSizeTest#sizeIsClampedAtBothEnds`, `ApparentSizeTest#everyFedPairStaysInsideTheClamps`.
+  CON-C14-13 and C15 ADDR-13 have no rendering and "the planet crawls away" is unobservable. Pinned by `ApparentSizeTest#sizeFallsAsTheSameBodyRecedes`, `ApparentSizeTest#sizeIsClampedAtBothEnds`, `ApparentSizeTest#everyFedPairStaysInsideTheClamps`, and in pixels by `BoundarySkyRendersInSlotCellTest#aPilotInASlotCellSeesTheBodiesAndStars` (the falling half).
 - **CON-C14-17 (a body says what it is and how far)** `[V][BEH]` `BoundarySky` writes
   the name + `ApparentSize.formatDistance` under each billboard, gated on
   `client/render/planet/SkyLabels` = the `skyBodyLabels` CONFIG flag AND the navigation computer's
@@ -223,8 +223,8 @@ of CON-C14-09's vector.
 
 ## The invariant the sky must keep
 
-- **CON-C14-20 (the sky states the player's situation)** `[A][BEH]` Every element the cell sky draws is
-  an assertion the player is entitled to act on: a highlighted billboard says "this is the body you
+- **CON-C14-20** — retired. It stated the reason behind CON-C14-02/03 and observes nothing of its own;
+  the reason stands: every element the cell sky draws is an assertion the player is entitled to act on: a highlighted billboard says "this is the body you
   will descend into", a boundary drawn around it says "this is where you cross". A world that draws
   them while they are not true is not a cosmetic defect — it is the sky lying about where the player
   is. This is why CON-C14-02/03 are contract clauses and not render-appearance preferences, and why

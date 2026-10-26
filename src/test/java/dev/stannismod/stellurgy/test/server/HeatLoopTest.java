@@ -63,7 +63,7 @@ public class HeatLoopTest extends AbstractSharedServerTest {
      * "hotter than it started" is this same verdict read through a division.</p>
      * Pins INV-HEAT-01 (A machine's waste heat ends up in the loop touching it, and raises its temperature above ambient).
      */
-    @Pins("INV-HEAT-01")
+    @Pins({"INV-HEAT-01", "HEAT-5"})
     @RedWitness(member = "HeatNetwork#collectGeneration", at = "if (pending > 0)", replacedBy = "if (Boolean.FALSE)",
             fails = "the plant's waste heat must end up in the loop it touches", on = "2026-10-19")
     @RedWitness(member = "WasteHeat#spend", at = "if (pending < cap) pending = (int) Math.min(cap, pending + made);",

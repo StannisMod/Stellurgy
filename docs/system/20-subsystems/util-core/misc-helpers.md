@@ -70,14 +70,14 @@ static weak-ref/weak-map bypass state; `RocketGuiNavigation` holds a static
   No unit test drives these; the suit client scenarios reach only the drained case of `decrementAir`.
 - **INV-HLP-02 [A][BEH]** A bypass player skips `canInteractWith` regardless of distance. A
   non-bypass player delegates to the container, and bypass is scoped to the specific player
-  instance and restored on removal `[V]` (`RocketInventoryHelper.java:22,50-53,65-70`); no test
-  drives the delegation or the removal. Pinned by `MachineGuiClientGroupTest#mixinRedirectKeepsContainerOpenAcrossDistance`.
+  instance and restored on removal `[V]` (`RocketInventoryHelper.java:21,48-53,59-70`). Pinned by
+  `MachineGuiClientGroupTest#mixinRedirectKeepsContainerOpenAcrossDistance`.
 - **INV-HLP-03** — retired.
 - **INV-HLP-04 [V][BEH]** Air-container validity requires the space-protection enchant, not just
   the item type. `ItemAirUtils.java:117-131`.
-- **INV-HLP-05 [A][BEH]** Suit-armor protective ticks are pinned by
-  `test/client/ItemSpaceArmorUseFluidE2ETest.java` / `ItemSpaceChestSubInventoryDrainE2ETest.java`
-  (chest-slot air spend). Assumed to match MECH-HLP-02.
+- **INV-HLP-05 [T][BEH]** Suit-armor protective ticks spend chest-slot air (MECH-HLP-02): an enchanted
+  chest asked to protect pays a unit of air per protective tick. Pinned by
+  `VacuumAndSuitClientGroupTest#suitedPlayerInVacuumLosesChestAirOverTime`.
 
 ## Failure modes & edge cases
 

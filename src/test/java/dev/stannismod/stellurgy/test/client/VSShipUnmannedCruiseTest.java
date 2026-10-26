@@ -66,6 +66,7 @@ public class VSShipUnmannedCruiseTest extends AbstractSharedVsClientTest {
      * A pilot who stands up leaves his ship cruising, and one who sits back down gets the cruise
      * back rather than a stopped or reset ship.
      */
+    @dev.stannismod.stellurgy.test.contract.Pins("SHIPCTL-18")
     @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the ramp", member = "TileAdvancedFlightComputer#setPilotInput",
             at = "this.pilotInput = input;", replacedBy = "this.pilotInput = input == null ? null : FreeFlightInput.zero();",
             fails = "the held throttle must ramp this ship's vertical cruise", on = "2026-10-18")

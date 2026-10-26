@@ -42,8 +42,19 @@ public class VSJumpCarriesLooseBodiesTest extends AbstractSharedServerTest {
     private static final int ARRIVAL_TICKS = 400;
     private static final int PLACEMENT_TICKS = 300;
 
-    /** Pins JUMP-11 (every body aboard is carried by its ship-relative point). */
+    /**
+     * Pins JUMP-11 (every body aboard is carried by its ship-relative point).
+     *
+     * <p>A jump is two crossings. A body re-established at the wrong offset on the first one lands
+     * outside the ship's stay region in hyperspace, so the second one does not stow it and nothing is
+     * put down at the destination: the placement wait below is where a wrong offset fails, before the
+     * census is reached (measured 2026-10-26 with the release offset moved 12 blocks up).</p>
+     */
     @Pins("JUMP-11")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "AboardBodies#release",
+            at = "ShipRelativePoint.subspacePointOf(afcPos, body.dx, body.dy, body.dz);",
+            replacedBy = "ShipRelativePoint.subspacePointOf(afcPos, body.dx, body.dy + 12.0D, body.dz);",
+            fails = "the carry never put its cargo down in the arrival dimension", on = "2026-10-26")
     @Test
     public void aJumpCarriesTheBodiesLyingOnItsDeck() throws Exception {
 

@@ -288,7 +288,8 @@ Generator`, `ARjumpFieldEmitter`, `ARjumpCapacitor`, `ARgravityDampener`.
   charge. `HyperdriveTest#aRefusedJumpNeverSpendsTheCharge`.
 - **INV-HYP-02 [V][BEH]** The capacitor burst is the FIRST and ONLY thing spent: every check that can
   refuse a jump sits above the commit line (`JumpTrigger.java:207`). A departure the transit manager
-  refuses after the burst is a paid refusal, answered `FAILED` and logged (`:208-222`).
+  refuses after the burst is a paid refusal, answered `FAILED` and logged (`:208-222`). Pinned by
+  `HyperdriveTest#aRefusedJumpNeverSpendsTheCharge` (a refusal above the line is free).
 - **INV-HYP-03** — retired: the bank holds real energy fed by the ship, so time away is not time
   charging (see INV-HYP-07).
 - **INV-HYP-04 [T][BEH]** A machine belongs to exactly one ship; a neighbour can never lend one.

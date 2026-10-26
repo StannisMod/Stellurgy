@@ -79,6 +79,7 @@ public class VSCrewRidesRollingDeckTest extends AbstractSharedVsClientTest {
                 "the hull, the deck a crew member rides, and the air it rolls through");
     }
 
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-VSI-09")
     @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ShipFrameTravel#followShipPoses",
             at = "int reseated = 0;", replacedBy = "if (Boolean.TRUE) return 0; int reseated = 0;",
             fails = "the crew member must ride the deck, not the world", on = "2026-10-18")

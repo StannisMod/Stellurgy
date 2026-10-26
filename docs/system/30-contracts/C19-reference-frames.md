@@ -118,16 +118,16 @@ what the assist holds against and (b) what a pilot is told.
   | Earth | 926 000 km | 3 700 000 |
   | Jupiter | 48.2 M km | 193 000 000 |
 
-- **FRAME-4 (the assist's setpoint is IN the current frame)** `[A][BEH]` Flight Assist holds the commanded
+- **FRAME-4 (the assist's setpoint is IN the current frame)** `[PLANNED][BEH]` Flight Assist holds the commanded
   velocity relative to the craft's frame. A craft that launched from a world and asked for zero is
   asking to be *stationary with respect to that world*, which is what a pilot means and what an orbit
   is.
 
-- **FRAME-5 (zero setpoint means CO-MOVING, and that is what stops the orphaning)** `[A][BEH]` Under
+- **FRAME-5 (zero setpoint means CO-MOVING, and that is what stops the orphaning)** `[PLANNED][BEH]` Under
   FRAME-4, a parked ship keeps station with its body for as long as it is in that body's frame,
   without anything "carrying" it and without a special parked state.
 
-- **FRAME-6 (the readout names its frame)** `[A][BEH]` Any velocity or range shown to a pilot states which
+- **FRAME-6 (the readout names its frame)** `[PLANNED][BEH]` Any velocity or range shown to a pilot states which
   body it is measured against. A speed with no named frame is not a speed; neither is a number whose
   unit is wrong.
 
@@ -147,7 +147,7 @@ what the assist holds against and (b) what a pilot is told.
   contract may NOT do: no clause here is permitted to make raw Newtonian motion depend on which frame
   the craft is in, and nothing clamps inside a law documented as raw Newtonian.
 
-- **FRAME-9 (the assist re-expresses its setpoint at a handover; it does not re-fly the craft)** `[A][BEH]`
+- **FRAME-9 (the assist re-expresses its setpoint at a handover; it does not re-fly the craft)** `[PLANNED][BEH]`
   When the frame changes with the assist ON, the setpoint is converted into the new frame so the
   craft's motion is unchanged at that instant. It is then held against the NEW frame, which is what
   makes leaving a planet's SOI a real event: the same held command now means something else, and the

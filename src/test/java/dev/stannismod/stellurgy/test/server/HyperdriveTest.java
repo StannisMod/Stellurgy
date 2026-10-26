@@ -425,6 +425,7 @@ public class HyperdriveTest extends AbstractSharedServerTest {
      * <p>Measured 2026-10-05: 0 blocks outside; at the window radius before that day (2) the same
      * craft had 90.</p>
      */
+    @Pins({"HYPER-4", "FIELD-4"})
     @RedWitness(member = "JumpWindow#of",
             at = "Envelope.around(generatorPos, DriveTuning.GENERATOR_BASELINE_WINDOW_RADIUS)",
             replacedBy = "Envelope.around(generatorPos, 2)",
@@ -452,6 +453,7 @@ public class HyperdriveTest extends AbstractSharedServerTest {
      *
      * <p>Measured 2026-10-05: the mast craft has 0 blocks outside with its emitter and 50 without.</p>
      */
+    @Pins({"HYPER-4", "FIELD-4"})
     @RedWitness(verdict = "outside", member = "JumpWindow#cover",
             at = "uncovered++;",
             replacedBy = "",
@@ -576,6 +578,7 @@ public class HyperdriveTest extends AbstractSharedServerTest {
      * <p>Contract: this fails if production breaks the contract that the burst is the only thing ever
      * spent, and an aborted wind-up has not fired it.</p>
      */
+    @Pins("HYPER-19")
     @RedWitness(verdict = "aborts", member = "JumpTrigger#press",
             at = "spool.abort();",
             replacedBy = "",
@@ -608,7 +611,7 @@ public class HyperdriveTest extends AbstractSharedServerTest {
      *
      * Pins INV-HYP-01 (Asking the gate is free and side-effect free).
      */
-    @Pins("INV-HYP-01")
+    @Pins({"INV-HYP-01", "INV-HYP-02"})
     @RedWitness(member = "JumpTrigger#press",
             at = "ShipNavigation nav = new ShipNavigation(world, flightComputerPos, shipId);",
             replacedBy = "new ShipDrive(world, flightComputerPos).fireBurst(now); ShipNavigation nav = new ShipNavigation(world, flightComputerPos, shipId);",

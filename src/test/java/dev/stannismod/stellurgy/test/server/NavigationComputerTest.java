@@ -44,6 +44,15 @@ public class NavigationComputerTest extends AbstractSharedServerTest {
     /** @see #SOURCE_ADDRESSES */
     private static final int SHIP_ADDRESSES_AFTER_COPY = 5;
 
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-NVG-02")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the ship keeps what it had", member = "CrystalMemory#copyFrom",
+            at = "int changed = 0;", replacedBy = "int changed = 0; entries.clear();",
+            fails = "the ship's crystal must hold everything it had plus everything copied", on = "2026-10-26")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the source keeps what it had", member = "TileNavigationComputer#copySourceIntoShipCrystal",
+            at = "ItemMemoryCrystal.writeMemory(shipStack, ship);",
+            replacedBy = "ItemMemoryCrystal.writeMemory(shipStack, ship);"
+                    + " ItemMemoryCrystal.writeMemory(getStackInSlot(SLOT_SOURCE), new CrystalMemory());",
+            fails = "a copy must never take an address off the source crystal", on = "2026-10-26")
     @Test
     public void copyingACrystalAddsToTheShipWithoutTakingFromTheSource() throws Exception {
         placeComputer(A);
@@ -132,6 +141,13 @@ public class NavigationComputerTest extends AbstractSharedServerTest {
                 (!Reply.of(verdict).bool("confirm")));
     }
 
+    @dev.stannismod.stellurgy.test.contract.Pins("HYPER-17")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "does not open at all", member = "JumpGate#clauses",
+            at = "if (ship.capacitorCharge() >= ship.burstCost()) {", replacedBy = "if (Boolean.TRUE) {",
+            fails = "without the burst the window does not open at all", on = "2026-10-26")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "charged, may go", member = "JumpGate#clauses",
+            at = "if (ship.capacitorCharge() >= ship.burstCost()) {", replacedBy = "if (Boolean.FALSE) {",
+            fails = "and the same ship, charged, may go", on = "2026-10-26")
     @Test
     public void anEmptyCapacitorRefusesTheJumpUntilItHasCharged() throws Exception {
         placeComputer(A);
@@ -170,6 +186,10 @@ public class NavigationComputerTest extends AbstractSharedServerTest {
                 Reply.of(verdict).bool("allowed"));
     }
 
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-NVG-02")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the peer keeps the union", member = "CrystalSync#sync",
+            at = "int changed = a.copyFrom(b);", replacedBy = "a.eraseAll(); int changed = a.copyFrom(b);",
+            fails = "...and so must the computer that synced onto the same channel", on = "2026-10-26")
     @Test
     public void syncingOnAChannelLeavesBothComputersHoldingTheUnion() throws Exception {
         placeComputer(A);

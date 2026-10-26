@@ -87,6 +87,11 @@ public class WorldCommandStarMiscContractTest extends AbstractSharedServerTest {
      *  call that hit Forge's frozen recipe registry was removed from
      *  the runtime reload path; init-time registration handles it
      *  once. XML hot-reload now succeeds. */
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-CMD-06")
+    @RedWitness(member = "ReloadRecipesCommand#execute", at = "Stellurgy.instance.machineRecipes.registerXMLRecipes();",
+            replacedBy = "Stellurgy.instance.machineRecipes.createAutoGennedRecipes(new java.util.HashMap<>());"
+                    + " Stellurgy.instance.machineRecipes.registerXMLRecipes();",
+            fails = "reloadRecipes must emit success confirmation", on = "2026-10-26")
     @Test
     public void reloadRecipesEmitsSuccessConfirmationMessage() throws Exception {
         String resp = arrange("ar reloadRecipes").raw();

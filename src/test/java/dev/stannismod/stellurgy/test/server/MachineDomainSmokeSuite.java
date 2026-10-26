@@ -400,6 +400,9 @@ public class MachineDomainSmokeSuite extends AbstractSharedServerTest {
 
     /** Pins INV-CAP-07 (all four suit pieces expose the IProtectiveArmor capability). */
     @Pins("INV-CAP-07")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "CapabilityProtectiveArmor#attachCapabilities",
+            at = "if (item instanceof ItemSpaceArmor) {", replacedBy = "if (Boolean.FALSE) {",
+            fails = "stellurgy:spaceHelmet missing IProtectiveArmor capability", on = "2026-10-26")
     @Test
     public void suitItemsAndEnchantAreWiredUp() throws Exception {
         // 1. All four suit pieces registered + expose IProtectiveArmor capability.

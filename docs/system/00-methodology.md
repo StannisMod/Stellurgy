@@ -233,7 +233,12 @@ At 10:1 compression a document degenerates into plausible fiction unless every b
 sourced. Each claim carries a tag:
 
 - `[V]` **verified** — code read, `file:line` cited
-- `[T]` **pinned** — asserted by a test, class and method cited
+- `[T]` **pinned** — asserted by a test, class and method cited. **The whole clause, or it is not
+  `[T]`.** A clause whose tests hold only some of its parts keeps the tag of its weakest part (`[V]` or
+  `[A]`) and stays owed; its "Pinned by" sentence names what the tests do hold. This is the rule
+  `REGIONS:` already enforces for a clause that lists its parts, applied to one that does not: a `[T]`
+  over a half takes the other half out of the debt count, and the debt count is how unpinned behaviour
+  stays visible.
 - `[A]` **assumption** — inferred, not confirmed in code
 - `[PLANNED]` **requirement for a mechanic not built yet** — states what the mechanic must obey when it
   is built, and claims nothing about code that exists. It owes no test until then; the change that

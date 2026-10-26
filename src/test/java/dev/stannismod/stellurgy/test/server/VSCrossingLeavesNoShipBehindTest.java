@@ -71,6 +71,7 @@ public class VSCrossingLeavesNoShipBehindTest extends AbstractSharedServerTest {
 
     /** The defect in one crossing: the ship left behind in the world the crossing departed. */
     @Test
+    @Pins("INV-VSI-04")
     @RedWitness(verdict = "never let go of the source's ship OBJECT", member = "WorldServerShipManager#tick",
             at = "physicsObject.destroyShip(); noteReleased(physicsObject.getShipData());",
             replacedBy = "physicsObject.destroyShip();",
@@ -131,6 +132,7 @@ public class VSCrossingLeavesNoShipBehindTest extends AbstractSharedServerTest {
 
     private static final int UNLOADED_X = 7000, UNLOADED_Z = 7000;
 
+    @Pins("INV-VSI-04")
     @LegacyWitness(prose = "only with all four of the source's collectors removed — the mark by name"
             + " ({@code VSIntegration#discardShip}), the same-world adoption"
             + " ({@code VSBridge#adoptOwnRemnant}), the registry walk's blockless clause"

@@ -422,17 +422,20 @@ TE id `ARairRecirculator`. No atmosphere is registered by name any more: there i
 - **INV-ATM-05 [V][BEH]** Unprotected entities are affected; immunity requires creative/spectator, a
   rocket/capsule ride, the grace window, or helm+chest (+legs+feet where a hazard acts on the whole
   body rather than on what is breathed). All of it or none of it: an entity that fails the strictest
-  requirement takes every active hazard. `AtmosphereHazards.java`.
+  requirement takes every active hazard. `AtmosphereHazards.java`. Pinned by
+  `VacuumAndSuitClientGroupTest#aHelmetAndTankWithoutTheRestOfTheSuitDoNotKeepPoisonedAirOut`.
 - **INV-ATM-06 [V][SYS]** Tick effects are suppressed when `AtmosphereTickEvent` is cancelled or the
   type is immune to the entity class. `AtmosphereHandler.java:329-332`. FOR: INV-ATM-05.
-- **INV-ATM-07 [A][BEH]** A vent seals only with BOTH oxygen and power; missing either → no seal, zero
-  blob. `OxygenVentRequiresFuelAndPowerTest.java:96-109`. Pinned by `OxygenVentRequiresFuelAndPowerTest#ventWithoutOxygenLosesHasFluidAndRevertsAtmosphere`, `OxygenVentRequiresFuelAndPowerTest#ventWithoutPowerDoesNotSealEvenWhenFueled`.
+- **INV-ATM-07 [T][BEH]** A vent holds its room only while it is powered: without power there is no seal
+  and no zone for life support to act on, however much oxygen its tank holds. The tank is a supply and
+  never gates the seal (INV-ATM-09, MECH-ATM-33). `TileOxygenVent#keepZone`. Pinned by
+  `LifeSupportZoneTest#anUnpoweredRoomHasNoZoneForLifeSupportToTouch`.
 - **INV-ATM-08 [T][BEH]** The blob is bounded by `oxygenVentSize`: a sealed volume within the cap
   pressurises, one past it voids to the dim baseline (binary, no partial fill).
   `OxygenVentBoundedByBlobCapTest.java:88-109`. Pinned by `OxygenVentBoundedByBlobCapTest#ventSealsWithinCapButNotBeyondIt`.
-- **INV-ATM-09 [V][BEH]** A dry tank changes nothing about the zone — the room keeps its air and the
+- **INV-ATM-09 [T][BEH]** A dry tank changes nothing about the zone — the room keeps its air and the
   crew breathe it down (MECH-ATM-33); the tank is a supply, not the zone's life. Pinned by
-  `OxygenVentRequiresFuelAndPowerTest#ventWithoutOxygenLosesHasFluidAndRevertsAtmosphere`. `TileOxygenVent.java:55-58,228-231,243`.
+  `LifeSupportZoneTest#aRoomWhoseVentHasNoOxygenIsStillBreathedDown`. `TileOxygenVent#isMaintainingAtmosphere`.
 - **INV-ATM-10 [T][BEH]** Empty scrubber → comparator 0; fresh cartridge → comparator > 0.
   `CO2ScrubberComparatorOutputTest.java:41-74`. Pinned by `CO2ScrubberComparatorOutputTest#emptyScrubberReportsZeroComparatorOutput`, `CO2ScrubberComparatorOutputTest#freshCartridgeReportsNonZeroComparatorOutput`.
 - **INV-ATM-11 [V][BEH]** Gas pad transfers O2 only when tank fluid is oxygen and H2 only when it is
@@ -440,7 +443,9 @@ TE id `ARairRecirculator`. No atmosphere is registered by name any more: there i
 - **INV-ATM-12 [V][SYS]** Blob membership excludes cells that are sealed or already owned by another
   blob. `AtmosphereBlob.java:64-71` (seam). FOR: INV-ATM-08.
 - **INV-ATM-13 [V][BEH]** Chest protection is free in a combustible (O2-bearing) atmosphere but costs
-  1 O2 per commit otherwise; zero air → no protection. `ItemSpaceChest.java:273-286`.
+  1 O2 per commit otherwise; zero air → no protection. `ItemSpaceChest.java:279-292`. Pinned by
+  `VacuumAndSuitClientGroupTest#vacuumDrainsOxygenFromChestSubInventoryTank`, `…#drainedChestTankTransitionsToVacuumDamage`,
+  `…#withBreathingNotNeedingOxygenASpaceSuitChestInVacuumSpendsNoAir`.
 - **INV-ATM-14** — retired.
 - **INV-ATM-15** — retired.
 - **INV-ATM-16 [T][SYS]** Breathing conserves zone pressure: oxygen falls by exactly the amount that
@@ -527,7 +532,7 @@ commented-out `getMaxAir` path.
 | invariant | test |
 |-----------|------|
 | INV-ATM-03/04 | none — `[V]` above |
-| INV-ATM-07/09 | `test/server/OxygenVentRequiresFuelAndPowerTest.java` |
+| INV-ATM-07/09 | `test/server/LifeSupportZoneTest.java` |
 | INV-ATM-08 | `test/server/OxygenVentBoundedByBlobCapTest.java` |
 | INV-ATM-10 | `test/server/CO2ScrubberComparatorOutputTest.java` |
 | MECH-ATM-08 (T2) | `test/server/LifeSupportZoneTest.java` — no cartridge draws nothing; charged scrubbers take CO2 and their cartridges spend exactly the charges the measured draw is worth (bounded by a read either side), each cartridge its own share; two scrubbers leave the vent's supply alone. |

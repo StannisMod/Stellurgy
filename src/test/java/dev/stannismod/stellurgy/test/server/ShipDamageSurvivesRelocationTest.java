@@ -90,7 +90,7 @@ public class ShipDamageSurvivesRelocationTest extends AbstractSharedServerTest {
     /**
      * Pins INV-DMG-07 (a relocated ship carries the damage it left with and leaves none behind).
      */
-    @Pins("INV-DMG-07")
+    @Pins({"INV-DMG-07", "INV-VSK-12"})
     @LegacyWitness(prose = "The left-behind verdict is held by TWO lines: {@code BlockDamageSavedData#move} at {@code Entry entry = entries.remove(from.toLong());} copying instead of"
             + " moving stayed GREEN on its own, because {@code StorageChunk#cutWorldBB} at {@code if (!worldObj.isRemote)}'s clear of the cut region"
             + " still emptied the old yard; with both broken it fails with \"the relocation left 4 damage records"
@@ -179,7 +179,7 @@ public class ShipDamageSurvivesRelocationTest extends AbstractSharedServerTest {
      *
      * Pins INV-DMG-08 (replacing the flight computer changes no other position's record).
      */
-    @Pins("INV-DMG-08")
+    @Pins({"INV-DMG-08", "REPAIR-2"})
     @RedWitness(member = "TileAdvancedFlightComputer#invalidate",
             at = "super.invalidate();",
             replacedBy = "super.invalidate(); if (world != null && !world.isRemote) {"

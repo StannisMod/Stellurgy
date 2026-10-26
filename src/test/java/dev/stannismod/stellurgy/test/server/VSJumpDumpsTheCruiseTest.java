@@ -58,6 +58,10 @@ public class VSJumpDumpsTheCruiseTest extends AbstractSharedServerTest {
 
     /** Pins HYPER-31 (a craft leaves hyperspace at rest and keeps its cruise across a direct crossing). */
     @Pins("HYPER-31")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "keeps its cruise", member = "ShipTransitManager#beginTransit",
+            at = "boolean crossed = directCrosser.crossDirect(shipId, origin, originSlotDim,",
+            replacedBy = "dumpCruiseForHyperspace(originSlotDim, originAnchor, shipId); boolean crossed = directCrosser.crossDirect(shipId, origin, originSlotDim,",
+            fails = "a craft keeps its cruise across a cell-to-cell crossing", on = "2026-10-26")
     @Test
     public void aDirectCrossingKeepsTheCruise() throws Exception {
         Arrived arrived = jumpUnderCruise(DIRECT_JUMP_SPEED, "DIRECT");
@@ -73,6 +77,9 @@ public class VSJumpDumpsTheCruiseTest extends AbstractSharedServerTest {
 
     /** Pins HYPER-31 (a craft leaves hyperspace at rest and keeps its cruise across a direct crossing). */
     @Pins("HYPER-31")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "leaves hyperspace at rest", member = "ShipTransitManager#beginTransit",
+            at = "dumpCruiseForHyperspace(originSlotDim, originAnchor, shipId);", replacedBy = "",
+            fails = "a craft leaves hyperspace at rest", on = "2026-10-26")
     @Test
     public void aHyperspaceJumpLeavesTheCraftAtRest() throws Exception {
         Arrived arrived = jumpUnderCruise(HYPERSPACE_JUMP_SPEED, "HYPERSPACE");

@@ -35,6 +35,9 @@ public class SpaceLoginRestoreSeatedPilotTest extends AbstractSpaceLoginRestoreC
      * The pilot logs out seated on his ship and the server is restarted under him. He must come back
      * in his ship's cell and back in his seat.
      */
+    @dev.stannismod.stellurgy.test.contract.Pins("PRES-11")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "PlayerBindings#serializeNBT", at = "ShipAboardTag.write(tag, aboard);", replacedBy = "",
+            fails = "a pilot who logged out seated must be RESTORED", on = "2026-10-26")
     @Test
     public void aPilotWhoLoggedOutSeatedOnHisShipComesBackAboardItAfterAServerRestart() throws Exception {
         requireHeComesBackAboardHisShip(seatThePilotAboardHisShip());

@@ -172,8 +172,9 @@ a rolled-back clock.
   `dimId` when it has one, else the coordinate's cell. `CrystalMemory.java:48-64`; `CrystalEntry.java:89`.
   `[T]` `CrystalMemoryTest.java:35`, `:68`.
 - **INV-NVG-02** `[V][BEH]` `record`/`copyFrom`/`sync` never remove an address and never replace a record with
-  an older observation. `CrystalMemory.java:71-82`, `CrystalEntry.java:132-137`. `[T]`
-  `CrystalMemoryTest.java:90`, `:101`.
+  an older observation. `CrystalMemory.java:71-82`, `CrystalEntry.java:132-137`; unit `CrystalMemoryTest.java:90`, `:101`.
+  Pinned by `NavigationComputerTest#copyingACrystalAddsToTheShipWithoutTakingFromTheSource`,
+  `…#syncingOnAChannelLeavesBothComputersHoldingTheUnion`.
 - **INV-NVG-03** — retired.
 - **INV-NVG-04** — retired.
 - **INV-NVG-05** `[V][SYS]` Starter entries are stamped at `TELESCOPE` and with the space clock, never a world's
@@ -186,7 +187,8 @@ a rolled-back clock.
   start; never an invented coordinate; it runs at most `MAX_PASSES` refinement passes.
   `TargetPrediction.java:64-91`. `[T]` `TargetPredictionTest.java:169`.
 - **INV-NVG-09** `[V][BEH]` A ship's navigation computer is found by the console's link to THIS ship's flight
-  computer block, and by nothing else. `ShipNavigation.java:194-212`. `[T]` `NavLookupNamesItsOwnShipTest.java:62`.
+  computer block, and by nothing else. `ShipNavigation.java:220-237`. Pinned by
+  `NavLookupNamesItsOwnShipTest#eachShipsNavigationLookupAnswersForItsOwnShip`.
 - **INV-NVG-10** `[V][SYS]` Crystal mutation requests are honoured on the server only. `TileNavigationComputer.java:841-844`. FOR: INV-NVG-02.
 - **INV-NVG-11** `[T][BEH]` The readout's MASS line carries the body's mass in Earth masses, never its surface
   gravity, and a body nobody stated a mass for has no MASS line (`NavBodyView.java:46-51`; MECH-NVG-11). Pinned by

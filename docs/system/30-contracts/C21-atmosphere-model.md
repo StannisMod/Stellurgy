@@ -55,10 +55,12 @@ Ruled by the maintainer on 2026-08-19. The clause numbers here are permanent ide
   adding oxygen never makes a room less breathable, removing a toxin never makes it more toxic, and
   the same holds in reverse. This is the clause that survives every rebalance, and it is the one a
   property test can falsify without naming a number.
-- **CON-C21-07** `[A][BEH]` Combustion is decided by the **oxidiser**, never by breathability. The two
-  bands are independent facts about the same gas and may not be collapsed into one.
-- **CON-C21-08** `[A][BEH]` Immunity is a property of an ENTITY against a HAZARD, never of an atmosphere.
-  What a suit protects against is a statement about the suit.
+- **CON-C21-07** `[T][BEH]` Combustion is decided by the **oxidiser**, never by breathability. The two
+  bands are independent facts about the same gas and may not be collapsed into one. Pinned by
+  `CombustionFollowsTheOxidiserTest#aRoomTooThinToBurnRefusesFireWhileItsLabelStillSaysOtherwise`.
+- **CON-C21-08** `[T][BEH]` Immunity is a property of an ENTITY against a HAZARD, never of an atmosphere.
+  What a suit protects against is a statement about the suit. Pinned by
+  `VacuumAndSuitClientGroupTest#aHelmetAndTankWithoutTheRestOfTheSuitDoNotKeepPoisonedAirOut`.
 - **CON-C21-09** `[A][SYS]` The NAME of an atmosphere is DERIVED — the ordered set of assertions that are
   true of it — and nothing may key behaviour on a name. A name is what a player reads, never what the
   game branches on. FOR: INV-ATM-18.
@@ -99,11 +101,12 @@ Ruled by the maintainer on 2026-08-19. The clause numbers here are permanent ide
 ## Hazards
 
 - **CON-C21-14** `[A][BEH]` A toxic gas harms by its OWN limit, independently of total pressure and of
-  oxygen. "Enough air to breathe" is not a defence against a poison in it.
-- **CON-C21-15** `[A][BEH]` Corrosion acts on EXPOSED blocks and is spent through the block-damage budget,
+  oxygen. "Enough air to breathe" is not a defence against a poison in it. Pinned by
+  `PoisonedAirTest#aLivingThingBreathingPoisonedAirIsHurtByTheDoseAndNotInCleanAir`.
+- **CON-C21-15** `[PLANNED][BEH]` Corrosion acts on EXPOSED blocks and is spent through the block-damage budget,
   never as ad-hoc block replacement. A raised shield removes the EXPOSURE; it does not acquire a
   corrosion mechanic of its own.
-- **CON-C21-16** `[A][BEH]` The ground inherits the world's chemistry. Burial escapes weather and radiation
+- **CON-C21-16** `[PLANNED][BEH]` The ground inherits the world's chemistry. Burial escapes weather and radiation
   and never contamination, so the counter to a poisonous world is decontamination at the boundary
   rather than depth.
 
@@ -223,7 +226,7 @@ half-built: the state answers, and the types still carry their own flags.
 | 04 floor is honest | **BUILT, both halves `[T]`** | SUBSTANCE: an unknown gas is dropped rather than stored under a null key (which would count silently toward the pressure). UNITS: nano-atmospheres in a `long`, so the resolution and range are STATED and a Martian trace survives being stored (`[V]` `AirState.java:75,102`, amounts kept as `long`, unrounded) — the range is pinned by `unit/AirStateTest.oneCompositionHoldsAGasGiantAndATraceAtTheSameTime` (falsified by summing through an int). What is gone is absent from the composition, the pressure and every predicate alike (`.whatIsGoneIsAbsentEverywhereRatherThanKeptAsAZero`) |
 | 05 predicates, not flags | **half-built** | every ignition path asks `AtmosphereHandler.allowsCombustionAt`, which reads the air; no consumer branches on the type's combustion FLAG (the chest decides whether to spend its tank by asking about the hazard). The two flags survive as final fields of each `Atmosphere` value and still pick the blob default |
 | 06 monotonicity | **half pinned `[T]`** | the poison half: `unit/AtmospherePredicatesTest.aPoisonMakesAirToxicAndDrawingItOffClearsIt` (adding and removing a poison). The oxidiser half — the sweep across the configured bands — needs a loaded configuration and is **unpinned** |
-| 07 oxidiser, not breathability | **BUILT and pinned `[T]`** | `AirState.allowsCombustion()` reads the OXIDISER role against its own config band. Pinned on the production path by `server/CombustionFollowsTheOxidiserTest`; the gap BETWEEN the two bands needs a loaded configuration and is unpinned. Falsified both ways: tying the band back to breathing, and making the handler obey the label again |
+| 07 oxidiser, not breathability | **BUILT and pinned `[T]`** | `AirState.allowsCombustion()` reads the OXIDISER role against its own config band. Pinned on the production path by `server/CombustionFollowsTheOxidiserTest`, the band BETWEEN the two thresholds included: a room just under the breathing floor burns and cannot be breathed. Falsified both ways: tying the band back to breathing, and making the handler obey the label again |
 | 08 immunity is the entity's | **BUILT `[T]`** | the entity is asked — suit, creative, riding, grace, android — and what the SUIT is asked is a HAZARD rather than a named atmosphere (`api/armor/IProtectiveArmor.protectsFrom`). The piece requirement is the strictest active hazard, which reproduces all fourteen hand-written answers with no exception needed. Pinned by `unit/AtmosphereHazardTableTest` and the two armour contract tests, which sweep the hazard enum rather than a written-out list. **One half deliberately not taken**: immunity is all-or-nothing per zone rather than per hazard, because per-hazard protection changes what a partially suited player suffers |
 | 09 the name is derived | **BUILT `[T]`** | nothing branches on a name and nothing looks one up. The detector watches an `AtmosphereAssertion` and persists that (pinned by `server/AtmosphereDetectorWatchesAStatementTest` — a poisonous room, a condition no named atmosphere could express — falsified by making the statement never hold); the wire carries a readout; there is no name-to-atmosphere map. What a player sees as the atmosphere's name is literally the ordered set of statements true of it |
 | 10 one model, planets too | **BUILT for the outdoor air `[T]`** | a planet holds an `AirState` (`DimensionProperties.air`); pressure and `hasOxygen()` are readouts of it, and below the planet's own heat/pressure rungs its label comes from `AirState.oxygenRung` — the band a zone is judged by. Outdoor combustion asks the planet's air too (`AtmosphereHandler.allowsCombustionAt`). Pinned by `server/ATraceOfOxygenOutdoorsReadsAsTooLittleTest` (a trace reads `lowO2`, not `NoO2`) only; the `highO2` side (an oxygen world past the ceiling) is unpinned (setting the band needs a loaded configuration). The zone↔outdoors exchange (a breach venting a room into the planet's air) is row 29's |

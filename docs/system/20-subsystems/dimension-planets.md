@@ -283,9 +283,7 @@ offers a different list than the pad on the planet below. The shape is `SpaceSta
 
 ## Invariants
 
-- **INV-DIM-01 [V][BEH]** Default props are stable: name `Temp`, gravity 1.0, seaLevel 63, Earth-like air
-  (`AirState.earthLike()`), isNative, no rings, not a gas giant, orbital distance one AU
-  (`DISTANCE_UNITS_PER_AU`) — `DimensionProperties.java:298-336,544-585`.
+- **INV-DIM-01** — retired.
 - **INV-DIM-02 [V][SYS]** Core identity (id, name, starId, gravity, dist, period, atmosphere) survives
   the NBT round-trip (`DimensionProperties.java:1880-2090` reads what `:2258-2420` writes). No test
   round-trips a populated `DimensionProperties`. FOR: save format: a dimension survives a world reload.

@@ -1235,7 +1235,7 @@ public class VSCrewCaptureContractTest extends AbstractSharedVsClientTest {
      *
      * Pins DECKSYNC-7 (the server bounds the region a captured body may declare).
      */
-    @Pins("DECKSYNC-7")
+    @Pins({"DECKSYNC-7", "INV-VSI-11"})
     @dev.stannismod.stellurgy.test.contract.RedWitness(member = "DeckMovementBound#accepts",
             at = "return moved <= allowed;", replacedBy = "return true;",
             fails = "a 6-block step committed by the client's own travel must be REFUSED", on = "2026-10-18")
