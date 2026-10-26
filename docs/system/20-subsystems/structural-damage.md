@@ -445,7 +445,7 @@ destroyed positions as well as damaged ones.
   passed through is left untouched between two that were damaged. Stated as a property of the
   result rather than of the traversal, so it holds at every angle and pins no particular walk.
   `DiagonalBoreTest#anObliqueImpactLeavesNoUntouchedBlockInsideItsOwnBore`
-- **INV-DMG-06** [V] Damage is applied on the logical server only.
+- **INV-DMG-06** [V][SYS] Damage is applied on the logical server only. FOR: INV-DMG-01.
 - **INV-DMG-10** [T][SYS] A hole's provenance crosses a carry unchanged: the layer that harvests a
   structure's records and applies them at the new origin writes back the very NAME and meta it read,
   a name the block registry no longer holds included — a removed mod's block stays that block's name,

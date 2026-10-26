@@ -105,8 +105,7 @@ dropped in 0.1.0 with the warp core; it is neither written nor read.)
   (SpaceStationDockUndockTest:87-133; StationLandingLocationTest). Pinned by `SpaceStationDockUndockTest#dockRejectsPadWithoutAutoLandOptIn`, `SpaceStationDockUndockTest#dockClaimsAutoLandPadAndMarksOccupied`.
 - **INV-STN-08 [V][BEH]** Rotation and altitude setters are no-ops while `isAnchored`
   (`SpaceStationObject.java:280-288,868-871`).
-- **INV-STN-09 [V]** `nextId` (persisted as `nextInt`) is never consulted for allocation —
-  `getNextStationId` always linear-scans — so it is effectively a dead field (no read path found). `SpaceObjectManager.java:35,77-82,464,470`.
+- **INV-STN-09** — retired.
 
 ## Failure modes & edge cases
 

@@ -95,8 +95,7 @@ Detail lives in the four cluster docs; every mechanic there cites `file:line`.
 
 ## Cross-cutting invariants
 
-- **INV-STN-00 [V]** There is exactly one `SpaceObjectManager` (private static singleton,
-  `SpaceObjectManager.java:30`), reachable via `getSpaceManager()` and `StellurgyAPI`.
+- **INV-STN-00** — retired.
 - **INV-STN-0A [V]** A station's identity, orbit and physics are the **single source of truth**
   on the `SpaceStationObject`; every tile is a stateless view resolved by grid position
   (`getSpaceStationFromBlockCoords`). Tiles that cache (warp controller) clear on unload

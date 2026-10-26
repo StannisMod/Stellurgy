@@ -74,9 +74,7 @@ exist: the set would have no reader; what a giant holds is derived by
 - **INV-API-15** — retired.
 - **INV-API-16 [V][SYS]** `Constants.INVALID_PLANET = Integer.MIN_VALUE + 1`; `Integer.MIN_VALUE` is
   reserved for warp; `STAR_ID_OFFSET = 10000` (`Constants:6-8`). These are id-space contracts. FOR: public API: id-space contracts.
-- **INV-API-17 [V]** `getKey(clazz)` returns the literal string `"poo"` for a class not in the
-  registry (`SatelliteRegistry:72`); that value is what `SatelliteBase.writeToNBT` would persist as
-  the `dataType` discriminator for an unregistered satellite class. .
+- **INV-API-17** — retired.
 
 ## State & persistence (C1) — keys read/written by these statics
 

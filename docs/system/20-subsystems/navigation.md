@@ -168,27 +168,26 @@ a rolled-back clock.
 
 ## Invariants
 
-- **INV-NVG-01** `[V]` A `CrystalMemory` holds at most one entry per identity key; the key is the body's
+- **INV-NVG-01** `[V][BEH]` A `CrystalMemory` holds at most one entry per identity key; the key is the body's
   `dimId` when it has one, else the coordinate's cell. `CrystalMemory.java:48-64`; `CrystalEntry.java:89`.
   `[T]` `CrystalMemoryTest.java:35`, `:68`.
-- **INV-NVG-02** `[V]` `record`/`copyFrom`/`sync` never remove an address and never replace a record with
+- **INV-NVG-02** `[V][BEH]` `record`/`copyFrom`/`sync` never remove an address and never replace a record with
   an older observation. `CrystalMemory.java:71-82`, `CrystalEntry.java:132-137`. `[T]`
   `CrystalMemoryTest.java:90`, `:101`.
-- **INV-NVG-03** `[V]` Merging two different identities throws; callers must key first. `CrystalEntry.java:128-131`.
-- **INV-NVG-04** `[V]` A `CrystalEntry` always has a coordinate; null `name`/`kind`/`detail` are normalised
-  (`""`, `PLANET`, `TELESCOPE`). `CrystalEntry.java:54-60`.
-- **INV-NVG-05** `[V]` Starter entries are stamped at `TELESCOPE` and with the space clock, never a world's
-  own, so seeded stamps are comparable with each other. `CrystalSeeding.java:58-62,99-100`.
-- **INV-NVG-06** `[V]` The redaction is applied by the server before the packet is built; an unearned field
+- **INV-NVG-03** — retired.
+- **INV-NVG-04** — retired.
+- **INV-NVG-05** `[V][SYS]` Starter entries are stamped at `TELESCOPE` and with the space clock, never a world's
+  own, so seeded stamps are comparable with each other. `CrystalSeeding.java:58-62,99-100`. FOR: INV-NVG-02.
+- **INV-NVG-06** `[V][BEH]` The redaction is applied by the server before the packet is built; an unearned field
   is never written to the wire. `TileNavigationComputer.java:1008-1010`; `NavInfoRedaction.java:70-81`.
-- **INV-NVG-07** `[V]` The tier is never lower than the crystal's recorded tier and never lower than
+- **INV-NVG-07** `[V][BEH]` The tier is never lower than the crystal's recorded tier and never lower than
   proximity gives. `NavInfoRedaction.java:60-63`. `[T]` `NavRedactionAndSyncTest.java:74`, `:82`.
-- **INV-NVG-08** `[V]` `TargetPrediction.aimAt` returns `null` only when the body has no address at the
+- **INV-NVG-08** `[V][BEH]` `TargetPrediction.aimAt` returns `null` only when the body has no address at the
   start; never an invented coordinate; it runs at most `MAX_PASSES` refinement passes.
   `TargetPrediction.java:64-91`. `[T]` `TargetPredictionTest.java:169`.
-- **INV-NVG-09** `[V]` A ship's navigation computer is found by the console's link to THIS ship's flight
+- **INV-NVG-09** `[V][BEH]` A ship's navigation computer is found by the console's link to THIS ship's flight
   computer block, and by nothing else. `ShipNavigation.java:194-212`. `[T]` `NavLookupNamesItsOwnShipTest.java:62`.
-- **INV-NVG-10** `[V]` Crystal mutation requests are honoured on the server only. `TileNavigationComputer.java:841-844`.
+- **INV-NVG-10** `[V][SYS]` Crystal mutation requests are honoured on the server only. `TileNavigationComputer.java:841-844`. FOR: INV-NVG-02.
 - **INV-NVG-11** `[T][BEH]` The readout's MASS line carries the body's mass in Earth masses, never its surface
   gravity, and a body nobody stated a mass for has no MASS line (`NavBodyView.java:46-51`; MECH-NVG-11). Pinned by
   `NavigationReadoutServerTest#theMassLineCarriesTheBodysMassNotItsGravity`.

@@ -93,8 +93,8 @@ does not own persistence: a domain saves its own settings through whatever tile 
   against. `SubsystemNetworkRegistry.java:30-46`, `ISubsystemNetworkNode.java:23`. Pinned by `VentilationNetworkTest#aShieldCableIsNotADuctAndCarriesNoAir`. FOR: INV-SHD-02.
 - **INV-NET-02 [T][SYS]** Roles are not exclusive — a store registers as both source and sink and lands in
   both maps; a cable is only ever transport. `SubsystemNetworkManager.java:135-155`. Pinned by `ShieldAccumulatorTest#accumulatorBridgesGeneratorToEmitter`. FOR: INV-SHD-02.
-- **INV-NET-03 [V]** `extract`/`receive` are called with the solved flow only, once per tick per
-  node, after the whole component is solved — never speculatively during the solve. `:394-410`.
+- **INV-NET-03 [V][SYS]** `extract`/`receive` are called with the solved flow only, once per tick per
+  node, after the whole component is solved — never speculatively during the solve. `:394-410`. FOR: INV-SHD-04.
 - **INV-NET-04 [T][SYS]** A component with no source or no sink publishes `DISCONNECTED`, moves no
   commodity, and reports that to controllers AND cables alike — one publish path, both states.
   *A console pulls the state on its own tick, so the push to controllers changes nothing displayed.*
@@ -134,17 +134,17 @@ does not own persistence: a domain saves its own settings through whatever tile 
   restored-exactly settings are `[V]` (`TileVentilationPort.java:294,301`,
   `TileEntityShieldConsole.java:448,476-477`).
 
-- **INV-NET-05 [V]** Server only — the writers (`register`, `unregister`, `markDirty`, the tick and
+- **INV-NET-05 [V][SYS]** Server only — the writers (`register`, `unregister`, `markDirty`, the tick and
   the unload) are reached through `SubsystemNetworkManager.of(world)`, which REFUSES a null world with
   `IllegalArgumentException` and a client world with `WrongSideException` (`util/WrongSideException`,
   ours: Forge 1.12.2 has none); every tile call site guards on `!world.isRemote` first. The
   static `getState` refuses a client world the same way (ruling: no cross-side read,
   so single-player and a dedicated server cannot answer differently); it still answers null for a
-  null argument or when no server session runs. `SubsystemNetworkManager.java:62-86`, `SubsystemNetworkEvents.java:21-39`.
-- **INV-NET-06 [V]** A world unload drops that world's state and its nodes.
+  null argument or when no server session runs. `SubsystemNetworkManager.java:62-86`, `SubsystemNetworkEvents.java:21-39`. FOR: INV-SHD-02.
+- **INV-NET-06 [V][SYS]** A world unload drops that world's state and its nodes.
   `SubsystemNetworkManager.java:136-144`, `SubsystemNetworkRegistry.java:60-72`.
-  `getState` throws `WrongSideException` for a client world (INV-NET-05), by ruling.
-- **INV-NET-07 [V]** Network state lives exactly as long as the server session that built it. The
+  `getState` throws `WrongSideException` for a client world (INV-NET-05), by ruling. FOR: design decision, maintainer ruling 2026-10-01: «все static поля в моде обязаны быть effective final, не важно, final они там в коде или нет» (every static field in the mod must be effectively final, whether or not it is declared final).
+- **INV-NET-07 [V][SYS]** Network state lives exactly as long as the server session that built it. The
   manager is a field of the server's `ServerState` (`subsystemNetworks`, final), built with it in
   `beginServerLifetime` from `serverAboutToStart`, before the first world loads and its tiles register
   (a second begin over a live server state is a loud `IllegalStateException`), and dropped with it in
@@ -157,7 +157,7 @@ does not own persistence: a domain saves its own settings through whatever tile 
   `invalidate`/`onChunkUnload`). `Stellurgy.java:316-331,1561-1565,1696`. **Not pinned by a test,
   and cannot be with today's harness**: both tiers run a DEDICATED server (a restart is a new
   process) and `ClientBot` has no verb that opens an integrated world, so no tier ever runs two
-  sessions in one JVM.
+  sessions in one JVM. FOR: design decision, maintainer ruling 2026-10-01: «все static поля в моде обязаны быть effective final, не важно, final они там в коде или нет» (every static field in the mod must be effectively final, whether or not it is declared final).
 
 ## Failure modes & edge cases
 

@@ -63,7 +63,7 @@ the client. Mechanics are the atmosphere-oxygen doc's; the model of what an atmo
    world clock — the handler sends a finished `PacketAtmSync` readout and remembers nothing between
    sends (**MECH-ATM-06**; C2 clause 8, C21 CON-C21-13). Connectionless player-shaped entities
    (FakePlayer / `EntityPlayerMP` with null `connection`) return before any packet-bearing effect, to
-   avoid a netty NPE taking down the tick loop (**INV-ATM-14**).
+   avoid a netty NPE taking down the tick loop.
 10. **Tick gate + cancellable event.** Effects run only if `atmosType.canTick()` and the entity is not
     in lava / water; a cancellable `AtmosphereTickEvent` is posted, and effects are skipped if
     cancelled or the type is immune to the entity class (**INV-ATM-03**, **INV-ATM-06**).

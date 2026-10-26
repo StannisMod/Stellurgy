@@ -146,8 +146,8 @@ re-seeded per flight.
 - **INV-RKT-12 [T][BEH]** Zero input + gravity-only when thrust not permitted →
   Newtonian brick (`motionY -= gravity`) `FreeFlightPhysics.java:397,526`; pinned
   `FreeFlightPhysicsTest.java:64`. Pinned by `FreeFlightPhysicsTest#cannotThrustDisablesThrustButStillRotatesAndApplyGravity`, `FreeFlightAssistsTest#noFuelMeansNewtonianBrick`.
-- **INV-RKT-13 [V]** FF physics/fuel run server-side only; `tickFreeFlight` early-returns
-  on `world.isRemote` and on non-FF/not-in-flight `EntityRocket.java:1022`.
+- **INV-RKT-13 [V][SYS]** FF physics/fuel run server-side only; `tickFreeFlight` early-returns
+  on `world.isRemote` and on non-FF/not-in-flight `EntityRocket.java:1022`. FOR: INV-RKT-09.
 - **INV-RKT-14 [V][BEH]** FF mode selection is passenger-gated and refused in flight
   `EntityRocket.java:3348`. No test selects the mode with and without a passenger.
 - **INV-RKT-23 [T][BEH]** Free flight bounds ACCELERATION and not speed: no step path caps

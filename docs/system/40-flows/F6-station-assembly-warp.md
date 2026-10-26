@@ -53,7 +53,7 @@ tier-1 station object that exists today.
 9. **Compute travel cost.** `TileWarpController.getTravelCost` compares the station's parent-planet
    `DimensionProperties` (dimension-planets) with the destination's: `MAX_VALUE` if undefined, a flat
    cross-star constant, `1` for moon↔parent, else polar Euclidean distance (MECH-STN-12 / INV-STN-17).
-   The controller caches its station and drops the cache on unload / invalidate (INV-STN-20).
+   The controller caches its station and drops the cache on unload / invalidate.
 
 **Steps 10–13 are not reachable for any station today:** `SpaceStationObject.canTravel()` is a flat
 `false`, and the warp press refuses on it (the warp core does not exist). They are the described

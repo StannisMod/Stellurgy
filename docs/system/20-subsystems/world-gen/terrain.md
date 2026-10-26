@@ -155,7 +155,7 @@ what consumes the result.
 
 ## Invariants
 
-- **INV-WGEN-01 [V]** genType 1 ⇒ cave generator, else the standard planet
+- **INV-WGEN-01 [V][BEH]** genType 1 ⇒ cave generator, else the standard planet
   generator; no other value produces a distinct generator
   (`WorldProviderPlanet.java:59-65`).
 - **INV-WGEN-02 [V][BEH]** Terraforming a chunk (biome-provider overload) never runs
@@ -175,13 +175,7 @@ what consumes the result.
   authored options string is what its generator was built from —
   `server/PlanetTerrainSourceTest#planetPublishesItsOwnWorldTypeThroughWorldInfo`,
   `#modWorldtypePlanetConfiguresItsForeignGeneratorFromItsOwnOptions`.
-- **INV-WGEN-06 [V]** `ChunkProviderPlanet.settings` is non-null by the time
-  `getChunkPrimer` dereferences it (`this.settings.useCaves`,
-  `ChunkProviderPlanet.java:311`). It is only assigned when the generator-options
-  string is non-null (`:118-119`); an actually-null options string would NPE. In
-  practice the options string is never null: it now comes from
-  `DimensionProperties.terrainGeneratorOptions`, whose setter maps null to `""`
-  (MECH-WGEN-28). Unconfirmed for all callers. Every constructor call passes a non-null string: `TerraformingHelper.java:91` (vanilla `WorldInfo.getGeneratorOptions` maps null to `""`), `WorldProviderPlanet.java:81,96-98` over `DimensionProperties.java:2756`, and `WorldTypePlanetGen.java:23` with Forge's own argument; assigned at `ChunkProviderPlanet.java:118-119`.
+- **INV-WGEN-06** — retired.
 
 ## Failure modes & edge cases
 

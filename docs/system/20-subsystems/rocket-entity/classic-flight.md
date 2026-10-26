@@ -124,9 +124,9 @@ persists `destDimId`, `landingx/y/z`, `stationMapping` (list of `pos` int[3] + `
 - **INV-RKT-01 [V][BEH]** A countdown launch fires `launch()` exactly once, at
   `LAUNCH_COUNTER==0` `EntityRocket.java:1929`; `launch()` re-guards
   `if (isInFlight()) return` `:2646`.
-- **INV-RKT-02 [V]** Fuel burn and downward gravity accrual run server-side only
+- **INV-RKT-02 [V][SYS]** Fuel burn and downward gravity accrual run server-side only
   (`!world.isRemote`) — the client re-integrates `motionY` cosmetically
-  `EntityRocket.java:2112`, `:2193`.
+  `EntityRocket.java:2112`, `:2193`. FOR: INV-RKT-01.
 - **INV-RKT-03 [V][BEH]** An unreachable destination aborts the launch with
   `setError("error.rocket.cannotGetThere")` before flight begins
   `EntityRocket.java:2723`.

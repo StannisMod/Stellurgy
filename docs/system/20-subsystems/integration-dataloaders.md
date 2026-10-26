@@ -77,21 +77,14 @@ transiently from other subsystems during a single tooltip render.
 
 ## Invariants
 
-- **INV-DL-01 [V]** No line is emitted through a channel other than
-  `AbstractDataContext.addMessage`/`addProgressBar` — the loaders never touch WAILA/TOP
-  APIs directly, keeping them mod-agnostic. `RocketDataLoader.java` (whole file uses only
-  `context.*`).
-- **INV-DL-02 [V]** Progress bars are suppressed when `capacity <= 0` (fuel) and clamp
+- **INV-DL-01** — retired.
+- **INV-DL-02 [V][BEH]** Progress bars are suppressed when `capacity <= 0` (fuel) and clamp
   `max = Math.max(1, getMaxData())` (data), so no divide-by-zero / empty bar reaches the
   sink. `RocketDataLoader.java:167`, `DataBlockDataLoader.java:53`.
-- **INV-DL-03 [V]** `translate` is always routed through the context, never
-  `net.minecraft.client...I18n` directly, so the loaders stay side-neutral (TOP resolves on
-  server via STARTLOC/ENDLOC markers, WAILA on client via I18n). `AbstractDataContext.java:24`.
+- **INV-DL-03** — retired.
 - **INV-DL-04 [V][BEH]** Station-deployed rockets are handled before the guidance-computer path,
   so they always show harvest-gas info, never a guidance line. `RocketDataLoader.java:51-54`.
-- **INV-DL-05 [V]** Only `*Server` concrete loaders exist; the abstract bases were designed
-  for a client/server split that was never realized, so WAILA (client) reads server-shaped
-  state (`rocket.storage`) on the client. Inferred from the absence of any `*Client` class. `RocketDataLoaderServer.java:13`, `DataBlockDataLoaderServer.java:6`, `WirelessTransceiverDataLoaderServer.java:5`; no `*Client` loader class in `src/`.
+- **INV-DL-05** — retired.
 
 ## Failure modes & edge cases
 
@@ -131,12 +124,12 @@ Lang keys (C7): all under `msg.top.stellurgy.guidance.*`, `.fuel.*`, `.harvest.*
 ## Test coverage
 
 None. No `src/test` file references any of these classes (grep dry). All invariants are
-`[V]` from code read except INV-DL-05 `[A]`. This is presentation-only glue with no test
+`[V]` from code read . This is presentation-only glue with no test
 oracle.
 
 ## Open questions
 
-- Is INV-DL-05 a real side hazard? On WAILA (client) `RocketDataLoaderServer` reads
+- Is the absence of a client-side loader a real side hazard? On WAILA (client) `RocketDataLoaderServer` reads
   `rocket.storage.getGuidanceComputer()`; whether the client entity carries a populated
   `StorageChunk` (guidance computer tile + destination NBT) is decided by rocket-entity
   sync, outside this subsystem. If the client copy is thinner, WAILA guidance lines could

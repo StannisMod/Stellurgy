@@ -70,10 +70,10 @@ seam-*.tsv greps for these files returned empty).
 
 ## Invariants
 
-- **INV-MODC-01** [V] Every foreign-mod entry point is reached only behind a
+- **INV-MODC-01** [V][SYS] Every foreign-mod entry point is reached only behind a
   `Loader.isModLoaded` guard at the caller, so absent mods never trigger classloading of
   MO/GC types. `AtmosphereHazards.java:216`, `StellurgyConfiguration.java:785`,
-  `Stellurgy.java:1149`.
+  `Stellurgy.java:1149`. FOR: INV-MODC-03.
 - **INV-MODC-02** [V][BEH] GC suffocation is cancelled for ALL entities passed to
   `GCSuffocationEvent`, not just players — the `setCanceled(true)` is outside the
   `instanceof EntityPlayer` block; only the stats mutation is player-gated.
@@ -81,9 +81,7 @@ seam-*.tsv greps for these files returned empty).
 - **INV-MODC-03** [V][BEH] GC handlers are inert unless BOTH `galacticraftcore` present and
   `overrideGCAir==true`; disabling the config flag fully removes the behaviour (no
   registration path). `Stellurgy.java:1149-1154`.
-- **INV-MODC-04** [V] `CompatibilityMgr.gregtechLoaded`/`thermalExpansionLoaded` are never
-  read anywhere in `src/`; they are set false in the ctor and only updated by
-  `getLoadedMods()`, which has no caller. `CompatibilityMgr.java:8-20` (grep: 0 readers).
+- **INV-MODC-04** — retired.
 - **INV-MODC-05** [V][BEH] MO android immunity is intended to be an early short-circuit before
   the armour checks; inferred from ordering, no test pins the MO branch (no `matteroverdrive`
   on the test classpath). `AtmosphereHazards.java:215-217` (the armour checks follow at `:232-238`).

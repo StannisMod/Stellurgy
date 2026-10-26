@@ -156,10 +156,7 @@ keys). `GravityHandler` keeps an INSTANCE `WeakHashMap<Entity,Double>` of custom
   is the union of the two `[V]` (`PlanetaryTravelHelper.java:14-35,98-109`); no test starts from a moon.
 - **INV-NAV-06 [V][BEH]** Injection burn is positive for intra-system travel and falls back to
   the warp multiplier for cross-system (`PlanetaryTravelHelper.java:47-52`).
-- **INV-NAV-12 [V]** The mod installs one `GravityHandler` as the `StellurgyAPI.gravityManager`
-  service (`Stellurgy.java:1440`); each handler's overrides are its own — **[T]**
-  `test/unit/GravityHandlerApiTest.java:44` (`twoHandlersDoNotShareTheirOverrides`). The set/clear
-  round-trip is not separately pinned.
+- **INV-NAV-12** — retired.
 
 ## Failure modes & edge cases
 

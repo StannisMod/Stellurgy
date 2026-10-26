@@ -21,13 +21,13 @@ tiles that both write `state` write into two different compounds that never meet
 Therefore a key is a **collision only when two *unrelated* owners co-write it into the
 *same* compound**. In this codebase that happens in exactly three structural ways:
 
-- **CMP-1 shared ItemStack tag** — several item / util / capability classes read-modify-write
+- *shared stack tag* — several item / util / capability classes read-modify-write
   the *same* stack's root tag (e.g. a space-suit chest).
-- **CMP-2 delegated co-write** — one class calls another's `writeToNBT(sameCompound)`, so both
+- *delegated co-write* — one class calls another's `writeToNBT(sameCompound)`, so both
   key-sets land in one compound. Live case: `SpaceStationObject.writeToNBT` calls
   `properties.writeToNBT(nbt)` (`SpaceStationObject.java`), merging all `DimensionProperties`
   keys into the station compound.
-- **CMP-3 global SavedData** — `DimensionManager`, `SpaceObjectManager`,
+- *global SavedData* — `DimensionManager`, `SpaceObjectManager`,
   `WirelessNetworkSavedData`, `PlanetWeatherSavedData` each own one process-wide compound.
 
 Everything else in the `id` / `state` / `redstoneState` / `x,y,z` / `pos` / `dimId`
@@ -55,7 +55,7 @@ analysis but listed here so contract coverage counts them as owned.
 | `dimId` | `SatelliteBase`/`ItemSatelliteIdentificationChip` (sat id-chip stack + props), `TileOrbitalRegistry` | related satellite domain; distinct compounds |
 | `dimid` (lower) | `EntityElevatorCapsule`, `ItemStationChip` | distinct from `dimId`; **casing SSOT smell** (see risks) |
 | `pos` | `EntityRocket` (entity), `SpaceStationObject` (list sub-tags), `TileGuidanceComputer`, `TileMicrowaveReciever` | no clash |
-| `name` | `DimensionProperties` **owns top-level** `name` in the CMP-2 station compound; `StellarBody`, `ItemIdWithName`/`ItemStationChip` (stack), `TileLandingPad`/`SpaceStationObject` (list sub-tags `pos.getName()` at `:750`, not top-level), `NBTHelper` (generic) | no clash — station's own `name` writes are list-scoped, not top-level |
+| `name` | `DimensionProperties` **owns top-level** `name` in the delegated-co-write station compound; `StellarBody`, `ItemIdWithName`/`ItemStationChip` (stack), `TileLandingPad`/`SpaceStationObject` (list sub-tags `pos.getName()` at `:750`, not top-level), `NBTHelper` (generic) | no clash — station's own `name` writes are list-scoped, not top-level |
 | `mode` | `ItemJetpack` (stack), `TileWirelessTransceiver`, `TileOrbitalLaserDrill` | no clash |
 | `data` | `SatelliteData` vs `TileSatelliteTerminal` — nested `DataStorage`, distinct scopes, no clash (`satellite.md`); `EntityRocket`, `DataBlockProvider` | no clash |
 | `weight` | `SatelliteProperties`/`SatelliteRegistry` (props), `ItemSatelliteIdentificationChip` (stack) | no clash |
@@ -64,11 +64,11 @@ analysis but listed here so contract coverage counts them as owned.
 
 ## Consolidated inventory by owning compound
 
-Each block = one owner (one private compound, or CMP-1/2/3 as noted). Keys are contractual
+Each block = one owner (one private compound, or shared-stack-tag/2/3 as noted). Keys are contractual
 unless the owning subsystem doc tags them `tunable`/balance. Read-default and migration
 notes are called out only where they carry risk (full risk table below).
 
-**dimension-planets** — `DimensionProperties` (own compound, also merged into station via CMP-2):
+**dimension-planets** — `DimensionProperties` (own compound, also merged into station via delegated-co-write):
 `name`, `fillBlock`, `fillBlockMeta`, `oceanBlock`, `oceanBlockMeta`, `air` (the atmosphere's
 composition), `originalAtmosphereDensity`, `avgTemperature`, `gravitationalMultiplier`, `orbitTheta`,
 `orbitPhi`, `orbitalDist`, `baseOrbitTheta`, `rotationalPeriod`, `rotationalPhi`, `sealevel`,
@@ -83,19 +83,19 @@ composition), `originalAtmosphereDensity`, `avgTemperature`, `gravitationalMulti
 `rainStartLength`/`rainProlongationLength`/`thunderStartLength`/`thunderProlongationLength`,
 `locallyKnownPlanets` (int array, **written only when non-empty** - what THIS body has learned,
 additive over the global set).
-`DimensionManager` (**CMP-3** global): `spaceObjects`, `starSystems`, `dimList`, `stat`,
+`DimensionManager` (**global-SavedData** global): `spaceObjects`, `starSystems`, `dimList`, `stat`,
 `hasReachedMoon`, `hasReachedWarp`, `nextSatelliteId`, `prevVersion`.
 `TerraformingRecord` (`WorldSavedData` `stellurgy_terraforming`, per planet world):
 `fullyGeneratedChunks`, `fullyBiomeChangedChunks`, `terraformingProtectedBlocks` — not part of
 `dimList`.
 
-**space-stations** — `SpaceStationObject`/`SpaceObjectBase` (**CMP-2** compound, shared with
+**space-stations** — `SpaceStationObject`/`SpaceObjectBase` (**delegated-co-write** compound, shared with
 DimensionProperties above): `id`, `posX`, `posY`, `posZ`, `altitude`, `spawnX`/`Y`/`Z`,
 `rotationX`/`Y`/`Z`, `deltaRotationX`/`Y`/`Z`, `launchposX`/`launchposY`, `isAnchored`,
 `created`, `occupied`, `autoLand`, `direction`, `destinationDimId`, `fuel`, `orbitalDistance`,
 `targetOrbitalDistance`, `targetGravity`, `targetRotationX`/`Y`/`Z`, `knownPlanets`,
 `transitionEta`, `numPlayers`, `spawnPositions`, `warpCorePositions`, `dockingPositons`.
-`SpaceObjectManager` (**CMP-3**): `spaceContents`, `expireTime`, `nextInt`, `numPlayers`,
+`SpaceObjectManager` (**global-SavedData**): `spaceContents`, `expireTime`, `nextInt`, `numPlayers`,
 `nextStationTransitionTick`. `TileOrbitalRegistry`: `id`, `tab`, `anchored`, `buttonSat`,
 `buttonStation`, `freePads`, `generatesData`, `mobile`, `orbitingBodyId`, `powerGen`,
 `registryKey`, `satCache`/`stationCache`, `satDimId`, `scanNonce`, `selectedSatId`,
@@ -174,11 +174,11 @@ running — a ship left dark comes back dark, because a state the pilot chose an
 mass for may not be undone by a chunk reload).
 **Zone air** (`AirState`, written by `TileOxygenVent` under `airState`): `gases` — an NBTTagCompound of SUBSTANCE NAME → partial pressure, written as a LONG in billionths of an atmosphere — plus `airK` (temperature, milli-kelvin). A gas the running game does not know is DROPPED on read rather than mapped to a substitute — a pack that removed a substance did not mean "replace it". Gas names are registry ids and are permanent (C3).
 `TileGasSeparator`: `combining` (direction of the mode toggle), `opTicks`. `TileAtmosphereDetector`: `assertion` (the STATEMENT about the air it watches, by enum name so that inserting one in the middle cannot re-point every detector already placed; an unknown one reads as "is it breathable", the harmless default a fresh detector starts on); a statement rather than an atmosphere name, so a player's wiring is not a function of the mod's vocabulary. `ItemSpaceArmor`/`ItemSpaceChest`
-(stack, **CMP-1**): `display`, `color`, `air` (dead).
+(stack, **shared-stack-tag**): `display`, `color`, `air` (dead).
 
 **satellite** — `SatelliteData`: `data`, `maxData`, `collectionMultiplier`(dead), `lastActionTime`.
 `SatelliteBiomeChanger`: `biomeId`, `biomeList`, `posList`. `SatelliteWeatherController`/
-`ItemWeatherController` (**CMP-1** stack): `floodlevel`, `mode_id`, `last_mode_id`.
+`ItemWeatherController` (**shared-stack-tag** stack): `floodlevel`, `mode_id`, `last_mode_id`.
 `SatelliteMicrowaveEnergy`: `teir`. `TileTerraformingTerminal`: `blockpertick`, `powergen`,
 `sat_power_per_tick`, `randomblocks_per_tick`, `was_enabled_last_tick`.
 
@@ -204,14 +204,14 @@ family per propellant type. `SatelliteProperties`/`SatelliteRegistry`: `satId`, 
 `plannedHarvestMb`. `MissionGasCollection`: `gas`, `plannedHarvestMb`. `MissionOreMining`:
 `asteroidType`, `asteroidUUID`.
 
-**world-gen** — `PlanetWeatherState`/`Manager`/`SavedData` (**CMP-3**): `raining`, `thundering`,
+**world-gen** — `PlanetWeatherState`/`Manager`/`SavedData` (**global-SavedData**): `raining`, `thundering`,
 `rainTime`, `thunderTime`, `cleanWeatherTime`, `clearWeatherTime`, `worldTime`, `worldTotalTime`,
 `dim`, `dimensions`, `doWeatherCycle`.
 
-**wirelessdata** — `WirelessNetworkSavedData` (**CMP-3**): `nextNetworkId`, `redirects`.
+**wirelessdata** — `WirelessNetworkSavedData` (**global-SavedData**): `nextNetworkId`, `redirects`.
 `TileWirelessTransceiver`: `state`, `mode`, `enabled`, `priority`, `networkID`.
 
-**util-core** — `ItemAirUtils` (**CMP-1** stack): `air`. `SpacePosition`: `x`/`y`/`z`, `pitch`/
+**util-core** — `ItemAirUtils` (**shared-stack-tag** stack): `air`. `SpacePosition`: `x`/`y`/`z`, `pitch`/
 `yaw`/`roll`, `star`, `world`, `spacePosition`, `isInInterplanetarySpace`. `NBTHelper` (generic
 helpers): `name`, `meta`, `minX`/`Y`/`Z`, `maxX`/`Y`/`Z`. `NBTStorableListList`: `list`, `dim`, `loc`.
 
@@ -233,11 +233,11 @@ helpers): `name`, `meta`, `minX`/`Y`/`Z`, `maxX`/`Y`/`Z`. `NBTStorableListList`:
 |--------|----------|--------|---------|
 | `dataType` | satellite props / base (CMP adjacency) | `SatelliteBase` (type discriminator) **and** `SatelliteProperties` (type string); `DataStorage` writes capital `DataType` for its enum | **overload** — same lowercase key, two meanings in adjacent satellite compounds; capital/lowercase split is a rename trap |
 | `status` vs `statuses` | guidance hatch | `TileGuidanceComputerAccessHatch` persists the 4-bit auto-eject mask as `statuses` but transmits it on the wire as `status` | naming SSOT hazard, harmless today (distinct paths) |
-| `air` | space-suit chest ItemStack (CMP-1) | `ItemAirUtils` (util-core, **live**) vs `ItemSpaceChest` (armor, **commented-out/dead**) | not a live clash — only one writer live; the dead side is the unused `ItemSpaceChest` path |
+| `air` | space-suit chest ItemStack (shared-stack-tag) | `ItemAirUtils` (util-core, **live**) vs `ItemSpaceChest` (armor, **commented-out/dead**) | not a live clash — only one writer live; the dead side is the unused `ItemSpaceChest` path |
 | `dimId` vs `dimid` | satellite/elevator/chip stacks | casing differs by owner (`SatelliteBase`/`ItemSatelliteIdentificationChip` use `dimId`; `EntityElevatorCapsule`/`ItemStationChip` use `dimid`) | distinct compounds → no data clash, but a cross-read would silently miss; SSOT smell |
 | `satId` vs `satelliteId` | satellite domain | `SatelliteProperties`/`SatelliteRegistry` write `satId`; chip/registry also use `satelliteId` | two keys for one concept across related owners — SSOT smell, no compound clash |
 
-**No new cross-subsystem collision found.** The one structurally dangerous merge — the CMP-2
+**No new cross-subsystem collision found.** The one structurally dangerous merge — the delegated-co-write
 `SpaceStationObject.writeToNBT → properties.writeToNBT(nbt)` co-write — was checked
 key-by-key: `DimensionProperties` owns top-level `name`; the station's own `name`
 writes are list-sub-tag scoped, and no station key (`posX`, `altitude`, `rotationX…`)
@@ -282,7 +282,7 @@ collides with a `DimensionProperties` key (`orbitalDistance`≠`orbitalDist`, `r
   (`TileRocketServiceStation`) are written via `NBTHelper.writeCollection`, which a plain
   `getTag`/`setTag` scan does not see. They belong to infrastructure-tiles.
 
-The CMP-2 station/properties `name` co-write was verified safe at `SpaceStationObject.java`
+The delegated-co-write station/properties `name` co-write was verified safe at `SpaceStationObject.java`
 vs `DimensionProperties.java`.
 
 ## Navigation keys
@@ -324,7 +324,7 @@ non-default**, which keeps a catalogue that does not use them byte-identical (se
 
 | key | compound | meaning |
 |---|---|---|
-| `mass` / `radius` | `DimensionProperties` (per-dim; also CMP-2 into a station) | the body's bulk in Earth units. PRIMARY — surface gravity is derived from them (MECH-DIM-19) |
+| `mass` / `radius` | `DimensionProperties` (per-dim; also delegated-co-write into a station) | the body's bulk in Earth units. PRIMARY — surface gravity is derived from them (MECH-DIM-19) |
 | `gravityAuthored` | `DimensionProperties` | a gravity was STATED, so the mass/radius derivation must not touch it. Absent = derived. The single bit behind INV-DIM-18 |
 | `tidallyLocked` | `DimensionProperties` | this world keeps one face to its star: no day/night cycle (MECH-DIM-20). An explicit flag because `rotationalPeriod = 0` maps back to a full day and so cannot say it |
 | `metallicity` | `DimensionProperties` | the parent star's metal content relative to Sol; scales the metal fraction of the world's ore palette (MECH-DIM-21) |

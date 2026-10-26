@@ -213,25 +213,16 @@ again, the answer is `permaload false` plus a poll.
   server-side. (`event transitions` reads `planetEvents.pendingTransitions()` instead.) `TestProbeCommand.java:22439`
 
 ## Invariants
-- **INV-ART-01 [V]** Command is installed only under the two system-property flags; unset ⇒ never registered,
-  never visible in gameplay. `TestProbeCommandRegistration.java:34`
-- **INV-ART-02 [V]** `getRequiredPermissionLevel()==4` — op/server-console only. `TestProbeCommand.java:69`
-- **INV-ART-03 [V]** Every code path replies with exactly one line that is either `{"ok":true,…}`/a `jsonMap`
-  object or `{"error":…}`; an uncaught `RuntimeException` is converted to an `{"error":…}` line, not a crash. `:226`
-- **INV-ART-04 [V]** `escapeJson` escapes only `\ " \n \r`; a value containing a control char other than
-  `\n`/`\r` (e.g. a tab) yields technically-invalid JSON — parseability relies on inputs being tame. `:9683`
-- **INV-ART-05 [V]** Round-trip verbs use the production `writeToNBT`/`writeDataToNetwork`, so a break in the
-  real C1/C2 serializer shows up in the probe output (oracle property). `:13966`,`:13993`
-- **INV-ART-06 [V]** Invalid/absent dim id is the sentinel `Integer.MIN_VALUE`; handlers reject it before
-  touching a world. `:255`,`:13376`
-- **INV-ART-07 [V]** `RocketEventRecorder` counters are **monotonic for the life of their server** (they
-  are fields of that server's command instance, not process-global — a second server in the JVM
-  starts at zero) — there is no reset verb; only the prelaunch-cancel pair is zeroed on `arm`.
-  Cross-scenario tests on one shared server must still snapshot deltas. `TestProbeCommand.java:23124,7645-7648`
-- **INV-ART-08 [V]** `server wait` is bounded: `ticks∈(0,6000]` and a wall-clock budget (≤30 s) breaks the
-  loop so a stalled server cannot hang the harness. `:13746`,`:13762`
-- **INV-ART-09 [A]** No verb writes Stellurgy gameplay NBT/registry/config of its own; persistence effects are always
-  routed through the owning subsystem's production code. (Inferred from full handler read; not test-pinned.)
+- **INV-ART-01 [V][SYS]** Command is installed only under the two system-property flags; unset ⇒ never registered,
+  never visible in gameplay. `TestProbeCommandRegistration.java:34` FOR: INV-CMD-01.
+- **INV-ART-02 [V][SYS]** `getRequiredPermissionLevel()==4` — op/server-console only. `TestProbeCommand.java:69` FOR: INV-CMD-01.
+- **INV-ART-03** — retired.
+- **INV-ART-04** — retired.
+- **INV-ART-05** — retired.
+- **INV-ART-06** — retired.
+- **INV-ART-07** — retired.
+- **INV-ART-08** — retired.
+- **INV-ART-09** — retired.
 - **INV-ART-10 [T]** Every harness child is launched in a MODE (`-Dforge.test.mode=e2e|mechanics`), and a
   harness server child with none does not start (`E2EModeGate#launchedMode`). Every probe verb has a kind in
   `ProbeVerbKind` — READ, BUILD, ARRANGE, TRIGGER (calls the production entry a player, a tick or a packet
@@ -377,7 +368,7 @@ in-harness assertions of the C1/C2 contracts.
 - Reflective coupling to private field names (`destinationDimId`, `myIdStr`,
   `targetIdStr`, `set-state` keys) — a rename in the owning class silently degrades the probe
   to `Integer.MIN_VALUE` / an `{"error":…}` blob instead of failing loudly. `:9621`,`:13924`
-- `RocketEventRecorder` counters are never reset within a server (INV-ART-07); a test that
+- `RocketEventRecorder` counters are never reset within a server; a test that
   reads absolute `event-counts` (rather than a delta) on a shared server can see counts leaked from a prior scenario
   (they do not leak across SERVERS). `TestProbeCommand.java:23124`
 - `escapeJson` is not a complete JSON string escaper (no `\t`/`\b`/`\f`/`\u00xx`);
@@ -391,5 +382,5 @@ in-harness assertions of the C1/C2 contracts.
 - Exact success-field schema of the largest handlers (`rocket`, `player`, `infra`, `satellite`) was mapped at
   the sub-verb level, not field-by-field for every branch; individual response keys beyond those cited were not
   each read.
-- Whether any scenario relies on absolute (not delta) `event-counts` — would turn the INV-ART-07 hazard from a
+- Whether any scenario relies on absolute (not delta) `event-counts` — would turn the never-reset-counter hazard from a
   latent one into a real cross-test flake; not verified against `src/test/`.

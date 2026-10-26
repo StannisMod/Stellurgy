@@ -58,15 +58,12 @@ one compound per lane. `WorldDummy`/`MapStorageDummy`/`DummySaveHandler` persist
 
 ## Invariants
 
-- **INV-WGEN-18 [V]** `WorldDummy` never ticks, never loads chunks, and reports a
-  constant sky light of 15 (`WorldDummy.java:87-100,127-141`) — a render-only
-  world.
+- **INV-WGEN-18** — retired.
 - **INV-WGEN-19 [V][BEH]** `TeleporterSeekBlock` returns the base position unchanged if
   no 2-high air gap exists below world height (`TeleporterSeekBlock.java:17-23`).
 - **INV-WGEN-20 [T][SYS]** `MultiData` lanes survive an NBT round-trip with their type
   preserved even at amount 0 (`MultiData.java:112-121`). Pinned by `MultiDataTest#everyLaneComesBackAsItsOwnTypeEvenWhenItIsEmpty`. FOR: save format: MultiData.
-- **INV-WGEN-21 [V]** `MultiData.SUPPORTED_TYPES` (`:23-28`) is declared but never
-  referenced; assumed dead / documentation-only. Low impact. Searched `src/main/java`, `src/test/java`, `valkyrienskies/` and `testframework/`: the only other `SUPPORTED_TYPES` is `ItemMultiData`'s own.
+- **INV-WGEN-21** — retired.
 
 ## Failure modes & edge cases
 

@@ -185,27 +185,27 @@ when blocked (`AutoTakeoffPlanner.java:18-95`) [T] `AutoTakeoffPlannerTest.java:
 
 ## Invariants
 
-- **INV-SPC-01** [V] A coordinate whose lattice width is unknown never does width arithmetic — it refuses
+- **INV-SPC-01** [V][SYS] A coordinate whose lattice width is unknown never does width arithmetic — it refuses
   (`GalacticCoord.java:235-242`; `GalacticCoordZoneTest.java:140`). A seam that hands on a cell hands on the
-  coordinate, never its key (C15 ADDR-21).
-- **INV-SPC-02** [V] A crossing acquires the destination cell **before** the source is released, and a failed cut
+  coordinate, never its key (C15 ADDR-21). FOR: ADDR-16.
+- **INV-SPC-02** [V][BEH] A crossing acquires the destination cell **before** the source is released, and a failed cut
   hands the destination back (`CellCrossingController.java:260,324,338`; `ShipTransitManagerTest.java:275,424`).
-- **INV-SPC-04 [V]**  A cell with somebody standing in it is never evicted; a pool with no victim refuses
+- **INV-SPC-04 [V][BEH]**  A cell with somebody standing in it is never evicted; a pool with no victim refuses
   (`SpaceManager.java:362-379`; `SpaceManagerTest.java:253,297`).
-- **INV-SPC-06** [V] The cube/sphere hysteresis is a relation between *fractions* (`REENTRY_DEPTH > CARRY_MARGIN`,
+- **INV-SPC-06** [V][BEH] The cube/sphere hysteresis is a relation between *fractions* (`REENTRY_DEPTH > CARRY_MARGIN`,
   10⁻⁴ vs 10⁻³), so nothing rests on ship speed (`CellSeam.java:37-44,66-77`; `CellSeamTest.java:97,170`).
-- **INV-SPC-10** [V] A jump and a crossing act on the ship they **name**, or refuse (`VSShipCrosser.java:196-235`;
+- **INV-SPC-10** [V][BEH] A jump and a crossing act on the ship they **name**, or refuse (`VSShipCrosser.java:196-235`;
   `VSShipCrossingOps.java:131-140`; `ShipTransitManagerTest.java:543`).
 - **INV-SPC-15** [V][T] The entry ring is strictly outside the body's descent shell, so an entering ship never spawns
   inside the descent trigger. The ring is decided by `ShipEntryController#entryRingAround(GalacticCoord)` — the
   widest ring of the bodies at the address, never narrower than the flat `ENTRY_RING_BLOCKS`, which is twice
   `DESCENT_RADIUS_BLOCKS` (`ShipEntryController.java:59-85`). Pinned by
   `ShipEntryControllerTest#entryCrossesSettlesInLedgerOutsideTheDescentRadius`.
-- **INV-SPC-16** [V] Settle order is pose → re-seat → unpark; a rider is never mounted onto a mount about to move
+- **INV-SPC-16** [V][BEH] Settle order is pose → re-seat → unpark; a rider is never mounted onto a mount about to move
   (`ShipCrossingService.java:259-280`).
-- **INV-SPC-17** [V] "Stored" is derived from region data on disk, never remembered in memory — an in-memory flag is
+- **INV-SPC-17** [V][SYS] "Stored" is derived from region data on disk, never remembered in memory — an in-memory flag is
   empty after a restart and would let eviction delete built-in cells (`SpaceSlotPool.java:341-352`;
-  `SpaceManager.java:97-100`).
+  `SpaceManager.java:97-100`). FOR: INV-SPC-04.
 - **INV-SPC-19** [T][BEH] An entering ship is aimed into its launch body's OWN named cell, at the point that, read
   through the frame that cell rides, is where the body stands at that tick, however far its orbit has carried the
   cell from the static cube its name occupies; the body is the one whose dimension the ship launched from

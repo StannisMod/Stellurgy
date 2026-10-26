@@ -295,8 +295,7 @@ Generator`, `ARjumpFieldEmitter`, `ARjumpCapacitor`, `ARgravityDampener`.
   `HyperdriveTest#anotherShipsMachinesAreNotYours`.
 - **INV-HYP-05 [T][BEH]** Re-aiming disarms: a ship is never armed at a destination the pilot has already
   changed his mind about. `HyperdriveTest#clearingTheTargetDisarmsTheJump`.
-- **INV-HYP-06 [V]** No balance number in this subsystem is pinned by any test; all of them live in
-  `DriveTuning`.
+- **INV-HYP-06** — retired.
 - **INV-HYP-07 [T]** The jump bank charges only from energy the ship pushes into it: a bank with
   nothing feeding it never fills however long anybody waits, it accepts no faster than its
   throughput allows, and it is not the ship's battery. Pinned by `CapacitorChargeTest#aBankWithNoInflowNeverGetsThere`, `CapacitorChargeTest#aBankAcceptsNoFasterThanItsThroughputAllows`, `CapacitorChargeTest#theJumpBankIsNOTtheShipsBattery`, `HyperdriveTest#aFRESHBANKSTAYSEMPTYWHILETIMEPASSES`.

@@ -105,12 +105,8 @@ between two patterns that both match.
 - **INV-WGT-04 [T][BEH]** `seedDefaults` populates a non-empty material table.
   `test/unit/WeightEngineUnitTest.java:77`; server-side weight system pinned by
   `test/server/WeightSystemTest.java`. Pinned by `WeightEngineUnitTest#seedDefaultsPopulatesMaterialTable`.
-- **INV-WGT-05 [V]** Component masses (tank/motor/pressure/guidance/hatch) are `tunable`
-  constants. Values (1000 / 10 000 / 25 000 / 9000 / 25 000 kg) are balance numbers and are not
-  pinned here — but the motor mass and `BlockRocketMotor`'s thrust rating are **jointly**
-  calibrated (C10 STAT-6) — and no test pins that pairing.
-- **INV-WGT-06 [V]** Regex rules that fail `Pattern.compile` are silently skipped and do
-  not abort resolution. `WeightEngine.java:291-299` (no test).
+- **INV-WGT-05** — retired.
+- **INV-WGT-06** — retired.
 - **INV-WGT-07 [T][SYS]** Every column the file declares survives a save→load cycle carrying its
   value `[V]` (`WeightEngine.java:534-565`, `save()` writes the columns `read` loads), and every regex column comes back in the order it was written.
   `WeightEngineUnitTest#aRegexColumnKeepsThePackSOrderAcrossASave` (`:113`). Pinned by `WeightEngineUnitTest#aRegexColumnKeepsThePackSOrderAcrossASave`. FOR: save format: weight config file.
@@ -145,4 +141,4 @@ tags above.
 
 ## Open questions
 
-- Regex-skip (INV-WGT-06) is untested; a malformed user regex degrades silently.
+- Regex-skip is untested; a malformed user regex degrades silently.

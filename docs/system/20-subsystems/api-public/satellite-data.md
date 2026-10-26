@@ -57,10 +57,7 @@ two-phase contract is the `IDataHandler` protocol (`extractData`/`addData` both 
 - **INV-API-21 [T][SYS]** `DataType.toString()` returns a lang key `data.<name>.name`, not the enum name
   (`:190-192`) — it is a display contract, do not use as an id. FOR: public API: DataType display key.
   Pinned by `SatellitePropertiesTest#aDataTypeDisplaysAsItsLangKey`.
-- **INV-API-22 [V]** `SatelliteBase.acceptsItemInConstruction` dereferences
-  `getSatelliteProperty(item)` with no null guard (`SatelliteBase:41`), while `getSatelliteProperty`
-  is documented to return `null` for an unregistered stack (`SatelliteRegistry:48`) — NPE on an
-  unregistered component. .
+- **INV-API-22** — retired.
 
 ## State & persistence (C1)
 

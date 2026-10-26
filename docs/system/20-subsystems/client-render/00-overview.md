@@ -83,10 +83,8 @@ GUI screens/containers (inventory-containers); the OBJ parser (`backwardCompat.W
 
 ## Invariants (headline; full lists in cluster docs)
 
-- **INV-CLR-01 [V]** Every Stellurgy client renderer is side-safe: registration is reached only via
-  the `ClientProxy` (never `CommonProxy`), and `TooltipInjector`/`KeyBindings`/`StellurgyKeyConflictContext`
-  are `@SideOnly(CLIENT)` or client-bus-only. `ClientProxy.java:87,314-336`, `KeyBindings.java:32`.
-- **INV-CLR-02 [V]** Renderers treat replicated state as possibly-null and bail rather than
+- **INV-CLR-01** — retired.
+- **INV-CLR-02 [V][BEH]** Renderers treat replicated state as possibly-null and bail rather than
   crash (station rotation, world time, sky `DimensionProperties`). `ClientProxy.java:446-467`.
 
 ## Open questions

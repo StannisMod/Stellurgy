@@ -72,21 +72,11 @@ individual renderers.
 
 ## Invariants
 
-- **INV-BCMP-01 [V]** Face vertex/texcoord/normal indices are 1-based in the file and
-  dereferenced as `idx-1`; an out-of-range or non-existent index yields
-  `IndexOutOfBounds`/parse failure rather than silent wrong geometry.
-  `WavefrontObject.java:441-443,481`.
-- **INV-BCMP-02 [V]** Every parse method rejects a malformed line by throwing
-  `ModelFormatException` (checked), so a bad model cannot silently produce a half-built
-  mesh mid-parse. `WavefrontObject.java:364,382,402,486,505`.
-- **INV-BCMP-03 [V]** A group mixes only one primitive arity: once `glDrawingMode` is set,
-  a face of the other arity throws. `WavefrontObject.java:421,427`.
-- **INV-BCMP-04 [V]** Texture V is stored flipped (`1-v`); consumers must not re-flip.
-  `WavefrontObject.java:395,397`.
-- **INV-BCMP-05 [A]** The parser is intended for single-threaded client render/load; the
-  `static` `Matcher` fields (`vertexMatcher` … `groupObjectMatcher`) are shared mutable
-  state and are not safe for concurrent parsing. Unverified by any test.
-  `WavefrontObject.java:36-38`.
+- **INV-BCMP-01** — retired.
+- **INV-BCMP-02** — retired.
+- **INV-BCMP-03** — retired.
+- **INV-BCMP-04** — retired.
+- **INV-BCMP-05** — retired.
 
 ## Failure modes & edge cases
 
@@ -119,5 +109,3 @@ None. No `src/test` file references `WavefrontObject`, `ModelFormatException`, o
 
 ## Open questions
 
-- Is concurrent model loading ever possible (resource reload on a worker thread)? If so
-  INV-BCMP-05's static matchers are a live hazard. → needs a repro before promotion.

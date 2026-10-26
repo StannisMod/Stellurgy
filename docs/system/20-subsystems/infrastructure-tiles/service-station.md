@@ -58,9 +58,7 @@ the rising-edge detector for assembler rescan (shared key name with the monitori
 - **INV-INFRA-09 [V][BEH]** Standalone repair simulates material consumption before committing;
   insufficient materials leave the part queued and consume nothing.
   [V TileRocketServiceStation.java:376-379]
-- **INV-INFRA-10 [V]** A part whose block is not `IBrokenPartBlock` is logged and dropped
-  from the queue rather than crashing the loop.
-  [V TileRocketServiceStation.java:214-219, 361-365]
+- **INV-INFRA-10** — retired.
 
 ## Failure modes & edge cases
 

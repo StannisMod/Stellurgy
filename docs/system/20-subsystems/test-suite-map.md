@@ -199,29 +199,14 @@ nothing about whether it triggers.
 
 ## Invariants
 
-- **INV-TST-01 [V]** Server + client tiers `Assume.assumeTrue` on the harness-enabled system
-  property and *skip* (not fail) when unset; headless CI runs only unit+integration.
-  `test/server/AbstractSharedServerTest.java:73`, and the shared CLIENT base's own lazy boot
-  (`client/AbstractSharedClientTest.java`, `ensureHarnessBooted`) — the guards live there, not in
-  `@BeforeClass`, so the boot can ask the subclass what to seed.
-- **INV-TST-02 [V]** `MinecraftBootstrap.ensure()` is idempotent under concurrency
-  (double-checked `volatile done` + `synchronized`). `test/MinecraftBootstrap.java:39-88`.
-- **INV-TST-03 [V]** Shared-harness subclasses must not leak cross-method state; the base
-  class documents this as a hard contract and lists opt-outs (persistence/global-mutation
-  tests stay per-method). `test/server/AbstractSharedServerTest.java:25-58`.
-- **INV-TST-04 [V]** World mutations in server/client tiers go only through `/stellurgytest`
-  (`client().execute`), never reflected Forge APIs. `test/server/AbstractSharedServerTest.java:71-72`.
-- **INV-TST-05 [V]** The recipe kit hardcodes no item/fluid identity — it reads the first
-  registered recipe and hatch positions from probe JSON, so it stays valid as recipes change.
-  `test/server/MachineRecipeEndToEndKit.java:31-38`.
-- **INV-TST-06 [V]** Known-bug tests pin current behaviour and are written to fail on fix
-  (documented flip instruction), keeping the violation visible.
-  `integration/PacketSerializationTest.java:134-150` (the satellite-registry pair does not pin a bug: see MECH-TST-07).
-- **INV-TST-07 [A]** Each `*DisableTest`/`*GateTest` pins that a config flag disables both
-  accrual *and* consequence (per §10). Assumed uniform across the ~5 pairs; only sampled
-  (`WearAccrualDisableTest`, `WeatherCycleDisableTest`).
-- **INV-TST-08 [V]** Test dim-ids (9001-9004) and world seed are fixed constants so
-  worldgen/round-trip snapshots stay deterministic. `test/StellurgyTestConstants.java:16-22`.
+- **INV-TST-01** — retired.
+- **INV-TST-02** — retired.
+- **INV-TST-03** — retired.
+- **INV-TST-04** — retired.
+- **INV-TST-05** — retired.
+- **INV-TST-06** — retired.
+- **INV-TST-07** — retired.
+- **INV-TST-08** — retired.
 - **INV-TST-09 [T][SYS]** A clause names a test class by its simple name; where two compiled test
   classes share that name, the directory the clause cites it under (`integration/X`) picks the one
   whose package ends in that path, and a citation that picks none or both pins nothing
@@ -289,7 +274,7 @@ Harness system properties (not `StellurgyConfiguration`): `stellurgy.tests` (pro
   gate lives in the external `com.github.stannismod.forge.testing` lib (not in-repo) —
   referenced but not readable here.
 - Whether every one of the ~5 `*DisableTest`/`*GateTest` pairs asserts consequence-disable
-  (not just accrual-disable) is sampled, not exhaustively verified → INV-TST-07 is `[A]`.
+  (not just accrual-disable) is sampled, not exhaustively verified.
 - `SpecialPurposeItemContractTest`, `ItemUpgradeSlotEligibilityTest` subsystem assignment
   (items vs upgrades) inferred from name, not read.
 

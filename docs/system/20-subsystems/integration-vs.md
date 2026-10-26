@@ -314,45 +314,42 @@ timestamps and the announcer's memory are runtime state — on the entity, the w
 
 ## Invariants
 
-- **INV-VSI-01 [V]** Only the port package, the engine mixins and `Stellurgy.java` import engine types.
-  `VSBoundaryContainmentTest.java:40` (role scan with an instrument-fire control).
-- **INV-VSI-02 [V]** No public signature of `VSIntegration` carries an engine type; the facade's file has
-  no engine import. (C11 PORT-3.)
-- **INV-VSI-03 [V]** A tier-2 assembly happens only through a flight computer found in the footprint, under
+- **INV-VSI-01** — retired.
+- **INV-VSI-02** — retired.
+- **INV-VSI-03 [V][BEH]** A tier-2 assembly happens only through a flight computer found in the footprint, under
   its durable name; the one way the two ids can still differ is a live holder of the name, and that is logged
   at ERROR (`VSIntegration.java:155-163`, `:235-251`; `VSBridge.java:160-166`).
-- **INV-VSI-04 [V]** A crossing leaves no registered ship behind in the world it left, whether the source
+- **INV-VSI-04 [V][BEH]** A crossing leaves no registered ship behind in the world it left, whether the source
   was loaded or not (`VSCrossingLeavesNoShipBehindTest.java:78`, `:141`); the source is marked finished,
   never deregistered by hand first (`VSIntegration.java:509-537`).
-- **INV-VSI-05 [V]** The departure is declared before the cut and taken back if nothing was cut; the
+- **INV-VSI-05 [V][BEH]** The departure is declared before the cut and taken back if nothing was cut; the
   announcer therefore never reports a crossing as a destruction (`VSIntegration.java:553-566`).
-- **INV-VSI-06 [V]** A velocity read at a point is in blocks per tick, on both sides, with the same
-  expression (`TurretOnAShipTest.java:178`). One function converts for both sides: `VSBridge.java:1628,1684-1686`.
-- **INV-VSI-07 [V]** A captured body resolves every transform through its anchor ship id for the whole
+- **INV-VSI-06** — retired.
+- **INV-VSI-07 [V][BEH]** A captured body resolves every transform through its anchor ship id for the whole
   episode; first-match containment is used only to mint the first contact (`ShipFrameTravel.java:170-176`,
   `:448-468`).
-- **INV-VSI-08 [V]** The relative motion of an aboard body is recovered by subtracting exactly the carry
-  written at its last commit (`ShipFrameTravel.java:1597-1603`, `:2183-2197`).
-- **INV-VSI-09 [V]** A held body is re-imaged on its deck point after the substrate has advanced the
+- **INV-VSI-08 [V][SYS]** The relative motion of an aboard body is recovered by subtracting exactly the carry
+  written at its last commit (`ShipFrameTravel.java:1597-1603`, `:2183-2197`). FOR: INV-VSI-07.
+- **INV-VSI-09 [V][BEH]** A held body is re-imaged on its deck point after the substrate has advanced the
   ships (`DeckFollowsItsShip.java:27` priority; `VSCrewRidesRollingDeckTest.java:95`).
-- **INV-VSI-10 [V]** The pending-seed state machine: a taken seed no-ops every re-send; a capture that
+- **INV-VSI-10 [V][SYS]** The pending-seed state machine: a taken seed no-ops every re-send; a capture that
   predates the slot wins for a dismount and loses for a restore; an excluded body is waited for; an expired
-  slot never snaps (`DismountPendingSeedTest.java:38-114`). `ShipFrameTravel.java:714-731`.
-- **INV-VSI-11 [V]** The server's deck bound refuses a step no input plus the deck's carry could produce and
+  slot never snaps (`DismountPendingSeedTest.java:38-114`). `ShipFrameTravel.java:714-731`. FOR: INV-VSI-12.
+- **INV-VSI-11 [V][BEH]** The server's deck bound refuses a step no input plus the deck's carry could produce and
   has no opinion about an uncaptured body (`VSCrewCaptureContractTest.java:1246`; `DeckMovementBound.java:93-96`).
-- **INV-VSI-12 [V]** A deck hold ends only by capture on its own ship, an excluded state, the destruction
+- **INV-VSI-12 [V][BEH]** A deck hold ends only by capture on its own ship, an excluded state, the destruction
   of its craft, or an announced give-up; it survives a departure (`DeckHold.java:349-363`, `:559-565`).
-- **INV-VSI-13 [V]** A machine on a shipyard block no ship claims does nothing
+- **INV-VSI-13 [V][BEH]** A machine on a shipyard block no ship claims does nothing
   (`TurretStandaloneTest.java:334`). `TileTurret.java:114`, `TileWeaponConsole.java:103`, `TileFireControlSensor.java:125`, `TileEntityFieldGenerator.java:108`, all on `VSIntegration.java:1168`.
-- **INV-VSI-14 [V]** Hull sweep: an obstacle a pass starts inside never clips it; a shallow embed is lifted
+- **INV-VSI-14 [V][BEH]** Hull sweep: an obstacle a pass starts inside never clips it; a shallow embed is lifted
   and then stands; a face within 45° of up holds, a steeper one sheds (`HullSweepTest.java:184`, `:171`,
   `:136`, `:146`). `HullSweep.java:34,59-70,104`, `:289-291`.
-- **INV-VSI-15 [V]** A seat bound to blocks a crossing cuts is retired with them, matched on the seat and
+- **INV-VSI-15 [V][BEH]** A seat bound to blocks a crossing cuts is retired with them, matched on the seat and
   never on where the dummy rides (`CutLeavesNothingBoundTest.java:38`, `:75`). `VSIntegration.java:662-666,1695-1702`.
-- **INV-VSI-16 [V]** The one mutable static in the aboard code is the client look port: written once by
+- **INV-VSI-16 [V][SYS]** The one mutable static in the aboard code is the client look port: written once by
   `installClientLookSource`, and a second install throws (`ShipFrameTravel.java:1772`, `:1789-1798`; caller
-  `ClientProxy.java:265`). A null port therefore means "dedicated server" and nothing else.
-- **INV-VSI-17 [V]** Ship-meets-ship holding is a no-op, with no event and no cost beyond one config read,
+  `ClientProxy.java:265`). A null port therefore means "dedicated server" and nothing else. FOR: design decision, maintainer ruling 2026-10-01: «все static поля в моде обязаны быть effective final, не важно, final они там в коде или нет» (every static field in the mod must be effectively final, whether or not it is declared final).
+- **INV-VSI-17 [V][BEH]** Ship-meets-ship holding is a no-op, with no event and no cost beyond one config read,
   while `shipsCollide` is false (`ShipMeetingStop.java:83-87`).
 - **INV-VSI-18 [T][BEH]** A crossing refuses, before it cuts anything, a hull the far end would not rebuild as one ship —
   one with no flight computer, or one the substrate's own assembly rule refuses (past the detection reach, more blocks

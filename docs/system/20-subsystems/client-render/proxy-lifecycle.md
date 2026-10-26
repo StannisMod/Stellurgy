@@ -81,11 +81,8 @@ panels are placed by `client/HudLayout`, a pure function of the screen size each
 
 ## Invariants
 
-- **INV-CLR-03 [V]** All renderer/model registration is confined to `ClientProxy` overrides, so
-  common code never touches a client-only class. `ClientProxy.java:105-165,267-312`.
-- **INV-CLR-04 [V]** Proxy accessors that read replicated client state swallow `NullPointerException`
-  and return a neutral value (angle 0 / time 0) while packets are still arriving — never crash the
-  render thread. `ClientProxy.java:446-467`.
+- **INV-CLR-03** — retired.
+- **INV-CLR-04** — retired.
 - **INV-CLR-05 [V][BEH]** `SoundRocketEngine` stops itself when its rocket dies or changes world, so a
   dead entity cannot leak a looping sound. `SoundRocketEngine.java:23-31`.
 - **INV-CLR-06** — retired.

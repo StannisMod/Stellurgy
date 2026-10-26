@@ -244,34 +244,27 @@ would register an unspawned ship [V] `ShipData.java:189-192`. A uuid may be re-u
 
 ## Invariants
 
-- **INV-VSK-01** [V] Every registry/manager entry point except `getAllLoadedThreadSafe` throws `CalledFromWrongThreadException` off the game thread
-  (`WorldServerShipManager.java:71-75`, `:83-86`, `:529-531`). Physics-thread code asks the snapshot list or
-  `getPhysoManagingBlockThreadSafe` (`VS/mod/common/util/ValkyrienUtils.java:73-80`).
-- **INV-VSK-02** [V] The physics thread learns of a ship, and of its destruction, only through the snapshot published at the END of the manager tick (`WorldServerShipManager.java:179`);
-  the pose it hands back is an immutable `ShipTransform` in a volatile field (`ShipTransformationManager.java:31`). Everything else crossing the threads is
-  unsynchronised (see Failure modes).
-- **INV-VSK-03** [V] A spawn is drained on the game thread inside the world tick (`EventsCommon.java:248` → `WorldServerShipManager.java:167`); the physics thread never
-  assembles, loads or destroys.
-- **INV-VSK-04** [V] Every id in the load/unload/background queues must resolve in the registry or the world tick throws, uncaught
-  (`WorldServerShipManager.java:429-431`, `:477-479`, `:589-592`). Anything deregistering a ship must ask `isShipInUse`, not `getPhysObjectFromUUID` (`:553-559`).
-- **INV-VSK-05** [V] A chunk belongs to at most one ship; two claimants throw (`QueryableShipData.java:107-109`). A uuid may be held by one ship that owns blocks; a
-  blockless holder is a remnant and is dropped at spawn (`WorldServerShipManager.java:187-190`, `:399-414`).
-- **INV-VSK-06** [V] A dead ship's blocks are never copied back; they are deleted with its chunks (`PhysicsObject.java:280-315`).
-- **INV-VSK-07** [V] Shipyard addresses are subspace; no world position inside `x ≥ (CHUNK_X_START−1599)·16, z ≥ −25 584` is a real-world position the
-  substrate will leave alone (`ShipChunkAllocator.java:58-60`). Stellurgy's cell geometry is built around this (its javadoc `:26-46`).
-- **INV-VSK-08** [V] A claim is the same size everywhere it is asked, and it holds everything a detection can find: one constant,
+- **INV-VSK-01** — retired.
+- **INV-VSK-02** — retired.
+- **INV-VSK-03** — retired.
+- **INV-VSK-04** — retired.
+- **INV-VSK-05** [V][SYS] A chunk belongs to at most one ship; two claimants throw (`QueryableShipData.java:107-109`). A uuid may be held by one ship that owns blocks; a
+  blockless holder is a remnant and is dropped at spawn (`WorldServerShipManager.java:187-190`, `:399-414`). FOR: INV-VSK-17.
+- **INV-VSK-06** [V][BEH] A dead ship's blocks are never copied back; they are deleted with its chunks (`PhysicsObject.java:280-315`).
+- **INV-VSK-07** — retired.
+- **INV-VSK-08** [V][BEH] A claim is the same size everywhere it is asked, and it holds everything a detection can find: one constant,
   `VSChunkClaim.RADIUS`, derived from `SpatialDetector.MAX_REACH` (`VSChunkClaim.java:32`, `:75`, `WorldServerShipManager.java:205`,
   `ClaimedChunkCacheController.java:45`). [T] `src/test/java/dev/stannismod/stellurgy/test/server/VSShipAssemblyExtentTest.java`
   (`aHullReachingTheFullDetectionReachKeepsEveryBlock`).
-- **INV-VSK-14** [V] An assembly either copies every block it found or refuses and moves none: a hull past the reach is refused
+- **INV-VSK-14** [V][BEH] An assembly either copies every block it found or refuses and moves none: a hull past the reach is refused
   whole, and a hull taller than the default placement allows is placed lower in the shipyard rather than off its top
   (`WorldServerShipManager.java:199-203`, `:431-450`). [T] `VSShipAssemblyExtentTest` (the other two scenarios).
-- **INV-VSK-09** [V] Vacuum does not damp: air drag retention is exactly 1.0 at zero atmospheric density (`PhysicsCalculations.java:299-301`).
-- **INV-VSK-10** [V] A ship's Y never leaves the world's altitude band, which can only be widened (`ShipAltitudeBand.java:31-45`, `PhysicsCalculations.java:370-371`).
-- **INV-VSK-11** [V] A body is carried only by a hull it is within 1 block of and that has not just been teleported
+- **INV-VSK-09** [V][BEH] Vacuum does not damp: air drag retention is exactly 1.0 at zero atmospheric density (`PhysicsCalculations.java:299-301`).
+- **INV-VSK-10** [V][BEH] A ship's Y never leaves the world's altitude band, which can only be widened (`ShipAltitudeBand.java:31-45`, `PhysicsCalculations.java:370-371`).
+- **INV-VSK-11** [V][BEH] A body is carried only by a hull it is within 1 block of and that has not just been teleported
   (`EntityDraggable.java:73-77`, `:118-122`); a ship that jumps does not fling its passengers.
-- **INV-VSK-12** [V] Block damage records travel with their blocks through assembly and copy-back (`WorldServerShipManager.java:272`, `:308-314`; `MoveBlocks.java:54`).
-- **INV-VSK-13 [V]**  A VS ship is present and the registry answers on a loaded server (`src/test/java/dev/stannismod/stellurgy/test/server/VsVendorSmokeTest.java:42`) and
+- **INV-VSK-12** [V][BEH] Block damage records travel with their blocks through assembly and copy-back (`WorldServerShipManager.java:272`, `:308-314`; `MoveBlocks.java:54`).
+- **INV-VSK-13 [V][BEH]**  A VS ship is present and the registry answers on a loaded server (`src/test/java/dev/stannismod/stellurgy/test/server/VsVendorSmokeTest.java:42`) and
   a commanded ship translates under the physics loop (`src/test/java/dev/stannismod/stellurgy/test/server/VSShipMotionServerTest.java:94`).
 - **INV-VSK-15 [T][BEH]** A ship the client unloads leaves none of its tiles among those the client draws. A ship's render
   chunks put its tiles into the world renderer's global tile set, and that set draws a tile wherever the ship managing its

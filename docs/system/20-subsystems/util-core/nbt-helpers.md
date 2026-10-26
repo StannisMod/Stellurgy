@@ -60,13 +60,11 @@ restructure them freely for the 0.1.0 clean break (pre-0.1.0 saves are abandoned
   sentinel and deserializes back to null. `NBTHelper.java:180-181, 190-191, 224, 238`. Pinned by
   `NbtHelperLawsTest#aNullBlockStateCrossesAsTheSentinelAndARealOneAsItself`,
   `NbtHelperLawsTest#aNullTileEntityCrossesAsTheSentinelAndARealOneAsItself`. FOR: save format: tile and state NBT helpers.
-- **INV-NBT-02 [V]** `getTagList` throws `IllegalArgumentException` if the named tag is not
-  an `NBTTagList` (fail-fast, no silent empty). `NBTHelper.java:155-161`.
+- **INV-NBT-02** — retired.
 - **INV-NBT-03 [T][SYS]** `BlockPos` is stored as a single `long`, so any reader must use the
   long form (not a 3-int array). `NBTHelper.java:163-177`. Pinned by
   `NbtHelperLawsTest#aBlockPosIsStoredAsOneLong`. FOR: save format: BlockPos as one long.
-- **INV-NBT-04 [V]** `NBTStorableListList.readFromNBT` clears its list before repopulating,
-  so a re-read is idempotent (no accumulation). `NBTStorableListList.java:38`.
+- **INV-NBT-04** — retired.
 - **INV-NBT-05 [T][SYS]** The AABB double shape round-trips. Pinned by
   `NbtHelperLawsTest#anAabbKeepsItsSixDoubles`. FOR: save format: tile and state NBT helpers. `NBTHelper.java:205-227`.
 

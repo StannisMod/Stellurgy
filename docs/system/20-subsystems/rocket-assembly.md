@@ -184,15 +184,13 @@ holds the blob's block-damage stages (MECH-RASM-15), absent ⇒ an undamaged blo
 - **INV-RASM-08 [V][SYS]** Blob NBT read reallocates `blocks`/`metas` from `xSize·ySize·zSize`
   using index `z + zSize*y + zSize*ySize*x`; write uses the identical formula ⇒ round-trip
   stable for a well-formed tag. `StorageChunk.java:666`, `:704`. FOR: save format: a built rocket reloads whole.
-- **INV-RASM-09 [V]** `writeToNBT`/`writeToNetwork` no-op on the client
-  (`world.isRemote` guard) — the blob is authored only server-side. `StorageChunk.java:642`,
-  `:1135`.
+- **INV-RASM-09** — retired.
 - **INV-RASM-10 [V][BEH]** `cutWorldBB` empties source inventories and kills dropped items before
   clearing blocks, preventing item duplication on capture. `StorageChunk.java:451`, `:464`.
 - **INV-RASM-11 [V][BEH]** Biprop engines gate assembly on BOTH bipropellant and oxidizer capacity
   (`NOFUEL` otherwise), but only when `rocketRequireFuel` is on.
   `TileRocketAssemblingMachine.java:544`, `:570`.
-- **INV-RASM-12 [V]** The stat ladder assumes the three scan implementations (pad tile, UV
+- **INV-RASM-12 [V][BEH]** The stat ladder assumes the three scan implementations (pad tile, UV
   tile, `StorageChunk.recalculateStats`) stay numerically consistent; nothing enforces it
  . `StorageChunk.java:207`, `TileRocketAssemblingMachine.java:578`, `TileUnmannedVehicleAssembler.java:298`.
 - **INV-RASM-13 [T][BEH]** The burn-distance `NOFUEL` ("can its tanks carry it to orbit",

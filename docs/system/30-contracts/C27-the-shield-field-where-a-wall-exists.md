@@ -19,7 +19,7 @@ meant to follow from**, rather than a second description of the code.
 
 ## What a shield IS
 
-- **FIELD-1** `[FICTION]` A shield is a **boundary between two vacuum phases** — ordinary `V0` and a
+- **FIELD-1** `[PLANNED]` A shield is a **boundary between two vacuum phases** — ordinary `V0` and a
   coherently polarised metastable `V*` — and never a placed solid, a hitbox, or a pool of hit points.
   This is the same metastable degree of freedom the hyperdrive drives (`C25` HYPER-1) in its other
   regime; **one law, two modes**, and that identity is the reason neither subsystem may grow a field of
@@ -35,7 +35,7 @@ meant to follow from**, rather than a second description of the code.
 - **FIELD-4** `[A][BEH]` **A lone emitter is not a defect in the OTHER regime.** Sustaining a *small* window
   is the graded rule at its floor (`C25` HYPER-4). Only a *macroscopic wall* from one emitter is
   forbidden, and that is a statement about this contract's mode alone.
-- **FIELD-5** `[REAL→FICTION]` **The phenomenon is natural first and engineered second.** The effect is
+- **FIELD-5** `[PLANNED]` **The phenomenon is natural first and engineered second.** The effect is
   discovered around strongly magnetised compact objects, and an artificial shield is the same physics
   reproduced. A natural occurrence that the artificial model cannot express is a defect in the model.
 
@@ -90,7 +90,7 @@ meant to follow from**, rather than a second description of the code.
 
 ## The bound on the fiction
 
-- **FIELD-18** `[A]` **The microscopic theory is not expanded beyond what gameplay needs to be derived**
+- **FIELD-18** `[PLANNED]` **The microscopic theory is not expanded beyond what gameplay needs to be derived**
  . A deeper physical story is permitted in the design of record and must not become a
   simulation requirement: `C25` HYPER-1 is the whole of the fiction, and everything here is either
   `[REAL]` astrophysics or a `[GAME]` approximation of it.

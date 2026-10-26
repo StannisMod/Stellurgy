@@ -339,7 +339,7 @@ See `structural-damage` MECH-DMG-33.
   registered on the bus; `registerWorld` unregisters any prior instance first,
   so `LivingUpdateEvent` is delivered to one handler per live dimension by design, not a duplicate. [V]
 - **Shared-provider aliasing (armor cap).** Every stack of a suit piece shares one `Item`-singleton
-  provider (INV-CAP-03, `CapabilityProtectiveArmor.java`); safe only because resolution is
+  provider (`CapabilityProtectiveArmor.java`); safe only because resolution is
   stateless. Any future per-stack field on the provider would leak across stacks.
 - **`PART_WEAR` host drift.** `IPartWear.java` / `CapabilityWear.java` javadoc says the wear host
   is "always `TileBrokenPart`", but the only in-tree provider is `TileWearable`
@@ -347,7 +347,7 @@ See `structural-damage` MECH-DMG-33.
 - **No `AttachCapabilitiesEvent` for `PART_WEAR`.** Unlike `PROTECTIVEARMOR` (attached via event),
   `PART_WEAR` is exposed only by tiles implementing `IPartWear` directly. Blocks without a
   `TileWearable` cannot carry wear — intentional today, but means the cap is tile-only.
-- **Side-guard confidence is inherited.** INV-EVT-02 [V] pins that every mutating `event/` handler is
+- **Side-guard confidence is inherited.** [V] Every mutating `event/` handler is
   `!world.isRemote`-guarded or intrinsically server-side, and render/fog handlers carry
   `@SideOnly(CLIENT)`. Handlers in B.2–B.9 rely on their own subsystem docs for side-guard proof; no
   cross-cutting unguarded-mutation was found in this pass, but B.2 `AtmosphereHandler#onTick`

@@ -97,8 +97,8 @@ transient wire field in `readDataFromNetwork` (never written to disk).
 - **INV-WDT-05 [T][BEH]** A linked transceiver re-registers its role in its network on `onLoad`
   (`TileWirelessTransceiver.java:418`), so after a restart an extract-mode tile is a source again.
   That `mode`, `enabled` and `networkID` survive the NBT round-trip it relies on is `[V]`. `WirelessTransceiverRestartTest.java:74-102` Pinned by `WirelessTransceiverRestartTest#modeEnabledAndNetworkIdSurviveRestartWithRoleReRegistration`.
-- **INV-WDT-06 [V]** Server-authoritative writes: GUI/`useNetworkData` mutations apply only when
-  `side.isServer()`. `TileWirelessTransceiver.java:536`
+- **INV-WDT-06 [V][SYS]** Server-authoritative writes: GUI/`useNetworkData` mutations apply only when
+  `side.isServer()`. `TileWirelessTransceiver.java:536` FOR: INV-WDT-04.
 - **INV-WDT-07 [V][BEH]** Within a `DataType` tick, committed inserted == committed extracted (paired
   re-trim). `DataNetwork.java:203-231`
 - **INV-WDT-08 [T][SYS]** Redirect resolution terminates even on a corrupt cycle (visited-set guard,
@@ -108,12 +108,12 @@ transient wire field in `readDataFromNetwork` (never written to disk).
   per type; lower bands are inert while it is active. `DataNetwork.java:158-166,275-289`
 - **INV-WDT-10 [V][BEH]** Disabled tile offers/accepts zero (`addData`/`extractData` early-return),
   so a disabled member stays registered but inert. `TileWirelessTransceiver.java:562-583`
-- **INV-WDT-11 [V]** `HandlerDataNetwork` exists only server-side: it is a field of `ServerState`
+- **INV-WDT-11 [V][SYS]** `HandlerDataNetwork` exists only server-side: it is a field of `ServerState`
   (the client has none) and every tile path that reaches it returns early on `world.isRemote`
   (`TileWirelessTransceiver.java:241,255`). `ServerState.java:66,99-104`. It cannot be shared
   across two integrated-server sessions: the manager belongs to the server's `ServerState`, built
   lazily on first ask and dropped with it — there is no `clear()` any more because there is no
-  static to clear. `TileWirelessTransceiver.java:154-156`
+  static to clear. `TileWirelessTransceiver.java:154-156` FOR: design decision, maintainer ruling 2026-10-01: «все static поля в моде обязаны быть effective final, не важно, final они там в коде или нет» (every static field in the mod must be effectively final, whether or not it is declared final).
 
 ## Failure modes & edge cases
 

@@ -161,28 +161,28 @@ Pre-0.1.0: no migration anywhere in this root; a changed format changes in place
 
 ## Invariants
 
-- **INV-SPC-03 [V]**  The transit map and the ledger never disagree: in the map ⇔ `IN_TRANSIT`
-  (`ShipTransitManagerTest.java:679`). Every put into the map is followed by the ledger's `beginTransit` and every removal by `settle`: `ShipTransitManager.java:535-536,699-705,769-770,1210-1211`.
-- **INV-SPC-05** [V] The ledger holds a coordinate, never a slot dimension; the dimension is derived
-  (`ShipLedger.java:11-16`; `SpaceManager.java:284-290`; `ShipLedgerDataTest.java:80`).
-- **INV-SPC-07** [V] The space clock advances exactly once per server tick, is monotonic across saves and is not
+- **INV-SPC-03 [V][SYS]**  The transit map and the ledger never disagree: in the map ⇔ `IN_TRANSIT`
+  (`ShipTransitManagerTest.java:679`). Every put into the map is followed by the ledger's `beginTransit` and every removal by `settle`: `ShipTransitManager.java:535-536,699-705,769-770,1210-1211`. FOR: INV-SPC-09.
+- **INV-SPC-05** [V][SYS] The ledger holds a coordinate, never a slot dimension; the dimension is derived
+  (`ShipLedger.java:11-16`; `SpaceManager.java:284-290`; `ShipLedgerDataTest.java:80`). FOR: INV-SPC-14.
+- **INV-SPC-07** [V][BEH] The space clock advances exactly once per server tick, is monotonic across saves and is not
   rolled back by a declined fleet write (`SpaceSubsystemEvents.java:76,166-176`; `ShipLedgerDataTest.java:199`).
-- **INV-SPC-08** [V] The fleet write is all-or-nothing and a save-point failure never reaches the server
+- **INV-SPC-08** [V][BEH] The fleet write is all-or-nothing and a save-point failure never reaches the server
   (`ShipLedgerData.java:127-169`; `SpaceSubsystemEvents.java:208-220`; `ShipLedgerDataTest.java:134`;
   `SpaceRestartPersistenceTest.java:303`).
-- **INV-SPC-09** [V] A transit whose crew is not aboard stays open; it never reports an arrival around a stranded
+- **INV-SPC-09** [V][BEH] A transit whose crew is not aboard stays open; it never reports an arrival around a stranded
   player (`ShipTransitManager.java:690-703`; `ShipTransitManagerTest.java:1057`).
-- **INV-SPC-11** [V] A hyperspace lane holds at most one ship: the allocator belongs to the world and a reclaimed
+- **INV-SPC-11** [V][BEH] A hyperspace lane holds at most one ship: the allocator belongs to the world and a reclaimed
   lane is never re-issued (`HyperspaceWorld.java:52-59`; `ShipTransitManagerTest.java:1134`).
-- **INV-SPC-12** [V] The aboard record has one *deriver*; a clear needs the ship present and the player demonstrably
-  not on it (`AboardRecord.java:100-110`).
-- **INV-SPC-13 [V]**  `LoginRestore.resolve` is total — no null, no throw, a loggable `Reason` for every fallback
+- **INV-SPC-12** [V][SYS] The aboard record has one *deriver*; a clear needs the ship present and the player demonstrably
+  not on it (`AboardRecord.java:100-110`). FOR: INV-SPC-13.
+- **INV-SPC-13 [V][BEH]**  `LoginRestore.resolve` is total — no null, no throw, a loggable `Reason` for every fallback
   (`LoginRestore.java:159-234`; `LoginRestoreTest.java:270`).
-- **INV-SPC-14** [V] Hyperspace's saved content is named after the world, never after the per-boot dimension id
+- **INV-SPC-14** [V][BEH] Hyperspace's saved content is named after the world, never after the per-boot dimension id
   (`SpaceSlotPool.java:403-405`; `HyperspaceSurvivesARestartTest.java:201`).
-- **INV-SPC-18** [V] Statics here are effectively final and written once by the mod in pre-init (`SpaceSlotPool.java:69`,
+- **INV-SPC-18** [V][SYS] Statics here are effectively final and written once by the mod in pre-init (`SpaceSlotPool.java:69`,
   `HyperspaceWorld.java:35`); every other per-server fact lives in `SpaceSubsystem` / `ServerState` and dies with the
-  server (`SlotBindings.java:17`; `SpaceSubsystemOwnershipTest.java:58,86`).
+  server (`SlotBindings.java:17`; `SpaceSubsystemOwnershipTest.java:58,86`). FOR: design decision, maintainer ruling 2026-10-01: «все static поля в моде обязаны быть effective final, не важно, final они там в коде или нет» (every static field in the mod must be effectively final, whether or not it is declared final).
 
 ## Failure modes & edge cases
 

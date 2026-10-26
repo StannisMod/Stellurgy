@@ -220,18 +220,13 @@ Block-side NBT/lang keys owned here (C7): tooltip reveal keys `tooltip.stellurgy
 Config: see `C4-config-surface`.
 
 ## Invariants
-- **INV-BLK-01 [V]** Every functional block delegates persistence to a tile — no `Block` field survives world
-  save. `BlockSeal.java:41` (the seal frames' blob handlers are a per-world `WorldRuntime` part, rebuilt
-  from the world on add and never persisted; never a map on the block object keyed by
-  bare position, which every dimension would share).
-- **INV-BLK-02 [V]** Fuel-tank meta round-trips only 3 rotations (UP/SOUTH/EAST); DOWN/NORTH/WEST are
+- **INV-BLK-01** — retired.
+- **INV-BLK-02 [V][BEH]** Fuel-tank meta round-trips only 3 rotations (UP/SOUTH/EAST); DOWN/NORTH/WEST are
   normalized to their opposite at place-time, so no lossy meta exists on disk. `BlockFuelTank.java:150,52`
 - **INV-BLK-03 [V][BEH]** Broken-part engines carry their wear stage into the dropped item via the tile, and
   suppress the default block drop. `BlockRocketMotor.java:106,126`
-- **INV-BLK-04 [V]** GUI-opening `onBlockActivated` handlers are server-guarded (`!world.isRemote`).
-  `BlockLandingPad.java:55` `BlockStationModuleDockingPort.java:48`
-- **INV-BLK-05 [V]** Rocket-fire `AGE` property is registry-named `"level"`; the string is contractual for
-  CCL lava-material render. `BlockRocketFire.java:34`
+- **INV-BLK-04** — retired.
+- **INV-BLK-05** — retired.
 - **INV-BLK-06 [V][BEH]** Data-bus items with no stored data are NBT-free and therefore stack — assumed the intended
   behaviour of the `data>0` guard; not test-pinned. `BlockDataBusBig.java:53-56`
 - **INV-BLK-07 [V][BEH]** Landing pad registers on add and unregisters on break with its station (symmetric); the

@@ -136,8 +136,8 @@ No dedicated disable flags; these are gated by block presence and data availabil
   `TileObservatory.java:738-748`.
 - **INV-MBM-18** [V][BEH] View distance is a pure function of installed optics computed once at
   formation; it resets to 0 on deconstruct. `TileObservatory.java:232-251,228`.
-- **INV-MBM-19** [V] Chip printing is server-authoritative (client button press only requests;
-  the write, energy cost and dedup are inside `!world.isRemote`). `TileObservatory.java:635-663,700-774`.
+- **INV-MBM-19** [V][SYS] Chip printing is server-authoritative (client button press only requests;
+  the write, energy cost and dedup are inside `!world.isRemote`). `TileObservatory.java:635-663,700-774`. FOR: INV-MBM-17.
 
 ## Test coverage
 

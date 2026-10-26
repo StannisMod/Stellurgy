@@ -261,4 +261,49 @@ public class DimensionPlanetsLawsTest {
         assertTrue("INV-DIM-15 liveness: a galaxy with a star and a body must be written; the save wrote "
                 + byFull, byFull.contains("star") && byFull.contains("body"));
     }
+
+    /**
+     * INV-DIM-13: a feature-frequency multiplier a planet states is kept, however large, and is never kept
+     * at or below zero — world generation divides a base chance by it, so zero would divide and a negative
+     * would invert the chance; nothing about its size needs a ceiling, because the chance already floors at
+     * one in every chunk.
+     *
+     * <p>Two verdicts, each over the crater, geode and volcano multipliers. KEPT: a multiplier of
+     * {@code LARGE} reads back as itself. POSITIVE: zero and a negative read back above zero. {@code LARGE}
+     * is an experiment input chosen far above any ceiling a balance opinion might set; the non-positive
+     * inputs are the two the law names.</p>
+     */
+    @Pins("INV-DIM-13")
+    @RedWitness(verdict = "kept", member = "DimensionProperties#clampFeatureFrequencyMultiplier",
+            at = "return Math.max(multiplier, MIN_FEATURE_FREQUENCY_MULTIPLIER);",
+            replacedBy = "return Math.min(Math.max(multiplier, MIN_FEATURE_FREQUENCY_MULTIPLIER), 10f);",
+            fails = "INV-DIM-13 kept:", on = "2026-10-25")
+    @RedWitness(verdict = "positive", member = "DimensionProperties#clampFeatureFrequencyMultiplier",
+            at = "return Math.max(multiplier, MIN_FEATURE_FREQUENCY_MULTIPLIER);",
+            replacedBy = "return multiplier;",
+            fails = "INV-DIM-13 positive:", on = "2026-10-25")
+    @Test
+    public void aFeatureFrequencyIsKeptHoweverLargeAndNeverAtOrBelowZero() {
+        final float large = 50f;
+        DimensionProperties planet = new DimensionProperties(9201, "Cratered");
+
+        planet.setCraterMultiplier(large);
+        planet.setGeodeMultiplier(large);
+        planet.setVolcanoMultiplier(large);
+        assertEquals("INV-DIM-13 kept: the crater multiplier stated", large, planet.getCraterMultiplier(), 0f);
+        assertEquals("INV-DIM-13 kept: the geode multiplier stated", large, planet.getGeodeMultiplier(), 0f);
+        assertEquals("INV-DIM-13 kept: the volcano multiplier stated", large, planet.getVolcanoMultiplier(), 0f);
+
+        for (float stated : new float[]{0f, -3f}) {
+            planet.setCraterMultiplier(stated);
+            planet.setGeodeMultiplier(stated);
+            planet.setVolcanoMultiplier(stated);
+            assertTrue("INV-DIM-13 positive: a crater multiplier stated as " + stated + " reads back "
+                    + planet.getCraterMultiplier(), planet.getCraterMultiplier() > 0f);
+            assertTrue("INV-DIM-13 positive: a geode multiplier stated as " + stated + " reads back "
+                    + planet.getGeodeMultiplier(), planet.getGeodeMultiplier() > 0f);
+            assertTrue("INV-DIM-13 positive: a volcano multiplier stated as " + stated + " reads back "
+                    + planet.getVolcanoMultiplier(), planet.getVolcanoMultiplier() > 0f);
+        }
+    }
 }

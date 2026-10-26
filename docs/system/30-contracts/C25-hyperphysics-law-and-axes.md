@@ -18,7 +18,7 @@ about the physics, which is what makes this law **derived** rather than invented
 
 ## The law — the whole of the fiction, in one clause
 
-- **HYPER-1** `[FICTION]` The vacuum carries a **single metastable degree of freedom `φ`**. Emitters excite
+- **HYPER-1** `[PLANNED]` The vacuum carries a **single metastable degree of freedom `φ`**. Emitters excite
   and phase-lock it; where the local order parameter crosses its threshold, a region sits in the excited
   phase. **What that phase DOES is set by the mode it is driven in.** Nothing else in this contract is
   fiction: the environments that excite `φ` are `[REAL]` astrophysics, and every threshold, coefficient and

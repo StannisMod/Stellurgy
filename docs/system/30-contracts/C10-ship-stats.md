@@ -154,11 +154,7 @@ whose `ShipData.getUuid()` Stellurgy owns; **foreign ship** = any other physo.
   inertia by the same hook the mass model rides — so a low-TWR ship is one you finish, not one you
   lose. A rocket has no mid-flight building and no control authority, so an under-thrusted one is
   unrecoverable. The confirmation needs STAT-14's field to be meaningful (TWR against WHICH gravity).
-- **STAT-13** `[A]` All balance magnitudes (thrust-per-block, angular rates, drivePower curve, shield
-  regen, re-sample cadence, the reflection restitution, the wheel momentum budget (STAT-15), the gimbal
-  cone (STAT-16), the reconciliation period (STAT-20), the residual tolerances (STAT-16)) are
-  `tunable`, never pinned. There is no `weightMaterialScale` and no mass-scale calibration factor
-  (STAT-6; C4).
+- **STAT-13** — retired.
 
 ## Clauses — gravity, authority shape, allocation, mass seam, channel
 
@@ -474,7 +470,7 @@ refused at the assembler instead of on the pad.
 | STAT-10 registration seam | `[V]` the event on the bus (an extension point) | C5 |
 | STAT-11 survives crossing/relog | `[A]` derived state rebuilds on the new tile; no e2e pins this yet | — |
 | STAT-12 pre-flight readout, tier-2 warns | `[V]` AFC console (DESIGN\|LIVE) + assembler Scan; TWR < 1 warns, second press builds | MECH-SFM-09/10 |
-| STAT-13 tunables | `SURVEY_MIN_TICKS`, `READOUT_PUSH_TICKS`, wheel `TORQUE`/`MOMENTUM_CAPACITY`, `AllocationTolerances` | — |
+| tunables | `SURVEY_MIN_TICKS`, `READOUT_PUSH_TICKS`, wheel `TORQUE`/`MOMENTUM_CAPACITY`, `AllocationTolerances` | — |
 | STAT-14 per-world gravity | `[V][T]` | — |
 | STAT-15 twelve signed, sustained/burst | `[T]` | INV-SFM-02/04 |
 | STAT-15 burst wheels, desaturated | `[T][V]` an idle wheel is unloaded by the sustained devices with no net wrench | INV-SFM-11 |

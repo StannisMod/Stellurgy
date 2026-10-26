@@ -124,9 +124,9 @@ No NBT owned. Command-driven persistence is delegated:
 - **INV-CMD-04 [V][BEH]** `planet set atmosphereDensity` bypasses reflection and calls
   `setAtmosphereDensity` (rescale, refused on an airless world); all other props go through
   `PropLookup` MethodHandles. `PlanetSetCommand.java:64-78`.
-- **INV-CMD-05 [V]** Station creation flips `created=true` (`beginTransition(0)`) BEFORE
+- **INV-CMD-05 [V][SYS]** Station creation flips `created=true` (`beginTransition(0)`) BEFORE
   `registerSpaceObject`, so the broadcast `PacketSpaceStationInfo` carries a valid station.
-  `CreateStationCommand.java:66-70`.
+  `CreateStationCommand.java:66-70`. FOR: INV-STN-22.
 - **INV-CMD-06 [V][BEH]** `reloadRecipes` deliberately never calls `createAutoGennedRecipes` — those
   register into Forge's frozen recipe registry and would throw at runtime. `ReloadRecipesCommand.java:41-46`.
 - **INV-CMD-07 [A][BEH]** `/ar` primary command and its help/usage survive server registration and a

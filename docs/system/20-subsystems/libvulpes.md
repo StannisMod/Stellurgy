@@ -366,16 +366,10 @@ and vanilla `TileEntity.java:36-39` read; the resulting key was not printed in a
 
 ## Invariants
 
-- **INV-LVP-01 [V]** Everything libVulpes registers names its domain explicitly (`REGISTRY_DOMAIN = "libvulpes"`); a bare
-  `setRegistryName` would resolve against the active container, which is the host's. `LibVulpes.java:85,158-160,214-227`,
-  `api/material/MaterialRegistry.java:120,159-161`.
-- **INV-LVP-02 [V]** libVulpes' content and registry listeners are created before the host's, by call order in the host's pre-init, not
-  by class-load order. `LibVulpes.java:300-309`, `H:Stellurgy.java:574`.
-- **INV-LVP-03 [V]** A packet's wire id is its index in the one list passed to `openChannel`; the channel opens once (FML refuses a
-  second), and every sender is loud before it opens. `network/PacketHandler.java:51-66,99-105`. Reordering renumbers the tail
-  ([C2](../30-contracts/C2-network-wire.md) `CON-C2-03`).
-- **INV-LVP-04 [V]** Every packet of the channel executes on the receiving side's game thread, and the player is read when it executes.
-  `network/BasePacket.java:124-138`.
+- **INV-LVP-01** — retired.
+- **INV-LVP-02** — retired.
+- **INV-LVP-03** — retired.
+- **INV-LVP-04** — retired.
 - **INV-LVP-05 [V][T]** Every libVulpes decoder reads bytes only; no C→S packet acts on a block, entity or item its sender could not
   reach in his own world, and a refused or undecodable packet is dropped and logged, never thrown. `network/PacketSenderCheck.java:26-110`,
   `network/PacketMachine.java:83-160`, `network/PacketEntity.java:96-160`; `ClientPacketSenderServerGroupTest`,
@@ -383,49 +377,47 @@ and vanilla `TileEntity.java:36-39` read; the resulting key was not printed in a
   (nothing acts beyond the sender's reach), `…#aRedstoneModeNoButtonProducesIsDroppedNotThrown` and
   `…#aProjectorTakesOnlyAMachineIdThatExists` (a refused packet is dropped, never thrown). That the drop is
   logged is `[V]` only (`PacketSenderCheck.java:112-113`).
-- **INV-LVP-06 [V]** A structure is validated in full before the first world mutation of that attempt; the cell list and the port caches
+- **INV-LVP-06 [V][BEH]** A structure is validated in full before the first world mutation of that attempt; the cell list and the port caches
   are cleared before validation, so a failed attempt leaves the machine with no ports. `tile/multiblock/TileMultiBlock.java:317-439`.
-- **INV-LVP-07 [V]** A controller placed alone is not complete; a fixture-built correct structure validates, and replacing any one
+- **INV-LVP-07 [V][BEH]** A controller placed alone is not complete; a fixture-built correct structure validates, and replacing any one
   required cell (lens, motor, the air-required centre) makes validation refuse. `MultiblockControllerPreAssemblyTest.java:101,134`,
   `ObservatoryMultiblockTest.java:61,84,108,133`. The refusal is the cell check at `tile/multiblock/TileMultiBlock.java:373-389`.
-- **INV-LVP-08 [V]** A block replaced at formation is held by a placeholder (state + a copy of its tile) and put back on
+- **INV-LVP-08 [V][BEH]** A block replaced at formation is held by a placeholder (state + a copy of its tile) and put back on
   deconstruction. `TileMultiBlock.java:241-258,494-502`.
-- **INV-LVP-09 [V]** A placeholder and a ghost block persist the replaced block by its **numeric registry id**, so those saves are tied
-  to the id table of that session's mod set. `tile/multiblock/TilePlaceholder.java:72,88`, `tile/TileSchematic.java:74`.
-- **INV-LVP-10 [V]** A recipe's inputs leave the hatches when the recipe **starts**; its outputs reach the hatches when it **completes**;
+- **INV-LVP-09 [V][SYS]** A placeholder and a ghost block persist the replaced block by its **numeric registry id**, so those saves are tied
+  to the id table of that session's mod set. `tile/multiblock/TilePlaceholder.java:72,88`, `tile/TileSchematic.java:74`. FOR: INV-LVP-08.
+- **INV-LVP-10 [V][BEH]** A recipe's inputs leave the hatches when the recipe **starts**; its outputs reach the hatches when it **completes**;
   deconstruction in between discards the pending outputs. `TileMultiblockMachine.java:172,181,501`.
-- **INV-LVP-11 [A]** A powered, enabled, formed machine consumes at least one input and ends with the recipe's item or fluid output in an
+- **INV-LVP-11 [A][BEH]** A powered, enabled, formed machine consumes at least one input and ends with the recipe's item or fluid output in an
   output hatch, for the nine recipe machines. `MachineRecipeEndToEndKit.java:293,311,337` (run by the `*RecipeEndToEndTest` classes);
   cargo transits between linked railguns through the hatches, `MachineGuiClientGroupTest.java:551,553`.
-- **INV-LVP-12 [V]** Machine speed is the product of the multipliers of the cells replaced at formation, reset to 1 on deconstruction;
+- **INV-LVP-12 [V][BEH]** Machine speed is the product of the multipliers of the cells replaced at formation, reset to 1 on deconstruction;
   recipe time never drops below one tick. `TileMultiPowerConsumer.java:109-138,261-262`, `TileMultiblockMachine.java:503`.
 - **INV-LVP-13 [V][T]** `MultiBattery` conserves both ways: `acceptEnergy` passes the remainder on, `extractEnergy` asks each battery only
   for what is still owed. `util/MultiBattery.java:26-37,68-80`; `MachineEnergyBoundaryTest`. Pinned by
   `MachineEnergyBoundaryTest#aMachineWithTwoPowerPlugsPaysItsRequestOnceInTotal`.
-- **INV-LVP-14 [V]** A `PowerMultiplier` ≠ 1 scales what a multiblock consumer — recipe machines included — must hold to run AND what it
+- **INV-LVP-14 [V][BEH]** A `PowerMultiplier` ≠ 1 scales what a multiblock consumer — recipe machines included — must hold to run AND what it
   spends, by the one figure `requiredPowerPerTick` / `usedPowerPerTick`. `TileMultiPowerConsumer.java:162,206-220`,
   `TileMultiblockMachine.java:135`, `tile/TileEntityRFConsumer.java:119-120`. Unpinned: a pin needs the multiplier ≠ 1 before boot, a
   `preInit` read of `libvulpes.cfg` the harness has no mechanism to seed (maintainer ruling 2026-10-07); at the shipped 1 the
   behaviour is unchanged. `TileAtmosphereTerraformer` spends `usedPowerPerTick()` too, for the same unpinned reason.
-- **INV-LVP-15 [V]** Window-property values are 16 bits on the wire; a module sending more must split. `SPacketWindowProperty.java:52`,
+- **INV-LVP-15 [V][BEH]** Window-property values are 16 bits on the wire; a module sending more must split. `SPacketWindowProperty.java:52`,
   `inventory/modules/ModulePower.java:66-104`.
-- **INV-LVP-16 [V]** A modular-GUI target is addressed by `y > -1` (tile), else `x == -1` (held item), else entity id in `x`; ids 0-3.
-  `inventory/GuiHandler.java:13-41`. The host forwards exactly these ids ([inventory-containers](./inventory-containers.md) `MECH-IVC-01`).
-- **INV-LVP-17 [V]** Slot acceptance is the `Slot` subclass's, never the inventory's `isItemValidForSlot`, for slots built by
+- **INV-LVP-16** — retired.
+- **INV-LVP-17 [V][BEH]** Slot acceptance is the `Slot` subclass's, never the inventory's `isItemValidForSlot`, for slots built by
   `ModuleSlotArray` (quick-move included). `inventory/modules/ModuleSlotArray.java:61`.
-- **INV-LVP-18 [V]** Shift-click from the player inventory moves a stack into a machine's module slot and the move is server state.
+- **INV-LVP-18 [V][BEH]** Shift-click from the player inventory moves a stack into a machine's module slot and the move is server state.
   `MachineGuiClientGroupTest.java:648,651,653`; the screen class under a machine GUI is `GuiModular` (`:264,411`). `inventory/ContainerModular.java:111-131`.
-- **INV-LVP-19 [V]** A material's identity is its registration index (product damage, ore meta, block group `index/16`); registration
-  order is therefore a save contract. `api/material/MaterialRegistry.java:68-72,170-186,299`.
-- **INV-LVP-20 [V]** A pointer persists only its master's coordinates; the master tile is resolved lazily and re-fetched when the cached
+- **INV-LVP-19** — retired.
+- **INV-LVP-20 [V][BEH]** A pointer persists only its master's coordinates; the master tile is resolved lazily and re-fetched when the cached
   one is invalid. `tile/TilePointer.java:116-121,147-165`.
-- **INV-LVP-21 [V]** A hatch is mastered by the last controller that integrated it; the earlier master is not notified.
+- **INV-LVP-21 [V][BEH]** A hatch is mastered by the last controller that integrated it; the earlier master is not notified.
   `TileMultiBlock.java:357-372,508-510`.
-- **INV-LVP-22 [V]** A linker bound to an `ILinkAimedTile` hands it the block or creature the player's line of sight lands on.
+- **INV-LVP-22 [V][BEH]** A linker bound to an `ILinkAimedTile` hands it the block or creature the player's line of sight lands on.
   `WeaponClientGroupTest#aPlayerNamesTheBatteryItsTargetByLookingAtItThroughALinker`. `items/ItemLinker.java:235-243,256-281`.
-- **INV-LVP-23 [V]** An output-only fluid hatch refuses external fills and accepts internal ones; at integration it is classed by
+- **INV-LVP-23 [V][BEH]** An output-only fluid hatch refuses external fills and accepts internal ones; at integration it is classed by
   `isOutputOnly`. `TileFluidHatch.java:98-103,135-143`, `TileMultiBlock.java:516-521`.
-- **INV-LVP-24 [V]** Plug capacity is `10^tier × 10000 × energy_multiplier` at construction; a saved `maxEnergy` overrides it on load.
+- **INV-LVP-24 [V][BEH]** Plug capacity is `10^tier × 10000 × energy_multiplier` at construction; a saved `maxEnergy` overrides it on load.
   `TilePlugBase.java:47-49,100-104`.
 - **INV-LVP-25 [T][BEH]** The world moves energy through a power plug only in the plug's direction: through Forge
   Energy nothing is drained out of an input plug and nothing is pushed into an output plug, while the plug's owner
@@ -502,7 +494,7 @@ Assumptions: one of 24 (`[A]` on the tile-id domain above) — within the 10 % b
   hatch), Tesla (optional), GregTech `IEnergyContainer` adapter (`compat/GTEnergyCapability.java`, optional).
 - **Mixin ([C6](../30-contracts/C6-mixin-asm-at.md))**: `JetpackKeys` is implemented on `EntityPlayer` by Stellurgy's
   `MixinEntityPlayerJetpackKeys` (`MixinEntityPlayerJetpackKeys.java:14`; listed in `mixins.stellurgy.json`).
-- **Wire ([C2](../30-contracts/C2-network-wire.md))**: the libVulpes packets are wire ids 0, 1, 2, 6 (INV-LVP-03).
+- **Wire ([C2](../30-contracts/C2-network-wire.md))**: the libVulpes packets are wire ids 0, 1, 2, 6 (CON-C2-03).
 - **JEI**: `compat/jei/LibVulpesPlugin.java` hides the phantom and placeholder blocks.
 - **Assets**: `assets/libvulpes/**` (blockstates, models, five lang files, `defaultrecipe.xml`).
 

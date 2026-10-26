@@ -441,9 +441,7 @@ TE id `ARairRecirculator`. No atmosphere is registered by name any more: there i
   blob. `AtmosphereBlob.java:64-71` (seam). FOR: INV-ATM-08.
 - **INV-ATM-13 [V][BEH]** Chest protection is free in a combustible (O2-bearing) atmosphere but costs
   1 O2 per commit otherwise; zero air → no protection. `ItemSpaceChest.java:273-286`.
-- **INV-ATM-14 [V]** Connectionless player entities (FakePlayer/headless) get cache/sync
-  bookkeeping but no packet-bearing effects — prevents a netty NPE crashing the tick loop.
-  `AtmosphereHandler.java:251-254`; `Atmosphere.java:33-40`.
+- **INV-ATM-14** — retired.
 - **INV-ATM-15** — retired.
 - **INV-ATM-16 [T][SYS]** Breathing conserves zone pressure: oxygen falls by exactly the amount that
   appears as CO2, and never below zero. `AirStateTest`. Pinned by `AirStateTest#breathingConvertsOxygenIntoCarbonDioxideWithoutChangingPressure`, `AirStateTest#breathingCannotTakeOxygenThatIsNotThere`. FOR: INV-ATM-18.

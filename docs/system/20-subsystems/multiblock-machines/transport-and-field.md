@@ -101,10 +101,7 @@ constants are code-level (`tunable`).
   keeps at most one live capsule per line. `TileSpaceElevator.java:307-353,204-219,252-268`.
 - **INV-MBM-23** [T][BEH] The area gravity controller zeroes entity `fallDistance` while active.
   `AreaGravityControllerFallDistanceResetTest`. Pinned by `AreaGravityControllerFallDistanceResetTest#controllerResetsFallDistanceInsideRadiusOnly`.
-- **INV-MBM-24** [V] `currGravity` is persisted as a float; because it is a display/animation
-  speed re-derived toward an integer `gravity/100` target each tick, float drift across save/load
-  is self-correcting rather than contract-breaking — assumed, not test-pinned.
-  `TileAreaGravityController.java:179-195,322-335`.
+- **INV-MBM-24** — retired.
 
 ## Test coverage
 

@@ -72,8 +72,7 @@ static weak-ref/weak-map bypass state; `RocketGuiNavigation` holds a static
   non-bypass player delegates to the container, and bypass is scoped to the specific player
   instance and restored on removal `[V]` (`RocketInventoryHelper.java:22,50-53,65-70`); no test
   drives the delegation or the removal. Pinned by `MachineGuiClientGroupTest#mixinRedirectKeepsContainerOpenAcrossDistance`.
-- **INV-HLP-03 [V]** `rememberIfRocketGuiReturnTile` is a no-op on the client / null world
-  (`world.isRemote` guarded). `RocketGuiNavigation.java:48`.
+- **INV-HLP-03** — retired.
 - **INV-HLP-04 [V][BEH]** Air-container validity requires the space-protection enchant, not just
   the item type. `ItemAirUtils.java:117-131`.
 - **INV-HLP-05 [A][BEH]** Suit-armor protective ticks are pinned by

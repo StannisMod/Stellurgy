@@ -82,8 +82,8 @@ Config: see `C4-config-surface` (controllers only tick when `world.provider inst
   orientation `getMaxRotationalAcceleration`) so a target change ramps rather than snaps; the exact
   rates are `tunable` (`TileStationAltitudeController.java:183`, `TileStationGravityController.java:210`,
   `TileStationOrientationController.java:168`).
-- **INV-STN-15 [V]** Controllers never mutate physics while `world.isRemote`; the write path is
-  gated server-side in each `update()` (`:164,192,150`).
+- **INV-STN-15 [V][SYS]** Controllers never mutate physics while `world.isRemote`; the write path is
+  gated server-side in each `update()` (`:164,192,150`). FOR: INV-STN-10.
 
 ## Failure modes & edge cases
 

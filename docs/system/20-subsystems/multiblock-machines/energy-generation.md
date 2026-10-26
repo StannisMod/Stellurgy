@@ -72,9 +72,7 @@ Config: see `C4-config-surface`. There is no single "disable" flag for these pro
   and is enabled; `isAroundBlackHole` returns false off a black hole. `TileBlackHoleGenerator.java:166-208`.
 - **INV-MBM-11** [T][BEH] The microwave receiver validates as a multiblock and loses its structure when a
   corner or adjacent panel is removed. Production from a connected transmitter satellite is not asserted. Pinned by `MicrowaveReceiverMultiblockTest#microwaveReceiverMultiblockValidatesWhenFixtureIsBuilt`, `MicrowaveReceiverMultiblockTest#microwaveReceiverMultiblockInvalidatesWhenCornerPanelRemoved`, `MicrowaveReceiverMultiblockTest#microwaveReceiverMultiblockInvalidatesWhenAdjacentPanelRemoved`.
-- **INV-MBM-12** [V] All power math is recomputed every tick from live inputs, so a server
-  restart cannot desync stored "last tick power" — assumed, since no producer persists it to disk
-  (only to the description packet). `TileSolarArray.java:156-163` (recomputed each tick; `:170-173` is the description packet), `TileBlackHoleGenerator.java:201,237-241`, `TileMicrowaveReciever.java:303,326`.
+- **INV-MBM-12** — retired.
 
 ## Test coverage
 

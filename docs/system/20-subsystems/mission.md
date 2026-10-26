@@ -120,13 +120,13 @@ budget cap, MECH-MSN-06) and, for ore missions, `asteroidType` / `asteroidUUID` 
 - **INV-MSN-10 [V][SYS]** `duration` is clamped to ≥ 1 tick at construction, so
   `getProgress` never divides by zero for live missions.
   `MissionResourceCollection.java:57-60`. FOR: INV-MSN-04.
-- **INV-MSN-11 [V]** Completion only ever runs server-side and only when the launch world
+- **INV-MSN-11 [V][SYS]** Completion only ever runs server-side and only when the launch world
   is loaded — `tickEntity` returns early on remote/null overworld and null launch world.
-  `MissionResourceCollection.java:134-142`.
-- **INV-MSN-12 [V]** `missionPersistantNBT` is the SSOT for rocket-authored data
+  `MissionResourceCollection.java:134-142`. FOR: INV-MSN-08.
+- **INV-MSN-12 [V][SYS]** `missionPersistantNBT` is the SSOT for rocket-authored data
   (`plannedHarvestMb`, `intakePower`-adjacent stats, `asteroidType/UUID`); the mission
   never mutates it after construction except the ore ctor stamping asteroid metadata.
-  Inferred from the read-only accessors; not test-pinned. Writers: `MissionResourceCollection.java:52`, `MissionOreMining.java:50-52`; replaced wholesale on load, `MissionResourceCollection.java:224`; the rocket's `readMissionPersistentNBT` is empty, `EntityRocket.java:3227-3229`.
+  Inferred from the read-only accessors; not test-pinned. Writers: `MissionResourceCollection.java:52`, `MissionOreMining.java:50-52`; replaced wholesale on load, `MissionResourceCollection.java:224`; the rocket's `readMissionPersistentNBT` is empty, `EntityRocket.java:3227-3229`. FOR: INV-MSN-03.
 
 ## Failure modes & edge cases
 

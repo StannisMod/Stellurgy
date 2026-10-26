@@ -133,10 +133,7 @@ None. All decoration is deterministic from world seed + chunk coords +
   (`MapGenGeode.java:44-46,62`).
 - **INV-WGEN-09 [V][BEH]** `MapGenLander` fires for exactly one column on exactly the
   dimension literally named `"Luna"` (`MapGenLander.java:20`).
-- **INV-WGEN-10 [V]** `MapGenCraterHuge` bounds-checks every Y write via
-  `isValidPrimerY` (`MapGenCraterHuge.java:57-62`) — the small/medium crater
-  classes rely on their own `y<255` inline checks and do **not** share that
-  helper (`MapGenCrater.java:129,148`).
+- **INV-WGEN-10** — retired.
 
 ## Failure modes & edge cases
 
