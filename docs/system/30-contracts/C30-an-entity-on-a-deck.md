@@ -1,7 +1,7 @@
 ---
 id: C30
-covers: what holding an entity on a craft's deck means for EVERY entity, not only the crew — who may be held, that every displacement of a held body is collided once in its mode's frame, that its own kinematics act on the deck's axes, that writes and impulses are adopted, how a foreign push is framed, that one mechanism moves a body per tick, that its seat follows the craft, and in which frame its environment is read
-confidence: DESIGN-STAGE — ENT-3/4/5 pinned for the admitted classes; ENT-1/2/6/7/8/9 partly or wholly violated, listed below
+covers: what holding an entity on a craft's deck means for EVERY entity, not only the crew — who may be held, that every displacement of a held body is collided once in its mode's frame, that its own kinematics act on the deck's axes, that writes and impulses are adopted, how a foreign push is framed, that one mechanism moves a body per tick, that its seat follows the craft, in which frame its environment is read, and that no relative motion takes it into a world block
+confidence: DESIGN-STAGE — ENT-3/4/5/10 pinned for the admitted classes; ENT-1/2/6/7/8/9 partly or wholly violated, listed below
 owner-subsystem: integration-vs — the deck frame is `integration/vs/DeckFrameTick`, its admission predicates and seeds `integration/vs/DeckBoarding`
 see-also: [C8 (crew at any attitude — the LIVING-body clauses this generalises; CREW-C17 the field), C23 (deck motion across the wire), C31 (the hold lifecycle), C11 (physics substrate port), C19 (reference frames)]
 ---
@@ -59,8 +59,8 @@ holds, and who may displace one. **The code is a snapshot; this document is the 
   entity is ever applied without collision. **World collision (C8 CREW-C17's amendment, folded in)**:
   the displacement is also resolved against the WORLD's collision boxes wherever the body's own swept
   world box meets them, asked per body; seen from S a world block is an oriented box, so this is a
-  swept SAT of a box against oriented boxes, and a world block the craft's own motion carries into a
-  resting body is resolved by depenetration.
+  swept SAT of a box against oriented boxes. That a body never ends up inside a world block by either
+  its own movement or the craft's is ENT-10.
 
 - **ENT-3 (kinematics on deck axes) — while HELD ABOARD, the entity's own kinematics — gravity, drag,
   input basis — act along S's axes with the magnitudes vanilla gives THAT CLASS** (an item falls toward
@@ -112,6 +112,39 @@ holds, and who may displace one. **The code is a snapshot; this document is the 
   world point; whether S ENCLOSES the body (under its roof, inside a sealed room) is read at its
   shipyard point. Neither frame alone is right.
 
+- **ENT-10 (no way into a world block) [T][BEH] — while HELD, a body never ends a tick inside a world block
+  it was outside of when the tick began.** An overlap arises only from RELATIVE motion between the body
+  and the world, and both sources of it count: the body's own movement in S's frame, and the craft's
+  motion, which carries every world block across S's frame while the deck keeps the body still in it.
+  Whichever produced it, the body is placed where that relative path FIRST brought it into contact:
+  - **its own movement** is cut at the contact, whatever path vanilla's `move` took to get there — a
+    step up included;
+  - **a carried block pushes it**: the body is moved along with the block, in S's frame, by as much as
+    the block came into it, and its velocity into the block is removed as a collision removes it. The
+    push is itself a displacement of a held body, so ENT-2 collides it against S's own blocks.
+  The contact is found along the path, never by the shortest way out, so a block crossing the body
+  faster than the body is deep pushes it ahead and never passes through it: a craft at any speed
+  bulldozes what stands in its way.
+  - **squeezed** — a push that S's own blocks stop short of clearing leaves the body between the world
+    and the craft: it is let go (`crushed`), and the world then has a body inside its block, with
+    whatever vanilla does to one (a living body suffocates; an item is pushed out).
+  - **an overlap the tick did not produce** — a block placed into a held body, a result write (ENT-4
+    lifts only the mapping's own error) — is not resolved: vanilla's own rule holds, a body inside a block
+    is not stopped by it, as for any entity in the world.
+  - **no deck takes a body that is inside a world block**: it stays the world's, so a crushed body is not
+    taken back while the block is still in it, and whatever vanilla does to a body in a block reaches it.
+  This is ENT-2's "no displacement of a HELD entity is ever applied without collision" kept at the one place
+  the per-axis collision cannot keep it — a turned world block. REGIONS: `own movement`, `carried block`,
+  `squeezed`, `inside a world block`. `[V]` `DeckWorldCollision#afterCarry` (the carried block and the squeeze, run before a held
+  body's update from where its last update put it in the world, `DeckFrameTick#runInDeckFrame`) and
+  `#cutAtWorldContact` (its own movement, after its update and after a replayed player step,
+  `DeckFrameTick#moveHeld`); admission declines a body whose world box meets a world block
+  (`DeckFrameTick#admissionFor`, `insideWorldBlock`); a body is put half of `OrientedBox.CONTACT` short of the face, because one put
+  exactly on it is left inside by the rounding of a shipyard coordinate. Pinned:
+  `VSLivingBodyOnADeckTest#aStandSlidingUnderAWorldBlocksOverhangOnARolledDeckStopsAtIt`,
+  `VSLivingBodyOnADeckTest#aWorldBlockACraftCarriesIntoAStandOnItsDeckPushesTheStandAhead`,
+  `VSLivingBodyOnADeckTest#aStandAWorldBlockPressesIntoTheDeckIsLetGoCrushed`.
+
 **Out of this contract**: interaction ACROSS the hull — an arrow from outside hitting a mob inside, and
 the reverse (a raytrace through subspace both ways).
 
@@ -120,14 +153,19 @@ the reverse (a raytrace through subspace both ways).
 | clause | what the code does instead | where |
 |---|---|---|
 | ENT-1 | admission by CLASS: `EntityItem` and `EntityLivingBase` only — a minecart, boat, XP orb, TNT or falling block is never held. The field's REGION (CREW-C17) is absent: admission is a 0.30 standing probe, an enclosed interior, or a declared craft — each only where the craft's field reaches (its built-in one under `shipGravityByDefault`, else a gravity block on the craft) | `DeckFrameTick.admissible:753-770`, `admissionFor:870-929` `[V]` |
-| ENT-2 | foreign pushes are not replayed: `moveHeld` takes `PLAYER` only, so `PISTON` / `SHULKER` / `SHULKER_BOX` go through the world pipeline; a world block the craft's motion carries INTO a resting held body is not resolved (no depenetration). World collision itself is built: integration-vs MECH-VSI-23 | `DeckFrameTick.moveHeld:367`; vanilla callers `TileEntityPiston:202,297`, `EntityShulker:386`, `TileEntityShulkerBox:191` `[V]` |
+| ENT-2 | foreign pushes are not replayed: `moveHeld` takes `PLAYER` only, so `PISTON` / `SHULKER` / `SHULKER_BOX` go through the world pipeline. World collision itself is built: integration-vs MECH-VSI-23 | `DeckFrameTick.moveHeld:392`; vanilla callers `TileEntityPiston:202,297`, `EntityShulker:386`, `TileEntityShulkerBox:191` `[V]` |
 | ENT-6 | unimplemented — see ENT-2; a ship-mounted piston's subspace-facing delta is applied as a world translation | as above `[V]` |
 | ENT-8 | a ridden mount is never held: admission refuses `isBeingRidden()` | `DeckFrameTick.admissible:754` `[V]` |
 | ENT-9 | atmosphere both halves `[T]`; acid rain reads both points (`AcidRainHandler#isExposedToAcidRain`, `DeckFrameTick#worldPositionOf`, the cover at the middle of the body's height `DeckFrameTick#craftCovers`) `[V]` with no e2e; biome, sky light and weather handlers not enumerated | — |
 
-Not measured either way: the substrate's `move` HEAD (priority 1) still runs inside the deck frame's
-swap for a held body's own `move`; no reading shows it acting on the result (along ≤ 1.9e-8),
-none shows it inert (ENT-7).
+The substrate's `move` HEAD (priority 1) still runs inside the deck frame's swap for a held body's own
+`move`, and it is inert there by construction: it asks for the ships whose world box meets the body's own
+box (`EntityCollisionInjector.alterEntityMovement:78`, through `EntityMoveInjectionMethods.handleMove:53`),
+and during a held body's update that box stands at its SUBSPACE point, in the shipyard, where no craft's
+world box reaches. Measured 2026-10-25 at the substrate's decision itself: over a quarter turn of a craft
+under a held stand it altered none of the stand's moves, and before the deck took the same stand it
+altered them (ENT-7) `[V]`. No test pins it: the one decision of ours it rests on is the swap into
+subspace, and breaking that ends the scenario before the reading.
 
 ## What pins it today
 
@@ -144,6 +182,7 @@ none shows it inert (ENT-7).
 | ENT-7 (one gravity resolution) | gravity-field INV-GRV-04: a world field moves a free body by one field's worth and nothing beyond its box (`GravityFieldSourceTest#aWorldFieldPushesAFreeBodyAlongItsDirectionOnlyInsideIt`, witnessed against the application dropped and doubled); a field aboard moves a body the deck holds along the deck by one field's worth (`GravityFieldSourceTest#aFieldAboardPushesAHeldBodyAlongTheDeck`, witnessed against the frame mapping dropped); a WORLD field moves a body the deck of a craft turned a quarter holds along the deck axis the world direction maps to (`GravityFieldSourceTest#aWorldFieldReachesAHeldBodyOnTheDecksAxes`, witnessed against the rotation onto the deck dropped) | server |
 | ENT-8 | the roll scenarios of `VSItemOnADeckTest` / `VSLivingBodyOnADeckTest`; the rider, `VSFlightSmoothnessAcrossJumpTest` (C23 DECKSYNC-5); a seat's rider on his seat every tick of a climb, on the client AND the server, `VSRiderKeepsHisMountAtCruiseTest#aSeatedPilotIsShownOnHisSeatOnEveryTickOfAFlight` | server; client |
 | ENT-9 | `VSShipAtmosphereFrameSpikeTest#aSealedShipCabinReachesItsOwnCrew` (enclosure half) | client |
+| ENT-10 | `VSLivingBodyOnADeckTest`: own movement — a stand sliding under a turned world block's overhang on a 30° deck stops at it, held (`#aStandSlidingUnderAWorldBlocksOverhangOnARolledDeckStopsAtIt`, witnessed against the cut dropped); carried block — a block the craft's travel carries into a stand on a level deck pushes it ahead (`#aWorldBlockACraftCarriesIntoAStandOnItsDeckPushesTheStandAhead`, witnessed against the carry dropped); squeezed — a block the craft's climb brings down presses a stand into the deck, which lets it go `crushed` and does not take it back while the block is in it (`#aStandAWorldBlockPressesIntoTheDeckIsLetGoCrushed`, witnessed against the squeeze read as cleared, and against admission ignoring the world block). Not visited: a player (client or replayed step), a block the craft's turning carries, a squeeze against a block standing on the deck | server |
 
 Nothing pins ENT-1 beyond the admitted classes, or ENT-6.
 
@@ -172,3 +211,7 @@ Nothing pins ENT-1 beyond the admitted classes, or ENT-6.
   поддержать эту механику выставления направления, дав блоку возможность выдавать гравитацию произвольной
   формы. Тогда SDF не только объединяет области, но ещё и считает равнодействующую гравитации в каждой
   точке, чтобы переход между областями с разной гравитацией был плавным"*.
+- **2026-10-24**: ENT-10 as proposed — the contact along the relative path, never the shortest way out; an
+  overlap the tick did not produce is not resolved; a squeezed body is let go (`crushed`) to the world.
+  Verbatim: *"по рекомендациям"* (as recommended). On 2026-10-25, asked whether a deck should refuse a body that is
+  already inside a world block — since a crushed body was being taken back the next tick — *"да"* (yes).

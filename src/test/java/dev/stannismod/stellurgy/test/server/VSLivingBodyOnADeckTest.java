@@ -13,9 +13,11 @@ import org.junit.Test;
 
 import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 import dev.stannismod.stellurgy.test.contract.Pins;
 import dev.stannismod.stellurgy.test.contract.NotYetRed;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
+import dev.stannismod.stellurgy.test.contract.Regions;
 import dev.stannismod.stellurgy.test.contract.Wait;
 
 /**
@@ -1423,8 +1425,9 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
         onTheDeckTop(craft, stand, "the rolled deck");
         requireIronUnder(craft, stand);
 
-        int placed = buildWallOnTheDeck(craft);
-        requireArranged("the wall must stand across the stand's lane: " + placed + " cells", placed >= 2);
+        java.util.List<int[]> wall = buildWallOnTheDeck(craft);
+        String wallAtBuild = wallInTheDeckFrame(craft, wall);
+        requireArranged("the wall must stand across the stand's lane: " + wallAtBuild, wall.size() >= 2);
 
         try (ConfigFlag noShipGravity = ConfigFlag.set(commands(), "shipGravityByDefault", false)) {
             GameTicks.advance(client(), GameTicks.server(), SLIDE_SETTLE_TICKS);
@@ -1439,9 +1442,14 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
             Window<double[]> stopped = Window.over(() -> deckPoint(craft, stand), client(), GameTicks.server(),
                     ticks -> GameTicks.advance(client(), GameTicks.server(), ticks), SLIDE_WINDOW_TICKS);
             Reply hold = read("stellurgytest vs player-ship-data 0 " + stand + " " + craft.shipId);
-            assertTrue("the world's stone standing on the deck must stop a stand sliding into it, and the deck keep"
-                    + " it: held by " + hold.textOr("deckHeldBy", "none") + " (" + stopped + ")",
-                    craft.shipId.equals(hold.textOr("deckHeldBy", "")));
+            if (!craft.shipId.equals(hold.textOr("deckHeldBy", ""))) {
+                // Whether the stone was still across the lane when the stand went past it, or the deck had
+                // moved out from under the wall: the two readings of one release, told apart.
+                fail("the world's stone standing on the deck must stop a stand sliding into it, and the deck keep"
+                        + " it: held by " + hold.textOr("deckHeldBy", "none") + " (approaching " + approaching
+                        + "; stopped " + stopped + "; the wall in the deck's frame at build " + wallAtBuild
+                        + ", now " + wallInTheDeckFrame(craft, wall) + ")");
+            }
             requireArranged("the world must have simulated the stand across the window: " + stopped,
                     stopped.change(p -> p[3]) >= SLIDE_WINDOW_TICKS / 2.0);
             double along = Math.hypot(stopped.change(p -> p[0]), stopped.change(p -> p[2]));
@@ -1480,16 +1488,12 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
     /**
      * Place world stone in every cell whose eight corners, in the deck's frame, lie above the deck's top, at
      * least {@link #WALL_NEAR_DZ} across it and not past its far edge, and in the stand's lane; answers how
-     * many were placed. The deck's frame is read as a rigid map out of three points of the craft's own
+     * the cells placed. The deck's frame is read as a rigid map out of three points of the craft's own
      * {@code to-world}, and inverted here.
      */
-    private int buildWallOnTheDeck(Craft craft) throws Exception {
+    private java.util.List<int[]> buildWallOnTheDeck(Craft craft) throws Exception {
         double[] o = toWorld(craft, 0, 0, 0);
-        double[][] basis = new double[3][];
-        for (int i = 0; i < 3; i++) {
-            double[] w = toWorld(craft, i == 0 ? 1 : 0, i == 1 ? 1 : 0, i == 2 ? 1 : 0);
-            basis[i] = new double[]{w[0] - o[0], w[1] - o[1], w[2] - o[2]};
-        }
+        double[][] basis = deckBasis(craft, o);
         double[] lo = {Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY};
         double[] hi = {Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY};
         for (int i = 0; i < 8; i++) {
@@ -1500,18 +1504,63 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
                 hi[k] = Math.max(hi[k], w);
             }
         }
-        int placed = 0;
+        java.util.List<int[]> placed = new java.util.ArrayList<>();
         for (int x = (int) Math.floor(lo[0]); x <= (int) Math.floor(hi[0]); x++) {
             for (int y = (int) Math.floor(lo[1]); y <= (int) Math.floor(hi[1]); y++) {
                 for (int z = (int) Math.floor(lo[2]); z <= (int) Math.floor(hi[2]); z++) {
                     if (cellOnTheDeckInTheLane(o, basis, x, y, z)) {
                         arrange("stellurgytest place 0 " + x + " " + y + " " + z + " minecraft:stone").requireOk();
-                        placed++;
+                        placed.add(new int[]{x, y, z});
                     }
                 }
             }
         }
         return placed;
+    }
+
+    /** The deck's three unit axes in the world, read through this craft's {@code to-world} from {@code o}. */
+    private double[][] deckBasis(Craft craft, double[] o) throws Exception {
+        double[][] basis = new double[3][];
+        for (int i = 0; i < 3; i++) {
+            double[] w = toWorld(craft, i == 0 ? 1 : 0, i == 1 ? 1 : 0, i == 2 ? 1 : 0);
+            basis[i] = new double[]{w[0] - o[0], w[1] - o[1], w[2] - o[2]};
+        }
+        return basis;
+    }
+
+    /**
+     * Each wall cell as the deck sees it now: its world cell, then the span of its eight corners across the
+     * deck (x), above it (y) and along the stand's lane (z), from the seat's corner.
+     */
+    private String wallInTheDeckFrame(Craft craft, java.util.List<int[]> wall) throws Exception {
+        double[] o = toWorld(craft, 0, 0, 0);
+        double[][] basis = deckBasis(craft, o);
+        StringBuilder out = new StringBuilder(wall.size() + " cells");
+        for (int[] c : wall) {
+            double[] s = cellSpan(o, basis, c[0], c[1], c[2]);
+            out.append(String.format(java.util.Locale.ROOT, "; (%d,%d,%d) x %.2f..%.2f y %.2f..%.2f z %.2f..%.2f",
+                    c[0], c[1], c[2], s[0], s[3], s[1], s[4], s[2], s[5]));
+        }
+        return out.toString();
+    }
+
+    /**
+     * World cell (x, y, z) as the deck sees it: the span of its eight corners on the deck's three axes, from
+     * {@code o} — {lowX, lowY, lowZ, highX, highY, highZ}. The basis is orthonormal, so its inverse is its
+     * transpose.
+     */
+    private static double[] cellSpan(double[] o, double[][] basis, int x, int y, int z) {
+        double[] s = {Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY,
+                Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY};
+        for (int i = 0; i < 8; i++) {
+            double[] r = {x + (i & 1) - o[0], y + ((i >> 1) & 1) - o[1], z + ((i >> 2) & 1) - o[2]};
+            for (int k = 0; k < 3; k++) {
+                double d = r[0] * basis[k][0] + r[1] * basis[k][1] + r[2] * basis[k][2];
+                s[k] = Math.min(s[k], d);
+                s[k + 3] = Math.max(s[k + 3], d);
+            }
+        }
+        return s;
     }
 
     /**
@@ -1544,6 +1593,449 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
         // The cell crosses the stand's lane (its box spans 0.75 to 1.25 across the deck): world cells sit on
         // the world's grid, a fraction off the deck's, so two neighbours share the lane between them.
         return laneLo < 1.25 && laneHi > 0.75;
+    }
+
+    /**
+     * Pins C30 ENT-10, its own movement: a stand sliding down the 30° deck into a world block that hangs over
+     * it — the block's underside slanting down toward the stand, so the stand's top edge meets it first —
+     * stops there, held and at rest, its front short of the block. That is where vanilla's step up goes
+     * wrong: its rise is clipped against the body widened by the step, which a turned box reads as already
+     * entered, and without ENT-10 the stand ends each tick a step deeper in the stone and slides on through
+     * it, off the deck's edge.
+     *
+     * <p>The overhang is ONE row of cells across the stand's lane, chosen in the deck's frame so that its
+     * lowest corner is {@link #OVERHANG_LOWEST_MIN} to {@link #OVERHANG_LOWEST_MAX} above the deck — under the
+     * stand's top — and the corner nearest the stand is above that top: the shape the step trips on, by
+     * construction rather than by where the world's grid happens to fall. Nothing else stands in the lane,
+     * and every corner is clear of the craft. Does not see a carried block or a squeeze (their own
+     * scenarios), a player, or the client.</p>
+     */
+    @RedWitness(verdict = "and the deck keep it", member = "DeckFrameTick#runInDeckFrame",
+            at = "DeckWorldCollision.cutAtWorldContact(entity, shipId, local[0], local[1], local[2]);", replacedBy = "",
+            fails = "a stand sliding under a world block's overhang must stop at it, and the deck keep it",
+            on = "2026-10-24")
+    @Pins("ENT-10")
+    @Regions(of = "ENT-10", value = {"own movement"})
+    @Test
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.server(), SLIDE_SETTLE_TICKS);",
+            why = "the dose that lets the slide's start die away (SLIDE_SETTLE_TICKS); the window after it is the reading")
+    @Wait(shape = Wait.Shape.WINDOW, at = "Window<double[]> sliding = Window.over(",
+            why = "the slide toward the overhang is a rate, read as the change of two positions")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.server(), OVERHANG_REACH_TICKS);",
+            why = "the dose that carries the stand to the overhang: its farthest distance over half the slide, twice")
+    @Wait(shape = Wait.Shape.WINDOW, at = "Window<double[]> resting = Window.over(",
+            why = "a rest is a value read twice over a stretch the scenario spends in full; nothing announces it")
+    public void aStandSlidingUnderAWorldBlocksOverhangOnARolledDeckStopsAtIt() throws Exception {
+        requireOneGOverworld();
+        Craft craft = buildCraft();
+        int stand = standOnTheDeck(craft, OVERHANG_LANE_DX, OVERHANG_START_DZ);
+        fitAGravityDevice(craft, stand);
+        rollTo(craft, SLIDE_ROLL_DEG);
+        onTheDeckTop(craft, stand, "the rolled deck");
+        requireIronUnder(craft, stand);
+
+        double[] o = toWorld(craft, 0, 0, 0);
+        double[][] basis = deckBasis(craft, o);
+        java.util.List<int[]> row = overhangRow(o, basis);
+        requireArranged("an overhang must stand across the stand's lane, its lowest corner "
+                + OVERHANG_LOWEST_MIN + " to " + OVERHANG_LOWEST_MAX + " above the deck and its nearest above the"
+                + " stand's top", !row.isEmpty());
+        double frontLimit = Double.POSITIVE_INFINITY;
+        for (int[] c : row) {
+            arrange("stellurgytest place 0 " + c[0] + " " + c[1] + " " + c[2] + " minecraft:stone").requireOk();
+            frontLimit = Math.min(frontLimit, cornerOf(o, basis, c, false));
+        }
+
+        try (ConfigFlag noShipGravity = ConfigFlag.set(commands(), "shipGravityByDefault", false)) {
+            GameTicks.advance(client(), GameTicks.server(), SLIDE_SETTLE_TICKS);
+            Window<double[]> sliding = Window.over(() -> deckPoint(craft, stand), client(), GameTicks.server(),
+                    ticks -> GameTicks.advance(client(), GameTicks.server(), ticks), SLIDE_WINDOW_TICKS);
+            double ticked = sliding.change(p -> p[3]);
+            requireArranged("the stand must be sliding toward the overhang before it reaches it (" + sliding + ")",
+                    ticked >= SLIDE_WINDOW_TICKS / 2.0 && sliding.change(p -> p[2]) / ticked > 0.5 * steadySlide(
+                            new double[]{0, 0, Math.sin(Math.toRadians(SLIDE_ROLL_DEG))})[2]);
+
+            GameTicks.advance(client(), GameTicks.server(), OVERHANG_REACH_TICKS);
+            Window<double[]> resting = Window.over(() -> deckPoint(craft, stand), client(), GameTicks.server(),
+                    ticks -> GameTicks.advance(client(), GameTicks.server(), ticks), SLIDE_WINDOW_TICKS);
+            Reply hold = read("stellurgytest vs player-ship-data 0 " + stand + " " + craft.shipId);
+            assertTrue("a stand sliding under a world block's overhang must stop at it, and the deck keep it: held"
+                    + " by " + hold.textOr("deckHeldBy", "none") + " (" + resting + ")",
+                    craft.shipId.equals(hold.textOr("deckHeldBy", "")));
+            requireArranged("the world must have simulated the stand across the window: " + resting,
+                    resting.change(p -> p[3]) >= SLIDE_WINDOW_TICKS / 2.0);
+            double along = Math.hypot(resting.change(p -> p[0]), resting.change(p -> p[2]));
+            assertTrue("a stand sliding under a world block's overhang must stop at it: it moved " + along
+                    + " blocks along the deck (" + resting + ")", along <= AT_REST);
+            double front = deckPoint(craft, stand)[2] - craft.seat.seatZ + STAND_HALF_WIDTH;
+            assertTrue("a stand sliding under a world block's overhang must stop short of the block: its front is"
+                    + " at " + front + " across the deck, the block's lowest corner at " + frontLimit,
+                    front <= frontLimit);
+        }
+    }
+
+    /** Across the deck from the seat's corner, the middle of the lane the overhang's stand slides in: clear of the seat. */
+    private static final double OVERHANG_LANE_DX = 2.0;
+
+    /** Where across the deck the overhang's stand starts, from the seat's corner. */
+    private static final double OVERHANG_START_DZ = -1.0;
+
+    /**
+     * The lowest the overhang's lowest corner may be above the deck: high enough that the corner nearest the
+     * stand — 0.866 higher on a 30° deck — clears the stand's top by more than the roll's own tolerance moves it.
+     */
+    private static final double OVERHANG_LOWEST_MIN = 1.3;
+
+    /** The highest the overhang's lowest corner may be: well under the stand's top, so the two must meet. */
+    private static final double OVERHANG_LOWEST_MAX = 1.7;
+
+    /** The nearest the overhang may come across the deck: past the seat's row, which ends at 1. */
+    private static final double OVERHANG_NEAR_DZ = 1.2;
+
+    /** The farthest the overhang's nearest corner may be: a stand stopped by it stands well short of the edge at 3. */
+    private static final double OVERHANG_FAR_DZ = 2.2;
+
+    /**
+     * Ticks for the stand to reach the overhang: at most {@link #OVERHANG_FAR_DZ} plus half a block of slant
+     * from where it starts — 3.7 blocks — over half the 30° slide's steady step (~0.048), twice.
+     */
+    private static final int OVERHANG_REACH_TICKS = 310;
+
+    /** An armor stand's size, vanilla's: {@code EntityArmorStand} sets 0.5 wide and 1.975 high. */
+    private static final double STAND_HALF_WIDTH = 0.25;
+    private static final double STAND_HEIGHT = 1.975F;
+
+    /**
+     * The overhang for the stand's lane: the world cells of the nearest row — one world height and depth —
+     * whose every cell crossing the lane hangs over the stand as the overhang scenario needs; empty when no
+     * row on the deck does.
+     */
+    private static java.util.List<int[]> overhangRow(double[] o, double[][] basis) {
+        java.util.List<int[]> best = new java.util.ArrayList<>();
+        double bestNear = Double.POSITIVE_INFINITY;
+        int x0 = (int) Math.floor(Math.min(o[0], o[0] + 4 * basis[0][0])) - 2;
+        int y0 = (int) Math.floor(o[1]) - 3, z0 = (int) Math.floor(o[2]) - 4;
+        for (int y = y0; y <= y0 + 9; y++) {
+            for (int z = z0; z <= z0 + 9; z++) {
+                java.util.List<int[]> row = new java.util.ArrayList<>();
+                double near = Double.POSITIVE_INFINITY;
+                boolean fits = true;
+                for (int x = x0; x <= x0 + 9 && fits; x++) {
+                    double[] s = cellSpan(o, basis, x, y, z);
+                    if (s[0] >= OVERHANG_LANE_DX + STAND_HALF_WIDTH || s[3] <= OVERHANG_LANE_DX - STAND_HALF_WIDTH) {
+                        continue;
+                    }
+                    fits = s[1] >= OVERHANG_LOWEST_MIN && s[1] <= OVERHANG_LOWEST_MAX && s[2] >= OVERHANG_NEAR_DZ
+                            && s[2] <= OVERHANG_FAR_DZ && cornerOf(o, basis, new int[]{x, y, z}, true) > STAND_HEIGHT;
+                    row.add(new int[]{x, y, z});
+                    near = Math.min(near, s[2]);
+                }
+                if (fits && !row.isEmpty() && near < bestNear) {
+                    best = row;
+                    bestNear = near;
+                }
+            }
+        }
+        return best;
+    }
+
+    /**
+     * Of cell {@code c}'s corners as the deck sees them: the HEIGHT above the deck of the one nearest the
+     * stand across the deck ({@code heightOfNearest}), or the distance across the deck of its LOWEST one.
+     */
+    private static double cornerOf(double[] o, double[][] basis, int[] c, boolean heightOfNearest) {
+        double bestKey = Double.POSITIVE_INFINITY, answer = Double.NaN;
+        for (int i = 0; i < 8; i++) {
+            double[] r = {c[0] + (i & 1) - o[0], c[1] + ((i >> 1) & 1) - o[1], c[2] + ((i >> 2) & 1) - o[2]};
+            double dy = r[0] * basis[1][0] + r[1] * basis[1][1] + r[2] * basis[1][2];
+            double dz = r[0] * basis[2][0] + r[1] * basis[2][1] + r[2] * basis[2][2];
+            double key = heightOfNearest ? dz : dy;
+            if (key < bestKey) {
+                bestKey = key;
+                answer = heightOfNearest ? dy : dz;
+            }
+        }
+        return answer;
+    }
+
+    /**
+     * Pins C30 ENT-10, a carried block: a stand at rest on a level deck, and a world block standing over the
+     * deck beside it — clear of every block of the craft — that the craft's own motion carries across the
+     * deck into the stand. The stand is pushed ahead of the block, held, and at the end stands wholly on its
+     * own side of the block's near face, which has travelled past where the stand began. Without ENT-10 the
+     * deck keeps the stand where it was and the block passes through it.
+     *
+     * <p>The block stands on the stand's +X side and the craft is driven by the attitude-holding velocity
+     * command, slowly, along the deck's +X — away from the launch site's tower, which stands against the deck's
+     * −X edge — so the block reaches the stand and goes on by {@link #PUSH_BEYOND}; then stopped. Does not see
+     * a block the craft's turning carries (only its travel), a squeeze (its own scenario), a player, or the
+     * client.</p>
+     */
+    @RedWitness(verdict = "never pass through it", member = "DeckFrameTick#runInDeckFrame",
+            at = "local = DeckWorldCollision.afterCarry(entity, shipId, from, local, motion);", replacedBy = "",
+            fails = "a world block the craft carries into a stand must push it ahead, never pass through it",
+            on = "2026-10-24")
+    @Pins("ENT-10")
+    @Regions(of = "ENT-10", value = {"carried block"})
+    @Test
+    public void aWorldBlockACraftCarriesIntoAStandOnItsDeckPushesTheStandAhead() throws Exception {
+        requireOneGOverworld();
+        Craft craft = buildCraft();
+        int stand = standOnTheDeck(craft, CARRY_STAND_DX, CARRY_STAND_DZ);
+        fitAGravityDevice(craft, stand);
+        rollTo(craft, 0.0);
+        requireArranged("the deck must be level, so the block's faces are the deck's (deck-up world Y "
+                + deckUpY(craft) + ")", deckUpY(craft) >= LEVEL_UP_Y);
+        onTheDeckTop(craft, stand, "the level deck");
+
+        try (ConfigFlag noShipGravity = ConfigFlag.set(commands(), "shipGravityByDefault", false)) {
+            double startMaxX = deckPoint(craft, stand)[0] - craft.seat.seatX + STAND_HALF_WIDTH;
+            double[] o = toWorld(craft, 0, 0, 0);
+            double[][] basis = deckBasis(craft, o);
+            java.util.List<int[]> block = blockBesideTheStand(o, basis, startMaxX, CARRY_STAND_DZ);
+            for (int[] c : block) {
+                arrange("stellurgytest place 0 " + c[0] + " " + c[1] + " " + c[2] + " minecraft:stone").requireOk();
+            }
+            carryTheBlockTo(craft, basis, block, 0, startMaxX - PUSH_BEYOND);
+
+            double maxX = deckPoint(craft, stand)[0] - craft.seat.seatX + STAND_HALF_WIDTH;
+            double face = lowFace(craft, block, 0);
+            requireArranged("the craft must have carried the block past where the stand began (its face at " + face
+                    + ", the stand began at " + startMaxX + ")", face <= startMaxX - PUSH_BEYOND / 2.0);
+            Reply hold = read("stellurgytest vs player-ship-data 0 " + stand + " " + craft.shipId);
+            assertTrue("a world block the craft carries into a stand must push it, and the deck keep it: held by "
+                    + hold.textOr("deckHeldBy", "none"), craft.shipId.equals(hold.textOr("deckHeldBy", "")));
+            assertTrue("a world block the craft carries into a stand must push it ahead, never pass through it: the"
+                    + " stand's near side is at " + maxX + " across the deck, the block's face at " + face,
+                    maxX <= face + CARRY_TOLERANCE);
+        }
+    }
+
+    /**
+     * Pins C30 ENT-10, a squeeze: a world block hanging over a stand on a level deck, which the craft's own climb
+     * brings down onto it. The block pushes the stand into the deck, which takes the whole push, so the stand is
+     * left between the world and the craft and the deck lets it go to the world — the link {@code deck_released}
+     * naming the stand, reason {@code crushed}. And with the block still in it, no deck takes it back: no
+     * {@code deck_entered} names it from before the climb to the end of the scenario.
+     *
+     * <p>Positive precondition on the same instrument: the deck took the stand ({@code deck_entered}). The block
+     * is stopped {@link #SQUEEZE_DEPTH} into the stand's height and well clear of the deck, so the craft never
+     * meets it. Does not see a squeeze against a block standing on the deck (the deck is the craft block here),
+     * what the world then does with a body inside its block (vanilla's), a player, or the client.</p>
+     */
+    @RedWitness(verdict = "must be let go crushed", member = "DeckWorldCollision#afterCarry",
+            at = "if (inside == null) {", replacedBy = "if (true) {",
+            fails = "a stand a world block presses into the deck must be let go crushed", on = "2026-10-24")
+    @RedWitness(verdict = "must not be taken back", member = "DeckFrameTick#admissionFor",
+            at = "if (!world.getCollisionBoxes(null, box).isEmpty()) {", replacedBy = "if (false) {",
+            fails = "a stand crushed into a world block must not be taken back by the deck", on = "2026-10-25")
+    @Pins("ENT-10")
+    @Regions(of = "ENT-10", value = {"squeezed", "inside a world block"})
+    @Test
+    public void aStandAWorldBlockPressesIntoTheDeckIsLetGoCrushed() throws Exception {
+        requireOneGOverworld();
+        Craft craft = buildCraft();
+        int stand = standOnTheDeck(craft, SQUEEZE_STAND_DX, SQUEEZE_STAND_DZ);
+        fitAGravityDevice(craft, stand);
+        rollTo(craft, 0.0);
+        requireArranged("the deck must be level, so the block's faces are the deck's (deck-up world Y "
+                + deckUpY(craft) + ")", deckUpY(craft) >= LEVEL_UP_Y);
+        onTheDeckTop(craft, stand, "the level deck");
+
+        try (ConfigFlag noShipGravity = ConfigFlag.set(commands(), "shipGravityByDefault", false)) {
+            double[] p = deckPoint(craft, stand);
+            double[] o = toWorld(craft, 0, 0, 0);
+            double[][] basis = deckBasis(craft, o);
+            java.util.List<int[]> block = blockAboveTheStand(o, basis, p[0] - craft.seat.seatX,
+                    p[2] - craft.seat.seatZ);
+            for (int[] c : block) {
+                arrange("stellurgytest place 0 " + c[0] + " " + c[1] + " " + c[2] + " minecraft:stone").requireOk();
+            }
+            long mark = deckLog.markInstrumented();
+            carryTheBlockTo(craft, basis, block, 1, STAND_HEIGHT - SQUEEZE_DEPTH);
+
+            double reached = lowFace(craft, block, 1);
+            requireArranged("the block must have come down past the stand's top (its bottom at " + reached
+                    + " above the deck, the stand's top at " + STAND_HEIGHT + ")", reached <= STAND_HEIGHT - 0.05);
+            String released = Events.recordsWhereAll(deckLog.since(mark, "deck_released"), "e",
+                    String.valueOf(stand)).toString();
+            boolean crushed = !Events.recordsWhereAll(deckLog.since(mark, "deck_released"), "e",
+                    String.valueOf(stand), "reason", "crushed").isEmpty();
+            assertTrue("a stand a world block presses into the deck must be let go crushed: the stand's releases "
+                    + released + ", its deck point " + java.util.Arrays.toString(deckPoint(craft, stand))
+                    + ", the block's bottom at " + reached, crushed);
+
+            double[] after = deckPoint(craft, stand);
+            requireArranged("the block must still be in the stand at the end (the stand's top at "
+                    + (after[1] - craft.seat.seatY + STAND_HEIGHT) + " above the deck, the block's bottom at " + reached
+                    + ", the stand moved across the deck by " + Math.hypot(after[0] - p[0], after[2] - p[2]) + ")",
+                    after[1] - craft.seat.seatY + STAND_HEIGHT > reached
+                            && Math.hypot(after[0] - p[0], after[2] - p[2]) < STAND_HALF_WIDTH);
+            String reentered = Events.recordsWhereAll(deckLog.since(mark, "deck_entered"), "e",
+                    String.valueOf(stand)).toString();
+            assertTrue("a stand crushed into a world block must not be taken back by the deck while the block is in"
+                    + " it: entered again " + reentered, "[]".equals(reentered));
+        }
+    }
+
+    /**
+     * Where the carried block's stand starts, from the seat's corner: in a row far enough from the seat's that
+     * no cell of a block crossing it reaches the seat's row, which ends at 1, and with a block of deck to give
+     * on its −X side.
+     */
+    private static final double CARRY_STAND_DX = 0.5;
+    private static final double CARRY_STAND_DZ = 2.5;
+
+    /** Where the squeezed stand starts: in the same clear row, so nothing of the craft stands over it. */
+    private static final double SQUEEZE_STAND_DX = 0.5;
+    private static final double SQUEEZE_STAND_DZ = 2.5;
+
+    /**
+     * How far into the stand's height the squeezing block is brought down: past the squeeze, which comes at
+     * its top, and a block and a half clear of the deck, so the stop's run-on cannot bring it to the craft.
+     */
+    private static final double SQUEEZE_DEPTH = 0.3;
+
+    /** How far past where the stand began the carried block is driven. */
+    private static final double PUSH_BEYOND = 1.0;
+
+    /** The deck-up world Y of a deck level within a degree: a block's corners then stand within 0.02 of its faces. */
+    private static final double LEVEL_UP_Y = 0.99985;
+
+    /**
+     * How far the stand may seem to stand inside the carried block's face: the 0.02 a degree of tilt moves a
+     * corner past the face, and a tick of the craft's travel; a block that passed through leaves half a block.
+     */
+    private static final double CARRY_TOLERANCE = 0.05;
+
+    /** The commanded speed of the carrying craft, blocks a second: an eightieth of a block a tick. */
+    private static final double CARRY_SPEED = 0.25;
+
+    /**
+     * Ticks given the craft to reach its speed before the block's rate is read. Measured 2026-10-24 at twice
+     * this speed: a dose that assumed the commanded speed from the first tick fell about 0.75 blocks short, about
+     * three seconds of acceleration's worth; this is that, at the slower speed, with room.
+     */
+    private static final int CARRY_ACCEL_TICKS = 60;
+
+    /** Ticks the block's rate across the deck is read over. */
+    private static final int CARRY_RATE_TICKS = 10;
+
+    /** Ticks for the craft to come to rest after the stop: the acceleration's own time, and as much again. */
+    private static final int CARRY_STOP_TICKS = 120;
+
+    /**
+     * How far above the deck the carried block's bottom is at least. Measured 2026-10-24: at 0.05 the craft
+     * was knocked off its travel — its path turned upward and slowed twentyfold — the tick the block came wholly
+     * over the deck, which is the substrate meeting a world block that close to the craft. Half a block keeps it
+     * clear, and a block from there to 1.5 still meets the 1.975-high stand.
+     */
+    private static final double BLOCK_CLEARS_DECK = 0.5;
+
+    /**
+     * The world cells of a block standing over the deck on the stand's +X side: the one column whose face toward
+     * the stand is 0.1 to 1.1 past {@code standMaxX}, at the one height whose bottom clears the deck by
+     * {@link #BLOCK_CLEARS_DECK} to a block more — under the stand's top — and every depth crossing the stand's
+     * row at {@code dz}.
+     */
+    private java.util.List<int[]> blockBesideTheStand(double[] o, double[][] basis, double standMaxX, double dz) {
+        java.util.List<int[]> cells = new java.util.ArrayList<>();
+        int x0 = (int) Math.floor(o[0]) - 4, y0 = (int) Math.floor(o[1]) - 2, z0 = (int) Math.floor(o[2]) - 4;
+        for (int x = x0; x <= x0 + 10; x++) {
+            for (int y = y0; y <= y0 + 5; y++) {
+                for (int z = z0; z <= z0 + 9; z++) {
+                    double[] s = cellSpan(o, basis, x, y, z);
+                    boolean beside = s[0] >= standMaxX + 0.1 && s[0] < standMaxX + 1.1;
+                    boolean over = s[1] >= BLOCK_CLEARS_DECK && s[1] < BLOCK_CLEARS_DECK + 1.0;
+                    boolean inRow = s[2] < dz + STAND_HALF_WIDTH && s[5] > dz - STAND_HALF_WIDTH;
+                    if (beside && over && inRow) {
+                        cells.add(new int[]{x, y, z});
+                    }
+                }
+            }
+        }
+        requireArranged("a block must stand over the deck beside the stand, in its row: " + cells.size() + " cells",
+                !cells.isEmpty());
+        return cells;
+    }
+
+    /**
+     * The world cells of a block hanging over a stand standing at {@code (dx, dz)} from the seat's corner: the
+     * one height whose bottom is 0.1 to 1.1 above the stand's top, and every cell across and along the deck that
+     * meets the stand's footprint.
+     */
+    private java.util.List<int[]> blockAboveTheStand(double[] o, double[][] basis, double dx, double dz) {
+        java.util.List<int[]> cells = new java.util.ArrayList<>();
+        int x0 = (int) Math.floor(o[0]) - 4, y0 = (int) Math.floor(o[1]) - 1, z0 = (int) Math.floor(o[2]) - 4;
+        for (int x = x0; x <= x0 + 10; x++) {
+            for (int y = y0; y <= y0 + 6; y++) {
+                for (int z = z0; z <= z0 + 9; z++) {
+                    double[] s = cellSpan(o, basis, x, y, z);
+                    boolean above = s[1] >= STAND_HEIGHT + 0.1 && s[1] < STAND_HEIGHT + 1.1;
+                    boolean over = s[0] < dx + STAND_HALF_WIDTH && s[3] > dx - STAND_HALF_WIDTH
+                            && s[2] < dz + STAND_HALF_WIDTH && s[5] > dz - STAND_HALF_WIDTH;
+                    if (above && over) {
+                        cells.add(new int[]{x, y, z});
+                    }
+                }
+            }
+        }
+        requireArranged("a block must hang over the stand: " + cells.size() + " cells", !cells.isEmpty());
+        return cells;
+    }
+
+    /**
+     * Drive the craft, holding its pose, at {@link #CARRY_SPEED} along the deck's +{@code axis} — so the world,
+     * and {@code block} with it, moves along the deck's −{@code axis} — until the block's low face on that axis
+     * is at {@code target} from the seat's corner, and stop it. The travel after the acceleration is dosed by
+     * the rate the block was measured moving at, not by the commanded speed; the stop's own run-on is not taken
+     * off it.
+     */
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.server(), CARRY_ACCEL_TICKS);",
+            why = "the dose of the craft's acceleration from rest; the rate is read after it")
+    @Wait(shape = Wait.Shape.WINDOW, at = "Window<Double> blockMoving = Window.over(",
+            why = "the block's rate across the deck, read as the change of two positions over the ticks that passed")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.server(), (int) Math.ceil(",
+            why = "the dose of the rest of the travel: the distance left over the measured rate")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.server(), CARRY_STOP_TICKS);",
+            why = "the dose that lets the craft come to rest after the stop; what is read after it is a finished travel")
+    private void carryTheBlockTo(Craft craft, double[][] basis, java.util.List<int[]> block, int axis,
+                                 double target) throws Exception {
+        ShipInfo pose = ShipInfo.byId(c -> read(c).raw(), 0, craft.shipId);
+        requireArranged("the computer must take the travel at the held pose", arrange("stellurgytest vs"
+                + " force-vel-pose-by-id 0 " + craft.shipId + " " + (basis[axis][0] * CARRY_SPEED) + " "
+                + (basis[axis][1] * CARRY_SPEED) + " " + (basis[axis][2] * CARRY_SPEED) + " " + pose.qw + " "
+                + pose.qx + " " + pose.qy + " " + pose.qz).bool("commanded"));
+        GameTicks.advance(client(), GameTicks.server(), CARRY_ACCEL_TICKS);
+        Window<Double> blockMoving = Window.over(() -> lowFace(craft, block, axis), client(), GameTicks.server(),
+                ticks -> GameTicks.advance(client(), GameTicks.server(), ticks), CARRY_RATE_TICKS);
+        double rate = -blockMoving.rate(f -> f);
+        requireArranged("the craft must be carrying the block toward the stand, at least a quarter of the commanded"
+                + " speed (" + rate + " a tick, " + blockMoving + ")", rate >= CARRY_SPEED * SECONDS_PER_TICK / 4);
+        double left = lowFace(craft, block, axis) - target;
+        if (left > 0) {
+            GameTicks.advance(client(), GameTicks.server(), (int) Math.ceil(left / rate));
+        }
+        stopTheCraft(craft);
+        GameTicks.advance(client(), GameTicks.server(), CARRY_STOP_TICKS);
+    }
+
+    /** The low face of {@code block} on the deck's {@code axis}, from the seat's corner, as the deck sees it now. */
+    private double lowFace(Craft craft, java.util.List<int[]> block, int axis) throws Exception {
+        double[] o = toWorld(craft, 0, 0, 0);
+        double[][] basis = deckBasis(craft, o);
+        double face = Double.POSITIVE_INFINITY;
+        for (int[] c : block) {
+            face = Math.min(face, cellSpan(o, basis, c[0], c[1], c[2])[axis]);
+        }
+        return face;
+    }
+
+    /** Command the craft to stand still at the pose it holds. */
+    private void stopTheCraft(Craft craft) throws Exception {
+        ShipInfo pose = ShipInfo.byId(c -> read(c).raw(), 0, craft.shipId);
+        requireArranged("the computer must take the stop", arrange("stellurgytest vs force-vel-pose-by-id 0 "
+                + craft.shipId + " 0 0 0 " + pose.qw + " " + pose.qx + " " + pose.qy + " " + pose.qz).bool("commanded"));
     }
 
     /**

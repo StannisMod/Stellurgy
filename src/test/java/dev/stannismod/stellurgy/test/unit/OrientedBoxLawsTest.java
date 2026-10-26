@@ -13,7 +13,8 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 /**
- * The law of a turned box as an obstacle (integration-vs INV-VSI-19): a body moved along one axis stops where
+ * The law of a turned box as an obstacle (integration-vs INV-VSI-19): a body moved along one axis, or in any
+ * direction, stops where
  * it would first overlap the turned box and nowhere before; touching does not stop it; overlapping already
  * does not stop it; turned by a right angle the box is vanilla's.
  *
@@ -176,6 +177,83 @@ public class OrientedBoxLawsTest {
         assertTrue("the sweep must clip moves at any turn (" + clipped + ")", clipped >= CASES / 10);
         assertTrue("the sweep must check the stop is not early (" + checkedFurther + ")", checkedFurther >= CASES / 20);
         assertTrue("the sweep must visit bodies already inside (" + overlapping + ")", overlapping >= CASES / 50);
+    }
+
+    @RedWitness(member = "OrientedBox#clip", at = "double v = dx * l[0] + dy * l[1] + dz * l[2];",
+            replacedBy = "double v = dx * l[0] + dy * l[1];",
+            fails = "INV-VSI-19: the body was stopped short of any overlap", on = "2026-10-24")
+    @Pins("INV-VSI-19")
+    @Regions(of = "INV-VSI-19", value = {"any turn", "any direction", "already overlapping"})
+    @Test
+    public void aBodyMovedInAnyDirectionStopsWhereItFirstMeetsATurnedBox() {
+        Random rnd = new Random(0x1990L);
+        int clipped = 0, overlapping = 0, checkedFurther = 0, oblique = 0;
+        for (int n = 0; n < CASES; n++) {
+            double[][] axes = anyTurn(rnd);
+            double[] half = {0.1 + rnd.nextDouble(), 0.1 + rnd.nextDouble(), 0.1 + rnd.nextDouble()};
+            OrientedBox turned = new OrientedBox(0, 0, 0, axes, half);
+            AxisAlignedBB body = randomBody(rnd);
+            double[] u = unitVector(rnd);
+            double[] d;
+            if (n % 2 == 0) {
+                // Put to one side of the box and sent toward it, a little off the line through its centre.
+                double[] c = centre(body);
+                double away = 2 + rnd.nextDouble();
+                body = body.offset(u[0] * away - c[0], u[1] * away - c[1], u[2] * away - c[2]);
+                double length = 1 + rnd.nextDouble() * 4;
+                double[] off = unitVector(rnd);
+                d = new double[]{-u[0] * length + 0.5 * off[0], -u[1] * length + 0.5 * off[1],
+                        -u[2] * length + 0.5 * off[2]};
+            } else {
+                double length = rnd.nextDouble() * 3;
+                d = new double[]{u[0] * length, u[1] * length, u[2] * length};
+            }
+            double t = turned.clip(body, d[0], d[1], d[2]);
+            String at = " (rotation " + java.util.Arrays.deepToString(axes) + ", half " + java.util.Arrays.toString(half)
+                    + ", body " + body + ", move " + java.util.Arrays.toString(d) + ", answered " + t + ")";
+            if (t < 0.0 || t > 1.0) {
+                fail("INV-VSI-19: the share of the move travelled must lie between 0 and 1" + at);
+            }
+            if (margin(body, axes, half) > RESTING_DEPTH) {
+                overlapping++;
+                if (t != 1.0) {
+                    fail("INV-VSI-19: a body already inside a turned box must not be stopped by it" + at);
+                }
+                continue;
+            }
+            double depth = margin(body.offset(d[0] * t, d[1] * t, d[2] * t), axes, half);
+            if (depth > RESTING_DEPTH) {
+                fail("INV-VSI-19: moved by the clip the body lies " + depth + " inside the turned box" + at);
+            }
+            if (t < 1.0) {
+                clipped++;
+                int moving = 0;
+                for (double k : d) {
+                    moving += Math.abs(k) > 1.0e-3 ? 1 : 0;
+                }
+                oblique += moving >= 2 ? 1 : 0;
+                double length = Math.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+                double further = t + FURTHER / length;
+                if (further <= 1.0) {
+                    checkedFurther++;
+                    double past = margin(body.offset(d[0] * further, d[1] * further, d[2] * further), axes, half);
+                    if (past <= 0.0) {
+                        fail("INV-VSI-19: the body was stopped short of any overlap: " + FURTHER + " further it"
+                                + " is still " + (-past) + " clear" + at);
+                    }
+                }
+            }
+        }
+        assertTrue("the sweep must clip moves (" + clipped + ")", clipped >= CASES / 10);
+        assertTrue("the sweep must clip moves off every axis (" + oblique + ")", oblique >= CASES / 10);
+        assertTrue("the sweep must check the stop is not early (" + checkedFurther + ")", checkedFurther >= CASES / 20);
+        assertTrue("the sweep must visit bodies already inside (" + overlapping + ")", overlapping >= CASES / 50);
+    }
+
+    /** A direction drawn uniformly over the sphere. */
+    private static double[] unitVector(Random rnd) {
+        double z = rnd.nextDouble() * 2 - 1, phi = 2 * Math.PI * rnd.nextDouble(), r = Math.sqrt(1 - z * z);
+        return new double[]{r * Math.cos(phi), r * Math.sin(phi), z};
     }
 
     private static double offset(AxisAlignedBB obstacle, AxisAlignedBB body, int axis, double offset) {

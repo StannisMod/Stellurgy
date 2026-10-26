@@ -7,6 +7,7 @@ import net.minecraft.world.World;
 import net.minecraftforge.event.world.GetCollisionBoxesEvent;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -19,6 +20,11 @@ import java.util.List;
  * only if it meets the query — so the checks that only ask whether the answer is empty (the sneak edge, a
  * step up) read the turned boxes as they read any other.</p>
  *
+ * <p>And no way into them (C30 ENT-10): vanilla's per-axis move cannot keep a body out of a turned box —
+ * its step up reads one as already entered — and the craft's own motion carries the world's blocks across
+ * the deck's frame while the deck keeps the body still. {@link #afterCarry} and {@link #cutAtWorldContact}
+ * put the body where the relative path between it and the world first made contact.</p>
+ *
  * <p>Public only because Forge's event bus calls its handler from a class it generates elsewhere.</p>
  */
 public final class DeckWorldCollision {
@@ -29,37 +35,200 @@ public final class DeckWorldCollision {
         if (body == null || !DeckFrameTick.inDeckFrame(body)) {
             return;
         }
-        World world = event.getWorld();
         String craft = DeckFrameTick.heldShipId(body);
         AxisAlignedBB query = event.getAabb();
-        AxisAlignedBB inWorld = worldBounds(world, craft, query);
+        List<AxisAlignedBB> out = event.getCollisionBoxesList();
+        for (OrientedBox turned : turnedWorldBlocks(event.getWorld(), craft, query)) {
+            if (turned.intersects(query)) {
+                out.add(turned);
+            }
+        }
+    }
+
+    /**
+     * ENT-10, a carried block: where {@code body} stands after the world's blocks have pushed it, when the
+     * craft's motion since its last update moved it, relative to the world, from deck point {@code from} to
+     * {@code to} (where the deck keeps it) — {@code to} itself when nothing met it on the way. The push is
+     * along the blocks' path, collided against the craft's own blocks; the body's velocity into the blocks,
+     * {@code motion} on the deck's axes, loses its share along that path. Null when the craft's blocks stop
+     * the push short and the body is left inside a world block: it is crushed between the two.
+     */
+    static double[] afterCarry(Entity body, String craft, double[] from, double[] to, double[] motion) {
+        double[] path = {to[0] - from[0], to[1] - from[1], to[2] - from[2]};
+        AxisAlignedBB start = boxAt(body, from);
+        AxisAlignedBB end = boxAt(body, to);
+        List<OrientedBox> world = turnedWorldBlocks(body.world, craft, start.union(end));
+        double t = 1.0;
+        for (OrientedBox block : world) {
+            t = Math.min(t, block.clip(start, path[0], path[1], path[2]));
+        }
+        if (t >= 1.0) {
+            return to;
+        }
+        double back = 1.0 - t + CLEARANCE / length(path);
+        double[] push = {-back * path[0], -back * path[1], -back * path[2]};
+        // Asked with no entity, so no world block joins the craft's own.
+        List<AxisAlignedBB> own = body.world.getCollisionBoxes(null, end.grow(PUSH_REACH + length(push)));
+        AxisAlignedBB box = end;
+        double[] total = new double[3];
+        // The craft's blocks may take a share of the push - the deck the body stands on takes the share into
+        // it - and the body then slides the way they leave open, as far as it takes to leave the block.
+        for (int pass = 0; pass < PUSH_PASSES; pass++) {
+            double[] moved = collide(own, box, push);
+            box = box.offset(moved[0], moved[1], moved[2]);
+            for (int k = 0; k < 3; k++) {
+                total[k] += moved[k];
+            }
+            OrientedBox inside = null;
+            for (OrientedBox block : world) {
+                if (block.intersects(box)) {
+                    inside = block;
+                    break;
+                }
+            }
+            if (inside == null) {
+                dropMotionAlong(motion, path);
+                return new double[]{to[0] + total[0], to[1] + total[1], to[2] + total[2]};
+            }
+            double m = length(moved);
+            if (m == 0.0) {
+                return null;
+            }
+            // How far along the way it moved the body still has to go to leave the block: the block met from
+            // that far side, coming back.
+            double[] u = {moved[0] / m, moved[1] / m, moved[2] / m};
+            AxisAlignedBB far = box.offset(u[0] * PUSH_REACH, u[1] * PUSH_REACH, u[2] * PUSH_REACH);
+            double out = PUSH_REACH * (1.0 - inside.clip(far, -u[0] * PUSH_REACH, -u[1] * PUSH_REACH,
+                    -u[2] * PUSH_REACH)) + CLEARANCE;
+            push = new double[]{u[0] * out, u[1] * out, u[2] * out};
+        }
+        return null;
+    }
+
+    /**
+     * How far short of a block's face a body is put, in blocks: half of what {@link OrientedBox#CONTACT} reads as
+     * touching. A body put exactly ON the face is left inside it by the rounding of its position — at the
+     * shipyard's coordinates, about 1.9e7, a position moves in steps of 3.7e-9 — and from then on the block no
+     * longer stops it (measured 2026-10-24: a cut to the face left a stand 5.8e-10 inside, and it slid on
+     * through). Half the tolerance is fourteen such steps and still reads as touching.
+     */
+    private static final double CLEARANCE = OrientedBox.CONTACT / 2;
+
+    /** Passes a push takes to slide out of a world block along the craft's blocks before the body counts as crushed. */
+    private static final int PUSH_PASSES = 3;
+
+    /**
+     * A distance past which a body is clear of any one world block, in blocks: a block is at most 1 across and
+     * a body at most about 2, so 4 from inside it in any direction is outside.
+     */
+    private static final double PUSH_REACH = 4.0;
+
+    /** {@code push} from {@code box}, collided against {@code own} in vanilla's axis order. */
+    private static double[] collide(List<AxisAlignedBB> own, AxisAlignedBB box, double[] push) {
+        double y = push[1];
+        for (AxisAlignedBB block : own) {
+            y = block.calculateYOffset(box, y);
+        }
+        box = box.offset(0.0, y, 0.0);
+        double x = push[0];
+        for (AxisAlignedBB block : own) {
+            x = block.calculateXOffset(box, x);
+        }
+        box = box.offset(x, 0.0, 0.0);
+        double z = push[2];
+        for (AxisAlignedBB block : own) {
+            z = block.calculateZOffset(box, z);
+        }
+        return new double[]{x, y, z};
+    }
+
+    private static double length(double[] v) {
+        return Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    }
+
+    /**
+     * ENT-10, its own movement: {@code body}'s update in the deck's frame has just moved it from deck point
+     * {@code (sx, sy, sz)}; if it ended inside a world block it began outside of, it is put back on the
+     * straight line between the two, where it first met that block or any other, a craft's block included,
+     * and loses its velocity along that line. Otherwise it is left exactly where its update put it.
+     */
+    static void cutAtWorldContact(Entity body, String craft, double sx, double sy, double sz) {
+        double[] path = {body.posX - sx, body.posY - sy, body.posZ - sz};
+        if (path[0] == 0.0 && path[1] == 0.0 && path[2] == 0.0) {
+            return;
+        }
+        AxisAlignedBB end = body.getEntityBoundingBox();
+        AxisAlignedBB start = boxAt(body, new double[]{sx, sy, sz});
+        List<OrientedBox> world = turnedWorldBlocks(body.world, craft, start.union(end));
+        boolean entered = false;
+        for (OrientedBox block : world) {
+            entered |= block.intersects(end) && !block.intersects(start);
+        }
+        if (!entered) {
+            return;
+        }
+        double t = 1.0;
+        for (OrientedBox block : world) {
+            t = Math.min(t, block.clip(start, path[0], path[1], path[2]));
+        }
+        // The line is not the path the update took, so it may cross a block of the craft that path went round.
+        double[][] axes = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+        for (AxisAlignedBB block : body.world.getCollisionBoxes(null, start.union(end))) {
+            OrientedBox own = new OrientedBox((block.minX + block.maxX) * 0.5, (block.minY + block.maxY) * 0.5,
+                    (block.minZ + block.maxZ) * 0.5, axes, new double[]{(block.maxX - block.minX) * 0.5,
+                    (block.maxY - block.minY) * 0.5, (block.maxZ - block.minZ) * 0.5});
+            t = Math.min(t, own.clip(start, path[0], path[1], path[2]));
+        }
+        t = Math.max(0.0, t - CLEARANCE / length(path));
+        body.setPosition(sx + t * path[0], sy + t * path[1], sz + t * path[2]);
+        double[] motion = {body.motionX, body.motionY, body.motionZ};
+        dropMotionAlong(motion, path);
+        body.motionX = motion[0];
+        body.motionY = motion[1];
+        body.motionZ = motion[2];
+    }
+
+    /** Remove from {@code motion} its share along {@code path}, when it points along it. */
+    private static void dropMotionAlong(double[] motion, double[] path) {
+        double length = Math.sqrt(path[0] * path[0] + path[1] * path[1] + path[2] * path[2]);
+        double along = (motion[0] * path[0] + motion[1] * path[1] + motion[2] * path[2]) / length;
+        if (along > 0.0) {
+            for (int k = 0; k < 3; k++) {
+                motion[k] -= along * path[k] / length;
+            }
+        }
+    }
+
+    /** {@code body}'s box moved to stand at {@code at}. */
+    private static AxisAlignedBB boxAt(Entity body, double[] at) {
+        return body.getEntityBoundingBox().offset(at[0] - body.posX, at[1] - body.posY, at[2] - body.posZ);
+    }
+
+    /** The world's blocks under {@code region}, a box in {@code craft}'s subspace, each turned into its frame. */
+    private static List<OrientedBox> turnedWorldBlocks(World world, String craft, AxisAlignedBB region) {
+        AxisAlignedBB inWorld = worldBounds(world, craft, region);
         double[] ux = VSIntegration.rotateToShipFrameFor(world, craft, 1, 0, 0);
         double[] uy = VSIntegration.rotateToShipFrameFor(world, craft, 0, 1, 0);
         double[] uz = VSIntegration.rotateToShipFrameFor(world, craft, 0, 0, 1);
         if (inWorld == null || ux == null || uy == null || uz == null) {
             // The deck lets a body go before running it in its frame when the craft does not map, so
             // this is a craft that stopped mapping during the update itself.
-            throw new IllegalStateException("craft " + craft + " holds a body but does not map: " + body);
+            throw new IllegalStateException("craft " + craft + " holds a body but does not map");
         }
         // Asked with no entity, so this query is not a deck body's and does not come back here.
         List<AxisAlignedBB> blocks = world.getCollisionBoxes(null, inWorld);
-        if (blocks.isEmpty()) {
-            return;
-        }
+        List<OrientedBox> turned = new ArrayList<>(blocks.size());
         double[][] axes = {ux, uy, uz};
-        List<AxisAlignedBB> out = event.getCollisionBoxesList();
         for (AxisAlignedBB block : blocks) {
             double[] c = VSIntegration.toShipFrameFor(world, craft, (block.minX + block.maxX) * 0.5,
                     (block.minY + block.maxY) * 0.5, (block.minZ + block.maxZ) * 0.5);
             if (c == null) {
-                throw new IllegalStateException("craft " + craft + " maps a direction but not a point: " + body);
+                throw new IllegalStateException("craft " + craft + " maps a direction but not a point");
             }
-            OrientedBox turned = new OrientedBox(c[0], c[1], c[2], axes, new double[]{
-                    (block.maxX - block.minX) * 0.5, (block.maxY - block.minY) * 0.5, (block.maxZ - block.minZ) * 0.5});
-            if (turned.intersects(query)) {
-                out.add(turned);
-            }
+            turned.add(new OrientedBox(c[0], c[1], c[2], axes, new double[]{
+                    (block.maxX - block.minX) * 0.5, (block.maxY - block.minY) * 0.5, (block.maxZ - block.minZ) * 0.5}));
         }
+        return turned;
     }
 
     /** The world box that holds every corner of {@code query}, a box in {@code craft}'s subspace. */

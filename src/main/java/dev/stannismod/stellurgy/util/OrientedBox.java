@@ -6,8 +6,9 @@ import net.minecraft.util.math.AxisAlignedBB;
  * A box turned by any rotation, standing where vanilla expects an axis-aligned obstacle: its own
  * {@link #calculateXOffset}, {@link #calculateYOffset}, {@link #calculateZOffset} and {@link #intersects}
  * answer for the TURNED box, so vanilla's {@code Entity.move} — its axis order, its step up, its ground
- * contact — collides an axis-aligned body against it unchanged. Its own min/max fields are the turned box's
- * bounds, for the callers that only ask where it roughly is.
+ * contact — collides an axis-aligned body against it unchanged; {@link #clip} answers the same for a move in
+ * any direction. Its own min/max fields are the turned box's bounds, for the callers that only ask where it
+ * roughly is.
  *
  * <p>The offsets are a swept separating-axis test over the fifteen axes of two boxes, with vanilla's rule
  * for contact: two boxes that only touch do not overlap, a body moving into a box it touches is stopped
@@ -47,17 +48,17 @@ public final class OrientedBox extends AxisAlignedBB {
 
     @Override
     public double calculateXOffset(AxisAlignedBB body, double offset) {
-        return clip(body, 0, offset);
+        return offset * clip(body, offset, 0.0, 0.0);
     }
 
     @Override
     public double calculateYOffset(AxisAlignedBB body, double offset) {
-        return clip(body, 1, offset);
+        return offset * clip(body, 0.0, offset, 0.0);
     }
 
     @Override
     public double calculateZOffset(AxisAlignedBB body, double offset) {
-        return clip(body, 2, offset);
+        return offset * clip(body, 0.0, 0.0, offset);
     }
 
     @Override
@@ -88,11 +89,13 @@ public final class OrientedBox extends AxisAlignedBB {
     }
 
     /**
-     * How far of {@code offset} along world axis {@code axis} {@code body} may move before it meets this box.
+     * The fraction, from 0 to 1, of the displacement {@code (dx, dy, dz)} that {@code body} may travel in a
+     * straight line before it meets this box; 1 when it never meets it within the move, and 1 when it already
+     * overlaps it, by vanilla's rule.
      */
-    private double clip(AxisAlignedBB body, int axis, double offset) {
-        if (offset == 0.0) {
-            return offset;
+    public double clip(AxisAlignedBB body, double dx, double dy, double dz) {
+        if (dx == 0.0 && dy == 0.0 && dz == 0.0) {
+            return 1.0;
         }
         double first = Double.NEGATIVE_INFINITY;
         double last = Double.POSITIVE_INFINITY;
@@ -103,11 +106,11 @@ public final class OrientedBox extends AxisAlignedBB {
             }
             double s0 = gap(body, l, none);
             double r = bodyRadius(body, l) + boxRadius(l) - CONTACT;
-            // The body moves by t * offset along `axis`; its gap along l shrinks by that times l[axis].
-            double v = offset * l[axis];
+            // The body moves by t * (dx, dy, dz); its gap along l shrinks by t times the move's share of l.
+            double v = dx * l[0] + dy * l[1] + dz * l[2];
             if (Math.abs(v) < 1.0e-15) {
                 if (Math.abs(s0) >= r) {
-                    return offset; // separated along l for the whole move: never meets
+                    return 1.0; // separated along l for the whole move: never meets
                 }
                 continue; // overlapping along l for the whole move: l says nothing about when
             }
@@ -117,12 +120,12 @@ public final class OrientedBox extends AxisAlignedBB {
             last = Math.min(last, Math.max(a, b));
         }
         if (first >= last || last <= 0.0 || first >= 1.0) {
-            return offset; // never overlaps within the move
+            return 1.0; // never overlaps within the move
         }
         if (first < 0.0) {
-            return offset; // already overlapping: vanilla does not stop a body inside a box
+            return 1.0; // already overlapping: vanilla does not stop a body inside a box
         }
-        return offset * first;
+        return first;
     }
 
     /** The gap between the centres along {@code l}, the body shifted by {@code shift}: box minus body. */

@@ -53,6 +53,13 @@ public final class DeckFrameTick {
         /** Whether {@code local*} has been written by an update yet. */
         boolean held;
         double localX, localY, localZ;
+        /**
+         * Where its last update put the entity in the WORLD, through the pose of that moment; set once
+         * {@code mappedOut}. Through the craft's pose now it says where the entity has gone relative to the
+         * world's blocks since (C30 ENT-10).
+         */
+        double outX, outY, outZ;
+        boolean mappedOut;
         /** The entity's velocity relative to its deck, on the deck's axes, as its last update left it. */
         double localMotionX, localMotionY, localMotionZ;
         /** True while this class, or the entity's own update in the deck frame, writes its position. */
@@ -420,7 +427,8 @@ public final class DeckFrameTick {
             entity.motionY = motion[1];
             entity.motionZ = motion[2];
             entity.move(type, to[0] - from[0], to[1] - from[1], to[2] - from[2]);
-            double[] out = VSIntegration.toWorldFrameFor(world, shipId, entity.posX, entity.posY, entity.posZ);
+            DeckWorldCollision.cutAtWorldContact(entity, shipId, from[0], from[1], from[2]);
+            double[] out =VSIntegration.toWorldFrameFor(world, shipId, entity.posX, entity.posY, entity.posZ);
             double[] outMotion = VSIntegration.rotateToWorldFrameFor(world, shipId,
                     entity.motionX, entity.motionY, entity.motionZ);
             if (out == null || outMotion == null) {
@@ -605,6 +613,22 @@ public final class DeckFrameTick {
         double[] motion = {episode.localMotionX + added[0], episode.localMotionY + added[1],
                 episode.localMotionZ + added[2]};
 
+        // The craft has moved since the last update, carrying the world's blocks across the deck's frame
+        // while the deck kept the entity still in it. A deck point that arrived from the world has no such
+        // path: whatever it overlaps, the tick did not do.
+        if (!mappedIn && episode.mappedOut) {
+            double[] from = VSIntegration.toShipFrameFor(world, shipId, episode.outX, episode.outY, episode.outZ);
+            if (from == null) {
+                release(entity, "shipUnloaded");
+                return false;
+            }
+            local = DeckWorldCollision.afterCarry(entity, shipId, from, local, motion);
+            if (local == null) {
+                release(entity, "crushed");
+                return false;
+            }
+        }
+
         // Where the world put the entity before this update; the entity's own update overwrites its
         // previous-position fields with deck coordinates, which nothing outside may ever see.
         double lastX = entity.lastTickPosX, lastY = entity.lastTickPosY, lastZ = entity.lastTickPosZ;
@@ -617,6 +641,7 @@ public final class DeckFrameTick {
             entity.motionZ = motion[2];
             try {
                 ownUpdate.run();
+                DeckWorldCollision.cutAtWorldContact(entity, shipId, local[0], local[1], local[2]);
             } finally {
                 mapOut(entity, episode, lastX, lastY, lastZ);
             }
@@ -673,6 +698,10 @@ public final class DeckFrameTick {
         episode.localMotionY = entity.motionY;
         episode.localMotionZ = entity.motionZ;
         episode.held = true;
+        episode.outX = pos[0];
+        episode.outY = pos[1];
+        episode.outZ = pos[2];
+        episode.mappedOut = true;
         double[] v = VSIntegration.shipVelocityAtPointFor(world, shipId, pos[0], pos[1], pos[2]);
         episode.writtenX = motion[0] + (v == null ? 0.0 : v[0]);
         episode.writtenY = motion[1] + (v == null ? 0.0 : v[1]);
@@ -924,6 +953,14 @@ public final class DeckFrameTick {
         if (declared != null) {
             candidates.remove(declared);
             candidates.add(0, declared);
+        }
+        // A body inside a world block is the world's (C30 ENT-10): taken onto a deck, it would stand in the
+        // craft's subspace where the block is not, and nothing vanilla does to a body in a block would reach it.
+        if (!world.getCollisionBoxes(null, box).isEmpty()) {
+            if (!candidates.isEmpty()) {
+                trace(entity, "decline insideWorldBlock ships=" + candidates);
+            }
+            return null;
         }
         if (!world.getCollisionBoxes(entity, new AxisAlignedBB(box.minX, box.minY - SUPPORT_PROBE,
                 box.minZ, box.maxX, box.minY, box.maxZ)).isEmpty()) {
