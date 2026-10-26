@@ -356,8 +356,11 @@ public class PhysicsCalculations {
     private void integrateAngularVelocity() {
         // The body angular velocity vector, in World coordinates
         Vector3d angularVelocity = getAngularVelocity();
-        if (angularVelocity.lengthSquared() < 0.001) {
-            // Angular velocity is zero, so the rotation hasn't changed.
+        // Only an exact zero is skipped: it has no axis to turn about. Any other turn is made, however slow. A
+        // threshold that skipped the turn but kept the velocity let a hull resting on an edge roll — its contacts
+        // carried the roll's translation while the pose never turned — and walk 23 blocks an hour off its support
+        // (measured 2026-10-23 at the 0.001 rad²/s² this was).
+        if (angularVelocity.lengthSquared() == 0.0D) {
             return;
         }
         Vector3dc angularVelInBody = new Vector3d(angularVelocity);

@@ -150,7 +150,9 @@ each step reads the immutable list the manager built at the end of its last tick
 `VSWorldPhysicsLoop.java:133-137`, `PhysicsObject.java:51`, `:441-443`. Step order [V] `VSWorldPhysicsLoop.java:124-157`, `:162-206`: recurring and queued tasks;
 per ship, `rawPhysTickPreCol` (forces) and the water cache; the water tasks fan out on the pool (`threadCount` threads, built in
 pre-init); then the collision: every ship's terrain search and every encounter of two ships fan out on the pool, and each island of ships
-joined by contacts is solved as one, the islands on the pool too (MECH-VSK-17); `rawPhysTickPostCol` integrates. A step that produces
+joined by contacts is solved as one, the islands on the pool too (MECH-VSK-17); `rawPhysTickPostCol` integrates — the pose turns
+by any non-zero angular velocity, however slow; only an exact zero, which has no axis, is skipped [V]
+`PhysicsCalculations.java` (`integrateAngularVelocity`). A step that produces
 velocity² > 50 000 or a non-finite value freezes the ship and clears its velocities [V] `VS/mod/common/physics/PhysicsCalculations.java:99-109`, `:131-137`.
 Per-ship exceptions are caught and printed, never rethrown [V] `VSWorldPhysicsLoop.java:177-179`, `:202-204`.
 

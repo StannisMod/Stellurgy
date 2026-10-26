@@ -4019,6 +4019,10 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      */
     @Pins("INV-VSK-23")
     @Regions(of = "INV-VSK-23", value = {"overhanging an edge"})
+    @RedWitness(verdict = "a parked craft must stay where it stands", member = "PhysicsCalculations#integrateAngularVelocity",
+            at = "if (angularVelocity.lengthSquared() == 0.0D) {",
+            replacedBy = "if (angularVelocity.lengthSquared() < 0.001) {",
+            fails = "a parked craft must stay where it stands, under 0.0625 blocks of drift an hour", on = "2026-10-23")
     @RedWitness(verdict = "a parked craft must stay where it stands", member = "WorldPhysicsCollider#findContacts",
             at = "gradient.negate(new Vector3d())", replacedBy = "new Vector3d(gradient)",
             fails = "a parked craft must stay where it stands, under 0.0625 blocks of drift an hour", on = "2026-10-23")
