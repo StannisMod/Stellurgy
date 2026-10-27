@@ -136,11 +136,13 @@ new store never reads it again; the legacy source `WorldInfoSavedData` is read-o
   planets carrying rain/thunder markers — `server/WeatherCycleDisableTest`,
   `server/PlanetWeatherGateTest`; persistence across restart — `[V]` the per-dim states are
   written to and read from the overworld saved data, `PlanetWeatherSavedData.java:75-98`. Pinned by `WeatherCycleDisableTest#customWeatherCycleRunsOnlyWhenConfigEnabled`.
-- **INV-WGEN-16 [V][BEH]** `shouldWrap` never wraps dim 0 or the space dim, and
+- **INV-WGEN-16 [T][BEH]** `shouldWrap` never wraps dim 0 or the space dim, and
   `isWeatherManaged` is independent of `shouldWrap` so time-per-dim works with
-  vanilla weather (`PlanetWeatherManager.java:130-164`).
-- **INV-WGEN-17 [V][BEH]** Thunder can never be set without rain in the custom cycle
-  (`WorldProviderPlanet.java:243-246`).
+  vanilla weather (`PlanetWeatherManager.java:127-128`, `:153`). Pinned by
+  `ForcedWeatherWrapperGroupTest#theForcedWrapperLeavesTheOverworldAndTheSpaceDimensionUnwrapped` (under the
+  force flag) and `PerDimWorldInfoMasterToggleTest#weatherOffButMasterOnKeepsTheWrapperForPerDimTime`.
+- **INV-WGEN-17 [T][BEH]** Thunder can never be set without rain in the custom cycle
+  (`WorldProviderPlanet.java:281`). Pinned by `PlanetWeatherGateTest#atmosphereGatesRainAndThunderRequiresRain`.
 
 ## Failure modes & edge cases
 

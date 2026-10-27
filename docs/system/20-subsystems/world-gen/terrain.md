@@ -155,17 +155,19 @@ what consumes the result.
 
 ## Invariants
 
-- **INV-WGEN-01 [V][BEH]** genType 1 ⇒ cave generator, else the standard planet
+- **INV-WGEN-01 [T][BEH]** genType 1 ⇒ cave generator, else the standard planet
   generator; no other value produces a distinct generator
-  (`WorldProviderPlanet.java:59-65`).
+  (`WorldProviderPlanet.java:78`). Pinned by
+  `WorldgenDeterminismAndSamplingTest#onlyGeneratorTypeOneGivesAPlanetTheCaveGenerator`.
 - **INV-WGEN-02 [V][BEH]** Terraforming a chunk (biome-provider overload) never runs
   crater or vanilla-structure generation (`ChunkProviderPlanet.java:319-337`,
   `is_terraforming` guard).
 - **INV-WGEN-03 [V][BEH]** Crater tier is a total function of atmosphere density:
   none>0.05 huge, ==0 huge-enabled, <0.05 small, <2 medium
   (`ChunkProviderPlanet.java:161-178`).
-- **INV-WGEN-04 [V][BEH]** An empty planet biome list yields all-ocean, never a crash
-  (`GenLayerBiomePlanet.java:59-60`).
+- **INV-WGEN-04 [T][BEH]** An empty planet biome list yields all-ocean, never a crash
+  (`GenLayerBiomePlanet.java:52-53`). Pinned by
+  `WorldgenDeterminismAndSamplingTest#aPlanetWithNoAllowedBiomeGeneratesOcean`.
 - **INV-WGEN-05 [V][BEH]** Sampling the same chunk twice on a dim returns the same top
   block and biome (deterministic gen): chunk generation re-seeds its `Random` from the chunk
   coordinates before filling (`ChunkProviderPlanet.java:293`). Distinct chunks are independently addressable: still `[T]`,

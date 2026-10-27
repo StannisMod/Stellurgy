@@ -96,8 +96,9 @@ Config: see `C4-config-surface`.
   independent of the unit orbits are stored in; a cross-star hop is a flat constant, and an
   unreachable/default parent is `Integer.MAX_VALUE` (`:96-176`).
   `test/server/WarpControllerDepthTest.java` (`aWarpBetweenTwoPlanetsIsPricedByTheirSeparationInAu`). Pinned by `WarpControllerDepthTest#aWarpBetweenTwoPlanetsIsPricedByTheirSeparationInAu`.
-- **INV-STN-18 [V][BEH]** A data-search discovery run cannot start unless all three data types are
-  ≥ 100, and completing one consumes exactly 100 of each (`:521-525,954-956`).
+- **INV-STN-18 [T][BEH]** A data-search discovery run cannot start unless all three data types are
+  ≥ 100, and completing one consumes exactly 100 of each (`TileWarpController.java:537-540,990-992`).
+  Pinned by `WarpControllerDepthTest#aPlanetSearchNeedsAHundredOfEachDataTypeAndSpendsExactlyAHundred`.
 - **INV-STN-19 [V][BEH]** Destination selection routes through `ISpaceObject.setDestOrbitingBody`,
   which broadcasts `DEST_ORBIT_UPDATE` server-side, keeping clients' warp preview consistent
   (`TileHolographicPlanetSelector.java:189`; `SpaceStationObject.java:613-619`).

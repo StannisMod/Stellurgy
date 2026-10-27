@@ -160,7 +160,9 @@ holds the blob's block-damage stages (MECH-RASM-15), absent ⇒ an undamaged blo
 
 - **INV-RASM-01 [V][BEH]** `getRocketPadBounds` returns `null` unless both horizontal sizes
   `≥ MIN_SIZE` and the tower `≥ MIN_SIZE_Y`; all downstream scan/build early-outs on
-  `bbCache==null` (`canScan`). `TileRocketAssemblingMachine.java:776`, `:920`.
+  `bbCache==null` (`canScan`). `TileRocketAssemblingMachine.java:776`, `:920`. The bounds rule is pinned by
+  `RocketAssemblySmokeTest#aPadBelowEitherFloorIsNotTakenAndOneAtTheFloorsIs` (each floor one short is not
+  taken, exactly at the floors is, through the screen's Scan); the downstream early-outs are not witnessed.
 - **INV-RASM-02 [T][BEH]** A valid pad structure assembles to a spawned entity with a positive-axis
   storage chunk whose `storageChunkSize == sx*sy*sz`. `RocketAssemblySmokeTest.java:56`. Pinned by `RocketAssemblySmokeTest#fixtureRocketAssemblesToLiveEntity`, `RocketAssemblySmokeTest#rocketStorageChunkMatchesScanFootprint`.
 - **INV-RASM-03 [T][BEH]** `scanRocket` gives a structure with no engine the `NOENGINES` verdict
@@ -182,15 +184,28 @@ holds the blob's block-damage stages (MECH-RASM-15), absent ⇒ an undamaged blo
   using index `z + zSize*y + zSize*ySize*x`; write uses the identical formula ⇒ round-trip
   stable for a well-formed tag. `StorageChunk.java:666`, `:704`. FOR: save format: a built rocket reloads whole.
 - **INV-RASM-09** — retired.
-- **INV-RASM-10 [V][BEH]** `cutWorldBB` empties source inventories and kills dropped items before
-  clearing blocks, preventing item duplication on capture. `StorageChunk.java:451`, `:464`.
+- **INV-RASM-10 [T][BEH]** `cutWorldBB` empties source inventories and kills dropped items before
+  clearing blocks, preventing item duplication on capture. `StorageChunk.java:503`, `:525`. Two
+  defences, each enough alone for an inventory: emptying stops a captured chest's own drop, and the kill
+  of the item entities around the cut catches what a block that is no inventory ejects (a jukebox's
+  record), where it is the only defence. Pinned by
+  `RocketAssemblySmokeTest#aCargoChestCapturedByAssemblyLeavesNoCopyOnThePad` (witnessed by one record
+  breaking both, each alone measured green) and
+  `RocketAssemblySmokeTest#aRecordInACapturedJukeboxLeavesNoCopyOnThePad` (the kill alone).
 - **INV-RASM-11 [V][BEH]** Biprop engines gate assembly on BOTH bipropellant and oxidizer capacity
   (`NOFUEL` otherwise), but only when `rocketRequireFuel` is on.
-  `TileRocketAssemblingMachine.java:544`, `:570`.
+  `TileRocketAssemblingMachine.java:544`, `:570`. The passing half is pinned by
+  `RocketAssemblySmokeTest#aBipropellantCraftCarryingOxidizerTooPassesTheFuelGate`; the `NOFUEL` refusal is
+  made twice in `scanRocket` (an early gate and the status chain), so no single break reddens a test of it.
 - **INV-RASM-12 [A][BEH]** A structure flies with the stats its assembler showed: the scan on the pad
   tile, on the UV tile and `StorageChunk.recalculateStats` on the assembled craft agree for the same
   blocks. They are three implementations with nothing shared, so only a test holds them together.
   `StorageChunk.java:207`, `TileRocketAssemblingMachine.java:578`, `TileUnmannedVehicleAssembler.java:298`.
+  The pad tile against `recalculateStats` is pinned by
+  `RocketAssemblySmokeTest#theRocketAssemblersShownStatsAreTheStatsTheBuiltRocketComputes` (one structure).
+  The UV tile disagrees on seats [V]: its scan reads the WORLD block above a seat, which under the UV
+  builder's own gantry is a tower block, while the craft reads its own storage — the unmanned fixture shows
+  0 seats before the build and 1 after it (measured 2026-10-26).
 - **INV-RASM-13 [T][BEH]** The burn-distance `NOFUEL` ("can its tanks carry it to orbit",
   `hasEnoughFuel`) is asked of a ROCKET only — a build with no Advanced Flight Computer. A ship is
   flown, and is a legitimate craft for flights that never leave the planet (maintainer 2026-10-05;

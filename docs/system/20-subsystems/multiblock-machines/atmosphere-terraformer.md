@@ -74,8 +74,9 @@ Config: see `C4-config-surface`. Full disable: `enableTerraforming=false` (isRun
   `TerraformerPoweredCycleOnStellurgyPlanetTest.java:111-213`. Pinned by `TerraformerPoweredCycleOnStellurgyPlanetTest#nativePlanetTerraformerWithFuelAndPowerStepsDensity`, `TerraformerPoweredCycleOnStellurgyPlanetTest#nativePlanetTerraformerWithoutFuelDoesNotStep`, `TerraformerPoweredCycleOnStellurgyPlanetTest#nativePlanetTerraformerWithoutPowerDoesNotStep`.
 - **INV-MBM-07** [V][BEH] Density is bounded: increase never exceeds 1600, decrease never below 0, and
   hitting the bound auto-disables the machine. `TileAtmosphereTerraformer.java:499-518`.
-- **INV-MBM-08** [V][BEH] `enableTerraforming=false` forces `currentTime=0` and blocks all accrual —
-  the flag gates the consequence, not just the display. `TileAtmosphereTerraformer.java:456-467`.
+- **INV-MBM-08** [T][BEH] `enableTerraforming=false` forces `currentTime=0` and blocks all accrual —
+  the flag gates the consequence, not just the display. `TileAtmosphereTerraformer.java:465-475`. Pinned by
+  `TerraformerPoweredCycleOnOverworldTest#theTerraformingSwitchTakesAwayTheCycleAndStopsIt`.
 - **INV-MBM-25** [T][BEH] With `terraformRequiresFluid` off, a powered terraformer with no gas in its hatches still
   counts its cycle and never stands out of fluid: the setting skips the gas draw, not the work
   (`TileAtmosphereTerraformer.java:405-407`; MECH-MBM-10). Pinned by

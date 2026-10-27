@@ -397,4 +397,73 @@ public class WarpControllerDepthTest extends AbstractSharedServerTest {
                         + "first): arrived=" + arrived + " count=" + count + " in " + r,
                 count == warpedStations && arrived == count);
     }
+
+    /**
+     * INV-STN-18: a planet search starts only with at least 100 of each of the three data types, and a
+     * finished search spends exactly 100 of each.
+     *
+     * <p>A warp controller stands on a fresh station. Data goes in through the controller's own
+     * {@code addData} (as a data bus hands it over): 150 composition, 150 distance and 99 mass. The search
+     * button is pressed — the packet the controller's screen sends, into its own {@code useNetworkData} —
+     * and the search does not start. One more mass makes it 150 of each; the button starts it. The
+     * controller is then ticked for as long as a search runs ({@code MAX_PROGRESS}, 1000 of its own
+     * updates), and it has finished and taken 100 of each, leaving 50.</p>
+     *
+     * <p>What this does not see: which planet a finished search discovers (a chance roll, and an empty
+     * chip slot here); a shortfall in composition or distance (mass is the type held short); a client.</p>
+     */
+    @Pins("INV-STN-18")
+    @RedWitness(verdict = "a search with less than 100 of a data type must not start",
+            member = "TileWarpController#useNetworkData", at = "data.getDataAmount(DataType.MASS) >= 100",
+            replacedBy = "Boolean.TRUE",
+            fails = "a search with less than 100 of a data type must not start", on = "2026-10-26")
+    @RedWitness(verdict = "a search with 100 of every data type must start",
+            member = "TileWarpController#useNetworkData", at = "progress = 0;", replacedBy = "progress = -1;",
+            fails = "a search with 100 of every data type must start", on = "2026-10-26")
+    @RedWitness(verdict = "a finished search spends exactly 100 of each data type",
+            member = "TileWarpController#update",
+            at = "data.extractData(100, DataType.MASS, EnumFacing.UP, true);", replacedBy = "",
+            fails = "a finished search spends exactly 100 of each data type", on = "2026-10-26")
+    @Test
+    public void aPlanetSearchNeedsAHundredOfEachDataTypeAndSpendsExactlyAHundred() throws Exception {
+        int stationId = arrange("stellurgytest station create 0").requireOk().integer("id");
+        StationInfo info = StationInfo.byId(c -> read(c).raw(), stationId);
+        requireArranged("the station must have a spawn point to build on: " + info, info.hasSpawn());
+        String at = Reply.of(info.raw()).integer("stationDim") + " " + info.spawnX() + " " + info.spawnY() + " "
+                + info.spawnZ();
+        requireArranged("a warp controller must stand on the station",
+                arrange("stellurgytest place " + at + " stellurgy:warpMonitor").bool("placed"));
+        addData(at, "COMPOSITION", 150);
+        addData(at, "DISTANCE", 150);
+        addData(at, "MASS", 99);
+        Reply shortOfMass = read("stellurgytest tile warp-state " + at);
+        requireArranged("the controller must hold 150/150/99 and run no search: " + shortOfMass,
+                shortOfMass.integer("dataComposition") == 150 && shortOfMass.integer("dataDistance") == 150
+                        && shortOfMass.integer("dataMass") == 99 && shortOfMass.integer("searchProgress") == -1);
+
+        act("stellurgytest tile warp-search " + at).requireOk();
+        Reply refused = read("stellurgytest tile warp-state " + at);
+        assertEquals("a search with less than 100 of a data type must not start: " + refused,
+                -1, refused.integer("searchProgress"));
+
+        addData(at, "MASS", 51);
+        act("stellurgytest tile warp-search " + at).requireOk();
+        Reply started = read("stellurgytest tile warp-state " + at);
+        assertTrue("a search with 100 of every data type must start: " + started,
+                started.integer("searchProgress") >= 0);
+
+        requireArranged("the controller must run a whole search's worth of its own updates",
+                act("stellurgytest tile force-tick " + at + " 1000").ok());
+        Reply finished = read("stellurgytest tile warp-state " + at);
+        assertEquals("a finished search spends exactly 100 of each data type, and the search is over: " + finished,
+                "composition:50 distance:50 mass:50 progress:-1",
+                "composition:" + finished.integer("dataComposition") + " distance:" + finished.integer("dataDistance")
+                        + " mass:" + finished.integer("dataMass") + " progress:" + finished.integer("searchProgress"));
+    }
+
+    private void addData(String at, String type, int amount) throws Exception {
+        Reply added = arrange("stellurgytest tile data-add " + at + " " + type + " " + amount);
+        requireArranged("the controller must take " + amount + " " + type + ": " + added,
+                added.ok() && added.integer("added") == amount);
+    }
 }

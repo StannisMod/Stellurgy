@@ -80,7 +80,10 @@ seam-*.tsv greps for these files returned empty).
   `GalacticCraftHandler.java:19-25`.
 - **INV-MODC-03** [V][BEH] GC handlers are inert unless BOTH `galacticraftcore` present and
   `overrideGCAir==true`; disabling the config flag fully removes the behaviour (no
-  registration path). `Stellurgy.java:1149-1154`.
+  registration path). `Stellurgy.java:1149-1154`. The live half (mod present, flag on: GalactiCraft's
+  suffocation of a player is cancelled) is pinned by
+  `GalacticraftAirOverrideTest#withGalacticraftLoadedItsSuffocationOfAPlayerIsCancelled`, which runs only in
+  `testServerGalacticraft` — the one task whose server carries GalactiCraft Legacy; the flag-off half is not.
 - **INV-MODC-04** — retired.
 - **INV-MODC-05** [V][BEH] MO android immunity is intended to be an early short-circuit before
   the armour checks; inferred from ordering, no test pins the MO branch (no `matteroverdrive`

@@ -6,6 +6,8 @@ import dev.stannismod.stellurgy.test.contract.Pins;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
 import org.junit.Test;
 
+import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
 
@@ -258,6 +260,106 @@ public class StationControllersTickContractTest extends AbstractSharedServerTest
                         + "baseline after 400 controller ticks; preRotEast="
                         + preRotEast + " postRotEast=" + postRotEast,
                 preRotEast, postRotEast, 1e-12);
+    }
+
+    /**
+     * INV-STN-08: an anchored station is not moved by its controllers — the altitude and the spin
+     * setters they drive do nothing while the station is anchored.
+     *
+     * <p>Two stations built alike, each with an altitude controller and an orientation controller
+     * standing on it and given the same targets: an altitude far above the station's own, and a spin
+     * about the east axis. One station is anchored. Both controllers are ticked the same number of
+     * times (their own update, the code a loaded station runs every tick). The free station is the
+     * control — its altitude and its spin rate both move — and the anchored one's are exactly where they
+     * were, each read once before and once after.</p>
+     *
+     * <p>What this does not see: a writer of altitude or spin other than these two controllers (the space
+     * elevator zeroes spin through the same setter, not staged here); the integrated angle, which a
+     * still station does not change either way.</p>
+     */
+    @Pins("INV-STN-08")
+    @RedWitness(verdict = "an anchored station keeps its altitude",
+            member = "SpaceStationObject#setOrbitalDistance", at = "if (!isAnchored()) {",
+            replacedBy = "if (Boolean.TRUE) {",
+            fails = "an anchored station keeps its altitude", on = "2026-10-26")
+    @RedWitness(verdict = "an anchored station keeps its spin rate",
+            member = "SpaceStationObject#setDeltaRotation", at = "if (!isAnchored()) {",
+            replacedBy = "if (Boolean.TRUE) {",
+            fails = "an anchored station keeps its spin rate", on = "2026-10-26")
+    @Test
+    public void anAnchoredStationIsNotMovedByItsControllers() throws Exception {
+        int anchored = arrange("stellurgytest station create 0").requireOk().integer("id");
+        int free = arrange("stellurgytest station create 0").requireOk().integer("id");
+        requireArranged("the first station must be anchored",
+                arrange("stellurgytest station set-anchor " + anchored + " true").ok()
+                        && StationInfo.byId(c -> read(c).raw(), anchored).anchored);
+        int[] anchoredBlocks = standControllersOn(anchored);
+        int[] freeBlocks = standControllersOn(free);
+
+        // Read BEFORE the targets are given: the world ticks the controllers between commands too, and the
+        // spin rate reaches its target within one of those ticks, so a reading taken after the targets
+        // would already be the moved value.
+        StationInfo anchoredBefore = StationInfo.byId(c -> read(c).raw(), anchored);
+        StationInfo freeBefore = StationInfo.byId(c -> read(c).raw(), free);
+        giveTargets(anchoredBlocks);
+        giveTargets(freeBlocks);
+        tickControllers(anchoredBlocks);
+        tickControllers(freeBlocks);
+        StationInfo anchoredAfter = StationInfo.byId(c -> read(c).raw(), anchored);
+        StationInfo freeAfter = StationInfo.byId(c -> read(c).raw(), free);
+
+        requireArranged("the free station's controllers must move it — its altitude and its spin rate —"
+                        + " else the controllers were never driving and the anchored station's stillness says"
+                        + " nothing: " + freeBefore + " -> " + freeAfter,
+                freeAfter.orbitalDistance != freeBefore.orbitalDistance
+                        && freeAfter.rotationEast() != freeBefore.rotationEast());
+        assertEquals("an anchored station keeps its altitude while its controller asks for another: "
+                        + anchoredBefore + " -> " + anchoredAfter,
+                anchoredBefore.orbitalDistance, anchoredAfter.orbitalDistance, 0.0);
+        assertEquals("an anchored station keeps its spin rate while its controller asks for another: "
+                        + anchoredBefore + " -> " + anchoredAfter,
+                anchoredBefore.rotationEast(), anchoredAfter.rotationEast(), 0.0);
+    }
+
+    /**
+     * Stand an altitude controller on the station's spawn block and an orientation controller beside it.
+     * Answers {dim, x, y, z} of the altitude controller; the orientation controller is at x + 1.
+     */
+    private int[] standControllersOn(int stationId) throws Exception {
+        StationInfo info = StationInfo.byId(c -> read(c).raw(), stationId);
+        requireArranged("the station must have a spawn point to build on: " + info, info.hasSpawn());
+        int dim = Reply.of(info.raw()).integer("stationDim");
+        int x = info.spawnX();
+        int y = info.spawnY();
+        int z = info.spawnZ();
+        requireArranged("an altitude controller must stand on the station",
+                arrange("stellurgytest place " + dim + " " + x + " " + y + " " + z
+                        + " stellurgy:altitudeController").bool("placed"));
+        requireArranged("an orientation controller must stand beside it",
+                arrange("stellurgytest place " + dim + " " + (x + 1) + " " + y + " " + z
+                        + " stellurgy:orientationController").bool("placed"));
+        return new int[]{dim, x, y, z};
+    }
+
+    /**
+     * Give both controllers targets the station is not at: the altitude slider at its top, and the
+     * east-axis spin slider ten steps above its middle (its middle is no spin).
+     */
+    private void giveTargets(int[] blocks) throws Exception {
+        Reply altitude = act("stellurgytest station controller-set-target " + blocks[0] + " " + blocks[1] + " "
+                + blocks[2] + " " + blocks[3] + " 0 190");
+        requireArranged("the altitude controller must take its target: " + altitude, altitude.ok());
+        Reply spin = act("stellurgytest station controller-set-target " + blocks[0] + " " + (blocks[1] + 1) + " "
+                + blocks[2] + " " + blocks[3] + " 0 70");
+        requireArranged("the orientation controller must take its target: " + spin, spin.ok());
+    }
+
+    /** Twenty ticks of each controller's own update. */
+    private void tickControllers(int[] blocks) throws Exception {
+        requireArranged("the altitude controller must tick", act("stellurgytest tile force-tick " + blocks[0] + " "
+                + blocks[1] + " " + blocks[2] + " " + blocks[3] + " 20").ok());
+        requireArranged("the orientation controller must tick", act("stellurgytest tile force-tick " + blocks[0]
+                + " " + (blocks[1] + 1) + " " + blocks[2] + " " + blocks[3] + " 20").ok());
     }
 
     // ─── helpers ─────────────────────────────────────────────────────────

@@ -68,6 +68,17 @@ java {
 configurations {
     embed
     implementation.extendsFrom(embed)
+    // GalactiCraft at a TEST runtime only: the classpath of testServerGalacticraft and of nothing else.
+    galacticraftTestRuntime
+    // The same artifact as published (SRG names), read for ONE class the deobf remap breaks; see
+    // galacticraftTestJar.
+    galacticraftPublished {
+        // Asked for as SRG: RFG asks every configuration for MCP names, which remaps this one too.
+        attributes {
+            attribute(com.gtnewhorizons.retrofuturagradle.ObfuscationAttribute.OBFUSCATION_ATTRIBUTE,
+                    com.gtnewhorizons.retrofuturagradle.ObfuscationAttribute.getSrg(project.objects))
+        }
+    }
 }
 
 minecraft {
@@ -407,6 +418,10 @@ tasks.register('replayAllFastWitnesses', JavaExec) {
     workingDir = projectDir
     systemProperty 'stellurgy.tests', 'true'
     args '--tiers', 'unit,integration'
+    // -PwitnessTest=Class#method replays that one method's records alone, through the same path.
+    if (project.hasProperty('witnessTest')) {
+        args '--test', project.property('witnessTest')
+    }
     dependsOn 'checkTestBindings'
 }
 tasks.register('replayHarnessWitnesses', JavaExec) {
@@ -419,6 +434,10 @@ tasks.register('replayHarnessWitnesses', JavaExec) {
     })
     workingDir = projectDir
     args '--tiers', 'server,client,milestone', '--gradle'
+    // -PwitnessTest=Class#method replays that one method's records alone, through the same path.
+    if (project.hasProperty('witnessTest')) {
+        args '--test', project.property('witnessTest')
+    }
     dependsOn 'checkTestBindings'
 }
 tasks.named('check') {
@@ -700,8 +719,39 @@ tasks.register('testServer', Test) {
     description = 'Dedicated-server scenario e2e (src/test/.../test/server).'
     configureHarnessTest(it, false)
     include 'dev/stannismod/stellurgy/test/server/**'
+    exclude 'dev/stannismod/stellurgy/test/server/galacticraft/**'
     dependsOn 'checkTestBindings'
     mustRunAfter 'testIntegration'
+}
+
+// The server tier WITH GalactiCraft Legacy on the children's classpath (the harness starts its child off
+// this JVM's java.class.path), for the mod's GalactiCraft branches. Its own task, its own package: the
+// shared testServer boots stay as they are, and no other task sees the mod.
+// The deobfuscated GalactiCraft jar with ONE class taken from the published jar instead. MicdoodleCore's
+// IntCache carries its method under both names on purpose (`getIntCache` for a dev workspace, `func_76445_a`
+// for a release), and the SRG->MCP remap renames the second onto the first: the remapped class declares
+// `getIntCache(I)[I` twice, and the first world a server creates dies on a ClassFormatError (measured
+// 2026-10-26). The published class references nothing of Minecraft's, so it
+// needs no remap; every other class is the remapped one.
+tasks.register('galacticraftTestJar', Zip) {
+    archiveFileName = 'galacticraft-legacy-test.jar'
+    destinationDirectory = layout.buildDirectory.dir('galacticraft-test')
+    from({ zipTree(configurations.galacticraftTestRuntime.singleFile) }) {
+        exclude 'micdoodle8/mods/miccore/IntCache.class'
+    }
+    from({ zipTree(configurations.galacticraftPublished.singleFile) }) {
+        include 'micdoodle8/mods/miccore/IntCache.class'
+    }
+}
+
+tasks.register('testServerGalacticraft', Test) {
+    description = 'Dedicated-server mechanics tests with GalactiCraft loaded (src/test/.../test/server/galacticraft).'
+    configureHarnessTest(it, false)
+    dependsOn 'galacticraftTestJar'
+    classpath = classpath + files(tasks.named('galacticraftTestJar').map { it.archiveFile })
+    include 'dev/stannismod/stellurgy/test/server/galacticraft/**'
+    dependsOn 'checkTestBindings'
+    mustRunAfter 'testServer'
 }
 
 tasks.register('testClient', Test) {

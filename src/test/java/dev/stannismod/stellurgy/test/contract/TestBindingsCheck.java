@@ -37,7 +37,9 @@ import java.util.stream.Stream;
  *       observation nor a behaviour, or both;</li>
  *   <li>a {@link Pins} or {@link Regions} anchor no doc defines, a {@link Regions} for an anchor its
  *       method does not pin;</li>
- *   <li>a {@link RedWitness} that lacks a part of the replayable form, or whose member is neither
+ *   <li>a {@link RedWitness} that lacks a part of the replayable form -- single-site, or {@code together}
+ *       with two or more sites ({@link #eitherFormProblem})
+ *       -- or whose member (any site's) is neither
  *       production code nor one of the test system's own judges; a {@link LegacyWitness} or a
  *       {@link NotYetRed} with nothing in it;</li>
  *   <li>A PROSE WITNESS NOT IN ITS DEBT LIST: a {@link LegacyWitness} on a method the committed list does
@@ -641,6 +643,63 @@ public final class TestBindingsCheck {
         return missing.isEmpty() ? null : "a replayable record without " + String.join(", ", missing);
     }
 
+    /**
+     * What is wrong with a red-witness record that may name its replacements {@code together}, or null when
+     * it is a complete replayable record of either form. With no {@code together} sites it is the single-site
+     * form ({@link #recordProblem(String, String, String, String, String, String)}). With them, each site is
+     * {@code {member, at, replacedBy}} and is held to that form's rules for those three parts; there are at
+     * least two, no two name the same fragment of the same member, and the single-site parts are left unset
+     * -- a record does not say its sites twice.
+     */
+    public static String eitherFormProblem(String verdict, String member, String at, String replacedBy,
+                                           List<String[]> together, String fails, String on) {
+        if (together.isEmpty()) {
+            return recordProblem(verdict, member, at, replacedBy, fails, on);
+        }
+        List<String> missing = new ArrayList<>();
+        if (!member.isEmpty() || !at.isEmpty() || !RedWitness.NOT_GIVEN.equals(replacedBy)) {
+            missing.add("member, at and replacedBy unset (a together record names its replacements in its"
+                    + " sites alone)");
+        }
+        if (together.size() < 2) {
+            missing.add("a second site (one replacement is a single record: member, at, replacedBy)");
+        }
+        Set<String> seen = new HashSet<>();
+        for (int i = 0; i < together.size(); i++) {
+            String[] site = together.get(i);
+            String label = "site " + (i + 1) + "'s ";
+            if (!MEMBER.matcher(site[0]).matches()) {
+                missing.add(label + "member as Class#member or a resource path#key");
+            }
+            if (site[1].trim().isEmpty()) {
+                missing.add(label + "at");
+            } else if (!seen.add(site[0] + "#" + site[1].replaceAll("\\s+", ""))) {
+                missing.add(label + "own fragment (it names the same fragment of the same member as an"
+                        + " earlier site)");
+            }
+            if (CONSTANT_CONDITION.matcher(site[2]).find()) {
+                missing.add(label + "replacedBy whose condition is not a constant (Boolean.TRUE / Boolean.FALSE,"
+                        + " not true / false)");
+            }
+        }
+        if (fails.trim().isEmpty()) {
+            missing.add("fails");
+        }
+        if (!DATE.matcher(on).matches()) {
+            missing.add("on as yyyy-mm-dd");
+        }
+        return missing.isEmpty() ? null : "a together record without " + String.join(", ", missing);
+    }
+
+    /** {@link RedWitness#together()} as {@code {member, at, replacedBy}} rows, in the record's order. */
+    static List<String[]> sites(RedWitness w) {
+        List<String[]> out = new ArrayList<>();
+        for (RedWitness.Site s : w.together()) {
+            out.add(new String[]{s.member(), s.at(), s.replacedBy()});
+        }
+        return out;
+    }
+
     /** What is wrong with a prose record, or null when it says something. */
     public static String legacyProblem(String prose) {
         if (prose.trim().isEmpty()) {
@@ -851,17 +910,36 @@ public final class TestBindingsCheck {
 
         private void witness(Class<?> k, Method m, RedWitness w, List<String> failures) {
             witnesses++;
-            String problem = recordProblem(w.verdict(), w.member(), w.at(), w.replacedBy(), w.fails(), w.on());
+            List<String[]> together = sites(w);
+            String problem = eitherFormProblem(w.verdict(), w.member(), w.at(), w.replacedBy(), together, w.fails(),
+                    w.on());
             if (problem != null) {
                 failures.add(where(k, m) + ": @RedWitness: " + problem);
-            } else {
+            } else if (together.isEmpty()) {
                 witnessMembers.add(new String[]{where(k, m), w.member()});
+            } else {
+                for (String[] site : together) {
+                    witnessMembers.add(new String[]{where(k, m), site[0]});
+                }
             }
             Map<String, Object> row = base(k, m, "RedWitness");
             row.put("verdict", w.verdict());
-            row.put("member", w.member());
-            row.put("at", w.at());
-            row.put("replacedBy", RedWitness.NOT_GIVEN.equals(w.replacedBy()) ? null : w.replacedBy());
+            if (together.isEmpty()) {
+                row.put("member", w.member());
+                row.put("at", w.at());
+                row.put("replacedBy", RedWitness.NOT_GIVEN.equals(w.replacedBy()) ? null : w.replacedBy());
+            } else {
+                // Every site, in order: the replay applies them together and then one at a time.
+                List<Map<String, String>> rows = new ArrayList<>();
+                for (String[] site : together) {
+                    Map<String, String> s = new LinkedHashMap<>();
+                    s.put("member", site[0]);
+                    s.put("at", site[1]);
+                    s.put("replacedBy", site[2]);
+                    rows.add(s);
+                }
+                row.put("sites", rows);
+            }
             row.put("fails", w.fails());
             row.put("on", w.on());
             records.add(row);

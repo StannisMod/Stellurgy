@@ -101,6 +101,9 @@ cannot quietly drop them.
   until a descent mints one, so keying the highlight on the dimension would hide the descent boundary
   of every world nobody had visited yet — exactly the set a pilot is out there looking for. Logic that
   genuinely needs a world — the jump resolver, the arrival — still asks `isDescendTarget()`.
+  The highlight half is pinned by `UnvisitedWorldSkyGroupTest#aLandableWorldNobodyHasVisitedIsHighlightedInItsSky`
+  (an unrealized landable body in a live cell's feed, read off the production packet); the last sentence —
+  what the jump resolver and the arrival ask — has no test.
 
 ## Clauses — what a cell CONTAINS
 

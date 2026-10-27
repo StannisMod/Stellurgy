@@ -80,7 +80,7 @@ stamped with that world's clock and dropped with it.
 - **INV-EVT-01** — retired.
 - **INV-EVT-02** — retired.
 - **INV-EVT-03** [V][BEH] login sync ordering is config → stars → dims → stations → dim-0, so the client has config and star data before dimension/station packets resolve against it — `:387-413`.
-- **INV-EVT-04** [V][BEH] acid-rain damage requires ALL FOUR armor slots to carry `PROTECTIVEARMOR`; creative/spectator are exempt — `AcidRainHandler.java:71-84`.
+- **INV-EVT-04** [T][BEH] acid-rain damage requires ALL FOUR armor slots to carry `PROTECTIVEARMOR`; creative/spectator are exempt — `AcidRainHandler.java:71-84`. Pinned by `AtmospherePlayerEventTest#acidRainHurtsOnlyAPlayerWithoutAProtectivePieceInEverySlot` (bare and three-slot players hurt, a full suit and bare creative/spectator players spared, on a raining acidic planet; the handler's decision to hurt is read, the hurt landing is not).
 - **INV-EVT-05** — retired.
 - **INV-EVT-07** [T][BEH] a server-side teleport of a PLAYER is never made from a handler that runs inside `NetHandlerPlayServer.update` — `LivingUpdateEvent` and `PlayerTickEvent` both do, via `player.onUpdateEntity()` (`:185`), and the very next statement (`:186`) writes the pre-tick position back, so the server keeps the old position until the client confirms and the handler re-fires every tick until then. The world tick runs before the network tick (`MinecraftServer.updateTimeLightAndEntities`: `onPostWorldTick` precedes `networkTick()`), so a teleport at `WorldTickEvent` END holds. MECH-EVT-04 obeys it; pinned by `SpaceDimGuardTest#registeredStationTeleportTargetsStationSpawn` ("ONCE per position", red-witnessed). **Not yet obeyed**: `SpaceObjectManager.onPlayerTick:270` (fell-out-of-the-world rescue) and its station-boundary `setPosition` bounce `:279-300` run from `PlayerTickEvent` — same shape, not measured.
 - **INV-EVT-06** — retired.
@@ -104,8 +104,9 @@ Config: see `C4-config-surface`.
 ## Test coverage
 No dedicated `event/` unit tests found; behaviour is exercised indirectly by the `/stellurgytest` harness
 (free-flight HUD/camera fields `lastFreeFlightHud`, `maxCameraLockErrorDeg`, `ffClient*` are read
-reflectively by client e2e — `RocketEventHandler.java:57-82`). INV-EVT-03 and INV-EVT-04 are code-verified/assumed,
-none test-pinned.
+reflectively by client e2e — `RocketEventHandler.java:57-82`). INV-EVT-03 is code-verified/assumed, not
+test-pinned. INV-EVT-04 → `test/server/AtmospherePlayerEventTest.java` (the handler's own decisions, read off
+test-mixin records; the hurt landing is not seen).
 
 ## Open questions
 - `WorldEvents.ticketsLoaded` empty (`:12`): are Stellurgy forced chunks meant to survive reload, or is ticket-less loading intentional?

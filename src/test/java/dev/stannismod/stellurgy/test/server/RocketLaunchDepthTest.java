@@ -8,6 +8,7 @@ import dev.stannismod.stellurgy.test.contract.LegacyWitness;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.test.contract.NotYetRed;
 import dev.stannismod.stellurgy.test.contract.Pins;
+import dev.stannismod.stellurgy.test.contract.Wait;
 import org.junit.After;
 import org.junit.Assume;
 import org.junit.Test;
@@ -256,6 +257,99 @@ public class RocketLaunchDepthTest extends AbstractSharedServerTest {
     private static final String OUTSIDE_PLANETARY_SYSTEM = "error.rocket.outsidePlanetarySystem";
     /** Production's key for a craft the weight gate refuses. */
     private static final String TOO_HEAVY = "error.rocket.tooHeavy";
+
+    /**
+     * A LINK deadline for the countdown to reach launch, in server ticks — not a verdict. The countdown
+     * {@code EntityRocket#prepareLaunch} starts is counted down once per rocket update.
+     */
+    private static final int COUNTDOWN_DEADLINE_TICKS = 1200;
+    /**
+     * How long the launch is watched for a second call after the first, in server ticks. The countdown
+     * runs once per rocket update, so a countdown that failed to move on past zero calls again on the
+     * very next update; twenty updates is that plus slack for an update that a slow tick skipped.
+     */
+    private static final int REPEAT_WINDOW_TICKS = 20;
+
+    /**
+     * INV-RKT-01: a countdown launch calls {@code launch()} exactly once, at the moment the countdown
+     * reads zero.
+     *
+     * <p>Arranged: an assembled rocket with a destination its chip can reach (the home world's moon, the
+     * one body inside the home world's planetary system) and full tanks, and its countdown started the
+     * way a pilot's launch key or a monitoring station starts it ({@code prepareLaunch}). From there the
+     * countdown is production's own: the rocket's updates count it down and call {@code launch()}. The
+     * launch must SUCCEED for "once" to be a property of the countdown — a refused launch resets the
+     * countdown itself — so its acceptance is a premise.</p>
+     *
+     * <p>Read: every entry into {@code launch()} for this rocket ({@code rocket_launch_called}, recorded
+     * before the method's own re-guard), in a window that runs from before the countdown starts to
+     * {@value #REPEAT_WINDOW_TICKS} ticks after the first entry. The re-guard itself
+     * ({@code if (isInFlight()) return}) is {@code launchOnAlreadyInFlightRocketIsNoOp}'s subject.</p>
+     */
+    @Pins("INV-RKT-01")
+    @RedWitness(verdict = "exactly once", member = "EntityRocket#onUpdate", at = "launchCount--;",
+            replacedBy = "if (launchCount > 0) launchCount--;",
+            fails = "the countdown must call launch() exactly once", on = "2026-10-26")
+    @RedWitness(verdict = "at zero", member = "EntityRocket#onUpdate", at = "if (launchCount == 0)",
+            replacedBy = "if (launchCount == 1)", fails = "and it must call it as the countdown reads zero",
+            on = "2026-10-26")
+    @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advance(client(), GameTicks.server(), REPEAT_WINDOW_TICKS);",
+            why = "the verdict is that NOTHING further happens after the first call, and an absence has no"
+                    + " record to link on: the second read is taken a fixed span of updates after the first"
+                    + " record, and the assertion names both reads")
+    @Test
+    public void theCountdownCallsLaunchOnceAtZero() throws Exception {
+        FixtureSite site = site();
+        // A headless server has nobody near the pad, so the chunk the rocket will stand in is held
+        // loaded from before it is built until the countdown is over: an unloaded chunk takes the
+        // rocket with it, and a reloaded one brings back a different entity with no countdown. The
+        // fixture centres its craft three blocks into the pad from the site, on both axes.
+        int cx = (site.x + 3) >> 4;
+        int cz = (site.z + 3) >> 4;
+        arrange("stellurgytest chunk forceload " + site.dim + " " + cx + " " + cz).requireOk();
+        Events log = new Events(c -> read(c).raw(), t -> GameTicks.advance(client(), GameTicks.server(), t),
+                evictionReports());
+        int rocket;
+        String first;
+        String window;
+        long mark;
+        try {
+            rocket = rockets.assembleAt(site, c -> act(c).raw(), "simple", 2, 10,
+                    "the rocket this scenario counts down and launches stands in this volume");
+            Reply standing = read("stellurgytest rocket info " + rocket);
+            ArrangementFailure.requireArranged("the rocket must stand in the held chunk: " + standing,
+                    standing.has("entityId") && standing.integer("entityId") == rocket
+                            && ((int) Math.floor(standing.number("posX"))) >> 4 == cx
+                            && ((int) Math.floor(standing.number("posZ"))) >> 4 == cz);
+            Reply home = read("stellurgytest planet authored " + site.dim);
+            ArrangementFailure.requireArranged("the home world must be authored: " + home, home.bool("found"));
+            int[] moons = home.intArray("children");
+            ArrangementFailure.requireArranged("the home world must have a moon to aim the chip at: " + home,
+                    moons.length > 0);
+            arrange("stellurgytest rocket set-destination " + rocket + " " + moons[0]).requireOk();
+
+            mark = log.markInstrumented();
+            act("stellurgytest rocket launch " + rocket + " true prepare").requireOk();
+            log.awaitRecordWithField(mark, "rocket_launch_called", "e", rocket,
+                    "the countdown reaches launch", COUNTDOWN_DEADLINE_TICKS);
+            first = log.since(mark, "rocket_launch_called");
+            GameTicks.advance(client(), GameTicks.server(), REPEAT_WINDOW_TICKS);
+            window = log.since(mark);
+        } finally {
+            arrange("stellurgytest chunk release " + site.dim + " " + cx + " " + cz).requireOk();
+        }
+        Events.assertInstrumentRan(window, "rocket_launch_calls", "every entry into launch() is counted");
+        ArrangementFailure.requireArranged("the countdown's launch must be ACCEPTED (a refused one resets the"
+                + " countdown itself, and \"once\" would then be the refusal's doing): " + window,
+                Events.recordsWhere(log.since(mark, "rocket_launched"), "e", String.valueOf(rocket)).size() == 1);
+
+        java.util.List<String> calls = Events.recordsWhere(log.since(mark, "rocket_launch_called"), "e",
+                String.valueOf(rocket));
+        assertEquals("the countdown must call launch() exactly once — first read: " + first
+                + " | read " + REPEAT_WINDOW_TICKS + " ticks later: " + calls, 1, calls.size());
+        assertEquals("and it must call it as the countdown reads zero: " + calls.get(0), 0,
+                (int) Events.number(calls.get(0), "counter"));
+    }
 
     /**
      * Every craft these scenarios launch climbs out of its plot and keeps moving, so each scenario

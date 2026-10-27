@@ -213,6 +213,8 @@ enum ProbeVerbKind {
             case "assembler max-y":
             case "assembler nbt-roundtrip":
             case "assembler pad-bounds":
+            // The assembler's verdict, pad box, pass and shown stats, read off the tile's getters.
+            case "assembler state":
             case "atmosphere detector-output":
             case "atmosphere for-player":
             case "atmosphere get":
@@ -224,6 +226,8 @@ enum ProbeVerbKind {
             case "client entity-state":
             case "client machine-state":
             case "client slider":
+            // The sender's open screen: his cursor and every slot's stack, read through the slots.
+            case "client slots":
             case "client space-dim":
             case "client tile-byte":
             case "clock":
@@ -306,12 +310,17 @@ enum ProbeVerbKind {
             case "player last-chat":
             case "player open-container":
             case "player position-of":
+            // The counts of what production sent the headless player's recording connection; `clear` resets
+            // the probe's own counter, which is the probe's state and no player's.
+            case "player sent":
             case "player riding-entity":
             case "player riding-of":
             case "player sleep-state":
             case "player sleeping":
             case "player suit-diag":
             case "player world-check":
+            // Whether one block, item or tile-entity class is in the live registry.
+            case "registry has":
             case "registry lookup":
             case "registry sounds":
             case "registry summary":
@@ -399,6 +408,8 @@ enum ProbeVerbKind {
             case "subnet info":
             case "telescope entries":
             case "telescope info":
+            // The reach an observatory's screen shows, and whether it is formed.
+            case "telescope observable-distance":
             case "telescope sees":
             case "telescope starter":
             case "terraforming info":
@@ -441,6 +452,7 @@ enum ProbeVerbKind {
             case "weight set":
             case "weight set-regex":
             case "weight te":
+            case "worldgen column":
             case "worldgen ore-stats":
             case "worldgen sample":
             case "worldgen survey":
@@ -481,6 +493,8 @@ enum ProbeVerbKind {
             case "chunk warmup":
             // A container the sender never opened, and a ship-index packet addressed where the test chooses.
             case "client close-screen":
+            // A stack put on the sender's cursor, which no player picks up from nowhere.
+            case "client cursor":
             case "client screen":
             case "client vs-index":
             case "config set":
@@ -525,6 +539,8 @@ enum ProbeVerbKind {
             case "heat silent":
             case "infra astrobody-load-chip":
             case "infra databus-set-data":
+            // Data handed to a tile through its own addData, as a wired neighbour hands it over.
+            case "tile data-add":
             case "infra link":
             case "infra unlink":
             case "jettison load":
@@ -542,6 +558,8 @@ enum ProbeVerbKind {
             case "nav target":
             case "nav target-body":
             case "packet hold":
+            // Data put in a transceiver's buffer through its own addData, as a wired neighbour puts it.
+            case "pipe wireless-load":
             case "pipe wireless-pair":
             case "pipe wireless-set-enabled":
             case "pipe wireless-set-mode":
@@ -559,6 +577,10 @@ enum ProbeVerbKind {
             case "player equip-orescanner":
             case "player equip-space-chest":
             case "player equip-stationchip":
+            // One armour slot of the probe's player holds a fresh stack of an item, or nothing.
+            case "player equip-slot":
+            // The headless test player's game mode, through his interaction manager; invulnerable still.
+            case "player fake-gamemode":
             case "player far-tp":
             case "player give-held":
             case "player give-suit-chest":
@@ -711,12 +733,18 @@ enum ProbeVerbKind {
             case "weight fuel-scale":
             case "weight reset":
             case "worldgen crater-gate":
+            case "worldgen clear-biomes":
             case "worldgen create-asteroid-dim":
             case "worldgen create-terrain-dim":
                 return ARRANGE;
             case "block activate":
+            // A player's dig packet and his use of a block item: PlayerInteractionManager's own entries.
+            case "block break":
+            case "block place":
             // A client packet decoded by its own class and handed to its server handler for the sender.
             case "client affs":
+            // A slot click, handed to the open container's slotClick as the click packet's handler does.
+            case "client click":
             case "client entity":
             case "client machine":
             case "damage impact":
@@ -744,6 +772,9 @@ enum ProbeVerbKind {
             case "packet entity":
             case "packet item":
             case "packet machine":
+            // GalactiCraft's pre-suffocation event posted on the Forge bus, as its oxygen tick posts it; the
+            // subscribers decide whether it is cancelled.
+            case "galacticraft suffocate":
             case "player advancement-trigger-direct":
             case "player drive-ridden-entity":
             case "player ensure-fake":
@@ -807,6 +838,8 @@ enum ProbeVerbKind {
             case "telescope scan":
             case "telescope whole-system":
             case "terraforming load-helper":
+            // The planet-search button, entered at the controller's own useNetworkData.
+            case "tile warp-search":
             case "tile force-tick":
             case "tile force-tick-clock":
             case "tile init-modules":
@@ -814,6 +847,8 @@ enum ProbeVerbKind {
             case "turret fire":
             case "vent priority":
             case "vs ship-repack":
+            // Two sneaking clicks with a linker, each entered where a player's click packet is handled.
+            case "vulpes link":
             case "wear damage-parts":
             case "weather tick-provider":
                 return TRIGGER;

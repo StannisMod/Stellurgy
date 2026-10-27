@@ -221,14 +221,17 @@ Config: see `C4-config-surface`.
 
 ## Invariants
 - **INV-BLK-01** — retired.
-- **INV-BLK-02 [V][BEH]** Fuel-tank meta round-trips only 3 rotations (UP/SOUTH/EAST); DOWN/NORTH/WEST are
+- **INV-BLK-02 [T][BEH]** Fuel-tank meta round-trips only 3 rotations (UP/SOUTH/EAST); DOWN/NORTH/WEST are
   normalized to their opposite at place-time, so no lossy meta exists on disk. `BlockFuelTank.java:150,52`
-- **INV-BLK-03 [V][BEH]** Broken-part engines carry their wear stage into the dropped item via the tile, and
+  Pinned by `BlockPlaceAndBreakGroupTest#aFuelTankPlacedFacingDownNorthOrWestStandsFacingItsOpposite`.
+- **INV-BLK-03 [T][BEH]** Broken-part engines carry their wear stage into the dropped item via the tile, and
   suppress the default block drop. `BlockRocketMotor.java:106,126`
+  Pinned by `BlockPlaceAndBreakGroupTest#aWornEngineDugOutByAPlayerDropsOneEngineCarryingItsWear`.
 - **INV-BLK-04** — retired.
 - **INV-BLK-05** — retired.
-- **INV-BLK-06 [V][BEH]** Data-bus items with no stored data are NBT-free and therefore stack — assumed the intended
-  behaviour of the `data>0` guard; not test-pinned. `BlockDataBusBig.java:53-56`
+- **INV-BLK-06 [T][BEH]** Data-bus items with no stored data are NBT-free and therefore stack — assumed the intended
+  behaviour of the `data>0` guard. `BlockDataBusBig.java:53-56`
+  Pinned by `BlockPlaceAndBreakGroupTest#anEmptyDataBusDropsWithoutATagAndALoadedOneWithIt`.
 - **INV-BLK-07 [V][BEH]** Landing pad registers on add and unregisters on break with its station (symmetric); the
   docking port's break path is **not** symmetric. `BlockLandingPad.java:46,71`
 

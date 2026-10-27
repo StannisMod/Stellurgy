@@ -379,17 +379,26 @@ and vanilla `TileEntity.java:36-39` read; the resulting key was not printed in a
   logged is `[V]` only (`PacketSenderCheck.java:112-113`).
 - **INV-LVP-06 [V][BEH]** A structure is validated in full before the first world mutation of that attempt; the cell list and the port caches
   are cleared before validation, so a failed attempt leaves the machine with no ports. `tile/multiblock/TileMultiBlock.java:317-439`.
+  `MachineLibraryGroupTest#aStructureRefusedOnTheLastCellItWalksChangesNoCell` holds the first half (an attempt refused
+  on the last cell walked hides no hatch and stands no placeholder). That a failed attempt leaves no ports is `[V]` only:
+  an incomplete machine refuses every recipe at `canProcessRecipe`'s completeness check before any port is read, so no
+  behaviour tells an emptied cache from a stale one.
 - **INV-LVP-07 [T][BEH]** A controller placed alone is not complete; a fixture-built correct structure validates, and replacing any one
   required cell (lens, motor, the air-required centre) makes validation refuse. The refusal is the cell check at
   `tile/multiblock/TileMultiBlock.java:381-401`. Pinned by `ObservatoryMultiblockTest#observatoryMultiblockValidatesWhenFixtureIsBuilt`,
   `…#observatoryMultiblockInvalidatesWhenCentralLensIsRemoved`, `…#observatoryMultiblockInvalidatesWhenMotorIsRemoved`,
   `…#observatoryMultiblockInvalidatesWhenAirChamberIsFilled`, `MultiblockControllerPreAssemblyTest#observatoryPreAssemblyContract`.
 - **INV-LVP-08 [V][BEH]** A block replaced at formation is held by a placeholder (state + a copy of its tile) and put back on
-  deconstruction. `TileMultiBlock.java:241-258,494-502`.
+  deconstruction. `TileMultiBlock.java:241-258,494-502`. `MachineLibraryGroupTest#theBlockAFormationReplacesStandsAgainAfterTheTeardown`
+  holds it for a block without a tile (the reactor's motor); the copy of a replaced TILE is `[V]` only — no shipped
+  structure the harness stands replaces a block that carries one.
 - **INV-LVP-09 [V][SYS]** A placeholder and a ghost block persist the replaced block by its **numeric registry id**, so those saves are tied
   to the id table of that session's mod set. `tile/multiblock/TilePlaceholder.java:72,88`, `tile/TileSchematic.java:74`. FOR: INV-LVP-08.
 - **INV-LVP-10 [V][BEH]** A recipe's inputs leave the hatches when the recipe **starts**; its outputs reach the hatches when it **completes**;
   deconstruction in between discards the pending outputs. `TileMultiblockMachine.java:172,181,501`.
+  `MachineLibraryGroupTest#aRecipeTakesItsInputsAtTheStartAndDeliversToTheOutputHatchesAtTheEnd` and
+  `…#aMachineTornDownMidRecipeLosesTheBatchAndTakesTheNext` hold it for FLUID inputs and outputs (the reactor's
+  fluid-only recipe); ITEM outputs — delivered at completion, discarded at a teardown — are `[V]` only.
 - **INV-LVP-11 [A][BEH]** A powered, enabled, formed machine consumes at least one input and ends with the recipe's item or fluid output in an
   output hatch, for the nine recipe machines; cargo transits between linked railguns through the hatches. Pinned by
   `ArcFurnaceRecipeEndToEndTest#arcFurnaceRunsFirstRegisteredRecipe`, `CentrifugeRecipeEndToEndTest#centrifugeRunsFirstRegisteredRecipe`,
@@ -401,6 +410,9 @@ and vanilla `TileEntity.java:36-39` read; the resulting key was not printed in a
   `MachineGuiClientGroupTest#cargoTransitsBetweenLinkedRailgunsClientSide`.
 - **INV-LVP-12 [V][BEH]** Machine speed is the product of the multipliers of the cells replaced at formation, reset to 1 on deconstruction;
   recipe time never drops below one tick. `TileMultiPowerConsumer.java:109-138,261-262`, `TileMultiblockMachine.java:503`.
+  `MachineLibraryGroupTest#aMachineRunsAtTheSpeedOfTheMotorItWasLastFormedWith` holds the product and its reset (two
+  motors, two formations of one controller); the one-tick floor is `[V]` only — it binds a recipe shorter than four
+  ticks under the fastest motor, and no machine the harness stands has one.
 - **INV-LVP-13 [V][T]** `MultiBattery` conserves both ways: `acceptEnergy` passes the remainder on, `extractEnergy` asks each battery only
   for what is still owed. `util/MultiBattery.java:26-37,68-80`; `MachineEnergyBoundaryTest`. Pinned by
   `MachineEnergyBoundaryTest#aMachineWithTwoPowerPlugsPaysItsRequestOnceInTotal`.
@@ -423,8 +435,10 @@ and vanilla `TileEntity.java:36-39` read; the resulting key was not printed in a
   `TileMultiBlock.java:357-372,508-510`.
 - **INV-LVP-22 [T][BEH]** A linker bound to an `ILinkAimedTile` hands it the block or creature the player's line of sight lands on.
   `items/ItemLinker.java:235-243,256-281`. Pinned by `WeaponClientGroupTest#aPlayerNamesTheBatteryItsTargetByLookingAtItThroughALinker`.
-- **INV-LVP-23 [V][BEH]** An output-only fluid hatch refuses external fills and accepts internal ones; at integration it is classed by
-  `isOutputOnly`. `TileFluidHatch.java:98-103,135-143`, `TileMultiBlock.java:516-521`.
+- **INV-LVP-23 [T][BEH]** An output-only fluid hatch refuses external fills and accepts internal ones; at integration it is classed by
+  `isOutputOnly`. `TileFluidHatch.java:98-103,135-143`, `TileMultiBlock.java:516-521`. Pinned by
+  `MachineLibraryGroupTest#aRecipeTakesItsInputsAtTheStartAndDeliversToTheOutputHatchesAtTheEnd` (an outside fill through the
+  Forge capability takes nothing; the machine's own fill lands the recipe's output there; a misclassed hatch stops the recipe).
 - **INV-LVP-24 [V][BEH]** Plug capacity is `10^tier × 10000 × energy_multiplier` at construction; a saved `maxEnergy` overrides it on load.
   `TilePlugBase.java:47-49,100-104`.
 - **INV-LVP-25 [T][BEH]** The world moves energy through a power plug only in the plug's direction: through Forge
@@ -527,11 +541,12 @@ The file is libVulpes' own (`<REGISTRY_DOMAIN>.cfg`, not the host's) and is read
 | INV-LVP-22 | `WeaponClientGroupTest#aPlayerNamesTheBatteryItsTargetByLookingAtItThroughALinker` (client) |
 | teardown does not throw | `SpaceElevatorUnlinkedDeconstructTest.java:71` (a machine whose master was never linked) |
 | INV-LVP-30 … INV-LVP-35 (formation, teardown, re-form, claims, fluid draw) | `MachineLibraryGroupTest` (server) |
+| INV-LVP-23; parts of INV-LVP-06, -08, -10, -12 (named at each clause) | `MachineLibraryGroupTest` (server) |
 | INV-LVP-13, INV-LVP-25, INV-LVP-26, MECH-LVP-09 | `MachineEnergyBoundaryTest` (unit) |
 | INV-LVP-05, INV-LVP-28, INV-LVP-29, MECH-LVP-12, MECH-LVP-16 (projector) | `ClientPacketSenderServerGroupTest` (server); `RocketPacketSenderClientGroupTest` (client) |
 | INV-LVP-27, MECH-LVP-16 (linker reset) | `LinkerBindingTest` (unit) |
 
-No test located for: placeholder restoration, `ModuleBase` sync cadence, the material registry, the linker's unbound/other-dimension
+No test located for: the restoration of a replaced block's tile, `ModuleBase` sync cadence, the material registry, the linker's unbound/other-dimension
 replies, a `PowerMultiplier` ≠ 1 (INV-LVP-14). (Searched `src/test/**` for
 `TilePlaceholder|MaterialRegistry|ModulePower|EmbeddedInventory|InputSyncHandler`.)
 

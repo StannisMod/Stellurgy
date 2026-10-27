@@ -94,8 +94,9 @@ sit in the raw `stellurgy.cfg`, not in world NBT.
 ## Invariants
 
 - **INV-MISC-01** — retired.
-- **INV-MISC-02 [V][BEH]** With `ResetOnlyOnce=true`, `resetPlanetsFromXML` is forced back to
-  false on the boot that consumes it `Stellurgy.java:322-324`.
+- **INV-MISC-02 [T][BEH]** With `ResetOnlyOnce=true`, `resetPlanetsFromXML` is forced back to
+  false on the boot that consumes it `Stellurgy.java:609-610`. Pinned by
+  `PlanetResetFromXmlOnceTest#aReloadAskedForOnceIsSpentByTheStartThatHonoursIt`.
 - **INV-MISC-03 [V][BEH]** `serverStopped` clears wirelessdata `NetworkRegistry`, `AtmosphereHandler`,
   the pipe-seal map, saves `WeightEngine`, and last RELEASES the server's `DimensionManager` and
   `SpaceObjectManager` (`endServerLifetime`) `Stellurgy.java:1634`.

@@ -45,6 +45,11 @@ import java.util.stream.Stream;
  * with the replacement, the record's tier task runs the one method, and the file's exact bytes are put back in
  * a {@code finally} -- the tree is edited for the length of one run.</p>
  *
+ * <p><b>A together record</b> ({@code RedWitness#together}) is run once with every site applied, which must
+ * fail with its quote, and then once per site with that site alone, each of which must PASS: a site that
+ * reddens the method alone refuses the record ({@link #judge}). Sites in one file are applied into one text;
+ * sites in several files are written, or compiled, together.</p>
+ *
  * <p>Records come from the dump {@code checkTestBindings} writes ({@code build/reports/test-bindings/
  * test-bindings.json}); a {@code @LegacyWitness} is not replayable and is not counted here (its own list
  * ratchets it). Exit: 0 when every record REPRODUCED, 1 otherwise.</p>
@@ -83,6 +88,8 @@ public final class WitnessReplay {
     private final boolean changedOnly;
     /** This JVM's share, {slice, of}; {0, 1} for the whole set. */
     private final int[] slice;
+    /** {@code --test TestClass#method}: replay that method's records alone; null for every record. */
+    private String onlyTest;
 
     private WitnessReplay(Path root, List<String> tiers, boolean throughGradle) {
         this(root, tiers, throughGradle, false, new int[]{0, 1});
@@ -100,7 +107,8 @@ public final class WitnessReplay {
      * {@code --tiers t,…} (required), {@code --gradle} (through each tier's task), {@code --root DIR},
      * {@code --changed} (only the records whose test file or member's file differs from the merge base with
      * {@value #MERGE_TARGET}, the working tree and untracked files included) and {@code --slice K/N} (the K-th
-     * of N equal shares of the record list; what a forked child is handed).
+     * of N equal shares of the record list; what a forked child is handed) and {@code --test Class#method}
+     * (only that test method's records: one witness re-taken by hand, through the same path the build takes).
      */
     public static void main(String[] args) throws Exception {
         Path root = Paths.get("").toAbsolutePath();
@@ -108,6 +116,7 @@ public final class WitnessReplay {
         boolean gradle = false;
         boolean changed = false;
         int[] slice = null;
+        String only = null;
         for (int i = 0; i < args.length; i++) {
             if ("--tiers".equals(args[i])) {
                 tiers.addAll(Arrays.asList(args[++i].split(",")));
@@ -120,17 +129,23 @@ public final class WitnessReplay {
             } else if ("--slice".equals(args[i])) {
                 String[] kn = args[++i].split("/");
                 slice = new int[]{Integer.parseInt(kn[0]), Integer.parseInt(kn[1])};
+            } else if ("--test".equals(args[i])) {
+                only = args[++i];
             } else {
-                throw new IllegalArgumentException("unknown argument `" + args[i] + "`: --tiers, --gradle, --root, --changed, --slice");
+                throw new IllegalArgumentException("unknown argument `" + args[i] + "`: --tiers, --gradle, --root,"
+                        + " --changed, --slice, --test");
             }
         }
         if (tiers.isEmpty()) {
             throw new IllegalArgumentException("--tiers unit,integration|server,client,milestone is required");
         }
         if (slice != null) {
-            System.exit(new WitnessReplay(root, tiers, gradle, changed, slice).run() ? 0 : 1);
+            WitnessReplay mine = new WitnessReplay(root, tiers, gradle, changed, slice);
+            mine.onlyTest = only;
+            System.exit(mine.run() ? 0 : 1);
         }
         WitnessReplay whole = new WitnessReplay(root, tiers, gradle, changed, new int[]{0, 1});
+        whole.onlyTest = only;
         int count = whole.records().size();
         if (gradle || count <= RECORDS_PER_JVM) {
             System.exit(whole.run() ? 0 : 1);
@@ -193,8 +208,8 @@ public final class WitnessReplay {
             String where = all.locate(r);
             if (where != null) {
                 stale++;
-                failures.add("the red witness on " + r.testClass + "#" + r.method + " names " + r.member + " `" + r.at
-                        + "`, which does not locate: " + where + " -- the member changed under its record; re-take"
+                failures.add("the red witness on " + r.testClass + "#" + r.method + " names " + r.label()
+                        + ", which does not locate: " + where + " -- the member changed under its record; re-take"
                         + " the witness on the code as it is");
             }
         }
@@ -212,9 +227,95 @@ public final class WitnessReplay {
         return new WitnessReplay(root, new ArrayList<>(), false).find(member, at).problem;
     }
 
-    /** Null when the record's fragment occurs exactly once in its member; otherwise why not. */
+    /**
+     * Whether a TOGETHER record's sites ({@code {member, at, replacedBy}} each) locate under {@code root}: null
+     * when every site's fragment occurs exactly once in the one member it names and no two sites' fragments
+     * overlap in one file -- both replacements could not then be applied at once; otherwise why not, naming
+     * the site.
+     */
+    public static String locateTogether(Path root, List<String[]> sites) throws IOException {
+        WitnessReplay replay = new WitnessReplay(root, new ArrayList<>(), false);
+        List<Found> found = new ArrayList<>();
+        return replay.locateSites(sites, found);
+    }
+
+    /** Null when every site of the record locates and no two overlap; otherwise why not. */
     private String locate(Record r) throws IOException {
-        return find(r.member, r.at).problem;
+        return locateSites(r.sites, new ArrayList<>());
+    }
+
+    /** Finds every site into {@code found} (in order); null when all locate and none overlaps another. */
+    private String locateSites(List<String[]> sites, List<Found> found) throws IOException {
+        for (int i = 0; i < sites.size(); i++) {
+            Found f = find(sites.get(i)[0], sites.get(i)[1]);
+            if (f.problem != null) {
+                return sites.size() == 1 ? f.problem : "site " + (i + 1) + " (" + sites.get(i)[0] + " `"
+                        + sites.get(i)[1] + "`): " + f.problem;
+            }
+            found.add(f);
+        }
+        for (int i = 0; i < found.size(); i++) {
+            for (int j = i + 1; j < found.size(); j++) {
+                Found a = found.get(i);
+                Found b = found.get(j);
+                if (a.file.equals(b.file) && a.start < b.end && b.start < a.end) {
+                    return "REFUSED sites " + (i + 1) + " and " + (j + 1) + " overlap in "
+                            + root.relativize(a.file).toString().replace('\\', '/')
+                            + " -- two replacements of one span cannot both be applied";
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The replaced text of every file the chosen sites touch: within one file the sites are applied from the
+     * last span to the first, so an earlier span's offsets still hold when it is reached.
+     */
+    private static Map<Path, String> applied(List<Found> found, List<String[]> sites, List<Integer> which) {
+        Map<Path, List<Integer>> byFile = new java.util.LinkedHashMap<>();
+        for (int i : which) {
+            byFile.computeIfAbsent(found.get(i).file, k -> new ArrayList<>()).add(i);
+        }
+        Map<Path, String> out = new java.util.LinkedHashMap<>();
+        for (Map.Entry<Path, List<Integer>> file : byFile.entrySet()) {
+            List<Integer> idx = new ArrayList<>(file.getValue());
+            idx.sort((a, b) -> Integer.compare(found.get(b).start, found.get(a).start));
+            String src = found.get(idx.get(0)).src;
+            for (int i : idx) {
+                Found f = found.get(i);
+                src = src.substring(0, f.start) + sites.get(i)[2] + src.substring(f.end);
+            }
+            out.put(file.getKey(), src);
+        }
+        return out;
+    }
+
+    /**
+     * The verdict on a record, from the method's failure with every site applied ({@code together}, null when
+     * it passed) and with each site applied alone ({@code alone}, in site order, null where it passed; empty
+     * for a single-site record, and cut short after the first that failed). REPRODUCED needs the together
+     * failure to contain the record's {@code quote} AND every site alone to leave the method green: a site
+     * that reddens it alone refuses the record, because one replacement is enough and that is a single record.
+     */
+    public static String judge(String together, String quote, List<String> alone) {
+        if (together == null) {
+            return "NOT-RED the method passed with the replacement(s) applied";
+        }
+        String q = norm(quote.replaceAll("[.… ]+$", ""));
+        q = q.substring(0, Math.min(60, q.length()));
+        if (!norm(together).contains(q)) {
+            return "DIFFERENT failed with: " + together.substring(0, Math.min(200, together.length()));
+        }
+        for (int i = 0; i < alone.size(); i++) {
+            String f = alone.get(i);
+            if (f != null) {
+                return "REFUSED one replacement is enough: site " + (i + 1) + " alone reddened the method (failed"
+                        + " with: " + f.substring(0, Math.min(160, f.length())) + ") -- that is a single record,"
+                        + " not a together one";
+            }
+        }
+        return "REPRODUCED";
     }
 
     /** Where a record's fragment is: its file, that file's text and the fragment's span -- or the problem. */
@@ -311,16 +412,27 @@ public final class WitnessReplay {
         return new int[]{0, f.src.length()};
     }
 
-    /** One replayable record: its test, and the member, fragment, replacement and quote it carries. */
+    /**
+     * One replayable record: its test, its sites ({@code {member, at, replacedBy}} -- one for the single-site
+     * form, two or more for a together record) and the quote it carries.
+     */
     private static final class Record {
         String testClass;
         String method;
         String file;
         String tier;
-        String member;
-        String at;
-        String replacedBy;
+        List<String[]> sites = new ArrayList<>();
+        boolean together;
         String fails;
+
+        /** The sites as a reader names them: {@code Member `at`}, joined by {@code +} for a together record. */
+        String label() {
+            return sites.stream().map(s -> s[0] + " `" + s[1] + "`").collect(Collectors.joining(" + "));
+        }
+
+        String members() {
+            return sites.stream().map(s -> s[0]).collect(Collectors.joining(" + "));
+        }
     }
 
     private boolean run() throws Exception {
@@ -335,7 +447,7 @@ public final class WitnessReplay {
             }
             bad += verdict.startsWith("REPRODUCED") ? 0 : 1;
             System.out.println(String.format(Locale.ROOT, "  %-70s %s", r.testClass + "#" + r.method + " ["
-                    + r.member + "]", verdict));
+                    + (r.together ? "together: " : "") + r.members() + "]", verdict));
         }
         System.out.println("witness replay (" + String.join(",", tiers) + (changedOnly ? ", changed" : "") + "): "
                 + records.size() + " record(s), " + bad + " not REPRODUCED");
@@ -345,6 +457,9 @@ public final class WitnessReplay {
     /** The record list this JVM replays: the tiers' records, narrowed to the changed ones and to its slice. */
     private List<Record> records() throws IOException {
         List<Record> all = allRecords();
+        if (onlyTest != null) {
+            all.removeIf(r -> !(r.testClass + "#" + r.method).equals(onlyTest));
+        }
         if (changedOnly) {
             java.util.Set<String> changed = changedFiles();
             if (changed == null) {
@@ -353,8 +468,12 @@ public final class WitnessReplay {
             } else {
                 List<Record> kept = new ArrayList<>();
                 for (Record r : all) {
-                    Path member = find(r.member, r.at).file;
-                    if (changed.contains(relative(Paths.get(r.file))) || (member != null && changed.contains(relative(member)))) {
+                    boolean touched = changed.contains(relative(Paths.get(r.file)));
+                    for (String[] site : r.sites) {
+                        Path member = find(site[0], site[1]).file;
+                        touched |= member != null && changed.contains(relative(member));
+                    }
+                    if (touched) {
                         kept.add(r);
                     }
                 }
@@ -428,7 +547,8 @@ public final class WitnessReplay {
         List<Record> out = new ArrayList<>();
         for (JsonElement e : rows) {
             JsonObject row = e.getAsJsonObject();
-            if (!"RedWitness".equals(field(row, "kind")) || field(row, "replacedBy") == null) {
+            boolean together = row.has("sites") && row.get("sites").isJsonArray();
+            if (!"RedWitness".equals(field(row, "kind")) || (!together && field(row, "replacedBy") == null)) {
                 continue;
             }
             String file = field(row, "file");
@@ -442,9 +562,15 @@ public final class WitnessReplay {
             r.method = field(row, "method");
             r.file = file;
             r.tier = tier;
-            r.member = field(row, "member");
-            r.at = field(row, "at");
-            r.replacedBy = field(row, "replacedBy");
+            r.together = together;
+            if (together) {
+                for (JsonElement s : row.getAsJsonArray("sites")) {
+                    JsonObject site = s.getAsJsonObject();
+                    r.sites.add(new String[]{field(site, "member"), field(site, "at"), field(site, "replacedBy")});
+                }
+            } else {
+                r.sites.add(new String[]{field(row, "member"), field(row, "at"), field(row, "replacedBy")});
+            }
             r.fails = field(row, "fails");
             out.add(r);
         }
@@ -465,25 +591,50 @@ public final class WitnessReplay {
         return null;
     }
 
+    /**
+     * Applies the record's sites together and runs its method; for a together record that reproduced, then
+     * applies each site alone and runs it again, stopping at the first that fails. {@link #judge} decides.
+     */
     private String replay(Record r) throws Exception {
-        Found f = find(r.member, r.at);
-        if (f.problem != null) {
-            return f.problem;
+        List<Found> found = new ArrayList<>();
+        String problem = locateSites(r.sites, found);
+        if (problem != null) {
+            return problem;
         }
-        String replaced = f.src.substring(0, f.start) + r.replacedBy + f.src.substring(f.end);
+        List<Integer> every = new ArrayList<>();
+        for (int i = 0; i < r.sites.size(); i++) {
+            every.add(i);
+        }
         String failure;
         try {
-            failure = throughGradle ? throughGradle(f.file, replaced, r) : inProcess(f.file, replaced, r);
+            failure = run(applied(found, r.sites, every), r);
         } catch (Uncompilable e) {
-            return "UNCOMPILABLE the replacement does not compile: " + e.getMessage();
+            return "UNCOMPILABLE the replacement" + (r.together ? "s applied together do" : " does") + " not compile: "
+                    + e.getMessage();
         }
-        if (failure == null) {
-            return "NOT-RED the method passed with the replacement applied";
+        List<String> alone = new ArrayList<>();
+        if (r.together && judge(failure, r.fails, alone).startsWith("REPRODUCED")) {
+            for (int i = 0; i < r.sites.size(); i++) {
+                String single;
+                try {
+                    single = run(applied(found, r.sites, java.util.Collections.singletonList(i)), r);
+                } catch (Uncompilable e) {
+                    return "UNCOMPILABLE site " + (i + 1) + " applied alone does not compile: " + e.getMessage();
+                }
+                alone.add(single);
+                if (single != null) {
+                    break;
+                }
+            }
         }
-        String quote = norm(r.fails.replaceAll("[.… ]+$", ""));
-        quote = quote.substring(0, Math.min(60, quote.length()));
-        return norm(failure).contains(quote) ? "REPRODUCED" : "DIFFERENT failed with: "
-                + failure.substring(0, Math.min(200, failure.length()));
+        String verdict = judge(failure, r.fails, alone);
+        return r.together && verdict.equals("REPRODUCED")
+                ? verdict + " (red together; each of the " + alone.size() + " sites alone left it green)" : verdict;
+    }
+
+    /** The record's method run over the replaced files: its failure message, or null when it passed. */
+    private String run(Map<Path, String> replaced, Record r) throws Exception {
+        return throughGradle ? throughGradle(replaced, r) : inProcess(replaced, r);
     }
 
     private static String norm(String s) {
@@ -546,33 +697,44 @@ public final class WitnessReplay {
     }
 
     /**
-     * The failure message of the record's method with the replaced file loaded first; null if it passed. A
-     * source file is compiled alone into the scratch classes; a resource is copied there under its own path.
+     * The failure message of the record's method with the replaced files loaded first; null if it passed. The
+     * replaced source files are compiled together, and alone, into the scratch classes; a resource is copied
+     * there under its own path.
      */
-    private String inProcess(Path file, String replaced, Record r) throws Exception {
+    private String inProcess(Map<Path, String> replacedFiles, Record r) throws Exception {
         Path scratch = Files.createTempDirectory("witness-replay");
         try {
             Path classes = Files.createDirectories(scratch.resolve("classes"));
             String classpath = System.getProperty("java.class.path");
-            if (file.toString().endsWith(".java")) {
-                Path srcDir = scratch.resolve("src").resolve(packageOf(replaced).replace('.', File.separatorChar));
-                Files.createDirectories(srcDir);
-                Path copy = srcDir.resolve(file.getFileName());
-                Files.write(copy, replaced.getBytes(StandardCharsets.UTF_8));
+            List<String> sources = new ArrayList<>();
+            for (Map.Entry<Path, String> entry : replacedFiles.entrySet()) {
+                Path file = entry.getKey();
+                String replaced = entry.getValue();
+                if (file.toString().endsWith(".java")) {
+                    Path srcDir = scratch.resolve("src").resolve(packageOf(replaced).replace('.', File.separatorChar));
+                    Files.createDirectories(srcDir);
+                    Path copy = srcDir.resolve(file.getFileName());
+                    Files.write(copy, replaced.getBytes(StandardCharsets.UTF_8));
+                    sources.add(copy.toString());
+                } else {
+                    Path copy = classes.resolve(root.resolve("src/main/resources").relativize(file).toString());
+                    Files.createDirectories(copy.getParent());
+                    Files.write(copy, replaced.getBytes(StandardCharsets.UTF_8));
+                }
+            }
+            if (!sources.isEmpty()) {
                 JavaCompiler javac = ToolProvider.getSystemJavaCompiler();
                 if (javac == null) {
                     throw new IllegalStateException("no system Java compiler: the replay runs on a JDK");
                 }
+                List<String> args = new ArrayList<>(Arrays.asList("-d", classes.toString(), "-cp", classpath,
+                        "-encoding", "UTF-8", "-nowarn", "-proc:none"));
+                args.addAll(sources);
                 ByteArrayOutputStream errors = new ByteArrayOutputStream();
-                int code = javac.run(null, null, errors, "-d", classes.toString(), "-cp", classpath, "-encoding",
-                        "UTF-8", "-nowarn", "-proc:none", copy.toString());
+                int code = javac.run(null, null, errors, args.toArray(new String[0]));
                 if (code != 0) {
                     throw new Uncompilable(firstError(new String(errors.toByteArray(), StandardCharsets.UTF_8)));
                 }
-            } else {
-                Path copy = classes.resolve(root.resolve("src/main/resources").relativize(file).toString());
-                Files.createDirectories(copy.getParent());
-                Files.write(copy, replaced.getBytes(StandardCharsets.UTF_8));
             }
             List<URL> urls = new ArrayList<>();
             urls.add(classes.toUri().toURL());
@@ -599,16 +761,26 @@ public final class WitnessReplay {
         }
     }
 
-    /** The failure message of the record's method run by its Gradle task over the replaced file; null if it passed. */
-    private String throughGradle(Path file, String replaced, Record r) throws Exception {
+    /**
+     * The failure message of the record's method run by its Gradle task over the replaced files; null if it
+     * passed. Every file is put back to its exact bytes after the run.
+     */
+    private String throughGradle(Map<Path, String> replacedFiles, Record r) throws Exception {
+        // The server tier's GalactiCraft package runs in a task of its own, the one whose children carry the mod.
         String task = "unit".equals(r.tier) ? "testUnit" : "integration".equals(r.tier) ? "testIntegration"
+                : r.file.replace('\\', '/').contains("/test/server/galacticraft/") ? "testServerGalacticraft"
                 : "server".equals(r.tier) ? "testServer" : "client".equals(r.tier) ? "testClient" : "testMilestone";
         Path xml = root.resolve("build/test-results/" + task + "/TEST-" + testClassName(r) + ".xml");
         Files.deleteIfExists(xml);
         Path log = log(r);
-        byte[] original = Files.readAllBytes(file);
+        Map<Path, byte[]> originals = new java.util.LinkedHashMap<>();
+        for (Path file : replacedFiles.keySet()) {
+            originals.put(file, Files.readAllBytes(file));
+        }
         try {
-            Files.write(file, replaced.getBytes(StandardCharsets.UTF_8));
+            for (Map.Entry<Path, String> entry : replacedFiles.entrySet()) {
+                Files.write(entry.getKey(), entry.getValue().getBytes(StandardCharsets.UTF_8));
+            }
             // The wrapper itself, each argument its own: a whole command line handed to a shell gets its quotes
             // re-quoted on the way, and on Windows the shell then finds no `gradlew.bat` at all.
             String wrapper = root.resolve(File.separatorChar == '\\' ? "gradlew.bat" : "gradlew").toString();
@@ -622,7 +794,9 @@ public final class WitnessReplay {
                 throw new IllegalStateException("the run exceeded 40 minutes; " + killed);
             }
         } finally {
-            Files.write(file, original);
+            for (Map.Entry<Path, byte[]> entry : originals.entrySet()) {
+                Files.write(entry.getKey(), entry.getValue());
+            }
         }
         if (!Files.isRegularFile(xml)) {
             String output = Files.isRegularFile(log) ? new String(Files.readAllBytes(log), StandardCharsets.UTF_8) : "";

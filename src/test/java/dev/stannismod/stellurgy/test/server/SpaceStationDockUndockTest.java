@@ -9,6 +9,7 @@ import dev.stannismod.stellurgy.test.contract.Pins;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
 import org.junit.Test;
 
+import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
 import static org.junit.Assert.*;
 
 /**
@@ -231,6 +232,63 @@ public class SpaceStationDockUndockTest extends AbstractSharedServerTest {
         // dock-allocation.
         assertTrue("pad just added (not occupied) -> hasFreePad=true: "
                 + oneOccupied.raw(), oneOccupied.hasFreePad());
+    }
+
+    /**
+     * INV-STN-25: a landing pad belongs to the station it was BUILT on — station A never reports a pad
+     * that stands on station B.
+     *
+     * <p>Two stations, and a landing pad put down on each by a player (the block item placed through the
+     * server's own right-click entry, {@code block place}), each a few blocks from its station's spawn
+     * point, on a stone block laid there to stand it on. The pad registers itself with whatever station
+     * the server decides owns that block position; the verdict reads both stations' pad lists, one read
+     * each, and asks of each list both pads: its own present, the other absent.</p>
+     *
+     * <p>What this does not see: a pad at the edge of a station's cell (the block-to-station decode is
+     * exercised at one point per station); a pad added by anything other than a placed block; a client.</p>
+     */
+    @Pins("INV-STN-25")
+    @RedWitness(verdict = "each station must hold the pad built on it",
+            member = "TileLandingPad#registerTileWithStation",
+            at = "((SpaceStationObject) spaceObj).addLandingPad(pos, name);",
+            replacedBy = "",
+            fails = "each station must hold the pad built on it", on = "2026-10-26")
+    @Test
+    public void aPadBelongsToTheStationItWasBuiltOn() throws Exception {
+        int stationA = arrange("stellurgytest station create 0").requireOk().integer("id");
+        int stationB = arrange("stellurgytest station create 0").requireOk().integer("id");
+        int[] padA = putDownPadBeside(stationA);
+        int[] padB = putDownPadBeside(stationB);
+
+        StationPads padsOfA = StationPads.byId(c -> read(c).raw(), stationA);
+        StationPads padsOfB = StationPads.byId(c -> read(c).raw(), stationB);
+        assertEquals("each station must hold the pad built on it and never the other station's — A="
+                        + padsOfA.raw() + " B=" + padsOfB.raw(),
+                "A holds A's:true A holds B's:false | B holds A's:false B holds B's:true",
+                "A holds A's:" + padsOfA.has(padA[0], padA[2]) + " A holds B's:" + padsOfA.has(padB[0], padB[2])
+                        + " | B holds A's:" + padsOfB.has(padA[0], padA[2])
+                        + " B holds B's:" + padsOfB.has(padB[0], padB[2]));
+    }
+
+    /**
+     * A player puts a landing pad down three blocks east and south of {@code stationId}'s spawn point, on
+     * a stone block laid under it, and the pad's position is answered.
+     */
+    private int[] putDownPadBeside(int stationId) throws Exception {
+        StationInfo info = StationInfo.byId(c -> read(c).raw(), stationId);
+        requireArranged("the station must have a spawn point to build beside: " + info, info.hasSpawn());
+        int dim = Reply.of(info.raw()).integer("stationDim");
+        int x = info.spawnX() + 3;
+        int y = info.spawnY();
+        int z = info.spawnZ() + 3;
+        Reply floor = arrange("stellurgytest place " + dim + " " + x + " " + (y - 1) + " " + z
+                + " minecraft:stone");
+        requireArranged("a stone block must stand under the pad: " + floor, floor.bool("placed"));
+        Reply placed = act("stellurgytest block place " + dim + " " + x + " " + y + " " + z
+                + " stellurgy:landingPad 0 90");
+        requireArranged("the player's placement must leave a landing pad standing: " + placed,
+                "stellurgy:landingpad".equals(placed.text("block")));
+        return new int[]{x, y, z};
     }
 
     /** What the server says about one station. */

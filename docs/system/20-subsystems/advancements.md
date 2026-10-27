@@ -77,8 +77,9 @@ persisted by this subsystem. Advancement completion itself is persisted by vanil
 
 ## Invariants
 
-- **INV-ADV-01 [V][BEH]** Every trigger singleton is present in `TRIGGER_ARRAY`, hence all get
+- **INV-ADV-01 [T][BEH]** Every trigger singleton is present in `TRIGGER_ARRAY`, hence all get
   registered (`StellurgyAdvancements.java:21-30`). No trigger is fired without being registered.
+  Pinned by `AdvancementsTriggerTest#everyAdvancementBoundToAModTriggerIsLoaded`.
 - **INV-ADV-02 [V][SYS]** Trigger ids are constructed with `new ResourceLocation(string)` with no
   explicit namespace, so they resolve into the **`minecraft:`** namespace, not
   `stellurgy:` (`CustomTrigger.java:23`). The advancement JSON uses the same bare form

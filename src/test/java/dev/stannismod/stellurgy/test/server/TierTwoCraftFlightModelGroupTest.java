@@ -1477,6 +1477,7 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      * that is the one arrangement that puts a block diagonally beside the craft once the assembler has
      * lifted it, the way weather does on a real pad. Read as a premise: at least one cell took snow.</p>
      */
+    @Pins("PORT-14")
     @RedWitness(verdict = "the pad stays", member = "SpatialDetector#tryExpanding",
             at = "if (x < footprint.minX || x > footprint.maxX || y < footprint.minY || y > footprint.maxY || z < footprint.minZ || z > footprint.maxZ)",
             replacedBy = "if (footprint == null)",
@@ -1529,6 +1530,120 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
                 + " walked out of the craft (" + snowed + " snowed-on cells beside it)", padBefore, padAfter);
         assertEquals("the assembler must still stand where it was built",
                 ROCKET_BUILDER, builderNow);
+    }
+
+    /**
+     * A craft built and assembled by its own assembler is known to the physics by exactly the name its
+     * own flight computer carries — one ship, one identity (C11 PORT-13).
+     *
+     * <p>This test fails if production breaks the contract that <b>the physics substrate's identity for a
+     * craft IS the durable name the craft's flight computer holds</b>: no second value, nothing to
+     * translate. Where the two differ, every lookup keyed by one of them answers about nothing the other
+     * can find, and the craft has two names that no part of the game reconciles.</p>
+     *
+     * <p>The two values come from the two sides that each hold one: the substrate's id is the one
+     * production's naming announcement carries ({@code ship_lifecycle}, field {@code ship}, read by
+     * {@link AssembledCraft}); the name is read off the computer itself, at its address aboard, by a read
+     * that never mints one ({@code vs ship-name}: {@code found:false} for a computer that carries
+     * none).</p>
+     *
+     * <p>What it does not see: the half of PORT-13 that REFUSES a footprint with no flight computer. No
+     * production path reaches that branch — the assembler sends a build without a computer to the rocket
+     * tier, and a crossing pastes the computer it carries — so it can be driven only by a probe that calls
+     * the assembly itself, which would be the probe performing the act under test. The press here is the
+     * assembler's own entry point; the player's click on its button is not this tier's subject.</p>
+     */
+    @Pins("PORT-13")
+    @RedWitness(member = "VSBridge#assembleTier2Ship",
+            at = "ValkyrienUtils.createNewShip(world, afcPos, identity)",
+            replacedBy = "ValkyrienUtils.createNewShip(world, afcPos)",
+            fails = "the physics must know the craft by the name its flight computer carries", on = "2026-10-27")
+    @Test
+    public void anAssembledCraftIsKnownToThePhysicsByTheNameItsFlightComputerCarries() throws Exception {
+        AssembledCraft craft = assemble(site(), "with-pilot-seat",
+                "the craft whose two identities are compared");
+        Reply carried = Reply.of("stellurgytest vs ship-name", read("stellurgytest vs ship-name "
+                + craft.flightComputer()).raw());
+        requireArranged("the flight computer aboard " + craft + " must carry a name to compare: " + carried,
+                carried.ok() && carried.bool("found"));
+        assertEquals("the physics must know the craft by the name its flight computer carries: the computer"
+                + " says " + carried.text("shipId") + ", the naming announcement says " + craft.physicsId,
+                carried.text("shipId"), craft.physicsId);
+    }
+
+    /**
+     * The speed a coasting craft is given before it is let go, in blocks per engine second. Its only job
+     * is to be a velocity well away from zero that keeps the craft inside its working area while it
+     * coasts: at this speed the stimulus and the window together carry it a few blocks sideways.
+     */
+    private static final double COAST_SPEED = 4.0;
+
+    /** STIMULUS: ticks the commanded speed is held before the craft is let go. */
+    private static final int COAST_SPIN_UP_TICKS = 40;
+
+    /** WINDOW: ticks the released craft coasts between the two reads. */
+    private static final int COAST_WINDOW_TICKS = 20;
+
+    /**
+     * A craft let go in vacuum keeps its momentum — nothing slows it, because there is no medium to take
+     * any (C22 MOTION-7, the craft-level half).
+     *
+     * <p>This test fails if production breaks the contract that <b>velocity decay attributable to a
+     * medium is scaled by that medium's density and is ZERO in vacuum</b>. The substrate used to take a
+     * share of every craft's velocity every game tick wherever it was — in a cell, in hyperspace, on an
+     * airless moon — so a craft told to coast quietly stopped.</p>
+     *
+     * <p>The world is the overworld stood in vacuum ({@link #standInVacuum}), the craft lifted off its pad
+     * so nothing touches it, given a sideways speed and then RELEASED: Flight Assist off and the command
+     * handed back, so no controller acts on it and only gravity, along Y, remains. The sideways velocity
+     * is then read twice, {@link #COAST_WINDOW_TICKS} apart, off the substrate's own state. Expected
+     * change: exactly zero — the law's vacuum end is exactly 1.0, not one minus a rounding. The premise
+     * that the craft was being simulated, and was released, is read in the same window: it fell.</p>
+     *
+     * <p>What it does not see: the ANGULAR half of the clause — the attitude law drives a craft's spin to
+     * zero whatever the medium, so no window here can tell a medium's decay from the hold's; and the
+     * density scaling between vacuum and one atmosphere, which the law's own unit tests sweep.</p>
+     */
+    @Pins("MOTION-7")
+    @RedWitness(member = "PhysicsCalculations#applyAirDrag",
+            at = ".ambientDragFactor(density, getPhysicsTimeDeltaPerPhysTick())",
+            replacedBy = ".ambientDragFactor(1.0, getPhysicsTimeDeltaPerPhysTick())",
+            fails = "a craft coasting in vacuum must keep its sideways velocity", on = "2026-10-27")
+    @Wait(shape = Wait.Shape.STIMULUS, at = "GameTicks.advance(client(), GameTicks.server(), COAST_SPIN_UP_TICKS);",
+            why = "the dose of the speed command: what is read after it is the velocity the craft was given,"
+                    + " and the premise read requires only that it is not zero -- nothing waits for a record")
+    @Wait(shape = Wait.Shape.WINDOW, at = "Window<Reply> coast = Window.over(",
+            why = "a velocity that must HOLD is a value, not an event: two reads with the observed ticks"
+                    + " between them, and the verdict names both")
+    @Test
+    public void aCraftLetGoInVacuumKeepsItsMomentum() throws Exception {
+        FixtureSite site = site();
+        AssembledCraft craft = assemble(site, "with-pilot-seat", "the craft that coasts in vacuum");
+        standInVacuum();
+        removePad(site, "the coasting craft");
+        command(craft, "force-vel-by-id", COAST_SPEED, 0.0, 0.0, "the coasting craft's speed");
+        GameTicks.advance(client(), GameTicks.server(), COAST_SPIN_UP_TICKS);
+
+        Reply released = Reply.of(arrange("stellurgytest vs fa-by-id " + DIM + " " + craft.physicsId
+                + " false").raw());
+        requireArranged("Flight Assist must be off, so nothing holds the craft: " + released,
+                released.ok() && !released.bool("flightAssist"));
+        Reply.of("stellurgytest vs force-clear-by-id", arrange("stellurgytest vs force-clear-by-id " + DIM + " "
+                + craft.physicsId).raw()).requireOk("the speed command must be handed back, so nothing drives"
+                + " the craft");
+
+        Reply letGo = Reply.of(read("stellurgytest vs ship-info " + DIM + " id " + craft.physicsId).raw());
+        requireArranged("the craft must be moving sideways when it is let go: " + letGo,
+                letGo.number("velX") != 0.0);
+
+        Window<Reply> coast = Window.over(
+                () -> Reply.of(read("stellurgytest vs ship-info " + DIM + " id " + craft.physicsId).raw()),
+                client(), GameTicks.server(), ticks -> GameTicks.advance(client(), GameTicks.server(), ticks),
+                COAST_WINDOW_TICKS);
+        requireArranged("the released craft must be simulated and free, so it falls: " + coast,
+                coast.change(r -> r.number("velY")) < 0.0);
+        assertEquals("a craft coasting in vacuum must keep its sideways velocity: " + coast,
+                0.0, coast.change(r -> r.number("velX")), 0.0);
     }
 
     /**

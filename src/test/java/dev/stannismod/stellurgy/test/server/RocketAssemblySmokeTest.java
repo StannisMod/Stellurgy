@@ -10,6 +10,7 @@ import dev.stannismod.stellurgy.test.contract.RedWitness;
 import org.junit.After;
 import org.junit.Test;
 
+import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
 import static org.junit.Assert.*;
 
 /**
@@ -237,6 +238,446 @@ public class RocketAssemblySmokeTest extends AbstractSharedServerTest {
         // `rocket_born` record names.
         return rockets.assembleAt(site, cmd -> String.join("\n", client().act(cmd)), variant, 2, 10,
                 "the craft this scenario assembles and reads back stands in this volume");
+    }
+
+    // ---- the assembler as its screen drives it ------------------------------------------------------
+    //
+    // The scenarios below press the assembler the way a player's screen does — the scan and build
+    // buttons arrive as machine packets from the player who has the screen open, and the server's own
+    // handler decides — instead of through `rocket assemble`, which calls the pad-bounds rule and the
+    // scan itself and so cannot stand in for the press whose decision is under test.
+
+    /**
+     * The screen the rocket builder and the unmanned builder open: both blocks are registered with
+     * libVulpes' {@code GuiHandler.guiId.MODULARNOINV}, whose ordinal is 1 ({@code Stellurgy}, the
+     * {@code blockRocketBuilder} / {@code blockDeployableRocketBuilder} constructions).
+     */
+    private static final int ASSEMBLER_SCREEN = 1;
+    /** The screen's scan button as a machine packet ({@code TileRocketAssemblingMachine#useAcceptedNetworkData}, id 0). */
+    private static final int SCAN_PACKET = 0;
+    /** The screen's build button as a machine packet (same handler, id 1). */
+    private static final int BUILD_PACKET = 1;
+    /**
+     * A LINK deadline for one pass of an assembler, in server ticks — not a verdict. A pass lasts
+     * {@code buildSpeedMultiplier × volume / 10 × MAXSCANDELAY} ticks of a powered machine; this is
+     * the time after which a pass that has not ended is reported as never ending.
+     */
+    private static final int PASS_DEADLINE_TICKS = 1200;
+
+    /** This scenario's reader of the server log. */
+    private Events log() {
+        return new Events(c -> read(c).raw(), t -> GameTicks.advance(client(), GameTicks.server(), t),
+                evictionReports());
+    }
+
+    private static String xyz(int[] pos) {
+        return pos[0] + " " + pos[1] + " " + pos[2];
+    }
+
+    /**
+     * One press of the assembler's screen by the headless player: he is given the screen of the
+     * machine at {@code builder} (what the server check on a button reads), then the button's packet
+     * is handed to the server as from him.
+     */
+    private void press(int dim, int[] builder, int packet) throws Exception {
+        act("stellurgytest player ensure-fake " + dim + " " + builder[0] + " " + builder[1] + " "
+                + builder[2]).requireOk("the headless player stands at the assembler");
+        Reply screen = arrange("stellurgytest client screen " + ASSEMBLER_SCREEN + " " + dim + " "
+                + xyz(builder)).requireOk("the assembler's screen is open for him");
+        requireArranged("the screen open for him must be a machine screen: " + screen,
+                "ContainerModular".equals(screen.text("container")));
+        act("stellurgytest client machine " + dim + " " + xyz(builder) + " " + packet)
+                .requireOk("the button's packet reaches the server as from him");
+    }
+
+    private Reply assemblerState(int dim, int[] builder) throws Exception {
+        return read("stellurgytest assembler state " + dim + " " + xyz(builder))
+                .requireOk("the assembler is read");
+    }
+
+    /** Fill a box, answering how many blocks the fill changed. */
+    private int fill(int dim, int x1, int y1, int z1, int x2, int y2, int z2, String block) throws Exception {
+        return arrange("stellurgytest fill " + dim + " " + x1 + " " + y1 + " " + z1 + " " + x2 + " " + y2
+                + " " + z2 + " " + block).requireOk("the fill took").integer("placed");
+    }
+
+    /**
+     * INV-RASM-01: a pad the rocket assembler takes has both horizontal sides at least the pad floor
+     * and a tower at least the tower floor; below either, a press of Scan leaves it holding no pad.
+     *
+     * <p>Each refusal is read on the same machine, through the same press, right after a press that
+     * DID give it a pad — so "holds no pad" after the short press is a change the press made, not the
+     * state a refused packet would also have left. The floors are production's own, read off the
+     * tile's fields; the structure is the fixture's pad and tower cut down to exactly the floors, and
+     * each short region takes one block row or one course off it.</p>
+     *
+     * <p>Regions visited: tower one short, depth one short, width one short, all three exactly at the
+     * floors. Not visited: a pad longer than the maximum (a different clause). The "early-out on a null
+     * box" half of the clause is seen only as the press leaving no box and no pass; a witness that
+     * removes the early-out makes the handler throw, which is not a verdict this test reads.</p>
+     */
+    @Pins("INV-RASM-01")
+    @RedWitness(verdict = "exactly at the floors", member = "TileRocketAssemblingMachine#getRocketPadBounds",
+            at = "xSize < MIN_SIZE ||", replacedBy = "xSize <= MIN_SIZE ||",
+            fails = "a pad exactly at the floors", on = "2026-10-26")
+    @RedWitness(verdict = "a tower one course short", member = "TileRocketAssemblingMachine#getRocketPadBounds",
+            at = "maxTowerSize < MIN_SIZE_Y || ", replacedBy = "",
+            fails = "a tower one course short", on = "2026-10-26")
+    @RedWitness(verdict = "a pad one row short", member = "TileRocketAssemblingMachine#getRocketPadBounds",
+            at = " || zSize < MIN_SIZE)", replacedBy = ")",
+            fails = "a pad one row short", on = "2026-10-26")
+    @RedWitness(verdict = "a pad one column short", member = "TileRocketAssemblingMachine#getRocketPadBounds",
+            at = " || xSize < MIN_SIZE", replacedBy = "",
+            fails = "a pad one column short", on = "2026-10-26")
+    @Test
+    public void aPadBelowEitherFloorIsNotTakenAndOneAtTheFloorsIs() throws Exception {
+        Reply floors = read("stellurgytest assembler max-y");
+        int side = floors.integer("rocketAssemblerMinXZ");
+        int tower = floors.integer("rocketAssemblerMinY");
+        // The fixture's pad runs from two columns west of the builder's column to three east of it, and
+        // six rows deep; the pad cut below starts one column west of the builder, so a side up to five
+        // fits on it. A side or tower under two leaves no "one short" to stage.
+        requireArranged("the floors must be readable and fit on the fixture's pad (side " + side
+                + ", tower " + tower + ")", side >= 2 && side <= 5 && tower >= 2);
+
+        FixtureSite site = site();
+        int[] builder = RocketFixture.placeAt(site, c -> arrange(c).raw(), "simple", 2, 10,
+                "the pad, tower and assembler this scenario reshapes stand in this volume");
+        int dim = site.dim;
+        // getRocketPadBounds reads a NORTH-facing builder's pad at y-1, starting one row south of it and
+        // running south (depth) and both ways along the row in front of it (width); the tower is read on
+        // the pad's perimeter, upward from the pad's own level.
+        int bx = builder[0];
+        int padY = builder[1] - 1;
+        int z0 = builder[2] + 1;
+        int west = bx - 1;
+        int east = west + side - 1;
+        int south = z0 + side - 1;
+        int towerX = west - 1;
+        int towerZ = z0 + 1;
+
+        // Cut the fixture's 6x6 pad down to side x side: its rows beyond the depth, then the columns either
+        // side of the width; take its tower away and stand one exactly `tower` tall on the new west edge.
+        fill(dim, site.x - 2, padY, south + 1, site.x + 7, padY, site.z + 7, "minecraft:air");
+        fill(dim, site.x - 2, padY, z0, west - 1, padY, south, "minecraft:air");
+        fill(dim, east + 1, padY, z0, site.x + 7, padY, south, "minecraft:air");
+        fill(dim, site.x - 2, padY, site.z - 1, site.x - 1, padY + 12, site.z + 7, "minecraft:air");
+        int stood = fill(dim, towerX, padY, towerZ, towerX, padY + tower - 1, towerZ, "stellurgy:structureTower");
+        requireArranged("a tower of exactly " + tower + " courses stands on the pad's west edge (placed "
+                + stood + ")", stood == tower);
+        requireArranged("the pad left is a whole " + side + "x" + side + " of launchpad: refilling it"
+                + " must change nothing", fill(dim, west, padY, z0, east, padY, south, "stellurgy:launchpad") == 0);
+
+        press(dim, builder, SCAN_PACKET);
+        Reply atFloors = assemblerState(dim, builder);
+        assertTrue("a pad exactly at the floors (" + side + "x" + side + ", tower " + tower
+                + ") must be taken — the press must leave the assembler holding a pad: " + atFloors,
+                atFloors.bool("canScan"));
+
+        // Tower one course short.
+        requireArranged("the tower's top course is taken off", fill(dim, towerX, padY + tower - 1, towerZ,
+                towerX, padY + tower - 1, towerZ, "minecraft:air") == 1);
+        press(dim, builder, SCAN_PACKET);
+        Reply shortTower = assemblerState(dim, builder);
+        assertFalse("a tower one course short (" + (tower - 1) + ") must not be taken: " + shortTower,
+                shortTower.bool("canScan"));
+        requireArranged("the course is put back", fill(dim, towerX, padY + tower - 1, towerZ,
+                towerX, padY + tower - 1, towerZ, "stellurgy:structureTower") == 1);
+        retakeAtTheFloors(dim, builder);
+
+        // Depth one short: the pad's last row.
+        requireArranged("the pad's last row is taken off", fill(dim, west, padY, south, east, padY, south,
+                "minecraft:air") == side);
+        press(dim, builder, SCAN_PACKET);
+        Reply shortDepth = assemblerState(dim, builder);
+        assertFalse("a pad one row short (" + (side - 1) + " deep) must not be taken: " + shortDepth,
+                shortDepth.bool("canScan"));
+        requireArranged("the row is put back", fill(dim, west, padY, south, east, padY, south,
+                "stellurgy:launchpad") == side);
+        retakeAtTheFloors(dim, builder);
+
+        // Width one short: the pad's east column.
+        requireArranged("the pad's east column is taken off", fill(dim, east, padY, z0, east, padY, south,
+                "minecraft:air") == side);
+        press(dim, builder, SCAN_PACKET);
+        Reply shortWidth = assemblerState(dim, builder);
+        assertFalse("a pad one column short (" + (side - 1) + " wide) must not be taken: " + shortWidth,
+                shortWidth.bool("canScan"));
+    }
+
+    /**
+     * The stats an assembler shows, as one comparable map: thrust, mass, drilling power, seats, engines,
+     * and each fuel type's capacity and base rate — the figures the screen derives its lines from.
+     */
+    private static java.util.Map<String, String> shownStats(Reply state) {
+        java.util.Map<String, String> shown = new java.util.TreeMap<>();
+        for (String field : new String[]{"thrust", "mass", "drillingPower", "seats", "engines"}) {
+            shown.put(field, state.text(field));
+        }
+        com.google.gson.JsonObject fuel = new com.google.gson.JsonParser().parse(state.object("fuel"))
+                .getAsJsonObject();
+        for (java.util.Map.Entry<String, com.google.gson.JsonElement> type : fuel.entrySet()) {
+            com.google.gson.JsonObject one = type.getValue().getAsJsonObject();
+            shown.put(type.getKey() + ".capacity", one.get("capacity").getAsString());
+            shown.put(type.getKey() + ".baseRate", one.get("baseRate").getAsString());
+        }
+        return shown;
+    }
+
+    /** Wait for the pass of the assembler at {@code builder} that ends after {@code mark}. */
+    private void awaitPassEnd(Events log, long mark, int[] builder, boolean building, String what)
+            throws Exception {
+        log.awaitRecordWithFields(mark, "assembler_pass_finished", what, PASS_DEADLINE_TICKS,
+                "pos", builder[0] + "," + builder[1] + "," + builder[2], "building", String.valueOf(building));
+    }
+
+    /**
+     * INV-RASM-12, the rocket assembler's half: the stats the assembler shows after a scan are the stats
+     * the assembled craft computes for itself from the same blocks.
+     *
+     * <p>The first reading is the pad scan ({@code TileRocketAssemblingMachine#scanRocket}); the second
+     * is the same machine scanned again with the built rocket standing on its pad, which shows that
+     * rocket's own {@code StorageChunk#recalculateStats} — the computation {@code EntityRocket#launch}
+     * runs before it flies. Each is one read of the screen's figures, so the verdict compares the two
+     * implementations' answers for one structure, field for field. Not compared: engine and seat
+     * POSITIONS (the two compute them in different frames, and the screen shows neither), and anything
+     * that depends on fuel loaded (both readings are of empty tanks).</p>
+     */
+    @Pins("INV-RASM-12")
+    @RedWitness(member = "StorageChunk#recalculateStats",
+            at = "fuelCapacityMonopropellant += (((IFuelTank) block).getMaxFill(world, currBlockPos, state)",
+            replacedBy = "fuelCapacityMonopropellant += 1 + (((IFuelTank) block).getMaxFill(world, currBlockPos, state)",
+            fails = "the stats the assembler showed before the build", on = "2026-10-26")
+    @Test
+    public void theRocketAssemblersShownStatsAreTheStatsTheBuiltRocketComputes() throws Exception {
+        FixtureSite site = site();
+        int[] builder = RocketFixture.placeAt(site, c -> arrange(c).raw(), "simple", 2, 10,
+                "the craft this scenario scans, builds and rescans stands in this volume");
+        Events log = log();
+
+        long scanned = log.markInstrumented();
+        press(site.dim, builder, SCAN_PACKET);
+        awaitPassEnd(log, scanned, builder, false, "the scan of the pad ends");
+        Reply before = assemblerState(site.dim, builder);
+        requireArranged("the pad must scan clean so the build can go ahead: " + before,
+                "SUCCESS".equals(before.text("status")));
+
+        long built = log.markInstrumented();
+        press(site.dim, builder, BUILD_PACKET);
+        log.awaitRecordWithFields(built, "rocket_assembled", "the build of the scanned craft ends",
+                PASS_DEADLINE_TICKS, "pos", builder[0] + "," + builder[1] + "," + builder[2]);
+        rockets.bornAt(built, builder);
+
+        long rescanned = log.markInstrumented();
+        press(site.dim, builder, SCAN_PACKET);
+        awaitPassEnd(log, rescanned, builder, false, "the rescan with the rocket on the pad ends");
+        Reply after = assemblerState(site.dim, builder);
+        requireArranged("the rescan must have read the rocket standing on the pad, not the pad: " + after,
+                "ALREADY_ASSEMBLED".equals(after.text("status")));
+
+        assertEquals("the stats the assembler showed before the build must be the stats the built rocket"
+                + " computes for itself from the same blocks (before: " + before + " | after: " + after + ")",
+                shownStats(before), shownStats(after));
+    }
+
+    /**
+     * INV-RASM-11, the half that can be witnessed: with fuel required, a craft on bipropellant engines
+     * that carries BOTH bipropellant and oxidizer capacity passes the scan's fuel gate.
+     *
+     * <p>Arranged: fuel required ({@code rocketRequireFuel}, restored after); the home world's orbit
+     * line stated one block above the assembler (restored after), so the scan's separate "can its
+     * tanks reach the line" judgement asks for a one-block climb and is not what decides here; the
+     * fixture's two engines swapped for advanced bipropellant ones (the same thrust as the fixture's
+     * own engines, so the thrust-to-weight judgement the fixture already passes is unchanged) and its
+     * six tanks for three bipropellant over three oxidizer.</p>
+     *
+     * <p><b>NOT pinned here: the refusal half</b> — bipropellant with no oxidizer reads NOFUEL. Production
+     * refuses that build in two places, an early gate before the status chain and the same condition
+     * again inside it, and either alone refuses it, so no single break of production turns a test of
+     * the refusal red; a verdict no witness can redden is not shipped. The flag-off half is
+     * {@code RocketRequireFuelDisableAssemblesTest}'s.</p>
+     */
+    @Pins("INV-RASM-11")
+    @RedWitness(member = "TileRocketAssemblingMachine#scanRocket",
+            at = "fuelCapacityOxidizer += (((IFuelTank) block).getMaxFill(world, currBlockPos, state) * StellurgyConfiguration.getCurrentConfig().fuelCapacityMultiplier);",
+            replacedBy = "",
+            fails = "a bipropellant craft carrying oxidizer as well must pass the fuel gate", on = "2026-10-26")
+    @Test
+    public void aBipropellantCraftCarryingOxidizerTooPassesTheFuelGate() throws Exception {
+        FixtureSite site = site();
+        int[] builder = RocketFixture.placeAt(site, c -> arrange(c).raw(), "simple", 2, 10,
+                "the bipropellant craft this scenario scans stands in this volume");
+        int dim = site.dim;
+        // The fixture's craft: engines at (x+2, y+1) and (x+4, y+1), tanks over x+2..x+4 at y+2 and y+3,
+        // all in the row z+3 (TestProbeCommand#handleFixture, the rocket variant's layout).
+        int row = site.z + 3;
+        int engineY = site.y + 1;
+        requireArranged("the two engines become advanced bipropellant engines",
+                fill(dim, site.x + 2, engineY, row, site.x + 2, engineY, row, "stellurgy:advbipropellantRocketmotor")
+                        + fill(dim, site.x + 4, engineY, row, site.x + 4, engineY, row,
+                        "stellurgy:advbipropellantRocketmotor") == 2);
+        requireArranged("the lower three tanks become bipropellant tanks",
+                fill(dim, site.x + 2, engineY + 1, row, site.x + 4, engineY + 1, row,
+                        "stellurgy:bipropellantfueltank") == 3);
+        requireArranged("the upper three tanks become oxidizer tanks",
+                fill(dim, site.x + 2, engineY + 2, row, site.x + 4, engineY + 2, row,
+                        "stellurgy:oxidizerfueltank") == 3);
+
+        Reply line = read("stellurgytest planet orbit-line " + dim);
+        boolean lineWasStated = line.bool("stated");
+        Reply required = arrange("stellurgytest config set rocketRequireFuel true").requireOk();
+        try {
+            arrange("stellurgytest planet state-orbit-line " + dim + " " + (builder[1] + 1)).requireOk();
+            Events log = log();
+            long scanned = log.markInstrumented();
+            press(dim, builder, SCAN_PACKET);
+            awaitPassEnd(log, scanned, builder, false, "the scan of the bipropellant craft ends");
+            // The swap is proved by the fills' own counts above; the capacities the scan reports are
+            // the subject's accounting and are not read as a premise.
+            Reply state = assemblerState(dim, builder);
+            assertEquals("a bipropellant craft carrying oxidizer as well must pass the fuel gate with fuel"
+                    + " required: " + state, "SUCCESS", state.text("status"));
+        } finally {
+            arrange("stellurgytest planet state-orbit-line " + dim + " "
+                    + (lineWasStated ? String.valueOf(line.integer("line")) : "unset")).requireOk();
+            arrange("stellurgytest config set rocketRequireFuel " + required.text("oldValue")).requireOk();
+        }
+    }
+
+    /** The premise of the next short region: the restored structure is taken again, on this machine. */
+    private void retakeAtTheFloors(int dim, int[] builder) throws Exception {
+        press(dim, builder, SCAN_PACKET);
+        Reply again = assemblerState(dim, builder);
+        requireArranged("the restored pad at the floors must be taken again before the next short region"
+                + " is pressed: " + again, again.bool("canScan"));
+    }
+
+    /** The item a cargo scenario loads: the fixture lays none, so every copy of it is this scenario's. */
+    private static final String CARGO_ITEM = "minecraft:diamond";
+    /** How many the cargo scenario loads; any count above one tells a whole stack from a part of one. */
+    private static final int CARGO_COUNT = 7;
+
+    /**
+     * Pins INV-RASM-10: a chest captured by assembly goes aboard with its whole contents, and no copy of them
+     * is left lying around the pad.
+     *
+     * <p><b>Two defences, each enough alone</b> ({@code StorageChunk#cutWorldBB}): the cut empties every
+     * inventory it captures BEFORE it clears that block, so clearing the chest drops nothing; and after the
+     * clearing it kills every item entity within five blocks of the cut, so a drop that happens anyway does
+     * not survive. Their jobs differ -- the first stops an inventory's own drop at its source, the second
+     * catches the drops the clearing makes from blocks that are no inventory -- so the witness is ONE record
+     * breaking both ({@code together}), and the replay measures that either one alone leaves this green.</p>
+     *
+     * <p>The {@code with-cargo} craft's chest holds {@value #CARGO_COUNT} of an item the fixture never lays.
+     * The press is the assembler's own and synchronous (the probe's {@code rocket assemble} runs the scan and
+     * {@code assembleRocket}), and the scan for loose copies follows at once, around the chest's address, over
+     * the height a drop falls to the pad (the chest is the craft's top course) and one block more. Not seen: a
+     * drop from a block that is no inventory (the second defence's own job), and a press entered through the
+     * assembler's screen rather than the probe.</p>
+     */
+    @Test
+    @Pins("INV-RASM-10")
+    @RedWitness(verdict = "no copy left on the pad", together = {
+            @RedWitness.Site(member = "StorageChunk#cutWorldBB",
+                    at = "inv.setInventorySlotContents(i, ItemStack.EMPTY);", replacedBy = ""),
+            @RedWitness.Site(member = "StorageChunk#cutWorldBB", at = "entity.setDead();", replacedBy = "")},
+            fails = "a copy of the captured cargo was left in the world", on = "2026-10-26")
+    public void aCargoChestCapturedByAssemblyLeavesNoCopyOnThePad() throws Exception {
+        FixtureSite site = site();
+        // Halo 1: the builder stands one block off the pad's edge. Height 6: the chest is the craft's sixth course.
+        Reply fixture = RocketFixture.placedAt(site, c -> arrange(c).raw(), "with-cargo", 1, 6,
+                "a cargo rocket and the air its chest stands in");
+        int[] builder = fixture.requireBlockPos("builderPos");
+        int[] chest = fixture.requireBlockPos("cargoPos");
+        String at = site.dim + " " + chest[0] + " " + chest[1] + " " + chest[2];
+        arrange("stellurgytest hatch fill " + at + " 0 " + CARGO_ITEM + " " + CARGO_COUNT)
+                .requireOk("load the cargo chest");
+        Reply loaded = read("stellurgytest hatch read " + at);
+        requireArranged("the chest must hold the cargo before the press: " + loaded,
+                countOf(loaded.elements("slots"), CARGO_ITEM) == CARGO_COUNT);
+        int radius = chest[1] - site.y + 1;
+        String scan = "stellurgytest entity scan-items " + site.dim + " " + (chest[0] + 0.5) + " "
+                + (chest[1] + 0.5) + " " + (chest[2] + 0.5) + " " + radius;
+        Reply before = read(scan);
+        requireArranged("no loose cargo may lie around the pad before the press: " + before,
+                countOf(before.elements("items"), CARGO_ITEM) == 0);
+
+        int rocket = rockets.assembleBuilt(site, c -> act(c).raw(), builder);
+
+        Reply aboard = read("stellurgytest rocket storage-inventory " + rocket);
+        Reply loose = read(scan);
+        int carried = countOf(aboard.elements("items"), CARGO_ITEM);
+        int left = countOf(loose.elements("items"), CARGO_ITEM);
+        assertEquals("the captured chest did not go aboard with its whole cargo: " + aboard, CARGO_COUNT, carried);
+        assertEquals("a copy of the captured cargo was left in the world: " + left + " lie around the pad while "
+                + carried + " went aboard: " + loose, 0, left);
+    }
+
+    /**
+     * Pins INV-RASM-10, its second defence on its own job: a block that is NO inventory and still drops what
+     * it holds when it is cleared -- a jukebox, which ejects its record from {@code breakBlock} -- leaves no
+     * copy of that record around the pad when assembly captures it. The cut empties only inventories, so here
+     * the kill of the item entities around the cut is the one defence, and a single record breaks it.
+     *
+     * <p>The jukebox is laid on the pad and given its record by a player's own clicks ({@code block place},
+     * entered where a use packet reaches); the record is the only one on the plot. The press is the probe's
+     * synchronous {@code rocket assemble}. Not seen: whether the record went aboard -- the craft's storage is
+     * read through its inventories, and a jukebox is none -- so the capture is read off the world (the jukebox
+     * is gone from the pad), and the verdict is that no loose copy remains.</p>
+     */
+    @Test
+    @Pins("INV-RASM-10")
+    @RedWitness(member = "StorageChunk#cutWorldBB", at = "entity.setDead();", replacedBy = "",
+            fails = "a copy of the captured jukebox's record was left in the world", on = "2026-10-26")
+    public void aRecordInACapturedJukeboxLeavesNoCopyOnThePad() throws Exception {
+        FixtureSite site = site();
+        // Halo 1: the builder stands one block off the pad's edge. Height 6: the craft's top course.
+        int[] builder = RocketFixture.placeAt(site, c -> arrange(c).raw(), "simple", 1, 6,
+                "a rocket with a jukebox beside it on its pad");
+        // A pad cell the simple craft leaves empty: its column stands at (+3, +3), its tower on a corner.
+        int jx = site.x + 1;
+        int jy = site.y + 1;
+        int jz = site.z + 1;
+        Reply jukebox = act("stellurgytest block place " + site.dim + " " + jx + " " + jy + " " + jz
+                + " minecraft:jukebox 0 90").requireOk("lay the jukebox");
+        requireArranged("the jukebox must stand on the pad: " + jukebox, "minecraft:jukebox".equals(jukebox.text("block")));
+        act("stellurgytest block place " + site.dim + " " + jx + " " + (jy + 1) + " " + jz + " " + RECORD + " 0 90")
+                .requireOk("put the record in");
+        Reply playing = read("stellurgytest block at " + site.dim + " " + jx + " " + jy + " " + jz);
+        requireArranged("the jukebox must hold the record before the press: " + playing,
+                "true".equals(Reply.of(playing.object("properties")).text("has_record")));
+        // Radius 2: the jukebox ejects its record from inside its own cell, at most a block above it, and
+        // only the ticks of one probe call pass before the scan.
+        String scan = "stellurgytest entity scan-items " + site.dim + " " + (jx + 0.5) + " " + (jy + 0.5) + " "
+                + (jz + 0.5) + " 2";
+        Reply before = read(scan);
+        requireArranged("no loose record may lie around the jukebox before the press: " + before,
+                countOf(before.elements("items"), RECORD) == 0);
+
+        rockets.assembleBuilt(site, c -> act(c).raw(), builder);
+
+        Reply gone = read("stellurgytest block at " + site.dim + " " + jx + " " + jy + " " + jz);
+        requireArranged("the press must have captured the jukebox, not left it on the pad: " + gone,
+                gone.bool("isAir"));
+        Reply loose = read(scan);
+        assertEquals("a copy of the captured jukebox's record was left in the world: " + loose, 0,
+                countOf(loose.elements("items"), RECORD));
+    }
+
+    /** The record the jukebox scenario plays: the fixture lays none, so a copy of it is this scenario's. */
+    private static final String RECORD = "minecraft:record_13";
+
+    /** The total {@code count} of the elements whose {@code item} is {@code item}. */
+    private static int countOf(Reply[] elements, String item) {
+        int total = 0;
+        for (Reply e : elements) {
+            // A refusing read: `hatch read`, `entity scan-items` and `rocket storage-inventory` -- the
+            // producer always writes `item` and `count` on every element it lists.
+            if (item.equals(e.text("item"))) {
+                total += e.integer("count");
+            }
+        }
+        return total;
     }
 
     private final ScenarioRockets rockets = ScenarioRockets.of(commands(), evictionReports());

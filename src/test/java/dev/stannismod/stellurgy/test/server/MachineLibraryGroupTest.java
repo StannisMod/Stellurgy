@@ -78,6 +78,7 @@ public class MachineLibraryGroupTest extends AbstractSharedServerTest {
         final int cx, cy, cz;
         final int[] input;
         final int[][] fluidInputs;
+        final int[][] fluidOutputs;
         final int[][] powerPlugs;
 
         Reactor(int dim, int cx, int cy, int cz, Reply fixture) {
@@ -87,12 +88,130 @@ public class MachineLibraryGroupTest extends AbstractSharedServerTest {
             this.cz = cz;
             this.input = fixture.requireBlockPos("inputPos");
             this.fluidInputs = fixture.blockPosArray("liquidInputPositions");
+            this.fluidOutputs = fixture.blockPosArray("liquidOutputPositions");
             this.powerPlugs = fixture.blockPosArray("powerPositions");
         }
 
         String controller() {
             return dim + " " + cx + " " + cy + " " + cz;
         }
+
+        /**
+         * The motor's cell. {@code TileChemicalReactor#structure} puts it in the second layer, middle of
+         * the front row — directly under the controller ({@code y = 1, z = 0, x = 1}, the controller
+         * being {@code y = 0, z = 0, x = 1}); the fixture stands the reactor facing north, which keeps
+         * x and z where the array has them. The fixture's reply names no motor, so this is the one
+         * cell computed here, and every scenario using it first reads a motor standing there.
+         */
+        int[] motor() {
+            return new int[]{cx, cy - 1, cz};
+        }
+
+        /**
+         * The fluid output hatch the controller's validation walk reaches LAST: the walk goes layer by
+         * layer, row by row, and along a row towards decreasing x for a north-facing machine
+         * ({@code TileMultiBlock#completeStructure}), and the reactor's last row of its last layer is
+         * {@code l O l} — so it is the output hatch with the smaller x.
+         */
+        int[] lastWalkedFluidOutput() {
+            int[] last = fluidOutputs[0];
+            for (int[] hatch : fluidOutputs) {
+                if (hatch[0] < last[0]) {
+                    last = hatch;
+                }
+            }
+            return last;
+        }
+    }
+
+    /** The registry name of the block a formation stands in a replaced cell ({@code LibVulpes}: {@code placeHolder}). */
+    private static final String PLACEHOLDER = "libvulpes:placeholder";
+
+    /** A motor that runs a machine at twice its speed: {@code LibVulpes} registers it with time multiplier 1/2. */
+    private static final String HALF_TIME_MOTOR = "libvulpes:enhancedmotor";
+    private static final float HALF_TIME_MOTOR_MULTIPLIER = 1 / 2f;
+
+    /** A motor that runs a machine at four times its speed: registered with time multiplier 1/4. */
+    private static final String QUARTER_TIME_MOTOR = "libvulpes:elitemotor";
+    private static final float QUARTER_TIME_MOTOR_MULTIPLIER = 1 / 4f;
+
+    /** What stands at {@code pos}: its block's registry name and metadata, as one reply. */
+    private Reply cellAt(int dim, int[] pos) throws Exception {
+        return read("stellurgytest block at " + at(dim, pos));
+    }
+
+    /**
+     * Puts back a block exactly as it was read: the same registry name and metadata. Used to stand a
+     * part of a machine again after a scenario took it away.
+     */
+    private void putBack(int dim, int[] pos, Reply asItWas) throws Exception {
+        arrange("stellurgytest place " + at(dim, pos) + " " + asItWas.text("block") + " "
+                + asItWas.integer("meta")).requireOk();
+        Reply now = cellAt(dim, pos);
+        requireArranged("the block at " + at(dim, pos) + " must be back as it was (" + asItWas + "): " + now,
+                now.text("block").equals(asItWas.text("block")) && now.integer("meta") == asItWas.integer("meta"));
+    }
+
+    /**
+     * Tears a formed reactor down the way a player breaking one of its parts does: one power plug is
+     * replaced with air, which runs the plug block's own break hook ({@code BlockMultiblockStructure#breakBlock})
+     * and through it the controller's teardown. The controller's tile is the same before and after.
+     * Answers the plug as it stood, unformed, for {@link #putBack}.
+     */
+    private void tearDownByItsPlug(Reactor reactor, Reply plugUnformed) throws Exception {
+        int[] plug = reactor.powerPlugs[0];
+        arrange("stellurgytest place " + at(reactor.dim, plug) + " minecraft:air").requireOk();
+        requireArranged("breaking a power plug must have torn the reactor down", !isComplete(reactor));
+        putBack(reactor.dim, plug, plugUnformed);
+    }
+
+    /**
+     * The reactor recipe whose ingredients and outputs are fluids only — read off every recipe the
+     * machine has, then chosen: no item ingredient, no item output, one fluid output, and no more fluid
+     * ingredients than the reactor has fluid input hatches (one fluid to a tank). Refused as an
+     * arrangement failure when the machine has none.
+     */
+    private Reply fluidOnlyRecipe(Reactor reactor) throws Exception {
+        int total = read("stellurgytest machine recipe-info " + MACHINE_CLASS + " 0").integer("totalRecipes");
+        java.util.List<Reply> candidates = new java.util.ArrayList<>();
+        for (int i = 0; i < total; i++) {
+            candidates.add(read("stellurgytest machine recipe-info " + MACHINE_CLASS + " " + i));
+        }
+        for (Reply recipe : candidates) {
+            int fluidsIn = recipe.arrayLength("fluidIngredients");
+            if (recipe.arrayLength("ingredients") == 0 && recipe.arrayLength("outputs") == 0
+                    && recipe.arrayLength("fluidOutputs") == 1
+                    && fluidsIn >= 1 && fluidsIn <= reactor.fluidInputs.length) {
+                return recipe;
+            }
+        }
+        arrangementFailed("the reactor must have a recipe of fluids only, with one fluid output — read "
+                + total + " recipes");
+        throw new IllegalStateException("arrangementFailed returned");
+    }
+
+    /** Fills the reactor's fluid input hatches with one batch of {@code recipe}: ingredient i into hatch i. */
+    private void fillOneBatch(Reactor reactor, Reply recipe) throws Exception {
+        String[] ingredients = recipe.objectArray("fluidIngredients");
+        for (int i = 0; i < ingredients.length; i++) {
+            Reply ingredient = Reply.of("fluid ingredient " + i, ingredients[i]);
+            requireArranged("fluid input hatch " + i + " must take one batch of " + ingredient,
+                    fill(reactor.dim, reactor.fluidInputs[i], ingredient.text("fluid"), ingredient.integer("amount"))
+                            == ingredient.integer("amount"));
+        }
+    }
+
+    /** How much of {@code fluid} the given hatches hold between them. */
+    private int heldIn(int dim, int[][] hatches, String fluid) throws Exception {
+        int held = 0;
+        for (int[] hatch : hatches) {
+            held += fluidIn(dim, hatch).amountOf(fluid);
+        }
+        return held;
+    }
+
+    private MachineInfo machine(Reactor reactor) throws Exception {
+        return MachineInfo.at(c -> read(c).raw(), reactor.dim, reactor.cx, reactor.cy, reactor.cz);
     }
 
     private static String at(int dim, int[] pos) {
@@ -549,5 +668,304 @@ public class MachineLibraryGroupTest extends AbstractSharedServerTest {
                 arrange("stellurgytest chunk release " + reactor.dim + " " + chunkX + " " + hatchChunkZ);
             }
         }
+    }
+
+    // ---- validation before mutation, and the placeholder ------------------------------------
+
+    /** The reactor's volume from the site: controller row and hatch row, two layers, one block either side. */
+    private Reactor standReactorOn(FixtureSite site) throws Exception {
+        return standReactor(site.dim, site.x + 2, site.y + 2, site.z + 1);
+    }
+
+    /**
+     * A structure that fails its check on the last cell it walks changes nothing in the world.
+     *
+     * <p>Contract: fails if {@code TileMultiBlock#completeStructure} stops deciding that the whole
+     * structure is checked before any cell of it is changed — that a refused attempt hides no hatch and
+     * stands no placeholder. The cell made wrong is the last one the walk reaches, so a check that
+     * changed cells as it went would have reached the item input hatch and the motor before refusing.
+     * A formation changes both: the reactor hides its hatches (the hatch's {@link #FORMED_BIT}) and
+     * stands a placeholder in the motor's cell. The control puts the cell right and forms, which proves
+     * both readings see a formation's changes.</p>
+     *
+     * <p>Not seen here: the clause's second half, that a failed attempt leaves the controller with no
+     * ports. The ports are a cache the controller keeps, and a machine that is not complete refuses
+     * every recipe at {@code canProcessRecipe}'s completeness check before any port is consulted, so no
+     * player-visible behaviour tells an emptied cache from a stale one.</p>
+     */
+    @Pins("INV-LVP-06")
+    @RedWitness(member = "TileMultiBlock#completeStructure(IBlockState)", at = "if(tile != null) tiles.add(tile);",
+            replacedBy = "if(tile != null) tiles.add(tile); if(shouldHideBlock(world, globalPos, blockState)"
+                    + " && block instanceof BlockMultiblockStructure) ((BlockMultiblockStructure)block)"
+                    + ".hideBlock(world, globalPos, blockState);",
+            fails = "a refused attempt must leave the item input hatch unformed", on = "2026-10-26")
+    @Test
+    public void aStructureRefusedOnTheLastCellItWalksChangesNoCell() throws Exception {
+        FixtureSite site = clearedSite(0, 2, "the reactor's volume");
+        Reactor reactor = standReactorOn(site);
+        int[] motorCell = reactor.motor();
+        Reply motor = cellAt(reactor.dim, motorCell);
+        requireArranged("a motor must stand in the reactor's motor cell: " + motor,
+                motor.text("block").contains("motor"));
+        int[] lastCell = reactor.lastWalkedFluidOutput();
+        Reply lastHatch = cellAt(reactor.dim, lastCell);
+        arrange("stellurgytest place " + at(reactor.dim, lastCell) + " minecraft:stone").requireOk();
+
+        Reply refused = act("stellurgytest machine try-complete " + reactor.controller());
+        requireArranged("a reactor with a stone where its last output hatch belongs must be refused: " + refused,
+                !refused.bool("isComplete"));
+
+        Reply motorAfter = cellAt(reactor.dim, motorCell);
+        assertEquals("a refused attempt must leave the item input hatch unformed — its meta has the formed bit"
+                        + " set: " + cellAt(reactor.dim, reactor.input),
+                0, blockMeta(reactor.dim, reactor.input) & FORMED_BIT);
+        assertEquals("a refused attempt must leave the motor where it stood, not a placeholder: " + motorAfter,
+                motor.text("block"), motorAfter.text("block"));
+
+        putBack(reactor.dim, lastCell, lastHatch);
+        form(reactor);
+        requireArranged("the control: a formation must hide the item input hatch, or the reading above could not"
+                + " have seen one", (blockMeta(reactor.dim, reactor.input) & FORMED_BIT) != 0);
+        requireArranged("the control: a formation must stand a placeholder in the motor's cell, or the reading"
+                + " above could not have seen one: " + cellAt(reactor.dim, motorCell),
+                PLACEHOLDER.equals(cellAt(reactor.dim, motorCell).text("block")));
+    }
+
+    /**
+     * A block a formation replaces is held by a placeholder, and stands again when the machine is torn
+     * down.
+     *
+     * <p>Contract: fails if {@code TileMultiBlock#completeStructure} stops putting a placeholder in a
+     * cell whose block is not a machine part (the motor), or if {@code TileMultiBlock#destroyBlockAt}
+     * stops putting back the block the placeholder holds. The teardown is a player's: a power plug is
+     * broken, and the controller tears the machine down from the plug's break hook.</p>
+     *
+     * <p>Not seen here: the replaced block's TILE. The reactor's only replaced cell is its motor, which
+     * has none, so the clause's "and a copy of its tile" is not visited.</p>
+     */
+    @Pins("INV-LVP-08")
+    @RedWitness(verdict = "a formation must hold the motor's cell with a placeholder",
+            member = "TileMultiBlock#completeStructure(IBlockState)", at = "replaceStandardBlock(globalPos, blockState, tile);",
+            replacedBy = "", fails = "a formation must hold the motor's cell with a placeholder", on = "2026-10-26")
+    @RedWitness(verdict = "tearing the reactor down must put back the motor the placeholder held",
+            member = "TileMultiBlock#destroyBlockAt", at = "world.setBlockState(destroyedPos, placeholder.getReplacedState());",
+            replacedBy = "world.setBlockToAir(destroyedPos);",
+            fails = "tearing the reactor down must put back the motor the placeholder held", on = "2026-10-26")
+    @Test
+    public void theBlockAFormationReplacesStandsAgainAfterTheTeardown() throws Exception {
+        FixtureSite site = clearedSite(0, 2, "the reactor's volume");
+        Reactor reactor = standReactorOn(site);
+        int[] motorCell = reactor.motor();
+        Reply motor = cellAt(reactor.dim, motorCell);
+        requireArranged("a motor must stand in the reactor's motor cell: " + motor,
+                motor.text("block").contains("motor"));
+        Reply plug = cellAt(reactor.dim, reactor.powerPlugs[0]);
+        form(reactor);
+
+        Reply held = cellAt(reactor.dim, motorCell);
+        assertEquals("a formation must hold the motor's cell with a placeholder: " + held,
+                PLACEHOLDER, held.text("block"));
+
+        tearDownByItsPlug(reactor, plug);
+
+        Reply after = cellAt(reactor.dim, motorCell);
+        assertTrue("tearing the reactor down must put back the motor the placeholder held — before: " + motor
+                        + ", after: " + after,
+                after.text("block").equals(motor.text("block")) && after.integer("meta") == motor.integer("meta"));
+    }
+
+    // ---- the recipe cycle: when inputs leave, when outputs arrive, at what speed -------------
+
+    /**
+     * Starts a batch of {@code recipe} on a formed reactor whose input hatches hold it: switches the
+     * machine on, which is the path a GUI toggle takes into {@code onInventoryUpdated}.
+     */
+    private void switchOn(Reactor reactor) throws Exception {
+        Reply enabled = arrange("stellurgytest machine set-enabled " + reactor.controller() + " true");
+        requireArranged("the reactor must switch on: " + enabled, enabled.bool("enabled"));
+    }
+
+    /**
+     * A recipe takes its inputs when it starts and delivers its outputs when it completes, and its
+     * fluid output lands in the output-only hatches, which take nothing from outside.
+     *
+     * <p>Contract: fails if {@code TileMultiblockMachine#onInventoryUpdated} stops taking a recipe's
+     * ingredients as it starts it, or delivers its outputs then; if {@code TileMultiblockMachine#processComplete}
+     * stops delivering them at completion; if {@code TileMultiBlock#integrateTile} stops classing a fluid
+     * hatch by {@code isOutputOnly}; if {@code TileFluidHatch#fillInternal} stops letting the machine fill
+     * an output-only hatch; or if {@code TileFluidHatch#fill} stops refusing an outside fill of one. The
+     * recipe is the reactor's recipe of fluids only, read off its recipe list; the expected amounts are
+     * that recipe's. The outside fill enters through the hatch's Forge fluid capability, the call a pipe
+     * makes. The machine's own fill of an output-only hatch is asked twice: as a dry run when it checks
+     * for room before starting, and for real at completion — so a hatch refusing the machine's fill
+     * stops the recipe from starting.</p>
+     */
+    @Pins({"INV-LVP-10", "INV-LVP-23"})
+    @RedWitness(verdict = "starting the recipe must take its fluids out of the input hatches",
+            member = "TileMultiblockMachine#onInventoryUpdated", at = "consumeItems(recipe);", replacedBy = "",
+            fails = "starting the recipe must take its fluids out of the input hatches", on = "2026-10-26")
+    @RedWitness(verdict = "starting the recipe must take its fluids out of the input hatches",
+            member = "TileMultiBlock#integrateTile", at = "if(liquidHatch.isOutputOnly())",
+            replacedBy = "if(Boolean.FALSE)",
+            fails = "starting the recipe must take its fluids out of the input hatches", on = "2026-10-26")
+    @RedWitness(verdict = "nothing of the output may reach the output hatches before the recipe completes",
+            member = "TileMultiblockMachine#onInventoryUpdated", at = "outputFluidStacks = recipe.getFluidOutputs();",
+            replacedBy = "outputFluidStacks = recipe.getFluidOutputs(); for (FluidStack early : outputFluidStacks)"
+                    + " fluidOutPorts.get(0).fillInternal(early, true);",
+            fails = "nothing of the output may reach the output hatches before the recipe completes",
+            on = "2026-10-26")
+    @RedWitness(verdict = "at completion the output must stand in the output-only hatches",
+            member = "TileMultiblockMachine#processComplete", at = "dumpOutputToInventory();", replacedBy = "",
+            fails = "at completion the output must stand in the output-only hatches", on = "2026-10-26")
+    @RedWitness(verdict = "starting the recipe must take its fluids out of the input hatches",
+            member = "TileFluidHatch#fillInternal(FluidStack,boolean)",
+            at = "int fillAmt = fluidTank.fill(resource, doFill);",
+            replacedBy = "int fillAmt = outputOnly ? 0 : fluidTank.fill(resource, doFill);",
+            fails = "starting the recipe must take its fluids out of the input hatches", on = "2026-10-26")
+    @RedWitness(verdict = "an output-only hatch must take nothing from an outside fill",
+            member = "TileFluidHatch#fill(FluidStack,boolean)", at = "if(outputOnly)", replacedBy = "if(Boolean.FALSE)",
+            fails = "an output-only hatch must take nothing from an outside fill", on = "2026-10-26")
+    @Test
+    public void aRecipeTakesItsInputsAtTheStartAndDeliversToTheOutputHatchesAtTheEnd() throws Exception {
+        FixtureSite site = clearedSite(0, 2, "the reactor's volume");
+        Reactor reactor = standReactorOn(site);
+        Reply recipe = fluidOnlyRecipe(reactor);
+        Reply output = Reply.of("the recipe's fluid output", recipe.objectArray("fluidOutputs")[0]);
+        String outputFluid = output.text("fluid");
+        int outputAmount = output.integer("amount");
+        form(reactor);
+        fillOneBatch(reactor, recipe);
+        requireArranged("the output hatches must hold none of " + outputFluid + " before the recipe runs",
+                heldIn(reactor.dim, reactor.fluidOutputs, outputFluid) == 0);
+        Events events = events();
+        long mark = events.markInstrumented();
+
+        switchOn(reactor);
+
+        MachineInfo started = machine(reactor);
+        String[] ingredients = recipe.objectArray("fluidIngredients");
+        int leftInInputs = 0;
+        for (String ingredient : ingredients) {
+            leftInInputs += heldIn(reactor.dim, reactor.fluidInputs, Reply.of(ingredient).text("fluid"));
+        }
+        assertTrue("starting the recipe must take its fluids out of the input hatches — running: "
+                        + started.reply().bool("isRunning") + ", left in the inputs: " + leftInInputs,
+                started.reply().bool("isRunning") && leftInInputs == 0);
+        assertEquals("nothing of the output may reach the output hatches before the recipe completes",
+                0, heldIn(reactor.dim, reactor.fluidOutputs, outputFluid));
+
+        // The link's deadline is the machine's own answer for how long this recipe takes, plus two read
+        // steps for the wait to notice the record.
+        int recipeTicks = started.reply().integer("totalProgress");
+        events.awaitRecordWithFields(mark, "machine_recipe_completed", "the recipe must complete",
+                recipeTicks + 2 * READ_STEP_TICKS,
+                "x", String.valueOf(reactor.cx), "y", String.valueOf(reactor.cy), "z", String.valueOf(reactor.cz));
+        assertEquals("at completion the output must stand in the output-only hatches: " + outputAmount + " mB of "
+                        + outputFluid,
+                outputAmount, heldIn(reactor.dim, reactor.fluidOutputs, outputFluid));
+
+        int[] outputHatch = reactor.fluidOutputs[0];
+        int heldBefore = fluidIn(reactor.dim, outputHatch).amountOf(outputFluid);
+        requireArranged("the control: an outside fill of " + outputFluid + " must reach an input hatch, or the"
+                + " refusal below says nothing about the output hatch",
+                fill(reactor.dim, reactor.fluidInputs[0], outputFluid, outputAmount) > 0);
+        int taken = fill(reactor.dim, outputHatch, outputFluid, outputAmount);
+        assertTrue("an output-only hatch must take nothing from an outside fill — it took " + taken + " mB, and"
+                        + " holds " + fluidIn(reactor.dim, outputHatch) + " (held " + heldBefore + ")",
+                taken == 0 && fluidIn(reactor.dim, outputHatch).amountOf(outputFluid) == heldBefore);
+    }
+
+    /**
+     * A machine torn down in the middle of a recipe loses that batch, and once rebuilt it takes the
+     * next.
+     *
+     * <p>Contract: fails if {@code TileMultiblockMachine#deconstructMultiBlock} stops discarding the
+     * outputs of the recipe that was running. A machine still holding them refuses every new recipe
+     * ({@code onInventoryUpdated} starts one only when nothing is pending), so the rebuilt machine would
+     * sit on its next batch forever. The teardown is a player's: a power plug is broken while the
+     * recipe runs, and put back.</p>
+     */
+    @Pins("INV-LVP-10")
+    @RedWitness(member = "TileMultiblockMachine#deconstructMultiBlock", at = "outputFluidStacks = null;",
+            replacedBy = "", fails = "a reactor torn down mid-recipe and rebuilt must start its next batch",
+            on = "2026-10-26")
+    @Test
+    public void aMachineTornDownMidRecipeLosesTheBatchAndTakesTheNext() throws Exception {
+        FixtureSite site = clearedSite(0, 2, "the reactor's volume");
+        Reactor reactor = standReactorOn(site);
+        Reply recipe = fluidOnlyRecipe(reactor);
+        Reply plug = cellAt(reactor.dim, reactor.powerPlugs[0]);
+        form(reactor);
+        fillOneBatch(reactor, recipe);
+        switchOn(reactor);
+        requireArranged("the first batch must be running when the reactor is torn down",
+                machine(reactor).reply().bool("isRunning"));
+
+        tearDownByItsPlug(reactor, plug);
+        form(reactor);
+        fillOneBatch(reactor, recipe);
+        switchOn(reactor);
+
+        MachineInfo next = machine(reactor);
+        String firstFluid = Reply.of(recipe.objectArray("fluidIngredients")[0]).text("fluid");
+        int leftOfNextBatch = heldIn(reactor.dim, reactor.fluidInputs, firstFluid);
+        assertTrue("a reactor torn down mid-recipe and rebuilt must start its next batch — running: "
+                        + next.reply().bool("isRunning") + ", " + firstFluid + " left in the inputs: "
+                        + leftOfNextBatch,
+                next.reply().bool("isRunning") && leftOfNextBatch == 0);
+    }
+
+    /**
+     * A machine runs at the speed of the motor it was formed with — not at the product of every motor
+     * it was ever formed with.
+     *
+     * <p>Contract: fails if {@code TileMultiPowerConsumer#replaceStandardBlock} stops multiplying the
+     * machine's time by the multiplier of a cell it replaces, or if
+     * {@code TileMultiPowerConsumer#deconstructMultiBlock} stops resetting that product when the machine
+     * is torn down. The recipe's time comes from the machine's recipe list; the expected recipe length is
+     * that time times the motor's multiplier, as {@code onInventoryUpdated} floors it. The motors are
+     * swapped between two formations of the SAME controller, torn down by a broken power plug.</p>
+     *
+     * <p>Not seen here: the clause's floor of one tick. It binds only a recipe shorter than four ticks
+     * under the fastest motor, and the reactor has none.</p>
+     */
+    @Pins("INV-LVP-12")
+    @RedWitness(verdict = "formed with a half-time motor, the recipe must take half its time",
+            member = "TileMultiPowerConsumer#replaceStandardBlock",
+            at = "timeMultiplier *= getTimeMultiplierForBlock(state, tile);", replacedBy = "",
+            fails = "formed with a half-time motor, the recipe must take half its time", on = "2026-10-26")
+    @RedWitness(verdict = "re-formed with a quarter-time motor, the recipe must take a quarter of its time",
+            member = "TileMultiPowerConsumer#deconstructMultiBlock", at = "timeMultiplier = 1f;", replacedBy = "",
+            fails = "re-formed with a quarter-time motor, the recipe must take a quarter of its time", on = "2026-10-26")
+    @Test
+    public void aMachineRunsAtTheSpeedOfTheMotorItWasLastFormedWith() throws Exception {
+        FixtureSite site = clearedSite(0, 2, "the reactor's volume");
+        Reactor reactor = standReactorOn(site);
+        Reply recipe = fluidOnlyRecipe(reactor);
+        int recipeTime = recipe.integer("time");
+        int[] motorCell = reactor.motor();
+        requireArranged("a motor must stand in the reactor's motor cell: " + cellAt(reactor.dim, motorCell),
+                cellAt(reactor.dim, motorCell).text("block").contains("motor"));
+        Reply plug = cellAt(reactor.dim, reactor.powerPlugs[0]);
+
+        arrange("stellurgytest place " + at(reactor.dim, motorCell) + " " + HALF_TIME_MOTOR).requireOk();
+        form(reactor);
+        fillOneBatch(reactor, recipe);
+        switchOn(reactor);
+        int halfTime = Math.max((int) (HALF_TIME_MOTOR_MULTIPLIER * recipeTime), 1);
+        assertEquals("formed with a half-time motor, the recipe must take half its time (" + recipeTime + " ticks)",
+                halfTime, machine(reactor).reply().integer("totalProgress"));
+
+        tearDownByItsPlug(reactor, plug);
+        requireArranged("the teardown must have put the half-time motor back in its cell",
+                HALF_TIME_MOTOR.equals(cellAt(reactor.dim, motorCell).text("block")));
+        arrange("stellurgytest place " + at(reactor.dim, motorCell) + " " + QUARTER_TIME_MOTOR).requireOk();
+        form(reactor);
+        fillOneBatch(reactor, recipe);
+        switchOn(reactor);
+        int quarterTime = Math.max((int) (QUARTER_TIME_MOTOR_MULTIPLIER * recipeTime), 1);
+        assertEquals("re-formed with a quarter-time motor, the recipe must take a quarter of its time ("
+                        + recipeTime + " ticks) — the first motor's multiplier must not still be applied",
+                quarterTime, machine(reactor).reply().integer("totalProgress"));
     }
 }

@@ -10,6 +10,9 @@
   },
   "mixins": [
     "MixinTileMultiBlockFormationEvents",
+    "MixinTileMultiblockMachineRecipeEvents",
+    "MixinDataNetworkTickEvents",
+    "MixinAcidRainHandlerEvents",
     "MixinChunkLoadCount",
     "MixinWorldEntityRemoval",
     "MixinWorldFlightComputerTickCensus",
@@ -93,6 +96,7 @@
     "MixinBasicTeleporterEvents",
     "MixinEntityRocketEvents",
     "MixinEntityRocketLaunchGate",
+    "MixinEntityRocketLaunchCalls",
     "MixinRocketBirthEvents",
     "MixinShipBackgroundLoadEvents",
     "MixinItemAtmosphereAnalzerEvents",
@@ -115,7 +119,8 @@
     "MixinArrivalSpawnMountRefusal",
     "MixinEntityRocketClientGateEvents",
     "MixinPacketSenderReachEvents",
-    "MixinTileOxygenVentScrubEvents"
+    "MixinTileOxygenVentScrubEvents",
+    "MixinSealedZoneSealCheckEvents"
   ],
   "client": [
     "MixinClientCursorActs",

@@ -130,6 +130,10 @@ tiles, events, GUI, commands). **ship id** = the substrate's ship identity as a 
   second place for the snapshot's own layout to be wrong (an anchor on a deck block would return two ids
   for one ship — maintainer ruling 2026-09-11). A name that must cross a world boundary crosses IN THE
   BLOCKS, including the restored-transit paste, which therefore mints no fresh identity.
+  The identity half is pinned by `TierTwoCraftFlightModelGroupTest#anAssembledCraftIsKnownToThePhysicsByTheNameItsFlightComputerCarries`
+  (the naming announcement's substrate id against the name read off the computer aboard). The REFUSAL
+  of a footprint with no flight computer is not: no production path reaches it — the assembler sends a
+  build with no computer to the rocket tier, and a crossing pastes the computer it carries.
 - **PORT-14** `[V][BEH]` **A SHIP IS THE BLOCKS THAT WERE PASTED.** The same footprint PORT-13 scans for the
   flight computer BOUNDS the substrate's block search: `assembleInFootprint` builds it from the
   snapshot's own extent (`VSIntegration.java`), the bridge queues it with the spawn
@@ -139,8 +143,10 @@ tiles, events, GUI, commands). **ship id** = the substrate's ship identity as a 
   unbounded player-assembly path. The search is 26-connected
   (`WorldServerShipManager.java`, `checkCorners = true`), which is why the footprint bound is
   needed: a diagonal neighbour (snow on a pad's rim, foliage) would otherwise take the pad, tower,
-  builder and plug with the ship. Pinned by `TierTwoCraftFlightModelGroupTest#aShipAssembledOnASnowedOnPadLeavesTheLaunchSiteBehind`
-  `[T]`, red-witnessed with the bound disabled.
+  builder and plug with the ship. The "neither joins" half is pinned by
+  `TierTwoCraftFlightModelGroupTest#aShipAssembledOnASnowedOnPadLeavesTheLaunchSiteBehind`, red-witnessed
+  with the bound disabled; the size-cap half (a neighbour larger than the cap does not refuse the craft
+  beside it) has no test.
   **There is no assembly lift, no cut and no snapshot copy:** the
   assembler hands its scanned region to `VSIntegration.assembleBuiltTier2Ship`, which FITS it to the
   non-air blocks itself (`fittedToBlocks`) and leaves the world as built for the substrate to relocate,

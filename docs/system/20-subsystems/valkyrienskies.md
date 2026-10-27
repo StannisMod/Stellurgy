@@ -250,7 +250,9 @@ would register an unspawned ship [V] `ShipData.java:189-192`. A uuid may be re-u
 - **INV-VSK-04** — retired.
 - **INV-VSK-05** [V][SYS] A chunk belongs to at most one ship; two claimants throw (`QueryableShipData.java:107-109`). A uuid may be held by one ship that owns blocks; a
   blockless holder is a remnant and is dropped at spawn (`WorldServerShipManager.java:187-190`, `:399-414`). FOR: INV-VSK-17.
-- **INV-VSK-06** [V][BEH] A dead ship's blocks are never copied back; they are deleted with its chunks (`PhysicsObject.java:280-315`).
+- **INV-VSK-06** [V][BEH] A dead ship's blocks are never copied back; they are deleted with its chunks (`PhysicsObject.java:286`, `:320`).
+  Pinned by `VSShipAssemblyExtentTest#aDiscardedShipLeavesNothingInItsShipyard` for the deletion; the never-copied-back half has no
+  test (the dead guard decides only for a ship an operator is deconstructing when it is discarded).
 - **INV-VSK-07** — retired.
 - **INV-VSK-08** [T][BEH] A claim is the same size everywhere it is asked, and it holds everything a detection can find: one constant,
   `VSChunkClaim.RADIUS`, derived from `SpatialDetector.MAX_REACH` (`VSChunkClaim.java:32`, `:75`, `WorldServerShipManager.java:205`,

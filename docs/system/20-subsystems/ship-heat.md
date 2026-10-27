@@ -490,8 +490,9 @@ free because each half keeps what its own blocks held.
   `test/server/RunningSilentTest#aShipRunningSilentIsFoundCloserAndIsStillFound`
 - **INV-HEAT-30 [T][BEH]** A hotter cabin is a hotter skin and a brighter ship, and two loops threading one
   sealed room are ONE body. `test/server/RunningSilentTest#theHullGlowsWithTheAirItEncloses`
-- **INV-HEAT-31 [V][BEH]** A config asking for a perfectly cold skin is refused, so no configuration makes
-  a ship invisible. Unpinned: a pin would have to write the configuration. The fraction is raised to a floor where it is read: `ThermalBody.java:49,237-240`.
+- **INV-HEAT-31 [T][BEH]** A config asking for a perfectly cold skin is refused, so no configuration makes
+  a ship invisible. The fraction is raised to a floor where it is read: `ThermalBody.java:49,237-240`.
+  Pinned by `RunningSilentTest#aConfigurationAskingForAPerfectlyColdSkinIsRefused`.
 
 ## Integration seams
 

@@ -296,12 +296,19 @@ offers a different list than the pad on the planet below. The shape is `SpaceSta
   (`DimensionProperties.java:1891-1916,2111` read, `:2275-2298` write). FOR: save format: a dimension survives a world reload.
 - **INV-DIM-06 [T][SYS]** `realizeAtmosphere(oxygenated, d)` derives an air whose density reads `d`
   (`DimensionProperties.java:1139-1143`). `DimensionPropertiesTest#realizingTheAtmosphereYieldsTheStatedDensity`. FOR: save format: a dimension survives a world reload.
-- **INV-DIM-07 [V][BEH]** Parent↔child links are bidirectional (`DimensionProperties.java:1313-1320`,
-  `addChildPlanet` sets both ends); a moon inherits its parent's solar distance (`:1034-1040`).
+- **INV-DIM-07 [T][BEH]** Parent↔child links are bidirectional (`DimensionProperties.java:1333-1340`,
+  `addChildPlanet` sets both ends); a moon inherits its parent's solar distance (`:1045-1053`). Pinned by
+  `PlanetDefsAuthoringTest#aNestedPlanetIsMadeAChildOfTheBodyItIsWrittenInside` (a moon written inside a
+  planet in `planetDefs.xml`: both ends of the link, and the moon's distance from the star read as the
+  parent's stated distance, not its own).
 - **INV-DIM-08 [V][SYS]** Empty-NBT round-trip yields post-constructor defaults (no NPE / partial state):
   `readFromNBT` guards every optional key with `hasKey` (`DimensionProperties.java:1880-2090`). FOR: save format: a dimension survives a world reload.
-- **INV-DIM-09 [V][BEH]** A dimension is registered with Forge **iff** `hasSurface()` (gas giants and
-  stars never get a Forge dim). `DimensionManager.java:431`, `:493`.
+- **INV-DIM-09 [T][BEH]** A dimension is registered with Forge **iff** `hasSurface()` (gas giants and
+  stars never get a Forge dim). `DimensionManager.java:446`. A star is never a body of the dimension list
+  at all — its id is answered with a proxy kept nowhere (`DimensionManager.java:645-651`) — so the gate
+  decides for gas giants and surface bodies. Pinned by
+  `PlanetDefsAuthoringTest#aGasGiantIsAWorldOfTheModButNeverAForgeDimension` (an authored gas giant is in
+  the mod's registry and not Forge's; a surface planet of the same file is in both).
 - **INV-DIM-10** — retired.
 - **INV-DIM-11** — retired.
 - **INV-DIM-12 [V][BEH]** A planet's biome lists persist as registry names only (`biomeNames`, `craterBiomeNames`); a name that no longer resolves is skipped, never carried as a null biome. The writer emits the name lists for native surface dims. `DimensionProperties.java:1944`, `:1978`, `:2271-2320`.
@@ -316,9 +323,11 @@ offers a different list than the pad on the planet below. The shape is `SpaceSta
   `PlanetDimensionLoadTest#providerClassIsWorldProviderPlanet`. The "registered planets are preloaded / the overworld reports
   loaded" half is `[A]` (no test pins it); the class also pins
   `saveFolderResolvesToExpectedPath` (`:50`).
-- **INV-DIM-18 [V][BEH]** An authored gravity always wins (`DimensionProperties.java:633-639`): with `gravityAuthored` set, `setBulk` may change
+- **INV-DIM-18 [T][BEH]** An authored gravity always wins (`DimensionProperties.java:644-650`): with `gravityAuthored` set, `setBulk` may change
   `mass`/`radius` but never `gravitationalMultiplier`. This is the compatibility guarantee of MECH-DIM-19
-  — no planet in an existing catalogue changes when bulk properties arrive.
+  — no planet in an existing catalogue changes when bulk properties arrive. Pinned by
+  `PlanetDefsAuthoringTest#aStatedGravityOutlivesTheMassAndRadiusStatedAfterIt` (a file stating a gravity
+  and then a mass and radius that derive another).
 - **INV-DIM-19 [T][SYS]** `mass`, `radius`, `gravityAuthored`, `tidallyLocked` and `metallicity` are written
   **only when non-default**, so a planet that states none of them produces byte-identical NBT to the
   one it produced before these keys existed (the `terrainSource` / `originalAtmosphereDensity` idiom;
@@ -366,11 +375,12 @@ Config: see `C4-config-surface`. Galaxy regeneration is driven by the presence/`
 
 INV-DIM-06 → `test/integration/DimensionPropertiesTest.java`. INV-DIM-15, 19 → `test/unit/DimensionPlanetsLawsTest.java`
 (the refusal, and the writer's optional keys; the reader is not entered — it resolves the star through the
-side's galaxy). INV-DIM-02..05, 07, 08 and 18 are code-verified `[V]`: no test round-trips a populated `DimensionProperties`. INV-DIM-16 → `test/server/PlanetDimensionLoadTest.java` (provider
+side's galaxy). INV-DIM-02..05 and 08 are code-verified `[V]`: no test round-trips a populated `DimensionProperties`. INV-DIM-07, 09 and 18 →
+`test/server/PlanetDefsAuthoringTest.java` (read off an authored `planetDefs.xml`). INV-DIM-16 → `test/server/PlanetDimensionLoadTest.java` (provider
 class only). INV-DIM-17 → same (celestial angle, soft).
 Additional oracles: `XMLPlanetLoaderTest`, `PacketSerializationTest`, `PlanetaryTravelHelperTest`,
 `AsteroidDimensionContainsAsteroidsTest`, `TerraformerMultiblockTest`, `BeaconEnableCycleTest`.
-INV-DIM-09..14 are code-verified, not directly pinned by a unit test.
+INV-DIM-10..14 are code-verified, not directly pinned by a unit test.
 
 ## Open questions
 

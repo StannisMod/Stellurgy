@@ -149,7 +149,9 @@ re-seeded per flight.
 - **INV-RKT-13 [V][SYS]** FF physics/fuel run server-side only; `tickFreeFlight` early-returns
   on `world.isRemote` and on non-FF/not-in-flight `EntityRocket.java:1022`. FOR: INV-RKT-09.
 - **INV-RKT-14 [V][BEH]** FF mode selection is passenger-gated and refused in flight
-  `EntityRocket.java:3348`. No test selects the mode with and without a passenger.
+  `EntityRocket.java:3348`. The in-flight refusal (and a rider's choice on the pad taking) is pinned by
+  `FreeFlightCycleTest#aRiderChoosesFreeFlightOnThePadButNotInFlight`; the passenger gate is asked twice
+  (`acceptsFromClient` and the mode branch), so no single break reddens a test of it.
 - **INV-RKT-23 [T][BEH]** Free flight bounds ACCELERATION and not speed: no step path caps
   velocity, and no tick may add more than `MAX_THRUST_ACCEL`
   `FreeFlightPhysics.java:414,448,683,747`. So burning for `n` ticks buys exactly

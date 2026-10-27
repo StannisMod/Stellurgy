@@ -135,7 +135,7 @@ tier-2 oracles are C8-C22 and `stellurgytest-probe-catalog`.
 | multiblock-machines | s:{ArcFurnace,Centrifuge,ChemicalReactor,Crystallizer,Electrolyser,Lathe,PlatePress,PrecisionAssembler,PrecisionLaserEtcher,RollingMachine}RecipeEndToEnd, MachineRecipe{EndToEndKit,Integration}, MachineDomainSmokeSuite, AreaGravityController{Multiblock,FallDistanceReset}, Beacon{Multiblock,EnableCycle,LocationProbeSmoke}, BlackHoleGenerator{Multiblock,PoweredCycle}, MicrowaveReceiverMultiblock, Observatory Multiblock, OrbitalLaserDrill{ModeDispatch,Multiblock}, PlanetAnalyser{Multiblock,ResearchContract}, Solar{ArrayMultiblock,PanelInsolation}, WarpControllerDepth, MultiblockControllerPreAssembly, TileMachineDepth{,Round2}, Terraformer{MultiBlockCycle,Multiblock,PoweredCycleOnStellurgyPlanet,PoweredCycleOnOverworld}, Terraforming{Smoke,TerminalChipRecognition,TerminalSmoke} |
 | infrastructure-tiles | s:FluidTank{NBTRoundTripsAcrossRestart,StackedFill}, ForceField{ProjectionSmoke,ProjectorProjectsAndRetracts}, TilePumpFillsFromAdjacentWaterSource, PipeNetwork{MultiBlock,Smoke}, CO2ScrubberComparatorOutput, OxygenVent{BoundedByBlobCap,RequiresFuelAndPower}, SpaceElevatorMultiblock, MicrowaveReceiverMultiblock · c:GasChargePadFillsPressureTank |
 | space-stations | s:SpaceStation{Depth,DockUndock,LifecycleSmoke,PadPersistence}, StationControllers{Smoke,TickContract}, DockingPortNbtAndPacket, NonStellurgyDimensionIsolation · u:StationLandingLocation · c:SpaceDimGuard |
-| atmosphere-oxygen | u:ArmorComponentContract, ItemAirUtils, SpaceArmor{Contract,ProtectionContract}, SpaceBreathingEnchantmentContract, SpecialPurposeItemContract, AirState · i:SealableBlockHandler · s:AtmosphereOxygenSmoke, AtmospherePlayerEvent, OxygenVent{BoundedByBlobCap,RequiresFuelAndPower}, VacuumGuards, CO2ScrubberComparatorOutput, SealDetectorDispatch, SuitWorkStationAssemblesSuit, LifeSupportZone, VentilationNetwork, BreachAndIsolation, SubsystemNetworkRestart, ShieldConsoleReportsCollapse · c:ItemAtmosphereAnalzerReadout, ItemSealDetectorPlayerMessages, ItemSpaceArmorUseFluid, OxygenSuitClientState, ItemSpaceChestSubInventoryDrain |
+| atmosphere-oxygen | u:ArmorComponentContract, ItemAirUtils, SpaceArmor{Contract,ProtectionContract}, SpaceBreathingEnchantmentContract, SpecialPurposeItemContract, AirState · i:SealableBlockHandler · s:AtmosphereOxygenSmoke, AtmospherePlayerEvent, OxygenVent{BoundedByBlobCap,RequiresFuelAndPower}, VacuumGuards, CO2ScrubberComparatorOutput, SealDetectorDispatch, SealCheckGroup, SuitWorkStationAssemblesSuit, LifeSupportZone, VentilationNetwork, BreachAndIsolation, SubsystemNetworkRestart, ShieldConsoleReportsCollapse · c:ItemAtmosphereAnalzerReadout, ItemSealDetectorPlayerMessages, ItemSpaceArmorUseFluid, OxygenSuitClientState, ItemSpaceChestSubInventoryDrain |
 | ship-heat | the per-invariant scenario table lives in `ship-heat` (Test coverage) |
 | ↳ *the pair worth knowing about*: `u:AirState` pins the gas arithmetic with no world at all; `s:LifeSupportZone` places the machines in one. Production defects in this subsystem are found by the second and invisible to the first — the arithmetic was never the part that was wrong. |
 | dimension-planets | i:DimensionProperties, StellurgyDimensionWorldInfo, AstronomicalBodyHelperOrbitalTheta · u:AstronomicalBodyHelper, OreGenProperties · s:PlanetDimensionLoad, PlanetDefsFaultTolerance, PlanetXmlConfigIntegration, PerDimWorldInfoMasterToggle · c:PlanetBedSleepClientGroup, PlanetSelectorGui |
@@ -242,6 +242,22 @@ nothing about whether it triggers.
   `WitnessReplayTest#aFieldIsItsDeclarationThroughItsSemicolon`. FOR: maintainer ruling 2026-09-30, *"Да,
   добавь форму для полей в правило и резолвер"* (gloss: "Yes, add the form for fields to the rule and to
   the resolver").
+- **INV-TST-15 [T][SYS]** A red-witness record may name its replacements `together` — two or more
+  sites, each a member, a fragment and its replacement under the single form's rules — and then names
+  none at the top; a together record of one site, one that also names a site at the top, one that names
+  the same fragment of the same member twice, and one whose sites overlap in a file are refused, the
+  locator naming the site that does not locate (`test/contract/TestBindingsCheck.java`,
+  `eitherFormProblem`; `test/contract/WitnessReplay.java`, `locateSites`). Pinned by
+  `TogetherWitnessTest#aTogetherRecordHasTwoOrMoreWellFormedSitesSaidOnce` and
+  `TogetherWitnessTest#overlappingSitesAreRefusedAndAMissingSiteIsNamed`. FOR: maintainer ruling
+  2026-10-26, *"Многоподменная запись"* (gloss: "a multi-replacement record" — for a contract held by two
+  independent defences with different jobs, one witness record may replace several sites at once).
+- **INV-TST-16 [T][SYS]** A together record REPRODUCES only when its sites applied together fail the
+  method with the record's quote AND each site applied alone leaves the method green; a site that reddens
+  the method alone refuses the record, because one replacement is enough and that is a single record
+  (`test/contract/WitnessReplay.java`, `judge`, `replay`). Pinned by
+  `TogetherWitnessTest#aTogetherRecordReproducesOnlyRedTogetherAndGreenAlone`. FOR: the same ruling,
+  2026-10-26 — the second condition is what keeps the form from being an easier way to write a witness.
 
 ## Failure modes & edge cases
 

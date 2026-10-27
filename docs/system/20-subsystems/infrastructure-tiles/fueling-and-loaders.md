@@ -68,7 +68,10 @@ are wire-only (loader `readDataFromNetwork`); item/fluid loaders also persist th
   [T RocketItemUnloaderActiveTransferTest.java] Pinned by `RocketItemUnloaderActiveTransferTest#unloaderPullsItemsFromRocketStorage`.
 - **INV-INFRA-15 [V][BEH]** Item transfer is simulate-then-commit and clamped to `accepted`,
   with a put-back fallback, so items cannot duplicate under a well-behaved handler.
-  [V TileRocketLoader.java:233-257]
+  [V TileRocketLoader.java:233-257] Pinned in part by
+  `RocketInfrastructureSmokeTest#aRocketLoaderMovesItemsWithoutMakingAnyUpOrLosingAny`: the region where
+  everything offered fits (what the rocket gained is what the loader lost); a rocket accepting LESS than
+  offered — where the clamp and the put-back decide — is not visited, so the clause stays `[V]`.
 - **INV-INFRA-16 [V][BEH]** Fueling drains exactly the accepted delta
   (`max(0, ret-before)`, falling back to `min(toOffer, ret)`), never more than the tank
   holds. [V TileFuelingStation.java:302-328]

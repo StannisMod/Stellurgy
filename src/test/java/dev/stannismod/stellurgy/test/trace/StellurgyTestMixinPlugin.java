@@ -66,6 +66,7 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
             "MixinRocketInventoryHelperEvents", "MixinPlanetEventHandlerEvents", "MixinServerDisconnectEvents",
             "MixinSatelliteBiomeChangerEvents", "MixinSatelliteRegistryEvents", "MixinVSBridgeEvents",
             "MixinBasicTeleporterEvents", "MixinEntityRocketEvents", "MixinEntityRocketLaunchGate",
+            "MixinEntityRocketLaunchCalls",
             "MixinRocketBirthEvents", "MixinShipBackgroundLoadEvents",
             "MixinItemAtmosphereAnalzerEvents", "MixinAtmosphereNeedsSuitEvents", "MixinPoisoningEvents",
             "MixinAtmosphereChangeEvents", "MixinItemSpaceChestEvents", "MixinItemAirUtilsEvents",
@@ -85,9 +86,10 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
             "MixinClientShotTrackerEvents", "MixinTileWeaponConsoleReadoutEvents",
             "MixinPacketThreadUtilRespawnWindow", "MixinTestClientMuteEvents", "MixinMinecraftSideTrace",
             "MixinEntityRocketClientGateEvents", "MixinPacketSenderReachEvents",
-            "MixinTileMultiBlockFormationEvents", "MixinTileOxygenVentScrubEvents",
+            "MixinTileMultiBlockFormationEvents", "MixinTileMultiblockMachineRecipeEvents",
+            "MixinDataNetworkTickEvents", "MixinTileOxygenVentScrubEvents", "MixinAcidRainHandlerEvents",
             "MixinWorldClientShipManagerPickable", "MixinNetHandlerChunkDataPickable",
-            "MixinPacketSatelliteEvents")));
+            "MixinPacketSatelliteEvents", "MixinSealedZoneSealCheckEvents")));
 
     /**
      * Mixins that change what the game does — the declared ENVIRONMENT of a mechanics child, each with the

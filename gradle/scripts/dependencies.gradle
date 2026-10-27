@@ -113,6 +113,10 @@ dependencies {
     }
 
     compileOnly rfg.deobf('curse.maven:galacticraft-legacy-564236:4671122')
+    // The same artifact on ONE test task's runtime (testServerGalacticraft), so the GalactiCraft branches of
+    // the mod can run in a harness server; every other run, test or not, stays without it.
+    galacticraftTestRuntime rfg.deobf('curse.maven:galacticraft-legacy-564236:4671122')
+    galacticraftPublished 'curse.maven:galacticraft-legacy-564236:4671122'
     compileOnly rfg.deobf('curse.maven:matter-overdrive-557428:6439254')
 
     // GregTech CE Unofficial 2.8.10-beta (2024-07-10) — the last build of the 1.12.2 line and

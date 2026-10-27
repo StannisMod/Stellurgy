@@ -50,8 +50,10 @@ NBT keys (`TilePump` `tank`, `TileForceFieldProjector` `ext`, `TileFluidTank` vi
 
 - **INV-INFRA-22 [T][BEH]** A pump above an adjacent water source fills its tank (>0 mB) within
   ~60 ticks. [T TilePumpFillsFromAdjacentWaterSourceTest.java:77-82] Pinned by `TilePumpFillsFromAdjacentWaterSourceTest#poweredPumpDrainsAdjacentFluidSource`.
-- **INV-INFRA-23 [V][BEH]** The pump only spends 100 RF when a drainable source is confirmed in
-  `cache` (`canPerformFunction` returns `!cache.isEmpty()`). [V TilePump.java:287-320]
+- **INV-INFRA-23 [T][BEH]** The pump only spends 100 RF when a drainable source is confirmed in
+  `cache` (`canPerformFunction` returns `!cache.isEmpty()`). [V TilePump.java:280-314] Pinned by
+  `TilePumpFillsFromAdjacentWaterSourceTest#aPumpSpendsNoEnergyUntilItHasASourceToDrain` (a powered pump
+  over stone keeps its energy; the same pump over a water source spends).
 - **INV-INFRA-24 [V][BEH]** Fluid injected into a pressure tank survives a server restart at the
   same coords. [V TileFluidTank.java:222 write, :229 read]
 - **INV-INFRA-25 [T][BEH]** Stacked pressure tanks distribute a fill correctly (top-down column
@@ -85,7 +87,8 @@ Config: see `C4-config-surface`. Pump/force-field constants are `tunable`; there
 
 ## Test coverage
 
-INV-INFRA-22 → TilePumpFillsFromAdjacentWaterSourceTest:77-82 · INV-INFRA-24 → none (a storage
+INV-INFRA-22 → TilePumpFillsFromAdjacentWaterSourceTest:77-82 · INV-INFRA-23 →
+TilePumpFillsFromAdjacentWaterSourceTest#aPumpSpendsNoEnergyUntilItHasASourceToDrain · INV-INFRA-24 → none (a storage
 round trip, `[V]`) · INV-INFRA-25 → FluidTankStackedFillTest · INV-INFRA-26 →
 SolarPanelInsolationTest:118 · INV-INFRA-27 → ForceFieldProjectorProjectsAndRetractsTest,
 ForceFieldProjectionSmokeTest.

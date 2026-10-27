@@ -156,6 +156,79 @@ public class ObservatoryMultiblockTest extends AbstractSharedServerTest {
                 (!Reply.of(broken).bool("isComplete")));
     }
 
+    /**
+     * The scenarios above stand at fixed coordinates along x from {@code CX} at z {@code CZ}; a scenario that
+     * asks for its site gets plots in a lane of their own, clear of them.
+     */
+    @Override
+    protected dev.stannismod.stellurgy.test.Plot.Lane lane() {
+        return new dev.stannismod.stellurgy.test.Plot.Lane(CX, CZ + 4 * dev.stannismod.stellurgy.test.Plot.SIZE,
+                dev.stannismod.stellurgy.test.Plot.SIZE);
+    }
+
+    /**
+     * An observatory's reach is worked out from its optics when it forms, and given up when it is taken
+     * apart: dismantled, it sees less than it did; rebuilt from the same blocks, it sees exactly as far as it
+     * did before, never further — INV-MBM-18.
+     *
+     * <p>Every step is a player's: the controller is right-clicked to form ({@code block activate}, its
+     * {@code onBlockActivated}), one structure block is dug out ({@code block break}, which reaches the
+     * placeholder's break and the controller's teardown), put back by a click with the block in hand
+     * ({@code block place}), and the controller right-clicked again. The fixture only lays the blocks. The
+     * reach is read as the screen shows it, {@code TileObservatory#getMaxDistance}, through
+     * {@code telescope observable-distance}, with whether the machine is formed in the same reply.</p>
+     *
+     * <p>Not seen: the value while dismantled as a number (no screen opens on an unformed machine, so the
+     * verdict is that it fell, not what it fell to), and optics other than the fixture's one motor.</p>
+     */
+    @Pins("INV-MBM-18")
+    @RedWitness(member = "TileObservatory#deconstructMultiBlock", at = "viewDistance = 0;", replacedBy = "",
+            fails = "dismantled, the observatory sees less; rebuilt from the same optics, exactly as far as before",
+            on = "2026-10-26")
+    @Test
+    public void anObservatoryRebuiltFromTheSameOpticsSeesExactlyAsFarAsBefore() throws Exception {
+        FixtureSite site = clearedSite(5, 5, "the observatory");
+        String at = site.dim + " " + site.x + " " + site.y + " " + site.z;
+        arrange("stellurgytest fixture multiblock observatory " + at).requireOk("the observatory's blocks");
+        // A structure block of the floor, with the base layer beneath it to be clicked on when it is put back.
+        String floorBlock = site.dim + " " + (site.x + 1) + " " + site.y + " " + (site.z + 1);
+        try {
+            act("stellurgytest block activate " + at).requireOk("the controller right-clicked");
+            Reply formed = reach(at);
+            dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged(
+                    "the observatory must form from the fixture's blocks: " + formed.raw(), formed.bool("complete"));
+
+            act("stellurgytest block break " + floorBlock).requireOk("a floor block dug out");
+            Reply dismantled = reach(at);
+            dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged(
+                    "digging out a structure block must take the observatory apart: " + dismantled.raw(),
+                    !dismantled.bool("complete"));
+
+            act("stellurgytest block place " + floorBlock + " libvulpes:structuremachine 0 90")
+                    .requireOk("the floor block put back");
+            act("stellurgytest block activate " + at).requireOk("the controller right-clicked again");
+            Reply rebuilt = reach(at);
+            dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged(
+                    "the observatory must form again once its block is back: " + rebuilt.raw(),
+                    rebuilt.bool("complete"));
+
+            double before = formed.number("observableDistance");
+            double apart = dismantled.number("observableDistance");
+            double again = rebuilt.number("observableDistance");
+            assertEquals("dismantled, the observatory sees less; rebuilt from the same optics, exactly as far as"
+                            + " before (formed " + before + ", apart " + apart + ", rebuilt " + again + ")",
+                    "less|same", (apart < before ? "less" : "not less") + "|" + (again == before ? "same" : "different"));
+        } finally {
+            arrange("stellurgytest fill " + site.dim + " " + (site.x - 2) + " " + (site.y - 1) + " " + site.z + " "
+                    + (site.x + 2) + " " + (site.y + 3) + " " + (site.z + 4) + " minecraft:air");
+        }
+    }
+
+    /** The observatory's reach as its screen shows it, and whether it is formed — one reply. */
+    private Reply reach(String at) throws Exception {
+        return read("stellurgytest telescope observable-distance " + at).requireOk("the observatory's reach");
+    }
+
     private static String join(java.util.List<String> resp) {
         return String.join("\n", resp);
     }

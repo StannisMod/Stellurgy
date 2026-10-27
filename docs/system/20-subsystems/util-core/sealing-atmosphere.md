@@ -59,13 +59,14 @@ released (`ServerState.java:121`), so a fill queued at stop never runs against t
 - **INV-SEAL-02 [T][SYS]** `addUnsealableBlock`/`addSealableBlock` are mutually exclusive:
   adding to one list removes from the other. `SealableBlockHandler.java:161-174`. FOR: INV-SEAL-01.
   Pinned by `SealableBlockHandlerTest#aBlockIsNeverOnTheAllowAndTheBanListAtOnce`.
-- **INV-SEAL-03 [V][BEH]** A server-side unloaded chunk is treated as unsealed (never
-  force-loaded for a seal check). `SealableBlockHandler.java:123-125`.
+- **INV-SEAL-03 [T][BEH]** A server-side unloaded chunk is treated as unsealed (never
+  force-loaded for a seal check). `SealableBlockHandler.java:135-137`. Pinned by
+  `SealCheckGroupTest#aWallInAnUnloadedChunkIsOpenHullAndIsNotLoadedToBeAsked`.
 - **INV-SEAL-04 [V][SYS]** Airlock-door seal recursion cannot loop: a position already on the
   recursion stack short-circuits to sealed. `SealableBlockHandler.java:146-148`. FOR: INV-SEAL-05.
-- **INV-SEAL-05 [V][BEH]** Blob BFS terminates and either seals a bounded volume or voids
-  entirely on leak; assumed correct, no direct unit test (covered indirectly by
-  `test/server/AtmosphereOxygenSmokeTest.java`). `AtmosphereBlob.java:147-219`.
+- **INV-SEAL-05 [T][BEH]** Blob BFS terminates and either seals a bounded volume or voids
+  entirely on leak. `AtmosphereBlob.java:147-219`. Pinned by
+  `SealCheckGroupTest#aClosedRoomIsSealedToWhatItEnclosesAndALeakingOneVoidsEntirely`.
 
 ## Failure modes & edge cases
 

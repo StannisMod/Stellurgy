@@ -87,27 +87,35 @@ transient wire field in `readDataFromNetwork` (never written to disk).
 
 - **INV-WDT-01 [V][SYS]** `-1` is the unlinked sentinel; a tile is a network member iff
   `networkID != -1`. `TileWirelessTransceiver.java:49,135,241` FOR: INV-WDT-02.
-- **INV-WDT-02 [V][BEH]** A freshly paired pair shares one non-sentinel id, both registered on that
-  network. `TileWirelessTransceiver.java:366-370,387-388`.
-- **INV-WDT-03 [V][BEH]** Merging two already-linked transceivers collapses them to a single shared
-  id. `TileWirelessTransceiver.java:382-385`.
-- **INV-WDT-04 [V][BEH]** Extract mode ⇒ registered as source only; inject ⇒ sink only; a mode flip
+- **INV-WDT-02 [T][BEH]** A freshly paired pair shares one non-sentinel id, both registered on that
+  network. `TileWirelessTransceiver.java:366-370,387-388`. Pinned by
+  `WirelessTransceiverContractTest#aFreshlyLinkedPairSharesOneNetworkAndBothJoinIt`.
+- **INV-WDT-03 [T][BEH]** Merging two already-linked transceivers collapses them to a single shared
+  id. `TileWirelessTransceiver.java:382-385`. Pinned by
+  `WirelessTransceiverContractTest#linkingTransceiversOfTwoNetworksLeavesThemOnOne`.
+- **INV-WDT-04 [T][BEH]** Extract mode ⇒ registered as source only; inject ⇒ sink only; a mode flip
   swaps and clears the prior role. `TileWirelessTransceiver.java:272-281` (`removeFromAll`
-  then the one add).
+  then the one add). Pinned by `WirelessTransceiverContractTest#aTransceiversModeDecidesItsRoleAndAFlipSwapsIt`
+  (inject, a flip to extract and a flip back).
 - **INV-WDT-05 [T][BEH]** A linked transceiver re-registers its role in its network on `onLoad`
   (`TileWirelessTransceiver.java:418`), so after a restart an extract-mode tile is a source again.
   That `mode`, `enabled` and `networkID` survive the NBT round-trip it relies on is `[V]`. `WirelessTransceiverRestartTest.java:74-102` Pinned by `WirelessTransceiverRestartTest#modeEnabledAndNetworkIdSurviveRestartWithRoleReRegistration`.
 - **INV-WDT-06 [V][SYS]** Server-authoritative writes: GUI/`useNetworkData` mutations apply only when
   `side.isServer()`. `TileWirelessTransceiver.java:536` FOR: INV-WDT-04.
 - **INV-WDT-07 [V][BEH]** Within a `DataType` tick, committed inserted == committed extracted (paired
-  re-trim). `DataNetwork.java:203-231`
+  re-trim). `DataNetwork.java:203-231`. `WirelessTransceiverContractTest#onlyTheHighestSinkBandWithRoomReceives` holds
+  the equality where every commit is what its dry run offered (a world of transceivers); the re-trim itself, which acts
+  only on a commit short of its offer, is `[V]` only — no shipped endpoint commits short.
 - **INV-WDT-08 [T][SYS]** Redirect resolution terminates even on a corrupt cycle (visited-set guard,
   returns original id). `HandlerDataNetwork.java:59-92` FOR: INV-WDT-03.
   Pinned by `WirelessDataNetworkTest#aRedirectCycleResolvesToTheIdAskedAbout`.
-- **INV-WDT-09 [V][BEH]** Only the single highest priority band with capacity transfers on each side
-  per type; lower bands are inert while it is active. `DataNetwork.java:158-166,275-289`
-- **INV-WDT-10 [V][BEH]** Disabled tile offers/accepts zero (`addData`/`extractData` early-return),
-  so a disabled member stays registered but inert. `TileWirelessTransceiver.java:562-583`
+- **INV-WDT-09 [T][BEH]** Only the single highest priority band with capacity transfers on each side
+  per type; lower bands are inert while it is active. `DataNetwork.java:158-166,275-289`. Pinned by
+  `WirelessTransceiverContractTest#onlyTheHighestSinkBandWithRoomReceives`, `…#onlyTheHighestSourceBandWithDataGives`
+  (each side) and `…#aFullHighBandLeavesTheTransferToTheNextBand` (a band without room yields).
+- **INV-WDT-10 [T][BEH]** Disabled tile offers/accepts zero (`addData`/`extractData` early-return),
+  so a disabled member stays registered but inert. `TileWirelessTransceiver.java:562-583`. Pinned by
+  `WirelessTransceiverContractTest#aSwitchedOffTransceiverStaysOnItsNetworkAndMovesNothing`.
 - **INV-WDT-11 [V][SYS]** `HandlerDataNetwork` exists only server-side: it is a field of `ServerState`
   (the client has none) and every tile path that reaches it returns early on `world.isRemote`
   (`TileWirelessTransceiver.java:241,255`). `ServerState.java:66,99-104`. It cannot be shared
@@ -141,7 +149,8 @@ transient wire field in `readDataFromNetwork` (never written to disk).
 - **Registry (C3):** block/tile registered as `wirelessTransceiver` (`Stellurgy.java:662,836`).
 - **Capabilities/interfaces:** implements libVulpes `ILinkableTile`, `INetworkMachine`,
   `IModularInventory`, `IToggleButton`, `IGuiCallback`, and Stellurgy `IDataHandler`.
-- **Harness:** `/stellurgytest` probes `wireless-role-on-network`, pair/info verbs
+- **Harness:** the server tests link with `/stellurgytest vulpes link` (a player's two linker clicks), load a buffer
+  with `pipe wireless-load` and read it in `pipe wireless-info`'s `data`; `/stellurgytest` probes `wireless-role-on-network`, pair/info verbs
   (`TestProbeCommand.java:3681,3762,3832`) back the contract tests.
 
 ## Config surface
@@ -154,7 +163,7 @@ priority (0) are `tunable` compile-time constants, not pinned.
 
 | invariant | test |
 |-----------|------|
-| INV-WDT-02..04 | none — `[V]` above |
+| INV-WDT-02..04, -09, -10; part of -07 | `WirelessTransceiverContractTest` (server), methods named at each clause |
 | INV-WDT-05 | `WirelessTransceiverRestartTest#modeEnabledAndNetworkIdSurviveRestartWithRoleReRegistration:74` |
 | transmit smoke | none — `PipeNetworkSmokeTest` pins only `forgeEnergyStorageContractMatches` (`PipeNetworkSmokeTest.java:27`) |
 

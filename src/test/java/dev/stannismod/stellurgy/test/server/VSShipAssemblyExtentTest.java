@@ -4,7 +4,9 @@ import org.junit.After;
 import org.junit.Test;
 import org.valkyrienskies.mod.common.ships.block_relocation.SpatialDetector;
 
+import dev.stannismod.stellurgy.test.ArrangementFailure;
 import dev.stannismod.stellurgy.test.Disposal;
+import dev.stannismod.stellurgy.test.FixtureSite;
 import dev.stannismod.stellurgy.test.Events;
 import dev.stannismod.stellurgy.test.GameTicks;
 import dev.stannismod.stellurgy.test.Reply;
@@ -385,6 +387,59 @@ public class VSShipAssemblyExtentTest extends AbstractSharedServerTest {
         Reply yard = read("stellurgytest space yard-blocks " + dim + " " + ship);
         assertTrue("the registry must know the ship it just announced: " + yard, yard.bool("known"));
         return yard.integer("yardBlocks");
+    }
+
+    /**
+     * Pins INV-VSK-06's second half: a ship declared finished leaves nothing in its shipyard — the chunks
+     * its hull stood in are emptied with it. The flight computer's place in the shipyard is read while the
+     * ship lives, and read again once the substrate has announced the ship destroyed.
+     *
+     * <p>What it does NOT pin: the clause's first half, that a dead ship's blocks are never copied back into
+     * the world. A ship nobody is deconstructing copies nothing back whatever its dead flag says
+     * ({@code DeconstructState.NOT_DECONSTRUCTING} carries no copy), so the dead guard in
+     * {@code PhysicsObject#destroyShip} only decides for a ship an operator is deconstructing at the moment
+     * it is discarded, and no instrument here can stage those two in one tick.</p>
+     */
+    @Pins("INV-VSK-06")
+    @RedWitness(member = "PhysicsObject#destroyShip", at = "getClaimedChunkCache().deleteShipChunksFromWorld();",
+            replacedBy = "", fails = "a discarded ship's shipyard must be emptied", on = "2026-10-27")
+    @Test
+    public void aDiscardedShipLeavesNothingInItsShipyard() throws Exception {
+        FixtureSite site = clearedSite(2, 3, "the hull and its flight computer");
+        int dim = site.dim;
+        arrange("stellurgytest fill " + dim + " " + (site.x - 1) + " " + site.y + " " + (site.z - 1) + " "
+                + (site.x + 1) + " " + site.y + " " + (site.z + 1) + " minecraft:iron_block")
+                .requireOk("the hull's floor must stand");
+        arrange("stellurgytest place " + dim + " " + site.x + " " + (site.y + 1) + " " + site.z
+                + " stellurgy:advancedflightcomputer").requireOk("the flight computer must stand");
+
+        Events events = new Events(c -> read(c).raw(),
+                ticks -> GameTicks.advance(client(), GameTicks.world(dim), ticks), evictionReports());
+        long mark = events.mark();
+        Reply handed = arrange("stellurgytest space assemble-box " + dim + " " + (site.x - 1) + " " + site.y + " "
+                + (site.z - 1) + " " + (site.x + 1) + " " + (site.y + 1) + " " + (site.z + 1))
+                .requireOk("the hull must be handed to the assembly");
+        // Absence is the answer: the verb writes `ship` as JSON null when production refused the hull,
+        // which is the refusal the premise below names.
+        String ship = handed.textOr("ship", null);
+        ArrangementFailure.requireArranged("the assembly must take a hull with a flight computer: " + handed,
+                ship != null);
+        events.awaitRecordWithFields(mark, "ship_lifecycle", "the assembly of ship " + ship, SPAWN_BUDGET_TICKS,
+                "ship", ship, "cause", "ASSEMBLED");
+
+        Reply afc = read("stellurgytest space yard-afc " + dim + " " + ship);
+        ArrangementFailure.requireArranged("the living ship's flight computer must stand in its shipyard: " + afc,
+                afc.bool("found"));
+        String at = dim + " " + afc.integer("x") + " " + afc.integer("y") + " " + afc.integer("z");
+        Reply before = read("stellurgytest block at " + at);
+        ArrangementFailure.requireArranged("the shipyard must hold the hull before the ship is discarded: " + before,
+                "stellurgy:advancedflightcomputer".equals(before.text("block")));
+
+        Disposal.ship(c -> arrange(c).raw(), events, dim, ship);
+
+        Reply after = read("stellurgytest block at " + at);
+        assertTrue("a discarded ship's shipyard must be emptied with it; the flight computer's place reads "
+                + after, after.bool("isAir"));
     }
 
     /** A fresh, empty space-pool world of this scenario's own. */

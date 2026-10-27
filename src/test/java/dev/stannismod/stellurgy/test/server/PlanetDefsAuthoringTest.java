@@ -20,6 +20,8 @@ import java.util.*;
 
 import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 /**
  * What the game DECIDES about a pack's {@code planetDefs.xml} — the structure, the bounds, the
@@ -92,10 +94,34 @@ public class PlanetDefsAuthoringTest implements ScopedTest<PlanetDefsAuthoringTe
     private static final int TERTIUS = 9614;
     private static final int TERTIUS_MOON = 9615;
 
+    /** A gas giant, stated as one in the file. */
+    private static final int GIANT = 9616;
+    /** A planet that states a gravity and THEN a mass and a radius that would derive another. */
+    private static final int GRAVITY_THEN_BULK = 9617;
+
+    /**
+     * The distances the file states for {@link #PRIMUS} (from its star) and {@link #PRIMUS_MOON} (from
+     * Primus): two values that differ, both above the loader's floor ({@code DimensionProperties.MIN_DISTANCE}),
+     * so a moon answering its own distance cannot pass for one answering its parent's.
+     */
+    private static final long PRIMUS_DISTANCE = 150;
+    private static final long PRIMUS_MOON_DISTANCE = 20;
+
+    /**
+     * What {@link #GRAVITY_THEN_BULK} states, in the file's units: gravity in hundredths of Earth's, mass
+     * and radius in Earth's. The mass and radius DERIVE a gravity of {@code 2.0 / 1.0² = 2.0} — inside
+     * the derivation's range (0.05 to {@code MAX_GRAVITY / 100}), so it is neither of its clamps — and
+     * the stated gravity is a quarter of that.
+     */
+    private static final int STATED_GRAVITY_HUNDREDTHS = 50;
+    private static final double STATED_MASS = 2.0;
+    private static final double STATED_RADIUS = 1.0;
+
     /** Every DIMID this file states — the ids the allocator must NOT hand the unnumbered body. */
     private final int[] authoredDims = {PRIMUS, PRIMUS_MOON, HEAVY, LIGHT, DRILLER,
             DRILLER_UNRESOLVED, MOD_TERRAIN, BOGUS_TERRAIN, STATES_NO_WEATHER, STATES_A_WEATHER_LENGTH,
-            FIRST_FREE, HELD_TWICE, COUNTED_DECLARED, SECUNDUS, TERTIUS, TERTIUS_MOON};
+            FIRST_FREE, HELD_TWICE, COUNTED_DECLARED, SECUNDUS, TERTIUS, TERTIUS_MOON, GIANT,
+            GRAVITY_THEN_BULK};
 
     private static final String UNNUMBERED = "Unnumbered";
 
@@ -184,10 +210,25 @@ public class PlanetDefsAuthoringTest implements ScopedTest<PlanetDefsAuthoringTe
                 + "        <planet name=\"Primus\" DIMID=\"" + PRIMUS + "\">\n"
                 + "            <mass>1.0</mass>\n"
                 + "            <radius>1.0</radius>\n"
+                + "            <orbitalDistance>" + PRIMUS_DISTANCE + "</orbitalDistance>\n"
                 + "            <planet name=\"PrimusMoon\" DIMID=\"" + PRIMUS_MOON + "\">\n"
                 + "                <mass>1.0</mass>\n"
                 + "                <radius>1.0</radius>\n"
+                + "                <orbitalDistance>" + PRIMUS_MOON_DISTANCE + "</orbitalDistance>\n"
                 + "            </planet>\n"
+                + "        </planet>\n"
+                // aGasGiantIsAWorldOfTheModButNeverAForgeDimension
+                + "        <planet name=\"Giant\" DIMID=\"" + GIANT + "\">\n"
+                + "            <mass>1.0</mass>\n"
+                + "            <radius>1.0</radius>\n"
+                + "            <GasGiant>true</GasGiant>\n"
+                + "        </planet>\n"
+                // aStatedGravityOutlivesTheMassAndRadiusStatedAfterIt: the gravity FIRST, so the bulk
+                // that follows is set on a body whose gravity is already stated.
+                + "        <planet name=\"GravityThenBulk\" DIMID=\"" + GRAVITY_THEN_BULK + "\">\n"
+                + "            <gravitationalMultiplier>" + STATED_GRAVITY_HUNDREDTHS + "</gravitationalMultiplier>\n"
+                + "            <mass>" + STATED_MASS + "</mass>\n"
+                + "            <radius>" + STATED_RADIUS + "</radius>\n"
                 + "        </planet>\n"
                 // aPlanetThatStatesNoDimensionIsGivenAFreeOne
                 + "        <planet name=\"" + UNNUMBERED + "\">\n"
@@ -309,11 +350,30 @@ public class PlanetDefsAuthoringTest implements ScopedTest<PlanetDefsAuthoringTe
      * ends: the parent lists it among its children and the moon names the parent. Either half alone
      * is a broken system — a parent that does not list its moon draws a sky without it, a moon that
      * does not name its parent is laid out as a planet of the star.
+     *
+     * <p>And the moon is as far from the STAR as its parent is (INV-DIM-07's second half): what it
+     * states is its distance from Primus, which says nothing about its distance from the star, so the
+     * star-distance production answers for it must be Primus's stated distance — never the moon's own.
+     * The two stated distances differ ({@link #PRIMUS_DISTANCE}, {@link #PRIMUS_MOON_DISTANCE}), so the
+     * comparison can tell them apart. What a player meets through it — the moon's starlight and
+     * temperature — is not read here.</p>
      */
-    @RedWitness(member = "XMLPlanetLoader#readPlanetFromNode",
+    @Pins("INV-DIM-07")
+    @RedWitness(verdict = "a nested <planet> must be its parent's child AND name the parent",
+            member = "XMLPlanetLoader#readPlanetFromNode",
             at = "properties.addChildPlanet(child);",
             replacedBy = "",
             fails = "a nested <planet> must be its parent's child AND name the parent", on = "2026-10-17")
+    @RedWitness(verdict = "a nested <planet> must be its parent's child AND name the parent",
+            member = "DimensionProperties#addChildPlanet",
+            at = "child.setParentPlanet(this);",
+            replacedBy = "",
+            fails = "a nested <planet> must be its parent's child AND name the parent", on = "2026-10-26")
+    @RedWitness(verdict = "a moon must be as far from the star as its parent",
+            member = "DimensionProperties#getSolarOrbitalDistance",
+            at = "return getParentProperties().getSolarOrbitalDistance();",
+            replacedBy = "return orbitalDist;",
+            fails = "a moon must be as far from the star as its parent", on = "2026-10-26")
     @Test
     public void aNestedPlanetIsMadeAChildOfTheBodyItIsWrittenInside() throws Exception {
         DimList dims = dims();
@@ -330,6 +390,72 @@ public class PlanetDefsAuthoringTest implements ScopedTest<PlanetDefsAuthoringTe
         actual.put("PrimusMoon.parent", String.valueOf(moon.integer("parent")));
         assertEquals("a nested <planet> must be its parent's child AND name the parent: "
                 + parent + " / " + moon, expected, actual);
+
+        requireArranged("the moon must hold the distance the file states for it, from Primus, before its"
+                + " distance from the star is compared with Primus's: " + moon,
+                moon.longInteger("orbitalDistance") == PRIMUS_MOON_DISTANCE);
+        assertEquals("a moon must be as far from the star as its parent — Primus's stated distance, not"
+                + " the moon's own: " + parent + " / " + moon,
+                PRIMUS_DISTANCE, moon.longInteger("solarOrbitalDistance"));
+    }
+
+    /**
+     * A gas giant is a body of the mod's registry but never a dimension of Forge's — there is no
+     * surface to stand a world on — while a planet with a surface stated beside it in the same file is
+     * both. Read off one {@code dim list}, which reports the two registries side by side.
+     *
+     * <p>What this does not see: a star. A star is never registered in the mod's dimension list at
+     * all — {@code DimensionManager#getDimensionProperties} answers a star id with a fresh proxy it
+     * keeps nowhere — so there is no star world for either registry to hold or refuse.</p>
+     */
+    @Pins("INV-DIM-09")
+    @RedWitness(verdict = "a gas giant must never be a Forge dimension",
+            member = "DimensionManager#registerDimNoUpdate",
+            at = "registerWithForge && properties.hasSurface() &&",
+            replacedBy = "registerWithForge &&",
+            fails = "a gas giant must never be a Forge dimension", on = "2026-10-26")
+    @RedWitness(verdict = "a planet with a surface must be a Forge dimension",
+            member = "DimensionManager#registerDimNoUpdate",
+            at = "if (registerWithForge && properties.hasSurface() && !net.minecraftforge.common.DimensionManager.isDimensionRegistered(dimId))",
+            replacedBy = "if (Boolean.FALSE)",
+            fails = "a planet with a surface must be a Forge dimension", on = "2026-10-26")
+    @Test
+    public void aGasGiantIsAWorldOfTheModButNeverAForgeDimension() throws Exception {
+        DimList dims = dims();
+        requireArranged("the giant and the surface planet beside it must both be in the mod's registry: "
+                + dims, dims.holds(GIANT) && dims.holds(PRIMUS));
+        Reply giant = authored(GIANT);
+        requireArranged("the giant must have been read as a gas giant: " + giant, giant.bool("gasGiant"));
+
+        assertTrue("a planet with a surface must be a Forge dimension: " + dims, dims.forgeHolds(PRIMUS));
+        assertFalse("a gas giant must never be a Forge dimension: " + dims, dims.forgeHolds(GIANT));
+    }
+
+    /**
+     * A stated gravity is the one the planet plays at, whatever mass and radius the file states after
+     * it: the bulk is taken, and the gravity it would derive is not. The expected values are the
+     * file's own numbers; the gravity the bulk would derive ({@code M/R²} = 2.0) differs from the
+     * stated one (0.5), so the comparison tells the two apart.
+     */
+    @Pins("INV-DIM-18")
+    @RedWitness(verdict = "a stated gravity must survive the mass and radius stated after it",
+            member = "DimensionProperties#setBulk",
+            at = "if (!gravityAuthored && hasBulkProperties())",
+            replacedBy = "if (hasBulkProperties())",
+            fails = "a stated gravity must survive the mass and radius stated after it", on = "2026-10-26")
+    @Test
+    public void aStatedGravityOutlivesTheMassAndRadiusStatedAfterIt() throws Exception {
+        Reply body = authored(GRAVITY_THEN_BULK);
+        Map<String, Double> expected = new LinkedHashMap<>();
+        expected.put("gravity", STATED_GRAVITY_HUNDREDTHS / 100d);
+        expected.put("mass", STATED_MASS);
+        expected.put("radius", STATED_RADIUS);
+        Map<String, Double> actual = new LinkedHashMap<>();
+        actual.put("gravity", body.number("gravity"));
+        actual.put("mass", body.number("mass"));
+        actual.put("radius", body.number("radius"));
+        assertEquals("a stated gravity must survive the mass and radius stated after it, and the mass and"
+                + " radius must still be taken: " + body, expected, actual);
     }
 
     /**

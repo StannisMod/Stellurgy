@@ -102,7 +102,7 @@ Config: see `C4-config-surface`.
 - **INV-ITM-10 [T][BEH]** `ItemThermite.getItemBurnTime` = 6000 regardless of count/NBT (SpecialPurposeItemContractTest.java:57). Pinned by `SpecialPurposeItemContractTest#thermiteBurnTimeMatchesFurnaceContract`, `SpecialPurposeItemContractTest#thermiteBurnTimeIsStackInsensitive`.
 - **INV-ITM-11 [T][SYS]** `ItemBiomeChanger.readDataFromNetwork` persists packet id 0 into NBT key `biome` `[V]` (`ItemBiomeChanger.java:176-177`), and leaves NBT untouched for unknown ids (SpecialPurposeItemContractTest.java:109). Pinned by `SpecialPurposeItemContractTest#biomeChangerReadDataFromNetworkOtherPacketIdIsNoOp`. FOR: wire format: biome-changer packet.
 - **INV-ITM-12 [T][SYS]** `ItemWeatherController.readDataFromNetwork` maps the three ints to `mode_id`/`floodlevel`/`last_mode_id` in order (`ItemWeatherController.java:181-185`). Pinned by `SpecialPurposeItemContractTest#weatherControllerReaderStoresTheThreeIntsInWireOrder`. FOR: wire format: weather-controller packet.
-- **INV-ITM-13 [V][BEH]** `ItemSatellite.SatelliteModuleInventory` rejects invalid stacks: slot 0 accepts only MAIN, slots 1-6 only POWER_GEN/BATTERY/DATA (ItemSatellite.java:64-88).
+- **INV-ITM-13 [T][BEH]** `ItemSatellite.SatelliteModuleInventory` rejects invalid stacks: slot 0 accepts only MAIN, slots 1-6 only POWER_GEN/BATTERY/DATA (ItemSatellite.java:64-88). Pinned by `ContainerSlotAdmissionGroupTest#aSatelliteChassisSlotAdmitsOnlyThePartsItsRoleNames` (stacks clicked into a satellite builder's chassis slots).
 - **INV-ITM-14 [V][SYS]** Server-authoritative mutation is guarded by `!world.isRemote` in `useNetworkData`/`onItemRightClick` (ItemStationChip.java:179, ItemOreScanner.java:80); client `onInventoryButtonPressed` only sends the packet. FOR: INV-ITM-03.
 - **INV-ITM-15** — retired.
 
@@ -115,7 +115,7 @@ Config: see `C4-config-surface`.
 
 ## Test coverage
 
-INV-ITM-01..12 pinned by `test/unit/ChipNBTRoundTripTest`, `ItemDataCarrierNBTRoundTripTest`, `SpecialPurposeItemContractTest`, `ArmorComponentContractTest` (INV-ITM-02 on the asteroid chip only); satellite assembly by `test/server/SatelliteBuilderPressBuildContractTest`. INV-ITM-13, 14 verified in code only.
+INV-ITM-01..12 pinned by `test/unit/ChipNBTRoundTripTest`, `ItemDataCarrierNBTRoundTripTest`, `SpecialPurposeItemContractTest`, `ArmorComponentContractTest` (INV-ITM-02 on the asteroid chip only); satellite assembly by `test/server/SatelliteBuilderPressBuildContractTest`. INV-ITM-13 pinned by `test/server/ContainerSlotAdmissionGroupTest`; INV-ITM-14 verified in code only.
 
 ## Open questions
 

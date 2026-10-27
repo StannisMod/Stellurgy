@@ -154,6 +154,21 @@ public class TestProbeCommand extends CommandBase {
                 case "rocket":
                     handleRocket(server, sender, tail(args));
                     break;
+                case "galacticraft":
+                    // galacticraft suffocate -- GalactiCraft's pre-suffocation event posted for the headless
+                    // player (ensure-fake first), answering whether a subscriber cancelled it. Reached only
+                    // when the mod is loaded, so no GalactiCraft type is loaded on a server without it.
+                    if (!net.minecraftforge.fml.common.Loader.isModLoaded("galacticraftcore")) {
+                        send(sender, "{\"error\":\"galacticraftcore is not loaded\",\"loaded\":false}");
+                    } else if (args.length != 2 || !"suffocate".equalsIgnoreCase(args[1])) {
+                        send(sender, "{\"error\":\"usage: galacticraft suffocate\",\"loaded\":true}");
+                    } else if (fakePlayer == null) {
+                        send(sender, "{\"error\":\"no headless player -- player ensure-fake first\",\"loaded\":true}");
+                    } else {
+                        send(sender, "{\"ok\":true,\"loaded\":true,\"cancelled\":"
+                                + GalacticraftProbe.suffocationCancelled(fakePlayer) + "}");
+                    }
+                    break;
                 case "crafts":
                     handleCrafts(server, sender, tail(args));
                     break;
@@ -3983,6 +3998,21 @@ public class TestProbeCommand extends CommandBase {
      * </pre>
      */
     private void handleTelescope(MinecraftServer server, ICommandSender sender, String[] args) {
+        // observable-distance <dim> <x> <y> <z>: the reach the observatory's screen shows
+        // (TileObservatory#getMaxDistance) and whether the machine is formed, in one reply.
+        if (args.length >= 5 && "observable-distance".equalsIgnoreCase(args[0])) {
+            TileEntity tile = tileAt(server, args, 1);
+            if (!(tile instanceof dev.stannismod.stellurgy.tile.multiblock.TileObservatory)) {
+                send(sender, "{\"error\":\"no observatory there\",\"tile\":\""
+                        + (tile == null ? "null" : tile.getClass().getName()) + "\"}");
+                return;
+            }
+            dev.stannismod.stellurgy.tile.multiblock.TileObservatory observatory =
+                    (dev.stannismod.stellurgy.tile.multiblock.TileObservatory) tile;
+            send(sender, "{\"ok\":true,\"complete\":" + observatory.isComplete()
+                    + ",\"observableDistance\":" + observatory.getMaxDistance() + "}");
+            return;
+        }
         // starter <dim>: what a brand-new crystal knows before any instrument has touched it, through
         // the one entry production seeds by (the navigation computer calls ensureSeeded on insert).
         // Here because it is the baseline every survey below is compared against.
@@ -8842,6 +8872,40 @@ public class TestProbeCommand extends CommandBase {
             send(sender, jsonMap(counts));
             return;
         }
+        if (args.length >= 3 && "has".equalsIgnoreCase(args[0])) {
+            // has block|item <registry-id> — whether the live Forge registry holds that name;
+            // has tile <class-name> — whether that tile-entity class is registered, and under which key.
+            String kind = args[1].toLowerCase(java.util.Locale.ROOT);
+            if ("block".equals(kind) || "item".equals(kind)) {
+                ResourceLocation id = new ResourceLocation(args[2]);
+                boolean registered = "block".equals(kind)
+                        ? ForgeRegistries.BLOCKS.containsKey(id) : ForgeRegistries.ITEMS.containsKey(id);
+                send(sender, "{\"ok\":true,\"kind\":\"" + kind + "\",\"id\":\"" + escapeJson(id.toString())
+                        + "\",\"registered\":" + registered + "}");
+                return;
+            }
+            if ("tile".equals(kind)) {
+                Class<?> type;
+                try {
+                    type = Class.forName(args[2]);
+                } catch (ClassNotFoundException noSuchClass) {
+                    send(sender, "{\"error\":\"no such class\",\"class\":\"" + escapeJson(args[2]) + "\"}");
+                    return;
+                }
+                if (!TileEntity.class.isAssignableFrom(type)) {
+                    send(sender, "{\"error\":\"not a tile entity class\",\"class\":\"" + escapeJson(args[2]) + "\"}");
+                    return;
+                }
+                @SuppressWarnings("unchecked")
+                ResourceLocation key = TileEntity.getKey((Class<? extends TileEntity>) type);
+                send(sender, "{\"ok\":true,\"kind\":\"tile\",\"class\":\"" + escapeJson(args[2])
+                        + "\",\"registered\":" + (key != null) + ",\"key\":"
+                        + (key == null ? "null" : "\"" + escapeJson(key.toString()) + "\"") + "}");
+                return;
+            }
+            send(sender, "{\"error\":\"registry has block|item|tile <id>\"}");
+            return;
+        }
         if (args.length >= 2 && "sounds".equalsIgnoreCase(args[0])) {
             // sounds <namespace> — the SoundEvent registry paths of one
             // namespace from the LIVE Forge registry after a real mod boot.
@@ -9270,6 +9334,11 @@ public class TestProbeCommand extends CommandBase {
             info.put("starIsRegistered", props.getStar() != null
                     && props.getStar() == DimensionManager.getInstance().getStar(props.getStarId()));
             info.put("parent", props.getParentPlanet());
+            // Whether this id is the galaxy's one Moon id, and whether the body is the mod's own world
+            // rather than another mod's: the two facts the atmosphere handler's registration asks about
+            // a world besides its surface.
+            info.put("isMoon", dim == DimensionManager.getInstance().getMoonId());
+            info.put("isNative", props.isNativeDimension);
             info.put("atmosphereDensity", props.getAtmosphereDensity());
             info.put("gravity", props.getGravitationalMultiplier());
             // The body's BULK, in Earth units. Reported because zero is a real state that is
@@ -9335,6 +9404,15 @@ public class TestProbeCommand extends CommandBase {
             info.put("children", children);
             info.put("atmosphereDensity", props.getAtmosphereDensity());
             info.put("gravity", props.getGravitationalMultiplier());
+            // The body's bulk beside its gravity, from ONE read: whether a stated gravity survived the
+            // mass and radius stated after it is a comparison of these three.
+            info.put("mass", props.getMass());
+            info.put("radius", props.getRadius());
+            info.put("gasGiant", props.isGasGiant());
+            // The distance the file states (from what the body orbits) beside the distance production
+            // ANSWERS from the star, which for a moon is its parent's and for a planet its own.
+            info.put("orbitalDistance", props.getParentOrbitalDistance());
+            info.put("solarOrbitalDistance", props.getSolarOrbitalDistance());
             info.put("terrainSource", props.getTerrainSource().name());
             info.put("terrainWorldType", props.getTerrainWorldType());
             info.put("usesCustomWorldInfo", props.usesCustomWorldInfo());
@@ -10963,6 +11041,14 @@ public class TestProbeCommand extends CommandBase {
             info.put("uvAssemblerMaxXZ", readPrivateIntStatic(
                     dev.stannismod.stellurgy.tile.TileUnmannedVehicleAssembler.class,
                     "MAX_SIZE"));
+            // The pad-bounds rule's two floors: the smallest pad side and the shortest tower the
+            // rocket assembler takes, so a test placing a pad against them reads them here.
+            info.put("rocketAssemblerMinXZ", readPrivateIntStatic(
+                    dev.stannismod.stellurgy.tile.TileRocketAssemblingMachine.class,
+                    "MIN_SIZE"));
+            info.put("rocketAssemblerMinY", readPrivateIntStatic(
+                    dev.stannismod.stellurgy.tile.TileRocketAssemblingMachine.class,
+                    "MIN_SIZE_Y"));
             send(sender, jsonMap(info));
             return;
         }
@@ -11062,7 +11148,50 @@ public class TestProbeCommand extends CommandBase {
                     + ",\"peerStatus\":\"" + peerStatus + "\"}");
             return;
         }
-        send(sender, "{\"error\":\"unknown assembler subcommand — try pad-bounds <dim> <x> <y> <z> | nbt-roundtrip <dim> <x> <y> <z> [dropStatus|setStatus=<int>]\"}");
+        if (args.length >= 5 && "state".equalsIgnoreCase(args[0])) {
+            // /stellurgytest assembler state <dim> <x> <y> <z> — READ: what an assembler (rocket or
+            // unmanned) holds right now, read off the tile without calling anything that decides: its
+            // verdict (`status`, by name), whether it holds a pad box (`canScan`) and is in a pass
+            // (`isScanning`), and the stats its screen shows, from the stats object the scan or the
+            // rescan filled. Every field in every state; a stat the scan never set reads 0.
+            int dim = parseIntOr(args[1], Integer.MIN_VALUE);
+            int x = parseIntOr(args[2], 0), y = parseIntOr(args[3], 0), z = parseIntOr(args[4], 0);
+            net.minecraft.world.WorldServer world = server.getWorld(dim);
+            if (world == null) {
+                send(sender, "{\"error\":\"world not loaded\",\"dim\":" + dim + "}");
+                return;
+            }
+            TileEntity tile = world.getTileEntity(new BlockPos(x, y, z));
+            if (!(tile instanceof dev.stannismod.stellurgy.tile.TileRocketAssemblingMachine)) {
+                send(sender, "{\"error\":\"not a rocket assembling machine\",\"tile\":\""
+                        + (tile == null ? "null" : tile.getClass().getName()) + "\"}");
+                return;
+            }
+            dev.stannismod.stellurgy.tile.TileRocketAssemblingMachine builder =
+                    (dev.stannismod.stellurgy.tile.TileRocketAssemblingMachine) tile;
+            dev.stannismod.stellurgy.api.StatsRocket stats = builder.getRocketStats();
+            StringBuilder out = new StringBuilder("{\"ok\":true,\"tile\":\"")
+                    .append(tile.getClass().getSimpleName())
+                    .append("\",\"status\":\"").append(((Enum<?>) builder.getStatus()).name())
+                    .append("\",\"canScan\":").append(builder.canScan())
+                    .append(",\"isScanning\":").append(builder.isScanning())
+                    .append(",\"thrust\":").append(stats.getThrust())
+                    .append(",\"mass\":").append(stats.getMass())
+                    .append(",\"drillingPower\":").append(stats.getDrillingPower())
+                    .append(",\"seats\":").append(stats.getNumPassengerSeats())
+                    .append(",\"engines\":").append(stats.getEngineLocations().size())
+                    .append(",\"fuel\":{");
+            boolean first = true;
+            for (FuelRegistry.FuelType type : FuelRegistry.FuelType.values()) {
+                out.append(first ? "" : ",").append('"').append(type.name()).append("\":{\"capacity\":")
+                        .append(stats.getFuelCapacity(type))
+                        .append(",\"baseRate\":").append(stats.getBaseFuelRate(type)).append('}');
+                first = false;
+            }
+            send(sender, out.append("}}").toString());
+            return;
+        }
+        send(sender, "{\"error\":\"unknown assembler subcommand — try pad-bounds <dim> <x> <y> <z> | nbt-roundtrip <dim> <x> <y> <z> [dropStatus|setStatus=<int>] | state <dim> <x> <y> <z>\"}");
     }
 
     /**
@@ -11446,6 +11575,10 @@ public class TestProbeCommand extends CommandBase {
             }
             Map<String, Object> info = new LinkedHashMap<>();
             info.put("id", station.getId());
+            // The world the spawn coordinates below are block positions IN: every station stands in the
+            // one space dimension the config names, so a test placing a block on a station reads it here
+            // rather than restating the config's default.
+            info.put("stationDim", dev.stannismod.stellurgy.api.StellurgyConfiguration.getCurrentConfig().spaceDimId);
             info.put("orbitingPlanetId", station.getOrbitingPlanetId());
             info.put("destOrbitingBody", station.getDestOrbitingBody());
             info.put("orbitalDistance", station.getOrbitalDistance());
@@ -13706,9 +13839,67 @@ public class TestProbeCommand extends CommandBase {
             }
             dev.stannismod.stellurgy.tile.TileWirelessTransceiver t =
                     (dev.stannismod.stellurgy.tile.TileWirelessTransceiver) tile;
+            // What the buffer holds, per data type, read off the buffer itself: the tile's own
+            // extractData answers 0 for a disabled transceiver, which is the decision a test of the
+            // enabled flag is about and so cannot also be its reading.
+            StringBuilder held = new StringBuilder("{");
+            try {
+                java.lang.reflect.Field buffer = dev.stannismod.stellurgy.tile.TileWirelessTransceiver.class
+                        .getDeclaredField("data");
+                buffer.setAccessible(true);
+                dev.stannismod.stellurgy.world.util.MultiData data =
+                        (dev.stannismod.stellurgy.world.util.MultiData) buffer.get(t);
+                boolean firstType = true;
+                for (dev.stannismod.stellurgy.api.DataStorage.DataType type
+                        : dev.stannismod.stellurgy.api.DataStorage.DataType.values()) {
+                    if (type == dev.stannismod.stellurgy.api.DataStorage.DataType.UNDEFINED) {
+                        continue;
+                    }
+                    held.append(firstType ? "" : ",").append('"').append(type.name()).append("\":")
+                            .append(data.getDataAmount(type));
+                    firstType = false;
+                }
+            } catch (ReflectiveOperationException e) {
+                send(sender, "{\"error\":\"reflection failed\",\"msg\":\"" + escapeJson(e.getMessage()) + "\"}");
+                return;
+            }
+            held.append('}');
             send(sender, "{\"ok\":true,\"networkID\":" + t.getWirelessNetworkId()
                     + ",\"mode\":\"" + (t.isExtractModeWireless() ? "extract" : "inject") + "\""
-                    + ",\"enabled\":" + t.isEnabledWireless() + "}");
+                    + ",\"enabled\":" + t.isEnabledWireless()
+                    + ",\"priority\":" + t.getWirelessPriority()
+                    + ",\"data\":" + held + "}");
+            return;
+        }
+        if (args.length >= 7 && "wireless-load".equalsIgnoreCase(args[0])) {
+            // wireless-load <dim> <x> <y> <z> <dataType> <amount> — data put into the transceiver's
+            // buffer through its own addData, the call a wired neighbour makes on the hop; replies
+            // `added`, which is 0 for a disabled transceiver and never more than the buffer's room.
+            int dim = parseIntOr(args[1], Integer.MIN_VALUE);
+            BlockPos at = new BlockPos(parseIntOr(args[2], 0), parseIntOr(args[3], 0), parseIntOr(args[4], 0));
+            dev.stannismod.stellurgy.api.DataStorage.DataType type;
+            try {
+                type = dev.stannismod.stellurgy.api.DataStorage.DataType.valueOf(
+                        args[5].toUpperCase(java.util.Locale.ROOT));
+            } catch (IllegalArgumentException e) {
+                send(sender, "{\"error\":\"unknown data type\",\"got\":\"" + escapeJson(args[5]) + "\"}");
+                return;
+            }
+            int amount = parseIntOr(args[6], 0);
+            net.minecraft.world.WorldServer world = server.getWorld(dim);
+            if (world == null) {
+                send(sender, "{\"error\":\"world not loaded\",\"dim\":" + dim + "}");
+                return;
+            }
+            TileEntity tile = world.getTileEntity(at);
+            if (!(tile instanceof dev.stannismod.stellurgy.tile.TileWirelessTransceiver)) {
+                send(sender, "{\"error\":\"tile not TileWirelessTransceiver\",\"tile\":\""
+                        + (tile == null ? "null" : tile.getClass().getName()) + "\"}");
+                return;
+            }
+            int added = ((dev.stannismod.stellurgy.tile.TileWirelessTransceiver) tile)
+                    .addData(amount, type, net.minecraft.util.EnumFacing.DOWN, true);
+            send(sender, "{\"ok\":true,\"added\":" + added + ",\"type\":\"" + type.name() + "\"}");
             return;
         }
         if (args.length >= 6 && "wireless-set-mode".equalsIgnoreCase(args[0])) {
@@ -13890,6 +14081,9 @@ public class TestProbeCommand extends CommandBase {
             Map<String, Object> info = new LinkedHashMap<>();
             info.put("dim", dim);
             info.put("pos", new int[]{x, y, z});
+            // Whether the world is loaded at all, asked without loading it: a world that is not loaded has
+            // no handler either, and "no handler" alone cannot tell the two apart.
+            info.put("worldLoaded", net.minecraftforge.common.DimensionManager.getWorld(dim) != null);
             if (handler == null) {
                 // No per-dim handler -> fall back to the planet's default atmosphere.
                 DimensionProperties props = DimensionManager.getInstance().getDimensionProperties(dim);
@@ -14897,6 +15091,13 @@ public class TestProbeCommand extends CommandBase {
             new java.util.LinkedHashSet<>(java.util.Arrays.asList(
                     "allowTerraformNonStellurgy",
                     "terraformRequiresFluid",
+                    // Whether a laser drill mines the planet below or the void. Read when a drill tile is
+                    // CONSTRUCTED, so a test flips it, then has a drill built or reloaded under it — the
+                    // runtime form of a pack whose config changed between two sessions.
+                    "laserDrillPlanet",
+                    // The terraforming master switch, read by the terraformer at every tick; flipped so the
+                    // SAME formed machine is seen with the switch on and then off.
+                    "enableTerraforming",
                     "oxygenVentSize",
                     "atmosphereHandleBitMask",
                     // How much oxygen one breath turns into CO2, per block of the zone. Read so a
@@ -14948,6 +15149,10 @@ public class TestProbeCommand extends CommandBase {
                     // off to pin that a valid rocket still assembles (no fuel-adequacy
                     // gate) — the regression the weight-system merge introduced.
                     "rocketRequireFuel",
+                    // overrideGCAir: whether the mod manages the air of the galaxy's Moon whoever owns it.
+                    // Read when a world loads, so a test that turns it off before a world first loads sees
+                    // that world registered by the other legs of the rule alone.
+                    "overrideGCAir",
                     // The telescope's reach and what a look costs in time, all read at scan START,
                     // so flipping them at runtime is enough to exercise a short scan in a test
                     // without waiting out a production-length observation.
@@ -15768,6 +15973,69 @@ public class TestProbeCommand extends CommandBase {
             }
             return;
         }
+        if (args.length >= 2 && "clear-biomes".equalsIgnoreCase(args[0])) {
+            // worldgen clear-biomes <dim> (ARRANGE)
+            //
+            // Empties a registered planet's allowed-biome list through its own setter, BEFORE its world is
+            // built: the state a planet file whose biome names all fail to resolve leaves behind (the
+            // properties reader logs that and keeps the empty list). A world already loaded has built its
+            // biome layers from the old list, so it is refused rather than changed underneath. Answers
+            // `biomeCount`, read back after the write.
+            int dim = parseIntOr(args[1], Integer.MIN_VALUE);
+            if (!DimensionManager.getInstance().isDimensionCreated(dim)) {
+                send(sender, "{\"error\":\"not a registered planet\",\"dim\":" + dim + "}");
+                return;
+            }
+            if (net.minecraftforge.common.DimensionManager.getWorld(dim) != null) {
+                send(sender, "{\"error\":\"world already loaded; its biome layers are built\",\"dim\":" + dim + "}");
+                return;
+            }
+            DimensionProperties props = DimensionManager.getInstance().getDimensionProperties(dim);
+            props.setBiomes(new java.util.ArrayList<net.minecraft.world.biome.Biome>());
+            send(sender, "{\"ok\":true,\"dim\":" + dim + ",\"biomeCount\":" + props.getBiomes().size() + "}");
+            return;
+        }
+        if (args.length >= 5 && "column".equalsIgnoreCase(args[0])) {
+            // worldgen column <dim> <x> <z> <blockId>
+            //
+            // Every height at which ONE block stands in ONE column, after the column's chunk has been
+            // generated AND populated (its three positive neighbours are loaded too, which is what makes
+            // vanilla populate it). `sample` reads one column at a chunk's centre and only its top, and a
+            // structure a decorator lays at a fixed column is neither: the question is whether it is there
+            // at all. `populated` says whether the population pass the decorators run in has happened, so
+            // an empty `ys` from a chunk that was never populated cannot read as "nothing was laid".
+            int dim = parseIntOr(args[1], Integer.MIN_VALUE);
+            int x = parseIntOr(args[2], 0);
+            int z = parseIntOr(args[3], 0);
+            net.minecraft.block.Block wanted = net.minecraft.block.Block.getBlockFromName(args[4]);
+            if (wanted == null) {
+                send(sender, "{\"error\":\"unknown block\",\"block\":\"" + escapeJson(args[4]) + "\"}");
+                return;
+            }
+            WorldServer world = server.getWorld(dim);
+            if (world == null) {
+                send(sender, "{\"error\":\"world not loaded\",\"dim\":" + dim + "}");
+                return;
+            }
+            ensureChunkAreaLoaded(world, x, z, 1);
+            Chunk chunk = world.getChunkFromBlockCoords(new BlockPos(x, 0, z));
+            java.util.List<Integer> ys = new java.util.ArrayList<>();
+            for (int y = 0; y < world.getHeight(); y++) {
+                if (world.getBlockState(new BlockPos(x, y, z)).getBlock() == wanted) {
+                    ys.add(y);
+                }
+            }
+            Map<String, Object> info = new LinkedHashMap<>();
+            info.put("dim", dim);
+            info.put("x", x);
+            info.put("z", z);
+            info.put("block", String.valueOf(wanted.getRegistryName()));
+            info.put("populated", chunk.isTerrainPopulated());
+            info.put("top", world.getHeight(x, z));
+            info.put("ys", ys);
+            send(sender, jsonMap(info));
+            return;
+        }
         if (args.length >= 4 && "sample".equalsIgnoreCase(args[0])) {
             int dim = parseIntOr(args[1], Integer.MIN_VALUE);
             int chunkX = parseIntOr(args[2], 0);
@@ -16464,6 +16732,26 @@ public class TestProbeCommand extends CommandBase {
                     (dev.stannismod.stellurgy.tile.station.TileWarpController) tile;
             Map<String, Object> info = new LinkedHashMap<>();
             info.put("tileClass", tile.getClass().getName());
+            // What the controller holds for its planet search, in every state: each data type through the
+            // controller's own extractData asked NOT to commit (so nothing is taken), and the search's
+            // progress, -1 when no search runs (a private field, read reflectively).
+            info.put("dataComposition", controller.extractData(Integer.MAX_VALUE,
+                    dev.stannismod.stellurgy.api.DataStorage.DataType.COMPOSITION,
+                    net.minecraft.util.EnumFacing.UP, false));
+            info.put("dataDistance", controller.extractData(Integer.MAX_VALUE,
+                    dev.stannismod.stellurgy.api.DataStorage.DataType.DISTANCE,
+                    net.minecraft.util.EnumFacing.UP, false));
+            info.put("dataMass", controller.extractData(Integer.MAX_VALUE,
+                    dev.stannismod.stellurgy.api.DataStorage.DataType.MASS,
+                    net.minecraft.util.EnumFacing.UP, false));
+            try {
+                java.lang.reflect.Field progressF = dev.stannismod.stellurgy.tile.station.TileWarpController
+                        .class.getDeclaredField("progress");
+                progressF.setAccessible(true);
+                info.put("searchProgress", progressF.getInt(controller));
+            } catch (ReflectiveOperationException e) {
+                info.put("searchProgress", "<reflect failed>");
+            }
             // getSpaceObject() is private — use reflection.
             dev.stannismod.stellurgy.stations.SpaceStationObject station;
             try {
@@ -16595,6 +16883,71 @@ public class TestProbeCommand extends CommandBase {
             }
             operator.openContainer = hadOpen;
             send(sender, "{\"ok\":true}");
+            return;
+        }
+        if (args.length >= 5 && "warp-search".equalsIgnoreCase(args[0])) {
+            // /stellurgytest tile warp-search <dim> <x> <y> <z> — the controller's planet-search button, as
+            // the server receives it: packet SEARCH into the controller's own useNetworkData, from an
+            // operator holding the controller's screen open (the controller takes its buttons from nobody
+            // else). Whether the search starts is the controller's decision; read it with `tile warp-state`
+            // (searchProgress). The screen is a bare one, for the reason `warp-trigger` gives.
+            int dim = parseIntOr(args[1], Integer.MIN_VALUE);
+            net.minecraft.world.WorldServer world = server.getWorld(dim);
+            if (world == null) {
+                send(sender, "{\"error\":\"world not loaded\",\"dim\":" + dim + "}");
+                return;
+            }
+            TileEntity tile = world.getTileEntity(new BlockPos(parseIntOr(args[2], 0), parseIntOr(args[3], 0),
+                    parseIntOr(args[4], 0)));
+            if (!(tile instanceof dev.stannismod.stellurgy.tile.station.TileWarpController)) {
+                send(sender, "{\"error\":\"tile not TileWarpController\",\"tile\":\""
+                        + (tile == null ? "null" : tile.getClass().getName()) + "\"}");
+                return;
+            }
+            dev.stannismod.stellurgy.tile.station.TileWarpController controller =
+                    (dev.stannismod.stellurgy.tile.station.TileWarpController) tile;
+            net.minecraftforge.common.util.FakePlayer operator =
+                    net.minecraftforge.common.util.FakePlayerFactory.getMinecraft(world);
+            net.minecraft.inventory.Container hadOpen = operator.openContainer;
+            operator.openContainer = new dev.stannismod.stellurgy.libvulpes.inventory.ContainerModular(operator,
+                    new java.util.ArrayList<>(), controller, false, false);
+            try {
+                // SEARCH is packet 5 (TileWarpController.SEARCH, private).
+                controller.useNetworkData(operator, net.minecraftforge.fml.relauncher.Side.SERVER,
+                        (byte) 5, new net.minecraft.nbt.NBTTagCompound());
+            } finally {
+                operator.openContainer = hadOpen;
+            }
+            send(sender, "{\"ok\":true}");
+            return;
+        }
+        if (args.length >= 7 && "data-add".equalsIgnoreCase(args[0])) {
+            // /stellurgytest tile data-add <dim> <x> <y> <z> <TYPE> <amount> — ARRANGE: put data into a tile
+            // through its own addData, as a wired neighbour (a data bus, a data pipe) hands it over. Answers
+            // `added`, what the tile accepted.
+            int dim = parseIntOr(args[1], Integer.MIN_VALUE);
+            net.minecraft.world.WorldServer world = server.getWorld(dim);
+            if (world == null) {
+                send(sender, "{\"error\":\"world not loaded\",\"dim\":" + dim + "}");
+                return;
+            }
+            TileEntity tile = world.getTileEntity(new BlockPos(parseIntOr(args[2], 0), parseIntOr(args[3], 0),
+                    parseIntOr(args[4], 0)));
+            if (!(tile instanceof dev.stannismod.stellurgy.api.satellite.IDataHandler)) {
+                send(sender, "{\"error\":\"tile takes no data\",\"tile\":\""
+                        + (tile == null ? "null" : tile.getClass().getName()) + "\"}");
+                return;
+            }
+            dev.stannismod.stellurgy.api.DataStorage.DataType type;
+            try {
+                type = dev.stannismod.stellurgy.api.DataStorage.DataType.valueOf(args[5].toUpperCase(java.util.Locale.ROOT));
+            } catch (IllegalArgumentException e) {
+                send(sender, "{\"error\":\"unknown data type\",\"type\":\"" + escapeJson(args[5]) + "\"}");
+                return;
+            }
+            int added = ((dev.stannismod.stellurgy.api.satellite.IDataHandler) tile).addData(
+                    parseIntOr(args[6], 0), type, net.minecraft.util.EnumFacing.UP, true);
+            send(sender, "{\"ok\":true,\"added\":" + added + "}");
             return;
         }
         if (args.length >= 5 && "warp-trigger-debug".equalsIgnoreCase(args[0])) {
@@ -18755,6 +19108,8 @@ public class TestProbeCommand extends CommandBase {
                         rocketZ);
                 seatFromComputer = offsetJson(seatAt, computer);
             }
+            // Where the cargo chest stands, so a scenario can load it and read it back by address.
+            String cargoPos = "null";
             if (includeCargo) {
                 // Vanilla chest above the seat — gives the rocket an IInventory
                 // tile in its storage chunk for rocket-loader / unloader
@@ -18764,10 +19119,12 @@ public class TestProbeCommand extends CommandBase {
                 // seatCount=0 in addition to engineCount=2.
                 world.setBlockState(new BlockPos(rocketX, rocketY + 5, rocketZ),
                         net.minecraft.init.Blocks.CHEST.getDefaultState());
+                cargoPos = "[" + rocketX + "," + (rocketY + 5) + "," + rocketZ + "]";
             }
 
             send(sender, "{\"ok\":true,\"variant\":\"" + variant + "\",\"builderPos\":[" + builderPos.getX() + ","
                     + builderPos.getY() + "," + builderPos.getZ() + "]"
+                    + ",\"cargoPos\":" + cargoPos
                     + ",\"holdFromFlightComputer\":" + holdFromComputer
                     + ",\"tankFromFlightComputer\":" + tankFromComputer
                     + ",\"pilotSeatFromFlightComputer\":" + seatFromComputer
@@ -23441,6 +23798,10 @@ public class TestProbeCommand extends CommandBase {
                 b.append("{\"item\":\"").append(rn == null ? "null" : rn.toString())
                         .append("\",\"count\":").append(stack.getCount())
                         .append(",\"meta\":").append(stack.getMetadata())
+                        // Whether the stack carries an NBT compound at all: two stacks of one item and
+                        // meta merge only when their tags agree, so "no tag" is what lets a drop stack
+                        // with a fresh one.
+                        .append(",\"tagged\":").append(stack.hasTagCompound())
                         .append(",\"posX\":").append(ei.posX)
                         .append(",\"posY\":").append(ei.posY)
                         .append(",\"posZ\":").append(ei.posZ)
@@ -23899,8 +24260,36 @@ public class TestProbeCommand extends CommandBase {
                             .firePlayerChangedDimensionEvent(fakePlayer, fromDim, dim);
                 }
             }
+            // `connected` (opt-in): he is given a connection whose outbound packets go nowhere and are
+            // COUNTED (`player sent`), so what production sends him -- a chat line, a mod's packet -- is data.
+            // Without it, a connection an earlier `connected` call gave him is taken away: a scenario that did
+            // not ask for one never inherits one, and he is the connectionless player he always was.
+            boolean wantConnected = args.length >= 6 && "connected".equalsIgnoreCase(args[5]);
+            boolean hasRecorder = SentPacketRecorder.of(fakePlayer) != null;
+            if (wantConnected && !hasRecorder) {
+                SentPacketRecorder.connect(server, fakePlayer);
+            } else if (!wantConnected && hasRecorder) {
+                SentPacketRecorder.disconnect(fakePlayer);
+            }
             send(sender, "{\"ok\":true,\"dim\":" + dim + ",\"fromDim\":" + fromDim
-                    + ",\"x\":" + x + ",\"y\":" + y + ",\"z\":" + z + "}");
+                    + ",\"x\":" + x + ",\"y\":" + y + ",\"z\":" + z
+                    + ",\"connected\":" + (SentPacketRecorder.of(fakePlayer) != null) + "}");
+            return;
+        }
+        if ("sent".equals(sub)) {
+            // /stellurgytest player sent [clear] -- what production has sent the headless player since he was
+            // connected (`ensure-fake … connected`), or since the last `clear`: the count of every outbound
+            // packet by its kind (a vanilla packet by its class, a mod's as `fml:<channel>#<discriminator>`)
+            // and the total. A player with no recording connection is an ERROR naming that, never zero
+            // counts: an instrument that was not attached must say it was blind. `clear` resets the counts
+            // after reading them (the reply is the counts as they were).
+            SentPacketRecorder recorder = fakePlayer == null ? null : SentPacketRecorder.of(fakePlayer);
+            if (recorder == null) {
+                send(sender, "{\"error\":\"the headless player has no recording connection -- ensure-fake <dim>"
+                        + " <x> <y> <z> connected first\",\"connected\":false}");
+                return;
+            }
+            send(sender, recorder.reply(args.length >= 2 && "clear".equalsIgnoreCase(args[1])));
             return;
         }
         if ("tick-living".equals(sub) && args.length >= 2) {
@@ -25092,7 +25481,20 @@ public class TestProbeCommand extends CommandBase {
             // "sneak input" by calling dismountRidingEntity server-side.
             net.minecraft.entity.Entity wasRiding = player.getRidingEntity();
             int wasRidingId = wasRiding == null ? -1 : wasRiding.getEntityId();
-            player.dismountRidingEntity();
+            // The headless test player has no connection, and a dismount ends in
+            // setPositionAndUpdate, which writes to it: for that one call he is lent a connection
+            // that goes nowhere, and it is taken away again.
+            net.minecraft.network.NetHandlerPlayServer had = player.connection;
+            try {
+                if (had == null) {
+                    new net.minecraft.network.NetHandlerPlayServer(server,
+                            new net.minecraft.network.NetworkManager(
+                                    net.minecraft.network.EnumPacketDirection.SERVERBOUND), player);
+                }
+                player.dismountRidingEntity();
+            } finally {
+                player.connection = had;
+            }
             send(sender, "{\"ok\":true"
                     + ",\"wasRidingId\":" + wasRidingId
                     + ",\"ridingEntityIdNow\":" + (player.getRidingEntity() == null
@@ -25426,6 +25828,72 @@ public class TestProbeCommand extends CommandBase {
             send(sender, "{\"ok\":true,\"moveForward\":" + player.moveForward + "}");
             return;
         }
+        if ("equip-slot".equals(sub) && args.length >= 3) {
+            // /stellurgytest player equip-slot <head|chest|legs|feet> <itemId|empty>
+            //
+            // ARRANGE: one armour slot of the player this verb resolves holds a FRESH stack of that item
+            // (count 1, no tag), or nothing. For a scenario that must be able to say exactly which slots
+            // a protection predicate is shown — the suit verbs above fill all four at once.
+            net.minecraft.inventory.EntityEquipmentSlot slot;
+            switch (args[1].toLowerCase(java.util.Locale.ROOT)) {
+                case "head":
+                    slot = net.minecraft.inventory.EntityEquipmentSlot.HEAD;
+                    break;
+                case "chest":
+                    slot = net.minecraft.inventory.EntityEquipmentSlot.CHEST;
+                    break;
+                case "legs":
+                    slot = net.minecraft.inventory.EntityEquipmentSlot.LEGS;
+                    break;
+                case "feet":
+                    slot = net.minecraft.inventory.EntityEquipmentSlot.FEET;
+                    break;
+                default:
+                    send(sender, "{\"error\":\"unknown armour slot — head|chest|legs|feet\",\"slot\":\""
+                            + escapeJson(args[1]) + "\"}");
+                    return;
+            }
+            net.minecraft.item.ItemStack stack = net.minecraft.item.ItemStack.EMPTY;
+            if (!"empty".equalsIgnoreCase(args[2])) {
+                net.minecraft.item.Item item = ForgeRegistries.ITEMS.getValue(new ResourceLocation(args[2]));
+                if (item == null) {
+                    send(sender, "{\"error\":\"unknown item\",\"item\":\"" + escapeJson(args[2]) + "\"}");
+                    return;
+                }
+                stack = new net.minecraft.item.ItemStack(item);
+            }
+            player.setItemStackToSlot(slot, stack);
+            net.minecraft.item.ItemStack worn = player.getItemStackFromSlot(slot);
+            send(sender, "{\"ok\":true,\"player\":\"" + escapeJson(player.getName()) + "\",\"slot\":\""
+                    + slot.getName() + "\",\"item\":\"" + (worn.isEmpty() ? "empty"
+                    : escapeJson(String.valueOf(worn.getItem().getRegistryName()))) + "\"}");
+            return;
+        }
+        if ("fake-gamemode".equals(sub) && args.length >= 2) {
+            // /stellurgytest player fake-gamemode <survival|creative|adventure|spectator>
+            //
+            // ARRANGE: the headless test player's game mode, set through his own interaction manager —
+            // the half of EntityPlayerMP#setGameType that does not write to a connection, which this
+            // player does not have. Re-applies the invulnerability ensure-fake gives him, because the
+            // mode's capabilities reset it and a hurt that lands ends in a packet to a connection
+            // that is not there. So a mode's FLAGS are what changes: isCreativeMode, isSpectator.
+            if (fakePlayer == null) {
+                send(sender, "{\"error\":\"no fake player — run ensure-fake first\"}");
+                return;
+            }
+            net.minecraft.world.GameType type = net.minecraft.world.GameType.parseGameTypeWithDefault(
+                    args[1].toLowerCase(java.util.Locale.ROOT), net.minecraft.world.GameType.NOT_SET);
+            if (type == net.minecraft.world.GameType.NOT_SET) {
+                send(sender, "{\"error\":\"unknown game mode\",\"mode\":\"" + escapeJson(args[1]) + "\"}");
+                return;
+            }
+            fakePlayer.interactionManager.setGameType(type);
+            fakePlayer.capabilities.disableDamage = true;
+            send(sender, "{\"ok\":true,\"mode\":\"" + fakePlayer.interactionManager.getGameType().getName()
+                    + "\",\"creative\":" + fakePlayer.capabilities.isCreativeMode
+                    + ",\"spectator\":" + fakePlayer.isSpectator() + "}");
+            return;
+        }
         if ("clear-armor".equals(sub)) {
             // /stellurgytest player clear-armor — empty all four armor slots.
             // Used by drain counter-tests where the player must be
@@ -25698,9 +26166,97 @@ public class TestProbeCommand extends CommandBase {
                     + ",\"fakePlayer\":" + headless + "}");
             return;
         }
+        // /stellurgytest block place <dim> <x> <y> <z> <itemId> <yaw> <pitch> — a player puts the block item
+        // down at (x,y,z): Forge's fake player of that world, sneaking, holding one of the item and looking
+        // along (yaw, pitch), right-clicks the TOP face of the block under the target, entered at
+        // PlayerInteractionManager#processRightClickBlock — the call a player's use packet reaches. So the
+        // item's own placement runs, onBlockPlacedBy with the placer's look included. Sneaking keeps the
+        // block underneath from being activated instead. Hand, look and sneak are put back afterwards.
+        // Reports the click's result and what stands at the target; what the block decided is read off
+        // the world, not off this reply.
+        if (args.length >= 8 && "place".equalsIgnoreCase(args[0])) {
+            int dim = parseIntOr(args[1], Integer.MIN_VALUE);
+            BlockPos target = new BlockPos(parseIntOr(args[2], 0), parseIntOr(args[3], 0), parseIntOr(args[4], 0));
+            net.minecraft.item.Item item = ForgeRegistries.ITEMS.getValue(new ResourceLocation(args[5]));
+            float yaw = (float) parseDoubleOr(args[6], 0);
+            float pitch = (float) parseDoubleOr(args[7], 0);
+            net.minecraft.world.WorldServer placeWorld = server.getWorld(dim);
+            if (placeWorld == null) {
+                send(sender, "{\"error\":\"world not loaded\",\"dim\":" + dim + "}");
+                return;
+            }
+            if (item == null || item == net.minecraft.init.Items.AIR) {
+                send(sender, "{\"error\":\"unknown item\",\"id\":\"" + escapeJson(args[5]) + "\"}");
+                return;
+            }
+            net.minecraftforge.common.util.FakePlayer placer =
+                    net.minecraftforge.common.util.FakePlayerFactory.getMinecraft(placeWorld);
+            net.minecraft.item.ItemStack heldBefore = placer.getHeldItemMainhand();
+            boolean sneakingBefore = placer.isSneaking();
+            float yawBefore = placer.rotationYaw;
+            float pitchBefore = placer.rotationPitch;
+            net.minecraft.item.ItemStack held = new net.minecraft.item.ItemStack(item);
+            String result;
+            try {
+                placer.setHeldItem(net.minecraft.util.EnumHand.MAIN_HAND, held);
+                placer.setSneaking(true);
+                placer.rotationYaw = yaw;
+                placer.rotationPitch = pitch;
+                result = placer.interactionManager.processRightClickBlock(placer, placeWorld, held,
+                        net.minecraft.util.EnumHand.MAIN_HAND, target.down(), net.minecraft.util.EnumFacing.UP,
+                        0.5f, 1.0f, 0.5f).name();
+            } finally {
+                placer.setHeldItem(net.minecraft.util.EnumHand.MAIN_HAND, heldBefore);
+                placer.setSneaking(sneakingBefore);
+                placer.rotationYaw = yawBefore;
+                placer.rotationPitch = pitchBefore;
+            }
+            ResourceLocation standing = placeWorld.getBlockState(target).getBlock().getRegistryName();
+            send(sender, "{\"ok\":true,\"result\":\"" + result + "\""
+                    + ",\"block\":\"" + escapeJson(standing == null ? "null" : standing.toString()) + "\""
+                    + ",\"player\":\"" + escapeJson(placer.getName()) + "\"}");
+            return;
+        }
+        // /stellurgytest block break <dim> <x> <y> <z> — a player in survival mines the block: Forge's fake
+        // player of that world, holding a fresh diamond pickaxe (it harvests every vanilla material), entered
+        // at PlayerInteractionManager#tryHarvestBlock — the call a player's finished dig packet reaches, which
+        // posts Forge's break event, removes the block through removedByPlayer and runs harvestBlock. The
+        // hand is put back afterwards. Refused for a block with no tile entity: Forge then sends the breaker
+        // a packet, and this player has no connection to send it on. Reports what tryHarvestBlock answered
+        // and what stands there now; what the block dropped is read off the world (entity scan-items).
+        if (args.length >= 5 && "break".equalsIgnoreCase(args[0])) {
+            int dim = parseIntOr(args[1], Integer.MIN_VALUE);
+            BlockPos target = new BlockPos(parseIntOr(args[2], 0), parseIntOr(args[3], 0), parseIntOr(args[4], 0));
+            net.minecraft.world.WorldServer breakWorld = server.getWorld(dim);
+            if (breakWorld == null) {
+                send(sender, "{\"error\":\"world not loaded\",\"dim\":" + dim + "}");
+                return;
+            }
+            if (breakWorld.getTileEntity(target) == null) {
+                send(sender, "{\"error\":\"no tile entity at the target: Forge sends the breaker of such a block a"
+                        + " packet, and this breaker has no connection\"}");
+                return;
+            }
+            net.minecraftforge.common.util.FakePlayer breaker =
+                    net.minecraftforge.common.util.FakePlayerFactory.getMinecraft(breakWorld);
+            net.minecraft.item.ItemStack heldBefore = breaker.getHeldItemMainhand();
+            boolean harvested;
+            try {
+                breaker.setHeldItem(net.minecraft.util.EnumHand.MAIN_HAND,
+                        new net.minecraft.item.ItemStack(net.minecraft.init.Items.DIAMOND_PICKAXE));
+                harvested = breaker.interactionManager.tryHarvestBlock(target);
+            } finally {
+                breaker.setHeldItem(net.minecraft.util.EnumHand.MAIN_HAND, heldBefore);
+            }
+            ResourceLocation standing = breakWorld.getBlockState(target).getBlock().getRegistryName();
+            send(sender, "{\"ok\":true,\"harvested\":" + harvested
+                    + ",\"block\":\"" + escapeJson(standing == null ? "null" : standing.toString()) + "\""
+                    + ",\"player\":\"" + escapeJson(breaker.getName()) + "\"}");
+            return;
+        }
         if (args.length < 5
                 || !("at".equalsIgnoreCase(args[0]) || "biome-at".equalsIgnoreCase(args[0]))) {
-            send(sender, "{\"error\":\"unknown block subcommand — try at <dim> <x> <y> <z> | biome-at <dim> <x> <y> <z> | activate <dim> <x> <y> <z> [sneak]\"}");
+            send(sender, "{\"error\":\"unknown block subcommand — try at <dim> <x> <y> <z> | biome-at <dim> <x> <y> <z> | activate <dim> <x> <y> <z> [sneak] | place <dim> <x> <y> <z> <itemId> <yaw> <pitch> | break <dim> <x> <y> <z>\"}");
             return;
         }
         boolean biomeMode = "biome-at".equalsIgnoreCase(args[0]);
@@ -25726,10 +26282,18 @@ public class TestProbeCommand extends CommandBase {
         net.minecraft.util.ResourceLocation rn = state.getBlock().getRegistryName();
         @SuppressWarnings("deprecation")
         int meta = state.getBlock().getMetaFromState(state);
+        // The state's own properties by name, beside the meta: a meta is what is SAVED, and two states
+        // that save to one meta (a lossy encoding) can only be told apart here.
+        Map<String, Object> properties = new LinkedHashMap<>();
+        for (Map.Entry<net.minecraft.block.properties.IProperty<?>, Comparable<?>> property
+                : state.getProperties().entrySet()) {
+            properties.put(property.getKey().getName(), String.valueOf(property.getValue()));
+        }
         send(sender, "{\"pos\":[" + x + "," + y + "," + z + "]"
                 + ",\"block\":\"" + escapeJson(rn == null ? "null" : rn.toString()) + "\""
                 + ",\"meta\":" + meta
                 + ",\"isAir\":" + world.isAirBlock(pos)
+                + ",\"properties\":" + jsonMap(properties)
                 + "}");
     }
 
@@ -27349,9 +27913,59 @@ public class TestProbeCommand extends CommandBase {
      *       starts it through {@code consumeItems}. The recipe is built here and registered nowhere — no
      *       shipped recipe repeats an item — so the verb does not see the machine's recipe list or its
      *       choice among them, only how it matches a recipe's ingredients to its input slots.</li>
+     *   <li>{@code link <dim> <x1> <y1> <z1> <x2> <y2> <z2>} — a player binds the first block to the
+     *       second with a fresh linker: two sneaking right-clicks, the first on {@code (x1,y1,z1)} and the
+     *       second on {@code (x2,y2,z2)}, each entered at {@code PlayerInteractionManager#processRightClickBlock}
+     *       — the call a player's click packet reaches on the server, which posts Forge's click event and
+     *       then reaches the linker's own {@code onItemUse}. The clicker is Forge's own fake player of that
+     *       world (no connection, so nothing is sent to him), sneaking because a machine block answers an
+     *       unsneaking click by opening its screen and the linker is never asked. His main hand and his
+     *       sneaking are put back afterwards. Reports each click's {@code EnumActionResult}
+     *       ({@code first}, {@code second}) and whether the linker held a binding between them
+     *       ({@code boundAfterFirst}) and after them ({@code boundAfterSecond}): what the two blocks then
+     *       decided is read off the blocks, not off this reply.</li>
      * </ul>
      */
     private void handleVulpes(MinecraftServer server, ICommandSender sender, String[] args) {
+        if (args.length >= 8 && "link".equalsIgnoreCase(args[0])) {
+            int dim = parseIntOr(args[1], Integer.MIN_VALUE);
+            BlockPos first = new BlockPos(parseIntOr(args[2], 0), parseIntOr(args[3], 0), parseIntOr(args[4], 0));
+            BlockPos second = new BlockPos(parseIntOr(args[5], 0), parseIntOr(args[6], 0), parseIntOr(args[7], 0));
+            net.minecraft.world.WorldServer world = server.getWorld(dim);
+            if (world == null) {
+                send(sender, "{\"error\":\"world not loaded\",\"dim\":" + dim + "}");
+                return;
+            }
+            net.minecraftforge.common.util.FakePlayer clicker =
+                    net.minecraftforge.common.util.FakePlayerFactory.getMinecraft(world);
+            net.minecraft.item.ItemStack heldBefore = clicker.getHeldItemMainhand();
+            boolean sneakingBefore = clicker.isSneaking();
+            net.minecraft.item.ItemStack linker = new net.minecraft.item.ItemStack(
+                    dev.stannismod.stellurgy.libvulpes.api.LibVulpesItems.itemLinker);
+            String firstResult;
+            String secondResult;
+            boolean boundAfterFirst;
+            boolean boundAfterSecond;
+            try {
+                clicker.setHeldItem(net.minecraft.util.EnumHand.MAIN_HAND, linker);
+                clicker.setSneaking(true);
+                firstResult = clicker.interactionManager.processRightClickBlock(clicker, world, linker,
+                        net.minecraft.util.EnumHand.MAIN_HAND, first, net.minecraft.util.EnumFacing.UP,
+                        0.5f, 1.0f, 0.5f).name();
+                boundAfterFirst = dev.stannismod.stellurgy.libvulpes.items.ItemLinker.isSet(linker);
+                secondResult = clicker.interactionManager.processRightClickBlock(clicker, world, linker,
+                        net.minecraft.util.EnumHand.MAIN_HAND, second, net.minecraft.util.EnumFacing.UP,
+                        0.5f, 1.0f, 0.5f).name();
+                boundAfterSecond = dev.stannismod.stellurgy.libvulpes.items.ItemLinker.isSet(linker);
+            } finally {
+                clicker.setHeldItem(net.minecraft.util.EnumHand.MAIN_HAND, heldBefore);
+                clicker.setSneaking(sneakingBefore);
+            }
+            send(sender, "{\"ok\":true,\"first\":\"" + firstResult + "\",\"second\":\"" + secondResult + "\""
+                    + ",\"boundAfterFirst\":" + boundAfterFirst + ",\"boundAfterSecond\":" + boundAfterSecond
+                    + ",\"player\":\"" + escapeJson(clicker.getName()) + "\"}");
+            return;
+        }
         if (args.length >= 4 && "chunk-drop".equalsIgnoreCase(args[0])) {
             int dim = parseIntOr(args[1], Integer.MIN_VALUE);
             int cx = parseIntOr(args[2], Integer.MIN_VALUE);
@@ -27377,6 +27991,19 @@ public class TestProbeCommand extends CommandBase {
             provider.queueUnload(loaded);
             for (int drain = 0; drain < 8 && provider.id2ChunkMap.containsKey(key); drain++) {
                 provider.tick();
+            }
+            // The save is handed to the file IO thread, which takes a chunk off the pending map BEFORE it
+            // has written it (AnvilChunkLoader#writeNextIO), while a load reads only that map and then the
+            // region file (#loadChunk__Async). A read in that window finds neither and builds the chunk from
+            // the file's older state, or generates it afresh. Waiting for the writes closes the window, so a
+            // read after this verb meets what was saved. Measured 2026-10-26: a drill controller dropped and
+            // read back at once came back as no tile at all under a parallel run, and was there unloaded.
+            try {
+                net.minecraft.world.storage.ThreadedFileIOBase.getThreadedIOInstance().waitForFinish();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                send(sender, "{\"error\":\"interrupted while the chunk's save was being written\"}");
+                return;
             }
             send(sender, "{\"ok\":true,\"wasLoaded\":true,\"dropped\":"
                     + !provider.id2ChunkMap.containsKey(key) + "}");
@@ -27826,6 +28453,55 @@ public class TestProbeCommand extends CommandBase {
             send(sender, "{\"ok\":true}");
             return;
         }
+        if ("cursor".equals(sub) && args.length >= 3) {
+            // The stack the sender holds on his cursor in the open screen — what a click carries.
+            net.minecraft.item.Item item = net.minecraft.item.Item.getByNameOrId(args[1]);
+            if (item == null) {
+                send(sender, "{\"error\":\"no such item\",\"item\":\"" + escapeJson(args[1]) + "\"}");
+                return;
+            }
+            int count = parseIntOr(args[2], 1);
+            int meta = args.length >= 4 ? parseIntOr(args[3], 0) : 0;
+            from.inventory.setItemStack(new net.minecraft.item.ItemStack(item, count, meta));
+            send(sender, "{\"ok\":true," + stackFields("cursor", from.inventory.getItemStack()) + "}");
+            return;
+        }
+        if ("click".equals(sub) && args.length >= 4) {
+            // One click on a slot of the open screen, as NetHandlerPlayServer#processClickWindow hands
+            // it to the container: the container's own slotClick decides what moves.
+            net.minecraft.inventory.ClickType type;
+            try {
+                type = net.minecraft.inventory.ClickType.valueOf(args[3].toUpperCase(java.util.Locale.ROOT));
+            } catch (IllegalArgumentException notAType) {
+                send(sender, "{\"error\":\"a click type is one of ClickType's names\",\"got\":\""
+                        + escapeJson(args[3]) + "\"}");
+                return;
+            }
+            int slot = parseIntOr(args[1], Integer.MIN_VALUE);
+            if (slot < 0 || slot >= from.openContainer.inventorySlots.size()) {
+                send(sender, "{\"error\":\"no such slot in the open screen\",\"slot\":" + slot
+                        + ",\"slots\":" + from.openContainer.inventorySlots.size() + "}");
+                return;
+            }
+            from.openContainer.slotClick(slot, parseIntOr(args[2], 0), type, from);
+            send(sender, "{\"ok\":true}");
+            return;
+        }
+        if ("slots".equals(sub)) {
+            // The open screen as the sender sees it: his cursor, and every slot's index in its own
+            // inventory and the stack it shows — read in one call, so they describe one moment.
+            StringBuilder slots = new StringBuilder();
+            for (net.minecraft.inventory.Slot slot : from.openContainer.inventorySlots) {
+                slots.append(slots.length() == 0 ? "" : ",").append("{\"slot\":").append(slot.slotNumber)
+                        .append(",\"index\":").append(slot.getSlotIndex())
+                        .append(",\"inventory\":\"").append(escapeJson(slot.inventory.getClass().getSimpleName()))
+                        .append("\",").append(stackFields("stack", slot.getStack())).append('}');
+            }
+            send(sender, "{\"ok\":true,\"container\":\"" + escapeJson(from.openContainer.getClass().getSimpleName())
+                    + "\"," + stackFields("cursor", from.inventory.getItemStack())
+                    + ",\"slots\":[" + slots + "]}");
+            return;
+        }
         if ("vs-index".equals(sub) && args.length >= 4) {
             if (connected.isEmpty()) {
                 send(sender, "{\"error\":\"a ship index goes to a connected player, and none is\"}");
@@ -27900,6 +28576,14 @@ public class TestProbeCommand extends CommandBase {
             return;
         }
         send(sender, "{\"error\":\"unknown client subcommand\",\"sub\":\"" + escapeJson(sub) + "\"}");
+    }
+
+    /** A stack as two JSON members, {@code <name>Item} (registry name, "" when empty) and {@code <name>Count}. */
+    private static String stackFields(String name, net.minecraft.item.ItemStack stack) {
+        String item = stack.isEmpty() || stack.getItem().getRegistryName() == null ? ""
+                : stack.getItem().getRegistryName().toString();
+        return "\"" + name + "Item\":\"" + escapeJson(item) + "\",\"" + name + "Count\":"
+                + (stack.isEmpty() ? 0 : stack.getCount());
     }
 
     /** A compound's number entries as JSON members, each by its key; other entries are left out. */

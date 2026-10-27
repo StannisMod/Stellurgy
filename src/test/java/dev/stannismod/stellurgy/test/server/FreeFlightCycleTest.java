@@ -1,6 +1,8 @@
 package dev.stannismod.stellurgy.test.server;
 
 import dev.stannismod.stellurgy.test.*;
+import dev.stannismod.stellurgy.test.contract.Pins;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import org.junit.After;
 import org.junit.Test;
 
@@ -64,6 +66,89 @@ public class FreeFlightCycleTest extends AbstractSharedServerTest {
     @After
     public void disposeOfThisScenariosRockets() throws Exception {
         rockets.disposeStanding();
+    }
+
+    /**
+     * The rocket's flight-mode packet: {@code EntityRocket.PacketType.SET_FLIGHT_MODE}, ordinal 23 of
+     * that enum, whose payload is one byte, the {@link dev.stannismod.stellurgy.api.RocketFlightMode}
+     * ordinal ({@code EntityRocket#readDataFromNetwork}).
+     */
+    private static final int SET_FLIGHT_MODE_PACKET = 23;
+    /** {@code RocketFlightMode.CLASSIC_LAUNCH}'s ordinal, as the packet carries it. */
+    private static final int CLASSIC_LAUNCH_ORDINAL = 0;
+    /** {@code RocketFlightMode.FREE_FLIGHT}'s ordinal, as the packet carries it. */
+    private static final int FREE_FLIGHT_ORDINAL = 1;
+
+    /** One read of a rocket: a reply that names the rocket, or the arrangement fails with what came back. */
+    private Reply infoOf(int rocket) throws Exception {
+        Reply info = read("stellurgytest rocket info " + rocket);
+        ArrangementFailure.requireArranged("the rocket must be found and read: " + info,
+                info.has("entityId") && info.integer("entityId") == rocket);
+        return info;
+    }
+
+    /** The mode a rocket reports, by name. */
+    private String flightModeOf(int rocket) throws Exception {
+        return infoOf(rocket).text("flightMode");
+    }
+
+    /** The rider's choice of mode, sent as his client sends it. */
+    private void chooseMode(int dim, int rocket, int ordinal) throws Exception {
+        act("stellurgytest client entity " + dim + " " + rocket + " " + SET_FLIGHT_MODE_PACKET
+                + " byte:" + ordinal).requireOk("the rider's mode packet reaches the server");
+    }
+
+    /**
+     * INV-RKT-14, the in-flight half: a rider may choose Free Flight while the rocket stands on the pad,
+     * and the same choice from the same rider is refused once the rocket is in flight.
+     *
+     * <p>Arranged: an assembled rocket with the headless player seated on it (he is a passenger, which
+     * the packet's own sender check and the mode branch both ask), and, for the second half, the rocket
+     * put in flight by the probe. The choice itself is the rider's packet, handed to the server as from
+     * him, so the server's handler decides.</p>
+     *
+     * <p><b>NOT pinned: the passenger half</b> (a player who is not aboard is refused). The server asks
+     * it twice — the packet's sender check ({@code acceptsFromClient}) and the mode branch itself — and
+     * either alone refuses a bystander, so no single break of production turns a test of it red.</p>
+     */
+    @Pins("INV-RKT-14")
+    @RedWitness(verdict = "on the pad", member = "EntityRocket#useAcceptedNetworkData", at = "setFlightMode(mode);",
+            replacedBy = "", fails = "a rider's choice of Free Flight on the pad", on = "2026-10-26")
+    @RedWitness(verdict = "in flight", member = "EntityRocket#useAcceptedNetworkData",
+            at = "if (this.isInFlight()) return;", replacedBy = "",
+            fails = "the same rider's choice once the rocket is in flight", on = "2026-10-26")
+    @Test
+    public void aRiderChoosesFreeFlightOnThePadButNotInFlight() throws Exception {
+        FixtureSite site = site();
+        int rocket = rockets.assembleAt(site, c -> act(c).raw(), "simple", 2, 10,
+                "the rocket whose mode this scenario chooses stands in this volume");
+        Reply at = infoOf(rocket);
+        act("stellurgytest player ensure-fake " + site.dim + " " + at.number("posX") + " " + at.number("posY")
+                + " " + at.number("posZ")).requireOk();
+        Reply seated = arrange("stellurgytest player mount-entity " + rocket).requireOk();
+        ArrangementFailure.requireArranged("the headless player must be seated on the rocket: " + seated,
+                seated.integer("ridingEntityId") == rocket);
+        try {
+            ArrangementFailure.requireArranged("a fresh rocket starts in the classic mode",
+                    "CLASSIC_LAUNCH".equals(flightModeOf(rocket)));
+            chooseMode(site.dim, rocket, FREE_FLIGHT_ORDINAL);
+            assertEquals("a rider's choice of Free Flight on the pad must take", "FREE_FLIGHT", flightModeOf(rocket));
+
+            chooseMode(site.dim, rocket, CLASSIC_LAUNCH_ORDINAL);
+            ArrangementFailure.requireArranged("the rider puts it back to the classic mode before the flight",
+                    "CLASSIC_LAUNCH".equals(flightModeOf(rocket)));
+            arrange("stellurgytest rocket launch " + rocket + " true force").requireOk();
+            ArrangementFailure.requireArranged("the rocket must be in flight before the second choice",
+                    infoOf(rocket).bool("isInFlight"));
+            chooseMode(site.dim, rocket, FREE_FLIGHT_ORDINAL);
+            assertEquals("the same rider's choice once the rocket is in flight must be refused",
+                    "CLASSIC_LAUNCH", flightModeOf(rocket));
+        } finally {
+            // The rider gets off before the scenario's disposal takes the rocket away.
+            Reply off = arrange("stellurgytest player dismount").requireOk();
+            ArrangementFailure.requireArranged("the rider must be off the rocket before it is disposed of: "
+                    + off, off.integer("ridingEntityIdNow") == -1);
+        }
     }
 
     /** The rocket this scenario's press made, named by that press's own {@code rocket_born} record. */

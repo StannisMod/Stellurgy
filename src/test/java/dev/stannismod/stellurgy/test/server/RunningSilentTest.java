@@ -1,7 +1,10 @@
 package dev.stannismod.stellurgy.test.server;
 
+import dev.stannismod.stellurgy.test.Events;
 import dev.stannismod.stellurgy.test.FixtureSite;
+import dev.stannismod.stellurgy.test.GameTicks;
 import dev.stannismod.stellurgy.test.Reply;
+import dev.stannismod.stellurgy.test.SealedRoom;
 import dev.stannismod.stellurgy.test.contract.LegacyWitness;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.test.contract.Pins;
@@ -42,6 +45,13 @@ public class RunningSilentTest extends AbstractSharedServerTest {
 
     /** `getStateFromMeta` maps this to a cell radiating UP. */
     private static final String RADIATOR_FACING_UP = "1";
+
+    /**
+     * Ticks the wait for a {@link SealedRoom}'s answered seal check is given — a deadline for the box, not a
+     * dose. Measured 2026-10-26: the answered record came 1 to 2 ticks after the vent's first check
+     * (read off the {@code zone_seal_checked} records' own tick stamps).
+     */
+    private static final int SEAL_CHECK_BUDGET_TICKS = 200;
 
     /** Accumulators first, then radiating cells: mass to hold the charge, surface to shed it. */
     private static final int ACCUMULATORS = 6;
@@ -311,6 +321,85 @@ public class RunningSilentTest extends AbstractSharedServerTest {
         Reply resp = arrange("stellurgytest place 0 " + x + " " + y + " " + z + " " + block
                 + (meta == null ? "" : " " + meta)).requireOk();
         assertTrue(block + " place failed at " + x + " " + y + " " + z + ": " + resp, resp.bool("placed"));
+    }
+
+    /**
+     * INV-HEAT-31: a configuration asking for a perfectly cold skin is refused — with the hull fraction
+     * set to zero, the cabin still shows through the skin, so no setting makes a hull as cold as the sky
+     * around it.
+     *
+     * <p>One heat pipe standing inside a {@link SealedRoom}, so the room is the compartment its body
+     * encloses. With {@code shipHeatHullSkinFraction} set to 0 the room's air is set to two temperatures
+     * in turn (its gases kept as they are), and the body's signature is read after each: cabin and skin
+     * from ONE reply each. The environment is a body's average temperature, which does not move between
+     * two reads, so the skin can only move between them by what of the cabin reaches it. Zero would mean
+     * the configuration was obeyed; the clause is that it is not.</p>
+     *
+     * <p>What this does not see: how much is let through (the floor's size is the production
+     * parameter's, not the contract's); a ship (the room stands on the world, where a body is the loops
+     * that share a compartment).</p>
+     */
+    @Pins("INV-HEAT-31")
+    @RedWitness(verdict = "the room must seal so its air is a compartment",
+            member = "SealedZone#tick", at = "checkSeal(handler, anchor);", replacedBy = "",
+            fails = "the room must seal so its air is a compartment", on = "2026-10-26")
+    @RedWitness(verdict = "a configuration asking for a perfectly cold skin is refused",
+            member = "ThermalBody#skinFraction",
+            at = "return Math.max(MIN_SKIN_FRACTION, Math.min(1.0D, asked));",
+            replacedBy = "return Math.min(1.0D, asked);",
+            fails = "a configuration asking for a perfectly cold skin is refused", on = "2026-10-26")
+    @Test
+    public void aConfigurationAskingForAPerfectlyColdSkinIsRefused() throws Exception {
+        FixtureSite site = clearedSite(4, 6, "a sealed room with one heat pipe in it");
+        SealedRoom room = SealedRoom.shell(c -> arrange(c).raw(), 0, site.x + 2, site.y + 2, site.z, 3, 2, 3);
+        int pipeX = room.maxX;
+        int pipeY = room.minY;
+        int pipeZ = room.maxZ;
+        Reply pipe = Reply.of(arrange("stellurgytest place 0 " + pipeX + " " + pipeY + " " + pipeZ
+                + " stellurgy:heatPipe").raw());
+        requireArranged("a heat pipe must stand inside the room: " + pipe, pipe.bool("placed"));
+
+        Events events = new Events(c -> read(c).raw(), ticks -> GameTicks.advanceWorld(client(), 0, ticks),
+                evictionReports());
+        long mark = events.mark();
+        room.placeVent(c -> arrange(c).raw());
+        // The sealed answer comes at least a world tick after the pipe registered, so the heat domain's
+        // rebuild, which runs on the tick after a node registers, has run by then.
+        String sealedRecord = events.awaitRecordWithFields(mark, "zone_seal_checked",
+                "the room must seal so its air is a compartment the pipe's body encloses", SEAL_CHECK_BUDGET_TICKS,
+                "pos", room.ventPos(), "answered", "true");
+        requireArranged("the room must seal: " + sealedRecord, "true".equals(Events.text(sealedRecord, "sealed")));
+
+        Reply set = arrange("stellurgytest config set shipHeatHullSkinFraction 0").requireOk();
+        try {
+            Reply warm = signatureWithCabinAt(room, pipeX, pipeY, pipeZ, 400_000L);
+            Reply hot = signatureWithCabinAt(room, pipeX, pipeY, pipeZ, 600_000L);
+            long cabinRise = hot.longInteger("cabinMilliK") - warm.longInteger("cabinMilliK");
+            requireArranged("the cabin the body encloses must be the room's air, so raising the air raises"
+                    + " the cabin: " + warm + " -> " + hot, cabinRise > 0);
+            long skinRise = hot.longInteger("skinMilliK") - warm.longInteger("skinMilliK");
+            assertTrue("a configuration asking for a perfectly cold skin is refused: with the fraction at 0"
+                    + " the skin must still follow the cabin (cabin +" + cabinRise + " mK, skin +" + skinRise
+                    + " mK): " + warm + " -> " + hot, skinRise > 0);
+        } finally {
+            arrange("stellurgytest config set shipHeatHullSkinFraction " + set.integer("oldValue")).requireOk();
+        }
+    }
+
+    /**
+     * Set the air of {@code room}'s zone to {@code milliK}, its gases kept as the zone holds them, and read
+     * the signature of the body the block at {@code (x, y, z)} belongs to.
+     */
+    private Reply signatureWithCabinAt(SealedRoom room, int x, int y, int z, long milliK) throws Exception {
+        Reply air = read("stellurgytest vent info 0 " + room.ventX() + " " + room.ventY() + " " + room.ventZ());
+        requireArranged("the room's zone must hold air to keep: " + air, air.bool("ventHasAir"));
+        Reply written = arrange("stellurgytest vent setair 0 " + room.ventX() + " " + room.ventY() + " "
+                + room.ventZ() + " " + air.longInteger("ventAirN2") + " " + air.longInteger("ventAirO2") + " "
+                + air.longInteger("ventAirCO2") + " " + milliK);
+        requireArranged("the room's air must take the temperature: " + written, written.bool("ok"));
+        Reply signature = read("stellurgytest heat signature 0 " + x + " " + y + " " + z);
+        requireArranged("the pipe must be a body: " + signature, signature.bool("isBody"));
+        return signature;
     }
 
     private void solve(int ticks) throws Exception {

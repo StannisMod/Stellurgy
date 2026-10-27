@@ -131,8 +131,9 @@ None. All decoration is deterministic from world seed + chunk coords +
   ore inlays (`MapGenCrater.java:62-67,163-169`; `MapGenGeode.java:53-60`).
 - **INV-WGEN-08 [V][BEH]** `MapGenGeode` never generates over ocean/river/beach biomes
   (`MapGenGeode.java:44-46,62`).
-- **INV-WGEN-09 [V][BEH]** `MapGenLander` fires for exactly one column on exactly the
-  dimension literally named `"Luna"` (`MapGenLander.java:20`).
+- **INV-WGEN-09 [T][BEH]** `MapGenLander` fires for exactly one column on exactly the
+  dimension literally named `"Luna"` (`MapGenLander.java:20`). Pinned by
+  `WorldgenDeterminismAndSamplingTest#theLanderStandsInOneColumnOfLunaAndNowhereElse`.
 - **INV-WGEN-10** — retired.
 
 ## Failure modes & edge cases

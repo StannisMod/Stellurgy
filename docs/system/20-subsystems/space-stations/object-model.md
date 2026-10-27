@@ -101,8 +101,9 @@ dropped in 0.1.0 with the warp core; it is neither written nor read.)
 - **INV-STN-07 [T][BEH]** `getNextLandingPad` only returns pads that are free **and** auto-land-enabled;
   a pad must opt into auto-land before a dock can claim it
   (SpaceStationDockUndockTest:87-133; StationLandingLocationTest). Pinned by `SpaceStationDockUndockTest#dockRejectsPadWithoutAutoLandOptIn`, `SpaceStationDockUndockTest#dockClaimsAutoLandPadAndMarksOccupied`.
-- **INV-STN-08 [V][BEH]** Rotation and altitude setters are no-ops while `isAnchored`
-  (`SpaceStationObject.java:280-288,868-871`).
+- **INV-STN-08 [T][BEH]** Rotation and altitude setters are no-ops while `isAnchored`
+  (`SpaceStationObject.java:286-294,853-857`). Pinned by
+  `StationControllersTickContractTest#anAnchoredStationIsNotMovedByItsControllers`.
 - **INV-STN-09** — retired.
 
 ## Failure modes & edge cases
