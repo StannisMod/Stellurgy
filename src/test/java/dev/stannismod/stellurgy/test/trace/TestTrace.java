@@ -5,7 +5,6 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.World;
 
 import java.util.List;
-import java.util.Locale;
 
 /**
  * The sink a test-only mixin writes an observation into, and the side routing that picks which
@@ -238,21 +237,18 @@ public final class TestTrace {
         return sb.toString();
     }
 
-    /** Six significant figures — short enough to read a whole chain on one line; why not fewer, below. */
+    /** The value exactly — the shortest text that parses back to the same double. */
     public static String fmt(double v) {
-        // SIX SIGNIFICANT FIGURES, not one decimal place — the precision is part of what an
-        // instrument measures.
+        // EVERY DIGIT, because the precision is part of what an instrument measures, and no fixed
+        // count suits every quantity one call renders.
         //
-        // This was "%.1f", which suits a distance in blocks and destroys anything smaller. An angle
-        // is measured in hundredths of a radian: a pose turning 0.05 rad in a tick and one turning
-        // 0.1 both printed as "0.1", and a trace built to tell a rotational LURCH from a rotational
-        // LAG could not resolve either. The first reading taken with it showed every column
-        // quantised to the same tenth — which is how a formatter announces that it, and not the
-        // subject, is what the numbers describe.
-        //
-        // Significant figures rather than decimals, because the same call renders 0.0004 rad and
-        // 1 537 600 blocks.
-        return String.format(Locale.ROOT, "%.6g", v);
+        // It was "%.1f", which suits a distance in blocks and destroys anything smaller: an angle in
+        // hundredths of a radian read as one tenth in every column. Then "%.6g", six significant
+        // figures, which suits an angle and destroys a coordinate: a shipyard point at 1.92e7 printed
+        // as "1.92000e+07", a whole block of grain, so a body on a deck read 3 blocks off its lane
+        // (measured 2026-10-26, `deck_carry`'s `local`). Each time the formatter, not the subject, was
+        // what the numbers described.
+        return Double.toString(v);
     }
 
     /** Compact entity-id list, for tagging which passengers a mount carried through a write. */
