@@ -440,13 +440,23 @@ public final class DeckFrameTick {
         clearOfMappingNoise(entity, to);
         double worldX = entity.posX, worldY = entity.posY, worldZ = entity.posZ;
         double motionX = entity.motionX, motionY = entity.motionY, motionZ = entity.motionZ;
+        // A piston's push is ONE world axis, and vanilla's move takes a PISTON move along one axis only - the
+        // first of x, y, z that is not zero - against a per-axis budget. In the deck's frame the same push has
+        // two real components and a third of mapping noise, and vanilla moved the noise and dropped the rest:
+        // measured 2026-10-27, a world piston's 0.97 push on a 30-degree deck moved a held stand 0.0. It is
+        // replayed as a push with no budget, which vanilla moves on every axis; the budget (0.51 an axis a
+        // tick across pistons) is lost for a held body.
+        MoverType replay = type == MoverType.PISTON ? MoverType.SHULKER : type;
+        if (type != MoverType.PLAYER) {
+            return pushHeld(entity, episode, replay, from, to);
+        }
         episode.writing = true;
         try {
             entity.setPosition(from[0], from[1], from[2]);
             entity.motionX = motion[0];
             entity.motionY = motion[1];
             entity.motionZ = motion[2];
-            entity.move(type, to[0] - from[0], to[1] - from[1], to[2] - from[2]);
+            entity.move(replay, to[0] - from[0], to[1] - from[1], to[2] - from[2]);
             DeckWorldCollision.cutAtWorldContact(entity, shipId, from[0], from[1], from[2]);
             double[] out =VSIntegration.toWorldFrameFor(world, shipId, entity.posX, entity.posY, entity.posZ);
             double[] outMotion = VSIntegration.rotateToWorldFrameFor(world, shipId,
@@ -465,6 +475,38 @@ public final class DeckFrameTick {
             entity.motionX = outMotion[0];
             entity.motionY = outMotion[1];
             entity.motionZ = outMotion[2];
+        } finally {
+            episode.writing = false;
+        }
+        return true;
+    }
+
+    /**
+     * A push from a pusher in the world, replayed from {@code from} to {@code to} in the deck's frame, and its
+     * result taken as the body's place on the deck. A player's replayed step is not: his client's next claim
+     * is where he is. A pushed body's is, or its next update and the end-of-tick re-image put it back on the
+     * deck point it was held at before the push - measured 2026-10-27, a world piston's two pushes each
+     * started from where the stand lay before the first, and the stroke left it there. Its velocity crosses
+     * as its own update's does (ENT-5): held on the deck plus what the world added.
+     */
+    private static boolean pushHeld(Entity entity, Episode episode, MoverType replay, double[] from, double[] to) {
+        World world = entity.world;
+        double[] added = VSIntegration.rotateToShipFrameFor(world, episode.shipId,
+                entity.motionX - episode.writtenX, entity.motionY - episode.writtenY, entity.motionZ - episode.writtenZ);
+        if (added == null) {
+            return false;
+        }
+        double worldX = entity.posX, worldY = entity.posY, worldZ = entity.posZ;
+        episode.worldWritten = false;
+        episode.writing = true;
+        try {
+            entity.setPosition(from[0], from[1], from[2]);
+            entity.motionX = episode.localMotionX + added[0];
+            entity.motionY = episode.localMotionY + added[1];
+            entity.motionZ = episode.localMotionZ + added[2];
+            entity.move(replay, to[0] - from[0], to[1] - from[1], to[2] - from[2]);
+            DeckWorldCollision.cutAtWorldContact(entity, episode.shipId, from[0], from[1], from[2]);
+            mapOut(entity, episode, worldX, worldY, worldZ, from);
         } finally {
             episode.writing = false;
         }
@@ -647,7 +689,8 @@ public final class DeckFrameTick {
                 try {
                     DeckWorldCollision.cutAtWorldContact(body, episode.shipId,
                             episode.swapFromX, episode.swapFromY, episode.swapFromZ);
-                    mapOut(body, episode, episode.swapWorldX, episode.swapWorldY, episode.swapWorldZ, false);
+                    mapOut(body, episode, episode.swapWorldX, episode.swapWorldY, episode.swapWorldZ,
+                            new double[]{episode.swapFromX, episode.swapFromY, episode.swapFromZ});
                 } finally {
                     episode.swapped = false;
                     episode.writing = false;
@@ -862,7 +905,7 @@ public final class DeckFrameTick {
                 ownUpdate.run();
                 DeckWorldCollision.cutAtWorldContact(entity, shipId, local[0], local[1], local[2]);
             } finally {
-                mapOut(entity, episode, lastX, lastY, lastZ, true);
+                mapOut(entity, episode, lastX, lastY, lastZ, null);
             }
         } finally {
             episode.writing = false;
@@ -895,13 +938,19 @@ public final class DeckFrameTick {
     /**
      * Put an entity updated in the deck's frame back into the world, whatever its update did.
      *
-     * <p>{@code ownUpdate} false: what put it in the deck's frame was a query, not its update
-     * ({@link #returnToWorld}). Then where its last UPDATE left it in the world is kept, because the next
-     * update measures the craft's carry of the world's blocks from there (ENT-10); its previous position
-     * was never overwritten, so it is left alone; and no held tick is noted.</p>
+     * <p>{@code pushedFrom} non-null: what moved it in the deck's frame was a push from outside its update -
+     * a query that put it there ({@link #returnToWorld}) or a pusher in the world ({@link #pushHeld}) - from
+     * that deck point. Then where its last UPDATE left it in the world is moved by the push alone, on the
+     * craft's axes as they stand: the next update measures the craft's carry of the world's blocks from
+     * there (ENT-10), and a push already collided is not carry. Measured 2026-10-27: reset to where the
+     * push left it, a body pushed before its own update would lose the tick's carry; left where it was, the
+     * world piston's head the push left the stand against read as a block carried in, and the next update
+     * pushed the stand 1.1 back the way it came. Its previous position was never overwritten, so it is left
+     * alone; and no held tick is noted.</p>
      */
     private static void mapOut(Entity entity, Episode episode, double lastX, double lastY, double lastZ,
-                               boolean ownUpdate) {
+                               double[] pushedFrom) {
+        boolean ownUpdate = pushedFrom == null;
         World world = entity.world;
         String shipId = episode.shipId;
         double[] pos = VSIntegration.toWorldFrameFor(world, shipId, entity.posX, entity.posY, entity.posZ);
@@ -936,6 +985,14 @@ public final class DeckFrameTick {
             episode.outZ = pos[2];
             episode.outAxes = axes;
             episode.mappedOut = true;
+        } else if (episode.mappedOut) {
+            double[] push = VSIntegration.rotateToWorldFrameFor(world, shipId, entity.posX - pushedFrom[0],
+                    entity.posY - pushedFrom[1], entity.posZ - pushedFrom[2]);
+            if (push != null) {
+                episode.outX += push[0];
+                episode.outY += push[1];
+                episode.outZ += push[2];
+            }
         }
         double[] v = VSIntegration.shipVelocityAtPointFor(world, shipId, pos[0], pos[1], pos[2]);
         episode.writtenX = motion[0] + (v == null ? 0.0 : v[0]);

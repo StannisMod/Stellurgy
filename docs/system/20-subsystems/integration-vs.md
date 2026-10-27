@@ -351,14 +351,17 @@ count they began at, and a different count voids them (C31 HOLD-2). `[V]` `DeckH
   replaces every body S holds that the substrate found — and every body an earlier query already put in S's
   frame — by the body at its deck point, with its held velocity plus what the world added (ENT-4, ENT-5),
   kept only where its box there meets the asked box. Such a body is `inDeckFrame` until
-  `DeckFrameTick#returnToWorld` cuts what was done to it at the world's blocks (ENT-10) and maps it out
-  without touching where its last update left it (the carry of the next update is measured from there):
+  `DeckFrameTick#returnToWorld` cuts what was done to it at the world's blocks (ENT-10) and maps it out,
+  moving where its last update left it in the world by the push alone (the carry of the next update is
+  measured from there, and a push already collided is not carry):
   after each entity's and each ticking tile's update (`MixinWorldDeckFrameTick`), before the entity loop,
   before any query in the world, before a held body's own update and after a server player's, and before
   `followShipPoses`. A pusher aboard therefore pushes in the deck's frame and its `move` collides against S's
   blocks; a pusher in the world reaches the body at its world point and `moveHeld` replays its `move` in S's
-  frame for every mover type (C30 ENT-6). A query in ANOTHER craft's subspace keeps the substrate's answer.
-  Pinned: `VSLivingBodyOnADeckTest#aPistonOnARolledDeckPushesAStandItHoldsAlongTheDeck`.
+  frame for every mover type, a piston's as a move with no per-axis budget, and takes the result as its deck
+  point (`#pushHeld`) (C30 ENT-6). A query in ANOTHER craft's subspace keeps the substrate's answer.
+  Pinned: `VSLivingBodyOnADeckTest#aPistonOnARolledDeckPushesAStandItHoldsAlongTheDeck`,
+  `#aPistonInTheWorldPushesAStandADeckHoldsAlongTheDeck`.
 
 ## State & persistence
 

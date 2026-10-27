@@ -1,7 +1,7 @@
 ---
 id: C30
 covers: what holding an entity on a craft's deck means for EVERY entity, not only the crew — who may be held, that every displacement of a held body is collided once in its mode's frame, that its own kinematics act on the deck's axes, that writes and impulses are adopted, how a foreign push is framed, that one mechanism moves a body per tick, that its seat follows the craft, in which frame its environment is read, and that no relative motion takes it into a world block
-confidence: DESIGN-STAGE — ENT-3/4/5/10 pinned for the admitted classes; ENT-6 pinned for a pusher aboard; ENT-1/8/9 partly or wholly violated, listed below
+confidence: DESIGN-STAGE — ENT-3/4/5/10 pinned for the admitted classes; ENT-6 pinned; ENT-1/8/9 partly or wholly violated, listed below
 owner-subsystem: integration-vs — the deck frame is `integration/vs/DeckFrameTick`, its admission predicates and seeds `integration/vs/DeckBoarding`
 see-also: [C8 (crew at any attitude — the LIVING-body clauses this generalises; CREW-C17 the field), C23 (deck motion across the wire), C31 (the hold lifecycle), C11 (physics substrate port), C19 (reference frames)]
 ---
@@ -77,7 +77,7 @@ holds, and who may displace one. **The code is a snapshot; this document is the 
   preserves it exactly.** Velocity is held in the deck's frame between updates, and what the world adds
   is the difference from the motion the deck itself wrote — added, never arbitrated.
 
-- **ENT-6 (a foreign push is expressed in the PUSHER's frame)** — ruled 2026-09-29. A pusher that is
+- **ENT-6 (a foreign push is expressed in the PUSHER's frame) [T][BEH]** — ruled 2026-09-29. A pusher that is
   part of or HELD by craft S pushes along S's deck coordinates; a pusher in the world pushes a
   world-frame displacement, projected into S's frame and collided there, so the deck stops it; a pusher
   on another craft T is mapped from T's frame into S's. Either way the result goes through ENT-2's one
@@ -93,10 +93,16 @@ holds, and who may displace one. **The code is a snapshot; this document is the 
   code may read them (`DeckFrameTick#returnToWorld`: after each entity's and each ticking tile's update,
   before the entity loop, before any query in the world, before a held body's own update, and before
   `followShipPoses` at the tick's end). A pusher in the world reaches the held body at its world point
-  and its `move` is replayed in S's frame (`DeckFrameTick#moveHeld`, every mover type). **A pusher on
-  another craft T** is the exception: T's query is answered with S's held bodies where the world has
-  them, as the substrate answers it, and the two frames are not reconciled.
-  REGIONS: `pusher aboard`, `pusher in the world`.
+  and its `move` is replayed in S's frame (`DeckFrameTick#moveHeld`, every mover type), its result taken
+  as the body's deck point (`#pushHeld`). A piston's push is replayed without vanilla's per-axis piston
+  budget (0.51 an axis a tick across pistons): vanilla moves a piston push along its first non-zero
+  axis only, and a world push in S's frame has two. A push, aboard or from the world, moves where the
+  body's last update left it in the world by the push alone, so the next update's carry (ENT-10) is the
+  craft's and not the push. **A pusher on another craft T** is the exception: T's query is answered with
+  S's held bodies where the world has them, as the substrate answers it, and the two frames are not
+  reconciled. REGIONS: `pusher aboard`, `pusher in the world`. Pinned:
+  `VSLivingBodyOnADeckTest#aPistonOnARolledDeckPushesAStandItHoldsAlongTheDeck`,
+  `VSLivingBodyOnADeckTest#aPistonInTheWorldPushesAStandADeckHoldsAlongTheDeck`.
 
 - **ENT-7 (no split) — an entity is moved by exactly one mechanism per tick.** An entity no deck holds
   is the substrate's until it is admitted; nothing is resolved by the deck AND by the substrate in the
@@ -200,11 +206,12 @@ subspace, and breaking that ends the scenario before the reading.
 | ENT-7 (one gravity resolution) | gravity-field INV-GRV-04: a world field moves a free body by one field's worth and nothing beyond its box (`GravityFieldSourceTest#aWorldFieldPushesAFreeBodyAlongItsDirectionOnlyInsideIt`, witnessed against the application dropped and doubled); a field aboard moves a body the deck holds along the deck by one field's worth (`GravityFieldSourceTest#aFieldAboardPushesAHeldBodyAlongTheDeck`, witnessed against the frame mapping dropped); a WORLD field moves a body the deck of a craft turned a quarter holds along the deck axis the world direction maps to (`GravityFieldSourceTest#aWorldFieldReachesAHeldBodyOnTheDecksAxes`, witnessed against the rotation onto the deck dropped) | server |
 | ENT-8 | the roll scenarios of `VSItemOnADeckTest` / `VSLivingBodyOnADeckTest`; the rider, `VSFlightSmoothnessAcrossJumpTest` (C23 DECKSYNC-5); a seat's rider on his seat every tick of a climb, on the client AND the server, `VSRiderKeepsHisMountAtCruiseTest#aSeatedPilotIsShownOnHisSeatOnEveryTickOfAFlight` | server; client |
 | ENT-6 (pusher aboard) | a piston on a deck rolled 30° pushes a stand the deck holds along the deck's own Z by its stroke, to 0.01 past the head's face, and the deck keeps it (`VSLivingBodyOnADeckTest#aPistonOnARolledDeckPushesAStandItHoldsAlongTheDeck`, witnessed against the held body left out of the query's answer). Before the query answered in the deck's frame the stand did not move at all: the piston found it at its world point and its subspace stroke never met that box | server |
+| ENT-6 (pusher in the world) | a world piston pushing horizontally toward the side where a 30°-rolled deck rises moves the stand along the deck by the push's part along the deck — computed by running vanilla's stroke rule over its two ticks with the stand's world box advancing by `(u·deckZ)²` of each push — the part into the deck stopped by its floor, and the deck keeps it (`VSLivingBodyOnADeckTest#aPistonInTheWorldPushesAStandADeckHoldsAlongTheDeck`, witnessed against the world pusher's move left to the world pipeline: 0.68 along the deck against 0.847) | server |
 | ENT-9 | `VSShipAtmosphereFrameSpikeTest#aSealedShipCabinReachesItsOwnCrew` (enclosure half) | client |
 | ENT-10 | `VSLivingBodyOnADeckTest`: own movement — a stand sliding under a turned world block's overhang on a 30° deck stops at it, held (`#aStandSlidingUnderAWorldBlocksOverhangOnARolledDeckStopsAtIt`, witnessed against the cut dropped); carried block — a block the craft's travel carries into a stand on a level deck pushes it ahead (`#aWorldBlockACraftCarriesIntoAStandOnItsDeckPushesTheStandAhead`, witnessed against the carry dropped); squeezed — a block the craft's climb brings down presses a stand into the deck, which lets it go `crushed` and does not take it back while the block is in it (`#aStandAWorldBlockPressesIntoTheDeckIsLetGoCrushed`, witnessed against the squeeze read as cleared, and against admission ignoring the world block); squeezed against a block standing on the deck — a block the craft's travel brings in presses a stand into the hold's chest, which lets it go `crushed` (`#aStandAWorldBlockPressesAgainstAChestOnTheDeckIsLetGoCrushed`, witnessed against the craft's own blocks left out of the push); a block the craft's TURNING carries — a 26.6° yaw sweeps a stone into a resting stand, which it pushes ahead along the arc (`#aWorldBlockACraftsTurnCarriesIntoAStandOnItsDeckPushesTheStandAhead`, witnessed against the turn's entry dropped). A PLAYER, on his own client: walking into a world block's overhang on a 30° deck he stops at it and stays held, the craft hunting in attitude under him (`VSHeldPlayerMeetsTheWorldTest#aPlayerWalkingUnderAWorldBlocksOverhangOnARolledDeckStopsAtIt`, witnessed against the cut dropped and against the box as it stood turned about its middle instead of its feet) | server; client |
 
-Nothing pins ENT-1 beyond the admitted classes, or ENT-6's pusher in the world, or a shulker or a
-shulker box aboard (each reaches the body through the same query as the piston).
+Nothing pins ENT-1 beyond the admitted classes, or a shulker or a shulker box aboard (each reaches the
+body through the same query as the piston).
 
 ## Rulings
 
