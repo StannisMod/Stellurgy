@@ -154,8 +154,14 @@ keys). `GravityHandler` keeps an INSTANCE `WeakHashMap<Entity,Double>` of custom
   system, is the bound). Pinned by `RocketLaunchDepthTest#aRocketOnAPlanetMayGoToItsOwnMoonButNotToAnotherPlanetOrItsMoon`.
   Moon↔parent and moon↔sibling are within-system, same-dim is within-orbit, and the "anywhere" form
   is the union of the two `[V]` (`PlanetaryTravelHelper.java:14-35,98-109`); no test starts from a moon.
-- **INV-NAV-06 [V][BEH]** Injection burn is positive for intra-system travel and falls back to
-  the warp multiplier for cross-system (`PlanetaryTravelHelper.java:47-52`).
+- **INV-NAV-06 [V][BEH]** The classic rocket's trans-body-injection burn — the extra blocks it must burn
+  after reaching orbit on a flight to another body (`TileGuidanceComputer.java:290,304`) — is
+  `transBodyInjection` scaled by the square root of the body-distance multiplier when the flight stays
+  inside one planetary system (the INV-NAV-05 predicate), and `warpTBIBurnMult × transBodyInjection` when it
+  leaves it; a flight that stays in its own orbit burns 0 unless it is an asteroid mission
+  (`PlanetaryTravelHelper.java:47-52`). The shipped `transBodyInjection` is 0, so by default no flight burns
+  anything. The `(int)` cast binds to the multiplier, not the product, so a fractional `warpTBIBurnMult` is
+  truncated.
 - **INV-NAV-12** — retired.
 
 ## Failure modes & edge cases

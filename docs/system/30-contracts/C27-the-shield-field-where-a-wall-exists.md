@@ -51,8 +51,11 @@ meant to follow from**, rather than a second description of the code.
   (`subsystem-network` MECH-NET-02/03) and `MECH-SHD-05/06`. Pinned by
   `ShieldZoneThroughputTest#regenerationIsThroughputCapped` (the projection limit binds with a bulk
   store behind the emitter).
-- **FIELD-8** `[A][BEH]` **Coverage is DERIVED from construction and emitter geometry**, never authored as a
-  radius on the network. What a craft protects is a consequence of what was built.
+- **FIELD-8** `[V][BEH]` **Coverage is DERIVED from construction and emitter geometry**, never authored as a
+  radius on the network. What a craft protects is a consequence of what was built. A per-emitter radius,
+  set by the player on the emitter (`TileEntityFieldGenerator.java:61-63,160`), IS emitter geometry; the
+  network has no radius of its own, and the console reads coverage from its emitters
+  (`TileEntityShieldConsole.java:344`). An absence: there is no decision here for a test to witness.
 - **FIELD-9** `[T][BEH]` **Damage reduces physical SUPPORT; it never applies abstract sectional hit points.**
   A weakened emitter holds less of the boundary, and the boundary responds locally
  . Built in the direction of this clause as `MECH-SHD-21/22/23`. Pinned by

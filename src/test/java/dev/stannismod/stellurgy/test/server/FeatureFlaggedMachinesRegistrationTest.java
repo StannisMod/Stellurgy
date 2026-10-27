@@ -33,7 +33,7 @@ import static org.junit.Assert.assertEquals;
 public class FeatureFlaggedMachinesRegistrationTest extends AbstractMechanicsTest {
 
     /** Each flag's Forge spelling in {@code stellurgy.cfg}'s {@code general} section, and the block it gates. */
-    private static final String[][] FLAGGED = {
+    private final String[][] FLAGGED = {
             {"B:EnableTerraforming", "stellurgy:terraformer"},
             {"B:enableGravityMachine", "stellurgy:gravitymachine"},
             {"B:EnableLaserDrill", "stellurgy:spacelaser"},

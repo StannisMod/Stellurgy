@@ -89,9 +89,11 @@ Config: see `C4-config-surface`.
 
 ## Invariants
 
-- **INV-STN-16 [V][BEH]** A warp is refused unless station is unanchored **and** has a usable warp core
-  **and** artifacts are met **and** fuel ≥ travel cost; the fuel is spent atomically before the
-  move (`TileWarpController.java:496-497`).
+- **INV-STN-16 [V][BEH]** A station warp is refused today whatever its fuel, anchor and destination:
+  `SpaceStationObject#canTravel()` is a flat false since the warp core was removed (object-model
+  MECH-STN-05), so the gate's other conditions — unanchored, the destination's artifacts, fuel ≥ travel
+  cost spent atomically before the move — describe code no station reaches. Exercised with every other
+  gate satisfied by `WarpControllerDepthTest#aFullyFuelledStationStillDoesNotDepart` (no witness yet).
 - **INV-STN-17 [T][BEH]** Same-star travel cost is the in-plane separation in AU × 100 (floored at 1),
   independent of the unit orbits are stored in; a cross-star hop is a flat constant, and an
   unreachable/default parent is `Integer.MAX_VALUE` (`:96-176`).

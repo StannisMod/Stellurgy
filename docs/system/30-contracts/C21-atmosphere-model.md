@@ -52,8 +52,11 @@ Ruled by the maintainer on 2026-08-19. The clause numbers here are permanent ide
   set of active hazards are **predicates over composition and temperature**. No flag, field or
   registry row may assert any of them independently of the state. FOR: INV-ATM-18.
 - **CON-C21-06** `[A][BEH]` **Monotonicity.** A strictly better atmosphere never reads as more hazardous:
-  adding oxygen never makes a room less breathable, removing a toxin never makes it more toxic, and
-  the same holds in reverse. This is the clause that survives every rebalance, and it is the one a
+  adding oxygen never makes a room less breathable **while the oxidiser stays at or below
+  `lifeSupportMaxPartialO2`**, removing a toxin never makes it more toxic, and the same holds in reverse.
+  Above that ceiling more oxygen is WORSE by design — the oxygen-rich hazard (atmosphere-oxygen
+  MECH-ATM-19), which is why the life-support governor stops exactly at the ceiling; "better" is bounded
+  by the band, not by the amount. This is the clause that survives every rebalance, and it is the one a
   property test can falsify without naming a number.
 - **CON-C21-07** `[T][BEH]` Combustion is decided by the **oxidiser**, never by breathability. The two
   bands are independent facts about the same gas and may not be collapsed into one. Pinned by

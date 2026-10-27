@@ -59,8 +59,9 @@ one compound per lane. `WorldDummy`/`MapStorageDummy`/`DummySaveHandler` persist
 ## Invariants
 
 - **INV-WGEN-18** — retired.
-- **INV-WGEN-19 [V][BEH]** `TeleporterSeekBlock` returns the base position unchanged if
-  no 2-high air gap exists below world height (`TeleporterSeekBlock.java:17-23`).
+- **INV-WGEN-19** — retired. It described `TeleporterSeekBlock`'s silent return of the start position when
+  no 2-high air gap exists above it (`TeleporterSeekBlock.java:17-23`) as a contract; that branch runs only
+  when the whole column up to the build limit is solid, and a silent fallback is a defect, not a guarantee.
 - **INV-WGEN-20 [T][SYS]** `MultiData` lanes survive an NBT round-trip with their type
   preserved even at amount 0 (`MultiData.java:112-121`). Pinned by `MultiDataTest#everyLaneComesBackAsItsOwnTypeEvenWhenItIsEmpty`. FOR: save format: MultiData.
 - **INV-WGEN-21** — retired.
