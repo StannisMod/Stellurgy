@@ -59,6 +59,11 @@ public final class DeckFrameTick {
          * world's blocks since (C30 ENT-10).
          */
         double outX, outY, outZ;
+        /**
+         * The deck's three axes in the WORLD at that same moment: the way the entity's box stood there. Through
+         * the craft's pose now they say how far a turn has rotated the world's blocks against its box since.
+         */
+        double[][] outAxes;
         boolean mappedOut;
         /** The entity's velocity relative to its deck, on the deck's axes, as its last update left it. */
         double localMotionX, localMotionY, localMotionZ;
@@ -618,11 +623,19 @@ public final class DeckFrameTick {
         // path: whatever it overlaps, the tick did not do.
         if (!mappedIn && episode.mappedOut) {
             double[] from = VSIntegration.toShipFrameFor(world, shipId, episode.outX, episode.outY, episode.outZ);
-            if (from == null) {
+            // The deck's axes of that moment, through the pose now: the way its box stood in the world.
+            double[][] stood = new double[3][];
+            boolean maps = from != null;
+            for (int k = 0; k < 3; k++) {
+                stood[k] = VSIntegration.rotateToShipFrameFor(world, shipId,
+                        episode.outAxes[k][0], episode.outAxes[k][1], episode.outAxes[k][2]);
+                maps &= stood[k] != null;
+            }
+            if (!maps) {
                 release(entity, "shipUnloaded");
                 return false;
             }
-            local = DeckWorldCollision.afterCarry(entity, shipId, from, local, motion);
+            local = DeckWorldCollision.afterCarry(entity, shipId, from, stood, local, motion);
             if (local == null) {
                 release(entity, "crushed");
                 return false;
@@ -680,7 +693,10 @@ public final class DeckFrameTick {
         double[] pos = VSIntegration.toWorldFrameFor(world, shipId, entity.posX, entity.posY, entity.posZ);
         double[] motion = VSIntegration.rotateToWorldFrameFor(world, shipId,
                 entity.motionX, entity.motionY, entity.motionZ);
-        if (pos == null || motion == null) {
+        double[][] axes = {VSIntegration.rotateToWorldFrameFor(world, shipId, 1, 0, 0),
+                VSIntegration.rotateToWorldFrameFor(world, shipId, 0, 1, 0),
+                VSIntegration.rotateToWorldFrameFor(world, shipId, 0, 0, 1)};
+        if (pos == null || motion == null || axes[0] == null || axes[1] == null || axes[2] == null) {
             // The craft went away during the update. The entity cannot stay in deck coordinates,
             // and the only world position still known for it is where the world last had it.
             release(entity, "shipGoneDuringUpdate");
@@ -701,6 +717,7 @@ public final class DeckFrameTick {
         episode.outX = pos[0];
         episode.outY = pos[1];
         episode.outZ = pos[2];
+        episode.outAxes = axes;
         episode.mappedOut = true;
         double[] v = VSIntegration.shipVelocityAtPointFor(world, shipId, pos[0], pos[1], pos[2]);
         episode.writtenX = motion[0] + (v == null ? 0.0 : v[0]);

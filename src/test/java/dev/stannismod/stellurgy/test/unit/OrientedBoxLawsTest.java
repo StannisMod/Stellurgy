@@ -251,6 +251,45 @@ public class OrientedBoxLawsTest {
     }
 
     /** A direction drawn uniformly over the sphere. */
+    /**
+     * Two boxes each turned any way overlap — beyond contact — exactly when some point lies inside both by more
+     * than the contact allowance: the turned box's own answer against the linear program over their twelve
+     * faces. Cases within {@link #RESTING_DEPTH} of contact are left out: there either answer is the rounding of
+     * the allowance.
+     */
+    @RedWitness(member = "OrientedBox#overlaps", at = "if (len >= 1.0e-9) {", replacedBy = "if (false) {",
+            fails = "INV-VSI-19: two turned boxes", on = "2026-10-26")
+    @Pins("INV-VSI-19")
+    @Regions(of = "INV-VSI-19", value = {"two turned boxes"})
+    @Test
+    public void twoBoxesTurnedAnyWayOverlapExactlyWhenSomePointIsInsideBoth() {
+        Random rnd = new Random(0x1919L);
+        int overlapping = 0, apart = 0;
+        for (int n = 0; n < CASES; n++) {
+            double[][] a = anyTurn(rnd), b = anyTurn(rnd);
+            double[] ha = {0.1 + rnd.nextDouble(), 0.1 + rnd.nextDouble(), 0.1 + rnd.nextDouble()};
+            double[] hb = {0.1 + rnd.nextDouble(), 0.1 + rnd.nextDouble(), 0.1 + rnd.nextDouble()};
+            double[] ca = {0, 0, 0};
+            double[] cb = {4 * rnd.nextDouble() - 2, 4 * rnd.nextDouble() - 2, 4 * rnd.nextDouble() - 2};
+            double m = margin(ca, a, ha, cb, b, hb);
+            if (Math.abs(m) < RESTING_DEPTH) {
+                continue;
+            }
+            boolean said = new OrientedBox(ca[0], ca[1], ca[2], a, ha).overlaps(new OrientedBox(cb[0], cb[1], cb[2], b, hb));
+            if (said != m > 0) {
+                fail("INV-VSI-19: two turned boxes, case " + n + ": overlaps answered " + said + ", the linear"
+                        + " program's margin is " + m);
+            }
+            if (m > 0) {
+                overlapping++;
+            } else {
+                apart++;
+            }
+        }
+        assertTrue("INV-VSI-19: both answers must be visited (" + overlapping + " overlapping, " + apart + " apart)",
+                overlapping >= CASES / 10 && apart >= CASES / 10);
+    }
+
     private static double[] unitVector(Random rnd) {
         double z = rnd.nextDouble() * 2 - 1, phi = 2 * Math.PI * rnd.nextDouble(), r = Math.sqrt(1 - z * z);
         return new double[]{r * Math.cos(phi), r * Math.sin(phi), z};
@@ -328,6 +367,34 @@ public class OrientedBoxLawsTest {
             n[6 + 2 * k + 1] = axes[k].clone();
             c[6 + 2 * k + 1] = half[k];
         }
+        return largestMargin(n, c);
+    }
+
+    /**
+     * {@link #margin} for two turned boxes: box A centred at {@code ca} with rows {@code a} and half extents
+     * {@code ha}, and the same for B — each face as {@code n . p + c >= t}.
+     */
+    private static double margin(double[] ca, double[][] a, double[] ha, double[] cb, double[][] b, double[] hb) {
+        double[][] n = new double[12][];
+        double[] c = new double[12];
+        double[][][] axes = {a, b};
+        double[][] centres = {ca, cb};
+        double[][] halves = {ha, hb};
+        for (int box = 0; box < 2; box++) {
+            for (int k = 0; k < 3; k++) {
+                double[] u = axes[box][k];
+                double along = u[0] * centres[box][0] + u[1] * centres[box][1] + u[2] * centres[box][2];
+                n[6 * box + 2 * k] = u.clone();
+                c[6 * box + 2 * k] = halves[box][k] - along;
+                n[6 * box + 2 * k + 1] = new double[]{-u[0], -u[1], -u[2]};
+                c[6 * box + 2 * k + 1] = halves[box][k] + along;
+            }
+        }
+        return largestMargin(n, c);
+    }
+
+    /** The largest {@code t} with some point {@code p} meeting every {@code n[j] . p + c[j] >= t}, by vertices. */
+    private static double largestMargin(double[][] n, double[] c) {
         double best = Double.NEGATIVE_INFINITY;
         for (int a = 0; a < 12; a++) {
             for (int b = a + 1; b < 12; b++) {

@@ -52,8 +52,15 @@ public final class DeckWorldCollision {
      * along the blocks' path, collided against the craft's own blocks; the body's velocity into the blocks,
      * {@code motion} on the deck's axes, loses its share along that path. Null when the craft's blocks stop
      * the push short and the body is left inside a world block: it is crushed between the two.
+     *
+     * <p>{@code stood} is the deck's axes of that last update, on the deck's axes now: the way the body's box
+     * stood in the world. A turn of the craft rotates the world's blocks against the box, which keeps the
+     * deck's axes, so a body left touching a block starts this tick a little inside it; a block it is inside
+     * at {@code to} but was not where it stood is one the tick brought into it, and pushes it out the way the
+     * block came.</p>
      */
-    static double[] afterCarry(Entity body, String craft, double[] from, double[] to, double[] motion) {
+    static double[] afterCarry(Entity body, String craft, double[] from, double[][] stood, double[] to,
+                               double[] motion) {
         double[] path = {to[0] - from[0], to[1] - from[1], to[2] - from[2]};
         AxisAlignedBB start = boxAt(body, from);
         AxisAlignedBB end = boxAt(body, to);
@@ -62,11 +69,19 @@ public final class DeckWorldCollision {
         for (OrientedBox block : world) {
             t = Math.min(t, block.clip(start, path[0], path[1], path[2]));
         }
-        if (t >= 1.0) {
-            return to;
+        double[] push;
+        if (t < 1.0) {
+            double back = 1.0 - t + CLEARANCE / length(path);
+            push = new double[]{-back * path[0], -back * path[1], -back * path[2]};
+        } else {
+            OrientedBox entered = enteredByTheTurn(world, from, start, stood, end);
+            if (entered == null || length(path) == 0.0) {
+                return to;
+            }
+            double[] u = {-path[0] / length(path), -path[1] / length(path), -path[2] / length(path)};
+            double out = leave(entered, end, u);
+            push = new double[]{u[0] * out, u[1] * out, u[2] * out};
         }
-        double back = 1.0 - t + CLEARANCE / length(path);
-        double[] push = {-back * path[0], -back * path[1], -back * path[2]};
         // Asked with no entity, so no world block joins the craft's own.
         List<AxisAlignedBB> own = body.world.getCollisionBoxes(null, end.grow(PUSH_REACH + length(push)));
         AxisAlignedBB box = end;
@@ -94,13 +109,47 @@ public final class DeckWorldCollision {
             if (m == 0.0) {
                 return null;
             }
-            // How far along the way it moved the body still has to go to leave the block: the block met from
-            // that far side, coming back.
             double[] u = {moved[0] / m, moved[1] / m, moved[2] / m};
-            AxisAlignedBB far = box.offset(u[0] * PUSH_REACH, u[1] * PUSH_REACH, u[2] * PUSH_REACH);
-            double out = PUSH_REACH * (1.0 - inside.clip(far, -u[0] * PUSH_REACH, -u[1] * PUSH_REACH,
-                    -u[2] * PUSH_REACH)) + CLEARANCE;
+            double out = leave(inside, box, u);
             push = new double[]{u[0] * out, u[1] * out, u[2] * out};
+        }
+        return null;
+    }
+
+    /**
+     * How far {@code box} still has to move along unit {@code u} to leave {@code block}, and stand
+     * {@link #CLEARANCE} clear of it: the block met from that far side, coming back.
+     */
+    private static double leave(OrientedBox block, AxisAlignedBB box, double[] u) {
+        AxisAlignedBB far = box.offset(u[0] * PUSH_REACH, u[1] * PUSH_REACH, u[2] * PUSH_REACH);
+        return PUSH_REACH * (1.0 - block.clip(far, -u[0] * PUSH_REACH, -u[1] * PUSH_REACH, -u[2] * PUSH_REACH))
+                + CLEARANCE;
+    }
+
+    /**
+     * Of {@code world}, a block {@code end} is inside that the body's box as it stood in the world was not, or
+     * null when there is none. That box is {@code start} — the box at deck point {@code from} — turned onto the
+     * axes {@code stood} about {@code from}, the point the body's position names (its feet), not about its
+     * middle: the box stood in the world hung from that point, and a turn that tips the deck's up moves its
+     * middle with it (measured 2026-10-26: about 8e-4 for a held player on a hovering craft's roll, four orders
+     * past the contact a push leaves).
+     */
+    private static OrientedBox enteredByTheTurn(List<OrientedBox> world, double[] from, AxisAlignedBB start,
+                                                double[][] stood, AxisAlignedBB end) {
+        double[] middle = {(start.minX + start.maxX) * 0.5 - from[0], (start.minY + start.maxY) * 0.5 - from[1],
+                (start.minZ + start.maxZ) * 0.5 - from[2]};
+        double[] c = from.clone();
+        for (int i = 0; i < 3; i++) {
+            for (int k = 0; k < 3; k++) {
+                c[k] += middle[i] * stood[i][k];
+            }
+        }
+        OrientedBox before = new OrientedBox(c[0], c[1], c[2], stood, new double[]{(start.maxX - start.minX) * 0.5,
+                (start.maxY - start.minY) * 0.5, (start.maxZ - start.minZ) * 0.5});
+        for (OrientedBox block : world) {
+            if (block.intersects(end) && !block.overlaps(before)) {
+                return block;
+            }
         }
         return null;
     }

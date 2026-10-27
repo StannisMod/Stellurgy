@@ -336,7 +336,9 @@ count they began at, and a different count voids them (C31 HOLD-2). `[V]` `DeckH
   step deep in the block (`Entity.move:884-949`) — the update is cut back to where its straight line first met
   a block (`DeckWorldCollision#cutAtWorldContact`); and the craft's own motion carries world blocks into a
   body the deck keeps still — before each update the body is pushed by them along their path, sliding along
-  the craft's own blocks, and let go `crushed` where those leave it inside (`#afterCarry`). `[V]`
+  the craft's own blocks, and let go `crushed` where those leave it inside (`#afterCarry`); and since the box keeps
+  the deck's axes while a turn rotates the world under it, a block the box overlaps now but did not as it stood in
+  the world at the body's last update — turned about its feet — counts as carried in, not as already entered. `[V]`
   `DeckWorldCollision.java`, registered at `VSIntegration.init`. Pinned:
   `VSLivingBodyOnADeckTest#aStandSlidingOnARolledDeckStopsAgainstTheWorldsStoneStandingOnIt` (a 30° deck, world
   stone standing on it: the stand stops held and at rest).
@@ -397,14 +399,17 @@ timestamps and the announcer's memory are runtime state — on the entity, the w
   is stopped at the first point of the move at which the two would overlap: moved by the clipped amount it does not overlap the turned box beyond contact,
   and moved any further the same way it would; faces that only touch do not stop a move along them; a body
   that already overlaps the turned box is not stopped by it; and turned by a right angle about any axis the
-  box answers exactly as vanilla's axis-aligned box of the same bounds does. FOR: `C8` CREW-C17 (*world collision
+  box answers exactly as vanilla's axis-aligned box of the same bounds does; and two boxes each turned any way
+  overlap beyond contact exactly when some point lies inside both beyond it. FOR: `C8` CREW-C17 (*world collision
   while held … seen from S's frame a world block is an oriented box, so this is a swept-SAT of a box against
   oriented boxes*, ruled 2026-10-03; folded into `C30` ENT-2). REGIONS:
-  `right-angle turn`, `any turn`, `any direction`, `already overlapping`, `touching`, `separated for the whole move`.
+  `right-angle turn`, `any turn`, `any direction`, `already overlapping`, `touching`, `separated for the whole move`,
+  `two turned boxes`.
   `[V]` `util/OrientedBox.java`. Pinned: `OrientedBoxLawsTest#aBoxTurnedByARightAngleAnswersAsVanillasBoxOfTheSameBounds`
   (against vanilla's own box), `OrientedBoxLawsTest#aBoxTurnedAnyWayStopsABodyWhereTheyFirstOverlapAndNowhereBefore` (against an
   exact linear program over both boxes' faces), `OrientedBoxLawsTest#aBodyMovedInAnyDirectionStopsWhereItFirstMeetsATurnedBox`
-  (the same oracle, a move in any direction).
+  (the same oracle, a move in any direction), `OrientedBoxLawsTest#twoBoxesTurnedAnyWayOverlapExactlyWhenSomePointIsInsideBoth`
+  (the same oracle over both boxes' twelve faces).
 
 ## Failure modes & edge cases
 

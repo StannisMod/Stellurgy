@@ -136,14 +136,20 @@ holds, and who may displace one. **The code is a snapshot; this document is the 
   This is ENT-2's "no displacement of a HELD entity is ever applied without collision" kept at the one place
   the per-axis collision cannot keep it — a turned world block. REGIONS: `own movement`, `carried block`,
   `squeezed`, `inside a world block`. `[V]` `DeckWorldCollision#afterCarry` (the carried block and the squeeze, run before a held
-  body's update from where its last update put it in the world, `DeckFrameTick#runInDeckFrame`) and
+  body's update from where its last update put it in the world, `DeckFrameTick#runInDeckFrame`; the box keeps the deck's
+  axes while a turn — or a hold's hunting in attitude — rotates the world under it, so a block the body is inside now
+  but its box as it stood in the world at its last update, turned about its feet, was not is one the tick brought in, and
+  pushes it out the way it came, `#enteredByTheTurn`) and
   `#cutAtWorldContact` (its own movement, after its update and after a replayed player step,
   `DeckFrameTick#moveHeld`); admission declines a body whose world box meets a world block
   (`DeckFrameTick#admissionFor`, `insideWorldBlock`); a body is put half of `OrientedBox.CONTACT` short of the face, because one put
   exactly on it is left inside by the rounding of a shipyard coordinate. Pinned:
   `VSLivingBodyOnADeckTest#aStandSlidingUnderAWorldBlocksOverhangOnARolledDeckStopsAtIt`,
   `VSLivingBodyOnADeckTest#aWorldBlockACraftCarriesIntoAStandOnItsDeckPushesTheStandAhead`,
-  `VSLivingBodyOnADeckTest#aStandAWorldBlockPressesIntoTheDeckIsLetGoCrushed`.
+  `VSLivingBodyOnADeckTest#aStandAWorldBlockPressesIntoTheDeckIsLetGoCrushed`,
+  `VSLivingBodyOnADeckTest#aWorldBlockACraftsTurnCarriesIntoAStandOnItsDeckPushesTheStandAhead`,
+  `VSLivingBodyOnADeckTest#aStandAWorldBlockPressesAgainstAChestOnTheDeckIsLetGoCrushed`,
+  `VSHeldPlayerMeetsTheWorldTest#aPlayerWalkingUnderAWorldBlocksOverhangOnARolledDeckStopsAtIt`.
 
 **Out of this contract**: interaction ACROSS the hull — an arrow from outside hitting a mob inside, and
 the reverse (a raytrace through subspace both ways).
@@ -171,7 +177,7 @@ subspace, and breaking that ends the scenario before the reading.
 
 | clause | pinned by | tier |
 |---|---|---|
-| ENT-2 (player, ABOARD) | `VSCrewRidesRollingDeckTest` — the server's verdict over every replay of the roll | client |
+| ENT-2 (player, ABOARD) | `VSCrewRidesRollingDeckTest` — the server's verdict over every replay of the roll (no pin: its record predates the deck frame and no longer reproduces). The server's replay of a held player's step in the deck frame (`DeckFrameTick#moveHeld`) has no consequence a test could see as measured 2026-10-26: switched off, a walk into a world block's overhang on a 30° deck and a walk along a 60° deck drew no correction from the server and left him held — so no test pins it | client |
 | ENT-7 (the outer hull is the substrate's) | `VSCrewCaptureContractTest#aPlayerOnTheOuterHull…` (still, flying, spinning, keeps world semantics), `#aPlayerOnASteepOuterHullFace…` (38°), `#aPlayerFallingFastOntoTheOuterHullLandsOnIt`, `#aPlayerWalkingOnTheOuterHullStaysOnIt`; `VSLivingBodyOnADeckTest#anArmorStandOnTheOuterHull…` (still, flying) | client; server |
 | ENT-3 | `VSItemOnADeckTest`, `VSLivingBodyOnADeckTest` — item, armor stand, cow; rolls, slews, gravity 0 | server |
 | ENT-1 (which states end HELD) | `VSLivingBodyOnADeckTest`: held in the craft's own water (`#anArmorStandInAPoolAboardStaysHeld`), on its ladder (`#anArmorStandOnALadderAboardStaysHeld`, unwitnessed: the old exclusion read the ladder at the world position and never fired), levitating (`#aCowLevitatingOnADeckStaysHeld`), with no gravity (`#anArmorStandWithNoGravityOnADeckStaysHeld`), under the roof where the world has water (`#anArmorStandUnderTheCraftsRoofWhereTheWorldHasWaterStaysHeld`); let go to the world's water on an open deck and not taken back (`#anArmorStandOnAnOpenDeckInTheWorldsWaterIsLetGoToTheWorld`). Not visited: lava, an item, a player, the client | server |
@@ -182,7 +188,7 @@ subspace, and breaking that ends the scenario before the reading.
 | ENT-7 (one gravity resolution) | gravity-field INV-GRV-04: a world field moves a free body by one field's worth and nothing beyond its box (`GravityFieldSourceTest#aWorldFieldPushesAFreeBodyAlongItsDirectionOnlyInsideIt`, witnessed against the application dropped and doubled); a field aboard moves a body the deck holds along the deck by one field's worth (`GravityFieldSourceTest#aFieldAboardPushesAHeldBodyAlongTheDeck`, witnessed against the frame mapping dropped); a WORLD field moves a body the deck of a craft turned a quarter holds along the deck axis the world direction maps to (`GravityFieldSourceTest#aWorldFieldReachesAHeldBodyOnTheDecksAxes`, witnessed against the rotation onto the deck dropped) | server |
 | ENT-8 | the roll scenarios of `VSItemOnADeckTest` / `VSLivingBodyOnADeckTest`; the rider, `VSFlightSmoothnessAcrossJumpTest` (C23 DECKSYNC-5); a seat's rider on his seat every tick of a climb, on the client AND the server, `VSRiderKeepsHisMountAtCruiseTest#aSeatedPilotIsShownOnHisSeatOnEveryTickOfAFlight` | server; client |
 | ENT-9 | `VSShipAtmosphereFrameSpikeTest#aSealedShipCabinReachesItsOwnCrew` (enclosure half) | client |
-| ENT-10 | `VSLivingBodyOnADeckTest`: own movement — a stand sliding under a turned world block's overhang on a 30° deck stops at it, held (`#aStandSlidingUnderAWorldBlocksOverhangOnARolledDeckStopsAtIt`, witnessed against the cut dropped); carried block — a block the craft's travel carries into a stand on a level deck pushes it ahead (`#aWorldBlockACraftCarriesIntoAStandOnItsDeckPushesTheStandAhead`, witnessed against the carry dropped); squeezed — a block the craft's climb brings down presses a stand into the deck, which lets it go `crushed` and does not take it back while the block is in it (`#aStandAWorldBlockPressesIntoTheDeckIsLetGoCrushed`, witnessed against the squeeze read as cleared, and against admission ignoring the world block). Not visited: a player (client or replayed step), a block the craft's turning carries, a squeeze against a block standing on the deck | server |
+| ENT-10 | `VSLivingBodyOnADeckTest`: own movement — a stand sliding under a turned world block's overhang on a 30° deck stops at it, held (`#aStandSlidingUnderAWorldBlocksOverhangOnARolledDeckStopsAtIt`, witnessed against the cut dropped); carried block — a block the craft's travel carries into a stand on a level deck pushes it ahead (`#aWorldBlockACraftCarriesIntoAStandOnItsDeckPushesTheStandAhead`, witnessed against the carry dropped); squeezed — a block the craft's climb brings down presses a stand into the deck, which lets it go `crushed` and does not take it back while the block is in it (`#aStandAWorldBlockPressesIntoTheDeckIsLetGoCrushed`, witnessed against the squeeze read as cleared, and against admission ignoring the world block); squeezed against a block standing on the deck — a block the craft's travel brings in presses a stand into the hold's chest, which lets it go `crushed` (`#aStandAWorldBlockPressesAgainstAChestOnTheDeckIsLetGoCrushed`, witnessed against the craft's own blocks left out of the push); a block the craft's TURNING carries — a 26.6° yaw sweeps a stone into a resting stand, which it pushes ahead along the arc (`#aWorldBlockACraftsTurnCarriesIntoAStandOnItsDeckPushesTheStandAhead`, witnessed against the turn's entry dropped). A PLAYER, on his own client: walking into a world block's overhang on a 30° deck he stops at it and stays held, the craft hunting in attitude under him (`VSHeldPlayerMeetsTheWorldTest#aPlayerWalkingUnderAWorldBlocksOverhangOnARolledDeckStopsAtIt`, witnessed against the cut dropped and against the box as it stood turned about its middle instead of its feet) | server; client |
 
 Nothing pins ENT-1 beyond the admitted classes, or ENT-6.
 

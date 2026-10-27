@@ -2,13 +2,17 @@ package dev.stannismod.stellurgy.util;
 
 import net.minecraft.util.math.AxisAlignedBB;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
 /**
  * A box turned by any rotation, standing where vanilla expects an axis-aligned obstacle: its own
  * {@link #calculateXOffset}, {@link #calculateYOffset}, {@link #calculateZOffset} and {@link #intersects}
  * answer for the TURNED box, so vanilla's {@code Entity.move} — its axis order, its step up, its ground
  * contact — collides an axis-aligned body against it unchanged; {@link #clip} answers the same for a move in
- * any direction. Its own min/max fields are the turned box's bounds, for the callers that only ask where it
- * roughly is.
+ * any direction, and {@link #overlaps} whether another turned box overlaps it. Its own min/max fields are the
+ * turned box's bounds, for the callers that only ask where it roughly is.
  *
  * <p>The offsets are a swept separating-axis test over the fifteen axes of two boxes, with vanilla's rule
  * for contact: two boxes that only touch do not overlap, a body moving into a box it touches is stopped
@@ -69,6 +73,29 @@ public final class OrientedBox extends AxisAlignedBB {
     @Override
     public boolean intersects(double x1, double y1, double z1, double x2, double y2, double z2) {
         return intersects(new AxisAlignedBB(x1, y1, z1, x2, y2, z2));
+    }
+
+    /** Whether {@code other}, a box turned its own way, overlaps this one beyond contact. */
+    public boolean overlaps(OrientedBox other) {
+        List<double[]> candidates = new ArrayList<>(15);
+        candidates.addAll(Arrays.asList(axes));
+        candidates.addAll(Arrays.asList(other.axes));
+        for (double[] u : axes) {
+            for (double[] w : other.axes) {
+                double[] c = {u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]};
+                double len = Math.sqrt(dot(c, c));
+                if (len >= 1.0e-9) {
+                    candidates.add(new double[]{c[0] / len, c[1] / len, c[2] / len});
+                }
+            }
+        }
+        for (double[] l : candidates) {
+            double s = (other.cx - cx) * l[0] + (other.cy - cy) * l[1] + (other.cz - cz) * l[2];
+            if (Math.abs(s) >= boxRadius(l) + other.boxRadius(l) - CONTACT) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Whether {@code body}, moved {@code t} along world axis {@code axis}, overlaps this box beyond contact. */
