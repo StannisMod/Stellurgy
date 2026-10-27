@@ -86,6 +86,14 @@ public final class DeckFrameTick {
         /** Opened by a server-sent deck point: a re-sent copy of that point must not put the body back
          *  on it. */
         boolean seedAnchored;
+        /**
+         * Put in the deck's frame by a query made in it ({@link #answerInDeckFrame}), from the deck point
+         * {@code swapFrom*}, out of the world position {@code swapWorld*}; it goes back at
+         * {@link #returnToWorld}.
+         */
+        boolean swapped;
+        double swapFromX, swapFromY, swapFromZ;
+        double swapWorldX, swapWorldY, swapWorldZ;
 
         Episode(String shipId) {
             this.shipId = shipId;
@@ -109,6 +117,7 @@ public final class DeckFrameTick {
      * <p>A rider is left to its vehicle.</p>
      */
     public static void followShipPoses(World world) {
+        returnToWorld(world);
         for (Entity entity : world.loadedEntityList) {
             // A player is where his client says he is; re-seating him anywhere but on that client would
             // be a second writer.
@@ -252,6 +261,7 @@ public final class DeckFrameTick {
         if (world == null || world.isRemote) {
             return false;
         }
+        returnToWorld(world);
         DeckHeld slot = (DeckHeld) player;
         Episode episode = slot.stellurgy$deckEpisode();
         if (episode != null && !admissible(player)) {
@@ -339,6 +349,9 @@ public final class DeckFrameTick {
         } finally {
             episode.writing = false;
         }
+        // A server player is updated by his network handler, outside the world's entity loop and its
+        // returns: whatever his update's queries put in the deck's frame goes back here.
+        returnToWorld(world);
         VSIntegration.suppressShipDrag(player);
         return true;
     }
@@ -391,19 +404,21 @@ public final class DeckFrameTick {
     }
 
     /**
-     * Replay a displacement of a body the deck holds, made from OUTSIDE its own update, against the
-     * deck's blocks in the deck's frame instead of the world's.
+     * Replay a displacement of a body the deck holds, made from OUTSIDE its own update and from outside
+     * the deck's frame, against the deck's blocks in the deck's frame instead of the world's.
      *
-     * <p>Only a player's own movement, for now: the server replays the step his client already took
-     * on the deck, and against the world's blocks and the craft's hull polygons that step collides
-     * with things that are not where the deck is. A push from a piston or a shulker is expressed in
-     * the frame of whatever pushes, which is not decided yet, and is left to the world.</p>
+     * <p>Two kinds arrive here. The server replays a player's step his client already took on the deck;
+     * against the world's blocks and the craft's hull polygons that step collides with things that are
+     * not where the deck is. And a pusher standing in the WORLD - a piston, a shulker - pushes a held body
+     * by a world displacement, which is mapped into the deck's frame here and collided there, so the deck
+     * stops it (C30 ENT-6). A pusher aboard pushes a body it found through a query in the deck's frame,
+     * where the body already stands ({@link #answerInDeckFrame}), so its push never reaches this.</p>
      *
      * @return {@code true} when the move was made here and the caller must not make it again
      */
     public static boolean moveHeld(Entity entity, MoverType type, double dx, double dy, double dz) {
         Episode episode = episodeOf(entity);
-        if (episode == null || episode.writing || type != MoverType.PLAYER) {
+        if (episode == null || episode.writing) {
             return false;
         }
         World world = entity.world;
@@ -454,6 +469,194 @@ public final class DeckFrameTick {
             episode.writing = false;
         }
         return true;
+    }
+
+    /**
+     * The bodies a query made in a craft's frame has put in that frame, in one world, until
+     * {@link #returnToWorld}. A part of its world ({@link DeckFrameWorld}), dropped with it.
+     */
+    public static final class Swaps {
+        final java.util.List<Entity> bodies = new java.util.ArrayList<>();
+        /**
+         * The box each query in progress was asked over, innermost first: the substrate's body of the
+         * query replaces it with its world translation before returning. Emptied between updates, where
+         * no query is in progress, so a query that threw cannot leave the next one reading its box.
+         */
+        final java.util.ArrayDeque<AxisAlignedBB> asked = new java.util.ArrayDeque<>();
+        /** True while this class swaps or returns bodies: the queries it makes doing so are its own. */
+        boolean busy;
+    }
+
+    private static Swaps swapsOf(World world) {
+        return ((DeckFrameWorld) world).stellurgy$deckSwaps();
+    }
+
+    /**
+     * Whether a query over {@code box} is a question about a craft's subspace: its middle there, the
+     * rule by which the substrate itself decides to answer it with the world's bodies.
+     */
+    private static boolean inSubspace(AxisAlignedBB box) {
+        return VSIntegration.isBlockInShipyard(middleOf(box));
+    }
+
+    private static net.minecraft.util.math.BlockPos middleOf(AxisAlignedBB box) {
+        return new net.minecraft.util.math.BlockPos((box.minX + box.maxX) / 2.0, (box.minY + box.maxY) / 2.0,
+                (box.minZ + box.maxZ) / 2.0);
+    }
+
+    /**
+     * An entity query over {@code box} is about to run in {@code world}; its answer comes to
+     * {@link #answerInDeckFrame}. A query in the WORLD finds a body where the world has it, so every body
+     * a query in a craft's frame has put in that frame goes back first.
+     */
+    public static void queryAsked(World world, AxisAlignedBB box) {
+        swapsOf(world).asked.push(box);
+        if (!inSubspace(box)) {
+            returnToWorld(world);
+        }
+    }
+
+    /**
+     * No query is in progress in {@code world} and world-side code may read any body next: every body a
+     * query put in a craft's frame goes back.
+     */
+    public static void betweenUpdates(World world) {
+        swapsOf(world).asked.clear();
+        returnToWorld(world);
+    }
+
+    /**
+     * The entity query last {@link #queryAsked} has answered {@code found}: a body a craft holds is
+     * answered in that craft's frame when the query is (C30 ENT-6).
+     *
+     * <p>For a box in craft S's subspace the substrate adds the world's bodies around it at their WORLD
+     * positions, so a caller that measures one against its own subspace geometry - a piston's stroke, a
+     * shulker box's lid, a body's collision with its neighbour - holds two frames in one subtraction. A
+     * body S holds is put at its deck point instead, for as long as the caller computes, and answered only
+     * where its box THERE meets the query's. A push the caller then makes runs in the deck's frame,
+     * against the deck's blocks (ENT-2). A body another craft holds keeps the substrate's answer.</p>
+     *
+     * <p>Candidates are what the substrate found plus what an earlier query already put in S's frame:
+     * a body standing in the subspace is in no chunk's list the query reads there.</p>
+     */
+    public static <T extends Entity> void answerInDeckFrame(World world, java.util.List<T> found,
+                                                            Entity excluded, Class<? extends T> type,
+                                                            com.google.common.base.Predicate<? super T> filter) {
+        Swaps swaps = swapsOf(world);
+        AxisAlignedBB box = swaps.asked.poll();
+        if (box == null || swaps.busy || found == null || !inSubspace(box)) {
+            return;
+        }
+        String shipId = VSIntegration.shipIdManagingBlock(world, middleOf(box));
+        if (shipId == null) {
+            return;
+        }
+        swaps.busy = true;
+        try {
+            java.util.List<Entity> candidates = new java.util.ArrayList<>();
+            for (java.util.Iterator<T> it = found.iterator(); it.hasNext(); ) {
+                T body = it.next();
+                Episode episode = episodeOf(body);
+                if (episode != null && shipId.equals(episode.shipId) && !episode.writing) {
+                    it.remove();
+                    candidates.add(body);
+                }
+            }
+            for (Entity body : swaps.bodies) {
+                Episode episode = episodeOf(body);
+                if (episode != null && episode.swapped && shipId.equals(episode.shipId)) {
+                    candidates.add(body);
+                }
+            }
+            for (Entity body : candidates) {
+                if (body == excluded || !type.isInstance(body)) {
+                    continue;
+                }
+                Episode episode = episodeOf(body);
+                if (!episode.swapped && !putInDeckFrame(body, episode, swaps)) {
+                    continue;
+                }
+                T answered = type.cast(body);
+                if (body.getEntityBoundingBox().intersects(box) && (filter == null || filter.apply(answered))) {
+                    found.add(answered);
+                }
+            }
+        } finally {
+            swaps.busy = false;
+        }
+    }
+
+    /**
+     * Put a held body at its deck point, with its velocity on the deck's axes, as its own update would
+     * be - the deck point it was held at, unless somebody wrote its world position since (ENT-4), and its
+     * held velocity plus what the world has added (ENT-5).
+     */
+    private static boolean putInDeckFrame(Entity body, Episode episode, Swaps swaps) {
+        World world = body.world;
+        String shipId = episode.shipId;
+        boolean mappedIn = !episode.held || episode.worldWritten;
+        double[] local = mappedIn
+                ? VSIntegration.toShipFrameFor(world, shipId, body.posX, body.posY, body.posZ)
+                : new double[]{episode.localX, episode.localY, episode.localZ};
+        double[] added = VSIntegration.rotateToShipFrameFor(world, shipId,
+                body.motionX - episode.writtenX, body.motionY - episode.writtenY, body.motionZ - episode.writtenZ);
+        if (local == null || added == null) {
+            return false;
+        }
+        if (mappedIn) {
+            clearOfMappingNoise(body, local);
+        }
+        episode.worldWritten = false;
+        episode.swapFromX = local[0];
+        episode.swapFromY = local[1];
+        episode.swapFromZ = local[2];
+        episode.swapWorldX = body.posX;
+        episode.swapWorldY = body.posY;
+        episode.swapWorldZ = body.posZ;
+        episode.writing = true;
+        episode.swapped = true;
+        body.setPosition(local[0], local[1], local[2]);
+        body.motionX = episode.localMotionX + added[0];
+        body.motionY = episode.localMotionY + added[1];
+        body.motionZ = episode.localMotionZ + added[2];
+        swaps.bodies.add(body);
+        return true;
+    }
+
+    /**
+     * Put back into the world every body a query put in a craft's frame in {@code world}: whatever the
+     * caller did to it there is cut at the world's blocks (ENT-10) and mapped out through the craft's pose.
+     *
+     * <p>Called at every point after which world-side code may read a body: after each entity's update and
+     * each ticking tile's, before the world's entity loop, before any query in the world, before a held
+     * body's own update, and at the end of the world's tick before {@link #followShipPoses} - which the
+     * server runs before its entity tracker, so no packet carries a deck point.</p>
+     */
+    public static void returnToWorld(World world) {
+        Swaps swaps = swapsOf(world);
+        if (swaps.busy || swaps.bodies.isEmpty()) {
+            return;
+        }
+        swaps.busy = true;
+        try {
+            for (Entity body : swaps.bodies) {
+                Episode episode = episodeOf(body);
+                if (episode == null || !episode.swapped) {
+                    continue;
+                }
+                try {
+                    DeckWorldCollision.cutAtWorldContact(body, episode.shipId,
+                            episode.swapFromX, episode.swapFromY, episode.swapFromZ);
+                    mapOut(body, episode, episode.swapWorldX, episode.swapWorldY, episode.swapWorldZ, false);
+                } finally {
+                    episode.swapped = false;
+                    episode.writing = false;
+                }
+            }
+        } finally {
+            swaps.bodies.clear();
+            swaps.busy = false;
+        }
     }
 
     /**
@@ -533,6 +736,9 @@ public final class DeckFrameTick {
         if (world == null || !(entity instanceof DeckHeld)) {
             return false;
         }
+        // A body some query put in the deck's frame earlier this tick goes back before its own update
+        // reads where it is.
+        returnToWorld(world);
         DeckHeld slot = (DeckHeld) entity;
         Episode episode = slot.stellurgy$deckEpisode();
         if (episode != null && !admissible(entity)) {
@@ -656,7 +862,7 @@ public final class DeckFrameTick {
                 ownUpdate.run();
                 DeckWorldCollision.cutAtWorldContact(entity, shipId, local[0], local[1], local[2]);
             } finally {
-                mapOut(entity, episode, lastX, lastY, lastZ);
+                mapOut(entity, episode, lastX, lastY, lastZ, true);
             }
         } finally {
             episode.writing = false;
@@ -686,8 +892,16 @@ public final class DeckFrameTick {
         }
     }
 
-    /** Put an entity updated in the deck's frame back into the world, whatever its update did. */
-    private static void mapOut(Entity entity, Episode episode, double lastX, double lastY, double lastZ) {
+    /**
+     * Put an entity updated in the deck's frame back into the world, whatever its update did.
+     *
+     * <p>{@code ownUpdate} false: what put it in the deck's frame was a query, not its update
+     * ({@link #returnToWorld}). Then where its last UPDATE left it in the world is kept, because the next
+     * update measures the craft's carry of the world's blocks from there (ENT-10); its previous position
+     * was never overwritten, so it is left alone; and no held tick is noted.</p>
+     */
+    private static void mapOut(Entity entity, Episode episode, double lastX, double lastY, double lastZ,
+                               boolean ownUpdate) {
         World world = entity.world;
         String shipId = episode.shipId;
         double[] pos = VSIntegration.toWorldFrameFor(world, shipId, entity.posX, entity.posY, entity.posZ);
@@ -704,7 +918,9 @@ public final class DeckFrameTick {
             entity.motionX = 0.0;
             entity.motionY = 0.0;
             entity.motionZ = 0.0;
-            restorePrevious(entity, lastX, lastY, lastZ);
+            if (ownUpdate) {
+                restorePrevious(entity, lastX, lastY, lastZ);
+            }
             return;
         }
         episode.localX = entity.posX;
@@ -714,11 +930,13 @@ public final class DeckFrameTick {
         episode.localMotionY = entity.motionY;
         episode.localMotionZ = entity.motionZ;
         episode.held = true;
-        episode.outX = pos[0];
-        episode.outY = pos[1];
-        episode.outZ = pos[2];
-        episode.outAxes = axes;
-        episode.mappedOut = true;
+        if (ownUpdate) {
+            episode.outX = pos[0];
+            episode.outY = pos[1];
+            episode.outZ = pos[2];
+            episode.outAxes = axes;
+            episode.mappedOut = true;
+        }
         double[] v = VSIntegration.shipVelocityAtPointFor(world, shipId, pos[0], pos[1], pos[2]);
         episode.writtenX = motion[0] + (v == null ? 0.0 : v[0]);
         episode.writtenY = motion[1] + (v == null ? 0.0 : v[1]);
@@ -727,7 +945,9 @@ public final class DeckFrameTick {
         entity.motionX = episode.writtenX;
         entity.motionY = episode.writtenY;
         entity.motionZ = episode.writtenZ;
-        restorePrevious(entity, lastX, lastY, lastZ);
+        if (ownUpdate) {
+            restorePrevious(entity, lastX, lastY, lastZ);
+        }
         if (isLocalPlayer(entity)) {
             // The position his client sends next is this deck point; sent as one, the server maps it
             // through its own pose. Sent as the world position just computed through THIS side's pose,
@@ -738,9 +958,11 @@ public final class DeckFrameTick {
         // The substrate would otherwise go on dragging a body it still thinks is standing on its
         // hull, on top of the carry the deck has just given it.
         VSIntegration.suppressShipDrag(entity);
-        noteHeldTick(entity, shipId, episode.localX, episode.localY, episode.localZ,
-                v == null ? 0.0 : v[0], v == null ? 0.0 : v[1],
-                v == null ? 0.0 : v[2], entity.onGround);
+        if (ownUpdate) {
+            noteHeldTick(entity, shipId, episode.localX, episode.localY, episode.localZ,
+                    v == null ? 0.0 : v[0], v == null ? 0.0 : v[1],
+                    v == null ? 0.0 : v[2], entity.onGround);
+        }
     }
 
     /**

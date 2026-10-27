@@ -2468,4 +2468,103 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
                 + expected[0] + ", " + expected[2] + "), off by " + off / wanted + " of it (" + w + ")",
                 off <= SLIDE_TOLERANCE * wanted);
     }
+
+    // -- foreign pushes: a pusher on the deck, a pusher in the world (ENT-2 / ENT-6) -----------------
+
+    /** Server ticks for a stand let go a tenth of a block over the deck to touch it: a deadline on the record. */
+    private static final int TOUCH_LINK_TICKS = 100;
+
+    /**
+     * Server ticks a piston is given for its whole stroke once it is powered. Vanilla schedules the
+     * stroke as a block event of the tick the power arrives, then advances its head half a block a tick
+     * ({@code TileEntityPiston#update}, {@code progress} by 0.5), so two ticks move it and a third puts the
+     * head block down; ten leave room for the event's tick, and the head is read as a premise after.
+     */
+    private static final int PISTON_STROKE_TICKS = 10;
+
+    /**
+     * How far beyond the face a pushing block stops vanilla's push, and so how exactly the stand's end
+     * point is predicted: each step of the stroke pushes the box clear of the head plus this margin
+     * ({@code TileEntityPiston#moveCollidedEntities}, {@code Math.min(d1, d0) + 0.01D}), so the last step
+     * leaves it there whatever the first step left.
+     */
+    private static final double PISTON_CLEARANCE = 0.01;
+
+    /** The push sideways or off the floor still allowed: none is made, so only the mapping's noise is. */
+    private static final double PUSH_OFF_AXIS = 1.0e-3;
+
+    private final Events pushLog =
+            new Events(c -> read(c).raw(), ticks -> GameTicks.advanceWorld(client(), 0, ticks), evictionReports());
+
+    /**
+     * A piston standing on a rolled deck pushes a stand the deck holds along the DECK's axis, by its
+     * stroke, and the stand stays held.
+     *
+     * <p>The piston is a block of the craft, so its stroke is a displacement in the craft's subspace: its
+     * head comes out along the deck's +Z and a body in its way is pushed clear of the head's face (ENT-6,
+     * a pusher on S pushes along S's coordinates), the push collided by the deck's own blocks (ENT-2). On
+     * a deck rolled 30 degrees about X the deck's +Z climbs out of the world's level, so a push made along
+     * the world's +Z would leave the stand off the line this test predicts.</p>
+     *
+     * <p>Geometry, in the craft's subspace from the seat block (s): the piston on the deck one block to the
+     * seat's +X and two to its -Z, facing +Z; the stand on the next cell, its middle at (s + 1.5, s + 0.5
+     * - 1). The extended head fills that cell and its face is the seat's own Z, so the stand's near face
+     * ends {@link #PISTON_CLEARANCE} past it: the middle at {@code seatZ + 0.25 + 0.01}. Nothing else stands
+     * on that row of the deck (the flight computer is on the seat's -X).</p>
+     *
+     * <p>Does not see: a piston on ANOTHER craft, and a pusher in the world (its own method).</p>
+     */
+    @RedWitness(member = "DeckFrameTick#answerInDeckFrame", at = "found.add(answered);", replacedBy = "",
+            fails = "the stroke must push the stand clear of the head along the deck's +Z", on = "2026-10-27")
+    @Pins("ENT-6")
+    @Regions(of = "ENT-6", value = {"pusher aboard"})
+    @Test
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.server(), PISTON_STROKE_TICKS);",
+            why = "vanilla's stroke publishes nothing a test can link on; it is a fixed number of ticks from the"
+                    + " power, and the extended head is read after as the premise that it ran.")
+    public void aPistonOnARolledDeckPushesAStandItHoldsAlongTheDeck() throws Exception {
+        Craft craft = buildCraft();
+        rollTo(craft, 30.0);
+        int sx = craft.seat.seatX, sy = craft.seat.seatY, sz = craft.seat.seatZ;
+        int[] piston = {sx + 1, sy, sz - 2};
+        int[] head = {sx + 1, sy, sz - 1};
+        for (int[] cell : new int[][]{piston, head, {sx + 1, sy, sz}, {sx + 1, sy + 1, sz - 2}}) {
+            String there = blockAt(cell);
+            requireArranged("the piston's row of the deck must be clear: " + there, "minecraft:air".equals(there));
+        }
+        // Facing +Z (meta 3, south).
+        requireArranged("the piston must stand on the deck", Reply.of(arrange("stellurgytest place 0 " + piston[0]
+                + " " + piston[1] + " " + piston[2] + " minecraft:piston 3").raw()).bool("placed"));
+
+        long dropped = pushLog.mark();
+        double[] at = toWorld(craft, 1.5, 0.1, -0.5);
+        int stand = Reply.of(arrange("stellurgytest vs drop-stand 0 " + at[0] + " " + at[1] + " " + at[2]).raw())
+                .integer("entityId");
+        pushLog.awaitRecordWithFields(dropped, "deck_contact", "the stand let go over the deck must come down on it",
+                TOUCH_LINK_TICKS, "e", String.valueOf(stand), "ship", craft.shipId);
+        requireTicked(craft, stand);
+        double[] before = onTheDeckTop(craft, stand, "the rolled deck");
+        requireArranged("the stand must rest in front of the piston, its middle on the cell's (" + before[0] + ", "
+                        + before[2] + ")",
+                Math.abs(before[0] - (sx + 1.5)) <= STAND_HALF_WIDTH && Math.abs(before[2] - (sz - 0.5)) <= STAND_HALF_WIDTH);
+
+        requireArranged("the power must stand on the piston", Reply.of(arrange("stellurgytest place 0 " + piston[0]
+                + " " + (piston[1] + 1) + " " + piston[2] + " minecraft:redstone_block").raw()).bool("placed"));
+        GameTicks.advance(client(), GameTicks.server(), PISTON_STROKE_TICKS);
+        String stroke = blockAt(head);
+        requireArranged("the piston must have made its stroke: its head stands on the next cell (" + stroke + ")",
+                "minecraft:piston_head".equals(stroke));
+
+        // Where the stand is and who holds it, from ONE read.
+        Reply held = Reply.of(read("stellurgytest vs player-ship-data 0 " + stand + " " + craft.shipId).raw());
+        double[] after = {held.number("bodyShipFrameX"), held.number("bodyShipFrameY"), held.number("bodyShipFrameZ")};
+        String evidence = evidence(before, after, craft, stand) + " read=" + held;
+        double wantedZ = sz + STAND_HALF_WIDTH + PISTON_CLEARANCE;
+        assertTrue("the stroke must push the stand clear of the head along the deck's +Z, to " + wantedZ + ";"
+                + evidence, Math.abs(after[2] - wantedZ) <= PISTON_CLEARANCE);
+        assertTrue("the push is along the deck's Z alone: neither sideways nor off the floor;" + evidence,
+                Math.abs(after[0] - before[0]) <= PUSH_OFF_AXIS && Math.abs(after[1] - before[1]) <= PUSH_OFF_AXIS);
+        assertTrue("the deck must still hold the stand it pushed;" + evidence,
+                craft.shipId.equals(held.textOr("deckHeldBy", "none")));
+    }
 }

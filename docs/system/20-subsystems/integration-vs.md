@@ -343,6 +343,23 @@ count they began at, and a different count voids them (C31 HOLD-2). `[V]` `DeckH
   `VSLivingBodyOnADeckTest#aStandSlidingOnARolledDeckStopsAgainstTheWorldsStoneStandingOnIt` (a 30° deck, world
   stone standing on it: the stand stops held and at rest).
 
+- **MECH-VSI-24 — An entity query asked in a craft's frame finds that craft's held bodies in its frame.**
+  `[T][BEH]` For a query box in craft S's subspace the substrate answers with the world's bodies around its
+  world image, at their WORLD positions (`valkyrienskies/…/mixin/world/MixinWorld`, the two `@Overwrite`s,
+  which also reassign the box parameter to that image). `MixinWorldDeckFrameQueries` (priority above the
+  substrate's) takes the asked box at each query's head and, at its return, `DeckFrameTick#answerInDeckFrame`
+  replaces every body S holds that the substrate found — and every body an earlier query already put in S's
+  frame — by the body at its deck point, with its held velocity plus what the world added (ENT-4, ENT-5),
+  kept only where its box there meets the asked box. Such a body is `inDeckFrame` until
+  `DeckFrameTick#returnToWorld` cuts what was done to it at the world's blocks (ENT-10) and maps it out
+  without touching where its last update left it (the carry of the next update is measured from there):
+  after each entity's and each ticking tile's update (`MixinWorldDeckFrameTick`), before the entity loop,
+  before any query in the world, before a held body's own update and after a server player's, and before
+  `followShipPoses`. A pusher aboard therefore pushes in the deck's frame and its `move` collides against S's
+  blocks; a pusher in the world reaches the body at its world point and `moveHeld` replays its `move` in S's
+  frame for every mover type (C30 ENT-6). A query in ANOTHER craft's subspace keeps the substrate's answer.
+  Pinned: `VSLivingBodyOnADeckTest#aPistonOnARolledDeckPushesAStandItHoldsAlongTheDeck`.
+
 ## State & persistence
 
 Nothing in this package writes NBT of its own. What it touches: the engine's per-ship record
@@ -444,7 +461,8 @@ timestamps and the announcer's memory are runtime state — on the entity, the w
 
 ## Integration seams
 
-- **Mixins calling in**: `MixinWorldDeckFrameTick` (item and mob update), `MixinNetHandlerPlayerDeckFrame`
+- **Mixins calling in**: `MixinWorldDeckFrameTick` (item and mob update, the returns of MECH-VSI-24),
+  `MixinWorldDeckFrameQueries` (entity queries asked in a craft's frame), `MixinNetHandlerPlayerDeckFrame`
   (server player update and claim), `MixinEntityLivingDeckFrame` (the local player's living update),
   `MixinEntityShipLocalMove` (`moveHeld`), `MixinEntityDeckHeld` (the `DeckHeld` slot, `setPosition` writes),
   `MixinNetHandlerDeckMovementBound`, `MixinNetHandlerServerTeleportCount`, `MixinNetHandlerClientTeleportCount`. The force controller is the flight computer tile itself (`TileAdvancedFlightComputer` implements

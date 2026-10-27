@@ -19,6 +19,7 @@
     "MixinEntityPlayerInventoryAccess",
     "MixinEntityPlayerMPInventoryAccess",
     "MixinPlayerList",
+    "MixinWorldDeckFrameQueries",
     "MixinWorldDeckFrameTick",
     "MixinWorldProvider",
     "MixinWorldServer",
