@@ -33,7 +33,7 @@ import static org.junit.Assert.assertEquals;
 public class FeatureFlaggedMachinesRegistrationTest extends AbstractMechanicsTest {
 
     /** Each flag's Forge spelling in {@code stellurgy.cfg}'s {@code general} section, and the block it gates. */
-    private final String[][] FLAGGED = {
+    private final String[][] flagged = {
             {"B:EnableTerraforming", "stellurgy:terraformer"},
             {"B:enableGravityMachine", "stellurgy:gravitymachine"},
             {"B:EnableLaserDrill", "stellurgy:spacelaser"},
@@ -48,7 +48,7 @@ public class FeatureFlaggedMachinesRegistrationTest extends AbstractMechanicsTes
     @Test
     public void aFlaggedMachineExistsOnlyWhenItsFlagIsOn() throws Exception {
         GameDirSeed allOff = new GameDirSeed();
-        for (String[] flag : FLAGGED) {
+        for (String[] flag : flagged) {
             allOff.config("general", flag[0], false, getClass());
         }
         Map<String, String> shipped = registered(ServerRoot.fresh("forge-server-flags-on-"));
@@ -56,7 +56,7 @@ public class FeatureFlaggedMachinesRegistrationTest extends AbstractMechanicsTes
 
         Map<String, String> expectedOn = new LinkedHashMap<>();
         Map<String, String> expectedOff = new LinkedHashMap<>();
-        for (String[] flag : FLAGGED) {
+        for (String[] flag : flagged) {
             expectedOn.put(flag[1], "block+item");
             expectedOff.put(flag[1], "none");
         }
@@ -69,7 +69,7 @@ public class FeatureFlaggedMachinesRegistrationTest extends AbstractMechanicsTes
     private Map<String, String> registered(ServerRoot root) throws Exception {
         Map<String, String> found = new LinkedHashMap<>();
         try (RealDedicatedServerHarness harness = RealDedicatedServerHarness.startWith(harnessBoot(), root, true)) {
-            for (String[] flag : FLAGGED) {
+            for (String[] flag : flagged) {
                 String block = "stellurgytest registry has block " + flag[1];
                 String item = "stellurgytest item check " + flag[1];
                 boolean hasBlock = Reply.of(block, String.join("\n", harness.client().read(block)))
