@@ -114,7 +114,8 @@ public final class DeckFrameTick {
      * re-derive the deck point from a world position laid down against the previous pose, and every
      * step the craft takes would become a step of the entity along the deck.</p>
      *
-     * <p>A rider is left to its vehicle.</p>
+     * <p>A rider is left to its vehicle: a held mount's riders are placed on it again where it now
+     * stands, by vanilla's own rider glue, so they are not a tick behind it.</p>
      */
     public static void followShipPoses(World world) {
         returnToWorld(world);
@@ -138,7 +139,15 @@ public final class DeckFrameTick {
                 } finally {
                     episode.writing = false;
                 }
+                placeRiders(entity);
             }
+        }
+    }
+
+    private static void placeRiders(Entity mount) {
+        for (Entity rider : mount.getPassengers()) {
+            mount.updatePassenger(rider);
+            placeRiders(rider);
         }
     }
 
@@ -1106,7 +1115,8 @@ public final class DeckFrameTick {
      * every update while holding it, so the two can never disagree.
      *
      * <p>A living body is the deck's in every state {@link DeckBoarding#isExcludedFromCapture} does
-     * not exclude; one that is riding or ridden belongs to its vehicle. A creative flyer is excluded
+     * not exclude; one that is riding belongs to its vehicle, and one that is ridden stays the deck's,
+     * its riders placed on it by vanilla's rider glue. A creative flyer is excluded
      * by that predicate unless a deck already holds him or may claim him
      * where he is (standing contact, an enclosed interior), and a held one keeps flying in the deck's
      * frame (see {@link #isFlying}). An item is the deck's in any state: the craft's own water and lava
@@ -1114,7 +1124,7 @@ public final class DeckFrameTick {
      * question, asked per craft.</p>
      */
     private static boolean admissible(Entity entity) {
-        if (entity.isDead || entity.isBeingRidden()) {
+        if (entity.isDead) {
             return false;
         }
         if (entity instanceof EntityItem) {

@@ -462,6 +462,7 @@ enum ProbeVerbKind {
             case "entity capsule-set-motion":
             case "entity capsule-set-src":
             case "entity ignite":
+            case "entity ride":
             case "entity rocket-nbt-roundtrip":
             case "entity set-fall-distance":
             case "entity set-motion":

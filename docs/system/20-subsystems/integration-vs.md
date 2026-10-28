@@ -190,7 +190,9 @@ the probe (`DeckBoarding.java:449`).
 
 **MECH-VSI-13 — Admission, stay and release.** `DeckFrameTick#admissionFor` (`DeckFrameTick.java:870-929`)
 asks, in order: may a deck hold this body at all (`admissible`, `:753` — an item not in water or lava; a
-living body that is not riding or ridden, on the server and on a client only the player it plays; and none of
+living body that is not riding (a ridden one is admitted, and after the end-of-tick re-image
+`DeckFrameTick#placeRiders` puts its riders on it again by vanilla's `Entity#updatePassenger`), on the server
+and on a client only the player it plays; and none of
 `DeckBoarding#excludedStateOf`, `DeckBoarding.java:43-66`: no-gravity, riding, elytra, water, lava, ladder,
 levitation, and creative flight unless a deck already holds the flyer or may claim him); a DECLARED craft
 (`DeckHold.Holds#heldShipId`) first; a body supported by world terrain is never admitted (`:889`); a

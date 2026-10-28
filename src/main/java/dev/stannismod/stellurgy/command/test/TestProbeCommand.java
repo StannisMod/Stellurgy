@@ -3608,6 +3608,14 @@ public class TestProbeCommand extends CommandBase {
             m.put("inWater", subject.isInWater());
             m.put("inLava", subject.isInLava());
             m.put("noGravity", subject.hasNoGravity());
+            // What the subject rides, by id, or -1: a rider is placed by its mount and owned by it.
+            m.put("ridingEntityId", subject.getRidingEntity() == null ? -1 : subject.getRidingEntity().getEntityId());
+            if (subject.getRidingEntity() != null) {
+                // Where its mount stands, in the same read: a rider a tick behind its mount differs from it.
+                m.put("ridingX", subject.getRidingEntity().posX);
+                m.put("ridingY", subject.getRidingEntity().posY);
+                m.put("ridingZ", subject.getRidingEntity().posZ);
+            }
             if (subject instanceof net.minecraft.entity.EntityLivingBase) {
                 m.put("levitating", ((net.minecraft.entity.EntityLivingBase) subject)
                         .isPotionActive(net.minecraft.init.MobEffects.LEVITATION));
@@ -23243,6 +23251,21 @@ public class TestProbeCommand extends CommandBase {
                     + ",\"isDead\":" + entity.isDead
                     + ",\"motionY\":" + entity.motionY
                     + ",\"posY\":" + entity.posY + "}");
+            return;
+        }
+        if (args.length >= 4 && "ride".equalsIgnoreCase(args[0])) {
+            // entity ride <dim> <riderId> <mountId> — put one entity on another as its rider, the state a
+            // saddled pig or a boat leads to, for a mount no player can steer (a cow, a stand on it).
+            net.minecraft.world.WorldServer world = server.getWorld(parseIntOr(args[1], Integer.MIN_VALUE));
+            net.minecraft.entity.Entity rider = world == null ? null : world.getEntityByID(parseIntOr(args[2], -1));
+            net.minecraft.entity.Entity mount = world == null ? null : world.getEntityByID(parseIntOr(args[3], -1));
+            if (rider == null || mount == null) {
+                send(sender, "{\"error\":\"no such rider or mount\"}");
+                return;
+            }
+            boolean riding = rider.startRiding(mount, true);
+            send(sender, "{\"ok\":true,\"riding\":" + riding + ",\"riderId\":" + rider.getEntityId()
+                    + ",\"mountId\":" + mount.getEntityId() + "}");
             return;
         }
         if (args.length >= 3 && "interact".equalsIgnoreCase(args[0])) {

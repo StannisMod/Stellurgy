@@ -2790,4 +2790,107 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
         assertTrue("the deck must still hold the stand the box lifted;" + evidence,
                 craft.shipId.equals(held.textOr("deckHeldBy", "none")));
     }
+
+    // -- a held mount (ENT-8) ------------------------------------------------------------------------
+
+    /**
+     * A cow a stand rides, on a deck that then rolls to 60 degrees, stays on the deck, held, and the stand
+     * stays on it.
+     *
+     * <p>Being ridden hands the RIDER to its vehicle, never the vehicle to the world (ENT-1): the cow is
+     * held like any body, re-imaged through the craft's pose each tick (ENT-8), and vanilla's rider glue
+     * puts the stand on it where it stands. 60 degrees is past the steepest face a body the substrate
+     * collides stands on ({@code VSMath.STANDING_TOLERANCE}, about 40 degrees), so a cow the deck let go
+     * slides off the deck's top face.</p>
+     *
+     * <p>The cow's AI is on - a mob with it off does not fall at all, held or not - so it may walk about
+     * the deck; a stand cannot steer it.</p>
+     *
+     * <p>Does not see: a player riding (a client's own body), a mount steered by its rider, and a rider
+     * the deck held before it mounted.</p>
+     */
+    @RedWitness(member = "DeckFrameTick#admissible", at = "if (entity.isDead) {",
+            replacedBy = "if (entity.isDead || entity.isBeingRidden()) {",
+            fails = "the deck must hold the cow a stand rides", on = "2026-10-28")
+    @Pins("ENT-8")
+    @Regions(of = "ENT-8", value = {"held mount"})
+    @Test
+    public void aCowAStandRidesStaysOnADeckRolledTo60DegreesAndTheStandOnIt() throws Exception {
+        Craft craft = buildCraft();
+        int cow = putOnDeck(craft, "minecraft:cow", 1.5, -0.5);
+        requireHeldBy(craft, cow, "the deck must hold the cow standing on it");
+        double[] before = onTheDeckTop(craft, cow, "the level deck");
+
+        double[] over = toWorld(craft, 1.5, 2.0, -0.5);
+        int stand = Reply.of(arrange("stellurgytest entity spawn 0 " + over[0] + " " + over[1] + " " + over[2]
+                + " minecraft:armor_stand").raw()).integer("entityId");
+        Reply mounted = Reply.of(arrange("stellurgytest entity ride 0 " + stand + " " + cow).raw());
+        requireArranged("the stand must ride the cow: " + mounted, mounted.bool("riding"));
+
+        rollTo(craft, 60.0);
+
+        Reply mount = Reply.of(read("stellurgytest vs player-ship-data 0 " + cow + " " + craft.shipId).raw());
+        Reply rider = Reply.of(read("stellurgytest vs player-ship-data 0 " + stand + " " + craft.shipId).raw());
+        double[] after = {mount.number("bodyShipFrameX"), mount.number("bodyShipFrameY"), mount.number("bodyShipFrameZ")};
+        String evidence = evidence(before, after, craft, cow) + " mount=" + mount + " rider=" + rider;
+        assertTrue("the deck must hold the cow a stand rides;" + evidence,
+                craft.shipId.equals(mount.textOr("deckHeldBy", "none")));
+        assertTrue("the ridden cow must stand on the deck's top face;" + evidence,
+                Math.abs(after[1] - craft.seat.seatY) <= AT_REST);
+        assertTrue("the stand must still ride the cow;" + evidence, rider.integer("ridingEntityId") == cow);
+        assertTrue("the deck must not hold the rider: its vehicle places it;" + evidence,
+                "none".equals(rider.textOr("deckHeldBy", "none")));
+    }
+
+    /**
+     * A stand riding a cow the deck holds is on the cow where the cow stands NOW, while the craft
+     * keeps rolling: placed by its vehicle after the deck re-images the cow through the craft's new
+     * pose, never left where the cow was before it.
+     *
+     * <p>Read between two ticks, where both have finished moving: the stand's position and the cow's
+     * from one read. Vanilla's glue puts a rider straight over its mount's point on the world's X and Z
+     * ({@code Entity#updatePassenger}); the cow, on a deck rolling about X at {@link #ROLL_RATE}, moves
+     * through the world by a few hundredths of a block a tick, which a rider a tick behind it shows.</p>
+     *
+     * <p>Does not see: the client's drawing of the rider, and a rider of a rider.</p>
+     */
+    @RedWitness(member = "DeckFrameTick#followShipPoses", at = "placeRiders(entity);", replacedBy = "",
+            fails = "the stand must be over the cow where the cow stands now", on = "2026-10-28")
+    @Pins("ENT-8")
+    @Regions(of = "ENT-8", value = {"held mount"})
+    @Test
+    @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advance(client(), GameTicks.server(), SPIN_TICKS);",
+            why = "the craft is set turning and given a few ticks to; its rate is read after as the premise.")
+    public void aStandRidingACowADeckHoldsIsOnTheCowWhereItStandsWhileTheCraftRolls() throws Exception {
+        Craft craft = buildCraft();
+        int cow = putOnDeck(craft, "minecraft:cow", 1.5, -0.5);
+        requireHeldBy(craft, cow, "the deck must hold the cow standing on it");
+        double[] over = toWorld(craft, 1.5, 2.0, -0.5);
+        int stand = Reply.of(arrange("stellurgytest entity spawn 0 " + over[0] + " " + over[1] + " " + over[2]
+                + " minecraft:armor_stand").raw()).integer("entityId");
+        requireArranged("the stand must ride the cow", Reply.of(arrange("stellurgytest entity ride 0 " + stand + " "
+                + cow).raw()).bool("riding"));
+
+        Reply spun = Reply.of(arrange("stellurgytest vs force-rot-by-id 0 " + craft.shipId + " " + ROLL_RATE
+                + " 0 0").raw());
+        requireArranged("the craft's computer must take the roll command: " + spun, spun.bool("afcResolved"));
+        GameTicks.advance(client(), GameTicks.server(), SPIN_TICKS);
+        ShipInfo turning = ShipInfo.byId(c -> read(c).raw(), 0, craft.shipId);
+        requireArranged("the craft must be rolling (omega " + turning.omega + ")", turning.omega > ROLL_RATE / 4.0);
+        requireHeldBy(craft, cow, "the deck must still hold the cow");
+
+        Reply rider = Reply.of(read("stellurgytest vs player-ship-data 0 " + stand + " " + craft.shipId).raw());
+        requireArranged("the stand must still ride the cow: " + rider, rider.integer("ridingEntityId") == cow);
+        double dx = rider.number("playerX") - rider.number("ridingX");
+        double dz = rider.number("playerZ") - rider.number("ridingZ");
+        arrange("stellurgytest vs force-clear-by-id 0 " + craft.shipId);
+        assertTrue("the stand must be over the cow where the cow stands now (off by " + dx + ", " + dz + " on the"
+                + " world's X, Z; " + turning + "; rider=" + rider + ")", Math.abs(dx) <= AT_REST && Math.abs(dz) <= AT_REST);
+    }
+
+    /**
+     * Server ticks the craft's computer is given to bring it up to its roll rate before the rider is read;
+     * the rate is read after as the premise, so a slow spin-up fails the arrangement, never the subject.
+     */
+    private static final int SPIN_TICKS = 40;
 }

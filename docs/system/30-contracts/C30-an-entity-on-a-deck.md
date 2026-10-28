@@ -41,7 +41,7 @@ holds, and who may displace one. **The code is a snapshot; this document is the 
   own raytrace (`EntityArrow:297`, `EntityThrowable:269`, `EntityFireball:107`); they stay the
   substrate's, and their interaction across the hull is out of this contract.
   **Which states end HELD — ruled 2026-10-17 (R4), for every class.** Only a state that hands the body
-  to ANOTHER owner ends it: riding or ridden (ENT-8's vehicle), elytra flight, creative flight outside
+  to ANOTHER owner ends it: riding (its vehicle places it; a ridden MOUNT stays held, ENT-8), elytra flight, creative flight outside
   a claim (C8 CREW-C4). A MEDIUM aboard is the craft's: S's own water, lava and ladders act on the body
   in S's frame through its own update, and it stays held; the world's medium acts on a held body only
   where S does not ENCLOSE it (ENT-9's boundary). Levitation and no-gravity stay held too — they run in
@@ -122,11 +122,16 @@ holds, and who may displace one. **The code is a snapshot; this document is the 
   tick ago (CREW-C15 for every class). This includes an entity that another RIDES: a HELD mount is
   re-imaged like any held body, and vanilla's rider glue positions its rider. A SEAT bound to S is held
   by no deck and is current all the same: after S's pose advances it is re-glued to its seat block through
-  that pose, and its riders are placed on it again. REGIONS: `held body`, `bound seat`, `held mount` PLANNED.
-  Pinned by `VSItemOnADeckTest#anItemLyingOnADeckStaysOnItWhileTheCraftRollsOver`,
-  `VSLivingBodyOnADeckTest#anArmorStandOnADeckStaysOnItWhileTheCraftRollsOver` (held body) and
+  that pose, and its riders are placed on it again. `[V]` A ridden body is admitted like any other
+  (`DeckFrameTick#admissible`; the rider stays excluded, C8 CREW-C4's riding state), and after the
+  end-of-tick re-image its riders are placed on it again by vanilla's glue (`Entity#updatePassenger`,
+  through `DeckFrameTick#placeRiders`), so a rider is never a tick behind its mount. REGIONS: `held body`,
+  `bound seat`, `held mount`. Pinned by `VSItemOnADeckTest#anItemLyingOnADeckStaysOnItWhileTheCraftRollsOver`,
+  `VSLivingBodyOnADeckTest#anArmorStandOnADeckStaysOnItWhileTheCraftRollsOver` (held body),
   `VSRiderKeepsHisMountAtCruiseTest#aSeatedPilotIsShownOnHisSeatOnEveryTickOfAFlight` (bound seat, client
-  and server); a held mount is not built (Known violated).
+  and server), `VSLivingBodyOnADeckTest#aCowAStandRidesStaysOnADeckRolledTo60DegreesAndTheStandOnIt` and
+  `VSLivingBodyOnADeckTest#aStandRidingACowADeckHoldsIsOnTheCowWhereItStandsWhileTheCraftRolls` (held
+  mount). Not visited: a player riding a held mount (the client's own body), a mount its rider steers.
 
 - **ENT-9 (environment is read in both frames, each for its own fact)** — ruled 2026-09-30. Whether a
   WORLD fact holds (weather, biome, the dimension's own atmosphere, sky light) is read at the body's
@@ -180,7 +185,6 @@ the reverse (a raytrace through subspace both ways).
 | clause | what the code does instead | where |
 |---|---|---|
 | ENT-1 | admission by CLASS: `EntityItem` and `EntityLivingBase` only — a minecart, boat, XP orb, TNT or falling block is never held. The field's REGION (CREW-C17) is absent: admission is a 0.30 standing probe, an enclosed interior, or a declared craft — each only where the craft's field reaches (its built-in one under `shipGravityByDefault`, else a gravity block on the craft) | `DeckFrameTick.admissible:753-770`, `admissionFor:870-929` `[V]` |
-| ENT-8 | a ridden mount is never held: admission refuses `isBeingRidden()` | `DeckFrameTick.admissible:754` `[V]` |
 | ENT-9 | atmosphere both halves `[T]`; acid rain reads both points (`AcidRainHandler#isExposedToAcidRain`, `DeckFrameTick#worldPositionOf`, the cover at the middle of the body's height `DeckFrameTick#craftCovers`) `[V]` with no e2e; biome, sky light and weather handlers not enumerated | — |
 
 The substrate's `move` HEAD (priority 1) still runs inside the deck frame's swap for a held body's own
@@ -206,14 +210,15 @@ subspace, and breaking that ends the scenario before the reading.
 | ENT-7 (no split, a non-player body) | the substrate's carry never moves a body the deck holds: `VSLivingBodyOnADeckTest#anArmorStandTheDeckTakesFromAWorldSupportIsNeverCarriedByTheSubstrate` — a stand jumping off a deck's edge, where the substrate had collided it with the hull, taken by the deck in the air on a flying craft. The only state that can redden it: the substrate forgets a hull whenever a body's own update ends on something (`MixinEntityIntrinsic#onEntityPostMove` `[V]`), which a held body's update on the deck does every tick it lies there, and a body lowered onto a deck is taken before it touches and is never associated (measured 2026-10-17); so the decision (`DeckFrameTick#mapOut`, `suppressShipDrag`) carries weight only for a body taken in the air within the substrate's 20 ticks | server |
 | ENT-7 (one gravity resolution) | gravity-field INV-GRV-04: a world field moves a free body by one field's worth and nothing beyond its box (`GravityFieldSourceTest#aWorldFieldPushesAFreeBodyAlongItsDirectionOnlyInsideIt`, witnessed against the application dropped and doubled); a field aboard moves a body the deck holds along the deck by one field's worth (`GravityFieldSourceTest#aFieldAboardPushesAHeldBodyAlongTheDeck`, witnessed against the frame mapping dropped); a WORLD field moves a body the deck of a craft turned a quarter holds along the deck axis the world direction maps to (`GravityFieldSourceTest#aWorldFieldReachesAHeldBodyOnTheDecksAxes`, witnessed against the rotation onto the deck dropped) | server |
 | ENT-8 | the roll scenarios of `VSItemOnADeckTest` / `VSLivingBodyOnADeckTest`; the rider, `VSFlightSmoothnessAcrossJumpTest` (C23 DECKSYNC-5); a seat's rider on his seat every tick of a climb, on the client AND the server, `VSRiderKeepsHisMountAtCruiseTest#aSeatedPilotIsShownOnHisSeatOnEveryTickOfAFlight` | server; client |
+| ENT-8 (held mount) | a cow a stand rides stays held on the deck's top face while the deck rolls to 60° and the stand stays on it (`VSLivingBodyOnADeckTest#aCowAStandRidesStaysOnADeckRolledTo60DegreesAndTheStandOnIt`, witnessed against admission refusing a ridden body: the cow let go and fell off the craft); the stand is over the cow where the cow stands NOW on a craft rolling at 0.5 rad/s (`#aStandRidingACowADeckHoldsIsOnTheCowWhereItStandsWhileTheCraftRolls`, witnessed against the riders not placed again after the re-image: 0.045 behind on Z) | server |
 | ENT-6 (pusher aboard) | a piston on a deck rolled 30° pushes a stand the deck holds along the deck's own Z by its stroke, to 0.01 past the head's face, and the deck keeps it (`VSLivingBodyOnADeckTest#aPistonOnARolledDeckPushesAStandItHoldsAlongTheDeck`, witnessed against the held body left out of the query's answer). Before the query answered in the deck's frame the stand did not move at all: the piston found it at its world point and its subspace stroke never met that box | server |
 | ENT-6 (pusher aboard) | a shulker box facing the deck's up on a deck rolled 30° lifts a stand the deck holds on its lid as it opens, onto the open lid (deck top + 1.5), neither across the lid nor out of the deck's hold (`VSLivingBodyOnADeckTest#aShulkerBoxOnARolledDeckLiftsAStandItHoldsOnItsLidAlongTheDeck`, witnessed against the held body left out of the query's answer: the lid overtakes the stand and it falls through the box to the deck's top) | server |
 | ENT-6 (pusher in the world) | a world piston pushing horizontally toward the side where a 30°-rolled deck rises moves the stand along the deck by the push's part along the deck — computed by running vanilla's stroke rule over its two ticks with the stand's world box advancing by `(u·deckZ)²` of each push — the part into the deck stopped by its floor, and the deck keeps it (`VSLivingBodyOnADeckTest#aPistonInTheWorldPushesAStandADeckHoldsAlongTheDeck`, witnessed against the world pusher's move left to the world pipeline: 0.68 along the deck against 0.847) | server |
 | ENT-9 | `VSShipAtmosphereFrameSpikeTest#aSealedShipCabinReachesItsOwnCrew` (enclosure half) | client |
 | ENT-10 | `VSLivingBodyOnADeckTest`: own movement — a stand sliding under a turned world block's overhang on a 30° deck stops at it, held (`#aStandSlidingUnderAWorldBlocksOverhangOnARolledDeckStopsAtIt`, witnessed against the cut dropped); carried block — a block the craft's travel carries into a stand on a level deck pushes it ahead (`#aWorldBlockACraftCarriesIntoAStandOnItsDeckPushesTheStandAhead`, witnessed against the carry dropped); squeezed — a block the craft's climb brings down presses a stand into the deck, which lets it go `crushed` and does not take it back while the block is in it (`#aStandAWorldBlockPressesIntoTheDeckIsLetGoCrushed`, witnessed against the squeeze read as cleared, and against admission ignoring the world block); squeezed against a block standing on the deck — a block the craft's travel brings in presses a stand into the hold's chest, which lets it go `crushed` (`#aStandAWorldBlockPressesAgainstAChestOnTheDeckIsLetGoCrushed`, witnessed against the craft's own blocks left out of the push); a block the craft's TURNING carries — a 26.6° yaw sweeps a stone into a resting stand, which it pushes ahead along the arc (`#aWorldBlockACraftsTurnCarriesIntoAStandOnItsDeckPushesTheStandAhead`, witnessed against the turn's entry dropped). A PLAYER, on his own client: walking into a world block's overhang on a 30° deck he stops at it and stays held, the craft hunting in attitude under him (`VSHeldPlayerMeetsTheWorldTest#aPlayerWalkingUnderAWorldBlocksOverhangOnARolledDeckStopsAtIt`, witnessed against the cut dropped and against the box as it stood turned about its middle instead of its feet) | server; client |
 
-Nothing pins ENT-1 beyond the admitted classes, or a shulker or a shulker box aboard (each reaches the
-body through the same query as the piston).
+Nothing pins ENT-1 beyond the admitted classes, or a shulker aboard (it reaches the body through the same
+query as the piston and the shulker box).
 
 ## Rulings
 
@@ -240,6 +245,10 @@ body through the same query as the piston).
   поддержать эту механику выставления направления, дав блоку возможность выдавать гравитацию произвольной
   формы. Тогда SDF не только объединяет области, но ещё и считает равнодействующую гравитации в каждой
   точке, чтобы переход между областями с разной гравитацией был плавным"*.
+- **2026-10-28**: the held mount (ENT-8) is built as the plan ratified 2026-10-25 (*"утверждаю, по
+  рекомендациям"*) wrote it: a ridden body is admitted, its rider is placed by vanilla's glue and is not
+  held. The rider's re-placement after the end-of-tick re-image was added in implementation: without it the
+  rider is a tick behind a moving mount.
 - **2026-10-27**: ENT-6's frame is recovered at the QUERY, for every asker in S's frame, not at each
   pusher's `move`: a query asked in S's frame answers with S's held bodies at their deck points. Chosen
   over a swap around the three pushers alone and over world pushers alone; a pusher on another craft
