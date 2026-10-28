@@ -1,7 +1,12 @@
 package dev.stannismod.stellurgy.test.client;
 
 import dev.stannismod.stellurgy.test.*;
+import com.google.gson.JsonObject;
 import dev.stannismod.stellurgy.test.contract.LegacyWitness;
+import dev.stannismod.stellurgy.test.contract.Pins;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
+import dev.stannismod.stellurgy.test.contract.Regions;
+import dev.stannismod.stellurgy.test.contract.ServerOnly;
 import dev.stannismod.stellurgy.test.contract.Wait;
 import org.junit.FixMethodOrder;
 import org.junit.Test;
@@ -642,5 +647,126 @@ public class VSRiderKeepsHisMountAtCruiseTest extends AbstractSharedVsClientTest
                         + side + ", on every tick his craft moves (C30 ENT-8): on " + offSeat + " of " + moving
                         + " such ticks he was not, worst " + worstOff + " blocks off, first " + firstOff,
                 0, offSeat);
+    }
+
+    // -- a player riding a mount the deck holds (C30 ENT-8, held mount) --------------------------------
+
+    /** The roll the deck is turned to under him: past the substrate's ~40° standing limit. */
+    private static final double MOUNT_ROLL_DEG = 60.0;
+
+    /** How far the held roll may park from {@link #MOUNT_ROLL_DEG}, as the deck-up vector's world Y. */
+    private static final double MOUNT_ROLL_UP_Y_TOLERANCE = 0.02;
+
+    /** Server ticks the attitude hold is given to roll the deck: a converging slew, read once after as a premise. */
+    private static final int MOUNT_ROLL_SLEW_TICKS = 200;
+
+    /**
+     * How far off the deck's top face his client may show the pig: the attitude hold hunts by about a
+     * milliradian under a deck point a few blocks from the craft's middle, and the client draws a mob a few
+     * ticks behind the server's positions; both are hundredths of a block. A pig the deck let go hangs where
+     * the deck left it, a block and more off the face of a deck rolled 60°.
+     */
+    private static final double MOUNT_ON_THE_DECK = 0.1;
+
+    /** Server ticks the deck is given to take the pig put on its top face: a deadline on the record. */
+    private static final int MOUNT_TAKEN_TICKS = 100;
+
+    /** Client ticks his client is given to put him on the pig: a deadline on the record. */
+    private static final int MOUNT_LINK_TICKS = 100;
+
+    /**
+     * A player riding a pig the deck holds keeps riding it while the deck rolls to {@link #MOUNT_ROLL_DEG}, and
+     * his own client shows the pig standing on the deck's top face, where the deck holds it.
+     *
+     * <p>Being ridden hands the RIDER to its vehicle, never the vehicle to the world (C30 ENT-1, ENT-8): the
+     * server's deck holds the pig and re-images it through the craft's pose each tick; his client draws the pig
+     * from the positions the server sends, and him on it. A pig, not a horse: an untamed horse throws its
+     * rider. Its AI is off and it is put on the deck's face, not over it, so it never walks off the deck.</p>
+     *
+     * <p>Mechanics test: a probe builds the craft, puts the pig on its deck, the player beside it, and him on
+     * the pig. Does not see: a player mounting by his own right-click, a mount he steers, what is drawn.</p>
+     */
+    @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advanceWorld(serverClient(), 0, MOUNT_ROLL_SLEW_TICKS);",
+            why = "a slew converges and nothing announces its end, so the stretch is spent in full and the attitude"
+                    + " read once after it, as a premise")
+    @ServerOnly(at = "GameTicks.advanceWorld(serverClient(), 0, MOUNT_ROLL_SLEW_TICKS);",
+            why = "the roll is a server command to the flight computer; the read after it is the server's ship report")
+    @RedWitness(member = "DeckFrameTick#admissible", at = "if (entity.isDead) {",
+            replacedBy = "if (entity.isDead || entity.isBeingRidden()) {",
+            fails = "the deck must hold the pig he rides", on = "2026-10-28")
+    @Pins("ENT-8")
+    @Regions(of = "ENT-8", value = {"held mount"})
+    @Test
+    public void aPlayerRidingAPigADeckHoldsRidesItOnTheDeckWhileTheDeckRolls() throws Exception {
+        Events server = serverEvents();
+        long spawnMark = server.markInstrumented();
+        ShipAssembly built = ShipAssembly.at(site(), c -> arrange(c).raw(), c -> act(c).raw(), server,
+                "with-pilot-deck", 4, 14, "the craft whose deck holds the pig, and the roll's sweep");
+        scenario().requireArranged("the pilot-deck build must route to a ship: " + built, built.madeNoRocket());
+        String shipId = awaitShipSpawned(server, spawnMark, "the press must make a ship of the pilot-deck build");
+        awaitShipUsable(server, spawnMark, shipId);
+        PilotSeat seat = PilotSeat.byId(c -> read(c).raw(), 0, shipId)
+                .requireFound("the seat locates the deck in subspace");
+
+        long putMark = server.markInstrumented();
+        double[] at = deckToWorld(shipId, seat, 1.5, 0.0, -0.5);
+        int pig = Reply.of(arrange("stellurgytest vs drop-living 0 minecraft:pig " + at[0] + " " + at[1] + " "
+                + at[2]).raw()).integer("entityId");
+        server.awaitRecordWithFields(putMark, "deck_entered", "the deck must take the pig put on its face",
+                MOUNT_TAKEN_TICKS, "e", String.valueOf(pig));
+
+        double[] beside = deckToWorld(shipId, seat, 2.5, 0.5, 1.5);
+        landOnTheDeckUnderGateWatch(clientEvents().mark(), server.mark(), shipId,
+                "the player put on the deck beside the pig", MOUNT_LINK_TICKS, 40, beside[0], beside[1], beside[2]);
+        closeDeckGateWindow();
+        long clientMark = clientEvents().mark();
+        scenario().requireArranged("the player must be put on the pig",
+                arrange("stellurgytest player mount-entity " + pig).ok());
+        JsonObject riding = awaitClientMount(clientMark, "his client must put him on the pig", MOUNT_LINK_TICKS, "");
+        scenario().requireArranged("his client must have him on the pig: " + riding,
+                riding.get("riding").getAsBoolean() && riding.get("entityId").getAsInt() == pig);
+
+        double half = Math.toRadians(MOUNT_ROLL_DEG) / 2.0;
+        scenario().requireArranged("the attitude hold must accept the roll", arrange("stellurgytest vs point-by-id 0 "
+                + shipId + " " + Math.cos(half) + " " + Math.sin(half) + " 0.0 0.0").bool("commanded"));
+        GameTicks.advanceWorld(serverClient(), 0, MOUNT_ROLL_SLEW_TICKS);
+        double upY = ShipInfo.of(shipInfoById(shipId)).upY();
+        scenario().requireArranged("the deck must be held at " + MOUNT_ROLL_DEG + " degrees of roll (deck-up world Y "
+                + upY + ")", Math.abs(upY - Math.cos(Math.toRadians(MOUNT_ROLL_DEG))) <= MOUNT_ROLL_UP_Y_TOLERANCE);
+
+        Reply held = read("stellurgytest vs player-ship-data 0 " + pig + " " + shipId);
+        JsonObject shown = bot().reportRidingEntity();
+        double[] onDeck = worldToDeck(shipId, seat, shown.get("posX").getAsDouble(), shown.get("posY").getAsDouble(),
+                shown.get("posZ").getAsDouble());
+        String evidence = " the pig on his client at " + onDeck[0] + ", " + onDeck[1] + ", " + onDeck[2]
+                + " from the seat's corner on the deck's axes; his client: " + shown + "; the server: " + held;
+        assertTrue("the deck must hold the pig he rides;" + evidence, shipId.equals(held.textOr("deckHeldBy", "none")));
+        assertTrue("he must still ride the pig on his client;" + evidence,
+                shown.get("riding").getAsBoolean() && shown.get("entityId").getAsInt() == pig);
+        assertTrue("his client must show the pig on the deck's top face;" + evidence,
+                Math.abs(onDeck[1]) <= MOUNT_ON_THE_DECK);
+    }
+
+    /** Deck point {@code (dx, dy, dz)} from the seat's corner, in the world through this craft. */
+    private double[] deckToWorld(String shipId, PilotSeat seat, double dx, double dy, double dz) throws Exception {
+        Reply r = read("stellurgytest vs to-world 0 id " + shipId + " " + (seat.seatX + dx) + " " + (seat.seatY + dy)
+                + " " + (seat.seatZ + dz));
+        scenario().requireArranged("the deck point must map to the world through this craft: " + r, r.ok());
+        return new double[]{r.number("worldX"), r.number("worldY"), r.number("worldZ")};
+    }
+
+    /**
+     * World point {@code (x, y, z)} on the deck's axes from the seat's corner: its offset from where the corner
+     * stands, projected on the deck's three unit axes as they stand in the world now.
+     */
+    private double[] worldToDeck(String shipId, PilotSeat seat, double x, double y, double z) throws Exception {
+        double[] o = deckToWorld(shipId, seat, 0, 0, 0);
+        double[] r = {x - o[0], y - o[1], z - o[2]};
+        double[] d = new double[3];
+        for (int k = 0; k < 3; k++) {
+            double[] w = deckToWorld(shipId, seat, k == 0 ? 1 : 0, k == 1 ? 1 : 0, k == 2 ? 1 : 0);
+            d[k] = r[0] * (w[0] - o[0]) + r[1] * (w[1] - o[1]) + r[2] * (w[2] - o[2]);
+        }
+        return d;
     }
 }
