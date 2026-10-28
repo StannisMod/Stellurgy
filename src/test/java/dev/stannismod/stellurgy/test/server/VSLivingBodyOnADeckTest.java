@@ -2707,4 +2707,87 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
         assertTrue("the deck must still hold the stand the world pushed;" + evidence,
                 craft.shipId.equals(held.textOr("deckHeldBy", "none")));
     }
+
+    /** How far an open shulker box's lid stands out of its block ({@code TileEntityShulkerBox#getBoundingBox}, {@code 0.5F}). */
+    private static final double LID_TRAVEL = 0.5;
+
+    /**
+     * Server ticks a shulker box is given to open once a player opens it. Vanilla queues the opening as a
+     * block event of that tick and then raises the lid a tenth of its travel a tick
+     * ({@code TileEntityShulkerBox#updateAnimation}, {@code progress} by 0.1), so eleven ticks open it; twenty
+     * leave the stand the ticks to come down onto the lid, and the lid is read as a premise after.
+     */
+    private static final int LID_OPEN_TICKS = 20;
+
+    /**
+     * A shulker box standing on a rolled deck lifts a stand the deck holds on its lid along the DECK's up as
+     * the lid opens, and the stand ends standing on the open lid, still held.
+     *
+     * <p>The box is a block of the craft, so its lid comes out along the deck's +Y in the craft's subspace,
+     * and each tick vanilla moves a body over it clear of the lid ({@code TileEntityShulkerBox
+     * #moveCollidedEntities}: to the lid's top plus 0.01, along the box's facing). Its query is made in the
+     * craft's frame, so it must find the stand at its deck point (ENT-6), and the move resolves against the
+     * craft's blocks (ENT-2). A stand the box does not lift is overtaken by the growing lid and stands
+     * inside it, or falls through it, so its end height is not the open lid's.</p>
+     *
+     * <p>Geometry, in the craft's subspace from the seat block (s): the box on the deck one block to the
+     * seat's +X and two to its -Z, facing up; the stand dropped onto the middle of its lid. Shut, the lid's
+     * top is the deck's top plus one; open, plus {@link #LID_TRAVEL} more.</p>
+     *
+     * <p>Does not see: the right-click that shows the box's window (the box is opened as its container
+     * opens it), a box on ANOTHER craft, and a box in the world.</p>
+     */
+    @RedWitness(member = "DeckFrameTick#answerInDeckFrame", at = "found.add(answered);", replacedBy = "",
+            fails = "the opening lid must lift the stand along the deck's up onto the open lid", on = "2026-10-27")
+    @Pins("ENT-6")
+    @Regions(of = "ENT-6", value = {"pusher aboard"})
+    @Test
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.server(), LID_OPEN_TICKS);",
+            why = "vanilla's opening publishes nothing a test can link on; it is a fixed number of ticks from the"
+                    + " open, and the open lid is read after as the premise that it ran.")
+    public void aShulkerBoxOnARolledDeckLiftsAStandItHoldsOnItsLidAlongTheDeck() throws Exception {
+        Craft craft = buildCraft();
+        rollTo(craft, 30.0);
+        int sx = craft.seat.seatX, sy = craft.seat.seatY, sz = craft.seat.seatZ;
+        int[] box = {sx + 1, sy, sz - 2};
+        for (int[] cell : new int[][]{box, {box[0], sy + 1, box[2]}, {box[0], sy + 2, box[2]}, {box[0], sy + 3, box[2]}}) {
+            String there = blockAt(cell);
+            requireArranged("the box's column on the deck must be clear: " + there, "minecraft:air".equals(there));
+        }
+        // Facing up (meta 1).
+        requireArranged("the shulker box must stand on the deck", Reply.of(arrange("stellurgytest place 0 " + box[0]
+                + " " + box[1] + " " + box[2] + " minecraft:purple_shulker_box 1").raw()).bool("placed"));
+
+        long dropped = pushLog.mark();
+        double[] at = toWorld(craft, 1.5, 1.1, -1.5);
+        int stand = Reply.of(arrange("stellurgytest vs drop-stand 0 " + at[0] + " " + at[1] + " " + at[2]).raw())
+                .integer("entityId");
+        pushLog.awaitRecordWithFields(dropped, "deck_contact", "the stand let go over the box must come down on it",
+                TOUCH_LINK_TICKS, "e", String.valueOf(stand), "ship", craft.shipId);
+        requireTicked(craft, stand);
+        requireHeldBy(craft, stand, "the deck must hold the stand on its box");
+        double[] before = deckPoint(craft, stand);
+        double shut = sy + 1.0;
+        requireArranged("the stand must rest on the middle of the shut lid (" + before[0] + ", " + before[1] + ", "
+                        + before[2] + ")",
+                Math.abs(before[1] - shut) <= AT_REST && Math.abs(before[0] - (sx + 1.5)) <= STAND_HALF_WIDTH
+                        && Math.abs(before[2] - (sz - 1.5)) <= STAND_HALF_WIDTH);
+
+        Reply opened = Reply.of(act("stellurgytest tile open-inventory 0 " + box[0] + " " + box[1] + " " + box[2]).raw());
+        requireArranged("a player must have opened the box: " + opened, opened.ok());
+        GameTicks.advance(client(), GameTicks.server(), LID_OPEN_TICKS);
+        Reply lid = Reply.of(read("stellurgytest tile shulker-lid 0 " + box[0] + " " + box[1] + " " + box[2]).raw());
+        requireArranged("the box's lid must be open: " + lid, "OPENED".equals(lid.textOr("status", "")));
+
+        Reply held = Reply.of(read("stellurgytest vs player-ship-data 0 " + stand + " " + craft.shipId).raw());
+        double[] after = {held.number("bodyShipFrameX"), held.number("bodyShipFrameY"), held.number("bodyShipFrameZ")};
+        String evidence = evidence(before, after, craft, stand) + " lid=" + lid + " read=" + held;
+        double wantedY = shut + LID_TRAVEL;
+        assertTrue("the opening lid must lift the stand along the deck's up onto the open lid, to " + wantedY + ";"
+                + evidence, Math.abs(after[1] - wantedY) <= AT_REST);
+        assertTrue("the lift is along the deck's up alone: the stand does not move across the lid;" + evidence,
+                Math.abs(after[0] - before[0]) <= PUSH_OFF_AXIS && Math.abs(after[2] - before[2]) <= PUSH_OFF_AXIS);
+        assertTrue("the deck must still hold the stand the box lifted;" + evidence,
+                craft.shipId.equals(held.textOr("deckHeldBy", "none")));
+    }
 }

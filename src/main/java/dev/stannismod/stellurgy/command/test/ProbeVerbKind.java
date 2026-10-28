@@ -368,6 +368,7 @@ enum ProbeVerbKind {
             case "tile gravity-field":
             case "tile multiblock-state":
             case "tile nbt-id":
+            case "tile shulker-lid":
             case "tile warp-state":
             case "tile warp-trigger-debug":
             case "turret read":
@@ -760,6 +761,7 @@ enum ProbeVerbKind {
             case "tile force-tick":
             case "tile force-tick-clock":
             case "tile init-modules":
+            case "tile open-inventory":
             case "tile warp-trigger":
             case "turret fire":
             case "vent priority":

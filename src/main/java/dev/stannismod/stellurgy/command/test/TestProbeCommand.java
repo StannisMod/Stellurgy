@@ -16352,6 +16352,43 @@ public class TestProbeCommand extends CommandBase {
                     + "\",\"tileClass\":\"" + tile.getClass().getName() + "\"}");
             return;
         }
+        if (args.length >= 5 && "open-inventory".equalsIgnoreCase(args[0])) {
+            // tile open-inventory <dim> <x> <y> <z> — a player opens the tile's inventory: the call a
+            // container makes when a right-click shows it (`ContainerShulkerBox`, `ContainerChest`), so a
+            // shulker box lifts its lid. Not `block activate`: the block's own dispatch goes on to
+            // `displayGUIChest`, which sends a window packet, and Forge's FakePlayer has no connection.
+            net.minecraft.world.WorldServer world = server.getWorld(parseIntOr(args[1], Integer.MIN_VALUE));
+            if (world == null) {
+                send(sender, "{\"error\":\"world not loaded\"}");
+                return;
+            }
+            TileEntity tile = world.getTileEntity(
+                    new BlockPos(parseIntOr(args[2], 0), parseIntOr(args[3], 0), parseIntOr(args[4], 0)));
+            if (!(tile instanceof net.minecraft.inventory.IInventory)) {
+                send(sender, "{\"error\":\"no inventory tile there\",\"tile\":\""
+                        + (tile == null ? "null" : tile.getClass().getName()) + "\"}");
+                return;
+            }
+            ((net.minecraft.inventory.IInventory) tile).openInventory(
+                    net.minecraftforge.common.util.FakePlayerFactory.getMinecraft(world));
+            send(sender, "{\"ok\":true,\"tileClass\":\"" + tile.getClass().getName() + "\"}");
+            return;
+        }
+        if (args.length >= 5 && "shulker-lid".equalsIgnoreCase(args[0])) {
+            // tile shulker-lid <dim> <x> <y> <z> — how far a shulker box's lid has come out (0 shut, 1 open)
+            // and its animation state: what its collision box grows by.
+            net.minecraft.world.WorldServer world = server.getWorld(parseIntOr(args[1], Integer.MIN_VALUE));
+            TileEntity tile = world == null ? null : world.getTileEntity(
+                    new BlockPos(parseIntOr(args[2], 0), parseIntOr(args[3], 0), parseIntOr(args[4], 0)));
+            if (!(tile instanceof net.minecraft.tileentity.TileEntityShulkerBox)) {
+                send(sender, "{\"error\":\"no shulker box there\"}");
+                return;
+            }
+            net.minecraft.tileentity.TileEntityShulkerBox box = (net.minecraft.tileentity.TileEntityShulkerBox) tile;
+            send(sender, "{\"ok\":true,\"progress\":" + box.getProgress(1.0F)
+                    + ",\"status\":\"" + box.getAnimationStatus().name() + "\"}");
+            return;
+        }
         if (args.length >= 5 && "gravity-field".equalsIgnoreCase(args[0])) {
             // tile gravity-field <dim> <x> <y> <z> — what an area gravity block is set to and where its
             // ramp stands, as the block's own save writer records it.
