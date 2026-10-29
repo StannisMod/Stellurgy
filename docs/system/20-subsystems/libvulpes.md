@@ -248,7 +248,8 @@ fills, so `getPacketId` always throws — the wire id never comes from it [V] `n
 **Every decoder reads bytes only and touches no world**; everything a packet does happens on the game thread, and a C→S packet is first
 judged by ONE sender check, `PacketSenderCheck`: the address must be in the **sender's own world** (a client-sent
 dimension that is not his is refused, never looked up), a machine within **container reach** of him (distance² ≤ 64 to the block centre;
-VS-aware, because the physics mod overrides `getDistanceSq` for a player aboard a ship), an item action within his **click reach** of what
+VS-aware, because the physics mod overrides `getDistanceSq` for a player aboard a ship, and measured as well where
+the ship held the block the tick before, so the ship's own motion never takes it out of reach — INV-LVP-36), an item action within his **click reach** of what
 it touches, an entity one the server's tracker is **showing** him. A refusal is dropped and logged once per packet, never thrown
 [V][T] `network/PacketSenderCheck.java:26-110`, `ClientPacketSenderServerGroupTest` (beyond reach, another world, an undecodable payload,
 a packet naming no world). **`PacketMachine`** addresses an `INetworkMachine` tile by `(dimension, x, y, z, byte id)` plus a payload that
@@ -475,6 +476,14 @@ and vanilla `TileEntity.java:36-39` read; the resulting key was not printed in a
   `FORMATION_RETRY_PERIOD_TICKS` of world time, so one whose part's chunk unloaded and came back forms again without a
   click (`tile/multiblock/TileMultiblockMachine.java:127`, `tile/multiblock/TileMultiPowerConsumer.java:191-197`;
   MECH-LVP-06). Pinned by `MachineLibraryGroupTest#aRecipeMachineWhosePartCameBackFormsAgainOnItsOwn`.
+- **INV-LVP-36 [T][BEH]** A ship's own motion never takes a block aboard it out of a sender's reach: a seated
+  pilot's input reaches his seat however fast his ship flies. The physics mod moves a ship at the END of a world
+  tick, after the entities aboard it were placed by its previous pose (`EventsCommon.java:247`,
+  `entity/EntityDummy.java:443`), so a packet judged at the start of the next tick finds the block one tick of
+  travel away from where its sender was put; the sender is therefore judged against the block where the ship
+  held it when he was placed as well as where it holds it now, and the nearer counts
+  (`network/PacketSenderCheck.java`; MECH-LVP-12). Pinned by
+  `VSGroundFlightGroupTest#aSeatedPilotIsHeardAtAnySpeedOfHisShip`.
 
 Assumptions: one of 24 (`[A]` on the tile-id domain above) — within the 10 % bound of the methodology's P3.
 
@@ -530,6 +539,7 @@ The file is libVulpes' own (`<REGISTRY_DOMAIN>.cfg`, not the host's) and is read
 | INV-LVP-13, INV-LVP-25, INV-LVP-26, MECH-LVP-09 | `MachineEnergyBoundaryTest` (unit) |
 | INV-LVP-05, INV-LVP-28, INV-LVP-29, MECH-LVP-12, MECH-LVP-16 (projector) | `ClientPacketSenderServerGroupTest` (server); `RocketPacketSenderClientGroupTest` (client) |
 | INV-LVP-27, MECH-LVP-16 (linker reset) | `LinkerBindingTest` (unit) |
+| INV-LVP-36 (reach aboard a moving ship) | `VSGroundFlightGroupTest#aSeatedPilotIsHeardAtAnySpeedOfHisShip` (client) |
 
 No test located for: placeholder restoration, `ModuleBase` sync cadence, the material registry, the linker's unbound/other-dimension
 replies, a `PowerMultiplier` ≠ 1 (INV-LVP-14). (Searched `src/test/**` for

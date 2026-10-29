@@ -429,6 +429,29 @@ final class VSBridge {
     }
 
     /**
+     * Where the loaded ship managing the block at {@code pos} held that block's CENTRE at the previous
+     * game tick, as world {@code [x,y,z]}; {@code null} when no loaded ship manages it or it has no
+     * previous tick yet.
+     *
+     * <p>That is the pose the entities aboard were placed by during the tick just run: the ship moves
+     * at the END of a world tick, after the entities tick, so until the next tick runs a rider stands
+     * where this answers rather than where the current pose has his block.</p>
+     */
+    static double[] blockCentreAtPrevTick(World world, BlockPos pos) {
+        Optional<PhysicsObject> managing = ValkyrienUtils.getPhysoManagingBlock(world, pos);
+        if (!managing.isPresent()) {
+            return null;
+        }
+        ShipTransform prev = managing.get().getShipData().getPrevTickShipTransform();
+        if (prev == null) {
+            return null;
+        }
+        Vec3d centre = prev.transform(new Vec3d(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5),
+                TransformType.SUBSPACE_TO_GLOBAL);
+        return new double[]{centre.x, centre.y, centre.z};
+    }
+
+    /**
      * The world-frame POSITION {@code [x,y,z]} of the ship managing the block at {@code pos}
      * (its transform position — where the ship's pose actually is right now), or {@code null}
      * if no ship manages it. Managed-block-keyed like {@link #getShipAttitude}, so on a shared

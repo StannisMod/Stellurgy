@@ -1,5 +1,6 @@
 package dev.stannismod.stellurgy.libvulpes.network;
 
+import dev.stannismod.stellurgy.integration.vs.VSIntegration;
 import dev.stannismod.stellurgy.libvulpes.LibVulpes;
 import dev.stannismod.stellurgy.libvulpes.inventory.ContainerModular;
 import dev.stannismod.stellurgy.libvulpes.inventory.modules.IModularInventory;
@@ -58,9 +59,25 @@ public final class PacketSenderCheck {
      * millions of blocks off. That is {@code Entity#getDistanceSq}'s own answer here: Valkyrien Skies
      * replaces it ({@code org.valkyrienskies.mixin.entity.MixinEntity#getDistanceSq}) with the nearer
      * of the plain distance and the distance to where the loaded ship managing that point has it.</p>
+     *
+     * <p>That answer alone refuses a pilot in his own seat on a fast ship. The ship moves at the end
+     * of a world tick, after its riders were placed by its previous pose, so a packet judged at the
+     * start of the next tick finds his block one tick of travel from him — past this reach above
+     * eight blocks a tick. The block is therefore also measured where the ship held it when he was
+     * placed, and the nearer of the two counts.</p>
      */
     public static boolean withinContainerReach(EntityPlayerMP sender, BlockPos pos) {
-        return sender.getDistanceSq(pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D) <= CONTAINER_REACH_SQ;
+        if (sender.getDistanceSq(pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D) <= CONTAINER_REACH_SQ) {
+            return true;
+        }
+        double[] placedBy = VSIntegration.getBlockCentreAtPrevTick(sender.world, pos);
+        if (placedBy == null) {
+            return false;
+        }
+        double dx = sender.posX - placedBy[0];
+        double dy = sender.posY - placedBy[1];
+        double dz = sender.posZ - placedBy[2];
+        return dx * dx + dy * dy + dz * dz <= CONTAINER_REACH_SQ;
     }
 
     /**
