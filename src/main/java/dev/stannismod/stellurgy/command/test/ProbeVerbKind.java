@@ -628,6 +628,8 @@ enum ProbeVerbKind {
             case "vent setair":
             case "vs afc-clear":
             case "vs destroy-ship":
+            case "vs drop-entity":
+            case "vs drop-falling-block":
             case "vs drop-item":
             case "vs drop-living":
             case "vs drop-stand":

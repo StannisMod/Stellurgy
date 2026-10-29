@@ -3408,6 +3408,74 @@ public class TestProbeCommand extends CommandBase {
                     + ",\"height\":" + stand.height + "}");
             return;
         }
+        // drop-entity <dim> <entityName> <x> <y> <z> - spawn a registered NON-living entity (an XP
+        // orb, a minecart, a boat) at rest by its registry name and report its id: the bodies a deck
+        // holds by class rather than by being alive. Reports how far the nearest player is from where
+        // it was put, because an XP orb steers toward any player within 8 blocks and a scenario about
+        // the orb's own motion must know nobody was pulling it.
+        if (args.length >= 6 && "drop-entity".equalsIgnoreCase(args[0])) {
+            net.minecraft.world.WorldServer world = vsWorld(sender, parseIntOr(args[1], Integer.MIN_VALUE));
+            if (world == null) {
+                send(sender, "{\"error\":\"world not loaded\"}");
+                return;
+            }
+            net.minecraft.entity.Entity spawned = net.minecraft.entity.EntityList.createEntityByIDFromName(
+                    new net.minecraft.util.ResourceLocation(args[2]), world);
+            if (spawned == null || spawned instanceof net.minecraft.entity.EntityLivingBase) {
+                send(sender, "{\"error\":\"not a registered non-living entity: " + args[2] + "\"}");
+                return;
+            }
+            // Made by name it carries no block, and its first update reads that block: drop-falling-block.
+            if (spawned instanceof net.minecraft.entity.item.EntityFallingBlock) {
+                send(sender, "{\"error\":\"a falling block needs its block: use drop-falling-block\"}");
+                return;
+            }
+            double x = parseDoubleOr(args[3], 0);
+            double y = parseDoubleOr(args[4], 0);
+            double z = parseDoubleOr(args[5], 0);
+            spawned.setLocationAndAngles(x, y, z, 0f, 0f);
+            spawned.motionX = 0;
+            spawned.motionY = 0;
+            spawned.motionZ = 0;
+            boolean ok = world.spawnEntity(spawned);
+            net.minecraft.entity.player.EntityPlayer nearest = world.getClosestPlayer(x, y, z, -1.0, false);
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("ok", ok);
+            m.put("found", world.getEntityByID(spawned.getEntityId()) != null);
+            m.put("entityId", spawned.getEntityId());
+            m.put("height", spawned.height);
+            m.put("nearestPlayer", nearest == null ? null : Math.sqrt(nearest.getDistanceSq(x, y, z)));
+            send(sender, jsonMap(m));
+            return;
+        }
+        // drop-falling-block <dim> <blockId> <x> <y> <z> - a falling block of <blockId>'s default state, at
+        // rest, ALREADY FALLING: vanilla's first update of a falling block removes its block from the cell
+        // it stands in, and kills it when that cell does not hold its block - which a spawned one never
+        // has - so it starts at fallTime 1, as one a tick into its fall.
+        if (args.length >= 6 && "drop-falling-block".equalsIgnoreCase(args[0])) {
+            net.minecraft.world.WorldServer world = vsWorld(sender, parseIntOr(args[1], Integer.MIN_VALUE));
+            if (world == null) {
+                send(sender, "{\"error\":\"world not loaded\"}");
+                return;
+            }
+            net.minecraft.block.Block block = net.minecraft.block.Block.REGISTRY.getObject(
+                    new net.minecraft.util.ResourceLocation(args[2]));
+            if (block == net.minecraft.init.Blocks.AIR) {
+                send(sender, "{\"error\":\"no such block: " + args[2] + "\"}");
+                return;
+            }
+            net.minecraft.entity.item.EntityFallingBlock falling = new net.minecraft.entity.item.EntityFallingBlock(
+                    world, parseDoubleOr(args[3], 0), parseDoubleOr(args[4], 0), parseDoubleOr(args[5], 0),
+                    block.getDefaultState());
+            falling.fallTime = 1;
+            boolean ok = world.spawnEntity(falling);
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("ok", ok);
+            m.put("found", world.getEntityByID(falling.getEntityId()) != null);
+            m.put("entityId", falling.getEntityId());
+            send(sender, jsonMap(m));
+            return;
+        }
         // player-ship-data — READ-ONLY. Reports what the physics mod already believes about the
         // first player's relationship to a ship: its own entity-to-ship association, whether it
         // counts the player as standing on that ship, the motion it imparts, and the player's

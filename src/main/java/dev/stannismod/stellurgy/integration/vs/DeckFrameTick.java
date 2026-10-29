@@ -4,7 +4,12 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLiving;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.MoverType;
+import net.minecraft.entity.item.EntityBoat;
+import net.minecraft.entity.item.EntityFallingBlock;
 import net.minecraft.entity.item.EntityItem;
+import net.minecraft.entity.item.EntityMinecart;
+import net.minecraft.entity.item.EntityTNTPrimed;
+import net.minecraft.entity.item.EntityXPOrb;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.util.math.AxisAlignedBB;
@@ -1119,16 +1124,27 @@ public final class DeckFrameTick {
      * its riders placed on it by vanilla's rider glue. A creative flyer is excluded
      * by that predicate unless a deck already holds him or may claim him
      * where he is (standing contact, an enclosed interior), and a held one keeps flying in the deck's
-     * frame (see {@link #isFlying}). An item is the deck's in any state: the craft's own water and lava
-     * act on it in the deck's frame, and the world's are {@link DeckBoarding#worldMediumReaches}'s
-     * question, asked per craft.</p>
+     * frame (see {@link #isFlying}).</p>
+     *
+     * <p>An item, an XP orb, a falling block or primed TNT is the deck's in any state, on either side: its
+     * own update does what it does in the deck's frame - a falling block that lands aboard places its block
+     * there, a block of the craft, and TNT explodes there, among the craft's blocks and out of the world's
+     * reach. The craft's own water and lava act on such a body in the deck's frame, and the world's are
+     * {@link DeckBoarding#worldMediumReaches}'s question, asked per craft. A minecart or a boat is the deck's
+     * on the server only, for the reason a mob is (below): a client moves it by interpolating toward the
+     * world positions the server sends ({@code EntityMinecart#setPositionAndRotationDirect},
+     * {@code EntityBoat#setPositionAndRotationDirect}).</p>
      */
     private static boolean admissible(Entity entity) {
         if (entity.isDead) {
             return false;
         }
-        if (entity instanceof EntityItem) {
+        if (entity instanceof EntityItem || entity instanceof EntityXPOrb || entity instanceof EntityFallingBlock
+                || entity instanceof EntityTNTPrimed) {
             return true;
+        }
+        if (entity instanceof EntityMinecart || entity instanceof EntityBoat) {
+            return !entity.world.isRemote;
         }
         // On the server, and on a client only the player it plays. A client moves a mob by
         // interpolating toward the world positions the server sends, so its update run in the deck's
