@@ -79,6 +79,10 @@ public final class ClientInstruments {
         rows.add(new String[]{trace + "RespawnPacketArming", "close", Kind.ARMING.name()});
         rows.add(new String[]{trace + "ShoveArming", "open", Kind.ARMING.name()});
         rows.add(new String[]{trace + "ShoveArming", "close", Kind.ARMING.name()});
+        // Holds an error open in every craft's shown velocity, for the behaviour mixin that adds it where the
+        // interpolator answers: the client retiring a mispredicted pose, which the held-teleport scenario arranges.
+        rows.add(new String[]{trace + "ShownVelocitySkew", "open", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "ShownVelocitySkew", "close", Kind.ARMING.name()});
         // Holds the client's ship load decisions for the behaviour mixin that skips the pass while a window is
         // open: the client that fell behind, which the lagging-reload scenario arranges.
         rows.add(new String[]{trace + "ShipLoadDecisionHold", "open", Kind.ARMING.name()});

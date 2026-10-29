@@ -1,7 +1,7 @@
 ---
 id: C30
 covers: what holding an entity on a craft's deck means for EVERY entity, not only the crew — who may be held, that every displacement of a held body is collided once in its mode's frame, that its own kinematics act on the deck's axes, that writes and impulses are adopted, how a foreign push is framed, that one mechanism moves a body per tick, that its seat follows the craft, in which frame its environment is read, and that no relative motion takes it into a world block
-confidence: DESIGN-STAGE — ENT-3/4/5/10 pinned for the admitted classes; ENT-6 pinned; ENT-1/8/9 partly or wholly violated, listed below
+confidence: DESIGN-STAGE — ENT-3/4/5/10 pinned; ENT-6, ENT-8 pinned; ENT-1 admission by state pinned, its field region and ENT-9 violated, listed below
 owner-subsystem: integration-vs — the deck frame is `integration/vs/DeckFrameTick`, its admission predicates and seeds `integration/vs/DeckBoarding`
 see-also: [C8 (crew at any attitude — the LIVING-body clauses this generalises; CREW-C17 the field), C23 (deck motion across the wire), C31 (the hold lifecycle), C11 (physics substrate port), C19 (reference frames)]
 ---
@@ -37,9 +37,15 @@ holds, and who may displace one. **The code is a snapshot; this document is the 
   CREW-C17: a body may be held only while its FEET are in S's artificial-gravity field (interim: the
   field is always on and is a coarse SDF of the hull, R = 2 blocks). The deck's hold IS the craft's
   artificial gravity (lore ruling 2026-09-30), so a gravity switch, when it exists, ends HELD for every
-  body on that craft. *Out of this clause*: projectiles, which never call `move` and advance by their
-  own raytrace (`EntityArrow:297`, `EntityThrowable:269`, `EntityFireball:107`); they stay the
-  substrate's, and their interaction across the hull is out of this contract.
+  body on that craft. Projectiles are in (ruled 2026-10-29): they never call `move` and advance by their
+  own raytrace (`EntityArrow:297`, `EntityThrowable:269`, `EntityFireball:107`), and run in S's frame that
+  raytrace meets S's blocks and the bodies S holds; their interaction ACROSS the hull is out of this
+  contract (below). Two bodies are not S's to hold: one a mechanism of the mod's or the substrate's own
+  moves (a rocket, a hovercraft, an elevator capsule, a seat's mount, a laser node, an abducted item, the
+  planet selector's bodies, the substrate's mountables) — two movers would fight over it; and, on a client,
+  one the client INTERPOLATES (a mob, a minecart, a boat — anything but its own player, an item, an XP orb,
+  a falling block and primed TNT), which the server alone holds `[V]` (`DeckFrameTick#admissible`,
+  `#movedByItsOwnMechanism`, `#placedByTheClient`).
   **Which states end HELD — ruled 2026-10-17 (R4), for every class.** Only a state that hands the body
   to ANOTHER owner ends it: riding (its vehicle places it; a ridden MOUNT stays held, ENT-8), elytra flight, creative flight outside
   a claim (C8 CREW-C4). A MEDIUM aboard is the craft's: S's own water, lava and ladders act on the body
@@ -71,7 +77,12 @@ holds, and who may displace one. **The code is a snapshot; this document is the 
 - **ENT-4 (results are adopted) — a result write sets the position; the deck re-derives its frame from
   it and never compares it against a held copy.** A position mapped in from the world is lifted out of
   any block it overlaps by no more than the transform's own error (8 ulps of the largest coordinate,
-  `DeckFrameTick.MAPPING_NOISE_ULPS`); a deeper overlap is the writer's.
+  `DeckFrameTick.MAPPING_NOISE_ULPS`); a deeper overlap is the writer's. A result write that set the
+  VELOCITY as well — a teleport zeroes it — is adopted for the velocity too: the body's motion relative to
+  the craft is re-measured against what the craft DECLARES (C23 DECKSYNC-6), as a body arriving from the
+  world is, never read as `written − shown carry` (ENT-5's addition is for an impulse, which leaves the
+  position to the update). Pinned on the client by
+  `VSDeckCaptureAndDismountTest#aHeldPlayerTeleportedWhileHisClientRetiresAPoseErrorLandsOnTheDeckInsteadOfRisingOffIt`.
 
 - **ENT-5 (impulses survive) — an impulse is a world-frame vector and the held-carry subtraction
   preserves it exactly.** Velocity is held in the deck's frame between updates, and what the world adds
@@ -185,7 +196,7 @@ the reverse (a raytrace through subspace both ways).
 
 | clause | what the code does instead | where |
 |---|---|---|
-| ENT-1 | admission is still a list of CLASSES: `EntityItem`, `EntityXPOrb`, `EntityFallingBlock`, `EntityTNTPrimed` (either side), `EntityMinecart`, `EntityBoat` (server) and `EntityLivingBase`. Every other non-projectile class is refused unasked — a hanging entity (item frame, painting, leash knot), an ender crystal, an area effect cloud, evoker fangs, and the mod's and the substrate's own entities (a rocket, a seat's mount). The field's REGION (CREW-C17) is absent: admission is a 0.30 standing probe, an enclosed interior, or a declared craft — each only where the craft's field reaches (its built-in one under `shipGravityByDefault`, else a gravity block on the craft) | `DeckFrameTick.admissible:753-770`, `admissionFor:870-929` `[V]` |
+| ENT-1 | the field's REGION (CREW-C17) is absent: admission is a 0.30 standing probe, an enclosed interior, or a declared craft — each only where the craft's field reaches (its built-in one under `shipGravityByDefault`, else a gravity block on the craft) | `DeckFrameTick.admissible:753-770`, `admissionFor:870-929` `[V]` |
 | ENT-9 | atmosphere both halves `[T]`; acid rain reads both points (`AcidRainHandler#isExposedToAcidRain`, `DeckFrameTick#worldPositionOf`, the cover at the middle of the body's height `DeckFrameTick#craftCovers`) `[V]` with no e2e; biome, sky light and weather handlers not enumerated | — |
 
 The substrate's `move` HEAD (priority 1) still runs inside the deck frame's swap for a held body's own
@@ -205,11 +216,12 @@ subspace, and breaking that ends the scenario before the reading.
 | ENT-7 (the outer hull is the substrate's) | `VSCrewCaptureContractTest#aPlayerOnTheOuterHull…` (still, flying, spinning, keeps world semantics), `#aPlayerOnASteepOuterHullFace…` (38°), `#aPlayerFallingFastOntoTheOuterHullLandsOnIt`, `#aPlayerWalkingOnTheOuterHullStaysOnIt`; `VSLivingBodyOnADeckTest#anArmorStandOnTheOuterHull…` (still, flying) | client; server |
 | ENT-3 | `VSItemOnADeckTest`, `VSLivingBodyOnADeckTest` — item, armor stand, cow; rolls, slews, gravity 0 | server |
 | ENT-1 (which states end HELD) | `VSLivingBodyOnADeckTest`: held in the craft's own water (`#anArmorStandInAPoolAboardStaysHeld`), on its ladder (`#anArmorStandOnALadderAboardStaysHeld`, unwitnessed: the old exclusion read the ladder at the world position and never fired), levitating (`#aCowLevitatingOnADeckStaysHeld`), with no gravity (`#anArmorStandWithNoGravityOnADeckStaysHeld`), under the roof where the world has water (`#anArmorStandUnderTheCraftsRoofWhereTheWorldHasWaterStaysHeld`); let go to the world's water on an open deck and not taken back (`#anArmorStandOnAnOpenDeckInTheWorldsWaterIsLetGoToTheWorld`). Not visited: lava, an item, a player, the client | server |
-| ENT-1 (by class: XP orb) | an XP orb dropped on a level deck is taken by it, lands on its top face and stays where it landed, along and across, while the deck rolls to 60° (`VSNonLivingBodyOnADeckTest#anXpOrbDroppedOnADeckIsHeldAndStaysWhereItLandedWhileTheDeckRollsTo60Degrees`, witnessed against admission by class without the orb: it lands on the deck through the substrate and nothing holds it; the rest verdict is unwitnessed). Not visited: the orb steering toward a held player, the client | server |
-| ENT-1 (by class: falling block) | sand falling onto a deck rolled 30° lands as a block of the craft, in the deck cell it fell into (`VSNonLivingBodyOnADeckTest#sandFallingOntoADeckRolled30DegreesBecomesABlockOfTheCraft`, witnessed against admission by class without the falling block: the deck cell stays air). Not visited: the client | server |
-| ENT-1 (by class: primed TNT) | primed TNT on a deck explodes aboard: a world stone standing two blocks above the deck survives it, and the craft's block under the TNT is broken (`VSNonLivingBodyOnADeckTest#primedTntOnADeckExplodesAboardAndLeavesTheWorldsStoneAboveItStanding`, the world verdict witnessed against admission by class without TNT: the stone broken. The craft verdict is not red under that break — the substrate repeats every world explosion in the subspace of the crafts near it, `EventsCommon#onExplosionStart`). Not visited: the held bodies the explosion hurts | server |
-| ENT-1 (by class: minecart) | an empty minecart dropped on a level deck, off rails, is taken by it and stays where it landed while the deck rolls to 60° (`VSNonLivingBodyOnADeckTest#aMinecartDroppedOnADeckIsHeldAndStaysWhereItLandedWhileTheDeckRollsTo60Degrees`, witnessed against admission by class without the minecart: held by none; the rest verdict is unwitnessed). Held on the server only: a client moves a minecart by interpolating toward the server's world positions (`EntityMinecart#setPositionAndRotationDirect`), as it moves a mob. Not visited: a minecart on the craft's rails, one carrying a rider | server |
-| ENT-1 (by class: boat) | an empty boat dropped on a level deck, on dry land, is taken by it and stays where it landed while the deck rolls to 60° (`VSNonLivingBodyOnADeckTest#aBoatDroppedOnADeckIsHeldAndStaysWhereItLandedWhileTheDeckRollsTo60Degrees`, witnessed against admission by class without the boat: held by none; the rest verdict is unwitnessed). Held on the server only, as the minecart (`EntityBoat#setPositionAndRotationDirect`). Not visited: a boat in the craft's water, one its rider steers | server |
+| ENT-1 (by class: XP orb) | an XP orb dropped on a level deck is taken by it, lands on its top face and stays where it landed, along and across, while the deck rolls to 60° (`VSNonLivingBodyOnADeckTest#anXpOrbDroppedOnADeckIsHeldAndStaysWhereItLandedWhileTheDeckRollsTo60Degrees`, witnessed against admission refusing every non-living body on the server: it lands on the deck through the substrate and nothing holds it; the rest verdict is unwitnessed). Not visited: the orb steering toward a held player, the client | server |
+| ENT-1 (by class: falling block) | sand falling onto a deck rolled 30° lands as a block of the craft, in the deck cell it fell into (`VSNonLivingBodyOnADeckTest#sandFallingOntoADeckRolled30DegreesBecomesABlockOfTheCraft`, witnessed against admission refusing every non-living body on the server: the deck cell stays air). Not visited: the client | server |
+| ENT-1 (by class: primed TNT) | primed TNT on a deck explodes aboard: a world stone standing two blocks above the deck survives it, and the craft's block under the TNT is broken (`VSNonLivingBodyOnADeckTest#primedTntOnADeckExplodesAboardAndLeavesTheWorldsStoneAboveItStanding`, the world verdict witnessed against admission refusing every non-living body on the server: the stone broken. The craft verdict is not red under that break — the substrate repeats every world explosion in the subspace of the crafts near it, `EventsCommon#onExplosionStart`). Not visited: the held bodies the explosion hurts | server |
+| ENT-1 (by class: minecart) | an empty minecart dropped on a level deck, off rails, is taken by it and stays where it landed while the deck rolls to 60° (`VSNonLivingBodyOnADeckTest#aMinecartDroppedOnADeckIsHeldAndStaysWhereItLandedWhileTheDeckRollsTo60Degrees`, witnessed against admission refusing every non-living body on the server: held by none; the rest verdict is unwitnessed). Held on the server only: a client moves a minecart by interpolating toward the server's world positions (`EntityMinecart#setPositionAndRotationDirect`), as it moves a mob. Not visited: a minecart on the craft's rails, one carrying a rider | server |
+| ENT-1 (by class: boat) | an empty boat dropped on a level deck, on dry land, is taken by it and stays where it landed while the deck rolls to 60° (`VSNonLivingBodyOnADeckTest#aBoatDroppedOnADeckIsHeldAndStaysWhereItLandedWhileTheDeckRollsTo60Degrees`, witnessed against admission refusing every non-living body on the server: held by none; the rest verdict is unwitnessed). Held on the server only, as the minecart (`EntityBoat#setPositionAndRotationDirect`). Not visited: a boat in the craft's water, one its rider steers | server |
+| ENT-1 (by state: a projectile) | an arrow falling onto a level deck sticks in it 0.05 above the face (vanilla's back-off from its hit point), is taken by it and stays where it stuck while the deck rolls to 60° (`VSNonLivingBodyOnADeckTest#anArrowFallingOntoADeckIsHeldAndStaysWhereItStuckWhileTheDeckRollsTo60Degrees`). Every non-living row above and this one witnessed together against admission refusing every non-living body on the server (2026-10-29: all six red, each with its own message). Not visited: an arrow shot along the deck, one stuck in a wall of the hull (the deck lets a body go with no deck below it), the client | server |
 | ENT-4 | `VSItemOnADeckTest#anItemPlacedElsewhereOnTheDeckStaysWhereItWasPut`; `VSCrewCaptureContractTest#aTeleportAlongTheDeckIsWhereTheDeckHoldsHimFromThen` | server; client |
 | ENT-5 | `VSItemOnADeckTest#aPushMovesAnItemAlongTheDeckAndFrictionStopsIt` (0.7282 against a predicted 0.728) | server |
 | ENT-7 | client and server census `heldBy=deckFrame` in `VSCrewInteriorBoardingTest` (printed, not asserted); a seat's rider never carried by the substrate, on a seat over a deck his box meets, `VSRiderKeepsHisMountAtCruiseTest#aSeatedPilotIsShownOnHisSeatOnEveryTickOfAFlight` (a pilot over open air never arms the carry, so only a deck can redden it) | client |
@@ -224,7 +236,9 @@ subspace, and breaking that ends the scenario before the reading.
 | ENT-9 | `VSShipAtmosphereFrameSpikeTest#aSealedShipCabinReachesItsOwnCrew` (enclosure half) | client |
 | ENT-10 | `VSLivingBodyOnADeckTest`: own movement — a stand sliding under a turned world block's overhang on a 30° deck stops at it, held (`#aStandSlidingUnderAWorldBlocksOverhangOnARolledDeckStopsAtIt`, witnessed against the cut dropped); carried block — a block the craft's travel carries into a stand on a level deck pushes it ahead (`#aWorldBlockACraftCarriesIntoAStandOnItsDeckPushesTheStandAhead`, witnessed against the carry dropped); squeezed — a block the craft's climb brings down presses a stand into the deck, which lets it go `crushed` and does not take it back while the block is in it (`#aStandAWorldBlockPressesIntoTheDeckIsLetGoCrushed`, witnessed against the squeeze read as cleared, and against admission ignoring the world block); squeezed against a block standing on the deck — a block the craft's travel brings in presses a stand into the hold's chest, which lets it go `crushed` (`#aStandAWorldBlockPressesAgainstAChestOnTheDeckIsLetGoCrushed`, witnessed against the craft's own blocks left out of the push); a block the craft's TURNING carries — a 26.6° yaw sweeps a stone into a resting stand, which it pushes ahead along the arc (`#aWorldBlockACraftsTurnCarriesIntoAStandOnItsDeckPushesTheStandAhead`, witnessed against the turn's entry dropped). A PLAYER, on his own client: walking into a world block's overhang on a 30° deck he stops at it and stays held, the craft hunting in attitude under him (`VSHeldPlayerMeetsTheWorldTest#aPlayerWalkingUnderAWorldBlocksOverhangOnARolledDeckStopsAtIt`, witnessed against the cut dropped and against the box as it stood turned about its middle instead of its feet) | server; client |
 
-Nothing pins ENT-1 beyond the admitted classes, or a shulker aboard (it reaches the body through the same
+Nothing pins the two bodies ENT-1 refuses (a body its own mechanism moves, a body a client interpolates)
+— the second is the reason measured for the cow on 2026-09-29 —, a class no test drops (a hanging entity,
+an ender crystal, an area effect cloud), or a shulker aboard (it reaches the body through the same
 query as the piston and the shulker box).
 
 ## Rulings
@@ -252,6 +266,11 @@ query as the piston and the shulker box).
   поддержать эту механику выставления направления, дав блоку возможность выдавать гравитацию произвольной
   формы. Тогда SDF не только объединяет области, но ещё и считает равнодействующую гравитации в каждой
   точке, чтобы переход между областями с разной гравитацией был плавным"*.
+- **2026-10-29 (ENT-1 by state)**: admission is no longer a list of classes — any body is S's but one a
+  mechanism of the mod's or the substrate's own moves and, on a client, one the client interpolates;
+  verbatim, on that recommendation: *"да, по рекомендации"*. Projectiles were moved in by the same ruling,
+  verbatim: *"Хотя вот стрелы и прочие снаряды все же хочется поддерживать"* (arrows and other projectiles
+  should be supported after all).
 - **2026-10-28 (ENT-1 by class, ratified 2026-10-25, *"утверждаю, по рекомендациям"*)**: a non-living body's
   own update acts in the deck's frame — a falling block that lands on a deck becomes a block of the craft,
   primed TNT aboard is an explosion aboard. Admitted class by class after a measurement of its own update

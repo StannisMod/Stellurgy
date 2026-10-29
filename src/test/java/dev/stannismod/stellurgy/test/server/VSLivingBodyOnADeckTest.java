@@ -236,9 +236,8 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
      *
      */
     @RedWitness(member = "DeckFrameTick#admissible",
-            at = "return entity instanceof EntityLivingBase && (!entity.world.isRemote || isLocalPlayer(entity))",
-            replacedBy = "return false && (!entity.world.isRemote || isLocalPlayer(entity))",
-            fails = "a cow on a deck must", on = "2026-10-21")
+            at = "|| !DeckBoarding.isExcludedFromCapture((EntityLivingBase) entity)", replacedBy = "|| false",
+            fails = "a cow on a deck must not have been thrown up off it: 1.43 blocks above it", on = "2026-10-29")
     @Pins({"ENT-3", "ENT-8"})
     @Test
     public void aCowRunningAboutADeckIsStillOnItAfterTheCraftRollsOver() throws Exception {
@@ -1292,7 +1291,11 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
         Craft craft = buildCraft();
         int stand = standOnTheDeck(craft, 1.0, 1.0);
         fitAGravityDevice(craft, stand);
+        double deckAboveCentre = toWorld(craft, 0.0, 0.0, 0.0)[1]
+                - ShipInfo.byId(c -> read(c).raw(), 0, craft.shipId).y;
+        liftOffThePad(craft);
         rollTo(craft, 180.0);
+        requireRoomUnderTheOverturnedDeckToFallAway(craft, deckAboveCentre);
         onTheDeckTop(craft, stand, "the overturned deck");
 
         Window<double[]> held = Window.over(() -> deckPoint(craft, stand), client(), GameTicks.server(),
@@ -1310,6 +1313,66 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
                     "with no gravity of its own, an overturned craft must let its crew fall away from the deck",
                     RELEASE_LINK_TICKS, "e", String.valueOf(stand));
         }
+    }
+
+    /** How fast the craft climbs off its pad before it is turned over, in blocks per wall second. */
+    private static final double LIFT_SPEED = 2.0;
+
+    /**
+     * How long it climbs, in server ticks. Measured 2026-10-29: 40 ticks lifted the craft about 2.3 blocks, and
+     * the stand falling away from its overturned deck landed on the pad 1.2 blocks down and stayed held; 150
+     * ticks gave it room to fall until the deck let it go. The room is gated, not assumed:
+     * {@link #requireRoomUnderTheOverturnedDeckToFallAway}.
+     */
+    private static final int LIFT_TICKS = 150;
+
+    /**
+     * How far a stand falls away from the overturned deck before the deck lets it go, in blocks. Measured
+     * 2026-10-29 on this scenario: released {@code leftShipRegion} 5.1 blocks below the deck.
+     */
+    private static final double FALL_TO_RELEASE = 5.1;
+
+    /**
+     * How far above the pad's top a stand falling away must still be when the deck lets it go, in blocks. The
+     * pad is a world block: a stand the turn carries into it is let go crushed (ENT-10) - measured 2026-10-29
+     * with the craft turned over where it was built, the head hung 0.07 INTO the pad - and one that lands on it
+     * first is held again. Half a block is many times the slew's own settle.
+     */
+    private static final double PAD_CLEARANCE = 0.5;
+
+    /**
+     * Climb off the pad the craft was built on. Turned over where it stands, its deck carries what stands on it
+     * down past the pad's top.
+     */
+    @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advance(client(), GameTicks.server(), LIFT_TICKS);",
+            why = "a climb is a distance covered over a stretch the scenario spends in full; the height it reached is"
+                    + " gated after the turn, where it matters.")
+    private void liftOffThePad(Craft craft) throws Exception {
+        Reply climb = Reply.of(arrange("stellurgytest vs force-vel-by-id 0 " + craft.shipId + " 0 " + LIFT_SPEED
+                + " 0").raw());
+        requireArranged("the craft's computer must take the climb: " + climb, climb.bool("afcResolved"));
+        GameTicks.advance(client(), GameTicks.server(), LIFT_TICKS);
+        // The computer HOLDS a commanded velocity until it is cleared, and what a body on the deck feels is
+        // the world's gravity less the craft's own acceleration: a climb left running would be in every
+        // reading after it.
+        Reply cleared = Reply.of(arrange("stellurgytest vs force-clear-by-id 0 " + craft.shipId).raw());
+        requireArranged("the climb must be cleared: " + cleared, cleared.bool("afcResolved"));
+    }
+
+    /**
+     * Gate: a stand on the deck of the craft turned over has room under it to fall until the deck lets it go -
+     * its head {@link #FALL_TO_RELEASE} plus {@link #PAD_CLEARANCE} above the pad's top, with the deck
+     * {@code deckAboveCentre} below the craft's centre and the stand its height below that. Less, and the pad
+     * either crushes the stand or catches it, and the release below is never about gravity.
+     */
+    private void requireRoomUnderTheOverturnedDeckToFallAway(Craft craft, double deckAboveCentre)
+            throws Exception {
+        double centre = ShipInfo.byId(c -> read(c).raw(), 0, craft.shipId).y;
+        double head = centre - deckAboveCentre - STAND_HEIGHT;
+        double padTop = site().y + 1;
+        requireArranged("a stand on the overturned deck must have room to fall away until the deck lets it go,"
+                + " or the pad crushes or catches it first (head at " + head + ", pad top " + padTop + ")",
+                head >= padTop + FALL_TO_RELEASE + PAD_CLEARANCE);
     }
 
     /**
@@ -2809,9 +2872,9 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
      * <p>Does not see: a player riding (a client's own body), a mount steered by its rider, and a rider
      * the deck held before it mounted.</p>
      */
-    @RedWitness(member = "DeckFrameTick#admissible", at = "if (entity.isDead) {",
-            replacedBy = "if (entity.isDead || entity.isBeingRidden()) {",
-            fails = "the deck must hold the cow a stand rides", on = "2026-10-28")
+    @RedWitness(member = "DeckFrameTick#admissible", at = "entity.isDead ||",
+            replacedBy = "entity.isDead || entity.isBeingRidden() ||",
+            fails = "the deck must hold the cow a stand rides", on = "2026-10-29")
     @Pins("ENT-8")
     @Regions(of = "ENT-8", value = {"held mount"})
     @Test

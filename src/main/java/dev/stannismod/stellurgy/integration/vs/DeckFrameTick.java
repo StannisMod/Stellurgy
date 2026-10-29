@@ -4,10 +4,8 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLiving;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.MoverType;
-import net.minecraft.entity.item.EntityBoat;
 import net.minecraft.entity.item.EntityFallingBlock;
 import net.minecraft.entity.item.EntityItem;
-import net.minecraft.entity.item.EntityMinecart;
 import net.minecraft.entity.item.EntityTNTPrimed;
 import net.minecraft.entity.item.EntityXPOrb;
 import net.minecraft.entity.player.EntityPlayer;
@@ -839,12 +837,35 @@ public final class DeckFrameTick {
         // point was used - the craft's pose moves between the end-of-tick re-image and this read,
         // and a re-derivation turns every such step into the entity moving.
         boolean mappedIn = !episode.held || episode.worldWritten;
+        boolean resultWrite = episode.held && episode.worldWritten;
         double[] local = mappedIn
                 ? VSIntegration.toShipFrameFor(world, shipId, entity.posX, entity.posY, entity.posZ)
                 : new double[]{episode.localX, episode.localY, episode.localZ};
         episode.worldWritten = false;
         if (mappedIn && local != null) {
             clearOfMappingNoise(entity, local);
+        }
+        // A write that set the velocity as well as the position - a teleport zeroes it - is adopted for the
+        // velocity too, measured as a body arriving from the world is: against the craft's DECLARED motion
+        // (C23 DECKSYNC-6). Differenced against what the deck last wrote, it was measured against the rate
+        // this side's shown pose moved at, and a client retiring a misprediction handed the body its own
+        // error - measured 2026-10-29: a player teleported onto a grounded craft while his client retired
+        // 0.74 / -0.80 / 0.26 blocks a tick rose 0.8 a tick off the deck and was released above it. A write
+        // that left the velocity as the deck wrote it moved the body and nothing else.
+        if (resultWrite && (entity.motionX != episode.writtenX || entity.motionY != episode.writtenY
+                || entity.motionZ != episode.writtenZ)) {
+            double[] v = VSIntegration.declaredShipVelocityAtPointFor(world, shipId,
+                    entity.posX, entity.posY, entity.posZ);
+            if (v == null) {
+                release(entity, "shipUnloaded");
+                return false;
+            }
+            episode.localMotionX = 0.0;
+            episode.localMotionY = 0.0;
+            episode.localMotionZ = 0.0;
+            episode.writtenX = v[0];
+            episode.writtenY = v[1];
+            episode.writtenZ = v[2];
         }
         AxisAlignedBB stay = VSIntegration.subspaceStayRegion(world, shipId, STAY_REGION_MARGIN);
         if (local == null || stay == null || !stay.contains(new Vec3d(local[0], local[1], local[2]))) {
@@ -1126,33 +1147,52 @@ public final class DeckFrameTick {
      * where he is (standing contact, an enclosed interior), and a held one keeps flying in the deck's
      * frame (see {@link #isFlying}).</p>
      *
-     * <p>An item, an XP orb, a falling block or primed TNT is the deck's in any state, on either side: its
-     * own update does what it does in the deck's frame - a falling block that lands aboard places its block
-     * there, a block of the craft, and TNT explodes there, among the craft's blocks and out of the world's
-     * reach. The craft's own water and lava act on such a body in the deck's frame, and the world's are
-     * {@link DeckBoarding#worldMediumReaches}'s question, asked per craft. A minecart or a boat is the deck's
-     * on the server only, for the reason a mob is (below): a client moves it by interpolating toward the
-     * world positions the server sends ({@code EntityMinecart#setPositionAndRotationDirect},
-     * {@code EntityBoat#setPositionAndRotationDirect}).</p>
+     * <p>Any other body is the deck's in any state - decided by state, never by class - and its own update
+     * does what it does in the deck's frame: a falling block that lands aboard places its block there, a
+     * block of the craft; TNT explodes there, among the craft's blocks and out of the world's reach; a
+     * projectile's raytrace runs among the craft's blocks and the bodies the deck holds. The craft's own
+     * water and lava act on it in the deck's frame, and the world's are
+     * {@link DeckBoarding#worldMediumReaches}'s question, asked per craft. Two exceptions: a body moved by
+     * a mechanism of its own ({@link #movedByItsOwnMechanism}), and, on a client, a body the client does
+     * not move by its own update ({@link #placedByTheClient}).</p>
      */
     private static boolean admissible(Entity entity) {
-        if (entity.isDead) {
+        if (entity.isDead || movedByItsOwnMechanism(entity)) {
             return false;
         }
-        if (entity instanceof EntityItem || entity instanceof EntityXPOrb || entity instanceof EntityFallingBlock
-                || entity instanceof EntityTNTPrimed) {
-            return true;
+        if (entity.world.isRemote && !isLocalPlayer(entity)) {
+            return placedByTheClient(entity);
         }
-        if (entity instanceof EntityMinecart || entity instanceof EntityBoat) {
-            return !entity.world.isRemote;
-        }
-        // On the server, and on a client only the player it plays. A client moves a mob by
-        // interpolating toward the world positions the server sends, so its update run in the deck's
-        // frame would walk it toward a world point read as a deck point - measured 2026-09-29, a cow
-        // carried on a rolled deck was never drawn by the client once its update ran here. The local
-        // player is the one body a client moves by its own update.
-        return entity instanceof EntityLivingBase && (!entity.world.isRemote || isLocalPlayer(entity))
-                && !DeckBoarding.isExcludedFromCapture((EntityLivingBase) entity);
+        return !(entity instanceof EntityLivingBase) || !DeckBoarding.isExcludedFromCapture((EntityLivingBase) entity);
+    }
+
+    /**
+     * A body whose motion belongs to a mechanism of the mod's or the substrate's own, which a deck holding
+     * it would fight: a rocket, a hovercraft and an elevator capsule fly by their own physics, and a seat's
+     * mount, a laser node, an abducted item and the planet selector's bodies are placed by the block or
+     * machine that owns them.
+     */
+    private static boolean movedByItsOwnMechanism(Entity entity) {
+        return entity instanceof dev.stannismod.stellurgy.api.EntityRocketBase
+                || entity instanceof dev.stannismod.stellurgy.entity.EntityHoverCraft
+                || entity instanceof dev.stannismod.stellurgy.entity.EntityElevatorCapsule
+                || entity instanceof dev.stannismod.stellurgy.entity.EntityDummy
+                || entity instanceof dev.stannismod.stellurgy.entity.EntityLaserNode
+                || entity instanceof dev.stannismod.stellurgy.entity.EntityItemAbducted
+                || entity instanceof dev.stannismod.stellurgy.entity.EntityUIPlanet
+                || entity instanceof org.valkyrienskies.mod.common.entity.EntityMountable;
+    }
+
+    /**
+     * Whether a client moves {@code entity} by its own update, setting it straight to each world position
+     * the server sends. A client INTERPOLATES a mob, a minecart and a boat toward those positions instead
+     * (their {@code setPositionAndRotationDirect}), so their update run in the deck's frame would walk
+     * them toward a world point read as a deck point - measured 2026-09-29, a cow carried on a rolled deck
+     * was never drawn by the client once its update ran here. Those the server alone holds.
+     */
+    private static boolean placedByTheClient(Entity entity) {
+        return entity instanceof EntityItem || entity instanceof EntityXPOrb || entity instanceof EntityFallingBlock
+                || entity instanceof EntityTNTPrimed;
     }
 
     /**

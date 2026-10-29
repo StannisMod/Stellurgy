@@ -131,6 +131,7 @@
     "MixinRiderGravityTrace",
     "MixinSeatRiderShownTrace",
     "MixinDeclaredMotionPoseTrace",
+    "MixinShownVelocitySkew",
     "MixinClientDeckPoseTrace",
     "MixinClientDeckPoseTickTrace",
     "MixinEntityDummyCarryEvents",

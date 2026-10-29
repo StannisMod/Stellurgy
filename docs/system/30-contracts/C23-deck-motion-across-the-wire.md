@@ -156,7 +156,11 @@ angular). *Carry* is the part of a body's velocity that comes from the deck rath
   own misprediction. Measured 2026-10-15 before that split: a player teleported over a STILL craft was
   admitted while his client retired 0.37 / −0.32 / 0.13 blocks a tick of error, was handed its negative
   as his velocity on the deck, rose 0.46, slid 2.4 blocks in the deck's own frame and was released off its
-  edge. Measured on a driven climb, at the fastest sample: server declares `1.5333` blocks/tick of carry,
+  edge. The same holds for a body ALREADY held whose velocity something else sets — a teleport zeroes it:
+  the deck re-measures it against the declared motion instead of reading `0 − shown carry` as motion of the
+  body's own. Measured 2026-10-29 before that: a held player teleported over a grounded craft while his
+  client retired 0.74 / −0.80 / 0.26 blocks a tick rose 0.8 a tick off the deck and was released above it.
+  Measured on a driven climb, at the fastest sample: server declares `1.5333` blocks/tick of carry,
   the client applies `1.4700` — one number in two places.
   *Why a derivation cannot be rescued:*
   - *The divisor* `[V]`: a derivation that counted CALLS rather than ticks reported a 0.279 rad/s roll
@@ -238,6 +242,7 @@ an assertion to fail against; read the rows for what they are.
 | DECKSYNC-4 | unpinned `[A]` | nothing is derived, and the carry is the pose's own step, so a body does not slide; the client APPLIES the declared motion between packets (measurement above). Neither reading has a live pin |
 | DECKSYNC-5 | unpinned `[A]` | The per-tick trace windows (`test/trace/DeckPoseTraceWindow`) exist: per tick, whether a pose arrived, what it said, what was shown, the step, how far behind, and what the capture guard measured. First reading: gaps are **one tick in five to eight**, not the 4% a counter suggested; on a gap the shown pose holds and the tick after takes a **double step** (0.100 → 0.200). Still needs a drive in the FAST regime (churn lived at 3–5 blocks/tick) and a client e2e that can SEE a jerk — a per-tick position trace across a packet boundary, never a settled reading — and a second that changes the craft's acceleration mid-interval, the only case the chosen mechanism does not handle by construction |
 | DECKSYNC-6 (a manoeuvre that ended) | `client/VSCrewCaptureContractTest.aBodyMeetingADeckThatManoeuvredUnwatchedIsNotCarriedByIt` `[T]` | A body stands on the deck once, leaves, the craft rolls 40° unwatched and settles, and the body returns: its carry is what the craft DECLARES (`5.4e-4`/tick, a craft at rest) and not the window's average (`3.9e-3`/tick) |
+| DECKSYNC-6 (a held body's velocity set by a write) | `client/VSDeckCaptureAndDismountTest.aHeldPlayerTeleportedWhileHisClientRetiresAPoseErrorLandsOnTheDeckInsteadOfRisingOffIt` `[T]` | A held player is teleported over the deck while a test mixin holds the craft's SHOWN velocity 0.8 blocks a tick below its declared one: from his first held tick he only falls (0.0 blocks of rise; 3.17 with the velocity read against the shown motion, where the deck's region still held him) |
 | DECKSYNC-7 | `client/VSCrewCaptureContractTest.walkingAndJumpingOnAHoveringShipDoesNotChurnTheCapture` (false-positive leg) and `…aWildClientSideStepOnADeckNeverBecomesADeclaredPosition` `[T]` | for what can be established: ordinary walking and jumping are never refused (0 refusals against a measured 0.89–1.47 blocks/tick of own movement, bound 2.0), and the bound is consulted on every packet from a captured body. Its REFUSAL path is unpinned, though reachable, so pinning it is ordinary work |
 
 ## Open questions

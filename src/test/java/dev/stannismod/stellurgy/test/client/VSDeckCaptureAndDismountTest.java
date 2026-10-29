@@ -433,11 +433,124 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
                 Events.countRecordsWithField(sinkReleases, "reason") == 0);
     }
 
+    // ---- A teleport of a held player while his client retires a mispredicted pose ---------------
+
+    /**
+     * The error held open in the craft's SHOWN velocity, in hundredths of a block a tick, upward
+     * positive. Measured 2026-10-29 in play: a client retiring a mispredicted pose showed 0.74 / -0.80 /
+     * 0.26 blocks a tick for a craft resting on the ground; this is that reading's vertical part.
+     */
+    private static final int SHOWN_ERROR_HUNDREDTHS_PER_TICK_Y = -80;
+
+    /** How far above the deck the held player is teleported, in blocks: in the air over it, so he lands. */
+    private static final double TELEPORT_ABOVE_DECK = 2.0;
+
+    /** How far off the craft along X the player is put before he is landed on it, in blocks: clear of its hull. */
+    private static final double OFF_THE_CRAFT_BLOCKS = 30.0;
+
+    /**
+     * How far above his first held tick after the placement a teleported player may be read, in blocks. The
+     * reference is that tick and not the placement point, which no record carries, so a rise already under
+     * way in it is not counted. Measured 2026-10-29: 0.0 in 3 of 3 with the velocity read against what the
+     * craft declares; 3.17 in 2 of 2 against what his client shows.
+     */
+    private static final double RISE_AFTER_PLACEMENT_BLOCKS = 0.1;
+
+    /** The deck-frame Y of a {@code deck_carry} record. */
+    private static double localY(String deckCarry) {
+        return Double.parseDouble(Events.text(deckCarry, "local").split(",")[1]);
+    }
+
+    @RedWitness(verdict = "must fall from where he was put, not rise", member = "DeckFrameTick#runInDeckFrame",
+            at = "if (resultWrite && (entity.motionX != episode.writtenX",
+            replacedBy = "if (false && (entity.motionX != episode.writtenX",
+            fails = "a held player teleported over the deck while his client retires a pose error must fall from"
+                    + " where he was put, not rise - his velocity relative to the craft is measured against what it"
+                    + " declares, not what his client shows: deck-frame Y 129.20222222259423 at the first held tick"
+                    + " after he was put, 132.3730401878701 at the highest", on = "2026-10-29")
+    @Pins("DECKSYNC-6")
+    @Test
+    public void aHeldPlayerTeleportedWhileHisClientRetiresAPoseErrorLandsOnTheDeckInsteadOfRisingOffIt()
+            throws Exception {
+        final FixtureSite site = site();
+        Events client = clientEvents();
+        double[] ship = buildShip(site);
+        // A held player teleported is this scenario's subject, and the build may leave him held, so an
+        // arrangement that teleports him onto the deck from there fails WITH the subject (measured 2026-10-29,
+        // with the fix out: 2 of 2 red at the arrangement). Taken off the craft first, his landing is a body
+        // arriving from the world - admission, which the subject does not touch.
+        double offX = ship[0] + OFF_THE_CRAFT_BLOCKS;
+        long offMark = client.mark();
+        arrange("tp @a " + offX + " " + ship[1] + " " + ship[2] + " 0 0");
+        ClientEvents.awaitPlacedNear(client, offMark, offX, ship[2],
+                "the player must be put off the craft before he is landed on it", DECK_LINK_BUDGET_TICKS);
+        long heldMark = client.mark();
+        landOnTheDeckUnderGateWatch(heldMark, serverEvents().mark(), scenarioShipId,
+                "the player must first be held on this ship's deck", DECK_LINK_BUDGET_TICKS,
+                DECK_LINK_BUDGET_TICKS, ship[0], ship[1] + 4, ship[2]);
+        ShipIdentity.awaitCaptureHeldBy(client, heldMark, scenarioShipId,
+                "the player must be held on the deck before he is teleported on it", DECK_LINK_BUDGET_TICKS);
+        closeDeckGateWindow();
+
+        long skewMark = client.mark();
+        ClientWindow skew = ClientWindow.open(bot(), "dev.stannismod.stellurgy.test.trace.ShownVelocitySkew",
+                SHOWN_ERROR_HUNDREDTHS_PER_TICK_Y);
+        try {
+            long teleportMark = client.mark();
+            try {
+                landOnTheDeckUnderGateWatch(teleportMark, serverEvents().mark(), scenarioShipId,
+                        "a held player teleported over the deck while his client's shown motion of the craft"
+                                + " is wrong must land on it, not be carried by the error",
+                        DECK_LINK_BUDGET_TICKS, DECK_LINK_BUDGET_TICKS, ship[0], ship[1] + TELEPORT_ABOVE_DECK,
+                        ship[2]);
+            } finally {
+                closeDeckGateWindow();
+            }
+            // The premise: the deck's carry on this client really held the error while he was held, or
+            // a landing says nothing about it.
+            String carries = client.since(skewMark, "deck_carry");
+            double expected = SHOWN_ERROR_HUNDREDTHS_PER_TICK_Y / 100.0;
+            boolean erred = Events.recordsWhere(carries, "ship", scenarioShipId).stream()
+                    .anyMatch(r -> Math.abs(Double.parseDouble(Events.text(r, "carry").split(",")[1]) - expected)
+                            < 0.1);
+            scenario().requireArranged("the deck's carry on this client must have carried the shown error ("
+                    + expected + " a tick) while he was held: " + carries, erred);
+
+            // From the placement to the landing, read off the deck's own record of every held tick: a teleport
+            // gives him no velocity relative to the craft, so he only falls. Measured 2026-10-29 with the
+            // velocity read against what his client SHOWS: from deck-frame Y 129.20 at his first held tick he
+            // rose to 132.37 before he fell back - the deck's region was tall enough to keep holding him, so a
+            // release is not what this can see.
+            String placed = client.since(teleportMark, "client_pos_look_applied");
+            long placedSeq = (long) Events.number(Events.lastRecord(placed), "seq");
+            List<String> afterPlacement = new java.util.ArrayList<>();
+            for (String r : Events.recordsWhere(client.since(placedSeq, "deck_carry"), "ship", scenarioShipId)) {
+                afterPlacement.add(r);
+            }
+            scenario().requireArranged("the deck must have held him from the placement to the landing: "
+                    + placed, afterPlacement.size() >= 2);
+            double placedY = localY(afterPlacement.get(0));
+            double highestY = placedY;
+            for (String r : afterPlacement) {
+                highestY = Math.max(highestY, localY(r));
+            }
+            assertTrue("a held player teleported over the deck while his client retires a pose error must"
+                            + " fall from where he was put, not rise - his velocity relative to the craft is"
+                            + " measured against what it declares, not what his client shows: deck-frame Y "
+                            + placedY + " at the first held tick after he was put, " + highestY + " at the highest",
+                    highestY - placedY <= RISE_AFTER_PLACEMENT_BLOCKS);
+        } finally {
+            skew.close();
+        }
+    }
+
     // ---- Bug: dismounting mid-hover drops the ship and the pilot --------------------------------
 
-    @RedWitness(verdict = "the dismounted pilot must be resolved on the deck", member = "DeckFrameTick#admissible",
-            at = "(!entity.world.isRemote || isLocalPlayer(entity))", replacedBy = "(!entity.world.isRemote)",
-            fails = "nothing holds entity", on = "2026-10-06")
+    @RedWitness(verdict = "must take him onto THIS ship's deck when he stands up mid-hover",
+            member = "DeckFrameTick#admissible",
+            at = "entity.world.isRemote && !isLocalPlayer(entity)", replacedBy = "entity.world.isRemote",
+            fails = "the ex-pilot's OWN client must take him onto THIS ship's deck when he stands up mid-hover — no"
+                    + " `deck_entered` carrying ship", on = "2026-10-29")
     @RedWitness(verdict = "must not start falling", member = "TileAdvancedFlightComputer#update",
             at = "FreeFlightPhysics.shipVelocityCommand(FreeFlightInput.zero(), attitudeReference, true,"
                     + " velocitySetpoint, SHIP_MAX_SPEED)",
@@ -1374,9 +1487,9 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
     }
 
     @RedWitness(verdict = "must leave the ex-pilot captured BY IT on his own client", member = "DeckFrameTick#admissible",
-            at = "(!entity.world.isRemote || isLocalPlayer(entity))", replacedBy = "(!entity.world.isRemote)",
+            at = "entity.world.isRemote && !isLocalPlayer(entity)", replacedBy = "entity.world.isRemote",
             fails = "leaving the seat on THIS INVERTED ship must leave the ex-pilot captured BY IT on his own client",
-            on = "2026-10-06")
+            on = "2026-10-29")
     @Test
     @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advanceWorld(serverClient(), 0, INVERT_SLEW_WINDOW_TICKS);",
             why = "a slew that did not get there fails in the gate below, loudly.")
@@ -1684,10 +1797,11 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
 
     // ---- Bug: camera/capture instability on a steeply tilted, HELD deck ------------------------
 
-    @RedWitness(verdict = "capture must stay STABLE on a held tilted deck, not flicker (captured",
+    @RedWitness(verdict = "must be captured on THIS upright deck before the ship is tilted under him",
             member = "DeckFrameTick#admissible",
-            at = "(!entity.world.isRemote || isLocalPlayer(entity))", replacedBy = "(!entity.world.isRemote)",
-            fails = "capture must stay STABLE on a held tilted deck, not flicker (captured 0/5)", on = "2026-10-06")
+            at = "entity.world.isRemote && !isLocalPlayer(entity)", replacedBy = "entity.world.isRemote",
+            fails = "the client must be captured on THIS upright deck before the ship is tilted under him — no"
+                    + " `deck_entered`", on = "2026-10-29")
     @Test
     @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advanceWorld(serverClient(), 0, SIDE_SLEW_WINDOW_TICKS);",
             why = "\"on its side\" is the band this class already holds the same 90-degree command to"

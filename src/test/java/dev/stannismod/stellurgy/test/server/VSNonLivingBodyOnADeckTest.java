@@ -14,9 +14,9 @@ import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.test.contract.Wait;
 
 /**
- * <b>A deck holds a body by its state, not its class</b>: a non-living body that is neither an item nor a
- * projectile - an XP orb, a falling block, primed TNT, a minecart, a boat - is the deck's as a stand or an
- * item is, and its own update runs in the deck's frame.
+ * <b>A deck holds a body by its state, not its class</b>: a non-living body other than an item - an XP
+ * orb, a falling block, primed TNT, a minecart, a boat, an arrow - is the deck's as a stand or an item is,
+ * and its own update runs in the deck's frame.
  *
  * <p>Server tier: none of these bodies has a client that owns its movement, so the server places it
  * entirely and a server test is the honest path.</p>
@@ -52,9 +52,9 @@ public class VSNonLivingBodyOnADeckTest extends AbstractDeckBodyTest {
     private static final double DECK_SWING = Math.sqrt(2.0) * 2.5;
 
     @RedWitness(verdict = "must be held by the deck it landed on", member = "DeckFrameTick#admissible",
-            at = "|| entity instanceof EntityXPOrb", replacedBy = "",
+            at = "!(entity instanceof EntityLivingBase) ||", replacedBy = "entity instanceof EntityLivingBase &&",
             fails = "an XP orb dropped on a deck must be held by it: held by none",
-            on = "2026-10-28")
+            on = "2026-10-29")
     @NotYetRed(prose = "the REST verdict, asserted after the hold, has not been seen red: the one break that"
             + " reaches the orb is the admission above, and under it the orb is not held, so the scenario"
             + " ends at the hold verdict before the deck rolls.")
@@ -64,7 +64,7 @@ public class VSNonLivingBodyOnADeckTest extends AbstractDeckBodyTest {
         // R11-OK: the hold is DeckFrameTick#admissible's decision, asserted in heldAndAtRestWhileTheDeckRolls.
         // An orb steers toward a player within its reach, from wherever the deck carries it: nobody may be
         // that near, or what moves it is the player and not the deck.
-        heldAndAtRestWhileTheDeckRolls("minecraft:xp_orb", "an XP orb", ORB_REACH + DECK_SWING, 0);
+        heldAndAtRestWhileTheDeckRolls("minecraft:xp_orb", "an XP orb", ORB_REACH + DECK_SWING, 0, 0.0);
     }
 
     /**
@@ -78,9 +78,11 @@ public class VSNonLivingBodyOnADeckTest extends AbstractDeckBodyTest {
      *                       moves at a distance
      * @param cellsOut       how many cells further out from the seat than the free cell beside it the body is
      *                       dropped, for a body wider than a block that would otherwise overlap the seat
+     * @param restsAbove     how far above the deck's top face the body's feet come to rest, in blocks: zero
+     *                       for a body that stands on it
      */
-    private void heldAndAtRestWhileTheDeckRolls(String type, String body, double clearOfPlayers, int cellsOut)
-            throws Exception {
+    private void heldAndAtRestWhileTheDeckRolls(String type, String body, double clearOfPlayers, int cellsOut,
+                                                double restsAbove) throws Exception {
         Craft craft = buildCraft();
         Reply spot = deckCell(craft, cellsOut);
         requireArranged("the craft must have a free deck cell to drop " + body + " on: " + spot, spot.ok());
@@ -97,7 +99,10 @@ public class VSNonLivingBodyOnADeckTest extends AbstractDeckBodyTest {
         Reply taken = bodyData(craft, id);
         assertEquals(body + " dropped on a deck must be held by it: held by " + taken.textOr("deckHeldBy", "none")
                 + "; " + taken, craft.shipId, taken.textOr("deckHeldBy", "none"));
-        double[] landed = onTheDeckTop(craft, id, "the level deck");
+        double[] landed = deckPoint(craft, id);
+        requireArranged(body + " must have come to rest " + restsAbove + " above the level deck's top face: it is "
+                + (landed[1] - craft.seat.seatY) + " above it",
+                Math.abs(landed[1] - craft.seat.seatY - restsAbove) <= AT_REST);
 
         rollTo(craft, 60.0);
         double[] later = deckPoint(craft, id);
@@ -112,9 +117,9 @@ public class VSNonLivingBodyOnADeckTest extends AbstractDeckBodyTest {
     // -- a minecart off its rails rests on a deck as on the ground ----------------------------------------------------
 
     @RedWitness(verdict = "must be held by the deck it landed on", member = "DeckFrameTick#admissible",
-            at = "entity instanceof EntityMinecart || ", replacedBy = "",
+            at = "!(entity instanceof EntityLivingBase) ||", replacedBy = "entity instanceof EntityLivingBase &&",
             fails = "a minecart dropped on a deck must be held by it: held by none",
-            on = "2026-10-28")
+            on = "2026-10-29")
     @NotYetRed(prose = "the REST verdict, asserted after the hold, has not been seen red: under the admission break"
             + " above the minecart is not held, so the scenario ends at the hold verdict before the deck rolls.")
     @Pins({"ENT-1", "ENT-3"})
@@ -122,15 +127,15 @@ public class VSNonLivingBodyOnADeckTest extends AbstractDeckBodyTest {
     public void aMinecartDroppedOnADeckIsHeldAndStaysWhereItLandedWhileTheDeckRollsTo60Degrees() throws Exception {
         // R11-OK: the hold is DeckFrameTick#admissible's decision, asserted in heldAndAtRestWhileTheDeckRolls.
         // A minecart is moved by a player only by touch, and none is on the deck.
-        heldAndAtRestWhileTheDeckRolls("minecraft:minecart", "a minecart", 0.0, 0);
+        heldAndAtRestWhileTheDeckRolls("minecraft:minecart", "a minecart", 0.0, 0, 0.0);
     }
 
     // -- a boat on dry land rests on a deck as on the ground -----------------------------------------------------------
 
     @RedWitness(verdict = "must be held by the deck it landed on", member = "DeckFrameTick#admissible",
-            at = " || entity instanceof EntityBoat", replacedBy = "",
+            at = "!(entity instanceof EntityLivingBase) ||", replacedBy = "entity instanceof EntityLivingBase &&",
             fails = "a boat dropped on a deck must be held by it: held by none",
-            on = "2026-10-28")
+            on = "2026-10-29")
     @NotYetRed(prose = "the REST verdict, asserted after the hold, has not been seen red: under the admission break"
             + " above the boat is not held, so the scenario ends at the hold verdict before the deck rolls.")
     @Pins({"ENT-1", "ENT-3"})
@@ -139,7 +144,29 @@ public class VSNonLivingBodyOnADeckTest extends AbstractDeckBodyTest {
         // R11-OK: the hold is DeckFrameTick#admissible's decision, asserted in heldAndAtRestWhileTheDeckRolls.
         // A boat is moved by a player only by touch or from its seat, and none is on the deck. It is 1.375
         // blocks wide, so it lies a cell further from the seat than the free cell beside it.
-        heldAndAtRestWhileTheDeckRolls("minecraft:boat", "a boat", 0.0, 1);
+        heldAndAtRestWhileTheDeckRolls("minecraft:boat", "a boat", 0.0, 1, 0.0);
+    }
+
+    // -- an arrow that falls onto a deck sticks in it and stays where it stuck ----------------------------------------
+
+    /**
+     * How far above the face of the block it hits an arrow coming straight down stops, in blocks: vanilla
+     * backs a stuck arrow off its hit point by this much along its path ({@code EntityArrow#onHit}).
+     */
+    private static final double ARROW_BACK_OFF = 0.05;
+
+    @RedWitness(verdict = "must be held by the deck it landed on", member = "DeckFrameTick#admissible",
+            at = "!(entity instanceof EntityLivingBase) ||", replacedBy = "entity instanceof EntityLivingBase &&",
+            fails = "an arrow dropped on a deck must be held by it: held by none",
+            on = "2026-10-29")
+    @NotYetRed(prose = "the REST verdict, asserted after the hold, has not been seen red: under the admission break"
+            + " above the arrow is not held, so the scenario ends at the hold verdict before the deck rolls.")
+    @Pins({"ENT-1", "ENT-3"})
+    @Test
+    public void anArrowFallingOntoADeckIsHeldAndStaysWhereItStuckWhileTheDeckRollsTo60Degrees() throws Exception {
+        // R11-OK: the hold is DeckFrameTick#admissible's decision, asserted in heldAndAtRestWhileTheDeckRolls.
+        // An arrow is moved by a player only by its hit, and nobody shoots it.
+        heldAndAtRestWhileTheDeckRolls("minecraft:arrow", "an arrow", 0.0, 0, ARROW_BACK_OFF);
     }
 
     /**
@@ -185,10 +212,10 @@ public class VSNonLivingBodyOnADeckTest extends AbstractDeckBodyTest {
     // -- a falling block that lands on a deck becomes a block of the craft ---------------------------------------------
 
     @RedWitness(verdict = "must land as a block of the craft", member = "DeckFrameTick#admissible",
-            at = "|| entity instanceof EntityFallingBlock", replacedBy = "",
+            at = "!(entity instanceof EntityLivingBase) ||", replacedBy = "entity instanceof EntityLivingBase &&",
             fails = "sand falling onto a deck must land as a block of the craft, in the deck cell it fell into: the"
-                    + " cell holds {\"pos\":[19200001,128,51199],\"block\":\"minecraft:air\"",
-            on = "2026-10-28")
+                    + " cell holds {\"pos\":[19200001,128,307199],\"block\":\"minecraft:air\"",
+            on = "2026-10-29")
     @Pins("ENT-1")
     @Test
     public void sandFallingOntoADeckRolled30DegreesBecomesABlockOfTheCraft() throws Exception {
@@ -227,10 +254,10 @@ public class VSNonLivingBodyOnADeckTest extends AbstractDeckBodyTest {
     private static final int STONE_ABOVE_DECK = 2;
 
     @RedWitness(verdict = "must leave the world's stone above it standing", member = "DeckFrameTick#admissible",
-            at = "|| entity instanceof EntityTNTPrimed", replacedBy = "",
+            at = "!(entity instanceof EntityLivingBase) ||", replacedBy = "entity instanceof EntityLivingBase &&",
             fails = "primed TNT exploding on a deck must leave the world's stone above it standing: the cell holds"
-                    + " {\"pos\":[4023,157,4022],\"block\":\"minecraft:air\"",
-            on = "2026-10-28")
+                    + " {\"pos\":[4215,157,4022],\"block\":\"minecraft:air\"",
+            on = "2026-10-29")
     @NotYetRed(prose = "the CRAFT verdict, asserted after the world one, is not red under the admission break:"
             + " the substrate repeats every world explosion in the subspace of the crafts near it, so TNT the deck"
             + " does not hold breaks the deck too.")

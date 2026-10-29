@@ -189,7 +189,7 @@ candidates once, at admission). `[V]` `DeckBoarding#explainDeckCapture` replicat
 the probe (`DeckBoarding.java:449`).
 
 **MECH-VSI-13 — Admission, stay and release.** `DeckFrameTick#admissionFor` (`DeckFrameTick.java:870-929`)
-asks, in order: may a deck hold this body at all (`admissible`, `:753` — an item, an XP orb, a falling block or primed TNT, in any state — a falling block landing aboard places its block in the deck's frame, a block of the craft, and TNT explodes in subspace, which the substrate does not repeat into the world (`EventsCommon#onExplosionStart` returns for a centre inside a craft's block region); a minecart or a boat, on the server only (a client interpolates it, as a mob); a
+asks, in order: may a deck hold this body at all (`admissible`, `:753` — by state, never by class: any body but one a mechanism of the mod's or the substrate's own moves (`#movedByItsOwnMechanism`), and on a client only what the client moves by its own update (`#placedByTheClient`: its player, an item, an XP orb, a falling block, primed TNT). A non-living body's own update acts in the deck's frame: a falling block landing aboard places its block there, a block of the craft; TNT explodes in subspace, which the substrate does not repeat into the world (`EventsCommon#onExplosionStart` returns for a centre inside a craft's block region); a projectile's raytrace meets the craft's blocks. A
 living body that is not riding (a ridden one is admitted, and after the end-of-tick re-image
 `DeckFrameTick#placeRiders` puts its riders on it again by vanilla's `Entity#updatePassenger`), on the server
 and on a client only the player it plays; and none of

@@ -691,9 +691,9 @@ public class VSRiderKeepsHisMountAtCruiseTest extends AbstractSharedVsClientTest
                     + " read once after it, as a premise")
     @ServerOnly(at = "GameTicks.advanceWorld(serverClient(), 0, MOUNT_ROLL_SLEW_TICKS);",
             why = "the roll is a server command to the flight computer; the read after it is the server's ship report")
-    @RedWitness(member = "DeckFrameTick#admissible", at = "if (entity.isDead) {",
-            replacedBy = "if (entity.isDead || entity.isBeingRidden()) {",
-            fails = "the deck must hold the pig he rides", on = "2026-10-28")
+    @RedWitness(member = "DeckFrameTick#admissible", at = "entity.isDead ||",
+            replacedBy = "entity.isDead || entity.isBeingRidden() ||",
+            fails = "the deck must hold the pig he rides", on = "2026-10-29")
     @Pins("ENT-8")
     @Regions(of = "ENT-8", value = {"held mount"})
     @Test

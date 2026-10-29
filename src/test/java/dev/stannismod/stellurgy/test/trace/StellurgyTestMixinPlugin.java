@@ -110,6 +110,9 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
                 + " a deck-bound scenario needs and no player input produces");
         rows.put("MixinClientShipLoadDecisions", "holds the client's ship load and unload decisions while a test"
                 + " arms it: the client that fell behind, which a reload scenario needs and a healthy box never is");
+        rows.put("MixinShownVelocitySkew", "holds an error open in every craft's shown velocity while a test arms"
+                + " it: the client retiring a mispredicted pose, which happens in play only in a window no"
+                + " scenario controls");
         return rows;
     }
 
