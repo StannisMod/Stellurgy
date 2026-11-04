@@ -295,6 +295,16 @@ would register an unspawned ship [V] `ShipData.java:189-192`. A uuid may be re-u
   client unloads and drops that other record, so a ship built on the claim of a destroyed ship is loaded by the client
   rather than refused for a claim with two holders (`ShipIndexDataMessageHandler.java:38-50`). Pinned by
   `VSShipIndexClientGroupTest#aShipBuiltOnADestroyedShipsClaimCanBeFlownFromItsSeat`.
+- **INV-VSK-20 [T][SYS]** An entity's squared distance to a point or a block keeps vanilla's meaning — the SQUARE of
+  the distance from its feet to the point, or to a block's minimum corner — and a point 8 blocks or more off by its
+  own address that a loaded ship manages is measured as well where that ship has it this tick (a block at its centre),
+  the nearer of the two counting. So the answer is never above vanilla's, and past 8 blocks never above the
+  ship-placed one. FOR: vanilla's own contract for these two methods
+  (`build/rfg/minecraft-src/java/net/minecraft/entity/Entity.java:1602`, `:1610`), which every vanilla caller
+  compares against a squared bound, and MECH-VSK-10 (a ship block's address is subspace). [V]
+  `VS/mod/common/util/ShipAwareDistance.java:36-59`, called by both overwrites `VS/mixin/entity/MixinEntity.java:128-146`.
+  Pinned by `ShipAwareDistanceTest#aDistanceToAPointIsVanillasOrTheNearerOneAShipGivesIt` and
+  `ShipAwareDistanceTest#aDistanceToABlockIsVanillasOrTheNearerOneAShipGivesIt`.
 
 ## Failure modes & edge cases
 
@@ -356,6 +366,7 @@ Tunable; values are not pinned here.
 | MECH-VSK-15 | none (`[V]` only) |
 | INV-VSK-13 | `test/server/VsVendorSmokeTest.java:42`, `test/server/VSShipMotionServerTest.java:94` |
 | INV-VSK-15 | `test/client/VSShipIndexClientGroupTest#anUnloadedShipLeavesNoTileForTheClientToDraw` |
+| INV-VSK-20 | `test/unit/ShipAwareDistanceTest.java` |
 
 (All under `src/test/java/dev/stannismod/stellurgy/`.) **No test found** for: the pose-send watchdog, the deconstruct states, or the
 terrain collider — a grep of `src/test` and `testframework` for `poseSendIsOverdue`, `DeconstructState`,

@@ -20,14 +20,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import org.valkyrienskies.mod.common.entity.EntityShipMovementData;
 import org.valkyrienskies.mod.common.ships.ShipData;
 import org.valkyrienskies.mod.common.ships.entity_interaction.IDraggable;
-import org.valkyrienskies.mod.common.ships.ship_world.PhysicsObject;
 import org.valkyrienskies.mod.common.ships.entity_interaction.EntityShipMountData;
+import org.valkyrienskies.mod.common.ships.ship_transform.ShipTransform;
 import org.valkyrienskies.mod.common.util.JOML;
+import org.valkyrienskies.mod.common.util.ShipAwareDistance;
 import org.valkyrienskies.mod.common.util.ValkyrienUtils;
 import valkyrienwarfare.api.TransformType;
 
 import javax.annotation.Nonnull;
-import java.util.Optional;
 import java.util.UUID;
 
 @Mixin(Entity.class)
@@ -126,30 +126,7 @@ public abstract class MixinEntity implements IDraggable {
      */
     @Overwrite
     public double getDistanceSq(double x, double y, double z) {
-        double d0 = this.posX - x;
-        double d1 = this.posY - y;
-        double d2 = this.posZ - z;
-        double vanilla = d0 * d0 + d1 * d1 + d2 * d2;
-        if (vanilla < 64.0D) {
-            return vanilla;
-        } else {
-            Optional<PhysicsObject> physicsObject = ValkyrienUtils
-                .getPhysoManagingBlock(world, new BlockPos(x, y, z));
-            if (physicsObject.isPresent()) {
-                Vector3d posVec = new Vector3d(x, y, z);
-                physicsObject.get()
-                    .getShipTransformationManager()
-                    .getCurrentTickTransform()
-                    .transformPosition(posVec, TransformType.SUBSPACE_TO_GLOBAL);
-                posVec.x -= this.posX;
-                posVec.y -= this.posY;
-                posVec.z -= this.posZ;
-                if (vanilla > posVec.lengthSquared()) {
-                    return posVec.lengthSquared();
-                }
-            }
-        }
-        return vanilla;
+        return ShipAwareDistance.toPoint(posX, posY, posZ, x, y, z, this::shipPoseManaging);
     }
 
     /**
@@ -159,26 +136,13 @@ public abstract class MixinEntity implements IDraggable {
      */
     @Overwrite
     public double getDistanceSq(BlockPos pos) {
-        double vanilla = pos.getDistance((int) posX, (int) posY, (int) posZ);
-        if (vanilla < 64.0D) {
-            return vanilla;
-        } else {
-            Optional<PhysicsObject> physicsObject = ValkyrienUtils.getPhysoManagingBlock(world, pos);
-            if (physicsObject.isPresent()) {
-                Vector3d posVec = new Vector3d(pos.getX() + .5D, pos.getY() + .5D, pos.getZ() + .5D);
-                physicsObject.get()
-                    .getShipTransformationManager()
-                    .getCurrentTickTransform()
-                    .transformPosition(posVec, TransformType.SUBSPACE_TO_GLOBAL);
-                posVec.x -= this.posX;
-                posVec.y -= this.posY;
-                posVec.z -= this.posZ;
-                if (vanilla > posVec.lengthSquared()) {
-                    return posVec.lengthSquared();
-                }
-            }
-        }
-        return vanilla;
+        return ShipAwareDistance.toBlock(posX, posY, posZ, pos, this::shipPoseManaging);
+    }
+
+    private ShipTransform shipPoseManaging(BlockPos pos) {
+        return ValkyrienUtils.getPhysoManagingBlock(world, pos)
+            .map(ship -> ship.getShipTransformationManager().getCurrentTickTransform())
+            .orElse(null);
     }
 
     @Redirect(method = "createRunningParticles", at = @At(value = "INVOKE", target = "Lnet/minecraft/util/math/MathHelper;floor(D)I", ordinal = 0))
