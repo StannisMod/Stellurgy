@@ -232,8 +232,9 @@ Config: see `C4-config-surface`.
 - **INV-BLK-06 [T][BEH]** Data-bus items with no stored data are NBT-free and therefore stack — assumed the intended
   behaviour of the `data>0` guard. `BlockDataBusBig.java:53-56`
   Pinned by `BlockPlaceAndBreakGroupTest#anEmptyDataBusDropsWithoutATagAndALoadedOneWithIt`.
-- **INV-BLK-07 [V][BEH]** Landing pad registers on add and unregisters on break with its station (symmetric); the
-  docking port's break path is **not** symmetric. `BlockLandingPad.java:46,71`
+- **INV-BLK-07 [V][BEH]** Landing pad and docking port each register with their station when placed and
+  unregister when broken: the pad from its block (`BlockLandingPad.java:46,70`), the port from its tile's
+  lifecycle — `onLoad` registers, `invalidate` unregisters (`TileDockingPort.java:131-141`).
 
 ## Failure modes & edge cases
 - Broken-part engines cast `world.getTileEntity(pos)` to `TileBrokenPart` in `onBlockPlacedBy`/`harvestBlock`

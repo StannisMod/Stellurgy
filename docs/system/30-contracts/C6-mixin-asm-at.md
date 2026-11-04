@@ -140,9 +140,9 @@ refmap and can silently no-op in dev.
 - **AT / wrapper coupling.** The AT-widened `World.worldInfo` and the `MixinWorldServerMulti` wrapper
   install (MECH-MIX-06) are two owners of the same field on planet worlds; correctness depends on the SRG
   name `field_72986_A` staying pinned.
-- **A whole-method replacement re-issues packets by hand.** `MixinPlayerList` does not issue the
-  world-border packet: it redirects the single call it disagrees with and vanilla sends its own (INV-MIX-08,
-  retired). Replacing the whole method would require re-issuing every packet the method sends, including
+- **A whole-method replacement re-issues packets by hand.** `MixinPlayerList` issues none of
+  `updateTimeAndWeatherForPlayer`'s own packets: it redirects the single call it disagrees with and vanilla
+  sends the rest, the world border's included. Replacing the whole method would require re-issuing every packet the method sends, including
   `SPacketSpawnPosition`.
 - **Two mixins claim `Entity.move`.** The vendored physics mod injects at the same point, cancellably;
   `MixinEntityShipLocalMove` declares `priority = 1500` so its callback runs first, because Mixin emits an

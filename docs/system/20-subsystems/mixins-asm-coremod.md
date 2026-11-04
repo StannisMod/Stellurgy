@@ -144,10 +144,9 @@ No NBT owned. Reads config flag `Planet.perDimWorldInfo` (default true) directly
 - **INV-MIX-06** — retired.
 - **INV-MIX-07 [V][BEH]** Sleep-wake redirect fires only on `IPlanetaryProvider` dims with
   `perDimWorldInfo`; non-Stellurgy worlds keep vanilla rounding. `mixin/MixinWorldServer.java:43-47`
-- **INV-MIX-08 [A][BEH]** `MixinPlayerList` initialises the world border from dim 0's border,
-  matching vanilla's overworld-border semantics: the mixin does not issue
-  the border packet at all — vanilla's own body does, which is the point of redirecting one call
-  instead of replacing the method. `mixin/MixinPlayerList.java`
+- **INV-MIX-08** — retired. It described a world-border initialisation that `MixinPlayerList` does not
+  contain: the mixin redirects one weather call and appends a weather-clear at the tail (MECH-MIX-08), and
+  every other packet of the method, the world border's included, is vanilla's.
 
 ## Failure modes & edge cases
 

@@ -112,8 +112,8 @@ Config: see `C4-config-surface`.
 
 ## Test coverage
 
-`ItemAirUtilsTest`, `RocketInventoryHelperRedirectTest` (+E2E), several
-`ItemSpace*E2ETest` for suit air. `AudioRegistry`, `RecipeHandler`, `InventoryUtil`,
+No test class is named for a helper here; the pins live in the gameplay tests that reach each helper,
+found by grepping `@Pins("INV-HLP-`. `AudioRegistry`, `RecipeHandler`, `InventoryUtil`,
 `GraphicsHelper` are untested.
 
 ## Open questions

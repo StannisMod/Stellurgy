@@ -128,11 +128,14 @@ distance measurement, and the distance is the implementation's to close.
 | clause | how far today's code is from it |
 |---|---|
 | FIELD-1, 2, 5, 6 | **nothing built, nothing rival.** The code holds no competing model of what a shield is; it simply does not model it |
-| FIELD-3 | `MECH-SHD-04`'s smooth-union is a **legitimate representation** and stays legal under this clause. What the clause settles is that it is not the law, so nobody reasons from spheres. replaces it with a support value |
-| FIELD-7, 9, 10 | **already realised** — `subsystem-network` MECH-NET-02/03, `MECH-SHD-05/06`, `MECH-SHD-21/22/23` and `MECH-SHD-17` all point this way. Useful evidence that the clauses are buildable |
+| FIELD-3 | `MECH-SHD-04`'s smooth-union is a **legitimate representation** and stays legal under this clause. What the clause settles is that it is not the law, so nobody reasons from spheres. The rewrite replaces it with a support value |
+| FIELD-4 | **realised for the window** — the hyperdrive's small window from one generator is pinned by the two `HyperdriveTest` methods the clause names; the wall-mode half is FIELD-2's and is not written |
+| FIELD-7, 9, 10 | **already realised** — `subsystem-network` MECH-NET-02/03, `MECH-SHD-05/06`, `MECH-SHD-21/22/23` and `MECH-SHD-17` all point this way. Useful evidence that the clauses are buildable. FIELD-9 is `[T]`; FIELD-7 and FIELD-10 are pinned in part, by the tests their clauses name |
+| FIELD-8 | **realised** — coverage is the emitters' own radii, read by the console; the network carries no radius. An absence, with no decision for a test to witness |
 | FIELD-11, 12 | **not written.** Geometry is whatever the sphere union yields and there is no support-margin accounting to price a shape against |
 | FIELD-13 | **not written.** Today an unresolvable ship frame fails open; the failure is a missing *place*, not a missing field, and this clause is what the rewrite implements |
-| FIELD-14, 15, 16 | **not written** — no aperture exists. a face-anchored channel with shaping and cycling is the design it will be built to |
+| FIELD-14 | **realised in shape** — the field is a union over the ACTIVE emitters (`MECH-SHD-04`), so an emitter that weakens or goes out removes its own neighbourhood and leaves the rest closed (`MECH-SHD-23`). No test withdraws an emitter and asks whether what remains is closed |
+| FIELD-15, 16 | **not written** — no aperture exists. A face-anchored channel with shaping and cycling is the design it will be built to |
 | FIELD-17 | **held by C21.** What the enclosed air does is C21's subject |
 | FIELD-19 | **not written** — no torch, no walled reactor, no containment machine. Falsifiable (a torch or walled reactor refuses to assemble without one; what it absorbs appears in the loop; no second field type exists in code); consistent with HYPER-3 (same law), FIELD-2 (several emitters even when compact), FIELD-11/12 (a construction estimate IS a priced shape — it reads the build, it does not simulate support); edge — it never joins or overlaps the ship's shield network, being a separate machine with its own volume |
 

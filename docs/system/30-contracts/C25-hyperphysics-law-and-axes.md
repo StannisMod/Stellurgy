@@ -234,7 +234,7 @@ per block, and a thrusting craft would accelerate rather than hold a rate.
 | HYPER-19 | **held**: `SPOOL_TICKS` is flat and documented as the abort window. The physical spin-up is simply absent, which this clause permits |
 | HYPER-20..22 | **absent** — no floor, so a drive too weak for its hull has no defined behaviour |
 | HYPER-23 | **the mechanic is already realised**: `DampenerField` handles a mid-flight collapse with two levers and a residual-damage term, and every number stands. Its javadoc's "the transit's speed" contradicts HYPER-15 (the front's energy is what is dumped) |
-| HYPER-24 | **unverified**: `HyperspaceWorld` suggests transit leaves the ordinary world, which would give isolation structurally. The risk is the registries spanning both sides. Measured 2026-09-03: `sensor/` and `api/sensor/` contain **zero** references to transit or hyperspace, so no filter exists either way |
+| HYPER-24 | **unverified**: `HyperspaceWorld` suggests transit leaves the ordinary world, which would give isolation structurally. The risk is the registries spanning both sides. Measured 2026-09-03: `sensor/` and `api/sensor/` contain **zero** references to transit or hyperspace, so no filter exists either way. The sensor half is structural `[V]`: the tactical scan sweeps living entities of its own world only (`TacticalScan.java:65`), and a hull in transit is parked in the hyperspace world, so no decision exists there for a test to witness. "Information" as a whole is not enumerable, so the clause stays `[A]` |
 | HYPER-25..28 | **absent** — there is no sub-threshold regime, no wake and no `c_φ` |
 | HYPER-29, 30 | **absent** — a drive has no locking frequency |
 

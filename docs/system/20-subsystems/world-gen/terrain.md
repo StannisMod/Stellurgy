@@ -162,16 +162,18 @@ what consumes the result.
 - **INV-WGEN-02 [V][BEH]** Terraforming a chunk (biome-provider overload) never runs
   crater or vanilla-structure generation (`ChunkProviderPlanet.java:319-337`,
   `is_terraforming` guard).
-- **INV-WGEN-03 [V][BEH]** Crater tier is a total function of atmosphere density:
-  none>0.05 huge, ==0 huge-enabled, <0.05 small, <2 medium
-  (`ChunkProviderPlanet.java:161-178`).
+- **INV-WGEN-03 [V][BEH]** Which craters a planet gets is decided by its atmosphere density `d` (the
+  planet's density / 100): small craters at `d ≤ 0.05`, regular craters at `d < 2` (the large variant below
+  `0.05`), huge craters only at `d == 0`, and none at all from `d ≥ 2`. Every tier also needs `generateCraters`
+  and the planet's `canGenerateCraters` (`ChunkProviderPlanet.java:157-178`).
 - **INV-WGEN-04 [T][BEH]** An empty planet biome list yields all-ocean, never a crash
   (`GenLayerBiomePlanet.java:52-53`). Pinned by
   `WorldgenDeterminismAndSamplingTest#aPlanetWithNoAllowedBiomeGeneratesOcean`.
-- **INV-WGEN-05 [V][BEH]** Sampling the same chunk twice on a dim returns the same top
-  block and biome (deterministic gen): chunk generation re-seeds its `Random` from the chunk
-  coordinates before filling (`ChunkProviderPlanet.java:293`). Distinct chunks are independently addressable: still `[T]`,
-  `WorldgenDeterminismAndSamplingTest#differentChunksReturnIndependentlyAddressableData:64-65`.
+- **INV-WGEN-05 [V][BEH]** GENERATING the same chunk of a dim twice gives the same top block and biome:
+  chunk generation re-seeds its `Random` from the chunk coordinates before filling
+  (`ChunkProviderPlanet.java:293`). The promise is about a second generation; reading an already generated
+  chunk a second time returns what was saved and says nothing about it. Distinct chunks are independently
+  addressable: `WorldgenDeterminismAndSamplingTest#differentChunksReturnIndependentlyAddressableData:64-65`.
 - **INV-WGEN-22 [T][BEH]** A planet's published world type is its own, never the save's: a `NATIVE`
   planet answers `PlanetGen` and a `MOD_WORLDTYPE` planet answers the foreign type it runs, and the
   authored options string is what its generator was built from —
@@ -199,7 +201,7 @@ Config: see `C4-config-surface`. `generateVanillaStructures` false ⇒ `mapFeatu
 
 ## Test coverage
 
-- INV-WGEN-05 → `[V]` for same-chunk determinism (no test pins it); distinct
+- INV-WGEN-05 → `[V]` for regeneration determinism (no test pins it); distinct
   chunks → `server/WorldgenDeterminismAndSamplingTest.java:64-65`.
 - ore counting → `unit/OreGenPropertiesTest.java`.
 - Planet dim load / generator wiring → `server/PlanetDimensionLoadTest.java`.

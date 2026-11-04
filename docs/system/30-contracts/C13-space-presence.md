@@ -64,7 +64,7 @@ Presence is the wider term: every aboard player has presence; not every present 
 - **PRES-7 (hull)** `[PLANNED][BEH]` A hull-stander is NOT aboard — CREW-C11 keeps its meaning — but HAS
   presence, and returns where he stood (R4). **No live producer today**: the record is dropped
   exactly on the hull-stand transition (`ShipFrameTravel`) `[V]`.
-- **PRES-8 (dismantle ejects)** `[A][BEH]` Dismantling or landing a ship with crew aboard puts each crew
+- **PRES-8 (dismantle ejects)** `[PLANNED][BEH]` Dismantling or landing a ship with crew aboard puts each crew
   member out at a safe position beside the site AT THAT MOMENT (R3). No record is expected to
   describe a ship that no longer exists — the problem is solved at write time, not at read time.
 - **PRES-9 (a present player claims his cell)** `[T][BEH]` A player restored into a cell that is not
@@ -141,8 +141,12 @@ behaviour and quietly becomes fiction.
 - **The asteroid case behind R4 is unreachable today**: slot worlds are void
   (`WorldProviderSpaceSlot.java`, "void by default") `[V]`, so there is nothing in a cell to
   stand on except a ship. Written for the cell content that is coming.
-- **PRES-8's trigger may not exist**: C9 records disassembly as conditional ("WHEN disassembly
-  exists"). If there is no dismantle path, PRES-8 is a requirement on the one that gets built.
+- **PRES-8 has no trigger today**: there is no dismantle path (C9 records disassembly as conditional,
+  "WHEN disassembly exists"), and a descent carries its crew down with the hull rather than putting them
+  out — it captures them before the cut and re-seats them at the arrival (`DescentController.java:231-240`)
+  `[V]`, which C9 SHIPCTL-17 pins. Both halves therefore disagree with a neighbour: the landing half with
+  the descent as built, and the dismantle half with C9 SHIPCTL-13, whose ruling keeps a seated pilot SEATED
+  on the loose seat when a ship is disassembled. Which side moves is open.
 - **PRES-6's "world save" write point does not exist in 1.12** `[V]`. The logout half
   is real — `PlayerList.playerLoggedOut` fires Forge's logout event BEFORE `writePlayerData`
   (vanilla `PlayerList`), so a refresh there lands in the saved file. The
@@ -187,5 +191,5 @@ behaviour and quietly becomes fiction.
   `…aPlayerWhoWasNeverAboardIsNotRestoredOntoTheShip` — same world, same entry, same ship, nobody
   boards, and the oracles answer no.
 - PRES-9, PRES-10, PRES-11 — pinned in their clauses.
-- PRES-4, PRES-6..PRES-8 — no coverage. (PRES-6's cadence is exercised incidentally: the legs above
+- PRES-4, PRES-6, PRES-7 — no coverage; PRES-8 is `[PLANNED]`. (PRES-6's cadence is exercised incidentally: the legs above
   poll for the record rather than sampling it on the mount tick.)

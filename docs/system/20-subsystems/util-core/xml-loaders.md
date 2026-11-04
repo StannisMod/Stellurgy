@@ -52,8 +52,8 @@ node, never abort the whole file).
   /`maxHeight`/`clumpSize`/`chancePerChunk`; heights clamped (`minHeight` into [1,255], `maxHeight`
   into [min,255], clump/chance into [1,255]); unknown block name ⇒ warn+skip; returns
   null if no valid entries. `XMLOreLoader.java:33-148`.
-- **MECH-XML-06 — asteroid harvest RNG.** `Asteroid.getHarvest(seed,uncertainty)` seeds a
-  shared static `Random` with `seed`, rolls mass (± `massVariability`), ore count
+- **MECH-XML-06 — asteroid harvest RNG.** `Asteroid.getHarvest(seed,uncertainty)` builds a
+  `Random` of its own from `seed` (`Asteroid.java:68`), rolls mass (± `massVariability`), ore count
   (`richness`± `richnessVariability`), then distributes `numOres` across `itemStacks` by
   normalised `stackProbabilities`; deterministic for a given seed. `Asteroid.java:61-132`.
 - **MECH-XML-07 — spawn-entry NBT overlay.** `SpawnListEntryNBT.newInstance` builds the
@@ -91,9 +91,12 @@ world NBT themselves. `OreGenProperties` keeps a process-wide static
 - **INV-XML-06 [T][SYS]** `XMLAsteroidLoader.getStack` accepts both `;`-delimited (new) and
   space-delimited (legacy) `name;meta` forms. `XMLAsteroidLoader.java:31-56`. FOR: public API: asteroid definition forms read by pack authors.
   Pinned by `XMLLoadersTest#anAsteroidStackReadsTheSameInEitherForm`.
-- **INV-XML-07 [A][BEH]** `Asteroid.getHarvest` output is deterministic for a fixed seed
-  (shared static RNG is reseeded each call). `Asteroid.java:64` (not directly unit-tested;
-  covered indirectly by mission tests).
+- **INV-XML-07 [V][SYS]** `Asteroid.getHarvest(seed, uncertainty)` returns the same mass, ore count and
+  ore split for the same seed, whatever else is rolling at the same time: its generator is local to the call
+  (`Asteroid.java:68`), so no other caller's draws can interleave, and `uncertainty` moves only the spread
+  around each entry, never the draws before it. The returned stone entry is the asteroid's own base stack,
+  not a copy (`Asteroid.java:74-75`), so a later call rewrites the count an earlier caller is still holding.
+  FOR: MECH-MBM-19 (the chip the observatory prints carries the seed its mission rolls).
 
 ## Failure modes & edge cases
 
@@ -125,5 +128,4 @@ these run unconditionally at boot.
 
 ## Open questions
 
-- Determinism of asteroid harvest under the shared static RNG (INV-XML-07) is assumed,
-  not pinned by a dedicated test.
+- Determinism of the asteroid harvest (INV-XML-07) is read from the source, not pinned by a dedicated test.
