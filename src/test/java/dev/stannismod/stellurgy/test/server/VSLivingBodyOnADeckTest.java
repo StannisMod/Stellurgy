@@ -1482,12 +1482,10 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
     private static final int SLIDE_WINDOW_TICKS = 10;
 
     /**
-     * The climbing scenario's settle and window, shorter because its slide is about three and a half times
-     * as fast: 8 ticks leave 0.546^8 = 7.9e-3 of the start, under half of {@link #SLIDE_TOLERANCE}, and the
-     * stand crosses about three blocks of the deck between its drop and the window's end.
+     * The initial climbing stimulus. The verdict integrates the transient from its measured starting
+     * velocity, rather than assuming that this dose has established a steady slide.
      */
     private static final int CLIMB_SETTLE_TICKS = 8;
-    private static final int CLIMB_WINDOW_TICKS = 6;
 
     /**
      * Where across the deck a sliding stand starts, from the seat: the uphill side. Rolled +30 degrees about
@@ -1501,8 +1499,8 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
 
     /**
      * The climb the craft is told to reach, in blocks per WALL second: well above what it gets to in the
-     * scenario's few dozen ticks, so its thrust stays at its limit and its acceleration is constant
-     * across the window, which the scenario checks rather than assumes.
+     * scenario's few dozen ticks. The acceleration is observed on every tick; thrust saturation does
+     * not imply that it is constant.
      */
     private static final double CLIMB_COMMAND = 80.0;
 
@@ -1687,32 +1685,45 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
     }
 
     /**
-     * Pins C8 CREW-C5's thrust term ({@code a_ship}): the downhill scenario's craft, now CLIMBING at its
-     * thrust limit. What the stand feels is the world's gravity less the craft's own acceleration, so the
-     * climb adds to the pull along the deck in proportion — {@code (g_world − a_ship)} turned into the
-     * deck's frame, with {@code a_ship} the craft's acceleration as its own velocity measures it across
-     * the same window. A joint: the craft's motion is the physics engine's, the stand's slide is the deck
-     * frame's, and the verdict compares the two.
+     * Pins C8 CREW-C5's thrust term. The craft's per-tick acceleration is read at its provider's return,
+     * before DeckGravity subtracts it. The body's deck position and remaining motion are read at the
+     * end of its own update. The prediction integrates each input through iron friction from the first
+     * recorded velocity; it does not read the felt-gravity output it is meant to verify.
      *
-     * <p>Premises read, not assumed: the climb is steady (its acceleration is at least half a g and the
-     * craft has not reached the climb it was told to), and the deck kept its roll across the window.
-     * Does not see a sideways or a braking thrust, only one whose share along the deck the slide shows.</p>
+     * <p>Each window needs a continuous chain of grounded, held updates and sampled acceleration. The
+     * predicted thrust share must exceed the verdict's tolerance, so a coast cannot pass as a climb.
+     * Both 6- and 15-tick doses are exercised, including every extra tick the harness actually advances.
+     * Does not see sideways or braking thrust.</p>
      *
      * <p>The craft carries a gravity device ({@link #fitAGravityDevice}), whose field into the deck adds
      * nothing along it.</p>
      */
-    @RedWitness(verdict = "must let a stand slide as the climb adds", member = "DeckGravity#inertialOnDeck",
-            at = "double[] a = CraftAcceleration.of(world).linear(world, craft);",
-            replacedBy = "double[] a = null;",
-            fails = "with no gravity of its own, a climbing craft's rolled deck must let a stand slide",
-            on = "2026-10-19")
+    @RedWitness(member = "DeckGravity#inertialOnDeck", at = "y -= a[1] / StatsRocket.GRAVITY_BLOCKS_PER_TICK_SQUARED;",
+            replacedBy = "y -= 0.0;", fails = "with no gravity of its own, a climbing craft's rolled deck must let a stand slide",
+            on = "2026-11-04")
     @Pins("CREW-C5")
     @Test
+    public void aStandOnTheRolledDeckOfAClimbingCraftSlidesAsTheClimbAddsToItsWeight() throws Exception {
+        climbingSlideOver(6);
+    }
+
+    /** The same thrust-term verdict over the longer observation dose, on its own plot. */
+    @RedWitness(member = "DeckGravity#inertialOnDeck", at = "y -= a[1] / StatsRocket.GRAVITY_BLOCKS_PER_TICK_SQUARED;",
+            replacedBy = "y -= 0.0;", fails = "with no gravity of its own, a climbing craft's rolled deck must let a stand slide",
+            on = "2026-11-04")
+    @Pins("CREW-C5")
+    @Test
+    public void aStandOnTheRolledDeckOfAClimbingCraftSlidesAsTheClimbAddsOverALongerWindow() throws Exception {
+        climbingSlideOver(15);
+    }
+
+    /** Arranges a climb and measures its body/input chain over the explicitly requested dose. */
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.server(), CLIMB_SETTLE_TICKS);",
             why = "the dose that lets the slide's start die away (CLIMB_SETTLE_TICKS); the window after it is the reading")
-    @Wait(shape = Wait.Shape.WINDOW, at = "Window<double[]> climbing = Window.over(",
-            why = "the craft's acceleration and the stand's slide are both rates over one stretch, read at its two ends")
-    public void aStandOnTheRolledDeckOfAClimbingCraftSlidesAsTheClimbAddsToItsWeight() throws Exception {
+    @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advance(client(), GameTicks.server(), windowTicks);",
+            why = "the first and last per-tick body records bound the measured displacement; every intervening"
+                    + " acceleration input is integrated over that same recorded chain")
+    private void climbingSlideOver(int windowTicks) throws Exception {
         requireOneGOverworld();
         Craft craft = buildCraft();
         int stand = standOnTheDeck(craft, 1.0, UPHILL_DZ);
@@ -1728,19 +1739,9 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
                             + " 0 " + start.qw + " " + start.qx + " " + start.qy + " " + start.qz).bool("commanded"));
             try {
                 GameTicks.advance(client(), GameTicks.server(), CLIMB_SETTLE_TICKS);
-                Window<double[]> climbing = Window.over(() -> standAndCraft(craft, stand), client(),
-                        GameTicks.server(), ticks -> GameTicks.advance(client(), GameTicks.server(), ticks),
-                        CLIMB_WINDOW_TICKS);
+                long mark = deckLog.markInstrumented();
+                GameTicks.advance(client(), GameTicks.server(), windowTicks);
                 requireHeldBy(craft, stand, "the slide must be the deck's own: the stand is still held");
-
-                double span = climbing.tickSpan();
-                double[] accel = {
-                        climbing.change(r -> r[4]) * SECONDS_PER_TICK / span,
-                        climbing.change(r -> r[5]) * SECONDS_PER_TICK / span,
-                        climbing.change(r -> r[6]) * SECONDS_PER_TICK / span};
-                double climbRate = Math.sqrt(accel[0] * accel[0] + accel[1] * accel[1] + accel[2] * accel[2]);
-                requireArranged("the craft must be climbing at its thrust limit across the window, at least half a"
-                        + " g (" + climbRate / ONE_G + " g, " + climbing + ")", climbRate >= 0.5 * ONE_G);
                 ShipInfo pose = ShipInfo.byId(c -> read(c).raw(), 0, craft.shipId);
                 requireArranged("the craft must not have reached its commanded climb, or its acceleration fell"
                         + " inside the window (" + pose.velY + " of " + CLIMB_COMMAND + " blocks/s)",
@@ -1749,10 +1750,7 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
                         + ", wanted " + Math.cos(Math.toRadians(SLIDE_ROLL_DEG)) + ")",
                         Math.abs(deckUpY(craft) - Math.cos(Math.toRadians(SLIDE_ROLL_DEG))) <= DECK_UP_Y_TOLERANCE);
 
-                double[] felt = toDeck(pose, -accel[0] / ONE_G, -1.0 - accel[1] / ONE_G, -accel[2] / ONE_G);
-                double[] expected = steadySlide(felt);
-                assertSlide("with no gravity of its own, a climbing craft's rolled deck must let a stand slide as the"
-                        + " climb adds to the world's gravity", climbing, CLIMB_WINDOW_TICKS, expected);
+                assertClimbingSlide(craft, stand, mark, windowTicks);
             } finally {
                 arrange("stellurgytest vs point-by-id 0 " + craft.shipId + " " + start.qw + " " + start.qx + " "
                         + start.qy + " " + start.qz);
@@ -2808,11 +2806,73 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
         requireArranged(why + ": " + r, craft.shipId.equals(r.textOr("deckHeldBy", "")));
     }
 
-    /** One read of the stand on the deck and one of the craft: {x, y, z, ticksExisted, velX, velY, velZ}. */
-    private double[] standAndCraft(Craft craft, int stand) throws Exception {
-        double[] p = deckPoint(craft, stand);
-        ShipInfo ship = ShipInfo.byId(c -> read(c).raw(), 0, craft.shipId);
-        return new double[]{p[0], p[1], p[2], p[3], ship.velX, ship.velY, ship.velZ};
+    private void assertClimbingSlide(Craft craft, int stand, long mark, int requestedTicks) throws Exception {
+        String bodyReply = deckLog.since(mark, "deck_body_step");
+        String accelerationReply = deckLog.since(mark, "craft_acceleration");
+        java.util.Map<Long, String> accelerationByTick = new java.util.HashMap<>();
+        for (String record : Events.records(accelerationReply)) {
+            if (craft.shipId.equals(Events.text(record, "ship"))) {
+                accelerationByTick.put((long) Events.number(record, "worldTick"), record);
+            }
+        }
+        java.util.List<String> steps = Events.recordsWhere(bodyReply, "e", Integer.toString(stand));
+        requireArranged("a continuous body chain must cover the requested dose: " + bodyReply,
+                steps.size() >= requestedTicks);
+        String first = steps.get(0);
+        requireArranged("the initial condition must be grounded with readable motion: " + first,
+                "true".equals(Events.text(first, "grounded"))
+                        && "true".equals(Events.text(first, "motionResolved"))
+                        && craft.shipId.equals(Events.text(first, "ship")));
+        double motionX = Events.number(first, "motionX"), motionZ = Events.number(first, "motionZ");
+        double coastingX = motionX, coastingZ = motionZ;
+        double expectedX = 0, expectedZ = 0, noThrustX = 0, noThrustZ = 0;
+        long previousTick = (long) Events.number(first, "worldTick");
+        double previousBodyTick = Events.number(first, "bodyTick");
+        for (int i = 1; i < steps.size(); i++) {
+            String step = steps.get(i);
+            long tick = (long) Events.number(step, "worldTick");
+            requireArranged("every simulated body tick must be present: " + step,
+                    tick == previousTick + 1 && Events.number(step, "bodyTick") == previousBodyTick + 1);
+            requireArranged("the stand must remain grounded with readable motion: " + step,
+                    "true".equals(Events.text(step, "grounded"))
+                            && "true".equals(Events.text(step, "motionResolved"))
+                            && craft.shipId.equals(Events.text(step, "ship")));
+            String input = accelerationByTick.get(tick);
+            requireArranged("the craft acceleration must be sampled for body tick " + tick + ": " + accelerationReply,
+                    input != null && "true".equals(Events.text(input, "sampled")));
+            FreeFlightPhysics.Quat inverse = new FreeFlightPhysics.Quat(Events.number(input, "qw"),
+                    -Events.number(input, "qx"), -Events.number(input, "qy"), -Events.number(input, "qz"));
+            double[] felt = inverse.rotate(-Events.number(input, "ax") / ONE_G,
+                    -1.0 - Events.number(input, "ay") / ONE_G, -Events.number(input, "az") / ONE_G);
+            double[] worldOnly = inverse.rotate(0, -1, 0);
+            double stepX = motionX + IRON_FRICTION * ONE_G * felt[0];
+            double stepZ = motionZ + IRON_FRICTION * ONE_G * felt[2];
+            expectedX += stepX;
+            expectedZ += stepZ;
+            motionX = IRON_FRICTION * stepX;
+            motionZ = IRON_FRICTION * stepZ;
+            double coastX = coastingX + IRON_FRICTION * ONE_G * worldOnly[0];
+            double coastZ = coastingZ + IRON_FRICTION * ONE_G * worldOnly[2];
+            noThrustX += coastX;
+            noThrustZ += coastZ;
+            coastingX = IRON_FRICTION * coastX;
+            coastingZ = IRON_FRICTION * coastZ;
+            previousTick = tick;
+            previousBodyTick = Events.number(step, "bodyTick");
+        }
+        String last = steps.get(steps.size() - 1);
+        double actualX = Events.number(last, "x") - Events.number(first, "x");
+        double actualZ = Events.number(last, "z") - Events.number(first, "z");
+        double predicted = Math.hypot(expectedX, expectedZ);
+        requireArranged("the measured thrust must be distinguishable from coasting",
+                Math.hypot(expectedX - noThrustX, expectedZ - noThrustZ) > 4 * SLIDE_TOLERANCE * predicted);
+        double error = Math.hypot(actualX - expectedX, actualZ - expectedZ);
+        System.out.println("[climbing-slide] requested=" + requestedTicks + " recorded=" + steps.size()
+                + " actual=(" + actualX + "," + actualZ + ") predicted=(" + expectedX + "," + expectedZ
+                + ") relativeError=" + error / predicted);
+        assertTrue("with no gravity of its own, a climbing craft's rolled deck must let a stand slide as the"
+                + " climb adds to the world's gravity: error=" + error / predicted + " first=" + first
+                + " last=" + last, error <= SLIDE_TOLERANCE * predicted);
     }
 
     /** A world-frame vector on the axes of {@code pose}'s deck: the inverse of its body-to-world turn. */

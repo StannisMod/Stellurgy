@@ -142,6 +142,18 @@ public abstract class MixinDeckFrameTickEvents {
     private static void stellurgyTest$heldTickLine(Entity entity, String shipId, double localX, double localY,
                                                    double localZ, double carryX, double carryY, double carryZ,
                                                    boolean grounded, CallbackInfo ci) {
+        TestTrace.instrument(entity, "deck_body_step_events");
+        if (entity != null && entity.world != null && !entity.world.isRemote) {
+            double[] motion = VSIntegration.rotateToShipFrameFor(entity.world, shipId,
+                    entity.motionX - carryX, entity.motionY - carryY, entity.motionZ - carryZ);
+            TestTrace.record(entity, "deck_body_step",
+                    "\"e\":" + entity.getEntityId() + ",\"ship\":\"" + TestTrace.json(shipId)
+                            + "\",\"worldTick\":" + entity.world.getTotalWorldTime()
+                            + ",\"bodyTick\":" + entity.ticksExisted + ",\"grounded\":" + grounded
+                            + ",\"x\":" + localX + ",\"z\":" + localZ
+                            + ",\"motionResolved\":" + (motion != null)
+                            + (motion == null ? "" : ",\"motionX\":" + motion[0] + ",\"motionZ\":" + motion[2]));
+        }
         if (!(entity instanceof EntityPlayer) || entity.world == null || !entity.world.isRemote) {
             return;
         }

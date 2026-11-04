@@ -172,6 +172,9 @@ game thread and entities use), **physics** (what the physics thread integrates; 
 velocity, not filtered toward the last packet [V] `PhysicsObject.java:138`. An entity that joins the world while standing in subspace is
 transformed to world frame on join [V] `EventsCommon.java:94-119`. A ship block's position is in subspace,
 an entity's in the world frame; the reference-frame design above ship level is C19.
+The between-tick world transform composes the rotations about the world positions and the difference
+of subspace centres, not the full shipyard translations (`ShipTransform#createTransform:76-89`) [V].
+This keeps shipyard cancellation error out of the substrate's carry (INV-VSK-21).
 
 ### MECH-VSK-11 — Block edits on a ship are tracked at the chunk
 A `setBlockState` on a shipyard chunk (server only) updates the record's block set, force positions and mass/inertia before the write; a
@@ -266,7 +269,17 @@ would register an unspawned ship [V] `ShipData.java:189-192`. A uuid may be re-u
   `VsVendorSmokeTest#aTorchAboardStillLightsTheDeckAfterTheCraftIsCutAndAssembledAgain`: 13 beside it before, 0
   after without the spread).
 
+- **INV-VSK-21** [T][SYS] The between-pose world transform is independent of a shared shift of the
+  shipyard coordinates: it maps a point at the old pose to that same material point at the new pose.
+  Equal poses give no carry; translation, rotation and a change of centre compose without introducing
+  a displacement proportional to the absolute shipyard address (`ShipTransform#createTransform`).
+  FOR: the maintainer's 2026-10-07 outer-hull ruling (C30 R3): the substrate carries an unheld body
+  standing on the outer hull; moving the stored hull to another shipyard address cannot move that body.
+  Pinned by `ShipCarryTransformTest#aMaterialPointIsCarriedWithoutShipyardAddressError` (equal poses,
+  translation, rotation and changed centre, near/far shipyard and world positions).
+
 ## Failure modes & edge cases
+
 
 - **Refused assembly is silent to the caller.** Too big, or bedrock reached: `System.err` only, the entry is skipped, and the claim allocated at
   `createNewShip` stays spent [V] `WorldServerShipManager.java:195-207`, `ShipChunkAllocator.java:84-86`.

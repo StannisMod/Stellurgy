@@ -127,7 +127,9 @@ reaches LOADED entities only. The pending dismount/boarding seed is per client w
   same craft), `VSLivingBodyOnADeckTest#anOverturnedCraftWithNoGravityOfItsOwnLetsItsCrewFallAway` (the take-back: an
   overturned craft lets its crew go, against `true`'s hold), and
   `VSLivingBodyOnADeckTest#aStandOnTheRolledDeckOfAClimbingCraftSlidesAsTheClimbAddsToItsWeight` (`a_ship`, a joint: the craft's
-  measured climb against the stand's slide). Not pinned: a sideways or braking thrust; a field and
+  per-tick acceleration input against the stand's slide, integrated through iron friction from its
+  recorded initial motion; also `#aStandOnTheRolledDeckOfAClimbingCraftSlidesAsTheClimbAddsOverALongerWindow`
+  over a longer dose). Not pinned: a sideways or braking thrust; a field and
   `g_world − a_ship` together (each is pinned alone; they add in one branch); a body in fluid. *Edge*: a body
   with `|g_felt|` ≈ 0 has no locomotion of its own — zero-g movement does not exist yet.
 - **CREW-C6 (walking + look)** `[T]` On the deck at any attitude: WASD walks the deck
