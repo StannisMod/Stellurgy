@@ -25,6 +25,30 @@ import static org.junit.Assert.*;
  */
 public class ShipEntryControllerTest {
 
+    /** INV-GDN-27: an abandoned entry hands its failure to the ledger used by guidance. */
+    @Test
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-GDN-27")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "abandoned entry reported",
+            member = "ShipEntryController#requestEntry",
+            at = "ledger.markArrivalFailed(id, entryCoord);", replacedBy = "ledger.settle(id, entryCoord);",
+            fails = "an abandoned entry reports failure to followers", on = "2026-11-04")
+    public void anAbandonedEntryReportsFailureInsteadOfAnArrivalStillToCome() {
+        AtomicLong clock = new AtomicLong();
+        SpaceManager manager = new SpaceManager(new FakeBinder(10), clock::get, never());
+        ShipLedger ledger = new ShipLedger();
+        FakeOps operations = new FakeOps();
+        operations.teleportFailCount = Integer.MAX_VALUE;
+        ShipEntryController controller = new ShipEntryController(manager, ledger, operations,
+                dimension -> body(5L), clock::get);
+        assertTrue("the entry begins before its pose placement fails", controller.requestEntry(LAUNCH_DIM, AFC, SHIP));
+        // This drives a synchronous state machine; it does not wait for another thread or a world tick.
+        while (controller.isEntering(SHIP)) {
+            controller.tick();
+        }
+        assertTrue("an abandoned entry reports failure to followers", ledger.get(SHIP).arrivalFailed);
+        assertTrue("the failed entry keeps ownership of the destination", ledger.holdsShipIn(ledger.get(SHIP).cellKey()));
+    }
+
     /** The clamp this scenario sets, in blocks — the arrangement's own number, cited by the
      *  assertion that the entry line drops below it. */
     private static final int ORBIT_CLAMP = 1000;

@@ -294,8 +294,8 @@ public final class ShipEntryController {
                         // The arrival never finished. The ship is somewhere in the slot world (the
                         // cell is dirty, so it flushes) — which place depends on the half that
                         // stalled, and the crossing's own give-up line names it; do not claim one
-                        // here. Settle it cleanly rather than spin forever.
-                        ledger.settle(id, entryCoord);
+                        // here. Keep the destination owned, and report the failed arrival to followers.
+                        ledger.markArrivalFailed(id, entryCoord);
                         crossing.ops().messageCrew(crew, "msg.shipentry.failed");
                         LOGGER.error("[SPACE] entry settle never completed for ship {} arriving in "
                                 + "slot {} - see the crossing give-up line above for which half "

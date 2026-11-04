@@ -661,6 +661,40 @@ public class MotionGuidanceLawsTest {
                     i == 0 ? MotionSlot.Leg.TO_THE_TARGET : MotionSlot.Leg.CLIMB_TO_SPACE, slot.reading().leg());
             assertPointsAlong("INV-GDN-27 goes on: " + what + ", sent toward it", there.command(),
                     i == 0 ? u : new double[]{0.0D, 1.0D, 0.0D});
+            onItsWay.sighting = Surroundings.Sighting.farOff(
+                    GalacticCoord.ofSectorLocal(9L, 0L, 0L, 0L, 0L, 0L), HULL);
+            slot.fly(inCell(live, away, GalacticCoord.ofSectorLocal(7L, 0L, 0L, 0L, 0L, 0L)), onItsWay);
+            assertEquals("INV-GDN-27 a jump is observed on the same drive once the target comes out far off: "
+                    + from[i], 1, onItsWay.asks);
+        }
+    }
+
+    /** INV-GDN-27: confirmed loss or failed arrival ends waiting with its own reason, never a timeout. */
+    @Test
+    @Pins("INV-GDN-27")
+    @RedWitness(verdict = "failed-arrival reason", member = "MotionSlot#refusalFor",
+            at = "return Refusal.TARGET_ARRIVAL_FAILED;", replacedBy = "return Refusal.TARGET_NOT_FOUND;",
+            fails = "INV-GDN-27 confirmed failure reason", on = "2026-11-04")
+    public void aConfirmedLostTargetOrFailedArrivalDoesNotRemainAWait() {
+        ShipCapability live = solve(ShipMotionCases.symmetricHull());
+        MotionSlot.Craft craft = inCell(live, new double[]{0.0D, 0.0D, 0.0D},
+                GalacticCoord.ofSectorLocal(7L, 0L, 0L, 0L, 0L, 0L));
+        GuidanceTarget.Unplaced[] unavailable = {GuidanceTarget.Unplaced.NOT_FOUND,
+                GuidanceTarget.Unplaced.ARRIVAL_FAILED};
+        MotionSlot.Refusal[] reasons = {MotionSlot.Refusal.TARGET_NOT_FOUND, MotionSlot.Refusal.TARGET_ARRIVAL_FAILED};
+        for (int i = 0; i < unavailable.length; i++) {
+            Afar surroundings = Afar.ship(Surroundings.Sighting.arriving(), null);
+            MotionSlot slot = goToShip();
+            for (int tick = 0; tick < 3 * MotionSlot.REFUSAL_WINDOW_TICKS; tick++) {
+                slot.fly(craft, surroundings);
+            }
+            assertEquals("waiting has no refusal deadline", MotionSlot.State.ACTIVE, slot.reading().state());
+            surroundings.sighting = Surroundings.Sighting.unplaced(unavailable[i]);
+            for (int tick = 0; tick < MotionSlot.REFUSAL_WINDOW_TICKS; tick++) {
+                slot.fly(craft, surroundings);
+            }
+            assertEquals("a confirmed failure is no longer waiting", MotionSlot.State.REFUSED, slot.reading().state());
+            assertEquals("INV-GDN-27 confirmed failure reason", reasons[i], slot.reading().refusal());
         }
     }
 
@@ -869,7 +903,7 @@ public class MotionGuidanceLawsTest {
             at = "return Placement.jump(seen.elsewhere());",
             replacedBy = "return Placement.unplaced(Unplaced.NOT_FOUND);",
             fails = "INV-GDN-22 the orbit of a far-off body", on = "2026-10-25")
-    public void aTargetInAnotherSystemIsTheJumpFromSpaceAndTheClimbFromAPlanet() {
+    public void aFarOffTargetIsTheJump() {
         ShipCapability live = solve(ShipMotionCases.symmetricHull());
         GalacticCoord cell = GalacticCoord.ofSectorLocal(7L, 0L, 0L, 0L, 0L, 0L);
         GalacticCoord there = GalacticCoord.ofSectorLocal(9L, 0L, 0L, 1_000L, -200L, 300L);
@@ -1031,7 +1065,7 @@ public class MotionGuidanceLawsTest {
      */
     private static final class Afar implements Surroundings {
 
-        private final Sighting sighting;
+        private Sighting sighting;
         private final Sphere body;
         private final java.util.Map<Integer, Sphere> shells;
         private final String declines;

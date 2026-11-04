@@ -381,6 +381,7 @@ enum ProbeVerbKind {
             case "vs find-seat":
             case "vs flight-model":
             case "vs flight-model-by-id":
+            case "vs flight-model-with-mass-frame-by-id":
             case "vs managed-by":
             case "vs motion-read-by-id":
             case "vs mount-tracking":

@@ -1024,6 +1024,7 @@ msg.guidance.refused.no_stopping_authority=§cCourse refused - the hull cannot b
 msg.guidance.refused.no_approach_authority=§cCourse refused - the hull cannot thrust toward the target, however it is turned.
 msg.guidance.refused.jump_declined=§eCourse not flown - the target is farther than the next cell, and the jump there was declined:
 msg.guidance.refused.target_not_found=§cCourse refused - the target cannot be found.
+msg.guidance.refused.target_arrival_failed=§cCourse refused - the target's arrival failed; no recovered hull has been reported.
 msg.guidance.refused.target_is_this_craft=§cCourse refused - the target is this ship.
 msg.guidance.refused.target_has_no_frame=§cCourse refused - the target cannot be placed against this cell's frame.
 msg.guidance.refused.craft_not_measured=§cCourse refused - this craft's own hull cannot be measured, so no safe distance from the target can be kept.

@@ -174,7 +174,7 @@ public final class ShipLedgerData extends WorldSavedData {
     public void loadInto(ShipLedger live) {
         for (Map.Entry<UUID, ShipLedger.Entry> e : entries.entrySet()) {
             ShipLedger.Entry en = e.getValue();
-            live.restoreSettled(e.getKey(), en.coord, en.hullRadius);
+            live.restoreSettled(e.getKey(), en.coord, en.hullRadius, en.arrivalFailed);
         }
     }
 
@@ -236,7 +236,8 @@ public final class ShipLedgerData extends WorldSavedData {
             }
             GalacticCoord coord = GalacticCoord.readFromNBT(c); // reads the "galacticCoord" sub-tag
             double hull = c.hasKey(KEY_HULL_RADIUS) ? c.getDouble(KEY_HULL_RADIUS) : Double.NaN;
-            entries.put(id, new ShipLedger.Entry(coord, ShipLedger.State.SETTLED, true, hull));
+            entries.put(id, new ShipLedger.Entry(coord, ShipLedger.State.SETTLED, true, hull,
+                    c.getBoolean("arrivalFailed")));
         }
         transits.clear();
         NBTTagList transitList = nbt.getTagList("transits", 10);
@@ -265,6 +266,7 @@ public final class ShipLedgerData extends WorldSavedData {
             NBTTagCompound c = new NBTTagCompound();
             c.setString("shipId", e.getKey().toString());
             e.getValue().coord.writeToNBT(c); // writes the "galacticCoord" sub-tag
+            c.setBoolean("arrivalFailed", e.getValue().arrivalFailed);
             if (!Double.isNaN(e.getValue().hullRadius)) {
                 c.setDouble(KEY_HULL_RADIUS, e.getValue().hullRadius);
             }

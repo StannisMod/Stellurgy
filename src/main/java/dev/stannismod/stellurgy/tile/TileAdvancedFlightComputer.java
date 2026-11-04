@@ -1616,8 +1616,8 @@ public class TileAdvancedFlightComputer extends TileEntity
      * One press of the helm's jump key. Free in every branch — it refuses, warns, winds up or stops
      * winding up, and none of those spend anything.
      *
-     * <p>Pressed during a wind-up the motion slot's order started, it stops that wind-up as any press
-     * mid-wind-up does, and it is the pilot's hand on the controls: like any input of his
+     * <p>Pressed on the motion slot's jump leg, including before a wind-up starts, it is the pilot's
+     * hand on the controls: like any input of his
      * ({@link #setPilotInput}) it takes the craft back — the slot empties, and the order does not ask for
      * the jump again.</p>
      */
@@ -1625,16 +1625,17 @@ public class TileAdvancedFlightComputer extends TileEntity
         if (world == null || world.isRemote) {
             return;
         }
-        boolean theOrdersWindUp = guidanceSpooled;
+        boolean takingBackMotion = guidanceSpooled
+                || motion.reading().leg() == dev.stannismod.stellurgy.ship.guidance.MotionSlot.Leg.JUMP;
         dev.stannismod.stellurgy.hyperdrive.JumpTrigger.Result result =
                 dev.stannismod.stellurgy.hyperdrive.JumpTrigger.press(world, getPos(),
                         shipIdOrNull(), jumpSpool,
                         dev.stannismod.stellurgy.space.SpaceSubsystem.spaceClock());
         messageSeatedPilot(result.langKey());
-        if (theOrdersWindUp) {
-            // The press met the order's wind-up and stopped it; the order is the pilot's to take back.
+        if (takingBackMotion) {
             motion.reclaim();
             guidanceSpooled = false;
+            lastJumpFailure = null;
             markDirty();
             return;
         }

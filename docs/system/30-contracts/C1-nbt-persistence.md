@@ -424,6 +424,7 @@ same writer and reader, which is how a transponder put in before assembly is abo
 | Key | Where | What |
 |---|---|---|
 | `hullRadius` | `stellurgy_shipledger` (`ShipLedgerData`, overworld MapStorage), in each `ships[]` compound | double, blocks: the radius of the smallest sphere about the ship's position holding its hull, as the ship last measured itself in its own world (space/hyperspace-and-persistence MECH-SPC-09). Written only for a ship that has measured itself; absent reads back as never measured, NaN. What a craft sent to that ship from beyond the next cell jumps out beside, whether or not the ship's world is loaded (ship-guidance MECH-GDN-08) `[V]`. |
+| `arrivalFailed` | `stellurgy_shipledger`, in each `ships[]` compound | boolean: an abandoned arrival remains a settled occupant, but guidance reports its failure instead of waiting. Written and read for every settled row; a measured hull report clears the flag, an unmeasured report preserves it (`ShipLedgerData.java:177,239-240,269`; space/hyperspace-and-persistence MECH-SPC-09) `[V]`. |
 
 ## Weapon-order keys
 

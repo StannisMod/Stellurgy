@@ -62,6 +62,8 @@ public final class GuidanceTarget {
          * that is a body's surface; or no body of the universe has that planet world for its surface.
          */
         NOT_FOUND,
+        /** The target's arrival crossing failed and no healthy hull report has superseded it. */
+        ARRIVAL_FAILED,
         /** The target names the craft itself. */
         IS_THE_CRAFT,
         /**
@@ -345,8 +347,9 @@ public final class GuidanceTarget {
     /**
      * Whether a craft in the cell {@code from} reaches a place in the cell {@code to} by FLYING: the same
      * cell, or the next one — in one lattice, a cell whose sector triple is at most one off on every axis
-     * (one face, edge or corner away, each crossed by the seam); across lattices, a zone's cell and the cell
-     * that zone is nested in, which one crossing of the zone's sphere joins. Anything farther is jumped to,
+     * (one face, edge or corner away, each crossed by the seam). Across lattices the world must ask the
+     * zone's live sphere instead; sector indices from different lattices cannot establish adjacency.
+     * Anything farther is jumped to,
      * whatever system either cell is of — the void's cells as much as any system's: flying across a cell
      * is the most a craft is sent to do.
      */
@@ -355,7 +358,7 @@ public final class GuidanceTarget {
             return nextTo(from.sectorX(), to.sectorX()) && nextTo(from.sectorY(), to.sectorY())
                     && nextTo(from.sectorZ(), to.sectorZ());
         }
-        return from.cellKey().equals(to.zone()) || to.cellKey().equals(from.zone());
+        return false;
     }
 
     /** Whether two sector indices are equal or one apart, with no overflow at the ends of the range. */

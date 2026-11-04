@@ -412,7 +412,7 @@ public class MotionIntentGroupTest extends AbstractSharedServerTest {
             at = "JumpAnswer.declined(pressed.langKey());", replacedBy = "JumpAnswer.declined(\"msg.jumpgate.nodrive\");",
             fails = "INV-GDN-09 the clause", on = "2026-10-26")
     @RedWitness(verdict = "far off", member = "WorldSurroundings#sphereAbout",
-            at = "if (!GuidanceTarget.flownBetween(cell, body.get().name())) {", replacedBy = "if (false) {",
+            at = "if (!connected.get()) {", replacedBy = "if (false) {",
             fails = "INV-GDN-09 refused at all", on = "2026-10-25")
     @RedWitness(verdict = "within", member = "MotionSlot#fly",
             at = "shortTicks >= REFUSAL_WINDOW_TICKS", replacedBy = "shortTicks >= 10 * REFUSAL_WINDOW_TICKS",
@@ -675,8 +675,10 @@ public class MotionIntentGroupTest extends AbstractSharedServerTest {
             // The precondition the whole scenario rests on: level, this hull can push nowhere across the
             // vertical, so nothing but a lean carries it to the side — and its lift holds its weight with
             // room to lean.
-            Reply model = Reply.of(read("stellurgytest vs flight-model-by-id " + site.dim + " " + craft.physicsId)
-                    .object("model"));
+            Reply measuredModel = read("stellurgytest vs flight-model-with-mass-frame-by-id " + site.dim + " "
+                    + craft.physicsId);
+            Reply model = Reply.of(measuredModel.object("model"));
+            System.out.println("[INV-GDN-14 actual hull] " + measuredModel.raw());
             Reply directions = Reply.of(model.object("directions"));
             for (String across : new String[]{"SURGE_POSITIVE", "SURGE_NEGATIVE", "SWAY_POSITIVE", "SWAY_NEGATIVE"}) {
                 Reply live = Reply.of(Reply.of(directions.object(across)).object("live"));
@@ -685,8 +687,11 @@ public class MotionIntentGroupTest extends AbstractSharedServerTest {
             }
             for (String turn : new String[]{"ROLL_POSITIVE", "ROLL_NEGATIVE", "PITCH_POSITIVE", "PITCH_NEGATIVE"}) {
                 Reply live = Reply.of(Reply.of(directions.object(turn)).object("live"));
-                requireArranged("the hull must hold a lean either way for as long as it leans: " + turn + " "
-                        + live, live.number("sustained") > 0.0D);
+                // Holding an angle is not continuing to rotate: finite wheels may start and stop a
+                // lean. The flight's arrival/rest verdicts judge whether this hull's actual budget suffices.
+                requireArranged("the hull must be able to turn toward a lean either way: " + turn + " "
+                        + live + "; model mass " + model.object("mass") + "; measured mass "
+                        + measuredModel.object("measuredMass"), live.number("burstAccel") > 0.0D);
             }
             Reply lift = Reply.of(Reply.of(directions.object("HEAVE_POSITIVE")).object("live"));
             double weight = Reply.of(model.object("mass")).number("totalKg") * model.number("gravity");
@@ -1284,7 +1289,8 @@ public class MotionIntentGroupTest extends AbstractSharedServerTest {
     /**
      * SHIPCTL-23: the pilot's jump key pressed while the order's jump is winding up stops the wind-up and
      * takes the craft back — the slot is empty — and the order asks for no jump again: no new wind-up starts
-     * and no jump is made over a whole wind-up's length after the press.
+     * over a whole wind-up's length after the press. A cancelled spool never becoming ready is the law
+     * pinned by JumpSpoolTest#abortingDuringTheWindUpLeavesNothingPending.
      *
      * <p>What is ARRANGED: the craft's place and its ledger row, its charged bank, and a ship two cells along
      * that the order jumps to; the press is the helm key's own entry ({@code onJumpKey}, which the seat's
@@ -1294,8 +1300,11 @@ public class MotionIntentGroupTest extends AbstractSharedServerTest {
     @Test
     @Pins("SHIPCTL-23")
     @RedWitness(verdict = "taken back", member = "TileAdvancedFlightComputer#onJumpKey",
-            at = "if (theOrdersWindUp) {", replacedBy = "if (false) {",
-            fails = "SHIPCTL-23 taken back", on = "2026-10-25")
+            at = "if (takingBackMotion) {", replacedBy = "if (false) {",
+            fails = "SHIPCTL-23 taken back", on = "2026-11-04")
+    @RedWitness(verdict = "spool stopped", member = "JumpTrigger#press",
+            at = "spool.abort();", replacedBy = "",
+            fails = "SHIPCTL-23 the wind-up stops", on = "2026-11-04")
     @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advance(client(), GameTicks.server(), dev.stannismod.stellurgy.hyperdrive.DriveTuning.SPOOL_TICKS);",
             why = "that the order asks for nothing more is an absence over time; the record a new ask would write is"
                     + " jump_spool_began, and its absence is read over a whole wind-up's length after the press")
@@ -1333,21 +1342,63 @@ public class MotionIntentGroupTest extends AbstractSharedServerTest {
             requireArranged("the press must meet the order's wind-up running: " + pressed, pressed.ok()
                     && pressed.bool("spoolingBefore") && "ACTIVE".equals(pressed.text("stateBefore"))
                     && "JUMP".equals(pressed.text("legBefore")));
+            org.junit.Assert.assertFalse("SHIPCTL-23 the wind-up stops on the pilot's press", pressed.bool("spooling"));
             GameTicks.advance(client(), GameTicks.server(), dev.stannismod.stellurgy.hyperdrive.DriveTuning.SPOOL_TICKS);
             String after = events.since(pressMark);
             Events.assertInstrumentRan(after, "jump_spool_events", "no new wind-up after the press");
-            Events.assertInstrumentRan(after, "server_bus_ship_crossing", "no jump after the press");
             assertTrue("SHIPCTL-23 taken back: the slot must be empty after the press, and the order ask for no jump"
                             + " again — press " + pressed + ", then " + after,
                     "EMPTY".equals(pressed.text("state"))
-                            && Events.recordsWhereAll(after, "type", "jump_spool_began", "ship", craft.durable).isEmpty()
-                            && Events.recordsWhereAll(after, "type", "ship_transit_began", "ship", craft.durable)
-                            .isEmpty());
+                            && Events.recordsWhereAll(after, "type", "jump_spool_began", "ship", craft.durable).isEmpty());
         } finally {
             dispose(events, buildMark, built);
             forget(built);
             release(here);
             release(along);
+        }
+    }
+
+    /**
+     * SHIPCTL-23: the pilot takes back a JUMP leg whose gate declined before any spool began. The craft
+     * has no jump hardware: the refusal is a production outcome, not a state written by the test. The
+     * press enters through the helm key's own entry point; this does not see the seat packet's admission.
+     */
+    @Test
+    @Pins("SHIPCTL-23")
+    @RedWitness(verdict = "before the spool", member = "TileAdvancedFlightComputer#onJumpKey",
+            at = "|| motion.reading().leg() == dev.stannismod.stellurgy.ship.guidance.MotionSlot.Leg.JUMP",
+            replacedBy = "", fails = "SHIPCTL-23 before the spool", on = "2026-11-04")
+    public void thePilotsJumpKeyBeforeTheOrdersWindUpTakesTheCraftBack() throws Exception {
+        long[] here = {CELL_PRESSES, 0L, 0L};
+        long[] away = {CELL_PRESSES + 2L, 0L, 0L};
+        int hereDim = emptyCellAt(here, "the craft's cell");
+        int awayDim = emptyCellAt(away, "the target is beyond ordinary flight");
+        Events observed = events();
+        long builtAt = observed.mark();
+        List<String> built = new ArrayList<>();
+        try {
+            AssembledCraft craft = build(plot().inDimension(hereDim).site(), "with-pilot-seat", "no jump hardware");
+            built.add(craft.durable);
+            AssembledCraft target = build(plot().inDimension(awayDim).site(), "with-pilot-seat", "the target ship");
+            built.add(target.durable);
+            settleAt(craft, here, hereDim);
+            settleAt(target, away, awayDim);
+            long issuedAt = observed.mark();
+            Reply issued = arrange("stellurgytest vs motion-go-to-ship-by-id " + hereDim + " " + craft.physicsId
+                    + " " + target.durable);
+            requireArranged("the order is issued", issued.bool("afcResolved") && "ACTIVE".equals(issued.text("state")));
+            observed.awaitRecordWithFields(issuedAt, "motion_refused", "the unequipped craft's jump must be declined",
+                    JUMP_LINK_TICKS, "ship", craft.durable, "reason", "JUMP_DECLINED");
+            Reply pressed = act("stellurgytest drive press " + hereDim + " " + craft.afcX + " " + craft.afcY + " "
+                    + craft.afcZ);
+            requireArranged("the key meets a JUMP leg before any spool", pressed.ok()
+                    && !pressed.bool("spoolingBefore") && "JUMP".equals(pressed.text("legBefore")));
+            assertEquals("SHIPCTL-23 before the spool: the pilot takes back the order", "EMPTY", pressed.text("state"));
+        } finally {
+            dispose(observed, builtAt, built);
+            forget(built);
+            release(here);
+            release(away);
         }
     }
 
@@ -1377,6 +1428,9 @@ public class MotionIntentGroupTest extends AbstractSharedServerTest {
     @RedWitness(verdict = "reported", member = "TileAdvancedFlightComputer#jumpForGuidance",
             at = "if (!advisories.isEmpty()) {", replacedBy = "if (false) {",
             fails = "INV-GDN-31 reported", on = "2026-10-26")
+    @RedWitness(verdict = "the energy advisory", member = "JumpTrigger#advisoriesOf",
+            at = "keys.add(objection.langKey());", replacedBy = "keys.add(MSG_SPOOLING);",
+            fails = "INV-GDN-31 reported: the energy advisory", on = "2026-11-04")
     @RedWitness(verdict = "the slot reads it", member = "MotionSlot#fly",
             at = "advisoriesGoneThrough = answer.advisoriesGoneThrough();", replacedBy = "",
             fails = "INV-GDN-31 the slot reads it", on = "2026-10-26")

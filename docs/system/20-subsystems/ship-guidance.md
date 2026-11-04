@@ -52,15 +52,15 @@ jump gate (hyperdrive MECH-HYP-20).
 ## Mechanics
 
 - **MECH-GDN-01 — the slot.** One intent at most; issuing replaces whatever was held and starts it
-  ACTIVE (`ship/guidance/MotionSlot.java:202`). While the slot holds anything — active or refused — it
+  ACTIVE (`ship/guidance/MotionSlot.java:254`). While the slot holds anything — active or refused — it
   outranks the pilot's latched input and the unmanned hold in the flight computer's tick, and runs after
-  the entry and descent branches (`tile/TileAdvancedFlightComputer.java:695`) `[V]`. Nothing else in that
+  the entry and descent branches (`tile/TileAdvancedFlightComputer.java:700`) `[V]`. Nothing else in that
   tick climbs a craft to orbit: take-off is an intent in this slot (MECH-GDN-11). While the substrate does
   not step the hull's physics yet — just assembled, or just pasted by a crossing or a jump, waiting out
   its initial ticks or its surrounding chunks (`VSIntegration#shipPhysicsSteps`) — the slot holds the craft
   and is not flown: nothing is judged against a hull that reads at rest wherever it was put, so no
-  arrival and no shortfall, and nothing else takes the craft (`TileAdvancedFlightComputer.java:1068`) `[V]`.
-  Persisted in the computer's NBT (`motionSlot`, `:1804`, `:1838`); a slot that cannot be read back loads
+  arrival and no shortfall, and nothing else takes the craft (`TileAdvancedFlightComputer.java:1080`) `[V]`.
+  Persisted in the computer's NBT (`motionSlot`, `:1804`, `:1839`); a slot that cannot be read back loads
   EMPTY and is logged `[V]`.
 - **MECH-GDN-02** — retired: a space point of a cell name plus offset is no longer a target kind;
   MECH-GDN-08 places targets.
@@ -73,24 +73,24 @@ jump gate (hyperdrive MECH-HYP-20).
 - **MECH-GDN-04 — the approach.** Beyond the arrival radius guidance picks two attitudes — one to close
   in, one to brake in — each the candidate whose signed translation axis delivers most along the way
   (toward the aim, or away from it), holding the weight; equal reaches go to the smaller turn
-  (`ship/guidance/MotionSlot.java:538`). Candidates: in space, each of the six signed axes turned onto
+  (`ship/guidance/MotionSlot.java:716`). Candidates: in space, each of the six signed axes turned onto
   the way by the shortest arc; in a field, the LEVEL attitude — the axis up now turned straight up, or
-  the nearest other axis that can hold the weight (`:721`) — turned about the vertical so an axis
+  the nearest other axis that can hold the weight (`:901`) — turned about the vertical so an axis
   across it lies along the horizontal part of the way. Only a candidate the hull can turn into counts;
   a hull that can turn into none flies in the attitude it has. Reach is read from the live capability,
-  SUSTAINED, per helm axis, a share of the field below rounding counting as none (`:821`). The turn from one attitude to the other is timed on the flight
+  SUSTAINED, per helm axis, a share of the field below rounding counting as none (`:1001`). The turn from one attitude to the other is timed on the flight
   computer's own attitude law — rate `min(slew cap, gain·φ, √(2αφ))`, α the burst angular authority
-  about the turn axis — until within `TURNED_WITHIN` (`tunable`), plus the spin-up (`:761`). With
+  about the turn axis — until within `TURNED_WITHIN` (`tunable`), plus the spin-up (`:941`). With
   `a = STOP_MARGIN` (`tunable`) `×` braking reach and `T` that turn time, a craft closing slower than
   `v_T(d) = √((aT)² + 2ad) − aT` is pointed to close and commanded `min(top, v_T, POSITION_GAIN·d)`;
   from `v_T(d)` on it is pointed to brake and commanded `min(top, √(2ad), POSITION_GAIN·d, closing)`, so
-  the turnover is coasted and the stop starts where the plan allowed for it (`:484`) `[V]`. A braking
-  attitude the hull cannot turn into is replaced by braking in the closing attitude (`:413`). When no
+  the turnover is coasted and the stop starts where the plan allowed for it (`:672`) `[V]`. A braking
+  attitude the hull cannot turn into is replaced by braking in the closing attitude (`:613`). When no
   such approach exists in a field — no level attitude closes, or none stops — the hull LEANS instead
   (MECH-GDN-10, `:402`). Inside the arrival radius no turn is asked for, unless the attitude the craft
   has cannot push toward the aim and the hull can lean (`:349`). The command is published as the
   computer's `flightCommand`, its attitude becomes the computer's attitude reference
-  (`tile/TileAdvancedFlightComputer.java:1107-1162`) `[V]`.
+  (`tile/TileAdvancedFlightComputer.java:1074`) `[V]`.
 - **MECH-GDN-05 — refusal and the refused craft.** A tick on which the target cannot be placed, or no
   candidate attitude lets the hull hold its weight, close or brake, is SHORT, and the craft is told to
   hover where it is, in the attitude it has. `REFUSAL_WINDOW_TICKS` (`tunable`) short ticks in a row
@@ -98,9 +98,9 @@ jump gate (hyperdrive MECH-HYP-20).
   with what declined the jump, `Reading#declinedBy`, a lang key — the seated pilot is told
   (`msg.guidance.refused.<reason>`, then that key), and `ShipEvent.MotionIntentRefusedEvent` is posted,
   carrying it too
-  (`ship/guidance/MotionSlot.java:319`, `tile/TileAdvancedFlightComputer.java:1141-1147`) `[V]`. From
+  (`ship/guidance/MotionSlot.java:400-408`, `tile/TileAdvancedFlightComputer.java:1135`) `[V]`. From
   then on the craft HOVERS — zero velocity, in the attitude it was refused in — until a pilot takes it
-  back; it never falls to the unmanned hold and its retained cruise (`MotionSlot.java:267`) `[V]`.
+  back; it never falls to the unmanned hold and its retained cruise (`MotionSlot.java:320-321`) `[V]`.
 - **MECH-GDN-06 — arrival.** Within `ARRIVAL_RADIUS` of the aim (a landing: let down, and within
   `TOUCHDOWN`, `ARRIVAL_SPEED / POSITION_GAIN`, of its height — MECH-GDN-09) and slower than
   `ARRIVAL_SPEED`, once per intent,
@@ -108,7 +108,7 @@ jump gate (hyperdrive MECH-HYP-20).
   hull nobody measured (MECH-GDN-08), the climb to an orbit, which the entry crossing takes the craft on
   from (MECH-GDN-11), or a leg a crossing takes over (MECH-GDN-12, -13); never while the target is waited
   for (MECH-GDN-15); and never at a waypoint around a shell (MECH-GDN-14)
-  (`ship/guidance/MotionSlot.java:412`) `[V]`.
+  (`ship/guidance/MotionSlot.java:414`) `[V]`.
 - **MECH-GDN-07 — reclaim.** C9 SHIPCTL-21.
 - **MECH-GDN-08 — placing a target.** A SHIP is looked for in the craft's world's ship registry first
   (exact position, and its hull's reach about it); then in the ship ledger, whose SETTLED address is,
@@ -116,7 +116,7 @@ jump gate (hyperdrive MECH-HYP-20).
   ship in ANOTHER cell's world, whose hull is not measured from the craft's — loaded or not — and, from a
   planet, answered as IN SPACE; then in every loaded world — a space cell's world placed as a settled
   ship is, from its cell and its pose there; a planet world answered as ON THAT PLANET
-  (`ship/guidance/WorldSurroundings.java:90-160`). A ship in space whose cell is farther from the craft's
+  (`ship/guidance/WorldSurroundings.java:89-164`). A ship in space whose cell is farther from the craft's
   than the next one (MECH-GDN-12) answers its address and the hull it last measured itself — the
   ledger's, so it is known whether or not its world is loaded (space/hyperspace-and-persistence
   MECH-SPC-09); a ship no ledger row holds, measured where it is — placed as the jump (MECH-GDN-13). One
@@ -127,47 +127,47 @@ jump gate (hyperdrive MECH-HYP-20).
   A ship whose hull cannot be measured — in another cell's world, or in the craft's own with a record
   holding no blocks — is placed PROVISIONALLY, with no keep-out, since none of its hull is in the
   craft's world: the craft makes for the placed point itself, for a `GO_TO` and a `HOLD` alike
-  (`ship/guidance/MotionSlot.java:287`). A ship in another cell of the same lattice is made for THROUGH
+  (`ship/guidance/MotionSlot.java:364-365`). A ship in another cell of the same lattice is made for THROUGH
   THE SEAM: on each axis along which its cell lies beyond the craft's, the aim is taken at least to the
   first whole-block offset the seam carries a craft from, `HALF_CELL + CARRY_MARGIN + 1`
-  (`ship/guidance/GuidanceTarget.java:160`), so reaching the aim carries the craft into the ship's
+  (`ship/guidance/GuidanceTarget.java:378`), so reaching the aim carries the craft into the ship's
   world even when the ship is parked inside the band past the face in which the seam does not carry
   yet. Once the hull can be measured — at the latest when the craft shares its world — the real
-  keep-out takes over on that tick (`GuidanceTarget.java:129-131`) `[V]`. A craft whose OWN hull cannot
+  keep-out takes over on that tick (`GuidanceTarget.java:217-233`) `[V]`. A craft whose OWN hull cannot
   be measured answers CRAFT_NOT_MEASURED.
   A SURFACE point asked from space or from another planet is placed as its leg (MECH-GDN-12); on its own
   planet it is the
   craft's position with its lowest point pressed half of `TOUCHDOWN` into the highest solid-or-liquid
   block top in the square of the craft's radius about the column, so a landing can only count as down
-  once the ground has stopped it (`ship/guidance/GuidanceTarget.java:147`, `WorldSurroundings.java:85`)
+  once the ground has stopped it (`ship/guidance/GuidanceTarget.java:243-250`, `WorldSurroundings.java:205`)
   `[V]`.
 - **MECH-GDN-09 — landing.** A landing is let down only over its column: while the craft is farther
   across from the column (in X and Z, the column's own frame) than half the arrival radius, its aim is
   the point over the column where the sphere holding its hull just clears the ground, so no attitude
   puts the hull into the ground while it closes across; nearer, it is let down, the other half of the
-  radius left for what it drifts on the way (`ship/guidance/MotionSlot.java:289-301`,
-  `GuidanceTarget.java:147`). It has landed when, let down, it is within `TOUCHDOWN` of its aim's
+  radius left for what it drifts on the way (`ship/guidance/MotionSlot.java:367-381`,
+  `GuidanceTarget.java:243-250`). It has landed when, let down, it is within `TOUCHDOWN` of its aim's
   HEIGHT and slower than `ARRIVAL_SPEED` — across, a landing is judged by the arrival radius like any
-  arrival (`MotionSlot.java:328`) `[V]`. A `GO_TO` a surface point that arrives releases the craft: from then the
+  arrival (`MotionSlot.java:411-418`) `[V]`. A `GO_TO` a surface point that arrives releases the craft: from then the
   computer commands no velocity, only the attitude it landed in, so it lies on the ground under its own
-  weight (`ship/guidance/MotionSlot.java:270,331-336`) `[V]`.
+  weight (`ship/guidance/MotionSlot.java:323-324,416-418`) `[V]`.
 - **MECH-GDN-10 — leaning.** In a field, when no level approach exists (MECH-GDN-04) and the axis the
   level attitude holds up — the LIFTING axis — pushes harder than the weight, the hull leans
-  (`ship/guidance/MotionSlot.java:605`). On every tick the acceleration the craft lacks is
+  (`ship/guidance/MotionSlot.java:824`). On every tick the acceleration the craft lacks is
   `K·(v_cmd − v)`, `K` a quarter of the attitude law's gain — critical damping of a lean loop that the
   attitude law lags; the lifting axis is laid along that acceleration plus the field's cancelled pull,
   turned from the level attitude about the horizontal axis square to the lean, and never further from
-  the vertical than `acos(g / lift)`, past which its hardest push no longer holds the weight (`:690`).
+  the vertical than `acos(g / lift)`, past which its hardest push no longer holds the weight (`:879`).
   However fine, the lean asked is the lean commanded: nothing rounds it up to what the flight law's own
   attitude dead band would fly (Failure modes).
   The reach a lean gives along a way is the largest `a` with `|a·w + g·up| ≤ lift` within that
-  angle (`:668`). The plan closes leaned at its full reach and brakes leaned back at `STOP_MARGIN` of
+  angle (`:856`). The plan closes leaned at its full reach and brakes leaned back at `STOP_MARGIN` of
   it; the swing between the two leans is timed as a turnover is, and the speeds are MECH-GDN-04's with the
   close-in gain `2k/27` — the fastest a position loop over that lagged velocity loop can close without
   overshooting (`POSITION_GAIN` is `k`, its stability edge), along the vertical too, since how hard the
-  lift pushes is what a lean turns into push across (`:446`, `:484`) `[V]`.
+  lift pushes is what a lean turns into push across (`:672`, `:672`) `[V]`.
 - **MECH-GDN-11 — a body's orbit, and take-off.** An ORBIT target names the planet world that is the
-  body's surface (`ship/guidance/GuidanceTarget.java:201`). On that world it is placed straight over the
+  body's surface (`ship/guidance/GuidanceTarget.java:168`). On that world it is placed straight over the
   craft, `CLIMB_PAST_THE_LINE` above the world's orbit line — half the room the entry line is kept below
   the physics clamp (`ShipEntryController.PHYSICS_CLAMP_ENTRY_MARGIN`), so it is reachable and the line
   is crossed before it — re-placed over the column the craft is in on every tick, so the climb is
@@ -176,14 +176,14 @@ jump gate (hyperdrive MECH-HYP-20).
   crossing in the computer's NBT. The line is the flight computer's own `entryCeiling`, handed in, so the
   climb and the crossing read one line (`:1085`). While anything of solid material stands in the
   craft's column from its height to the aim — every block asked, none above the build height
-  (`space/AutoTakeoffPlanner.java`, `ship/guidance/WorldSurroundings.java:114`) — the tick is short for
+  (`space/AutoTakeoffPlanner.java`, `ship/guidance/WorldSurroundings.java:224`) — the tick is short for
   PATH_BLOCKED; on a world with no orbit line, for NO_ORBIT_LINE; both refuse through the common window
   (MECH-GDN-05). From another planet of the body's system it is the same climb, out of that planet's
   world (MECH-GDN-12). In space the orbit is the sphere about the body
   — the body the dimension's zone cell lists for that world (`SpaceSubsystem.launchBody`), placed where
   it stands at the space clock's tick (its position, not its address) against where the craft's cell
   centre stands — of the body's own entry ring (`ShipEntryController.entryRingAround(SystemBody)`)
-  (`WorldSurroundings.java:165`): a craft on it at rest has arrived and holds, and the same order from
+  (`WorldSurroundings.java:238`): a craft on it at rest has arrived and holds, and the same order from
   far off sends the craft to the body. A body nobody can find is TARGET_NOT_FOUND; one whose cell is
   farther than the next one is the jump to it (MECH-GDN-13) `[V]`. The entry puts a
   craft on that ring, about the body placed in the same cell's frame by the same function
@@ -191,21 +191,21 @@ jump gate (hyperdrive MECH-HYP-20).
   it comes to rest there `[T]`.
   The pilot's auto-takeoff key issues `GO_TO` this orbit on a planet's surface; pressed while the slot
   flies that very order it empties the slot, and anywhere else it does nothing
-  (`tile/TileAdvancedFlightComputer.java:1017`) `[V]`.
+  (`tile/TileAdvancedFlightComputer.java:1050`) `[V]`.
 - **MECH-GDN-12 — the legs: a target in another world.** One fixed chain of worlds — up out of a
   planet's world, a jump when the target is farther than the next cell (MECH-GDN-13), through space, down
   into a planet's world — and the LEG the craft flies is derived on
-  every tick from where the craft is against where the target is (`ship/guidance/GuidanceTarget.java:195`);
+  every tick from where the craft is against where the target is (`ship/guidance/GuidanceTarget.java:201`);
   nothing of it is stored, so the order rides each crossing unchanged in the computer's NBT and the leg
   after a crossing is what the new world answers. On a planet, a target outside the planet's world — a
   ship in space, the orbit or a surface point of another body, a ship on another planet, however far off
   — is the CLIMB:
   MECH-GDN-11's placement straight up past the world's orbit line, refused as it is
-  (`GuidanceTarget.java:255-275`). In space, a target in a planet's world — a surface point, a ship
+  (`GuidanceTarget.java:279-324`). In space, a target in a planet's world — a surface point, a ship
   standing there — is the way INTO THE SHELL: the point `INTO_THE_SHELL` (the arrival radius plus two
   blocks, past the √3 the ledger's whole-block position can lie off the pose) inside that body's
   descent shell (`space/DescentShell.radiusAround`), nearest the craft, placed as an orbit is; a craft
-  already that deep is held where it is (`GuidanceTarget.java:286`). Both are PROVISIONAL — made for,
+  already that deep is held where it is (`GuidanceTarget.java:328`). Both are PROVISIONAL — made for,
   never arrived at — because a crossing takes the craft on first: the entry above the line, and the
   descent inside the shell, which is the one proximity condition every craft descends by
   (space/cells-and-crossings MECH-SPC-13), not an act of guidance; so ANY order that brings a craft inside a body's shell
@@ -214,11 +214,14 @@ jump gate (hyperdrive MECH-HYP-20).
   craft's own cell or the NEXT one is flown to, anything farther is jumped to — within the craft's system,
   across systems and across the void's cells alike. In one lattice the next cell is one whose sector
   triple is at most one off on every axis (a face, an edge or a corner away, each crossed by the seam);
-  across lattices it is a zone's cell and the cell that zone is nested in, which one crossing of the
-  zone's sphere joins; a body's cell is its name (`ship/guidance/GuidanceTarget.java:353-365`,
-  `WorldSurroundings.java:137-141,243`). The leg flown is readable: `MotionSlot.Reading#leg`
+  across lattices the inner and outer lattice cells must share an open patch of the zone's sphere,
+  including where it extends beyond the body's named outer cell. Tangency, disjoint cells and an inner
+  cell wholly inside the sphere are not a direct passage. The radius is the crossing's live extent,
+  and both cell boxes are expressed relative to its body at one tick; missing geometry is NO_FRAME,
+  never an invented jump (`WorldSurroundings#flownBetween`, `space/CellSeam#sharesZoneBoundary`).
+  A body's cell is its name. The leg flown is readable: `MotionSlot.Reading#leg`
   (`TO_THE_TARGET` / `CLIMB_TO_SPACE` / `INTO_THE_SHELL` / `JUMP` / `WAITING_FOR_THE_TARGET`), the leg of
-  the last tick the target could be placed (`ship/guidance/MotionSlot.java:342,356,359`) `[V]`.
+  the last tick the target could be placed (`ship/guidance/MotionSlot.java:344,358,361`) `[V]`.
 - **MECH-GDN-13 — the jump: a target beyond the next cell.** In space a target farther than the next
   cell (MECH-GDN-12) is the JUMP leg: no point of the craft's world, a DESTINATION — a ship: a place of its
   own cell
@@ -226,11 +229,11 @@ jump gate (hyperdrive MECH-HYP-20).
   bearing the craft's name picks (`space/StandoffRing.pointAround`) — the standoff and three arrival radii
   beyond it, past the arrival radius about the aim, a ring point's rounding and the measured offset of a
   pasted hull's pose from its placement — so the craft comes out near the ship, never in its hull, and its
-  arrival is FLOWN, never declared on the tick it comes out (`ship/guidance/GuidanceTarget.java:292`); a surface point or orbit of a body: the body, its planet world
+  arrival is FLOWN, never declared on the tick it comes out (`ship/guidance/GuidanceTarget.java:294`); a surface point or orbit of a body: the body, its planet world
   and address, which the navigation computer follows and a jump's arrival stands off by itself
-  (`WorldSurroundings.java:243`). The ship's hull is the one it last measured itself (MECH-GDN-08); a
+  (`WorldSurroundings.java:279`). The ship's hull is the one it last measured itself (MECH-GDN-08); a
   craft whose own hull cannot be measured answers CRAFT_NOT_MEASURED. On every tick of the leg guidance
-  asks the craft's drive to make the jump (`Surroundings#jump`, `MotionSlot.java:343`) and holds the craft
+  asks the craft's drive to make the jump (`Surroundings#jump`, `MotionSlot.java:345`) and holds the craft
   still — zero velocity, the attitude it has; the flight computer aims, arms and presses unattended
   (hyperdrive MECH-HYP-20), going through the gate's ADVISORY objections as a pilot who confirms them
   does — only what would have stopped that pilot declines the jump. The drive answers each ask
@@ -239,15 +242,15 @@ jump gate (hyperdrive MECH-HYP-20).
   SHORT for JUMP_DECLINED and refuses through the common window (MECH-GDN-05) naming it; a tick it answers
   under way or begun is flown, and a begun answer sets the slot's `Reading#advisoriesGoneThrough` to the
   advisories it carries (empty for none), kept across the jump and in NBT until the slot is given another
-  intent or taken back (`ship/guidance/MotionSlot.java:343-352`). The flight computer reports each
+  intent or taken back (`ship/guidance/MotionSlot.java:345-354`). The flight computer reports each
   advisory it went through where a pilot would have read it: a seated pilot is told
   (`msg.guidance.jumpadvised`, then each advisory's own key, as the helm shows a warning), and
-  `ShipEvent.MotionIntentJumpAdvisedEvent` is posted with them (`tile/TileAdvancedFlightComputer.java:1721-1738`)
+  `ShipEvent.MotionIntentJumpAdvisedEvent` is posted with them (`tile/TileAdvancedFlightComputer.java:1722-1739`)
   — never silent `[V]`. Never arrived. Mid-jump, in hyperspace, the order is flown nothing, reads JUMP and
   refuses nothing (`MotionSlot#carriedByAJump`, called from the computer's hyperspace branch,
   `tile/TileAdvancedFlightComputer.java:489`); after the arrival the same order is flown in the
-  destination's world. The pilot's own jump key pressed during a wind-up the order started stops it and
-  takes the craft back (C9 SHIPCTL-23) `[V]`.
+  destination's world. The pilot's jump key takes the craft back throughout the JUMP leg, including
+  before the wind-up starts; its ordinary manual drive action remains (C9 SHIPCTL-23) `[V]`.
 - **MECH-GDN-14 — around the shells.** In space guidance never sends a craft into the descent shell of a
   body the order does not lead into — every shell about the craft (`Surroundings#shellsBut`, the bodies
   `UniverseRegistry.skyBodiesAt` lists for its cell that a craft can descend to, placed as MECH-GDN-11
@@ -256,7 +259,7 @@ jump gate (hyperdrive MECH-HYP-20).
   past the √3 the ledger's position can lie off the pose) and nearer than the craft is now, the aim is
   replaced by a waypoint as far off as the aim along the line from the craft that grazes that widened
   shell on the aim's side — its tangent; from inside the widened shell, along the shell's surface; the
-  first shell met is rounded first, at most once per shell (`ship/guidance/MotionSlot.java:468-540`). A
+  first shell met is rounded first, at most once per shell (`ship/guidance/MotionSlot.java:470-542`). A
   craft within the widening and leaving it is not held back. Re-chosen every tick, so the craft rounds the
   shell and is sent straight on once nothing stands in the way. The descent condition itself is untouched
   (space/cells-and-crossings MECH-SPC-13) `[V]`.
@@ -266,9 +269,14 @@ jump gate (hyperdrive MECH-HYP-20).
   computer measures it on its first tick in its cell) — is WAITED FOR: the leg reads
   `WAITING_FOR_THE_TARGET`, the craft is commanded no speed in the attitude it has, the tick is flown —
   never short, so no refusal comes of it however long it lasts — no jump is asked, and nothing is arrived
-  at (`ship/guidance/WorldSurroundings.java:100,109,137-141`, `GuidanceTarget.java:211-212`,
-  `MotionSlot.java:353-357`). Nothing of the wait is stored: the first tick the ship can be placed again
+  at (`ship/guidance/WorldSurroundings.java:105,114,142-150`, `GuidanceTarget.java:213-214`,
+  `MotionSlot.java:355-359`). Nothing of the wait is stored: the first tick the ship can be placed again
   places it, and the leg toward where it now is is flown — a jump, when it came out far off `[V]`.
+  Elapsed time alone never ends the wait. A target's confirmed failed arrival is
+  `TARGET_ARRIVAL_FAILED`, and a target no longer found is `TARGET_NOT_FOUND`, through the normal refusal
+  window. The ledger's `arrivalFailed` is written by an abandoned entry/carry, survives reload, and is
+  superseded by a measured hull report; an unmeasured report keeps it (`WorldSurroundings#ship`,
+  `MotionSlot#refusalFor`, `space/ShipLedger#markArrivalFailed`, `#updatePosition`) `[V]`.
 
 ## State & persistence
 
@@ -450,7 +458,9 @@ jump gate (hyperdrive MECH-HYP-20).
   stopped a pilot becoming the leg's refusal with its reason; and the maintainer's of 2026-10-21, *"цель в другом
   мире - это же запрос на гиперпрыжок. ИИ должен это уметь"* (a target in another world is a request for a
   jump; the AI must be able to do it). Pinned by
-  `test/unit/MotionGuidanceLawsTest#aTargetInAnotherSystemIsTheJumpFromSpaceAndTheClimbFromAPlanet`.
+  `test/unit/MotionGuidanceLawsTest#aFarOffTargetIsTheJump`. Across lattices, direct flight requires an
+  open patch shared by both cells and the zone's spherical boundary (MECH-GDN-12); otherwise the target
+  is far off. The geometric law is exercised by `test/unit/CellSeamTest#aZoneBoundaryConnectsOnlyCellsThatShareItsSurface`.
 - **INV-GDN-23** `[T][SYS]` In space guidance never sends a craft into the descent shell of a body its
   order does not lead into: a straight way to a ship through such a shell is replaced by one that comes no
   nearer that body than its shell plus `CLEAR_OF_THE_SHELL`, toward the ship's side; a clear straight way
@@ -477,7 +487,10 @@ jump gate (hyperdrive MECH-HYP-20).
   2026-10-25, proposed with part two and taken forward on *"Коммить и продолжай"* without objection —
   accepted by continuing, not ruled explicitly: a ship target that is itself in hyperspace is WAITED FOR,
   the craft holds, the leg reads "waiting for the target", the order resumes when the target arrives; no
-  refusal. Pinned by `test/unit/MotionGuidanceLawsTest#aShipOnItsWayIsWaitedForAndTheOrderGoesOnWhenItGetsThere`.
+  refusal. A confirmed lost target or failed arrival is a distinct unavailability, not an expired wait.
+  Pinned by `test/unit/MotionGuidanceLawsTest#aShipOnItsWayIsWaitedForAndTheOrderGoesOnWhenItGetsThere`,
+  `#aConfirmedLostTargetOrFailedArrivalDoesNotRemainAWait`, and
+  `test/unit/ShipLedgerDataTest#aFailedArrivalStaysKnownAcrossReloadUntilAMeasuredHullReports`.
 - **INV-GDN-28** `[T][BEH]` A craft told `GO_TO` a ship that then jumps two cells away is not refused
   while that ship is in hyperspace, and once it has come out the order goes on toward where it now is —
   the jump leg, which a craft with no drive is refused on as JUMP_DECLINED after the ship's arrival and
@@ -526,14 +539,12 @@ measure is the cell, not the distance. A ship target that sits inside the
 clearance of another body's shell, or whose standoff does, is never reached: the craft is kept outside
 that clearance and rounds the shell. A jump destination beside a ship near its cell's face is held inside
 that cell, so it may lie nearer the ship than intended, when the face cuts the ring short. A commit that FAILED is not retried by the order: it declines every later
-ask until the order is refused for it or replaced. The pilot's own jump key during a wind-up the order
-started stops it and takes the craft back (C9 SHIPCTL-23); pressed while the order is on its jump leg but
-not winding up — the gate declining, inside the refusal window — it is an ordinary press, and a wind-up it
-starts is taken up by the order on its next ask.
+ask until the order is refused for it or replaced. The pilot's own jump key takes the craft back
+throughout the JUMP leg (C9 SHIPCTL-23); a wind-up started by that press remains the pilot's.
 
-A ship the craft waits for is waited for as long as it is on its way: a transit that never ends, or an
-entry whose settle the crossing gave up on and whose ship never ticks in its cell again, holds the craft
-until its pilot takes it back. A ship far off that has never measured itself is waited for, not jumped
+A ship the craft waits for is waited for as long as it is on its way: a transit that never ends holds
+the craft until its pilot takes it back. An abandoned arrival is reported separately, not waited for.
+A ship far off that has never measured itself is waited for, not jumped
 to beside a hull nobody measured; the ledger keeps the last measurement across a save, so this is the
 state of a ship in its first tick in space, not of one whose world is unloaded.
 
@@ -615,12 +626,3 @@ which INV-GDN-14 rests on, is pinned on the substrate's side (valkyrienskies INV
 - A lean is planned on the hull's BURST angular authority, as a turnover is, but held for as long as
   the craft leans: a hull that can turn about an axis only for its wheel's seconds leans along it and
   then drifts, rather than being refused for want of a sustained turn. Unruled.
-- Which cells are NEXT to each other across lattices: a zone's cell and the cell the zone is nested in
-  are (one crossing of the zone's sphere joins them); a zone's cell and a neighbour of that outer cell are
-  not, although the zone's sphere may reach past its own cell. Chosen from the code, not ruled.
-- A wait has no end of its own: a ship that never comes out of its transit, or never ticks in its cell
-  again after an entry the crossing gave up on, holds the waiting craft until its pilot takes it back.
-  Whether such a wait should ever turn into a refusal is unruled.
-- The jump key pressed while the order is on its jump leg but no wind-up runs (the gate declining) is an
-  ordinary press; a wind-up it starts is taken up by the order. Whether that press, too, should take the
-  craft back is unruled — the decision of 2026-10-25 names a press DURING the order's wind-up.

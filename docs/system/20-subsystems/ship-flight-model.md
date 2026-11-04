@@ -50,7 +50,7 @@ order with nobody at the stick (`ship/guidance/`, ship-guidance), which publishe
   (`ship/mass/ShipMassFrameBuilder.java`) `[T]` (`ShipMassFrameTest`). Frame is the ship's SUBSPACE.
 - **MECH-SFM-02 — the write seam.** `ShipNamed` ASSEMBLED/PASTED compares then writes; LOADED writes
   without comparing; the AFC's round writes content+crew every `MASS_ROUND_TICKS` (`tunable`, phased
-  by ship id) (`integration/vs/ShipMassTrigger.java`, `TileAdvancedFlightComputer.java:1204`) `[T]`.
+  by ship id) (`integration/vs/ShipMassTrigger.java`, `TileAdvancedFlightComputer.java:1279`) `[T]`.
   Every frame it writes, and the one `HullSurvey` builds the flight model on, comes through the port
   `ShipMassSource` (`integration/vs/FlightComputerMassSource.java`): a craft WITHOUT a flight computer
   is answered `null` and keeps the physics engine's own mass (ruled 2026-08-17) `[A]` — no test
@@ -78,15 +78,15 @@ order with nobody at the stick (`ship/guidance/`, ship-guidance), which publishe
 - **MECH-SFM-07 — rebuild.** The AFC re-surveys when the physics record's construction count moved
   (coalesced to `SURVEY_MIN_TICKS`, `tunable`), on the load round, or when it has no model; posts
   `FlightModelChangedEvent`; seeds wheel momentum from wheel tiles once and writes it back every tick
-  (`tile/TileAdvancedFlightComputer.java:1304-1360`, `ShipDataMethods.java:39`) `[V]`.
+  (`tile/TileAdvancedFlightComputer.java:1356`, `ShipDataMethods.java:39`) `[V]`.
 - **MECH-SFM-08 — the controller.** Wanted linear accel (deadbeat + gravity feed-forward, uncapped)
   and angular accel (attitude law, rate capped at `min(old cap, max(sqrt(2·α·angle), |ff|))`) →
   SI ÷ `PhysicsUnits.ACCELERATION` → ship frame → `scheme.allocate(live, …)` → wrench ×
-  factor → world → applied (`TileAdvancedFlightComputer.java:1725-1850,1891`) `[V]`. No model ⇒ no
+  factor → world → applied (`TileAdvancedFlightComputer.java:1895`) `[V]`. No model ⇒ no
   force, saturated.
 - **MECH-SFM-09 — readout channels.** Pilot-seat occupant and open-console viewers get
   `PacketShipReadout` on a new revision, and the live slice at most every `READOUT_PUSH_TICKS`
-  (`:1414`) `[V]`; the assembler sends its scan readout to whoever pressed Scan/Build
+  (`:1499`) `[V]`; the assembler sends its scan readout to whoever pressed Scan/Build
   (`TileRocketAssemblingMachine.java:740`) `[V]`.
 - **MECH-SFM-10 — tier-2 assembly gate.** A build with an AFC skips the rocket thrust/fuel checks
   (`:697,721`); under TWR 1 in the local field the first press warns and remembers the TWR, a press on
@@ -152,9 +152,9 @@ order with nobody at the stick (`ship/guidance/`, ship-guidance), which publishe
   allocates over. The kernel knows no wear — it takes each device as a force interval from zero to its
   maximum — so the decision is the world side's, in three places: the wear threshold
   (`block/ChemicalMotorActuators.java`, `working`), the routing into LIVE (`integration/vs/HullSurvey.java`,
-  `collect`) and the controller allocating over `model.live()` (`TileAdvancedFlightComputer.java:1869`).
+  `collect`) and the controller allocating over `model.live()` (`TileAdvancedFlightComputer.java:2006`).
   Wear is not a hull change, so a motor worn in flight is dropped at the next load round of the survey
-  (`MASS_ROUND_TICKS`, 100 ticks, `TileAdvancedFlightComputer.java:1355`) and pushes until then `[V]` —
+  (`MASS_ROUND_TICKS`, 100 ticks, `TileAdvancedFlightComputer.java:1373`) and pushes until then `[V]` —
   a divergence from this clause, open: either the latency becomes part of it, or a wear change marks the
   model stale.
   Pinned by `test/server/TierTwoCraftFlightModelGroupTest#aMotorWornToItsLastStagePutsNoForceIntoTheCraft`,

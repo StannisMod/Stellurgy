@@ -15,7 +15,7 @@ pool and the in-galaxy crossings are in [cells-and-crossings](cells-and-crossing
 
 ### MECH-SPC-09 — The ledger: where a ship is, never which world
 `ShipLedger` maps the **durable** ship id (the flight computer's UUID, never the physics mod's) to `{coord,
-SETTLED|IN_TRANSIT, positionKnown, hullRadius}` (`ShipLedger.java:35-75`) [V]. A SETTLED ship owns one occupant refcount on
+SETTLED|IN_TRANSIT, positionKnown, hullRadius, arrivalFailed}` (`ShipLedger.java:35-75`) [V]. A SETTLED ship owns one occupant refcount on
 its cell; whoever moves it releases that and re-settles (`ShipLedger.java:23-26`; for example
 `CellCrossingController.java:260,338,348`) [V]. `updatePosition` is the flight computer's per-tick self-report and
 is a no-op unless SETTLED (`ShipLedger.java:97-110`; caller `TileAdvancedFlightComputer.java:524-535`) [V][T]
@@ -27,7 +27,7 @@ or a jump moves a hull, it does not change it — so it is known while the ship'
 that came into space from a planet has none until its first tick in its cell (`ShipLedger.java:80-125`) [V].
 No slot dimension is stored anywhere (`ShipLedgerDataTest.java:96`) [T].
 `ShipLedgerData` is a `WorldSavedData` named `stellurgy_shipledger` on the overworld map storage; keys
-`ships[{shipId,galacticCoord,hullRadius}]` (`hullRadius` only for a ship that has measured itself; absent
+`ships[{shipId,galacticCoord,hullRadius,arrivalFailed}]` (`hullRadius` only for a ship that has measured itself; absent
 reads back as never measured), `transits[]`, `cellVisits[{cell,visit}]`, `spaceClock`, `version`
 (`ShipLedgerData.java:43-48,73-99,227-288`) [V]. Only SETTLED ships are in `ships`; a flying one is carried by its
 `TransitRecord`, and `replaceAll` **refuses** (returns the ship ids, touches nothing) a snapshot that would store a
@@ -35,6 +35,12 @@ flying ship nowhere (`ShipLedgerData.java:127-169`) [T] `ShipLedgerDataTest.java
 `WorldEvent.Save` stages the clock always, the fleet only while the subsystem is up, and writes `saveAllData()` in a
 `finally`; neither step propagates (`SpaceSubsystemEvents.java:131-238`) [V][T]
 `SpaceRestartPersistenceTest.java:275,354`.
+
+An abandoned entry or cell carry remains SETTLED, retaining the destination occupant claim, but
+`markArrivalFailed` records `arrivalFailed=true`. A hull report with a measured radius clears it;
+an unmeasured report and a position-fix update preserve it (`ShipLedger.java:88-90,108-117,137-142`) [V].
+The flag round-trips in each settled row (`ShipLedgerData.java:177,239-240,269`) [V]; guidance reports
+the target's failed arrival instead of waiting for it (ship-guidance MECH-GDN-15).
 
 ### MECH-SPC-10 — The space clock is the subsystem's own counter, on both sides
 `ServerState.advanceSpaceClock()` runs **once per server tick**, in `onServerTick` *before* the null-subsystem
@@ -145,7 +151,7 @@ returner is re-seated by a retry of up to 200 ticks (`SpaceEventHandler.java:384
 
 | key / location | owner | notes |
 |---|---|---|
-| `stellurgy_shipledger` (MapStorage, overworld): `ships[]` (each `shipId`, `galacticCoord`, `hullRadius` when measured), `transits[]`, `cellVisits[]`, `spaceClock`, `version` | `ShipLedgerData` | `ShipLedgerData.java:43-54,233-305`; `positionKnown` is **not** stored, `version` is written and never read (Open question 6) |
+| `stellurgy_shipledger` (MapStorage, overworld): `ships[]` (each `shipId`, `galacticCoord`, `arrivalFailed`, `hullRadius` when measured), `transits[]`, `cellVisits[]`, `spaceClock`, `version` | `ShipLedgerData` | `ShipLedgerData.java:43-54,233-305`; `positionKnown` is **not** stored, `version` is written and never read (Open question 6) |
 | `TransitRecord`: `shipId arrivalTick lastTicked speed distance travelled org tgt crew snapshot lane hyperAnchor` | `TransitRecord` | `lane`/`hyperAnchor` absent when none (`TransitRecord.java:113-120`) |
 | player capability: `stellurgyShipAboard` | `ShipAboardTag` via `IPlayerBindings` | survives death; shape in MECH-SPC-19 |
 | `<world>/advRocketry/spacepool/cell_<key>/`, `…/hyperspace/`, `…/spacepool/slot<dim>/` | `SpaceSlotPool`, `WorldProviderSpaceSlot` | the first two are durable by *name*, the last is scratch (`SpaceSlotPool.java:389-405,435-439`) |

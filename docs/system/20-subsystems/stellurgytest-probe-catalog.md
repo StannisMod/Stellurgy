@@ -319,6 +319,13 @@ on the seed, and what that body IS depends on a derivation nobody has run yet.
 
 ## Ship flight model verbs
 
+`vs flight-model-with-mass-frame-by-id <dim> <shipId>` reads the same cached model as
+`flight-model-by-id` and separately measures `measuredMass`; its field schema is emitted by
+`TestProbeCommand.massFrameMap` (`TestProbeCommand.java:21256-21269`) [V]. Geometry is in ship-frame metres;
+inertia is about that centre in kg·m², ordered by columns. No current hull yields `null`, without
+substituting that measurement for the cached model. The separate reading distinguishes an asymmetric
+hull from a stale model while leaving the ordinary model read cheap.
+
 | sub-verb | args | drives / observes |
 |---|---|---|
 | `vs flight-model` | `<dim> <afcX> <afcY> <afcZ>` | READS the flight model the flight computer at that block address holds: `found` (a computer is there), `model` (`null` before its first survey or off a ship) with `mass{structuralKg,contentKg,crewKg,totalKg}`, `gravity` m/s², `twrLIVE`/`twrDESIGN` (+ `…Infinite`), `canHoverLIVE/DESIGN`, and `directions.<DIR>.{design,live}.{sustained,burst,sustainedAccel,burstAccel,burstSeconds(+Infinite)}`; plus the live `saturated` and `wheelFill`. An infinite figure is `null` with its flag, because JSON has no infinity. Keyed on an address, which names one tile. |

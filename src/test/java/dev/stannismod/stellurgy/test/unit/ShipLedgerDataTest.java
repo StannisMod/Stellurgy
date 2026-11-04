@@ -27,6 +27,44 @@ import static org.junit.Assert.*;
  */
 public class ShipLedgerDataTest {
 
+    /** INV-GDN-27: a failed arrival survives reload and is cleared only by a measured hull report. */
+    @Test
+    @Pins("INV-GDN-27")
+    @RedWitness(verdict = "failed arrival", member = "ShipLedger#markArrivalFailed",
+            at = "new Entry(coord, State.SETTLED, true, hullRadiusOf(shipId), true)",
+            replacedBy = "new Entry(coord, State.SETTLED, true, hullRadiusOf(shipId), false)",
+            fails = "failed arrival is explicitly stored", on = "2026-11-04")
+    @RedWitness(verdict = "failure survives reload", member = "ShipLedgerData#writeToNBT",
+            at = "c.setBoolean(\"arrivalFailed\", e.getValue().arrivalFailed);", replacedBy = "",
+            fails = "failed arrival is explicitly stored", on = "2026-11-04")
+    @RedWitness(verdict = "measurement recovers", member = "ShipLedger#updatePosition",
+            at = "Double.isNaN(hullRadius) && e.arrivalFailed", replacedBy = "e.arrivalFailed",
+            fails = "a measured hull supersedes the failure", on = "2026-11-04")
+    public void aFailedArrivalStaysKnownAcrossReloadUntilAMeasuredHullReports() {
+        UUID ship = UUID.fromString("00000000-0000-0000-0000-000000000617");
+        GalacticCoord destination = GalacticCoord.ofSectorLocal(7L, 0L, 0L, 10L, 20L, 30L);
+        ShipLedger live = new ShipLedger();
+        live.markArrivalFailed(ship, destination);
+        ShipLedgerData snapshot = new ShipLedgerData();
+        assertTrue("the failed arrival remains a settled occupant", snapshot.replaceAll(live.snapshot(),
+                java.util.Collections.<TransitRecord>emptyList(),
+                java.util.Collections.<String, Long>emptyMap()).isEmpty());
+        NBTTagCompound saved = snapshot.writeToNBT(new NBTTagCompound());
+        assertTrue("failed arrival is explicitly stored", saved.getTagList("ships", 10)
+                .getCompoundTagAt(0).getBoolean("arrivalFailed"));
+        ShipLedgerData read = new ShipLedgerData();
+        read.readFromNBT(saved);
+        ShipLedger restored = new ShipLedger();
+        read.loadInto(restored);
+        assertTrue("the failure survives reload", restored.get(ship).arrivalFailed);
+        assertTrue("the failed arrival keeps the cell occupied", restored.holdsShipIn(destination.cellKey()));
+        restored.setPositionKnown(ship, false);
+        restored.updatePosition(ship, destination, Double.NaN);
+        assertTrue("an unmeasured report is not recovery", restored.get(ship).arrivalFailed);
+        restored.updatePosition(ship, destination, 4.0D);
+        assertFalse("a measured hull supersedes the failure", restored.get(ship).arrivalFailed);
+    }
+
     /**
      * A space-clock value no fresh boot reaches — ~11.6 days at 20 tps. Deliberately not a small
      * number: reading back a small one would be indistinguishable from reading back a default.
@@ -337,8 +375,8 @@ public class ShipLedgerDataTest {
     @Test
     @Pins("INV-SPC-20")
     @RedWitness(verdict = "comes back", member = "ShipLedgerData#loadInto",
-            at = "live.restoreSettled(e.getKey(), en.coord, en.hullRadius);",
-            replacedBy = "live.restoreSettled(e.getKey(), en.coord, Double.NaN);",
+            at = "live.restoreSettled(e.getKey(), en.coord, en.hullRadius, en.arrivalFailed);",
+            replacedBy = "live.restoreSettled(e.getKey(), en.coord, Double.NaN, en.arrivalFailed);",
             fails = "INV-SPC-20 comes back", on = "2026-10-25")
     @RedWitness(verdict = "stays unmeasured", member = "ShipLedgerData#readFromNBT",
             at = "c.hasKey(KEY_HULL_RADIUS) ? c.getDouble(KEY_HULL_RADIUS) : Double.NaN",

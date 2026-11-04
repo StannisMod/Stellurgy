@@ -57,12 +57,15 @@ public final class ShipLedger {
          * hull.
          */
         public final double hullRadius;
+        /** The arrival crossing gave up before a healthy position report superseded it. */
+        public final boolean arrivalFailed;
 
-        Entry(GalacticCoord coord, State state, boolean positionKnown, double hullRadius) {
+        Entry(GalacticCoord coord, State state, boolean positionKnown, double hullRadius, boolean arrivalFailed) {
             this.coord = coord;
             this.state = state;
             this.positionKnown = positionKnown;
             this.hullRadius = hullRadius;
+            this.arrivalFailed = arrivalFailed;
         }
 
         public String cellKey() {
@@ -79,7 +82,11 @@ public final class ShipLedger {
      * and is right even after the pool has re-shuffled its ids.
      */
     public void settle(UUID shipId, GalacticCoord coord) {
-        ships.put(shipId, new Entry(coord, State.SETTLED, true, hullRadiusOf(shipId)));
+        ships.put(shipId, new Entry(coord, State.SETTLED, true, hullRadiusOf(shipId), false));
+    }
+
+    public void markArrivalFailed(UUID shipId, GalacticCoord coord) {
+        ships.put(shipId, new Entry(coord, State.SETTLED, true, hullRadiusOf(shipId), true));
     }
 
     /**
@@ -88,7 +95,7 @@ public final class ShipLedger {
      * stays with the transit machinery; the ledger answers "where is/will be this ship".
      */
     public void beginTransit(UUID shipId, GalacticCoord target) {
-        ships.put(shipId, new Entry(target, State.IN_TRANSIT, true, hullRadiusOf(shipId)));
+        ships.put(shipId, new Entry(target, State.IN_TRANSIT, true, hullRadiusOf(shipId), false));
     }
 
     /**
@@ -104,15 +111,16 @@ public final class ShipLedger {
             return;
         }
         ships.put(shipId, new Entry(coord, State.SETTLED, true,
-                Double.isNaN(hullRadius) ? e.hullRadius : hullRadius));
+                Double.isNaN(hullRadius) ? e.hullRadius : hullRadius,
+                Double.isNaN(hullRadius) && e.arrivalFailed));
     }
 
     /**
      * Put back a SETTLED ship as a save recorded it — where it was and the hull it last measured. The
      * restart's one writer ({@link ShipLedgerData#loadInto}).
      */
-    void restoreSettled(UUID shipId, GalacticCoord coord, double hullRadius) {
-        ships.put(shipId, new Entry(coord, State.SETTLED, true, hullRadius));
+    void restoreSettled(UUID shipId, GalacticCoord coord, double hullRadius, boolean arrivalFailed) {
+        ships.put(shipId, new Entry(coord, State.SETTLED, true, hullRadius, arrivalFailed));
     }
 
     /** The hull radius {@code shipId} last measured, NaN when it is unknown here or never measured. */
@@ -129,7 +137,7 @@ public final class ShipLedger {
     public void setPositionKnown(UUID shipId, boolean known) {
         Entry entry = ships.get(shipId);
         if (entry != null) {
-            ships.put(shipId, new Entry(entry.coord, entry.state, known, entry.hullRadius));
+            ships.put(shipId, new Entry(entry.coord, entry.state, known, entry.hullRadius, entry.arrivalFailed));
         }
     }
 

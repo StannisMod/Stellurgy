@@ -93,6 +93,8 @@ public final class MotionSlot {
         JUMP_DECLINED,
         /** The target is nowhere: no craft by its name, or no body with its planet world for a surface. */
         TARGET_NOT_FOUND,
+        /** The target's arrival failed before its hull became available again. */
+        TARGET_ARRIVAL_FAILED,
         /** The target names this craft. */
         TARGET_IS_THIS_CRAFT,
         /** The craft is in space but the target cannot be placed against its cell's frame. */
@@ -544,6 +546,8 @@ public final class MotionSlot {
         switch (why) {
             case NOT_FOUND:
                 return Refusal.TARGET_NOT_FOUND;
+            case ARRIVAL_FAILED:
+                return Refusal.TARGET_ARRIVAL_FAILED;
             case IS_THE_CRAFT:
                 return Refusal.TARGET_IS_THIS_CRAFT;
             case NO_FRAME:

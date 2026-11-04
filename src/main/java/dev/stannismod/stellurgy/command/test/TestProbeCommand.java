@@ -2121,7 +2121,8 @@ public class TestProbeCommand extends CommandBase {
         // named by its physics id, plus that computer's SUBSPACE address (afcX/afcY/afcZ) so a caller
         // holding only the name can go on to address the computer itself. `found:false` = no flight
         // computer resolves for that name here.
-        if (args.length >= 3 && "flight-model-by-id".equalsIgnoreCase(args[0])) {
+        if (args.length >= 3 && ("flight-model-by-id".equalsIgnoreCase(args[0])
+                || "flight-model-with-mass-frame-by-id".equalsIgnoreCase(args[0]))) {
             net.minecraft.world.WorldServer world = vsWorld(sender, parseIntOr(args[1], Integer.MIN_VALUE));
             if (world == null) {
                 send(sender, "{\"error\":\"world not loaded\"}");
@@ -2155,6 +2156,11 @@ public class TestProbeCommand extends CommandBase {
             info.put("saturated", afc.isDeliveringLessThanAsked());
             info.put("wheelFill", afc.wheelFill());
             info.put("model", r == null ? null : readoutMap(r));
+            if ("flight-model-with-mass-frame-by-id".equalsIgnoreCase(args[0])) {
+                dev.stannismod.stellurgy.ship.mass.ShipMassFrame measured =
+                        new dev.stannismod.stellurgy.integration.vs.FlightComputerMassSource(world).massFrame(shipUuid);
+                info.put("measuredMass", measured == null ? null : massFrameMap(measured));
+            }
             send(sender, jsonMap(info));
             return;
         }
@@ -21247,6 +21253,20 @@ public class TestProbeCommand extends CommandBase {
     }
 
     /** A ship readout as JSON-ready data: primitives only, every figure named for what it is. */
+    private static java.util.Map<String, Object> massFrameMap(dev.stannismod.stellurgy.ship.mass.ShipMassFrame mass) {
+        java.util.Map<String, Object> result = new java.util.LinkedHashMap<>();
+        result.put("structuralKg", mass.getStructuralMass());
+        result.put("contentKg", mass.getContentMass());
+        result.put("crewKg", mass.getCrewMass());
+        result.put("totalKg", mass.getTotalMass());
+        org.joml.Vector3dc centre = mass.getCentreOfMass();
+        result.put("centreOfMassMetres", java.util.Arrays.asList(centre.x(), centre.y(), centre.z()));
+        org.joml.Matrix3dc inertia = mass.getInertia();
+        result.put("inertiaKgM2", java.util.Arrays.asList(inertia.m00(), inertia.m01(), inertia.m02(),
+                inertia.m10(), inertia.m11(), inertia.m12(), inertia.m20(), inertia.m21(), inertia.m22()));
+        return result;
+    }
+
     private static java.util.Map<String, Object> readoutMap(dev.stannismod.stellurgy.ship.control.ShipReadout r) {
         java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
         m.put("revision", r.revision());

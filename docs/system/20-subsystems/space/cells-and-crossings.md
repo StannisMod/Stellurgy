@@ -73,6 +73,9 @@ neighbour, moving only the axes that crossed (`CellSeam.java:37-44,66-77,128-144
 `CellSeamTest.java:61,97,170,207`. Where sphere and cube both fire the sphere aims the carry
 (`CellCrossingController.java:189-216`) [V][T] `CellSeamTest.java:239`. Contract: C15 ADDR-10, C19 FRAME-2/3.
 
+`CellSeam.sharesZoneBoundary` answers the geometric sphere/cell-boundary query used by guidance
+(`CellSeam.java:86-114`) [V]; its routing decision is ship-guidance MECH-GDN-12.
+
 ### MECH-SPC-06 — The slot pool: registered once per server, bound per cell, folder follows the binding
 The slot `DimensionType` is registered once in pre-init (a second call throws); the pool's dimension ids are
 minted per server from a scan that asks both Forge and Stellurgy's own registry

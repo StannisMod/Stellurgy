@@ -228,9 +228,10 @@ the same ask again, not an abort. The commit at the wind-up's end is the helm's 
 (`TileAdvancedFlightComputer#tickJumpSpool`), which re-asks the gate for HARD objections only, as for a
 pilot. What declines the jump — the verdict's first HARD message, or how a commit FAILED (which the order
 then does not retry) — is what the order is refused with, through guidance's common window. A pilot's input taking the craft back stops a wind-up the order
-started; it costs nothing, the burst firing only at its end. The helm's own key pressed during that
-wind-up stops it as any press does and is itself such an input: the order is taken back and asks again
-for nothing (C9 SHIPCTL-23). [V] `tile/TileAdvancedFlightComputer.java:401-425,1624-1676,1684-1744`.
+started; it costs nothing, the burst firing only at its end. The helm's key takes the craft back anywhere
+on the JUMP leg, including before a wind-up begins or after the gate declines. The press keeps its
+ordinary manual drive action, and any wind-up it starts remains the pilot's; the order asks again for
+nothing (C9 SHIPCTL-23). [V] `tile/TileAdvancedFlightComputer.java:1624-1650`.
 
 ### MECH-HYP-14 — Dampeners: tier absorbs, coverage decides who
 `DampenerField.residualSpeed` protects a body only if a powered dampener is within radius, then

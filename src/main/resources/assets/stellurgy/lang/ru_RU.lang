@@ -567,6 +567,7 @@ msg.guidance.refused.no_stopping_authority=§cКурс отклонён — ко
 msg.guidance.refused.no_approach_authority=§cКурс отклонён — корпус не может дать тягу к цели, как его ни разверни.
 msg.guidance.refused.jump_declined=§eКурс не выполняется — цель дальше соседней ячейки, и прыжок туда отклонён:
 msg.guidance.refused.target_not_found=§cКурс отклонён — цель не найдена.
+msg.guidance.refused.target_arrival_failed=§cКурс отклонён — прибытие цели сорвалось; восстановленный корабль ещё не обнаружен.
 msg.guidance.refused.target_is_this_craft=§cКурс отклонён — цель и есть этот корабль.
 msg.guidance.refused.target_has_no_frame=§cКурс отклонён — цель нельзя привязать к системе отсчёта этой ячейки.
 msg.guidance.refused.craft_not_measured=§cКурс отклонён — собственный корпус корабля не удаётся измерить, и безопасную дистанцию до цели не выдержать.

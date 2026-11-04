@@ -9,7 +9,6 @@ import dev.stannismod.stellurgy.space.GalacticCoord;
 import dev.stannismod.stellurgy.space.HyperspaceWorld;
 import dev.stannismod.stellurgy.space.ShipEntryController;
 import dev.stannismod.stellurgy.space.ShipLedger;
-import dev.stannismod.stellurgy.space.SpaceManager;
 import dev.stannismod.stellurgy.space.SpaceSlotPool;
 import dev.stannismod.stellurgy.space.SpaceSubsystem;
 import dev.stannismod.stellurgy.space.TerrainHeightFinder;
@@ -88,14 +87,20 @@ public final class WorldSurroundings implements Surroundings {
 
     @Override
     public Sighting ship(UUID shipId) {
+        SpaceSubsystem space = dev.stannismod.stellurgy.Stellurgy.spaceSubsystem();
+        ShipLedger.Entry entry = space == null ? null : space.ledger.get(shipId);
         double[] here = VSIntegration.registeredShipPosition(world, shipId);
         if (here != null) {
             double[] hull = VSIntegration.hullAboutPosition(world, shipId);
+            if (hull == null && entry != null && entry.arrivalFailed) {
+                return Sighting.unplaced(GuidanceTarget.Unplaced.ARRIVAL_FAILED);
+            }
             return hull == null ? Sighting.withoutBlocks(here) : Sighting.at(here, hull[0]);
         }
-        SpaceSubsystem space = dev.stannismod.stellurgy.Stellurgy.spaceSubsystem();
-        ShipLedger.Entry entry = space == null ? null : space.ledger.get(shipId);
         if (entry != null) {
+            if (entry.arrivalFailed) {
+                return Sighting.unplaced(GuidanceTarget.Unplaced.ARRIVAL_FAILED);
+            }
             if (entry.state != ShipLedger.State.SETTLED || entry.coord == null) {
                 return Sighting.arriving();
             }
@@ -134,7 +139,11 @@ public final class WorldSurroundings implements Surroundings {
         if (cell == null) {
             return Sighting.inSpace();
         }
-        if (!GuidanceTarget.flownBetween(cell, at)) {
+        Optional<Boolean> connected = flownBetween(at, SpaceSubsystem.spaceClock());
+        if (!connected.isPresent()) {
+            return Sighting.unplaced(GuidanceTarget.Unplaced.NO_FRAME);
+        }
+        if (!connected.get()) {
             // Its own size is what the jump comes out beside. A ship that has not measured itself yet has
             // just come into space — settled by an entry or a jump's arrival, its own flight computer's
             // first report still to come on its next tick in its cell — and is waited for, not guessed at.
@@ -153,6 +162,43 @@ public final class WorldSurroundings implements Surroundings {
         double[] origin = CellWorldMapper.poseWorldOf(cell.cellCentre());
         double[] there = {origin[0] + fromHere.dx(), origin[1] + fromHere.dy(), origin[2] + fromHere.dz()};
         return Sighting.inAnotherCell(there, at);
+    }
+
+    private Optional<Boolean> flownBetween(GalacticCoord target, long tick) {
+        if (java.util.Objects.equals(cell.zone(), target.zone())) {
+            return Optional.of(GuidanceTarget.flownBetween(cell, target));
+        }
+        GalacticCoord inner = cell;
+        GalacticCoord outer = target;
+        GalacticCoord zone = inner.zone() == null ? null : GalacticCoord.fromCellKey(inner.zone());
+        if (zone == null || !(java.util.Objects.equals(zone.zone(), outer.zone())
+                || outer.zone() == null && outer.cellKey().equals(zone.zone()))) {
+            inner = target;
+            outer = cell;
+            zone = inner.zone() == null ? null : GalacticCoord.fromCellKey(inner.zone());
+        }
+        if (zone == null || !(java.util.Objects.equals(zone.zone(), outer.zone())
+                || outer.zone() == null && outer.cellKey().equals(zone.zone()))) {
+            return Optional.of(false);
+        }
+        if (!inner.knowsItsLattice() || !outer.knowsItsLattice()) {
+            return Optional.empty();
+        }
+        UniverseRegistry universe = UniverseRegistry.get(world.getMinecraftServer());
+        java.util.OptionalLong radius = SpaceSubsystem.zoneSphereRadiusOf(universe, zone, tick);
+        if (!radius.isPresent()) {
+            return Optional.empty();
+        }
+        dev.stannismod.stellurgy.space.AbsolutePos zoneOrigin = universe.originAt(zone, tick);
+        BlockDelta innerCentre = universe.originAt(inner.cellCentre(), tick).minus(zoneOrigin);
+        BlockDelta outerCentre = universe.originAt(outer.cellCentre(), tick).minus(zoneOrigin);
+        if (innerCentre.isSaturated() || outerCentre.isSaturated()) {
+            return Optional.empty();
+        }
+        return Optional.of(dev.stannismod.stellurgy.space.CellSeam.sharesZoneBoundary(
+                inner.cellBlocks(), new double[]{innerCentre.dx(), innerCentre.dy(), innerCentre.dz()},
+                outer.cellBlocks(), new double[]{outerCentre.dx(), outerCentre.dy(), outerCentre.dz()},
+                radius.getAsLong()));
     }
 
     @Override
@@ -240,7 +286,11 @@ public final class WorldSurroundings implements Surroundings {
             return Sphere.unplaced(GuidanceTarget.Unplaced.NOT_FOUND);
         }
         long clock = SpaceSubsystem.spaceClock();
-        if (!GuidanceTarget.flownBetween(cell, body.get().name())) {
+        Optional<Boolean> connected = flownBetween(body.get().name(), clock);
+        if (!connected.isPresent()) {
+            return Sphere.unplaced(GuidanceTarget.Unplaced.NO_FRAME);
+        }
+        if (!connected.get()) {
             return Sphere.farOff(JumpDestination.toBody(dimension, body.get().addressAt(clock)));
         }
         if (!cell.knowsItsLattice()) {
