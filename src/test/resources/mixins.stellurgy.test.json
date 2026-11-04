@@ -164,6 +164,10 @@
     "MixinMinecraftSideTrace",
     "MixinWorldClientShipManagerPickable",
     "MixinNetHandlerChunkDataPickable",
-    "MixinPacketSatelliteEvents"
+    "MixinPacketSatelliteEvents",
+    "MixinPacketConfigSyncEvents",
+    "MixinPacketStellarInfoEvents",
+    "MixinPacketDimInfoEvents",
+    "MixinPacketSpaceStationInfoEvents"
   ]
 }

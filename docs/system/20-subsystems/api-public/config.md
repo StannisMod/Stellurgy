@@ -65,8 +65,11 @@ Copy constructor iterates `@ConfigProperty` fields sorted by name and shallow-co
   Pinned by `StellurgyConfigurationTest#aSyncedFieldsWireKeyIsItsNamesHashCode`.
 - **INV-API-03 [V][SYS]** `spaceDimId` defaults to `-2` and is the contract dimension id for all space
   stations. (`MoonId` is not config: it is the galaxy's `getMoonId()`.) FOR: public API: the space dimension id is a promise to dependent mods.
-- **INV-API-04 [V][BEH]** `stationSize` (build radius, default 1024) is documented as save-breaking if
-  changed after stations exist (`:458`); it is synced so monitors show the server value.
+- **INV-API-04 [T][BEH]** A connected client's `stationSize` uses the server's build radius instead of
+  its local value (`PacketConfigSync.java:42-45`, `ClientProxy.java:592-600`). The disk option defaults
+  to 1024 blocks and warns that changing it after stations exist damages those stations
+  (`StellurgyConfiguration.java:879`) `[V]`.
+  Pinned by `ModPacketDeliveryClientGroupTest#aServerStationRadiusReplacesTheLocalRadiusOnConnection`.
 - **INV-API-05 [T][SYS]** `readConfigFromNetwork` returns early (`return this`) on the first field whose
   hashCode does not match (`:1038-1039`), and the terminator loop
   `while(readByte()!=MAGIC_CODE && readLong()==MAGIC_CODE_PT2)` short-circuits *before* reading the

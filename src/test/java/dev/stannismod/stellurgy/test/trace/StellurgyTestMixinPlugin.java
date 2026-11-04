@@ -89,7 +89,8 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
             "MixinTileMultiBlockFormationEvents", "MixinTileMultiblockMachineRecipeEvents",
             "MixinDataNetworkTickEvents", "MixinTileOxygenVentScrubEvents", "MixinAcidRainHandlerEvents",
             "MixinWorldClientShipManagerPickable", "MixinNetHandlerChunkDataPickable",
-            "MixinPacketSatelliteEvents", "MixinSealedZoneSealCheckEvents")));
+            "MixinPacketSatelliteEvents", "MixinSealedZoneSealCheckEvents", "MixinPacketConfigSyncEvents",
+            "MixinPacketStellarInfoEvents", "MixinPacketDimInfoEvents", "MixinPacketSpaceStationInfoEvents")));
 
     /**
      * Mixins that change what the game does — the declared ENVIRONMENT of a mechanics child, each with the
