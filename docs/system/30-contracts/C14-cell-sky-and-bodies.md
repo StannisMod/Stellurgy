@@ -38,13 +38,16 @@ Layer-1 terms (**cell**, **slot dimension**) keep their C13 meanings and are not
   overrides `getSkyRenderer()` answers from its own state; one that does not answers from the
   `skyRenderer` FIELD, which `setSkyRenderer` writes. `WorldProviderSpaceSlot.getSkyRenderer():30`
   overrides and never reads the field; vanilla `WorldProviderSurface` (dim 0) has only the field. FOR: CON-C14-02.
-- **CON-C14-02 (the cell sky is for cells)** `[A][BEH]` The cell sky is drawn **iff** the world is a slot
+- **CON-C14-02 (the cell sky is for cells)** `[T][BEH]` The cell sky is drawn **iff** the world is a slot
   world. Everything it draws is a claim about the player's situation — drawing it anywhere else
   states a falsehood. `BoundarySky` is constructed at exactly one site
-  (`WorldProviderSpaceSlot.getSkyRenderer():31`) `[V]`, so any other world showing it means the
-  world resolved to the wrong provider, not that a renderer leaked.
-- **CON-C14-03 (a planet is never a cell)** `[A][BEH]` A world with terrain — the overworld, a Stellurgy
-  planet, an asteroid — never draws the cell sky, whatever the space subsystem's state.
+  (`WorldProviderSpaceSlot.getSkyRenderer():32`) `[V]`, so any other world showing it means the
+  world resolved to the wrong provider, not that a renderer leaked. Pinned by
+  `SkyOwnershipClientGroupTest#onlySlotWorldsInvokeAndPaintTheCellSky`: actual sky dispatch across
+  provider families and a starfield capture in an independently verified empty cell.
+- **CON-C14-03 (a planet is never a cell)** `[T][BEH]` A world with terrain — the overworld, a Stellurgy
+  planet, an asteroid — never draws the cell sky, whatever the space subsystem's state. Pinned by
+  `SkyOwnershipClientGroupTest#onlySlotWorldsInvokeAndPaintTheCellSky`, before and after a slot is bound.
 - **CON-C14-04 (no silent field write)** `[V][SYS]` `setSkyRenderer` on a provider that overrides
   `getSkyRenderer()` is a NO-OP that looks like a change. `PlanetEventHandler.worldLoadEvent`
   writes `RenderPlanetarySky` into every client world at load; for slot and planet providers that
@@ -244,9 +247,6 @@ of CON-C14-09's vector.
   the honest overworld and the feed was not keyed to it (both measured). Not established: which dimension
   the report was taken in, and what the CLIENT's provider for it was at that moment — the probe reads the
   server world, so it cannot answer either.
-- **CON-C14-02/03 have no pin yet.** They are `[A]` for that reason. A client e2e that reads the
-  client's own sky-owner class is the missing witness; until it exists, a recurrence is only
-  visible to a human with a screenshot.
 - **CON-C14-14..17 are implemented and pinned at unit AND e2e level**, except
   the label's toggle-off leg (above). `ParkedShipKeepsItsBodiesTest` is the server e2e for the
   feed's content surviving a long dwell, and it carries a control that REMOVES the recorded name -

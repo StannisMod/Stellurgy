@@ -266,6 +266,11 @@ public class PlanetBedSleepClientGroupTest extends AbstractSharedClientTest {
             at = "self.setWorldTime(StellurgyDimensionWorldInfo.computeSleepWakeTime(self.getWorldTime(), rotationalPeriod));",
             replacedBy = "self.setWorldTime(vanillaRounded);",
             fails = "sleep skip must land at/after the next planetary dawn", on = "2026-10-18")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "exact planetary dawn",
+            member = "MixinWorldServer#ar$roundSleepWakeToRotationalPeriod",
+            at = "self.setWorldTime(StellurgyDimensionWorldInfo.computeSleepWakeTime(self.getWorldTime(), rotationalPeriod));",
+            replacedBy = "self.setWorldTime(StellurgyDimensionWorldInfo.computeSleepWakeTime(self.getWorldTime(), rotationalPeriod) + 1L);",
+            fails = "sleep rounding must write the exact next planetary dawn", on = "2026-11-04")
     @Test
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advanceWorld(serverClient(), DIM_SKIP,"
             + " SKYLIGHT_WORLD_TICKS);",
@@ -273,6 +278,7 @@ public class PlanetBedSleepClientGroupTest extends AbstractSharedClientTest {
     @ServerOnly(at = "GameTicks.advanceWorld(serverClient(), DIM_SKIP, SKYLIGHT_WORLD_TICKS);",
             why = "the daytime gate is recomputed on the planet world's own pass; the read is the server's world"
                     + " time.")
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-MIX-07")
     public void sleepingOnPlanetSkipsToPlanetaryDawnOnly() throws Exception {
         setFlag(true);
 
@@ -357,9 +363,67 @@ public class PlanetBedSleepClientGroupTest extends AbstractSharedClientTest {
         assertTrue("overworld clock must be unaffected by the planet's sleep skip "
                         + "(expected ~20000 + elapsed, got " + overworldTime + ")",
                 overworldTime >= STAGED_NIGHT_TICKS && overworldTime < VANILLA_DAY_TICKS);
+        String written = events.awaitRecordWithFields(mark, "sleep_clock_written",
+                "sleep rounding must write the exact next planetary dawn", SLEEP_VERDICT_BUDGET_TICKS,
+                "dim", String.valueOf(DIM_SKIP));
+        org.junit.Assert.assertEquals("sleep rounding must write the exact next planetary dawn: " + written,
+                String.valueOf(ROTATIONAL_PERIOD), Events.text(written, "time"));
     }
 
     // ── arrangement, shared by both scenarios ────────────────────────────────────────────────────
+
+    /** Both excluded regions of the redirect: a master-off planet and a vanilla provider. */
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-MIX-07")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "vanilla rounding",
+            member = "MixinWorldServer#ar$roundSleepWakeToRotationalPeriod",
+            at = "self.setWorldTime(vanillaRounded);", replacedBy = "self.setWorldTime(vanillaRounded + 1L);",
+            fails = "sleep rounding must keep the vanilla argument in excluded regions", on = "2026-11-04")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "vanilla rounding",
+            member = "MixinWorldServer#ar$roundSleepWakeToRotationalPeriod",
+            at = "cfg != null && cfg.perDimWorldInfo && self.provider instanceof IPlanetaryProvider",
+            replacedBy = "cfg != null && self.provider instanceof IPlanetaryProvider",
+            fails = "sleep rounding must keep the vanilla argument in excluded regions", on = "2026-11-04")
+    @Test
+    public void vanillaDawnIsKeptOutsideTheEnabledPlanetaryClock() throws Exception {
+        boolean previousMaster = read("stellurgytest config get perDimWorldInfo").bool("value");
+        boolean previousOverworld = read("stellurgytest config get allowTimeSkipOnOverworld").bool("value");
+        try {
+            arrange("stellurgytest config set perDimWorldInfo true").requireOk("enable the per-dim clock before loading");
+            dimTimeJson(DIM_SKIP);
+            setFlag(true);
+            arrange("stellurgytest config set allowTimeSkipOnOverworld true").requireOk("allow the overworld sleep");
+            assertVanillaSleepRounding(DIM_SKIP, false);
+            assertVanillaSleepRounding(0, true);
+        } finally {
+            arrange("stellurgytest config set perDimWorldInfo " + previousMaster);
+            arrange("stellurgytest config set allowTimeSkipOnOverworld " + previousOverworld);
+            setFlag(false);
+        }
+    }
+
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advanceWorld(serverClient(), dim, SKYLIGHT_WORLD_TICKS);",
+            why = "two passes on this world's clock recompute vanilla's daylight cache after setting night")
+    @ServerOnly(at = "GameTicks.advanceWorld(serverClient(), dim, SKYLIGHT_WORLD_TICKS);",
+            why = "the daylight gate and the following premise are the server world's")
+    private void assertVanillaSleepRounding(int dim, boolean master) throws Exception {
+        arrange("stellurgytest config set perDimWorldInfo " + master).requireOk("select the master's side");
+        stageSleepingSite(dim);
+        arrange("time set " + STAGED_NIGHT);
+        GameTicks.advanceWorld(serverClient(), dim, SKYLIGHT_WORLD_TICKS);
+        JsonObject before = dimTimeJson(dim);
+        scenario().requireArranged("the bed must be at server night: " + before, !before.get("isDaytime").getAsBoolean());
+        Events server = serverEvents();
+        long mark = server.mark();
+        bot().interactBlock(BED_X, BED_Y, BED_FOOT_Z);
+        server.assertChain(mark, "the staged bed must actually be used and wake its sleeper", SLEEP_VERDICT_BUDGET_TICKS,
+                "right_click_block", "sleep_in_bed", "player_wake_up");
+        String written = server.awaitRecordWithFields(mark, "sleep_clock_written",
+                "sleep rounding must keep the vanilla argument in excluded regions", SLEEP_VERDICT_BUDGET_TICKS,
+                "dim", String.valueOf(dim));
+        org.junit.Assert.assertEquals("sleep rounding must keep the vanilla argument in excluded regions: " + written,
+                String.valueOf(VANILLA_DAY_TICKS), Events.text(written, "time"));
+        System.out.println("FIXTURE vanilla sleep: master=" + master + "; " + written);
+    }
 
     /**
      * Put the player on a stone platform beside a made bed, on {@code dim}, and prove every step of

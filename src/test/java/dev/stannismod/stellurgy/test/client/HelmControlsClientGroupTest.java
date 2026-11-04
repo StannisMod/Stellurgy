@@ -79,11 +79,11 @@ public class HelmControlsClientGroupTest extends AbstractSharedVsClientTest {
                     + "(ship.getValue().minX + ship.getValue().maxX) / 2, (ship.getValue().minY + ship.getValue().maxY) / 2,"
                     + " (ship.getValue().minZ + ship.getValue().maxZ) / 2)));",
             fails = "with a ship dead ahead and a nearer one forty-five degrees off, another was named", on = "2026-10-18")
-    @LegacyWitness(prose = "(kept as prose: the member is an enum constant's body, which the replay cannot address)"
-            + " with {@code HullAllegianceRule#isFriend} at"
-            + " {@code && CodeUtils.entityHasMatchingCode(player, accessCode)) {} in {@code CODE_ON_CREW} negated,"
-            + " this fails at \"with him aboard carrying the code, his battery never decided about that ship again"
-            + " — no `turret_fire_decided` carrying … friendly = true\" (2026-10-05).")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "crew code spares the hull",
+            member = "HullAllegianceRule.CODE_ON_CREW#isFriend",
+            at = "&& CodeUtils.entityHasMatchingCode(player, accessCode)",
+            replacedBy = "&& !CodeUtils.entityHasMatchingCode(player, accessCode)",
+            fails = "with him aboard carrying the code, his battery never decided about that ship again", on = "2026-11-04")
     @Test
     public void aPilotsTNamesTheShipAheadAndTheCrewRuleSparesItOnceHeBoardsIt() throws Exception {
         Events server = serverEvents();
@@ -326,6 +326,199 @@ public class HelmControlsClientGroupTest extends AbstractSharedVsClientTest {
                 0, Events.records(acts).size());
         assertEquals("from the helm a block was outlined as the one about to be hit (over " + window
                 + " ticks): " + outlines, 0, Events.recordsWhere(outlines, "outlined", "true").size());
+    }
+
+    /**
+     * Opening a menu clears vanilla's binding state, but must not publish that clear as a new pilot
+     * snapshot or dispatch the physical Space state sampled on the same keyboard poll. The control
+     * holds R through the opening, leaving a non-idle last-sent intent for the tick guard to protect.
+     * The observation is dispatch, not whether the craft continues its already commanded motion.
+     */
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-CLR-07")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "tick input blocked", member = "KeyBindings#onClientTick",
+            at = "if (player == null || mc.currentScreen != null) return;", replacedBy = "if (player == null) return;",
+            fails = "a menu allowed continuous pilot input", on = "2026-11-04")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "edge input blocked", member = "KeyBindings#onKeyInput",
+            at = "if (Minecraft.getMinecraft().currentScreen != null)", replacedBy = "if (Boolean.FALSE)",
+            fails = "a menu allowed a pilot command edge", on = "2026-11-04")
+    @Wait(shape = Wait.Shape.EXPERIMENT,
+            at = "bot().waitTicks(dev.stannismod.stellurgy.api.PilotInputCadence.REPEAT_TICKS + 1);",
+            why = "hold the raw vertical key across a full reassert period plus its boundary; only the client"
+                    + " clock drives and observes the dispatch decision, and no server outcome is asserted")
+    @Test
+    public void aMenuBlocksBothHeldSteeringAndCommandEdges() throws Exception {
+        WarShip ship = controlShip();
+        int[] seat = ship.seat();
+        String seatAddress = "(" + seat[0] + "," + seat[1] + "," + seat[2] + ")";
+        String mount = String.valueOf(bot().reportRidingEntity().get("entityId").getAsInt());
+        Events client = clientEvents();
+        long control = client.mark();
+        bot().input().holdKey(org.lwjgl.input.Keyboard.KEY_R);
+        try {
+            client.awaitRecordWithFields(control, "pilot_input_sent", "the held-key control must send input",
+                    ROUND_TRIP_TICKS, "seat", seatAddress);
+            long edgeControl = client.mark();
+            bot().input().holdKey(org.lwjgl.input.Keyboard.KEY_SPACE);
+            client.awaitRecordWithFields(edgeControl, "client_edge_command_sent", "the command-edge control must send",
+                    ROUND_TRIP_TICKS, "mount", mount, "physicalSpaceHeld", "true");
+            long released = client.mark();
+            bot().input().releaseKey(org.lwjgl.input.Keyboard.KEY_SPACE);
+            client.awaitRecordWithFields(released, "client_edge_command_sent", "the Space control must return to released",
+                    ROUND_TRIP_TICKS, "mount", mount, "physicalSpaceHeld", "false");
+            long blocked = client.mark();
+            bot().input().keyEdges(new int[]{org.lwjgl.input.Keyboard.KEY_ESCAPE, org.lwjgl.input.Keyboard.KEY_ESCAPE,
+                            org.lwjgl.input.Keyboard.KEY_SPACE}, new boolean[]{true, false, true});
+            client.awaitRecordWithFields(blocked, "client_gui_opened", "the pause menu must open",
+                    ROUND_TRIP_TICKS, "gui", "GuiIngameMenu");
+            client.awaitRecordWithFields(blocked, "client_key_edge", "the menu-opening callback must observe the physical held keys",
+                    ROUND_TRIP_TICKS, "physicalSpaceHeld", "true", "physicalRHeld", "true", "mount", mount, "screen", "GuiIngameMenu");
+            bot().waitTicks(dev.stannismod.stellurgy.api.PilotInputCadence.REPEAT_TICKS + 1);
+            String ticks = client.since(blocked, "pilot_input_sent");
+            String edges = client.since(blocked, "client_edge_command_sent");
+            System.out.println("FIXTURE GUI input: seat=" + seatAddress + "; mount=" + mount
+                    + "; tick records=" + ticks + "; edge records=" + edges);
+            assertEquals("a menu allowed continuous pilot input: " + ticks,
+                    0, Events.recordsWhere(ticks, "seat", seatAddress).size());
+            assertEquals("a menu allowed a pilot command edge: " + edges,
+                    0, Events.recordsWhere(edges, "mount", mount).size());
+        } finally {
+            bot().input().releaseKey(org.lwjgl.input.Keyboard.KEY_SPACE);
+            bot().input().releaseKey(org.lwjgl.input.Keyboard.KEY_R);
+            bot().closeScreen();
+        }
+    }
+
+    /**
+     * Registered complementary contexts and the edge bindings that suppress inventory, drop, swap, RCS
+     * and chat at the helm. Yaw A/D are held inputs: Forge may give their press counter to a legacy VS
+     * binding while both held-state readers still run, so that counter is not a verdict on yaw steering.
+     * The extra vanilla binding on X is exercised separately as a known collision.
+     */
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-CLR-10")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "context wiring",
+            member = "KeyBindings#scopeSteeringKeysToCockpit",
+            at = "gs.keyBindInventory.setKeyConflictContext(StellurgyKeyConflictContext.NOT_PILOTING);", replacedBy = ";",
+            fails = "shared key contexts were not complementary", on = "2026-11-04")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "runtime selection",
+            member = "StellurgyKeyConflictContext#isPilotingStellurgyCraft",
+            at = "return TilePilotSeat.forShipPilot(riding, mc.world) != null;", replacedBy = "return false;",
+            fails = "shared key dispatch did not follow the pilot", on = "2026-11-04")
+    @Test
+    public void sharedKeysChooseTheirFootBindingAndThenTheirCockpitBinding() throws Exception {
+        int[] keys = {org.lwjgl.input.Keyboard.KEY_Q, org.lwjgl.input.Keyboard.KEY_E, org.lwjgl.input.Keyboard.KEY_R,
+                org.lwjgl.input.Keyboard.KEY_F, org.lwjgl.input.Keyboard.KEY_T};
+        String[] foot = {"key.drop", "key.inventory", "Toggle RCS", "key.swapHands",
+                "key.chat"};
+        String[] helm = {"Strafe Left (Free Flight)", "Strafe Right (Free Flight)", "Move Up (Free Flight)", "Move Down (Free Flight)",
+                "Designate the ship ahead (tier-2 ship)"};
+        java.util.Map<String, String> expected = new java.util.TreeMap<>();
+        for (int i = 0; i < keys.length; i++) {
+            expected.put(foot[i], "NOT_PILOTING");
+            expected.put(helm[i], "PILOTING");
+        }
+        expected.put("Toggle Jetpack", "NOT_PILOTING");
+        expected.put("Move Vehicle Down", "PILOTING");
+        expected.put("key.left", "NOT_PILOTING");
+        expected.put("Rotate Vehicle Left", "PILOTING");
+        expected.put("key.right", "NOT_PILOTING");
+        expected.put("Rotate Vehicle Right", "PILOTING");
+        java.util.Map<String, String> actual = new java.util.TreeMap<>();
+        for (com.google.gson.JsonElement entry : bot().reportKeyBindings().getAsJsonArray("bindings")) {
+            JsonObject row = entry.getAsJsonObject();
+            String description = row.get("description").getAsString();
+            if (expected.containsKey(description)) {
+                actual.put(description, row.get("context").getAsString());
+            }
+        }
+        assertEquals("shared key contexts were not complementary", expected, actual);
+        Events client = clientEvents();
+        for (int phase = 0; phase < 2; phase++) {
+            if (phase == 1) {
+                controlShip();
+            }
+            for (int i = 0; i < keys.length; i++) {
+                long mark = client.mark();
+                bot().input().pressScreenKey(keys[i]);
+                String selected = client.awaitRecordWithFields(mark, "client_binding_selected", "the raw key must reach Forge",
+                        ROUND_TRIP_TICKS, "keyCode", String.valueOf(keys[i]));
+                System.out.println("FIXTURE key selection: phase=" + phase + "; " + selected);
+                try {
+                    assertEquals("shared key dispatch did not follow the pilot: " + selected,
+                            phase == 0 ? foot[i] : helm[i], Events.text(selected, "binding"));
+                } finally {
+                    bot().closeScreen();
+                }
+            }
+        }
+    }
+
+    /** The HUD's real rendered text follows a controls-menu rebind instead of a cached default. */
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-CLR-12")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "KeyBindings#freeFlightHudLines",
+            at = "key(gs.keyBindForward)", replacedBy = "GameSettings.getKeyDisplayString(Keyboard.KEY_W)",
+            fails = "HUD legend did not adopt the rebound forward key", on = "2026-11-04")
+    @Test
+    public void theHudLegendFollowsAReboundForwardKey() throws Exception {
+        Events client = clientEvents();
+        long boarded = client.mark();
+        controlShip();
+        String mount = String.valueOf(bot().reportRidingEntity().get("entityId").getAsInt());
+        client.awaitMatching(boarded, "ff_hud", reply -> Events.records(reply).stream().anyMatch(record ->
+                        mount.equals(Events.text(record, "mount")) && Events.text(record, "text").contains("W / S  Forward / Back")),
+                "this mount's W/S legend", "the live HUD control must show the original keys", ROUND_TRIP_TICKS);
+        long rebound = client.mark();
+        int oldKey = bot().rebindKey("key.forward", org.lwjgl.input.Keyboard.KEY_P).get("previousKeyCode").getAsInt();
+        try {
+            ArrangementFailure.requireArranged("the original forward key must be W", oldKey == org.lwjgl.input.Keyboard.KEY_W);
+            String changed = client.awaitMatching(rebound, "ff_hud", reply -> Events.records(reply).stream().anyMatch(record ->
+                            mount.equals(Events.text(record, "mount")) && Events.text(record, "text").contains("P / S  Forward / Back")),
+                    "this mount's P/S legend", "HUD legend did not adopt the rebound forward key", ROUND_TRIP_TICKS);
+            String line = Events.recordsWhere(changed, "mount", mount).stream()
+                    .filter(record -> Events.text(record, "text").contains("P / S  Forward / Back")).findFirst().get();
+            org.junit.Assert.assertTrue("HUD legend did not adopt the rebound forward key: " + line,
+                    Events.text(line, "text").contains("P / S  Forward / Back"));
+            System.out.println("FIXTURE rebound HUD: " + line);
+        } finally {
+            bot().rebindKey("key.forward", oldKey);
+        }
+    }
+
+    /**
+     * Records the current default-X collision: the jetpack is bound to X, but vanilla's toolbar binding
+     * receives its press. Kept separate from the working shared-key cases so the violated clause stays owed.
+     */
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-CLR-10")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "KeyBindings#scopeSteeringKeysToCockpit",
+            at = "gs.keyBindInventory.setKeyConflictContext(StellurgyKeyConflictContext.NOT_PILOTING);",
+            replacedBy = "gs.keyBindInventory.setKeyConflictContext(StellurgyKeyConflictContext.NOT_PILOTING);"
+                    + " gs.keyBindLoadToolbar.setKeyConflictContext(StellurgyKeyConflictContext.PILOTING);",
+            fails = "the default X collision changed", on = "2026-11-04")
+    @Test
+    public void theDefaultJetpackKeyIsTakenByTheVanillaToolbarBinding() throws Exception {
+        int jetpackKey = Integer.MIN_VALUE;
+        for (com.google.gson.JsonElement entry : bot().reportKeyBindings().getAsJsonArray("bindings")) {
+            JsonObject row = entry.getAsJsonObject();
+            if ("Toggle Jetpack".equals(row.get("description").getAsString())) {
+                jetpackKey = row.get("keyCode").getAsInt();
+            }
+        }
+        Events client = clientEvents();
+        long mark = client.mark();
+        bot().input().pressScreenKey(org.lwjgl.input.Keyboard.KEY_X);
+        String selected = client.awaitRecordWithFields(mark, "client_binding_selected", "the X press must reach Forge",
+                ROUND_TRIP_TICKS, "keyCode", String.valueOf(org.lwjgl.input.Keyboard.KEY_X));
+        System.out.println("FIXTURE X collision: jetpack key=" + jetpackKey + "; selected=" + selected);
+        assertEquals("the default X collision changed: " + selected,
+                org.lwjgl.input.Keyboard.KEY_X + ":key.loadToolbarActivator",
+                jetpackKey + ":" + Events.text(selected, "binding"));
+    }
+
+    /** Arrange one ship on this scenario's allocated plot and seat the client through the shared instruments. */
+    private WarShip controlShip() throws Exception {
+        WarShip ship = WarShip.build(serverEvents(), commands(), site(), null, "the controls subject");
+        disposeOfShipAtEnd(ship.vsShip);
+        seatAtTheHelm(clientEvents(), ship);
+        return ship;
     }
 
     /** Seat him at {@code ship}'s helm: beside it first, then its seat, then his client's pilot gate. */

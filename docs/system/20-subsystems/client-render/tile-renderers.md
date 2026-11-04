@@ -94,8 +94,9 @@ the tile (progress/enabled) or wall-clock; no client-side persistence.
 
 - **INV-CLR-17 [V][BEH]** No machine model renders unless `canRender()` is true (multiblock formed &
   ready) — the universal first guard. `RendererLathe.java:37-38`, `RenderBeacon.java:34-35`.
-- **INV-CLR-18 [V][BEH]** Progress animation is normalised `getProgress(0)/getTotalProgress(0)`, so it is
-  independent of the (tunable) recipe duration. `RendererLathe.java:52`.
+- **INV-CLR-18 [T][BEH]** Progress animation is normalised `getProgress(0)/getTotalProgress(0)`, so it is
+  independent of the (tunable) recipe duration. `RendererLathe.java:52`. Pinned by
+  `LatheAnimationClientGroupTest#theDrawnPoseUsesTheWorkFractionAcrossDurationsAndTheReturnStroke`.
 - **INV-CLR-19** — retired.
 - **INV-CLR-20** — retired.
 
@@ -112,4 +113,7 @@ the tile (progress/enabled) or wall-clock; no client-side persistence.
 
 ## Test coverage
 
-None — TESR GL output is not exercised in the headless harness.
+`LatheAnimationClientGroupTest` compares the real TESR's tool translation and shaft/rod rotations
+at equal work fractions across two durations, including the return stroke, and requires motion
+as work advances. One-render progress snapshots are restored afterwards. Colour and final pixels
+are outside this verdict.

@@ -33,8 +33,8 @@ import java.util.List;
  *
  * <ul>
  *   <li><b>The HUD line</b> — {@code renderFreeFlightHud}, which is real production code that draws
- *       it. Composed here from the same {@code FreeFlightHudState} the method was handed, through
- *       the same public {@code KeyBindings.freeFlightHudLines}, so it is the text on the screen.</li>
+ *       it. The redirect returns the original call's result unchanged and records those same lines;
+ *       it does not compose a second answer beside the renderer's.</li>
  *   <li><b>The camera roll and the nose Z</b> — a redirect of {@code eulerFromQuat} in the ROCKET
  *       branch of {@code onFreeFlightCameraSetup} (ordinal 0; ordinal 1 is the seated ship pilot and
  *       ordinal 2 the walking crew member). That call CARRIES the attitude quaternion as its
@@ -62,12 +62,14 @@ public abstract class MixinRocketEventHandlerViewState {
 
     private static final String INSTRUMENT = "ff_view_state";
 
-    @Inject(method = "renderFreeFlightHud", at = @At("HEAD"), remap = false)
-    private static void stellurgyTest$hudLine(RenderGameOverlayEvent.Post event, Minecraft mc,
-                                       FreeFlightHudState state, CallbackInfo ci) {
+    @Redirect(method = "renderFreeFlightHud", at = @At(value = "INVOKE",
+            target = "Ldev/stannismod/stellurgy/client/KeyBindings;freeFlightHudLines(Ldev/stannismod/stellurgy/client/FreeFlightHudState;)Ljava/util/List;"),
+            require = 1, remap = false)
+    private static List<String> stellurgyTest$hudLine(FreeFlightHudState state) {
         TestTrace.instrumentHere(INSTRUMENT);
         List<String> lines = KeyBindings.freeFlightHudLines(state);
         FlightCameraState.noteHud(lines == null ? "" : String.join(" | ", lines));
+        return lines;
     }
 
     /**

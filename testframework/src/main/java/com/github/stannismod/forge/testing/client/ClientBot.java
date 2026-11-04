@@ -491,6 +491,19 @@ public final class ClientBot implements Closeable, ClientReads {
         return channel.call(command);
     }
 
+    /** Registered binding identities, key codes and conflict contexts; does not evaluate their predicates. */
+    public JsonObject reportKeyBindings() throws IOException {
+        return channel.call(command("report_key_bindings"));
+    }
+
+    /** Arrange a controls-menu rebind; the reply includes the previous code for restoration. */
+    public JsonObject rebindKey(String description, int keyCode) throws IOException {
+        JsonObject command = command("rebind_key");
+        command.addProperty("description", description);
+        command.addProperty("keyCode", keyCode);
+        return channel.call(command);
+    }
+
     /**
      * Right-clicks the HELD item with no block target: routes through
      * {@code PlayerControllerMP.processRightClick} (the real

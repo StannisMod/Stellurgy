@@ -187,6 +187,21 @@ public final class PlayerInput {
         return deliver(events);
     }
 
+    /**
+     * Queue ordered key edges in one device poll, including the physical held states sampled while
+     * Minecraft opens a screen. A screen may drain the queued edges without clearing those physical states.
+     */
+    public JsonObject keyEdges(int[] keyCodes, boolean[] pressed) throws IOException {
+        if (keyCodes.length != pressed.length) {
+            throw new IllegalArgumentException("one pressed state is required per key edge");
+        }
+        JsonArray events = new JsonArray();
+        for (int i = 0; i < keyCodes.length; i++) {
+            events.add(key(keyCodes[i], pressed[i], 0));
+        }
+        return deliver(events);
+    }
+
     /** {@code text} typed, character by character, into whatever has the keyboard. */
     public JsonObject typeText(String text) throws IOException {
         JsonArray events = new JsonArray();

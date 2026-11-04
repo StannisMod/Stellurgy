@@ -59,6 +59,7 @@ public final class FlightCameraState implements TraceWindow {
      *  suppress an unchanged line: the value a reader gets comes from the {@code ff_hud} record. */
     public static final class Hud {
         String last = "";
+        int lastMount = -1;
         /** The client world's clock when the HUD was last drawn; see {@link #noteHud}. */
         long lastDrawnAt = Long.MIN_VALUE;
     }
@@ -170,10 +171,13 @@ public final class FlightCameraState implements TraceWindow {
         boolean reappeared = now == Long.MIN_VALUE || hud.lastDrawnAt == Long.MIN_VALUE
                 || now > hud.lastDrawnAt + 1;
         hud.lastDrawnAt = now;
-        if (line.equals(hud.last) && !reappeared) {
+        net.minecraft.entity.Entity mount = net.minecraft.client.Minecraft.getMinecraft().player.getRidingEntity();
+        int mountId = mount == null ? -1 : mount.getEntityId();
+        if (line.equals(hud.last) && mountId == hud.lastMount && !reappeared) {
             return;
         }
         hud.last = line;
-        TestTrace.recordHere("ff_hud", "\"text\":\"" + TestTrace.json(line) + "\"");
+        hud.lastMount = mountId;
+        TestTrace.recordHere("ff_hud", "\"mount\":" + mountId + ",\"text\":\"" + TestTrace.json(line) + "\"");
     }
 }

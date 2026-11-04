@@ -142,8 +142,11 @@ No NBT owned. Reads config flag `Planet.perDimWorldInfo` (default true) directly
   HEAD). `mixin/MixinEntityGravity.java:26-29`. The per-dimension behaviour (Stellurgy and vanilla dims) is unpinned.
 - **INV-MIX-05** — retired.
 - **INV-MIX-06** — retired.
-- **INV-MIX-07 [V][BEH]** Sleep-wake redirect fires only on `IPlanetaryProvider` dims with
-  `perDimWorldInfo`; non-Stellurgy worlds keep vanilla rounding. `mixin/MixinWorldServer.java:43-47`
+- **INV-MIX-07 [T][BEH]** Sleep-wake redirect fires only on `IPlanetaryProvider` dims with
+  `perDimWorldInfo`; non-Stellurgy worlds keep vanilla rounding. `mixin/MixinWorldServer.java:54-59`.
+  Pinned by `PlanetBedSleepClientGroupTest#sleepingOnPlanetSkipsToPlanetaryDawnOnly` and
+  `#vanillaDawnIsKeptOutsideTheEnabledPlanetaryClock`, observing the actual sleep-clock write on
+  an enabled planet, a master-off planet and a vanilla world.
 - **INV-MIX-08** — retired. It described a world-border initialisation that `MixinPlayerList` does not
   contain: the mixin redirects one weather call and appends a weather-clear at the tail (MECH-MIX-08), and
   every other packet of the method, the world border's included, is vanilla's.
@@ -183,6 +186,7 @@ gates this subsystem; gravity/atmosphere/GUI-bypass hooks are always woven.
 |-----------|------|
 | INV-MIX-01 | `test/unit/StellurgyMixinPluginTest.java:46-69` |
 | INV-MIX-04 | none — `[V]` above |
+| INV-MIX-07 | `PlanetBedSleepClientGroupTest#sleepingOnPlanetSkipsToPlanetaryDawnOnly`, `#vanillaDawnIsKeptOutsideTheEnabledPlanetaryClock` |
 | MECH-MIX-07 | `test/unit/SleepWakeTimeTest.java`, `test/client/PlanetBedSleepClientGroupTest.java` |
 | MECH-MIX-08 | `test/client/PlanetWorldOnTheClientGroupTest.java`, `PlanetWorldOnTheClientGroupTest.java` |
 | MECH-MIX-06 | `test/server/WeatherBaselineTest.java`, `WeatherCycleDisableTest.java` |

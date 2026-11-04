@@ -90,7 +90,9 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
             "MixinDataNetworkTickEvents", "MixinTileOxygenVentScrubEvents", "MixinAcidRainHandlerEvents",
             "MixinWorldClientShipManagerPickable", "MixinNetHandlerChunkDataPickable",
             "MixinPacketSatelliteEvents", "MixinSealedZoneSealCheckEvents", "MixinPacketConfigSyncEvents",
-            "MixinPacketStellarInfoEvents", "MixinPacketDimInfoEvents", "MixinPacketSpaceStationInfoEvents")));
+            "MixinPacketStellarInfoEvents", "MixinPacketDimInfoEvents", "MixinPacketSpaceStationInfoEvents",
+            "MixinKeyBindingSelectionEvents", "MixinSkyPassOwnershipEvents", "MixinPlanetSkyPropertiesEvents",
+            "MixinSleepClockWriteEvents")));
 
     /**
      * Mixins that change what the game does — the declared ENVIRONMENT of a mechanics child, each with the
@@ -102,6 +104,8 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
 
     private static Map<String, String> behaviourRows() {
         Map<String, String> rows = new HashMap<>();
+        rows.put("MixinLathePoseEvents", "applies one armed work-progress snapshot through the tile's client setters"
+                + " for its actual render, then restores that tile's original progress and outputs");
         rows.put("MixinWorldServerAlwaysTicks", "a headless server has no player near the worlds a mechanics test"
                 + " arranges in, and vanilla's idle rule would stop them ticking; this keeps them ticking");
         rows.put("MixinMinecraftServerShipLoadHold", "the test server's hold on every ship's loading: a shared"

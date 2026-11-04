@@ -1080,6 +1080,45 @@ public final class ForgeTestClientBootstrap {
                     return response;
                 });
             }
+            case "report_key_bindings":
+                return runOnClientThread(() -> {
+                    JsonObject response = ok();
+                    JsonArray bindings = new JsonArray();
+                    for (net.minecraft.client.settings.KeyBinding binding : Minecraft.getMinecraft().gameSettings.keyBindings) {
+                        JsonObject row = new JsonObject();
+                        row.addProperty("description", binding.getKeyDescription());
+                        row.addProperty("keyCode", binding.getKeyCode());
+                        row.addProperty("context", binding.getKeyConflictContext().toString());
+                        bindings.add(row);
+                    }
+                    response.add("bindings", bindings);
+                    return response;
+                });
+            case "rebind_key":
+                return runOnClientThread(() -> {
+                    Minecraft mc = Minecraft.getMinecraft();
+                    String description = requireString(request, "description");
+                    int keyCode = requireInt(request, "keyCode");
+                    net.minecraft.client.settings.KeyBinding found = null;
+                    for (net.minecraft.client.settings.KeyBinding binding : mc.gameSettings.keyBindings) {
+                        if (description.equals(binding.getKeyDescription())) {
+                            if (found != null) {
+                                throw new IllegalArgumentException("ambiguous key binding: " + description);
+                            }
+                            found = binding;
+                        }
+                    }
+                    if (found == null) {
+                        throw new IllegalArgumentException("no key binding: " + description);
+                    }
+                    int previous = found.getKeyCode();
+                    mc.gameSettings.setOptionKeyBinding(found, keyCode);
+                    net.minecraft.client.settings.KeyBinding.resetKeyBindingArrayAndHash();
+                    JsonObject response = ok();
+                    response.addProperty("previousKeyCode", previous);
+                    response.addProperty("keyCode", found.getKeyCode());
+                    return response;
+                });
             case "set_key":
                 return runOnClientThread(() -> {
                     int keyCode = requireInt(request, "keyCode");

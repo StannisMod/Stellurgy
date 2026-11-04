@@ -134,8 +134,10 @@ rotates a ring by the last planetary sky's angles.
 ## Invariants
 
 - **INV-CLR-13** — retired.
-- **INV-CLR-14 [V][BEH]** Sky rendering never assumes a created dimension: absent
-  `DimensionProperties` it falls back to the connection galaxy's `getOverworldProperties()`. `RenderPlanetarySky.java:608-616`.
+- **INV-CLR-14 [T][BEH]** Sky rendering never assumes a created dimension: absent
+  `DimensionProperties` it falls back to the connection galaxy's `getOverworldProperties()`. `RenderPlanetarySky.java:622-630`.
+  Pinned by `SkyOwnershipClientGroupTest#anUnmappedWorldUsesTheConnectionEarthProperties`, observing
+  the properties consumed by the atmospheric draw, with a known planet as control.
 - **INV-CLR-15 [V][BEH]** Warp visuals are gated on both `spaceDimId` **and** parent == `WARPDIMID`, so
   a normal space station does not render travel motion. `RenderPlanetarySky.java:554-560`.
 - **INV-CLR-16** — retired.
@@ -150,9 +152,10 @@ rotates a ring by the last planetary sky's angles.
 
 ## Test coverage
 
-No automated coverage of the drawing — GL sky rendering is not unit-testable in the headless
-harness. The size LAWS it applies are unit-pinned (MECH-CLR-33); geometry inputs are covered by
-dimension-planets tests.
+`SkyOwnershipClientGroupTest` observes actual sky dispatch and the properties consumed by the
+planetary draw; its empty-cell capture checks the backdrop. Body size and label rendering are
+covered by `BoundarySkyRendersInSlotCellTest`. The size laws are unit-pinned (MECH-CLR-33);
+geometry inputs are covered by dimension-planets tests.
 
 ## Open questions
 

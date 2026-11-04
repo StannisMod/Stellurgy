@@ -10,6 +10,7 @@
   },
   "mixins": [
     "MixinTileMultiBlockFormationEvents",
+    "MixinSleepClockWriteEvents",
     "MixinTileMultiblockMachineRecipeEvents",
     "MixinDataNetworkTickEvents",
     "MixinAcidRainHandlerEvents",
@@ -168,6 +169,10 @@
     "MixinPacketConfigSyncEvents",
     "MixinPacketStellarInfoEvents",
     "MixinPacketDimInfoEvents",
-    "MixinPacketSpaceStationInfoEvents"
+    "MixinPacketSpaceStationInfoEvents",
+    "MixinKeyBindingSelectionEvents",
+    "MixinSkyPassOwnershipEvents",
+    "MixinPlanetSkyPropertiesEvents",
+    "MixinLathePoseEvents"
   ]
 }

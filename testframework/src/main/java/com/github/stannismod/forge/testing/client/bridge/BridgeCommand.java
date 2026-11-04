@@ -39,6 +39,8 @@ public enum BridgeCommand {
     REPORT_BUTTONS("report_buttons", Kind.READS, "the open screen's buttons"),
     REPORT_SLOTS("report_slots", Kind.READS, "the open container's slots"),
     REPORT_STATE("report_state", Kind.READS, "the client's own view of itself"),
+    REPORT_KEY_BINDINGS("report_key_bindings", Kind.READS, "registered key codes and context identities, without evaluating them"),
+    REBIND_KEY("rebind_key", Kind.BYPASS, "a controls-menu rebind arranged through GameSettings, past the menu's input"),
     REPORT_RIDING_ENTITY("report_riding_entity", Kind.READS, "the entity the player rides"),
     READ_STATIC_FIELD("read_static_field", Kind.STATIC_READ,
             "a class named by a string, initialised and read by reflection: its static initialiser runs,"

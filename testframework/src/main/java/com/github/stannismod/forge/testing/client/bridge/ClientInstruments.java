@@ -79,6 +79,8 @@ public final class ClientInstruments {
         rows.add(new String[]{trace + "RespawnPacketArming", "close", Kind.ARMING.name()});
         rows.add(new String[]{trace + "ShoveArming", "open", Kind.ARMING.name()});
         rows.add(new String[]{trace + "ShoveArming", "close", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "LathePoseArming", "open", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "LathePoseArming", "close", Kind.ARMING.name()});
         rows.add(new String[]{client + "ClientDimensions", "forgeRegisteredOnClient", Kind.READ.name()});
         rows.add(new String[]{client + "ClientDimensions", "stellurgyRegistryOnClient", Kind.READ.name()});
         rows.add(new String[]{client + "ClientShipRenderTiles", "inClaimOnClient", Kind.READ.name()});

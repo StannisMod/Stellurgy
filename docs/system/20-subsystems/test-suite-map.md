@@ -47,6 +47,19 @@ Does NOT own: the `/stellurgytest` verb *catalogue* (that is `stellurgytest-prob
 
 ## Tier taxonomy
 
+Client control scenarios drive device input through `PlayerInput`; `keyEdges` puts an ordered batch
+in one keyboard poll, including the physical held state sampled while Escape opens a screen and
+drains the queued edges (`PlayerInput.java:194`) [V]. `ClientBot.rebindKey` is a mechanics arrangement through the
+controls setter and returns the previous code for restoration. `reportKeyBindings` reads registered
+codes and context identities without evaluating their predicates. The bridge command kinds remain
+owned by `BridgeCommand`, which refuses a rebind in an e2e child (`ClientBot.java:495-506`,
+`BridgeCommand.java:42-43`) [V].
+
+HUD observations record the result of the renderer's actual `freeFlightHudLines` call, returning it
+unchanged; they do not compose another answer beside it. The `ff_hud` record carries the mount entity
+id, and equal text on a different mount is a new observation (`MixinRocketEventHandlerViewState.java:68-72`,
+`FlightCameraState.java:165-183`) [V].
+
 | tier (dir) | classes | harness | boots | side | typical role |
 |------------|--------:|---------|-------|------|--------------|
 | `unit/` | 137 | none / `MinecraftBootstrap` | JVM only | common | pure math, NBT round-trip, contract pins, no world |
@@ -147,7 +160,8 @@ tier-2 oracles are C8-C22 and `stellurgytest-probe-catalog`.
 | network-wire | i:PacketSerialization, DockingPortNbtAndPacket, ItemPackedStructureNbt · u:PacketSerialization, ItemPackedStructureNbtRoundTrip |
 | commands-gameplay / world-cmd | s:CommandsSmoke, WorldCommand{GuardContract,PlanetLifecycleContract,PlanetSetGetContract,StarMiscContract}, SelectorServerSmoke · c:WorldCommand{Fetch,FetchModerator,PlayerEquipped} |
 | event-handlers / advancements | s:EventHandlerWiring, PlayerEventHandlerWiring, AdvancementsTrigger · u:(via mixin) |
-| mixins-asm-coremod | u:StellurgyMixinPlugin, StellurgyKeyConflictContext · c:InventoryBypassRedirect |
+| mixins-asm-coremod | u:StellurgyMixinPlugin, StellurgyKeyConflictContext · c:InventoryBypassRedirect, PlanetBedSleepClientGroup (INV-MIX-07) |
+| client drawing | c:SkyOwnershipClientGroup (C14, INV-CLR-14), LatheAnimationClientGroup (INV-CLR-18); verdict scope lives in `client-render/sky-rendering.md` and `client-render/tile-renderers.md` |
 | api-public / config | u:StellurgyConfiguration, FuelRegistry · s:PersistenceRestartSmoke |
 | items | u:JackHammerContract, ItemUpgradeSlotEligibility(s) · c:Item*RightClick/Use E2E (see atmosphere/satellite rows) |
 | projectile-substrate | u:SweptSegment · s:ShotSubstrateE2E, ShotHitsShipHullE2E, DiagonalBoreE2E (shared with structural-damage: the traversal is) — the swept-traversal properties are pinned as GEOMETRY at the unit tier (nothing skipped, steps face-adjacent, parameters ordered); the server tier pins what only a running world can show: a flight that loads no chunks, a stated end reason, a fast round stopped by a one-block wall, and per-world isolation. The e2e asserts position against the shot's OWN age rather than a tick count — the harness server really ticks, so how many steps a shot has taken is not something a test gets to decide. `ShotHitsShipHullE2E` is the ship-frame leg and is the one test here that has been FALSIFIED rather than merely observed green: with the mapping-back-out disabled it goes red at the end-point assertion alone, with every earlier assertion still passing |
