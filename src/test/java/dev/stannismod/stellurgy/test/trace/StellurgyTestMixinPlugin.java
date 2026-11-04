@@ -38,7 +38,7 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
      * backing set nothing else references.
      */
     public static final Set<String> OBSERVATION =Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
-            "MixinChunkLoadCount", "MixinWorldEntityRemoval", "MixinWorldFlightComputerTickCensus",
+            "MixinChunkLoadCount", "MixinWorldEntityRemoval", "MixinWorldMassEntityLoad", "MixinWorldFlightComputerTickCensus",
             "MixinEntityPositionWriters", "MixinEntityShipTouchEvents", "MixinAboardBodiesEvents",
             "MixinSpaceSubsystemSaveFaultEvents", "MixinPlanetWeatherCycleEvents", "MixinEntityVelocityWriters",
             "MixinShipTransformEntityWrites", "MixinHullSweepInputs", "MixinShipVelocityAtPoint",

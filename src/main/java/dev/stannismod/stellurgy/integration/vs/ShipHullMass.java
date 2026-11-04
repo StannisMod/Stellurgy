@@ -194,10 +194,10 @@ final class ShipHullMass {
         if (stay == null) {
             return; // no loaded ship to be aboard of; carrying nobody is the honest answer
         }
-        // A snapshot, not the live list: something this loop calls adds to the world's entity list while
-        // it runs, and the live iterator then threw ConcurrentModificationException out of the mass round
-        // (measured in play 2026-10-28; which call adds was not identified). A body added mid-round is
-        // weighed by the next round.
+        // A carried-state query can check lava through the body's block AABB. At an unloaded chunk
+        // edge that read loads persisted entities into this same list (Entity.isInLava ->
+        // World.isMaterialInBB -> Chunk.onLoad -> WorldServer.loadEntities). Bodies loaded during this
+        // pass can be weighed by the next round.
         for (Entity body : new java.util.ArrayList<>(world.loadedEntityList)) {
             if (body.isDead || !isCarried(body)) {
                 continue;

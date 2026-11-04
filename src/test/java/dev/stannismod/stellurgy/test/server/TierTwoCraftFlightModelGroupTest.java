@@ -77,6 +77,48 @@ import static org.junit.Assert.assertTrue;
  */
 public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
 
+    /**
+     * INV-SFM-20: a mass read must finish when its crew-state query loads a saved entity chunk.
+     * This system law reads real chunks and entities and cannot run in a pure tier. The control
+     * keeps the chunk loaded. The stimulus uses normal chunk save/unload/load, not an injected
+     * entity-list mutation. It calls the mass source directly, so the trigger's catch cannot hide
+     * an exception; it does not exercise client presentation or the trigger's physics write.
+     */
+    @Pins("INV-SFM-20")
+    @RedWitness(member = "ShipHullMass#addCrew",
+            at = "new java.util.ArrayList<>(world.loadedEntityList)", replacedBy = "world.loadedEntityList",
+            fails = "INV-SFM-20", on = "2026-11-04")
+    @Test
+    public void aCrewMassReadSurvivesAnEntityChunkLoadingDuringTheRead() throws Exception {
+        FixtureSite site = site();
+        AssembledCraft craft = assemble(site, "with-pilot-deck", "a hull whose full mass can be read");
+        int cx = (site.x >> 4) + 1;
+        int cz = site.z >> 4;
+        String sample = "stellurgytest vs mass-with-chunk-reload " + site.dim + " " + craft.physicsId
+                + " " + cx + " " + cz + " " + (site.y + 20);
+        Reply control = act(sample + " false").requireOk();
+        System.out.println("mass reload control: " + control.raw());
+        requireArranged("the control chunk must already be loaded: " + control,
+                control.bool("loadedBefore") && !control.bool("markerReloaded"));
+        assertTrue("INV-SFM-20: a full mass read with the chunk already loaded must return its frame: " + control,
+                control.bool("completed") && control.bool("hasFrame") && control.number("massKg") > 0.0D);
+
+        long mark = events.mark();
+        Reply reloaded = act(sample + " true").requireOk();
+        System.out.println("mass reload stimulus: " + reloaded.raw());
+        requireArranged("the saved entity chunk must load DURING the mass read: " + reloaded,
+                !reloaded.bool("loadedBefore") && reloaded.bool("loadedAfter")
+                        && reloaded.bool("markerReloaded") && reloaded.integer("after") > reloaded.integer("before"));
+        assertTrue("INV-SFM-20: loading an entity chunk during the crew pass must not abort the mass frame: "
+                        + reloaded,
+                reloaded.bool("completed") && reloaded.bool("hasFrame") && reloaded.number("massKg") > 0.0D);
+        String additions = events.since(mark, "crew_mass_entity_loaded");
+        System.out.println("mass reload caller: " + additions);
+        assertTrue("INV-SFM-20: the saved marker must be added by the lava query's real chunk-load path: " + additions,
+                Events.anyRecordHasAll(additions, "entity", reloaded.text("marker"),
+                        "viaLava", "true", "chunkLoad", "true"));
+    }
+
     private static final int DIM = 0;
 
     /** How far past the launchpad's footprint the working volume reaches, in blocks. */

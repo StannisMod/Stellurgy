@@ -1674,6 +1674,26 @@ public class TestProbeCommand extends CommandBase {
      * condition that could never be false; they went with it on 2026-09-22.</p>
      */
     private void handleVs(ICommandSender sender, String[] args) {
+        if (args.length >= 7 && "mass-with-chunk-reload".equalsIgnoreCase(args[0])) {
+            if (!"true".equalsIgnoreCase(args[6]) && !"false".equalsIgnoreCase(args[6])) {
+                send(sender, "{\"error\":\"drop must be true or false\"}");
+                return;
+            }
+            net.minecraft.world.WorldServer world = sender.getServer().getWorld(Integer.parseInt(args[1]));
+            if (world == null) {
+                send(sender, "{\"error\":\"world not loaded\"}");
+                return;
+            }
+            try {
+                send(sender, MassReloadProbe.sample(world, java.util.UUID.fromString(args[2]),
+                        Integer.parseInt(args[3]), Integer.parseInt(args[4]), Double.parseDouble(args[5]),
+                        Boolean.parseBoolean(args[6])));
+            } catch (Exception failure) {
+                send(sender, "{\"error\":\"could not prepare mass reload\",\"why\":\""
+                        + escapeJson(failure.toString()) + "\"}");
+            }
+            return;
+        }
         // `mass-drift` and `lifecycle` ARE GONE. Both read counters that production kept for a test —
         // the mass trigger's recompute/drift tallies and a lifecycle recorder registered even outside
         // test mode. Their questions are records in the event log now: `ship_lifecycle` off the bus,

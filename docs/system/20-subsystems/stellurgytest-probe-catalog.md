@@ -343,6 +343,17 @@ on the seed, and what that body IS depends on a derivation nobody has run yet.
 
 ## Ship flight model verbs
 
+`vs mass-with-chunk-reload <dim> <shipUuid> <cx> <cz> <y> <drop>` exercises the full mass source
+against a saved armor-stand chunk and a living body at its boundary (`MassReloadProbe.java:19`).
+Use `drop=false` as the already-loaded control and `drop=true` to unload the saved chunk before
+reading the frame. The query's own lava check can reload it and add its saved entity during the
+crew walk. `completed`/`hasFrame` distinguish a computed answer from `thrown`; `loadedBefore`,
+`loadedAfter` and `markerReloaded` establish that the stimulus actually fired. The observed caller
+chain is `crew_mass_entity_loaded`, armed only around the mass read in the test world. This invokes
+the source directly, not `ShipMassTrigger`, so the trigger's catch cannot conceal its failure.
+Preparation uses the normal chunk save/unload and entity-unload sweep and removes both fixture
+entities afterward; it does not edit the entity list or inject a mutation into the mass loop.
+
 | sub-verb | args | drives / observes |
 |---|---|---|
 | `vs flight-model` | `<dim> <afcX> <afcY> <afcZ>` | READS the flight model the flight computer at that block address holds: `found` (a computer is there), `model` (`null` before its first survey or off a ship) with `mass{structuralKg,contentKg,crewKg,totalKg}`, `gravity` m/s², `twrLIVE`/`twrDESIGN` (+ `…Infinite`), `canHoverLIVE/DESIGN`, and `directions.<DIR>.{design,live}.{sustained,burst,sustainedAccel,burstAccel,burstSeconds(+Infinite)}`; plus the live `saturated` and `wheelFill`. An infinite figure is `null` with its flag, because JSON has no infinity. Keyed on an address, which names one tile. |

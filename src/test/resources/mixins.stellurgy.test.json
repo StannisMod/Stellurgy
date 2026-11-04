@@ -12,6 +12,7 @@
     "MixinTileMultiBlockFormationEvents",
     "MixinChunkLoadCount",
     "MixinWorldEntityRemoval",
+    "MixinWorldMassEntityLoad",
     "MixinAtmosphereDetectorGateEvents",
     "MixinServiceStationGateEvents",
     "MixinWorldFlightComputerTickCensus",

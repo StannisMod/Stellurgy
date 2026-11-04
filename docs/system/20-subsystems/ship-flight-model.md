@@ -46,6 +46,9 @@ channels; the controller's allocation step. Does NOT own: the flight LAW (veloci
 - **MECH-SFM-01 — mass frame.** One accumulating pass shifted to the CoM by the parallel-axis theorem;
   a block is smeared over its extent so a single cube or a mast stays invertible
   (`ship/mass/ShipMassFrameBuilder.java`) `[T]` (`ShipMassFrameTest`). Frame is the ship's SUBSPACE.
+  The crew walk takes a copy of the world's entity population: its carried-state queries can load
+  chunks through `Entity.isInLava`, whose block reads bring persisted entities into that same world
+  list (`integration/vs/ShipHullMass.java:197-215`). A newly loaded body can enter the next round.
 - **MECH-SFM-02 — the write seam.** `ShipNamed` ASSEMBLED/PASTED compares then writes; LOADED writes
   without comparing; the AFC's round writes content+crew every `MASS_ROUND_TICKS` (`tunable`, phased
   by ship id) (`integration/vs/ShipMassTrigger.java`, `TileAdvancedFlightComputer.java:1204`) `[T]`.
@@ -219,6 +222,13 @@ channels; the controller's allocation step. Does NOT own: the flight LAW (veloci
   blocks per engine second, through the assist's ceiling and the substrate's former freeze; at zero
   gravity, in vacuum, heave only).
 
+- **INV-SFM-20 [T][SYS]** A full mass read of a loaded hull returns its frame even when a crew-state
+  query loads another chunk and thereby adds entities to the world. Newly loaded bodies need not
+  contribute until the next mass round. FOR:
+  MECH-SFM-02's authoritative mass recompute must finish rather than leave the old physics mass in
+  place after a failed read. [V] `integration/vs/ShipHullMass.java:197-215`.
+  Pinned by `TierTwoCraftFlightModelGroupTest#aCrewMassReadSurvivesAnEntityChunkLoadingDuringTheRead`.
+
 ## Failure modes & edge cases
 
 A non-converging or residual-breaking solve gives that direction ZERO authority and logs it
@@ -239,6 +249,11 @@ None of its own. `contentMassScale` scales content mass (util-core); `VSConfig.d
 gates the field.
 
 ## Test coverage
+
+INV-SFM-20 is pinned server-side by
+`TierTwoCraftFlightModelGroupTest#aCrewMassReadSurvivesAnEntityChunkLoadingDuringTheRead`: a real
+saved entity chunk is loaded during the mass source's crew pass, with an already-loaded control.
+It checks the world-dependent source law, not client presentation or the trigger's physics write.
 
 `ShipMassFrameTest`, `ShipInertiaWriterTest`, `ShipReadoutTest`; **`ShipMotionLawsTest`** (unit — the
 owner's LAWS, one class: the capability solve's, each red-witnessed, and the scheme's over time on

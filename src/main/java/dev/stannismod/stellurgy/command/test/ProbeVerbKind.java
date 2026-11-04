@@ -733,6 +733,7 @@ enum ProbeVerbKind {
             case "client entity":
             case "client machine":
             case "client check-screen":
+            case "vs mass-with-chunk-reload":
             case "damage impact":
             case "damage weld":
             case "drive arm":
