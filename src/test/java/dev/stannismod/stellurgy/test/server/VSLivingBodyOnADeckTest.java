@@ -252,6 +252,317 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
         requireStillOnTheDeck(craft, cowId, landed, SLEW_TICKS, "rollover");
     }
 
+    // -- the environment: the world's facts at the world point, the craft's at its own (ENT-9) ---------
+
+    /** The sky's light under an open sky, vanilla's maximum. */
+    private static final int FULL_SKY_LIGHT = 15;
+
+    /**
+     * The most sky light the world's stone may leave at a shaded body's eyes. A zombie catches fire only
+     * where its brightness exceeds half (`EntityZombie.onLivingUpdate`), which vanilla's overworld brightness
+     * table reaches at a light of 13; 10 keeps the shade three levels clear of it.
+     */
+    private static final int SHADED_SKY_LIGHT = 10;
+
+    /**
+     * How far above the deck's top the world's stone is laid, in blocks: over a body and the deck's two-high
+     * rail, and clear of every block of the craft.
+     */
+    private static final double STONE_OVER_THE_DECK = 5.0;
+
+    /**
+     * How far the world's stone reaches from the seat each way, in blocks. Sky light creeps in under a roof
+     * one level a block from its open edge, so a body at most 2.5 from the seat inside the rail is at least
+     * four and a half blocks in, under {@link #SHADED_SKY_LIGHT}; the premise reads it.
+     */
+    private static final int STONE_HALF_WIDTH = 12;
+
+    /** Where a body's eyes are read above its feet, in blocks: a zombie's and a snow golem's are 1.74 and 1.7. */
+    private static final double EYE_ABOVE_FEET = 1.5;
+
+    /** Server ticks for a zombie in full daylight to catch fire: a deadline on the record, about sixteen times its expected wait. */
+    private static final int IGNITE_LINK_TICKS = 400;
+
+    /**
+     * The stretch a shaded zombie is watched for fire, in server ticks. In full light vanilla sets it alight on
+     * a tick with chance (1.0 - 0.4) * 2 / 30 = 0.04, so 300 ticks miss that with chance 0.96^300, ~5e-6.
+     */
+    private static final int SHADE_WINDOW_TICKS = 300;
+
+    /** Server ticks for a wet snow golem to be hurt: a deadline on the record, which vanilla writes every tick it is wet. */
+    private static final int WET_LINK_TICKS = 100;
+
+    /** The stretch a sheltered snow golem is watched for water, in server ticks: two seconds of every-tick checks. */
+    private static final int DRY_WINDOW_TICKS = 40;
+
+    /** How long the scenario's weather is set to last, in server ticks: longer than any scenario. */
+    private static final int WEATHER_TICKS = 12000;
+
+    /** Noon, in the world's own time. */
+    private static final int NOON = 6000;
+
+    /**
+     * A zombie held on an open deck in daylight catches fire. The control of the scenario below: what
+     * that one's absence of fire means is that this one, in the same daylight with only the world's
+     * stone added, burns.
+     */
+    @Pins("ENT-9")
+    @Test
+    public void aZombieOnAnOpenDeckCatchesFireInDaylight() throws Exception {
+        Craft craft = buildCraft();
+        railTheDeck(craft);
+        try (Weather day = clearNoon()) {
+            int zombie = putOnDeck(craft, "minecraft:zombie", 1.5, 1.5);
+            onTheDeckTop(craft, zombie, "the open deck");
+            Reply sky = worldEnvironmentAtTheEyes(craft, zombie);
+            requireArranged("the zombie must be under the open sky of a clear day where the craft is: " + sky,
+                    sky.bool("isDaytime") && sky.integer("skyLight") == FULL_SKY_LIGHT && !sky.bool("isRainingAt"));
+            long mark = deckLog.markInstrumented();
+            deckLog.awaitRecordWithFields(mark, "entity_ignited",
+                    "a zombie held on an open deck in daylight must catch fire", IGNITE_LINK_TICKS,
+                    "e", String.valueOf(zombie));
+        }
+    }
+
+    /**
+     * A zombie held on a deck under the WORLD's stone, in daylight, does not catch fire: the light of the sky
+     * over it is the world's at the world point the craft carries it over, and there the stone shades it.
+     * The deck itself is open - in the craft's own subspace the sky is full - so a body that read its light
+     * where its update runs would burn here as in the open (the scenario above).
+     */
+    @RedWitness(verdict = "must not catch fire", member = "MixinWorldEnvironmentAtWorldPoint#stellurgy$lightAtWorldPoint",
+            at = "Math.min(craftSkyLight(self, in), self.getLightFor(EnumSkyBlock.SKY, at))",
+            replacedBy = "craftSkyLight(self, in)",
+            fails = "a zombie held on a deck under the world's stone must not catch fire in daylight", on = "2026-10-29")
+    @Pins("ENT-9")
+    @Test
+    @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advance(client(), GameTicks.server(), SHADE_WINDOW_TICKS);",
+            why = "an absence over a stretch: a zombie in full light catches fire on a tick drawn at random, about"
+                    + " one in twenty-five; SHADE_WINDOW_TICKS leaves that a chance of ~5e-6 of not happening, and"
+                    + " overshoot only lengthens it.")
+    public void aZombieOnADeckUnderTheWorldsStoneDoesNotCatchFireInDaylight() throws Exception {
+        Craft craft = buildCraft();
+        railTheDeck(craft);
+        stoneOverTheDeck(craft);
+        try (Weather day = clearNoon()) {
+            int zombie = putOnDeck(craft, "minecraft:zombie", 1.5, 1.5);
+            onTheDeckTop(craft, zombie, "the deck under the world's stone");
+            Reply sky = worldEnvironmentAtTheEyes(craft, zombie);
+            requireArranged("the world's stone must shade the zombie where the craft is in the world, on a clear"
+                            + " day: " + sky,
+                    sky.bool("isDaytime") && sky.integer("skyLight") <= SHADED_SKY_LIGHT && !sky.bool("canSeeSky"));
+            long mark = deckLog.markInstrumented();
+            double[] before = deckPoint(craft, zombie);
+            GameTicks.advance(client(), GameTicks.server(), SHADE_WINDOW_TICKS);
+            double[] after = deckPoint(craft, zombie);
+            simulatedBetween(before, after, SHADE_WINDOW_TICKS);
+            requireHeldBy(craft, zombie, "the zombie must still be on the deck, or the light it read is the world's"
+                    + " own");
+            String ignited = deckLog.since(mark, "entity_ignited");
+            Events.assertInstrumentRan(ignited, "entity_ignited_events",
+                    "nothing set any body on fire over the window");
+            assertTrue("a zombie held on a deck under the world's stone must not catch fire in daylight: " + ignited,
+                    Events.recordsWhere(ignited, "e", String.valueOf(zombie)).isEmpty());
+        }
+    }
+
+    /**
+     * A snow golem held on an open deck in the world's rain is wet: it takes the drowning damage vanilla gives
+     * a wet snow golem. The control of the two scenarios below.
+     */
+    @Pins("ENT-9")
+    @Test
+    public void aSnowGolemOnAnOpenDeckIsWetInTheRain() throws Exception {
+        Craft craft = buildCraft();
+        railTheDeck(craft);
+        try (Weather rain = rainingNoonOver(craft)) {
+            // From before the golem exists: a wet snow golem has four hearts and drowns in about forty ticks, so
+            // a mark taken after the landing and the premise reads can fall after its death (measured 2026-10-29,
+            // removed dead 28 records before such a mark).
+            long mark = deckLog.markInstrumented();
+            int golem = putOnDeck(craft, "minecraft:snowman", 1.5, 1.5);
+            requireTakenSince(golem, mark);
+            Reply sky = worldEnvironmentAtTheEyes(craft, golem);
+            requireArranged("it must rain where the craft is in the world: " + sky, sky.bool("isRainingAt"));
+            // Wet while HELD: from the deck's taking of it, not from rain met while it was still falling in the
+            // world. The two records are of one server log, one numbering.
+            long taken = (long) Events.number(Events.recordsWhere(deckLog.since(mark, "deck_entered"), "e",
+                    String.valueOf(golem)).get(0), "seq");
+            deckLog.awaitRecordWithFields(taken + 1, "living_hurt",
+                    "a snow golem held on an open deck in the rain must be wet", WET_LINK_TICKS,
+                    "e", String.valueOf(golem), "damage", "drown");
+        }
+    }
+
+    /**
+     * A snow golem held on a deck under the WORLD's stone stays dry in the world's rain: whether it rains on
+     * a body is the world's fact at the world point, and there the stone keeps it off. In the craft's own
+     * subspace the deck is open, so a body that asked where its update runs would be wet as in the open.
+     */
+    @RedWitness(verdict = "must stay dry", member = "MixinWorldEnvironmentAtWorldPoint#stellurgy$rainAtWorldPoint",
+            at = "self.canSeeSky(pos) && self.isRainingAt(at)", replacedBy = "self.canSeeSky(pos)",
+            fails = "a snow golem held under the world's stone must stay dry in the rain: [{\"seq\"", on = "2026-10-29")
+    @Pins("ENT-9")
+    @Test
+    public void aSnowGolemOnADeckUnderTheWorldsStoneStaysDryInTheRain() throws Exception {
+        Craft craft = buildCraft();
+        railTheDeck(craft);
+        stoneOverTheDeck(craft);
+        try (Weather rain = rainingNoonOver(craft)) {
+            Reply sky = worldEnvironmentOver(craft, GOLEM_DX, GOLEM_DZ);
+            requireArranged("the world's stone must keep the rain off the deck where the craft is: " + sky,
+                    !sky.bool("canSeeSky") && !sky.bool("isRainingAt"));
+            assertDry(craft, "under the world's stone");
+        }
+    }
+
+    /**
+     * A snow golem held under the CRAFT's own roof stays dry in the world's rain: whether the craft encloses a
+     * body is read where its update runs, in the craft's subspace, and there the roof is over it. The world
+     * point is open, so a body that asked only the world would be wet.
+     */
+    @RedWitness(verdict = "must stay dry", member = "MixinWorldEnvironmentAtWorldPoint#stellurgy$rainAtWorldPoint",
+            at = "self.canSeeSky(pos) && self.isRainingAt(at)", replacedBy = "self.isRainingAt(at)",
+            fails = "a snow golem held under the craft's roof must stay dry in the rain: [{\"seq\"", on = "2026-10-29")
+    @Pins("ENT-9")
+    @Test
+    public void aSnowGolemUnderTheCraftsRoofStaysDryInTheRain() throws Exception {
+        Craft craft = buildCraft("with-roofed-deck");
+        railTheDeck(craft);
+        try (Weather rain = rainingNoonOver(craft)) {
+            String roof = craftBlockOver(new double[]{craft.seat.seatX + GOLEM_DX, craft.seat.seatY,
+                    craft.seat.seatZ + GOLEM_DZ});
+            requireArranged("the roof over the deck must be the CRAFT's, a block of its subspace: " + roof,
+                    roof != null);
+            Reply sky = worldEnvironmentOver(craft, GOLEM_DX, GOLEM_DZ);
+            requireArranged("it must rain on the world point the craft carries the deck over: " + sky,
+                    sky.bool("isRainingAt"));
+            assertDry(craft, "under the craft's roof");
+        }
+    }
+
+    /** Where on the deck, from the seat, the snow golems are put: inside the rail, clear of the seat. */
+    private static final double GOLEM_DX = 1.5;
+    private static final double GOLEM_DZ = 1.5;
+
+    /**
+     * Put a snow golem on the deck in the rain and watch it for {@link #DRY_WINDOW_TICKS}: the verdict is that
+     * nothing drowned it while the deck held it. Read before the gates of the window, because a wet golem
+     * drowns in about forty ticks and a gate that reads it first would fail on its absence instead.
+     */
+    @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advance(client(), GameTicks.server(), DRY_WINDOW_TICKS);",
+            why = "an absence over a stretch: a wet snow golem is hurt on every tick it is wet, so a window of"
+                    + " two seconds sees it many times over; overshoot only lengthens it.")
+    private void assertDry(Craft craft, String where) throws Exception {
+        long mark = deckLog.markInstrumented();
+        int golem = putOnDeck(craft, "minecraft:snowman", GOLEM_DX, GOLEM_DZ);
+        requireTakenSince(golem, mark);
+        long taken = (long) Events.number(Events.recordsWhere(deckLog.since(mark, "deck_entered"), "e",
+                String.valueOf(golem)).get(0), "seq");
+        Reply first = Reply.of(read("stellurgytest entity info 0 " + golem).raw());
+        GameTicks.advance(client(), GameTicks.server(), DRY_WINDOW_TICKS);
+        String hurt = deckLog.since(taken + 1, "living_hurt");
+        Events.assertInstrumentRan(hurt, "living_hurt_events", "nothing hurt any body over the window");
+        java.util.List<String> drowned = Events.recordsWhereAll(hurt, "e", String.valueOf(golem), "damage", "drown");
+        assertTrue("a snow golem held " + where + " must stay dry in the rain: " + drowned, drowned.isEmpty());
+        Reply second = Reply.of(read("stellurgytest entity info 0 " + golem).raw());
+        requireArranged("the world must have been simulating the golem across the window, or its dryness is"
+                        + " about nothing: " + first + " -> " + second,
+                second.bool("isAlive") && second.number("ticksExisted") - first.number("ticksExisted")
+                        >= DRY_WINDOW_TICKS / 2.0);
+        requireHeldBy(craft, golem, "the golem must still be on the deck, or the rain it met is the world's own");
+    }
+
+    /** The world's own environment at the world point the craft carries the deck point {@code (dx, dz)} over, at eye height. */
+    private Reply worldEnvironmentOver(Craft craft, double dx, double dz) throws Exception {
+        double[] eyes = toWorld(craft, dx, EYE_ABOVE_FEET, dz);
+        return Reply.of(read("stellurgytest block light-at 0 " + (int) Math.floor(eyes[0]) + " "
+                + (int) Math.floor(eyes[1]) + " " + (int) Math.floor(eyes[2])).raw());
+    }
+
+    /**
+     * The world's stone over the deck: a square of it {@link #STONE_OVER_THE_DECK} above the deck's top,
+     * {@link #STONE_HALF_WIDTH} out from the seat each way, laid in the WORLD where the craft stands - not
+     * a block of the craft. Premise: the cell over the seat is stone.
+     */
+    private void stoneOverTheDeck(Craft craft) throws Exception {
+        double[] c = toWorld(craft, 0.0, STONE_OVER_THE_DECK, 0.0);
+        int x = (int) Math.floor(c[0]), y = (int) Math.floor(c[1]), z = (int) Math.floor(c[2]);
+        int h = STONE_HALF_WIDTH;
+        arrange("fill " + (x - h) + " " + y + " " + (z - h) + " " + (x + h) + " " + y + " " + (z + h) + " minecraft:stone");
+        Reply cell = read("stellurgytest block at 0 " + x + " " + y + " " + z);
+        requireArranged("the world's stone must be laid over the deck: " + cell,
+                "minecraft:stone".equals(cell.textOr("block", "")));
+    }
+
+    /**
+     * The first block of the craft's subspace over the deck point {@code p}, within {@link #ROOF_SEARCH}
+     * blocks, as {@code block@y}; {@code null} when the column is open.
+     */
+    private String craftBlockOver(double[] p) throws Exception {
+        int x = (int) Math.floor(p[0]), y = (int) Math.floor(p[1]), z = (int) Math.floor(p[2]);
+        String found = null;
+        for (int up = ROOF_SEARCH; up >= 2; up--) {
+            Reply cell = Reply.of(read("stellurgytest block at 0 " + x + " " + (y + up) + " " + z).raw());
+            if (!cell.boolOr("isAir", true)) {
+                found = cell.textOr("block", "?") + "@" + (y + up);
+            }
+        }
+        return found;
+    }
+
+    /** How far over the deck the roof is looked for, in blocks: the roofed fixture's sits nine up. */
+    private static final int ROOF_SEARCH = 10;
+
+    /** The world's own environment at the world point of the body's eyes - where the craft carries them. */
+    private Reply worldEnvironmentAtTheEyes(Craft craft, int bodyId) throws Exception {
+        double[] p = deckPoint(craft, bodyId);
+        Reply info = Reply.of(read("stellurgytest entity info 0 " + bodyId).raw());
+        double[] eyes = toWorld(craft, p[0] - craft.seat.seatX, p[1] - craft.seat.seatY + EYE_ABOVE_FEET,
+                p[2] - craft.seat.seatZ);
+        requireArranged("the body must be readable: " + info, info.bool("isAlive"));
+        return Reply.of(read("stellurgytest block light-at 0 " + (int) Math.floor(eyes[0]) + " "
+                + (int) Math.floor(eyes[1]) + " " + (int) Math.floor(eyes[2])).raw());
+    }
+
+    /** Noon under a clear sky, for the scenario's length. */
+    private Weather clearNoon() throws Exception {
+        return new Weather("clear");
+    }
+
+    /**
+     * Noon in the rain over plains where the craft stands, for the scenario's length. Plains because rain
+     * falls only where the biome rains, and the biome under a scenario's plot is the seed's: measured
+     * 2026-10-29, a plot at x 4920 read open sky and no rain in the rain.
+     */
+    private Weather rainingNoonOver(Craft craft) throws Exception {
+        double[] c = toWorld(craft, 0.0, 0.0, 0.0);
+        Reply plains = Reply.of(arrange("stellurgytest block set-biome 0 " + (int) Math.floor(c[0]) + " "
+                + (int) Math.floor(c[2]) + " " + RAIN_BIOME_RADIUS + " minecraft:plains").raw());
+        requireArranged("the ground under the craft must be plains: " + plains, plains.ok());
+        return new Weather("rain");
+    }
+
+    /** How far from the seat the plains are laid, in blocks: past the world's stone and the deck's rail. */
+    private static final int RAIN_BIOME_RADIUS = 16;
+
+    /**
+     * The overworld's weather and time set for one scenario; the weather is put back to clear after it, since
+     * the overworld is shared by every scenario of the class and rain darkens the sky for all of them.
+     */
+    private final class Weather implements AutoCloseable {
+        private Weather(String weather) throws Exception {
+            Reply set = Reply.of(arrange("stellurgytest weather set 0 " + weather + " " + WEATHER_TICKS + " now").raw());
+            requireArranged("the world's weather must be set to " + weather + ": " + set, set.ok());
+            arrange("time set " + NOON);
+        }
+
+        @Override
+        public void close() throws Exception {
+            arrange("stellurgytest weather set 0 clear " + WEATHER_TICKS + " now");
+        }
+    }
+
     // -- arrangement and the reading shared by the cow scenarios ------------------------------------
 
     @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advance(client(), GameTicks.server(), REST_WINDOW_TICKS);",

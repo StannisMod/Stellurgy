@@ -193,6 +193,7 @@ enum ProbeVerbKind {
             case "beacon list":
             case "block at":
             case "block biome-at":
+            case "block light-at":
             case "chunk list":
             case "chunk loaded":
             case "clock":
@@ -675,6 +676,7 @@ enum ProbeVerbKind {
             case "worldgen crater-gate":
             case "worldgen create-asteroid-dim":
             case "worldgen create-terrain-dim":
+            case "block set-biome":
                 return ARRANGE;
             case "block activate":
             case "damage impact":

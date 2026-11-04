@@ -97,7 +97,10 @@ reported only to stderr [V] `WorldServerShipManager.java:191-208`, `VS/mod/commo
 give the record a 15×15 claim [V] `WorldServerShipManager.java:209-219`; copy each block and tile entity into fresh `Chunk` objects at
 `src + (claimCentre − infuser)`, carrying its damage record and updating mass/inertia [V] `WorldServerShipManager.java:233-302`; sweep
 the damage records of the holes between blocks, within a margin of 8 blocks around the found blocks [V] `WorldServerShipManager.java:42`,
-`WorldServerShipManager.java:308-314`; delete the sources and relight [V] `WorldServerShipManager.java:319-360`; inject the new chunks
+`WorldServerShipManager.java:308-314`; delete the sources through the chunks' storage arrays, past their height
+maps and light, then rebuild the height map and light of every SOURCE chunk a removed block stood in, so the world
+over an emptied column answers sky and rain again [V] `WorldServerShipManager.java:433-477` (INV-VSK-14);
+inject the new chunks
 straight into the chunk provider's map [V] `WorldServerShipManager.java:361-369`, `WorldServerShipManager.java:416-422`; **only then**
 `addShip`, then build the `PhysicsObject` [V] `WorldServerShipManager.java:371-374`. A tile entity implementing `IRelocationAwareTile`
 builds its own copy; any other is NBT-copied with rewritten x/y/z [V] `WorldServerShipManager.java:289-298`,
@@ -253,6 +256,15 @@ would register an unspawned ship [V] `ShipData.java:189-192`. A uuid may be re-u
 - **INV-VSK-12** [V] Block damage records travel with their blocks through assembly and copy-back (`WorldServerShipManager.java:272`, `:308-314`; `MoveBlocks.java:54`).
 - **INV-VSK-13 [V]**  A VS ship is present and the registry answers on a loaded server (`src/test/java/dev/stannismod/stellurgy/test/server/VsVendorSmokeTest.java:42`) and
   a commanded ship translates under the physics loop (`src/test/java/dev/stannismod/stellurgy/test/server/VSShipMotionServerTest.java:94`).
+- **INV-VSK-14** [T] Assembly leaves no trace of the hull in the world's height map or light: over a column it
+  emptied, the height map stands on what is left in it, so the sky and the rain reach it again (MECH-VSK-04;
+  `WorldServerShipManager.java:456-477`; pinned by `VsVendorSmokeTest#assemblingAHullLeavesTheWorldsHeightMapOverItsEmptiedColumn`).
+- **INV-VSK-15** [T] Assembly carries a hull's own light: the copy into the ship's chunks takes block states and
+  no light, so every light-emitting block it copied spreads its light again once the chunks are in the world
+  (MECH-VSK-04; `WorldServerShipManager` `spawnNewShips`, `copiedEmitters`). A crossing assembles the craft
+  again, so a torch aboard lights the deck on the far side too (pinned by
+  `VsVendorSmokeTest#aTorchAboardStillLightsTheDeckAfterTheCraftIsCutAndAssembledAgain`: 13 beside it before, 0
+  after without the spread).
 
 ## Failure modes & edge cases
 

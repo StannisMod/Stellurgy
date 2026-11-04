@@ -21,6 +21,7 @@
     "MixinPlayerList",
     "MixinWorldDeckFrameQueries",
     "MixinWorldDeckFrameTick",
+    "MixinWorldEnvironmentAtWorldPoint",
     "MixinWorldProvider",
     "MixinWorldServer",
     "MixinWorldServerMulti",

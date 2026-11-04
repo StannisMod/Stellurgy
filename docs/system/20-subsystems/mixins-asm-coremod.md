@@ -70,6 +70,13 @@ per-dim weather/time (`world/weather/*`, `dimension/`), FF camera
 
 ## Mechanics
 
+The environment seam delegates the frame decision to `DeckFrameTick#worldFactPoint`:
+`MixinWorldEnvironmentAtWorldPoint.java:29-68` injects at HEAD of `World.isRainingAt`,
+`getBiome` and `getLight(BlockPos, boolean)` on both sides, cancelling only for a point of
+the craft whose held body is updating. C30 ENT-9 owns the split between world facts and
+the craft's enclosure and block light. The raw `getLightFor` remains the light engine's
+read; its use by a mob's light-level check is a known ENT-9 violation `[V]`.
+
 - **MECH-MIX-01 — coremod registration.** `getMixinConfigs()` returns the single
   `mixins.stellurgy.json`; MixinBooter (present in dev AND packaged) queues it
   on the `LaunchClassLoader`. The plugin deliberately references no `spongepowered.asm`

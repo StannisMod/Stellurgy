@@ -1,11 +1,20 @@
 package dev.stannismod.stellurgy.test.server;
 
+import dev.stannismod.stellurgy.test.Disposal;
+import dev.stannismod.stellurgy.test.Events;
+import dev.stannismod.stellurgy.test.GameTicks;
+import dev.stannismod.stellurgy.test.PilotSeat;
 import dev.stannismod.stellurgy.test.Reply;
+import dev.stannismod.stellurgy.test.RocketFixture;
+import dev.stannismod.stellurgy.test.ShipBirth;
+import dev.stannismod.stellurgy.test.contract.Pins;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import org.junit.Test;
 
 import java.util.List;
 import java.util.UUID;
 
+import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -53,4 +62,130 @@ public class VsVendorSmokeTest extends AbstractSharedServerTest {
                 + " nobody registered is a fine answer; no answer is not): " + resp,
                 reply.ok() && reply.has("found") && !reply.bool("found"));
     }
+
+    /**
+     * Pins valkyrienskies INV-VSK-14 (MECH-VSK-04's relight): assembly takes a hull's blocks out of the world, and the world's
+     * height map over the emptied column falls to what is left in it - the sky and the rain reach it again. The
+     * column read is the builder's, which the hull stood in; what is left there is read block by block, and the
+     * expected height computed from it, never taken from the world's own answer.
+     */
+    @RedWitness(verdict = "must fall to what is left", member = "WorldServerShipManager#spawnNewShips",
+            at = "int changedChunkX = srcLocationPos.getX() >> 4;",
+            replacedBy = "int changedChunkX = pasteLocationPos.getX() >> 4;",
+            fails = "after assembly the world's height map over the emptied column must fall to what is left in it:"
+                    + " height 160", on = "2026-10-29")
+    @Pins("INV-VSK-14")
+    @Test
+    public void assemblingAHullLeavesTheWorldsHeightMapOverItsEmptiedColumn() throws Exception {
+        int[] bp = RocketFixture.placeAt(site(), c -> arrange(c).raw(), "with-roofed-deck", 4, 12,
+                "the hull whose column the world is asked about stands in this volume");
+        long pressMark = log.mark();
+        String asm = act("stellurgytest rocket assemble 0 " + bp[0] + " " + bp[1] + " " + bp[2]).raw();
+        ShipBirth birth = ShipBirth.ofPress(log, pressMark, 0, bp, asm, BIRTH_LINK_TICKS,
+                "the hull whose column the world is asked about");
+        try {
+            // The seat's column: the hull stood in it, roof and all, and the craft has not moved since it was
+            // assembled, so where the seat is now in the world is where it was built.
+            PilotSeat seat = PilotSeat.byId(c -> read(c).raw(), 0, birth.physicsId)
+                    .requireFound("the seat names the column the hull stood in");
+            int x = (int) Math.floor(seat.shipWorldX), z = (int) Math.floor(seat.shipWorldZ);
+            int seatY = (int) Math.floor(seat.shipWorldY);
+            int left = Integer.MIN_VALUE;
+            for (int y = seatY - COLUMN_BELOW; y <= seatY + COLUMN_ABOVE; y++) {
+                Reply cell = Reply.of(read("stellurgytest block at 0 " + x + " " + y + " " + z).raw());
+                if (!cell.boolOr("isAir", true)) {
+                    left = y;
+                }
+            }
+            requireArranged("the assembly must have taken the seat out of the world's column, or the column is"
+                    + " not the hull's (topmost block left at " + left + ", seat at " + seatY + ")", left < seatY);
+            Reply after = Reply.of(read("stellurgytest block light-at 0 " + x + " " + seatY + " " + z).raw());
+            int expected = left == Integer.MIN_VALUE ? seatY - COLUMN_BELOW : left + 1;
+            assertTrue("after assembly the world's height map over the emptied column must fall to what is left in"
+                            + " it: height " + after.integer("heightMap") + ", the topmost block left at " + left
+                            + ", the seat at " + seatY + " under a roof nine up",
+                    left == Integer.MIN_VALUE ? after.integer("heightMap") <= expected
+                            : after.integer("heightMap") == expected);
+        } finally {
+            Disposal.ship(c -> arrange(c).raw(), log, 0, birth.physicsId);
+        }
+    }
+
+    /**
+     * A torch aboard still lights the deck after the craft is cut out and assembled again - the crossing every
+     * jump between worlds performs. Before the cut its light is the craft's own, computed where it was placed;
+     * after it, the torch is a block of the re-assembled hull and its light must be there too. Pins INV-VSK-15.
+     */
+    @RedWitness(verdict = "must still light the deck", member = "WorldServerShipManager#spawnNewShips",
+            at = "world.checkLightFor(net.minecraft.world.EnumSkyBlock.BLOCK, emitter);", replacedBy = "",
+            fails = "a torch aboard must still light the deck after the craft is cut and assembled again: block"
+                    + " light 0 beside it, 13 before", on = "2026-10-29")
+    @Pins("INV-VSK-15")
+    @Test
+    public void aTorchAboardStillLightsTheDeckAfterTheCraftIsCutAndAssembledAgain() throws Exception {
+        int[] bp = RocketFixture.placeAt(site(), c -> arrange(c).raw(), "with-pilot-deck", 4, 12,
+                "the craft whose torch is read stands in this volume");
+        long pressMark = log.mark();
+        String asm = act("stellurgytest rocket assemble 0 " + bp[0] + " " + bp[1] + " " + bp[2]).raw();
+        ShipBirth birth = ShipBirth.ofPress(log, pressMark, 0, bp, asm, BIRTH_LINK_TICKS,
+                "the craft whose torch is read");
+        String crossed = null;
+        try {
+            PilotSeat seat = PilotSeat.byId(c -> read(c).raw(), 0, birth.physicsId)
+                    .requireFound("the seat locates the deck the torch stands on");
+            String placed = arrange("setblock " + (seat.seatX + TORCH_DX) + " " + seat.seatY + " "
+                    + (seat.seatZ + TORCH_DZ) + " minecraft:torch").raw();
+            int before = blockLightBesideTheTorch(seat);
+            requireArranged("the torch must light the deck where it was placed aboard (" + placed + "): block light "
+                    + before + " beside it", before >= TORCH_LIGHT_BESIDE);
+
+            dev.stannismod.stellurgy.test.ShipInfo source = dev.stannismod.stellurgy.test.ShipInfo.byId(
+                    c -> read(c).raw(), 0, birth.physicsId);
+            String repack = act("stellurgytest vs ship-repack 0 id " + birth.physicsId + " " + (int) source.x + " "
+                    + (int) source.y + " " + (int) source.z + " " + (site().x + REPACK_HOP) + " "
+                    + dev.stannismod.stellurgy.test.FixtureSite.OPEN_AIR_Y + " " + site().z).raw();
+            requireArranged("the craft must be cut and assembled again: " + repack, Reply.of(repack).ok());
+            crossed = Reply.of("stellurgytest vs ship-repack", repack).text("shipUuid");
+            PilotSeat after = PilotSeat.byId(c -> read(c).raw(), 0, crossed)
+                    .requireFound("the re-assembled craft's seat locates its deck");
+            Reply torch = Reply.of(read("stellurgytest block at 0 " + (after.seatX + TORCH_DX) + " " + after.seatY
+                    + " " + (after.seatZ + TORCH_DZ)).raw());
+            requireArranged("the torch must have come along, a block of the re-assembled hull: " + torch,
+                    "minecraft:torch".equals(torch.textOr("block", "")));
+            int lit = blockLightBesideTheTorch(after);
+            assertTrue("a torch aboard must still light the deck after the craft is cut and assembled again: block"
+                    + " light " + lit + " beside it, " + before + " before", lit >= TORCH_LIGHT_BESIDE);
+        } finally {
+            Disposal.ship(c -> arrange(c).raw(), log, 0, crossed != null ? crossed : birth.physicsId);
+        }
+    }
+
+    /** The block light one cell along Z from the torch, in the craft's subspace. */
+    private int blockLightBesideTheTorch(PilotSeat seat) throws Exception {
+        return Reply.of(read("stellurgytest block light-at 0 " + (seat.seatX + TORCH_DX) + " " + seat.seatY + " "
+                + (seat.seatZ + TORCH_DZ + 1)).raw()).integer("blockLight");
+    }
+
+    /** Where the torch stands from the seat, on the deck: clear of the seat and inside the 5x5 deck. */
+    private static final int TORCH_DX = 1;
+    private static final int TORCH_DZ = 1;
+
+    /** A torch's light one block away: vanilla's torch emits 14 and light falls one level a block. */
+    private static final int TORCH_LIGHT_BESIDE = 13;
+
+    /** How far along X the craft is pasted from its plot's corner, in blocks: inside the plot, clear of the pad. */
+    private static final int REPACK_HOP = 24;
+
+    /** How far under the seat the column is read for what is left in it, in blocks: the site's floor. */
+    private static final int COLUMN_BELOW = 4;
+
+    /** How far over the seat the column is read, in blocks: past the roofed hull's roof, nine up. */
+    private static final int COLUMN_ABOVE = 16;
+
+    /** Server ticks for the press to name the ship it assembled: a deadline on the record, not a dose. */
+    private static final int BIRTH_LINK_TICKS = 200;
+
+    /** The server's log, read for the press's record of the ship it assembled and for its disposal. */
+    private final Events log =
+            new Events(c -> read(c).raw(), ticks -> GameTicks.advanceWorld(client(), 0, ticks), evictionReports());
 }

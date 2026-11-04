@@ -117,7 +117,9 @@
     "MixinMinecraftServerShipLoadHold",
     "MixinShipLoadingHold",
     "MixinEntityTraceMemory",
-    "MixinEntityDummyDismountWindow"
+    "MixinEntityDummyDismountWindow",
+    "MixinEntityIgnitedEvents",
+    "MixinLivingHurtEvents"
   ],
   "client": [
     "MixinClientCursorActs",

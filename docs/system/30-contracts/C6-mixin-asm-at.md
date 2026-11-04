@@ -49,6 +49,7 @@ explicitly; `cfg` = no explicit `require`, so the config default 0 applies and a
 | MixinEntityPlayerInventoryAccess | EntityPlayer | `@Redirect` `Container.canInteractWith` in `onUpdate` | common | MECH-MIX-04 | cfg |
 | MixinEntityPlayerMPInventoryAccess | EntityPlayerMP | `@Redirect` `Container.canInteractWith` in `onUpdate` | common | MECH-MIX-04 | cfg |
 | MixinWorldSetBlockState | World | `@Inject setBlockState(BlockPos,IBlockState,I)Z` RETURN | common | MECH-MIX-05 | req 1 |
+| MixinWorldEnvironmentAtWorldPoint | World | `@Inject isRainingAt`, `getBiome`, `getLight(BlockPos,boolean)` HEAD, cancellable; only during a held body's update and for its craft's subspace (`MixinWorldEnvironmentAtWorldPoint.java:29-68`) `[V]` | common | C30 ENT-9 | cfg |
 | MixinWorldServerMulti | WorldServerMulti | `@Inject <init>` RETURN | common | MECH-MIX-06 | cfg |
 | MixinWorldServer | WorldServer | `@Redirect setWorldTime(J)` ordinal 0 in `tick` | common | MECH-MIX-07 | cfg |
 | MixinPlayerList | PlayerList | `@Redirect updateTimeAndWeatherForPlayer` → `WorldServer.isRaining()`; `@Inject` same method at TAIL | common | MECH-MIX-08 | req 1 (both) |

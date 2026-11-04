@@ -9628,7 +9628,23 @@ public class TestProbeCommand extends CommandBase {
                     send(sender, "{\"error\":\"unknown weather mode\",\"mode\":\"" + mode + "\"}");
                     return;
             }
-            send(sender, "{\"ok\":true,\"dim\":" + dim + ",\"mode\":\"" + mode + "\",\"ticks\":" + ticks + "}");
+            // A trailing "now": the weather is at full strength (or gone) on the next tick, instead of fading
+            // in by a hundredth a tick - vanilla answers "is it raining" only past a fifth, and a scenario
+            // that follows another's rain would otherwise start in its darkened, fading sky.
+            boolean now = args.length >= 5 && "now".equalsIgnoreCase(args[4]);
+            if (now) {
+                // The setters are client-only in vanilla, so the fields are written by name; both the current
+                // and the previous value, or the next tick interpolates back from the old one.
+                float rain = info.isRaining() ? 1.0F : 0.0F;
+                float thunder = info.isThundering() ? 1.0F : 0.0F;
+                Class<net.minecraft.world.World> w = net.minecraft.world.World.class;
+                net.minecraftforge.fml.common.ObfuscationReflectionHelper.setPrivateValue(w, world, rain, "field_73004_o");
+                net.minecraftforge.fml.common.ObfuscationReflectionHelper.setPrivateValue(w, world, rain, "field_73003_n");
+                net.minecraftforge.fml.common.ObfuscationReflectionHelper.setPrivateValue(w, world, thunder, "field_73017_q");
+                net.minecraftforge.fml.common.ObfuscationReflectionHelper.setPrivateValue(w, world, thunder, "field_73018_p");
+            }
+            send(sender, "{\"ok\":true,\"dim\":" + dim + ",\"mode\":\"" + mode + "\",\"ticks\":" + ticks
+                    + ",\"now\":" + now + "}");
             return;
         }
         // weather set-marker <dim> <rainMarker> <thunderMarker> — set the planet's
@@ -25915,12 +25931,59 @@ public class TestProbeCommand extends CommandBase {
                     + ",\"fakePlayer\":" + headless + "}");
             return;
         }
-        if (args.length < 5
-                || !("at".equalsIgnoreCase(args[0]) || "biome-at".equalsIgnoreCase(args[0]))) {
-            send(sender, "{\"error\":\"unknown block subcommand — try at <dim> <x> <y> <z> | biome-at <dim> <x> <y> <z> | activate <dim> <x> <y> <z> [sneak]\"}");
+        // set-biome <dim> <x> <z> <radius> <biome> — write the biome of every column within radius of (x, z), in
+        // the chunks' own biome arrays: the weather a scenario sets falls as rain only where the biome rains, and
+        // the biome under a scenario's plot is the seed's. Server side only; a client is not told.
+        if (args.length >= 6 && "set-biome".equalsIgnoreCase(args[0])) {
+            net.minecraft.world.WorldServer biomeWorld = server.getWorld(parseIntOr(args[1], Integer.MIN_VALUE));
+            net.minecraft.world.biome.Biome biome = net.minecraft.world.biome.Biome.REGISTRY.getObject(
+                    new net.minecraft.util.ResourceLocation(args[5]));
+            if (biomeWorld == null || biome == null) {
+                send(sender, "{\"error\":\"world or biome not found\",\"dim\":" + args[1] + ",\"biome\":\""
+                        + escapeJson(args[5]) + "\"}");
+                return;
+            }
+            int cx = parseIntOr(args[2], 0), cz = parseIntOr(args[3], 0), r = parseIntOr(args[4], 0);
+            byte id = (byte) net.minecraft.world.biome.Biome.getIdForBiome(biome);
+            int columns = 0;
+            for (int x = cx - r; x <= cx + r; x++) {
+                for (int z = cz - r; z <= cz + r; z++) {
+                    net.minecraft.world.chunk.Chunk chunk = biomeWorld.getChunkFromBlockCoords(new BlockPos(x, 0, z));
+                    chunk.getBiomeArray()[(z & 15) << 4 | (x & 15)] = id;
+                    chunk.markDirty();
+                    columns++;
+                }
+            }
+            send(sender, "{\"ok\":true,\"columns\":" + columns + ",\"biome\":\"" + escapeJson(args[5]) + "\"}");
+            return;
+        }
+        if (args.length < 5 || !("at".equalsIgnoreCase(args[0]) || "biome-at".equalsIgnoreCase(args[0])
+                || "light-at".equalsIgnoreCase(args[0]))) {
+            send(sender, "{\"error\":\"unknown block subcommand — try at <dim> <x> <y> <z> | biome-at <dim> <x> <y> <z> | light-at <dim> <x> <y> <z> | activate <dim> <x> <y> <z> [sneak]\"}");
             return;
         }
         boolean biomeMode = "biome-at".equalsIgnoreCase(args[0]);
+        // light-at <dim> <x> <y> <z> — the world's own environment at a point, as vanilla answers it there
+        // outside any update: sky and block light, whether the sky is seen, whether it rains there, and
+        // whether it is day in that world. What a scenario reads to know where it put a body, not what
+        // the body's update was told.
+        if ("light-at".equalsIgnoreCase(args[0])) {
+            net.minecraft.world.WorldServer lightWorld = server.getWorld(parseIntOr(args[1], Integer.MIN_VALUE));
+            if (lightWorld == null) {
+                send(sender, "{\"error\":\"world not loaded\",\"dim\":" + args[1] + "}");
+                return;
+            }
+            BlockPos at = new BlockPos(parseIntOr(args[2], 0), parseIntOr(args[3], 0), parseIntOr(args[4], 0));
+            send(sender, "{\"pos\":[" + at.getX() + "," + at.getY() + "," + at.getZ() + "]"
+                    + ",\"skyLight\":" + lightWorld.getLightFor(net.minecraft.world.EnumSkyBlock.SKY, at)
+                    + ",\"blockLight\":" + lightWorld.getLightFor(net.minecraft.world.EnumSkyBlock.BLOCK, at)
+                    + ",\"canSeeSky\":" + lightWorld.canSeeSky(at)
+                    + ",\"isRainingAt\":" + lightWorld.isRainingAt(at)
+                    + ",\"heightMap\":" + lightWorld.getHeight(at.getX(), at.getZ())
+                    + ",\"precipitationY\":" + lightWorld.getPrecipitationHeight(at).getY()
+                    + ",\"isDaytime\":" + lightWorld.isDaytime() + "}");
+            return;
+        }
         int dim = parseIntOr(args[1], Integer.MIN_VALUE);
         int x = parseIntOr(args[2], 0);
         int y = parseIntOr(args[3], 0);

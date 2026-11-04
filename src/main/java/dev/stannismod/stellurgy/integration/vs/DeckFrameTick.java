@@ -220,6 +220,34 @@ public final class DeckFrameTick {
         return w == null ? null : new net.minecraft.util.math.BlockPos(w[0], w[1], w[2]);
     }
 
+    /**
+     * Where a WORLD fact asked at {@code pos} is answered (C30 ENT-9): while a held body's own update runs,
+     * a point of its craft's subspace names the world point the craft carries it over - the weather, the
+     * biome and the sky's light are the world's there. {@code null} when the question is not one such an
+     * update asks of its own craft's subspace, and the world answers it where it was asked: outside any
+     * held update, at a point of the world, or at a point of another craft.
+     *
+     * <p>Whether the CRAFT encloses the point - its roof, its walls - is not asked here: that is read at
+     * {@code pos} itself, by whoever combines the two.</p>
+     */
+    public static net.minecraft.util.math.BlockPos worldFactPoint(World world,
+                                                                    net.minecraft.util.math.BlockPos pos) {
+        String shipId = swapsOf(world).updatingAboard.peek();
+        if (shipId == null || !VSIntegration.isBlockInShipyard(pos)
+                || !shipId.equals(VSIntegration.shipIdOwningBlock(world, pos))) {
+            return null;
+        }
+        double[] w = VSIntegration.toWorldFrameFor(world, shipId, pos.getX() + 0.5, pos.getY() + 0.5,
+                pos.getZ() + 0.5);
+        if (w == null) {
+            // The update runs only after its craft mapped the body in this tick (runInDeckFrame,
+            // updatePlayer), and nothing between unloads it: a craft that stops mapping here is a broken
+            // substrate, and an answer read at the subspace point would be a world fact of nowhere.
+            throw new IllegalStateException("craft " + shipId + " stopped mapping during a held body's update");
+        }
+        return new net.minecraft.util.math.BlockPos(w[0], w[1], w[2]);
+    }
+
     static Episode episodeOf(Entity entity) {
         return entity instanceof DeckHeld ? ((DeckHeld) entity).stellurgy$deckEpisode() : null;
     }
@@ -345,9 +373,12 @@ public final class DeckFrameTick {
             player.motionX = motion[0];
             player.motionY = motion[1];
             player.motionZ = motion[2];
+            java.util.ArrayDeque<String> aboard = swapsOf(world).updatingAboard;
+            aboard.push(shipId);
             try {
                 player.onUpdateEntity();
             } finally {
+                aboard.pop();
                 double[] out = VSIntegration.rotateToWorldFrameFor(world, shipId,
                         player.motionX, player.motionY, player.motionZ);
                 player.setPosition(worldX, worldY, worldZ);
@@ -539,6 +570,12 @@ public final class DeckFrameTick {
         final java.util.ArrayDeque<AxisAlignedBB> asked = new java.util.ArrayDeque<>();
         /** True while this class swaps or returns bodies: the queries it makes doing so are its own. */
         boolean busy;
+        /**
+         * The craft each held body's own update in progress runs aboard, innermost first - a rider's update
+         * runs inside its mount's. What that update asks of the world at a point of the craft's subspace is
+         * answered by {@link #worldFactPoint}.
+         */
+        final java.util.ArrayDeque<String> updatingAboard = new java.util.ArrayDeque<>();
     }
 
     private static Swaps swapsOf(World world) {
@@ -936,8 +973,14 @@ public final class DeckFrameTick {
             entity.motionX = motion[0];
             entity.motionY = motion[1];
             entity.motionZ = motion[2];
+            java.util.ArrayDeque<String> aboard = swapsOf(world).updatingAboard;
+            aboard.push(shipId);
             try {
-                ownUpdate.run();
+                try {
+                    ownUpdate.run();
+                } finally {
+                    aboard.pop();
+                }
                 DeckWorldCollision.cutAtWorldContact(entity, shipId, local[0], local[1], local[2]);
             } finally {
                 mapOut(entity, episode, lastX, lastY, lastZ, null);
