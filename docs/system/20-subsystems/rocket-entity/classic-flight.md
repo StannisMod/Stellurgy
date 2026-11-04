@@ -107,7 +107,11 @@ Right-clicking with a Linker bound to an `IInfrastructure` within range links it
 `EntityRocket.java:1291`, `:1792`. Right-clicking with a fluid item, when
 `canBeFueledByHand`, fills the matching fuel type `:1333`. Sneak (or a seatless,
 non-linking click) opens the modular GUI; a plain click on a seated rocket mounts
-the pilot `:1355`.
+the pilot `:1355`. Opening a stored tile's screen binds that exact container to the rocket and tile
+(`EntityRocket.java:3577-3581`). Storage access requires the same live tile in this rocket's current
+storage and the player in its world, either aboard or within the existing rocket-screen range
+(`EntityRocket.java:3648-3653`). This storage-local reach exception does not follow the player to
+another container (util-core INV-HLP-02).
 
 ## State & persistence
 

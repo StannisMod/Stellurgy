@@ -24505,7 +24505,8 @@ public class TestProbeCommand extends CommandBase {
                     Stellurgy.serverState().rocketInventory.addPlayerToInventoryBypass(player);
                     send(sender, "{\"ok\":true,\"action\":\"add\",\"player\":\""
                             + escapeJson(player.getName()) + "\""
-                            + ",\"inBypass\":true}");
+                            + ",\"inBypass\":"
+                            + dev.stannismod.stellurgy.util.RocketInventoryHelper.canPlayerBypassInvChecks(player) + "}");
                     return;
                 case "remove":
                     Stellurgy.serverState().rocketInventory.removePlayerFromInventoryBypass(player);
@@ -28409,6 +28410,48 @@ public class TestProbeCommand extends CommandBase {
                     + " player (player ensure-fake)\"}");
             return;
         }
+        if ("rocket-tile-screen".equals(sub) && args.length >= 5) {
+            WorldServer world = server.getWorld(Integer.parseInt(args[1]));
+            BlockPos source = new BlockPos(Integer.parseInt(args[2]), Integer.parseInt(args[3]),
+                    Integer.parseInt(args[4]));
+            if (world == null || world.getTileEntity(source) == null) {
+                send(sender, "{\"error\":\"no source tile\"}");
+                return;
+            }
+            dev.stannismod.stellurgy.util.StorageChunk storage =
+                    dev.stannismod.stellurgy.util.StorageChunk.copyWorldBB(world,
+                            new net.minecraft.util.math.AxisAlignedBB(source, source));
+            dev.stannismod.stellurgy.entity.EntityRocket rocket =
+                    new dev.stannismod.stellurgy.entity.EntityRocket(world, storage,
+                            new dev.stannismod.stellurgy.api.StatsRocket(),
+                            source.getX() + 0.5D, source.getY(), source.getZ() + 0.5D);
+            if (!world.spawnEntity(rocket)) {
+                send(sender, "{\"error\":\"rocket spawn refused\"}");
+                return;
+            }
+            TileEntity tile = storage.getTileEntity(BlockPos.ORIGIN);
+            if (!(tile instanceof dev.stannismod.stellurgy.libvulpes.inventory.modules.IModularInventory)
+                    && !(tile instanceof net.minecraft.inventory.IInventory)) {
+                rocket.setDead();
+                send(sender, "{\"error\":\"source has no inventory screen\"}");
+                return;
+            }
+            net.minecraft.inventory.Container screen = tile instanceof dev.stannismod.stellurgy.libvulpes.inventory.modules.IModularInventory
+                    ? net.minecraftforge.fml.common.network.NetworkRegistry.INSTANCE
+                    .getRemoteGuiContainer(net.minecraftforge.fml.common.FMLCommonHandler.instance()
+                            .findContainerFor(Stellurgy.instance), from, 0, storage.world, 0, 0, 0)
+                    : new net.minecraft.inventory.ContainerChest(from.inventory,
+                            (net.minecraft.inventory.IInventory) tile, from);
+            if (screen == null) {
+                rocket.setDead();
+                send(sender, "{\"error\":\"no storage screen\"}");
+                return;
+            }
+            from.openContainer = screen;
+            Stellurgy.serverState().rocketInventory.rememberTileScreen(from, rocket, tile);
+            send(sender, "{\"ok\":true,\"rocket\":" + rocket.getEntityId() + "}");
+            return;
+        }
         if ("screen".equals(sub) && args.length >= 6) {
             int guiId = parseIntOr(args[1], Integer.MIN_VALUE);
             WorldServer world = server.getWorld(parseIntOr(args[2], Integer.MIN_VALUE));
@@ -28426,6 +28469,12 @@ public class TestProbeCommand extends CommandBase {
             }
             from.openContainer = screen;
             send(sender, "{\"ok\":true,\"container\":\"" + screen.getClass().getSimpleName() + "\"}");
+            return;
+        }
+        if ("check-screen".equals(sub)) {
+            boolean allowed = dev.stannismod.stellurgy.util.RocketInventoryHelper
+                    .shouldAllowContainerInteract(from.openContainer, from);
+            send(sender, "{\"ok\":true,\"allowed\":" + allowed + "}");
             return;
         }
         if ("close-screen".equals(sub)) {

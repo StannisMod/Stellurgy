@@ -16,7 +16,7 @@ and a few marker interfaces.
 | type | role |
 |------|------|
 | `ItemAirUtils` (singleton, `IFillableArmor`) | get/set/inc/dec the `air` int on a suit ItemStack; `ItemAirWrapper` adds `IProtectiveArmor` |
-| `RocketInventoryHelper` (static) | weak-ref set of players allowed to bypass container distance checks; SSOT for the mixin redirect |
+| `RocketInventoryHelper` | per-server bindings from a player to one rocket tile screen; resolves storage-local reach for the mixin redirect |
 | `RocketGuiNavigation` (static) | server-side "return to rocket GUI" context (TTL 60 s) + back-button module injection |
 | `RecipeHandler` | registers multiblock machine classes and auto-generates ore→product recipes |
 | `InventoryUtil` (static) | has/add item across `IInventory`s by unlocalized-name substring |
@@ -34,11 +34,11 @@ and a few marker interfaces.
 - **MECH-HLP-02 — air-container validity.** `isStackValidAirContainer` returns true only if
   the stack carries the `enchantmentSpaceProtection` enchant; `ItemAirWrapper.protectsFromSubstance`
   spends 1 air per protective tick on a chest-slot armor. `ItemAirUtils.java:117-174`.
-- **MECH-HLP-03 — inventory-check bypass (mixin SSOT).** `shouldAllowContainerInteract`
-  returns true (skip vanilla `canInteractWith`) when the player is in the weak-ref bypass
-  set, else delegates to the container; `allowAccess` evicts a player who has moved >3
-  blocks and >10 ticks since last rocket interaction. Weak refs prevent leaks on
-  logout/death. `RocketInventoryHelper.java:38-91`.
+- **MECH-HLP-03 — rocket tile-screen access.** `shouldAllowContainerInteract` resolves a bound
+  storage tile against its live rocket, retaining modular targets' additional checks. Other
+  containers delegate to their own check. A binding identifies the exact container, rocket and tile;
+  switching containers discards it. Weak player keys and weak container references avoid retaining
+  a disconnected player's inventory through the binding. `RocketInventoryHelper.java:28-45,66-91`.
 - **MECH-HLP-04 — rocket-GUI return context.** `rememberIfRocketGuiReturnTile` (server-only,
   `isRemote` guarded) records a `ReturnContext{rocket dim/id, source-tile dim/pos,
   expiry}` when a player opens a guidance-computer/satellite-hatch GUI from a rocket;
@@ -58,9 +58,8 @@ and a few marker interfaces.
 
 ## State & persistence
 
-`ItemAirUtils` reads/writes the `air` int on item NBT (C1). `RocketInventoryHelper` holds
-static weak-ref/weak-map bypass state; `RocketGuiNavigation` holds a static
-`Map<UUID,ReturnContext>` (TTL-expired, server-only). Everything else is stateless.
+`ItemAirUtils` reads/writes the `air` int on item NBT (C1). `RocketInventoryHelper`'s screen bindings
+and `RocketGuiNavigation`'s return contexts belong to one server through `ServerState`.
 
 ## Invariants
 
@@ -68,10 +67,13 @@ static weak-ref/weak-map bypass state; `RocketGuiNavigation` holds a static
   amount actually extracted; `increment` clamps at max and reports amount inserted;
   `setAirRemaining` does not clamp; a fresh stack reads as full (`ItemAirUtils.java:29-130`).
   No unit test drives these; the suit client scenarios reach only the drained case of `decrementAir`.
-- **INV-HLP-02 [A][BEH]** A bypass player skips `canInteractWith` regardless of distance. A
-  non-bypass player delegates to the container, and bypass is scoped to the specific player
-  instance and restored on removal `[V]` (`RocketInventoryHelper.java:22,50-53,65-70`); no test
-  drives the delegation or the removal. Pinned by `MachineGuiClientGroupTest#mixinRedirectKeepsContainerOpenAcrossDistance`.
+- **INV-HLP-02 [T][BEH]** Local-coordinate reach is waived only for the exact tile container opened
+  from a live rocket's current storage, while the player remains in that rocket's world and is a
+  passenger or within its screen range. Other containers retain their own checks, even after a rocket
+  screen was opened. Modular tile screens also retain their target's additional conditions.
+  `RocketInventoryHelper.java:28-45`, `EntityRocket.java:3580`.
+  Pinned by `MachineContainerAccessTest` and
+  `MachineGuiClientGroupTest#mixinRedirectKeepsContainerOpenAcrossDistance`.
 - **INV-HLP-03 [V]** `rememberIfRocketGuiReturnTile` is a no-op on the client / null world
   (`world.isRemote` guarded). `RocketGuiNavigation.java:48`.
 - **INV-HLP-04 [V][BEH]** Air-container validity requires the space-protection enchant, not just

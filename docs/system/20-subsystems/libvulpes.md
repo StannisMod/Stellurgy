@@ -276,8 +276,10 @@ target is addressed as `y > -1` → tile at `(x,y,z)`; else `x == -1` → the **
 `ContainerModular` (server) / `GuiModular` (client); the player-inventory/hotbar flags per id are the same on both sides
 [V] `inventory/GuiHandler.java:13-80`. Registration is the host's (`H:Stellurgy.java:1459`, one handler chain).
 **Container.** Every module contributes its slots; the 27 inventory slots are added for id 0 and the hotbar for ids 0 and 1
-[V] `inventory/ContainerModular.java:24-49`. `canInteractWith` is the target's `canInteractWithContainer` (a multiblock: `isComplete()`)
-[V] `inventory/ContainerModular.java:144-146`, `TileMultiPowerConsumer.java:397-400`. Shift-click moves between the module slots and
+[V] `inventory/ContainerModular.java:24-49`. Tile screens first require live identity and reach in the player's world;
+rocket-storage tiles resolve their owner instead of measuring local coordinates. The target's
+`canInteractWithContainer` remains an additional condition (a multiblock: `isComplete()`)
+[V] `inventory/ContainerModular.java:159-180`, `TileMultiPowerConsumer.java:397-400`. Shift-click moves between the module slots and
 the player slots with vanilla `mergeItemStack` [V] `inventory/ContainerModular.java:107-141`.
 **Sync.** A module exposes `numberOfChangesToSend()` variables; the container numbers them consecutively across modules and sends each
 as a **window property** (`sendInitialChanges` when a listener attaches, `isUpdateRequired` each tick); the client routes property `n`
@@ -487,6 +489,16 @@ and vanilla `TileEntity.java:36-39` read; the resulting key was not printed in a
 
 Assumptions: one of 24 (`[A]` on the tile-id domain above) — within the 10 % bound of the methodology's P3.
 
+- **INV-LVP-37 [T][BEH]** A modular screen of a world tile remains usable only while the same live tile
+  occupies its address in the player's world and is within the machine-packet reach (including ship
+  motion), in addition to the target's own conditions. A tile inside a rocket is instead checked against
+  its owning live rocket and current storage membership: passengers or players within the rocket's
+  existing screen range may use it. Item and entity screens retain their own rules. A previously opened
+  rocket screen grants no access to a different container. `inventory/ContainerModular.java:159-180`.
+  Pinned by `MachineContainerAccessTest#aWorldMachineNeedsReachAndItsOriginalTile` and
+  `MachineContainerAccessTest#aRocketTileUsesTheRocketRangeInsteadOfItsLocalAddress`, and the client
+  close by `MachineGuiClientGroupTest#aMachineScreenClosesWhenItsPlayerLeavesReach`.
+
 ## Failure modes & edge cases
 
 - **Tearing a machine down loads its unloaded chunks, by design** — `deconstructMultiBlock` reads every cell; the formation walk
@@ -540,6 +552,7 @@ The file is libVulpes' own (`<REGISTRY_DOMAIN>.cfg`, not the host's) and is read
 | INV-LVP-05, INV-LVP-28, INV-LVP-29, MECH-LVP-12, MECH-LVP-16 (projector) | `ClientPacketSenderServerGroupTest` (server); `RocketPacketSenderClientGroupTest` (client) |
 | INV-LVP-27, MECH-LVP-16 (linker reset) | `LinkerBindingTest` (unit) |
 | INV-LVP-36 (reach aboard a moving ship) | `VSGroundFlightGroupTest#aSeatedPilotIsHeardAtAnySpeedOfHisShip` (client) |
+| INV-LVP-37 (screen identity and reach) | `MachineContainerAccessTest` (server); `MachineGuiClientGroupTest#aMachineScreenClosesWhenItsPlayerLeavesReach` (client) |
 
 No test located for: placeholder restoration, `ModuleBase` sync cadence, the material registry, the linker's unbound/other-dimension
 replies, a `PowerMultiplier` ≠ 1 (INV-LVP-14). (Searched `src/test/**` for

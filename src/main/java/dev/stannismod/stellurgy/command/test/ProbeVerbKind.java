@@ -492,6 +492,7 @@ enum ProbeVerbKind {
             // A container the sender never opened, and a ship-index packet addressed where the test chooses.
             case "client close-screen":
             case "client screen":
+            case "client rocket-tile-screen":
             case "client vs-index":
             case "config set":
             case "damage clear-impacts":
@@ -731,6 +732,7 @@ enum ProbeVerbKind {
             case "client affs":
             case "client entity":
             case "client machine":
+            case "client check-screen":
             case "damage impact":
             case "damage weld":
             case "drive arm":

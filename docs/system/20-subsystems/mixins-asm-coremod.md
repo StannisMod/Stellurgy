@@ -85,10 +85,11 @@ per-dim weather/time (`world/weather/*`, `dimension/`), FF camera
 - **MECH-MIX-03 — per-dim gravity.** `onUpdate` HEAD-inject on `Entity` plus
   `EntityFallingBlock`/`EntityMinecart`/`EntityTNTPrimed` (they override `onUpdate`
   without `super`), delegating to `GravityHandler.applyGravity`. `mixin/MixinEntityGravity.java:26-32`
-- **MECH-MIX-04 — rocket GUI bypass.** Redirect of `Container.canInteractWith` inside both
+- **MECH-MIX-04 — rocket tile-screen reach.** Redirect of `Container.canInteractWith` inside both
   `EntityPlayer.onUpdate` and `EntityPlayerMP.onUpdate` to
-  `RocketInventoryHelper.shouldAllowContainerInteract`, so a moving rocket's GUI is not
-  auto-closed at the 64-block range. `mixin/MixinEntityPlayerInventoryAccess.java:36-42`,
+  `RocketInventoryHelper.shouldAllowContainerInteract`, so storage-local tile coordinates are
+  checked against their owning rocket. Other containers retain their own reach checks.
+  `mixin/MixinEntityPlayerInventoryAccess.java:16-22`,
   `mixin/MixinEntityPlayerMPInventoryAccess.java:23-29`
 - **MECH-MIX-05 — atmosphere recompute.** RETURN-inject on `World.setBlockState(...I)Z`
   → `AtmosphereHandler.onBlockChange`; the handler self-guards on `!world.isRemote` and

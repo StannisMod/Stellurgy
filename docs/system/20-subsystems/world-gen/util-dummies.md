@@ -29,6 +29,9 @@ loading are stubbed out; sky light is forced to 15 and biome to `spaceBiome`
 (`WorldDummy.java:59-141`). Capabilities are gathered once in `init` so the fake
 world satisfies capability queries (`:41-57`). This is how the client renders the
 contents of a built rocket (`StorageChunk` is owned by `rocket-assembly`).
+The same dummy world backs server-side storage-tile screens: `canPlayerUseTile` resolves the
+storage's owning rocket and asks its live-storage access check, rather than measuring the tile's
+local address in the player's world (`WorldDummy.java:73-76`).
 
 ### MECH-WGEN-26 — teleporters
 `BasicTeleporter.placeEntity` moves the entity to a fixed target

@@ -75,6 +75,12 @@ dedicated server → **INV-MIX-06 [V]**); `server: []`; the rest are in the comm
 deliberate: an AT applies at classload independent of refmap state, whereas an `@Accessor` depends on the
 refmap and can silently no-op in dev.
 
+The two inventory redirects delegate storage-local reach to `RocketInventoryHelper` under
+MECH-MIX-04 and util-core INV-HLP-02; ordinary containers retain their own checks. The joint from
+the redirect's refusal to vanilla's close and the client's displayed screen is pinned by
+`MachineGuiClientGroupTest#mixinRedirectKeepsContainerOpenAcrossDistance` and
+`MachineGuiClientGroupTest#aMachineScreenClosesWhenItsPlayerLeavesReach`.
+
 ## Config-plugin gate (StellurgyMixinPlugin)
 
 - `StellurgyMixinPlugin implements IMixinConfigPlugin` gates exactly three mixins on the

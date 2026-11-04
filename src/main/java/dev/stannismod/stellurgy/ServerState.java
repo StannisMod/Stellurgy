@@ -33,7 +33,7 @@ public final class ServerState {
     public final OreGenTable oreTable = new OreGenTable();
     /** Action-bar lines queued a few ticks out. */
     public final DelayedActionBar actionBar = new DelayedActionBar();
-    /** Players whose rocket GUI may stay open past the vanilla interaction range. */
+    /** Tile screens whose local coordinates are resolved against their owning rocket. */
     public final RocketInventoryHelper rocketInventory = new RocketInventoryHelper();
     /** Where each player stepped from a rocket's GUI into one of its tiles' GUIs. */
     public final RocketGuiNavigation rocketGuiReturns = new RocketGuiNavigation();

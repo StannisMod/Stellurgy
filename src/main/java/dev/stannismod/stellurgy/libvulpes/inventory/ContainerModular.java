@@ -2,11 +2,15 @@ package dev.stannismod.stellurgy.libvulpes.inventory;
 
 import dev.stannismod.stellurgy.libvulpes.inventory.modules.IModularInventory;
 import dev.stannismod.stellurgy.libvulpes.inventory.modules.ModuleBase;
+import dev.stannismod.stellurgy.libvulpes.network.PacketSenderCheck;
+import dev.stannismod.stellurgy.world.util.WorldDummy;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.inventory.Container;
 import net.minecraft.inventory.IContainerListener;
 import net.minecraft.inventory.Slot;
 import net.minecraft.item.ItemStack;
+import net.minecraft.tileentity.TileEntity;
 
 import javax.annotation.Nonnull;
 import java.util.List;
@@ -151,6 +155,23 @@ public class ContainerModular extends Container {
 
 	@Override
 	public boolean canInteractWith(EntityPlayer player) {
+		if (modularInventory instanceof TileEntity) {
+			TileEntity tile = (TileEntity) modularInventory;
+			if (tile.isInvalid() || tile.getWorld() == null) {
+				return false;
+			}
+			if (tile.getWorld() instanceof WorldDummy) {
+				if (!((WorldDummy) tile.getWorld()).canPlayerUseTile(player, tile)) {
+					return false;
+				}
+			} else if (tile.getWorld() != player.world
+					|| !player.world.isBlockLoaded(tile.getPos())
+					|| player.world.getTileEntity(tile.getPos()) != tile
+					|| !(player instanceof EntityPlayerMP)
+					|| !PacketSenderCheck.withinContainerReach((EntityPlayerMP) player, tile.getPos())) {
+				return false;
+			}
+		}
 		return modularInventory.canInteractWithContainer(player);
 	}
 }

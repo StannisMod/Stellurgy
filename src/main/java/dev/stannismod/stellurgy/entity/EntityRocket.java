@@ -1451,9 +1451,6 @@ public class EntityRocket extends EntityRocketBase implements INetworkEntity, IM
     public void openGui(EntityPlayer player) {
         player.openGui(Stellurgy.instance, GuiHandler.guiId.MODULAR.ordinal(), player.world, this.getEntityId(), -1, 0);
 
-        //Only handle the bypass on the server
-        if (!world.isRemote && player instanceof EntityPlayerMP)
-            Stellurgy.serverState().rocketInventory.addPlayerToInventoryBypass((EntityPlayerMP) player);
     }
 
     @Override
@@ -3577,7 +3574,11 @@ public class EntityRocket extends EntityRocketBase implements INetworkEntity, IM
             //Welcome to super hack time with packets
             //Due to the fact the client uses the player's current world to open the gui, we have to move the client between worlds for a bit
             PacketHandler.sendToPlayer(new PacketEntity(this, (byte) PacketType.CHANGEWORLD.ordinal()), player);
+            net.minecraft.inventory.Container previousScreen = player.openContainer;
             storage.getBlockState(tile.getPos()).getBlock().onBlockActivated(storage.world, tile.getPos(), storage.getBlockState(tile.getPos()), player, EnumHand.MAIN_HAND, EnumFacing.DOWN, 0, 0, 0);
+            if (!world.isRemote && player.openContainer != previousScreen) {
+                Stellurgy.serverState().rocketInventory.rememberTileScreen(player, this, tile);
+            }
             PacketHandler.sendToPlayer(new PacketEntity(this, (byte) PacketType.REVERTWORLD.ordinal()), player);
         }
     }
@@ -3641,6 +3642,14 @@ public class EntityRocket extends EntityRocketBase implements INetworkEntity, IM
     /** Whether {@code player} is near enough to this rocket, which is still there, to use its screen. */
     private boolean withinContainerRange(EntityPlayer player) {
         return !this.isDead && this.getDistance(player) < CONTAINER_RANGE;
+    }
+
+    /** The tile must still belong to this rocket, rather than a discarded storage snapshot. */
+    public boolean canPlayerUseStorageTile(EntityPlayer player, TileEntity tile) {
+        return !isDead && world == player.world && world.getEntityByID(getEntityId()) == this && storage != null
+                && storage.getEntity() == this && tile != null && !tile.isInvalid()
+                && tile.getWorld() == storage.world && storage.getTileEntity(tile.getPos()) == tile
+                && (isPassenger(player) || withinContainerRange(player));
     }
 
     private void setDestLandingPad(int padIndex) {
