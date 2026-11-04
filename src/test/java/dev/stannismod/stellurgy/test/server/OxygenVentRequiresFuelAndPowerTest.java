@@ -95,7 +95,7 @@ public class OxygenVentRequiresFuelAndPowerTest extends AbstractSharedServerTest
     /** Wakes the vent from "first run" state into its operating loop and
      *  forces an attempt to seal — mirrors the pattern from the existing
      *  {@code sealedRoomBecomesBreathableThenLeaks} test in
-     *  {@link MachineDomainSmokeSuite}. */
+     *  {@link MachineDomainSmokeTest}. */
     private void forceTickAndReseal(int cx) throws Exception {
         act("stellurgytest tile force-tick 0 " + cx + " " + CY_BASE + " " + CZ_BASE + " 1");
         arrange("stellurgytest vent reseal 0 " + cx + " " + CY_BASE + " " + CZ_BASE);

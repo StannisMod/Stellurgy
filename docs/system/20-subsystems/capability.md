@@ -79,9 +79,8 @@ serialized — they are pure live views over item/tile state.
   DEGRADATION that announces itself — a `warn` on every respawn naming that JED is installed but
   unreadable and that the overworld is used instead — while JED ABSENT is silent, because that is not
   a failure. `DimensionCompat.java:19-21,27-30`.
-- **INV-CAP-07 [V][BEH]** All four suit pieces resolve the `IProtectiveArmor` capability at runtime —
-  asserted by `MachineDomainSmokeSuite#suitItemsAndEnchantAreWiredUp` (`MachineDomainSmokeSuite.java:407-421`),
-  a class whose name does not end in `Test`, so the pin checker cannot count it.
+- **INV-CAP-07 [T][BEH]** All four suit pieces resolve the `IProtectiveArmor` capability at runtime.
+  `CapabilityProtectiveArmor.java:20-29`. Pinned by `MachineDomainSmokeTest#suitItemsAndEnchantAreWiredUp`.
 - **INV-CAP-08 [V][SYS]** The `IProtectiveArmor`/`IPartWear` caps are never persisted, so removing this
   mod's items from a save cannot leave dangling capability NBT (follows from the no-op `IStorage`;
   not exercised by a round-trip test). Both `IStorage`s are no-ops: `CapabilitySpaceArmor.java:19-31`, `CapabilityWear.java:36-45`. FOR: INV-BLK-03.
@@ -116,8 +115,7 @@ is no `StellurgyConfiguration` flag in these files.
 
 ## Test coverage
 
-- INV-CAP-07 → `src/test/java/dev/stannismod/stellurgy/test/server/MachineDomainSmokeSuite.java:407-421`
-  (also referenced by `OxygenSuitClientStateE2ETest.java:24`).
+- INV-CAP-07 → `MachineDomainSmokeTest#suitItemsAndEnchantAreWiredUp`.
 - INV-CAP-02 → `CapabilityLawsTest#suitProviderIsAttachedUnderTheContractualKey`.
 - INV-CAP-05, 06, 08 — no dedicated unit test; verified by code read.
 

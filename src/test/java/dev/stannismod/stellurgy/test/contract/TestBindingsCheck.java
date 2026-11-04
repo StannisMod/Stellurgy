@@ -180,7 +180,7 @@ public final class TestBindingsCheck {
         System.out.println(checkLegacyWitnessDebt(root, corpus.legacyWitnessed, failures));
         for (String debtList : new String[]{UNPINNED_BASELINE, OWN_BOOT_DEBT, LEGACY_WITNESS_DEBT, WaitLoops.DEBT,
                 WaitLoops.SPANNING_DEBT, WaitLoops.STRAIGHT_DEBT, WaitLoops.STIMULUS_DEBT}) {
-            System.out.println(checkDebtGrowth(root, debtList, failures));
+            System.out.println(checkDebtGrowth(root, classesRoot(), debtList, failures));
         }
         checkWitnessMembers(root, corpus.witnessMembers, failures);
         System.out.println(String.format("records: %d witnesses (%d @RedWitness, %d @LegacyWitness), %d @NotYetRed;"
@@ -354,9 +354,17 @@ public final class TestBindingsCheck {
      * held against its own FIRST commit on the branch (the commit that seeded it), and one no commit holds
      * yet is its own base until its first commit. A {@code class#method N} line (the wait-loop debt) also
      * grows when its N rises. Git that cannot answer is a failure, never a skip -- without the base, growth
-     * cannot be told from the debt that was there. Answers the line it prints.
+     * cannot be told from the debt that was there.
+     *
+     * <p>A RENAMED CLASS carries its debt, it does not add any: a line {@code New#m} the base does not hold is
+     * the base's {@code Old#m} when {@code Old} no longer compiles and the base's {@code Old#m} is gone from
+     * the list, with an N no higher. The old name not compiling is what tells a rename from a new class that
+     * happens to share a method name with a deleted one; a line can be claimed by one old line only, and a
+     * line two gone classes could both have been stays growth. Answers the line it prints.</p>
+     *
+     * @param classes the compiled test classes, where an old name is looked for
      */
-    static String checkDebtGrowth(Path root, String debtList, List<String> failures) {
+    static String checkDebtGrowth(Path root, Path classes, String debtList, List<String> failures) {
         Path file = root.resolve(debtList);
         if (!Files.isRegularFile(file)) {
             return "debt growth " + debtList + ": the list is missing (its own check fails)";
@@ -391,9 +399,20 @@ public final class TestBindingsCheck {
             failures.add("the debt list " + debtList + " could not be read: " + e);
             return "debt growth " + debtList + ": NOT READ";
         }
+        Set<String> gone = new HashSet<>(was.keySet());
+        gone.removeAll(now.keySet());
         int grown = 0;
+        int renamed = 0;
         for (Map.Entry<String, Integer> line : now.entrySet()) {
             Integer before = was.get(line.getKey());
+            if (before == null) {
+                String old = renamedFrom(line.getKey(), line.getValue(), was, gone, classes);
+                if (old != null) {
+                    gone.remove(old);
+                    renamed++;
+                    continue;
+                }
+            }
             if (before == null || line.getValue() > before) {
                 grown++;
                 failures.add(debtList + " GREW: `" + line.getKey() + (line.getValue() > 0 ? " " + line.getValue() : "")
@@ -401,8 +420,35 @@ public final class TestBindingsCheck {
                         + baseName + " -- a debt list only shrinks; the new case meets the rule instead");
             }
         }
-        return String.format("debt growth %s: %d line(s) now, %d at %s, %d grown", debtList, now.size(), was.size(),
-                baseName, grown);
+        return String.format("debt growth %s: %d line(s) now, %d at %s, %d grown, %d carried by a class rename",
+                debtList, now.size(), was.size(), baseName, grown, renamed);
+    }
+
+    /**
+     * The base line {@code entry} is a rename of: the one gone line with the same member whose class no longer
+     * compiles and whose N is no lower -- or null when there is none, or more than one. A line that names a
+     * class alone has no member to match on, so any gone class would fit it: it is never a rename.
+     */
+    private static String renamedFrom(String entry, int n, Map<String, Integer> was, Set<String> gone,
+            Path classes) {
+        int hash = entry.indexOf('#');
+        if (hash < 0) {
+            return null;
+        }
+        String member = entry.substring(hash);
+        String found = null;
+        for (String old : gone) {
+            int oldHash = old.indexOf('#');
+            if (oldHash < 0 || !old.substring(oldHash).equals(member) || was.get(old) < n
+                    || Files.exists(classes.resolve(old.substring(0, oldHash).replace('.', '/') + ".class"))) {
+                continue;
+            }
+            if (found != null) {
+                return null;
+            }
+            found = old;
+        }
+        return found;
     }
 
     /** A debt list's entries: {@code entry -> N} for a {@code class#method N} line, {@code entry -> 0} else. */

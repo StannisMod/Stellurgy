@@ -50,7 +50,7 @@ import static org.junit.Assert.assertTrue;
  *       are friendly state for every other method in this suite).</li>
  * </ul>
  */
-public class MachineDomainSmokeSuite extends AbstractSharedServerTest {
+public class MachineDomainSmokeTest extends AbstractSharedServerTest {
 
     /** The cells a 3x3x3 fill covers. Not a threshold: the arrangement's own geometry. */
     private static final int FILL_3X3X3_VOLUME = 27;

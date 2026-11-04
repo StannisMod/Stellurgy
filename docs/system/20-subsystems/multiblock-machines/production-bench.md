@@ -89,7 +89,7 @@ Config: see `C4-config-surface`.
 ## Test coverage
 
 `CentrifugeRecipeEndToEndTest`, `CrystallizerRecipeEndToEndTest`, `MachineRecipeEndToEndKit`,
-`MachineDomainSmokeSuite`, `TileMachineDepthRound2Test`
+`MachineDomainSmokeTest`, `TileMachineDepthRound2Test`
 
 ## Failure modes & edge cases
 
