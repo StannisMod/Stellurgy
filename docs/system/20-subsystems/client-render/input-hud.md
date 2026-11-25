@@ -130,9 +130,12 @@ Config read: `oxygenVentSize` (C4). Constants: `ENGINE_START_HOLD_TICKS=60` (con
   `HelmControlsClientGroupTest#sharedKeysChooseTheirFootBindingAndThenTheirCockpitBinding` holds the
   assigned context pairs and Q/E/R/F/T dispatch; `…#theDefaultJetpackKeyIsTakenByTheVanillaToolbarBinding`
   records the current collision, not satisfaction of this promise. The whole clause remains owed.
-- **INV-CLR-11 [V][BEH]** `ENGINE_START_HOLD_TICKS` (60) is the sole gate for the one-shot engine-start
+- **INV-CLR-11 [T][BEH]** `ENGINE_START_HOLD_TICKS` (60) is the sole gate for the one-shot engine-start
   send (`engineStartSent` guards the single dispatch). `KeyBindings.java:127,499-516`. Pinned by
-  `FreeFlightModeTest#realSpaceHoldStartsEnginesAndHoversOneBlock`, `…#spaceEarlyReleaseCancelsEngineStart`.
+  `RocketPresentationClientGroupTest#aFullUnbrokenHoldSendsOnceAndReleaseRearmsIt` observes the actual
+  send at the exact hold boundary, a continued full hold without repetition, and release/re-arm.
+  `FreeFlightModeTest#realSpaceHoldStartsEnginesAndHoversOneBlock` and
+  `…#spaceEarlyReleaseCancelsEngineStart` cover successful start and cancellation.
 - **INV-CLR-12 [V][BEH]** HUD lines read the player's live bound keys, so a rebind reflows the legend.
   `KeyBindings.java:302-304,343-360`.
   Partial pin: `HelmControlsClientGroupTest#theHudLegendFollowsAReboundForwardKey` observes the live

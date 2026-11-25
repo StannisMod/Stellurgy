@@ -92,7 +92,7 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
             "MixinPacketSatelliteEvents", "MixinSealedZoneSealCheckEvents", "MixinPacketConfigSyncEvents",
             "MixinPacketStellarInfoEvents", "MixinPacketDimInfoEvents", "MixinPacketSpaceStationInfoEvents",
             "MixinKeyBindingSelectionEvents", "MixinSkyPassOwnershipEvents", "MixinPlanetSkyPropertiesEvents",
-            "MixinSleepClockWriteEvents")));
+            "MixinSleepClockWriteEvents", "MixinEngineHoldAccess", "MixinEnginePacketAccess", "MixinEngineHoldEvents")));
 
     /**
      * Mixins that change what the game does — the declared ENVIRONMENT of a mechanics child, each with the
@@ -104,6 +104,11 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
 
     private static Map<String, String> behaviourRows() {
         Map<String, String> rows = new HashMap<>();
+        rows.put("MixinWarpSkySnapshots", "supplies one explicit parent-id snapshot to the actual sky decision, without changing the world/provider or draw calls");
+        rows.put("MixinMachineRenderAccess", "allows a one-render readiness snapshot with restoration by its arming window");
+        rows.put("MixinMachineModelDraws", "applies one render-readiness snapshot to an already formed machine and restores it after the actual TESR");
+        rows.put("MixinRocketRenderAccess", "allows one-render attitude snapshots; the window restores the original quaternions");
+        rows.put("MixinRocketRenderSnapshots", "applies explicit streaming, flight and attitude snapshots for one actual client draw, then restores them");
         rows.put("MixinLathePoseEvents", "applies one armed work-progress snapshot through the tile's client setters"
                 + " for its actual render, then restores that tile's original progress and outputs");
         rows.put("MixinWorldServerAlwaysTicks", "a headless server has no player near the worlds a mechanics test"

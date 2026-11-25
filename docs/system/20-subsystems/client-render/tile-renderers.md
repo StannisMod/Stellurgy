@@ -94,6 +94,9 @@ the tile (progress/enabled) or wall-clock; no client-side persistence.
 
 - **INV-CLR-17 [V][BEH]** No machine model renders unless `canRender()` is true (multiblock formed &
   ready) — the universal first guard. `RendererLathe.java:37-38`, `RenderBeacon.java:34-35`.
+  Partial pin: `LatheAnimationClientGroupTest#latheAndBeaconModelsRequireClientRenderReadiness`
+  observes both cited renderers with readiness off/on and restores their model output. Other machine
+  renderers are not exercised by that method; the whole universal clause stays owed.
 - **INV-CLR-18 [T][BEH]** Progress animation is normalised `getProgress(0)/getTotalProgress(0)`, so it is
   independent of the (tunable) recipe duration. `RendererLathe.java:52`. Pinned by
   `LatheAnimationClientGroupTest#theDrawnPoseUsesTheWorkFractionAcrossDurationsAndTheReturnStroke`.

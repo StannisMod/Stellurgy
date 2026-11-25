@@ -36,16 +36,36 @@ public class ModPacketDeliveryClientGroupTest extends AbstractSharedClientTest {
 
     /** A supported power-of-two radius distinct from the client's shipped 1024-block radius. */
     private static final int SERVER_STATION_RADIUS_BLOCKS = 2048;
+    private static final int SERVER_STATION_DIMENSION = -12;
 
     @Override
     protected void seedGameDirectory(GameDirSeed seed) {
         seed.config("Station Configuration", "I:SpaceStationBuildRadius", SERVER_STATION_RADIUS_BLOCKS,
                 getClass());
+        seed.config("Station Configuration", "I:spaceStationId", SERVER_STATION_DIMENSION, getClass());
     }
 
     @Override
     protected String subsystem() {
         return "mod-network";
+    }
+
+    /** Characterizes the remote classic-space registration defect; it does not declare the missing registration correct. */
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-API-03")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ServerView#adoptServerConfig",
+            at = "serverConfig = config;",
+            replacedBy = "serverConfig = config; if (remote() && !net.minecraftforge.common.DimensionManager.isDimensionRegistered(config.spaceDimId))"
+                    + " net.minecraftforge.common.DimensionManager.registerDimension(config.spaceDimId, dev.stannismod.stellurgy.dimension.DimensionManager.spaceDimensionType);",
+            fails = "the nondefault station registration characterization changed", on = "2026-11-04")
+    @Test public void aNondefaultStationIdIsAdoptedButRemainsAbsentFromClientForge() throws Exception {
+        int adopted = bot().invokeStaticInt(ClientDimensions.class.getName(), "stationDimensionOnClient").get("returned").getAsInt();
+        assertEquals("the client must adopt the server's nondefault id before its registration can be judged",
+                SERVER_STATION_DIMENSION, adopted);
+        boolean registered = ClientDimensions.forgeRegistered(bot(), adopted);
+        org.junit.Assert.assertFalse("the nondefault station registration characterization changed", registered);
+        requireArranged("the local startup registration must still exist; this is a remote-id mismatch, not an empty Forge registry",
+                ClientDimensions.forgeRegistered(bot(), -2));
+        System.out.println("FIXTURE nondefault station: adopted=" + adopted + "; registered=" + registered);
     }
 
     /**

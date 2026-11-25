@@ -173,6 +173,14 @@
     "MixinKeyBindingSelectionEvents",
     "MixinSkyPassOwnershipEvents",
     "MixinPlanetSkyPropertiesEvents",
-    "MixinLathePoseEvents"
+    "MixinLathePoseEvents",
+    "MixinRocketRenderAccess",
+    "MixinRocketRenderSnapshots",
+    "MixinMachineRenderAccess",
+    "MixinMachineModelDraws",
+    "MixinEngineHoldAccess",
+    "MixinEnginePacketAccess",
+    "MixinEngineHoldEvents",
+    "MixinWarpSkySnapshots"
   ]
 }

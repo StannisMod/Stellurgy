@@ -29,6 +29,59 @@ public class SkyOwnershipClientGroupTest extends AbstractSharedClientTest {
     /** One block above the 1.12.2 build ceiling, with every terrain surface below the upward view. */
     private static final int CAMERA_Y_BLOCKS = 257;
     private static final int LINK_TICKS = 200;
+    private static final String PLANETARY_STAR_SELECTION = "sunColor = planetaryProvider.getSunColor(mc.player.getPosition());"
+            + " primaryStar = properties.getStar(); if (primaryStar != null) { sunSize = properties.getStar().getSize(); }"
+            + " else primaryStar = DimensionManager.getInstance().getStar(0); ";
+    private static final String SPACE_SKY_GATE = "if (world.provider.getDimension() == StellurgyConfiguration.getCurrentConfig().spaceDimId) { ";
+
+    @Pins("INV-CLR-15")
+    @RedWitness(member = "RenderPlanetarySky#render",
+            at = PLANETARY_STAR_SELECTION + SPACE_SKY_GATE,
+            replacedBy = PLANETARY_STAR_SELECTION + "if (Boolean.TRUE) { ",
+            fails = "a normal world must not draw warp streaks", on = "2026-11-04")
+    @RedWitness(member = "RenderPlanetarySky#render",
+            at = PLANETARY_STAR_SELECTION + SPACE_SKY_GATE + "isWarp = properties.getParentPlanet() == SpaceObjectManager.WARPDIMID;",
+            replacedBy = PLANETARY_STAR_SELECTION + SPACE_SKY_GATE
+                    + "isWarp = properties.getParentPlanet() == SpaceObjectManager.WARPDIMID || properties.getParentPlanet() == 0;",
+            fails = "an ordinary station must not draw warp streaks", on = "2026-11-04")
+    @RedWitness(member = "RenderPlanetarySky#render",
+            at = PLANETARY_STAR_SELECTION + SPACE_SKY_GATE + "isWarp = properties.getParentPlanet() == SpaceObjectManager.WARPDIMID;",
+            replacedBy = PLANETARY_STAR_SELECTION + SPACE_SKY_GATE + "isWarp = false;",
+            fails = "a station in warp must draw streaks", on = "2026-11-04")
+    @Test public void warpStreaksRequireBothClassicSpaceAndTheWarpParent() throws Exception {
+        int oldDistance = bot().setRenderDistance(8).get("previous").getAsInt();
+        arrange("gamemode spectator ForgeTestClient"); arrange("op ForgeTestClient");
+        Reply created = arrange("stellurgytest station create 0").requireOk("the warp camera's real station");
+        station = StationInfo.byId(command -> read(command).raw(), created.integer("id"));
+        int warpParent = dev.stannismod.stellurgy.stations.SpaceObjectManager.WARPDIMID;
+        try {
+            travel(STATION_WORLD);
+            warpFrame(STATION_WORLD, 0, false, "an ordinary station must not draw warp streaks");
+            warpFrame(STATION_WORLD, warpParent, true, "a station in warp must draw streaks");
+            travel(PLANET);
+            // A broken dimension gate still resolves the REAL station by X/Z. Keep the camera at
+            // its address so that inversion reaches the visual verdict rather than a null lookup.
+            long placed = clientEvents().mark();
+            arrange("tp ForgeTestClient " + (station.spawnX() + 0.5D) + " " + CAMERA_Y_BLOCKS + " " + (station.spawnZ() + 0.5D) + " 0 -90");
+            ClientEvents.awaitPlacedNear(clientEvents(), placed, station.spawnX() + 0.5D, station.spawnZ() + 0.5D,
+                    "the non-space control must keep the station's X/Z premise", LINK_TICKS);
+            warpFrame(PLANET, 0, false, "a normal world must not draw warp streaks");
+            warpFrame(PLANET, warpParent, false, "a normal world must not draw warp streaks");
+        } finally { travel(0); bot().setRenderDistance(oldDistance); }
+    }
+    private void warpFrame(int dimension, int parent, boolean warp, String verdict) throws Exception {
+        String arming = dev.stannismod.stellurgy.test.trace.WarpSkyArming.class.getName();
+        long mark = clientEvents().mark();
+        int handle = Integer.parseInt(bot().invokeStaticInt(arming, "open", dimension, parent).get("returned").getAsString());
+        try {
+            String drawn = clientEvents().awaitRecordWithFields(mark, "warp_sky_snapshot", "the actual sky must finish this parent snapshot",
+                    LINK_TICKS, "handle", String.valueOf(handle));
+            assertTrue(verdict + ": " + drawn, warp ? Events.number(drawn, "streaks") > 0 : Events.number(drawn, "streaks") == 0);
+            assertEquals("ordinary celestial rotation must be suppressed exactly in warp: " + drawn,
+                    warp ? 0D : 1D, Events.number(drawn, "rotations"), 0D);
+            System.out.println("FIXTURE warp sky: " + drawn);
+        } finally { bot().invokeStaticInt(arming, "close", handle); }
+    }
 
     @Override protected String subsystem() { return "sky-ownership"; }
     @Override protected boolean clientNeedsFramebuffer() { return true; }

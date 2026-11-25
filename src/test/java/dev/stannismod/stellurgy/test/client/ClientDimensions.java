@@ -26,6 +26,11 @@ public final class ClientDimensions {
         return net.minecraftforge.common.DimensionManager.isDimensionRegistered(dim);
     }
 
+    /** The station id currently supplied by the client's active configuration. */
+    static int stationDimensionOnClient() {
+        return dev.stannismod.stellurgy.api.StellurgyConfiguration.getCurrentConfig().spaceDimId;
+    }
+
     /**
      * What Stellurgy's own dimension registry answers on {@code bot}'s client, through production's accessor:
      * {@code size=<n>} for the dimensions it holds, or {@code threw: <message>} when the accessor refuses (a

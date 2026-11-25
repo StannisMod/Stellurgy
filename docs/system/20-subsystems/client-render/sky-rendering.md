@@ -138,8 +138,12 @@ rotates a ring by the last planetary sky's angles.
   `DimensionProperties` it falls back to the connection galaxy's `getOverworldProperties()`. `RenderPlanetarySky.java:622-630`.
   Pinned by `SkyOwnershipClientGroupTest#anUnmappedWorldUsesTheConnectionEarthProperties`, observing
   the properties consumed by the atmospheric draw, with a known planet as control.
-- **INV-CLR-15 [V][BEH]** Warp visuals are gated on both `spaceDimId` **and** parent == `WARPDIMID`, so
-  a normal space station does not render travel motion. `RenderPlanetarySky.java:554-560`.
+- **INV-CLR-15 [T][BEH]** Warp visuals are gated on both `spaceDimId` **and** parent == `WARPDIMID`, so
+  a normal space station does not render travel motion. `RenderPlanetarySky.java:568-574`.
+  Pinned by `SkyOwnershipClientGroupTest#warpStreaksRequireBothClassicSpaceAndTheWarpParent`:
+  all combinations of classic-space/terrain world and warp/ordinary parent, observing actual star
+  streak draws and the ordinary celestial rotation call. This is a renderer gate, not the remote
+  client's registration of a differently configured station dimension (api-public MECH-API-04).
 - **INV-CLR-16** — retired.
 
 ## Failure modes & edge cases

@@ -65,6 +65,8 @@ Copy constructor iterates `@ConfigProperty` fields sorted by name and shallow-co
   Pinned by `StellurgyConfigurationTest#aSyncedFieldsWireKeyIsItsNamesHashCode`.
 - **INV-API-03 [V][SYS]** `spaceDimId` defaults to `-2` and is the contract dimension id for all space
   stations. (`MoonId` is not config: it is the galaxy's `getMoonId()`.) FOR: public API: the space dimension id is a promise to dependent mods.
+  The remote-client registration does not yet satisfy this promise when the server's id differs
+  from the client's startup id; the characterization below is not a whole-clause pin.
 - **INV-API-04 [T][BEH]** A connected client's `stationSize` uses the server's build radius instead of
   its local value (`PacketConfigSync.java:42-45`, `ClientProxy.java:592-600`). The disk option defaults
   to 1024 blocks and warns that changing it after stations exist damages those stations
@@ -147,6 +149,11 @@ defaults. Both are dead config fields.
 
 ## Failure modes & edge cases
 
+- A remote server's nondefault `spaceDimId` is adopted but not registered with client Forge:
+  `Stellurgy.java:1692` registers the local startup id, while `ServerView.adoptServerConfig:89-95`
+  only stores the received configuration. A respawn into the remote id then fails with a missing
+  provider type. `ModPacketDeliveryClientGroupTest#aNondefaultStationIdIsAdoptedButRemainsAbsentFromClientForge`
+  characterizes the adopted id and missing registration; it deliberately does not call that healthy.
 - Copy ctor never deep-copies collections; mutating a copied config's list/map mutates the
   source's.
 - A `needsSync` field whose type is not handled by `writeDatum` throws `InvalidClassException` at

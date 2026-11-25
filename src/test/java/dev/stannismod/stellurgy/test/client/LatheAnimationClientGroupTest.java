@@ -24,6 +24,44 @@ public class LatheAnimationClientGroupTest extends AbstractSharedClientTest {
     private static final int LINK_TICKS = 200;
     @Override protected String subsystem() { return "lathe-animation"; }
 
+    @Pins("INV-CLR-17")
+    @RedWitness(member = "RendererLathe#render", at = "if (!multiBlockTile.canRender())", replacedBy = "if (Boolean.FALSE)",
+            fails = "an unready machine must draw no model parts", on = "2026-11-04")
+    @RedWitness(member = "RenderBeacon#render", at = "if (!multiBlockTile.canRender())", replacedBy = "if (Boolean.FALSE)",
+            fails = "an unready machine must draw no model parts", on = "2026-11-04")
+    @Test public void latheAndBeaconModelsRequireClientRenderReadiness() throws Exception {
+        guardedModel("machine lathe", site().x + 3, site().y + 1, site().z + 3);
+        guardedModel("multiblock beacon", site().x + 23, site().y + 1, site().z + 3);
+    }
+    private void guardedModel(String fixture, int x, int y, int z) throws Exception {
+        arrange("stellurgytest fill 0 " + (x - 7) + " " + (y - 1) + " " + (z - 7) + " "
+                + (x + 7) + " " + (y + 6) + " " + (z + 7) + " minecraft:air");
+        arrange("stellurgytest fill 0 " + (x - 7) + " " + (y - 2) + " " + (z - 7) + " "
+                + (x + 7) + " " + (y - 2) + " " + (z + 7) + " minecraft:stone");
+        arrange("stellurgytest fixture " + fixture + " 0 " + x + " " + y + " " + z).requireOk("the machine's complete physical structure");
+        standOnFloorTheClientHolds(x + 0.5D, y - 1, z - 3D, 0F, 0F, "the model camera's floor");
+        bot().interactBlock(x, y, z);
+        String ready = guardedFrame(x, y, z, true);
+        requireArranged("the physically formed ready control must draw its model: " + ready, Events.number(ready, "parts") > 0);
+        String unready = guardedFrame(x, y, z, false);
+        org.junit.Assert.assertEquals("an unready machine must draw no model parts: " + unready, 0D, Events.number(unready, "parts"), 0D);
+        String restored = guardedFrame(x, y, z, true);
+        assertTrue("restoring client readiness must restore the model: " + restored, Events.number(restored, "parts") > 0);
+    }
+    private String guardedFrame(int x, int y, int z, boolean ready) throws Exception {
+        String arming = dev.stannismod.stellurgy.test.trace.MachineRenderArming.class.getName();
+        long mark = clientEvents().mark();
+        int handle = Integer.parseInt(bot().invokeStaticInt(arming, "open", x, y, z, ready ? 1 : 0).get("returned").getAsString());
+        try {
+            String frame = clientEvents().awaitRecordWithFields(mark, "machine_render_snapshot", "the real machine renderer must run",
+                    LINK_TICKS, "handle", String.valueOf(handle));
+            requireArranged("the complete model must receive the selected readiness: " + frame,
+                    String.valueOf(ready).equals(Events.text(frame, "ready")) && "true".equals(Events.text(frame, "complete")));
+            System.out.println("FIXTURE model readiness: " + frame);
+            return frame;
+        } finally { bot().invokeStaticInt(arming, "close", handle); }
+    }
+
     @Pins("INV-CLR-18")
     @RedWitness(verdict = "duration independence", member = "RendererLathe#render",
             at = "float progress = multiBlockTile.getProgress(0) / (float) multiBlockTile.getTotalProgress(0);",

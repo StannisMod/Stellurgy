@@ -81,7 +81,17 @@ public final class ClientInstruments {
         rows.add(new String[]{trace + "ShoveArming", "close", Kind.ARMING.name()});
         rows.add(new String[]{trace + "LathePoseArming", "open", Kind.ARMING.name()});
         rows.add(new String[]{trace + "LathePoseArming", "close", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "RocketRenderArming", "open", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "RocketRenderArming", "close", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "MachineRenderArming", "open", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "MachineRenderArming", "close", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "WarpSkyArming", "open", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "WarpSkyArming", "close", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "EngineHoldWindow", "open", Kind.RECORDER.name()});
+        rows.add(new String[]{trace + "EngineHoldWindow", "peek", Kind.RECORDER.name()});
+        rows.add(new String[]{trace + "EngineHoldWindow", "close", Kind.RECORDER.name()});
         rows.add(new String[]{client + "ClientDimensions", "forgeRegisteredOnClient", Kind.READ.name()});
+        rows.add(new String[]{client + "ClientDimensions", "stationDimensionOnClient", Kind.READ.name()});
         rows.add(new String[]{client + "ClientDimensions", "stellurgyRegistryOnClient", Kind.READ.name()});
         rows.add(new String[]{client + "ClientShipRenderTiles", "inClaimOnClient", Kind.READ.name()});
         rows.add(new String[]{client + "ClientSpaceClock", "nowOnClient", Kind.READ.name()});
