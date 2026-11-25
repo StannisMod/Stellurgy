@@ -127,6 +127,11 @@ sit in the raw `stellurgy.cfg`, not in world NBT.
 
 ## Integration seams
 
+- **Satellite material role:** registration assigns SHIELD properties to the native
+  aluminium SHEET stack. The former standalone `satelliteShield` item and its model
+  registration are removed. Dosimeter primary-function metadata 7 keeps its identity;
+  its precision-assembler recipe supplies the existing part rather than a new item.
+
 - **Capabilities registered at pre-init** : `CapabilityDamageAware`, `CapabilityHeatEmitter` / `HeatPump` /
   `HeatSink`, `Stellurgy.java:1561-1564`. Line ranges cited elsewhere in this doc may have moved.
 - **Registry (C3):** this file is the single registration site for ~11 entities `:371-386`,

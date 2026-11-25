@@ -56,17 +56,22 @@ public final class TerminalReadout {
         /** Whether the row is the first probe's, read off its flight recorder, rather than the satellite's. */
         public final boolean fromProbe;
         private final double gyPerS;
+        private final double protonGyPerS;
+        private final double electronGyPerS;
         private final double northRad;
         private final double eastRad;
 
         Row(long tick, double phaseRad, Kind kind, int count, int slot, double gyPerS, double northRad,
-            double eastRad, boolean fromProbe) {
+            double eastRad, boolean fromProbe, double protonGyPerS, double electronGyPerS) {
             this.tick = tick;
             this.phaseRad = phaseRad;
             this.kind = kind;
             this.count = count;
             this.slot = slot;
-            this.gyPerS = gyPerS;
+            this.protonGyPerS = protonGyPerS;
+            this.electronGyPerS = electronGyPerS;
+            this.gyPerS = !Double.isNaN(protonGyPerS) && !Double.isNaN(electronGyPerS)
+                    ? protonGyPerS + electronGyPerS : gyPerS;
             this.northRad = northRad;
             this.eastRad = eastRad;
             this.fromProbe = fromProbe;
@@ -75,6 +80,16 @@ public final class TerminalReadout {
         /** A reading's dose rate, Gy/s; empty for a failure, and for a reading that found none here. */
         public OptionalDouble gyPerS() {
             return Double.isNaN(gyPerS) ? OptionalDouble.empty() : OptionalDouble.of(gyPerS);
+        }
+
+        /** Proton contribution actually measured; a total-only probe record cannot supply it. */
+        public OptionalDouble protonGyPerS() {
+            return Double.isNaN(protonGyPerS) ? OptionalDouble.empty() : OptionalDouble.of(protonGyPerS);
+        }
+
+        /** Electron contribution actually measured; a total-only probe record cannot supply it. */
+        public OptionalDouble electronGyPerS() {
+            return Double.isNaN(electronGyPerS) ? OptionalDouble.empty() : OptionalDouble.of(electronGyPerS);
         }
 
         /** The region under the satellite at {@link #tick}. */
@@ -168,9 +183,7 @@ public final class TerminalReadout {
         if (readings != null) {
             missed += Math.max(0L, readings.dropped() - readingsNext);
             for (DoseReadings.Reading r : readings.since(readingsNext)) {
-                OptionalDouble rate = r.gyPerS();
-                fresh.add(placed(track, r.tick, r.phaseRad, Kind.DOSE_RATE, 0, -1,
-                        rate.isPresent() ? rate.getAsDouble() : Double.NaN));
+                fresh.add(placedReading(track, r, false));
                 read++;
             }
             readingsNext = readings.recorded();
@@ -205,9 +218,7 @@ public final class TerminalReadout {
             held.add(placed(track, e.tick, e.phaseRad, kindOf(e.kind), e.count, e.slot, Double.NaN, true));
         }
         for (DoseReadings.Reading r : record.get().readings().readings()) {
-            OptionalDouble rate = r.gyPerS();
-            held.add(placed(track, r.tick, r.phaseRad, Kind.DOSE_RATE, 0, -1,
-                    rate.isPresent() ? rate.getAsDouble() : Double.NaN, true));
+            held.add(placedReading(track, r, true));
         }
         held.sort(Comparator.comparingLong(row -> row.tick));
         // Held whole: the record is already bounded, by its own journal's and readings' capacities.
@@ -222,7 +233,15 @@ public final class TerminalReadout {
     private static Row placed(GroundTrack track, long tick, double phaseRad, Kind kind, int count, int slot,
                               double gyPerS, boolean fromProbe) {
         Downlink.GroundPoint under = track.at(tick);
-        return new Row(tick, phaseRad, kind, count, slot, gyPerS, under.northRad, under.eastRad, fromProbe);
+        return new Row(tick, phaseRad, kind, count, slot, gyPerS, under.northRad, under.eastRad, fromProbe,
+                Double.NaN, Double.NaN);
+    }
+
+    private static Row placedReading(GroundTrack track, DoseReadings.Reading reading, boolean fromProbe) {
+        Downlink.GroundPoint under = track.at(reading.tick);
+        return new Row(reading.tick, reading.phaseRad, Kind.DOSE_RATE, 0, -1,
+                reading.gyPerS().orElse(Double.NaN), under.northRad, under.eastRad, fromProbe,
+                reading.protonGyPerS().orElse(Double.NaN), reading.electronGyPerS().orElse(Double.NaN));
     }
 
     /**
@@ -310,6 +329,17 @@ public final class TerminalReadout {
     }
 
     /** What the last contact brought. */
+    /** Identity of the satellite whose active records are held here, not the chip currently inserted. */
+    public long satelliteId() {
+        return satelliteId;
+    }
+
+    /** Snapshot only this satellite's records; the separately supplied first probe is another source. */
+    public void writeActiveToNBT(NBTTagCompound nbt) {
+        writeToNBT(nbt);
+        nbt.removeTag("probeRows");
+    }
+
     public Contact last() {
         return last;
     }
@@ -345,6 +375,10 @@ public final class TerminalReadout {
             if (!Double.isNaN(r.gyPerS)) {
                 tag.setDouble("rate", r.gyPerS);
             }
+            if (r.protonGyPerS().isPresent() && r.electronGyPerS().isPresent()) {
+                tag.setDouble("protonRate", r.protonGyPerS);
+                tag.setDouble("electronRate", r.electronGyPerS);
+            }
             tag.setDouble("north", r.northRad);
             tag.setDouble("east", r.eastRad);
             list.appendTag(tag);
@@ -358,7 +392,9 @@ public final class TerminalReadout {
             NBTTagCompound tag = list.getCompoundTagAt(i);
             into.addLast(new Row(tag.getLong("tick"), tag.getDouble("phase"), Kind.values()[tag.getByte("kind")],
                     tag.getInteger("count"), tag.getByte("slot"), tag.hasKey("rate") ? tag.getDouble("rate") : Double.NaN,
-                    tag.getDouble("north"), tag.getDouble("east"), fromProbe));
+                    tag.getDouble("north"), tag.getDouble("east"), fromProbe,
+                    tag.hasKey("protonRate") ? tag.getDouble("protonRate") : Double.NaN,
+                    tag.hasKey("electronRate") ? tag.getDouble("electronRate") : Double.NaN));
         }
     }
 

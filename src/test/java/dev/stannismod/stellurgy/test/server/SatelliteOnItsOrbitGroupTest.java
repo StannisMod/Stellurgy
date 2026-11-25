@@ -562,7 +562,15 @@ public class SatelliteOnItsOrbitGroupTest extends AbstractSharedServerTest {
      * <p>The renewal goes through the panel's inventory on the server (`satellite repair`), not through a
      * window click: the click path to that inventory is INV-SAT-17's, held by the client group.</p>
      */
-    @Pins("INV-SAT-33")
+    @Pins({"INV-SAT-33", "INV-SAT-47"})
+    @RedWitness(verdict = "failure mass", member = "SatelliteLife#bringUpTo",
+            at = "SatelliteAssembly.assembledPropertiesOf(inv, satellite.getProperties().getSatelliteType(), chassis)",
+            replacedBy = "SatelliteAssembly.propertiesOf(inv, satellite.getProperties().getSatelliteType())",
+            fails = "hardware mass: failed parts retain chassis and primary mass", on = "2026-11-04")
+    @RedWitness(verdict = "repair mass", member = "OrbitalPartsInventory#store",
+            at = "SatelliteAssembly.assembledPropertiesOf(parts, satellite.getProperties().getSatelliteType(), chassis)",
+            replacedBy = "SatelliteAssembly.propertiesOf(parts, satellite.getProperties().getSatelliteType())",
+            fails = "hardware mass: orbital replacement uses the complete assembly", on = "2026-11-04")
     @RedWitness(verdict = "stays", member = "SatelliteLife#bringUpTo", at = "if (partStopped) {",
             replacedBy = "if (partStopped) { satellite.setDead();",
             fails = "INV-SAT-33: the dead satellite left its orbit", on = "2026-10-21")
@@ -599,6 +607,10 @@ public class SatelliteOnItsOrbitGroupTest extends AbstractSharedServerTest {
                 }
             }
             assertTrue("INV-SAT-33: the stop is not journalled: " + dead, stops > 0);
+            double hardwareMass = dead.number("chassisMassKg");
+            for (Reply part : dead.elements("parts")) hardwareMass += part.number("massKg");
+            assertEquals("hardware mass: failed parts retain chassis and primary mass", hardwareMass,
+                    dead.number("weight"), Math.ulp((float) hardwareMass));
 
             arrange("stellurgytest config set satelliteRadiationWearScale 1").requireOk("the physical rate again");
             Reply other = act("stellurgytest satellite repair " + released.satId + " 0 primary:" + MICROWAVE)
@@ -610,6 +622,8 @@ public class SatelliteOnItsOrbitGroupTest extends AbstractSharedServerTest {
                     .requireOk("putting a new one in");
             Reply renewed = lifeOf(released.satId);
             assertTrue("INV-SAT-33: the renewed satellite does not work: " + renewed, renewed.bool("functioning"));
+            assertEquals("hardware mass: orbital replacement uses the complete assembly", hardwareMass,
+                    renewed.number("weight"), Math.ulp((float) hardwareMass));
         } finally {
             arrange("stellurgytest config set satelliteRadiationWear " + wear).requireOk("putting the wear back");
             arrange("stellurgytest config set satelliteRadiationWearScale " + scale).requireOk("putting the scale back");

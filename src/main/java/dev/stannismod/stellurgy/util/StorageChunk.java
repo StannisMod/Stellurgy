@@ -190,16 +190,6 @@ public class StorageChunk implements IBlockAccess, IStorageChunk, IWeighted, IBr
         // TEs
         for (TileEntity te : this.tileEntities) {
             this.mass += dev.stannismod.stellurgy.Stellurgy.weights().getTEWeight(te);
-
-            if (te instanceof TileSatelliteHatch) {
-                TileSatelliteHatch hatch = (TileSatelliteHatch) te;
-                if (hatch.getSatellite() != null) {
-                    mass += hatch.getSatellite().getProperties().getWeight();
-                } else if (hatch.getStackInSlot(0).getItem() instanceof ItemPackedStructure) {
-                    ItemPackedStructure struct = (ItemPackedStructure) hatch.getStackInSlot(0).getItem();
-                    mass += struct.getStructure(hatch.getStackInSlot(0)).getWeight();
-                }
-            }
         }
         return this.mass;
     }

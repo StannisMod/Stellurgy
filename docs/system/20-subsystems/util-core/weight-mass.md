@@ -23,14 +23,15 @@ than renaming neither. C10 STAT-6 carries the full number table.
 | type | role |
 |------|------|
 | `WeightEngine` (final class, one instance held by the mod: `Stellurgy.weights()`) | mass resolver + JSON table store |
-| `IWeighted` | one-method `float getWeight()` marker for objects that self-weigh — returns a MASS in kg despite the name; left alone at 1b because `SatelliteProperties` implements it as public API and satellite mass is 0 for every registered component today |
+| `IWeighted` | one-method `float getWeight()` marker for objects that self-weigh — returns a MASS in kg despite the name; `SatelliteProperties` exposes configured complete hardware mass |
 
 ## Mechanics
 
 - **MECH-WGT-01 — resolution chain (per single item, first hit wins).**
   `individual` map → `byRegex` (ordered, first regex match) → Stellurgy component specials
   (fuel-tank / motor / pressure-tank / guidance / satellite-hatch by block class or
-  registry name) → block `Material` table → global `fallback`. Every tier is an
+  registry name) → block `Material` table → recognised non-block material stock
+  (OreDictionary substance/meta and shape volume from `ThermalMaterials`) → global `fallback`. Every tier is an
   absolute in kilograms; there is no multiplier left anywhere in the chain, `weightMaterialScale`
   having been removed. `WeightEngine.java:90-140`.
 - **MECH-WGT-02 — NOT memoised.** `resolveUnitWeight` resolves the chain afresh
@@ -43,6 +44,9 @@ than renaming neither. C10 STAT-6 carries the full number table.
   fluid-tank content of the TE's capabilities, times `contentMassScale`, added to the TE's own block
   weight. Unconditional; the scale is the only knob and it reaches content alone
   (`WeightEngine#getTEWeight`).
+  A satellite hatch delegates its assigned satellite or packed structure to its
+  own complete-content reader instead of also weighing the generic item shell;
+  ordinary bare items retain the normal per-item resolver (INV-WGT-11).
 - **MECH-WGT-05 — JSON load/seed/save.** `load()` reads the five tables
   (`individual`, `byRegex` [LinkedHashMap, order preserved], `fluids`, `materials`,
   scalars `fallback`/`fluidFallback`); missing file → `seedDefaults()` + `save()`; parse
@@ -93,6 +97,26 @@ matching is first-match-wins, so the order a pack writes its patterns in IS the 
 between two patterns that both match.
 
 ## Invariants
+
+- **INV-WGT-11 [T][SYS] Satellite cargo is counted once.** A satellite hatch's
+  contents carry the complete configured satellite or packed-structure mass,
+  replacing the generic item fallback rather than adding to it. Bare items still
+  carry their ordinary item mass. The assembler scan, packed stat recalculation
+  and packed mass recalculation obtain that content through the same weight
+  provider. `contentMassScale` reaches the complete held contents once; the
+  hatch's own block mass remains separate. FOR: MECH-WGT-04 and full payload
+  accounting during classic delivery.
+  Pinned by `WeightSystemTest#aSatelliteHatchCarriesItsCompletePayloadExactlyOnce`
+  and the independently weighed loaded releases in `EconomicProbeExpeditionE2ETest`.
+
+- **INV-WGT-10 [T][BEH] Recognised stock has its substance's mass.** Without an explicit item or regex
+  override, non-block stock items are priced by their actual OreDictionary material and shape:
+  density times volume. Different material metadata of one product item must not share a mass;
+  stack counts scale the result once. Explicit configured overrides still take precedence, and the
+  aluminium sheet's shielding mass follows that same stock profile. FOR: maintainer 2026-11-04 accepted one aluminium
+  plate to two 147.9 kg screens with 1.4% fabrication loss; a generic 500 kg fallback cannot price
+  the corresponding material bill. `[V]` `WeightEngine#componentOrMaterialWeight`.
+  Pinned by `WeightSystemTest#stockMassUsesItsSubstanceAndKeepsExplicitOverrides`.
 
 - **INV-WGT-01 [V][BEH]** Empty stack or null registry name ⇒ weight `0`.
   `WeightEngine.java:86-88`.

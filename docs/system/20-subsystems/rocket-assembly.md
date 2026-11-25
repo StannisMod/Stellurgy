@@ -18,6 +18,11 @@ GUI validation loop that tells the player why a structure is not yet a valid roc
 
 ## Responsibility boundary
 
+Complete satellite/packed-structure cargo enters every mass pass through
+`WeightEngine#getTEWeight` and the satellite hatch's content provider
+(util-core INV-WGT-11). Neither the pad scan nor packed mass recalculation adds
+that payload a second time; packed stat recalculation reads the same provider.
+
 Owns: pad-bounds detection, the block scan → `StatsRocket` computation, error-code gating,
 the scan/build progress machine, world-cut/paste of the rocket blob, blob NBT + wire
 serialization, blob-side wear/breakage/weight helpers, and the unmanned (station-deployed)
@@ -69,6 +74,15 @@ tanks FULL (`StatsRocket#withTanksFull`) at the gravity of the world the assembl
 (`getGravityMultiplier` `:310`). It is not `getNeededThrust()` (`weight × minLaunchTWR`, strict, dry
 weight), which would be a second copy of the gate and build crafts the launch then refuses full. The TWR readout
 (`getThrustToWeightRatio` `:281-283`) shows the same full-tank, local-gravity ratio.
+
+The range check is separate from that full-mass lift gate. `hasEnoughFuel` asks
+`ClassicAscent#someFullFuelReachesLine` whether a compatible registered fuel (and
+oxidizer pair where needed) reaches the native transfer line with full tanks.
+Each candidate installs its registered consumption multiplier and fluid identity;
+the shared forecast counts changing fuel mass, discrete burns and upward coast
+(rocket-entity INV-RKT-27). It does not select the player's eventual fuel. The
+launch checks the fuel and rates actually carried. Until a fluid is selected,
+the assembler's consumption readout is `?`, rather than a fictitious zero.
 
 **MECH-RASM-04 — Scan/build progress machine.** `useNetworkData` id 0 (scan) / id 1 (build)
 sets `totalProgress = buildSpeedMultiplier * volume/10`; `performFunction` (an RF op costing

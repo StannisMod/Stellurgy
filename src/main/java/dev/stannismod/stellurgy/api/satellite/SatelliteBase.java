@@ -87,6 +87,20 @@ public abstract class SatelliteBase {
     /** Put this satellite on {@code orbit}: done once, at release. */
     public void setOrbit(@Nonnull SatelliteOrbit orbit) {
         this.orbit = orbit;
+        if (equipmentSince < 0L) {
+            equipmentSince = orbit.epochTick();
+        }
+    }
+
+    /** Last real equipment change, in the same clock as the observations; unknown before deployment. */
+    private long equipmentSince = -1L;
+
+    public java.util.OptionalLong equipmentSince() {
+        return equipmentSince < 0L ? java.util.OptionalLong.empty() : java.util.OptionalLong.of(equipmentSince);
+    }
+
+    public void noteEquipmentChange(long tick) {
+        equipmentSince = tick;
     }
 
     /**
@@ -257,6 +271,11 @@ public abstract class SatelliteBase {
         satelliteProperties.writeToNBT(properties);
         nbt.setTag("properties", properties);
         nbt.setInteger("dimId", dimId);
+        if (equipmentSince >= 0L) {
+            nbt.setLong("equipmentSince", equipmentSince);
+        } else {
+            nbt.removeTag("equipmentSince");
+        }
         battery.writeToNBT(nbt);
 
         NBTTagCompound itemNBT = new NBTTagCompound();
@@ -278,6 +297,7 @@ public abstract class SatelliteBase {
     public void readFromNBT(NBTTagCompound nbt) {
         satelliteProperties.readFromNBT(nbt.getCompoundTag("properties"));
         dimId = nbt.getInteger("dimId");
+        equipmentSince = nbt.hasKey("equipmentSince") ? nbt.getLong("equipmentSince") : -1L;
         satellite = new ItemStack(nbt.getCompoundTag("item"));
         battery.readFromNBT(nbt);
         orbit = nbt.hasKey("orbit") ? SatelliteOrbit.readFromNBT(nbt.getCompoundTag("orbit")) : null;

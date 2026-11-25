@@ -72,6 +72,16 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(EntityRocket.class)
 public abstract class MixinEntityRocketEvents {
 
+    @Inject(method = "onOrbitReached", at = @At("HEAD"))
+    private void stellurgyTest$ascentArrival(CallbackInfo ci) {
+        EntityRocket self = (EntityRocket) (Object) this;
+        if (self.world != null && !self.world.isRemote) {
+            TestTrace.record(self, "rocket_ascent_arrival", "\"e\":" + self.getEntityId()
+                    + ",\"y\":" + self.posY + ",\"motionY\":" + self.motionY
+                    + ",\"age\":" + self.ticksExisted + ",\"dryMassKg\":" + self.stats.getDryMass());
+        }
+    }
+
     private static final String INSTRUMENT = "rocket_events";
 
     @Inject(method = "setInFlight", at = @At("HEAD"))

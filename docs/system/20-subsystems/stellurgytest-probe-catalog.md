@@ -62,6 +62,23 @@ persistent state of its own; the NBT keys it touches (§State) are asserted thro
 | `TestProbeCommand.HatchOverride` / `WildcardConfig` | small structs backing `hatch` fill and `weight set-regex` |
 
 ## Verb catalogue
+
+`fixture capital <dim> <x1> <y1> <z1> <x2> <y2> <z2>` is a READ of loaded block
+states only: `blocks` counts registry-name/state-metadata pairs, and `uninspected`
+names the amount not loaded. It neither loads chunks nor reads inventories.
+The BUILD fixtures `machine precision-assembler-passive` and
+`machine rolling-machine-passive` use ordinary power inputs; they supply no
+creative energy. `machine fluid-stock <dim> <x> <y> <z> <fluid> <mB>` places a
+finite native reservoir and refuses a stock that does not fit. These are initial
+world arrangements, not player manufacturing or unlimited fluid sources.
+`rocket info` reports `wet_mass_kg`, `dry_mass_kg` and the three selected liquid
+identities (`fuelFluid`, `oxidizerFluid`, `workingFluid`) beside its quantity/rate
+snapshot, so carried quantity can be distinguished from material actually weighed.
+The client bridge's `report_slots` includes item `meta` beside `item` and `count`;
+this is metadata observed from the existing stack, not an inventory mutation.
+`weight item <id> [count] [meta]` weighs the requested metadata (zero when
+omitted), reporting it beside the count; material products can alternatively be
+resolved by the typed `weight stock` reader.
 One row per top-level verb. "Sub-verbs" lists the second-token dispatch; "Drives / observes" states the
 subsystem and effect. All share the §Shared envelope; only notable per-verb response fields are called out.
 Balance/timing numbers in bodies are `tunable`, not pinned.
@@ -124,6 +141,7 @@ Balance/timing numbers in bodies are `tunable`, not pinned.
 | `fixture` | rocket, machine `<type>`, multiblock `<type>`, uv-rocket | `<dim> <x> <y> <z> [variant]` | builds a whole rocket/multiblock structure in one call; returns builder coords + scan result `:7192` |
 | `item` | check | `<item-id> [capability]` | registry presence, unlocalized name, capability probe on a fresh stack `:9696` |
 | `weight` | reset, item, fluid, set, set-regex, fuel-scale, content-scale, te `<dim> <x> <y> <z>` (`content` = held mass, `total` = block + content) | varies | the weight/mass engine, ISOLATED: the verbs run on the PROBE's own `WeightEngine` — built from the shipped defaults plus what `set` / `set-regex` added (`probeWeightOverrides` / `probeWeightRegex`, rebuilt after every addition, stamped with the engine's `FORMAT_VERSION` so it is not refused as another schema) — never on the game's engine (`Stellurgy.weights()`), whose file is written back at server stop. `fuel-scale` / `content-scale` DO write the running config (`fuelMassScale`, `contentMassScale`) but park its prior value on first change, and `reset` puts both back and drops the probe engine, so a scenario leaves neither tables nor scales behind. There is no `material-scale`: the material table is kilograms and nothing scales it. `TestProbeCommand#handleWeight` |
+| `weight` stock | READ | `<material> <product> [count]` | resolves the actual native MaterialRegistry product and reports its registry id, metadata, count, mass through the isolated probe weight engine, and registered SHIELD role. It does not register stock or modify the game's weight table. |
 | `wear` | *(direct)* | `<name> <slot> <item-id>` | equips an armor piece on a player and reports the worn stack `:9821` |
 | `enchant` | check, validates-as-airsuit | `<enchant-id>` / `<item-id>` | enchantment registry + air-suit validation predicate `:9955` |
 | `scrubber` | consume | `<dim> <x> <y> <z> …` | CO₂ scrubber cartridge consumption `:10014` |

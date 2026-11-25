@@ -32,7 +32,9 @@ public final class TerminalState {
                 + ",\"terminalData\":" + terminal.getDataObject().getData()
                 + ",\"rows\":" + readout.rows().size()
                 + ",\"probeRows\":" + probeRows(readout)
-                + ",\"rowsDigest\":" + rowsDigest(readout);
+                + ",\"rowsDigest\":" + rowsDigest(readout)
+                + ",\"dualReadings\":" + readout.rows().stream().filter(row ->
+                        row.protonGyPerS().isPresent() && row.electronGyPerS().isPresent()).count();
     }
 
     /** How many of the rows are the first probe's, from a flight recorder in the data slot. */
@@ -44,6 +46,37 @@ public final class TerminalState {
             }
         }
         return n;
+    }
+
+    /** The archive the viewer actually holds; an unreceived body never answers as an empty archive. */
+    public static String archiveFields(TileSatelliteTerminal terminal) {
+        com.google.gson.JsonObject state = new com.google.gson.JsonObject();
+        state.addProperty("available", terminal.archiveIsCurrent());
+        state.addProperty("version", terminal.archive().version());
+        if (terminal.archiveIsCurrent()) {
+            com.google.gson.JsonArray entries = new com.google.gson.JsonArray();
+            for (dev.stannismod.stellurgy.tile.satellite.SatelliteSeriesArchive.Series series : terminal.archive().series()) {
+                com.google.gson.JsonObject entry = new com.google.gson.JsonObject();
+                entry.addProperty("id", series.id());
+                entry.addProperty("satellite", series.satelliteId());
+                entry.addProperty("rows", series.readout().rows().size());
+                net.minecraft.nbt.NBTTagCompound equipment = series.equipment();
+                if (equipment.hasKey("since")) entry.addProperty("since", equipment.getLong("since"));
+                if (equipment.hasKey("shielded")) entry.addProperty("shielded", equipment.getBoolean("shielded"));
+                if (series.exposure().isPresent()) {
+                    dev.stannismod.stellurgy.tile.satellite.SatelliteSeriesArchive.Exposure dose = series.exposure().get();
+                    entry.addProperty("coveredTicks", dose.coveredTicks);
+                    entry.addProperty("protonGy", dose.protonGy);
+                    entry.addProperty("electronGy", dose.electronGy);
+                    entry.addProperty("internalGy", dose.internalGy);
+                }
+                entries.add(entry);
+            }
+            state.add("entries", entries);
+            terminal.archiveResult().ifPresent(result -> state.addProperty("result", result.name()));
+        }
+        String json = state.toString();
+        return json.substring(1, json.length() - 1);
     }
 
     /**

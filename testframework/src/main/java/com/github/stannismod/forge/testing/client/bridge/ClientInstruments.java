@@ -86,6 +86,8 @@ public final class ClientInstruments {
         rows.add(new String[]{client + "ClientSpaceClock", "hasSyncOnClient", Kind.READ.name()});
         rows.add(new String[]{client + "ItemModelReader", "airDrawsMissingOnClient", Kind.READ.name()});
         rows.add(new String[]{client + "ItemModelReader", "repairWelderDrawsMissingOnClient", Kind.READ.name()});
+        rows.add(new String[]{client + "SatelliteBuilderView", "output", Kind.READ.name()});
+        rows.add(new String[]{client + "SatelliteBuilderView", "supplied", Kind.READ.name()});
         rows.add(new String[]{client + "ForgedMachinePress", "pressOnClient", Kind.FORGED_PACKET.name()});
         // The one production member: the method the mouse handler calls with a raw delta while the pilot is
         // seated. It is fed the raw input; what it decides is the subject of the tests that call it.

@@ -1348,12 +1348,9 @@ public class EntityRocket extends EntityRocketBase implements INetworkEntity, IM
                 if ((canRocketFitFluid(fluidStack))) {
                     isHoldingFluidItemOrLinker = true;
 
-                    FuelType type = getRocketFuelType();
+                    FuelType type = handFuelType(fluidStack.getFluid());
                     if (type == null)
                         return false;
-
-                    if (getRocketFuelType() == FuelType.LIQUID_BIPROPELLANT && FuelRegistry.instance.isFuel(FuelType.LIQUID_OXIDIZER, fluidStack.getFluid()))
-                        type = FuelType.LIQUID_OXIDIZER;
 
                     stats.setFuelRate(type, (int) (stats.getBaseFuelRate(type) * FuelRegistry.instance.getMultiplier(type, fluidStack.getFluid())));
                     FluidTank rocketFakeTank = new FluidTank(getFuelCapacity(type) - getFuelAmount(type));
@@ -1391,31 +1388,12 @@ public class EntityRocket extends EntityRocketBase implements INetworkEntity, IM
 
         final DimensionProperties src = DimensionManager.getInstance()
                 .getDimensionProperties(this.world.provider.getDimension());
-        final float gSrc = Math.max(0.01f, src.getGravitationalMultiplier());
+        final float gSrc = src.getGravitationalMultiplier();
 
-        // Cannot even lift itself here, so no amount of fuel gets it to orbit.
-        if (stats.getThrustToWeightRatio(gSrc) <= 1f) return false;
-        final double a = Math.max(0.0001d, stats.getAcceleration(gSrc));    
-        final double h = Math.max(0.0, flightOrbitHeight() - this.posY);
-
-        long nTicks = (long)Math.ceil(Math.sqrt(2.0 * h / a));
-        nTicks += 2L; // small safety buffer
-        if (nTicks <= 0) nTicks = 1;
-
-        int mainRate = Math.max(1, getFuelConsumptionRate(main));
-        long mainNeeded = nTicks * (long)mainRate;
-        long mainHave   = getFuelAmount(main);
-        if (mainHave < mainNeeded) return false;
-
-        if (main == FuelRegistry.FuelType.LIQUID_BIPROPELLANT) {
-            int oxRate = Math.max(1, getFuelConsumptionRate(FuelRegistry.FuelType.LIQUID_OXIDIZER));
-            long oxNeeded = nTicks * (long)oxRate;
-            long oxHave   = getFuelAmount(FuelRegistry.FuelType.LIQUID_OXIDIZER);
-            if (oxHave < oxNeeded) return false;
-        }
-
-        // Descent currently does not burn fuel in your code path.
-        return true;
+        getFuelAmount(main);
+        if (main == FuelType.LIQUID_BIPROPELLANT) getFuelAmount(FuelType.LIQUID_OXIDIZER);
+        return dev.stannismod.stellurgy.util.ClassicAscent.loadedFuelReachesLine(stats, main, gSrc,
+                flightOrbitHeight() - this.posY, this.motionY);
     }
 
 
@@ -1424,28 +1402,26 @@ public class EntityRocket extends EntityRocketBase implements INetworkEntity, IM
      * @return boolean on whether said fluid stack can fit into the rocket's internal fuel point storage
      */
     public boolean canRocketFitFluid(FluidStack fluidStack) {
-        if (FuelRegistry.instance.isFuel(FuelType.LIQUID_MONOPROPELLANT, fluidStack.getFluid())) {
-            boolean isCorrectFluid = stats.getFuelFluid().equals("null") || fluidStack.getFluid() == FluidRegistry.getFluid(stats.getFuelFluid());
-            if (stats.getFuelFluid().equals("null") && isCorrectFluid)
-                stats.setFuelFluid(fluidStack.getFluid().getName());
-            return isCorrectFluid;
-        } else if (FuelRegistry.instance.isFuel(FuelType.LIQUID_BIPROPELLANT, fluidStack.getFluid())) {
-            boolean isCorrectFluid = stats.getFuelFluid().equals("null") || fluidStack.getFluid() == FluidRegistry.getFluid(stats.getFuelFluid());
-            if (stats.getFuelFluid().equals("null") && isCorrectFluid)
-                stats.setFuelFluid(fluidStack.getFluid().getName());
-            return isCorrectFluid;
-        } else if (FuelRegistry.instance.isFuel(FuelType.LIQUID_OXIDIZER, fluidStack.getFluid())) {
-            boolean isCorrectFluid = stats.getOxidizerFluid().equals("null") || fluidStack.getFluid() == FluidRegistry.getFluid(stats.getOxidizerFluid());
-            if (stats.getOxidizerFluid().equals("null") && isCorrectFluid)
-                stats.setOxidizerFluid(fluidStack.getFluid().getName());
-            return isCorrectFluid;
-        } else if (FuelRegistry.instance.isFuel(FuelType.NUCLEAR_WORKING_FLUID, fluidStack.getFluid())) {
-            boolean isCorrectFluid = stats.getWorkingFluid().equals("null") || fluidStack.getFluid() == FluidRegistry.getFluid(stats.getWorkingFluid());
-            if (stats.getWorkingFluid().equals("null") && isCorrectFluid)
-                stats.setWorkingFluid(fluidStack.getFluid().getName());
-            return isCorrectFluid;
+        if (fluidStack == null || fluidStack.getFluid() == null) return false;
+        FuelType type = handFuelType(fluidStack.getFluid());
+        if (type == null) return false;
+        String selected = type == FuelType.NUCLEAR_WORKING_FLUID ? stats.getWorkingFluid()
+                : type == FuelType.LIQUID_OXIDIZER ? stats.getOxidizerFluid() : stats.getFuelFluid();
+        if (!selected.equals("null") && fluidStack.getFluid() != FluidRegistry.getFluid(selected)) return false;
+        if (type == FuelType.NUCLEAR_WORKING_FLUID) stats.setWorkingFluid(fluidStack.getFluid().getName());
+        else if (type == FuelType.LIQUID_OXIDIZER) stats.setOxidizerFluid(fluidStack.getFluid().getName());
+        else stats.setFuelFluid(fluidStack.getFluid().getName());
+        return true;
+    }
+
+    private FuelType handFuelType(net.minecraftforge.fluids.Fluid fluid) {
+        FuelType type = getRocketFuelType();
+        if (type == null) return null;
+        if (type == FuelType.LIQUID_BIPROPELLANT
+                && FuelRegistry.instance.isFuel(FuelType.LIQUID_OXIDIZER, fluid)) {
+            type = FuelType.LIQUID_OXIDIZER;
         }
-        return false;
+        return getFuelCapacity(type) > 0 && FuelRegistry.instance.isFuel(type, fluid) ? type : null;
     }
 
     public void openGui(EntityPlayer player) {

@@ -24,24 +24,25 @@ Files: `api/StatsRocket.java` (808), `api/EntityRocketBase.java` (156), `api/Roc
 (`:359,:388`) — the config flag gates *consumption* at the single read point.
 
 ### MECH-API-07 — weight with fluid weight, and the one gravity expression
-**On this line the units migration has NOT landed** (it lives on `feature/ship-construction-and-stats`,
-`d221ccc91`): the field is `weight`, the accessors `getWeight()` / `getWeight_NoFuel()`
-(`StatsRocket.java:133-135`), and neither weight nor thrust carries SI units. `getWeight()` returns the
-dry weight plus, when `advancedWeightSystem` is on, the weight of loaded mono/bi-propellant, oxidizer
-and nuclear working fluid via `Stellurgy.weights().getWeight(fluid, amount)` (`:135-153`); a fluid slot
-holding the `"null"` sentinel weighs nothing.
+`getDryMass()` reports kilograms; `getMass()` adds the currently carried liquids
+when `advancedWeightSystem` is on. Mono/bi-propellant, oxidizer and nuclear working
+fluid are resolved through their own selected identity and `WeightEngine`; a
+`"null"` identity contributes no fluid mass. Consequently quantity without the
+corresponding identity is not a valid wet-mass premise (rocket-entity INV-RKT-29).
 
-Gravity enters through ONE function, `effectiveGravityMultiplier` (`:197-199`): the body's multiplier,
-or one gee when `gravityAffectsFuel` is off. The flight model (`getAcceleration` `:201`,
-`getDryAcceleration` `:211`, `(thrust − weight·g) / weight / 20` per tick) and the launch gate
-(MECH-API-08) both read it, which is what stops them disagreeing about which body the rocket is on.
+Gravity enters through ONE function, `effectiveGravityMultiplier`: the body's multiplier,
+or one gee when `gravityAffectsFuel` is off. The flight model (`getAcceleration`,
+`getDryAcceleration`) and the launch gate
+(MECH-API-08) both read it. Thrust and local weight are newtons;
+`netClimbPerTick` converts net specific force to standard gravities and then to
+blocks/tick² through `GRAVITY_BLOCKS_PER_TICK_SQUARED`.
 ⚠️ Gravity is still read through several disagreeing paths elsewhere in the tree (open).
 
 ### MECH-API-08 — TWR launch gate (SSOT), against LOCAL gravity — C10 STAT-26..29
 `canLaunch(gravitationalMultiplier)` (`:248-253`) is the single source of truth for weight-based
 launch gating: `true` unconditionally when `advancedWeightSystem` is off, else
 `getThrustToWeightRatio(gravitationalMultiplier) ≥ minLaunchTWR`, inclusive.
-`getThrustToWeightRatio(g)` (`:227-237`) is `thrust / (wetWeight · effectiveGravityMultiplier(g))`; a
+`getThrustToWeightRatio(g)` is `thrust / getWeightNewtons(g)`; a
 weighted craft on a body with no gravity answers `+∞` for any thrust, a weightless one `0`.
 **There is no no-arg overload**: a form that judged at one gee
 was the defect, and keeping it under any name would leave a second door to it; the API is unreleased.

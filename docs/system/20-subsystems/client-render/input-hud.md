@@ -112,8 +112,17 @@ Config read: `oxygenVentSize` (C4). Constants: `ENGINE_START_HOLD_TICKS=60` (con
 
 - **INV-CLR-07 [V][BEH]** Steering input is suppressed whenever `mc.currentScreen != null` (both the
   edge and per-tick paths). `KeyBindings.java:327,477`.
-- **INV-CLR-08 [T][BEH]** `PILOTING`/`NOT_PILOTING` conflict only with themselves and never with vanilla
-  `KeyConflictContext.IN_GAME`/`GUI`. `StellurgyKeyConflictContextTest.java:27-46`. Pinned by `StellurgyKeyConflictContextTest#eachContextConflictsWithItself`, `StellurgyKeyConflictContextTest#pilotingAndNotPilotingNeverConflict`, `StellurgyKeyConflictContextTest#doesNotClaimConflictWithForgeBuiltInContexts`.
+- **INV-CLR-08 [T][BEH]** `PILOTING` and `NOT_PILOTING` remain mutually exclusive
+  conflict scopes: each conflicts with itself and not with its complement or GUI.
+  Both declare compatibility with Forge `KeyConflictContext.IN_GAME`, which
+  `KeyModifier.NONE.isActive(context)` requires to preserve ordinary unmodified
+  bindings while Shift/Control/Alt is held. Active/inactive cockpit selection is
+  unchanged; on-foot sneak/use gestures must remain vanilla. The previous
+  no-IN_GAME claim described the faulty predicate, not a gameplay ruling.
+  `StellurgyKeyConflictContext#conflicts`, Forge `KeyBindingMap#lookupActive` →
+  `KeyBinding#isActiveAndMatches` → `KeyModifier.NONE#isActive`.
+  Pinned by `StellurgyKeyConflictContextTest#onFootAndPilotScopesKeepVanillaModifierMatching`
+  and `StellurgyKeyConflictContextTest#pilotingAndNotPilotingNeverConflict`.
 - **INV-CLR-09 [V]** A `FREE_FLIGHT_INPUT` packet is sent only when the sampled input differs from
   the last sent one (bandwidth guard). `KeyBindings.java:451-457`.
 - **INV-CLR-10 [V][BEH]** Exactly one binding is active per shared key: each steering key and its
@@ -133,7 +142,9 @@ Config read: `oxygenVentSize` (C4). Constants: `ENGINE_START_HOLD_TICKS=60` (con
 
 ## Test coverage
 
-- INV-CLR-08 ← `test/unit/StellurgyKeyConflictContextTest.java:23-46`.
+- INV-CLR-08 ← `StellurgyKeyConflictContextTest`, the real sneak/use monitor
+  binding in `RocketPacketSenderClientGroupTest`, and cockpit/on-foot controls
+  in `FreeFlightModeTest` and `HelmControlsClientGroupTest`.
 - FF input / engine-start / HUD readback ← `test/client/FreeFlightModeTest.java` (client e2e,
   reads the published `KeyBindings` statics and HUD lines).
 

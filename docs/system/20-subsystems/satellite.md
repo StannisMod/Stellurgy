@@ -88,8 +88,9 @@ packets (network-wire), `BiomeHandler`/`TerraformingHelper`/`WeightEngine`/
   `performAction` recomputes `viable_positions` per mode; `tickEntity` mutates one water/air
   block per tick with particle packets. `setDead` releases the rain marker (rain/drain only).
   [V] `SatelliteWeatherController.java:98,174,283,200`
-- **MECH-SAT-08 Satellite assembly.** `TileSatelliteBuilder.assembleSatellite` sums power/data/
-  weight from part slots 1-6 through `SatelliteAssembly.propertiesOf` (720 RF of base buffer on top
+- **MECH-SAT-08 Satellite assembly.** `TileSatelliteBuilder.assembleSatellite` reads power/data from
+  part slots 1-6 and complete configured hardware mass (chassis + primary + modules) through
+  `SatelliteAssembly.assembledPropertiesOf` (720 RF of base buffer on top
   of the batteries) — the parts stay in the chassis' own `inv`, so a launched satellite carries
   them — mints `SatelliteProperties` with a fresh id from
   `DimensionManager.getNextSatelliteId()`, stamps the chassis (`ItemSatellite`) and the id
@@ -228,7 +229,9 @@ packets (network-wire), `BiomeHandler`/`TerraformingHelper`/`WeightEngine`/
   chassis — the primary function and the data units — takes it thinned by a shield part if one is
   installed: protons by 117/64.7, electrons by 1266/1.5 (Shields-1, SHIELDOSE-2 for an aluminium sphere,
   0.535 → 3.00 g/cm²); the shield part weighs that step of aluminium over a block-sized satellite's six
-  square metres, 148 kg (`WeightEngine`). The battery and the shield take none. The dose is held on each part's own item, so
+  square metres, nominally 148 kg. The part is an ordinary aluminium sheet, whose mass follows the
+  shared material/shape model; there is no separately manufactured screen item. The battery and the
+  sheet take none. The dose is held on each part's own item, so
   a part carries its wear wherever it goes. `SatelliteAccrual.java` (`advance`), `RadiationWear.java`,
   `SatelliteLife.java` (`partOf`, `DOSE_KEY`). FOR: maintainer 2026-10-20, *"и то и другое в зависимости
   от дозы"* and the per-part rule, *"да"*; 2026-10-21, the shield covers what is inside
@@ -313,11 +316,17 @@ A released satellite writes `orbit` {`radius`, `inclination`, `node`, `mu`, `epo
 absent means no orbit (not yet released, or a mission). Its parts are the chassis item's `inv`, inside `item`;
 each part that has taken dose carries `radiationDose` (Gy) on its own item. Every satellite writes `life`
 {`segments`, `energyCarry`, `collectionCarry`, `journal` {`entries` [{`tick`, `phase`, `kind`, `count`,
-`slot`}], `dropped`}}; a dosimeter adds `readings` {`readings` [{`tick`, `phase`, `rate`?}], `dropped`}, a
-missing `rate` being "absent here". Nothing records where it has been: only the parts' doses and the journal.
+`slot`}], `dropped`}}; a dosimeter adds `readings` {`readings` [{`tick`, `phase`, `rate`?,
+`protonRate`?, `electronRate`?}], `dropped`}, a
+missing `rate` being "absent here". `equipmentSince` dates deployment or a real part change;
+absence remains unknown. The parts' doses and the bounded dated journal/readings are retained.
 The terminal writes `outcome` and `readout` beside its `data` (keys in `C1-nbt-persistence`): its last try,
 how far into its satellite's journal and readings it has read, by entry number, its rows and its last
-contact; the whole tag rides its update packet to the clients watching it.
+contact. Live state and archive identity/version ride routine updates; the bounded saved-series
+archive is fetched explicitly by its viewer. Its snapshots hold active observations and equipment
+confirmed by actual contact; first-probe rows are not attributed to that satellite. Where measured components
+exist, `protonRate` and `electronRate` travel with their row and its total is derived from them.
+A found total-only record leaves the components unknown; it is not split.
 The guidance computer writes `releaseAltitude` (metres, only when one is set) and `releaseInclination`
 (degrees). `EntitySatellite` writes nothing: it is never saved. Its attitude rides two synced data
 parameters (unit vectors as `Rotations`); its satellite id rides the spawn data.
@@ -456,10 +465,13 @@ parameters (unit vectors as `Rotations`); its satellite id rides the spawn data.
   orbit takes no dose on any part, loses no point and journals nothing, its panels give what they were
   built to, and its dosimeter reads what it reads with the wear on. REGIONS: `wear on`, `wear off`. Pinned by `SatelliteLawsTest#switchedOffTheDoseDoesNothing`. FOR:
   maintainer 2026-10-21, *"Износ можно отключить, да"*.
-- **INV-SAT-31 [A][SYS] A shield part weighs its aluminium.** The shield part's mass is its areal density,
+- **INV-SAT-31 [T][SYS] A shield part weighs its aluminium.** An ordinary aluminium sheet's mass is its areal density,
   2.465 g/cm² of aluminium, over the six square metres of a block-sized satellite's faces, so a
-  satellite built with it is that much heavier. FOR: maintainer 2026-10-20, a shield part that *"adds
+  satellite built with it is that much heavier. The stock profile is rounded to one millilitre;
+  mass is nominally 147.9 kg rather than a separate item-specific override. FOR: maintainer 2026-10-20, a shield part that *"adds
   mass (a heavier payload)"*.
+  Its stock-profile law is pinned by `SatelliteLawsTest#aShieldPartWeighsItsAluminium`; actual metadata
+  resolution by `WeightSystemTest#stockMassUsesItsSubstanceAndKeepsExplicitOverrides`.
 - **INV-SAT-32 [A][BEH] On its orbit, its parts take its body's field.** While the server ticks, a satellite
   released onto an orbit inside its body's belts carries on its panel the dose the environment the game
   derives for that body gives along that orbit over the segments taken; with the wear switched off, its
@@ -483,6 +495,84 @@ parameters (unit vectors as `Rotations`); its satellite id rides the spawn data.
   by `SatelliteLawsTest#eachDataSatelliteCollectsItsOneQuantity`. FOR: a storage takes a point only of its
   own quantity (`DataStorage#addData`), so a scanner that changed its quantity would hand every reader of
   its data the wrong one.
+- **INV-SAT-43 [T][BEH] Measured dose channels survive contact.** A dosimeter reports the proton and
+  electron contributions separately, with their time and place, and derives their total as their sum.
+  Two observations with the same total and different contributions remain distinguishable in the
+  terminal. A total-only found record does not assert either component; absence of a field is not a
+  zero-valued observation. The terminal's persisted/client copy preserves those distinctions.
+  `[V]` `satellite/DoseReadings.java` (Reading and its component accessors),
+  `tile/satellite/TerminalReadout.java` (placedReading and row persistence).
+  FOR: maintainer 2026-11-04: *"Два канала того же дозиметра — рекомендую"*, so screen comparison uses
+  measured contributions rather than inventing their ratio from a sum. Wiring and persistence are
+  implementation requirements; the clause does not assert exact instrument precision or future life.
+  The contact/record law and terminal format are pinned by
+  `SatelliteLawsTest#equalTotalsDoNotEraseTheMeasuredParticleChannels`, the environment/accrual joint by
+  `SatelliteJointsTest#theDosimeterReadsThePlace`; Minecraft's real terminal-to-client
+  path and rendered layout need their separate wiring verification.
+- **INV-SAT-44 [T][BEH] A saved series is independent of its live source.** Explicit saving copies the
+  active satellite's held rows and dated contact equipment. Later contacts, chip changes and repairs
+  do not mutate it. A first-probe record displayed alongside the satellite is not attributed to that
+  satellite. Save/load retains source identity and the copy; deleting a series never deletes a satellite.
+  FOR: maintainer 2026-11-04 chose saved terminal series with time, orbit, equipment and held observations.
+  Pinned at the domain boundary by `SatelliteSeriesArchiveTest#changingTheLiveSourceCannotRewriteASavedSeries`.
+  The real contact/repair/Save/client-copy joint is pinned by
+  `SatelliteClientGroupTest#terminalSeriesKeepTheContactEquipmentAfterARepair`.
+- **INV-SAT-45 [T][BEH] Estimates use only confirmed covered intervals.** An internal-dose estimate
+  requires measured proton/electron channels, confirmed shielding state and equipment epoch, and the
+  instrument's confirmed cadence. Integrate only adjacent valid channel samples after that epoch,
+  at most one sample step apart, with the simulation's seconds per tick. Missing intervals and
+  total-only records cannot become zero or invented components. Zero measured dose remains a value.
+  The estimate is over that coverage, not private damage telemetry or a future lifetime.
+  FOR: the user's comparison model leaves the conclusion to the player and requires held evidence;
+  an apparently smaller dose from a shorter or incomplete record is not proof of improved protection.
+  Pinned by `SatelliteSeriesArchiveTest#anEstimateCannotFillGapsOrApplyNewEquipmentToOldReadings`.
+  The same real-client scenario verifies separate equipment epochs and channel-based estimates.
+- **INV-SAT-50 [T][BEH] Preparation reports the supplied assembly and an explicitly scoped recipe view.**
+  The existing builder distinguishes missing chassis, primary, generation, controller and busy output,
+  using the same admission decision as Build. Its preparation view reports actual supplied parts,
+  configured complete hardware mass, nominal generation, storage, operating draw and shielding effect.
+  It identifies failed equipment and does not promise a future lifetime or a rocket's range. Recipe
+  routes come from server declarations, with personal-inventory counts and unknown uninspected fluids.
+  Ingredient navigation does not consume items. A dated read-only snapshot is refreshed explicitly.
+  FOR: maintainer 2026-11-04 ratified the preparation/native-recipe interface; no mandatory new workshop.
+  Pinned by `SatelliteClientGroupTest#bPreparationReadsNativeRecipesAndDatedPersonalStock`, comparing
+  actual registered producer objects with the received client frame, including ingredient navigation,
+  explicit refresh, own stock versus a nearby chest, hardware admission and the actual Build result.
+- **INV-SAT-49 [T][BEH] The first assigned identity is an assembly too.** Native satellite identity
+  0 is assigned, not an unassembled sentinel. An actual assembled item's tooltip identifies it and
+  does not display the unassembled warning merely because its assigned id is zero. Negative ids
+  remain unassigned. Unrelated NBT does not assign an identity: the actual long id field must be
+  present. Pinned by `SatelliteClientGroupTest#aBuilderBudgetsTheChassisAndPrimaryAsWellAsItsModules`
+  through the actual powered output and its client-side production tooltip.
+  The absent/malformed/zero/positive decoding boundary is pinned by
+  `SatelliteRegistryFallbackTest#identityZeroRequiresAnActualIdentityField`.
+- **INV-SAT-48 [T][BEH] The builder exposes its complete logical inventory.** Its public inventory
+  includes primary + six part positions + output + chip + chip-copy + pending assembly + chassis:
+  twelve positions. A valid visible position must not disappear from generic inventory access
+  because embedded parts and backing storage use different coordinates. Empty part positions
+  without a chassis remain empty. The internal pending position remains inaccessible to automation;
+  exposing the complete logical inventory must not bypass the powered completion of a chassis. Pinned by
+  `SatelliteClientGroupTest#aBuilderBudgetsTheChassisAndPrimaryAsWellAsItsModules`.
+- **INV-SAT-47 [T][BEH] Hardware mass includes every installed item.** The configured assembled
+  mass is the bare chassis plus its primary function plus all six part positions, each resolved
+  through the same weight authority. A failed or inactive part keeps its mass. Preview, build,
+  orbital replacement and post-failure re-summing must agree; the hatch's launcher budget reads
+  that assembled mass. This is the configured weight convention, not a claim that every component
+  already has a calibrated substance-level manufacturing balance.
+  FOR: the ratified preparation view promises the assembled hardware mass and the cost of installing
+  an ordinary shielding sheet. The native builder/powered-output/client handoff is pinned by
+  `SatelliteClientGroupTest#aBuilderBudgetsTheChassisAndPrimaryAsWellAsItsModules`.
+  Orbital repair and post-failure handoffs are pinned by
+  `SatelliteOnItsOrbitGroupTest#aDeadSatelliteStaysOnItsOrbitAndARenewedPartRevivesIt`, comparing
+  stored mass with independently weighed chassis/parts after a real failure and after renewal.
+- **INV-SAT-46 [T][SYS] A rejected archive save is atomic.** The holder has a bounded memory budget
+  measured in vanilla NBT reader allocation charges. If the candidate does not fit, keep all saved
+  series, their identities and the next identity unchanged. Deletion frees storage without reusing
+  an identity. A fresh holder's identity and revision bind change requests to the viewed archive.
+  FOR: saved observations must not be silently evicted or confused when the player switches sources.
+  The capacity/identity-sequence law is pinned by `SatelliteSeriesArchiveTest#aFullArchiveKeepsItsRecordsAndIdentitySequence`.
+  Real contact telemetry, archive UI and request-context wiring require their own verification;
+  these domain tests do not claim to exercise a Minecraft client.
 - **INV-SAT-35 [T][SYS] A terminal stands where its block falls on its turning body.** At the world's origin
   it stands on the equator under meridian 0; a block x metres east stands x/R further round the equator, R
   the body's radius; z metres north (−z) stands z/R up the meridian, and a walk past the pole comes down

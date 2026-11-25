@@ -67,6 +67,10 @@ public class TileSatelliteTerminal extends TileInventoriedRFConsumer
     private static final int BUTTON_ERASE = 1;
     private static final int BUTTON_READOUT = 2;
     private static final int BUTTON_BACK = 3;
+    private static final int BUTTON_SAVE_SERIES = 4;
+    private static final int BUTTON_ARCHIVE = 5;
+    private static final byte PACKET_ARCHIVE = 111;
+    private static final byte PACKET_DELETE_SERIES = 113;
 
     /**
      * What the terminal's last try came to — what its screen says. The order is the wire: the status a
@@ -87,6 +91,12 @@ public class TileSatelliteTerminal extends TileInventoriedRFConsumer
 
     private final DataStorage data;
     private final TerminalReadout readout = new TerminalReadout();
+    private final SatelliteSeriesArchive archive = new SatelliteSeriesArchive(1_048_576L);
+    private NBTTagCompound heldEquipment;
+    private long expectedArchiveVersion;
+    private java.util.UUID expectedArchiveIdentity;
+    private boolean archiveViewReceived;
+    private int archiveResult = -1;
     private Outcome outcome = Outcome.NO_SATELLITE;
     /** Whether the reason this terminal has no place to see from has been logged; not persisted. */
     private boolean placeRefusalLogged;
@@ -200,12 +210,19 @@ public class TileSatelliteTerminal extends TileInventoriedRFConsumer
         TerminalReadout.GroundTrack track = TerminalReadout.GroundTrack.under(sat.getOrbit().get(),
                 SatellitePlacement.rotationOf(DimensionManager.getInstance().getDimensionPropertiesOrNull(sat.getDimensionId())));
         sat.bringUpToNow();
+        NBTTagCompound confirmedEquipment = equipmentAtContact(sat, now);
+        NBTTagCompound oldConfiguration = heldEquipment == null ? null : heldEquipment.copy();
+        NBTTagCompound newConfiguration = confirmedEquipment.copy();
+        if (oldConfiguration != null) oldConfiguration.removeTag("confirmed");
+        newConfiguration.removeTag("confirmed");
+        boolean equipmentChanged = !newConfiguration.equals(oldConfiguration);
         if (!SatelliteLife.functioning(sat)) {
             // A stopped primary sends nothing it collects, but its journal still goes out (maintainer 2026-10-26):
             // the failure that silenced it is the row its player needs. The outcome may already be SILENT, so the
             // watching clients are told of the rows here; once they are read, it has nothing new to send.
+            heldEquipment = confirmedEquipment;
             if (readout.take(sat.getId(), sat.lifeProgress().journal(), sat.doseReadings(), 0,
-                    (int) Math.round(sat.currentPowerPerTick()), 0, 0, track).broughtAnything()) {
+                    (int) Math.round(sat.currentPowerPerTick()), 0, 0, track).broughtAnything() || equipmentChanged) {
                 tellTheClientsWatching();
             }
             return Outcome.SILENT;
@@ -223,7 +240,101 @@ public class TileSatelliteTerminal extends TileInventoriedRFConsumer
         }
         TerminalReadout.Contact contact = readout.take(sat.getId(), sat.lifeProgress().journal(), sat.doseReadings(),
                 received, (int) Math.round(sat.currentPowerPerTick()), aboard, capacity, track);
+        heldEquipment = confirmedEquipment;
+        if (equipmentChanged) tellTheClientsWatching();
         return contact.broughtAnything() ? Outcome.RECEIVED : Outcome.NOTHING_NEW;
+    }
+
+    /** Telemetry obtained through this actual contact, never an archive-time peek at the satellite. */
+    private NBTTagCompound equipmentAtContact(SatelliteBase satellite, long now) {
+        NBTTagCompound equipment = new NBTTagCompound();
+        equipment.setLong("satellite", satellite.getId());
+        equipment.setLong("confirmed", now);
+        equipment.setInteger("body", satellite.getDimensionId());
+        DimensionProperties body = DimensionManager.getInstance().getDimensionPropertiesOrNull(satellite.getDimensionId());
+        if (body != null && !body.getName().isEmpty()) equipment.setString("bodyName", body.getName());
+        if (satellite.getOrbit().isPresent()) {
+            dev.stannismod.stellurgy.api.satellite.SatelliteOrbit orbit = satellite.getOrbit().get();
+            NBTTagCompound orbitTag = new NBTTagCompound();
+            orbit.writeToNBT(orbitTag);
+            equipment.setTag("orbit", orbitTag);
+            equipment.setLong("stepTicks", dev.stannismod.stellurgy.satellite.SatelliteAccrual.segmentTicks(orbit));
+            if (satellite.equipmentSince().isPresent()) {
+                equipment.setLong("since", Math.max(satellite.equipmentSince().getAsLong(), orbit.epochTick()));
+            }
+        }
+        ItemStack chassis = satellite.getItemStackFromSatellite();
+        if (chassis.getItem() instanceof dev.stannismod.stellurgy.item.ItemSatellite) {
+            dev.stannismod.stellurgy.libvulpes.util.EmbeddedInventory parts =
+                    ((dev.stannismod.stellurgy.item.ItemSatellite) chassis.getItem()).readInvFromNBT(chassis);
+            net.minecraft.nbt.NBTTagList list = new net.minecraft.nbt.NBTTagList();
+            boolean shielded = false;
+            for (int slot = 0; slot < parts.getSizeInventory(); slot++) {
+                ItemStack part = parts.getStackInSlot(slot);
+                if (part.isEmpty()) continue;
+                NBTTagCompound entry = new NBTTagCompound();
+                entry.setInteger("slot", slot);
+                entry.setString("item", part.getItem().getRegistryName().toString());
+                entry.setInteger("meta", part.getItemDamage());
+                entry.setInteger("count", part.getCount());
+                list.appendTag(entry);
+                dev.stannismod.stellurgy.api.satellite.SatelliteProperties property =
+                        dev.stannismod.stellurgy.api.SatelliteRegistry.getSatelliteProperty(part);
+                shielded |= property != null && dev.stannismod.stellurgy.api.satellite.SatelliteProperties.Property.SHIELD
+                        .isOfType(property.getPropertyFlag());
+            }
+            equipment.setTag("parts", list);
+            equipment.setBoolean("shielded", shielded);
+        }
+        return equipment;
+    }
+
+    public SatelliteSeriesArchive archive() { return archive; }
+
+    public boolean archiveIsCurrent() {
+        if (world != null && !world.isRemote) return true;
+        return archiveViewReceived && archive.version() == expectedArchiveVersion
+                && archive.identity().equals(expectedArchiveIdentity);
+    }
+
+    public long expectedArchiveVersion() { return expectedArchiveVersion; }
+    public java.util.UUID expectedArchiveIdentity() { return expectedArchiveIdentity; }
+
+    public java.util.Optional<SatelliteSeriesArchive.Result> archiveResult() {
+        SatelliteSeriesArchive.Result[] results = SatelliteSeriesArchive.Result.values();
+        return archiveResult < 0 || archiveResult >= results.length
+                ? java.util.Optional.empty() : java.util.Optional.of(results[archiveResult]);
+    }
+
+    public void requestArchive() {
+        PacketHandler.sendToServer(new PacketMachine(this, PACKET_ARCHIVE));
+    }
+
+    public void requestDeleteSeries(long id) {
+        if (!archiveIsCurrent()) return;
+        byte[] request = new byte[Long.BYTES * 3];
+        java.nio.ByteBuffer.wrap(request).putLong(id).putLong(archive.identity().getMostSignificantBits())
+                .putLong(archive.identity().getLeastSignificantBits());
+        PacketHandler.sendToServer(PacketMachine.withPayload(this, PACKET_DELETE_SERIES, request));
+    }
+
+    public void requestSaveSeries() {
+        if (!archiveIsCurrent()) return;
+        byte[] request = new byte[Long.BYTES * 2];
+        java.nio.ByteBuffer.wrap(request).putLong(archive.identity().getMostSignificantBits())
+                .putLong(archive.identity().getLeastSignificantBits());
+        PacketHandler.sendToServer(PacketMachine.withPayload(this, (byte) (100 + BUTTON_SAVE_SERIES), request));
+    }
+
+    private void sendArchive(EntityPlayer player) {
+        if (player instanceof net.minecraft.entity.player.EntityPlayerMP) {
+            NBTTagCompound reply = new NBTTagCompound();
+            NBTTagCompound records = new NBTTagCompound();
+            archive.writeToNBT(records);
+            reply.setTag("archive", records);
+            reply.setInteger("archiveResult", archiveResult);
+            ((net.minecraft.entity.player.EntityPlayerMP) player).connection.sendPacket(new SPacketUpdateTileEntity(pos, 1, reply));
+        }
     }
 
     /** Keep {@code next} and, when the screen or the rows changed, save and tell the clients watching. */
@@ -247,19 +358,65 @@ public class TileSatelliteTerminal extends TileInventoriedRFConsumer
         return new SPacketUpdateTileEntity(pos, 0, getUpdateTag());
     }
 
+    /** Routine chunk/contact updates carry live state and a version, not every saved series. */
+    @Override
+    public NBTTagCompound getUpdateTag() {
+        return writeTerminalData(new NBTTagCompound());
+    }
+
+    @Override
+    public void handleUpdateTag(NBTTagCompound tag) {
+        readTerminalData(tag);
+    }
+
     @Override
     public void onDataPacket(NetworkManager net, SPacketUpdateTileEntity pkt) {
-        readFromNBT(pkt.getNbtCompound());
+        NBTTagCompound tag = pkt.getNbtCompound();
+        if (pkt.getTileEntityType() == 1) {
+            NBTTagCompound records = tag.getCompoundTag("archive");
+            if ((expectedArchiveIdentity == null || records.getUniqueId("identity").equals(expectedArchiveIdentity))
+                    && records.getLong("version") >= expectedArchiveVersion) {
+                archive.readFromNBT(records);
+                expectedArchiveVersion = archive.version();
+                expectedArchiveIdentity = archive.identity();
+                archiveViewReceived = true;
+                archiveResult = tag.hasKey("archiveResult") ? tag.getInteger("archiveResult") : -1;
+            }
+        } else {
+            readTerminalData(tag);
+        }
     }
 
     @Override
     public void writeDataToNetwork(ByteBuf out, byte packetId) { }
 
     @Override
-    public void readDataFromNetwork(ByteBuf in, byte packetId, NBTTagCompound nbt) { }
+    public void readDataFromNetwork(ByteBuf in, byte packetId, NBTTagCompound nbt) {
+        if (packetId == PACKET_DELETE_SERIES) nbt.setLong("series", in.readLong());
+        if (packetId == PACKET_DELETE_SERIES || packetId == 100 + BUTTON_SAVE_SERIES) {
+            nbt.setUniqueId("archiveIdentity", new java.util.UUID(in.readLong(), in.readLong()));
+        }
+    }
 
     @Override
     public void useNetworkData(EntityPlayer player, Side side, byte id, NBTTagCompound nbt) {
+        if (id == 100 + BUTTON_SAVE_SERIES || id == PACKET_ARCHIVE || id == PACKET_DELETE_SERIES) {
+            if (world == null || world.isRemote) return;
+            if (id != PACKET_ARCHIVE && (!nbt.hasUniqueId("archiveIdentity")
+                    || !archive.identity().equals(nbt.getUniqueId("archiveIdentity")))) {
+                archiveResult = SatelliteSeriesArchive.Result.STALE.ordinal();
+                tellTheClientsWatching();
+            } else if (id == 100 + BUTTON_SAVE_SERIES) {
+                archiveResult = archive.save(readout, heldEquipment,
+                        dev.stannismod.stellurgy.space.SpaceSubsystem.spaceClock()).ordinal();
+                tellTheClientsWatching();
+            } else if (id == PACKET_DELETE_SERIES) {
+                archiveResult = archive.remove(nbt.getLong("series")).ordinal();
+                tellTheClientsWatching();
+            }
+            sendArchive(player);
+            return;
+        }
         if (id == -1) {
             storeData(1);
         } else if (id == -2) {
@@ -268,9 +425,10 @@ public class TileSatelliteTerminal extends TileInventoriedRFConsumer
             if (!world.isRemote) contactNow();
         } else if (id == 100 + BUTTON_ERASE) {
             if (!world.isRemote) erase();
-        } else if (id == 100 + BUTTON_READOUT || id == 100 + BUTTON_BACK) {
+        } else if (id == 100 + BUTTON_READOUT || id == 100 + BUTTON_BACK || id == 100 + BUTTON_ARCHIVE) {
             if (!world.isRemote && player != null) {
-                GuiHandler.guiId page = id == 100 + BUTTON_READOUT ? GuiHandler.guiId.MODULARNOINV : GuiHandler.guiId.MODULAR;
+                GuiHandler.guiId page = id == 100 + BUTTON_ARCHIVE ? GuiHandler.guiId.MODULARFULLSCREEN
+                        : id == 100 + BUTTON_READOUT ? GuiHandler.guiId.MODULARNOINV : GuiHandler.guiId.MODULAR;
                 player.openGui(Stellurgy.instance, page.ordinal(), world, pos.getX(), pos.getY(), pos.getZ());
             }
         }
@@ -349,11 +507,21 @@ public class TileSatelliteTerminal extends TileInventoriedRFConsumer
     @Override
     public List<ModuleBase> getModules(int ID, EntityPlayer player) {
         List<ModuleBase> modules = new ArrayList<>(8);
+        if (ID == GuiHandler.guiId.MODULARFULLSCREEN.ordinal()) {
+            modules.add(new dev.stannismod.stellurgy.inventory.modules.ModuleSatelliteSeries(8, 44, 0x404040, this));
+            modules.add(new ModuleButton(8, 20, BUTTON_READOUT,
+                    LibVulpes.proxy.getLocalizedString("msg.satctrlcenter.back"), this,
+                    dev.stannismod.stellurgy.libvulpes.inventory.TextureResources.buttonBuild, 40, 16));
+            return modules;
+        }
         if (ID == GuiHandler.guiId.MODULARNOINV.ordinal()) {
             modules.add(new ModuleSatelliteReadout(8, 22, 0x404040, this));
             modules.add(new ModuleButton(8, 3, BUTTON_BACK,
                     LibVulpes.proxy.getLocalizedString("msg.satctrlcenter.back"), this,
                     dev.stannismod.stellurgy.libvulpes.inventory.TextureResources.buttonBuild, 40, 16));
+            modules.add(new ModuleButton(52, 3, BUTTON_ARCHIVE,
+                    LibVulpes.proxy.getLocalizedString("msg.satseries.archive"), this,
+                    dev.stannismod.stellurgy.libvulpes.inventory.TextureResources.buttonBuild, 52, 16));
             return modules;
         }
 
@@ -406,11 +574,27 @@ public class TileSatelliteTerminal extends TileInventoriedRFConsumer
 
     @Override
     public void onInventoryButtonPressed(int buttonId) {
+        if (buttonId == BUTTON_SAVE_SERIES) {
+            requestSaveSeries();
+            return;
+        }
         PacketHandler.sendToServer(new PacketMachine(this, (byte) (100 + buttonId)));
     }
 
     @Override
     public NBTTagCompound writeToNBT(NBTTagCompound nbt) {
+        writeTerminalData(nbt);
+        if (world != null && world.isRemote && !archiveIsCurrent()) {
+            nbt.setBoolean("archivePending", true);
+        } else {
+            NBTTagCompound records = new NBTTagCompound();
+            archive.writeToNBT(records);
+            nbt.setTag("archive", records);
+        }
+        return nbt;
+    }
+
+    private NBTTagCompound writeTerminalData(NBTTagCompound nbt) {
         super.writeToNBT(nbt);
         NBTTagCompound dataTag = new NBTTagCompound();
         this.data.writeToNBT(dataTag);
@@ -419,16 +603,35 @@ public class TileSatelliteTerminal extends TileInventoriedRFConsumer
         readout.writeToNBT(readoutTag);
         nbt.setTag("readout", readoutTag);
         nbt.setByte("outcome", (byte) outcome.ordinal());
+        if (heldEquipment != null) nbt.setTag("equipment", heldEquipment.copy());
+        else nbt.removeTag("equipment");
+        boolean client = world != null && world.isRemote;
+        nbt.setLong("archiveVersion", client ? expectedArchiveVersion : archive.version());
+        java.util.UUID identity = client ? expectedArchiveIdentity : archive.identity();
+        if (identity != null) nbt.setUniqueId("archiveIdentity", identity);
+        nbt.setInteger("archiveResult", archiveResult);
         return nbt;
     }
 
     @Override
     public void readFromNBT(NBTTagCompound nbt) {
+        readTerminalData(nbt);
+        if (nbt.hasKey("archive")) {
+            archive.readFromNBT(nbt.getCompoundTag("archive"));
+            archiveViewReceived = true;
+        }
+    }
+
+    private void readTerminalData(NBTTagCompound nbt) {
         super.readFromNBT(nbt);
         this.data.readFromNBT(nbt.getCompoundTag("data"));
         readout.readFromNBT(nbt.getCompoundTag("readout"));
         int ordinal = nbt.getByte("outcome");
         outcome = ordinal >= 0 && ordinal < Outcome.values().length ? Outcome.values()[ordinal] : Outcome.NO_SATELLITE;
+        heldEquipment = nbt.hasKey("equipment") ? nbt.getCompoundTag("equipment").copy() : null;
+        expectedArchiveVersion = nbt.getLong("archiveVersion");
+        expectedArchiveIdentity = nbt.hasUniqueId("archiveIdentity") ? nbt.getUniqueId("archiveIdentity") : null;
+        archiveResult = nbt.hasKey("archiveResult") ? nbt.getInteger("archiveResult") : -1;
     }
 
     @Override

@@ -41,6 +41,11 @@ calls into it, and it in turn reaches into `dimension`, `api`, `world` and `netw
 
 ## Mechanic index
 
+`ClassicAscent` owns the discrete classic vertical-ascent forecast: a pure
+crossing kernel plus adapters for carried fuel and registered full-tank
+candidates. Its caller contract and boundary tests are documented under
+rocket-entity INV-RKT-27/28; it does not own propulsion balance or launch policy.
+
 Anchors use a per-cluster abbreviation (the subsystem is split `2L`); numbering is
 permanent within each cluster.
 

@@ -68,6 +68,12 @@ GUI screens/containers (inventory-containers); the OBJ parser (`backwardCompat.W
 
 ## Contract surface (see cluster docs for line cites)
 
+The aluminium stock sheet's shielding tooltip follows its registered SHIELD role;
+there is no separate screen-item model registration. The terminal's series module
+draws its own full scaled viewport, with scrolling A/B summaries, parts and raw
+observations. The real-client comparison/repair path and captured frames are covered
+by `SatelliteClientGroupTest#terminalSeriesKeepTheContactEquipmentAfterARepair`.
+
 - **C2 packets (out only)**: `PacketEntity(rocket, PacketType.*)` for the rocket sub-packets (`rocket-entity` `persistence-wire`; `C2`) plus `OPENGUI` and `TOGGLE_RCS`;
   `PacketChangeKeyState` for jetpack toggle + space-bar sync. No packet *handlers* live here.
 - **C4 config**: `spaceDimId`, `advancedVFX`, `oxygenVentSize` (read). The suit-HUD layout is NOT

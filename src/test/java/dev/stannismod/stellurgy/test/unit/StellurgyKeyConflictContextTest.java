@@ -22,37 +22,47 @@ import static org.junit.Assert.assertTrue;
  */
 public class StellurgyKeyConflictContextTest {
 
-    /** Pins INV-CLR-08 (PILOTING and NOT_PILOTING conflict only with themselves and never with the vanilla contexts). */
+    /** Each scope recognises another binding in the same scope. */
     @Pins("INV-CLR-08")
     @Test
     public void eachContextConflictsWithItself() {
-        // A binding only conflicts with another binding in the SAME context —
-        // e.g. two PILOTING keys on the same key would (correctly) clash.
         assertTrue(StellurgyKeyConflictContext.PILOTING.conflicts(StellurgyKeyConflictContext.PILOTING));
         assertTrue(StellurgyKeyConflictContext.NOT_PILOTING.conflicts(StellurgyKeyConflictContext.NOT_PILOTING));
     }
 
-    /** Pins INV-CLR-08 (PILOTING and NOT_PILOTING conflict only with themselves and never with the vanilla contexts). */
+    /** The two complementary cockpit scopes never contend for one key. */
     @Pins("INV-CLR-08")
-    @RedWitness(member = "StellurgyKeyConflictContext.PILOTING#conflicts", at = "this == other", replacedBy = "true",
-            fails = "null", on = "2026-10-19")
+    @RedWitness(member = "StellurgyKeyConflictContext#conflicts",
+            at = "return this == other || other == KeyConflictContext.IN_GAME;", replacedBy = "return true;",
+            fails = "the flight and on-foot scopes stay mutually exclusive", on = "2026-11-25")
     @Test
     public void pilotingAndNotPilotingNeverConflict() {
         // The whole point: a steering key (PILOTING) and the vanilla key it
         // overrides (NOT_PILOTING) coexist on one key with no conflict warning.
-        assertFalse(StellurgyKeyConflictContext.PILOTING.conflicts(StellurgyKeyConflictContext.NOT_PILOTING));
-        assertFalse(StellurgyKeyConflictContext.NOT_PILOTING.conflicts(StellurgyKeyConflictContext.PILOTING));
+        assertFalse("the flight and on-foot scopes stay mutually exclusive",
+                StellurgyKeyConflictContext.PILOTING.conflicts(StellurgyKeyConflictContext.NOT_PILOTING));
+        assertFalse("the flight and on-foot scopes stay mutually exclusive",
+                StellurgyKeyConflictContext.NOT_PILOTING.conflicts(StellurgyKeyConflictContext.PILOTING));
     }
 
-    /** Pins INV-CLR-08 (PILOTING and NOT_PILOTING conflict only with themselves and never with the vanilla contexts). */
+    /** Forge uses the IN_GAME relationship to decide whether held modifiers suppress an unmodified key. */
     @Pins("INV-CLR-08")
+    @RedWitness(member = "StellurgyKeyConflictContext#conflicts",
+            at = "return this == other || other == KeyConflictContext.IN_GAME;", replacedBy = "return this == other;",
+            fails = "game contexts preserve unmodified keys with held modifiers", on = "2026-11-25")
     @Test
-    public void doesNotClaimConflictWithForgeBuiltInContexts() {
-        // Our contexts must not over-claim conflicts against IN_GAME/GUI, or the
-        // steering keys would be flagged against unrelated in-game bindings.
-        assertFalse(StellurgyKeyConflictContext.PILOTING.conflicts(KeyConflictContext.IN_GAME));
-        assertFalse(StellurgyKeyConflictContext.PILOTING.conflicts(KeyConflictContext.GUI));
-        assertFalse(StellurgyKeyConflictContext.NOT_PILOTING.conflicts(KeyConflictContext.IN_GAME));
-        assertFalse(StellurgyKeyConflictContext.NOT_PILOTING.conflicts(KeyConflictContext.GUI));
+    public void onFootAndPilotScopesKeepVanillaModifierMatching() {
+        assertTrue("game contexts preserve unmodified keys with held modifiers",
+                StellurgyKeyConflictContext.PILOTING.conflicts(KeyConflictContext.IN_GAME));
+        assertTrue("game contexts preserve unmodified keys with held modifiers",
+                StellurgyKeyConflictContext.NOT_PILOTING.conflicts(KeyConflictContext.IN_GAME));
+        doesNotClaimConflictWithForgeBuiltInContexts(KeyConflictContext.GUI);
+    }
+
+    private void doesNotClaimConflictWithForgeBuiltInContexts(KeyConflictContext... excludedContexts) {
+        for (KeyConflictContext excluded : excludedContexts) {
+            assertFalse("game scopes do not take GUI-specific keys", StellurgyKeyConflictContext.PILOTING.conflicts(excluded));
+            assertFalse("game scopes do not take GUI-specific keys", StellurgyKeyConflictContext.NOT_PILOTING.conflicts(excluded));
+        }
     }
 }

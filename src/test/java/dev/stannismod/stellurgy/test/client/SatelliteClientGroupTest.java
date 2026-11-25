@@ -33,6 +33,460 @@ import static org.junit.Assert.assertTrue;
 @org.junit.FixMethodOrder(org.junit.runners.MethodSorters.NAME_ASCENDING)
 public class SatelliteClientGroupTest extends AbstractSharedClientTest {
 
+    /** Server recipe declarations, personal stock and supplied hardware reaching the actual preparation screen. */
+    @Test
+    @Pins({"INV-SAT-50", "INV-RCP-05", "INV-RCP-06"})
+    @RedWitness(member = "TileSatelliteBuilder#useNetworkData",
+            at = "reply.setLong(\"request\", nbt.getLong(\"request\"));",
+            replacedBy = "reply.setLong(\"request\", nbt.getLong(\"request\")); reply.getCompoundTag(\"recipe\").setInteger(\"powerFePerTick\", 0);",
+            fails = "preparation: reported power came from the registered process", on = "2026-11-04")
+    public void bPreparationReadsNativeRecipesAndDatedPersonalStock() throws Exception {
+        scenario().arranging("a formed compact builder with no chassis and an explicitly empty personal inventory");
+        dev.stannismod.stellurgy.test.FixtureSite place = site();
+        place.requireClear(c -> arrange(c).raw(), 0, 3, "preparation screen and separate chest");
+        String at = place.dim + " " + (place.x + 1) + " " + (place.y + 1) + " " + (place.z + 1);
+        arrange("clear @a");
+        arrange("stellurgytest fill " + place.dim + " " + place.x + " " + place.y + " " + place.z
+                + " " + (place.x + 3) + " " + place.y + " " + (place.z + 3) + " minecraft:stone");
+        arrange("stellurgytest place " + at + " stellurgy:satellitebuilder");
+        arrange("stellurgytest place " + place.dim + " " + (place.x + 1) + " " + place.y + " " + (place.z + 1)
+                + " libvulpes:forgepowerinput");
+        scenario().requireArranged("native two-block builder formed", act("stellurgytest machine try-complete " + at).bool("isComplete"));
+        scenario().describeOnFailureWith("stellurgytest satellite-builder info " + at, "stellurgytest machine info " + at);
+        standOnFloorTheClientHolds(place.x + 1.5, place.y + 1, place.z + 3.5, 180f, 0f, "read the real preparation screen");
+        Events client = clientEvents();
+        long opening = client.mark();
+        bot().interactBlock(place.x + 1, place.y + 1, place.z + 1);
+        client.awaitRecordWithField(opening, "client_gui_opened", "gui", "GuiModular", "builder screen", 200);
+        long source = serverEvents().markInstrumented();
+        long copy = client.mark();
+        bot().clickButtonById(2);
+        com.google.gson.JsonObject empty = registeredPreparation(source, copy, place.x + 1,
+                "stellurgy:satelliteprimaryfunction");
+        assertEquals("preparation: a missing chassis is distinguished", "NO_CHASSIS", empty.get("readiness").getAsString());
+        assertTrue("preparation: missing hardware is unknown, not a fabricated zero mass", !empty.has("massKg"));
+        com.google.gson.JsonArray ingredients = empty.getAsJsonArray("inputs");
+        java.util.Map<String, com.google.gson.JsonObject> supplied = new java.util.LinkedHashMap<>();
+        for (com.google.gson.JsonElement input : ingredients) {
+            com.google.gson.JsonObject variant = input.getAsJsonArray().get(0).getAsJsonObject();
+            assertEquals("preparation: empty personal inventory stays empty", 0L, variant.get("owned").getAsLong());
+            supplied.put(variant.get("item").getAsString() + ":" + variant.get("meta").getAsInt(), variant);
+        }
+        com.google.gson.JsonObject first = ingredients.get(0).getAsJsonArray().get(0).getAsJsonObject();
+        String chest = place.dim + " " + (place.x + 3) + " " + (place.y + 1) + " " + (place.z + 3);
+        arrange("stellurgytest place " + chest + " minecraft:chest");
+        arrange("stellurgytest hatch fill " + chest + " 0 " + first.get("item").getAsString() + " 64 " + first.get("meta").getAsInt());
+        source = serverEvents().markInstrumented();
+        copy = client.mark();
+        bot().clickButtonById(20);
+        com.google.gson.JsonObject chestOnly = registeredPreparation(source, copy, place.x + 1, "stellurgy:satelliteprimaryfunction");
+        assertEquals("preparation: a nearby chest is not counted as personal stock", 0L,
+                chestOnly.getAsJsonArray("inputs").get(0).getAsJsonArray().get(0).getAsJsonObject().get("owned").getAsLong());
+        for (com.google.gson.JsonObject variant : supplied.values()) {
+            arrange("give @a " + variant.get("item").getAsString() + " " + (variant.get("count").getAsInt() + 1)
+                    + " " + variant.get("meta").getAsInt());
+        }
+        scenario().asserting("native registered recipe and personal quantities reach the client's copy");
+        source = serverEvents().markInstrumented();
+        copy = client.mark();
+        bot().clickButtonById(20);
+        com.google.gson.JsonObject owned = registeredPreparation(source, copy, place.x + 1, "stellurgy:satelliteprimaryfunction");
+        for (com.google.gson.JsonElement input : owned.getAsJsonArray("inputs")) {
+            com.google.gson.JsonObject variant = input.getAsJsonArray().get(0).getAsJsonObject();
+            com.google.gson.JsonObject given = supplied.get(variant.get("item").getAsString() + ":" + variant.get("meta").getAsInt());
+            assertEquals("preparation: refresh reads the actual personal inventory", given.get("count").getAsLong() + 1L,
+                    variant.get("owned").getAsLong());
+        }
+        captureSeriesScreen("probe-preparation-dosimeter");
+        source = serverEvents().markInstrumented();
+        copy = client.mark();
+        bot().clickButtonById(30);
+        com.google.gson.JsonObject ingredient = registeredPreparation(source, copy, place.x + 1, first.get("item").getAsString());
+        assertEquals("preparation: ingredient navigation retains the requested quantity", first.get("count").getAsInt(),
+                ingredient.get("requestedCount").getAsInt());
+        assertEquals("preparation: ingredient navigation retains the variant", first.get("meta").getAsInt(),
+                ingredient.get("requestedMeta").getAsInt());
+        source = serverEvents().markInstrumented();
+        copy = client.mark();
+        bot().clickButtonById(25);
+        com.google.gson.JsonObject returned = registeredPreparation(source, copy, place.x + 1, "stellurgy:satelliteprimaryfunction");
+        assertEquals("preparation: navigating sources does not consume personal stock", owned.get("inputs"), returned.get("inputs"));
+        source = serverEvents().markInstrumented();
+        copy = client.mark();
+        bot().clickButtonById(22);
+        com.google.gson.JsonObject sheet = registeredPreparation(source, copy, place.x + 1, "libvulpes:productsheet");
+        captureSeriesScreen("probe-preparation-sheet");
+        long back = client.mark();
+        bot().clickButtonById(3);
+        client.awaitRecordWithField(back, "client_gui_opened", "gui", "GuiModular", "return to supplied slots", 200);
+        arrange("stellurgytest hatch fill " + at + " 11 stellurgy:satellite 1 0");
+        source = serverEvents().markInstrumented();
+        copy = client.mark();
+        bot().clickButtonById(2);
+        com.google.gson.JsonObject noPrimary = registeredPreparation(source, copy, place.x + 1, "stellurgy:satelliteprimaryfunction");
+        assertEquals("preparation: missing primary has its own refusal", "NO_PRIMARY", noPrimary.get("readiness").getAsString());
+        back = client.mark();
+        bot().clickButtonById(3);
+        client.awaitRecordWithField(back, "client_gui_opened", "gui", "GuiModular", "supply the primary", 200);
+        arrange("stellurgytest hatch fill " + at + " 0 stellurgy:satelliteprimaryfunction 1 7");
+        source = serverEvents().markInstrumented();
+        copy = client.mark();
+        bot().clickButtonById(2);
+        com.google.gson.JsonObject noPower = registeredPreparation(source, copy, place.x + 1, "stellurgy:satelliteprimaryfunction");
+        assertEquals("preparation: missing generation has its own refusal", "NO_POWER", noPower.get("readiness").getAsString());
+        double unshielded = noPower.get("massKg").getAsDouble();
+        back = client.mark();
+        bot().clickButtonById(3);
+        client.awaitRecordWithField(back, "client_gui_opened", "gui", "GuiModular", "supply power and shielding", 200);
+        arrange("stellurgytest hatch fill " + at + " 1 stellurgy:satellitepowersource 1 0");
+        arrange("stellurgytest hatch fill " + at + " 3 " + sheet.get("requestedItem").getAsString() + " 1 " + sheet.get("requestedMeta").getAsInt());
+        source = serverEvents().markInstrumented();
+        copy = client.mark();
+        bot().clickButtonById(2);
+        com.google.gson.JsonObject noChip = registeredPreparation(source, copy, place.x + 1, "stellurgy:satelliteprimaryfunction");
+        assertEquals("preparation: missing controller has its own refusal", "NO_CONTROLLER", noChip.get("readiness").getAsString());
+        assertTrue("preparation: the ordinary native sheet supplies shielding", noChip.get("shielded").getAsBoolean());
+        assertTrue("preparation: installed hardware adds configured mass", noChip.get("massKg").getAsDouble() > unshielded);
+        back = client.mark();
+        bot().clickButtonById(3);
+        client.awaitRecordWithField(back, "client_gui_opened", "gui", "GuiModular", "supply controller", 200);
+        arrange("stellurgytest hatch fill " + at + " 8 stellurgy:satelliteidchip 1 0");
+        source = serverEvents().markInstrumented();
+        copy = client.mark();
+        bot().clickButtonById(2);
+        com.google.gson.JsonObject ready = registeredPreparation(source, copy, place.x + 1, "stellurgy:satelliteprimaryfunction");
+        assertEquals("preparation: a complete supplied configuration can be assembled", "READY", ready.get("readiness").getAsString());
+        captureSeriesScreen("probe-preparation-hardware");
+        back = client.mark();
+        bot().clickButtonById(3);
+        client.awaitRecordWithField(back, "client_gui_opened", "gui", "GuiModular", "assemble the reported hardware", 200);
+        long building = serverEvents().markInstrumented();
+        bot().clickButtonById(0);
+        serverEvents().awaitRecordWithField(building, "satellite_builder_pressed", "x", place.x + 1, "Build accepted the reported configuration", 200);
+        assertEquals("preparation: reported mass is the actual assembly's mass", ready.get("massKg").getAsDouble(),
+                read("stellurgytest satellite-builder info " + at).number("holdingWeight"), Math.ulp(ready.get("massKg").getAsFloat()));
+        source = serverEvents().markInstrumented();
+        copy = client.mark();
+        bot().clickButtonById(2);
+        com.google.gson.JsonObject busy = registeredPreparation(source, copy, place.x + 1, "stellurgy:satelliteprimaryfunction");
+        assertEquals("preparation: a pending assembly is reported as busy", "BUSY", busy.get("readiness").getAsString());
+    }
+
+    /** Compare independent native producer fields with the frame the real client has applied. */
+    private com.google.gson.JsonObject registeredPreparation(long sourceMark, long copyMark, int x, String item) throws Exception {
+        String copy = clientEvents().awaitRecordWithFields(copyMark, "probe_preparation_applied", "preparation copy", 200,
+                "x", Integer.toString(x), "requestedItem", item, "applied", "true");
+        com.google.gson.JsonObject received = new com.google.gson.JsonParser().parse(copy).getAsJsonObject();
+        int metadata = received.get("requestedMeta").getAsInt();
+        String sourceReply = serverEvents().awaitMatching(sourceMark, "probe_preparation_source", reply -> {
+            for (String record : Events.records(reply)) {
+                if (preparationSourceProduces(new com.google.gson.JsonParser().parse(record).getAsJsonObject(), item, metadata)) return true;
+            }
+            return false;
+        }, "the registered producer of the requested item and variant", "registered producer", 200);
+        com.google.gson.JsonObject declared = null;
+        // Query inspection reads matching native machine declarations in order. These UI steps request
+        // the first route; no manufacturing machine runs alongside this read-only fixture.
+        for (String record : Events.records(sourceReply)) {
+            com.google.gson.JsonObject candidate = new com.google.gson.JsonParser().parse(record).getAsJsonObject();
+            if (declared == null && preparationSourceProduces(candidate, item, metadata)) declared = candidate;
+        }
+        assertTrue("preparation: the native producer record was selected", declared != null);
+        assertEquals("preparation: a new target starts at its first declared route", 0, received.get("selectedRecipe").getAsInt());
+        assertTrue("preparation: its native source was observed independently", declared.get("sourceAvailable").getAsBoolean());
+        assertEquals("preparation: reported power came from the registered process", declared.get("powerFePerTick"), received.get("powerFePerTick"));
+        assertEquals("preparation: reported time came from the registered process", declared.get("timeTicks"), received.get("timeTicks"));
+        com.google.gson.JsonArray inputs = declared.getAsJsonArray("inputs");
+        assertEquals("preparation: every declared ingredient position reached the client", inputs.size(), received.getAsJsonArray("inputs").size());
+        for (int slot = 0; slot < inputs.size(); slot++) {
+            com.google.gson.JsonArray variants = inputs.get(slot).getAsJsonArray();
+            com.google.gson.JsonArray arrived = received.getAsJsonArray("inputs").get(slot).getAsJsonArray();
+            assertEquals("preparation: every accepted variant reached the client", variants.size(), arrived.size());
+            for (int i = 0; i < variants.size(); i++) {
+                com.google.gson.JsonObject expected = variants.get(i).getAsJsonObject();
+                com.google.gson.JsonObject actual = arrived.get(i).getAsJsonObject();
+                for (String field : new String[]{"item", "meta", "count"}) {
+                    assertEquals("preparation: ingredient " + field + " came from the registered process", expected.get(field), actual.get(field));
+                }
+            }
+        }
+        assertEquals("preparation: outputs came from declarations, not a price copy", declared.get("outputs"), received.get("outputs"));
+        assertEquals("preparation: fluid requirements reached the client", declared.get("fluids"), received.get("fluids"));
+        return received;
+    }
+
+    private boolean preparationSourceProduces(com.google.gson.JsonObject source, String item, int metadata) {
+        if (!source.get("sourceAvailable").getAsBoolean()) return false;
+        for (com.google.gson.JsonElement output : source.getAsJsonArray("outputs")) {
+            com.google.gson.JsonObject stack = output.getAsJsonObject();
+            if (stack.get("item").getAsString().equals(item) && stack.get("meta").getAsInt() == metadata) return true;
+        }
+        return false;
+    }
+
+    /** Native Build input, configured hardware mass, powered completion and the first item's actual client tooltip. */
+    @Test
+    @Pins({"INV-SAT-47", "INV-SAT-48", "INV-SAT-49"})
+    @RedWitness(verdict = "mass", member = "SatelliteAssembly#assembledPropertiesOf",
+            at = "modules.getWeight() + Stellurgy.weights().getWeight(chassis) + Stellurgy.weights().getWeight(parts.getStackInSlot(0))",
+            replacedBy = "modules.getWeight()",
+            fails = "builder: pending hardware includes chassis, primary and every module", on = "2026-11-04")
+    @RedWitness(verdict = "inventory", member = "TileSatelliteBuilder#getSizeInventory",
+            at = "return chassisSlot + 1;", replacedBy = "return inventory.getSizeInventory();",
+            fails = "builder: all twelve logical positions are visible", on = "2026-11-04")
+    @RedWitness(verdict = "pending access", member = "TileSatelliteBuilder#canExtractItem",
+            at = "return index >= 0 && index < getSizeInventory() && index != holdingSlot;", replacedBy = "return true;",
+            fails = "builder: pending assembly cannot bypass powered completion through automation", on = "2026-11-04")
+    @RedWitness(verdict = "zero identity", member = "ItemSatellite#addInformation",
+            at = "props != null && props.getId() >= 0", replacedBy = "props != null && props.getId() > 0",
+            fails = "builder: the first assembly identifies itself in its actual tooltip", on = "2026-11-04")
+    public void aBuilderBudgetsTheChassisAndPrimaryAsWellAsItsModules() throws Exception {
+        scenario().arranging("the compact builder with a chassis, dosimeter, panel, battery and ID chip");
+        dev.stannismod.stellurgy.test.FixtureSite place = site();
+        place.requireClear(c -> arrange(c).raw(), 0, 3, "the builder and its operator's floor");
+        String at = place.dim + " " + (place.x + 1) + " " + (place.y + 1) + " " + (place.z + 1);
+        arrange("stellurgytest fill " + place.dim + " " + place.x + " " + place.y + " " + place.z
+                + " " + (place.x + 3) + " " + place.y + " " + (place.z + 3) + " minecraft:stone");
+        arrange("stellurgytest place " + at + " stellurgy:satellitebuilder");
+        String plug = place.dim + " " + (place.x + 1) + " " + place.y + " " + (place.z + 1);
+        arrange("stellurgytest place " + plug + " libvulpes:forgepowerinput");
+        scenario().requireArranged("the native two-block builder is formed",
+                act("stellurgytest machine try-complete " + at).bool("isComplete"));
+        scenario().describeOnFailureWith("stellurgytest satellite-builder info " + at,
+                "stellurgytest machine info " + at, "stellurgytest machine controller-state " + at);
+        assertEquals("builder: all twelve logical positions are visible", 12,
+                read("stellurgytest satellite-builder info " + at).integer("inventorySize"));
+        arrange("stellurgytest hatch fill " + at + " 11 stellurgy:satellite 1 0");
+        arrange("stellurgytest hatch fill " + at + " 0 stellurgy:satelliteprimaryfunction 1 7");
+        arrange("stellurgytest hatch fill " + at + " 1 stellurgy:satellitepowersource 1 0");
+        arrange("stellurgytest hatch fill " + at + " 2 libvulpes:battery 1 0");
+        arrange("stellurgytest hatch fill " + at + " 8 stellurgy:satelliteidchip 1 0");
+        Reply supplied = read("stellurgytest satellite-builder info " + at);
+        double expected = supplied.number("chassisWeight");
+        assertTrue("builder: the actual chassis has configured mass", expected > 0d);
+        for (String part : supplied.objectArray("inputs")) expected += Reply.of(part).number("weight");
+        assertEquals("builder: three supplied parts were independently weighed", 3, supplied.arrayLength("inputs"));
+        standOnFloorTheClientHolds(place.x + 1.5, place.y + 1, place.z + 3.5, 180f, 0f,
+                "reach the builder's real Build button");
+        Events client = clientEvents();
+        long opening = client.mark();
+        bot().interactBlock(place.x + 1, place.y + 1, place.z + 1);
+        client.awaitRecordWithField(opening, "client_gui_opened", "gui", "GuiModular", "builder screen", 200);
+        long previewSource = serverEvents().markInstrumented();
+        long previewCopy = client.mark();
+        bot().clickButtonById(2);
+        registeredPreparation(previewSource, previewCopy, place.x + 1, "stellurgy:satelliteprimaryfunction");
+        com.google.gson.JsonObject preview = new com.google.gson.JsonParser().parse(bot().invokeStaticInt(
+                "dev.stannismod.stellurgy.test.client.SatelliteBuilderView", "supplied", place.x + 1,
+                place.y + 1, place.z + 1).get("returned").getAsString()).getAsJsonObject();
+        long backToBuild = client.mark();
+        bot().clickButtonById(3);
+        client.awaitRecordWithField(backToBuild, "client_gui_opened", "gui", "GuiModular", "build after preview", 200);
+        long building = serverEvents().markInstrumented();
+        bot().clickButtonById(0);
+        // Packet application is observed on the native builder's entry, not by polling its output slot.
+        serverEvents().awaitRecordWithField(building, "satellite_builder_pressed", "x", place.x + 1,
+                "native build button received", 200);
+        Reply assembled = read("stellurgytest satellite-builder info " + at);
+        assertTrue("builder: pending assembly cannot bypass powered completion through automation", !assembled.bool("pendingExtractable"));
+        assertEquals("builder: pending hardware includes chassis, primary and every module", expected,
+                assembled.number("holdingWeight"), Math.ulp((float) expected));
+        assertTrue("builder: the preview used the actual received chassis", preview.get("present").getAsBoolean());
+        assertEquals("builder: an unassigned chassis has no identity", -1L, preview.get("id").getAsLong());
+        boolean previewWeighed = false;
+        for (com.google.gson.JsonElement line : preview.getAsJsonArray("tooltip")) {
+            previewWeighed |= line.getAsString().equals(preview.get("weightLabel").getAsString() + Float.toString((float) expected));
+        }
+        assertTrue("builder: unassigned preview reports the complete hardware mass", previewWeighed);
+        assertTrue("builder: the native allocator assigned an identity", assembled.longInteger("holdingId") >= 0L);
+        int outputSlot = -1;
+        for (com.google.gson.JsonElement entry : bot().reportSlots().getAsJsonArray("slots")) {
+            com.google.gson.JsonObject slot = entry.getAsJsonObject();
+            if (!slot.get("playerSlot").getAsBoolean() && slot.get("index").getAsInt() == 7) {
+                outputSlot = slot.get("slot").getAsInt();
+            }
+        }
+        scenario().requireArranged("the actual container exposes its output slot", outputSlot >= 0);
+        Reply work = read("stellurgytest machine info " + at);
+        int remaining = work.integer("totalProgress") - work.integer("progress");
+        scenario().requireArranged("the queued assembly has work remaining", remaining > 0);
+        arrange("stellurgytest energy inject " + plug + " 10000");
+        long finishing = client.mark();
+        act("stellurgytest tile force-tick " + at + " " + remaining);
+        client.awaitRecordWithFields(finishing, "client_slot_set", "finished satellite reached the client", 200,
+                "slot", Integer.toString(outputSlot), "item", "stellurgy:satellite");
+        com.google.gson.JsonObject viewed = new com.google.gson.JsonParser().parse(bot().invokeStaticInt(
+                "dev.stannismod.stellurgy.test.client.SatelliteBuilderView", "output", place.x + 1,
+                place.y + 1, place.z + 1).get("returned").getAsString()).getAsJsonObject();
+        assertTrue("builder: the client holds the finished output", viewed.get("present").getAsBoolean());
+        assertEquals("builder: the completed mass survives the client handoff", expected,
+                viewed.get("mass").getAsDouble(), Math.ulp((float) expected));
+        assertEquals("builder: this scenario covers the native first identity", 0L, viewed.get("id").getAsLong());
+        boolean identifies = false;
+        boolean unassembled = false;
+        for (com.google.gson.JsonElement line : viewed.getAsJsonArray("tooltip")) {
+            identifies |= line.getAsString().equals("ID: " + viewed.get("id").getAsLong());
+            unassembled |= line.getAsString().endsWith(viewed.get("unassembledLabel").getAsString());
+        }
+        assertTrue("builder: the first assembly identifies itself in its actual tooltip", identifies);
+        assertTrue("builder: an assigned zero identity is not labelled unassembled", !unassembled);
+    }
+
+    /**
+     * Mechanics wiring of explicit snapshots: an actual contact supplies equipment and measured channels,
+     * the screen saves them on the server, and the bounded archive comes back to this client's tile.
+     * The rocket/deployment and elapsed orbital time are arranged; this is not a fuelled-launch e2e.
+     */
+    @Test
+    @Pins({"INV-SAT-44", "INV-SAT-45"})
+    @RedWitness(member = "TileSatelliteTerminal#equipmentAtContact",
+            at = "equipment.setBoolean(\"shielded\", shielded);",
+            replacedBy = "equipment.setBoolean(\"shielded\", false);",
+            fails = "series: actual repair reached the next contact", on = "2026-11-04")
+    public void terminalSeriesKeepTheContactEquipmentAfterARepair() throws Exception {
+        scenario().arranging("one native dosimeter in orbit and its powered terminal");
+        dev.stannismod.stellurgy.test.FixtureSite place = site();
+        place.requireClear(c -> arrange(c).raw(), 0, 3, "the terminal and deployment storage");
+        String terminal = place.dim + " " + (place.x + 1) + " " + (place.y + 1) + " " + (place.z + 1);
+        arrange("stellurgytest fill " + place.dim + " " + place.x + " " + place.y + " " + place.z
+                + " " + (place.x + 3) + " " + place.y + " " + (place.z + 3) + " minecraft:stone");
+        arrange("stellurgytest place " + terminal + " stellurgy:satellitecontrolcenter");
+        arrange("stellurgytest energy inject " + terminal + " 10000");
+        standOnFloorTheClientHolds(place.x + 1.5, place.y + 1, place.z + 3.5, 180f, 0f,
+                "stand within reach of the terminal");
+        Reply launch = arrange("stellurgytest satellite rocket-with " + place.dim + " " + (place.x + 4)
+                + " " + (place.y + 1) + " " + (place.z + 4) + " 10000 0 7 0 battery");
+        int rocket = launch.integer("rocketId");
+        disposeOfRocketAtEnd(rocket);
+        long satellite = launch.longInteger("satId");
+        scenario().describeOnFailureWith("stellurgytest satellite life " + satellite,
+                "stellurgytest satellite place " + satellite,
+                "stellurgytest satellite-terminal info " + terminal);
+        arrange("stellurgytest rocket force-orbit-reached " + rocket);
+        try {
+            long epoch = read("stellurgytest satellite place " + satellite).longInteger("epoch");
+            long step = read("stellurgytest satellite life " + satellite).longInteger("segmentTicks");
+            // Supply two complete intervals even if this release starts in eclipse: upkeep + detector.
+            long charge = arrange("stellurgytest satellite force-charge " + place.dim + " " + satellite + " 10000")
+                    .longInteger("stored");
+            scenario().requireArranged("stored energy covers two eclipse samples", charge >= 4L * step);
+            arrange("stellurgytest space set-clock " + (epoch + 2L * step));
+            arrange("stellurgytest satellite-terminal load-chip " + terminal + " " + satellite);
+            Reply initialContact = read("stellurgytest satellite-terminal info " + terminal);
+            scenario().requireArranged("the terminal really received dosimeter rows: " + initialContact.raw(),
+                    initialContact.arrayLength("rows") >= 2);
+
+            Events client = clientEvents();
+            long opening = client.mark();
+            bot().interactBlock(place.x + 1, place.y + 1, place.z + 1);
+            client.awaitRecordWithField(opening, "client_gui_opened", "gui", "GuiModular", "terminal screen", 200);
+            long readoutPage = client.mark();
+            bot().clickButtonById(2);
+            client.awaitRecordWithField(readoutPage, "client_gui_opened", "gui", "GuiModular", "readout screen", 200);
+            long archivePage = client.mark();
+            bot().clickButtonById(5);
+            client.awaitRecordWithField(archivePage, "client_gui_opened", "gui",
+                    "GuiModularFullScreen", "series screen", 200);
+            client.awaitRecordWithField(archivePage, "terminal_archive_applied", "available", true,
+                    "initial archive body", 200);
+
+            scenario().asserting("save the unshielded contact, repair, and save a separately dated contact");
+            com.google.gson.JsonObject first = saveSeriesThroughScreen(client);
+            com.google.gson.JsonObject a = first.getAsJsonArray("entries").get(0).getAsJsonObject();
+            assertEquals("series: source identity came through contact and the archive packet", satellite,
+                    a.get("satellite").getAsLong());
+            assertTrue("series: unshielded contact has covered paired measurements", a.has("coveredTicks"));
+            assertEquals("series: initial contact had no shield", false, a.get("shielded").getAsBoolean());
+            assertEquals("series: unshielded estimate is the measured sum",
+                    a.get("protonGy").getAsDouble() + a.get("electronGy").getAsDouble(),
+                    a.get("internalGy").getAsDouble(), 1e-12);
+
+            act("stellurgytest satellite repair " + satellite + " 3 shield");
+            arrange("stellurgytest satellite force-charge " + place.dim + " " + satellite + " 10000");
+            long afterRepair = read("stellurgytest space clock").longInteger("spaceClock");
+            arrange("stellurgytest space set-clock " + (afterRepair + 3L * step));
+            arrange("stellurgytest satellite-terminal load-chip " + terminal + " " + satellite);
+            long refresh = client.mark();
+            // The changed live table is an ordinary update, not another full history transfer.
+            bot().closeScreen();
+            bot().interactBlock(place.x + 1, place.y + 1, place.z + 1);
+            client.awaitRecordWithField(refresh, "client_gui_opened", "gui", "GuiModular", "terminal after repair", 200);
+            long secondReadout = client.mark();
+            bot().clickButtonById(2);
+            client.awaitRecordWithField(secondReadout, "client_gui_opened", "gui", "GuiModular", "readout after repair", 200);
+            long secondArchive = client.mark();
+            bot().clickButtonById(5);
+            client.awaitRecordWithField(secondArchive, "client_gui_opened", "gui", "GuiModularFullScreen", "archive after repair", 200);
+            com.google.gson.JsonObject second = saveSeriesThroughScreen(client);
+            assertEquals("series: saving a new contact retained both observations", 2,
+                    second.getAsJsonArray("entries").size());
+            assertEquals("series: later repair cannot rewrite an archived observation", a,
+                    second.getAsJsonArray("entries").get(0).getAsJsonObject());
+            com.google.gson.JsonObject b = second.getAsJsonArray("entries").get(1).getAsJsonObject();
+            assertEquals("series: actual repair reached the next contact", true, b.get("shielded").getAsBoolean());
+            assertTrue("series: repair starts a later equipment interval", b.get("since").getAsLong() > a.get("since").getAsLong());
+            assertTrue("series: new equipment is not applied to old samples", b.get("coveredTicks").getAsLong() <= 3L * step);
+            assertEquals("series: shield estimate uses each measured channel",
+                    b.get("protonGy").getAsDouble() / dev.stannismod.stellurgy.satellite.RadiationWear.SHIELD_PROTON_FACTOR
+                            + b.get("electronGy").getAsDouble() / dev.stannismod.stellurgy.satellite.RadiationWear.SHIELD_ELECTRON_FACTOR,
+                    b.get("internalGy").getAsDouble(), 1e-12);
+            bot().clickButtonById(1);
+            bot().clickButtonById(3);
+            bot().clickButtonById(3);
+            captureSeriesScreen("satellite-series-comparison");
+            bot().clickButtonById(6);
+            captureSeriesScreen("satellite-series-parts");
+            bot().clickButtonById(6);
+            captureSeriesScreen("satellite-series-readings");
+            bot().clickButtonById(6);
+            bot().clickButtonById(8);
+            bot().clickButtonById(8);
+            bot().clickButtonById(8);
+            bot().clickButtonById(8);
+            bot().clickButtonById(8);
+            bot().clickButtonById(8);
+            captureSeriesScreen("satellite-series-comparison-scrolled");
+            long deleting = client.mark();
+            bot().clickButtonById(4);
+            String deleted = client.awaitRecordWithField(deleting, "terminal_archive_applied", "result", "DELETED",
+                    "delete only the selected archived series", 200);
+            com.google.gson.JsonArray remaining = new com.google.gson.JsonParser().parse(deleted)
+                    .getAsJsonObject().getAsJsonArray("entries");
+            assertEquals("series: delete removes exactly one selected observation", 1, remaining.size());
+            assertEquals("series: delete preserves the other observation", b, remaining.get(0).getAsJsonObject());
+            assertTrue("series: deleting a record does not delete its satellite",
+                    read("stellurgytest satellite life " + satellite).bool("present"));
+        } finally {
+            arrange("stellurgytest satellite set-dead " + place.dim + " " + satellite);
+        }
+    }
+
+    /** Preserve the real rendered GUI outside the disposable client's game directory. */
+    @Wait(shape = Wait.Shape.STIMULUS, at = "bot().waitTicks(3)",
+            why = "Three rendered frames populate the newly enabled framebuffer; no game verdict waits here.")
+    private void captureSeriesScreen(String name) throws Exception {
+        boolean framebuffer = bot().setFramebuffer(true).get("previous").getAsBoolean();
+        boolean hud = bot().setHudHidden(true).get("previous").getAsBoolean();
+        try {
+            bot().waitTicks(3);
+            com.google.gson.JsonObject screenshot = bot().screenshot(name);
+            com.github.stannismod.forge.testing.TestArtefacts.keepCopy("economics-review", name + ".png",
+                    java.nio.file.Paths.get(screenshot.get("path").getAsString()));
+        } finally {
+            bot().setFramebuffer(framebuffer);
+            bot().setHudHidden(hud);
+        }
+    }
+
+    /** One real Save-current button action, observed after the resulting archive packet is applied. */
+    private com.google.gson.JsonObject saveSeriesThroughScreen(Events client) throws Exception {
+        long saving = client.mark();
+        bot().clickButtonById(9);
+        String record = client.awaitRecordWithField(saving, "terminal_archive_applied", "result", "SAVED",
+                "saved series returned to its viewer", 200);
+        return new com.google.gson.JsonParser().parse(record).getAsJsonObject();
+    }
+
     @Override
     protected String subsystem() {
         return "satellite-client";

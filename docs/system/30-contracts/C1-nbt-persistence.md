@@ -183,9 +183,40 @@ mass for may not be undone by a chunk reload).
 `sat_power_per_tick`, `randomblocks_per_tick`, `was_enabled_last_tick`. `TileSatelliteTerminal`: `data`,
 `outcome` (byte, the ordinal of its last try's outcome), `readout` {`satellite`, `journalNext`,
 `readingsNext`, `dropped`, `rows` [{`tick`, `phase`, `kind`, `count`, `slot`, `rate` — absent for a failure
-or "absent here", `north`, `east` — radians, the place under the satellite at `tick` (satellite INV-SAT-41)}], `probeRows` [the
+or "absent here", `protonRate`, `electronRate` — present together for measured components,
+`north`, `east` — radians, the place under the satellite at `tick` (satellite INV-SAT-41)}], `probeRows` [the
 same row shape, the first probe's record from a flight recorder in the data slot], `last` {`received`, `lost`,
-`parts`, `readings`, `missed`, `power`, `aboard`, `capacity`}}; the same tag is its update packet.
+`parts`, `readings`, `missed`, `power`, `aboard`, `capacity`}}.
+The terminal also holds `equipment` from its last valid contact: `satellite`, `confirmed`,
+`body`, `bodyName` when known, `orbit`, `stepTicks`, `since` when known, `shielded` when known and `parts`
+[{`slot`, `item`, `meta`, `count`}]. Its `archive` holds `identityMost`/`identityLeast`,
+`nextId`, `version`, `series` [{`id`, `savedAt`, `satellite`, `readout` (active rows only),
+`equipment`}]. `archiveVersion`, `archiveIdentityMost`/`archiveIdentityLeast` and
+`archiveResult` accompany live state. Routine chunk/update packets omit the archive body;
+explicit viewer requests return it in update type 1. An unreceived/stale client body
+is unknown (`archivePending` when serialised), not an empty archive. `[V]`
+`TileSatelliteTerminal#writeToNBT/getUpdateTag/onDataPacket`, `SatelliteSeriesArchive#writeToNBT/readFromNBT`.
+The builder's twelve logical positions still persist through its five-slot backing
+inventory plus the chassis' seven-slot `inv`; the inaccessible pending position is
+not exposed to sided automation. Preparation frames are transient update type 2,
+not world state: `request`, `capturedTick`, `readiness`, `requested` (stack), optional
+`chassis`/`parts` [{`slot`, `stack`, `functioning`}], `occupiedModules`, configured
+`massKg`/`shieldMassKg`, `shielded`, `protonFactor`/`electronFactor`, generation/storage/data
+budgets and known operating draw; `matches`, `unindexed`, `selectedRecipe`, `recipe`.
+A recipe contains `kind`, `draws`, optional `controller`/`timeTicks`/`powerFePerTick`/grid
+dimensions/`batches`/`surplus`, `inputs` [{`emptySlot`?, `variants` [{`stack`, `matchTags`,
+`stockKnown`, `owned` when known, `needed` for a fixed-output request}]}], `fluids`,
+`outputs` [{`stack`, `probabilityPerDraw`?}], and an optional static crafting `recipe` id.
+Missing unknown quantities are not encoded as zero.
+Only replies matching the client's current request are applied. Inspection failure
+is an explicit `error` key. `[V]` `ProbePreparation#capture`, `ProductionRecipeQuery#find/Process#snapshot`,
+`TileSatelliteBuilder#useNetworkData/onDataPacket`.
+`SatelliteDosimeter`: `readings` {`readings` [{`tick`, `phase`, `rate`?, `protonRate`?,
+`electronRate`?}], `dropped`}. The sum is derived from the two measured components when
+they are present. A total-only probe observation does not assert a component ratio;
+zero-valued measured components remain distinct from absence. `[V]`
+`satellite/DoseReadings.java:107`, `tile/satellite/TerminalReadout.java:368` (writers;
+the corresponding readers reconstruct the same observation).
 
 **first-probe** — the record (`ProbeRecord`): `orbit` {the satellite orbit's keys}, `sidereal`,
 `turnAtZero`, `journal`, `readings` (the satellite journal's and readings' keys), `diedAt` (absent while the
@@ -202,10 +233,11 @@ probe outlived its record), and beside it `pack` {`notes` [string], `readings` [
 family per propellant type. `SatelliteProperties`/`SatelliteRegistry`: `satId`, `dataType`,
 `maxData`, `weight`, `powerGeneration`, `powerStorage`, `satelliteId`, `satelliteName`.
 `DataStorage`: `Data`, `maxData`, `DataType`, `locked`. `SatelliteBase`: `dataType`, `item`,
-`properties`, `dimId`, and `orbit` once released — `radius` (m), `inclination` (rad), `node` (rad), `mu`
+`properties`, `dimId`, `equipmentSince` (space-clock tick, only when known), and `orbit` once released — `radius` (m), `inclination` (rad), `node` (rad), `mu`
 (m³/s²), `epoch` (tick); absent means no orbit; and `life` — `segments`, `energyCarry`, `collectionCarry`,
 `journal` {`entries` [{`tick`, `phase`, `kind`, `count`, `slot`}], `dropped`}. `SatelliteDosimeter`:
-`readings` {`readings` [{`tick`, `phase`, `rate` — absent for "absent here"}], `dropped`}. A satellite part's
+`readings` {`readings` [{`tick`, `phase`, `rate`?, `protonRate`?, `electronRate`?}], `dropped`},
+with the measured-channel/absence convention stated above. A satellite part's
 item: `radiationDose` (Gy), once it has taken any. `TileGuidanceComputer`: `releaseAltitude` (m, only when
 set) and `releaseInclination` (degrees). `EntitySatellite` is never saved. `StellarBody`: `id`, `name`, `posX`/`Y`/`Z`, `size`, `temperature`,
 `seperation`, `diskAngle`, `isBlackHole`, `subStars`.

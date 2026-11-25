@@ -29,6 +29,23 @@ their hatch contents; they persist no bespoke gameplay NBT beyond libVulpes base
 
 ## Catalogue
 
+- **INV-MBM-26 [T][BEH] Probe parts are made by native processing.** The precision assembler consumes
+two silicon wafers, one basic circuit and one copper plate to make one two-channel dosimeter in
+500 ticks at 60 FE/t. The rolling machine consumes one aluminium plate and 100 mB water to make two
+ordinary aluminium sheets in 300 ticks at 20 FE/t. A sheet serves as passive radiation shielding
+when installed in a satellite; no distinct screen item or forming die is required. Normal output
+blocking, insufficient inputs and power requirements apply. The aluminium sheet recipe REPLACES
+the original one-sheet route; there is no second process with the same input signature.
+The default aluminium balance is about 299.9997 kg to 295.8012 kg of sheets, with the
+remaining 4.1985 kg (approximately 1.4%) discharged as fabrication waste, not recoverable inventory. These are batch
+prices and their consequences, not a closed chemistry/water loop. FOR: maintainer 2026-11-04,
+*"Принимаем: одна пластина на два экрана с технологической потерей 1,4%"* and the accepted dosimeter
+manufacturing proposal. `[V]` `recipes/satellitedosimeter.json`,
+`RecipeHandler#createAutoGennedRecipes`. Aluminium's profile is 54778 ml per sheet;
+other materials keep their previous stock-resolution behaviour and processing costs.
+Pinned by `ProbeManufacturingGroupTest#nativeMachinesProduceTheDosimeterAndShieldingSheet`
+(real hatches, ordinary power input and powered cycles). This is not the survival procurement/launch path.
+
 | tile | sloc | block name | sound | special behaviour |
 |------|-----:|------------|-------|-------------------|
 | `TileCentrifuge` | 134 | blockCentrifuge | electrolyser | `registerRecipes` builds a lava→nugget recipe from `lavaCentrifugeOutputs` (ore-dict:chance), fixed `lavaCentrifugeTime`/`Power`, enriched-lava→lava fluid |

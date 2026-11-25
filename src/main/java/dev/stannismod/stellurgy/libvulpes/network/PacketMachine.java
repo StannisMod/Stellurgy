@@ -45,8 +45,8 @@ public class PacketMachine extends BasePacket {
 	private int dimId;
 	private BlockPos pos;
 	/**
-	 * The machine's own bytes, copied out of the decoder's buffer and read back on the game thread;
-	 * {@code null} when the header itself did not decode.
+	 * Captured outbound request bytes, or bytes copied from the decoder for the game thread.
+	 * Null on a normal outbound packet (the machine writes it), or when decoding refused the header.
 	 */
 	private byte[] payload;
 
@@ -60,6 +60,13 @@ public class PacketMachine extends BasePacket {
 		this.packetId = packetId;
 	}
 
+	/** Capture a viewer's request bytes now, rather than reading mutable tile fields at encode time. */
+	public static PacketMachine withPayload(INetworkMachine machine, byte packetId, byte[] bytes) {
+		PacketMachine packet = new PacketMachine(machine, packetId);
+		packet.payload = java.util.Arrays.copyOf(bytes, bytes.length);
+		return packet;
+	}
+
 
 	@Override
 	public void write(ByteBuf outline) {
@@ -70,7 +77,11 @@ public class PacketMachine extends BasePacket {
 
 		outline.writeByte(packetId);
 
-		machine.writeDataToNetwork(outline, packetId);
+		if (payload != null) {
+			outline.writeBytes(payload);
+		} else {
+			machine.writeDataToNetwork(outline, packetId);
+		}
 	}
 
 	@Override

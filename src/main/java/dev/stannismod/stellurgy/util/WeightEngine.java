@@ -48,7 +48,8 @@ import java.util.regex.PatternSyntaxException;
  *   2. {@code byRegex}     — first matching regex over the registry name
  *   3. Stellurgy component specifics (motor / tank / pressure tank / guidance / loader)
  *   4. {@code materials}   — by the block's {@link Material}
- *   5. {@code fallback}    — global default
+ *   5. Recognised non-block material stock — density and shape volume, including metadata
+ *   6. {@code fallback}    — global default
  */
 public final class WeightEngine {
 
@@ -66,12 +67,6 @@ public final class WeightEngine {
     private static final double GUIDANCE_COMPUTER_MASS = 9000;
     private static final double PRESSURE_TANK_MASS = 25000;
     private static final double SATELLITE_HATCH_MASS = 25000;
-    /**
-     * A satellite shield part: its areal density of aluminium (g/cm², converted to kg/m² by ×10) over the
-     * six square metres of a block-sized satellite's faces.
-     */
-    private static final double SATELLITE_SHIELD_MASS =
-            dev.stannismod.stellurgy.satellite.RadiationWear.SHIELD_AREAL_DENSITY_G_CM2 * 10d * 6d;
 
     /** The tables' file, or {@code null} for an engine that is backed by none. */
     private final String file;
@@ -171,8 +166,13 @@ public final class WeightEngine {
                 return materialMass.floatValue();
             }
         }
-        if (key.equals("stellurgy:satelliteshield")) {
-            return (float) SATELLITE_SHIELD_MASS;
+        if (!(stack.getItem() instanceof ItemBlock)) {
+            dev.stannismod.stellurgy.subsystem.heat.ThermalMaterial stock =
+                    dev.stannismod.stellurgy.subsystem.heat.ThermalMaterials.INSTANCE.of(stack);
+            long volume = dev.stannismod.stellurgy.subsystem.heat.ThermalMaterials.volumeMillilitres(stack);
+            if (stock != null && volume > 0L) {
+                return (float) (stock.densityKgPerCubicMetre() * (volume / (double) stack.getCount()) / 1_000_000d);
+            }
         }
         return (float) fallback;
     }
@@ -348,6 +348,14 @@ public final class WeightEngine {
         IItemHandler capability = te.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, null);
         if (capability != null) {
             for (int i = 0; i < capability.getSlots(); i++) {
+                if (te instanceof dev.stannismod.stellurgy.tile.hatch.TileSatelliteHatch && i == 0) {
+                    ItemStack cargo = capability.getStackInSlot(i);
+                    if (dev.stannismod.stellurgy.api.SatelliteRegistry.getSatelliteProperties(cargo) != null
+                            || cargo.getItem() instanceof dev.stannismod.stellurgy.item.ItemPackedStructure) {
+                        weight += ((dev.stannismod.stellurgy.tile.hatch.TileSatelliteHatch) te).getWeight();
+                        continue;
+                    }
+                }
                 weight += getWeight(capability.getStackInSlot(i));
             }
         }

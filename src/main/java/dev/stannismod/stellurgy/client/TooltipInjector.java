@@ -53,6 +53,12 @@ public final class TooltipInjector {
                 s -> new Object[] { StellurgyConfiguration.getCurrentConfig().oxygenVentSize });
 
         KEY_BY_ID.put("stellurgy:carbonscrubbercartridge", "tooltip.stellurgy.scrubbercart");
+        KEY_RESOLVER_BY_ID.put("libvulpes:productsheet", s -> {
+            dev.stannismod.stellurgy.api.satellite.SatelliteProperties part =
+                    dev.stannismod.stellurgy.api.SatelliteRegistry.getSatelliteProperty(s);
+            return part != null && dev.stannismod.stellurgy.api.satellite.SatelliteProperties.Property.SHIELD
+                    .isOfType(part.getPropertyFlag()) ? "tooltip.stellurgy.satelliteshield" : null;
+        });
         KEY_BY_ID.put("libvulpes:linker", "tooltip.stellurgy.libvulpes.linker");
 
 

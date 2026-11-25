@@ -6,6 +6,7 @@ import dev.stannismod.stellurgy.tile.TilePilotSeat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.entity.Entity;
 import net.minecraftforge.client.settings.IKeyConflictContext;
+import net.minecraftforge.client.settings.KeyConflictContext;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
@@ -47,10 +48,6 @@ public enum StellurgyKeyConflictContext implements IKeyConflictContext {
             return isPilotingStellurgyCraft();
         }
 
-        @Override
-        public boolean conflicts(IKeyConflictContext other) {
-            return this == other;
-        }
     },
 
     /**
@@ -65,11 +62,13 @@ public enum StellurgyKeyConflictContext implements IKeyConflictContext {
             return !isPilotingStellurgyCraft();
         }
 
-        @Override
-        public boolean conflicts(IKeyConflictContext other) {
-            return this == other;
-        }
     };
+
+    @Override
+    public boolean conflicts(IKeyConflictContext other) {
+        // Forge KeyModifier.java:133-141 otherwise suppresses NONE bindings with held modifiers.
+        return this == other || other == KeyConflictContext.IN_GAME;
+    }
 
     private static boolean isPilotingStellurgyCraft() {
         Minecraft mc = Minecraft.getMinecraft();

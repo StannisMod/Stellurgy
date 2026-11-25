@@ -220,7 +220,7 @@ public final class SatelliteLife {
             }
             ((ItemSatellite) chassis.getItem()).writeInvToNBT(chassis, inv);
             if (partStopped) {
-                SatelliteProperties summed = SatelliteAssembly.propertiesOf(inv, satellite.getProperties().getSatelliteType());
+                SatelliteProperties summed = SatelliteAssembly.assembledPropertiesOf(inv, satellite.getProperties().getSatelliteType(), chassis);
                 summed.setId(satellite.getId());
                 ((ItemSatellite) chassis.getItem()).setSatellite(chassis, summed);
                 satellite.setProperties(chassis);

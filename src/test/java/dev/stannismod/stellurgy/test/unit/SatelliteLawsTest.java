@@ -918,7 +918,7 @@ public class SatelliteLawsTest {
         assertEquals("INV-SAT-28: the readings hold more than their entries",
                 new TreeSet<>(Arrays.asList("readings", "dropped")), new TreeSet<>(readings.getKeySet()));
         assertEquals("INV-SAT-28: a reading holds more than a dated rate",
-                new TreeSet<>(Arrays.asList("tick", "phase", "rate")),
+                new TreeSet<>(Arrays.asList("tick", "phase", "rate", "protonRate", "electronRate")),
                 new TreeSet<>(readings.getTagList("readings", 10).getCompoundTagAt(0).getKeySet()));
     }
 
@@ -986,15 +986,17 @@ public class SatelliteLawsTest {
      * a mass, so the part adds weight to whatever it is built into.
      */
     @Pins("INV-SAT-31")
-    @RedWitness(member = "WeightEngine#componentOrMaterialWeight", at = "if (key.equals(\"stellurgy:satelliteshield\")) {",
-            replacedBy = "if (false) {", fails = "INV-SAT-31: the shield part does not weigh its aluminium", on = "2026-10-21")
+    @RedWitness(member = "ThermalMaterials#volumeMillilitres(String)", at = "return 54_778L;",
+            replacedBy = "return 111_111L;", fails = "INV-SAT-31: the shield part does not weigh its aluminium",
+            on = "2026-11-04")
     @Test
     public void aShieldPartWeighsItsAluminium() {
-        WeightEngine engine = WeightEngine.fromJson("{\"formatVersion\":" + WeightEngine.FORMAT_VERSION + "}");
-        net.minecraft.item.Item shield = new net.minecraft.item.Item().setRegistryName("stellurgy", "satelliteShield");
         double expected = (3.00d - 0.535d) * 10d * 6d;
+        double materialMass = dev.stannismod.stellurgy.subsystem.heat.ThermalMaterials.INSTANCE
+                .byName("aluminum").densityKgPerCubicMetre()
+                * dev.stannismod.stellurgy.subsystem.heat.ThermalMaterials.volumeMillilitres("sheetAluminum") / 1_000_000d;
         assertEquals("INV-SAT-31: the shield part does not weigh its aluminium", expected,
-                engine.getWeight(new net.minecraft.item.ItemStack(shield)), 0.01d);
+                materialMass, 0.01d);
     }
 
     /**
@@ -1505,6 +1507,60 @@ public class SatelliteLawsTest {
         int[] minimum = {200, 200, 200, 40};
         for (int r = 0; r < visits.length; r++) {
             assertTrue("arrangement: " + names[r] + " visited " + visits[r] + " times", visits[r] >= minimum[r]);
+        }
+    }
+
+    /** The terminal must distinguish equal-total observations that imply different screen attenuation. */
+    @Test
+    @Pins("INV-SAT-43")
+    @RedWitness(member = "TerminalReadout#placedReading", at = "reading.protonGyPerS().orElse(Double.NaN)",
+            replacedBy = "0d", fails = "channels: the measured proton contribution", on = "2026-11-04")
+    public void equalTotalsDoNotEraseTheMeasuredParticleChannels() {
+        net.minecraft.nbt.NBTTagList incoming = new net.minecraft.nbt.NBTTagList();
+        for (int i = 0; i < 4; i++) {
+            NBTTagCompound sample = new NBTTagCompound();
+            sample.setLong("tick", 10L + i);
+            sample.setDouble("phase", i * 0.1d);
+            if (i < 2) {
+                sample.setDouble("protonRate", i == 0 ? 2d : 8d);
+                sample.setDouble("electronRate", i == 0 ? 8d : 2d);
+                sample.setDouble("rate", 999d);
+            } else if (i == 3) {
+                sample.setDouble("rate", 7d);
+            }
+            incoming.appendTag(sample);
+        }
+        NBTTagCompound instrumentRecord = new NBTTagCompound();
+        instrumentRecord.setTag("readings", incoming);
+        DoseReadings observations = new DoseReadings();
+        observations.readFromNBT(instrumentRecord);
+        TerminalReadout terminal = new TerminalReadout();
+        terminal.take(5L, new FailureJournal(), observations, 0, 0, 0, 0,
+                tick -> new Downlink.GroundPoint(0d, 0d));
+        List<TerminalReadout.Row> rows = terminal.rows();
+        assertEquals("channels: all observations reached the terminal", 4, rows.size());
+        for (int i = 0; i < 2; i++) {
+            assertEquals("channels: the measured proton contribution", i == 0 ? 2d : 8d,
+                    rows.get(i).protonGyPerS().getAsDouble(), 0d);
+            assertEquals("channels: the measured electron contribution", i == 0 ? 8d : 2d,
+                    rows.get(i).electronGyPerS().getAsDouble(), 0d);
+            assertEquals("channels: the total is derived, not an independent cached answer", 10d,
+                    rows.get(i).gyPerS().getAsDouble(), 0d);
+            assertEquals("channels: the observation keeps its time", 10L + i, rows.get(i).tick);
+        }
+        assertFalse("channels: absent field is not a zero observation", rows.get(2).gyPerS().isPresent());
+        assertEquals("channels: a total-only record keeps its total", 7d, rows.get(3).gyPerS().getAsDouble(), 0d);
+        assertFalse("channels: a total alone does not imply a proton observation", rows.get(3).protonGyPerS().isPresent());
+        assertFalse("channels: a total alone does not imply an electron observation", rows.get(3).electronGyPerS().isPresent());
+        NBTTagCompound savedTerminal = new NBTTagCompound();
+        terminal.writeToNBT(savedTerminal);
+        TerminalReadout loadedTerminal = new TerminalReadout();
+        loadedTerminal.readFromNBT(savedTerminal);
+        for (int i = 0; i < 2; i++) {
+            assertEquals("channels: the terminal format retains the proton observation", i == 0 ? 2d : 8d,
+                    loadedTerminal.rows().get(i).protonGyPerS().getAsDouble(), 0d);
+            assertEquals("channels: the terminal format retains the electron observation", i == 0 ? 8d : 2d,
+                    loadedTerminal.rows().get(i).electronGyPerS().getAsDouble(), 0d);
         }
     }
 }

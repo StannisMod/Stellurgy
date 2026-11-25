@@ -115,6 +115,79 @@ public class RocketPacketSenderClientGroupTest extends AbstractSharedClientTest 
     /** Every rocket a scenario of this class assembles, by its own {@code rocket_born} record. */
     private final ScenarioRockets rockets = ScenarioRockets.of(commands(), evictionReports());
 
+    /** A real monitoring-screen click must reach prepareLaunch on the linked carrier. */
+    @Test
+    @Pins({"MECH-INFRA-01", "INV-RKT-16"})
+    @dev.stannismod.stellurgy.test.contract.Wait(shape = dev.stannismod.stellurgy.test.contract.Wait.Shape.STIMULUS,
+            at = "bot().waitWorldTicks(2);",
+            why = "let the commanded head turn reach a rendered frame before confirming the crosshair pick")
+    @dev.stannismod.stellurgy.test.contract.Wait(shape = dev.stannismod.stellurgy.test.contract.Wait.Shape.STIMULUS,
+            at = "bot().waitWorldTicks(3);",
+            why = "hold sneak while the head turn reaches rendering, then perform the real use-key gesture")
+    @RedWitness(verdict = "launch handoff", member = "TileRocketMonitoringStation#useNetworkData", at = "linkedRocket.prepareLaunch();",
+            replacedBy = "", fails = "the actual launch button primes its linked carrier", on = "2026-11-25")
+    @RedWitness(verdict = "ordinary modified input", member = "StellurgyKeyConflictContext#conflicts",
+            at = "return this == other || other == KeyConflictContext.IN_GAME;", replacedBy = "return this == other;",
+            fails = "the monitor's position is bound into the linker", on = "2026-11-25")
+    public void theMonitoringScreenLaunchButtonPrimesItsLinkedRocket() throws Exception {
+        scenario().arranging("a tracked carrier and its nearby linked monitoring station");
+        FixtureSite location = site();
+        int rocket = rockets.assembleAt(location, c -> act(c).raw(), ROCKET, FIXTURE_HALO, FIXTURE_HEIGHT,
+                "the carrier whose monitoring screen is exercised");
+        int x = location.x + 3, y = location.y + 1, z = location.z + 8;
+        String monitor = OVERWORLD + " " + x + " " + y + " " + z;
+        arrange("stellurgytest place " + monitor + " stellurgy:monitoringStation").requireOk();
+        standBesideThePad(location);
+        requireShownTheRocket(rocket);
+        Events screen = clientEvents();
+        emptyTheHandOnClient("an empty hand before arranging the linker's stock");
+        long given = screen.mark();
+        arrange("replaceitem entity ForgeTestClient slot.hotbar.0 libvulpes:linker 1");
+        screen.awaitField(given, "client_slot_set", "item", "libvulpes:linker",
+                "the linker reaches the player's real hand", 100);
+        bot().selectHotbar(0);
+        bot().input().holdKey(42);
+        try {
+            bot().setLook(0, (float) Math.toDegrees(Math.atan2(1.12d, 2d)));
+            bot().waitWorldTicks(3);
+            System.out.println("MONITOR_BLOCK_PICK " + bot().reportMouseOver());
+            bot().input().setKey(-99, true);
+            bot().input().setKey(-99, false);
+        } finally { bot().input().releaseKey(42); }
+        System.out.println("MONITOR_BOUND_ITEMS " + bot().reportPlayerItems());
+        System.out.println("MONITOR_BIND_CHAT " + bot().reportChat(10));
+        assertTrue("the monitor's position is bound into the linker", bot().reportPlayerItems().toString().contains("MasterPos"));
+        bot().setLook(180, 0);
+        bot().waitWorldTicks(2);
+        com.google.gson.JsonObject hit = bot().reportMouseOver();
+        System.out.println("MONITOR_CARRIER_PICK " + hit);
+        assertEquals("the linker use targets the real carrier", rocket, hit.get("entityId").getAsInt());
+        bot().input().setKey(-99, true);
+        bot().input().setKey(-99, false);
+        System.out.println("MONITOR_LINK_CHAT " + bot().reportChat(10));
+        System.out.println("MONITOR_LINK_STATE " + read("stellurgytest infra monitor-info " + monitor).raw());
+        assertEquals("the monitor is linked before its launch button is pressed", rocket,
+                read("stellurgytest infra monitor-info " + monitor).integer("linkedEntityId"));
+        emptyTheHandOnClient("an empty hand to open the linked monitoring screen");
+        long opened = screen.mark();
+        bot().interactBlock(x, y, z);
+        screen.awaitMatching(opened, "client_gui_opened", r -> Events.anyRecordHas(r, "gui", "GuiModular"),
+                "monitor screen", "the player's monitoring screen opens", 100);
+        System.out.println("MONITOR_LAUNCH_BUTTONS " + bot().reportButtons());
+        Events launch = serverEvents();
+        long mark = launch.mark();
+        scenario().measuring("the client clicks the monitoring screen's launch control");
+        MonitoringStationScreen.pressLaunch(bot().input(), bot());
+        scenario().asserting("the linked rocket receives the real prepareLaunch call");
+        launch.awaitMatching(mark, "rocket_ff_traced", r -> {
+            for (String record : Events.records(r)) {
+                if (Events.number(record, "e") == rocket && Events.text(record, "msg").startsWith("prepareLaunch")) return true;
+            }
+            return false;
+        }, "launch request", "the actual launch button primes its linked carrier", 100);
+        System.out.println("MONITOR_AFTER_LAUNCH " + read("stellurgytest rocket info " + rocket).raw());
+    }
+
     /** A scenario's rockets go when it ends, by the ids it was handed; one it dismantled is already gone. */
     @After
     public void disposeOfTheRockets() throws Exception {

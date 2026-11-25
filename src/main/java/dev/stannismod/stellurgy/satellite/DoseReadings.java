@@ -9,6 +9,8 @@ import java.util.Collections;
 import java.util.Deque;
 import java.util.List;
 import java.util.OptionalDouble;
+import java.util.Optional;
+import dev.stannismod.stellurgy.environment.TrappedDose;
 
 /**
  * A dosimeter's readings: the dose rate at the satellite's point, each with the tick and the place along
@@ -28,29 +30,46 @@ public final class DoseReadings {
         /** Angle from the ascending node at {@link #tick}, radians. */
         public final double phaseRad;
         private final double gyPerS;
+        private final double protonGyPerS;
+        private final double electronGyPerS;
 
-        Reading(long tick, double phaseRad, double gyPerS) {
+        Reading(long tick, double phaseRad, double gyPerS, double protonGyPerS, double electronGyPerS) {
             this.tick = tick;
             this.phaseRad = phaseRad;
-            this.gyPerS = gyPerS;
+            this.protonGyPerS = protonGyPerS;
+            this.electronGyPerS = electronGyPerS;
+            this.gyPerS = !Double.isNaN(protonGyPerS) && !Double.isNaN(electronGyPerS)
+                    ? protonGyPerS + electronGyPerS : gyPerS;
         }
 
         /** The dose rate read, Gy/s in silicon behind the reference shield; empty where it is absent here. */
         public OptionalDouble gyPerS() {
             return Double.isNaN(gyPerS) ? OptionalDouble.empty() : OptionalDouble.of(gyPerS);
         }
+
+        /** Measured proton contribution; absent for an observation that only reports a total. */
+        public OptionalDouble protonGyPerS() {
+            return Double.isNaN(protonGyPerS) ? OptionalDouble.empty() : OptionalDouble.of(protonGyPerS);
+        }
+
+        /** Measured electron contribution; absent for an observation that only reports a total. */
+        public OptionalDouble electronGyPerS() {
+            return Double.isNaN(electronGyPerS) ? OptionalDouble.empty() : OptionalDouble.of(electronGyPerS);
+        }
     }
 
     private final Deque<Reading> readings = new ArrayDeque<>();
     private long dropped;
 
-    /** Record a reading; {@code gyPerS} empty records "absent here". */
-    void record(long tick, double phaseRad, OptionalDouble gyPerS) {
+    /** Record the measured components; an empty sample records "absent here". */
+    void record(long tick, double phaseRad, Optional<TrappedDose> dose) {
         if (readings.size() == CAPACITY) {
             readings.removeFirst();
             dropped++;
         }
-        readings.addLast(new Reading(tick, phaseRad, gyPerS.isPresent() ? gyPerS.getAsDouble() : Double.NaN));
+        readings.addLast(new Reading(tick, phaseRad, Double.NaN,
+                dose.isPresent() ? dose.get().protonGyPerS() : Double.NaN,
+                dose.isPresent() ? dose.get().electronGyPerS() : Double.NaN));
     }
 
     /** The readings held, oldest first. */
@@ -84,6 +103,10 @@ public final class DoseReadings {
             if (!Double.isNaN(r.gyPerS)) {
                 tag.setDouble("rate", r.gyPerS);
             }
+            if (r.protonGyPerS().isPresent() && r.electronGyPerS().isPresent()) {
+                tag.setDouble("protonRate", r.protonGyPerS);
+                tag.setDouble("electronRate", r.electronGyPerS);
+            }
             list.appendTag(tag);
         }
         nbt.setTag("readings", list);
@@ -96,7 +119,9 @@ public final class DoseReadings {
         for (int i = 0; i < list.tagCount(); i++) {
             NBTTagCompound tag = list.getCompoundTagAt(i);
             readings.addLast(new Reading(tag.getLong("tick"), tag.getDouble("phase"),
-                    tag.hasKey("rate") ? tag.getDouble("rate") : Double.NaN));
+                    tag.hasKey("rate") ? tag.getDouble("rate") : Double.NaN,
+                    tag.hasKey("protonRate") ? tag.getDouble("protonRate") : Double.NaN,
+                    tag.hasKey("electronRate") ? tag.getDouble("electronRate") : Double.NaN));
         }
         dropped = nbt.getLong("dropped");
     }

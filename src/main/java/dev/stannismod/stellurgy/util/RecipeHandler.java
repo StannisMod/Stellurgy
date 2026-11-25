@@ -113,7 +113,12 @@ public class RecipeHandler {
 
             if (AllowedProducts.getProductByName("SHEET").isOfType(ore.getAllowedProducts())) {
                 for (String oreDictNames : ore.getOreDictNames()) {
-                    RecipesMachine.getInstance().addRecipe(TileRollingMachine.class, ore.getProduct(AllowedProducts.getProductByName("SHEET")), 300, 200, AllowedProducts.getProductByName("PLATE").name().toLowerCase(Locale.ENGLISH) + oreDictNames, new FluidStack(FluidRegistry.WATER, 100));
+                    boolean aluminumSheet = "Aluminum".equals(oreDictNames);
+                    RecipesMachine.getInstance().addRecipe(TileRollingMachine.class,
+                            ore.getProduct(AllowedProducts.getProductByName("SHEET"), aluminumSheet ? 2 : 1),
+                            300, aluminumSheet ? 20 : 200,
+                            AllowedProducts.getProductByName("PLATE").name().toLowerCase(Locale.ENGLISH) + oreDictNames,
+                            new FluidStack(FluidRegistry.WATER, 100));
                 }
             }
 

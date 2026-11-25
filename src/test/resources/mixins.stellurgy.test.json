@@ -119,6 +119,8 @@
     "MixinPacketSenderReachEvents",
     "MixinTileOxygenVentScrubEvents",
     "MixinTileSatelliteTerminalEvents",
+    "MixinTileSatelliteBuilderEvents",
+    "MixinProbePreparationEvents",
     "MixinProbeFallEvents",
     "MixinProbeImpactEvents"
   ],
@@ -156,6 +158,7 @@
     "MixinClientProxyEvents",
     "MixinPacketShipReadoutEvents",
     "MixinTileSatelliteTerminalCopyEvents",
+    "MixinTileSatelliteBuilderCopyEvents",
     "MixinClientBeamTrackerEvents",
     "MixinClientShotTrackerEvents",
     "MixinTileWeaponConsoleReadoutEvents",

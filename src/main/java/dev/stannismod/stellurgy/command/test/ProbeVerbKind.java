@@ -318,6 +318,7 @@ enum ProbeVerbKind {
             case "registry sounds":
             case "registry summary":
             case "crafts census":
+            case "fixture capital":
             case "rocket event-counts":
             case "rocket event-counts-full":
             case "rocket event-payloads":
@@ -350,6 +351,7 @@ enum ProbeVerbKind {
             case "satellite weather-info":
             case "satellite weather-list-size":
             case "satellite-terminal info":
+            case "satellite-builder info":
             case "seal-detector check":
             case "selector info":
             case "sensor read":
@@ -446,6 +448,7 @@ enum ProbeVerbKind {
             case "wear rocket-status":
             case "weight fluid":
             case "weight item":
+            case "weight stock":
             case "weight set":
             case "weight set-regex":
             case "weight te":
@@ -457,6 +460,9 @@ enum ProbeVerbKind {
             case "fill":
             case "fixture machine cutting":
             case "fixture machine plate-press":
+            case "fixture machine precision-assembler-passive":
+            case "fixture machine rolling-machine-passive":
+            case "fixture machine fluid-stock":
             case "fixture multiblock beacon":
             case "fixture multiblock blackhole-gen":
             case "fixture multiblock gravity-controller":

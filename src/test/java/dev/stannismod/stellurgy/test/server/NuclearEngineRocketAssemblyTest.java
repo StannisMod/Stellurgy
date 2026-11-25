@@ -60,6 +60,73 @@ import static org.junit.Assert.assertTrue;
  */
 public class NuclearEngineRocketAssemblyTest extends AbstractSharedServerTest {
 
+    /**
+     * MECH-RKT-02/03: a normally fuelled craft climbs to the world's own orbit line.
+     * The arranged pad is not a procurement path; this measurement sees neither the
+     * player's input pipeline nor the production of its blocks. The 3,000-tick
+     * observation window includes 800 burning ticks and 2,200 ticks of coasting.
+     */
+    @Test
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-RKT-28")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "EntityRocket#hasMissionFuelFor",
+            at = "return dev.stannismod.stellurgy.util.ClassicAscent.loadedFuelReachesLine(stats, main, gSrc,\n                flightOrbitHeight() - this.posY, this.motionY);",
+            replacedBy = "return false;", fails = "the native fuel gate accepts the actual ascent", on = "2026-11-25")
+    @dev.stannismod.stellurgy.test.contract.Wait(shape = dev.stannismod.stellurgy.test.contract.Wait.Shape.EXPERIMENT,
+            at = "for (int sample = 0; sample < 10; sample++)",
+            why = "observe the trajectory during a fixed 3,000-world-tick window, including burnout and coast")
+    public void aNormallyFuelledNuclearCraftReachesTheNativeOrbitLine() throws Exception {
+        FixtureSite site = site();
+        arrange("stellurgytest config set rocketRequireFuel true").requireOk();
+        try {
+        arrange("stellurgytest chunk forceload 0 " + (site.x >> 4) + " " + (site.z >> 4)).requireOk();
+        int[] builder = RocketFixture.placeAt(site, c -> arrange(c).raw(),
+                "with-nuclear-stack", 2, 15, "the full-fuel ascent measurement");
+        for (int dy = 3; dy <= 8; dy++) {
+            for (int dx : new int[]{2, 4}) {
+                arrange("stellurgytest place 0 " + (site.x + dx) + " " + (site.y + 1 + dy)
+                        + " " + (site.z + 3) + " stellurgy:nuclearfueltank")
+                        .requireOk("extending the two tank columns");
+            }
+        }
+        for (int dy = 7; dy <= 11; dy++) {
+            arrange("stellurgytest place 0 " + (site.x - 1) + " " + (site.y + dy)
+                    + " " + (site.z + 2) + " stellurgy:structureTower")
+                    .requireOk("extending the assembly scan tower");
+        }
+        int rocket = rockets.assembleBuilt(site, c -> act(c).raw(), builder);
+        arrange("stellurgytest rocket set-destination " + rocket + " 0").requireOk();
+        String station = "0 " + (site.x + 6) + " " + (site.y + 1) + " " + (site.z + 3);
+        arrange("stellurgytest place " + station + " stellurgy:fuelingStation").requireOk();
+        arrange("stellurgytest infra link " + station + " " + rocket).requireOk();
+        for (int batch = 0; batch < 100; batch++) {
+            arrange("stellurgytest energy inject " + station + " 1000").requireOk();
+            arrange("stellurgytest fluid inject " + station + " hydrogen 5000").requireOk();
+            act("stellurgytest tile force-tick-clock " + station + " 30").requireOk();
+        }
+        Reply fuelled = read("stellurgytest rocket info " + rocket);
+        System.out.println("NATIVE_ASCENT_FUELLED " + fuelled.raw());
+        Reply workingFluid = Reply.of(Reply.of(fuelled.object("fuel")).object("NUCLEAR_WORKING_FLUID"));
+        assertEquals("sixteen full native tanks", 16000, workingFluid.integer("amount"));
+        assertEquals("the actual hydrogen-specific burn, not the base flow", 20, workingFluid.integer("rate"));
+        Events ascent = new Events(c -> read(c).raw(),
+                t -> GameTicks.advance(client(), GameTicks.world(0), t), evictionReports());
+        long mark = ascent.markInstrumented();
+        Reply launched = act("stellurgytest rocket launch " + rocket + " false instant").requireOk();
+        assertTrue("the native fuel gate accepts the actual ascent: "
+                + read("stellurgytest rocket info " + rocket).raw(), launched.bool("isInFlight"));
+        for (int sample = 0; sample < 10; sample++) {
+            GameTicks.advance(client(), GameTicks.world(0), 300);
+            System.out.println("NATIVE_ASCENT_SAMPLE " + read("stellurgytest rocket info " + rocket).raw());
+        }
+        String arrival = ascent.since(mark, "rocket_ascent_arrival");
+        assertEquals("a full-fuel ascent must reach the native line: " + arrival,
+                1, Events.recordsWhere(arrival, "e", String.valueOf(rocket)).size());
+        } finally {
+            arrange("stellurgytest chunk release 0 " + (site.x >> 4) + " " + (site.z >> 4)).requireOk();
+            arrange("stellurgytest config set rocketRequireFuel false").requireOk();
+        }
+    }
+
     @Test
     public void nuclearCoreAboveMotorContributesNuclearThrust() throws Exception {
         int entityId = buildAndAssemble(FixtureSite.openAir(0, 1700, 500), "with-nuclear-stack");
@@ -102,6 +169,24 @@ public class NuclearEngineRocketAssemblyTest extends AbstractSharedServerTest {
     @After
     public void disposeOfThisScenariosRockets() throws Exception {
         rockets.disposeStanding();
+    }
+
+    /** Four tanks lift the craft, but their actual hydrogen burn cannot carry it to the native line. */
+    @Test
+    @dev.stannismod.stellurgy.test.contract.Pins({"INV-RASM-13", "INV-RKT-27"})
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ClassicAscent#someFullFuelReachesLine",
+            at = "full.setFuelRate(main, (int) (stats.getBaseFuelRate(main) * fuels.getMultiplier(main, fluid)));",
+            replacedBy = "full.setFuelRate(main, stats.getBaseFuelRate(main));",
+            fails = "a rejected build must make no rocket", on = "2026-11-25")
+    public void fourNuclearTanksCannotBorrowTheBaseRatesLongerBurn() throws Exception {
+        arrange("stellurgytest config set rocketRequireFuel true").requireOk();
+        try {
+            String refused = setupAndAttemptAssemble(site(), "with-nuclear-stack");
+            assertEquals("full-tank range uses the registered fuel consumption: " + refused,
+                    "NOFUEL", Reply.of(refused).text("status"));
+        } finally {
+            arrange("stellurgytest config set rocketRequireFuel false").requireOk();
+        }
     }
 
     /** Run fixture + assemble but DON'T assert SUCCESS — returns the raw

@@ -58,14 +58,22 @@ public final class OrbitalPartsInventory implements IInventory {
     private void store(EmbeddedInventory parts) {
         ItemStack chassis = chassis();
         ItemSatellite item = (ItemSatellite) chassis.getItem();
+        EmbeddedInventory previous = parts();
+        boolean changed = false;
+        for (int slot = 0; slot < SIZE; slot++) {
+            changed |= !ItemStack.areItemStacksEqual(previous.getStackInSlot(slot), parts.getStackInSlot(slot));
+        }
         item.writeInvToNBT(chassis, parts);
         if (!server) {
             return;
         }
-        SatelliteProperties properties = SatelliteAssembly.propertiesOf(parts, satellite.getProperties().getSatelliteType());
+        SatelliteProperties properties = SatelliteAssembly.assembledPropertiesOf(parts, satellite.getProperties().getSatelliteType(), chassis);
         properties.setId(satellite.getId());
         item.setSatellite(chassis, properties);
         satellite.setProperties(chassis);
+        if (changed) {
+            satellite.noteEquipmentChange(dev.stannismod.stellurgy.space.SpaceSubsystem.spaceClock());
+        }
         PacketHandler.sendToAll(new PacketSatellite(satellite));
     }
 

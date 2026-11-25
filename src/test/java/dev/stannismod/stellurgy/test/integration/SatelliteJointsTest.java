@@ -190,14 +190,14 @@ public class SatelliteJointsTest {
      * at the satellite's point at that reading's tick; about a body with no field, every reading is "absent
      * here", and there is one for each segment.
      */
-    @Pins("INV-SAT-26")
+    @Pins({"INV-SAT-26", "INV-SAT-43"})
     @Regions(of = "INV-SAT-26", value = {"field", "no field"})
     @RedWitness(verdict = "field", member = "SatelliteAccrual#advance", at = "state.readings.record(mid, phase, rate);",
-            replacedBy = "state.readings.record(mid, phase, OptionalDouble.of(0d));",
+            replacedBy = "state.readings.record(mid, phase, Optional.of(TrappedDose.ZERO));",
             fails = "INV-SAT-26: field — the reading at tick", on = "2026-10-21")
     @RedWitness(verdict = "no field", member = "SatelliteAccrual#advance",
-            at = "OptionalDouble rate = here.get().trappedDoseRate();",
-            replacedBy = "OptionalDouble rate = OptionalDouble.of(here.get().trappedDoseRate().orElse(0d));",
+            at = "Optional<TrappedDose> rate = here.get().trappedDose();",
+            replacedBy = "Optional<TrappedDose> rate = Optional.of(here.get().trappedDose().orElse(TrappedDose.ZERO));",
             fails = "INV-SAT-26: no field — the reading at tick", on = "2026-10-21")
     @Test
     public void theDosimeterReadsThePlace() {
@@ -219,6 +219,14 @@ public class SatelliteJointsTest {
                 OptionalDouble expected = bodies[i].sample(at, r.tick).trappedDoseRate();
                 assertEquals("INV-SAT-26: " + name + " — the reading at tick " + r.tick + " is not the place's",
                         expected, r.gyPerS());
+                Optional<dev.stannismod.stellurgy.environment.TrappedDose> components =
+                        bodies[i].sample(at, r.tick).trappedDose();
+                assertEquals("INV-SAT-43: " + name + " — the proton channel is the place's",
+                        components.isPresent() ? OptionalDouble.of(components.get().protonGyPerS()) : OptionalDouble.empty(),
+                        r.protonGyPerS());
+                assertEquals("INV-SAT-43: " + name + " — the electron channel is the place's",
+                        components.isPresent() ? OptionalDouble.of(components.get().electronGyPerS()) : OptionalDouble.empty(),
+                        r.electronGyPerS());
                 if (i == 1) {
                     assertFalse("INV-SAT-26: no field — a reading is not absent", r.gyPerS().isPresent());
                 } else if (r.gyPerS().getAsDouble() > 0d) {

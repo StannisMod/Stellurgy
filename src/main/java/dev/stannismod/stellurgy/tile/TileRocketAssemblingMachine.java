@@ -330,23 +330,13 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
         if (stats.getBaseFuelRate(fuelType) <= 0) {
             return false;
         }
-        float g = getGravityMultiplier();
-        // Acceleration grows as fuel burns off (wet -> dry), so integrate over the burn using the
-        // average of the full-tank and empty-tank accelerations rather than the (often near-zero)
-        // full-tank value alone.
-        float aAvg = (getAcceleration(g) + stats.getDryAcceleration(g)) / 2f;
-        if (aAvg <= 0) {
-            return false;
-        }
-        float fueltime = (float) stats.getFuelCapacity(fuelType) / stats.getBaseFuelRate(fuelType);
-        float s_can = aAvg / 2f * fueltime * fueltime;
         // The climb a launch from HERE needs; a world with no line has no orbit to reach.
         java.util.OptionalInt line = DimensionManager.getInstance().transferLineOf(world.provider.getDimension());
         if (!line.isPresent()) {
             return false;
         }
-        float target_s = line.getAsInt() - this.getPos().getY();
-        return s_can > target_s;
+        return dev.stannismod.stellurgy.util.ClassicAscent.someFullFuelReachesLine(stats, fuelType,
+                getGravityMultiplier(), line.getAsInt() - this.getPos().getY());
     }
 
     public float getGravityMultiplier() {
@@ -579,15 +569,6 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
                             TileEntity tile = world.getTileEntity(currBlockPos);
                             if (tile instanceof TileSatelliteHatch) {
                                 hasSatellite = true;
-                                if (StellurgyConfiguration.getCurrentConfig().advancedWeightSystem) {
-                                    TileSatelliteHatch hatch = (TileSatelliteHatch) tile;
-                                    if (hatch.getSatellite() != null) {
-                                        mass += hatch.getSatellite().getProperties().getWeight();
-                                    } else if (hatch.getStackInSlot(0).getItem() instanceof ItemPackedStructure) {
-                                        ItemPackedStructure struct = (ItemPackedStructure) hatch.getStackInSlot(0).getItem();
-                                        mass += struct.getStructure(hatch.getStackInSlot(0)).getWeight();
-                                    }
-                                }
                             } else if (tile instanceof TileGuidanceComputer) {
                                 hasGuidance = true;
                             } else if (tile instanceof TileAdvancedFlightComputer) {
@@ -1190,7 +1171,15 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
         }
         thrustText.setText(isScanning() ? (LibVulpes.proxy.getLocalizedString("msg.rocketbuilder.thrust") + ": ???") : String.format("%s: %.1fkN", LibVulpes.proxy.getLocalizedString("msg.rocketbuilder.thrust"), getThrust() / 1000f));
         weightText.setText(isScanning() ? (LibVulpes.proxy.getLocalizedString("msg.rocketbuilder.weight") + ": ???") : String.format("%s: %.1fkN", LibVulpes.proxy.getLocalizedString("msg.rocketbuilder.weight"), stats.getWeightNewtons(getGravityMultiplier()) / 1000f));
-        fuelText.setText(isScanning() ? (LibVulpes.proxy.getLocalizedString("msg.rocketbuilder.fuel") + ": ???") : String.format("%s: %dmb/s", LibVulpes.proxy.getLocalizedString("msg.rocketbuilder.fuel"), 20* getRocketStats().getFuelRate((stats.getFuelCapacity(FuelType.LIQUID_MONOPROPELLANT) > 0) ? FuelType.LIQUID_MONOPROPELLANT : (stats.getFuelCapacity(FuelType.NUCLEAR_WORKING_FLUID) > 0) ? FuelType.NUCLEAR_WORKING_FLUID : FuelType.LIQUID_BIPROPELLANT)));
+        FuelType previewFuelType = stats.getFuelCapacity(FuelType.LIQUID_MONOPROPELLANT) > 0
+                ? FuelType.LIQUID_MONOPROPELLANT : stats.getFuelCapacity(FuelType.NUCLEAR_WORKING_FLUID) > 0
+                ? FuelType.NUCLEAR_WORKING_FLUID : FuelType.LIQUID_BIPROPELLANT;
+        String previewFluid = previewFuelType == FuelType.NUCLEAR_WORKING_FLUID ? stats.getWorkingFluid() : stats.getFuelFluid();
+        boolean fuelSelected = previewFluid != null && !previewFluid.isEmpty() && !"null".equals(previewFluid);
+        fuelText.setText(isScanning() ? LibVulpes.proxy.getLocalizedString("msg.rocketbuilder.fuel") + ": ???"
+                : !fuelSelected ? LibVulpes.proxy.getLocalizedString("msg.rocketbuilder.fuel") + ": ?"
+                : String.format("%s: %dmb/s", LibVulpes.proxy.getLocalizedString("msg.rocketbuilder.fuel"),
+                        20 * getRocketStats().getFuelRate(previewFuelType)));
         accelerationText.setText(isScanning() ? (LibVulpes.proxy.getLocalizedString("msg.rocketbuilder.acc") + ": ???") : String.format("%s: %.2fm/s\u00b2 (TWR %.2f)", LibVulpes.proxy.getLocalizedString("msg.rocketbuilder.acc"), getAcceleration(getGravityMultiplier()) * StatsRocket.STANDARD_GRAVITY / StatsRocket.GRAVITY_BLOCKS_PER_TICK_SQUARED, getThrustToWeightRatio()));
         if (!world.isRemote) {
             if (getRocketPadBounds(world, pos) == null)
