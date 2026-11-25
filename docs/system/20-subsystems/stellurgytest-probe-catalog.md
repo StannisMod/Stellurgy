@@ -25,6 +25,17 @@ builders (`fixture …`). Does NOT own: any gameplay NBT key, packet, registry n
 persistent state of its own; the NBT keys it touches (§State) are asserted through the owning class, not owned.
 
 ## Shared pattern (read once, applies to every row)
+
+`sensor picture <dim> <x> <y> <z>` and `weaponconsole picture <dim> <x> <y> <z>` are READ instruments
+for the installation's complete situation. They report whether it is known, its tolerance policy,
+optional measured full strength, classified contact snapshots and measured own subsystem conditions.
+The legacy sensor `read`/`sees` view remains local and excludes credentialed contacts; use `picture`
+for remembered classifications or shared sources. `TestProbeCommand.java:21467` [V].
+
+`sensor drain <dim> <x> <y> <z>` is an ARRANGE operation: it empties the sensor through its existing
+Forge Energy capability, reporting the remaining energy. `charge` fills it; neither accepts a
+requested amount. This lets a mechanics test arrange a real power loss without editing tile NBT.
+
 1. **Flat two-level dispatch.** `execute` lower-cases `args[0]` and `switch`es to a `handle*` method
    (`TestProbeCommand.java:81`); each handler dispatches its own **sub-verb** off the *next* token via
    `"x".equalsIgnoreCase(args[0])` / `.equals(sub)` / `case "x":`. `tail(args)` drops the consumed token

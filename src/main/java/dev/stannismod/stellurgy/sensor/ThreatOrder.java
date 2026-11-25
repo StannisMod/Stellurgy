@@ -1,6 +1,7 @@
 package dev.stannismod.stellurgy.sensor;
 
 import dev.stannismod.stellurgy.api.sensor.TargetTrack;
+import dev.stannismod.stellurgy.api.sensor.ContactObservation;
 import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.util.math.Vec3d;
 
@@ -14,9 +15,6 @@ import java.util.Comparator;
  * <ol>
  *   <li>a contact the battery can LOCK before one it cannot — a battery that has to choose chooses the
  *       one it can actually hit, however threatening the other;</li>
- *   <li>(reserved: a contact this picture has seen ACT before one it has not. Nothing observes an act
- *       yet, so nothing feeds this stage and it is not written; when acts are observed it goes
- *       here, above everything below);</li>
  *   <li>the one that will ARRIVE first — the smaller time to contact, range over closing speed. A
  *       contact that is not closing has no arrival, and every such contact compares equal here;</li>
  *   <li>the nearer;</li>
@@ -25,12 +23,12 @@ import java.util.Comparator;
  * </ol>
  *
  * <h3>What it never reads</h3>
- * <p>The KIND of the contact — a creature and a hull with the same lock, range and motion rank the
+ * <p>{@link #of} ignores the KIND of the object — a creature and a hull with the same lock, range and motion rank the
  * same. Its size or its signature: the spread between a mob and a battleship is orders of magnitude,
  * so any presence term turns this into "hull always first". And anything about whose it is: owner,
- * faction, crew, credential. Who is a friend was decided before a contact existed; this only orders
- * what is left. Until it acts, a contact capable of intent is UNCERTAIN, and nothing kinematic is
- * read as hostile — so before the act stage exists, the battery serves whatever arrives first.</p>
+ * faction, crew, credential. The picture consumer screens classes and partitions by lock and observed
+ * acts before asking this comparator about kinematics. Distance is recomputed from the supplied
+ * origin: a shared picture's measurements need not have come from a sensor at that origin.</p>
  *
  * <h3>Closing speed, and its floor</h3>
  * <p>The rate at which the range shrinks: the contact's velocity relative to the sensor's own,
@@ -70,9 +68,17 @@ public final class ThreatOrder {
         Vec3d own = ownVelocity == null ? Vec3d.ZERO : ownVelocity;
         return Comparator.<TargetTrack>comparingInt(t -> t.isLocked(lockFloor) ? 0 : 1)
                 .thenComparingDouble(t -> timeToContact(t, origin, own))
-                .thenComparingDouble(TargetTrack::getDistance)
+                .thenComparingDouble(t -> rangePoint(t, origin).distanceTo(origin))
                 .thenComparingDouble(t -> -t.getQuality())
                 .thenComparing(TargetTrack::getSubjectId);
+    }
+
+    /** Device capacity keeps full object tracks ahead of static feature clutter within each lock tier. */
+    public static Comparator<ContactObservation> forRetention(Vec3d origin, Vec3d ownVelocity, double lockFloor) {
+        Comparator<TargetTrack> kinematics = of(origin, ownVelocity, lockFloor);
+        return Comparator.<ContactObservation>comparingInt(contact -> contact.track.isLocked(lockFloor) ? 0 : 1)
+                .thenComparingInt(contact -> contact.track.isSurface() ? 1 : 0)
+                .thenComparing(contact -> contact.track, kinematics);
     }
 
     /**
@@ -80,7 +86,7 @@ public final class ThreatOrder {
      * one that is not closing, zero for one already there.
      */
     private static double timeToContact(TargetTrack track, Vec3d origin, Vec3d ownVelocity) {
-        double range = track.getDistance();
+        double range = rangePoint(track, origin).distanceTo(origin);
         if (range <= 0.0D) {
             return 0.0D;
         }
@@ -88,7 +94,9 @@ public final class ThreatOrder {
         return closing > CLOSING_FLOOR_BLOCKS_PER_TICK ? range / closing : Double.POSITIVE_INFINITY;
     }
 
-    /** Blocks per tick at which the contact's range is shrinking; negative when it is opening. */
+    /**
+     * Blocks per tick at which the contact's range is shrinking; negative when it is opening.
+     */
     private static double closingSpeed(TargetTrack track, Vec3d origin, Vec3d ownVelocity) {
         Vec3d point = rangePoint(track, origin);
         Vec3d sight = point.subtract(origin);
@@ -100,13 +108,17 @@ public final class ThreatOrder {
         return -relative.dotProduct(sight) / length;
     }
 
-    /** The point the contact's range is measured to: its position, or the nearest point of its extent. */
+    /**
+     * The point the contact's range is measured to: its position, or the nearest point of its extent.
+     */
     private static Vec3d rangePoint(TargetTrack track, Vec3d origin) {
-        AxisAlignedBB extent = track.getExtent();
+        AxisAlignedBB extent = track.isHull() ? track.getExtent() : null;
         return extent == null ? track.getPosition() : nearestPoint(extent, origin);
     }
 
-    /** The point of {@code box} nearest {@code point}; the point itself when it is inside. */
+    /**
+     * The point of {@code box} nearest {@code point}; the point itself when it is inside.
+     */
     static Vec3d nearestPoint(AxisAlignedBB box, Vec3d point) {
         return new Vec3d(clamp(point.x, box.minX, box.maxX), clamp(point.y, box.minY, box.maxY),
                 clamp(point.z, box.minZ, box.maxZ));

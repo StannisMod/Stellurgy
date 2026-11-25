@@ -38,17 +38,29 @@ import java.util.List;
  */
 public final class HeldBeam {
 
-    /** What one tick of holding did — enough for a gun to decide, and for an instrument to report. */
+    /**
+     * What one tick of holding did — enough for a gun to decide, and for an instrument to report.
+     */
     public static final class Emission {
-        /** Where the beam actually ended this tick, in WORLD coordinates. */
+        /**
+         * Where the beam actually ended this tick, in WORLD coordinates.
+         */
         public final Vec3d endedAt;
-        /** How far it reached before something stopped it, in blocks. */
+        /**
+         * How far it reached before something stopped it, in blocks.
+         */
         public final double distance;
-        /** True when a shell took this tick's energy. */
+        /**
+         * True when a shell took this tick's energy.
+         */
         public final boolean hitShield;
-        /** True when structure took it. */
+        /**
+         * True when structure took it.
+         */
         public final boolean hitStructure;
-        /** What the last thing met let through; the tick's whole power if it met nothing. */
+        /**
+         * What the last thing met let through; the tick's whole power if it met nothing.
+         */
         public final int residualEnergy;
         /**
          * The line the beam actually occupied this tick, muzzle first and {@link #endedAt} last.
@@ -70,12 +82,16 @@ public final class HeldBeam {
             this.path = Collections.unmodifiableList(path);
         }
 
-        /** Whether anything turned the beam, which is the only case the path has a corner in it. */
+        /**
+         * Whether anything turned the beam, which is the only case the path has a corner in it.
+         */
         public boolean isBent() {
             return path.size() > 2;
         }
 
-        /** Did this tick's energy land on anything at all? */
+        /**
+         * Did this tick's energy land on anything at all?
+         */
         public boolean hitSomething() {
             return hitShield || hitStructure;
         }
@@ -135,7 +151,7 @@ public final class HeldBeam {
                 // exactly why a laser is the weapon that answers a shield and a slug is the one a
                 // shell can throw back.
                 ShieldStrike strike = new ShieldStrike(from, unit, reachAtContact, power,
-                        ImpactKindMapping.toShieldKind(kind), false, null);
+                        ImpactKindMapping.toShieldKind(kind), false, null).withLaunchOrigin(muzzle);
                 ShieldStrikeResult result = ShieldStrikeService.resolve(world, strike);
                 Vec3d at = result.getHitPoint() == null ? contact : result.getHitPoint();
                 // ASKING THE WRONG QUESTION HERE INVERTED THE WHOLE LASER LINE. `isIntercepted` is
@@ -144,7 +160,7 @@ public final class HeldBeam {
                 // `isFullyAbsorbed` is the question that means "the shell bought all of it".
                 int throughShell = result.isFullyAbsorbed() ? 0
                         : Math.max(0, result.isIntercepted()
-                                ? result.getResidualImpactEnergy() : power);
+                                      ? result.getResidualImpactEnergy() : power);
                 if (throughShell <= 0) {
                     path.add(at);
                     return new Emission(at, travelled, true, hitStructure, 0, path);
@@ -167,7 +183,7 @@ public final class HeldBeam {
             TravellingBody body = new TravellingBody(ShotRegistry.get(world).nextImpactId(),
                     unit.scale(BEAM_NOMINAL_SPEED), kind, power, radius);
             ContactResolver.Resolution resolved =
-                    ContactResolver.resolve(world, body, first.structure, reachLeft, false);
+                    ContactResolver.resolve(world, body, first.structure, reachLeft, false, muzzle);
             ContactResult answer = resolved.result;
             int residual = answer.isStopped() ? 0 : answer.getResidualEnergy();
             if (!answer.isDeflected() && !resolved.leftTheStructure) {
@@ -222,7 +238,9 @@ public final class HeldBeam {
         return new Emission(from, travelled, hitShield, hitStructure, power, path);
     }
 
-    /** A beam that ended where it began: a two-point path and nothing met. */
+    /**
+     * A beam that ended where it began: a two-point path and nothing met.
+     */
     private static Emission ended(Vec3d muzzle, Vec3d at, double distance, int residual) {
         List<Vec3d> path = new ArrayList<Vec3d>(2);
         path.add(muzzle);
@@ -250,6 +268,8 @@ public final class HeldBeam {
      */
     private static final int MAX_BEAM_SEGMENTS = 8;
 
-    /** How far past a crossing the line resumes, so a dead shell is not found again at distance zero. */
+    /**
+     * How far past a crossing the line resumes, so a dead shell is not found again at distance zero.
+     */
     private static final double CROSSING_EPSILON = 1.0E-4D;
 }

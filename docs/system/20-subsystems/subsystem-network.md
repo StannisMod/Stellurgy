@@ -27,6 +27,12 @@ does not own persistence: a domain saves its own settings through whatever tile 
 
 ## Key types
 
+The existing server-lifetime manager also owns `TacticalPictures`, ticking it after all network
+domains have solved, and releasing dimension-local live state on world unload. Weapon-domain
+`onComponentTicked` binds every component, including circuits with no sensor aboard a sensed ship.
+Observer memory and event semantics belong to `fire-control-sensor`; they are not solver rules.
+`SubsystemNetworkManager.java:154`, `SubsystemNetworkManager.java:189`, `WeaponNetworkDomain.java:105` [V].
+
 | type | role |
 |------|------|
 | `SubsystemNetworkDomain` | one commodity and its identity; hooks for a custom state and controller seeding. Domains never merge graphs. |

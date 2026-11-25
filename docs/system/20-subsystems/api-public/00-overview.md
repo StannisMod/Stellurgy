@@ -25,6 +25,12 @@ below for the resulting cyclic coupling).
 
 ## Responsibility boundary
 
+The provisional tactical observation surface is `api/sensor/` and the picture, knowledge and
+own-condition event families in `api/event/`. Immutable snapshots expose no target/world handles;
+their classification, persistence and event contracts are owned by `fire-control-sensor` and C5.
+The source declarations own the extensible event surface. `api/event/PictureEvent.java:13`,
+`api/event/ContactKnowledgeEvent.java:16`, `api/event/ShipConditionEvent.java:10` [V].
+
 **Owns** (`api/` minus free-flight — those live in rocket-entity):
 - **Config** — `StellurgyConfiguration` + its `@ConfigProperty` annotation. Disk load, network sync,
   reflection copy. → [`config.md`](./config.md)

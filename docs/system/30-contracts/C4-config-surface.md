@@ -371,10 +371,11 @@ can observe, and syncing keeps the readout honest.
 | `fireControlSensorRadius` | `Weapons` | `96.0` | How far the device can look at all. Not its lock range: a contact inside the envelope may still be resolved too poorly to shoot at |
 | `fireControlSensorScanIntervalTicks` | `Weapons` | `10` | Ticks between sweeps — the cadence at which the sensor reconsiders WHICH contact to hand its battery. The mount still follows the contact every tick |
 | `fireControlSensorMaxTracks` | `Weapons` | `8` | How many contacts one sensor holds. A bound on work |
+| `fireControlSensorSurfaceRays` | `Weapons` | `32` | Loaded-terrain rays per active sweep; zero disables the surface channel. Cardinal directions followed by spherical samples; a small body can fall between rays. Server measurements, not client world discovery |
 | `fireControlSensorActiveEnergyPerTick` | `Weapons` | `40` | FE per tick an illuminating sensor draws. `0` makes the active mode free; listening is always free, and a sensor that cannot pay falls back to listening rather than reporting a lock it does not have |
 | `fireControlSensorActiveLockQuality` | `Weapons` | `0.95` | The quality an illuminated contact is held at inside the envelope — this number IS the passive/active gap |
 | `fireControlSensorLockQualityToFire` | `Weapons` | `0.25` | How well a contact must be resolved before a gun fires at it. `0` = any contact may be engaged, which deletes the detect-but-cannot-hold state the active mode exists to fix |
-| `fireControlSensorAcquireHostilesOnly` | `Weapons` | `true` | `false` = a battery engages any living thing that is not a friend, livestock included |
+| `fireControlSensorAcquireHostilesOnly` | `Weapons` | `true` | Automatic acquisition excludes WHITE when true; false permits WHITE too, including measured rock surfaces. GREEN is protected. Manual designation is independent of this acquisition filter |
 
 All synced: the server decides everything here and the client only ever displays it, so a disagreeing
 client would produce a readout that contradicts the guns.

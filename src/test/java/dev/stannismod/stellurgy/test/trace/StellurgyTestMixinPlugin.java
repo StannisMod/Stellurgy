@@ -30,14 +30,16 @@ import java.util.*;
  */
 public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
 
-    /** The package of the configuration's mixins. */
+    /**
+     * The package of the configuration's mixins.
+     */
     private static final String MIXIN_PACKAGE = "dev.stannismod.stellurgy.test.mixin.";
 
     /**
      * Mixins that only record, applied in every child. A constant: an unmodifiable set of strings over a
      * backing set nothing else references.
      */
-    public static final Set<String> OBSERVATION =Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+    public static final Set<String> OBSERVATION = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
             "MixinChunkLoadCount", "MixinWorldEntityRemoval", "MixinWorldFlightComputerTickCensus",
             "MixinEntityPositionWriters", "MixinEntityShipTouchEvents", "MixinAboardBodiesEvents",
             "MixinSpaceSubsystemSaveFaultEvents", "MixinPlanetWeatherCycleEvents", "MixinEntityVelocityWriters",
@@ -86,7 +88,7 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
             "MixinShipFrameReseatStep", "MixinPacketSystemBodiesSyncEvents", "MixinBoundarySkyEvents",
             "MixinDimensionManagerEvents", "MixinSpaceClockSyncEvents", "MixinKeyBindingsEvents",
             "MixinClientProxyEvents", "MixinPacketShipReadoutEvents", "MixinClientBeamTrackerEvents",
-            "MixinClientShotTrackerEvents", "MixinTileWeaponConsoleReadoutEvents",
+            "MixinClientShotTrackerEvents", "MixinTileWeaponConsoleReadoutEvents", "MixinTacticalPictureDisplayEvents", "MixinModuleTextBoxReadAccess",
             "MixinPacketThreadUtilRespawnWindow", "MixinTestClientMuteEvents", "MixinMinecraftSideTrace")));
 
     /**
@@ -121,7 +123,7 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
     public void onLoad(String mixinPackage) {
         System.out.println("[stellurgytest] test-only mixin config prepared for " + mixinPackage
                 + (servesAnE2E ? " -- e2e mode: only the " + OBSERVATION.size() + " observations are applied,"
-                        + " not " + BEHAVIOUR.keySet() + " nor any mixin in neither list" : ""));
+                                 + " not " + BEHAVIOUR.keySet() + " nor any mixin in neither list" : ""));
     }
 
     @Override

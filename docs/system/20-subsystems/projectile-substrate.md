@@ -310,6 +310,14 @@ See the gap below. `StructureCrossing.java:134-136` [V]
   `ShotReplication#announceEnd`, `ShotSubstrate#step` [V]. Pinned by
   `WeaponClientGroupTest#aRoundThatStopsNearbyIsToldToTheClientAsEnded`.
 
+- **INV-SHOT-12** [T][SYS] The launch origin is an independent world-coordinate value fixed at the
+  muzzle and preserved by the shot writer/reader as `launchX`, `launchY`, `launchZ`. Moving or embedding
+  the shot cannot replace that origin with its current position. FOR: observers attribute an act to
+  the measured launch site, never to the victim's point of impact. `Shot#getLaunchOrigin`,
+  `Shot.java:208`, `Shot.java:244` [V]. Pinned by
+  `ImpactIdentityTest#theMuzzleIsSavedAsAnIndependentWorldCoordinate`, including writer and reader
+  inversions for independent world coordinates.
+
 ## Failure modes & edge cases
 
 **Unloaded terrain is transparent.** Stage 1 tests only loaded chunks, which is honest in

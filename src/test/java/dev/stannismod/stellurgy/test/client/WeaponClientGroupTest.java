@@ -58,12 +58,286 @@ import static org.junit.Assert.assertTrue;
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)
 public class WeaponClientGroupTest extends AbstractSharedClientTest {
 
+    /**
+     * MECH-FCS-30/31/32: a real console receives only held measurements, the player selects a white
+     * rock return, and the real beam removes that rock. The gun, power and target rock are arranged;
+     * the act is through the client's mouse and console packets. This is a mechanics joint, not an
+     * e2e of building and powering a battery. Surface sampling, packet delivery, selection and firing
+     * are all production; no target is supplied by a probe. It does not cover remote ship transport.
+     */
+    @Test
+    @Pins({"MECH-FCS-30", "MECH-FCS-31", "MECH-FCS-32"})
+    @Wait(shape = Wait.Shape.STIMULUS, at = "for (int page = 0; page < index / 4; page++) {",
+            why = "One page press per preceding page; the count is the input sequence, never a poll of readiness.")
+    @RedWitness(member = "TileWeaponConsole#showReadout",
+            at = "pictureDisplay.receive(readout.getCompoundTag(\"picture\"))",
+            replacedBy = "pictureDisplay.receive(new NBTTagCompound())",
+            fails = "the measured rock arrives at the instrument", on = "2026-11-25")
+    @RedWitness(member = "TileWeaponConsole#useNetworkData",
+            at = "state.designateContact(nbt.getString(\"contact\"), dev.stannismod.stellurgy.sensor.TacticalPictures.clock(world))",
+            replacedBy = "false",
+            fails = "the console returns the player designation", on = "2026-11-25")
+    @RedWitness(member = "ModuleTacticalPicture#renderForeground",
+            at = "TacticalDisplay.markHalfWidth(contact.getDouble(\"quality\"))",
+            replacedBy = "TacticalDisplay.markHalfWidth(1)",
+            fails = "the weaker measurement widens the rendered mark", on = "2026-11-25")
+    @RedWitness(member = "SurfaceScan#sweep", at = "new ContactObservation(track, ContactClass.WHITE,",
+            replacedBy = "new ContactObservation(track, ContactClass.YELLOW,",
+            fails = "the measured terrain is white", on = "2026-11-25")
+    @RedWitness(member = "TileTurret#getEffectiveTarget",
+            at = "interceptOf(measured.getPosition(), measured.getVelocity())",
+            replacedBy = "interceptOf(measured.getPosition().addVector(100, 0, 0), measured.getVelocity())",
+            fails = "the measured rock is broken", on = "2026-11-25")
+    @RedWitness(member = "TacticalDisplay#write", at = "playerDesignation != null && !designationPresent",
+            replacedBy = "false", fails = "the lost designation remains explicit", on = "2026-11-25")
+    public void thePictureDesignatesAMeasuredWhiteRockAndTheBatteryBreaksIt() throws Exception {
+        int dim = site().dim, x = site().x + BEAM_GUN_DX, y = site().y, z = site().z;
+        buildBeamGun(x, y, z);
+        // The console replaces one cooling jacket and directly touches the turret; the other jacket remains.
+        int consoleX = x, consoleZ = z + 1;
+        place("stellurgy:weaponConsole", consoleX, y, consoleZ);
+        long assembledMark = serverEvents().mark();
+        // GunSpec.Builder starts at 6 degrees and each registered barrel subtracts 0.8 degrees.
+        // Eight real barrels make this handoff test's beam true, so scatter cannot hide its aim.
+        final int truingBarrels = 8;
+        for (int barrel = 0; barrel < truingBarrels; barrel++) place("stellurgy:gunBarrel", x, y + 4 + barrel, z);
+        Weapons.awaitAssembled(serverEvents(), assembledMark, x, y, z, BEAM_GUN_PARTS - 1 + truingBarrels,
+                "the true beam's complete assembly");
+        requireArranged("the handoff fixture must have zero mechanical spread", readTurret(x, y, z).number("spread") == 0);
+        Events client = clientEvents();
+        long bodyMark = client.mark();
+        place("minecraft:stone", consoleX + 2, y - 1, consoleZ);
+        arrange("summon minecraft:armor_stand " + (consoleX + 2.5D) + " " + y + " " + (consoleZ + .5D));
+        undoAtEnd("the nearby unmeasured body removed", () -> arrange("kill @e[type=armor_stand,x="
+                + (consoleX + 2) + ",y=" + y + ",z=" + consoleZ + ",r=2]").raw());
+        standBesideTheBeamGun(x, y, z);
+        client.awaitMatching(bodyMark, "entity_joined_world", reply -> {
+            for (String joined : Events.recordsWhere(reply, "cls", "EntityArmorStand")) {
+                if (Events.number(joined, "x") == consoleX + 2.5D
+                        && Events.number(joined, "z") == consoleZ + .5D) return true;
+            }
+            return false;
+        }, "the armor stand at this fixture's coordinates", "the client really holds the nearby unmeasured body",
+                Weapons.ARRANGEMENT_TICKS);
+        undoAtEnd("the picture screen closed", () -> bot().closeScreen());
+        long emptyMark = client.mark();
+        bot().rightClickBlock(consoleX, y, consoleZ, EnumFacing.UP, EnumHand.MAIN_HAND);
+        client.awaitRecordWithFields(emptyMark, "client_console_readout", "this console opens", Weapons.ARRANGEMENT_TICKS,
+                "pos", Weapons.at(consoleX, y, consoleZ));
+        bot().input().clickButtonAt(5);
+        String empty = client.awaitRecordWithFields(emptyMark, "tactical_display_received", "the empty instrument is delivered",
+                Weapons.SUBJECT_TICKS, "sensors", "0");
+        assertEquals("a loaded world does not supply unmeasured contacts", 0, Reply.of("display record", empty).arrayLength("contacts"));
+        String next = client.awaitRecordWithField(emptyMark, "tactical_display_text", "text", ">",
+                "the instrument draws its next-page control", Weapons.SUBJECT_TICKS);
+        String designate = client.awaitRecordWithField(emptyMark, "tactical_display_text", "text", "Designate selected",
+                "the console draws its designation control", Weapons.SUBJECT_TICKS);
+        long measuredMark = client.mark();
+        String qualityBefore = read("stellurgytest config get fireControlSensorActiveLockQuality").requireOk().text("value");
+        undoAtEnd("the illumination quality restored", () -> arrange(
+                "stellurgytest config set fireControlSensorActiveLockQuality " + qualityBefore).requireOk());
+        arrange("stellurgytest config set fireControlSensorActiveLockQuality 0.9").requireOk();
+        int rockX = x + BEAM_TARGET_RANGE;
+        // A detached stone body: the active +X ray crosses its face at the sensor's own height.
+        arrange("stellurgytest fill " + dim + " " + rockX + " " + y + " " + (z - 2) + " " + rockX + " "
+                + (y + 2) + " " + (z + 4) + " minecraft:stone").requireOk();
+        long sensedMark = serverEvents().mark();
+        place("stellurgy:fireControlSensor", x, y, z + 2);
+        arrange("stellurgytest sensor charge " + dim + " " + x + " " + y + " " + (z + 2)).requireOk();
+        arrange("stellurgytest sensor mode " + dim + " " + x + " " + y + " " + (z + 2) + " active").requireOk();
+        String surfaceAppeared = serverEvents().awaitMatching(sensedMark, "tactical_picture", reply -> {
+            for (String contact : Events.recordsWhere(reply, "edge", "ContactAppeared")) {
+                if (Math.abs(Events.number(contact, "x") - rockX) < .001D
+                        && Events.number(contact, "y") == y + .5D && Events.number(contact, "z") == z + 2.5D) return true;
+            }
+            return false;
+        }, "the measurement of this rock face", "the sensor publishes the rock measurement", Weapons.SUBJECT_TICKS);
+        String key = null;
+        for (String contact : Events.recordsWhere(surfaceAppeared, "edge", "ContactAppeared")) {
+            if (Math.abs(Events.number(contact, "x") - rockX) < .001D
+                    && Events.number(contact, "y") == y + .5D && Events.number(contact, "z") == z + 2.5D) key = Events.text(contact, "subject");
+        }
+        final String measuredKey = java.util.Objects.requireNonNull(key);
+        String received = client.awaitMatching(measuredMark, "tactical_display_received",
+                reply -> displayRow(reply, measuredKey, null) != null, "the exact measured surface key",
+                "the measured rock arrives at the instrument", Weapons.SUBJECT_TICKS);
+        JsonObject row = displayRow(received, key, null);
+        assertEquals("the measured terrain is white", "WHITE", row.get("class").getAsString());
+        assertTrue("quality is transmitted", row.get("quality").getAsDouble() > 0);
+        Reply held = read("stellurgytest weaponconsole picture " + dim + " " + consoleX + " " + y + " " + consoleZ).requireOk();
+        boolean sameMeasurement = false;
+        for (String candidate : held.objectArray("contacts")) {
+            Reply serverRow = Reply.of("held contact", candidate);
+            if (key.equals(serverRow.text("subject"))) {
+                assertEquals("the wire carries the picture's measured point", serverRow.number("x"), row.get("x").getAsDouble(), 0);
+                sameMeasurement = true;
+            }
+        }
+        requireArranged("the server must still hold the transmitted surface", sameMeasurement);
+        int index = row.get("index").getAsInt();
+        JsonObject geometry = bot().reads().reportState();
+        int left = geometry.get("guiLeft").getAsInt(), top = geometry.get("guiTop").getAsInt();
+        for (int page = 0; page < index / 4; page++) {
+            bot().input().click(left + (int) Events.number(next, "x"), top + (int) Events.number(next, "y"), 0);
+        }
+        String heading = client.awaitRecordWithField(measuredMark, "tactical_display_text", "text", " " + (index + 1) + " White ",
+                "the measured rock's row is drawn", Weapons.SUBJECT_TICKS);
+        double highWidth = Events.number(heading, "markWidth");
+        long poorMark = client.mark();
+        arrange("stellurgytest config set fireControlSensorActiveLockQuality 0.1").requireOk();
+        client.awaitMatching(poorMark, "tactical_display_received", reply -> {
+            JsonObject poor = displayRow(reply, measuredKey, null);
+            return poor != null && poor.get("quality").getAsDouble() < row.get("quality").getAsDouble();
+        }, "the same surface held at lower quality", "the weaker measurement reaches the display", Weapons.SUBJECT_TICKS);
+        String poorHeading = client.awaitRecordWithField(poorMark, "tactical_display_text", "text", " " + (index + 1) + " White ",
+                "the weaker measurement is drawn", Weapons.SUBJECT_TICKS);
+        assertTrue("the weaker measurement widens the rendered mark", Events.number(poorHeading, "markWidth") > highWidth);
+        arrange("stellurgytest config set fireControlSensorActiveLockQuality 0.9").requireOk();
+        bot().input().click(left + (int) Events.number(heading, "x"), top + (int) Events.number(heading, "y"), 0);
+        long orderMark = client.mark();
+        long firedMark = serverEvents().mark();
+        bot().input().click(left + (int) Events.number(designate, "x"), top + (int) Events.number(designate, "y"), 0);
+        client.awaitMatching(orderMark, "tactical_display_received", reply -> displayRow(reply, measuredKey, "player") != null,
+                "the selected key marked PLAYER", "the console returns the player designation", Weapons.SUBJECT_TICKS);
+        System.out.println("Tactical picture capture: " + bot().reads().screenshot("task396-picture"));
+        chargeTurret(x, y, z);
+        Weapons.awaitBeam(serverEvents(), firedMark, x, y, z, "the beam follows the measured surface");
+        String stages = serverEvents().awaitMatching(firedMark, "block_stage_set", reply -> {
+            for (String stage : Events.recordsWhere(reply, "pos", Weapons.at(rockX, y, z + 2))) {
+                if (Events.number(stage, "to") >= Events.number(stage, "max")) return true;
+            }
+            return false;
+        }, "the selected rock reaches complete damage", "the measured rock is broken", Weapons.SUBJECT_TICKS);
+        assertTrue("the rock receives structural damage", !Events.recordsWhere(stages, "pos", Weapons.at(rockX, y, z + 2)).isEmpty());
+        client.awaitRecordWithField(orderMark, "tactical_display_received", "designationLost", true,
+                "the lost designation remains explicit", Weapons.SUBJECT_TICKS);
+        client.awaitRecordWithField(orderMark, "tactical_display_text", "text", "PLAYER: no held track",
+                "the lost designation is drawn without a ghost target", Weapons.SUBJECT_TICKS);
+        long powerMark = client.mark();
+        arrange("stellurgytest sensor drain " + dim + " " + x + " " + y + " " + (z + 2)).requireOk();
+        client.awaitRecordWithField(powerMark, "tactical_display_received", "degraded", true,
+                "the unpowered sensor is reported as degraded", Weapons.SUBJECT_TICKS);
+    }
+
+    /** Read the display's consumed rows from its test-only seam; no world or target lookup. */
+    private static JsonObject displayRow(String reply, String key, String designation) {
+        JsonObject found = null;
+        for (String record : Events.records(reply)) {
+            String[] rows = Reply.of("display record", record).objectArray("contacts");
+            for (int index = 0; index < rows.length; index++) {
+                JsonObject row = new com.google.gson.JsonParser().parse(rows[index]).getAsJsonObject();
+                if (key.equals(row.get("key").getAsString())
+                        && (designation == null || designation.equals(row.get("designation").getAsString()))) {
+                    row.addProperty("index", index);
+                    found = row;
+                }
+            }
+        }
+        return found;
+    }
+
+    /**
+     * INV-FCS-26: actual mouse/keyboard input edits the console's fields and Enter submits the policy.
+     * The fixture and GUI opening are arranged; this is a mechanics test of the controls and packet
+     * handoff, not an e2e of reaching the console. The one-minute link budget is a delivery deadline,
+     * never a physical result or an absence verdict.
+     */
+    @Test
+    @Pins("INV-FCS-26")
+    @RedWitness(member = "TileWeaponConsole#useNetworkData",
+            at = "state.setTolerance(tolerance, dev.stannismod.stellurgy.sensor.TacticalPictures.clock(world))",
+            replacedBy = "state.setTolerance(state.getTolerance(), dev.stannismod.stellurgy.sensor.TacticalPictures.clock(world))",
+            fails = "the entered tolerance returns from the server", on = "2026-11-04")
+    @RedWitness(member = "TileWeaponConsole#useNetworkData",
+            at = "state.resetContactMemory(dev.stannismod.stellurgy.sensor.TacticalPictures.clock(world))",
+            replacedBy = "state.getTolerance()",
+            fails = "the reset forgets the observed act", on = "2026-11-04")
+    public void theConsolesToleranceFieldsSubmitThroughThePlayersKeyboard() throws Exception {
+        FixtureSite fixture = site();
+        int dim = fixture.dim;
+        int x = fixture.x;
+        int y = fixture.y;
+        int z = fixture.z;
+        clearAtEnd(x, y - 1, z, x + 4, y + 2, z + 8, "the tolerance console, sensor and their standing floor");
+        String sensorsBefore = read("stellurgytest config get enableFireControlSensor").requireOk().text("value");
+        undoAtEnd("sensor configuration restored", () -> arrange("stellurgytest config set enableFireControlSensor "
+                + sensorsBefore).requireOk());
+        arrange("stellurgytest config set enableFireControlSensor true").requireOk();
+        undoAtEnd("the observed body removed", () -> arrange("kill @e[type=armor_stand,x=" + x + ",y=" + y
+                + ",z=" + (z + 8) + ",r=2]").raw());
+        undoAtEnd("the tolerance editor's modifier released",
+                () -> bot().input().releaseKey(org.lwjgl.input.Keyboard.KEY_LCONTROL));
+        undoAtEnd("the tolerance editor closed", () -> {
+            if (!bot().reads().reportState().get("screen").getAsString().isEmpty()) {
+                bot().input().pressScreenKey(org.lwjgl.input.Keyboard.KEY_ESCAPE);
+            }
+        });
+        arrange("stellurgytest fill " + dim + " " + x + " " + (y - 1) + " " + z + " "
+                + (x + 4) + " " + (y - 1) + " " + (z + 2) + " minecraft:stone").requireOk();
+        assertTrue("the policy's real console is placed", arrange("stellurgytest place " + dim + " "
+                + x + " " + y + " " + z + " stellurgy:weaponConsole").bool("placed"));
+        Events server = serverEvents();
+        long sensed = server.mark();
+        arrange("stellurgytest place " + dim + " " + (x + 1) + " " + y + " " + z
+                + " stellurgy:fireControlSensor").requireOk();
+        arrange("stellurgytest place " + dim + " " + x + " " + (y - 1) + " " + (z + 8)
+                + " minecraft:stone").requireOk();
+        arrange("summon minecraft:armor_stand " + (x + 0.5D) + " " + y + " " + (z + 8.5D));
+        String appeared = server.awaitRecordWithFields(sensed, "tactical_picture", "the console's installation holds a body",
+                Weapons.SUBJECT_TICKS, "edge", "ContactAppeared", "classification", "WHITE");
+        String subject = Events.text(appeared, "subject");
+        standOnFloorTheClientHolds(x + 2.5D, y, z + 0.5D, 90.0F, 30.0F, "beside the tolerance console");
+        Events client = clientEvents();
+        long opened = client.mark();
+        ClientGuiTestSupport.openGuiByRightClick(bot(), client, x, y, z);
+        client.awaitRecordWithFields(opened, "client_console_readout", "the console receives its server policy",
+                20 * 60, "pos", x + "," + y + "," + z);
+        com.google.gson.JsonObject gui = bot().reads().reportState();
+        String[] values = {"10", "30", "1"};
+        for (int field = 0; field < values.length; field++) {
+            int fieldX = bot().reads().invokeStaticInt(ClientTextFields.class.getName(),
+                    "coordinateOnClient", field, 0).get("returned").getAsInt();
+            int fieldY = bot().reads().invokeStaticInt(ClientTextFields.class.getName(),
+                    "coordinateOnClient", field, 1).get("returned").getAsInt();
+            bot().input().click(gui.get("guiLeft").getAsInt() + fieldX,
+                    gui.get("guiTop").getAsInt() + fieldY, 0);
+            bot().input().holdKey(org.lwjgl.input.Keyboard.KEY_LCONTROL);
+            bot().input().pressScreenKey(org.lwjgl.input.Keyboard.KEY_A);
+            bot().input().releaseKey(org.lwjgl.input.Keyboard.KEY_LCONTROL);
+            bot().input().typeText(values[field]);
+        }
+        long submitted = client.mark();
+        bot().input().pressScreenKey(org.lwjgl.input.Keyboard.KEY_RETURN);
+        client.awaitRecordWithFields(submitted, "client_console_readout",
+                "the entered tolerance returns from the server", 20 * 60,
+                "pos", x + "," + y + "," + z, "toleranceFirstPercent", "10.0",
+                "toleranceSecondPercent", "30.0", "forgivenessPercentPerMinute", "1.0");
+        Reply policy = read("stellurgytest weaponconsole picture " + dim + " " + x + " " + y + " " + z)
+                .requireOk();
+        assertEquals("INV-FCS-26 first percent", 0.1D, policy.number("firstFraction"), 0.0D);
+        assertEquals("INV-FCS-26 second percent", 0.3D, policy.number("secondFraction"), 0.0D);
+        assertEquals("INV-FCS-26 game-minute conversion", 1.0D / 120000.0D,
+                policy.number("forgivenessFractionPerTick"), 0.0D);
+        long launched = server.mark();
+        act("stellurgytest shot fire " + dim + " " + (x + 0.5D) + " " + (y + 0.5D) + " "
+                + (z + 8.5D) + " 0 0 -1 1 1").requireOk();
+        server.awaitRecordWithFields(launched, "tactical_picture", "the console remembers the seen hostile launch",
+                Weapons.SUBJECT_TICKS, "edge", "ClassChanged", "subject", subject, "to", "RED");
+        long reset = server.mark();
+        bot().input().clickButtonAt(3);
+        server.awaitRecordWithFields(reset, "tactical_picture", "the reset forgets the observed act",
+                Weapons.SUBJECT_TICKS, "edge", "ClassChanged", "subject", subject, "to", "WHITE");
+        bot().input().pressScreenKey(org.lwjgl.input.Keyboard.KEY_ESCAPE);
+    }
+
     @Override
     protected String subsystem() {
         return "weapons";
     }
 
-    /** The harness's single client always joins under this name. */
+    /**
+     * The harness's single client always joins under this name.
+     */
     private static final String PLAYER = "ForgeTestClient";
 
     /**
@@ -152,8 +426,8 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
         String drawn = client.since(clientMark, "client_beam_drawn");
         Events.assertInstrumentRan(drawn, "client_beam_events", "no far beam was drawn");
         assertTrue("a beam burning four kilometres away was replicated to this client anyway — the"
-                + " visibility filter is not filtering, and every gun in the world would be drawn on"
-                + " every connection: " + drawn,
+                        + " visibility filter is not filtering, and every gun in the world would be drawn on"
+                        + " every connection: " + drawn,
                 Events.recordsWhere(drawn, "pos", Weapons.at(farX, y, z)).isEmpty());
     }
 
@@ -293,7 +567,7 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
         requireArranged("the control hole did not take the probe's stone: " + control,
                 "minecraft:stone".equals(control.text("block")));
         assertTrue("a hole filled by a probe no longer reads as destroyed, so the map drops a hole's"
-                + " record on ANY placement and the player's below proves nothing: " + control,
+                        + " record on ANY placement and the player's below proves nothing: " + control,
                 control.bool("wasDestroyed"));
 
         // The subject: the player puts a stone into the other hole, by hand.
@@ -382,7 +656,7 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
         bot().waitWorldTicks(CROSSHAIR_RECOMPUTE_TICKS);
         JsonObject pick = bot().reportMouseOver();
         requireArranged("the client's crosshair is not on the damaged post, so a press would break"
-                + " something else: " + pick,
+                        + " something else: " + pick,
                 pick.has("typeOfHit") && "BLOCK".equals(pick.get("typeOfHit").getAsString())
                         && pick.has("blockX") && pick.get("blockX").getAsInt() == subjectX
                         && pick.get("blockY").getAsInt() == y && pick.get("blockZ").getAsInt() == z);
@@ -400,8 +674,8 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
         requireArranged("the player's press did not take the post away: " + subject,
                 "minecraft:air".equals(subject.text("block")));
         assertTrue("a damaged block a player broke still carries its damage (" + subjectStage + " stages"
-                + " before the break): the next block built there would start cracked, and the"
-                + " hull is charged for a crack that was mined out: " + subject,
+                        + " before the break): the next block built there would start cracked, and the"
+                        + " hull is charged for a crack that was mined out: " + subject,
                 subject.integer("stage") == 0 && !subject.bool("wasDestroyed"));
     }
 
@@ -504,14 +778,14 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
     @Pins("INV-FCS-07")
     @RedWitness(verdict = "the friend is never a contact",
             member = "TacticalScan#trackOf",
-            at = "if (CodeUtils.entityHasMatchingCode(candidate, friendlyCode))",
-            replacedBy = "if (false)",
+            at = "CodeUtils.entityHasMatchingCode(candidate, friendlyCode)",
+            replacedBy = "false",
             fails = "a player carrying the installation's code entered the target list",
             on = "2026-10-20")
     @RedWitness(verdict = "the foe is fired on as an acquisition",
-            member = "TileFireControlSensor#publish",
-            at = "state.setAcquiredTrack(contacts.get(0), world.getTotalWorldTime(), hold);",
-            replacedBy = "state.setTargetEntity(contacts.get(0).getEntity());",
+            member = "TileFireControlSensor#publishRecordedTo",
+            at = "picture.publishRecorded(pos.toString(), projected, recordedSweep.tick, recordedSweep.expiry, currentTick);",
+            replacedBy = "if (!contacts.isEmpty()) networkState().setTargetEntity(contacts.get(0).getEntity());",
             fails = "it fired, but not on an acquisition",
             on = "2026-10-20")
     @Test
@@ -776,7 +1050,7 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
                 "the gun must turn off the zombie and back onto the block");
         Reply back = readTurret(gx, gy, gz).requireOk("turret read");
         assertTrue("the gun must point at the block again, not keep following the zombie "
-                + Arrays.toString(zombieCentre) + ": " + back,
+                        + Arrays.toString(zombieCentre) + ": " + back,
                 back.bool("hasTarget") && distance(faceCentre, targetOf(back)) < 0.05D);
     }
 
@@ -822,7 +1096,7 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
         String drawn = client.since(mark, "client_shot_drawn");
         Events.assertInstrumentRan(drawn, "client_shot_events", "the far round was never drawn");
         assertTrue("a round fired four kilometres away was replicated to this client anyway — the"
-                + " visibility filter is not filtering: " + drawn,
+                        + " visibility filter is not filtering: " + drawn,
                 Events.recordsWhere(drawn, "shot", String.valueOf(distant)).isEmpty());
     }
 
@@ -1032,8 +1306,8 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
         // "Has to travel" is production's own line: within the aim tolerance the mount already reports
         // itself on target without moving.
         requireArranged("the command is not a bearing the mount has to travel to (start " + startYaw
-                + ", commanded " + commanded + ", tolerance " + TurretMechanism.AIM_TOLERANCE_DEGREES
-                + "), so arriving at it would prove nothing",
+                        + ", commanded " + commanded + ", tolerance " + TurretMechanism.AIM_TOLERANCE_DEGREES
+                        + "), so arriving at it would prove nothing",
                 Math.abs(wrapDegrees(commanded - startYaw)) > TurretMechanism.AIM_TOLERANCE_DEGREES);
 
         String clientArrived = Weapons.awaitOnTarget(client, aimed, x, y, z,
@@ -1041,10 +1315,10 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
                         + commanded + " and the client is still where it started (" + startYaw + ")."
                         + " A gun whose barrel does not move is a gun a player cannot read");
         assertEquals("the client turned, but onto a command that is not the one the server gave: "
-                + clientArrived + " | server: " + serverArrived,
+                        + clientArrived + " | server: " + serverArrived,
                 commanded, Events.number(clientArrived, "commandedYaw"), 1.0E-9D);
         assertEquals("the client reports itself on target yet points elsewhere than its command: "
-                + clientArrived, commanded, Events.number(clientArrived, "yaw"),
+                        + clientArrived, commanded, Events.number(clientArrived, "yaw"),
                 TurretMechanism.AIM_TOLERANCE_DEGREES);
     }
 
@@ -1217,7 +1491,9 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
 
     // ---- undoing what a scenario left in the shared world
 
-    /** One thing a scenario put into the shared world, and how it is taken back out. */
+    /**
+     * One thing a scenario put into the shared world, and how it is taken back out.
+     */
     private interface Undo {
         void run() throws Exception;
     }
@@ -1228,7 +1504,9 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
      */
     private final Deque<Object[]> owedAtEnd = new ArrayDeque<>();
 
-    /** Declare {@code undo}, named {@code what}, owed when this scenario ends — declared before the thing it undoes can fail. */
+    /**
+     * Declare {@code undo}, named {@code what}, owed when this scenario ends — declared before the thing it undoes can fail.
+     */
     private void undoAtEnd(String what, Undo undo) {
         owedAtEnd.push(new Object[]{what, undo});
     }
@@ -1256,14 +1534,18 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
         }
     }
 
-    /** Declare a box this scenario builds in, filled with air when it ends: what it built cannot act after it. */
+    /**
+     * Declare a box this scenario builds in, filled with air when it ends: what it built cannot act after it.
+     */
     private void clearAtEnd(int x1, int y1, int z1, int x2, int y2, int z2, String what) {
         int dim = plot().dim;
         undoAtEnd(what + " filled with air", () -> arrange("stellurgytest fill " + dim + " " + x1 + " " + y1 + " "
                 + z1 + " " + x2 + " " + y2 + " " + z2 + " minecraft:air").requireOk(what + " filled with air"));
     }
 
-    /** Hold one chunk loaded for this scenario, and let it go when the scenario ends. */
+    /**
+     * Hold one chunk loaded for this scenario, and let it go when the scenario ends.
+     */
     private void holdChunkUntilEnd(int dim, int cx, int cz) throws Exception {
         arrange("stellurgytest chunk forceload " + dim + " " + cx + " " + cz).requireOk("hold a chunk");
         undoAtEnd("chunk " + cx + "," + cz + " released", () -> arrange("stellurgytest chunk release " + dim + " "
@@ -1272,17 +1554,25 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
 
     // ---- building
 
-    /** Place one block by probe; a block that does not place is a failed arrangement. */
+    /**
+     * Place one block by probe; a block that does not place is a failed arrangement.
+     */
     private void place(String block, int x, int y, int z) throws Exception {
         Reply placed = arrange("stellurgytest place " + plot().dim + " " + x + " " + y + " " + z + " " + block);
         requireArranged("failed to place " + block + ": " + placed, placed.bool("placed"));
     }
 
-    /** How far into its plot a beam gun stands: room behind it, and its twenty-block range plus a wall ahead. */
+    /**
+     * How far into its plot a beam gun stands: room behind it, and its twenty-block range plus a wall ahead.
+     */
     private static final int BEAM_GUN_DX = 8;
-    /** How far east of a beam gun the block it burns into stands. */
+    /**
+     * How far east of a beam gun the block it burns into stands.
+     */
     private static final int BEAM_TARGET_RANGE = 20;
-    /** A beam gun's parts: three emitters and two cooling jackets; the controller is not a part. */
+    /**
+     * A beam gun's parts: three emitters and two cooling jackets; the controller is not a part.
+     */
     private static final int BEAM_GUN_PARTS = 5;
 
     /**
@@ -1319,7 +1609,9 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
         standOnFloorTheClientHolds(bx + 4.5D, y + 1, z + 3.5D, 0.0F, 0.0F, "he stands beside the beam gun");
     }
 
-    /** An iron wall twenty blocks east of the beam gun, and the gun ordered onto it. */
+    /**
+     * An iron wall twenty blocks east of the beam gun, and the gun ordered onto it.
+     */
     private void aimAtAnIronWall(int bx, int y, int z) throws Exception {
         int wallX = bx + BEAM_TARGET_RANGE;
         arrange("stellurgytest fill " + plot().dim + " " + wallX + " " + y + " " + z + " " + (wallX + 5) + " " + y
@@ -1327,10 +1619,14 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
         aimTurret(bx, y, z, wallX + 0.5D, y + 0.5D, z + 0.5D);
     }
 
-    /** A barrel gun's parts: four barrels and two cooling jackets; the controller is not a part. */
+    /**
+     * A barrel gun's parts: four barrels and two cooling jackets; the controller is not a part.
+     */
     private static final int BARREL_GUN_PARTS = 6;
 
-    /** A controller with four barrels on it and a cooling jacket either side. */
+    /**
+     * A controller with four barrels on it and a cooling jacket either side.
+     */
     private void buildBarrelGun(int gx, int gy, int gz) throws Exception {
         place("stellurgy:turret", gx, gy, gz);
         for (int i = 1; i <= 4; i++) {
@@ -1340,7 +1636,9 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
         place("stellurgy:gunCooling", gx, gy, gz - 1);
     }
 
-    /** How far east of the player a gun that is to shoot at him stands: not in his block, near enough to track. */
+    /**
+     * How far east of the player a gun that is to shoot at him stands: not in his block, near enough to track.
+     */
     private static final int GUN_OFFSET = 20;
 
     /**
@@ -1383,13 +1681,17 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
         requireArranged("the floor placed nothing: " + floor, floor.integer("placed") > 0);
     }
 
-    /** One stone block on the floor, the thing a weapon will empty. */
+    /**
+     * One stone block on the floor, the thing a weapon will empty.
+     */
     private void post(int x, int y, int z) throws Exception {
         arrange("stellurgytest fill " + plot().dim + " " + x + " " + y + " " + z + " " + x + " " + y + " " + z
                 + " minecraft:stone").requireOk("place a post");
     }
 
-    /** Destroy the post at {@code x} with exactly one block's worth, straight down from above. */
+    /**
+     * Destroy the post at {@code x} with exactly one block's worth, straight down from above.
+     */
     private void destroyPost(int x, int y, int z, long impactId) throws Exception {
         Reply priced = damageStage(x, y, z);
         int oneBlock = priced.integer("stageCost") * Math.max(1, priced.integer("maxStage"));
@@ -1398,7 +1700,7 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
                 + (z + 0.5D) + " 0 -1 0 " + oneBlock + " KINETIC " + impactId).requireOk("destroy the post");
         Reply hole = damageStage(x, y, z);
         requireArranged("the post at " + x + " was not destroyed into a recorded hole, so there is no hole"
-                + " to fill: " + hole + " after " + shot,
+                        + " to fill: " + hole + " after " + shot,
                 hole.bool("wasDestroyed") && "minecraft:air".equals(hole.text("block")));
     }
 
@@ -1422,15 +1724,21 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
         return damaged.integer("stage");
     }
 
-    /** Where he stands for a repair: on the floor, two blocks in front of the posts, within reach. */
+    /**
+     * Where he stands for a repair: on the floor, two blocks in front of the posts, within reach.
+     */
     private void standBesideThePosts(int x, int y, int z) throws Exception {
         standOnFloorTheClientHolds(x + 4.5D, y, z - 2.5D, 0.0F, 30.0F, "he stands in front of the posts");
     }
 
-    /** Where the weapon screens' machines stand in their plot: room for the console's target forty blocks east. */
+    /**
+     * Where the weapon screens' machines stand in their plot: room for the console's target forty blocks east.
+     */
     private static final int GUI_SITE_DX = 3;
 
-    /** Air round a row of machines and the lane east of it, a stone floor to stand on, the chunks held. */
+    /**
+     * Air round a row of machines and the lane east of it, a stone floor to stand on, the chunks held.
+     */
     private void prepareMachineRow(int x, int y, int z) throws Exception {
         int dim = plot().dim;
         arrange("stellurgytest chunk warmup " + dim + " " + ((x - 16) >> 4) + " " + ((z - 16) >> 4) + " "
@@ -1445,14 +1753,20 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
         }
     }
 
-    /** On the floor, a couple of blocks in front of the row, within reach of every block in it. */
+    /**
+     * On the floor, a couple of blocks in front of the row, within reach of every block in it.
+     */
     private void standBesideTheMachines(int x, int y, int z) throws Exception {
         standOnFloorTheClientHolds(x + 4.5D, y, z - 2.5D, 0.0F, 30.0F, "he stands in front of the machines");
     }
 
-    /** The console's hold-fire button, as the console's own screen numbers it. */
+    /**
+     * The console's hold-fire button, as the console's own screen numbers it.
+     */
     private static final int CONSOLE_HOLD_FIRE_BUTTON = 0;
-    /** The sensor's mode button, as the sensor's own screen numbers it. */
+    /**
+     * The sensor's mode button, as the sensor's own screen numbers it.
+     */
     private static final int SENSOR_MODE_BUTTON = 0;
 
     // ---- the guns and the sensor
@@ -1477,7 +1791,9 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
      */
     private static final int SWEEPS = 3;
 
-    /** The first {@link #SWEEPS} sweeps of the sensor at {@code (x,y,z)} recorded since {@code mark}. */
+    /**
+     * The first {@link #SWEEPS} sweeps of the sensor at {@code (x,y,z)} recorded since {@code mark}.
+     */
     private List<String> sweeps(Events server, long mark, int x, int y, int z) throws Exception {
         String swept = server.awaitMatching(mark, "sensor_swept",
                 reply -> Events.recordsWhere(reply, "pos", Weapons.at(x, y, z)).size() >= SWEEPS,
@@ -1487,17 +1803,23 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
         return Events.recordsWhere(swept, "pos", Weapons.at(x, y, z)).subList(0, SWEEPS);
     }
 
-    /** The names a sweep put in its contact list. */
+    /**
+     * The names a sweep put in its contact list.
+     */
     private static List<String> sweptNames(String sweep) {
         return Arrays.asList(String.valueOf(Events.text(sweep, "names")).split(","));
     }
 
     // ---- shots
 
-    /** How far east of the player the near round, and the wall a round stops in, stand: inside his view. */
+    /**
+     * How far east of the player the near round, and the wall a round stops in, stand: inside his view.
+     */
     private static final double SHOT_NEAR = 40.0D;
 
-    /** He stands on three-by-three of stone at this scenario's site, his client holding it; answers where. */
+    /**
+     * He stands on three-by-three of stone at this scenario's site, his client holding it; answers where.
+     */
     private double[] standOnAFloorOfHisOwn() throws Exception {
         int dim = plot().dim, x = site().x, y = site().y, z = site().z;
         clearAtEnd(x - 1, y, z - 1, x + 1, y, z + 1, "his floor");
@@ -1508,7 +1830,9 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
         return at;
     }
 
-    /** One round through production's own entry point; the id, or a failed arrangement. */
+    /**
+     * One round through production's own entry point; the id, or a failed arrangement.
+     */
     private long fireRound(String spec) throws Exception {
         Reply fired = act("stellurgytest shot fire " + plot().dim + " " + spec).requireOk("fire a round");
         long id = fired.longInteger("id");
@@ -1522,13 +1846,19 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
         return read("stellurgytest damage stage " + plot().dim + " " + x + " " + y + " " + z).requireOk("read a stage");
     }
 
-    /** The attack key's code: mouse buttons enter {@code KeyBinding} as {@code -100 + button}, LMB 0. */
+    /**
+     * The attack key's code: mouse buttons enter {@code KeyBinding} as {@code -100 + button}, LMB 0.
+     */
     private static final int KEY_ATTACK = -100;
 
-    /** The one client tick whose start recomputes the crosshair from the rotation just applied. */
+    /**
+     * The one client tick whose start recomputes the crosshair from the rotation just applied.
+     */
     private static final int CROSSHAIR_RECOMPUTE_TICKS = 1;
 
-    /** How long the attack key is held: one client tick, as a mouse button is. */
+    /**
+     * How long the attack key is held: one client tick, as a mouse button is.
+     */
     private static final int ATTACK_HELD_TICKS = 1;
 
     /**
@@ -1538,21 +1868,31 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
      */
     private static final int ROUND_TRIP_DEADLINE_TICKS = 200;
 
-    /** A standing player's eye height (EntityPlayer.getDefaultEyeHeight), which both sides add to posY for the line of sight. */
+    /**
+     * A standing player's eye height (EntityPlayer.getDefaultEyeHeight), which both sides add to posY for the line of sight.
+     */
     private static final double EYE_HEIGHT = 1.62D;
 
     // ---- the linker
 
-    /** Vanilla's default sneak binding, left shift. */
+    /**
+     * Vanilla's default sneak binding, left shift.
+     */
     private static final int SNEAK_KEY = 42;
 
-    /** Vanilla's default use-item binding, the right mouse button ({@code GameSettings.keyBindUseItem}). */
+    /**
+     * Vanilla's default use-item binding, the right mouse button ({@code GameSettings.keyBindUseItem}).
+     */
     private static final int USE_ITEM_BUTTON = -99;
 
-    /** How far out of the linker's site the working volume reaches: room for both targets east of the gun. */
+    /**
+     * How far out of the linker's site the working volume reaches: room for both targets east of the gun.
+     */
     private static final int LINKER_HALO = 20;
 
-    /** How far east of the gun the block he names stands. */
+    /**
+     * How far east of the gun the block he names stands.
+     */
     private static final int LINKER_TARGET_RANGE = 22;
 
     /**
@@ -1570,12 +1910,16 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
      */
     private static final double LOOK_TOLERANCE_DEGREES = 0.01D;
 
-    /** An adult zombie's height ({@code EntityZombie}'s own size), for its body centre — the point a gun follows on a creature it tracks. */
+    /**
+     * An adult zombie's height ({@code EntityZombie}'s own size), for its body centre — the point a gun follows on a creature it tracks.
+     */
     private static final double ZOMBIE_HEIGHT = 1.95D;
 
     private static final long ZOMBIE_UUID_MOST = 0x5a11e5ab1e000615L;
     private static final long ZOMBIE_UUID_LEAST = 0x8000000000000615L;
-    /** A constant: a String. */
+    /**
+     * A constant: a String.
+     */
     private static final String ZOMBIE_UUID = new java.util.UUID(ZOMBIE_UUID_MOST, ZOMBIE_UUID_LEAST).toString();
 
     /**
@@ -1663,10 +2007,14 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
         return eye;
     }
 
-    /** The one client tick after a confirmed look whose start gives the head's previous yaw the look too. */
+    /**
+     * The one client tick after a confirmed look whose start gives the head's previous yaw the look too.
+     */
     private static final int HEAD_YAW_CATCH_UP_TICKS = 1;
 
-    /** Within {@link #LOOK_TOLERANCE_DEGREES}: the look the server holds is not bit-identical to the one set. */
+    /**
+     * Within {@link #LOOK_TOLERANCE_DEGREES}: the look the server holds is not bit-identical to the one set.
+     */
     private static boolean holdsLook(String sinceReply, float yaw, float pitch) {
         for (String record : Events.recordsWhere(sinceReply, "who", PLAYER)) {
             if (Math.abs(Events.number(record, "yaw") - yaw) < LOOK_TOLERANCE_DEGREES

@@ -1,7 +1,7 @@
 ---
 id: fire-control-sensor
 owns: [api/sensor/, sensor/, tile/sensor/]
-entrypoints: [TileFireControlSensor#update, TacticalScan#sweep, ThreatOrder#of, SignatureModel#passiveQuality, WeaponNetworkState#getAcquiredTrack]
+entrypoints: [TileFireControlSensor#update, TacticalScan#sweep, ThreatOrder#of, TacticalDisplay#write, SignatureModel#passiveQuality, WeaponNetworkState#getAcquiredTrack]
 depends-on: [subsystem-network, weapons, integration-vs, shields, api-public]
 depended-by: [weapons]
 contracts: [C1, C3, C4, C7, C12]
@@ -10,15 +10,16 @@ confidence: high
 
 ## Purpose
 
-The step before a gun: **finding something to shoot at.** This subsystem decides what is out there,
-which of it is a legitimate target, how well each one is being held, and hands the battery ONE
-contact. It ends there — it fires nothing, aims nothing and owns no gun.
+The installation's measured tactical picture: contacts, credentials, observed acts, received
+knowledge and its own subsystem condition. A weapon circuit selects one eligible contact from that
+picture. The picture fires nothing and owns no target object.
 
 ## Responsibility boundary
 
-**Owns**: the sweep and what may enter its result; the friend/foe screen at LIST level; the signature
-model (what a thing radiates and what that is worth to a listener); the passive/active split and what
-each mode costs; the contact published to a weapons network, and its expiry.
+**Owns**: sensor sweeps, source leases, signature and lock measurements, classification and observer
+memory, own hardware condition, and public picture edges. The running server's network manager owns
+`TacticalPictures`; a ship's separate weapon circuits share its picture. A ground network has its own
+picture at its current root and a separate durable memory id.
 
 **Does NOT own**: aiming, leading or firing (`weapons` consumes the contact and does all three); what
 a round does after it leaves (`projectile-substrate`); how a target's temperature is produced — that
@@ -31,10 +32,10 @@ seam (`ITargetSignature`).
 |---|---|
 | `api.sensor.SensorMode` | `PASSIVE` (listen, emit nothing) / `ACTIVE` (illuminate, emit). `isEmitting()` is the whole price of the second |
 | `api.sensor.ITargetSignature` | the seam the heat subsystem will implement: a radiator temperature and a radiating area, kept separate |
-| `api.sensor.TargetTrack` | one contact, an entity (`ofEntity`, by uuid) or a HULL (`ofHull`, by the substrate's ship id, carrying the ship's world bounds as its extent): world position (a hull's is the middle of its extent), velocity, quality 0..1, mode, radiance (NaN for a hull — no signature), distance (a hull's to the nearest point of its extent). Immutable |
+| `api.sensor.TargetTrack` | immutable measured entity, hull extent or stationary surface point; named factories distinguish their opaque key namespaces. Positions and velocity are world-frame; surface keys identify a measured block, not the asteroid or terrain body as a whole |
 | `sensor.SignatureModel` | `σT⁴`, the two terms it feeds, and the estimate used while nothing states its own signature |
-| `sensor.TacticalScan` | one sweep: the two candidate sources (creatures, loaded hulls), the exclusions, the per-mode quality |
-| `sensor.ThreatOrder` | the order the contacts are handed over in: lock, arrival time, range, quality, identity — strict priority |
+| `sensor.TacticalScan` | one sweep of creatures, loaded hulls and active loaded-terrain surface samples; exclusions and per-mode quality |
+| `sensor.ThreatOrder` | acquisition: lock, arrival time, range, quality, identity; retention additionally protects full object tracks from surface clutter within each lock tier |
 | `tile.sensor.TileFireControlSensor` | the block: mode, energy, cadence, the published contact, the readout |
 
 ## Mechanics
@@ -57,22 +58,19 @@ cold, quiet ship can only be engaged by someone who has stopped being quiet them
 [T `FireControlSensorTest#aCoolTargetTooFarToHoldByListeningIsHeldByIlluminating`,
 `SignatureModelTest#illuminatingHoldsAColdTargetThatListeningCannot`]
 
-**MECH-FCS-03 — A friend never becomes a CONTACT.** The credential is screened during the sweep, not
-at the trigger, so an ally's position is never written anywhere a gun could read it and no stale
-order, race or second console can produce a shot at them. The gun checks again at the trigger as
-depth. `TacticalScan.java:163-165`, `TileTurret.java:622-644` [V]
-A HULL is screened the same way, by the network's hull rule (`weapons` MECH-GUN-42) — the function the
-gun asks at the trigger — so a ship the installation calls a friend never enters the list
-(`TacticalScan.java:100-102`); and a creature aboard such a ship is screened with it, being aboard a
-vouched-for hull counting as a credential the way being aboard our own ship does (MECH-FCS-04;
-`TacticalScan.java:171-176`). The cost, stated: a boarder on an allied deck is shielded from the
-allied battery. A sensor on NO network has no rule, holds no hull at all, and vouches for none
-(MECH-FCS-16). [V] Not seen by a test: the occupant half.
+**MECH-FCS-03 [V][BEH] — A credential makes a measured contact green.** Friends remain in the full
+picture; acquisition excludes greens. The code, the installation's hull rule, and being aboard a
+vouched-for hull are credential inputs. A live trigger checks credentials again, subject to the
+observer's damage/loss budget: a matching code cannot indefinitely protect an attacker. The sensor's
+`getContacts` and old sweep readout retain a local list excluding credentialed contacts; this
+diagnostic view does not include the installation's remembered judgments. The `picture` probe reads
+the shared classified snapshot. `TacticalScan#trackOf`, `TacticalPicture#classify`,
+`WeaponNetworkState#getAcquiredTrack`, `TileTurret#targetIsFriendly` [V].
 [T `WeaponClientGroupTest#aPlayerCarryingTheCodeNeverBecomesAContactAndOneWhoIsNotDoes` (INV-FCS-07),
 falsified: with the screen removed the code-carrying player enters the list and the test reddens]
 
 - **MECH-FCS-04 [T][BEH] — Being ON our own ship is itself the credential; being near it is not.** An
-  entity on the sensor's own ship is excluded whatever it is carrying: a crew does not acquire code
+  entity on the sensor's own ship is credentialed whatever it is carrying: a crew does not acquire code
   devices before a boarding action, and a battery that shells its own deck is the failure this
   subsystem exists to make impossible rather than merely unlikely. "On" is one predicate,
   `ShipFrameTravel#isOnShip`: held by that ship's deck capture in either mode (which carries a crew
@@ -88,19 +86,18 @@ falsified: with the screen removed the code-carrying player enters the list and 
   hull; until 2026-10-18 the box itself was the verdict, and such a body was screened as crew).
   Not seen by a test: the capture half — a crew member mid-jump during a sweep.
 
-**MECH-FCS-05 — The sweep is on a cadence; the tracking is every tick.** The sensor reconsiders WHICH
-contact to hand over every `fireControlSensorScanIntervalTicks`, and the gun re-reads that contact's
+**MECH-FCS-05 — The sweep is on a cadence; the tracking is every tick.** The sensor refreshes its
+measurements every `fireControlSensorScanIntervalTicks`, and the gun re-reads the selected contact's
 position from the entity itself every tick — so a slow sweep costs the choice of target, never the
 accuracy of the aim. `TileFireControlSensor.java:114-119`, `TileTurret.java:281-296` [V]
 The period is EXACTLY the interval: after a sweep the cooldown is set to `interval − 1`, so the next
 lands on `t + interval` and the floor of 1 means every tick.
 `TileFireControlSensor.update` [V]
 
-**MECH-FCS-06 — A published contact EXPIRES.** It is good for three sweep intervals, so a sensor that
-stops publishing — broken, unpowered, its chunk unloaded — takes its battery's target with it instead
-of leaving a battery firing at where something used to be. A sweep that finds nothing clears it
-immediately rather than waiting the hold out. `TileFireControlSensor.java:77,163-176`,
-`WeaponNetworkState.java:93-105` [V]
+**MECH-FCS-06 [V][BEH] — Each source's measurements expire independently.** A lease lasts three
+sweep intervals. An empty sweep replaces only that sensor's observations; disable or unload withdraws
+its source. Other sources continue holding their contacts. A topology transfer retains the original
+time and expiry. `TileFireControlSensor#publishRecordedTo`, `TacticalPicture#publishRecorded` [V].
 
 **MECH-FCS-07 — Illuminating costs power, and an unpaid illuminator LISTENS rather than lying.** The
 active mode draws FE per tick; a sensor that cannot pay reports itself underpowered and produces
@@ -108,12 +105,11 @@ passive-quality tracks. The alternative — quietly reporting the lock it would 
 that disagrees with the guns. `TileFireControlSensor.java:129-142,178-181` [V]
 
 **MECH-FCS-08 — The sensor ranks by a THREAT ASSESSMENT; it does not decide (ruling 2026-10-07,
-*«Оценка угрозы»* — threat assessment).** Only the first contact is published; the order is strict
-priority with no weights (`ThreatOrder.java:71-75`): (1) a contact the battery can LOCK
-(`fireControlSensorLockQualityToFire`) before one it cannot; (2) reserved — a contact this picture has
-seen ACT before one it has not: nothing observes an act yet, so no input feeds it and it is not
-written; (3) the smaller time to contact, range over closing speed — the contact's velocity relative to
-the sensor's own, projected on the line of sight to the point its range is measured to; every contact
+*«Оценка угрозы»* — threat assessment).** The complete retained sweep is published; acquisition's order is strict
+priority with no weights: (1) a contact the battery can LOCK
+(`fireControlSensorLockQualityToFire`) before one it cannot; (2) a contact this picture has
+seen ACT before one it has not; (3) the smaller time to contact, range over closing speed — the contact's velocity relative to
+the weapon circuit root, projected on the line of sight to the point its range is measured to; every contact
 that is not closing compares equal here. "Closing" starts at a floor of 1e-9 blocks/tick
 (`ThreatOrder.java:57`): a creature at rest reads exactly zero, but a parked hull reads the physics
 substrate's numerical residue (measured: 1.5e-17 blocks/tick, pointed at the sensor), and a floor of
@@ -122,8 +118,9 @@ a block in about thirty years; (4) the nearer; (5) the better held; (6)
 the smaller identity, so equals never reorder between sweeps. It reads neither the contact's KIND, nor
 its size or signature (a mob and a battleship differ by orders of magnitude, so any presence term is
 "hull always first"), nor anything about whose it is. Before acts are observed the battery therefore
-serves whatever ARRIVES first. `fireControlSensorMaxTracks` truncates AFTER the sort
-(`TacticalScan.java:122-123`), so the order also decides which contacts a full sensor forgets. The rest
+serves whatever ARRIVES first. Before publication, device capacity uses INV-FCS-33: within a lock
+tier full object tracks survive static surface clutter, then the same kinematic order breaks ties.
+`fireControlSensorMaxTracks` truncates that retained sweep. The rest
 of the list exists for the readout and for the probe. [V] Not built: a stickiness against the first
 contact flapping between sweeps — its need and its form are unmeasured.
 
@@ -236,7 +233,7 @@ Not pinned on the sensor itself: the remnant decision it shares is pinned throug
 - **INV-FCS-07** [T][BEH] A player carrying the installation's code is in no sweep's contact list; the same
   player, in the same place, carrying another code is in one within the same number of sweeps, and the
   battery fires on him as an ACQUISITION (MECH-FCS-03). `TacticalScan#trackOf`,
-  `TileFireControlSensor#publish` [V]. Pinned by
+  `TileFireControlSensor#publishRecordedTo` [V]. Pinned by
   `WeaponClientGroupTest#aPlayerCarryingTheCodeNeverBecomesAContactAndOneWhoIsNotDoes`.
 - **INV-FCS-08** [T][BEH] A press of the sensor's mode button on a real client switches the server's
   sensor: its next sweeps are taken in `ACTIVE` mode (MECH-FCS-14).
@@ -288,13 +285,169 @@ Not pinned on the sensor itself: the remnant decision it shares is pinned throug
   same sensor acquires the same hull (INV-FCS-02). `TileFireControlSensor#update` [V]. Pinned by
   `HullContactGroupTest#aHostileHullInRangeIsTheContactAndTheBatteryFiresOnIt`.
 
+### Picture contracts
+
+- **INV-FCS-18** [V][SYS] The installation picture is the union of its sensors' held observations,
+  including credentialed friends. Replacing or expiring one source cannot remove a subject still held
+  by another. The newest measurement supplies the snapshot; equal-age measurements prefer higher
+  quality. Entity and hull ids occupy distinct namespaces. Transferring a sensor between networks
+  retains the original measurement time and expiry; incompatible credential contexts confer no
+  friendship. FOR: all consumers must share the same measured picture. `TacticalPicture#publishRecorded` and
+  `TacticalPicture.java:63`, `TacticalPicture.java:235` [V].
+- **INV-FCS-19** [V][SYS] Appearance, loss and class changes publish one edge per transition, never
+  one per refresh or clock tick. Loss claims no cause. Payloads contain immutable measurements and
+  observer addresses, with no world or target object. FOR: decisions wake from changes to knowledge.
+  `TacticalPicture.java:235`, `api/event/PictureEvent.java:13` [V].
+- **INV-FCS-20** [V][SYS] Damage tolerance is relative to the observer's full shield and structural
+  strength. A credentialed green steps to yellow at the first threshold and red at the second;
+  a yellow steps to red at the first, while white takes the same two steps as green. Sub-threshold damage does not revoke a
+  credential. Forgiveness subtracts the explicitly supplied fraction per elapsed tick, never below
+  zero. FOR: friendly-fire tolerance belongs to the observer. `TacticalPicture#classify`,
+  `ContactTolerance`, `TacticalPicture.java:296` [V].
+- **INV-FCS-21** [V][SYS] Knowledge is requested on appearance and each attributed act. Source-tagged
+  contributions can change only yellow contacts, overriding neither credentials nor damage. Conflicting
+  friendly and hostile knowledge leaves yellow. A class already established as green or red is not
+  revised by a later knowledge contribution; knowledge-green uses the same damage budget as
+  credential-green. FOR: extensions contribute fallible knowledge, not
+  target allegiance. `ContactKnowledgeEvent`, `TacticalPicture.java:318` [V].
+- **INV-FCS-22** [V][SYS] A round observed launched towards the observer makes a yellow or white
+  subject red, but cannot revoke a green credential without the damage budget. Attribution requires
+  the launch point to lie in exactly one held extent; zero or multiple matches remain unattributable.
+  FOR: an observed act is geometry, never the projectile's owner or faction. `TacticalPicture#observe`.
+  `TacticalPicture.java:176` [V]. The launch must be within a held extent and its forward ray must intersect the observer's extent;
+  a launch away from it is not such an act. `TacticalPicture.java:154` [V].
+- **INV-FCS-23** [V][SYS] A player's subsystem is working when all its known parts are intact,
+  degraded when any is damaged or missing, and lost when no part remains below complete damage.
+  Missing parts contribute complete damage; absence of a subsystem is not a fabricated working
+  subsystem. FOR: a rail through a vital part is not described by the hull's mass fraction.
+  `SubsystemCondition.java:14`, `InstallationHardware#measure` [V].
+- **INV-FCS-24** [V][SYS] Losing a subsystem to an attributed hit immediately steps the held class
+  down once per lost subsystem, capped at red, independently of the energy percentage. A green can
+  therefore become yellow on a tiny but disabling hit. FOR: catastrophic local damage must matter
+  even when it spends little of the installation's total strength. `TacticalPicture.java:176` [V].
+- **INV-FCS-25** [V][BEH] A hit's tolerance contribution is actual shield energy spent plus actual
+  structural energy spent, divided by the observer's full structural cost plus its shield capacity.
+  Ground structure comprises the weapon network's nodes/cables; unrelated walls and terrain are not
+  counted. Victim events carry the launch origin separately from the moving projectile position.
+  `TacticalPictures.java:395`, `ShipDamageService.java:101`, `Shot#getLaunchOrigin` [V].
+- **INV-FCS-26** [V][BEH] A player's console edits two tolerance thresholds in percent and forgiveness
+  in percent per game minute. Enter submits the complete policy through the server handler; values
+  must be finite, nonnegative and ordered. Defaults are 20%, 40% and zero forgiveness. The manual
+  memory reset forgets acts and received knowledge without discarding fresh measurements or credentials.
+  `TileWeaponConsole.java:711`, `TacticalPicture#resetMemory` [V].
+  Remembered acts, damage, subsystem-loss steps and received knowledge persist through reloads and
+  dimension changes; stale sensor measurements do not. Ship memory is keyed by the durable craft id;
+  ground memory has its own saved installation id. Forgiveness uses the overworld's persistent total
+  game clock, not a dimension slot's identity. `TacticalPictureData.java:46`, `TacticalPicture.java:338` [V].
+  Splitting a ground network gives both parts its memory; merging takes the maximum accumulated
+  grudge per subject, including subsystem-loss steps, without charging duplicated history twice.
+  Repeating the merge cannot increase the remembered damage. `TacticalPictureData.java:70` [V].
+- **INV-FCS-27** [V][SYS] An installation accepts only a newer saved tolerance policy; an older
+  network copy cannot restore obsolete thresholds over a newer edit. FOR: separate weapon circuits
+  aboard one ship share one picture and must not alternately reclassify it from stale settings.
+  `TacticalPicture.java:122`, `TacticalPictures.java:136` [V].
+
 ## Failure modes & edge cases
 
-**Nothing blocks line of sight.** A contact behind a mountain or a hull is detected and
+- **INV-FCS-28** [T][SYS] The console display receives only the installation's held measurements:
+  opaque keys, world positions, class, quality, observation age and designation provenance. It
+  cannot supplement them from client entities or terrain. FOR: the tactical instrument must never
+  show an unmeasured object (maintainer ruling 2026-09-04). Missing measurements are absent, not
+  zero-position contacts; no owner, faction or unmeasured name is serialized.
+  Surface handles distinguish logical world/cell frames; a reused carrier dimension cannot make
+  an old designation name a different cell's rock. The frame handle is opaque, not a disclosed
+  storage name or galactic address. Pinned by
+  `TacticalDisplayTest#onlyHeldMeasurementsAndTheirObserverClassCrossTheBoundary`.
+- **INV-FCS-29** [T][SYS] Bearing and elevation are relative to the viewer's world eye and world
+  look; range is the distance from that eye to the measured point. Positive bearing is right,
+  positive elevation is up. Uncertain marks widen monotonically as quality falls, and show the
+  numeric quality and observation age. FOR: the same ruling requires positions relative to the
+  viewer and visible poor resolution, including aboard a rotated ship. Pinned by
+  `TacticalDisplayTest#relativeReadingsRotateWithTheViewerAndPoorQualityWidensTheMark`.
+- **MECH-FCS-30** [T][BEH] The console picture tab lists green/yellow/red/white contacts held by
+  its own installation, with direction, range, quality and age. No sensor / blind or degraded
+  sensors and an empty measured sky are visibly different states. A retained observation remains
+  explicitly old until its existing sensor lease expires; the display never extends that lease.
+- **MECH-FCS-31** [T][BEH] Selecting a row inspects it. A separate console designation command
+  accepts only a key still present in that installation's picture and aims at its measured point.
+  All four classes can be designated manually. Player designation and sensor automatic acquisition
+  are labelled separately; manual designation wins until cleared. A lost measurement leaves an
+  explicit PLAYER order with no held track, never a ghost position. A disappearing row cannot retarget
+  the command to its replacement.
+- **MECH-FCS-32** [T][BEH] An active sensor can hold visible loaded terrain surface returns as white
+  contacts, including asteroid rock. Sampling resolution is configurable. The first solid surface
+  occludes a ray; unloaded terrain is never loaded for measurement. Passive mode invents no surface
+  return. A measured surface point can be designated and hit by the existing weapon substrate.
+- **INV-FCS-33** [T][SYS] Sensor retention first separates lockable and weak measurements. Within
+  either tier, full entity/hull object tracks precede stationary surface features; their remaining
+  ordering is the kinematic threat order. This policy is independent of class, credential and owner,
+  and never favours a hull over a creature. FOR: MECH-FCS-02's illuminating sensor must retain a
+  detected, lockable object when its new terrain channel also returns nearby static clutter. Pinned by
+  `SignatureModelTest#objectTracksAreRetainedAheadOfSurfaceClutterAtTheSameLockTier`.
+
+### Tactical instrument and its wire
+
+The weapon console's picture tab is a paginated instrument. A separate order strip designates the
+selected contact through the console; selection itself sends no order. Classes are text-labelled
+as well as coloured, resolution is numeric and the mark grows as quality falls. The width is a
+qualitative indication, not a fabricated uncertainty radius in metres. Bearing/elevation and range
+are printed to whole degrees/metres; the selected measurement's age is in game seconds.
+The viewer eye and look are already world-frame (`DeckLook` composes the ship's attitude into vanilla
+look, `MixinEntityShipEyes` rotates the aboard eye offset along deck up); camera up uses that same
+composed deck look on a rolled ship. Contact coordinates are never
+interpreted as shipyard coordinates.
+
+`TacticalDisplay.write` owns the wire projection: `contacts` contains only `key`, measured `x/y/z`,
+`class`, `quality`, `age` and `designation` (`player`, `sensor`, `none`). The console adds local
+sensor count and degraded status, including power/blindness and measured own sensor damage.
+The client never enumerates world contacts. The server validates a designation against its current
+picture; stale keys do not select whichever row happens to occupy the same index. The opaque
+designation key round-trips in console orders. It follows refreshed measurements and suspends when
+the measurement expires. It resumes only if that same key is measured again, never from saved
+geometry. Sensor acquisition is labelled SENSOR; no autopilot is asserted where behaviour selection
+has not been built.
+
+The active surface channel samples cardinal directions plus a spherical distribution, configured by
+`fireControlSensorSurfaceRays` (zero disables it). Voxel traversal stops at unloaded terrain and at
+the first collidable surface, without chunk generation or asteroid-generator metadata. It skips the
+sensor's own voxel. An observed rock face is white without claiming the body's identity or extent;
+sampling can miss a small body between rays. All returns compete under the existing per-sensor
+track capacity. Passive mode provides no terrain returns. This channel's visibility rule does not
+add occlusion to the existing entity/hull channels.
+
+The surface frame handle is derived from the provider's logical chunk store, hashed into an opaque
+UUID. A pooled space world's store follows its bound cell, so recycling a Forge dimension does not
+recycle surface selections. The overworld's null save-folder denotes the world root. A ground sensor
+waits for known network membership before producing surface returns, and its own network nodes
+occlude rays without becoming white targets.
+
+The picture laws are exercised by `TacticalPictureTest`. Real sensor publication, actual structural
+spend and ground split/rejoin inheritance are exercised by `FireControlSensorTest`; console policy
+entry and memory reset use real player input in
+`WeaponClientGroupTest#theConsolesToleranceFieldsSubmitThroughThePlayersKeyboard`.
+The own-part mapping beyond the sensor fixture remains source-reviewed; the generic condition law
+is checked independently of Minecraft. These tests do not implement or verify behaviour selection.
+
+`TacticalDisplayTest` checks the measured-only wire, observer-local class, rotated viewer basis,
+monotone quality marks and stale-key refusal. `SignatureModelTest` checks retention across both lock
+tiers and both object kinds. The real client scenario
+`WeaponClientGroupTest#thePictureDesignatesAMeasuredWhiteRockAndTheBatteryBreaksIt` checks an actual
+unmeasured nearby body remaining absent, received white rock geometry, actual rendered mark width,
+mouse selection and console designation, the selected rock voxel's destruction, explicit lost-track
+intent and power-loss indication. Its six intentional breaks exercise delivery, designation,
+quality rendering, white classification, measured aim and lost-order indication.
+This is a mechanics scenario with a prepared powered, mechanically trued beam gun. It does not
+claim a survival construction/power-supply journey or heterogeneous weapon assignment. A separate
+employment journey depends on those assignment and aim-uncertainty mechanics being defined; this
+instrument introduces neither. The basis law covers rotated coordinates; this scenario does not
+boot a second rolled ship or prove the camera's underlying transform lifecycle.
+
+**Entity and hull channels have no line-of-sight occlusion.** An object behind a mountain or a hull is detected and
 held exactly as one in the open. The gun's own line-of-fire check still refuses a shot into
 structure, so the consequence is a battery that knows about something it cannot hit rather than one
 that shoots through a wall — but a radar seeing through a planet is wrong, and the fix (a swept test
-per candidate per sweep) has a cost that has not been measured. [A]
+per candidate per sweep) has a cost that has not been measured. The terrain channel already stops
+at its first solid surface and at unloaded terrain; that does not fix the object channels. [A]
 
 **A hull is heard by nobody, and is held only by its box.** Hulls are contacts (MECH-FCS-15), but
 only an illuminating sensor holds one: a ship's heat is built (`ship-heat`) and reachable only by a

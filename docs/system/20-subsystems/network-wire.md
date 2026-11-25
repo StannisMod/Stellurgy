@@ -31,6 +31,12 @@ reused here verbatim over the wire.
 
 ## Key types
 
+The weapon console's tactical view and designation operations use its existing `PacketMachine`
+channel. Operations 6/7 open picture/controls and operation 8 sends one opaque contact key; the
+server checks reach and current picture membership. Operation 2 carries the measured picture via
+`TacticalDisplay`, whose field boundary is owned by `fire-control-sensor` (INV-FCS-28). No client
+world scan or target identity enrichment participates in this path.
+
 The packet inventory (class, direction, payload shape) is `C2-network-wire`'s consolidated packet table; this doc owns
 what the dispatch does with them (MECH-NW-*). On a REMOTE client the `PacketDimInfo` delete signal also withdraws the Forge
 registration (`DimensionManager#withdrawDimension`; dimension-planets).
@@ -111,6 +117,15 @@ registration (`DimensionManager#withdrawDimension`; dimension-planets).
   keep the later ordinals.
 
 ## State & persistence
+
+The weapon console's per-tile `PacketMachine` operations 4 and 5 submit the complete tolerance
+policy and reset observer memory respectively. Operation 4 decodes three text values only; the
+game-thread handler validates finite, nonnegative, ordered percentages and converts forgiveness
+from percent per minute to fraction per tick. Both operations require the player's tile usability
+check before changing server state. Operation 2's existing server readout also carries the three
+policy values. No channel discriminator or decoder world lookup was added.
+`TileWeaponConsole.java:711`, `TileWeaponConsole#readDataFromNetwork`,
+`TileWeaponConsole#writeDataToNetwork` [V].
 
 No packet persists state; all NBT here is ephemeral wire framing that reuses each domain's
 own persisted schema (C1). The only packet-local wire NBT keys are in `PacketAtmSync.write`, which

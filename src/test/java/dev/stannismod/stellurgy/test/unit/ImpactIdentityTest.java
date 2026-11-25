@@ -26,6 +26,41 @@ import static org.junit.Assert.assertTrue;
 public class ImpactIdentityTest {
 
     /**
+     * INV-SHOT-12 through real admission and serialization; movement wiring is observed on the server.
+     */
+    @Test
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-SHOT-12")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "Shot#writeToNBT",
+            at = "nbt.setDouble(\"launchX\", launchOrigin.x);", replacedBy = "nbt.setDouble(\"launchX\", 0);",
+            fails = "INV-SHOT-12 format X", on = "2026-11-04")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "Shot#writeToNBT",
+            at = "nbt.setDouble(\"launchY\", launchOrigin.y);", replacedBy = "nbt.setDouble(\"launchY\", 0);",
+            fails = "INV-SHOT-12 format Y", on = "2026-11-04")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "Shot#writeToNBT",
+            at = "nbt.setDouble(\"launchZ\", launchOrigin.z);", replacedBy = "nbt.setDouble(\"launchZ\", 0);",
+            fails = "INV-SHOT-12 format Z", on = "2026-11-04")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "Shot#readFromNBT",
+            at = "new Vec3d(nbt.getDouble(\"launchX\"), nbt.getDouble(\"launchY\"), nbt.getDouble(\"launchZ\"))",
+            replacedBy = "Vec3d.ZERO", fails = "INV-SHOT-12 restored", on = "2026-11-04")
+    public void theMuzzleIsSavedAsAnIndependentWorldCoordinate() {
+        for (int sample = -12; sample <= 12; sample++) {
+            net.minecraft.util.math.Vec3d origin = new net.minecraft.util.math.Vec3d(
+                    sample * 17.25D + 0.5D, sample * -3.125D + 0.25D, sample * 43.75D - 0.5D);
+            ShotRegistry original = new ShotRegistry();
+            long id = original.add(dev.stannismod.stellurgy.api.projectile.ShotSpec.kinetic(origin,
+                    new net.minecraft.util.math.Vec3d(1, 2, 3), 100), 1);
+            NBTTagCompound saved = original.writeToNBT(new NBTTagCompound());
+            NBTTagCompound record = saved.getTagList("shots", 10).getCompoundTagAt(0);
+            assertEquals("INV-SHOT-12 format X", origin.x, record.getDouble("launchX"), 0.0D);
+            assertEquals("INV-SHOT-12 format Y", origin.y, record.getDouble("launchY"), 0.0D);
+            assertEquals("INV-SHOT-12 format Z", origin.z, record.getDouble("launchZ"), 0.0D);
+            ShotRegistry restored = new ShotRegistry();
+            restored.readFromNBT(saved);
+            assertEquals("INV-SHOT-12 restored", origin, restored.get(id).getLaunchOrigin());
+        }
+    }
+
+    /**
      * Far past the point the old identity broke down at. It was a shot id shifted eight bits with a
      * per-shot counter mixed into the low byte, so the 257th impact of one round minted the first
      * identity of the round after it — and one round boring for a few hundred ticks is an ordinary
@@ -62,7 +97,7 @@ public class ImpactIdentityTest {
         for (int i = 0; i < 64; i++) {
             long id = registry.nextImpactId();
             assertTrue("identity " + id + " came back after the registry was cleared: a scenario that"
-                    + " drops its shots would then re-use identities the damage service still refuses",
+                            + " drops its shots would then re-use identities the damage service still refuses",
                     !before.contains(id));
         }
     }

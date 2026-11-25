@@ -27,15 +27,25 @@ public final class ClientInstruments {
      * RECORDER and READ only ({@link #rows}); a mechanics client admits every kind ({@link #mechanicsRows}).
      */
     public enum Kind {
-        /** Opens, peeks or closes a recording window the test owns; writes only the window's own state. */
+        /**
+         * Opens, peeks or closes a recording window the test owns; writes only the window's own state.
+         */
         RECORDER,
-        /** Answers a value; writes nothing. */
+        /**
+         * Answers a value; writes nothing.
+         */
         READ,
-        /** Arms a one-shot arrangement a declared test mixin carries out (a shove, a packet hand-over). */
+        /**
+         * Arms a one-shot arrangement a declared test mixin carries out (a shove, a packet hand-over).
+         */
         ARMING,
-        /** Feeds RAW input to the mod's own entry point the input handler calls — never the decision's outcome. */
+        /**
+         * Feeds RAW input to the mod's own entry point the input handler calls — never the decision's outcome.
+         */
         FEED_INPUT,
-        /** Sends the mod's own packet from a forged client-side origin, to exercise the server's handling. */
+        /**
+         * Sends the mod's own packet from a forged client-side origin, to exercise the server's handling.
+         */
         FORGED_PACKET
     }
 
@@ -80,6 +90,7 @@ public final class ClientInstruments {
         rows.add(new String[]{trace + "ShoveArming", "open", Kind.ARMING.name()});
         rows.add(new String[]{trace + "ShoveArming", "close", Kind.ARMING.name()});
         rows.add(new String[]{client + "ClientDimensions", "forgeRegisteredOnClient", Kind.READ.name()});
+        rows.add(new String[]{client + "ClientTextFields", "coordinateOnClient", Kind.READ.name()});
         rows.add(new String[]{client + "ClientDimensions", "stellurgyRegistryOnClient", Kind.READ.name()});
         rows.add(new String[]{client + "ClientSpaceClock", "nowOnClient", Kind.READ.name()});
         rows.add(new String[]{client + "ClientSpaceClock", "hasSyncOnClient", Kind.READ.name()});
@@ -94,7 +105,9 @@ public final class ClientInstruments {
         return rows;
     }
 
-    /** The kind of {@code className#method} among the mechanics rows, or {@code null} when it is none. */
+    /**
+     * The kind of {@code className#method} among the mechanics rows, or {@code null} when it is none.
+     */
     static Kind mechanicsKindOf(String className, String method) {
         for (String[] row : mechanicsRows()) {
             if (row[0].equals(className) && row[1].equals(method)) {
@@ -104,7 +117,9 @@ public final class ClientInstruments {
         return null;
     }
 
-    /** What the mechanics table holds, for a refusal to name. */
+    /**
+     * What the mechanics table holds, for a refusal to name.
+     */
     static String describeMechanics() {
         StringBuilder out = new StringBuilder("[");
         for (String[] row : mechanicsRows()) {
@@ -116,7 +131,9 @@ public final class ClientInstruments {
         return out.append(']').toString();
     }
 
-    /** The kind of {@code className#method}, or {@code null} when it is no instrument. */
+    /**
+     * The kind of {@code className#method}, or {@code null} when it is no instrument.
+     */
     static Kind kindOf(String className, String method) {
         for (String[] row : rows()) {
             if (row[0].equals(className) && row[1].equals(method)) {
@@ -126,7 +143,9 @@ public final class ClientInstruments {
         return null;
     }
 
-    /** What the table holds, for a refusal to name. */
+    /**
+     * What the table holds, for a refusal to name.
+     */
     static String describe() {
         StringBuilder out = new StringBuilder("[");
         for (String[] row : rows()) {

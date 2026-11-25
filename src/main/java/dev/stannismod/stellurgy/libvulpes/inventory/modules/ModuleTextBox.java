@@ -12,82 +12,86 @@ import org.lwjgl.input.Keyboard;
 
 public class ModuleTextBox extends ModuleBase {
 
-	@SideOnly(Side.CLIENT)
-	GuiTextField textBox;
-	String currentText;
-	IGuiCallback tile;
+    @SideOnly(Side.CLIENT)
+    GuiTextField textBox;
+    String currentText;
+    IGuiCallback tile;
 
-	public ModuleTextBox(IGuiCallback tile, int offsetX, int offsetY, int sizeX, int sizeY, int maxStrLen) {
-		super(offsetX, offsetY);
-		this.tile = tile;
-		if(FMLCommonHandler.instance().getSide().isClient()) {
-			textBox = new GuiTextField(0, Minecraft.getMinecraft().fontRenderer ,offsetX, offsetY, sizeX, sizeY);
-			textBox.setCanLoseFocus(true);
-			textBox.setFocused(false);
-			textBox.setEnabled(true);
-			textBox.setMaxStringLength(maxStrLen);
-			textBox.setEnableBackgroundDrawing(true);
-		}
-		currentText = "";
-	}
+    public ModuleTextBox(IGuiCallback tile, int offsetX, int offsetY, int sizeX, int sizeY, int maxStrLen) {
+        super(offsetX, offsetY);
+        this.tile = tile;
+        if (FMLCommonHandler.instance().getSide().isClient()) {
+            textBox = new GuiTextField(0, Minecraft.getMinecraft().fontRenderer, offsetX, offsetY, sizeX, sizeY);
+            textBox.setCanLoseFocus(true);
+            textBox.setFocused(false);
+            textBox.setEnabled(true);
+            textBox.setMaxStringLength(maxStrLen);
+            textBox.setEnableBackgroundDrawing(true);
+        }
+        currentText = "";
+    }
 
-	protected ModuleTextBox(IGuiCallback tile, int offsetX, int offsetY, String initialString) {
-		super(offsetX, offsetY);
+    protected ModuleTextBox(IGuiCallback tile, int offsetX, int offsetY, String initialString) {
+        super(offsetX, offsetY);
 
-		this.tile = tile;
-		currentText = initialString;
-	}
+        this.tile = tile;
+        currentText = initialString;
+    }
 
-	@Override
-	public boolean keyTyped(char chr, int t) {
-
-
-		if(textBox.isFocused()) {
-
-			if(Keyboard.KEY_ESCAPE == t) {
-				textBox.setFocused(false);
-			}
-			else {
-				textBox.textboxKeyTyped(chr, t);
-
-				//Make callback to calling tile
-				tile.onModuleUpdated(this);
-				return false;
-			}
-		}
-
-		return true;
-	}
+    @Override
+    public boolean keyTyped(char chr, int t) {
 
 
-	@Override
-	@SideOnly(Side.CLIENT)
-	public void onMouseClicked(GuiModular gui, int x, int y, int button) {
+        if (textBox.isFocused()) {
 
-		//Make sure we can focus the textboxes
-		if(offsetX < x && offsetY < y && offsetX + textBox.width > x  && offsetY + textBox.height > y )
-			textBox.setFocused(true);
-		else
-			textBox.setFocused(false);
+            if (Keyboard.KEY_ESCAPE == t) {
+                textBox.setFocused(false);
+            } else {
+                textBox.textboxKeyTyped(chr, t);
 
-	}
+                //Make callback to calling tile
+                tile.onModuleUpdated(this);
+                return false;
+            }
+        }
 
-	@Override
-	@SideOnly(Side.CLIENT)
-	public void renderForeground(int guiOffsetX, int guiOffsetY, int mouseX,
-			int mouseY, float zLevel, GuiContainer gui, FontRenderer font) {
-		super.renderForeground(guiOffsetX, guiOffsetY, mouseX, mouseY, zLevel, gui,
-				font);
+        return true;
+    }
 
-		textBox.drawTextBox();
-	}
 
-	public void setText(String str) {
-		textBox.setText(str);
-	}
+    @Override
+    @SideOnly(Side.CLIENT)
+    public void onMouseClicked(GuiModular gui, int x, int y, int button) {
 
-	public String getText() {
-		return textBox.getText();
-	}
+        //Make sure we can focus the textboxes
+        if (offsetX < x && offsetY < y && offsetX + textBox.width > x && offsetY + textBox.height > y)
+            textBox.setFocused(true);
+        else
+            textBox.setFocused(false);
+
+    }
+
+    @Override
+    @SideOnly(Side.CLIENT)
+    public void renderForeground(int guiOffsetX, int guiOffsetY, int mouseX,
+                                 int mouseY, float zLevel, GuiContainer gui, FontRenderer font) {
+        super.renderForeground(guiOffsetX, guiOffsetY, mouseX, mouseY, zLevel, gui,
+                font);
+
+        textBox.drawTextBox();
+    }
+
+    public void setText(String str) {
+        textBox.setText(str);
+    }
+
+    public String getText() {
+        return textBox.getText();
+    }
+
+    @SideOnly(Side.CLIENT)
+    protected boolean isFocused() {
+        return textBox.isFocused();
+    }
 
 }

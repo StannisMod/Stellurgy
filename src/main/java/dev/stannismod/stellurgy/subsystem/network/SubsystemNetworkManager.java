@@ -39,10 +39,18 @@ public final class SubsystemNetworkManager {
     private static final int INF = 1_000_000_000;
 
     private final SubsystemNetworkRegistry registry = new SubsystemNetworkRegistry();
+    private final dev.stannismod.stellurgy.sensor.TacticalPictures pictures =
+            new dev.stannismod.stellurgy.sensor.TacticalPictures();
+
+    public dev.stannismod.stellurgy.sensor.TacticalPictures tacticalPictures() {
+        return pictures;
+    }
 
     private final Map<SubsystemNetworkDomain, Map<Integer, WorldState>> worldStates = new HashMap<>();
 
-    /** Built by the server's {@code ServerState}, one per server session. */
+    /**
+     * Built by the server's {@code ServerState}, one per server session.
+     */
     public SubsystemNetworkManager() {
     }
 
@@ -102,7 +110,9 @@ public final class SubsystemNetworkManager {
         registry.unregister(node);
     }
 
-    /** Every node of this domain on this server, as a copy the caller may iterate freely. */
+    /**
+     * Every node of this domain on this server, as a copy the caller may iterate freely.
+     */
     public Set<ISubsystemNetworkNode> snapshot(SubsystemNetworkDomain domain) {
         return registry.snapshot(domain);
     }
@@ -116,7 +126,9 @@ public final class SubsystemNetworkManager {
         return registry.nodesIn(domain, world, type);
     }
 
-    /** Call when the topology changed — a node placed, broken, or its connectivity altered. */
+    /**
+     * Call when the topology changed — a node placed, broken, or its connectivity altered.
+     */
     public void markDirty(SubsystemNetworkDomain domain, World world) {
         if (domain == null || world == null || world.isRemote) {
             return;
@@ -136,11 +148,14 @@ public final class SubsystemNetworkManager {
         return state == null ? null : state.stateByPos.get(pos);
     }
 
-    /** Every domain's rebuild-if-dirty plus solve, for this world. */
+    /**
+     * Every domain's rebuild-if-dirty plus solve, for this world.
+     */
     void tick(World world) {
         for (SubsystemNetworkDomain domain : registry.domains()) {
             tick(domain, world);
         }
+        pictures.tick(world);
     }
 
     /**
@@ -161,13 +176,18 @@ public final class SubsystemNetworkManager {
         state.solve();
     }
 
-    /** Every domain that has registered a node on this server. */
+    /**
+     * Every domain that has registered a node on this server.
+     */
     public Set<SubsystemNetworkDomain> domains() {
         return registry.domains();
     }
 
-    /** This world is going away: its solved state and its nodes go with it. */
+    /**
+     * This world is going away: its solved state and its nodes go with it.
+     */
     void releaseWorld(World world) {
+        pictures.release(world.provider.getDimension());
         for (SubsystemNetworkDomain domain : registry.domains()) {
             Map<Integer, WorldState> byDim = worldStates.get(domain);
             if (byDim != null) {
@@ -749,7 +769,9 @@ public final class SubsystemNetworkManager {
         }
     }
 
-    /** Dinic's algorithm. Small graphs (one network's blocks), rebuilt per solve. */
+    /**
+     * Dinic's algorithm. Small graphs (one network's blocks), rebuilt per solve.
+     */
     private static final class MaxFlowSolver {
         private final List<List<Edge>> graph = new ArrayList<>();
 
@@ -781,7 +803,9 @@ public final class SubsystemNetworkManager {
             return flow;
         }
 
-        /** Every edge's flow, in graph order — what {@link #restoreFlows} puts back after a trial. */
+        /**
+         * Every edge's flow, in graph order — what {@link #restoreFlows} puts back after a trial.
+         */
         private int[] flows() {
             int count = 0;
             for (List<Edge> edges : graph) {

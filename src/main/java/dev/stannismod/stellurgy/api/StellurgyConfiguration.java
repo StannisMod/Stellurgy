@@ -699,6 +699,7 @@ public class StellurgyConfiguration {
     /** How many contacts one sensor can hold. A bound on work, and on how much a readout can say. */
     @ConfigProperty(needsSync = true)
     public int fireControlSensorMaxTracks = 8;
+    public int fireControlSensorSurfaceRays = 32;
     /**
      * FE per tick an ACTIVE sensor draws. An illuminating sensor is a machine that is running; a
      * listening one costs nothing, which is what makes going quiet a genuine option rather than a
@@ -1065,6 +1066,8 @@ public class StellurgyConfiguration {
         stellurgyConfig.fireControlSensorRadius = config.get(WEAPONS, "fireControlSensorRadius", 96.0, "How far a fire-control sensor can look, in blocks. Its envelope — a target inside it may still be too poorly resolved to shoot at", 1.0, 1024.0).getDouble();
         stellurgyConfig.fireControlSensorScanIntervalTicks = config.get(WEAPONS, "fireControlSensorScanIntervalTicks", 10, "Ticks between sweeps. The cadence at which a sensor reconsiders which contact to hand its battery, not the rate at which the guns follow it", 1, 200).getInt();
         stellurgyConfig.fireControlSensorMaxTracks = config.get(WEAPONS, "fireControlSensorMaxTracks", 8, "How many contacts one sensor holds at once", 1, 64).getInt();
+        stellurgyConfig.fireControlSensorSurfaceRays = config.get(WEAPONS, "fireControlSensorSurfaceRays", 32,
+                "Active illumination rays for loaded terrain surface returns per sweep; zero disables the surface channel", 0, 512).getInt();
         stellurgyConfig.fireControlSensorActiveEnergyPerTick = config.get(WEAPONS, "fireControlSensorActiveEnergyPerTick", 40, "FE per tick an actively illuminating sensor draws. Passive listening is free; a sensor that cannot pay falls back to listening", 0, Integer.MAX_VALUE).getInt();
         stellurgyConfig.fireControlSensorActiveLockQuality = config.get(WEAPONS, "fireControlSensorActiveLockQuality", 0.95, "Lock quality an active sensor holds a contact at inside its envelope, 0..1 — what illuminating buys over listening", 0.0, 1.0).getDouble();
         stellurgyConfig.fireControlSensorLockQualityToFire = config.get(WEAPONS, "fireControlSensorLockQualityToFire", 0.25, "How well a contact must be resolved, 0..1, before a gun fires at it. Below it the battery tracks without shooting", 0.0, 1.0).getDouble();

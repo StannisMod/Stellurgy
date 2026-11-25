@@ -72,10 +72,14 @@ public class HullContactGroupTest extends AbstractSharedServerTest {
      */
     private static final int FIRE_LINK_TICKS = 600;
 
-    /** A constant: the network's code in every scenario that sets one; any non-empty code would do. */
+    /**
+     * A constant: the network's code in every scenario that sets one; any non-empty code would do.
+     */
     private static final String OUR_CODE = "hull331";
 
-    /** A constant: a code that is not {@link #OUR_CODE}. */
+    /**
+     * A constant: a code that is not {@link #OUR_CODE}.
+     */
     private static final String THEIR_CODE = "other331";
 
     /**
@@ -103,10 +107,14 @@ public class HullContactGroupTest extends AbstractSharedServerTest {
     private final Events log = new Events(c -> read(c).raw(),
             ticks -> GameTicks.advance(client(), GameTicks.server(), ticks), evictionReports());
 
-    /** The hulls this scenario built, disposed of by id when it ends. */
+    /**
+     * The hulls this scenario built, disposed of by id when it ends.
+     */
     private final List<WarShip> built = new ArrayList<>();
 
-    /** Plots far enough apart that a sensor in one never reaches into the next (radius 96 shipped). */
+    /**
+     * Plots far enough apart that a sensor in one never reaches into the next (radius 96 shipped).
+     */
     @Override
     protected Plot.Lane lane() {
         return new Plot.Lane(4000, 4000, 256, 256);
@@ -134,9 +142,9 @@ public class HullContactGroupTest extends AbstractSharedServerTest {
     @RedWitness(verdict = "the hull is the contact", member = "TacticalScan#hullTrackOf",
             at = "if (mode != SensorMode.ACTIVE || extent == null) {", replacedBy = "if (true) {",
             fails = "INV-FCS-09 switched on, the sensor must hold the parked hull", on = "2026-10-20")
-    @RedWitness(verdict = "it is published to the battery", member = "TileFireControlSensor#publish",
-            at = "state.setAcquiredTrack(contacts.get(0), world.getTotalWorldTime(), hold);",
-            replacedBy = "state.clearAcquiredTrack();", fails = "INV-FCS-09 published", on = "2026-10-20")
+    @RedWitness(verdict = "it is published to the battery", member = "TileFireControlSensor#publishRecordedTo",
+            at = "picture.publishRecorded(pos.toString(), projected, recordedSweep.tick, recordedSweep.expiry, currentTick);",
+            replacedBy = "", fails = "INV-FCS-09 published", on = "2026-11-04")
     @RedWitness(verdict = "the gun fires on it", member = "TileTurret#interceptOf",
             at = "return shipIntercept(track.getShip());", replacedBy = "return null;",
             fails = "INV-FCS-09 the gun must fire on the hull its sensor published", on = "2026-10-20")
@@ -167,8 +175,8 @@ public class HullContactGroupTest extends AbstractSharedServerTest {
             hull = build(site(), null, what);
             double[] box = parkEastOf(hull, battery.groundOrigin(), HELD_GAP, what);
             requireArranged(what + " — the parked hull must lie inside the sensor's radius for the control"
-                    + " to say anything: nearest point " + nearestDistance(battery.groundOrigin(), box)
-                    + ", radius " + configNumber("fireControlSensorRadius"),
+                            + " to say anything: nearest point " + nearestDistance(battery.groundOrigin(), box)
+                            + ", radius " + configNumber("fireControlSensorRadius"),
                     nearestDistance(battery.groundOrigin(), box) < configNumber("fireControlSensorRadius"));
             int offDose = 3 * (int) configNumber("fireControlSensorScanIntervalTicks")
                     + 3 * read("stellurgytest turret read " + battery.turretAt()).integer("fireInterval");
@@ -351,8 +359,8 @@ public class HullContactGroupTest extends AbstractSharedServerTest {
     @Test
     @Pins("INV-FCS-13")
     @RedWitness(verdict = "at rest, the nearer creature first", member = "TacticalScan#sweep",
-            at = "tracks.sort(ThreatOrder.of(origin, ownVelocity, lockFloor));", replacedBy = "",
-            fails = "INV-FCS-13 at rest", on = "2026-10-20")
+            at = "tracks.sort(order);", replacedBy = "",
+            fails = "INV-FCS-13 at rest", on = "2026-11-25")
     @RedWitness(verdict = "closing, the hull first", member = "ThreatOrder#of",
             at = ".thenComparingDouble(t -> timeToContact(t, origin, own))", replacedBy = "",
             fails = "INV-FCS-13 closing", on = "2026-10-20")
@@ -380,7 +388,7 @@ public class HullContactGroupTest extends AbstractSharedServerTest {
                         && s.entity(creature).get("vz").getAsDouble() == 0.0D,
                 what + " — a sweep holding both, the creature standing still");
         requireArranged(what + " — the parked hull must be at rest, up to the physics residue (1.5e-17"
-                + " blocks/tick measured on 2026-10-20): " + atRest.record,
+                        + " blocks/tick measured on 2026-10-20): " + atRest.record,
                 Math.abs(closing(atRest, atRest.hull(hull.vsShip))) < AT_REST_BLOCKS_PER_TICK);
         requireArranged(what + " — both must be lockable, or the lock stage decides: " + atRest.record,
                 atRest.hull(hull.vsShip).get("quality").getAsDouble() >= configNumber("fireControlSensorLockQualityToFire")
@@ -462,7 +470,7 @@ public class HullContactGroupTest extends AbstractSharedServerTest {
             assertEquals("INV-FCS-15 range: the hull's range must be its nearest point's: " + inside.record,
                     near, track.get("distance").getAsDouble(), 1.0E-6D);
             assertEquals("INV-FCS-15 quality: inside the plateau the hull must be held at the plateau's quality: "
-                    + inside.record, configNumber("fireControlSensorActiveLockQuality"),
+                            + inside.record, configNumber("fireControlSensorActiveLockQuality"),
                     track.get("quality").getAsDouble(), 1.0E-9D);
 
             double[] lifted = parkAbove(hull, origin, (int) Math.ceil(radius) + 2, what);
@@ -607,11 +615,11 @@ public class HullContactGroupTest extends AbstractSharedServerTest {
             // orders above that and seven below the twelve-block move a stale point would miss by.
             for (int axis = 0; axis < 3; axis++) {
                 assertEquals("INV-GUN-14 the gun must follow the hull by exactly its move (axis " + axis + "): move "
-                        + java.util.Arrays.toString(move) + ", followed " + java.util.Arrays.toString(followed),
+                                + java.util.Arrays.toString(move) + ", followed " + java.util.Arrays.toString(followed),
                         move[axis], followed[axis], 1.0E-6D);
             }
             requireArranged(what + " — the published contact must still stand where the sweep took it, or the"
-                    + " gun could be following a fresh contact: " + before + " / " + after,
+                            + " gun could be following a fresh contact: " + before + " / " + after,
                     before.number("acquiredX") == after.number("acquiredX")
                             && before.number("acquiredY") == after.number("acquiredY")
                             && before.number("acquiredZ") == after.number("acquiredZ"));
@@ -672,14 +680,16 @@ public class HullContactGroupTest extends AbstractSharedServerTest {
             }
             List<String> fired = Weapons.firedSince(log, putMark, battery.turret[0], battery.turret[1], battery.turret[2]);
             assertTrue("INV-GUN-15 refused: the trigger, before any sweep, must refuse the hull and no round may"
-                    + " leave — decisions " + friendly + ", a sweep first " + sweptFirst + ", rounds " + fired,
+                            + " leave — decisions " + friendly + ", a sweep first " + sweptFirst + ", rounds " + fired,
                     everyOneRefused && !sweptFirst && fired.isEmpty());
         }
     }
 
     // =========================================================================== the battery
 
-    /** The ground battery a scenario builds: where its gun, sensor and console stand. */
+    /**
+     * The ground battery a scenario builds: where its gun, sensor and console stand.
+     */
     private static final class Battery {
         final int dim;
         final int[] turret;
@@ -713,12 +723,16 @@ public class HullContactGroupTest extends AbstractSharedServerTest {
             return Weapons.at(sensor[0], sensor[1], sensor[2]);
         }
 
-        /** A ground block's place in the world: the middle of the block, as the frame seam puts it. */
+        /**
+         * A ground block's place in the world: the middle of the block, as the frame seam puts it.
+         */
         double[] groundOrigin() {
             return new double[]{sensor[0] + 0.5D, sensor[1] + 0.5D, sensor[2] + 0.5D};
         }
 
-        /** One of the console's orders, through the console verb that sets it. */
+        /**
+         * One of the console's orders, through the console verb that sets it.
+         */
         void command(HullContactGroupTest test, String order, String value) throws Exception {
             Reply reply = test.arrange("stellurgytest weaponconsole " + order + " " + dim + " " + console[0] + " "
                     + console[1] + " " + console[2] + " " + value).requireOk("console " + order);
@@ -767,7 +781,9 @@ public class HullContactGroupTest extends AbstractSharedServerTest {
 
     // =========================================================================== the hulls
 
-    /** A tier-2 hull at {@code site}, through production's own assembly; disposed of when the scenario ends. */
+    /**
+     * A tier-2 hull at {@code site}, through production's own assembly; disposed of when the scenario ends.
+     */
     private WarShip build(FixtureSite site, WarShip.BeforeAssembly before, String what) throws Exception {
         WarShip ship = WarShip.build(log, commands(), site, before, what);
         built.add(ship);
@@ -783,7 +799,9 @@ public class HullContactGroupTest extends AbstractSharedServerTest {
         return new int[]{builder[0] + 2, builder[1] + 3, builder[2] + 4};
     }
 
-    /** The same cell aboard: one east and one down from the pilot seat, the assembly being rigid. */
+    /**
+     * The same cell aboard: one east and one down from the pilot seat, the assembly being rigid.
+     */
     private static int[] transponderAboard(WarShip ship) throws Exception {
         int[] seat = ship.seat();
         return new int[]{seat[0] + 1, seat[1] - 1, seat[2]};
@@ -805,7 +823,9 @@ public class HullContactGroupTest extends AbstractSharedServerTest {
         return bounds(ship);
     }
 
-    /** Park {@code ship} with the bottom of its world box about {@code gap} blocks over {@code origin}. */
+    /**
+     * Park {@code ship} with the bottom of its world box about {@code gap} blocks over {@code origin}.
+     */
     private double[] parkAbove(WarShip ship, double[] origin, int gap, String what) throws Exception {
         double[] box = bounds(ship);
         Reply pose = ship.info();
@@ -817,7 +837,9 @@ public class HullContactGroupTest extends AbstractSharedServerTest {
         return bounds(ship);
     }
 
-    /** The hull's world box, ungrown: {@code minX, minY, minZ, maxX, maxY, maxZ}. */
+    /**
+     * The hull's world box, ungrown: {@code minX, minY, minZ, maxX, maxY, maxZ}.
+     */
     private double[] bounds(WarShip ship) throws Exception {
         Reply box = read("stellurgytest vs ship-bounds " + site().dim + " " + ship.vsShip).requireOk("the hull's box");
         requireArranged("the registry must know hull " + ship.vsShip + ": " + box, box.bool("known"));
@@ -877,7 +899,9 @@ public class HullContactGroupTest extends AbstractSharedServerTest {
 
     // =========================================================================== the sweep record
 
-    /** One {@code sensor_swept} record, read as data. */
+    /**
+     * One {@code sensor_swept} record, read as data.
+     */
     private static final class Sweep {
         final String record;
         final String mode;
@@ -980,14 +1004,18 @@ public class HullContactGroupTest extends AbstractSharedServerTest {
         }
     }
 
-    /** The first sweep after now leaves {@code hull} out, while that sweep illuminates. */
+    /**
+     * The first sweep after now leaves {@code hull} out, while that sweep illuminates.
+     */
     private void assertLeftOut(Battery battery, WarShip hull, String verdict) throws Exception {
         Sweep sweep = awaitSweep(log.mark(), battery.sensorPos(), s -> "ACTIVE".equals(s.mode),
                 "the illuminating sweep after the act, for: " + verdict);
         assertTrue(verdict + " — hull " + hull.vsShip + " must not be held: " + sweep.record, !sweep.holds(hull.vsShip));
     }
 
-    /** The first sweep after now holds {@code hull}. */
+    /**
+     * The first sweep after now holds {@code hull}.
+     */
     private void assertHeld(Battery battery, WarShip hull, String verdict) throws Exception {
         Sweep sweep = awaitSweep(log.mark(), battery.sensorPos(), s -> "ACTIVE".equals(s.mode),
                 "the illuminating sweep after the act, for: " + verdict);

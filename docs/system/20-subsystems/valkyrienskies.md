@@ -178,7 +178,14 @@ position outside the claim is an exception [V] `VS/mixin/world/chunk/MixinChunk.
 `VS/mod/common/ships/ShipDataMethods.java:20-38`. The ship's world AABB is recomputed from the block set each tick (server) [V]
 `ShipTransformationManager.java:138-151`. Tile entities added to a shipyard chunk are registered as controllers [V] `MixinChunk.java:45-49`.
 
+On the server, `VSWorldEventListener#notifyBlockUpdate` also informs `TacticalPictures#partChanged`
+of a changed block on its managing ship. The own-hardware baseline is first captured at `ShipUsable`;
+subsequent installed or replaced parts update that survey. This reports only the observer's own
+hardware, not another craft's hidden condition (fire-control-sensor INV-FCS-23).
+`VSWorldEventListener.java:37`, `TacticalPictures.java:265` [V].
+
 ### MECH-VSK-12 — Block relocation back to the world
+
 `MoveBlocks.copyBlockToPos` writes the block into the target chunk's storage directly (no neighbour updates, clients notified with flag 2), registers force
 blocks, carries the position-keyed damage record, then copies the tile entity (relocation-aware or NBT) [V]
 `VS/mod/common/ships/block_relocation/MoveBlocks.java:23-91`. It is the copy-back used by deconstruction (MECH-VSK-07); the *assembly* paste is

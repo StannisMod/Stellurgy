@@ -3,6 +3,8 @@ package dev.stannismod.stellurgy.sensor;
 import dev.stannismod.stellurgy.affs.util.CodeUtils;
 import dev.stannismod.stellurgy.api.sensor.SensorMode;
 import dev.stannismod.stellurgy.api.sensor.TargetTrack;
+import dev.stannismod.stellurgy.api.sensor.ContactObservation;
+import dev.stannismod.stellurgy.api.sensor.ContactClass;
 import dev.stannismod.stellurgy.integration.vs.ShipFrameTravel;
 import dev.stannismod.stellurgy.integration.vs.VSIntegration;
 import dev.stannismod.stellurgy.weapon.HullAllegiance;
@@ -21,16 +23,12 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * One sweep: everything a sensor can currently hold, in the order it would shoot at them.
+ * Everything a sensor can currently measure, before the picture chooses a battery target.
  *
- * <h3>Classification happens HERE, not at the trigger</h3>
- * <p>A friend is not something a gun declines to fire at — a friend never becomes a contact in the
- * first place. That is a stronger statement than it looks: a battery cannot be talked into shelling
- * its own crew by a race, a stale target or a console left pointing at the wrong thing, because the
- * name of the friendly was never written down anywhere a gun could read it. A creature is excluded by
- * the credential it carries, by being aboard the ship the sensor is bolted to, or by being aboard a
- * hull the installation's rule vouches for; a hull is excluded by being the sensor's own ship, or by
- * that rule.</p>
+ * <h3>A picture is broader than a target list</h3>
+ * <p>Credentials travel with the measurement rather than erasing it: a friend must remain visible
+ * to a console even though the battery must not be handed it. Remembered acts and received knowledge
+ * belong to the observing installation's picture, not to the target or to this stateless sweep.</p>
  *
  * <h3>Two sources of candidates</h3>
  * <p>The living world — every creature in the envelope — and the loaded hulls. A hull is in range when
@@ -54,28 +52,27 @@ public final class TacticalScan {
     /**
      * Look around and answer what is out there, best contact first ({@link ThreatOrder}).
      *
-     * @param world          the server world the sensor sits in
-     * @param origin         the sensor's own position, in WORLD coordinates
-     * @param ownShipId      the ship the sensor is bolted to, or null for a ground installation
-     * @param radiusBlocks   how far the device can look at all
-     * @param mode           listening, or illuminating
-     * @param activePlateau  the quality an illuminated contact is held at inside the envelope
-     * @param friendlyCode   the installation's access code; anything carrying it is not a contact
-     * @param hullRule       how the installation tells a friendly hull, or null for a sensor on no
-     *                       network — which then has no way to tell one, and holds no hull at all
-     * @param hostilesOnly   whether harmless livestock and villagers may be acquired
-     * @param lockFloor      the quality a contact must reach before a gun may fire at it
-     * @param maxTracks      how many contacts the device can hold at once
+     * @param world         the server world the sensor sits in
+     * @param origin        the sensor's own position, in WORLD coordinates
+     * @param ownShipId     the ship the sensor is bolted to, or null for a ground installation
+     * @param radiusBlocks  how far the device can look at all
+     * @param mode          listening, or illuminating
+     * @param activePlateau the quality an illuminated contact is held at inside the envelope
+     * @param friendlyCode  the installation's access code; a carrier is measured as green
+     * @param hullRule      how the installation tells a friendly hull, or null for a sensor on no
+     *                      network — which then has no way to tell one, and holds no hull at all
+     * @param lockFloor     the quality a contact must reach before a gun may fire at it
+     * @param maxTracks     how many contacts the device can hold at once
      * @return the contacts, possibly none; or EMPTY when the sensor could not look at all — its own
-     *         ship has a pose but no measurable motion (registered, its physics not yet loaded), so
-     *         every arrival time would be taken against a motion nobody knows. "Looked and saw
-     *         nothing" and "could not look" are different answers, and the caller must say which.
+     * ship has a pose but no measurable motion (registered, its physics not yet loaded), so
+     * every arrival time would be taken against a motion nobody knows. "Looked and saw
+     * nothing" and "could not look" are different answers, and the caller must say which.
      */
-    public static Optional<List<TargetTrack>> sweep(World world, Vec3d origin, String ownShipId,
-                                                    double radiusBlocks, SensorMode mode,
-                                                    double activePlateau, String friendlyCode,
-                                                    HullAllegiance hullRule, boolean hostilesOnly,
-                                                    double lockFloor, int maxTracks) {
+    public static Optional<List<ContactObservation>> sweep(World world, Vec3d origin, String ownShipId,
+                                                           double radiusBlocks, SensorMode mode,
+                                                           double activePlateau, String friendlyCode,
+                                                           HullAllegiance hullRule, String credentialContext,
+                                                           double lockFloor, int maxTracks) {
         if (world == null || world.isRemote || origin == null || radiusBlocks <= 0.0D || maxTracks <= 0) {
             return Optional.of(Collections.emptyList());
         }
@@ -89,7 +86,7 @@ public final class TacticalScan {
             ownVelocity = new Vec3d(carried[0], carried[1], carried[2]);
         }
 
-        List<TargetTrack> tracks = new ArrayList<>();
+        List<ContactObservation> tracks = new ArrayList<>();
         List<String> vouched = new ArrayList<>();
         for (Map.Entry<String, AxisAlignedBB> hull : VSIntegration.loadedShipBoxes(world).entrySet()) {
             String shipId = hull.getKey();
@@ -101,14 +98,16 @@ public final class TacticalScan {
             if (hullRule == null) {
                 continue;
             }
-            if (hullRule.isFriend(world, shipId, friendlyCode)) {
+            boolean friendly = hullRule.isFriend(world, shipId, friendlyCode);
+            if (friendly) {
                 vouched.add(shipId);
-                continue;
             }
             TargetTrack track = hullTrackOf(world, shipId, hull.getValue(), origin, radiusBlocks, mode,
                     activePlateau);
             if (track != null) {
-                tracks.add(track);
+                tracks.add(new ContactObservation(track, ContactClass.YELLOW, friendly
+                        ? ContactObservation.Credential.MATCHED : ContactObservation.Credential.NOT_MATCHED,
+                        credentialContext));
             }
         }
 
@@ -116,18 +115,26 @@ public final class TacticalScan {
                 origin.x - radiusBlocks, origin.y - radiusBlocks, origin.z - radiusBlocks,
                 origin.x + radiusBlocks, origin.y + radiusBlocks, origin.z + radiusBlocks);
         for (EntityLivingBase candidate : world.getEntitiesWithinAABB(EntityLivingBase.class, envelope)) {
-            TargetTrack track = trackOf(candidate, origin, ownShipId, vouched, radiusBlocks, mode,
-                    activePlateau, friendlyCode, hostilesOnly);
+            ContactObservation track = trackOf(candidate, origin, ownShipId, vouched, radiusBlocks, mode,
+                    activePlateau, friendlyCode, credentialContext);
             if (track != null) {
                 tracks.add(track);
             }
         }
 
-        tracks.sort(ThreatOrder.of(origin, ownVelocity, lockFloor));
+        if (mode == SensorMode.ACTIVE) {
+            tracks.addAll(SurfaceScan.sweep(world, origin, radiusBlocks, activePlateau,
+                    dev.stannismod.stellurgy.api.StellurgyConfiguration.getCurrentConfig().fireControlSensorSurfaceRays,
+                    credentialContext, ownShipId));
+        }
+        java.util.Comparator<ContactObservation> order = ThreatOrder.forRetention(origin, ownVelocity, lockFloor);
+        tracks.sort(order);
         return Optional.of(tracks.size() <= maxTracks ? tracks : new ArrayList<>(tracks.subList(0, maxTracks)));
     }
 
-    /** One hull, or null if it is not a contact: out of range, not lit, or not measurable. */
+    /**
+     * One hull, or null if it is not a contact: out of range, not lit, or not measurable.
+     */
     private static TargetTrack hullTrackOf(World world, String shipId, AxisAlignedBB extent, Vec3d origin,
                                            double radiusBlocks, SensorMode mode, double activePlateau) {
         if (mode != SensorMode.ACTIVE || extent == null) {
@@ -152,31 +159,20 @@ public final class TacticalScan {
                 distance);
     }
 
-    /** One creature, or null if it is not a contact at all. */
-    private static TargetTrack trackOf(EntityLivingBase candidate, Vec3d origin, String ownShipId,
-                                       List<String> vouched, double radiusBlocks, SensorMode mode,
-                                       double activePlateau, String friendlyCode, boolean hostilesOnly) {
+    /**
+     * One creature, or null if it is not a contact at all.
+     */
+    private static ContactObservation trackOf(EntityLivingBase candidate, Vec3d origin, String ownShipId,
+                                              List<String> vouched, double radiusBlocks, SensorMode mode,
+                                              double activePlateau, String friendlyCode, String credentialContext) {
         if (candidate == null || candidate.isDead) {
             return null;
         }
-        if (hostilesOnly && !(candidate instanceof IMob) && !(candidate instanceof EntityPlayer)) {
-            // A defensive battery that opens up on passing livestock is a battery a player switches
-            // off, and a switched-off battery defends nothing.
-            return null;
-        }
-        if (CodeUtils.entityHasMatchingCode(candidate, friendlyCode)) {
-            return null;
-        }
-        if (ShipFrameTravel.isOnShip(candidate, ownShipId)) {
-            // Standing on our own deck. The crew of a ship carry no credential by default and are
-            // not going to acquire one mid-boarding-action; being aboard IS the credential.
-            return null;
-        }
+        boolean friendly = CodeUtils.entityHasMatchingCode(candidate, friendlyCode)
+                || ShipFrameTravel.isOnShip(candidate, ownShipId);
         for (String friend : vouched) {
             if (ShipFrameTravel.isOnShip(candidate, friend)) {
-                // Aboard a hull the installation calls a friend: the same reasoning, one ship over. A
-                // round at him would land in that friendly hull first.
-                return null;
+                friendly = true;
             }
         }
 
@@ -206,11 +202,17 @@ public final class TacticalScan {
             return null;
         }
 
-        return TargetTrack.ofEntity(candidate.getUniqueID(), position, velocityOf(candidate), quality, mode,
-                radiance, distance);
+        ContactClass uncredentialed = candidate instanceof IMob || candidate instanceof EntityPlayer
+                || candidate instanceof net.minecraft.entity.INpc ? ContactClass.YELLOW : ContactClass.WHITE;
+        return new ContactObservation(TargetTrack.ofEntityExtent(candidate.getUniqueID(),
+                candidate.getEntityBoundingBox(), velocityOf(candidate), quality, mode, radiance,
+                distance), uncredentialed, friendly ? ContactObservation.Credential.MATCHED
+                : ContactObservation.Credential.NOT_MATCHED, credentialContext);
     }
 
-    /** The middle of the body: a round at foot height passes under everything on uneven ground. */
+    /**
+     * The middle of the body: a round at foot height passes under everything on uneven ground.
+     */
     private static Vec3d bodyCentre(Entity entity) {
         return entity.getPositionVector().addVector(0.0D, entity.height * 0.5D, 0.0D);
     }

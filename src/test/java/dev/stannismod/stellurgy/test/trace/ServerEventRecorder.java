@@ -57,6 +57,72 @@ import java.util.Locale;
  */
 public final class ServerEventRecorder {
 
+    @SubscribeEvent
+    public static void onPicture(dev.stannismod.stellurgy.api.event.PictureEvent event) {
+        String fields = "";
+        if (event instanceof dev.stannismod.stellurgy.api.event.PictureEvent.ContactAppeared) {
+            dev.stannismod.stellurgy.api.sensor.PictureContact contact =
+                    ((dev.stannismod.stellurgy.api.event.PictureEvent.ContactAppeared) event).contact;
+            fields = ",\"subject\":\"" + str(contact.subjectId) + "\",\"classification\":\""
+                    + contact.classification + "\",\"x\":" + contact.track.getPosition().x
+                    + ",\"y\":" + contact.track.getPosition().y + ",\"z\":" + contact.track.getPosition().z;
+        } else if (event instanceof dev.stannismod.stellurgy.api.event.PictureEvent.ContactLost) {
+            fields = ",\"subject\":\"" + str(((dev.stannismod.stellurgy.api.event.PictureEvent.ContactLost)
+                    event).last.subjectId) + "\"";
+        } else if (event instanceof dev.stannismod.stellurgy.api.event.PictureEvent.ClassChanged) {
+            dev.stannismod.stellurgy.api.event.PictureEvent.ClassChanged change =
+                    (dev.stannismod.stellurgy.api.event.PictureEvent.ClassChanged) event;
+            fields = ",\"subject\":\"" + str(change.subject) + "\",\"from\":\"" + change.from
+                    + "\",\"to\":\"" + change.to + "\",\"cause\":\"" + change.cause + "\"";
+        } else if (event instanceof dev.stannismod.stellurgy.api.event.PictureEvent.ActObserved) {
+            dev.stannismod.stellurgy.api.event.PictureEvent.ActObserved act =
+                    (dev.stannismod.stellurgy.api.event.PictureEvent.ActObserved) event;
+            fields = ",\"subject\":" + (act.subject == null ? "null" : "\"" + str(act.subject) + "\"")
+                    + ",\"kind\":\"" + act.kind + "\",\"energy\":" + act.energy;
+        }
+        recordTactical(event.observer, "tactical_picture", event.getClass().getSimpleName(), fields);
+    }
+
+    @SubscribeEvent
+    public static void onContactKnowledge(dev.stannismod.stellurgy.api.event.ContactKnowledgeEvent event) {
+        recordTactical(event.observer, "contact_knowledge", "requested",
+                ",\"subject\":\"" + str(event.contact.subjectId) + "\"");
+    }
+
+    @SubscribeEvent
+    public static void onCondition(dev.stannismod.stellurgy.api.event.ShipConditionEvent event) {
+        String fields;
+        if (event instanceof dev.stannismod.stellurgy.api.event.ShipConditionEvent.SubsystemChanged) {
+            dev.stannismod.stellurgy.api.event.ShipConditionEvent.SubsystemChanged change =
+                    (dev.stannismod.stellurgy.api.event.ShipConditionEvent.SubsystemChanged) event;
+            fields = ",\"subsystem\":\"" + change.subsystem + "\",\"from\":\"" + change.from
+                    + "\",\"to\":\"" + change.to + "\"";
+        } else {
+            dev.stannismod.stellurgy.api.event.ShipConditionEvent.HitTaken hit =
+                    (dev.stannismod.stellurgy.api.event.ShipConditionEvent.HitTaken) event;
+            fields = ",\"energy\":" + hit.energy + ",\"shieldSpent\":" + hit.shieldEnergySpent
+                    + ",\"structureSpent\":" + hit.structuralEnergySpent
+                    + ",\"hasLaunchOrigin\":" + hit.launchOrigin.isPresent()
+                    + (hit.launchOrigin.isPresent() ? ",\"launchX\":" + hit.launchOrigin.get().x
+                                                      + ",\"launchY\":" + hit.launchOrigin.get().y
+                                                      + ",\"launchZ\":" + hit.launchOrigin.get().z : "");
+        }
+        recordTactical(event.installation, "ship_condition", event.getClass().getSimpleName(), fields);
+    }
+
+    private static void recordTactical(dev.stannismod.stellurgy.api.sensor.InstallationId observer,
+                                       String type, String edge, String fields) {
+        MinecraftServer server = net.minecraftforge.fml.common.FMLCommonHandler.instance().getMinecraftServerInstance();
+        World world = server == null ? null : server.getWorld(observer.dimension);
+        instrument(world, "server_bus_" + type);
+        if (world != null) {
+            record(world, type, "\"edge\":\"" + edge + "\",\"dim\":" + observer.dimension
+                    + ",\"observerShip\":" + (observer.ship == null ? "null" : "\"" + str(observer.ship) + "\"")
+                    + ",\"observerAnchor\":" + (observer.anchor == null ? "null" : "\"" + str(observer.anchor.toString()) + "\"")
+                    + ",\"gameThread\":" + server.isCallingFromMinecraftThread() + fields);
+        }
+    }
+
     private ServerEventRecorder() {
     }
 
@@ -77,7 +143,9 @@ public final class ServerEventRecorder {
         ServerEventLog.of(server).startRecording();
     }
 
-    /** The log an event on {@code world} is written into, or null when there is none to write to. */
+    /**
+     * The log an event on {@code world} is written into, or null when there is none to write to.
+     */
     static ServerEventLog logFor(World world) {
         if (world != null && !world.isRemote) {
             MinecraftServer server = world.getMinecraftServer();
@@ -147,11 +215,13 @@ public final class ServerEventRecorder {
         record(event.getEntityPlayer().world, "sleep_in_bed",
                 "\"x\":" + p.getX() + ",\"y\":" + p.getY() + ",\"z\":" + p.getZ()
                         + ",\"result\":\"" + (event.getResultStatus() == null
-                                ? "none" : event.getResultStatus().name()) + "\""
+                        ? "none" : event.getResultStatus().name()) + "\""
                         + ",\"player\":\"" + event.getEntityPlayer().getName() + "\"");
     }
 
-    /** He was asleep and is not any more — the only bus-visible proof the sleep happened. */
+    /**
+     * He was asleep and is not any more — the only bus-visible proof the sleep happened.
+     */
     @SubscribeEvent
     public static void onWakeUp(PlayerWakeUpEvent event) {
         record(event.getEntityPlayer().world, "player_wake_up",
@@ -193,9 +263,9 @@ public final class ServerEventRecorder {
         record(who.world, type,
                 "\"who\":\"" + str(who.getName()) + "\""
                         + ",\"container\":\"" + str(event.getContainer() == null ? "null"
-                                : event.getContainer().getClass().getSimpleName()) + "\""
+                        : event.getContainer().getClass().getSimpleName()) + "\""
                         + ",\"windowId\":" + (event.getContainer() == null
-                                ? -1 : event.getContainer().windowId));
+                        ? -1 : event.getContainer().windowId));
     }
 
     /**
@@ -218,6 +288,7 @@ public final class ServerEventRecorder {
         }
         record(world, "entity_joined_world",
                 "\"e\":" + e.getEntityId()
+                        + ",\"uuid\":\"" + e.getUniqueID() + "\""
                         + ",\"cls\":\"" + str(e.getClass().getSimpleName()) + "\""
                         + ",\"x\":" + num(e.posX) + ",\"y\":" + num(e.posY)
                         + ",\"z\":" + num(e.posZ)
@@ -469,7 +540,7 @@ public final class ServerEventRecorder {
         recordLifecycle(event, "unnamed", event.cause,
                 event instanceof dev.stannismod.stellurgy.api.event.ShipLifecycleEvent.ShipDeparted
                         ? ",\"destinationDim\":" + ((dev.stannismod.stellurgy.api.event.ShipLifecycleEvent
-                                .ShipDeparted) event).destinationDim
+                                                     .ShipDeparted) event).destinationDim
                         : "");
     }
 
@@ -503,7 +574,7 @@ public final class ServerEventRecorder {
         record(world, "ship_lifecycle",
                 "\"ship\":\"" + event.shipUuid + "\""
                         + ",\"durable\":" + (event.durableId == null
-                                ? "null" : "\"" + event.durableId + "\"")
+                        ? "null" : "\"" + event.durableId + "\"")
                         + ",\"cause\":\"" + cause + "\""
                         + ",\"edge\":\"" + edge + "\""
                         + extra
@@ -540,9 +611,9 @@ public final class ServerEventRecorder {
                         + ",\"revision\":" + event.readout.revision()
                         + ",\"totalKg\":" + num(event.readout.totalMass())
                         + ",\"liveSurgeN\":" + num(event.readout.authority(
-                                dev.stannismod.stellurgy.ship.control.ShipReadout.View.LIVE,
-                                dev.stannismod.stellurgy.ship.control.ControlDirection.SURGE_POSITIVE,
-                                dev.stannismod.stellurgy.ship.control.Endurance.SUSTAINED)));
+                        dev.stannismod.stellurgy.ship.control.ShipReadout.View.LIVE,
+                        dev.stannismod.stellurgy.ship.control.ControlDirection.SURGE_POSITIVE,
+                        dev.stannismod.stellurgy.ship.control.Endurance.SUSTAINED)));
     }
 
     /**
@@ -713,7 +784,9 @@ public final class ServerEventRecorder {
         record(world, typeNameOf(event), payload.toString());
     }
 
-    /** {@code LeftCell} → {@code ship_left_cell}: the event's own name, as a recorded type. */
+    /**
+     * {@code LeftCell} → {@code ship_left_cell}: the event's own name, as a recorded type.
+     */
     private static String typeNameOf(
             dev.stannismod.stellurgy.api.event.ShipCrossingEvent event) {
         String simple = event.getClass().getSimpleName();
@@ -784,12 +857,16 @@ public final class ServerEventRecorder {
         return world != null && world.isRemote ? "client" : "server";
     }
 
-    /** Six significant figures — the same rendering the test-side trace uses for a double. */
+    /**
+     * Six significant figures — the same rendering the test-side trace uses for a double.
+     */
     private static String num(double v) {
         return String.format(Locale.ROOT, "%.6g", v);
     }
 
-    /** JSON-safe: a name that carries a quote must not break the record it sits in. */
+    /**
+     * JSON-safe: a name that carries a quote must not break the record it sits in.
+     */
     private static String str(String raw) {
         return raw == null ? "" : raw.replace('\\', '/').replace('"', '\'');
     }

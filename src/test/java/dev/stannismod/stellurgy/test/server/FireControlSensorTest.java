@@ -33,26 +33,218 @@ import static org.junit.Assert.assertTrue;
  * question rather than relying on the world's clock.</p>
  */
 public class FireControlSensorTest extends AbstractSharedServerTest {
+    private dev.stannismod.stellurgy.test.FixtureSite pictureSite;
 
-    /** This class's own site, clear of every other server test's. */
+    /**
+     * INV-FCS-18/19/23/25 wiring: two real sensors hold a white contact, one sensor is shot out,
+     * and the surviving source still supplies the same installation's measured picture. The shot
+     * crosses the complete sensor block in one tick; its energy exceeds the whole installation's
+     * measured strength. The public event's spend must agree with the picture's accumulated fraction.
+     * This does not exercise a player's GUI input or a ship's shield.
+     */
+    @Test
+    @dev.stannismod.stellurgy.test.contract.Pins({"INV-FCS-18", "INV-FCS-19", "INV-FCS-23", "INV-FCS-25"})
+    @dev.stannismod.stellurgy.test.contract.Wait(shape = dev.stannismod.stellurgy.test.contract.Wait.Shape.WINDOW,
+            at = "ticks -> GameTicks.advance(client(), GameTicks.server(), ticks)",
+            why = "The verdict is the change in appearance count across two scan intervals, not a state awaited after a settle.")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "TacticalPictures#structureHit",
+            at = "ownSpent += touch.budgetSpent;",
+            replacedBy = "ownSpent += 0;",
+            fails = "INV-FCS-25 spent", on = "2026-11-04")
+    public void theWholePictureAndActualHitSpendReachTheInstallation() throws Exception {
+        config("enableFireControlSensor", "true");
+        config("fireControlSensorRadius", "16");
+        dev.stannismod.stellurgy.test.FixtureSite location = site();
+        pictureSite = location;
+        int x = location.x;
+        int y = location.y;
+        int z = location.z;
+        int dim = location.dim;
+        long beginning = events.mark();
+        for (int node = 0; node < 3; node++) {
+            String block = node == 1 ? "stellurgy:weaponConsole" : "stellurgy:fireControlSensor";
+            assertTrue("picture fixture node=" + node,
+                    arrange("stellurgytest place " + dim + " " + (x + node) + " " + y + " " + z
+                            + " " + block).bool("placed"));
+        }
+        assertTrue("the measured body has a support",
+                arrange("stellurgytest place " + dim + " " + x + " " + (y - 1) + " " + (z + 8)
+                        + " minecraft:stone").bool("placed"));
+        arrange("summon minecraft:armor_stand " + (x + 0.5D) + " " + y + " " + (z + 8.5D));
+        int interval = read("stellurgytest config get fireControlSensorScanIntervalTicks")
+                .requireOk().integer("value");
+        String subject = spawnedBodySubject(beginning, x + 0.5D, z + 8.5D, interval);
+        String appeared = events.awaitRecordWithFields(beginning, "tactical_picture",
+                "a measured white subject enters the installation picture", interval * 3,
+                "edge", "ContactAppeared", "classification", "WHITE", "subject", subject);
+        String anchor = Events.text(appeared, "observerAnchor");
+        assertEquals("INV-FCS-19 game-thread publication", "true", Events.text(appeared, "gameThread"));
+        dev.stannismod.stellurgy.test.Window<String> refreshWindow = dev.stannismod.stellurgy.test.Window.over(
+                () -> events.since(beginning, "tactical_picture"), client(), GameTicks.server(),
+                ticks -> GameTicks.advance(client(), GameTicks.server(), ticks), interval * 2);
+        assertEquals("INV-FCS-19 refresh is no appearance", 0.0D,
+                refreshWindow.change(reply -> Events.recordsWhereAll(reply,
+                        "edge", "ContactAppeared", "subject", subject).size()), 0.0D);
+        Reply before = read("stellurgytest sensor picture " + dim + " " + (x + 2) + " " + y + " " + z)
+                .requireOk();
+        assertTrue("INV-FCS-18 white contact reaches the full picture",
+                before.holdsElement("contacts", "subject", subject));
+        double strength = before.number("fullStrength");
+        assertTrue("the actual installation has a strength measurement", strength > 0);
+        long impact = events.mark();
+        int energy = (int) Math.ceil(strength * 2.0D);
+        long shot = act("stellurgytest shot fire " + dim + " " + (x + 0.5D) + " " + (y + 0.5D)
+                + " " + (z + 8.5D) + " 0 0 -16 " + energy + " 2").requireOk().longInteger("id");
+        events.awaitRecordWithFields(impact, "shot_ended", "the admitted round reports its ending",
+                Weapons.SUBJECT_TICKS, "shot", Long.toString(shot));
+        String hit = events.awaitRecordWithFields(impact, "ship_condition", "the victim announces the hit",
+                Weapons.SUBJECT_TICKS, "edge", "HitTaken", "observerAnchor", anchor);
+        assertTrue("INV-FCS-25 spent actual structural energy", Events.number(hit, "structureSpent") > 0);
+        assertEquals("INV-FCS-25 original muzzle survives flight", z + 8.5D, Events.number(hit, "launchZ"), 0.0D);
+        Reply after = read("stellurgytest sensor picture " + dim + " " + (x + 2) + " " + y + " " + z)
+                .requireOk();
+        Reply held = null;
+        for (Reply candidate : after.elements("contacts")) {
+            if (subject.equals(candidate.text("subject"))) {
+                held = candidate;
+            }
+        }
+        assertTrue("INV-FCS-18 another sensor keeps the subject", held != null);
+        double spent = 0;
+        for (String report : Events.recordsWhereAll(events.since(impact, "ship_condition"),
+                "edge", "HitTaken", "observerAnchor", anchor)) {
+            spent += Events.number(report, "structureSpent") + Events.number(report, "shieldSpent");
+        }
+        int reports = Events.recordsWhereAll(events.since(impact, "ship_condition"),
+                "edge", "HitTaken", "observerAnchor", anchor).size();
+        // A sum of quotients versus a quotient of sums: four roundings per reported contribution.
+        double roundoff = Math.ulp(Math.max(1.0D, spent / strength)) * 4 * (reports + 1);
+        assertEquals("INV-FCS-25 handed-off fraction", spent / strength, held.number("damageFraction"), roundoff);
+        assertEquals("INV-FCS-23 a damaged sensor is not the hull's mass fraction", "DEGRADED",
+                Reply.of(after.object("subsystems")).text("SENSORS"));
+    }
+
+    @After
+    public void removePictureFixture() throws Exception {
+        if (pictureSite == null) {
+            return;
+        }
+        dev.stannismod.stellurgy.test.FixtureSite location = pictureSite;
+        arrange("kill @e[type=armor_stand,x=" + location.x + ",y=" + location.y
+                + ",z=" + (location.z + 8) + ",r=2]");
+        arrange("stellurgytest fill " + location.dim + " " + location.x + " " + location.y + " " + location.z
+                + " " + (location.x + 4) + " " + location.y + " " + location.z + " minecraft:air").requireOk();
+        arrange("stellurgytest fill " + location.dim + " " + location.x + " " + (location.y - 1)
+                + " " + (location.z + 8) + " " + location.x + " " + (location.y - 1)
+                + " " + (location.z + 8) + " minecraft:air").requireOk();
+        pictureSite = null;
+    }
+
+    /**
+     * INV-FCS-26 wiring: physical disconnection and reconnection cannot erase an observed act.
+     */
+    @Test
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-FCS-26")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "TacticalPictureData#inherit",
+            at = "destination.mergeMemory(memory, tick);", replacedBy = "",
+            fails = "INV-FCS-26 split keeps", on = "2026-11-04")
+    public void disconnectingAndRejoiningSensorsRetainsTheInstallationsObservedActs() throws Exception {
+        config("enableFireControlSensor", "true");
+        config("fireControlSensorRadius", "16");
+        dev.stannismod.stellurgy.test.FixtureSite location = site();
+        pictureSite = location;
+        String coordinates = location.dim + " " + location.x + " " + location.y + " " + location.z;
+        long beginning = events.mark();
+        for (int node = 0; node < 5; node++) {
+            arrange("stellurgytest place " + location.dim + " " + (location.x + node) + " " + location.y
+                    + " " + location.z + " stellurgy:fireControlSensor").requireOk();
+        }
+        arrange("stellurgytest place " + location.dim + " " + location.x + " " + (location.y - 1)
+                + " " + (location.z + 8) + " minecraft:stone").requireOk();
+        arrange("summon minecraft:armor_stand " + (location.x + 0.5D) + " " + location.y
+                + " " + (location.z + 8.5D));
+        int interval = read("stellurgytest config get fireControlSensorScanIntervalTicks").requireOk().integer("value");
+        String subject = spawnedBodySubject(beginning, location.x + 0.5D, location.z + 8.5D, interval);
+        events.awaitRecordWithFields(beginning, "tactical_picture", "a measured body is held",
+                interval * 3, "edge", "ContactAppeared", "classification", "WHITE", "subject", subject);
+        long launch = events.mark();
+        act("stellurgytest shot fire " + location.dim + " " + (location.x + 0.5D) + " " + (location.y + 0.5D)
+                + " " + (location.z + 8.5D) + " 0 0 -1 1 1").requireOk();
+        events.awaitRecordWithFields(launch, "tactical_picture", "the seen launch establishes remembered hostility",
+                2, "edge", "ClassChanged", "subject", subject, "to", "RED");
+        for (boolean connected : new boolean[]{false, true, false, true}) {
+            long change = events.mark();
+            arrange("stellurgytest place " + location.dim + " " + (location.x + 2) + " " + location.y + " "
+                    + location.z + (connected ? " stellurgy:fireControlSensor" : " minecraft:air")).requireOk();
+            events.awaitRecordWithFields(change, "subsystem_network_rebuilt", "the edited network rebuilds",
+                    interval * 2, "domain", "Weapon", "dim", Integer.toString(location.dim));
+            assertRememberedRed(read("stellurgytest sensor picture " + coordinates).requireOk(), subject,
+                    "INV-FCS-26 split keeps left");
+            assertRememberedRed(read("stellurgytest sensor picture " + location.dim + " " + (location.x + 4)
+                            + " " + location.y + " " + location.z).requireOk(), subject,
+                    "INV-FCS-26 split keeps right");
+        }
+    }
+
+    private void assertRememberedRed(Reply picture, String subject, String verdict) {
+        String classification = null;
+        for (Reply contact : picture.elements("contacts")) {
+            if (subject.equals(contact.text("subject"))) {
+                classification = contact.text("classification");
+            }
+        }
+        assertEquals(verdict, "RED", classification);
+    }
+
+    /** Read the arranged body's identity, so a white terrain return cannot stand in for it. */
+    private String spawnedBodySubject(long mark, double x, double z, int interval) throws Exception {
+        String joined = events.awaitMatching(mark, "entity_joined_world", reply -> {
+            for (String record : Events.recordsWhere(reply, "cls", "EntityArmorStand")) {
+                if (Events.number(record, "x") == x && Events.number(record, "z") == z) return true;
+            }
+            return false;
+        }, "the arranged armor stand's coordinates", "the scenario body joins this world", interval);
+        for (String record : Events.recordsWhere(joined, "cls", "EntityArmorStand")) {
+            if (Events.number(record, "x") == x && Events.number(record, "z") == z) {
+                String uuid = Events.text(record, "uuid");
+                assertTrue("the body join instrument records its identity", uuid != null);
+                return "entity:" + uuid;
+            }
+        }
+        throw new AssertionError("the matched body join must be present in the recorded reply");
+    }
+
+    /**
+     * This class's own site, clear of every other server test's.
+     */
     private static final int X = 9400, Y = 80, Z = 9400;
 
-    /** Where a contact is comfortably lockable by listening alone. */
+    /**
+     * Where a contact is comfortably lockable by listening alone.
+     */
     private static final int NEAR_TARGET = 18;
 
-    /** Far enough that a cool body's own radiance no longer resolves it. */
+    /**
+     * Far enough that a cool body's own radiance no longer resolves it.
+     */
     private static final int FAR_TARGET = 60;
 
-    /** Controller + four barrels + two cooling jackets; the controller is not a part. */
+    /**
+     * Controller + four barrels + two cooling jackets; the controller is not a part.
+     */
     private static final int PARTS = 6;
 
     private final Events events =
             new Events(c -> read(c).raw(), ticks -> GameTicks.advance(client(), GameTicks.server(), ticks), evictionReports());
 
-    /** Each key this scenario has set, with the value it held before; emptied by {@link #restoreConfig}. */
+    /**
+     * Each key this scenario has set, with the value it held before; emptied by {@link #restoreConfig}.
+     */
     private final java.util.Map<String, String> configBefore = new java.util.LinkedHashMap<>();
 
-    /** Game rules this scenario changed, with the value each held before — restored in {@code @After}. */
+    /**
+     * Game rules this scenario changed, with the value each held before — restored in {@code @After}.
+     */
     private final java.util.Map<String, String> gameRulesBefore = new java.util.LinkedHashMap<>();
 
     /**
@@ -66,7 +258,7 @@ public class FireControlSensorTest extends AbstractSharedServerTest {
             + " gate, with the condition made never-true at run time). The off window's \"fired at"
             + " something nobody named it\" is downstream of that link and was not reached by it: a round in the"
             + " window needs an acquisition, which needs a sweep past a gate the link proves refused.")
-    @LegacyWitness(prose = "with {@code TileFireControlSensor#publish} at {@code state.setAcquiredTrack(contacts.get(0), world.getTotalWorldTime(), hold);} publishing the contact as the"
+    @LegacyWitness(prose = "with {@code TileFireControlSensor#publishCurrent} at {@code state.setAcquiredTrack(contacts.get(0), world.getTotalWorldTime(), hold);} publishing the contact as the"
             + " network's named target ({@code setTargetEntity}) instead of as an acquisition, this fails at \"the"
             + " gun fired, but not on an acquisition — something else gave it a target: {...acquired:false...}\""
             + " (2026-09-30).")
@@ -178,7 +370,7 @@ public class FireControlSensorTest extends AbstractSharedServerTest {
                         + " zombie, so nothing below is about the LOCK", Weapons.SUBJECT_TICKS);
         String firstHeard = contactSweepsAt(heard, base + 1).get(0);
         assertEquals("a cool body at " + FAR_TARGET + " blocks was locked by listening alone — then"
-                + " illuminating buys nothing and the mode is decoration: " + firstHeard,
+                        + " illuminating buys nothing and the mode is decoration: " + firstHeard,
                 "false", Events.text(firstHeard, "locked"));
 
         // The gun follows the contact and asks the fire question on it. The decision that counts is
@@ -194,10 +386,10 @@ public class FireControlSensorTest extends AbstractSharedServerTest {
                         + " lock in its favour, so nothing below is about the lock", Weapons.SUBJECT_TICKS);
         String refused = onlyTheLockOpen(decisions, base, perShot).get(0);
         assertEquals("the gun's own lock gate called a contact at " + FAR_TARGET + " blocks, heard by"
-                + " listening alone, held well enough to shoot at: " + refused, "false",
+                        + " listening alone, held well enough to shoot at: " + refused, "false",
                 Events.text(refused, "locked"));
         assertEquals("the battery was permitted to fire on a contact it cannot hold, with the lock the"
-                + " only input against it: a poor track must mean tracking without shooting: " + refused,
+                        + " only input against it: a poor track must mean tracking without shooting: " + refused,
                 "false", Events.text(refused, "permitted"));
         assertTrue("the battery fired on a contact it cannot hold: " + read(base),
                 Weapons.firedSince(events, listening, base, Y, Z).isEmpty());
@@ -286,7 +478,9 @@ public class FireControlSensorTest extends AbstractSharedServerTest {
         return out;
     }
 
-    /** Whether the sweeps of the sensor at {@code (sx, Y, Z)} in {@code reply} include one holding a contact. */
+    /**
+     * Whether the sweeps of the sensor at {@code (sx, Y, Z)} in {@code reply} include one holding a contact.
+     */
     private static boolean hasContactAt(String reply, int sx) {
         return !contactSweepsAt(reply, sx).isEmpty();
     }
@@ -318,7 +512,9 @@ public class FireControlSensorTest extends AbstractSharedServerTest {
         arrange("stellurgytest sensor charge 0 " + (bx + 1) + " " + Y + " " + Z).requireOk("charge the sensor");
     }
 
-    /** A floored, roofed, cleared corridor: no daylight, no terrain in the line of fire, no falling. */
+    /**
+     * A floored, roofed, cleared corridor: no daylight, no terrain in the line of fire, no falling.
+     */
     private void buildSite(int bx) throws Exception {
         int far = bx + FAR_TARGET + 12;
         // A roofed corridor is a dark room, and a dark room breeds contacts nobody put there. The
@@ -368,7 +564,9 @@ public class FireControlSensorTest extends AbstractSharedServerTest {
                 read("stellurgytest gamerule get " + rule).requireOk("read " + rule).text("value"));
     }
 
-    /** Put back every key and game rule this scenario set, to what it held before it touched it. */
+    /**
+     * Put back every key and game rule this scenario set, to what it held before it touched it.
+     */
     @After
     public void restoreConfig() throws Exception {
         for (java.util.Map.Entry<String, String> key : configBefore.entrySet()) {

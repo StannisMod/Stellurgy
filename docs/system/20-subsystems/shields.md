@@ -325,6 +325,13 @@ blocks each session, so nothing about topology can rot in a save [V].
 
 ## Integration seams
 
+After `ShieldStrikeService#resolve` completes absorption/reflection, the tactical picture receives
+the actual shield FE spent and the optional original launch point carried by `ShieldStrike`.
+The incoming budget and absorbed energy remain distinct; only the latter contributes to grudge.
+Own condition is sampled before and after the physical strike. Classification belongs to
+fire-control-sensor INV-FCS-20/24/25, not to the shield's allegiance logic.
+`ShieldStrikeService.java:32` [V].
+
 - **Forge events**: the world-tick solve is not subscribed here — the shared
   `SubsystemNetworkEvents` is the one subscriber for every domain, driving the running server's
   `SubsystemNetworkManager` (see subsystem-network INV-NET-07), so shields and

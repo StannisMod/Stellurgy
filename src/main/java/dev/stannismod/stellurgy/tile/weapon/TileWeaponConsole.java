@@ -56,19 +56,32 @@ import java.util.List;
  * commanded individually — which is exactly what the guns' own tests pin.</p>
  */
 public class TileWeaponConsole extends TileEntity implements ITickable, ISubsystemNetworkController,
-        ILinkAimedTile, IModularInventory, IButtonInventory, INetworkMachine {
+        ILinkAimedTile, IModularInventory, IButtonInventory, INetworkMachine, IGuiCallback {
 
     private static final int BUTTON_HOLD_FIRE = 0;
     private static final int BUTTON_CLEAR_TARGET = 1;
     private static final int BUTTON_HULL_ALLEGIANCE = 2;
+    private static final int BUTTON_RESET_CONTACT_MEMORY = 3;
+    private static final int BUTTON_APPLY_TOLERANCE = 4;
+    private static final int BUTTON_PICTURE = 5;
+    private static final int BUTTON_CONTROLS = 6;
 
     private static final byte NET_TOGGLE_HOLD_FIRE = 0;
     private static final byte NET_CLEAR_TARGET = 1;
-    /** Server&rarr;client: what the open screen should say. See {@link ReadoutSync}. */
+    /**
+     * Server&rarr;client: what the open screen should say. See {@link ReadoutSync}.
+     */
     private static final byte NET_READOUT = 2;
     private static final byte NET_NEXT_HULL_ALLEGIANCE = 3;
+    private static final byte NET_SET_TOLERANCE = 4;
+    private static final byte NET_RESET_CONTACT_MEMORY = 5;
+    private static final byte NET_OPEN_PICTURE = 6;
+    private static final byte NET_OPEN_CONTROLS = 7;
+    private static final byte NET_DESIGNATE_CONTACT = 8;
 
-    /** The screen's lines, in the order {@link #readoutLines} produces them. */
+    /**
+     * The screen's lines, in the order {@link #readoutLines} produces them.
+     */
     private static final int READOUT_LINES = 5;
 
     private static final String NBT_ORDERS = "weaponOrders";
@@ -76,16 +89,28 @@ public class TileWeaponConsole extends TileEntity implements ITickable, ISubsyst
 
     private boolean registered;
 
-    /** The network's orders as of the last copy, saved with this block; null before the first. */
+    /**
+     * The network's orders as of the last copy, saved with this block; null before the first.
+     */
     private NBTTagCompound savedOrders;
-    /** When {@link #savedOrders} were given, in world total time. */
+    /**
+     * When {@link #savedOrders} were given, in world total time.
+     */
     private long savedOrdersStamp = WeaponNetworkState.NO_STAMP;
-    /** The network state and revision {@link #savedOrders} were copied from; not saved. */
+    /**
+     * The network state and revision {@link #savedOrders} were copied from; not saved.
+     */
     private WeaponNetworkState copiedFrom;
     private int copiedRevision;
 
-    /** The open screen's readout lines; refilled each time the server sends a readout. */
+    /**
+     * The open screen's readout lines; refilled each time the server sends a readout.
+     */
     private final List<ModuleText> readouts = new ArrayList<>();
+    private final List<ToleranceField> toleranceFields = new ArrayList<>();
+    private boolean toleranceShown;
+    private ModuleTacticalPicture pictureDisplay;
+    private String pendingDesignation = "";
 
     @Override
     public void update() {
@@ -153,7 +178,9 @@ public class TileWeaponConsole extends TileEntity implements ITickable, ISubsyst
         return savedOrders == null ? null : savedOrders.copy();
     }
 
-    /** When {@link #getSavedOrders} were given, or {@link WeaponNetworkState#NO_STAMP}. */
+    /**
+     * When {@link #getSavedOrders} were given, or {@link WeaponNetworkState#NO_STAMP}.
+     */
     public long getSavedOrdersStamp() {
         return savedOrders == null ? WeaponNetworkState.NO_STAMP : savedOrdersStamp;
     }
@@ -195,12 +222,16 @@ public class TileWeaponConsole extends TileEntity implements ITickable, ISubsyst
         return true;
     }
 
-    /** Point every gun on this network at a world point. */
+    /**
+     * Point every gun on this network at a world point.
+     */
     public boolean assignTarget(Vec3d target) {
         return order(state -> state.setTarget(target));
     }
 
-    /** Point every gun on this network at an entity, and keep pointing as it moves. */
+    /**
+     * Point every gun on this network at an entity, and keep pointing as it moves.
+     */
     public boolean assignTargetEntity(java.util.UUID entity) {
         return order(state -> state.setTargetEntity(entity));
     }
@@ -224,7 +255,9 @@ public class TileWeaponConsole extends TileEntity implements ITickable, ISubsyst
         return state == null ? null : state.getTargetEntity();
     }
 
-    /** Point every gun on this network at a ship, by the physics substrate's id, and keep following it. */
+    /**
+     * Point every gun on this network at a ship, by the physics substrate's id, and keep following it.
+     */
     public boolean assignTargetShip(String shipId) {
         return order(state -> {
             state.clearTarget();
@@ -237,7 +270,9 @@ public class TileWeaponConsole extends TileEntity implements ITickable, ISubsyst
         return state == null ? null : state.getTargetShip();
     }
 
-    /** The rule this network tells a friendly hull by; see {@link HullAllegianceRule}. */
+    /**
+     * The rule this network tells a friendly hull by; see {@link HullAllegianceRule}.
+     */
     public boolean setHullAllegiance(HullAllegianceRule rule) {
         return order(state -> state.setHullAllegiance(rule));
     }
@@ -278,10 +313,12 @@ public class TileWeaponConsole extends TileEntity implements ITickable, ISubsyst
     public TargetTrack getAcquiredTrack() {
         WeaponNetworkState state = network();
         return state == null || world == null ? null
-                : state.getAcquiredTrack(world.getTotalWorldTime());
+                : state.getAcquiredTrack(dev.stannismod.stellurgy.sensor.TacticalPictures.clock(world));
     }
 
-    /** How many guns this console is commanding, as the last solve counted them. */
+    /**
+     * How many guns this console is commanding, as the last solve counted them.
+     */
     public int getGunCount() {
         WeaponNetworkState state = network();
         return state == null ? 0 : state.getSinkCount();
@@ -303,7 +340,7 @@ public class TileWeaponConsole extends TileEntity implements ITickable, ISubsyst
         WeaponNetworkState state = network();
         int onTarget = 0, saturated = 0, total = 0;
         if (state == null || world == null) {
-            return new int[] {0, 0, 0};
+            return new int[]{0, 0, 0};
         }
         for (BlockPos member : state.getMemberPositions()) {
             TileEntity tile = world.getTileEntity(member);
@@ -319,7 +356,7 @@ public class TileWeaponConsole extends TileEntity implements ITickable, ISubsyst
                 saturated++;
             }
         }
-        return new int[] {onTarget, saturated, total};
+        return new int[]{onTarget, saturated, total};
     }
 
     public String getNetworkStatusText() {
@@ -421,23 +458,60 @@ public class TileWeaponConsole extends TileEntity implements ITickable, ISubsyst
     public List<ModuleBase> getModules(int id, EntityPlayer player) {
         List<ModuleBase> modules = new ArrayList<>();
         readouts.clear();
+        toleranceFields.clear();
+        toleranceShown = false;
+        pictureDisplay = null;
+        boolean pictureTab = id == dev.stannismod.stellurgy.libvulpes.inventory.GuiHandler.guiId.MODULARCENTEREDFULLSCREEN.ordinal();
+        modules.add(new ModuleButton(8, -18, pictureTab ? BUTTON_CONTROLS : BUTTON_PICTURE,
+                LibVulpes.proxy.getLocalizedString(pictureTab ? "msg.tactical.controls" : "msg.tactical.picture"),
+                this, TextureResources.buttonBuild, 160, 18));
+        modules.add(new ReadoutSync(this));
+        if (pictureTab) {
+            pictureDisplay = new ModuleTacticalPicture(this);
+            modules.add(pictureDisplay);
+            return modules;
+        }
 
-        modules.add(new ModuleButton(10, 20, BUTTON_HOLD_FIRE,
+        // GuiModular.java:87,100 resolves these offsets against the panel's current screen position.
+        final int controlsFromPanelLeft = 10;
+        final int secondColumnFromPanelLeft = 94;
+        final int firstRowFromPanelTop = 20;
+        final int secondRowFromPanelTop = 42;
+        final int readoutFromPanelTop = 66;
+        final int readoutLineSpacing = 11;
+        final int hintFromPanelTop = 121;
+        final int fieldLabelsFromPanelTop = 132;
+        final int fieldsFromPanelTop = 144;
+        final int fieldColumnSpacing = 54;
+        modules.add(new ModuleButton(controlsFromPanelLeft, firstRowFromPanelTop, BUTTON_HOLD_FIRE,
                 LibVulpes.proxy.getLocalizedString("msg.weaponConsole.holdFire"), this,
                 TextureResources.buttonBuild, 80, 18));
-        modules.add(new ModuleButton(10, 42, BUTTON_CLEAR_TARGET,
+        modules.add(new ModuleButton(controlsFromPanelLeft, secondRowFromPanelTop, BUTTON_CLEAR_TARGET,
                 LibVulpes.proxy.getLocalizedString("msg.weaponConsole.clearTarget"), this,
                 TextureResources.buttonBuild, 80, 18));
-        modules.add(new ModuleButton(94, 20, BUTTON_HULL_ALLEGIANCE,
+        modules.add(new ModuleButton(secondColumnFromPanelLeft, firstRowFromPanelTop, BUTTON_HULL_ALLEGIANCE,
                 LibVulpes.proxy.getLocalizedString("msg.weaponConsole.hullAllegiance"), this,
+                TextureResources.buttonBuild, 80, 18));
+        modules.add(new ModuleButton(secondColumnFromPanelLeft, secondRowFromPanelTop, BUTTON_RESET_CONTACT_MEMORY,
+                LibVulpes.proxy.getLocalizedString("msg.weaponConsole.resetMemory"), this,
                 TextureResources.buttonBuild, 80, 18));
 
         for (int line = 0; line < READOUT_LINES; line++) {
-            ModuleText text = new ModuleText(10, 68 + 12 * line, "", 0x2b2b2b);
+            ModuleText text = new ModuleText(controlsFromPanelLeft, readoutFromPanelTop + readoutLineSpacing * line, "", 0x2b2b2b);
             readouts.add(text);
             modules.add(text);
         }
-        modules.add(new ReadoutSync(this));
+        modules.add(new ModuleText(controlsFromPanelLeft, hintFromPanelTop, LibVulpes.proxy.getLocalizedString("msg.weaponConsole.toleranceHint"),
+                0x2b2b2b));
+        String[] labels = {"msg.weaponConsole.toleranceFirst", "msg.weaponConsole.toleranceSecond",
+                "msg.weaponConsole.forgiveness"};
+        for (int field = 0; field < labels.length; field++) {
+            int x = controlsFromPanelLeft + field * fieldColumnSpacing;
+            modules.add(new ModuleText(x, fieldLabelsFromPanelTop, LibVulpes.proxy.getLocalizedString(labels[field]), 0x2b2b2b));
+            ToleranceField input = new ToleranceField(this, x, fieldsFromPanelTop);
+            toleranceFields.add(input);
+            modules.add(input);
+        }
         return modules;
     }
 
@@ -450,6 +524,13 @@ public class TileWeaponConsole extends TileEntity implements ITickable, ISubsyst
     NBTTagCompound readoutTag() {
         NBTTagCompound tag = new NBTTagCompound();
         tag.setString("status", networkStatusKey());
+        WeaponNetworkState policyState = network();
+        if (policyState != null) {
+            dev.stannismod.stellurgy.api.sensor.ContactTolerance policy = policyState.getTolerance();
+            tag.setDouble("toleranceFirstPercent", policy.firstStepFraction * 100.0D);
+            tag.setDouble("toleranceSecondPercent", policy.secondStepFraction * 100.0D);
+            tag.setDouble("forgivenessPercentPerMinute", policy.forgivenessFractionPerTick * 120000.0D);
+        }
         tag.setBoolean("holding", isHoldFire());
         int[] mounts = getMountTelemetry();
         tag.setInteger("guns", getGunCount());
@@ -475,10 +556,39 @@ public class TileWeaponConsole extends TileEntity implements ITickable, ISubsyst
             tag.setDouble("distance", acquired.getDistance());
             tag.setDouble("quality", acquired.getQuality());
         }
+        if (policyState != null) {
+            long tick = dev.stannismod.stellurgy.sensor.TacticalPictures.clock(world);
+            NBTTagCompound picture = dev.stannismod.stellurgy.sensor.TacticalDisplay.write(
+                    policyState.getPicture(tick), tick, policyState.getDesignatedContactKey(),
+                    policyState.getTarget() != null || policyState.getTargetEntity() != null || policyState.getTargetShip() != null
+                            ? null : acquired == null ? null : acquired.getContactKey());
+            int sensors = 0;
+            boolean degraded = false;
+            for (BlockPos member : policyState.getMemberPositions()) {
+                TileEntity tile = world.getTileEntity(member);
+                if (tile instanceof dev.stannismod.stellurgy.tile.sensor.TileFireControlSensor) {
+                    sensors++;
+                    dev.stannismod.stellurgy.tile.sensor.TileFireControlSensor sensor =
+                            (dev.stannismod.stellurgy.tile.sensor.TileFireControlSensor) tile;
+                    degraded |= sensor.isBlind() || sensor.isUnderpowered();
+                }
+            }
+            picture.setInteger("sensors", sensors);
+            java.util.Optional<dev.stannismod.stellurgy.api.sensor.TacticalSituation> situation = policyState.getSituation(tick);
+            if (situation.isPresent()) {
+                dev.stannismod.stellurgy.api.event.ShipConditionEvent.Condition condition = situation.get().subsystems.get(
+                        dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem.SENSORS);
+                degraded |= condition != null && condition != dev.stannismod.stellurgy.api.event.ShipConditionEvent.Condition.WORKING;
+            }
+            picture.setBoolean("degraded", degraded);
+            tag.setTag("picture", picture);
+        }
         return tag;
     }
 
-    /** The screen's lines for a readout, in the client's language; {@link #READOUT_LINES} of them. */
+    /**
+     * The screen's lines for a readout, in the client's language; {@link #READOUT_LINES} of them.
+     */
     private static String[] readoutLines(NBTTagCompound readout) {
         String status = readoutText(readout.getString("status"));
         String network = readout.getBoolean("holding")
@@ -493,25 +603,60 @@ public class TileWeaponConsole extends TileEntity implements ITickable, ISubsyst
         String targetLine = readout.getBoolean("targetShip")
                 ? readoutText("msg.weaponConsole.line.targetShip")
                 : readout.hasKey("targetX")
-                ? readoutText("msg.weaponConsole.line.target", readout.getDouble("targetX"),
-                        readout.getDouble("targetY"), readout.getDouble("targetZ"))
-                : readoutText("msg.weaponConsole.line.targetNone");
+                  ? readoutText("msg.weaponConsole.line.target", readout.getDouble("targetX"),
+                readout.getDouble("targetY"), readout.getDouble("targetZ"))
+                  : readoutText("msg.weaponConsole.line.targetNone");
         String allegianceLine = readout.hasKey("allegiance")
                 ? readoutText("msg.weaponConsole.line.allegiance", readoutText(readout.getString("allegiance")))
                 : "";
         String sensorLine = !readout.hasKey("distance")
                 ? readoutText("msg.weaponConsole.line.sensorNone")
                 : readoutText(readout.getBoolean("locked") ? "msg.weaponConsole.line.sensor"
-                                : "msg.weaponConsole.line.sensorTooPoor",
-                        readout.getDouble("distance"), readout.getDouble("quality"));
-        return new String[] {network, gunLine, targetLine, sensorLine, allegianceLine};
+                              : "msg.weaponConsole.line.sensorTooPoor",
+                readout.getDouble("distance"), readout.getDouble("quality"));
+        return new String[]{network, gunLine, targetLine, sensorLine, allegianceLine};
     }
 
-    /** Client: a readout from the server arrived for the open screen. */
+    /**
+     * Client: a readout from the server arrived for the open screen.
+     */
     private void showReadout(NBTTagCompound readout) {
+        if (pictureDisplay != null) pictureDisplay.receive(readout.getCompoundTag("picture"));
         String[] lines = readoutLines(readout);
         for (int line = 0; line < readouts.size() && line < lines.length; line++) {
             readouts.get(line).setText(lines[line]);
+        }
+        if (!toleranceShown && toleranceFields.size() == 3 && readout.hasKey("toleranceFirstPercent")) {
+            toleranceFields.get(0).setText(Double.toString(readout.getDouble("toleranceFirstPercent")));
+            toleranceFields.get(1).setText(Double.toString(readout.getDouble("toleranceSecondPercent")));
+            toleranceFields.get(2).setText(Double.toString(readout.getDouble("forgivenessPercentPerMinute")));
+            toleranceShown = true;
+        }
+    }
+
+    /**
+     * Fields are edited locally; Enter commits the complete policy instead of each intermediate digit.
+     */
+    @Override
+    public void onModuleUpdated(ModuleBase module) {
+    }
+
+    private static final class ToleranceField extends ModuleTextBox {
+        private final TileWeaponConsole console;
+
+        private ToleranceField(TileWeaponConsole console, int x, int y) {
+            super(console, x, y, 48, 14, 18);
+            this.console = console;
+        }
+
+        @Override
+        @net.minecraftforge.fml.relauncher.SideOnly(Side.CLIENT)
+        public boolean keyTyped(char character, int key) {
+            if (key == org.lwjgl.input.Keyboard.KEY_RETURN && isFocused()) {
+                console.onInventoryButtonPressed(BUTTON_APPLY_TOLERANCE);
+                return false;
+            }
+            return super.keyTyped(character, key);
         }
     }
 
@@ -578,13 +723,31 @@ public class TileWeaponConsole extends TileEntity implements ITickable, ISubsyst
             PacketHandler.sendToServer(new PacketMachine(this, NET_CLEAR_TARGET));
         } else if (buttonId == BUTTON_HULL_ALLEGIANCE) {
             PacketHandler.sendToServer(new PacketMachine(this, NET_NEXT_HULL_ALLEGIANCE));
+        } else if (buttonId == BUTTON_RESET_CONTACT_MEMORY) {
+            PacketHandler.sendToServer(new PacketMachine(this, NET_RESET_CONTACT_MEMORY));
+        } else if (buttonId == BUTTON_APPLY_TOLERANCE) {
+            PacketHandler.sendToServer(new PacketMachine(this, NET_SET_TOLERANCE));
+        } else if (buttonId == BUTTON_PICTURE || buttonId == BUTTON_CONTROLS) {
+            PacketHandler.sendToServer(new PacketMachine(this,
+                    buttonId == BUTTON_PICTURE ? NET_OPEN_PICTURE : NET_OPEN_CONTROLS));
         }
+    }
+
+    void designateFromDisplay(String key) {
+        pendingDesignation = key;
+        PacketHandler.sendToServer(new PacketMachine(this, NET_DESIGNATE_CONTACT));
     }
 
     @Override
     public void writeDataToNetwork(ByteBuf out, byte id) {
         if (id == NET_READOUT) {
             ByteBufUtils.writeTag(out, readoutTag());
+        } else if (id == NET_SET_TOLERANCE) {
+            for (ToleranceField field : toleranceFields) {
+                ByteBufUtils.writeUTF8String(out, field.getText());
+            }
+        } else if (id == NET_DESIGNATE_CONTACT) {
+            ByteBufUtils.writeUTF8String(out, pendingDesignation);
         }
     }
 
@@ -592,6 +755,12 @@ public class TileWeaponConsole extends TileEntity implements ITickable, ISubsyst
     public void readDataFromNetwork(ByteBuf in, byte packetId, NBTTagCompound nbt) {
         if (packetId == NET_READOUT) {
             nbt.setTag("readout", ByteBufUtils.readTag(in));
+        } else if (packetId == NET_SET_TOLERANCE) {
+            nbt.setString("first", ByteBufUtils.readUTF8String(in));
+            nbt.setString("second", ByteBufUtils.readUTF8String(in));
+            nbt.setString("forgiveness", ByteBufUtils.readUTF8String(in));
+        } else if (packetId == NET_DESIGNATE_CONTACT) {
+            nbt.setString("contact", ByteBufUtils.readUTF8String(in));
         }
     }
 
@@ -601,6 +770,44 @@ public class TileWeaponConsole extends TileEntity implements ITickable, ISubsyst
             if (id == NET_READOUT) {
                 showReadout(nbt.getCompoundTag("readout"));
             }
+            return;
+        }
+        if ((id == NET_SET_TOLERANCE || id == NET_RESET_CONTACT_MEMORY) && !canBeUsedBy(player)) {
+            return;
+        }
+        if (id == NET_OPEN_PICTURE || id == NET_OPEN_CONTROLS) {
+            if (canBeUsedBy(player)) player.openGui(Stellurgy.instance,
+                    (id == NET_OPEN_PICTURE
+                            ? dev.stannismod.stellurgy.libvulpes.inventory.GuiHandler.guiId.MODULARCENTEREDFULLSCREEN
+                            : dev.stannismod.stellurgy.libvulpes.inventory.GuiHandler.guiId.MODULARNOINV).ordinal(),
+                    world, pos.getX(), pos.getY(), pos.getZ());
+            return;
+        }
+        if (id == NET_DESIGNATE_CONTACT) {
+            WeaponNetworkState state = network();
+            if (canBeUsedBy(player) && state != null && state.designateContact(nbt.getString("contact"),
+                    dev.stannismod.stellurgy.sensor.TacticalPictures.clock(world))) {
+                if (copyOrders(state)) markDirty();
+            } else player.sendMessage(new TextComponentTranslation("msg.tactical.contactLost"));
+            return;
+        }
+        if (id == NET_SET_TOLERANCE) {
+            try {
+                dev.stannismod.stellurgy.api.sensor.ContactTolerance tolerance =
+                        new dev.stannismod.stellurgy.api.sensor.ContactTolerance(
+                                Double.parseDouble(nbt.getString("first")) / 100.0D,
+                                Double.parseDouble(nbt.getString("second")) / 100.0D,
+                                Double.parseDouble(nbt.getString("forgiveness")) / 120000.0D);
+                if (!order(state -> state.setTolerance(tolerance,
+                        dev.stannismod.stellurgy.sensor.TacticalPictures.clock(world)))) {
+                    player.sendMessage(new TextComponentTranslation("msg.weaponLinker.noNetwork"));
+                }
+            } catch (IllegalArgumentException invalid) {
+                player.sendMessage(new TextComponentTranslation("msg.weaponConsole.invalidTolerance"));
+            }
+            return;
+        } else if (id == NET_RESET_CONTACT_MEMORY) {
+            order(state -> state.resetContactMemory(dev.stannismod.stellurgy.sensor.TacticalPictures.clock(world)));
             return;
         }
         if (id == NET_TOGGLE_HOLD_FIRE) {

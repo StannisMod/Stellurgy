@@ -240,6 +240,12 @@ console assigning a target points the whole component; when the network has no t
 own. Hold-fire is a separate switch from having a target, so a battery can track without shooting.
 `TileTurret.java:148-160`, `WeaponNetworkState.java:19-45` [V]
 
+A console picture designation is an opaque held-contact key, not a linker body order. It outranks
+older gun orders and follows only that installation's measured point and velocity. Measurement loss
+suspends it without selecting another contact or falling through to an older order. Its display,
+membership validation and manual-class policy are fire-control-sensor MECH-FCS-31; existing trigger
+credential protection remains in force. It introduces no heterogeneous assignment or aim-error law.
+
 **MECH-GUN-15 — A network that loses its last console forgets its target.** Otherwise a battery would
 be left firing at a point nobody can retract — the one failure a player cannot fix by breaking
 something. `WeaponNetworkDomain.java:41-51` [V]
@@ -290,10 +296,11 @@ shows — network status, hold-fire, gun and on-target counts, the target, the s
 the network's or the guns' state, which exists only in the server session. So the server builds the
 readout (`readoutTag`) and a module in the open container (`ReadoutSync`) sends it to that player as a
 `PacketMachine` on opening and again whenever it differs from the last one sent; the client only
-translates it into lines. A window property cannot carry it (a `short`; a target coordinate is not),
+translates this telemetry into lines. The picture tab separately projects the transmitted measured
+positions into the viewer's basis (fire-control-sensor INV-FCS-28/29). A window property cannot carry it (a `short`; a target coordinate is not),
 and an update tag would make every console push forever for screens nobody has open. The client
 builds its lines BLANK until the first readout lands, rather than answering "no network" from its own
-empty JVM. The client never derives a line itself (`TileWeaponConsole.java:432-440`): on a dedicated server the panel would always read "no network" / not holding, and in single player it would read the integrated server's objects
+empty JVM. The client never derives telemetry from its own network state (`TileWeaponConsole.java:432-440`): on a dedicated server the panel would always read "no network" / not holding, and in single player it would read the integrated server's objects
 across threads. `TileWeaponConsole#getModules`, `#readoutTag`, `#showReadout`,
 `ReadoutSync` [V]
 [T `WeaponClientGroupTest#theConsolesScreenShowsTheServersNetwork` (INV-GUN-12)]
@@ -356,10 +363,10 @@ aboard carries our code — "aboard" is `ShipFrameTravel#isOnShip`, held by that
 on it, never inside its box; fire-control-sensor MECH-FCS-04), `NONE`, and — a fourth on the cycle,
 ruling 2026-10-20, the default unchanged — `TRANSPONDER` (a HULL TRANSPONDER aboard that ship holds a
 code device carrying our code; `HullAllegianceRule.java:86-100`). An empty code recognises no hull, as it recognises no creature. A
-friend is not fired on (`TileTurret#targetIsFriendly`), and since hulls are acquired the same rule
-screens them at the sweep (fire-control-sensor MECH-FCS-03). The live consequence of the default: once
+friend below the observer's damage/loss tolerance is not fired on (`TileTurret.java:652`), and the same rule
+measures their credential at the sweep (fire-control-sensor MECH-FCS-03). The live consequence of the default: once
 hulls are acquired, a player's own parked or unarmed ship that answers no rule is a contact for his
-own base's sensor.
+own base's acquisition.
 
 **The hull transponder (rulings 2026-10-07, 2026-10-20).** *«Отдельный блок-транспондер»* (a separate
 transponder block). Block `hullTransponder`, tile `TileHullTransponder`: one slot that admits only an
@@ -388,15 +395,16 @@ acquired hull is not one; and at the trigger it is screened by the network's hul
 [V] What re-reads authoritative state each tick here is the same per-tick refresh entities get.
 
 **MECH-GUN-43 — A battery's orders live on its CONSOLES and come back after a restart (rulings 2026-10-05).** The network is still never saved — it has no durable name and is rebuilt from
-the world — but every order (access code, hold-fire, hull rule, and the target: point, creature or
-ship) is copied onto every weapon console of the network, which writes it as `weaponOrders` with the
+the world — but every order (access code, hold-fire, hull rule, and the target: point, creature,
+ship or opaque measured-contact key) is copied onto every weapon console of the network, which writes it as `weaponOrders` with the
 stamp `weaponOrdersStamp` (the world's total time of the order). Every order setter of
 `WeaponNetworkState` bumps a revision, and each console re-copies on the next solve when it changed
 (`TileWeaponConsole#applyNetworkState`); an order a console itself issues is copied at once, so a cable
 join in the same tick cannot lose it. A rebuilt component adopts the orders of its FRESHEST console
 (`WeaponNetworkDomain#onComponentRebuilt`, `seedFromLatestOrders`, ties keep the inherited state): the
 last order wins when two batteries are joined. The sensor's acquired track is not saved — it is
-re-acquired. Pinned by `SubsystemNetworkRestartTest#aWeaponNetworksOrdersComeBackFromItsConsolesAndTheBatteryObeysThem`
+re-acquired. A measured-contact designation saves its key alone; it waits for a new held measurement
+after reconstruction and never restores saved geometry. Pinned by `SubsystemNetworkRestartTest#aWeaponNetworksOrdersComeBackFromItsConsolesAndTheBatteryObeysThem`
 (two real boots; the gun holds fire after the restart) and
 `WeaponConsoleTest#theLastOrderWinsWhenTwoBatteriesAreJoined`. A gun whose chunk loads before its
 console's no longer runs order-less meanwhile — it holds fire (MECH-GUN-45).
@@ -559,16 +567,29 @@ state round-trip; a reloaded gun points where it was left.
 
 ## Failure modes & edge cases
 
+The shared acquisition now comes from the installation's complete classified picture. Separate
+weapon circuits aboard one ship read the same contacts and remembered acts, including a circuit
+with no local sensor. Greens are excluded, whites follow the acquisition config, and lock/observed
+act precede kinematic threat order. Explicit player targets retain precedence.
+`WeaponNetworkState.java:310`, `WeaponNetworkDomain.java:105` [V].
+
+The console's two tolerance fields use percent of full strength; forgiveness uses percent per game
+minute, default zero. Enter submits all three values together, and manual reset forgets remembered
+acts and knowledge while retaining current measurements. Both new client requests are decoded as
+strings/bytes, then validated and applied on the server game thread through the tile's usability
+check. The policy is shared with the picture and saved in console orders (C1).
+`TileWeaponConsole.java:711`, `TileWeaponConsole.java:674` [V].
+
 **A target a human named is a point (open).** An ACQUIRED contact is led (MECH-GUN-26), but a named
 target is a point: nothing measures its velocity, and a gun cannot measure one on its own — which
 is what a fire-control sensor is for. Neither path compensates for the round's fall
 (see `fire-control-sensor`, the ballistic-drop gap). [A]
 
-**Friend-or-foe screening has one open edge.** Acquisition screens at LIST level: an ally carrying the
-code, and anybody standing on the sensor's own ship, never becomes a contact at all
-(`fire-control-sensor` MECH-FCS-03/04). A SHIP order is screened by the
+**Friend-or-foe screening has one open edge.** Acquisition excludes contacts classified green
+(`fire-control-sensor` MECH-FCS-03/04), while live credentials are rechecked at the trigger.
+The observer's damage/loss budget can revoke credential protection. A SHIP order is screened by the
 installation's hull rule (MECH-GUN-42), so a gun pointed at an allied ship spares it, and an ACQUIRED
-hull is screened by the same rule at the sweep and again at the trigger (MECH-GUN-47). A gun pointed at
+hull has its credential measured at the sweep and checked again at the trigger (MECH-GUN-47). A gun pointed at
 a POINT on an allied hull (a linker's block click, MECH-GUN-39) still fires — a point carries no ship.
 [A]
 
@@ -601,7 +622,7 @@ repair. Read during the walk, so it takes effect on the next re-walk rather than
   The gun decides nothing about the flight and the substrate decides nothing about the gun.
 - **subsystem-network** — one domain (`Weapon`) over the shared solver; a gun is a sink. Absence of a
   network is a supported configuration, which is why nothing here treats a null state as an error.
-- **fire-control-sensor** — the only thing that ACQUIRES. It publishes one contact into the weapons
+- **fire-control-sensor** — the only thing that ACQUIRES. Its shared picture supplies one eligible contact to each weapons
   network's state; a gun reads it last, after every order a human gave, and refuses to fire on one it
   cannot hold.
 - **integration-vs** — the ship-frame port at the muzzle, by ship id.

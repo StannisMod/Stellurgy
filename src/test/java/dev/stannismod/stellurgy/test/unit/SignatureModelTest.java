@@ -34,6 +34,60 @@ import static org.junit.Assert.assertTrue;
  * contacts are handed over in (fire-control-sensor INV-FCS-14), below.</p>
  */
 public class SignatureModelTest {
+    /**
+     * INV-FCS-33: both object kinds, both lock tiers and less than one quantum on either side of
+     * the lock boundary. Random positions/motions must never let static clutter take an object's
+     * slot in the same tier; a locked feature still beats a weak object. Each quality pair receives
+     * 512 poses, half entities and half hulls. This is retention, not the acquisition's class filter.
+     */
+    @Test
+    @Pins("INV-FCS-33")
+    @RedWitness(member = "ThreatOrder#forRetention",
+            at = ".thenComparingInt(contact -> contact.track.isSurface() ? 1 : 0)",
+            replacedBy = ".thenComparingInt(contact -> 0)",
+            fails = "surface clutter must not evict an object track", on = "2026-11-25")
+    public void objectTracksAreRetainedAheadOfSurfaceClutterAtTheSameLockTier() {
+        double floor = .5D;
+        double[] qualities = {0, Math.nextDown(floor), floor, Math.nextUp(floor), 1};
+        Random poses = new Random(39633);
+        int entityCalls = 0, hullCalls = 0, lockedFeatureCalls = 0, sameTierCalls = 0;
+        for (int pose = 0; pose < 512; pose++) {
+            Vec3d point = new Vec3d(20 + poses.nextDouble() * 100, poses.nextDouble() * 40, poses.nextDouble() * 40);
+            Vec3d motion = pose == 0 ? Vec3d.ZERO : new Vec3d(poses.nextGaussian(), poses.nextGaussian(), poses.nextGaussian());
+            Vec3d own = pose == 0 ? Vec3d.ZERO : new Vec3d(poses.nextGaussian(), 0, poses.nextGaussian());
+            java.util.UUID id = new java.util.UUID(39633, pose);
+            for (double objectQuality : qualities) {
+                for (double surfaceQuality : qualities) {
+                    TargetTrack object = pose % 2 == 0
+                            ? TargetTrack.ofEntity(id, point, motion, objectQuality, SensorMode.ACTIVE, 0, point.lengthVector())
+                            : TargetTrack.ofHull(id.toString(), new AxisAlignedBB(point.x - .5, point.y - .5, point.z - .5,
+                            point.x + .5, point.y + .5, point.z + .5), motion, objectQuality, SensorMode.ACTIVE, point.lengthVector());
+                    TargetTrack surface = TargetTrack.ofSurface(new java.util.UUID(33, 1),
+                            new net.minecraft.util.math.BlockPos(1, 0, 0), new Vec3d(1, .5, .5), surfaceQuality, 1);
+                    dev.stannismod.stellurgy.api.sensor.ContactObservation objectRead = new dev.stannismod.stellurgy.api.sensor.ContactObservation(
+                            object, dev.stannismod.stellurgy.api.sensor.ContactClass.YELLOW,
+                            dev.stannismod.stellurgy.api.sensor.ContactObservation.Credential.NOT_MATCHED, "capacity");
+                    dev.stannismod.stellurgy.api.sensor.ContactObservation surfaceRead = new dev.stannismod.stellurgy.api.sensor.ContactObservation(
+                            surface, dev.stannismod.stellurgy.api.sensor.ContactClass.WHITE,
+                            dev.stannismod.stellurgy.api.sensor.ContactObservation.Credential.NOT_MATCHED, "capacity");
+                    int comparison = ThreatOrder.forRetention(Vec3d.ZERO, own, floor).compare(objectRead, surfaceRead);
+                    if (object.isHull()) hullCalls++; else entityCalls++;
+                    if (objectQuality < floor && surfaceQuality >= floor) {
+                        lockedFeatureCalls++;
+                        assertTrue("a locked feature precedes a weak object", comparison > 0);
+                    } else {
+                        if ((objectQuality >= floor) == (surfaceQuality >= floor)) sameTierCalls++;
+                        assertTrue("surface clutter must not evict an object track: pose=" + pose
+                                + " objectQ=" + objectQuality + " surfaceQ=" + surfaceQuality, comparison < 0);
+                    }
+                }
+            }
+        }
+        assertEquals("both object kinds were visited", 6400, entityCalls);
+        assertEquals("both object kinds were visited", 6400, hullCalls);
+        assertEquals("every locked-feature/weak-object pair was visited", 3072, lockedFeatureCalls);
+        assertEquals("both equal lock tiers were visited", 6656, sameTierCalls);
+    }
 
     private static final double EPSILON = 1.0E-9D;
 
@@ -53,12 +107,12 @@ public class SignatureModelTest {
         double hotArea = coolArea / 16.0D;                   // so the total power is identical
 
         assertEquals("the scenario is only about the difference between the two terms if the total"
-                + " power really is equal",
+                        + " power really is equal",
                 SignatureModel.radiatedPower(coolTemperature, coolArea),
                 SignatureModel.radiatedPower(hotTemperature, hotArea), 1.0E-6D);
 
         assertEquals("equal total power must mean an equal detection range — that term may not see"
-                + " temperature except through the power it produces",
+                        + " temperature except through the power it produces",
                 SignatureModel.detectionRangeBlocks(coolTemperature, coolArea),
                 SignatureModel.detectionRangeBlocks(hotTemperature, hotArea), 1.0E-6D);
 
@@ -68,8 +122,8 @@ public class SignatureModelTest {
         assertTrue("this comparison means nothing if either quality is clamped",
                 coolLock > 0.0D && hotLock > 0.0D && hotLock < 1.0D);
         assertEquals("the hotter array must be sixteen times the lock at the same range: quality is"
-                + " radiance, and radiance is temperature to the fourth — if area leaked into this"
-                + " term, these two would be equal and the build trade would be gone",
+                        + " radiance, and radiance is temperature to the fourth — if area leaked into this"
+                        + " term, these two would be equal and the build trade would be gone",
                 16.0D, hotLock / coolLock, 1.0E-6D);
     }
 
@@ -83,7 +137,7 @@ public class SignatureModelTest {
         double coolTemperature = 350.0D, coolArea = 400.0D;
         double hotTemperature = 900.0D, hotArea = 1.0D;
         assertTrue("this scenario needs the cool one to be the brighter total emitter, or it is not"
-                + " testing the disagreement at all",
+                        + " testing the disagreement at all",
                 SignatureModel.radiatedPower(coolTemperature, coolArea)
                         > SignatureModel.radiatedPower(hotTemperature, hotArea));
 
@@ -91,12 +145,14 @@ public class SignatureModelTest {
                 SignatureModel.detectionRangeBlocks(coolTemperature, coolArea)
                         > SignatureModel.detectionRangeBlocks(hotTemperature, hotArea));
         assertTrue("and the hotter one must still be the better lock at the same range — if the"
-                + " brighter total emitter also locked better, there would be one number here",
+                        + " brighter total emitter also locked better, there would be one number here",
                 SignatureModel.passiveQuality(hotTemperature, 60.0D)
                         > SignatureModel.passiveQuality(coolTemperature, 60.0D));
     }
 
-    /** Range falls off with the square: twice as far is a quarter as well held. */
+    /**
+     * Range falls off with the square: twice as far is a quarter as well held.
+     */
     @Test
     public void passiveQualityFallsWithTheSquareOfTheRange() {
         double near = SignatureModel.passiveQuality(400.0D, 40.0D);
@@ -128,7 +184,7 @@ public class SignatureModelTest {
 
         // "Cannot hold" and "holds" are production's own line, not one invented here: the quality a
         // contact must reach before a gun fires at it (the configured default, read from the class).
-        double lockFloor = StellurgyConfiguration.getCurrentConfig().fireControlSensorLockQualityToFire;
+        double lockFloor = new StellurgyConfiguration().fireControlSensorLockQualityToFire;
         assertTrue("the lock floor is switched off, so nothing here straddles it: " + lockFloor,
                 lockFloor > 0.0D && lockFloor < 1.0D);
         assertTrue("a cold target at range must be below the lock floor (" + lockFloor + ") by listening"
@@ -137,7 +193,9 @@ public class SignatureModelTest {
                 + " active buys the shooter nothing: " + illuminating, illuminating >= lockFloor);
     }
 
-    /** Nothing is invisible: silence moves the line at which a thing is noticed, it does not erase it. */
+    /**
+     * Nothing is invisible: silence moves the line at which a thing is noticed, it does not erase it.
+     */
     @Test
     public void aSilentColdBodyIsStillDetectableSomewhere() {
         double range = SignatureModel.detectionRangeBlocks(SignatureModel.AMBIENT_BODY_KELVIN, 2.0D);
@@ -145,13 +203,15 @@ public class SignatureModelTest {
                 + " some finite range: " + range, range > 0.0D);
     }
 
-    /** Outside the envelope an illuminator holds nothing at all — the radius is a real limit. */
+    /**
+     * Outside the envelope an illuminator holds nothing at all — the radius is a real limit.
+     */
     @Test
     public void illuminationStopsAtTheEdgeOfTheEnvelope() {
         assertEquals("a contact beyond the sensor's radius is not held, however bright the beam",
                 0.0D, SignatureModel.activeQuality(130.0D, 128.0D, 0.95D), EPSILON);
         assertTrue("and just inside it is held, so the zero above is about the edge and not about"
-                + " the whole mode being dead",
+                        + " the whole mode being dead",
                 SignatureModel.activeQuality(120.0D, 128.0D, 0.95D) > 0.0D);
     }
 
@@ -165,7 +225,9 @@ public class SignatureModelTest {
     // threat by construction. What this does NOT see: the sweep that builds the tracks (TacticalScan,
     // which reads the world), and whether the closing speed a sweep measures is the one a contact has.
 
-    /** A constant: the seed, so a red replays bit for bit. */
+    /**
+     * A constant: the seed, so a red replays bit for bit.
+     */
     private static final long ORDER_SEED = 3310L;
 
     /**
@@ -174,15 +236,21 @@ public class SignatureModelTest {
      */
     private static final int ORDER_CASES = 400;
 
-    /** A constant: the minimum number of cases a law's red region must be visited by. */
+    /**
+     * A constant: the minimum number of cases a law's red region must be visited by.
+     */
     private static final int ORDER_REGION_MIN = 40;
 
-    /** The lock floor the comparator is placed against: the shipped default, read from a fresh instance. */
+    /**
+     * The lock floor the comparator is placed against: the shipped default, read from a fresh instance.
+     */
     private static double shippedLockFloor() {
         return new StellurgyConfiguration().fireControlSensorLockQualityToFire;
     }
 
-    /** One of the six unit axes, drawn. */
+    /**
+     * One of the six unit axes, drawn.
+     */
     private static Vec3d anAxis(Random random) {
         Vec3d[] axes = {new Vec3d(1, 0, 0), new Vec3d(-1, 0, 0), new Vec3d(0, 1, 0), new Vec3d(0, -1, 0),
                 new Vec3d(0, 0, 1), new Vec3d(0, 0, -1)};
@@ -266,7 +334,7 @@ public class SignatureModelTest {
      */
     @Test
     @Pins("INV-FCS-14")
-    @RedWitness(member = "ThreatOrder#of", at = ".thenComparingDouble(TargetTrack::getDistance)",
+    @RedWitness(member = "ThreatOrder#of", at = ".thenComparingDouble(t -> rangePoint(t, origin).distanceTo(origin))",
             replacedBy = "", fails = "INV-FCS-14 P2", on = "2026-10-20")
     public void allElseEqualTheNearerRanksFirst() {
         Random random = new Random(ORDER_SEED + 1L);
@@ -292,7 +360,7 @@ public class SignatureModelTest {
             TargetTrack far = contact(random.nextBoolean(), farId, origin, own, anAxis(random), farRange,
                     farClosing, quality);
             assertTrue("INV-FCS-14 P2: with nothing else between them the nearer (" + nearRange
-                    + ") must rank before the farther (" + farRange + "), case " + i,
+                            + ") must rank before the farther (" + farRange + "), case " + i,
                     ThreatOrder.of(origin, own, floor).compare(near, far) < 0);
         }
         assertTrue("the draw must visit pairs whose farther member has the smaller identity: "
@@ -330,7 +398,7 @@ public class SignatureModelTest {
             TargetTrack slow = contact(random.nextBoolean(), slowId, origin, own, anAxis(random), range, slower,
                     quality);
             assertTrue("INV-FCS-14 P3: at the same range the faster-closing (" + faster
-                    + ") must rank before the slower (" + slower + "), case " + i,
+                            + ") must rank before the slower (" + slower + "), case " + i,
                     ThreatOrder.of(origin, own, floor).compare(fast, slow) < 0);
         }
         assertTrue("the draw must visit pairs whose slower member has the smaller identity: "

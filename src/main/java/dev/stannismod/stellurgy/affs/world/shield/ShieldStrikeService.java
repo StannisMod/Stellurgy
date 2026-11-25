@@ -44,7 +44,16 @@ public final class ShieldStrikeService {
         double nearestT = FieldSurfaceMath.rayShellEntry(nearest, strike.getOrigin(),
                 strike.getDirection(), strike.getMaxDistance());
         Vec3d hitPoint = strike.getOrigin().add(FieldSurfaceMath.scale(strike.getDirection(), nearestT));
-        return absorb(nearest, strike, hitPoint);
+        String ship = dev.stannismod.stellurgy.weapon.TurretFireControl.shipIdAt(world, nearest.getPos());
+        dev.stannismod.stellurgy.sensor.TacticalPictures pictures =
+                dev.stannismod.stellurgy.subsystem.network.SubsystemNetworkManager.of(world).tacticalPictures();
+        dev.stannismod.stellurgy.sensor.TacticalPictures.ConditionsBeforeHit before = pictures.beforeHit(world, ship);
+        ShieldStrikeResult result = absorb(nearest, strike, hitPoint);
+        if (result.isIntercepted()) {
+            pictures.hit(world, ship, nearest.getPos(), strike.getLaunchOrigin().orElse(null), hitPoint,
+                    strike.getImpactEnergy(), result.getAbsorbedShieldEnergy(), 0, before);
+        }
+        return result;
     }
 
     /**
@@ -66,7 +75,9 @@ public final class ShieldStrikeService {
                 : FieldSurfaceMath.rayShellEntry(nearest, origin, dir, maxDist);
     }
 
-    /** The powered shell this ray enters first, or null. The one shell search in this service. */
+    /**
+     * The powered shell this ray enters first, or null. The one shell search in this service.
+     */
     private static TileEntityFieldGenerator nearestShell(World world, Vec3d origin, Vec3d dir,
                                                          double maxDist) {
         List<TileEntityFieldGenerator> generators = FieldSurfaceMath.getActiveGenerators(world);

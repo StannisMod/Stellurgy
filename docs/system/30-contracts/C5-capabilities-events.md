@@ -84,6 +84,21 @@ MotionIntentJumpAdvisedEvent, MotionIntentRefusedEvent}` (the flight computer's 
 only routes to them. `[V]`
 
 
+The provisional observation API is routed through `api/event/PictureEvent.java`,
+`ContactKnowledgeEvent.java` and `ShipConditionEvent.java`. Their nested types are the authoritative
+event surface. Picture and own-condition events are after-the-fact, non-cancellable server
+game-thread announcements. Payloads hold immutable measurements and installation addresses, never
+worlds or target objects. A lost contact carries no asserted cause. `ContactKnowledgeEvent` is the
+explicit contribution point: listeners add one FRIENDLY/HOSTILE judgment per source id, without
+editing a classification directly. Yellow-only resolution and conflict handling belong to
+fire-control-sensor INV-FCS-21. `PictureEvent.java:13`, `ContactKnowledgeEvent.java:16`,
+`ShipConditionEvent.java:10` [V]. No behaviour-decision event is produced by this observation layer.
+
+The family bases are concrete because Forge constructs the subscribed event type when registering
+a listener (`net/minecraftforge/fml/common/eventhandler/EventBus.java:128,130`). Sources still post
+the specific edge subclasses with their complete payloads; the registration prototype is not an
+observation. `PictureEvent.java:13`, `ShipConditionEvent.java:11` [V].
+
 ## Part A — Capabilities
 
 Both capability **tokens, interfaces, `IStorage`, and default impl** live in `api-public`

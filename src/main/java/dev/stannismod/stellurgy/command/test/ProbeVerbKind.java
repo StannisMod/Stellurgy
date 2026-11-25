@@ -62,11 +62,17 @@ import java.util.Set;
  */
 enum ProbeVerbKind {
 
-    /** Observes; writes nothing a player could not. */
+    /**
+     * Observes; writes nothing a player could not.
+     */
     READ(true),
-    /** Lays blocks the player's start would hold: a fast-forward of his own building. */
+    /**
+     * Lays blocks the player's start would hold: a fast-forward of his own building.
+     */
     BUILD(true),
-    /** A static call: admitted only on a named instrument, judged at the call. */
+    /**
+     * A static call: admitted only on a named instrument, judged at the call.
+     */
     STATIC_CALL(true),
     /**
      * Hands the player an item of his start that no admitted {@code give} can carry — a named exception
@@ -79,13 +85,21 @@ enum ProbeVerbKind {
      * gate's state, after which the gate admits no BUILD.
      */
     WALK(true),
-    /** Writes mechanic state the player never reached, and no outcome of a decision. */
+    /**
+     * Writes mechanic state the player never reached, and no outcome of a decision.
+     */
     ARRANGE(false),
-    /** Calls the production entry a player, a tick or a packet would reach; production decides what follows. */
+    /**
+     * Calls the production entry a player, a tick or a packet would reach; production decides what follows.
+     */
     TRIGGER(false),
-    /** Writes the outcome of a decision production would otherwise make itself. */
+    /**
+     * Writes the outcome of a decision production would otherwise make itself.
+     */
     DECIDE(false),
-    /** Nobody has said what it is. */
+    /**
+     * Nobody has said what it is.
+     */
     UNCLASSIFIED(false);
 
     /**
@@ -128,7 +142,9 @@ enum ProbeVerbKind {
         return kinds;
     }
 
-    /** The leading words of {@code args} that have a row, the longest first; {@code null} when none has. */
+    /**
+     * The leading words of {@code args} that have a row, the longest first; {@code null} when none has.
+     */
     private static String matched(String[] args) {
         for (int words = Math.min(3, args.length); words >= 1; words--) {
             StringBuilder verb = new StringBuilder();
@@ -167,7 +183,7 @@ enum ProbeVerbKind {
                 return TRIGGER;
             // `ticksExisted`, `posY` and `motionY` are plain writes; `orbit` and `flight` are outcomes.
             case "rocket set-state":
-            // Without its tick count a spawn; with it, the entity's own update runs.
+                // Without its tick count a spawn; with it, the entity's own update runs.
             case "entity spawn":
                 return ARRANGE;
             default:
@@ -175,7 +191,9 @@ enum ProbeVerbKind {
         }
     }
 
-    /** The table. {@code null} for a verb with no row of exactly these words. */
+    /**
+     * The table. {@code null} for a verb with no row of exactly these words.
+     */
     private static ProbeVerbKind row(String verb) {
         switch (verb) {
             case "invoke-static":
@@ -312,6 +330,7 @@ enum ProbeVerbKind {
             case "seal-detector check":
             case "selector info":
             case "sensor read":
+            case "sensor picture":
             case "sensor sees":
             case "transponder read":
             case "separator info":
@@ -402,6 +421,7 @@ enum ProbeVerbKind {
             case "vs would-take-over":
             case "vs yard-census":
             case "weaponconsole read":
+            case "weaponconsole picture":
             case "wear get":
             case "wear rocket-status":
             case "weight fluid":
@@ -449,8 +469,8 @@ enum ProbeVerbKind {
             case "chunk warmup":
             case "config set":
             case "damage clear-impacts":
-            // A destroyed-block record rewritten to a name, through the map's own writer and reader: the
-            // state a save reaches by outliving the mod whose block it named, which no player reaches.
+                // A destroyed-block record rewritten to a name, through the map's own writer and reader: the
+                // state a save reaches by outliving the mod whose block it named, which no player reaches.
             case "damage forge-provenance":
             case "damage guard":
             case "damage unguard-all":
@@ -537,7 +557,7 @@ enum ProbeVerbKind {
             case "player set-fall-distance":
             case "player set-health":
             case "player set-move-forward":
-            // Through the bay's own item handler, the way a hopper or a pipe fills it.
+                // Through the bay's own item handler, the way a hopper or a pipe fills it.
             case "repairbay stock":
             case "rocket arm-prelaunch-cancel":
             case "rocket remove":
@@ -567,6 +587,7 @@ enum ProbeVerbKind {
             case "seal-detector remove-block-ban":
             case "selector simulate-click":
             case "sensor charge":
+            case "sensor drain":
             case "sensor code":
             case "sensor mode":
             case "transponder put":
@@ -748,7 +769,7 @@ enum ProbeVerbKind {
             case "shield strike":
             case "shield tick":
             case "shot fire":
-            // The take-off key: the flight computer's own entry the seat's packet calls, which issues the order.
+                // The take-off key: the flight computer's own entry the seat's packet calls, which issues the order.
             case "space auto-takeoff":
             case "space descent-begin":
             case "space jump":

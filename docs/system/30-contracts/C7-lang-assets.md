@@ -185,6 +185,10 @@ and the emitter reuses `blocks/lens1`.
 
 ## Console + sensor readouts
 
+The tactical instrument uses the `msg.tactical.*` family in both shipped locales. Its class labels,
+sensor health, measurement age, player/sensor provenance and lost designation are translated at the
+client. `ModuleTacticalPicture` owns their use; the localization check owns literal-key completeness.
+
 Every readout line of the weapon console and the sensor GUI ("Network: balanced",
 "Guns: 3  on target: 1", "Lock: 0.82 at 41m") is a lang key, like the buttons beside them.
 

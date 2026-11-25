@@ -332,13 +332,13 @@ non-default**, which keeps a catalogue that does not use them byte-identical (se
 
 ## Projectile substrate keys
 
-One new per-world `WorldSavedData`, `stellurgyShots` (`ShotRegistry`) — a private compound, no
+One new per-world `WorldSavedData`, `advancedRocketryShots` (`ShotRegistry`) — a private compound, no
 collision with the tables above. Its `shots` list holds one compound per shot in flight.
 
 | key | compound | meaning |
 |---|---|---|
-| `nextId` | `stellurgyShots` | the world's shot-id counter. On load it is raised past the highest id actually present, so a save whose counter is behind its own contents cannot hand out an id already in the air |
-| `shots` | `stellurgyShots` | `NBTTagList` of shot compounds (below) |
+| `nextId` | `advancedRocketryShots` | the world's shot-id counter. On load it is raised past the highest id actually present, so a save whose counter is behind its own contents cannot hand out an id already in the air |
+| `shots` | `advancedRocketryShots` | `NBTTagList` of shot compounds (below) |
 | `id` | one shot | identity within this world |
 | `posX`/`posY`/`posZ`, `velX`/`velY`/`velZ` | one shot | position, and velocity in blocks per **tick**, in the frame `hull` names — WORLD when it is absent |
 | `hull` | one shot | the ship whose material this round is inside, when it is inside one (absent = free flight). It is what the coordinates above MEAN: without it a reloaded save reads a subspace triple as a world one and the round reappears in the shipyard |
@@ -349,7 +349,7 @@ collision with the tables above. Its `shots` list holds one compound per shot in
 | `gravity` | one shot | the declared environment: downward acceleration in blocks/tick², `0` in vacuum |
 | `owner` / `faction` | one shot | attribution tokens the substrate never reads (absent = none) |
 | `guidance` | one shot | reserved; nothing steers today, but it round-trips so the layer that eventually does has somewhere to put its target |
-| `nextImpactId` | `stellurgyShots` | the next identity an impact declared in this world will be remembered by. A registry-level counter, beside `nextId`, NOT a per-shot field: an identity built from a shot's own id plus a bounded counter overflows into the id field, and the round that inherits those identities has every impact refused as a duplicate — it crosses a wall spending nothing. Persisted so a restart does not re-mint identities the dedup memory is still holding |
+| `nextImpactId` | `advancedRocketryShots` | the next identity an impact declared in this world will be remembered by. A registry-level counter, beside `nextId`, NOT a per-shot field: an identity built from a shot's own id plus a bounded counter overflows into the id field, and the round that inherits those identities has every impact refused as a duplicate — it crosses a wall spending nothing. Persisted so a restart does not re-mint identities the dedup memory is still holding |
 
 **Not persisted, deliberately**: the recent end reasons (`ShotRegistry.endings`). They answer a
 question asked seconds later, not world state, and a reason surviving a restart would be a claim about
@@ -426,7 +426,33 @@ same writer and reader, which is how a transponder put in before assembly is abo
 | `hullRadius` | `stellurgy_shipledger` (`ShipLedgerData`, overworld MapStorage), in each `ships[]` compound | double, blocks: the radius of the smallest sphere about the ship's position holding its hull, as the ship last measured itself in its own world (space/hyperspace-and-persistence MECH-SPC-09). Written only for a ship that has measured itself; absent reads back as never measured, NaN. What a craft sent to that ship from beyond the next cell jumps out beside, whether or not the ship's world is loaded (ship-guidance MECH-GDN-08) `[V]`. |
 | `arrivalFailed` | `stellurgy_shipledger`, in each `ships[]` compound | boolean: an abandoned arrival remains a settled occupant, but guidance reports its failure instead of waiting. Written and read for every settled row; a measured hull report clears the flag, an unmeasured report preserves it (`ShipLedgerData.java:177,239-240,269`; space/hyperspace-and-persistence MECH-SPC-09) `[V]`. |
 
+## Tactical observer memory
+
+`TacticalPictureData` writes the overworld `WorldSavedData` named `stellurgy_tactical_memory`.
+Its `installations` list contains `owner` and `memory`; ship owners use the durable craft id,
+ground owners a private UUID. Every ground weapon-network member stores that UUID under
+`ForgeData["stellurgy:tactical_memory_id"]`, written by `TacticalPictures#bind` [V]. This memento
+allows a console-free or sensor-free surviving fragment to retain its identity after reload.
+
+The memory's clock and policy fields are `tick`, `policyStamp`, `first`, `second`, `forgiveness`.
+`subjects` contains qualified `subject` keys and remembered `damage`, `acted`, `unfriendlyLaunch`,
+`lossRank`, optional `knowledgeClass`, and `knowledge` contributions (`source`, `value`).
+`TacticalPicture#writeMemory` / `#readMemory` own the format. Geometry, held contacts and leases
+are deliberately absent; a reload cannot claim an old measurement as current. Split inheritance
+and maximum-on-merge are defined in fire-control-sensor INV-FCS-26.
+`TacticalPictureData.java:46`, `TacticalPictureData.java:95`, `TacticalPicture.java:338` [V].
+
+Shot NBT additionally carries `launchX`, `launchY`, `launchZ` in world coordinates. These preserve
+the original muzzle separately from the moving position and from its current frame's coordinates;
+`Shot.java:208` / `Shot.java:244` own both directions (projectile-substrate INV-SHOT-12) [V].
+
 ## Weapon-order keys
+
+The order compound also carries `contactToleranceFirst`, `contactToleranceSecond` (fractions of
+full installation strength), `contactForgivenessPerTick` (fraction per server tick),
+`contactToleranceStamp` (overworld total tick) and `contactMemoryId` (ground installation UUID).
+`WeaponNetworkState.java:377` (`writeOrders`) and `WeaponNetworkState.java:408` (`adoptOrders`)
+own this symmetric format [V].
 
 | Key | Where | What |
 |---|---|---|
@@ -435,7 +461,14 @@ same writer and reader, which is how a transponder put in before assembly is abo
 | `targetX` / `targetY` / `targetZ` | inside `weaponOrders` | doubles, only when a point target is set `[V]` |
 | `targetEntityMost` / `targetEntityLeast` | inside `weaponOrders` | a creature target's UUID (`setUniqueId("targetEntity")`) `[V]` |
 | `targetShip` | inside `weaponOrders` | a ship target's durable id `[V]` |
+| `designatedContact` | inside `weaponOrders` | opaque held-picture key; geometry is not saved. A restored designation waits for a fresh measurement of that same key `[V]` |
 | `weaponOrdersStamp` | weapon console TE | long: `World#getTotalWorldTime` of the orders' last write; the freshest console seeds a rebuilt network (weapons MECH-GUN-43) `[V]` |
+
+The tactical readout's NBT is transient wire data, not another saved picture: `contacts` contains
+`key`, `x/y/z`, `class`, `quality`, `age` and `designation`; `designationLost`, `sensors` and
+`degraded` describe the instrument state. Its measured-only field boundary is owned by
+`fire-control-sensor` INV-FCS-28. Only the order's `designatedContact` persists; no snapshot geometry
+is restored from this readout.
 
 ## The repair bay (2026-10-06)
 

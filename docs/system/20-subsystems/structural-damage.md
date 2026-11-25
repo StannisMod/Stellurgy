@@ -554,6 +554,14 @@ is a fact about a machine that is running, and nothing running survives a restar
 
 ## Integration seams
 
+`ShipDamageService#apply` is the canonical structural hit-receipt producer for the tactical picture.
+It snapshots the victim's own condition before the walk, then hands off actual per-position spend
+after damage and unit notifications. A distributed walk can affect several ground installations;
+each receives only spend on its own network members. Generic effects lacking a launch origin still
+announce victim-side damage, without inventing a shooter. `ImpactRequest#withLaunchOrigin` carries
+an optional world-space launch measurement; no owner or faction is consulted for attribution.
+`ShipDamageService.java:101`, `ImpactRequest.java:111` [V].
+
 - **Repair**: contract [C20](../30-contracts/C20-repair.md) owns what a repair costs and leaves
   behind; T0 (the welder) and T1's ship bay are built, and the station's own repair runs the bay's
   mechanic (C20 REPAIR-11).

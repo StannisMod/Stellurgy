@@ -28,7 +28,9 @@ import java.util.List;
  */
 public final class WeaponNetworkDomain extends SubsystemNetworkDomain {
 
-    /** Effectively final, process lifetime: built once at class initialisation. A domain holds nothing but its name. */
+    /**
+     * Effectively final, process lifetime: built once at class initialisation. A domain holds nothing but its name.
+     */
     public static final WeaponNetworkDomain INSTANCE = new WeaponNetworkDomain();
 
     private WeaponNetworkDomain() {
@@ -97,5 +99,14 @@ public final class WeaponNetworkDomain extends SubsystemNetworkDomain {
     @Override
     public Logger getLogger() {
         return Stellurgy.logger;
+    }
+
+    @Override
+    public void onComponentTicked(SubsystemNetworkState state, List<ISubsystemNetworkNode> members) {
+        if (state instanceof WeaponNetworkState && !members.isEmpty()) {
+            ISubsystemNetworkNode node = members.get(0);
+            dev.stannismod.stellurgy.subsystem.network.SubsystemNetworkManager.of(node.getNodeWorld())
+                    .tacticalPictures().bind(node.getNodeWorld(), (WeaponNetworkState) state, state.getRoot());
+        }
     }
 }
