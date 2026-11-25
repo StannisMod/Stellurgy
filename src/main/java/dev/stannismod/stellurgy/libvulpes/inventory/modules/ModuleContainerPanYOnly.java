@@ -159,6 +159,10 @@ public class ModuleContainerPanYOnly extends ModuleBase {
         }
     }
 
+    protected boolean readsWheelDuringRender() {
+        return true;
+    }
+
     @Override
     @SideOnly(Side.CLIENT)
     public void renderForeground(int guiOffsetX, int guiOffsetY, int mouseX, int mouseY, float zLevel,
@@ -166,7 +170,7 @@ public class ModuleContainerPanYOnly extends ModuleBase {
 
         //Handle scrolling
         int d;
-        if (isMouseInBounds(0, 0, mouseX, mouseY) && (d = Mouse.getDWheel()) != 0)
+        if (readsWheelDuringRender() && isMouseInBounds(0, 0, mouseX, mouseY) && (d = Mouse.getDWheel()) != 0)
             onScroll(d);
 
         GL11.glEnable(GL11.GL_SCISSOR_TEST);

@@ -811,11 +811,10 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
         clientEvents().awaitField(mark, "client_gui_opened", "gui", "GuiModular", what, GUI_LINK_BUDGET_TICKS);
     }
 
-    /** The current double movement is preserved until the event and accumulator paths are reconciled. */
     @Pins("INV-IVC-07")
     @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ModuleContainerPanYOnly#renderForeground",
-            at = "onScroll(d);", replacedBy = "",
-            fails = "one wheel notch currently moves the cached list twice", on = "2026-11-25")
+            at = "readsWheelDuringRender() && isMouseInBounds", replacedBy = "isMouseInBounds",
+            fails = "one wheel notch must move the cached list once", on = "2026-11-25")
     @dev.stannismod.stellurgy.test.contract.RedWitness(member = "TileOrbitalRegistry#buildSatelliteListWindow",
             at = "sizeX, sizeY, listScroll",
             replacedBy = "sizeX, sizeY, (world.getTileEntity(pos.add(-3, 0, 0)) instanceof TileOrbitalRegistry ? ((TileOrbitalRegistry) world.getTileEntity(pos.add(-3, 0, 0))).listScroll : listScroll)",
@@ -836,7 +835,7 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
         openMachineGui(first);
         bot().screenshot("registry-wheel-ready");
         scrollListOnce();
-        assertEquals("one wheel notch currently moves the cached list twice", -40,
+        assertEquals("one wheel notch must move the cached list once", -20,
                 machineGuiReading("scrollOnClient").get("scroll").getAsInt());
         bot().closeScreen();
         openMachineGui(other);
@@ -847,7 +846,9 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
     }
 
     @Pins("INV-IVC-07")
-    @org.junit.Ignore("A list can reopen at an older offset: the 30 ms save suppression updates lastSavedY without memory, and close does not flush. Enable when the final shown offset survives close/reopen.")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ModuleContainerPanYOnlyWithScrollCache#saveScrollIfChanged",
+            at = "memory.offset = y;", replacedBy = "",
+            fails = "reopening the first machine must recover its own scroll", on = "2026-11-25")
     @Test public void scrollingBelongsToEachMachineAndEndsWithItsClientCopy() throws Exception {
         warmupPlotChunks();
         for (int i = 0; i < 8; i++) {
