@@ -30,6 +30,7 @@ import java.util.UUID;
 import java.util.function.Supplier;
 
 import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -290,10 +291,10 @@ public class CollisionLawsTest {
      */
     @Pins("INV-VSK-16")
     @Regions(of = "INV-VSK-16", value = {"one depth", "several depths", "two faces"})
-    @RedWitness(verdict = "INV-VSK-16 merge", member = "ContactSolve#equals",
+    @RedWitness(verdict = "INV-VSK-16 merge", member = "ContactSolve$Key#equals",
             at = "return hull == k.hull && corner == k.corner && face == k.face;", replacedBy = "return this == k;",
             fails = "INV-VSK-16 merge", on = "2026-10-21")
-    @RedWitness(verdict = "INV-VSK-16 equivalence", member = "ContactSolve#offer",
+    @RedWitness(verdict = "INV-VSK-16 equivalence", member = "ContactSolve$StepContacts#offer",
             at = "if (held == null || contact.depth > held.depth) {", replacedBy = "if (held == null) {",
             fails = "INV-VSK-16 equivalence", on = "2026-10-21")
     @Test
@@ -1066,14 +1067,14 @@ public class CollisionLawsTest {
      */
     @Pins("INV-VSK-28")
     @Regions(of = "INV-VSK-28", value = {"on terrain", "on a deck", "under a deck", "on a moving deck", "zero g"})
-    @RedWitness(verdict = "INV-VSK-28 counted", member = "WorldPhysicsCollider#of",
+    @RedWitness(verdict = "INV-VSK-28 counted", member = "WorldPhysicsCollider$Support#of",
             at = "} else if (c.other() == body && -c.axis.dot(gravity) > 0.0D) {",
             replacedBy = "} else if (c.other() == body && c.axis.dot(gravity) > 0.0D) {",
             fails = "INV-VSK-28 counted", on = "2026-10-23")
-    @RedWitness(verdict = "INV-VSK-28 velocity", member = "WorldPhysicsCollider#of",
+    @RedWitness(verdict = "INV-VSK-28 velocity", member = "WorldPhysicsCollider$Support#of",
             at = "sum.add(c.self().velocityAt(c.inBody, at));", replacedBy = "",
             fails = "INV-VSK-28 velocity", on = "2026-10-23")
-    @RedWitness(verdict = "INV-VSK-28 rest", member = "WorldPhysicsCollider#holdsAtRest",
+    @RedWitness(verdict = "INV-VSK-28 rest", member = "WorldPhysicsCollider$Support#holdsAtRest",
             at = "double dx = velocity.x() - vx / count;", replacedBy = "double dx = velocity.x();",
             fails = "INV-VSK-28 rest", on = "2026-10-23")
     @Test
@@ -1283,14 +1284,16 @@ public class CollisionLawsTest {
         Flight within = Flight.plates(near, 0.0D);
         within.step();
         int deep = 0;
+        int alignedInterior = 0;
         for (ContactSolve.Contact c : within.contacts) {
-            deep += Math.abs(c.depth() + near) <= GRID_ROUNDING && Math.abs(Math.abs(c.axis().x) - 1.0D) <= GRID_ROUNDING
-                    ? 1 : 0;
+            deep += Math.abs(c.depth() + near) <= GRID_ROUNDING && Math.abs(c.axis().x) > 0.0D ? 1 : 0;
+            if (c.inBody().y * 2 != Math.rint(c.inBody().y * 2)
+                    && Math.abs(Math.abs(c.axis().x) - 1.0D) <= GRID_ROUNDING) alignedInterior++;
         }
         assertTrue("INV-VSK-33 within the skin: plates at rest " + near + " apart must meet at every point of each "
                 + "facing face (" + 2 * FACING_POINTS + "), each a gap of -" + near + " along x; " + deep + " of "
                 + within.contacts.size() + " were", within.contacts.size() == 2 * FACING_POINTS
-                && deep == 2 * FACING_POINTS);
+                && deep == 2 * FACING_POINTS && alignedInterior == 2 * 25 * 4);
 
         double slow = 0.5D * 0.04D / DT;
         Flight open = Flight.plates(0.04D, slow);
@@ -1363,11 +1366,11 @@ public class CollisionLawsTest {
     @Regions(of = "INV-VSK-34", value = {"settling", "left open", "impact", "head-on"})
     @RedWitness(verdict = "INV-VSK-34 settling", member = "ContactSolve#solve", at = "if (closing > restitutionThreshold) {",
             replacedBy = "if (closing > 0.0D) {", fails = "INV-VSK-34 settling", on = "2026-10-23")
-    @RedWitness(verdict = "INV-VSK-34 left open", member = "ContactSolve#carryOver",
+    @RedWitness(verdict = "INV-VSK-34 left open", member = "ContactSolve$Contact#carryOver",
             at = "impact = previous.depth < 0.0D && previous.pushed > 0.0D ? previous.approach : 0.0D;",
             replacedBy = "impact = previous.depth < 0.0D ? previous.approach : 0.0D;",
             fails = "INV-VSK-34 left open", on = "2026-10-23")
-    @RedWitness(verdict = "INV-VSK-34 impact", member = "ContactSolve#carryOver",
+    @RedWitness(verdict = "INV-VSK-34 impact", member = "ContactSolve$Contact#carryOver",
             at = "impact = previous.depth < 0.0D && previous.pushed > 0.0D ? previous.approach : 0.0D;",
             replacedBy = "impact = 0.0D;", fails = "INV-VSK-34 impact", on = "2026-10-23")
     @RedWitness(verdict = "INV-VSK-34 head-on", member = "ContactSolve#skin",
@@ -1444,8 +1447,8 @@ public class CollisionLawsTest {
      */
     private static final double GRID_ROUNDING = 1.0e-5D;
 
-    /** A constant: by construction, the surface points of a plate's 5 × 5 face — four on each of its 25 block faces. */
-    private static final int FACING_POINTS = 100;
+    /** A constant: a 5 × 5 face has 100 quarter points and a 6 × 6 lattice of distinct vertices. */
+    private static final int FACING_POINTS = 100 + 36;
 
     /**
      * Two box hulls baked by production with production's band, flown at each other along x in zero gravity through
@@ -1806,9 +1809,53 @@ public class CollisionLawsTest {
         assertTrue("arrival: points judged " + judged, judged == 300);
     }
 
+    /** The sample set must see a hull's extreme point for every support direction (INV-VSK-20/35). */
+    @Pins("INV-VSK-20")
+    @Regions(of = "INV-VSK-20", value = {"support angle"})
+    @RedWitness(verdict = "INV-VSK-20 support angle", member = "HullDistance#surface",
+            at = "for (int corner = 0; corner < 4; corner++) {",
+            replacedBy = "for (int corner = 0; corner < 0; corner++) {",
+            fails = "INV-VSK-20 support angle", on = "2026-11-04")
+    @Test
+    public void surfaceSamplesReachEverySupportPlane() {
+        int oblique = 0;
+        for (int seed = 0; seed < 32; seed++) {
+            Random random = new Random(900L + seed);
+            Set<Long> cells = new HashSet<>();
+            for (int x = 0; x < 4; x++) {
+                for (int z = 0; z < 4; z++) {
+                    int height = 1 + random.nextInt(4);
+                    for (int y = 0; y < height; y++) cells.add(key(x, y, z));
+                }
+            }
+            HullDistance hull = bake(cells);
+            for (int direction = 0; direction < 64; direction++) {
+                Vector3d normal = direction == 0 ? new Vector3d(1, 1, 1).normalize()
+                        : new Vector3d(random.nextDouble() * 2 - 1, random.nextDouble() * 2 - 1,
+                                random.nextDouble() * 2 - 1).normalize();
+                double expected = Double.POSITIVE_INFINITY;
+                for (long cell : cells) {
+                    double x = cellX(cell) + (normal.x < 0 ? 1 : 0);
+                    double y = cellY(cell) + (normal.y < 0 ? 1 : 0);
+                    double z = cellZ(cell) + (normal.z < 0 ? 1 : 0);
+                    expected = Math.min(expected, normal.x * x + normal.y * y + normal.z * z);
+                }
+                double sampled = Double.POSITIVE_INFINITY;
+                for (HullDistance.SurfacePoint p : hull.surfacePoints()) {
+                    sampled = Math.min(sampled, normal.x * p.x() + normal.y * p.y() + normal.z * p.z());
+                }
+                assertTrue("INV-VSK-20 support angle: seed " + seed + " normal " + normal
+                                + " leaves the envelope " + (sampled - expected) + " blocks ahead of its samples",
+                        Math.abs(sampled - expected) <= PIXEL);
+                if (Math.abs(normal.x) > 0.1 && Math.abs(normal.y) > 0.1 && Math.abs(normal.z) > 0.1) oblique++;
+            }
+        }
+        assertTrue("the support sweep must exercise oblique normals in every hull", oblique >= 32);
+    }
+
     /**
      * INV-VSK-20: a hull's surface points are four on every exposed face of its envelope, at the face's quarter
-     * points, and none elsewhere — over a closed shell (whose inner faces meet enclosed air), the same shell opened,
+     * points plus the distinct vertices of those faces, and none elsewhere — over a closed shell, the same shell opened,
      * and the swept height fields. The expected set is built from the envelope each hull is known to have.
      */
     @Pins("INV-VSK-20")
@@ -1822,6 +1869,9 @@ public class CollisionLawsTest {
     @RedWitness(verdict = "INV-VSK-20 enclosed air", member = "HullDistance#envelope",
             at = "envelope[c] = solid[c] || !outside[((x + 1) * ey + y + 1) * ez + z + 1];",
             replacedBy = "envelope[c] = solid[c];", fails = "INV-VSK-20 enclosed air", on = "2026-10-23")
+    @RedWitness(verdict = "INV-VSK-20 shared vertex", member = "HullDistance#surface",
+            at = "if (!vertices[vertex]) {", replacedBy = "if (true) {",
+            fails = "INV-VSK-20 exposed face: shared vertices must be offered once", on = "2026-11-04")
     @Test
     public void surfacePointsCoverEveryExposedFaceAndNothingElse() {
         // R11-OK: the point set is HullDistance#surface's decision, asserted in pointsMatch.
@@ -1871,6 +1921,9 @@ public class CollisionLawsTest {
                         expected.add(onFace(cx, cy, cz, n, u, v));
                     }
                 }
+                for (double u : new double[]{0.0D, 1.0D}) {
+                    for (double v : new double[]{0.0D, 1.0D}) expected.add(onFace(cx, cy, cz, n, u, v));
+                }
             }
         }
         Set<String> actual = new HashSet<>();
@@ -1887,6 +1940,7 @@ public class CollisionLawsTest {
                 if (expected.contains(at)) {
                     continue;
                 }
+                if (p.index() >= 24) continue;
                 int[] n = normalOf(p.index() / 4);
                 boolean enclosedAcross = enclosed.contains(key(p.cellX() + n[0], p.cellY() + n[1], p.cellZ() + n[2]));
                 if (enclosedAcross != acrossEnclosedAir) {
@@ -1897,6 +1951,12 @@ public class CollisionLawsTest {
                         + " on a face that does not face out of its envelope", false);
             }
         }
+        for (HullDistance.SurfacePoint p : subject.surfacePoints()) {
+            assertTrue("INV-VSK-20 exposed face: unexpected boundary vertex " + point(p.x(), p.y(), p.z()),
+                    expected.contains(point(p.x(), p.y(), p.z())));
+        }
+        assertEquals("INV-VSK-20 exposed face: shared vertices must be offered once", actual.size(),
+                subject.surfacePoints().size());
         return faces;
     }
 
@@ -2257,11 +2317,11 @@ public class CollisionLawsTest {
     /** A constant: by construction, the slab's top points under the cube's edge and inside it — x = 0.25, |z| < 1. */
     private static final int UNDER_THE_EDGE = 4;
 
-    /** A constant: by construction, the points of a 3 × 3 face — nine cells, four each. */
-    private static final int FACE_POINTS = 36;
+    /** A constant: the quarter points of a 3 × 3 face plus its four interior vertices, strictly inside the other hull. */
+    private static final int FACE_POINTS = 36 + 4;
 
     /** A constant: by construction, a 3 × 3 face's points at least a grid spacing inside the other slab's sides, both ways. */
-    private static final int WELL_INSIDE_BOTH_WAYS = 2 * 16;
+    private static final int WELL_INSIDE_BOTH_WAYS = 2 * (16 + 4);
 
     /** A constant: the steps of the resting stretch that touch — every second one of ten. */
     private static final int TOUCHING_STEPS = 5;
@@ -2295,18 +2355,15 @@ public class CollisionLawsTest {
      *
      * <p>In this order, so the inversion of each verdict reddens that verdict first. APART: two 3 × 1 × 3 slabs a
      * {@link #GAP} apart, turned, so each one's world box takes in points of the other outside its hull — none.
-     * EDGE ON FACE: a 2 × 2 × 2 cube turned 45° to stand on an edge sunk {@link #SINK} into a slab's top — none of the
-     * cube's own points sink (the nearest lie a quarter block up its faces, 0.18 above the edge), and by construction
-     * four of the slab's top points lie under the edge, inside the cube: only a collider asking both hulls meets it,
-     * and those contacts push the slab's points out of the cube. FACE ON FACE: a slab sunk {@link #SINK} into another's
-     * top — by construction the upper one's 36 underside points lie inside the lower one, against its top's normal,
-     * and the lower one's 36 top points inside the upper one, against the upper one's underside's normal; no side
-     * point lies in either. TURNED: the same pair, both turned by one rotation and carried far from the origin: the
+     * EDGE ON FACE: a 2 × 2 × 2 cube turned 45° to stand on an edge sunk {@link #SINK} into a slab's top — its three
+     * edge vertices sink, and four slab points lie inside the cube. Both hulls must report their own contacts.
+     * FACE ON FACE: a slab sunk {@link #SINK} into another's top; face-interior samples sink and boundary vertices
+     * touch the sides. TURNED: the same pair, both turned by one rotation and carried far from the origin: the
      * same contacts, their axes turned with them.</p>
      *
      * <p>The oracle is the construction; the distances come from production's bake. INV-VSK-18 makes a distance exact
      * where its grid cell lies nearest one face — every point at least a grid spacing inside the other hull's sides,
-     * judged exactly (16 each way) — and bounds the rest by half a cell's diagonal, which is what they are judged
+     * judged exactly — and bounds the rest by half a cell's diagonal, which is what they are judged
      * by.</p>
      */
     @Pins("INV-VSK-27")
@@ -2358,19 +2415,18 @@ public class CollisionLawsTest {
         for (ContactSolve.Contact c : fromSlab) {
             intoTheCube &= c.axis().y > 0 && c.depth() > 0;
         }
-        assertTrue("INV-VSK-27 edge on face: none of the cube's points sink (" + cubeInSlab.contacts().size() + "), and the"
+        assertTrue("INV-VSK-27 edge on face: the cube's three edge vertices must sink (" + cubeInSlab.contacts().size() + "), and the"
                         + " four slab points under its edge must each push out of the cube (" + fromSlab.size()
                         + " contacts, each up and sunk: " + intoTheCube + ")",
-                cubeInSlab.contacts().isEmpty() && fromSlab.size() == UNDER_THE_EDGE && intoTheCube);
+                cubeInSlab.contacts().size() == 3 && fromSlab.size() == UNDER_THE_EDGE && intoTheCube);
 
         facesMeet("face on face", slab, new Vector3d(), level);
         facesMeet("turned", slab, far, turn);
     }
 
     /**
-     * {@link #twoHullsMeetAtEachOnesPointsInTheOther}'s face-on-face pair, turned by {@code q} and carried to
-     * {@code at}: the upper slab's 36 underside points in the lower one, the lower one's 36 top points in the upper one,
-     * each along its own turned axis and sunk {@link #SINK}.
+     * The face-on-face pair transformed together. Boundary vertices can be tangent within transform rounding;
+     * face-interior points must retain their penetration and their own turned normal.
      */
     private static void facesMeet(String region, HullDistance slab, Vector3d at, Quaterniond q) {
         Vector3d upperAt = q.transform(new Vector3d(0, 1.0D - SINK, 0)).add(at);
@@ -2380,14 +2436,16 @@ public class CollisionLawsTest {
         ContactSolve.StepContacts lower = new ContactSolve.StepContacts();
         ShipPairCollider.findContacts(slab, upperPose, slab, lowerPose, 0.0D, new HashMap<>(), upper, lower);
         String verdict = "turned".equals(region) ? "INV-VSK-27 turned" : "INV-VSK-27 face on face";
-        assertTrue(verdict + ": the upper slab's 36 underside points must meet the lower slab and its 36 top points"
-                + " the upper one; they made " + upper.contacts().size() + " and " + lower.contacts().size(),
-                upper.contacts().size() == FACE_POINTS && lower.contacts().size() == FACE_POINTS);
+        long upperInside = upper.contacts().stream().filter(c -> c.depth() > TURNED_ROUNDING).count();
+        long lowerInside = lower.contacts().stream().filter(c -> c.depth() > TURNED_ROUNDING).count();
+        assertTrue(verdict + ": face-interior samples must meet the other hull, with only tangent boundary vertices"
+                        + " additional; they made " + upper.contacts().size() + " and " + lower.contacts().size(),
+                upperInside == FACE_POINTS && lowerInside == FACE_POINTS
+                        && upper.contacts().size() <= 36 + 16 && lower.contacts().size() <= 36 + 16);
         int exact = judgeFace(verdict, "an underside point", upper.contacts(), upperAt, lowerPose,
                 q.transform(new Vector3d(0, -1, 0)));
         exact += judgeFace(verdict, "a top point", lower.contacts(), at, upperPose, q.transform(new Vector3d(0, 1, 0)));
-        // By construction: of each face's 36 points, the 16 at least a grid spacing inside the other slab's sides.
-        requireArranged(region + ": 16 points each way must lie a grid spacing inside the other slab's sides (" + exact
+        requireArranged(region + ": 20 points each way must lie a grid spacing inside the other slab's sides (" + exact
                 + ")", exact == WELL_INSIDE_BOTH_WAYS);
     }
 
@@ -2516,6 +2574,183 @@ public class CollisionLawsTest {
     }
 
     /** The steps of {@link #twoShipsMeetOncePerEncounter}: a lower slab at the origin and an upper one moved between steps. */
+    /** INV-VSK-36: a single-cell edit reaches the next step without queuing a whole-hull bake. */
+    @Pins("INV-VSK-36")
+    @Regions(of = "INV-VSK-36", value = {"local edit"})
+    @RedWitness(member = "HullDistance#rebake", at = "(float) Math.max(-band, Math.min(band, d))",
+            replacedBy = "0.0F", fails = "INV-VSK-36 box [8,10]", on = "2026-11-04")
+    @RedWitness(member = "HullDistance#rebake", at = "float[] updated = distance.clone();",
+            replacedBy = "float[] updated = distance;", fails = "INV-VSK-36 box [8,9]", on = "2026-11-04")
+    @RedWitness(member = "HullDistance#rebake",
+            at = "Collections.unmodifiableList(surface(next.minX, next.minY, next.minZ, next.sizeX, next.sizeY, next.sizeZ, next.envelope))",
+            replacedBy = "surface", fails = "the added cell changes the envelope's exposed faces", on = "2026-11-04")
+    @Test
+    public void aLocalHullEditKeepsTheUnchangedGridAndUpdatesItsSurface() {
+        for (double band : new double[]{0.5D, 2.0D, 6.0D}) {
+            HullBakes bakes = new HullBakes(band);
+            boolean[] source = {true};
+            org.valkyrienskies.mod.common.collision.HullDistance.Snapshot first = HullDistance.Snapshot.capture(
+                    0, 0, 0, 17, 17, 17, (x, y, z) -> source[0] && x == 8 && y == 8 && z == 8);
+            bakes.subject.publish(first);
+            assertEquals("the first grid is not ready before its bake", null, bakes.subject.step());
+            source[0] = false;
+            bakes.tasks.remove().run();
+            HullDistance original = bakes.subject.step();
+            assertRebuiltBox(original, 8, 9, band);
+            bakes.subject.publish(HullDistance.Snapshot.capture(0, 0, 0, 17, 17, 17,
+                    (x, y, z) -> x >= 8 && x < 10 && y == 8 && z == 8));
+            HullDistance added = bakes.subject.step();
+            assertTrue("a one-cell edit must be available in this step", bakes.tasks.isEmpty());
+            assertRebuiltBox(added, 8, 10, band);
+            assertEquals("the added cell changes the envelope's exposed faces and vertices", 52, added.surfacePoints().size());
+            assertRebuiltBox(original, 8, 9, band);
+            bakes.subject.publish(first);
+            HullDistance removed = bakes.subject.step();
+            assertTrue("a removed cell also updates locally", bakes.tasks.isEmpty());
+            assertRebuiltBox(removed, 8, 9, band);
+            assertEquals("the removed cell leaves the cube's six faces and eight vertices", 32, removed.surfacePoints().size());
+            assertTrue("the bakes must not degrade", bakes.failures.isEmpty());
+        }
+    }
+
+    /** Independent box SDF at lattice nodes; the update and the full bake are never each other's oracle. */
+    private static void assertRebuiltBox(HullDistance hull, int lowX, int highX, double band) {
+        assertTrue("the hull must have a complete grid", hull != null);
+        for (double x = 6; x <= 12; x += 0.5D) {
+            for (double y = 6; y <= 10; y += 0.5D) {
+                for (double z = 6; z <= 10; z += 0.5D) {
+                    double dx = Math.max(lowX - x, x - highX);
+                    double dy = Math.max(8 - y, y - 9);
+                    double dz = Math.max(8 - z, z - 9);
+                    double outside = Math.sqrt(Math.pow(Math.max(0, dx), 2)
+                            + Math.pow(Math.max(0, dy), 2) + Math.pow(Math.max(0, dz), 2));
+                    double signed = outside + Math.min(0, Math.max(dx, Math.max(dy, dz)));
+                    double expected = Math.max(-band, Math.min(band, signed));
+                    assertEquals("INV-VSK-36 box [" + lowX + "," + highX + "] at " + x + "," + y + "," + z,
+                            expected, hull.at(x, y, z, null), 2.0D * Math.ulp((float) expected));
+                }
+            }
+        }
+    }
+
+    /** INV-VSK-36: one opening changes the classification of the entire cabin, including distant cells. */
+    @Pins("INV-VSK-36")
+    @Regions(of = "INV-VSK-36", value = {"opened cabin", "closed cabin", "large edit pending"})
+    @RedWitness(member = "HullRebuild#step", at = "published = new Published(baking.snapshot, flight.get());",
+            replacedBy = "published = published == null ? new Published(baking.snapshot, flight.get()) : published;",
+            fails = "the distant centre of an open cabin is outside the envelope", on = "2026-11-04")
+    @RedWitness(member = "HullRebuild#step",
+            at = "if (!flight.isDone()) { return published == null ? null : published.grid; }",
+            replacedBy = "if (!flight.isDone()) { return null; }",
+            fails = "a large edit keeps its preceding complete grid while baking", on = "2026-11-04")
+    @Test
+    public void openingAndClosingACabinReclassifiesItsDistantInterior() {
+        HullBakes bakes = new HullBakes(2.0D);
+        HullDistance.Snapshot closed = HullDistance.Snapshot.capture(0, 0, 0, 17, 17, 17,
+                (x, y, z) -> x >= 4 && x <= 10 && y >= 4 && y <= 10 && z >= 4 && z <= 10
+                        && (x == 4 || x == 10 || y == 4 || y == 10 || z == 4 || z == 10));
+        bakes.subject.publish(closed);
+        bakes.subject.step();
+        bakes.tasks.remove().run();
+        HullDistance sealed = bakes.subject.step();
+        assertEquals("a sealed cabin's centre is envelope", -2.0D, sealed.at(7.5D, 7.5D, 7.5D, null), 0.0D);
+        bakes.subject.publish(HullDistance.Snapshot.capture(0, 0, 0, 17, 17, 17,
+                (x, y, z) -> closed.solid(x, y, z)
+                        && (x == 4 || x == 10 || y == 4 || y == 10 || z == 4 || z == 10)
+                        && !(x == 4 && y == 7 && z == 7)));
+        bakes.subject.step();
+        assertTrue("a large edit keeps its preceding complete grid while baking", bakes.subject.step() == sealed);
+        assertEquals("the old grid is not partly opened", -2.0D, sealed.at(7.5D, 7.5D, 7.5D, null), 0.0D);
+        bakes.tasks.remove().run();
+        HullDistance open = bakes.subject.step();
+        assertEquals("the distant centre of an open cabin is outside the envelope", 2.0D,
+                open.at(7.5D, 7.5D, 7.5D, null), 0.0D);
+        bakes.subject.publish(closed);
+        assertTrue("closing the cabin also keeps the old complete grid until ready", bakes.subject.step() == open);
+        bakes.tasks.remove().run();
+        assertEquals("closing refills the distant interior", -2.0D,
+                bakes.subject.step().at(7.5D, 7.5D, 7.5D, null), 0.0D);
+        assertTrue("the bakes must not degrade", bakes.failures.isEmpty());
+    }
+
+    /** INV-VSK-36: deterministic publication interleavings, including replacement and removal during a bake. */
+    @Pins("INV-VSK-36")
+    @Regions(of = "INV-VSK-36", value = {"edit during bake", "empty hull"})
+    @RedWitness(member = "HullRebuild#step",
+            at = "int[] changed = next.base == current ? next.changed : next.snapshot.changedFrom(current == null ? null : current.snapshot);",
+            replacedBy = "int[] changed = next.changed;",
+            fails = "INV-VSK-36 box [8,9]", on = "2026-11-04")
+    @RedWitness(member = "HullRebuild#step", at = "if (next.snapshot.isEmpty()) {", replacedBy = "if (false) {",
+            fails = "a hull removed during a bake must not reappear", on = "2026-11-04")
+    @Test
+    public void aHullEditArrivingDuringABakeIsNotLost() {
+        HullBakes bakes = new HullBakes(2.0D);
+        HullDistance.Snapshot cube = HullDistance.Snapshot.capture(0, 0, 0, 17, 17, 17,
+                (x, y, z) -> x == 8 && y == 8 && z == 8);
+        bakes.subject.publish(cube);
+        bakes.subject.step();
+        bakes.tasks.remove().run();
+        HullDistance original = bakes.subject.step();
+        bakes.subject.publish(HullDistance.Snapshot.capture(0, 0, 0, 17, 17, 17,
+                (x, y, z) -> x >= 4 && x <= 12 && y == 8 && z == 8));
+        assertTrue("the large edit must keep the previous grid", bakes.subject.step() == original);
+        bakes.subject.publish(cube);
+        bakes.tasks.remove().run();
+        bakes.subject.step();
+        Runnable replacement = bakes.tasks.poll();
+        if (replacement != null) {
+            replacement.run();
+        }
+        assertRebuiltBox(bakes.subject.step(), 8, 9, 2.0D);
+        bakes.subject.publish(HullDistance.Snapshot.capture(0, 0, 0, 17, 17, 17,
+                (x, y, z) -> x >= 4 && x <= 12 && y == 8 && z == 8));
+        bakes.subject.step();
+        bakes.subject.publish(HullDistance.Snapshot.empty());
+        bakes.tasks.remove().run();
+        assertEquals("a hull removed during a bake must not reappear", null, bakes.subject.step());
+        assertTrue("removal needs no bake", bakes.tasks.isEmpty());
+        assertTrue("the bakes must not degrade", bakes.failures.isEmpty());
+    }
+
+    /** INV-VSK-36: a stopped executor reports the unrepresented geometry once and retains the old grid. */
+    @Pins("INV-VSK-36")
+    @Regions(of = "INV-VSK-36", value = {"failed bake"})
+    @RedWitness(member = "HullRebuild#step", at = "handled = next; failed.accept(e);", replacedBy = "handled = next;",
+            fails = "the failed publication must announce degradation", on = "2026-11-04")
+    @Test
+    public void aRejectedHullBakeReportsItsDegradationOnce() {
+        HullBakes bakes = new HullBakes(2.0D);
+        bakes.subject.publish(HullDistance.Snapshot.capture(0, 0, 0, 1, 1, 1, (x, y, z) -> true));
+        bakes.subject.step();
+        bakes.tasks.remove().run();
+        HullDistance original = bakes.subject.step();
+        bakes.reject = true;
+        bakes.subject.publish(HullDistance.Snapshot.capture(0, 0, 0, 8, 8, 8, (x, y, z) -> true));
+        assertTrue("a rejected bake retains the preceding grid", bakes.subject.step() == original);
+        assertEquals("the failed publication must announce degradation", 1, bakes.failures.size());
+        assertTrue("the failure names executor rejection",
+                bakes.failures.get(0) instanceof java.util.concurrent.RejectedExecutionException);
+        assertTrue("the next step retains that same complete grid", bakes.subject.step() == original);
+        assertEquals("the same failed publication is reported only once", 1, bakes.failures.size());
+    }
+
+    /** A controllable executor lets one thread enumerate publication and completion order without racing. */
+    private static final class HullBakes {
+        private final java.util.Queue<Runnable> tasks = new java.util.ArrayDeque<>();
+        private final List<Throwable> failures = new ArrayList<>();
+        private final org.valkyrienskies.mod.common.collision.HullRebuild subject;
+        private boolean reject;
+
+        HullBakes(double band) {
+            subject = new org.valkyrienskies.mod.common.collision.HullRebuild(task -> {
+                if (reject) {
+                    throw new java.util.concurrent.RejectedExecutionException("the executor was stopped");
+                }
+                tasks.add(task);
+            }, band, failures::add);
+        }
+    }
+
     private static final class Encounters {
         private final ShipPairCollider pairs;
         private final List<HullDistance> hulls;

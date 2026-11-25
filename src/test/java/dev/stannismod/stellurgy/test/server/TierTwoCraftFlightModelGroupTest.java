@@ -118,12 +118,6 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      */
     private static final int FREE_FALL_DOSE_TICKS = 10;
 
-    /**
-     * EXPERIMENT dose of the contact counter's control: enough game ticks for several physics steps
-     * of a hull resting on its pad (the drive refuses a window of fewer than two).
-     */
-    private static final int PAD_CONTACT_TICKS = 5;
-
     /** STIMULUS: ticks of a zero-velocity command after a drive, so the next drive starts near rest. */
     private static final int BRAKE_TICKS = 40;
 
@@ -525,20 +519,32 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
         FixtureSite bareSite = plot().siteAt(36, 4);
         AssembledCraft control = assemble(controlSite, "with-pilot-deck", "the control: a craft with motors");
         AssembledCraft bare =assemble(bareSite, "hull-without-actuators", "a hull with nothing that pushes");
-        Reply bareModel = readout(bare, "the motorless hull");
-        for (String direction : new String[]{"SURGE_POSITIVE", "HEAVE_POSITIVE"}) {
-            Reply d = live(bareModel, direction);
-            requireArranged("the motorless hull must have no authority at all, or it is not the"
-                    + " subject: " + direction + " " + d,
-                    d.number("sustained") == 0.0 && d.number("burst") == 0.0);
+        // The bare hull can bounce or roll while the powered control flies. Observe its contacts from
+        // the start instead of assuming it will still stand on the pad when that other drive ends.
+        ServerWindow bareContacts = ServerWindow.open(c -> read(c).raw(),
+                "dev.stannismod.stellurgy.test.trace.PhysicsStepWindow", DIM, bare.afcX, bare.afcY, bare.afcZ);
+        Reply bareModel;
+        double controlPredictedSi;
+        String controlDrive;
+        String contactReply;
+        try {
+            bareModel = readout(bare, "the motorless hull");
+            for (String direction : new String[]{"SURGE_POSITIVE", "HEAVE_POSITIVE"}) {
+                Reply d = live(bareModel, direction);
+                requireArranged("the motorless hull must have no authority at all, or it is not the"
+                        + " subject: " + direction + " " + d,
+                        d.number("sustained") == 0.0 && d.number("burst") == 0.0);
+            }
+            command(control, "force-vel-by-id", 0, 0, 0, "hold the control where it was built");
+            removePad(controlSite, "the control measured in free air");
+            controlPredictedSi = live(readout(control, "the control"), "SURGE_POSITIVE").number("sustainedAccel");
+            controlDrive = drive(control, "force-vel-by-id", 0, 0, SURGE_COMMAND, DRIVE_DOSE_TICKS,
+                    "the control driven forward");
+        } finally {
+            long contactMark = events.mark();
+            bareContacts.close();
+            contactReply = events.since(contactMark, "physics_step_window");
         }
-        command(control, "force-vel-by-id", 0, 0, 0, "hold the control where it was built");
-        removePad(controlSite, "the control measured in free air");
-
-        double controlPredictedSi = live(readout(control, "the control"), "SURGE_POSITIVE")
-                .number("sustainedAccel");
-        String controlDrive = drive(control, "force-vel-by-id", 0, 0, SURGE_COMMAND, DRIVE_DOSE_TICKS,
-                "the control driven forward");
         requireArranged("the control must have worked at its authority for some steps, or its"
                 + " acceleration there is not measured: " + controlDrive,
                 Events.number(controlDrive, "saturatedSteps") > 0);
@@ -550,12 +556,13 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
                 1.0, Events.number(controlDrive, "satEngineAccelZ") / PhysicsUnits.ACCELERATION
                         / controlPredictedSi, ACCELERATION_BAND);
 
-        // The contact counter is an instrument, so it is seen to count before its zero is believed:
-        // standing on its pad, the hull is touched on every step.
-        String onPad = drive(bare, "force-vel-by-id", 0, 0, 0, PAD_CONTACT_TICKS,
-                "the motorless hull still standing on its pad");
-        requireArranged("standing on its pad, the motorless hull must be counted as touched, or a zero"
-                + " contact count below would say nothing: " + onPad,
+        List<String> contactRecords = Events.recordsWhereAll(contactReply, "afcX", String.valueOf(bare.afcX),
+                "afcY", String.valueOf(bare.afcY), "afcZ", String.valueOf(bare.afcZ), "state", "closed");
+        requireArranged("one contact calibration window must observe the motorless hull: " + contactReply,
+                contactRecords.size() == 1);
+        String onPad = contactRecords.get(0);
+        requireArranged("the motorless hull's contact counter must have observed a terrain touch before its"
+                + " free-air drive, or a zero below would say nothing: " + onPad,
                 Events.number(onPad, "colliderTicks") > 0 && Events.number(onPad, "contacts") > 0);
 
         // Only now: nothing holds this hull up, so from here it falls, and the drive below must
@@ -4151,11 +4158,17 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      * restitution times the speed it struck at (INV-VSK-35).
      *
      * <p>The craft is the parked family's large hull ({@link #PARKED_SLAB}): its underside is one flat iron face, and
-     * it falls level onto its own pad, so how deep the underside stands is one number on every step. In vacuum, so
+     * it falls onto flat terrain covering its plot, so how deep the underside stands is one number on every step. In vacuum, so
      * the strike speed is the drop's alone and the bounce is not bled by air ({@link #standInVacuum}); a craft
      * falling onto an airless body is the ordinary case of this, and the contract does not mention air. Built and
-     * standing on its pad, it is lifted {@link #DROP_BLOCKS} above where it stands, by its own identity, and let go
+     * standing on its pad, the assembly tower, builder and power plug are removed and the floor is extended across
+     * the plot before it is lifted {@link #DROP_BLOCKS} above where it stands, by its own identity, and let go
      * ({@link ShipLift}).</p>
+     *
+     * <p>The assembly fixture is not the landing terrain: its tower stands seven blocks above the pad
+     * ({@code TestProbeCommand#handleFixture}). A rebound can carry the hull into that tower and then off the
+     * finite pad. The clearing measures the nine remaining blocks above the floor; the iron fill measures the
+     * plot's whole floor, keeping the drop about a ground impact rather than a collision with assembly equipment.</p>
      *
      * <p>Seen through one window on the PHYSICS clock ({@code PhysicsStepWindow}, fed by a test mixin at the flight
      * computer's controller, which the solver enters on every physics step of this craft): on every step, the
@@ -4182,19 +4195,19 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      *
      * <p>Not visited: a strike faster than the 80 blocks a second a fall in this world gives, up to what one step
      * can carry; the contact law is swept there by INV-VSK-33's and INV-VSK-34's fast tests. A craft that lands
-     * tilted, on an edge or on a slope; and the narrow-based craft that walks after landing (Failure modes) — this
-     * one is wide. Contract: this fails if production breaks the contract that a craft falling onto terrain stops
+     * tilted, on an edge or on a slope; the narrow craft's horizontal rest is covered separately. Contract: this
+     * fails if production breaks the contract that a craft falling onto terrain stops
      * at the ground on the step it reaches it, and bounces when it strikes it.</p>
      */
     @Pins("INV-VSK-35")
     @Regions(of = "INV-VSK-35", value = {"struck", "settled"})
     @RedWitness(verdict = "it must stop at the ground", member = "WorldPhysicsCollider#findContacts",
             at = "ContactSolve.skin(body, null, stepSeconds, hull.band())", replacedBy = "0.0D",
-            fails = "a large craft dropped onto its pad — it must stop at the ground on the step it reaches it",
-            on = "2026-10-23")
-    @RedWitness(verdict = "it must bounce back up", member = "ContactSolve#carryOver",
+            fails = "a large craft dropped onto flat terrain — it must stop at the ground on the step it reaches it",
+            on = "2026-11-04")
+    @RedWitness(verdict = "it must bounce back up", member = "ContactSolve$Contact#carryOver",
             at = "previous.depth < 0.0D && previous.pushed > 0.0D ? previous.approach : 0.0D", replacedBy = "0.0D",
-            fails = "a large craft dropped onto its pad — having struck the ground at", on = "2026-10-23")
+            fails = "a large craft dropped onto flat terrain — having struck the ground at", on = "2026-11-04")
     @Wait(shape = Wait.Shape.EXPERIMENT,
             at = "ShipLift.toAltitude(commands(), events, client(), DIM, craft.physicsId, liftTo,",
             why = "the lift lets the craft go and spends its own unparked ticks inside it; nothing read after it is"
@@ -4202,11 +4215,30 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
                     + " window writes on the physics clock once its span has passed")
     @Test
     public void aCraftDroppedOntoTheGroundStopsAtItAndBounces() throws Exception {
-        String what = "a large craft dropped onto its pad";
+        String what = "a large craft dropped onto flat terrain";
         standInVacuum();
         ParkedSlab slab = parkSlab(what);
         AssembledCraft craft = slab.craft;
         double padTop = slab.site.y + 1;
+        Plot terrainPlot = plot();
+        String floorFrom = terrainPlot.originX + " " + slab.site.y + " " + terrainPlot.originZ;
+        String floorTo = (terrainPlot.originX + terrainPlot.size - 1) + " " + slab.site.y + " "
+                + (terrainPlot.originZ + terrainPlot.size - 1);
+        Reply lowerClear = arrange("stellurgytest fill " + DIM + " " + terrainPlot.originX + " "
+                + (slab.site.y + 1) + " " + terrainPlot.originZ + " "
+                + (terrainPlot.originX + terrainPlot.size - 1) + " " + (slab.site.y + HEIGHT / 2) + " "
+                + (terrainPlot.originZ + terrainPlot.size - 1) + " minecraft:air");
+        Reply upperClear = arrange("stellurgytest fill " + DIM + " " + terrainPlot.originX + " "
+                + (slab.site.y + HEIGHT / 2 + 1) + " " + terrainPlot.originZ + " "
+                + (terrainPlot.originX + terrainPlot.size - 1) + " " + (slab.site.y + HEIGHT) + " "
+                + (terrainPlot.originZ + terrainPlot.size - 1) + " minecraft:air");
+        requireArranged(what + " — only the tower above the pad and the builder with its power plug remain"
+                        + " after assembly, and must be removed: " + lowerClear + "; " + upperClear,
+                lowerClear.ok() && upperClear.ok()
+                        && lowerClear.integer("placed") + upperClear.integer("placed") == 7 + 2);
+        Reply ground = arrange("stellurgytest fill " + DIM + " " + floorFrom + " " + floorTo + " " + IRON);
+        requireArranged(what + " — the drop needs flat terrain across its plot, beyond the assembly pad: " + ground,
+                ground.ok() && ground.integer("placed") == terrainPlot.size * terrainPlot.size);
         double standsAt = ShipInfo.byId(c -> read(c).raw(), DIM, craft.physicsId).y;
         int liftTo = (int) Math.round(standsAt) + DROP_BLOCKS;
         double g = PhysicsUnits.ENGINE_GRAVITY;
@@ -4272,6 +4304,205 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
                         + " e·(V + g·dt) = " + rebound + ", within one step of free fall " + (g * dt) + "; it rose at "
                         + rose,
                 Math.abs(rose - rebound) <= g * dt);
+    }
+
+    /**
+     * An oblique hull must stop its actual corners at terrain, not only its face-interior samples (INV-VSK-35).
+     * The raw velocity command drives a turn while gravity brings the decked hull down. Its assembly equipment
+     * remains terrain here: every occupied corner is judged against the actual solid-block union, rather than
+     * against a box corner or a presumed infinite plane. Three physics seconds cover arrival from a 100-block
+     * fall (2.5 s at g=32, rounded up). A 0.4 rad/s turn reaches an oblique angle during that fall, rather than
+     * presenting an axis-aligned face after a half-turn. Thirty degrees makes the quarter-point
+     * inset exceed one pixel, so a run that never tilts that far has not exercised the sampling gap.
+     */
+    @Pins("INV-VSK-35")
+    @Regions(of = "INV-VSK-35", value = {"tilted"})
+    @RedWitness(verdict = "tilted corners stop at terrain", member = "HullDistance#surface",
+            at = "for (int corner = 0; corner < 4; corner++) {",
+            replacedBy = "for (int corner = 0; corner < 0; corner++) {",
+            fails = "a turning hull must stop its actual corners at terrain", on = "2026-11-04")
+    @Wait(shape = Wait.Shape.EXPERIMENT,
+            at = "ShipLift.toAltitude(commands(), events, client(), DIM, craft.physicsId,",
+            why = "the lift checks adoption after its own unparked dose; the subsequent measurement has its own"
+                    + " physics-clock span and uses no velocity or penetration verdict from that dose")
+    @Test
+    public void aTurningHullStopsItsCornersAtTerrain() throws Exception {
+        standInVacuum();
+        AssembledCraft craft = assemble(site(), "with-pilot-deck", "a turning hull meeting terrain");
+        Plot terrain = plot();
+        Reply loaded = arrange("stellurgytest fill " + DIM + " " + terrain.originX + " " + (site().y + HEIGHT)
+                + " " + terrain.originZ + " " + (terrain.originX + terrain.size - 1) + " " + (site().y + HEIGHT)
+                + " " + (terrain.originZ + terrain.size - 1) + " minecraft:air");
+        requireArranged("the static terrain plot must be loaded through a clear overhead layer: " + loaded,
+                loaded.ok() && loaded.integer("placed") == 0);
+        double altitude = ShipInfo.byId(c -> read(c).raw(), DIM, craft.physicsId).y;
+        ShipLift.toAltitude(commands(), events, client(), DIM, craft.physicsId,
+                (int) Math.round(altitude) + DROP_BLOCKS, "the turning hull starts above its landing terrain");
+        long mark = events.mark();
+        ServerWindow observation = ServerWindow.open(c -> read(c).raw(),
+                "dev.stannismod.stellurgy.test.trace.HullTerrainWindow", DIM,
+                craft.afcX, craft.afcY, craft.afcZ, 3_000, terrain.originX, terrain.originZ, terrain.size);
+        try {
+            Reply driven = arrange("stellurgytest vs force-spin-by-id " + DIM + " " + craft.physicsId
+                    + " 0.4 0 0");
+            requireArranged("the turning fall must reach this flight computer: " + driven,
+                    driven.boolOr("afcResolved", false) && driven.boolOr("commanded", false));
+            events.awaitRecordWithFields(mark, "hull_terrain_span", "observe every collider pose of the turning fall",
+                    DROP_SPAN_LINK_TICKS, "afcX", String.valueOf(craft.afcX), "afcY", String.valueOf(craft.afcY),
+                    "afcZ", String.valueOf(craft.afcZ));
+        } finally {
+            observation.close();
+        }
+        String reply = events.since(mark, "hull_terrain_span");
+        Events.assertInstrumentRan(reply, "server_hull_terrain_depth_step", "the terrain observer must run");
+        List<String> records = Events.recordsWhereAll(reply, "afcX", String.valueOf(craft.afcX),
+                "afcY", String.valueOf(craft.afcY), "afcZ", String.valueOf(craft.afcZ));
+        requireArranged("one complete physics-span record is required: " + reply, records.size() == 1);
+        String result = records.get(0);
+        System.out.println("[measure] turning hull corners: " + result);
+        requireArranged("the hull must turn at least thirty degrees, meet terrain, and remain observable: " + result,
+                Events.number(result, "steps") > 1 && Events.number(result, "engineSeconds") >= 3
+                        && Events.number(result, "near") > 0 && Events.number(result, "uncovered") == 0
+                        && Events.number(result, "minUpYNear") <= Math.cos(Math.PI / 6));
+        assertTrue("a turning hull must stop its actual corners at terrain, within " + PIXEL_BLOCKS + ": " + result,
+                Events.number(result, "minDistance") >= -PIXEL_BLOCKS);
+    }
+
+    /**
+     * A narrow-based hull dropped one block onto world terrain must stop walking, not merely stop falling
+     * (INV-VSK-15). The pad is lowered a block after assembly, so the collider receives a landing rather than
+     * a hull assembled at rest. The physics window witnesses the fall and terrain contacts; the drift window
+     * tracks a fixed hull point through production's world transform, avoiding the pose origin's re-centring.
+     * A stopped solver would also give zero drift, so another physics window witnesses simulation during rest.
+     *
+     * <p>The landing dose is 45 seconds, the interval over which this fixture was measured still walking
+     * on 2026-10-23. Rest is measured over two mass rounds, against the contract's one-pixel-per-hour bound.
+     * This does not cover tilted terrain or player input.</p>
+     */
+    @Pins("INV-VSK-15")
+    @Regions(of = "INV-VSK-15", value = {"at rest"})
+    @RedWitness(verdict = "after landing it must stop walking", member = "PhysicsCalculations#integrateAngularVelocity",
+            at = "angularVelocity.lengthSquared() == 0.0D", replacedBy = "angularVelocity.lengthSquared() < 0.001",
+            fails = "after landing it must stop walking, under 0.0625 blocks/hour", on = "2026-11-04")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), world, landingTicks);",
+            why = "the landing dose excludes the fall and bounces from the following two-read rest window;")
+    @Wait(shape = Wait.Shape.WINDOW, at = "rest = Window.over(",
+            why = "a fixed hull point's horizontal position may creep without any discrete rest announcement;")
+    @Test
+    public void aNarrowCraftDroppedOntoTerrainStopsWalking() throws Exception {
+        String what = "a narrow craft dropped one block onto terrain";
+        FixtureSite site = site();
+        AssembledCraft craft = assemble(site, "with-pilot-seat", what);
+        Reply assist = arrange("stellurgytest vs fa-by-id " + DIM + " " + craft.physicsId + " false");
+        requireArranged(what + " — Flight Assist must be off: " + assist,
+                assist.boolOr("afcResolved", false) && !assist.bool("flightAssist"));
+        Reply lower = arrange("stellurgytest fill " + DIM + " " + site.x + " " + (site.y - 1) + " " + site.z
+                + " " + (site.x + FixtureSite.PAD) + " " + (site.y - 1) + " " + (site.z + FixtureSite.PAD)
+                + " minecraft:iron_block");
+        requireArranged(what + " — the landing surface must be solid world blocks: " + lower, lower.ok());
+        ServerWindow fall = ServerWindow.open(c -> read(c).raw(),
+                "dev.stannismod.stellurgy.test.trace.PhysicsStepWindow", DIM, craft.afcX, craft.afcY, craft.afcZ);
+        removePad(site, what);
+        GameTicks.Clock world = GameTicks.world(DIM);
+        int landingTicks = 45 * 20;
+        GameTicks.advance(client(), world, landingTicks);
+        long fallMark = events.mark();
+        fall.close();
+        String fallReply = events.since(fallMark, "physics_step_window");
+        Events.assertInstrumentRan(fallReply, "server_flight_controller_physics_step", what);
+        Events.assertInstrumentRan(fallReply, "server_ship_world_collider", what);
+        List<String> falls = Events.recordsWhereAll(fallReply, "afcX", String.valueOf(craft.afcX),
+                "afcY", String.valueOf(craft.afcY), "afcZ", String.valueOf(craft.afcZ), "state", "closed");
+        requireArranged(what + " — one physics window must record this craft: " + fallReply, falls.size() == 1);
+        String landed = falls.get(0);
+        requireArranged(what + " — the hull must actually fall and meet terrain: " + landed,
+                Events.number(landed, "minVy") < -1.0 && Events.number(landed, "contacts") > 0);
+        requireArranged(what + " — it must finish on the terrain at y=" + site.y + ": " + landed,
+                Math.abs(Events.number(landed, "bottomY1") - site.y) <= PIXEL_BLOCKS);
+        String point = "stellurgytest vs to-world " + DIM + " id " + craft.physicsId + " "
+                + (craft.afcX + 0.5) + " " + (craft.afcY + 0.5) + " " + (craft.afcZ + 0.5);
+        ServerWindow restPhysics = ServerWindow.open(c -> read(c).raw(),
+                "dev.stannismod.stellurgy.test.trace.PhysicsStepWindow", DIM, craft.afcX, craft.afcY, craft.afcZ);
+        Window<Reply> rest;
+        String restReply;
+        try {
+            rest = Window.over(() -> read(point).requireOk(what + " — read the hull point"),
+                    client(), world, ticks -> GameTicks.advance(client(), world, ticks), DRIFT_WINDOW_TICKS);
+        } finally {
+            long restMark = events.mark();
+            restPhysics.close();
+            restReply = events.since(restMark, "physics_step_window");
+        }
+        List<String> resting = Events.recordsWhereAll(restReply, "afcX", String.valueOf(craft.afcX),
+                "afcY", String.valueOf(craft.afcY), "afcZ", String.valueOf(craft.afcZ), "state", "closed");
+        requireArranged(what + " — one physics window must observe this craft's rest: " + restReply,
+                resting.size() == 1);
+        String steppedAtRest = resting.get(0);
+        requireArranged(what + " — the drift window must contain active physics and world-collider steps: " + steppedAtRest,
+                Events.number(steppedAtRest, "steps") > 1 && Events.number(steppedAtRest, "engineSeconds") > 0.0D
+                        && Events.number(steppedAtRest, "colliderTicks") > 0);
+        double acrossPerHour = Math.hypot(rest.rate(r -> r.number("worldX")),
+                rest.rate(r -> r.number("worldZ"))) * TICKS_PER_HOUR;
+        System.out.println("[measure] " + what + ": " + acrossPerHour + " blocks/hour horizontally; " + rest
+                + "; landing " + landed + "; rest physics " + steppedAtRest);
+        assertTrue(what + " — after landing it must stop walking, under " + DRIFT_BLOCKS_PER_HOUR
+                + " blocks/hour, measured " + acrossPerHour + "; " + rest, acrossPerHour < DRIFT_BLOCKS_PER_HOUR);
+    }
+
+    /**
+     * INV-VSK-36's game-to-physics handoff: a block placed next to the flight computer is solid in the
+     * adopted grid, and removed again it is air. The probe arranges world blocks; normal block-change hooks,
+     * game ticks and physics steps deliver them to collision. The record is from the exact grid a step adopts.
+     * This does not test the distance law itself or a player's mining input.
+     */
+    @Pins("INV-VSK-36")
+    @Regions(of = "INV-VSK-36", value = {"local edit"})
+    @RedWitness(member = "PhysicsObject#bakeHullIfChanged", at = "this::isHullBlockSolid",
+            replacedBy = "(x, y, z) -> hullDistance == null && isHullBlockSolid(x, y, z)",
+            fails = "the physics grid must represent the block the world holds", on = "2026-11-04")
+    @Test
+    public void aHullBlockChangeReachesThePhysicsStepsGrid() throws Exception {
+        String what = "a hull block change reaching collision";
+        AssembledCraft craft = assemble(site(), "with-pilot-seat", what);
+        int x = craft.afcX - 1;
+        int y = craft.afcY;
+        int z = craft.afcZ;
+        Reply before = read("stellurgytest block at " + DIM + " " + x + " " + y + " " + z);
+        requireArranged(what + " — the cell beside the computer must start as air: " + before,
+                "minecraft:air".equals(before.text("block")));
+        long baselineMark = events.mark();
+        ServerWindow grid = ServerWindow.open(c -> read(c).raw(),
+                "dev.stannismod.stellurgy.test.trace.HullGridWindow", DIM, craft.afcX, craft.afcY, craft.afcZ, x, y, z);
+        try {
+            String baseline = events.awaitRecordWithFields(baselineMark, "hull_grid_adopted",
+                    what + " — the step must first observe this craft's grid", LINK_BUDGET_TICKS,
+                    "afcX", String.valueOf(craft.afcX), "afcY", String.valueOf(craft.afcY),
+                    "afcZ", String.valueOf(craft.afcZ), "phase", "baseline");
+            Events.assertInstrumentRan(events.since(baselineMark, "hull_grid_adopted"), "server_hull_grid_step", what);
+            requireArranged(what + " — the initial grid must see the empty cell as outside: " + baseline,
+                    Events.number(baseline, "distance") > 0.0D);
+            for (String block : new String[]{"minecraft:iron_block", "minecraft:air"}) {
+                long mark = events.mark();
+                Reply placed = arrange("stellurgytest fill " + DIM + " " + x + " " + y + " " + z
+                        + " " + x + " " + y + " " + z + " " + block);
+                requireArranged(what + " — the block edit must take: " + placed,
+                        placed.ok() && placed.integer("placed") == 1);
+                Reply actual = read("stellurgytest block at " + DIM + " " + x + " " + y + " " + z);
+                requireArranged(what + " — the world must hold the arranged block: " + actual,
+                        block.equals(actual.text("block")));
+                String adopted = events.awaitRecordWithFields(mark, "hull_grid_adopted",
+                        what + " — the changed hull must reach a new collision grid", LINK_BUDGET_TICKS,
+                        "afcX", String.valueOf(craft.afcX), "afcY", String.valueOf(craft.afcY),
+                        "afcZ", String.valueOf(craft.afcZ), "phase", "adopted");
+                double distance = Events.number(adopted, "distance");
+                boolean solid = "minecraft:iron_block".equals(actual.text("block"));
+                System.out.println("[measure] " + what + ": world " + actual + "; adopted " + adopted);
+                assertTrue(what + " — the physics grid must represent the block the world holds: " + actual
+                        + "; " + adopted, solid ? distance < 0.0D : distance > 0.0D);
+            }
+        } finally {
+            grid.close();
+        }
     }
 
     // ---- ship against ship ------------------------------------------------------------------------------------

@@ -45,6 +45,7 @@ public abstract class MixinWorldPhysicsColliderContacts {
     @Final
     private PhysicsObject parent;
 
+
     @Inject(method = "tickUpdatingTheCollisionCache", at = @At("HEAD"), remap = false)
     private void stellurgyTest$colliderListened(CallbackInfo ci) {
         TestTrace.instrument(parent.getWorld(), "server_ship_world_collider");
@@ -58,6 +59,8 @@ public abstract class MixinWorldPhysicsColliderContacts {
     private void stellurgyTest$candidateScanEnded(CallbackInfo ci) {
         TestTrace.instrument(parent.getWorld(), "server_ship_collider_candidate_scan");
         ContactCostWindow.cacheEnded(parent, System.nanoTime());
+        TestTrace.instrument(parent.getWorld(), "server_hull_grid_step");
+        dev.stannismod.stellurgy.test.trace.HullGridWindow.stepped(parent);
     }
 
     @Inject(method = "findContacts", at = @At("HEAD"), remap = false, require = 1)
@@ -69,6 +72,8 @@ public abstract class MixinWorldPhysicsColliderContacts {
     private void stellurgyTest$taskProcessingEnded(CallbackInfo ci) {
         TestTrace.instrument(parent.getWorld(), "server_ship_collider_task_processing");
         ContactCostWindow.processEnded(parent, System.nanoTime());
+        TestTrace.instrument(parent.getWorld(), "server_hull_terrain_depth_step");
+        dev.stannismod.stellurgy.test.trace.HullTerrainWindow.stepped(parent);
     }
 
     @Inject(method = "handleCollision", at = @At("HEAD"), remap = false)

@@ -16,7 +16,7 @@ import java.util.List;
  * on a plane of nodes and a flat face reads its true distance. Only a band around the surface is resolved:
  * beyond it a point reads the band, which is all a caller asking "is anything near" needs.</p>
  *
- * <p>It also holds the hull's SURFACE POINTS — four on every exposed face of the envelope — which is where the
+     * <p>It also holds the hull's SURFACE POINTS — face quarter points and boundary vertices — which is where the
  * hull is asked whether it touches anything.</p>
  *
  * <p>Coordinates are the hull's block coordinates: the block at {@code (x, y, z)} fills {@code [x, x+1)} on each
@@ -32,8 +32,82 @@ public final class HullDistance {
         boolean solid(int x, int y, int z);
     }
 
+    /** Immutable envelope captured on the game thread; no subsequent bake reads a live chunk. */
+    public static final class Snapshot implements Cells {
+        private final int minX;
+        private final int minY;
+        private final int minZ;
+        private final int sizeX;
+        private final int sizeY;
+        private final int sizeZ;
+        private final boolean[] envelope;
+
+        private Snapshot(int minX, int minY, int minZ, int sizeX, int sizeY, int sizeZ, boolean[] envelope) {
+            this.minX = minX;
+            this.minY = minY;
+            this.minZ = minZ;
+            this.sizeX = sizeX;
+            this.sizeY = sizeY;
+            this.sizeZ = sizeZ;
+            this.envelope = envelope;
+        }
+
+        public static Snapshot capture(int minX, int minY, int minZ, int sizeX, int sizeY, int sizeZ, Cells cells) {
+            if (sizeX <= 0 || sizeY <= 0 || sizeZ <= 0) {
+                throw new IllegalArgumentException("a hull snapshot needs positive box dimensions");
+            }
+            return new Snapshot(minX, minY, minZ, sizeX, sizeY, sizeZ,
+                    HullDistance.envelope(minX, minY, minZ, sizeX, sizeY, sizeZ, cells));
+        }
+
+        public static Snapshot empty() {
+            return new Snapshot(0, 0, 0, 0, 0, 0, new boolean[0]);
+        }
+
+        public boolean isEmpty() {
+            return envelope.length == 0;
+        }
+
+        @Override
+        public boolean solid(int x, int y, int z) {
+            x -= minX;
+            y -= minY;
+            z -= minZ;
+            return x >= 0 && y >= 0 && z >= 0 && x < sizeX && y < sizeY && z < sizeZ
+                    && envelope[(x * sizeY + y) * sizeZ + z];
+        }
+
+        /** Changed envelope cells, including distant air reclassified by an opened or closed cabin. */
+        int[] changedFrom(Snapshot before) {
+            if (before == null || before.isEmpty()) {
+                return new int[]{minX, minY, minZ, minX + sizeX, minY + sizeY, minZ + sizeZ};
+            }
+            int[] changed = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE,
+                    Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
+            for (int x = Math.min(minX, before.minX); x < Math.max(minX + sizeX, before.minX + before.sizeX); x++) {
+                for (int y = Math.min(minY, before.minY); y < Math.max(minY + sizeY, before.minY + before.sizeY); y++) {
+                    for (int z = Math.min(minZ, before.minZ); z < Math.max(minZ + sizeZ, before.minZ + before.sizeZ); z++) {
+                        if (solid(x, y, z) != before.solid(x, y, z)) {
+                            changed[0] = Math.min(changed[0], x);
+                            changed[1] = Math.min(changed[1], y);
+                            changed[2] = Math.min(changed[2], z);
+                            changed[3] = Math.max(changed[3], x + 1);
+                            changed[4] = Math.max(changed[4], y + 1);
+                            changed[5] = Math.max(changed[5], z + 1);
+                        }
+                    }
+                }
+            }
+            return changed[0] == Integer.MAX_VALUE ? null : changed;
+        }
+
+        HullDistance bake(double band) {
+            return HullDistance.bake(minX, minY, minZ, sizeX, sizeY, sizeZ, this, band);
+        }
+    }
+
     /**
-     * A point of the hull's surface: one of the four quarter points of an exposed envelope face, in the hull's block
+     * A point of the hull's surface: an exposed face's quarter point or boundary vertex, in the hull's block
      * coordinates, with the identity it keeps from one bake to the next while its cell and face stay.
      */
     public static final class SurfacePoint {
@@ -79,7 +153,7 @@ public final class HullDistance {
             return cellZ;
         }
 
-        /** Which point of its cell this is, 0 to 23: the face (as {@link ContactSolve#face} numbers them) times four, plus the quarter. */
+        /** Cell-local identity: 0–23 are face quarter points; 24–31 are vertices, with x/y/z as bits 0/1/2. */
         public int index() {
             return index;
         }
@@ -178,6 +252,62 @@ public final class HullDistance {
         return surface;
     }
 
+    /** Whether this lattice still contains the entire new hull's resolved band. */
+    boolean containsBand(Snapshot next) {
+        return next.minX - band >= originX && next.minY - band >= originY && next.minZ - band >= originZ
+                && next.minX + next.sizeX + band <= originX + (nodesX - 1) * SPACING
+                && next.minY + next.sizeY + band <= originY + (nodesY - 1) * SPACING
+                && next.minZ + next.sizeZ + band <= originZ + (nodesZ - 1) * SPACING;
+    }
+
+    private int[] changedNodes(int[] changed) {
+        double[] origin = {originX, originY, originZ};
+        int[] nodes = {nodesX, nodesY, nodesZ};
+        int[] region = new int[6];
+        for (int axis = 0; axis < 3; axis++) {
+            region[axis] = Math.max(0, (int) Math.floor((changed[axis] - band - origin[axis]) / SPACING));
+            region[axis + 3] = Math.min(nodes[axis],
+                    (int) Math.ceil((changed[axis + 3] + band - origin[axis]) / SPACING) + 1);
+        }
+        return region;
+    }
+
+    /** Local work is bounded by the nodes one changed block can affect at this band and spacing. */
+    boolean isLocal(int[] changed) {
+        int[] n = changedNodes(changed);
+        long side = (long) Math.ceil((1.0D + 2.0D * band) / SPACING) + 1;
+        return (long) (n[3] - n[0]) * (n[4] - n[1]) * (n[5] - n[2]) <= side * side * side;
+    }
+
+    /** Replaces only nodes close enough to changed envelope cells to have a different clamped distance. */
+    HullDistance rebake(Snapshot next, int[] changed) {
+        int[] n = changedNodes(changed);
+        int nx = n[3] - n[0];
+        int ny = n[4] - n[1];
+        int nz = n[5] - n[2];
+        Box patch = new Box(next.sizeX, next.sizeY, next.sizeZ, next.envelope,
+                originX + n[0] * SPACING - next.minX, originY + n[1] * SPACING - next.minY,
+                originZ + n[2] * SPACING - next.minZ, nx, ny, nz, band);
+        double[] toEnvelope = patch.squaredDistance(false);
+        double[] toAir = patch.squaredDistance(true);
+        float[] updated = distance.clone();
+        for (int x = 0; x < nx; x++) {
+            for (int y = 0; y < ny; y++) {
+                for (int z = 0; z < nz; z++) {
+                    int from = (x * ny + y) * nz + z;
+                    double d = toEnvelope[from] > 0.0D ? Math.sqrt(toEnvelope[from]) : -Math.sqrt(toAir[from]);
+                    updated[((x + n[0]) * nodesY + y + n[1]) * nodesZ + z + n[2]] =
+                            (float) Math.max(-band, Math.min(band, d));
+                }
+            }
+        }
+        return new HullDistance(band, originX, originY, originZ, nodesX, nodesY, nodesZ, updated,
+                Collections.unmodifiableList(surface(next.minX, next.minY, next.minZ,
+                        next.sizeX, next.sizeY, next.sizeZ, next.envelope)),
+                new int[]{next.minX, next.minY, next.minZ,
+                        next.minX + next.sizeX, next.minY + next.sizeY, next.minZ + next.sizeZ});
+    }
+
     /**
      * The signed distance at {@code (x, y, z)}, blocks, with its gradient — the way out, unit length where the
      * distance is exact — written into {@code gradient} unless it is null. Beyond the grid the gradient is zero.
@@ -230,12 +360,13 @@ public final class HullDistance {
     }
 
     /**
-     * The four quarter points of every exposed envelope face — a face whose neighbour across it is not envelope
-     * (outside the box is never envelope).
+     * Face quarter points spread support over a face; its vertices also reach the extremity when that face tilts.
+     * A shared vertex is emitted once so adjacent faces do not multiply its constraint.
      */
     private static List<SurfacePoint> surface(int minX, int minY, int minZ, int sizeX, int sizeY, int sizeZ,
                                               boolean[] envelope) {
         List<SurfacePoint> points = new ArrayList<>();
+        boolean[] vertices = new boolean[(sizeX + 1) * (sizeY + 1) * (sizeZ + 1)];
         for (int x = 0; x < sizeX; x++) {
             for (int y = 0; y < sizeY; y++) {
                 for (int z = 0; z < sizeZ; z++) {
@@ -262,6 +393,20 @@ public final class HullDistance {
                             double py = minY + y + (axis == 1 ? plane : axis == 0 ? u : v);
                             double pz = minZ + z + (axis == 2 ? plane : v);
                             points.add(new SurfacePoint(px, py, pz, minX + x, minY + y, minZ + z, face * 4 + quarter));
+                        }
+                        for (int corner = 0; corner < 4; corner++) {
+                            int u = corner & 1;
+                            int v = (corner >> 1) & 1;
+                            int vx = x + (axis == 0 ? (int) plane : u);
+                            int vy = y + (axis == 1 ? (int) plane : axis == 0 ? u : v);
+                            int vz = z + (axis == 2 ? (int) plane : v);
+                            int vertex = (vx * (sizeY + 1) + vy) * (sizeZ + 1) + vz;
+                            if (!vertices[vertex]) {
+                                vertices[vertex] = true;
+                                int index = 24 + (vx - x) + 2 * (vy - y) + 4 * (vz - z);
+                                points.add(new SurfacePoint(minX + vx, minY + vy, minZ + vz,
+                                        minX + x, minY + y, minZ + z, index));
+                            }
                         }
                     }
                 }
@@ -336,6 +481,8 @@ public final class HullDistance {
         private final int sizeZ;
         private final boolean[] envelope;
         private final double offset;
+        private final double offsetY;
+        private final double offsetZ;
         private final int nodesX;
         private final int nodesY;
         private final int nodesZ;
@@ -345,11 +492,18 @@ public final class HullDistance {
 
         Box(int sizeX, int sizeY, int sizeZ, boolean[] envelope, double offset, int nodesX, int nodesY, int nodesZ,
             double band) {
+            this(sizeX, sizeY, sizeZ, envelope, offset, offset, offset, nodesX, nodesY, nodesZ, band);
+        }
+
+        Box(int sizeX, int sizeY, int sizeZ, boolean[] envelope, double offset, double offsetY, double offsetZ,
+            int nodesX, int nodesY, int nodesZ, double band) {
             this.sizeX = sizeX;
             this.sizeY = sizeY;
             this.sizeZ = sizeZ;
             this.envelope = envelope;
             this.offset = offset;
+            this.offsetY = offsetY;
+            this.offsetZ = offsetZ;
             this.nodesX = nodesX;
             this.nodesY = nodesY;
             this.nodesZ = nodesZ;
@@ -391,7 +545,7 @@ public final class HullDistance {
             double[] alongY = new double[nodesX * nodesY * cellsZ];
             for (int nx = 0; nx < nodesX; nx++) {
                 for (int n = 0; n < nodesY; n++) {
-                    double p = offset + n * SPACING;
+                    double p = offsetY + n * SPACING;
                     int from = Math.max(0, (int) Math.floor(p) - window - lo);
                     int to = Math.min(cellsY - 1, (int) Math.floor(p) + window - lo);
                     for (int cz = 0; cz < cellsZ; cz++) {
@@ -408,7 +562,7 @@ public final class HullDistance {
                 for (int ny = 0; ny < nodesY; ny++) {
                     int row = (nx * nodesY + ny) * cellsZ;
                     for (int n = 0; n < nodesZ; n++) {
-                        double p = offset + n * SPACING;
+                        double p = offsetZ + n * SPACING;
                         int from = Math.max(0, (int) Math.floor(p) - window - lo);
                         int to = Math.min(cellsZ - 1, (int) Math.floor(p) + window - lo);
                         double best = clamp;

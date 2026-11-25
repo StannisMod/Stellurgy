@@ -229,14 +229,9 @@ public final class ContactSolve {
     }
 
     /**
-     * Which contact this is, within a step and from one step to the next: the hull block, which of its
-     * eight sample points, and the face that point is pushed against. Equal keys are one contact.
-     *
-     * <p>The world block is not part of it. One point pressed against one face is one constraint
-     * however many world blocks report it — and a floor reports it many times over: a world block with
-     * solid neighbours answers for a sample point standing over its neighbour as well as its own, so a
-     * hull block resting on flat ground is reported by up to five blocks under it, with the same point,
-     * face and depth each time.</p>
+     * Stable contact identity. The caller owns the cell key, cell-local sample index and contact channel:
+     * a terrain-edge point and a hull point can share coordinates without being the same constraint.
+     * Equal keys are one constraint, kept at its deepest report by {@link StepContacts}.
      */
     public static final class Key {
         private final long hull;
@@ -244,9 +239,9 @@ public final class ContactSolve {
         private final int face;
 
         /**
-         * @param hull   the hull block, as {@code BlockPos#toLong}
-         * @param corner which of its eight sample points
-         * @param face   the face the point is pushed against, {@link #face}
+         * @param hull   the caller's cell key, in the hull or the terrain
+         * @param corner the cell-local surface sample index
+         * @param face   the contact channel: a face or a caller's collision-side tag
          */
         public Key(long hull, int corner, int face) {
             this.hull = hull;

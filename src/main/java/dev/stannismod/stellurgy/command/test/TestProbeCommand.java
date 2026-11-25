@@ -2365,6 +2365,21 @@ public class TestProbeCommand extends CommandBase {
                     parseDoubleOr(args[4], 0), parseDoubleOr(args[5], 0)}, null);
             return;
         }
+        if (args.length >= 6 && "force-spin-by-id".equalsIgnoreCase(args[0])) {
+            double[] angularVelocity = new double[3];
+            try {
+                for (int axis = 0; axis < angularVelocity.length; axis++) {
+                    angularVelocity[axis] = Double.parseDouble(args[3 + axis]);
+                    if (!Double.isFinite(angularVelocity[axis])) throw new NumberFormatException();
+                }
+            } catch (NumberFormatException invalidVelocity) {
+                send(sender, "{\"error\":\"angular velocity components must be finite numbers\"}");
+                return;
+            }
+            // A zero linear target would command a hover; this diagnostic leaves translation uncommanded.
+            probeCommandVelocity(sender, args, null, angularVelocity);
+            return;
+        }
         // force-rot-by-id <dim> <shipId> <wx> <wy> <wz> — command a world-frame angular velocity
         // (rad/s) on the ship NAMED by shipId, realized as TORQUE by the same controller; linear is
         // zeroed so the ship hovers in place while it rotates.
@@ -3749,7 +3764,6 @@ public class TestProbeCommand extends CommandBase {
         send(sender, sb.toString());
     }
 
-    /** Shared body of {@code force-vel-by-id} / {@code force-rot-by-id}: resolve, then command. */
     private static void probeCommandVelocity(ICommandSender sender, String[] args,
                                              double[] worldVelocity, double[] worldAngVel) {
         net.minecraft.world.WorldServer world = vsWorld(sender, parseIntOr(args[1], Integer.MIN_VALUE));

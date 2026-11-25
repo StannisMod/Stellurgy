@@ -224,10 +224,18 @@ write stores an empty array [V] `VSDefaultCapability.java:96-98`, `:108-117`. Th
 would register an unspawned ship [V] `ShipData.java:189-192`. A uuid may be re-used when a ship crosses worlds (MECH-VSK-04's remnant rule).
 
 ### MECH-VSK-17 — Ship against terrain and against ship: one contact solve per island per step, with a resting regime
-The hull meets terrain, and another hull, as SHAPES, not as block pairs. The game thread bakes the hull's distance and surface points
-(`HullDistance`, INV-VSK-17..20) whenever its construction revision moved and publishes the bake through one volatile reference;
-each physics step reads it once with the physics pose [V] `VS/mod/common/ships/ship_world/PhysicsObject.java` (`bakeHullIfChanged`,
-`hullDistance`). Each step the collider walks the exposed terrain blocks within a block and the hull's skin of the hull's box and
+The hull meets terrain, and another hull, as SHAPES, not as block pairs. When construction changes, the game thread captures
+solidity and reclassifies the envelope into an immutable snapshot (`HullDistance.Snapshot`). It marks changed envelope cells
+against one published grid. At the next physics step an edit affecting no more lattice nodes than one block's distance band
+recomputes nodes within the band of changed cells;
+larger edits or growth beyond the lattice's resolved extent queue a full bake on the physics pool. Collision keeps the preceding
+complete grid until the completed bake is adopted at a step boundary. Edits arriving during a bake are compared against the grid
+actually adopted, so a region marked against its predecessor cannot lose an intervening edit. A failed bake reports that the
+retained grid does not represent the latest geometry [V] `VS/mod/common/collision/HullRebuild.java:54` (`publish`, `step`),
+`VS/mod/common/ships/ship_world/PhysicsObject.java:454` (`bakeHullIfChanged`, `updateHullForPhysicsStep`). A craft is not physics-ready
+until its first grid exists; every loaded craft's pending geometry is stepped before that readiness check [V]
+`VS/mod/common/util/multithreaded/VSWorldPhysicsLoop.java` (`physicsTick`). Each collision step reads the grid once with the
+physics pose [V] `WorldPhysicsCollider.java` (`tickUpdatingTheCollisionCache`). Each step the collider walks the exposed terrain blocks within a block and the hull's skin of the hull's box and
 finds two kinds of contact, as one task per ship on the physics pool: a hull SURFACE POINT sunk into a solid block, pushed out along
 terrain's way out (`TerrainShape.distance`, INV-VSK-21); and a point of a terrain block's CONVEX EDGE sunk into the hull, pushed out
 along the hull's own normal (INV-VSK-22) — the one direction a hull tipped over an edge must be pushed. A point of either kind not yet
@@ -328,6 +336,9 @@ hopped, rocked at 0.1–0.3 rad/s and walked 0.04–0.1 blocks in two seconds (m
   sideways within its friction cone, it stops. Pinned by `CollisionLawsTest#aHullAtRestOnItsSupportStaysWhereItStands`,
   `CollisionLawsTest#aHullNudgedOnItsSupportStopsInTheStep`, and in a running game, for the largest hull a pad takes, by
   `TierTwoCraftFlightModelGroupTest#aLargeHullRestsOnItsPadAsASmallOneDoes`. REGIONS: `at rest`, `nudged`. FOR: the same ruling.
+  The narrow hull after a one-block terrain landing is pinned by
+  `TierTwoCraftFlightModelGroupTest#aNarrowCraftDroppedOntoTerrainStopsWalking`: after 45 seconds of landing,
+  a fixed hull point's horizontal drift over two mass rounds is below the same one-pixel-per-hour bound.
 - **INV-VSK-16** `[T][SYS]` One point of a hull pushed against one face is ONE contact of the step, however many world blocks report
   it, and it asks the hull for as much as the most any report asks: where the solve converges, it answers the merged step as it
   answers every report (a hull pressed into a floor and a wall at once is where it does not — Failure modes).
@@ -348,10 +359,13 @@ hopped, rocked at 0.1–0.3 rad/s and walked 0.04–0.1 blocks in two seconds (m
 - **INV-VSK-19** `[T][SYS]` Where the distance is exact off a face (INV-VSK-18), the gradient of a hull's distance is that face's
   outward unit normal. Pinned by `CollisionLawsTest#offAFaceTheGradientIsItsNormal`. REGIONS: `six faces`.
   FOR: INV-VSK-15 — a hull at rest is pushed along its support's normal, and a tilted normal walks it sideways.
-- **INV-VSK-20** `[T][SYS]` A hull's SURFACE POINTS are four on every exposed face of its envelope — a face whose neighbour across
-  it is not envelope — at the quarter points of the face, and none anywhere else. Pinned by
+- **INV-VSK-20** `[T][SYS]` A hull's SURFACE POINTS include four quarter points on every exposed face of its envelope — a face whose
+  neighbour across it is not envelope — and every vertex of those faces, each vertex once, and none elsewhere.
+  Along every support-plane normal, the lowest sample reaches the envelope's lowest point within INV-VSK-35's
+  one-pixel bound: a tilted corner cannot enter terrain unseen while the face's interior samples remain above it. Pinned by
   `CollisionLawsTest#surfacePointsCoverEveryExposedFaceAndNothingElse`. REGIONS: `exposed face`, `face against the envelope`,
-  `enclosed air`. FOR: INV-VSK-15 — a hull rests on the whole of the face it stands on, so its points are spread over that face.
+  `enclosed air`, `support angle`. Also pinned by `CollisionLawsTest#surfaceSamplesReachEverySupportPlane`.
+  FOR: INV-VSK-15 — a hull rests on its face and its tilted extremities stop at the support.
 - **INV-VSK-21** `[T][SYS]` Terrain's distance at a point is the exact signed distance to the union of the solid blocks around it —
   below zero inside one — with its gradient the way out, as far as the reach it is asked for; past that reach it reads the reach,
   with its sign. Pinned by `CollisionLawsTest#theTerrainDistanceIsExactWithinItsReach`. REGIONS: `in air`, `in a block`,
@@ -454,18 +468,31 @@ hopped, rocked at 0.1–0.3 rad/s and walked 0.04–0.1 blocks in two seconds (m
   comes to rest — however fast it fell within what one step can carry; and fallen fast enough to strike it, faster
   than INV-VSK-14's threshold, it bounces, leaving the ground at the coefficient of restitution times the speed it
   struck at (INV-VSK-34). Pinned by `TierTwoCraftFlightModelGroupTest#aCraftDroppedOntoTheGroundStopsAtItAndBounces`.
-  REGIONS: `struck`, `settled`.
+  The mechanics pin lands on unobstructed flat terrain covering its allocated plot, with the assembly equipment
+  removed and the floor extending beyond the assembly pad. Tilted hulls are pinned by
+  `TierTwoCraftFlightModelGroupTest#aTurningHullStopsItsCornersAtTerrain`, measuring occupied-cell vertices
+  against the actual terrain union at every physics pose. REGIONS: `struck`, `settled`, `tilted`.
+
+- **INV-VSK-36** `[T][SYS]` Hull edits publish one immutable geometry snapshot from the game thread.
+  At the start of a physics step, a small edit updates only grid nodes within the resolved distance band of
+  changed envelope cells. Enclosed air is reclassified on every edit, so opening or closing a cabin also changes
+  its interior. A large edit is baked off-thread from the snapshot, while collision keeps the preceding complete
+  grid; the completed grid is adopted whole at a step boundary. An edit arriving during a bake is retained and
+  applied after it, including an empty hull. A failed bake reports that collision still represents the preceding
+  geometry. REGIONS: `local edit`, `opened cabin`, `closed cabin`, `large edit pending`, `edit during bake`,
+  `empty hull`, `failed bake`. Pinned by
+  `CollisionLawsTest#aLocalHullEditKeepsTheUnchangedGridAndUpdatesItsSurface`,
+  `CollisionLawsTest#openingAndClosingACabinReclassifiesItsDistantInterior`,
+  `CollisionLawsTest#aHullEditArrivingDuringABakeIsNotLost`,
+  `CollisionLawsTest#aRejectedHullBakeReportsItsDegradationOnce`, and the running-game handoff by
+  `TierTwoCraftFlightModelGroupTest#aHullBlockChangeReachesThePhysicsStepsGrid`.
+  FOR: a block change must reach collision without a full-hull game-thread stall.
 
 ## Failure modes & edge cases
 
 - **The contact solve has no answer in a corner `[A]`.** A hull pressed into a floor and a wall at once is a step whose answer
   wanders by ~1e-2 blocks per engine second between 8 and 16 000 passes, merged or not — the friction of the two faces never
   settles (measured 2026-10-21 against `ContactSolve.solve`; noted, not asserted, in `CollisionLawsTest#aPointReportedByManyBlocksIsOneContact`).
-- **A narrow-based craft that lands does not come to rest `[A]`.** The small fixture craft, one block wide across its
-  engines, dropped one block onto flat terrain is still walking 45 seconds later — ~96 blocks an hour, rocking at
-  ~1e-3 rad/s — while the same craft assembled in place rests to ~1e-3 blocks an hour; let down onto a ship's deck it
-  walks the same way (~18 blocks an hour) (measured 2026-10-23 in a running game). Not asserted anywhere; the parked
-  craft of INV-VSK-23 is the wide one.
 - **Two hulls can pass through each other between steps `[A]`.** Ship against ship is discrete: a pair is searched only once
   its grown boxes overlap and a contact only once a point is inside the other, so a thin hull moving more than about a block a step
   (60 blocks per engine second) can be mis-resolved or tunnel (measured on the same algorithm, 2026-10-21, by a spike outside the

@@ -100,13 +100,14 @@ public class PhysicsObject implements IPhysicsEntity {
     private int ticksExisted;
     /**
      * The hull's baked distance and surface points, which the terrain collider meets the world with. Written by the
-     * GAME thread ({@link #bakeHullIfChanged}, in the server tick) whenever the hull's construction revision moved;
-     * read by the PHYSICS thread once per step ({@link WorldPhysicsCollider#tickUpdatingTheCollisionCache}). One
+     * PHYSICS thread ({@link #updateHullForPhysicsStep}) from an immutable game-thread snapshot;
+     * read once per collision step ({@link WorldPhysicsCollider#tickUpdatingTheCollisionCache}). One
      * immutable object behind one volatile reference, so a step sees one whole bake or the next, never part of one.
      * Null before the first bake and for a hull with no blocks.
      */
     private volatile HullDistance hullDistance;
-    /** Game thread only: the construction revision {@link #hullDistance} was baked at; none before the first. */
+    private final org.valkyrienskies.mod.common.collision.HullRebuild hullRebuild;
+    /** Game thread only: the construction revision captured for a bake; none before the first snapshot. */
     private int hullDistanceRevision = Integer.MIN_VALUE;
 
     // endregion
@@ -121,6 +122,12 @@ public class PhysicsObject implements IPhysicsEntity {
         // QueryableShipData.get(world).registerUpdateListener(this::shipDataUpdateListener);
         this.world = world;
         this.shipData = initial;
+        this.hullRebuild = world.isRemote ? null : new org.valkyrienskies.mod.common.collision.HullRebuild(
+                org.valkyrienskies.mod.common.ValkyrienSkiesMod.getPhysicsThreadPool(),
+                WorldPhysicsCollider.HULL_BAND,
+                failure -> dev.stannismod.stellurgy.Stellurgy.logger.error("Hull bake failed for "
+                        + initial.getUuid() + "; collision retains the preceding geometry and does not represent"
+                        + " the latest hull edit", failure));
         this.referenceBlockPos = getShipData().getChunkClaim().getRegionCenter();
         this.watchingPlayers = new ArrayList<>();
         this.physicsControllers = ConcurrentHashMap.newKeySet();
@@ -441,27 +448,32 @@ public class PhysicsObject implements IPhysicsEntity {
     }
 
     /**
-     * Game thread: re-bakes the hull when a block of it changed since the last bake ({@code ShipData}'s construction
-     * revision moved), over the box its blocks span, a block solid where its terrain octree says so — the same
-     * solidity the world's blocks have to the collider.
+     * Game thread: captures the solid octree and reclassifies enclosed air when construction changes.
+     * Only immutable geometry crosses to the physics thread; full distance transforms never read live chunks.
      */
     private void bakeHullIfChanged() {
         int revision = getShipData().getConstructionRevision();
         if (revision == hullDistanceRevision) {
             return;
         }
-        hullDistanceRevision = revision;
         AxisAlignedBB blocks = getBlockPositions().makeAABB();
         if (blocks == null) {
-            hullDistance = null;
+            hullRebuild.publish(HullDistance.Snapshot.empty());
+            hullDistanceRevision = revision;
             return;
         }
         int minX = (int) Math.floor(blocks.minX);
         int minY = (int) Math.floor(blocks.minY);
         int minZ = (int) Math.floor(blocks.minZ);
-        hullDistance = HullDistance.bake(minX, minY, minZ, (int) Math.floor(blocks.maxX) - minX + 1,
+        hullRebuild.publish(HullDistance.Snapshot.capture(minX, minY, minZ, (int) Math.floor(blocks.maxX) - minX + 1,
                 (int) Math.floor(blocks.maxY) - minY + 1, (int) Math.floor(blocks.maxZ) - minZ + 1,
-                this::isHullBlockSolid, WorldPhysicsCollider.HULL_BAND);
+                this::isHullBlockSolid));
+        hullDistanceRevision = revision;
+    }
+
+    /** Physics thread: adopt completed work and apply a local edit before any part of the step reads the hull. */
+    public void updateHullForPhysicsStep() {
+        hullDistance = hullRebuild.step();
     }
 
     /** Whether the hull's block at subspace {@code (x, y, z)} is solid, by its chunk's terrain octree. */
@@ -495,7 +507,7 @@ public class PhysicsObject implements IPhysicsEntity {
      * loaded to prevent the ship from falling though the floor.
      */
     public boolean isPhysicsReady() {
-        return ticksExisted >= DISABLE_PHYSICS_FOR_X_INITIAL_TICKS;
+        return ticksExisted >= DISABLE_PHYSICS_FOR_X_INITIAL_TICKS && (world.isRemote || hullDistance != null);
     }
 
     /**

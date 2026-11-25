@@ -25,6 +25,10 @@ enum MechanicsInstrument {
     PHYSICS_STEP_WINDOW_CLOSE("dev.stannismod.stellurgy.test.trace.PhysicsStepWindow", "close", Kind.RECORDER),
     CONTACT_COST_WINDOW_OPEN("dev.stannismod.stellurgy.test.trace.ContactCostWindow", "open", Kind.RECORDER),
     CONTACT_COST_WINDOW_CLOSE("dev.stannismod.stellurgy.test.trace.ContactCostWindow", "close", Kind.RECORDER),
+    HULL_GRID_WINDOW_OPEN("dev.stannismod.stellurgy.test.trace.HullGridWindow", "open", Kind.RECORDER),
+    HULL_GRID_WINDOW_CLOSE("dev.stannismod.stellurgy.test.trace.HullGridWindow", "close", Kind.RECORDER),
+    HULL_TERRAIN_WINDOW_OPEN("dev.stannismod.stellurgy.test.trace.HullTerrainWindow", "open", Kind.RECORDER),
+    HULL_TERRAIN_WINDOW_CLOSE("dev.stannismod.stellurgy.test.trace.HullTerrainWindow", "close", Kind.RECORDER),
     SIDE_TRACE_DISCARD_WINDOWS("dev.stannismod.stellurgy.test.trace.SideTrace", "discardServerWindows", Kind.RECORDER);
 
     /** What an instrument does; the kind is the claim a reviewer checks against the body. */

@@ -656,6 +656,7 @@ enum ProbeVerbKind {
             case "vs ff-input-by-id":
             case "vs force-clear-by-id":
             case "vs force-rot-by-id":
+            case "vs force-spin-by-id":
             case "vs force-vel-at":
             case "vs force-vel-by-id":
             case "vs load-ship":
