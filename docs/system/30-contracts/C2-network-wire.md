@@ -50,7 +50,7 @@ reordering renumbers the tail.**
 | 18 | `PacketSyncKnownPlanets` | S→C | station id + known-planet id set | dual-sourced (CON-C2-08) |
 | 19 | `PacketBackToRocketGui` | **C→S** | 4 ints: dimId, x, y, z | the only real `executeServer` (MECH-NW-03) |
 | 20 | `PacketDeckCapture` | S→C | UTF8 `shipId` + `double subX,subY,subZ` (the deck point in ship SUBSPACE) + `boolean restore` | C8; the server re-sends it until the client seeds its own capture |
-| 21 | `PacketSlotDimSync` | S→C | `int typeId`, **`int hyperDim`**, `int count`, `count × int dimId` | registers the slot `DimensionType` + dims client-side BEFORE anything can move a player into one; see below |
+| 21 | `PacketSlotDimSync` | S→C | `int typeId`, `int hyperDim`, `boolean hasLoginDimension`, `int loginDim` only when true, `int count`, `count × int dimId`, `int identityCount`, `identityCount × (int dimId, string logicalLodIdentity, boolean dhServer, string nativeDhKey only when true)` | registers slot dimensions, supplies logical/cache identities, and synchronizes the selected login world before JoinGame; see below |
 | 22 | `PacketSystemBodiesSync` | S→C | see its own section below | the cell-sky feed |
 | 23 | `PacketNavBodyInfo` | S→C | `int tierOrdinal` + `int count` + per field (`int fieldOrdinal`, `String value`) | the redacted nav channel; see below |
 | 24 | `PacketSpaceClockSync` | S→C | one `long tick` | C16 — the space clock, whose readers are on both sides |
@@ -135,6 +135,14 @@ connected to (dropped with that view) and deliberately NOT in the server's `dimI
 joined a dedicated server and then opens a single-player world would otherwise carry the remote id into
 `register()`, which skips registration whenever the id is already set. See C14 CON-C14-18 (the backdrop
 is not gated on the seat entity's jump phase, so standing up does not empty the sky).
+
+The optional `PacketSlotDimSync.loginDim` is the server player's selected dimension after saved-data
+restoration. `SpaceEventHandler.onConnectionFromClient` sends it before JoinGame; the game-thread
+client handler updates the Forge dispatcher of its own `ServerView.connection`. Forge's earlier
+ServerHello used raw saved NBT, which may name a slot the restore rejected or replaced. Keeping that
+old override would construct one client provider while JoinGame assigns a different player dimension.
+Pool broadcasts carry `hasLoginDimension=false` and do not change login selection. Presence is a
+boolean rather than a reserved dimension id, so every int dimension id remains representable.
 
 ## `PacketSystemBodiesSync` — the cell-sky render channel
 

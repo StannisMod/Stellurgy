@@ -8830,9 +8830,19 @@ public class TestProbeCommand extends CommandBase {
         if (args.length >= 3 && "load".equalsIgnoreCase(args[0])) {
             int dim = parseIntOr(args[1], Integer.MIN_VALUE);
             net.minecraft.world.WorldServer w =
-                    dev.stannismod.stellurgy.space.SpaceSlotPool.loadScratch(dim, args[2]);
+                    args.length >= 5 ? dev.stannismod.stellurgy.space.SpaceSlotPool.load(dim,
+                            dev.stannismod.stellurgy.space.GalacticCoord.ofSectorLocal(
+                                    Long.parseLong(args[2]), Long.parseLong(args[3]), Long.parseLong(args[4]), 0L, 0L, 0L))
+                            : dev.stannismod.stellurgy.space.SpaceSlotPool.loadScratch(dim, args[2]);
             send(sender, "{\"ok\":true,\"present\":" + (w != null) + ",\"folder\":\""
-                    + (w != null ? w.provider.getSaveFolder() : "") + "\"}");
+                    + (w != null ? w.provider.getSaveFolder() : "") + "\",\"lodIdentity\":\""
+                    + (w != null ? dev.stannismod.stellurgy.integration.dh.LodWorldIdentity.server(w) : "")
+                    + "\",\"cellKey\":\"" + dev.stannismod.stellurgy.space.SpaceSlotPool.cellKeyFor(dim) + "\"}");
+            return;
+        }
+        if (args.length == 2 && "delete-store".equalsIgnoreCase(args[0])) {
+            dev.stannismod.stellurgy.space.SpaceSlotPool.deleteStore(args[1]);
+            send(sender, "{\"ok\":true}");
             return;
         }
         if (args.length >= 2 && "unload".equalsIgnoreCase(args[0])) {
@@ -8850,6 +8860,17 @@ public class TestProbeCommand extends CommandBase {
             net.minecraft.util.math.BlockPos pos = new net.minecraft.util.math.BlockPos(
                     parseIntOr(args[2], 0), parseIntOr(args[3], 64), parseIntOr(args[4], 0));
             w.setBlockState(pos, net.minecraft.init.Blocks.STONE.getDefaultState());
+            send(sender, "{\"ok\":true}");
+            return;
+        }
+        if (args.length == 4 && "ensure-chunk".equalsIgnoreCase(args[0])) {
+            net.minecraft.world.WorldServer world = net.minecraftforge.common.DimensionManager.getWorld(
+                    Integer.parseInt(args[1]));
+            if (world == null) {
+                send(sender, "{\"error\":\"world not loaded\"}");
+                return;
+            }
+            world.getChunkFromChunkCoords(Integer.parseInt(args[2]), Integer.parseInt(args[3]));
             send(sender, "{\"ok\":true}");
             return;
         }

@@ -3,6 +3,8 @@ package dev.stannismod.stellurgy.test.client;
 import com.google.gson.JsonObject;
 import dev.stannismod.stellurgy.test.*;
 import dev.stannismod.stellurgy.test.contract.LegacyWitness;
+import dev.stannismod.stellurgy.test.contract.Pins;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.test.contract.Wait;
 import org.junit.Test;
 
@@ -27,6 +29,165 @@ import static org.junit.Assert.*;
  */
 @org.junit.FixMethodOrder(org.junit.runners.MethodSorters.NAME_ASCENDING)
 public class PlanetWorldOnTheClientGroupTest extends AbstractSharedClientTest {
+
+    /** Real cell worlds on one physical slot; the readout includes the actual DH repository path when present. */
+    @Pins("INV-SPC-25")
+    @RedWitness(member = "PacketSlotDimSync#addLodIdentity",
+            at = "dev.stannismod.stellurgy.integration.dh.DhServerIdentity.snapshot(world,\n                            dev.stannismod.stellurgy.integration.dh.LodWorldIdentity.server(world))",
+            replacedBy = "dev.stannismod.stellurgy.integration.dh.LodIdentity.withoutDhServer(\"wrong-cell\")",
+            fails = "INV-SPC-25", on = "2026-11-04")
+    @Test
+    public void lodCacheIdentityFollowsTheCellAcrossAReusedSlot() throws Exception {
+        scenario().arranging("one additional slot hosts A, then B, then A again");
+        int slot = arrange("stellurgytest space pool-register 1").requireOk().intArray("dims")[0];
+        int sx = plot().originX;
+        int sz = plot().originZ;
+        int window = -1;
+        String expectedDh = System.getProperty("stellurgy.test.dh.expected");
+        scenario().requireArranged("the task declares whether DH is on its classpath", expectedDh != null);
+        boolean expectDh = Boolean.parseBoolean(expectedDh);
+        try {
+            act("stellurgytest player release").requireOk();
+            arrange("gamemode spectator ForgeTestClient");
+            Reply aLoad = arrange("stellurgytest space load " + slot + " " + sx + " 0 " + sz).requireOk();
+            arrange("stellurgytest space set-block " + slot + " " + plot().originX + " "
+                    + FixtureSite.OPEN_AIR_Y + " " + plot().originZ).requireOk();
+            enterLodCell(slot);
+            window = Integer.parseInt(bot().invokeStaticInt(
+                    "dev.stannismod.stellurgy.test.trace.LodIdentityWindow", "open",
+                    plot().originX, FixtureSite.OPEN_AIR_Y, plot().originZ).get("returned").getAsString());
+            JsonObject a = lodSnapshot(window, expectDh);
+            scenario().requireArranged("A's marker reached the actual client chunk: " + a,
+                    a.get("block").getAsString().equals("minecraft:stone"));
+            assertEquals("INV-SPC-25: client receives A's server identity", aLoad.text("lodIdentity"), a.get("key").getAsString());
+
+            leaveLodCell(slot);
+            Reply bLoad = arrange("stellurgytest space load " + slot + " " + (sx + 1) + " 0 " + sz).requireOk();
+            enterLodCell(slot);
+            JsonObject b = lodSnapshot(window, expectDh);
+            assertEquals("INV-SPC-25: the same physical slot now carries B", slot, b.get("dim").getAsInt());
+            assertEquals("INV-SPC-25: client receives B's server identity", bLoad.text("lodIdentity"), b.get("key").getAsString());
+            assertNotEquals("INV-SPC-25: A and B cannot share a cache key", a.get("key"), b.get("key"));
+            assertEquals("INV-SPC-25: the old world retains A's identity", a.get("key"), b.get("oldKey"));
+            assertEquals("INV-SPC-25: B has no A marker", "minecraft:air", b.get("block").getAsString());
+            if (expectDh) {
+                assertNotEquals("INV-SPC-25: actual DH keys distinguish the cells", a.get("dhKey"), b.get("dhKey"));
+                assertNotEquals("INV-SPC-25: actual DH repositories distinguish the cells", a.get("database"), b.get("database"));
+                assertEquals("INV-SPC-25: an old DH wrapper cannot be retargeted to B", a.get("dhKey"), b.get("oldDhKey"));
+            }
+
+            leaveLodCell(slot);
+            arrange("stellurgytest space load " + slot + " " + sx + " 0 " + sz).requireOk();
+            enterLodCell(slot);
+            JsonObject returned = lodSnapshot(window, expectDh);
+            assertEquals("INV-SPC-25: returning to A reuses its logical key", a.get("key"), returned.get("key"));
+            assertEquals("INV-SPC-25: A's saved marker survives", "minecraft:stone", returned.get("block").getAsString());
+            if (expectDh) {
+                assertEquals("INV-SPC-25: returning to A reuses its DH key", a.get("dhKey"), returned.get("dhKey"));
+                assertEquals("INV-SPC-25: returning to A reopens its own database", a.get("database"), returned.get("database"));
+            }
+
+            leaveLodCell(slot);
+            arrange("stellurgytest space load " + slot + " " + (sx + 1) + " 0 " + sz).requireOk();
+            arrange("stellurgytest space delete-store " + aLoad.text("cellKey")).requireOk();
+            arrange("stellurgytest space unload " + slot).requireOk();
+            arrange("stellurgytest space load " + slot + " " + sx + " 0 " + sz).requireOk();
+            enterLodCell(slot);
+            JsonObject regenerated = lodSnapshot(window, expectDh);
+            assertNotEquals("INV-SPC-25: deleted and regenerated A cannot inherit stale cache data", a.get("key"), regenerated.get("key"));
+            assertEquals("INV-SPC-25: old A retains its identity after deletion", a.get("key"), regenerated.get("oldKey"));
+            assertEquals("INV-SPC-25: regenerated A contains no old marker", "minecraft:air", regenerated.get("block").getAsString());
+            if (expectDh) {
+                assertNotEquals("INV-SPC-25: regenerated A uses a fresh DH database", a.get("database"), regenerated.get("database"));
+            }
+        } finally {
+            if (window >= 0) {
+                bot().invokeStaticInt("dev.stannismod.stellurgy.test.trace.LodIdentityWindow", "close", window);
+            }
+            arrange("stellurgytest tp 0");
+            arrange("gamemode creative ForgeTestClient");
+            arrange("stellurgytest space unload " + slot);
+        }
+    }
+
+    private void enterLodCell(int slot) throws Exception {
+        long mark = clientEvents().mark();
+        arrange("stellurgytest tp " + slot).requireOk();
+        awaitClientDim(mark, slot, "the new cell reaches the client");
+        arrange("stellurgytest space ensure-chunk " + slot + " " + (plot().originX >> 4)
+                + " " + (plot().originZ >> 4)).requireOk();
+        mark = clientEvents().mark();
+        arrange("tp ForgeTestClient " + plot().originX + " " + (FixtureSite.OPEN_AIR_Y + 2)
+                + " " + plot().originZ);
+        clientEvents().awaitRecordWithFields(mark, "chunk_data_applied", "the cell's marker chunk arrives",
+                400, "cx", Integer.toString(plot().originX >> 4), "cz", Integer.toString(plot().originZ >> 4));
+    }
+
+    private void leaveLodCell(int slot) throws Exception {
+        long mark = clientEvents().mark();
+        arrange("stellurgytest tp 0").requireOk();
+        awaitClientDim(mark, 0, "the client leaves the retiring cell");
+        arrange("stellurgytest space unload " + slot).requireOk();
+    }
+
+    private JsonObject lodSnapshot(int window, boolean expectDh) throws Exception {
+        JsonObject state = new com.google.gson.JsonParser().parse(bot().invokeStaticInt(
+                "dev.stannismod.stellurgy.test.trace.LodIdentityWindow", "peek", window)
+                .get("returned").getAsString()).getAsJsonObject();
+        System.out.println("LOD identity snapshot: " + state);
+        scenario().requireArranged("DH presence matches the harness classpath: " + state,
+                state.get("dhPresent").getAsBoolean() == expectDh);
+        scenario().requireArranged("the inspected chunk is loaded: " + state, state.get("loaded").getAsBoolean());
+        scenario().requireArranged("the fixture observer does not fall through the empty cell: " + state,
+                state.get("spectator").getAsBoolean());
+        if (expectDh) {
+            scenario().requireArranged("DH owns an actual loaded repository: " + state,
+                    state.get("dhReady").getAsBoolean());
+        }
+        return state;
+    }
+
+    /** INV-SPC-22: a real reconnect must not resurrect the space slot the server rejected at login. */
+    @Pins("INV-SPC-22")
+    @RedWitness(member = "SpaceEventHandler#onConnectionFromClient",
+            at = "PacketSlotDimSync.forLogin(joining.dimension)", replacedBy = "PacketSlotDimSync.current()",
+            fails = "INV-SPC-22", on = "2026-11-04")
+    @Test
+    public void anUnboundSpaceLoginBuildsTheWorldTheServerRestored() throws Exception {
+        scenario().arranging("an ordinary reconnect is the control before leaving a saved space slot");
+        reconnectWithFreshWorld("the ordinary-login control");
+        assertEquals("INV-SPC-22: an ordinary login starts in the ordinary world", 0,
+                bot().reportWeather().get("dim").getAsInt());
+        int cellX = plot().originX;
+        int cellZ = plot().originZ;
+        Reply occupied = arrange("stellurgytest space occupy " + cellX + " 0 " + cellZ).requireOk();
+        int slot = occupied.integer("slotDim");
+        try {
+            act("stellurgytest player release").requireOk();
+            long move = clientEvents().mark();
+            arrange("stellurgytest tp " + slot).requireOk();
+            awaitClientDim(move, slot, "the actual space world must reach the client before the logout");
+            scenario().asserting("a saved space dimension without an aboard record restores to ordinary spawn");
+            reconnectWithFreshWorld("the saved space-slot login");
+            JsonObject world = bot().reportWeather();
+            System.out.println("restored client world: " + world);
+            assertEquals("INV-SPC-22: the client provider must use the restored world, not the saved slot: " + world,
+                    0, world.get("dim").getAsInt());
+        } finally {
+            arrange("stellurgytest tp 0");
+            arrange("stellurgytest space release " + cellX + " 0 " + cellZ).requireOk();
+        }
+    }
+
+    private void reconnectWithFreshWorld(String why) throws Exception {
+        Events connection = clientConnectionEvents();
+        long mark = connection.mark();
+        bot().reconnect();
+        connection.await(mark, "client_disconnected", why + " must first leave the old world", LEAVE_LINK_BUDGET_TICKS);
+        connection.awaitField(mark, "client_dim_registered", "dim", LEAVE_A,
+                why + " must receive the new connection's planet sync", LEAVE_LINK_BUDGET_TICKS);
+        bot().waitForWorld();
+    }
 
     /** The framework's single-client username; the op grant and the kick key on it. */
     private static final String PLAYER = "ForgeTestClient";

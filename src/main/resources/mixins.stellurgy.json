@@ -6,6 +6,9 @@
   "compatibilityLevel": "JAVA_8",
   "refmap": "mixins.stellurgy.refmap.json",
   "mixins": [
+    "MixinDhDataMigrator",
+    "MixinDhFullDataProvider",
+    "MixinDhServerLevelIdentity",
     "MixinEntityCellVoid",
     "MixinEntityGravity",
     "MixinEntityLivingShipTravel",
@@ -27,6 +30,8 @@
     "WorldServerSleepAccessor"
   ],
   "client": [
+    "MixinDhClientLevelIdentity",
+    "MixinDhServerKeyedClientIdentity",
     "MixinNetHandlerFFCameraRepin",
     "MixinAcidRainRender",
     "MixinEntityRendererShipEye",

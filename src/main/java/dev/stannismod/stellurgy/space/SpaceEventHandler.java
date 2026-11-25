@@ -128,13 +128,26 @@ public final class SpaceEventHandler {
      */
     @SubscribeEvent
     public void onConnectionFromClient(ServerConnectionFromClientEvent event) {
-        PacketSlotDimSync sync = PacketSlotDimSync.current();
+        EntityPlayerMP joining = ((net.minecraft.network.NetHandlerPlayServer) event.getHandler()).player;
+        PacketSlotDimSync sync = PacketSlotDimSync.forLogin(joining.dimension);
         if (!sync.isEmpty()) {
             PacketHandler.sendToDispatcher(sync, event.getManager());
         }
     }
 
     // --- phase 1: placement ----------------------------------------------------------------------
+
+    @SubscribeEvent(priority = net.minecraftforge.fml.common.eventhandler.EventPriority.LOWEST)
+    public void onLodWorldLoaded(net.minecraftforge.event.world.WorldEvent.Load event) {
+        if (!event.getWorld().isRemote && event.getWorld() instanceof net.minecraft.world.WorldServer
+                && event.getWorld().provider instanceof dev.stannismod.stellurgy.world.provider.WorldProviderPlanet) {
+            net.minecraft.world.WorldServer world = (net.minecraft.world.WorldServer) event.getWorld();
+            PacketSlotDimSync packet = PacketSlotDimSync.forWorld(world);
+            for (EntityPlayerMP player : world.getMinecraftServer().getPlayerList().getPlayers()) {
+                PacketHandler.sendToPlayer(packet, player);
+            }
+        }
+    }
 
     /**
      * Rewrite a returning player's stale slot dimension to the one he actually belongs in. Fires

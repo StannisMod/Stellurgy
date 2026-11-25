@@ -126,6 +126,49 @@ public class SpaceManagerTest {
 
     // -- canMaterialize: the forecast a jump's warning reads ------------------
 
+    @Pins("INV-SPC-24")
+    @RedWitness(member = "SpaceManager#deleteFromStore", at = "return false;", replacedBy = "return true;",
+            fails = "INV-SPC-24", on = "2026-11-04")
+    @RedWitness(member = "SpaceManager#deleteFromStore", at = "meta.remove(cellKey);", replacedBy = ";",
+            fails = "INV-SPC-24", on = "2026-11-04")
+    @Test
+    public void failedDeletionKeepsItsVisitAndDoesNotClaimSuccess() {
+        for (SpaceManager.GcPolicy policy : new SpaceManager.GcPolicy[] {
+                SpaceManager.GcPolicy.AGE, SpaceManager.GcPolicy.COUNT, SpaceManager.GcPolicy.BOTH}) {
+            java.util.concurrent.atomic.AtomicBoolean reject = new java.util.concurrent.atomic.AtomicBoolean(true);
+            java.util.concurrent.atomic.AtomicBoolean regionRemains = new java.util.concurrent.atomic.AtomicBoolean(true);
+            String failedCell = cell(1).cellKey();
+            FakeBinder binder = new FakeBinder(10) {
+                @Override public void deleteStore(String key) {
+                    if (key.equals(failedCell) && reject.get()) {
+                        regionRemains.set(false);
+                        throw new dev.stannismod.stellurgy.space.CellStoreDeletionException(key);
+                    }
+                    super.deleteStore(key);
+                }
+                @Override public boolean hasStored(String key) {
+                    return (!key.equals(failedCell) || regionRemains.get()) && super.hasStored(key);
+                }
+            };
+            Clock clock = new Clock();
+            SpaceManager manager = mgr(binder, clock, new SpaceManager.Config(policy, 1, 0));
+            storeDirtyCells(manager, binder, clock, 3);
+            Long lastVisit = manager.exportVisits().get(failedCell);
+            clock.tick = 100;
+            List<String> deleted = manager.gc();
+            assertFalse("INV-SPC-24: failed deletion is not success: " + policy, deleted.contains(failedCell));
+            assertTrue("INV-SPC-24: other candidates still succeed: " + policy,
+                    deleted.contains(cell(2).cellKey()) && deleted.contains(cell(3).cellKey()));
+            assertEquals("INV-SPC-24: retain the failed store's visit: " + policy,
+                    lastVisit, manager.exportVisits().get(failedCell));
+            reject.set(false);
+            assertTrue("INV-SPC-24: retry succeeds after the cause is removed: " + policy,
+                    manager.gc().contains(failedCell));
+            assertFalse("INV-SPC-24: successful retry removes its metadata: " + policy,
+                    manager.exportVisits().containsKey(failedCell));
+        }
+    }
+
     /**
      * {@code canMaterialize} answers what {@code materialize} would do — yes for a live cell, a free
      * slot or an idle evictable cell; no when every slot is claimed or stood in — and changes nothing.
@@ -455,6 +498,7 @@ public class SpaceManagerTest {
             @Override
             public void deleteStore(String cellKey) {
                 deletes.add(cellKey); // record the attempt, but the content refuses to go away
+                throw new dev.stannismod.stellurgy.space.CellStoreDeletionException(cellKey);
             }
         };
         Clock clock = new Clock();

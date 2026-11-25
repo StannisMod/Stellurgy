@@ -629,6 +629,8 @@ enum ProbeVerbKind {
             case "space entry-setup":
             case "space forget-name":
             case "space gen-empty":
+            case "space delete-store":
+            case "space ensure-chunk":
             case "space gen-install":
             case "space gen-reset":
             case "space ledger-forget":

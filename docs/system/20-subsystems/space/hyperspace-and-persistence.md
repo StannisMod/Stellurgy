@@ -127,6 +127,12 @@ across the *asynchronous assembly* (1200 ticks, 3-tick off-mount debounce) (`Ass
 Contract: C18 JUMP-3/4/11/12.
 
 ### MECH-SPC-19 — The aboard record has one deriver; login restore is a pure, total decision
+
+The selected dimension is synchronized on the pre-spawn connection event through
+`PacketSlotDimSync.forLogin` (`SpaceEventHandler.java:130-135`). Its client handler applies that
+selection to Forge's connection dispatcher before JoinGame constructs the world. This replaces the
+earlier ServerHello dimension read from raw saved NBT, which predates LoadFromFile restoration;
+the client provider therefore agrees with the world chosen for the server player (INV-SPC-22).
 `AboardRecord.reconcile` derives the record from state (seated on a seat dummy bound to a seat linked to a computer →
 seat offset; standing → deck offset), stamps it when it changed, and **clears only on positive evidence** (his ship is
 loaded here and he is not on it) (`AboardRecord.java:82-201`) [V]; it runs every 20 ticks and at logout
@@ -159,7 +165,56 @@ returner is re-seated by a retry of up to 200 ticks (`SpaceEventHandler.java:384
 
 Pre-0.1.0: no migration anywhere in this root; a changed format changes in place (project rule).
 
+Optional LOD ownership uses a UUID in the overworld's `stellurgy_lod_identity` saved data and a UUID
+in each chunk store's per-world `stellurgy_lod_store_identity` saved data. `LodSaveIdentity` owns their
+NBT round-trip. The store UUID survives unload/reload and disappears with a deleted store, so a
+regenerated cell cannot inherit stale terrain from a client cache. `LodWorldIdentity` captures a
+bounded hash of save, incarnation and relative chunk-store path in the actual World's `WorldRuntime`.
+This does not turn cache files into evidence of player-built region data.
+
+`PacketSlotDimSync` supplies logical ownership and, when DH is on the server, its exact native cache
+key before client world construction. `ServerView` replaces the identity map atomically, and the
+client World captures the pair once. DH's ordinary and server-keyed client wrappers read that same
+captured cache key: the latter cannot briefly use another cell's cached key while a native DH message
+is in flight. DH's configured namespace is preserved; the external DH jar is unchanged.
+
 ## Invariants
+
+- **INV-SPC-24 [T][BEH]** GC returns only successfully deleted stores and retains the last-visit
+  record of a failed deletion for retry. Failure of one store does not prevent other candidates
+  from being collected. AGE, COUNT and BOTH obey the same rule. GC also reaches cache-only leftovers
+  after partial deletion; those do not imply region data that must survive clean-cell eviction.
+  `SpaceManagerTest#failedDeletionKeepsItsVisitAndDoesNotClaimSuccess`.
+
+- **INV-SPC-25 [T][BEH]** A DH wrapper captures the logical world's persistent identity when
+  constructed. A reused physical slot must give different cells different client cache identities;
+  returning to the first cell reuses its identity. Old wrappers retain their captured identity.
+  A store incarnation lives in that store's per-world saved data: deleting/regenerating the store
+  changes its identity, while unload/reload preserves it. The logical key component is bounded to
+  64 characters; DH's configured native namespace remains separate and is preserved.
+  Slot metadata precedes client world construction; no guessed identity replaces missing metadata.
+  `LodWorldIdentityTest#differentSavesAndLogicalStoresNeverShareAKey` and
+  `LodWorldIdentityTest#theSaveIdentityRoundTripsWithoutChanging` pin key separation and persistence;
+  `LodWorldIdentityTest#nativeNamespaceIsPreservedAndClientOnlyModeIsExplicit` pins native namespaces
+  and the explicit client-only mode;
+  `PlanetWorldOnTheClientGroupTest#lodCacheIdentityFollowsTheCellAcrossAReusedSlot` pins the real
+  client handoff, the retained old-world identity and, with DH present, its actual keys/database paths.
+
+- **INV-SPC-23 [T][BEH]** With optional Distant Horizons, retiring a level completes its queued or
+  running cache migration before closing the updater it uses, and releases the migration's repository
+  exactly once. A completed or failed migration releases that repository too; a failed migration is
+  reported as failure. Other live levels keep their own resources. The external DH jar is unchanged.
+  Retirement law: `OwnedMigrationTest#queuedAndCompletedWorkRetireExactlyOnce` and
+  `OwnedMigrationTest#failedWorkReleasesItsResourceAndReportsFailure`; real slot reuse and GC:
+  `SpaceManagerRoundTripTest.java`
+  with DH explicitly present in the harness runtime.
+
+- **INV-SPC-22 [T][BEH]** After login restoration selects a world, the client's world provider and
+  the server's player world use that selected dimension. An earlier saved slot id must not leave
+  the client in a space world when the server restored an unbound player to ordinary spawn.
+  The pre-spawn sync is sent after player data restoration and before JoinGame
+  (`SpaceEventHandler.java:130`, `network/PacketSlotDimSync.java`). Pinned by
+  `PlanetWorldOnTheClientGroupTest#anUnboundSpaceLoginBuildsTheWorldTheServerRestored`.
 
 - **INV-SPC-03 [V]**  The transit map and the ledger never disagree: in the map ⇔ `IN_TRANSIT`
   (`ShipTransitManagerTest.java:679`). Every put into the map is followed by the ledger's `beginTransit` and every removal by `settle`: `ShipTransitManager.java:535-536,699-705,769-770,1210-1211`.

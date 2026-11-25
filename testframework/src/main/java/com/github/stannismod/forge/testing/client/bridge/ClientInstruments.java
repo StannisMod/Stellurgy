@@ -65,7 +65,7 @@ public final class ClientInstruments {
         String trace = "dev.stannismod.stellurgy.test.trace.";
         String client = "dev.stannismod.stellurgy.test.client.";
         for (String window : new String[]{"DeckCameraState", "DeckGateWindow", "FlightCameraState", "RemoteModelWindow",
-                "RenderFrameWindow"}) {
+                "RenderFrameWindow", "LodIdentityWindow"}) {
             rows.add(new String[]{trace + window, "open", Kind.RECORDER.name()});
             rows.add(new String[]{trace + window, "peek", Kind.RECORDER.name()});
             rows.add(new String[]{trace + window, "close", Kind.RECORDER.name()});

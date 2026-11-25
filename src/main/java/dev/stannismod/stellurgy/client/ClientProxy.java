@@ -362,6 +362,15 @@ public class ClientProxy extends CommonProxy {
         }
     }
 
+    @SubscribeEvent(priority = net.minecraftforge.fml.common.eventhandler.EventPriority.LOWEST)
+    public static void captureLodWorld(net.minecraftforge.event.world.WorldEvent.Load event) {
+        if (event.getWorld().isRemote && event.getWorld().provider
+                instanceof dev.stannismod.stellurgy.world.provider.WorldProviderPlanet) {
+            dev.stannismod.stellurgy.integration.dh.LodWorldIdentity.captureClient(event.getWorld(),
+                    () -> ServerView.current().lodCacheIdentity(event.getWorld().provider.getDimension()));
+        }
+    }
+
     /**
      * Drops {@code view}. What its galaxy left behind outside itself is the Forge dimension
      * registrations its planets made on this client — withdrawn here for a remote server only: in

@@ -299,13 +299,14 @@ public final class SpaceSlotPool {
 
     /**
      * Delete {@code cellKey}'s content from the on-disk cell store (garbage collection). The cell must
-     * not be currently bound to any slot. No-op if the server or folder is absent.
+     * not be currently bound to any slot. An absent folder is already deleted; a failed deletion
+     * throws CellStoreDeletionException so GC cannot report success or forget its visit record.
      */
     public static void deleteStore(String cellKey) {
         net.minecraft.server.MinecraftServer server =
                 net.minecraftforge.fml.common.FMLCommonHandler.instance().getMinecraftServerInstance();
-        if (server != null && cellKey != null) {
-            deleteDir(cellDir(server, cellKey));
+        if (server == null || cellKey == null || !deleteDir(cellDir(server, cellKey))) {
+            throw new CellStoreDeletionException(cellKey);
         }
     }
 
@@ -351,7 +352,7 @@ public final class SpaceSlotPool {
     }
 
     /**
-     * Every cell key with content in the on-disk store, recovered by scanning the store folder for
+     * Every cell key with reclaimable files, recovered by scanning the store folder for
      * {@code cell_<key>} entries. Lets garbage collection see cells that were persisted by an
      * EARLIER session and have not been visited yet in this one — without this the store grows
      * without bound across restarts, because the in-memory metadata only knows cells seen since
@@ -370,9 +371,10 @@ public final class SpaceSlotPool {
             return keys;
         }
         for (java.io.File f : entries) {
-            // Same "region files, not a bare folder" test as hasStoredCell - an empty folder left by a
-            // load is not a stored cell and must not be reported as one.
-            if (f.isDirectory() && f.getName().startsWith("cell_") && hasRegionData(f)) {
+            // GC must also reach addon cache files left after a partial deletion or an empty-world visit.
+            // hasStoredCell remains the separate region-data decision used to preserve player content.
+            java.io.File[] contents = f.isDirectory() ? f.listFiles() : null;
+            if (f.getName().startsWith("cell_") && contents != null && contents.length > 0) {
                 keys.add(f.getName().substring("cell_".length()));
             }
         }
@@ -437,13 +439,15 @@ public final class SpaceSlotPool {
         return new java.io.File(worldDir, "advRocketry/spacepool/cell_" + cellKey);
     }
 
-    private static void deleteDir(java.io.File dir) {
+    private static boolean deleteDir(java.io.File dir) {
         try {
             if (dir.exists()) {
                 org.apache.commons.io.FileUtils.deleteDirectory(dir);
             }
+            return !dir.exists();
         } catch (Exception e) {
             Stellurgy.logger.error("[SPACE] failed to delete cell dir " + dir, e);
+            return false;
         }
     }
 }

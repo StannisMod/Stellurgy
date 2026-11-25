@@ -42,6 +42,23 @@ public final class ServerView {
     /** The sky of every space slot, as the server last broadcast it. Replaced whole, never edited. */
     private volatile Map<Integer, List<PacketSystemBodiesSync.RenderBody>> skyBodies = Collections.emptyMap();
     private volatile Map<Integer, List<PacketSystemBodiesSync.RenderNebula>> skyNebulae = Collections.emptyMap();
+    private volatile Map<Integer, dev.stannismod.stellurgy.integration.dh.LodIdentity> lodIdentities = Collections.emptyMap();
+
+    public void adoptLodIdentities(Map<Integer, dev.stannismod.stellurgy.integration.dh.LodIdentity> identities) {
+        lodIdentities = Collections.unmodifiableMap(new java.util.HashMap<>(identities));
+    }
+
+    public String lodIdentity(int dimensionId) {
+        return lodCacheIdentity(dimensionId).logicalKey;
+    }
+
+    public dev.stannismod.stellurgy.integration.dh.LodIdentity lodCacheIdentity(int dimensionId) {
+        dev.stannismod.stellurgy.integration.dh.LodIdentity identity = lodIdentities.get(dimensionId);
+        if (identity == null) {
+            throw new IllegalStateException("Server has not supplied logical LOD identity for dimension " + dimensionId);
+        }
+        return identity;
+    }
     /** Whether the galaxy changed since the client's recipe views were last rebuilt from it. */
     private volatile boolean recipeViewsStale;
 
@@ -68,6 +85,21 @@ public final class ServerView {
     /** The server this client is connected to, or {@code null} when it has none. */
     public static ServerView currentOrNull() {
         return ((ClientProxy) Stellurgy.proxy).serverView();
+    }
+
+    /**
+     * Forge's hello reads the saved dimension before LoadFromFile restores the player. JoinGame is
+     * sent afterwards; its WorldClient must use the selected world instead of resurrecting that saved
+     * slot. This connection exists before Minecraft has made its player, so it is the dispatcher owner.
+     */
+    public void adoptLoginDimension(int dimensionId) {
+        net.minecraftforge.fml.common.network.handshake.NetworkDispatcher dispatcher =
+                net.minecraftforge.fml.common.network.handshake.NetworkDispatcher.get(connection);
+        if (dispatcher == null) {
+            throw new IllegalStateException("No Forge dispatcher for the resolved login dimension " + dimensionId);
+        }
+        dispatcher.setOverrideDimension(dimensionId);
+        Stellurgy.logger.info("[SPACE] resolved login dimension received: {}", dimensionId);
     }
 
     /** The client's copy of the server's space clock. */

@@ -50,12 +50,21 @@ public final class WorldRuntime {
      * fresh part handed back in its place would be indistinguishable from a real one.
      */
     public static <T> T of(World world, Class<T> type, Supplier<T> create) {
+        return type.cast(runtime(world).parts.computeIfAbsent(type, ignored -> create.get()));
+    }
+
+    /** Read an existing part without creating state; null means that part is not attached yet. */
+    public static <T> T existing(World world, Class<T> type) {
+        return type.cast(runtime(world).parts.get(type));
+    }
+
+    private static WorldRuntime runtime(World world) {
         WorldRuntime runtime = capability == null ? null : world.getCapability(capability, null);
         if (runtime == null) {
             throw new IllegalStateException("world " + world.provider.getDimension()
                     + " carries no WorldRuntime; the capability was not registered or not attached");
         }
-        return type.cast(runtime.parts.computeIfAbsent(type, ignored -> create.get()));
+        return runtime;
     }
 
     /** Register the capability. Pre-init: it must exist before the first world is built. */

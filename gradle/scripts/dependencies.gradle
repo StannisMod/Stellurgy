@@ -3,6 +3,13 @@ apply from: 'gradle/scripts/helpers.gradle'
 def run_the_one_probe = true
 def run_hwyla = false
 
+configurations {
+    distantHorizonsClientRuntime {
+        canBeConsumed = false
+        canBeResolved = true
+    }
+}
+
 repositories {
     maven {
         name 'JEI'
@@ -107,11 +114,9 @@ dependencies {
         runtimeOnly rfg.deobf("mcjty.theoneprobe:TheOneProbe-1.12:1.12-1.4.28-17")
     }
 
-    // Distant Horizons (LOD terrain past the render distance), for trying in a dev run only: opt in with
-    // -Prun_distant_horizons=true. Off by default, so no test run ever loads it.
-    if (project.findProperty('run_distant_horizons') == 'true') {
-        runtimeOnly rfg.deobf('maven.modrinth:distanthorizons:3.3.3-1.12.2')
-    }
+    compileOnly rfg.deobf('maven.modrinth:distanthorizons:3.3.3-1.12.2')
+    testCompileOnly rfg.deobf('maven.modrinth:distanthorizons:3.3.3-1.12.2')
+    distantHorizonsClientRuntime rfg.deobf('maven.modrinth:distanthorizons:3.3.3-1.12.2')
 
     compileOnly rfg.deobf('curse.maven:hwyla-253449:2568751')
     if (run_hwyla) {
@@ -152,5 +157,11 @@ dependencies {
     // Optional Mouse Tweaks API annotations, e.g. @MouseTweaksIgnore
     compileOnly(rfg.deobf("curse.maven:mouse-tweaks-unofficial-461660:5876158")) {
         transitive = false
+    }
+}
+
+tasks.named('runClient').configure {
+    if (propertyBool('run_distant_horizons')) {
+        classpath configurations.distantHorizonsClientRuntime
     }
 }

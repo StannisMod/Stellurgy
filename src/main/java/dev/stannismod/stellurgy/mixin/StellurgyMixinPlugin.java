@@ -14,14 +14,13 @@ import java.util.Set;
 /**
  * Mixin config plugin for {@code mixins.stellurgy.json}.
  *
- * <p>Its only job: gate the three per-dimension WorldInfo mixins
+ * <p>Gate the per-dimension WorldInfo mixins
  * ({@link MixinWorldServerMulti} wrapper install, {@code MixinWorldServer}
  * per-dim time / sleep, {@link MixinPlayerList} weather sync) on the
  * {@code perDimWorldInfo} MASTER config flag, so that with the per-dimension
  * WorldInfo subsystem turned off those mixins are never woven into their target
- * classes at all — not merely no-ops at runtime. The other mixins (gravity,
- * atmosphere block-place, rocket inventory access) are unrelated and always
- * apply.</p>
+ * classes at all — not merely no-ops at runtime. Optional DH targets are checked through class
+ * bytes, without loading them or requiring DH on launches where it is absent.</p>
  *
  * <p><b>Timing.</b> The config is read EAGERLY, once, in {@link #onLoad} during
  * the coremod phase; only the per-target <em>consultation</em>
@@ -104,6 +103,17 @@ public class StellurgyMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+        if (mixinClassName.equals("dev.stannismod.stellurgy.mixin.MixinDhDataMigrator")
+                || mixinClassName.equals("dev.stannismod.stellurgy.mixin.MixinDhFullDataProvider")
+                || mixinClassName.equals("dev.stannismod.stellurgy.mixin.MixinDhServerLevelIdentity")
+                || mixinClassName.equals("dev.stannismod.stellurgy.mixin.MixinDhServerKeyedClientIdentity")
+                || mixinClassName.equals("dev.stannismod.stellurgy.mixin.MixinDhClientLevelIdentity")) {
+            try {
+                return net.minecraft.launchwrapper.Launch.classLoader.getClassBytes(targetClassName) != null;
+            } catch (java.io.IOException e) {
+                throw new IllegalStateException("Cannot determine whether DH compatibility is available", e);
+            }
+        }
         return shouldApply(perDimWorldInfo, allowTimeSkipOnPlanets, allowTimeSkipOnOverworld,
                 mixinClassName);
     }

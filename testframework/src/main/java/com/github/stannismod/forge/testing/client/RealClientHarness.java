@@ -1059,8 +1059,11 @@ public final class RealClientHarness implements AutoCloseable {
             return;
         }
         try {
-            process.destroyForcibly();
-            process.waitFor(30, TimeUnit.SECONDS);
+            // Allow a quitting client to close addon resources before forcing termination.
+            if (!process.waitFor(30, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                process.waitFor(30, TimeUnit.SECONDS);
+            }
         } catch (InterruptedException interruptedException) {
             Thread.currentThread().interrupt();
         } finally {
