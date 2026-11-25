@@ -1004,7 +1004,7 @@ public class PropulsionLawsTest {
     @RedWitness(verdict = "STAT-46 reaches the line", member = "FlightBill#burnFor",
             at = "double carried = v * body.retention;", replacedBy = "double carried = v;",
             fails = "STAT-46 reaches the line", on = "2026-10-19")
-    @RedWitness(verdict = "STAT-46 runs dry short of it", member = "FlightBill#thrust",
+    @RedWitness(verdict = "STAT-46 runs dry short of it", member = "FlightBill$Craft#thrust",
             at = "fraction *= lambda;", replacedBy = "", fails = "STAT-46 runs dry short of it", on = "2026-10-19")
     @RedWitness(verdict = "STAT-46 stalls", member = "FlightBill#climb",
             at = "craft.dry ? Outcome.RUNS_DRY : Outcome.STALLS", replacedBy = "Outcome.RUNS_DRY",

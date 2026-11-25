@@ -459,6 +459,8 @@ public final class TestBindingsCheck {
                 break;
         }
         switch (member) {
+            case "WitnessReplay#memberBody": // which decision a witness is allowed to invert
+                return true;
             // The client bridge's admission; the rest of the class serves the commands it admits.
             case "ForgeTestClientBootstrap#handleCommand":
             case "ForgeTestClientBootstrap#refusedInE2E":
@@ -484,9 +486,10 @@ public final class TestBindingsCheck {
         for (String[] record : records) {
             String member = record[1];
             String owner = member.substring(0, member.indexOf('#'));
+            String fileOwner = owner.indexOf('$') > 0 ? owner.substring(0, owner.indexOf('$')) : owner;
             boolean isProduction = owner.contains("/")
                     ? Files.isRegularFile(root.resolve("src/main/resources").resolve(owner))
-                    : production.contains(owner);
+                    : production.contains(fileOwner);
             if (!isProduction && !isJudge(member)) {
                 failures.add(record[0] + ": @RedWitness names " + member
                         + ", which is no production code (src/main/java outside command/test,"

@@ -30,7 +30,8 @@ public @interface RedWitness {
     String verdict() default "";
 
     /**
-     * The production member broken: {@code Class#member} (an inner class by its own simple name, a
+     * The production member broken: {@code Class#member} (an inner class by its unique simple name or
+     * {@code Outer$Inner#member}, a
      * constructor as {@code Class#Class}, a field by its name), or a resource and key,
      * {@code assets/stellurgy/lang/en_US.lang#msg.key}.
      */

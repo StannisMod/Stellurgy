@@ -116,7 +116,7 @@ final class WitnessReplay {
             return "MISSING no type " + cls;
         }
         String src = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
-        int[] body = memberBody(src, r.member.substring(r.member.indexOf('#') + 1));
+        int[] body = memberBody(src, r.member);
         if (body == null) {
             return "MISSING no member " + r.member;
         }
@@ -213,13 +213,12 @@ final class WitnessReplay {
 
     private String replay(Record r) throws Exception {
         String cls = r.member.substring(0, r.member.indexOf('#'));
-        String member = r.member.substring(r.member.indexOf('#') + 1);
         Path file = typeFile(cls);
         if (file == null) {
             return "MISSING no type " + cls;
         }
         String src = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
-        int[] body = memberBody(src, member);
+        int[] body = memberBody(src, r.member);
         if (body == null) {
             return "MISSING no member " + r.member;
         }
@@ -251,6 +250,9 @@ final class WitnessReplay {
     }
 
     private Path typeFile(String cls) throws IOException {
+        if (cls.indexOf('$') > 0) {
+            return typeFile(cls.substring(0, cls.indexOf('$')));
+        }
         for (String base : roots()) {
             try (Stream<Path> walk = Files.walk(root.resolve(base))) {
                 List<Path> hit = walk.filter(p -> p.getFileName().toString().equals(cls + ".java"))
@@ -276,17 +278,47 @@ final class WitnessReplay {
     }
 
     /**
-     * The span inside the braces of the first DECLARATION of {@code member}, or null. Matched on the source
+     * The span inside the braces of the first DECLARATION of {@code Class#member}, or null. Matched on the source
      * with comments and literals blanked, and only where a type or modifier stands before the name: a
      * javadoc {@code {@link #update()}} or a call {@code if (isAboard(...)) {} } is not a declaration.
      */
     private static int[] memberBody(String src, String member) {
         String code = blankCommentsAndLiterals(src);
+        int hash = member.indexOf('#');
+        String owner = member.substring(0, hash);
+        member = member.substring(hash + 1);
+        int ownerOpen = -1;
+        int ownerEnd = code.length();
+        for (String part : owner.split("\\$")) {
+            Matcher type = Pattern.compile("\\b(?:class|enum|interface)\\s+" + Pattern.quote(part) + "\\b").matcher(code);
+            type.region(ownerOpen + 1, ownerEnd);
+            if (!type.find()) {
+                return null;
+            }
+            int open = code.indexOf('{', type.end());
+            if (open < 0 || type.find()) {
+                return null;
+            }
+            ownerOpen = open;
+            int depth = 1;
+            ownerEnd = open + 1;
+            while (ownerEnd < code.length() && depth > 0) {
+                char c = code.charAt(ownerEnd++);
+                depth += c == '{' ? 1 : c == '}' ? -1 : 0;
+            }
+        }
         // NOT-A-PROBE-REPLY: Java source -- a member's declaration.
         Matcher m = Pattern.compile("(?<![\\w.#])" + Pattern.quote(member)
                 + "\\s*\\([^;{]*\\)\\s*(?:throws[^{;]*)?\\{").matcher(code);
         while (m.find()) {
-            if (!declaredHere(code, m.start())) {
+            int ownerDepth = 1;
+            for (int at = ownerOpen + 1; at < m.start(); at++) {
+                ownerDepth += code.charAt(at) == '{' ? 1 : code.charAt(at) == '}' ? -1 : 0;
+                if (ownerDepth == 0) {
+                    break;
+                }
+            }
+            if (m.start() <= ownerOpen || ownerDepth != 1 || !declaredHere(code, m.start())) {
                 continue;
             }
             int depth = 1;
