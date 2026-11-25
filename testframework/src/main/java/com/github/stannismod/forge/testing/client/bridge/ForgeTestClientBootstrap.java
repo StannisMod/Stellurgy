@@ -2070,7 +2070,12 @@ public final class ForgeTestClientBootstrap {
                         cursor = displayPixel(screen, requireInt(event, "x"), requireInt(event, "y"));
                     }
                     boolean down = button >= 0 && event.has("down") && event.get("down").getAsBoolean();
-                    out.add(VirtualInput.Event.mouse(button, down, cursor[0], cursor[1]));
+                    if (event.has("wheel")) {
+                        if (button != -1 || down) throw new IllegalArgumentException("a wheel event has no button edge");
+                        out.add(VirtualInput.Event.wheel(cursor[0], cursor[1], requireInt(event, "wheel")));
+                    } else {
+                        out.add(VirtualInput.Event.mouse(button, down, cursor[0], cursor[1]));
+                    }
                 } else if ("key".equals(device)) {
                     out.add(VirtualInput.Event.key(requireInt(event, "key"),
                             event.has("down") && event.get("down").getAsBoolean(),

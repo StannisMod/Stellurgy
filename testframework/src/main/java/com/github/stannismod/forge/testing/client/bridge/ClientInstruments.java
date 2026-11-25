@@ -91,6 +91,10 @@ public final class ClientInstruments {
         rows.add(new String[]{trace + "EngineHoldWindow", "peek", Kind.RECORDER.name()});
         rows.add(new String[]{trace + "EngineHoldWindow", "close", Kind.RECORDER.name()});
         rows.add(new String[]{client + "ClientDimensions", "forgeRegisteredOnClient", Kind.READ.name()});
+        rows.add(new String[]{client + "JeiRegistrationReading", "readOnClient", Kind.READ.name()});
+        rows.add(new String[]{client + "MachineGuiReading", "energyOnClient", Kind.READ.name()});
+        rows.add(new String[]{client + "MachineGuiReading", "scrollOnClient", Kind.READ.name()});
+        rows.add(new String[]{client + "MachineGuiReading", "originOnClient", Kind.READ.name()});
         rows.add(new String[]{client + "ClientDimensions", "stationDimensionOnClient", Kind.READ.name()});
         rows.add(new String[]{client + "ClientDimensions", "stellurgyRegistryOnClient", Kind.READ.name()});
         rows.add(new String[]{client + "ClientShipRenderTiles", "inClaimOnClient", Kind.READ.name()});

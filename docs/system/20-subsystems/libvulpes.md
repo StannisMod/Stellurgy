@@ -421,11 +421,18 @@ and vanilla `TileEntity.java:36-39` read; the resulting key was not printed in a
   `TileMultiblockMachine.java:135`, `tile/TileEntityRFConsumer.java:119-120`. Unpinned: a pin needs the multiplier ≠ 1 before boot, a
   `preInit` read of `libvulpes.cfg` the harness has no mechanism to seed (maintainer ruling 2026-10-07); at the shipped 1 the
   behaviour is unchanged. `TileAtmosphereTerraformer` spends `usedPowerPerTick()` too, for the same unpinned reason.
-- **INV-LVP-15 [V][BEH]** Window-property values are 16 bits on the wire; a module sending more must split. `SPacketWindowProperty.java:52`,
+- **INV-LVP-15 [T][BEH]** Window-property values are 16 bits on the wire; a module sending more must split. `SPacketWindowProperty.java:52`,
   `inventory/modules/ModulePower.java:66-104`.
+  Pinned by `MachineGuiClientGroupTest#windowPropertiesReconstructEnergyAcrossBothWordBoundaries`:
+  valid server battery values cross the signed-low-word and high-word boundaries in both directions.
+  The test links on delivery to the addressed window, then reads the reconstructed client energy;
+  both encoding and reconstruction have independent negative witnesses.
 - **INV-LVP-16** — retired.
-- **INV-LVP-17 [V][BEH]** Slot acceptance is the `Slot` subclass's, never the inventory's `isItemValidForSlot`, for slots built by
+- **INV-LVP-17 [T][BEH]** Slot acceptance is the `Slot` subclass's, never the inventory's `isItemValidForSlot`, for slots built by
   `ModuleSlotArray` (quick-move included). `inventory/modules/ModuleSlotArray.java:61`.
+  Pinned by `MachineGuiClientGroupTest#moduleSlotsAcceptItemsAccordingToTheirSlotForPickupAndQuickMove`:
+  a coal stack, rejected by the guidance computer's inventory predicate, enters its ordinary module
+  slot through both click modes; the verdict reads the server inventory after its click confirmation.
 - **INV-LVP-18 [T][BEH]** Shift-click from the player inventory moves a stack into a machine's module slot and the move is server state.
   `inventory/ContainerModular.java:116-150`. Pinned by `MachineGuiClientGroupTest#shiftClickingChipMovesItIntoTheGuidanceComputer`.
 - **INV-LVP-19** — retired.

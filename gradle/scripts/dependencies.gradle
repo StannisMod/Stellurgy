@@ -92,6 +92,7 @@ dependencies {
 
     compileOnly rfg.deobf("mezz.jei:jei_1.12.2:${jeiVersion}:api")
     runtimeOnly rfg.deobf("mezz.jei:jei_1.12.2:${jeiVersion}")
+    testCompileOnly rfg.deobf("mezz.jei:jei_1.12.2:${jeiVersion}")
 
     // libVulpes lives in the main tree (dev.stannismod.stellurgy.libvulpes). These are its OPTIONAL
     // integrations, compile-time only: every call site is gated on the mod being present

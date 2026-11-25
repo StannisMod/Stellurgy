@@ -114,6 +114,15 @@ public final class PlayerInput {
         return deliver(events);
     }
 
+    /** One wheel notch at a point on the open screen; LWJGL expresses a notch as 120 units. */
+    public JsonObject scrollOneNotch(int x, int y, boolean upwards) throws IOException {
+        JsonArray events = new JsonArray();
+        JsonObject event = at(mouse(NO_BUTTON, false), x, y);
+        event.addProperty("wheel", upwards ? 120 : -120);
+        events.add(event);
+        return deliver(events);
+    }
+
     /** A drag on the open screen: pressed at the start, carried in steps, released at the end. */
     public JsonObject drag(int startX, int startY, int endX, int endY, int button) throws IOException {
         JsonArray events = new JsonArray();

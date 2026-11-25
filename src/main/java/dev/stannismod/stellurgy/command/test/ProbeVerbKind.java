@@ -534,6 +534,7 @@ enum ProbeVerbKind {
             case "gascharge fill-suit":
             case "guidance launch-seq":
             case "hatch fill":
+            case "machine stored-energy":
             case "heat dump":
             case "heat set":
             case "heat silent":

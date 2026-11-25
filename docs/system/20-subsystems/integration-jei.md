@@ -142,9 +142,12 @@ seam-registry, seam-packets, seam-mixin.
 - **INV-JEI-03** — retired.
 - **INV-JEI-04** — retired.
 - **INV-JEI-05** — retired.
-- **INV-JEI-06 [V][BEH]** Laser-drill tab visibility is decided solely by
+- **INV-JEI-06 [T][BEH]** Laser-drill tab visibility is decided solely by
   `enableLaserDrill && !laserDrillPlanet`; the same predicate gates category, handler,
-  recipes and catalyst. [StellurgyJeiPlugin.java:159-162,191-194,308-313]
+  recipes and catalyst. [StellurgyJeiPlugin.java:156-159,188-190,304-308]
+  Pinned by `JeiVoidDrillClientTest#voidDrillRegistrationFollowsBothStartupFlags` and the other
+  startup truth-table variants of `AbstractJeiClientTest`: registration is read before JEI discards
+  orphan entries, then checked against the live category, visibility, recipes and catalyst.
 - **INV-JEI-07** — retired.
 
 ## Failure modes & edge cases
@@ -187,7 +190,7 @@ Machine titles reuse existing `tile.*.name` keys. Verified present in en_US.lang
 ## Test coverage
 
 No dedicated tests in `src/test` reference `integration/jei` (client-render code).
-INV-JEI-01..07 are all `[V]`/`[A]`; none pinned by test.
+INV-JEI-06 is pinned by the real-client startup matrix. INV-JEI-01 remains `[V]`.
 
 ## Open questions
 

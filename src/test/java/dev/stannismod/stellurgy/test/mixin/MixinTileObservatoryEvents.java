@@ -57,6 +57,36 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(TileObservatory.class)
 public abstract class MixinTileObservatoryEvents {
 
+    @Inject(method = "useNetworkData", at = @At("RETURN"), require = 1)
+    private void stellurgyTest$asteroidRequest(net.minecraft.entity.player.EntityPlayer player,
+            net.minecraftforge.fml.relauncher.Side side, byte id, net.minecraft.nbt.NBTTagCompound payload,
+            CallbackInfo ci) {
+        if (id < 11 || id > 16) return;
+        TileObservatory self = (TileObservatory) (Object) this;
+        net.minecraft.nbt.NBTTagCompound saved = self.writeToNBT(new net.minecraft.nbt.NBTTagCompound());
+        TestTrace.recordHere("observatory_request_applied", "\"pos\":\"" + stellurgyTest$xyz(self)
+                + "\",\"dim\":" + self.getWorld().provider.getDimension() + ",\"id\":" + id + ",\"seed\":" + saved.getLong("lastSeed")
+                + ",\"selection\":" + saved.getInteger("lastButton")
+                + ",\"inputCount\":" + self.getStackInSlot(1).getCount()
+                + ",\"open\":" + saved.getBoolean("isOpen") + ",\"complete\":" + self.isComplete()
+                + ",\"energy\":" + self.getBatteries().getUniversalEnergyStored()
+                + ",\"daytime\":" + self.getWorld().isDaytime() + ",\"raining\":" + self.getWorld().isRaining()
+                + ",\"seesSky\":" + self.getWorld().canBlockSeeSky(self.getPos().up())
+                + ",\"enabled\":" + self.getMachineEnabled() + ",\"worldTime\":" + self.getWorld().getWorldTime()
+                + ",\"skyTop\":" + self.getWorld().getHeight(self.getPos()).getY()
+                + ",\"outputEmpty\":" + self.getStackInSlot(2).isEmpty());
+    }
+
+    @org.spongepowered.asm.mixin.injection.Redirect(method = "getModules", at = @At(value = "INVOKE",
+            target = "Ldev/stannismod/stellurgy/util/Asteroid;getHarvest(JF)Ljava/util/List;"), require = 1)
+    private java.util.List<dev.stannismod.stellurgy.util.Asteroid.StackEntry> stellurgyTest$composition(
+            dev.stannismod.stellurgy.util.Asteroid asteroid, long seed, float uncertainty) {
+        TileObservatory self = (TileObservatory) (Object) this;
+        TestTrace.recordHere("observatory_composition_requested", "\"pos\":\"" + stellurgyTest$xyz(self)
+                + "\",\"dim\":" + self.getWorld().provider.getDimension() + ",\"asteroid\":\"" + TestTrace.json(asteroid.ID) + "\",\"baseMissing\":" + (asteroid.baseStack == null));
+        return asteroid.getHarvest(seed, uncertainty);
+    }
+
     private static final String INSTRUMENT = "observatory_events";
 
     @Shadow private RegionScan activeScan;

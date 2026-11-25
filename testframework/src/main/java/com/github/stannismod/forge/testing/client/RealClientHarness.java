@@ -115,7 +115,17 @@ public final class RealClientHarness implements AutoCloseable {
                                           String clientUsername,
                                           boolean framebufferAtLaunch) throws Exception {
         HarnessBoot.require(boot, com.github.stannismod.forge.testing.ChildMode.MECHANICS);
-        return startInternal(serverHarness, clientUsername, framebufferAtLaunch, /*e2e=*/false);
+        return startInternal(serverHarness, clientUsername, framebufferAtLaunch, /*e2e=*/false,
+                java.util.Collections.emptyMap());
+    }
+
+    /** Files a client must read before mod initialization, independently of its server's start. */
+    public static RealClientHarness startWithFiles(HarnessBoot boot, RealDedicatedServerHarness serverHarness,
+                                                   boolean framebufferAtLaunch,
+                                                   com.github.stannismod.forge.testing.server.StartFiles start)
+            throws Exception {
+        HarnessBoot.require(boot, com.github.stannismod.forge.testing.ChildMode.MECHANICS);
+        return startInternal(serverHarness, CLIENT_USERNAME, framebufferAtLaunch, false, start.files());
     }
 
     /**
@@ -128,17 +138,17 @@ public final class RealClientHarness implements AutoCloseable {
             throws Exception {
         HarnessBoot.require(boot, com.github.stannismod.forge.testing.ChildMode.E2E);
         return startInternal(serverHarness, CLIENT_USERNAME,
-                "true".equalsIgnoreCase(System.getProperty("forge.test.client.fbo")), /*e2e=*/true);
+                "true".equalsIgnoreCase(System.getProperty("forge.test.client.fbo")), /*e2e=*/true,
+                java.util.Collections.emptyMap());
     }
 
     private static RealClientHarness startInternal(RealDedicatedServerHarness serverHarness,
                                                    String clientUsername,
                                                    boolean framebufferAtLaunch,
-                                                   boolean e2e) throws Exception {
+                                                   boolean e2e,
+                                                   java.util.Map<String, String> startFiles) throws Exception {
         Path root = Files.createTempDirectory("forge-client-");
         Files.createDirectories(root.resolve("resourcepacks"));
-        bootstrapClientFiles(root, framebufferAtLaunch);
-
         Path clientLogFile = root.resolve("client.log");
         Process process = null;
         // Bind port 0 and keep THAT socket: the old reserve-close-rebind dance had a TOCTOU window
@@ -146,6 +156,15 @@ public final class RealClientHarness implements AutoCloseable {
         // solo, real under concurrent forks churning ephemeral ports. The actually-bound port is
         // what gets handed to the client.
         try (java.net.ServerSocket controlSocket = openControlSocket()) {
+            bootstrapClientFiles(root, framebufferAtLaunch);
+            for (java.util.Map.Entry<String, String> file : startFiles.entrySet()) {
+                Path target = root.resolve(file.getKey()).normalize();
+                if (!target.startsWith(root) || target.equals(root)) {
+                    throw new IllegalArgumentException("client start file escapes game directory: " + file.getKey());
+                }
+                Files.createDirectories(target.getParent());
+                Files.write(target, file.getValue().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
             int controlPort = controlSocket.getLocalPort();
             process = launchClient(root, serverHarness.port(), controlPort, clientLogFile,
                     clientUsername, e2e);
@@ -725,6 +744,17 @@ public final class RealClientHarness implements AutoCloseable {
         Path target = Paths.get(System.getProperty("java.io.tmpdir"),
                 "forge-test-natives-nosound-" + nativesFingerprint(source));
         if (Files.isDirectory(target)) {
+            try (java.util.stream.Stream<Path> entries = Files.walk(source)) {
+                for (Path entry : (Iterable<Path>) entries::iterator) {
+                    if (!Files.isRegularFile(entry)
+                            || OPENAL_LIBRARY_NAMES.contains(entry.getFileName().toString().toLowerCase(java.util.Locale.ROOT))) continue;
+                    Path cached = target.resolve(source.relativize(entry));
+                    if (!Files.isRegularFile(cached) || Files.size(cached) != Files.size(entry)) {
+                        throw new IOException("Incomplete native-library cache: " + cached
+                                + "; remove the incomplete cache directory before starting clients: " + target);
+                    }
+                }
+            }
             return target;
         }
         // Build somewhere private and PUBLISH by rename, so a fork that finds the target present

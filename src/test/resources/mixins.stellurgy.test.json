@@ -181,6 +181,9 @@
     "MixinEngineHoldAccess",
     "MixinEnginePacketAccess",
     "MixinEngineHoldEvents",
-    "MixinWarpSkySnapshots"
+    "MixinWarpSkySnapshots",
+    "MixinJeiRegistrationReading",
+    "MixinJeiRegistryAccess",
+    "MixinWindowPropertyEvents"
   ]
 }

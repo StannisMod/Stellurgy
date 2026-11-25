@@ -14414,6 +14414,20 @@ public class TestProbeCommand extends CommandBase {
     // Machine probes -----------------------------------------------------
 
     private void handleMachine(MinecraftServer server, ICommandSender sender, String[] args) {
+        if (args.length == 6 && "stored-energy".equalsIgnoreCase(args[0])) {
+            World world = server.getWorld(Integer.parseInt(args[1]));
+            TileEntity tile = world == null ? null : world.getTileEntity(new BlockPos(
+                    Integer.parseInt(args[2]), Integer.parseInt(args[3]), Integer.parseInt(args[4])));
+            if (!(tile instanceof dev.stannismod.stellurgy.libvulpes.api.IUniversalEnergy)) {
+                send(sender, "{\"error\":\"no universal-energy consumer at this address\"}");
+                return;
+            }
+            dev.stannismod.stellurgy.libvulpes.api.IUniversalEnergy energy =
+                    (dev.stannismod.stellurgy.libvulpes.api.IUniversalEnergy) tile;
+            energy.setEnergyStored(Integer.parseInt(args[5]));
+            send(sender, "{\"ok\":true,\"energy\":" + energy.getUniversalEnergyStored() + "}");
+            return;
+        }
         if (args.length >= 6 && "tick-until".equalsIgnoreCase(args[0])) {
             handleMachineTickUntil(server, sender, args);
             return;

@@ -131,9 +131,13 @@ No dedicated disable flags; these are gated by block presence and data availabil
 
 - **INV-MBM-16** [T][BEH] A powered analyser with data on its buses increments the chip's composition
   data from 0. `PlanetAnalyserResearchContractTest.java:54-127`. Pinned by `PlanetAnalyserResearchContractTest#poweredAnalyserIncrementsChipCompositionFromDataBus`.
-- **INV-MBM-17** [V][BEH] The observatory refuses to print the same selection twice per seed: the
+- **INV-MBM-17** [T][BEH] The observatory refuses to print the same selection twice per seed: the
   server `PROCESS_CHIP` path hard-blocks when `printedButtonsThisSeed.contains(lastButton)`.
-  `TileObservatory.java:738-748`.
+  `TileObservatory.java:1352-1384`. Pinned by
+  `MachineGuiClientGroupTest#anAsteroidSelectionCanBePrintedOnlyOnceUntilTheNextScan`: a duplicate
+  client request leaves the output empty and spends no blank chip; another selection and a new scan
+  each allow printing. The verdict observes the completed server request, independently of the
+  client's subsequent composition-pane rebuild.
 - **INV-MBM-18** [V][BEH] View distance is a pure function of installed optics computed once at
   formation; it resets to 0 on deconstruct. `TileObservatory.java:232-251,228`.
 - **INV-MBM-19** [V][SYS] Chip printing is server-authoritative (client button press only requests;
@@ -146,13 +150,10 @@ No dedicated disable flags; these are gated by block presence and data availabil
 
 ## Failure modes & edge cases
 
-- **Astrobody research flags lost on reload.** `writeToNBT`
-  (`TileAstrobodyDataProcessor.java:514-516`) persists `researchingAtmosphere/Distance/Mass`, but
-  `readFromNBT` (493-499) reads back only the inventory and the three progress ints, **not** the
-  research booleans. They are restored only in `readNetworkData` (504-506, the description-packet
-  path). Assuming libVulpes `readFromNBT` does not delegate to `readNetworkData`, a server restart
-  resets all research toggles to false, silently halting an in-progress analyser until the player
-  re-opens the GUI and re-toggles. Save/load asymmetry (key written, not read).
-- **BiomeScanner NPE off-station.** `TileBiomeScanner.getModules:78-79`
-  calls `SpaceObjectManager.getSpaceStationFromBlockCoords(pos).getOrbitingPlanetId()` with no null
-  check; a scanner not on a space station (`spaceObject == null`) NPEs on GUI open.
+- **Remote asteroid composition NPE.** Login sends `PacketAsteroidInfo`
+  (`PlanetEventHandler.java:417`), whose write/read pair omits `baseStack`. Its new client `Asteroid`
+  therefore keeps a null template. Selecting it reaches the server, but the requested replacement
+  screen calls `Asteroid.getHarvest` from `TileObservatory.getModules` and dereferences that null
+  template (`Asteroid.java:74`, `TileObservatory.java:585`).
+  `MachineGuiClientGroupTest#anAsteroidSelectionCanBePrintedOnlyOnceUntilTheNextScan` characterizes
+  the missing client template separately from its server-side print verdicts.

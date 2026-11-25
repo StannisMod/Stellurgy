@@ -628,6 +628,295 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
         bot().closeScreen();
     }
 
+    @Pins("INV-LVP-17")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ContainerModular#transferStackInSlot",
+            at = "else if (!this.mergeItemStack(itemstack1, 0, slotId, false))",
+            replacedBy = "else if (!inventorySlots.get(0).inventory.isItemValidForSlot(inventorySlots.get(0).getSlotIndex(), itemstack1) || !this.mergeItemStack(itemstack1, 0, slotId, false))",
+            fails = "the slot must accept coal even though the guidance inventory rejects it", on = "2026-11-25")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ModuleSlotArray#getSlots",
+            at = "new Slot(inventory, i+startSlot, offsetX + 18* (i % 9), offsetY + 18*(i/9))",
+            replacedBy = "new Slot(inventory, i+startSlot, offsetX + 18* (i % 9), offsetY + 18*(i/9)) { @Override public boolean isItemValid(net.minecraft.item.ItemStack stack) { return inventory.isItemValidForSlot(getSlotIndex(), stack); } }",
+            fails = "the slot must accept coal even though the guidance inventory rejects it", on = "2026-11-25")
+    @Test
+    public void moduleSlotsAcceptItemsAccordingToTheirSlotForPickupAndQuickMove() throws Exception {
+        for (String mode : new String[]{"PICKUP", "QUICK_MOVE"}) {
+            int[] at = placeMachineAndStandOnIt("stellurgy:guidanceComputer");
+            arrange("stellurgytest hatch fill " + plot().dim + " " + at[0] + " " + at[1] + " " + at[2]
+                    + " 0 minecraft:stick 0").requireOk("each operation starts with an empty machine slot");
+            arrange("give @a minecraft:coal 1");
+            openMachineGui(at);
+            int source = findSlotWithItem(bot().reportSlots(), "minecraft:coal", true);
+            scenario().requireArranged("coal must be in the player inventory", source >= 0);
+            long mark = clientEvents().mark();
+            bot().clickSlot(source, 0, mode);
+            clientEvents().await(mark, "client_click_confirmed", "the server must process " + mode,
+                    GUI_LINK_BUDGET_TICKS);
+            if ("PICKUP".equals(mode)) {
+                mark = clientEvents().mark();
+                bot().clickSlot(0, 0, "PICKUP");
+                clientEvents().await(mark, "client_click_confirmed", "the server must process the placement",
+                        GUI_LINK_BUDGET_TICKS);
+            }
+            String inventory = read("stellurgytest hatch read " + plot().dim + " " + at[0] + " "
+                    + at[1] + " " + at[2]).raw();
+            boolean coal = false;
+            for (Reply slot : Reply.of(inventory).elements("slots")) {
+                if ("minecraft:coal".equals(slot.text("item")) && slot.integer("count") == 1) coal = true;
+            }
+            assertTrue("the slot must accept coal even though the guidance inventory rejects it: "
+                    + mode + " " + inventory, coal);
+            bot().closeScreen();
+        }
+    }
+
+    @Pins("INV-LVP-15")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ModulePower#sendChanges",
+            at = "int data = (tile.getUniversalEnergyStored() & 0xFFFF);",
+            replacedBy = "int data = (tile.getUniversalEnergyStored() & 0x7FFF);",
+            fails = "both signed wire words must reconstruct the server energy", on = "2026-11-25")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ModulePower#sendChanges",
+            at = "crafter.sendWindowProperty(container, variableId, data >>> 16);",
+            replacedBy = "crafter.sendWindowProperty(container, variableId, data);",
+            fails = "both signed wire words must reconstruct the server energy", on = "2026-11-25")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ModulePower#onChangeRecieved",
+            at = "(value & 0xFFFF)", replacedBy = "value",
+            fails = "both signed wire words must reconstruct the server energy", on = "2026-11-25")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ModulePower#onChangeRecieved",
+            at = "(value << 16)", replacedBy = "value",
+            fails = "both signed wire words must reconstruct the server energy", on = "2026-11-25")
+    @Test public void windowPropertiesReconstructEnergyAcrossBothWordBoundaries() throws Exception {
+        int[] at = placeMachineAndStandOnIt("stellurgy:rocketBuilder");
+        openMachineGui(at);
+        int windowId = machineGuiReading("originOnClient").get("window").getAsInt();
+        long initial = clientEvents().mark();
+        arrange("stellurgytest machine stored-energy " + plot().dim + " " + at[0] + " " + at[1] + " " + at[2]
+                + " 32767").requireOk("establish the initial battery reading");
+        clientEvents().awaitRecordWithFields(initial, "client_window_property", "the arranged initial energy word",
+                GUI_LINK_BUDGET_TICKS, "window", String.valueOf(windowId), "property", "0", "value", "32767");
+        int previous = 32767;
+        for (int energy : new int[]{32768, 65535, 65536, 99999, 65536, 32768, 0}) {
+            long mark = clientEvents().mark();
+            arrange("stellurgytest machine stored-energy " + plot().dim + " " + at[0] + " "
+                    + at[1] + " " + at[2] + " " + energy).requireOk("set the server battery without a tile update");
+            for (int lane = 0; lane < 2; lane++) {
+                int shift = lane * 16;
+                if ((previous >>> shift & 65535) != (energy >>> shift & 65535)) {
+                    clientEvents().awaitRecordWithFields(mark, "client_window_property", "the changed energy word",
+                            GUI_LINK_BUDGET_TICKS, "window", String.valueOf(windowId), "property", String.valueOf(lane));
+                }
+            }
+            int received = bot().invokeStaticInt(MachineGuiReading.class.getName(), "energyOnClient", at)
+                    .get("returned").getAsInt();
+            assertEquals("both signed wire words must reconstruct the server energy", energy, received);
+            previous = energy;
+        }
+        bot().closeScreen();
+    }
+
+    @Pins("INV-MBM-17")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the dedicated packet leaves its base template absent",
+            member = "PacketAsteroidInfo#PacketAsteroidInfo()", at = "asteroid = new Asteroid();",
+            replacedBy = "asteroid = new Asteroid(); asteroid.baseStack = new net.minecraft.item.ItemStack(net.minecraft.init.Blocks.STONE);",
+            fails = "the remote asteroid currently loses its base stack before composition is shown", on = "2026-11-25")
+    @dev.stannismod.stellurgy.test.contract.Wait(shape = dev.stannismod.stellurgy.test.contract.Wait.Shape.EXPERIMENT,
+            at = "advanceServerAndAllClientTicks(100);",
+            why = "100 ticks is one complete seed bucket (totalWorldTime / 100), separating the two scans rather than waiting for a print; overshoot changes the new seed but cannot make a duplicate print legal")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "TileObservatory#useNetworkData",
+            at = "if (lastButton != -1 && printedButtonsThisSeed.contains(lastButton))",
+            replacedBy = "if (Boolean.FALSE)", fails = "a repeated selection must leave the output empty",
+            on = "2026-11-25")
+    @Test public void anAsteroidSelectionCanBePrintedOnlyOnceUntilTheNextScan() throws Exception {
+        int[] at = buildObservatoryAndStandBesideIt();
+        String where = plot().dim + " " + at[0] + " " + at[1] + " " + at[2];
+        arrange("time set 18000");
+        arrange("weather clear");
+        arrange("stellurgytest place " + plot().dim + " " + (at[0] - 2) + " " + at[1] + " "
+                + (at[2] + 1) + " libvulpes:creativePowerBattery").requireOk("power the telescope");
+        arrange("stellurgytest place " + plot().dim + " " + (at[0] + 2) + " " + at[1] + " "
+                + (at[2] + 1) + " stellurgy:loader 0").requireOk("fit a distance-data bus");
+        act("stellurgytest machine try-complete " + where);
+        arrange("stellurgytest machine set-enabled " + where + " true").requireOk("enable the powered telescope at night");
+        arrange("stellurgytest infra databus-set-data " + plot().dim + " " + (at[0] + 2) + " "
+                + at[1] + " " + (at[2] + 1) + " DISTANCE 2000").requireOk("supply scan data");
+        arrange("stellurgytest hatch fill " + where + " 1 stellurgy:asteroidChip 3");
+        try {
+            openMachineGui(at);
+            clickAndAwaitReopen(1, "the asteroid tab");
+            clickAsteroidControl(132, "the initial asteroid scan");
+            long composition = clientEvents().mark();
+            selectAsteroid(at, 100);
+            String shown = clientEvents().awaitRecordWithFields(composition, "observatory_composition_requested",
+                    "the selected asteroid's composition attempt", GUI_LINK_BUDGET_TICKS,
+                    "dim", String.valueOf(plot().dim), "pos", at[0] + "," + at[1] + "," + at[2]);
+            assertTrue("the remote asteroid currently loses its base stack before composition is shown", Reply.of(shown).bool("baseMissing"));
+            String first = requestAsteroidPrint(at);
+            assertFalse("the first selection must print a chip: " + first, Reply.of(first).bool("outputEmpty"));
+            arrange("stellurgytest hatch fill " + where + " 2 minecraft:stick 0");
+            String duplicate = requestAsteroidPrint(at);
+            assertTrue("a repeated selection must leave the output empty: " + duplicate, Reply.of(duplicate).bool("outputEmpty"));
+            assertEquals("a duplicate must not consume another blank chip", Reply.of(first).integer("inputCount"),
+                    Reply.of(duplicate).integer("inputCount"));
+            selectAsteroid(at, 101);
+            String other = requestAsteroidPrint(at);
+            assertFalse("another selection from the same scan must print", Reply.of(other).bool("outputEmpty"));
+            arrange("stellurgytest hatch fill " + where + " 2 minecraft:stick 0");
+            long oldSeed = Reply.of(other).longInteger("seed");
+            // Seeds are the server clock's 100-tick buckets; a full bucket separates two scans.
+            advanceServerAndAllClientTicks(100);
+            clickAsteroidControl(132, "a new asteroid scan");
+            selectAsteroid(at, 100);
+            String fresh = requestAsteroidPrint(at);
+            scenario().requireArranged("the second scan must have a different seed", oldSeed != Reply.of(fresh).longInteger("seed"));
+            assertFalse("the same selection index must print again under a new seed", Reply.of(fresh).bool("outputEmpty"));
+        } finally {
+            bot().closeScreen();
+            arrange("time set 6000");
+        }
+    }
+
+    private String requestAsteroidPrint(int[] at) throws Exception {
+        long mark = serverEvents().mark();
+        ForgedMachinePress.send(bot(), at[0], at[1], at[2], 12);
+        return awaitAsteroidRequest(mark, at, 12);
+    }
+
+    private void selectAsteroid(int[] at, int button) throws Exception {
+        long mark = serverEvents().mark();
+        bot().clickButtonById(button);
+        awaitAsteroidRequest(mark, at, 11);
+    }
+
+    private String awaitAsteroidRequest(long mark, int[] at, int packet) throws Exception {
+        return serverEvents().awaitRecordWithFields(mark, "observatory_request_applied", "the addressed asteroid request",
+                GUI_LINK_BUDGET_TICKS, "dim", String.valueOf(plot().dim), "pos", at[0] + "," + at[1] + "," + at[2], "id", String.valueOf(packet));
+    }
+
+    private JsonObject machineGuiReading(String method) throws Exception {
+        return new com.google.gson.JsonParser().parse(bot().invokeStaticInt(MachineGuiReading.class.getName(), method)
+                .get("returned").getAsString()).getAsJsonObject();
+    }
+
+    private void clickAsteroidControl(int relativeX, String what) throws Exception {
+        leftClickMachineControlAndAwaitReopen(relativeX, 128, what);
+    }
+
+    private void clickRegistryScan() throws Exception {
+        leftClickMachineControlAndAwaitReopen(142, 128, "scan satellites into the addressed registry");
+    }
+
+    private void leftClickMachineControlAndAwaitReopen(int relativeX, int relativeY, String what) throws Exception {
+        JsonObject origin = machineGuiReading("originOnClient");
+        long mark = clientEvents().mark();
+        bot().input().click(origin.get("x").getAsInt() + relativeX, origin.get("y").getAsInt() + relativeY, 0);
+        clientEvents().awaitField(mark, "client_gui_opened", "gui", "GuiModular", what, GUI_LINK_BUDGET_TICKS);
+    }
+
+    /** The current double movement is preserved until the event and accumulator paths are reconciled. */
+    @Pins("INV-IVC-07")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ModuleContainerPanYOnly#renderForeground",
+            at = "onScroll(d);", replacedBy = "",
+            fails = "one wheel notch currently moves the cached list twice", on = "2026-11-25")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "TileOrbitalRegistry#buildSatelliteListWindow",
+            at = "sizeX, sizeY, listScroll",
+            replacedBy = "sizeX, sizeY, (world.getTileEntity(pos.add(-3, 0, 0)) instanceof TileOrbitalRegistry ? ((TileOrbitalRegistry) world.getTileEntity(pos.add(-3, 0, 0))).listScroll : listScroll)",
+            fails = "another registry must keep its own untouched scroll position", on = "2026-11-25")
+    @Test public void aRegistryScrollStaysLocalAndCurrentlyCountsOneNotchTwice() throws Exception {
+        // Six rows give 18 * 5 - 48 = 42 pixels of travel, enough for two unclipped 20-pixel movements.
+        for (int i = 0; i < 6; i++) arrange("stellurgytest satellite create " + plot().dim + " optical");
+        int[] first = placeMachineAndStandOnIt("stellurgy:orbitalRegistry");
+        int[] other = new int[]{first[0] + 3, first[1], first[2]};
+        arrange("stellurgytest place " + plot().dim + " " + other[0] + " " + other[1] + " " + other[2]
+                + " stellurgy:orbitalRegistry").requireOk("a second registry within the player's reach");
+        for (int[] at : new int[][]{other, first}) {
+            act("stellurgytest machine try-complete " + plot().dim + " " + at[0] + " " + at[1] + " " + at[2]);
+            openMachineGui(at);
+            clickRegistryScan();
+            bot().closeScreen();
+        }
+        openMachineGui(first);
+        bot().screenshot("registry-wheel-ready");
+        scrollListOnce();
+        assertEquals("one wheel notch currently moves the cached list twice", -40,
+                machineGuiReading("scrollOnClient").get("scroll").getAsInt());
+        bot().closeScreen();
+        openMachineGui(other);
+        bot().screenshot("other-registry-list-ready");
+        assertEquals("another registry must keep its own untouched scroll position", 0,
+                machineGuiReading("scrollOnClient").get("scroll").getAsInt());
+        bot().closeScreen();
+    }
+
+    @Pins("INV-IVC-07")
+    @org.junit.Ignore("A list can reopen at an older offset: the 30 ms save suppression updates lastSavedY without memory, and close does not flush. Enable when the final shown offset survives close/reopen.")
+    @Test public void scrollingBelongsToEachMachineAndEndsWithItsClientCopy() throws Exception {
+        warmupPlotChunks();
+        for (int i = 0; i < 8; i++) {
+            arrange("stellurgytest satellite create " + plot().dim + " optical").requireOk("populate the registry list");
+        }
+        int[][] machines = new int[4][];
+        int[] offsets = new int[machines.length];
+        for (int i = 0; i < machines.length; i++) {
+            int x = plot().x(16 + (i % 2) * 24), z = plot().z(i < 2 ? 16 : 64);
+            machines[i] = new int[]{x, Y, z};
+            String where = plot().dim + " " + x + " " + Y + " " + z;
+            if (i < 2) {
+                arrange("stellurgytest place " + where + " stellurgy:orbitalRegistry").requireOk("place a registry");
+            } else {
+                arrange("stellurgytest fixture multiblock observatory " + where).requireOk("stand another observatory");
+                arrange("stellurgytest place " + plot().dim + " " + (x + 2) + " " + Y + " "
+                        + (z + 1) + " stellurgy:loader 0").requireOk("fit the scan's distance-data bus");
+            }
+            act("stellurgytest machine try-complete " + where);
+            arrange("stellurgytest fill " + plot().dim + " " + (x - 1) + " " + Y + " " + (z - 1) + " "
+                    + (x + 1) + " " + Y + " " + (z - 1) + " minecraft:stone");
+            if (i >= 2) arrange("stellurgytest infra databus-set-data " + plot().dim + " " + (x + 2) + " "
+                    + Y + " " + (z + 1) + " DISTANCE 2000").requireOk("supply data for an actual asteroid scan");
+            showMachineList(machines[i], i >= 2);
+            if (i < 2) clickRegistryScan();
+            else clickAsteroidControl(132, "scan into this observatory's own list");
+            assertEquals("a different machine must start at the top", 0, machineGuiReading("scrollOnClient").get("scroll").getAsInt());
+            scrollListOnce();
+            if (i % 2 == 1) scrollListOnce();
+            offsets[i] = machineGuiReading("scrollOnClient").get("scroll").getAsInt();
+            scenario().requireArranged("the wheel must move this actual machine list", offsets[i] < 0);
+            if (i % 2 == 1) scenario().requireArranged("the two machines must hold distinct positions", offsets[i] != offsets[i - 1]);
+            bot().closeScreen();
+        }
+        for (int i = 0; i < machines.length; i++) {
+            showMachineList(machines[i], i >= 2);
+            assertEquals("reopening the first machine must recover its own scroll: machine " + i,
+                    offsets[i], machineGuiReading("scrollOnClient").get("scroll").getAsInt());
+            bot().closeScreen();
+        }
+        for (int dim : new int[]{-1, plot().dim}) {
+            long mark = clientEvents().mark();
+            arrange("stellurgytest tp " + dim).requireOk("replace the client's world and its tile copies");
+            ClientEvents.awaitDim(clientEvents(), mark, dim, "the world must change", GUI_LINK_BUDGET_TICKS);
+        }
+        for (int i = 0; i < machines.length; i++) {
+            showMachineList(machines[i], i >= 2);
+            assertEquals("a new client copy must forget the old scroll", 0,
+                    machineGuiReading("scrollOnClient").get("scroll").getAsInt());
+            bot().closeScreen();
+        }
+    }
+
+    private void showMachineList(int[] at, boolean observatory) throws Exception {
+        bot().closeScreen();
+        standOnFloorTheClientHolds(at[0] + 0.5D, at[1] + 1, at[2] - 0.5D, 0f, 0f,
+                "stand beside the addressed machine");
+        openMachineGui(at);
+        int tab = machineGuiReading("originOnClient").get("tab").getAsInt();
+        int wanted = observatory ? 1 : 0;
+        if (tab != wanted) clickAndAwaitReopen(wanted, "the addressed machine's list tab");
+        bot().screenshot("machine-list-ready");
+    }
+
+    private void scrollListOnce() throws Exception {
+        JsonObject list = machineGuiReading("scrollOnClient");
+        bot().input().scrollOneNotch(list.get("x").getAsInt(), list.get("y").getAsInt(), false);
+    }
+
     // ── observatory: the region scan ──────────────────────────────────────────
 
     /**

@@ -55,6 +55,8 @@ public final class SharedClientScope extends TestClassScope {
 
         GameDirSeed seed = GameDirSeed.forTheSharedHarness();
         test.seedGameDirectory(seed);
+        GameDirSeed clientSeed = new GameDirSeed();
+        test.seedClientGameDirectory(clientSeed);
 
         long startedNanos = System.nanoTime();
         ServerRoot root = ServerRoot.fresh("forge-shared-client-").seed(seed);
@@ -65,7 +67,10 @@ public final class SharedClientScope extends TestClassScope {
         // outlives this class. Asked, not assumed: a scenario that measures pixels asserts the option
         // took (see ClientBot.setFramebuffer's own `previous`).
         try {
-            client = test.clientNeedsFramebuffer()
+            client = !clientSeed.isEmpty()
+                    ? RealClientHarness.startWithFiles(harnessBoot(), server,
+                            test.clientNeedsFramebuffer() || Boolean.getBoolean("forge.test.client.fbo"), clientSeed)
+                    : test.clientNeedsFramebuffer()
                     ? RealClientHarness.startWithFramebuffer(harnessBoot(), server)
                     : RealClientHarness.start(harnessBoot(), server);
         } catch (Exception startupFailure) {
