@@ -18200,7 +18200,7 @@ public class TestProbeCommand extends CommandBase {
             boolean deckFuelTank = "with-pilot-deck-and-fuel-tank".equals(variant);
             boolean includeDeckTank = "with-pilot-deck-and-tank".equals(variant) || deckFuelTank;
             boolean seatHullVariant = bareHull || wheelOnlyHull;
-            // A LARGE hull resting on its pad: with-pilot-seat standing on a 16x16 floor of iron that
+            // A LARGE hull resting on its pad: with-pilot-seat standing on a 15x15 floor of iron that
             // fills the whole pad, the widest pad the assembler accepts (TileRocketAssemblingMachine's
             // MAX_SIZE). The floor is the hull's underside, so every one of its 256 blocks rests on a
             // pad block — the most contact a fixture can give the collider in one craft.
@@ -18445,7 +18445,7 @@ public class TestProbeCommand extends CommandBase {
             }
 
             // Rocket structure (centered around baseX+3, y+1, baseZ+3); on the slab hull, centred on the
-            // 16x16 floor and standing on it.
+            // broad floor and standing on it.
             int rocketX = baseX + 3, rocketY = baseY + 1, rocketZ = baseZ + 3;
             if (slabHull) {
                 // From the second row and column of the pad: the first stays bare, so the floor does not

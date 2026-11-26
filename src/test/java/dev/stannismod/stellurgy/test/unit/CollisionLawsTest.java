@@ -594,6 +594,127 @@ public class CollisionLawsTest {
         return contacts;
     }
 
+    /**
+     * INV-VSK-37: a detached impulse must equal the solved momentum change, in either search direction.
+     * Six cardinal directions precede ninety seeded oblique ones. Unit inverse inertia is an experiment
+     * input; a two-block reach bounds these bodies, and no convergence cutoff is used in the solve.
+     */
+    @Pins("INV-VSK-37")
+    @Regions(of = "INV-VSK-37", value = {"terrain", "ship pair", "reverse contact", "friction", "no impulse", "normal direction"})
+    @RedWitness(verdict = "reported momentum", member = "ContactSolve#impulsePoint",
+            at = "double sign = reverse ? -1.0D : 1.0D;", replacedBy = "double sign = 1.0D;",
+            fails = "reported momentum", on = "2026-11-25")
+    @RedWitness(verdict = "reported momentum", member = "ContactSolve#impulsePoint",
+            at = "sign * c.friction.x, sign * c.friction.y, sign * c.friction.z",
+            replacedBy = "0.0D, 0.0D, 0.0D", fails = "reported momentum", on = "2026-11-25")
+    @RedWitness(verdict = "reported world point", member = "ContactSolve#impulsePoint",
+            at = "Vector3dc arm = reverse ? c.inOther : c.inBody;", replacedBy = "Vector3dc arm = c.inBody;",
+            fails = "reported world point", on = "2026-11-25")
+    @RedWitness(verdict = "no transferred impulse", member = "ContactSolve#impulsePoint",
+            at = "if (c.pushed == 0.0D && c.friction.lengthSquared() == 0.0D) {", replacedBy = "if (false) {",
+            fails = "no transferred impulse", on = "2026-11-25")
+    @Test
+    public void collisionImpulseReportsAccountForTheSolvedMomentum() {
+        java.util.Random random = new java.util.Random(371125L);
+        int terrain = 0, paired = 0, reversed = 0, friction = 0, aligned = 0, oblique = 0;
+        for (int sample = 0; sample < 96; sample++) {
+            boolean ground = sample % 4 == 0;
+            double sign = sample % 2 == 0 ? 1 : -1;
+            Vector3d axis = sample < 6 ? new Vector3d(sample / 2 == 0 ? sign : 0,
+                    sample / 2 == 1 ? sign : 0, sample / 2 == 2 ? sign : 0)
+                    : new Vector3d(random.nextDouble() - .5, random.nextDouble() - .5, random.nextDouble() - .5).normalize();
+            Vector3d tangent = axis.cross(new Vector3d(.3, .7, -.2), new Vector3d()).normalize();
+            double mass = 1 + random.nextDouble() * 20, otherMass = 1 + random.nextDouble() * 20;
+            Vector3d v = new Vector3d(axis).mul(8).fma(3, tangent);
+            Vector3d ov = new Vector3d(axis).mul(-2);
+            ContactSolve.Body body = new ContactSolve.Body(v, new Vector3d(), 1 / mass, new Matrix3d().identity(), 2);
+            ContactSolve.Body other = ground ? null : new ContactSolve.Body(ov, new Vector3d(),
+                    1 / otherMass, new Matrix3d().identity(), 2);
+            Vector3d before = new Vector3d(v).mul(mass), otherBefore = new Vector3d(ov).mul(otherMass);
+            Vector3d centre = new Vector3d(4000 + sample, 150, -4000 - sample);
+            java.util.List<ContactSolve.Contact> direct = new java.util.ArrayList<>();
+            java.util.List<ContactSolve.Contact> reverse = new java.util.ArrayList<>();
+            java.util.List<ContactSolve.Contact> contacts = new java.util.ArrayList<>();
+            for (int p = 0; p <= sample % 3; p++) {
+                Vector3d arm = new Vector3d(axis).mul(.5).fma(.1 * p, tangent);
+                Vector3d otherArm = new Vector3d(arm).sub(axis);
+                boolean backwards = !ground && (sample + p) % 2 == 0;
+                ContactSolve.Key key = new ContactSolve.Key(p, 0, 0);
+                ContactSolve.Contact c = ground ? new ContactSolve.Contact(key, arm, axis, 0)
+                        : backwards ? new ContactSolve.Contact(key, otherArm, arm, new Vector3d(axis).negate(), 0)
+                        : new ContactSolve.Contact(key, arm, otherArm, axis, 0);
+                c.between(backwards ? other : body, backwards ? body : other);
+                (backwards ? reverse : direct).add(c);
+                contacts.add(c);
+                reversed += backwards ? 1 : 0;
+            }
+            ContactSolve.solve(contacts, DT, ContactSolve.restitutionThreshold(0, DT), .52, .5, 32, false);
+            java.util.UUID id = new java.util.UUID(1, sample), otherId = ground ? null : new java.util.UUID(2, sample);
+            int nonzero = (axis.x != 0 ? 1 : 0) + (axis.y != 0 ? 1 : 0) + (axis.z != 0 ? 1 : 0);
+            aligned += nonzero == 1 ? 1 : 0;
+            oblique += nonzero > 1 ? 1 : 0;
+            dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent.Report report =
+                    ContactSolve.impulseReport(id, otherId, centre, sample + 1L, DT, direct, reverse).get();
+            Vector3d reported = new Vector3d(report.impulseX, report.impulseY, report.impulseZ);
+            Vector3d changed = new Vector3d(v).mul(mass).sub(before);
+            double tolerance = MOMENTUM_ROUNDING * Math.max(1, before.length());
+            assertTrue("reported momentum: sample=" + sample + " axis=" + axis + " mass=" + mass
+                            + " terrain=" + ground + " reported=" + reported + " actual=" + changed,
+                    reported.distance(changed) <= tolerance);
+            if (!ground) {
+                assertTrue("reported opposite momentum: " + sample,
+                        reported.add(new Vector3d(ov).mul(otherMass).sub(otherBefore), new Vector3d()).length() <= tolerance);
+            }
+            for (dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent.Point p : report.points) {
+                Vector3d offset = new Vector3d(p.x, p.y, p.z).sub(centre);
+                assertTrue("reported world point: " + sample + " " + offset,
+                        Math.abs(offset.dot(axis) - .5) <= GRID_ROUNDING
+                                && Math.abs(offset.dot(tangent)) <= .2 + GRID_ROUNDING);
+                friction += p.frictionX * p.frictionX + p.frictionY * p.frictionY + p.frictionZ * p.frictionZ > 0 ? 1 : 0;
+            }
+            terrain += ground ? 1 : 0;
+            paired += ground ? 0 : 1;
+        }
+        requireRegion("impulse regions: terrain=" + terrain + " pair=" + paired + " reverse=" + reversed
+                        + " friction=" + friction,
+                terrain == 24 && paired == 72 && reversed >= 36 && friction >= 48 && aligned == 6 && oblique == 90);
+        ContactSolve.Contact untouched = new ContactSolve.Contact(new ContactSolve.Key(0, 0, 0),
+                new Vector3d(0, -.5, 0), new Vector3d(0, -1, 0), -1);
+        untouched.between(new ContactSolve.Body(new Vector3d(), new Vector3d(), 1,
+                new Matrix3d().identity(), 2), null);
+        ContactSolve.solve(java.util.Collections.singletonList(untouched), DT,
+                ContactSolve.restitutionThreshold(0, DT), .52, .5, 32, false);
+        assertTrue("no transferred impulse must produce no report", !ContactSolve.impulseReport(
+                new java.util.UUID(1, 1), null, new Vector3d(), 1L, DT,
+                java.util.Collections.singletonList(untouched), java.util.Collections.emptyList()).isPresent());
+    }
+
+    /** INV-VSK-37: a publication owns its points; subsequent producer edits cannot rewrite an earlier step. */
+    @Pins("INV-VSK-37")
+    @Regions(of = "INV-VSK-37", value = {"later step"})
+    @RedWitness(verdict = "a later step cannot change", member = "ShipCollisionImpulseEvent$Report#Report",
+            at = "new java.util.ArrayList<>(points)", replacedBy = "points",
+            fails = "a later step cannot change", on = "2026-11-25")
+    @RedWitness(verdict = "a later step cannot change", member = "ShipCollisionImpulseEvent$Report#Report",
+            at = "normal += Math.sqrt(p.normalX * p.normalX + p.normalY * p.normalY + p.normalZ * p.normalZ);",
+            replacedBy = "normal += 0;", fails = "a later step cannot change", on = "2026-11-25")
+    @Test
+    public void aCollisionImpulseReportKeepsItsCompletedStepsPoints() {
+        java.util.List<dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent.Point> points = new java.util.ArrayList<>();
+        points.add(new dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent.Point(4, 5, 6, 1, 2, 3, .5, -.5, 0));
+        dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent.Report first =
+                new dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent.Report(new java.util.UUID(1, 1), null, 1L, DT, points);
+        points.clear();
+        points.add(new dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent.Point(7, 8, 9, -2, -4, -6, 0, 0, .5));
+        dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent.Report second =
+                new dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent.Report(first.ship, null, 2L, DT, points);
+        assertTrue("a later step cannot change an earlier report's points or sum",
+                first.points.size() == 1 && first.points.get(0).x == 4 && first.impulseX == 1.5
+                        && first.impulseY == 1.5 && first.impulseZ == 3
+                        && first.normalImpulse == Math.sqrt(14)
+                        && second.points.get(0).x == 7 && second.impulseX == -2);
+    }
+
     /** A constant: what a pair's momentum may move by in a solve, as a share of its scale — the rounding of a sum of
      *  some thousands of double-precision impulses, each exact to a part in 1e16; a lost impulse costs whole parts. */
     private static final double MOMENTUM_ROUNDING = 1.0e-9D;

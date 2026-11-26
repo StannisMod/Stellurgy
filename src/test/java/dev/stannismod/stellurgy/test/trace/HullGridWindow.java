@@ -61,6 +61,7 @@ public final class HullGridWindow implements TraceWindow {
         double distance = grid.at(cellX + 0.5D, cellY + 0.5D, cellZ + 0.5D, null);
         TestTrace.record(of.getWorld(), "hull_grid_adopted", "\"afcX\":" + afcX + ",\"afcY\":" + afcY
                 + ",\"afcZ\":" + afcZ + ",\"cellX\":" + cellX + ",\"cellY\":" + cellY
-                + ",\"cellZ\":" + cellZ + ",\"phase\":\"" + phase + "\",\"distance\":" + distance);
+                + ",\"cellZ\":" + cellZ + ",\"phase\":\"" + phase + "\",\"distance\":" + distance
+                + ",\"sizeX\":" + (grid.maxX() - grid.minX()) + ",\"sizeZ\":" + (grid.maxZ() - grid.minZ()));
     }
 }

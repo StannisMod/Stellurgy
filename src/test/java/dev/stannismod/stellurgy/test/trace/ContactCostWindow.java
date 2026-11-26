@@ -52,6 +52,20 @@ public final class ContactCostWindow implements TraceWindow {
     private final int z;
 
     private Object ship;
+    private int terrainImpulseReports;
+    private int pairImpulseReports;
+    private int impulsesOffGameThread;
+    private double normalImpulse;
+    /** A minute of 60 Hz physics with two report channels, bounded even when a handoff is broken. Constant. */
+    private static final int MAX_PENDING_IMPULSE_REPORTS = 7200;
+    private final java.util.Map<String, dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent.Report>
+            expectedImpulses = new java.util.HashMap<>();
+    private long firstProducedStep = Long.MAX_VALUE;
+    private long lastReceivedStep = Long.MIN_VALUE;
+    private int matchedImpulseReports;
+    private int producedImpulseReports;
+    private int mismatchedImpulseReports;
+    private int droppedImpulseReports;
     private int steps;
     private int kept;
     private final int[] found = new int[KEPT];
@@ -148,6 +162,85 @@ public final class ContactCostWindow implements TraceWindow {
         return SideTrace.of(world).windows(ContactCostWindow.class);
     }
 
+    /** A solved report received through the public game-thread event. */
+    public static void receivedImpulse(dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent event) {
+        for (ContactCostWindow window : SideTrace.of(event.world).windows(ContactCostWindow.class)) window.received(event);
+    }
+
+    public static void producedImpulse(World world,
+            dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent.Report report) {
+        for (ContactCostWindow window : SideTrace.of(world).windows(ContactCostWindow.class)) {
+            if (world.provider.getDimension() == window.dim) window.produced(report);
+        }
+    }
+
+    private boolean namesWatchedShip(dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent.Report report) {
+        if (!(ship instanceof PhysicsObject)) return false;
+        java.util.UUID id = ((PhysicsObject) ship).getShipData().getUuid();
+        return id.equals(report.ship) || id.equals(report.otherShip);
+    }
+
+    private static String impulseKey(dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent.Report r) {
+        return r.step + ":" + r.ship + ":" + r.otherShip;
+    }
+
+    private synchronized void produced(dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent.Report report) {
+        if (!namesWatchedShip(report)) return;
+        producedImpulseReports++;
+        firstProducedStep = Math.min(firstProducedStep, report.step);
+        if (expectedImpulses.size() >= MAX_PENDING_IMPULSE_REPORTS) {
+            droppedImpulseReports++;
+            return;
+        }
+        if (expectedImpulses.put(impulseKey(report), report) != null) mismatchedImpulseReports++;
+    }
+
+    private static boolean sameImpulse(dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent.Report a,
+                                       dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent.Report b) {
+        if (a == b) return true;
+        if (a.step != b.step || !a.ship.equals(b.ship) || !java.util.Objects.equals(a.otherShip, b.otherShip)
+                || a.stepSeconds != b.stepSeconds || a.points.size() != b.points.size()) return false;
+        double gross = 0;
+        for (dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent.Point p : a.points) {
+            gross += Math.abs(p.normalX) + Math.abs(p.normalY) + Math.abs(p.normalZ)
+                    + Math.abs(p.frictionX) + Math.abs(p.frictionY) + Math.abs(p.frictionZ);
+        }
+        // Reordering points is allowed. Bound rounding in BOTH sums by the number of additions and
+        // the ulp of their gross magnitude; each individual contact below still has to agree exactly.
+        double rounding = 4.0D * (a.points.size() + 1) * Math.ulp(gross);
+        if (!(Math.abs(a.impulseX - b.impulseX) <= rounding && Math.abs(a.impulseY - b.impulseY) <= rounding
+                && Math.abs(a.impulseZ - b.impulseZ) <= rounding && Math.abs(a.normalImpulse - b.normalImpulse) <= rounding)) return false;
+        boolean[] used = new boolean[b.points.size()];
+        for (dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent.Point p : a.points) {
+            boolean found = false;
+            for (int j = 0; j < b.points.size(); j++) {
+                dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent.Point q = b.points.get(j);
+                if (!used[j] && p.x == q.x && p.y == q.y && p.z == q.z && p.normalX == q.normalX
+                        && p.normalY == q.normalY && p.normalZ == q.normalZ && p.frictionX == q.frictionX
+                        && p.frictionY == q.frictionY && p.frictionZ == q.frictionZ) {
+                    used[j] = true;
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) return false;
+        }
+        return true;
+    }
+
+    private synchronized void received(dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent event) {
+        if (!namesWatchedShip(event.report) || event.report.step < firstProducedStep) return;
+        dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent.Report expected =
+                expectedImpulses.remove(impulseKey(event.report));
+        if (expected == null || !sameImpulse(expected, event.report)) mismatchedImpulseReports++;
+        else matchedImpulseReports++;
+        lastReceivedStep = Math.max(lastReceivedStep, event.report.step);
+        if (event.report.otherShip == null) terrainImpulseReports++;
+        else pairImpulseReports++;
+        normalImpulse += event.report.normalImpulse;
+        if (!event.world.getMinecraftServer().isCallingFromMinecraftThread()) impulsesOffGameThread++;
+    }
+
     /** Whether this window counts {@code of}; binds it on the first step of a ship that holds the address. */
     private boolean watches(PhysicsObject of) {
         if (ship != null) {
@@ -228,6 +321,20 @@ public final class ContactCostWindow implements TraceWindow {
                 .append(",\"bound\":").append(ship != null)
                 .append(",\"steps\":").append(steps)
                 .append(",\"kept\":").append(kept);
+        int missing = 0;
+        // FIFO delivery leaves only an unfinished tail; earlier steps must have arrived before a later one.
+        for (dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent.Report report : expectedImpulses.values()) {
+            if (report.step < lastReceivedStep) missing++;
+        }
+        p.append(",\"producedImpulseReports\":").append(producedImpulseReports)
+                .append(",\"matchedImpulseReports\":").append(matchedImpulseReports)
+                .append(",\"mismatchedImpulseReports\":").append(mismatchedImpulseReports)
+                .append(",\"missingCompletedImpulseReports\":").append(missing)
+                .append(",\"droppedImpulseReports\":").append(droppedImpulseReports)
+                .append(",\"terrainImpulseReports\":").append(terrainImpulseReports)
+                .append(",\"pairImpulseReports\":").append(pairImpulseReports)
+                .append(",\"impulsesOffGameThread\":").append(impulsesOffGameThread)
+                .append(",\"normalImpulse\":").append(normalImpulse);
         percentiles(p, "found", toLongs(found));
         percentiles(p, "solved", toLongs(solved));
         percentiles(p, "cacheNs", cacheNs);

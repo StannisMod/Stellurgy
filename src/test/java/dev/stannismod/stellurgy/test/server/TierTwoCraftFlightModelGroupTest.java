@@ -2115,7 +2115,7 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
                     + " the same span is the cost window's sample.")
     @Test
     public void aLargeHullRestsOnItsPadAsASmallOneDoes() throws Exception {
-        String what = "a 16x16 hull resting on its pad";
+        String what = "a 15x15 hull resting on its pad";
         FixtureSite site = site();
         Reply fixture = AssembledCraft.lay(site, c -> arrange(c).raw(), "with-pilot-seat-on-slab", SLAB_HALO,
                 HEIGHT, what);
@@ -4542,8 +4542,9 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      * Two ships that meet do not pass through each other: a craft let down onto another ship's deck comes to rest
      * on it and stays there; and the same craft, with ship collision switched off, falls through (INV-VSK-30).
      *
-     * <p>The carrier is the large hull of the parked family's fixture ({@code with-pilot-seat-on-slab}), standing on
-     * its pad; the craft is the small one ({@code with-pilot-seat}), laid on a stand of its own pad set ON the
+     * <p>The carrier starts as the parked family's fixture ({@code with-pilot-seat-on-slab}); its 15-cell floor
+     * is extended to the acceptance's actual 16 by 16 cells, with its adopted collision extent measured.
+     * The craft is the small one ({@code with-pilot-seat}), laid on a stand of its own pad set ON the
      * carrier's deck, over the deck's free corner, and assembled there. Then the craft's stand — its pad, tower and
      * assembler, world blocks — is taken away, and the craft drops a block onto the deck. Both are ships: what holds
      * the craft up from then on is the collision between two hulls, nothing else.</p>
@@ -4551,25 +4552,41 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      * <p>Seen, each through production's own pose ({@code vs to-world}): a point of the craft's underside and the
      * deck's top under it. Verdict: after its landing the craft's underside stands ON the deck, within a pixel, and
      * over a window of two mass rounds it neither sinks into the deck nor rises off it by a pixel. Its motion ACROSS
-     * the deck is printed, not judged: this craft, one block wide across its engines, dropped the same block onto
-     * plain terrain, keeps walking there too (measured 2026-10-23, logs/p3-server7-terrain-drop.log: 96 blocks an
-     * hour after 45 seconds, against 18 on the deck) — a defect of the resting solve on a narrow base, which the
-     * deck inherits and does not cause. The meeting is announced: one {@code ShipCollisionEvent} naming the two craft (INV-VSK-29,
+     * the deck is printed; this clause judges vertical seating, while the narrow-hull terrain landing has its
+     * own drift pin. The meeting is announced: one {@code ShipCollisionEvent} naming the two craft (INV-VSK-29,
      * the game thread's half). Then the control, the same two hulls: ship collision switched off, the craft falls
      * through the deck. Beside it the collider's cost on the carrier is printed — the acceptance of the large hull
      * with a fixture craft on its deck, p99 collision and solve per step — never asserted: wall time is the box's.</p>
      *
+     * <p>The same landing observes the server event bus's solved impulses for the carrier's terrain and its
+     * contact with the craft (INV-VSK-37), including game-thread delivery. The pure impulse accounting is
+     * swept in CollisionLawsTest; this observes the world's handoff, not the client's input pipeline.</p>
+     *
      * <p>Not seen: the craft's flight computer idling on the deck (its support relative to the deck is
      * INV-VSK-28's law, pinned in the fast tier); a craft set down by a pilot; a moving carrier.</p>
      */
-    @Pins({"INV-VSK-30", "INV-VSK-29"})
+    @Pins({"INV-VSK-30", "INV-VSK-29", "INV-VSK-37"})
     @Regions(of = "INV-VSK-30", value = {"rests on a deck", "switched off"})
     @Regions(of = "INV-VSK-29", value = {"first touch"})
+    @Regions(of = "INV-VSK-37", value = {"terrain", "ship pair"})
+    @RedWitness(verdict = "solved impulses must reach", member = "WorldServerShipManager#tick",
+            at = "physicsLoop.drainCollisionImpulses(report -> MinecraftForge.EVENT_BUS.post( "
+                    + "new dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent(world, report)));",
+            replacedBy = "", fails = "solved impulses must reach", on = "2026-11-25")
+    @RedWitness(verdict = "solved impulses must reach", member = "WorldServerShipManager#tick",
+            at = "new dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent(world, report)",
+            replacedBy = "new dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent(world, "
+                    + "new dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent.Report("
+                    + "report.ship, report.otherShip, report.step, report.stepSeconds * 2, report.points))",
+            fails = "solved impulses must reach", on = "2026-11-25")
     @RedWitness(verdict = "rests on the deck", member = "VSWorldPhysicsLoop#collideAndSolve",
             at = "encounter.search();", replacedBy = "",
             fails = "the craft must come to rest ON the carrier's deck", on = "2026-10-23")
     @RedWitness(verdict = "the meeting is announced", member = "WorldServerShipManager#tick",
-            at = "MinecraftForge.EVENT_BUS.post(", replacedBy = "java.util.Objects.requireNonNull(",
+            at = "MinecraftForge.EVENT_BUS.post( new dev.stannismod.stellurgy.api.event.ShipCollisionEvent("
+                    + "world, a.toString(), b.toString()))",
+            replacedBy = "java.util.Objects.requireNonNull(new dev.stannismod.stellurgy.api.event.ShipCollisionEvent("
+                    + "world, a.toString(), b.toString()))",
             fails = "the meeting must be announced once", on = "2026-10-23")
     @RedWitness(verdict = "switched off", member = "VSWorldPhysicsLoop#collideAndSolve",
             at = "dev.stannismod.stellurgy.api.StellurgyConfiguration.getCurrentConfig().shipsCollide",
@@ -4591,6 +4608,7 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
         int[] carrierLaid = carrierFixture.requireBlockPos("flightComputer");
         AssembledCraft carrier = assembleLaid(site, carrierFixture, what + " (the carrier)");
         int[] carrierShift = {carrier.afcX - carrierLaid[0], carrier.afcY - carrierLaid[1], carrier.afcZ - carrierLaid[2]};
+        extendCarrierToSixteenCells(site, carrier, carrierShift);
 
         // The craft's stand: its own pad laid ON the deck's top, over the deck's free corner (cells 10..15, clear of
         // the carrier's own craft at cells 6..8), the deck being the floor's top at the site's y + 2.
@@ -4648,6 +4666,9 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
         System.out.println("[measure] " + what + ": underside to deck top " + gap + " blocks, it moved " + sank
                 + " up the deck over " + rest + " and " + acrossPerHour + " blocks/hour across it; carrier collider cost "
                 + costRecords.get(0) + "; meetings " + meetings);
+        String impulses = costRecords.get(0);
+        requireArranged("the physics producer must be observed before judging the handoff: " + impulses,
+                Events.number(impulses, "producedImpulseReports") > 0);
         assertTrue(what + " — the craft must come to rest ON the carrier's deck: its underside stands " + gap
                         + " blocks from the deck's top, and moved " + sank + " up it over the window, each against "
                         + ON_THE_DECK_BLOCKS + " (" + rest + ")",
@@ -4666,6 +4687,15 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
         assertTrue(what + " — the meeting must be announced once, naming the carrier " + carrier.physicsId + " and the"
                 + " craft " + craft.physicsId + "; " + ours.size() + " such records (dropped "
                 + Events.droppedOf(meetings, "ship_collision") + "): " + meetings, ours.size() == 1);
+        assertTrue("solved impulses must reach the game thread for terrain and ship pairs: " + impulses,
+                Events.number(impulses, "terrainImpulseReports") > 0
+                        && Events.number(impulses, "pairImpulseReports") > 0
+                        && Events.number(impulses, "normalImpulse") > 0
+                        && Events.number(impulses, "matchedImpulseReports") > 0
+                        && Events.number(impulses, "mismatchedImpulseReports") == 0
+                        && Events.number(impulses, "missingCompletedImpulseReports") == 0
+                        && Events.number(impulses, "droppedImpulseReports") == 0
+                        && Events.number(impulses, "impulsesOffGameThread") == 0);
 
         // The control: the same two hulls, ship collision switched off.
         try (ConfigFlag off = ConfigFlag.set(commands(), "shipsCollide", false)) {
@@ -4675,6 +4705,49 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
             assertTrue(what + " — with ship collision switched off the craft must fall through the deck: its underside"
                     + " stands " + fallen + " blocks from the deck's top, not below " + -THROUGH_THE_DECK_BLOCKS,
                     fallen < -THROUGH_THE_DECK_BLOCKS);
+        }
+    }
+
+    /** The acceptance names a 16-cell hull, whereas the fixture leaves one row of its 16-cell pad bare. */
+    private void extendCarrierToSixteenCells(FixtureSite site, AssembledCraft carrier, int[] shift) throws Exception {
+        int side = 16;
+        int probeX = site.x + 1 + shift[0], probeY = site.y + 1 + shift[1], probeZ = site.z + side + shift[2];
+        long baselineMark = events.mark();
+        ServerWindow grid = ServerWindow.open(c -> read(c).raw(),
+                "dev.stannismod.stellurgy.test.trace.HullGridWindow", DIM, carrier.afcX, carrier.afcY,
+                carrier.afcZ, probeX, probeY, probeZ);
+        try {
+            events.awaitRecordWithFields(baselineMark, "hull_grid_adopted",
+                    "the carrier's original grid must be observed before extending it", LINK_BUDGET_TICKS,
+                    "afcX", String.valueOf(carrier.afcX), "afcY", String.valueOf(carrier.afcY),
+                    "afcZ", String.valueOf(carrier.afcZ), "phase", "baseline");
+            long editMark = events.mark();
+            for (boolean aboard : new boolean[]{false, true}) {
+                int ox = aboard ? shift[0] : 0, oz = aboard ? shift[2] : 0;
+                int y = site.y + (aboard ? 1 + shift[1] : 0);
+                for (int edge = 0; edge < 2; edge++) {
+                    int x0 = site.x + (edge == 0 ? side : 1) + ox;
+                    int x1 = site.x + (edge == 0 ? side : side - 1) + ox;
+                    int z0 = site.z + (edge == 0 ? 1 : side) + oz;
+                    int z1 = site.z + side + oz;
+                    Reply fill = arrange("stellurgytest fill " + DIM + " " + x0 + " " + y + " " + z0
+                            + " " + x1 + " " + y + " " + z1 + " " + (aboard ? IRON : SLAB_PAD_BLOCK));
+                    int cells = edge == 0 ? side : side - 1;
+                    requireArranged("the added " + (aboard ? "hull" : "support") + " edge must contain "
+                            + cells + " new cells: " + fill, fill.ok() && fill.integer("placed") == cells);
+                }
+            }
+            String adopted = events.awaitMatching(editMark, "hull_grid_adopted", reply ->
+                    Events.records(reply).stream().anyMatch(r -> Events.number(r, "afcX") == carrier.afcX
+                            && Events.number(r, "afcY") == carrier.afcY && Events.number(r, "afcZ") == carrier.afcZ
+                            && "adopted".equals(Events.text(r, "phase")) && Events.number(r, "distance") < 0
+                            && Events.number(r, "sizeX") == side && Events.number(r, "sizeZ") == side),
+                    "a completed 16 by 16 hull grid with its added row solid",
+                    "the measured acceptance hull must reach collision before landing another craft on it",
+                    LINK_BUDGET_TICKS);
+            System.out.println("[measure] actual sixteen-cell carrier grid: " + adopted);
+        } finally {
+            grid.close();
         }
     }
 

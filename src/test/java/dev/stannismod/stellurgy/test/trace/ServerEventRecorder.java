@@ -163,6 +163,12 @@ public final class ServerEventRecorder {
                 + (event.world == null ? 0 : event.world.provider.getDimension()));
     }
 
+    @SubscribeEvent
+    public static void onShipCollisionImpulse(dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent event) {
+        instrument(event.world, "server_bus_collision_impulse");
+        ContactCostWindow.receivedImpulse(event);
+    }
+
     /** He was asleep and is not any more — the only bus-visible proof the sleep happened. */
     @SubscribeEvent
     public static void onWakeUp(PlayerWakeUpEvent event) {

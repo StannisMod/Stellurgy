@@ -44,6 +44,11 @@ public class VSWorldPhysicsLoop implements Runnable {
     private final String name;
     /** This world's pairs of ships near each other, from one step to the next; the physics thread's. */
     private final ShipPairCollider shipPairs = new ShipPairCollider();
+    /** Physics publishes detached reports; the game thread drains them once. Queue publication supplies visibility. */
+    private final ConcurrentLinkedQueue<dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent.Report>
+            collisionImpulses = new ConcurrentLinkedQueue<>();
+    /** Only the physics thread increments this world-lifetime counter; reports carry its value, never its writer. */
+    private long collisionStep;
     /** The islands already reported past what their solve is known to hold; the physics thread's. */
     private final Set<String> islandsReportedPast = new HashSet<>();
 
@@ -303,6 +308,22 @@ public class VSWorldPhysicsLoop implements Runnable {
             e.printStackTrace();
         }
         reportIslandsPastWhatTheyHold(islands, bodies, ids);
+        long step = ++collisionStep;
+        for (int i = 0; i < ships.size(); i++) {
+            ShipTransform pose = poses.get(i);
+            if (pose != null) {
+                ContactSolve.impulseReport(ids.get(i), null,
+                        new org.joml.Vector3d(pose.getPosX(), pose.getPosY(), pose.getPosZ()), step, dt,
+                        terrain.get(i), java.util.Collections.emptyList()).ifPresent(this::queueCollisionImpulse);
+            }
+        }
+        for (ShipPairCollider.Encounter encounter : encounters) {
+            int first = encounter.firstIndex();
+            ShipTransform pose = poses.get(first);
+            ContactSolve.impulseReport(ids.get(first), ids.get(encounter.secondIndex()),
+                    new org.joml.Vector3d(pose.getPosX(), pose.getPosY(), pose.getPosZ()), step, dt,
+                    encounter.firstInSecond(), encounter.secondInFirst()).ifPresent(this::queueCollisionImpulse);
+        }
         // Each ship keeps what it solved; a ship in no island had nothing to solve.
         final java.util.Map<ContactSolve.Body, ContactIslands.Island> islandOf = new java.util.IdentityHashMap<>();
         for (ContactIslands.Island island : islands) {
@@ -385,5 +406,18 @@ public class VSWorldPhysicsLoop implements Runnable {
     /** This world's pairs of ships near each other; the game thread drains their meetings from it. */
     public ShipPairCollider getShipPairs() {
         return shipPairs;
+    }
+
+    private void queueCollisionImpulse(dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent.Report report) {
+        collisionImpulses.add(report);
+    }
+
+    /** Game thread: every completed impulse report once, without retaining live contact or pose objects. */
+    public void drainCollisionImpulses(
+            java.util.function.Consumer<dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent.Report> receive) {
+        dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent.Report report;
+        while ((report = collisionImpulses.poll()) != null) {
+            receive.accept(report);
+        }
     }
 }

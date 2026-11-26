@@ -434,8 +434,8 @@ hopped, rocked at 0.1–0.3 rad/s and walked 0.04–0.1 blocks in two seconds (m
   `ShipCollisionEvent` posted on a pair's first contact, marshalled to the game thread.
 - **INV-VSK-30** `[T][BEH]` Two ships that meet do not pass through each other: a craft let down onto another
   ship's deck comes to rest ON it — its underside within a texture pixel of the deck's top, neither sinking into
-  it nor rising off it — and stays on it; with ship collision switched off it falls through. (Whether it then
-  stays still across the deck is the terrain rest's question too — Failure modes.) Pinned by `TierTwoCraftFlightModelGroupTest#aCraftLetDownOnAnotherShipsDeckRestsThere`. REGIONS:
+  it nor rising off it — and stays on it; with ship collision switched off it falls through. This pin judges
+  vertical seating; the narrow-hull terrain landing separately judges drift. Pinned by `TierTwoCraftFlightModelGroupTest#aCraftLetDownOnAnotherShipsDeckRestsThere`. REGIONS:
   `rests on a deck`, `switched off`.
 - **INV-VSK-31** `[BEH]` A heavy craft rests on a light one, ten times lighter, as a light one rests on a heavy
   one. UNPINNED: pinned by INV-VSK-25 on another tier.
@@ -488,15 +488,33 @@ hopped, rocked at 0.1–0.3 rad/s and walked 0.04–0.1 blocks in two seconds (m
   `TierTwoCraftFlightModelGroupTest#aHullBlockChangeReachesThePhysicsStepsGrid`.
   FOR: a block change must reach collision without a full-hull game-thread stall.
 
+- **INV-VSK-37** `[T][SYS]` Each physics step that transfers collision impulse publishes an immutable
+  report for each ship pair and each ship against terrain, delivered on the server game thread
+  in physics-step order within a world. Contact-point order within a report is unspecified;
+  multiplicity is retained.
+  It names the two substrate identities (terrain has no ship identity), a monotonic step number
+  within the world's physics-loop lifetime, the step length in engine
+  seconds, and the world-space contact points with their normal and friction impulses in kg blocks
+  per engine second. The total vector is the impulse applied to the first named ship; the other
+  ship receives its negative. Both contact-search directions contribute once. Reports retain the
+  solved step's values when later steps change contacts or poses; steps with no transferred impulse
+  produce no report. This does not apply structural damage or change the first-meeting event.
+  REGIONS: `terrain`, `ship pair`, `reverse contact`, `friction`, `no impulse`, `later step`, `normal direction`.
+  Pinned by `CollisionLawsTest#collisionImpulseReportsAccountForTheSolvedMomentum`,
+  `CollisionLawsTest#aCollisionImpulseReportKeepsItsCompletedStepsPoints`, and the game-thread handoff by
+  `TierTwoCraftFlightModelGroupTest#aCraftLetDownOnAnotherShipsDeckRestsThere`.
+  FOR: collision consumers need the solved impulse and its location before deciding what an impact breaks;
+  successive impacts must be processed in their physical order.
+
 ## Failure modes & edge cases
 
 - **The contact solve has no answer in a corner `[A]`.** A hull pressed into a floor and a wall at once is a step whose answer
   wanders by ~1e-2 blocks per engine second between 8 and 16 000 passes, merged or not — the friction of the two faces never
   settles (measured 2026-10-21 against `ContactSolve.solve`; noted, not asserted, in `CollisionLawsTest#aPointReportedByManyBlocksIsOneContact`).
-- **Two hulls can pass through each other between steps `[A]`.** Ship against ship is discrete: a pair is searched only once
-  its grown boxes overlap and a contact only once a point is inside the other, so a thin hull moving more than about a block a step
-  (60 blocks per engine second) can be mis-resolved or tunnel (measured on the same algorithm, 2026-10-21, by a spike outside the
-  test tree). A ship the physics loop does not step — the first 20 ticks after it loads, or physics off — is not collided with at all.
+- **Travel beyond the resolved band has no tunnelling guarantee.** Speculative contacts use the step's travel
+  bound plus a margin, capped by the hull's resolved band (INV-VSK-33). The fast acceptance covers plates at
+  300 blocks per engine second and multiple step phases; it does not establish collision at arbitrary speed.
+  A ship the physics loop does not step — the first 20 ticks after it loads, or physics off — is not collided with at all.
 - **Refused assembly is silent to the caller.** Too big, or bedrock reached: `System.err` only, the entry is skipped, and the claim allocated at
   `createNewShip` stays spent [V] `WorldServerShipManager.java:195-207`, `ShipChunkAllocator.java:84-86`.
 - **No extent check against the claim `[A]`.** The flood reaches ±128 blocks of the infuser (`SpatialDetector.java:39-40`), the paste maps the infuser to the claim centre, and only

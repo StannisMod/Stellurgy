@@ -570,6 +570,39 @@ public final class ContactSolve {
         bodies.add(body);
     }
 
+    /**
+     * Detaches the solved impulse on {@code ship}, including both search directions of a pair.
+     * {@code centre} is that ship's world centre of mass at this step's pose. A reverse contact
+     * belongs to the other ship, so its impulse is negated and its other arm locates the point.
+     * Terrain has a null other identity and no reverse contacts. Zero-transfer steps are absent.
+     */
+    public static java.util.Optional<dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent.Report> impulseReport(
+            java.util.UUID ship, java.util.UUID other, Vector3dc centre, long step, double stepSeconds,
+            List<Contact> direct, List<Contact> reverse) {
+        List<dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent.Point> points = new java.util.ArrayList<>();
+        for (Contact c : direct) {
+            impulsePoint(points, c, centre, false);
+        }
+        for (Contact c : reverse) {
+            impulsePoint(points, c, centre, true);
+        }
+        return points.isEmpty() ? java.util.Optional.empty() : java.util.Optional.of(
+                new dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent.Report(ship, other, step, stepSeconds, points));
+    }
+
+    private static void impulsePoint(List<dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent.Point> points,
+                                     Contact c, Vector3dc centre, boolean reverse) {
+        if (c.pushed == 0.0D && c.friction.lengthSquared() == 0.0D) {
+            return;
+        }
+        Vector3dc arm = reverse ? c.inOther : c.inBody;
+        double sign = reverse ? -1.0D : 1.0D;
+        points.add(new dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent.Point(
+                centre.x() + arm.x(), centre.y() + arm.y(), centre.z() + arm.z(),
+                -sign * c.axis.x * c.pushed, -sign * c.axis.y * c.pushed, -sign * c.axis.z * c.pushed,
+                sign * c.friction.x, sign * c.friction.y, sign * c.friction.z));
+    }
+
     /** Whether this pass moved no body's fastest point by more than {@link #SETTLED_SPEED}. */
     private static boolean settled(List<Body> bodies) {
         for (int i = 0; i < bodies.size(); i++) {

@@ -22,9 +22,8 @@ import net.minecraftforge.fml.common.eventhandler.Event;
  * <p>No point of contact, no normal, no relative velocity, no energy. The collision behind it knows
  * those things, but it knows them on the physics thread and per contact, while this is posted later,
  * on the game thread, once per meeting; nothing here would describe the moment it names. When the
- * impulse a collision exchanged is published, this event grows with it or is replaced by one that can
- * say more — and either way a subscriber written today against two identities and a world keeps
- * working or is told at compile time.</p>
+ * impulse a collision exchanged is needed, {@link ShipCollisionImpulseEvent} carries each solved
+ * step separately, including contacts against terrain. This event continues to name the encounter.</p>
  */
 public class ShipCollisionEvent extends Event {
 

@@ -187,6 +187,8 @@ public class WorldServerShipManager implements IPhysObjectWorld {
         // thread, where the bus's subscribers expect to be called.
         physicsLoop.getShipPairs().drainMeetings((a, b) -> MinecraftForge.EVENT_BUS.post(
                 new dev.stannismod.stellurgy.api.event.ShipCollisionEvent(world, a.toString(), b.toString())));
+        physicsLoop.drainCollisionImpulses(report -> MinecraftForge.EVENT_BUS.post(
+                new dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent(world, report)));
         // First destroy any ships that want to be destroyed (copy blocks from ship to world, and then unload)
         Iterator<Map.Entry<UUID, PhysicsObject>> iterator = loadedShips.entrySet().iterator();
         while (iterator.hasNext()) {
