@@ -330,10 +330,10 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
      * The deck itself is open - in the craft's own subspace the sky is full - so a body that read its light
      * where its update runs would burn here as in the open (the scenario above).
      */
-    @RedWitness(verdict = "must not catch fire", member = "MixinWorldEnvironmentAtWorldPoint#stellurgy$lightAtWorldPoint",
-            at = "Math.min(craftSkyLight(self, in), self.getLightFor(EnumSkyBlock.SKY, at))",
-            replacedBy = "craftSkyLight(self, in)",
-            fails = "a zombie held on a deck under the world's stone must not catch fire in daylight", on = "2026-10-29")
+    @RedWitness(verdict = "must not catch fire", member = "DeckFrameTick#worldFactPoint",
+            at = "String shipId = swapsOf(world).environmentCrafts.get().peek();",
+            replacedBy = "String shipId = null;",
+            fails = "a zombie held on a deck under the world's stone must not catch fire in daylight", on = "2026-11-04")
     @Pins("ENT-9")
     @Test
     @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advance(client(), GameTicks.server(), SHADE_WINDOW_TICKS);",
@@ -400,8 +400,8 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
      * subspace the deck is open, so a body that asked where its update runs would be wet as in the open.
      */
     @RedWitness(verdict = "must stay dry", member = "MixinWorldEnvironmentAtWorldPoint#stellurgy$rainAtWorldPoint",
-            at = "self.canSeeSky(pos) && self.isRainingAt(at)", replacedBy = "self.canSeeSky(pos)",
-            fails = "a snow golem held under the world's stone must stay dry in the rain: [{\"seq\"", on = "2026-10-29")
+            at = "stellurgy$rawCanSeeSky(pos) && stellurgy$rawRainingAt(at)", replacedBy = "stellurgy$rawCanSeeSky(pos)",
+            fails = "a snow golem held under the world's stone must stay dry in the rain: [{\"seq\"", on = "2026-11-04")
     @Pins("ENT-9")
     @Test
     public void aSnowGolemOnADeckUnderTheWorldsStoneStaysDryInTheRain() throws Exception {
@@ -422,8 +422,8 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
      * point is open, so a body that asked only the world would be wet.
      */
     @RedWitness(verdict = "must stay dry", member = "MixinWorldEnvironmentAtWorldPoint#stellurgy$rainAtWorldPoint",
-            at = "self.canSeeSky(pos) && self.isRainingAt(at)", replacedBy = "self.isRainingAt(at)",
-            fails = "a snow golem held under the craft's roof must stay dry in the rain: [{\"seq\"", on = "2026-10-29")
+            at = "stellurgy$rawCanSeeSky(pos) && stellurgy$rawRainingAt(at)", replacedBy = "stellurgy$rawRainingAt(at)",
+            fails = "a snow golem held under the craft's roof must stay dry in the rain: [{\"seq\"", on = "2026-11-04")
     @Pins("ENT-9")
     @Test
     public void aSnowGolemUnderTheCraftsRoofStaysDryInTheRain() throws Exception {
@@ -560,6 +560,181 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
         @Override
         public void close() throws Exception {
             arrange("stellurgytest weather set 0 clear " + WEATHER_TICKS + " now");
+        }
+    }
+
+    /**
+     * A single world block stops direct sun without making the ambient sky dark. No AI keeps the
+     * zombie below that one column; sunburn is outside the AI branch in EntityZombie.onLivingUpdate.
+     * At brightness >= 0.75, a wrong visible-sky reading ignites with probability >= 0.0233 each tick;
+     * 600 ticks miss it with probability below 7e-7. The tick counter still has to advance.
+     */
+    @Pins("ENT-9")
+    @RedWitness(member = "MixinWorldEnvironmentAtWorldPoint#stellurgy$skyVisibilityAtWorldPoint",
+            at = "stellurgy$rawCanSeeSky(pos) && stellurgy$rawCanSeeSky(at)",
+            replacedBy = "stellurgy$rawCanSeeSky(pos)",
+            fails = "a small world roof must block direct sunlight even with bright ambient sky", on = "2026-11-04")
+    @Test
+    @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advance(client(), GameTicks.server(), 600);",
+            why = "the negative sunburn chain is observed over a dose derived from vanilla's per-tick chance")
+    public void aSmallWorldRoofStopsDirectSunEvenWhenAmbientSkyLightIsBright() throws Exception {
+        Craft craft = buildCraft();
+        double[] drop = toWorld(craft, 1.5, 0.1, 1.5);
+        double[] eyes = toWorld(craft, 1.5, 0.1 + 1.74, 1.5);
+        int x = (int) Math.floor(eyes[0]), z = (int) Math.floor(eyes[2]);
+        int roofY = (int) Math.ceil(eyes[1]) + 2;
+        requireArranged("a single world block must roof the zombie's column",
+                arrange("stellurgytest fill 0 " + x + " " + roofY + " " + z + " "
+                        + x + " " + roofY + " " + z + " minecraft:stone").integer("placed") == 1);
+        int body = -1;
+        try (Weather dry = clearNoon()) {
+            Reply sky = read("stellurgytest block light-at 0 " + x + " " + (int) Math.floor(eyes[1]) + " " + z);
+            requireArranged("the roof must block the direct ray but keep bright ambient light: " + sky,
+                    !sky.bool("canSeeSky") && sky.number("brightness") >= 0.75);
+            long mark = deckLog.markInstrumented();
+            Reply born = arrange("stellurgytest vs drop-living 0 minecraft:zombie " + drop[0] + " " + drop[1]
+                    + " " + drop[2] + " no-ai");
+            requireArranged("the stationary sunburn subject must exist: " + born,
+                    born.bool("ok") && born.bool("found") && born.bool("aiDisabled"));
+            body = born.integer("entityId");
+            deckLog.awaitRecordWithFields(mark, "deck_entered", "the deck must own this sunburn subject", 100,
+                    "e", Integer.toString(body), "ship", craft.shipId);
+            GameTicks.advance(client(), GameTicks.server(), 600);
+            java.util.List<String> fire = Events.recordsWhere(deckLog.since(mark, "entity_ignited"),
+                    "e", Integer.toString(body));
+            for (String event : fire) {
+                requireArranged("an ignited subject must still actually be below the world roof: " + event,
+                        "false".equals(Events.text(event, "worldCanSeeSky")));
+            }
+            assertTrue("a small world roof must block direct sunlight even with bright ambient sky: " + fire,
+                    fire.isEmpty());
+            Reply alive = read("stellurgytest entity info 0 " + body);
+            requireArranged("the stationary zombie must have been updated throughout the window: " + alive,
+                    alive.bool("isAlive") && alive.integer("ticksExisted") >= 600);
+        } finally {
+            if (body >= 0) {
+                requireArranged("remove the sunburn subject by its id", arrange("stellurgytest entity remove 0 " + body).bool("ok"));
+            }
+        }
+    }
+
+    /** The heat check must use the body's world biome even on a rolled deck. */
+    @Pins("ENT-9")
+    @RedWitness(member = "MixinSnowmanWorldClimate#stellurgy$biomeAtBodyHeight",
+            at = "new BlockPos(pos.getX(), self.posY, pos.getZ())", replacedBy = "pos",
+            fails = "a golem in a hot world must melt on the rolled deck", on = "2026-11-04")
+    @Test
+    public void aSnowGolemOnARolledDeckMeltsInTheWorldsDesert() throws Exception {
+        assertGolemClimate(true);
+    }
+
+    /** A hot shipyard column must not melt a body carried over a cool world biome. */
+    @Pins("ENT-9")
+    @RedWitness(member = "MixinSnowmanWorldClimate#stellurgy$biomeAtBodyHeight",
+            at = "new BlockPos(pos.getX(), self.posY, pos.getZ())", replacedBy = "pos",
+            fails = "a cool world must not cause heat damage", on = "2026-11-04")
+    @Test
+    public void aSnowGolemOnARolledDeckStaysCoolInTheWorldsPlains() throws Exception {
+        assertGolemClimate(false);
+    }
+
+    private void assertGolemClimate(boolean hotWorld) throws Exception {
+        Craft craft = buildCraft();
+        railTheDeck(craft);
+        rollTo(craft, 5.0);
+        double[] actual = toWorld(craft, 1.5, 0, 1.5);
+        double[] columnZero = toWorld(craft, 1.5, -craft.seat.seatY, 1.5);
+        double columnShift = Math.hypot(actual[0] - columnZero[0], actual[2] - columnZero[2]);
+        requireArranged("the zero-height column must map away from the body's point, inside its own plot: "
+                + columnShift, columnShift > 8 && columnShift < 14);
+        double[] centre = toWorld(craft, 0, 0, 0);
+        requireArranged("the surrounding world climate must be established",
+                arrange("stellurgytest block set-biome 0 " + (int) Math.floor(centre[0]) + " "
+                        + (int) Math.floor(centre[2]) + " 16 minecraft:plains").bool("ok"));
+        String worldBiome = hotWorld ? "minecraft:desert" : "minecraft:plains";
+        String otherBiome = hotWorld ? "minecraft:plains" : "minecraft:desert";
+        requireArranged("the body's world climate must be set",
+                arrange("stellurgytest block set-biome 0 " + (int) Math.floor(actual[0]) + " "
+                        + (int) Math.floor(actual[2]) + " 5 " + worldBiome).bool("ok"));
+        requireArranged("the incorrectly projected column must have the opposite climate",
+                arrange("stellurgytest block set-biome 0 " + (int) Math.floor(columnZero[0]) + " "
+                        + (int) Math.floor(columnZero[2]) + " 3 " + otherBiome).bool("ok"));
+        requireArranged("the shipyard itself must have the opposite climate",
+                arrange("stellurgytest block set-biome 0 " + craft.seat.seatX + " " + craft.seat.seatZ
+                        + " 5 " + otherBiome).bool("ok"));
+        Reply climate = read("stellurgytest block biome-at 0 " + (int) Math.floor(actual[0]) + " "
+                + (int) Math.floor(actual[1]) + " " + (int) Math.floor(actual[2]));
+        requireArranged("the body's world temperature must straddle the snow golem's 1.0 threshold: " + climate,
+                hotWorld ? climate.number("biomeTemperature") > 1.0 : climate.number("biomeTemperature") < 1.0);
+        observeGolemHeat(craft, hotWorld);
+    }
+
+    /** Savanna is cool above Y=184 by vanilla's lapse law, while the same biome at shipyard Y=128 is hot. */
+    @Pins("ENT-9")
+    @RedWitness(member = "MixinSnowmanWorldClimate#stellurgy$temperatureAtWorldPoint",
+            at = "at == null ? pos : at", replacedBy = "pos",
+            fails = "a cool world must not cause heat damage", on = "2026-11-04")
+    @Test
+    public void aSnowGolemUsesItsWorldAltitudeForBiomeTemperature() throws Exception {
+        Craft craft = buildCraft();
+        railTheDeck(craft);
+        ShipInfo pose = ShipInfo.byId(c -> read(c).raw(), 0, craft.shipId);
+        requireArranged("the craft must be placed in the cool world altitude band",
+                arrange("stellurgytest vs teleport-ship-by-id 0 " + craft.shipId + " "
+                        + pose.x + " 200 " + pose.z).bool("ok"));
+        double[] point = toWorld(craft, 1.5, 0, 1.5);
+        requireArranged("the world must have savanna at the body",
+                arrange("stellurgytest block set-biome 0 " + (int) Math.floor(point[0]) + " "
+                        + (int) Math.floor(point[2]) + " 5 minecraft:savanna").bool("ok"));
+        requireArranged("the shipyard must have the same biome, isolating the altitude difference",
+                arrange("stellurgytest block set-biome 0 " + craft.seat.seatX + " " + craft.seat.seatZ
+                        + " 5 minecraft:savanna").bool("ok"));
+        Reply world = read("stellurgytest block biome-at 0 " + (int) Math.floor(point[0]) + " "
+                + (int) Math.floor(point[1]) + " " + (int) Math.floor(point[2]));
+        Reply yard = read("stellurgytest block biome-at 0 " + (craft.seat.seatX + 1) + " "
+                + craft.seat.seatY + " " + (craft.seat.seatZ + 1));
+        requireArranged("the same savanna must be cool in the world and hot in the shipyard: " + world + " / " + yard,
+                world.number("biomeTemperature") < 1.0 && yard.number("biomeTemperature") > 1.0);
+        observeGolemHeat(craft, false);
+    }
+
+    /** Observes the whole heat-damage chain from birth, including a body that dies before a later read. */
+    @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advance(client(), GameTicks.server(), 40);",
+            why = "two seconds of per-tick temperature checks; the verdict reads the whole damage chain"
+                    + " since creation, then requires that this body was simulated throughout")
+    private void observeGolemHeat(Craft craft, boolean hotWorld) throws Exception {
+        int body = -1;
+        try (Weather dry = clearNoon()) {
+            long mark = deckLog.markInstrumented();
+            double[] drop = toWorld(craft, 1.5, 0.1, 1.5);
+            Reply born = arrange("stellurgytest vs drop-living 0 minecraft:snowman "
+                    + drop[0] + " " + drop[1] + " " + drop[2] + " ai");
+            requireArranged("the golem must be created with normal AI: " + born,
+                    born.bool("ok") && born.bool("found") && !born.bool("dead"));
+            body = born.integer("entityId");
+            deckLog.awaitRecordWithFields(mark, "deck_entered", "the deck must own this golem", 100,
+                    "e", Integer.toString(body), "ship", craft.shipId);
+            if (hotWorld) {
+                String hurt = deckLog.awaitRecordWithFields(mark, "living_hurt",
+                        "a golem in a hot world must melt on the rolled deck", 100,
+                        "e", Integer.toString(body), "damage", "onFire");
+                assertTrue("the world's hot biome must apply vanilla's heat damage: " + hurt,
+                        Events.number(hurt, "amount") == 1.0);
+            } else {
+                GameTicks.advance(client(), GameTicks.server(), 40);
+                java.util.List<String> heat = Events.recordsWhereAll(deckLog.since(mark, "living_hurt"),
+                        "e", Integer.toString(body), "damage", "onFire");
+                assertTrue("a cool world must not cause heat damage from a hot shipyard or zero-height column: "
+                        + heat, heat.isEmpty());
+                Reply alive = read("stellurgytest entity info 0 " + body);
+                requireArranged("the golem must have been simulated across the cool window: " + alive,
+                        alive.bool("isAlive") && alive.integer("ticksExisted") >= 40);
+            }
+        } finally {
+            if (body >= 0) {
+                requireArranged("the climate subject must be cleaned up by its id",
+                        arrange("stellurgytest entity remove 0 " + body).bool("ok"));
+            }
         }
     }
 

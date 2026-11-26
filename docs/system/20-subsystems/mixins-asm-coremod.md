@@ -11,7 +11,7 @@ confidence: high
 ## Purpose
 
 The whole-mod bytecode-weaving layer. A single Forge coremod (`asm/`) registers
-one Mixin config (`mixins.stellurgy.json`); nine `remap=true` mixins graft
+one Mixin config (`mixins.stellurgy.json`); its common and client entries graft
 Stellurgy behaviour onto vanilla `Entity`, `World`, `WorldServer(Multi)`, `PlayerList`,
 `EntityPlayer(MP)`, `NetHandlerPlayClient` and `EntityRenderer`. One access
 transformer widens `World.worldInfo`. Every mixin body is a thin delegation to a
@@ -19,7 +19,7 @@ handler that lives in another subsystem — this layer owns the *seam*, not the 
 
 ## Responsibility boundary
 
-Owns: the coremod plugin, the Mixin config plugin (config-gated weaving), the nine
+Owns: the coremod plugin, the Mixin config plugin (config-gated weaving), the
 mixin classes, and `stellurgy_at.cfg`. **Does NOT own** the behaviour behind
 each hook: gravity math (`util/GravityHandler`), atmosphere recompute
 (`atmosphere/AtmosphereHandler`), GUI-bypass rules (`util/RocketInventoryHelper`),
@@ -51,9 +51,8 @@ per-dim weather/time (`world/weather/*`, `dimension/`), FF camera
 > throws (`ShipSpawnDetector.java:54-57`). `ValkyrienSkiesMod`'s pre-init and init throw on a SECOND run
 > (`ValkyrienSkiesMod.java:140,192-194`) and `isSpongePresent()` throws before init rather than answering a default (`:278-285`).
 >
-> **This inventory never listed them.** It tables 9 mixins against the 19 + 5 client entries now in
-> `mixins.stellurgy.json`, so the physics-line ones are undocumented here. The gap predates this
-> change and is recorded rather than quietly closed: filling it is a re-audit.
+> `mixins.stellurgy.json` owns the complete weaving list and side selection; C6 maps the injection
+> contracts. The examples below explain seams rather than enumerate that configuration.
 
 | `MixinEntityGravity` | `@Inject(HEAD)` `onUpdate` on `Entity`+3 non-super-calling subclasses → `GravityHandler.applyGravity` |
 | `MixinEntityPlayerInventoryAccess` | `@Redirect` `canInteractWith` in `EntityPlayer.onUpdate` → keep rocket GUI open |
@@ -70,12 +69,12 @@ per-dim weather/time (`world/weather/*`, `dimension/`), FF camera
 
 ## Mechanics
 
-The environment seam delegates the frame decision to `DeckFrameTick#worldFactPoint`:
-`MixinWorldEnvironmentAtWorldPoint.java:29-68` injects at HEAD of `World.isRainingAt`,
-`getBiome` and `getLight(BlockPos, boolean)` on both sides, cancelling only for a point of
-the craft whose held body is updating. C30 ENT-9 owns the split between world facts and
-the craft's enclosure and block light. The raw `getLightFor` remains the light engine's
-read; its use by a mob's light-level check is a known ENT-9 violation `[V]`.
+The environment seams implement C30 ENT-9 `[V][BEH]`. `DeckFrameTick#worldFactPoint` supplies the
+scope; `MixinWorldEnvironmentAtWorldPoint` redirects environmental reads on both sides while its
+raw-query scope protects storage geometry and light propagation. Candidate spawn checks establish
+the same scope before an entity exists. Entity-specific seams convert raw mob sky, snow-golem
+column/temperature and despawn coordinates at their consumers. VSK's client precipitation query
+already includes ship roofs; the server's raw world rain query does not (C30 ENT-9).
 
 - **MECH-MIX-01 — coremod registration.** `getMixinConfigs()` returns the single
   `mixins.stellurgy.json`; MixinBooter (present in dev AND packaged) queues it

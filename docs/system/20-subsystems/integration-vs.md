@@ -231,6 +231,13 @@ during the update the body is put back where the world had it and released (`:62
 steeply rolled deck `VSShipFlightTelemetryTest#crewStaysOnASteeplyRolledDeck…`; an item, an armor stand and a
 cow on rolling decks `VSItemOnADeckTest`, `VSLivingBodyOnADeckTest`.
 
+The World's `Swaps.environmentCrafts` stack is thread-local and restored in `finally`; it scopes
+environment reads for a held update and for `canSpawnWithCraftEnvironment` before admission.
+`worldPointBlocksOf` preserves a body's continuous world point for distance consumers;
+`worldPositionOf` supplies a block position, retaining the ordinary entity getter outside a scope.
+`DeckFrameWorld#stellurgy$rawCanSeeSky` separates geometry from the environmental view. C30 ENT-9
+owns the rule and its consumer pins; these helpers do not change spawn-point selection. `[V][BEH]`
+
 - **MECH-VSI-15** — retired: the outer hull holds no body; it is the physics substrate's (C8 CREW-C11).
 
 **MECH-VSI-16 — The deck is put back after the ships have moved.** The engine advances every ship pose

@@ -3337,6 +3337,10 @@ public class TestProbeCommand extends CommandBase {
         // collision subject and a useless RENDER subject. Vanilla /summon cannot serve instead: it
         // reports no entity id, and every probe here is queried by id.
         if (args.length >= 6 && "drop-living".equalsIgnoreCase(args[0])) {
+            if (args.length >= 7 && !"ai".equalsIgnoreCase(args[6]) && !"no-ai".equalsIgnoreCase(args[6])) {
+                send(sender, "{\"error\":\"expected ai or no-ai mode\"}");
+                return;
+            }
             net.minecraft.world.WorldServer world = vsWorld(sender, parseIntOr(args[1], Integer.MIN_VALUE));
             if (world == null) {
                 send(sender, "{\"error\":\"world not loaded\"}");
@@ -3377,7 +3381,9 @@ public class TestProbeCommand extends CommandBase {
             boolean found = world.getEntityByID(spawned.getEntityId()) != null;
             send(sender, "{\"ok\":" + ok + ",\"found\":" + found + ",\"dead\":" + spawned.isDead
                     + ",\"entityId\":" + spawned.getEntityId()
-                    + ",\"height\":" + spawned.height + "}");
+                    + ",\"height\":" + spawned.height
+                    + (spawned instanceof net.minecraft.entity.EntityLiving
+                            ? ",\"aiDisabled\":" + ((net.minecraft.entity.EntityLiving) spawned).isAIDisabled() : "") + "}");
             return;
         }
         // drop-stand <dim> <x> <y> <z> [mode] — spawn an armour stand: a TALL (1.975) subject, unlike
@@ -9642,6 +9648,14 @@ public class TestProbeCommand extends CommandBase {
                 net.minecraftforge.fml.common.ObfuscationReflectionHelper.setPrivateValue(w, world, rain, "field_73003_n");
                 net.minecraftforge.fml.common.ObfuscationReflectionHelper.setPrivateValue(w, world, thunder, "field_73017_q");
                 net.minecraftforge.fml.common.ObfuscationReflectionHelper.setPrivateValue(w, world, thunder, "field_73018_p");
+                // Writing both strengths hides the transition from WorldServer.updateWeather's
+                // delta detector, so its ordinary weather packets must accompany this instant setter.
+                server.getPlayerList().sendPacketToAllPlayersInDimension(
+                        new net.minecraft.network.play.server.SPacketChangeGameState(info.isRaining() ? 1 : 2, 0), dim);
+                server.getPlayerList().sendPacketToAllPlayersInDimension(
+                        new net.minecraft.network.play.server.SPacketChangeGameState(7, rain), dim);
+                server.getPlayerList().sendPacketToAllPlayersInDimension(
+                        new net.minecraft.network.play.server.SPacketChangeGameState(8, thunder), dim);
             }
             send(sender, "{\"ok\":true,\"dim\":" + dim + ",\"mode\":\"" + mode + "\",\"ticks\":" + ticks
                     + ",\"now\":" + now + "}");
@@ -23274,6 +23288,19 @@ public class TestProbeCommand extends CommandBase {
      * DIFFERENT entity (see {@link #handleEntityRegistry}).
      */
     private void handleEntity(MinecraftServer server, ICommandSender sender, String[] args) {
+        if (args.length == 3 && "remove".equalsIgnoreCase(args[0])) {
+            net.minecraft.world.WorldServer world = server.getWorld(Integer.parseInt(args[1]));
+            if (world == null) {
+                send(sender, "{\"error\":\"world not loaded\"}");
+                return;
+            }
+            net.minecraft.entity.Entity body = world.getEntityByID(Integer.parseInt(args[2]));
+            if (body != null) {
+                body.setDead();
+            }
+            send(sender, "{\"ok\":true,\"found\":" + (body != null) + "}");
+            return;
+        }
         if (args.length >= 1 && "registry".equalsIgnoreCase(args[0])) {
             handleEntityRegistry(sender);
             return;
@@ -25881,6 +25908,33 @@ public class TestProbeCommand extends CommandBase {
      * mutation) without going through a tile entity.
      */
     private void handleBlock(MinecraftServer server, ICommandSender sender, String[] args) {
+        if (args.length == 9 && "set-spawner-at-point".equalsIgnoreCase(args[0])) {
+            net.minecraft.world.WorldServer world = server.getWorld(parseIntOr(args[1], Integer.MIN_VALUE));
+            if (world == null) {
+                send(sender, "{\"error\":\"world not loaded\"}");
+                return;
+            }
+            BlockPos pos = new BlockPos(Integer.parseInt(args[2]), Integer.parseInt(args[3]), Integer.parseInt(args[4]));
+            net.minecraft.nbt.NBTTagCompound data = new net.minecraft.nbt.NBTTagCompound();
+            data.setString("id", args[5]);
+            net.minecraft.nbt.NBTTagList point = new net.minecraft.nbt.NBTTagList();
+            for (int i = 6; i < 9; i++) {
+                point.appendTag(new net.minecraft.nbt.NBTTagDouble(Double.parseDouble(args[i])));
+            }
+            data.setTag("Pos", point);
+            world.setBlockState(pos, net.minecraft.init.Blocks.MOB_SPAWNER.getDefaultState());
+            net.minecraft.tileentity.TileEntity tile = world.getTileEntity(pos);
+            if (!(tile instanceof net.minecraft.tileentity.TileEntityMobSpawner)) {
+                send(sender, "{\"error\":\"spawner tile missing\"}");
+                return;
+            }
+            ((net.minecraft.tileentity.TileEntityMobSpawner) tile).getSpawnerBaseLogic()
+                    .setNextSpawnData(new net.minecraft.util.WeightedSpawnerEntity(1, data));
+            tile.markDirty();
+            send(sender, "{\"ok\":true,\"difficulty\":\"" + world.getDifficulty().name()
+                    + "\",\"players\":" + world.playerEntities.size() + "}");
+            return;
+        }
         // /stellurgytest block activate <dim> <x> <y> <z> [sneak] — drive the block's own
         // onBlockActivated with a player, exactly as a right-click does. `sneak` (default false)
         // sets isSneaking first, which is how a block tells "open me" from "toggle me".
@@ -25933,8 +25987,11 @@ public class TestProbeCommand extends CommandBase {
         }
         // set-biome <dim> <x> <z> <radius> <biome> — write the biome of every column within radius of (x, z), in
         // the chunks' own biome arrays: the weather a scenario sets falls as rain only where the biome rains, and
-        // the biome under a scenario's plot is the seed's. Server side only; a client is not told.
-        if (args.length >= 6 && "set-biome".equalsIgnoreCase(args[0])) {
+        // the biome under a scenario's plot is the seed's. The named -and-sync form also sends
+        // each changed chunk once to its watching clients.
+        if (args.length >= 6 && ("set-biome".equalsIgnoreCase(args[0])
+                || "set-biome-and-sync".equalsIgnoreCase(args[0]))) {
+            boolean sync = "set-biome-and-sync".equalsIgnoreCase(args[0]);
             net.minecraft.world.WorldServer biomeWorld = server.getWorld(parseIntOr(args[1], Integer.MIN_VALUE));
             net.minecraft.world.biome.Biome biome = net.minecraft.world.biome.Biome.REGISTRY.getObject(
                     new net.minecraft.util.ResourceLocation(args[5]));
@@ -25946,15 +26003,27 @@ public class TestProbeCommand extends CommandBase {
             int cx = parseIntOr(args[2], 0), cz = parseIntOr(args[3], 0), r = parseIntOr(args[4], 0);
             byte id = (byte) net.minecraft.world.biome.Biome.getIdForBiome(biome);
             int columns = 0;
+            java.util.Set<net.minecraft.world.chunk.Chunk> changed = new java.util.HashSet<>();
             for (int x = cx - r; x <= cx + r; x++) {
                 for (int z = cz - r; z <= cz + r; z++) {
                     net.minecraft.world.chunk.Chunk chunk = biomeWorld.getChunkFromBlockCoords(new BlockPos(x, 0, z));
                     chunk.getBiomeArray()[(z & 15) << 4 | (x & 15)] = id;
                     chunk.markDirty();
+                    if (sync) changed.add(chunk);
                     columns++;
                 }
             }
-            send(sender, "{\"ok\":true,\"columns\":" + columns + ",\"biome\":\"" + escapeJson(args[5]) + "\"}");
+            int chunksSent = 0;
+            for (net.minecraft.world.chunk.Chunk chunk : changed) {
+                net.minecraft.server.management.PlayerChunkMapEntry entry =
+                        biomeWorld.getPlayerChunkMap().getEntry(chunk.x, chunk.z);
+                if (entry != null) {
+                    entry.sendPacket(new net.minecraft.network.play.server.SPacketChunkData(chunk, 65535));
+                    chunksSent++;
+                }
+            }
+            send(sender, "{\"ok\":true,\"columns\":" + columns + ",\"chunksSent\":" + chunksSent
+                    + ",\"biome\":\"" + escapeJson(args[5]) + "\"}");
             return;
         }
         if (args.length < 5 || !("at".equalsIgnoreCase(args[0]) || "biome-at".equalsIgnoreCase(args[0])
@@ -25976,6 +26045,7 @@ public class TestProbeCommand extends CommandBase {
             BlockPos at = new BlockPos(parseIntOr(args[2], 0), parseIntOr(args[3], 0), parseIntOr(args[4], 0));
             send(sender, "{\"pos\":[" + at.getX() + "," + at.getY() + "," + at.getZ() + "]"
                     + ",\"skyLight\":" + lightWorld.getLightFor(net.minecraft.world.EnumSkyBlock.SKY, at)
+                    + ",\"brightness\":" + lightWorld.getLightBrightness(at)
                     + ",\"blockLight\":" + lightWorld.getLightFor(net.minecraft.world.EnumSkyBlock.BLOCK, at)
                     + ",\"canSeeSky\":" + lightWorld.canSeeSky(at)
                     + ",\"isRainingAt\":" + lightWorld.isRainingAt(at)
@@ -25999,7 +26069,8 @@ public class TestProbeCommand extends CommandBase {
             net.minecraft.util.ResourceLocation rn = biome.getRegistryName();
             send(sender, "{\"pos\":[" + x + "," + y + "," + z + "]"
                     + ",\"biome\":\"" + escapeJson(rn == null ? "null" : rn.toString()) + "\""
-                    + ",\"biomeId\":" + net.minecraft.world.biome.Biome.getIdForBiome(biome) + "}");
+                    + ",\"biomeId\":" + net.minecraft.world.biome.Biome.getIdForBiome(biome)
+                    + ",\"biomeTemperature\":" + biome.getTemperature(pos) + "}");
             return;
         }
         net.minecraft.block.state.IBlockState state = world.getBlockState(pos);

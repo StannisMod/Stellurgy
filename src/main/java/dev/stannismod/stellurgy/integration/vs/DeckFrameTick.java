@@ -202,7 +202,8 @@ public final class DeckFrameTick {
      * body in the world's water was taken and let go again every tick.</p>
      */
     public static boolean craftCovers(World world, Entity body, double x, double y, double z) {
-        return !world.canSeeSky(new net.minecraft.util.math.BlockPos(x, y + body.height / 2.0, z));
+        return !((DeckFrameWorld) world).stellurgy$rawCanSeeSky(
+                new net.minecraft.util.math.BlockPos(x, y + body.height / 2.0, z));
     }
 
     /**
@@ -211,28 +212,37 @@ public final class DeckFrameTick {
      * a craft that no longer maps - a position that names nowhere, never a stand-in.
      */
     public static net.minecraft.util.math.BlockPos worldPositionOf(Entity entity) {
-        Episode episode = episodeOf(entity);
-        if (episode == null || !episode.writing) {
+        if (!inDeckFrame(entity)) {
             return entity.getPosition();
         }
+        Vec3d point = worldPointBlocksOf(entity);
+        return point == null ? null : new net.minecraft.util.math.BlockPos(point);
+    }
+
+    /** The body's world point in blocks, without the rounding a block/environment lookup needs. */
+    public static Vec3d worldPointBlocksOf(Entity entity) {
+        if (!inDeckFrame(entity)) {
+            return entity.getPositionVector();
+        }
+        Episode episode = episodeOf(entity);
         double[] w = VSIntegration.toWorldFrameFor(entity.world, episode.shipId,
                 entity.posX, entity.posY, entity.posZ);
-        return w == null ? null : new net.minecraft.util.math.BlockPos(w[0], w[1], w[2]);
+        return w == null ? null : new Vec3d(w[0], w[1], w[2]);
     }
 
     /**
-     * Where a WORLD fact asked at {@code pos} is answered (C30 ENT-9): while a held body's own update runs,
+     * Where a WORLD fact asked at {@code pos} is answered (C30 ENT-9): during a held update or a spawn check,
      * a point of its craft's subspace names the world point the craft carries it over - the weather, the
      * biome and the sky's light are the world's there. {@code null} when the question is not one such an
-     * update asks of its own craft's subspace, and the world answers it where it was asked: outside any
-     * held update, at a point of the world, or at a point of another craft.
+     * context asks of its own craft's subspace, and the world answers it where it was asked: outside any
+     * craft environment context, at a point of the world, or at a point of another craft.
      *
      * <p>Whether the CRAFT encloses the point - its roof, its walls - is not asked here: that is read at
      * {@code pos} itself, by whoever combines the two.</p>
      */
     public static net.minecraft.util.math.BlockPos worldFactPoint(World world,
                                                                     net.minecraft.util.math.BlockPos pos) {
-        String shipId = swapsOf(world).updatingAboard.peek();
+        String shipId = swapsOf(world).environmentCrafts.get().peek();
         if (shipId == null || !VSIntegration.isBlockInShipyard(pos)
                 || !shipId.equals(VSIntegration.shipIdOwningBlock(world, pos))) {
             return null;
@@ -243,13 +253,38 @@ public final class DeckFrameTick {
             // The update runs only after its craft mapped the body in this tick (runInDeckFrame,
             // updatePlayer), and nothing between unloads it: a craft that stops mapping here is a broken
             // substrate, and an answer read at the subspace point would be a world fact of nowhere.
-            throw new IllegalStateException("craft " + shipId + " stopped mapping during a held body's update");
+            throw new IllegalStateException("craft " + shipId + " stopped mapping during an environment query");
         }
         return new net.minecraft.util.math.BlockPos(w[0], w[1], w[2]);
     }
 
     static Episode episodeOf(Entity entity) {
         return entity instanceof DeckHeld ? ((DeckHeld) entity).stellurgy$deckEpisode() : null;
+    }
+
+    /** The raw sky light available to an environment consumer, including the craft's enclosure (ENT-9). */
+    public static int environmentSkyLight(World world, net.minecraft.util.math.BlockPos pos) {
+        int craftSky = world.getLightFor(net.minecraft.world.EnumSkyBlock.SKY, pos);
+        net.minecraft.util.math.BlockPos at = worldFactPoint(world, pos);
+        return at == null ? craftSky
+                : Math.min(craftSky, world.getLightFor(net.minecraft.world.EnumSkyBlock.SKY, at));
+    }
+
+    /** Checks a candidate before it exists in the world, with its craft's world facts and enclosure. */
+    public static boolean canSpawnWithCraftEnvironment(EntityLiving candidate) {
+        World world = candidate.world;
+        net.minecraft.util.math.BlockPos pos = candidate.getPosition();
+        String shipId = VSIntegration.isBlockInShipyard(pos) ? VSIntegration.shipIdOwningBlock(world, pos) : null;
+        if (shipId == null) {
+            return candidate.getCanSpawnHere();
+        }
+        java.util.ArrayDeque<String> contexts = swapsOf(world).environmentCrafts.get();
+        contexts.push(shipId);
+        try {
+            return candidate.getCanSpawnHere();
+        } finally {
+            contexts.pop();
+        }
     }
 
     /**
@@ -373,7 +408,7 @@ public final class DeckFrameTick {
             player.motionX = motion[0];
             player.motionY = motion[1];
             player.motionZ = motion[2];
-            java.util.ArrayDeque<String> aboard = swapsOf(world).updatingAboard;
+            java.util.ArrayDeque<String> aboard = swapsOf(world).environmentCrafts.get();
             aboard.push(shipId);
             try {
                 player.onUpdateEntity();
@@ -571,11 +606,11 @@ public final class DeckFrameTick {
         /** True while this class swaps or returns bodies: the queries it makes doing so are its own. */
         boolean busy;
         /**
-         * The craft each held body's own update in progress runs aboard, innermost first - a rider's update
-         * runs inside its mount's. What that update asks of the world at a point of the craft's subspace is
-         * answered by {@link #worldFactPoint}.
+         * Craft environment contexts, innermost first: a held body's update, or a spawn candidate's
+         * complete check before it can be held. Nested checks must restore the caller's context.
          */
-        final java.util.ArrayDeque<String> updatingAboard = new java.util.ArrayDeque<>();
+        final ThreadLocal<java.util.ArrayDeque<String>> environmentCrafts =
+                ThreadLocal.withInitial(java.util.ArrayDeque::new);
     }
 
     private static Swaps swapsOf(World world) {
@@ -973,7 +1008,7 @@ public final class DeckFrameTick {
             entity.motionX = motion[0];
             entity.motionY = motion[1];
             entity.motionZ = motion[2];
-            java.util.ArrayDeque<String> aboard = swapsOf(world).updatingAboard;
+            java.util.ArrayDeque<String> aboard = swapsOf(world).environmentCrafts.get();
             aboard.push(shipId);
             try {
                 try {

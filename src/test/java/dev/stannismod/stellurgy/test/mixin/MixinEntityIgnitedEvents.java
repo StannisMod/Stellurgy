@@ -25,7 +25,12 @@ public abstract class MixinEntityIgnitedEvents {
         if (self.world == null) {
             return;
         }
+        net.minecraft.util.math.Vec3d point =
+                dev.stannismod.stellurgy.integration.vs.DeckFrameTick.worldPointBlocksOf(self);
         TestTrace.record(self, "entity_ignited", "\"e\":" + self.getEntityId() + ",\"who\":\""
-                + TestTrace.json(self.getName()) + "\",\"seconds\":" + seconds);
+                + TestTrace.json(self.getName()) + "\",\"seconds\":" + seconds
+                + ",\"worldPointResolved\":" + (point != null)
+                + (point == null ? "" : ",\"worldX\":" + point.x + ",\"worldY\":" + point.y + ",\"worldZ\":" + point.z
+                        + ",\"worldCanSeeSky\":" + self.world.canSeeSky(new net.minecraft.util.math.BlockPos(point))));
     }
 }

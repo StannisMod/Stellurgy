@@ -49,7 +49,12 @@ explicitly; `cfg` = no explicit `require`, so the config default 0 applies and a
 | MixinEntityPlayerInventoryAccess | EntityPlayer | `@Redirect` `Container.canInteractWith` in `onUpdate` | common | MECH-MIX-04 | cfg |
 | MixinEntityPlayerMPInventoryAccess | EntityPlayerMP | `@Redirect` `Container.canInteractWith` in `onUpdate` | common | MECH-MIX-04 | cfg |
 | MixinWorldSetBlockState | World | `@Inject setBlockState(BlockPos,IBlockState,I)Z` RETURN | common | MECH-MIX-05 | req 1 |
-| MixinWorldEnvironmentAtWorldPoint | World | `@Inject isRainingAt`, `getBiome`, `getLight(BlockPos,boolean)` HEAD, cancellable; only during a held body's update and for its craft's subspace (`MixinWorldEnvironmentAtWorldPoint.java:29-68`) `[V]` | common | C30 ENT-9 | cfg |
+| MixinWorldEnvironmentAtWorldPoint | World | environmental HEAD hooks on `isRainingAt`, `getBiome`, `getLight(BlockPos,boolean)`, `canSeeSky`; raw `canSeeSky` redirect in `getRawLight`; scoped by the current craft `[V][BEH]` | common | C30 ENT-9 | visibility and engine req 1; other hooks cfg |
+| MixinWorldEntitySpawnerEnvironment | WorldEntitySpawner | redirect `EntityLiving.getCanSpawnHere` in `findChunksForSpawning` to the candidate's complete environment scope `[V][BEH]` | common | C30 ENT-9 | req 1 |
+| MixinForgeSpawnerEnvironment | ForgeEventFactory | redirect `EntityLiving.getCanSpawnHere` in `canEntitySpawnSpawner` (explicit spawner signature), Forge owner unmapped, vanilla invocation remapped `[V][BEH]` | common | C30 ENT-9 | req 1 |
+| MixinEntityMobSpawnLight | EntityMob | redirect raw SKY query in `isValidLightLevel` to environmental sky `[V][BEH]` | common | C30 ENT-9 | req 1 |
+| MixinLivingDespawnWorldPoint | EntityLiving | redirect X/Y/Z field reads in `despawnEntity` to continuous world coordinates `[V][BEH]` | common | C30 ENT-9 | req 1 each |
+| MixinSnowmanWorldClimate | EntitySnowman | redirect first biome column and both positional temperatures in `onLivingUpdate` `[V][BEH]` | common | C30 ENT-9 | req 1 / 2 |
 | MixinWorldServerMulti | WorldServerMulti | `@Inject <init>` RETURN | common | MECH-MIX-06 | cfg |
 | MixinWorldServer | WorldServer | `@Redirect setWorldTime(J)` ordinal 0 in `tick` | common | MECH-MIX-07 | cfg |
 | MixinPlayerList | PlayerList | `@Redirect updateTimeAndWeatherForPlayer` → `WorldServer.isRaining()`; `@Inject` same method at TAIL | common | MECH-MIX-08 | req 1 (both) |

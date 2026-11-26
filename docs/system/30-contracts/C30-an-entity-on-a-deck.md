@@ -1,7 +1,7 @@
 ---
 id: C30
 covers: what holding an entity on a craft's deck means for EVERY entity, not only the crew — who may be held, that every displacement of a held body is collided once in its mode's frame, that its own kinematics act on the deck's axes, that writes and impulses are adopted, how a foreign push is framed, that one mechanism moves a body per tick, that its seat follows the craft, in which frame its environment is read, and that no relative motion takes it into a world block
-confidence: DESIGN-STAGE — ENT-3/4/5/10 pinned; ENT-6, ENT-8 pinned; ENT-1 admission by state pinned, its field region violated, listed below; ENT-9 built, rain and sky light pinned on the server, a mob's raw light-level check violated
+confidence: DESIGN-STAGE — ENT-3/4/5/10 pinned; ENT-6, ENT-8 pinned; ENT-1 admission by state pinned, its field region violated, listed below; ENT-9 environment consumers built, targeted pins listed below
 owner-subsystem: integration-vs — the deck frame is `integration/vs/DeckFrameTick`, its admission predicates and seeds `integration/vs/DeckBoarding`
 see-also: [C8 (crew at any attitude — the LIVING-body clauses this generalises; CREW-C17 the field), C23 (deck motion across the wire), C31 (the hold lifecycle), C11 (physics substrate port), C19 (reference frames)]
 ---
@@ -148,26 +148,25 @@ holds, and who may displace one. **The code is a snapshot; this document is the 
 - **ENT-9 (environment is read in both frames, each for its own fact)** — ruled 2026-09-30. Whether a
   WORLD fact holds (weather, biome, the dimension's own atmosphere, sky light) is read at the body's
   world point; whether S ENCLOSES the body (under its roof, inside a sealed room) is read at its
-  shipyard point. Neither frame alone is right.
-  **How** `[V]`: while a held body's own update runs, the world's environment queries at a point of ITS
-  craft's subspace are answered at the world point the craft carries that point over
-  (`DeckFrameTick#worldFactPoint`, `mixin/MixinWorldEnvironmentAtWorldPoint`): `isRainingAt` is the world's
-  rain there AND the shipyard point's `canSeeSky` (the craft's roof); `getBiome` is the world's; the sky
-  part of the combined light a body's brightness is read from (`getLight(pos, checkNeighbors)`, under
-  `getLightFromNeighbors` and `getLightBrightness`) is the smaller of the world's and the craft's own; block
-  light stays the craft's — a world torch beside a moving deck is not read (ruled 2026-10-25, D1 (a)). The
-  raw `getLightFor` is NOT redirected: the light engine propagates the craft's own light through it, and an
-  update aboard can run that engine. `canSeeSky` itself stays at the shipyard point: it is the enclosure. So
-  the vanilla handlers that read them are in their frame by construction: rain on a body (`Entity.isWet`)
-  and what follows from it (a snow golem's and an enderman's water damage), sunburn (`EntityZombie`,
-  `AbstractSkeleton`, through brightness), an enderman in light, a snow golem's biome heat and snow trail,
-  `EntityAIFleeSun`, `EntityAIMoveIndoors`. **Not in its frame**: `EntityMob.isValidLightLevel`'s raw sky
-  read (`getLightFor(SKY)`) answers the craft's sky, so a mob's light-level spawn and despawn checks aboard
-  see the craft open to the sky wherever it is. Day and night are the world's
-  everywhere (`isDaytime` is world-wide). Stellurgy's own water reads (`PlanetEventHandler`'s diving suit,
-  `GravityHandler#classPull`) ask `isInWater` / `isInLava` — the MEDIUM the body is in, which ENT-1 gives to
-  the craft aboard — and are not world facts. A query outside a held body's update, or at a point of
-  another craft, is answered where it is asked.
+  shipyard point. Neither frame alone is right. A spawn candidate at a craft's subspace point is
+  checked under the same rule BEFORE it can be spawned or held: its complete `getCanSpawnHere`
+  check reads world facts at the carried point and enclosure in the craft.
+  **How** `[V][BEH]`: a World-owned, thread-local scope identifies the craft during a held update or a
+  candidate's complete spawn check. `DeckFrameTick#worldFactPoint` maps only that craft's subspace.
+  `MixinWorldEnvironmentAtWorldPoint` combines raw craft enclosure with world rain and direct sky
+  visibility. Ambient sky is the smaller of craft and world sky; block light stays the craft's. A
+  world torch beside a moving deck is not read. `EntityMob.isValidLightLevel` explicitly reads this
+  environmental sky through `MixinEntityMobSpawnLight`; raw `World.getLightFor` remains storage-facing.
+  The light engine's `getRawLight` and `DeckFrameTick#craftCovers` explicitly use raw geometry, even
+  inside a held update: environmental roofs must never be written into the craft's light arrays.
+  On the client, VSK's precipitation-height query also includes ship roofs before held-body mapping.
+  `MixinSnowmanWorldClimate` interprets the snow golem's biome-column query at body height before
+  projection and reads altitude-dependent temperature at the world point, including the snow trail.
+  `MixinLivingDespawnWorldPoint` supplies continuous world coordinates to vanilla's distance despawn;
+  holding a body does not make it persistent. Day/night remain world-wide. `isInWater` / `isInLava`
+  describe the body's medium under ENT-1, not a world weather fact. Outside these scopes, or for a
+  different craft, queries retain their ordinary coordinates. Spawn location selection is unchanged;
+  the spawn adapter governs candidates that already name a craft point.
 
 - **ENT-10 (no way into a world block) [T][BEH] — while HELD, a body never ends a tick inside a world block
   it was outside of when the tick began.** An overlap arises only from RELATIVE motion between the body
@@ -215,7 +214,6 @@ the reverse (a raytrace through subspace both ways).
 
 | clause | what the code does instead | where |
 |---|---|---|
-| ENT-9 | a mob's light-level checks read the raw sky light (`EntityMob.isValidLightLevel` → `World.getLightFor(SKY)`), which is answered at the shipyard point: the light engine runs through the same call, so it is not redirected | `mixin/MixinWorldEnvironmentAtWorldPoint` `[V]` |
 | ENT-1 | the field's REGION (CREW-C17) is absent: admission is a 0.30 standing probe, an enclosed interior, or a declared craft — each only where the craft's field reaches (its built-in one under `shipGravityByDefault`, else a gravity block on the craft) | `DeckFrameTick.admissible:753-770`, `admissionFor:870-929` `[V]` |
 
 The substrate's `move` HEAD (priority 1) still runs inside the deck frame's swap for a held body's own
@@ -254,7 +252,10 @@ subspace, and breaking that ends the scenario before the reading.
 | ENT-6 (pusher in the world) | a world piston pushing horizontally toward the side where a 30°-rolled deck rises moves the stand along the deck by the push's part along the deck — computed by running vanilla's stroke rule over its two ticks with the stand's world box advancing by `(u·deckZ)²` of each push — the part into the deck stopped by its floor, and the deck keeps it (`VSLivingBodyOnADeckTest#aPistonInTheWorldPushesAStandADeckHoldsAlongTheDeck`, witnessed against the world pusher's move left to the world pipeline: 0.68 along the deck against 0.847) | server |
 | ENT-9 | `VSShipAtmosphereFrameSpikeTest#aSealedShipCabinReachesItsOwnCrew` (enclosure half) | client |
 | ENT-9 (sky light) | a zombie held on an open deck in daylight catches fire (`VSLivingBodyOnADeckTest#aZombieOnAnOpenDeckCatchesFireInDaylight`, the control); under the WORLD's stone laid five blocks over the deck, sky light 3 at its world point, it does not over 300 ticks (`#aZombieOnADeckUnderTheWorldsStoneDoesNotCatchFireInDaylight`, witnessed against sky light read at the shipyard point alone: it catches fire) | server |
-| ENT-9 (rain) | a snow golem held on an open deck in the world's rain is wet (`VSLivingBodyOnADeckTest#aSnowGolemOnAnOpenDeckIsWetInTheRain`, the control); under the world's stone it stays dry (`#aSnowGolemOnADeckUnderTheWorldsStoneStaysDryInTheRain`, witnessed against rain read without the world point); under the CRAFT's roof, the world point open and raining, it stays dry (`#aSnowGolemUnderTheCraftsRoofStaysDryInTheRain`, witnessed against rain read without the craft's roof). Not visited: the biome's own reads, acid rain on a held body (owed since 2026-10-04), the client | server |
+| ENT-9 (rain) | `VSLivingBodyOnADeckTest` open/world-roof/craft-roof snow-golem cases; `VSEnvironmentOnADeckTest` corresponding held-client wet checks after actual chunk and weather delivery | server; client |
+| ENT-9 (spawn and despawn) | `VSEnvironmentOnADeckTest` real spawners: open craft under a world roof, closed craft under open world sky; spawned body survives beside a player, normal hard-distance despawn still applies beyond 128 world blocks | client with server |
+| ENT-9 (climate and acid) | `VSLivingBodyOnADeckTest` rolled desert/plains and world-altitude temperature; `VSAcidRainOnADeckTest` unsuited cow exposed, protected by world roof, protected by craft roof | server |
+| ENT-9 (direct sun and engine isolation) | `VSLivingBodyOnADeckTest#aSmallWorldRoofStopsDirectSunEvenWhenAmbientSkyLightIsBright`; `VSNonLivingBodyOnADeckTest#primedTntOnADeckExplodesAboardAndLeavesTheWorldsStoneAboveItStanding` checks raw sky during explosion relighting | server |
 | ENT-10 | `VSLivingBodyOnADeckTest`: own movement — a stand sliding under a turned world block's overhang on a 30° deck stops at it, held (`#aStandSlidingUnderAWorldBlocksOverhangOnARolledDeckStopsAtIt`, witnessed against the cut dropped); carried block — a block the craft's travel carries into a stand on a level deck pushes it ahead (`#aWorldBlockACraftCarriesIntoAStandOnItsDeckPushesTheStandAhead`, witnessed against the carry dropped); squeezed — a block the craft's climb brings down presses a stand into the deck, which lets it go `crushed` and does not take it back while the block is in it (`#aStandAWorldBlockPressesIntoTheDeckIsLetGoCrushed`, witnessed against the squeeze read as cleared, and against admission ignoring the world block); squeezed against a block standing on the deck — a block the craft's travel brings in presses a stand into the hold's chest, which lets it go `crushed` (`#aStandAWorldBlockPressesAgainstAChestOnTheDeckIsLetGoCrushed`, witnessed against the craft's own blocks left out of the push); a block the craft's TURNING carries — a 26.6° yaw sweeps a stone into a resting stand, which it pushes ahead along the arc (`#aWorldBlockACraftsTurnCarriesIntoAStandOnItsDeckPushesTheStandAhead`, witnessed against the turn's entry dropped). A PLAYER, on his own client: walking into a world block's overhang on a 30° deck he stops at it and stays held, the craft hunting in attitude under him (`VSHeldPlayerMeetsTheWorldTest#aPlayerWalkingUnderAWorldBlocksOverhangOnARolledDeckStopsAtIt`, witnessed against the cut dropped and against the box as it stood turned about its middle instead of its feet) | server; client |
 
 Nothing pins the two bodies ENT-1 refuses (a body its own mechanism moves, a body a client interpolates)

@@ -24,6 +24,19 @@ builders (`fixture …`). Does NOT own: any gameplay NBT key, packet, registry n
 **reads or drives state owned by another subsystem** (rocket-entity, satellite, atmosphere, …). It writes no
 persistent state of its own; the NBT keys it touches (§State) are asserted through the owning class, not owned.
 
+## Environment arrangement and reads
+
+`block set-spawner-at-point <dim> <blockX> <blockY> <blockZ> <mob-id> <spawnX> <spawnY> <spawnZ>`
+arranges a vanilla spawner with an explicit candidate point; normal spawner ticks perform spawning.
+`entity remove <dim> <id>` removes only the named entity and reports whether it was found.
+`vs drop-living` accepts explicit `ai` / `no-ai`; omission preserves its no-AI arrangement.
+Its reply reports `ok`, `found`, `dead`, `entityId`, not a separate spawn verdict.
+`block biome-at` includes positional `biomeTemperature` in Minecraft biome units; `block light-at`
+includes `brightness`. `block set-biome-and-sync` is the explicit client-delivery form of `set-biome`:
+it sends each changed chunk once to its watchers and reports `chunksSent`. `weather set … now`
+sets both server interpolation strengths and sends the ordinary weather states to that dimension's
+players, so subsequent weather delivery is observable. These are arrangements, not environment verdicts.
+
 ## Shared pattern (read once, applies to every row)
 1. **Flat two-level dispatch.** `execute` lower-cases `args[0]` and `switch`es to a `handle*` method
    (`TestProbeCommand.java:81`); each handler dispatches its own **sub-verb** off the *next* token via

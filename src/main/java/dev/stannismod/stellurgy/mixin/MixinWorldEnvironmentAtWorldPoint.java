@@ -4,14 +4,16 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.EnumSkyBlock;
 import net.minecraft.world.World;
 import net.minecraft.world.biome.Biome;
-import net.minecraft.world.chunk.Chunk;
 
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import dev.stannismod.stellurgy.integration.vs.DeckFrameTick;
+import dev.stannismod.stellurgy.integration.vs.DeckFrameWorld;
 
 /**
  * The world's facts at the world point, for a body a deck holds (C30 ENT-9). Its own update runs in its
@@ -25,23 +27,81 @@ import dev.stannismod.stellurgy.integration.vs.DeckFrameTick;
  * craft lets it in. Block light is the craft's alone - a world torch beside a moving deck is not read.</p>
  */
 @Mixin(World.class)
-public abstract class MixinWorldEnvironmentAtWorldPoint {
+public abstract class MixinWorldEnvironmentAtWorldPoint implements DeckFrameWorld {
 
-    @Inject(method = "isRainingAt", at = @At("HEAD"), cancellable = true)
-    private void stellurgy$rainAtWorldPoint(BlockPos pos, CallbackInfoReturnable<Boolean> cir) {
+    /** Raw-coordinate queries belong to their invocation thread and never leak into an entity's reads. */
+    @Unique
+    private final ThreadLocal<java.util.ArrayDeque<Boolean>> stellurgy$rawEnvironmentScopes =
+            ThreadLocal.withInitial(java.util.ArrayDeque::new);
+
+    private boolean stellurgy$readingRawCoordinates() {
+        return !stellurgy$rawEnvironmentScopes.get().isEmpty();
+    }
+
+    @Override
+    public boolean stellurgy$rawCanSeeSky(BlockPos pos) {
+        java.util.ArrayDeque<Boolean> scopes = stellurgy$rawEnvironmentScopes.get();
+        scopes.push(Boolean.TRUE);
+        try {
+            return ((World) (Object) this).canSeeSky(pos);
+        } finally {
+            scopes.pop();
+        }
+    }
+
+    private boolean stellurgy$rawRainingAt(BlockPos pos) {
+        java.util.ArrayDeque<Boolean> scopes = stellurgy$rawEnvironmentScopes.get();
+        scopes.push(Boolean.TRUE);
+        try {
+            return ((World) (Object) this).isRainingAt(pos);
+        } finally {
+            scopes.pop();
+        }
+    }
+
+    private Biome stellurgy$rawBiome(BlockPos pos) {
+        java.util.ArrayDeque<Boolean> scopes = stellurgy$rawEnvironmentScopes.get();
+        scopes.push(Boolean.TRUE);
+        try {
+            return ((World) (Object) this).getBiome(pos);
+        } finally {
+            scopes.pop();
+        }
+    }
+
+    @Inject(method = "canSeeSky", at = @At("HEAD"), cancellable = true, require = 1)
+    private void stellurgy$skyVisibilityAtWorldPoint(BlockPos pos, CallbackInfoReturnable<Boolean> cir) {
+        if (stellurgy$readingRawCoordinates()) return;
         World self = (World) (Object) this;
         BlockPos at = DeckFrameTick.worldFactPoint(self, pos);
         if (at != null) {
-            cir.setReturnValue(self.canSeeSky(pos) && self.isRainingAt(at));
+            cir.setReturnValue(stellurgy$rawCanSeeSky(pos) && stellurgy$rawCanSeeSky(at));
+        }
+    }
+
+    @Redirect(method = "getRawLight", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/World;canSeeSky(Lnet/minecraft/util/math/BlockPos;)Z"), require = 1)
+    private boolean stellurgy$engineSkyVisibility(World world, BlockPos pos) {
+        return ((DeckFrameWorld) world).stellurgy$rawCanSeeSky(pos);
+    }
+
+    @Inject(method = "isRainingAt", at = @At("HEAD"), cancellable = true)
+    private void stellurgy$rainAtWorldPoint(BlockPos pos, CallbackInfoReturnable<Boolean> cir) {
+        if (stellurgy$readingRawCoordinates()) return;
+        World self = (World) (Object) this;
+        BlockPos at = DeckFrameTick.worldFactPoint(self, pos);
+        if (at != null) {
+            cir.setReturnValue(stellurgy$rawCanSeeSky(pos) && stellurgy$rawRainingAt(at));
         }
     }
 
     @Inject(method = "getBiome", at = @At("HEAD"), cancellable = true)
     private void stellurgy$biomeAtWorldPoint(BlockPos pos, CallbackInfoReturnable<Biome> cir) {
+        if (stellurgy$readingRawCoordinates()) return;
         World self = (World) (Object) this;
         BlockPos at = DeckFrameTick.worldFactPoint(self, pos);
         if (at != null) {
-            cir.setReturnValue(self.getBiome(at));
+            cir.setReturnValue(stellurgy$rawBiome(at));
         }
     }
 
@@ -54,6 +114,7 @@ public abstract class MixinWorldEnvironmentAtWorldPoint {
      */
     @Inject(method = "getLight(Lnet/minecraft/util/math/BlockPos;Z)I", at = @At("HEAD"), cancellable = true)
     private void stellurgy$lightAtWorldPoint(BlockPos pos, boolean checkNeighbors, CallbackInfoReturnable<Integer> cir) {
+        if (stellurgy$readingRawCoordinates()) return;
         World self = (World) (Object) this;
         if (pos.getY() < 0 || (checkNeighbors && self.getBlockState(pos).useNeighborBrightness())) {
             return;
@@ -64,17 +125,10 @@ public abstract class MixinWorldEnvironmentAtWorldPoint {
         }
         BlockPos in = pos.getY() >= 256 ? new BlockPos(pos.getX(), 255, pos.getZ()) : pos;
         int sky = self.provider.hasSkyLight()
-                ? Math.min(craftSkyLight(self, in), self.getLightFor(EnumSkyBlock.SKY, at)) - self.getSkylightSubtracted()
+                ? DeckFrameTick.environmentSkyLight(self, pos) - self.getSkylightSubtracted()
                 : 0;
         int block = self.getChunkFromBlockCoords(in).getLightFor(EnumSkyBlock.BLOCK, in);
         cir.setReturnValue(Math.max(sky, block));
     }
 
-    /** The sky's light at {@code pos} of the craft's subspace as the craft's own blocks let it in. */
-    private static int craftSkyLight(World world, BlockPos pos) {
-        BlockPos in = pos.getY() < 0 ? new BlockPos(pos.getX(), 0, pos.getZ())
-                : pos.getY() >= 256 ? new BlockPos(pos.getX(), 255, pos.getZ()) : pos;
-        Chunk chunk = world.getChunkFromBlockCoords(in);
-        return chunk.getLightFor(EnumSkyBlock.SKY, in);
-    }
 }

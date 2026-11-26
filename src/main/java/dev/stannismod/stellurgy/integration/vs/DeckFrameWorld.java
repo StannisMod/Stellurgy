@@ -7,4 +7,7 @@ package dev.stannismod.stellurgy.integration.vs;
 public interface DeckFrameWorld {
 
     DeckFrameTick.Swaps stellurgy$deckSwaps();
+
+    /** Visibility in the stored voxel geometry, without an active entity's environment overlay. */
+    boolean stellurgy$rawCanSeeSky(net.minecraft.util.math.BlockPos pos);
 }

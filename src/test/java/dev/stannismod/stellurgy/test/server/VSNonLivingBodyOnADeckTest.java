@@ -261,9 +261,15 @@ public class VSNonLivingBodyOnADeckTest extends AbstractDeckBodyTest {
     @NotYetRed(prose = "the CRAFT verdict, asserted after the world one, is not red under the admission break:"
             + " the substrate repeats every world explosion in the subspace of the crafts near it, so TNT the deck"
             + " does not hold breaks the deck too.")
-    @Pins("ENT-1")
+    @RedWitness(member = "MixinWorldEnvironmentAtWorldPoint#stellurgy$engineSkyVisibility",
+            at = "return ((DeckFrameWorld) world).stellurgy$rawCanSeeSky(pos);",
+            replacedBy = "return world.canSeeSky(pos);",
+            fails = "the light engine must see raw open craft sky", on = "2026-11-04")
+    @Pins({"ENT-1", "ENT-9"})
     @Test
     public void primedTntOnADeckExplodesAboardAndLeavesTheWorldsStoneAboveItStanding() throws Exception {
+        dev.stannismod.stellurgy.test.Events light = new dev.stannismod.stellurgy.test.Events(
+                c -> read(c).raw(), ticks -> GameTicks.advance(client(), GameTicks.server(), ticks), evictionReports());
         Craft craft = buildCraft();
         Reply spot = Reply.of(read("stellurgytest vs deck-spot 0 id " + craft.shipId).raw());
         requireArranged("the craft must have a free deck cell to put the TNT on: " + spot, spot.ok());
@@ -277,11 +283,19 @@ public class VSNonLivingBodyOnADeckTest extends AbstractDeckBodyTest {
             requireArranged("the world's stone must stand above the deck: " + blockAt(stone),
                     "minecraft:stone".equals(blockAt(stone).text("block")));
 
+            long lightMark = light.markInstrumented();
             Reply tnt = Reply.of(arrange("stellurgytest vs drop-entity 0 minecraft:tnt " + spot.number("x") + " "
                     + (spot.number("y") + DROP_HEIGHT) + " " + spot.number("z")).raw());
             requireArranged("the primed TNT must be in the world: " + tnt, tnt.bool("found"));
 
             fuseWindow();
+            java.util.List<String> sky = dev.stannismod.stellurgy.test.Events.recordsWhere(
+                    light.since(lightMark, "engine_sky"), "ship", craft.shipId);
+            requireArranged("the explosion must relight open craft sky below the world's stone", !sky.isEmpty());
+            for (String sample : sky) {
+                assertEquals("the light engine must see raw open craft sky, not the world's roof: " + sample,
+                        15.0, dev.stannismod.stellurgy.test.Events.number(sample, "sky"), 0.0);
+            }
             Reply world = blockAt(stone);
             assertEquals("primed TNT exploding on a deck must leave the world's stone above it standing: the cell"
                     + " holds " + world, "minecraft:stone", world.text("block"));

@@ -677,6 +677,9 @@ enum ProbeVerbKind {
             case "worldgen create-asteroid-dim":
             case "worldgen create-terrain-dim":
             case "block set-biome":
+            case "block set-biome-and-sync":
+            case "block set-spawner-at-point":
+            case "entity remove":
                 return ARRANGE;
             case "block activate":
             case "damage impact":
