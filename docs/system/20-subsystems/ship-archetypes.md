@@ -51,6 +51,20 @@ file name and cause; no stock craft is silently substituted. The registry belong
 
 ## Physical construction
 
+- **INV-CRAFT-03** [T][SYS] The reusable box generator preserves each supplied module's complete
+  relative footprint without overlapping another module, including cells reserved as air. Interior
+  footprints stay wholly inside the shell and are packed in authored order, from the bottom layer.
+  An exterior mount places its controller on its named hull face and may replace shell cells, while
+  preserving every earlier module. A load which cannot fit is refused instead of dropping equipment.
+  An empty load produces the described shell. REGIONS: `empty load`, `interior fit`, `full interior`,
+  `insufficient interior`, `six hull faces`, `air reservation`.
+  FOR: the maintainer's 2026-10-20 generated hull/size and counted role/mount ruling, requiring
+  addon generators to assemble the same ordinary hardware as a player.
+  Generator: `CraftConstruction#boxGenerator`, `CraftConstruction#box`. Pinned by
+  `CraftArchetypeJointsTest#interiorPackingPreservesTheWholeLoadOrRefusesIt`,
+  `CraftArchetypeJointsTest#exteriorModulesKeepTheirControllerOnEachNamedFace` and
+  `CraftArchetypeJointsTest#reservedAirCannotBeOccupiedByLaterEquipment`.
+
 The registry's `assemble(world, origin, id)` resolves the exact definition and queues a physical
 craft through `ShipAssembly.build`; appearance is still the ordinary ship lifecycle's `ShipNamed`
 edge, not the return from queueing. Addons may register generator and mount implementations
@@ -61,6 +75,9 @@ replace shell cells on that hull face, permitting an ordinary exterior effector.
 (`CraftConstruction#build`, `#box`).
 Generator inputs retain each module's original part specification, including its role and mount
 class, so addon layout rules can use those declared roles without guessing them from block types.
+`boxGenerator()` exposes the ordinary generator through the same `Generator` interface. Addon
+generators can compose it with their own layouts or transformed `Equipment` geometry without
+reimplementing packing or accessing world mutation.
 
 `stellurgy:block` and `stellurgy:surface` mount single blocks; `stellurgy:multiblock` and
 `stellurgy:surface_multiblock` use the actual controller's native structure requirements.

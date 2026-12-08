@@ -75,8 +75,8 @@ public final class CraftConstruction {
     public static final class Equipment {
         public final CraftArchetype.Part specification;
         public final Module geometry;
-        private Equipment(CraftArchetype.Part specification, Module geometry) {
-            this.specification = specification;
+        public Equipment(CraftArchetype.Part specification, Module geometry) {
+            this.specification = Objects.requireNonNull(specification);
             this.geometry = Objects.requireNonNull(geometry);
         }
     }
@@ -118,8 +118,10 @@ public final class CraftConstruction {
         registerMount("stellurgy:surface", (world, part, materials) -> block(part, true));
         registerMount("stellurgy:multiblock", (world, part, materials) -> multiblock(world, part, materials, false));
         registerMount("stellurgy:surface_multiblock", (world, part, materials) -> multiblock(world, part, materials, true));
-        registerGenerator("stellurgy:box", CraftConstruction::box);
+        registerGenerator("stellurgy:box", boxGenerator());
     }
+
+    public static Generator boxGenerator() { return CraftConstruction::box; }
 
     public void registerMount(String name, Mount mount) {
         CraftArchetype.requireName(name);

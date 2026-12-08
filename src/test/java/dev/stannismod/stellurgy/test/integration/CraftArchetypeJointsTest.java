@@ -1,0 +1,212 @@
+package dev.stannismod.stellurgy.test.integration;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import dev.stannismod.stellurgy.ship.archetype.CraftArchetype;
+import dev.stannismod.stellurgy.ship.archetype.CraftConstruction;
+import dev.stannismod.stellurgy.ship.archetype.CraftConstruction.Equipment;
+import dev.stannismod.stellurgy.ship.archetype.CraftConstruction.Module;
+import dev.stannismod.stellurgy.ship.archetype.CraftConstruction.PlacedBlock;
+import dev.stannismod.stellurgy.test.MinecraftBootstrap;
+import dev.stannismod.stellurgy.test.contract.Pins;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
+import dev.stannismod.stellurgy.test.contract.Regions;
+import net.minecraft.init.Blocks;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.EnumFacing;
+import net.minecraft.util.math.BlockPos;
+import org.junit.BeforeClass;
+import org.junit.Test;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.junit.Assert.*;
+
+/** INV-CRAFT-03: external dimensions and native block states meet the generator, without a world or mod boot. */
+public class CraftArchetypeJointsTest {
+    @BeforeClass
+    public static void vanillaStates() { MinecraftBootstrap.ensure(); }
+
+    /** Five choices per dimension include a one-cell interior, exact capacity, and one more than capacity. */
+    @Test
+    @Pins("INV-CRAFT-03")
+    @Regions(of = "INV-CRAFT-03", value = {"empty load", "interior fit", "full interior", "insufficient interior"})
+    @RedWitness(member = "CraftConstruction#box",
+            at = "if (chosen == null) throw new IllegalArgumentException(\"box generator could not place a declared module\");",
+            replacedBy = "if (chosen == null) continue;", fails = "An overflowing load must be refused", on = "2026-12-08")
+    @RedWitness(member = "CraftConstruction#box",
+            at = "if (existing != null && !(module.exteriorFace.isPresent() && existing == shell))",
+            replacedBy = "if (false)", fails = "An overflowing load must be refused", on = "2026-12-08")
+    public void interiorPackingPreservesTheWholeLoadOrRefusesIt() {
+        int empty = 0, partial = 0, full = 0, overflow = 0;
+        for (int width = 3; width <= 7; width++) for (int height = 3; height <= 7; height++)
+            for (int length = 3; length <= 7; length++)
+                for (int thickness = 1; 2 * thickness < Math.min(width, Math.min(height, length)); thickness++) {
+                    CraftArchetype description = description(width, height, length, thickness);
+                    int capacity = (width - 2 * thickness) * (height - 2 * thickness) * (length - 2 * thickness);
+                    for (int count : new int[]{0, capacity - 1, capacity, capacity + 1}) {
+                        List<Equipment> equipment = new ArrayList<>();
+                        for (int index = 0; index < count; index++) equipment.add(equipment(description,
+                                Collections.singletonMap(BlockPos.ORIGIN, chest("module-" + index)), Optional.empty()));
+                        if (count > capacity) {
+                            overflow++;
+                            try {
+                                CraftConstruction.boxGenerator().layout(description, equipment, shell());
+                                fail("An overflowing load must be refused: " + width + "/" + height + "/" + length
+                                        + " thickness=" + thickness + " modules=" + count);
+                            } catch (IllegalArgumentException expected) { /* The complete load cannot fit. */ }
+                            continue;
+                        }
+                        if (count == 0) empty++;
+                        else if (count == capacity) full++;
+                        else partial++;
+                        Map<BlockPos, PlacedBlock> result = CraftConstruction.boxGenerator().layout(description, equipment, shell());
+                        verifyInterior(description, count, result);
+                    }
+                }
+        // The 5^3 dimension choices each visit empty/full/overflow at thickness one; 4^3 admits a partial load.
+        assertTrue("empty region not reached", empty >= 125);
+        assertTrue("full region not reached", full >= 125);
+        assertTrue("overflow region not reached", overflow >= 125);
+        assertTrue("partial region not reached", partial >= 1);
+    }
+
+    /** Opposite normals exercise both signs; three modules contend for each face's cells. */
+    @Test
+    @Pins("INV-CRAFT-03")
+    @Regions(of = "INV-CRAFT-03", value = {"six hull faces"})
+    @RedWitness(member = "CraftConstruction#box",
+            at = "BlockPos anchor = module.exteriorFace.isPresent() ? surfaceAnchor(module.exteriorFace.get(), x, y, z, w, h, l) : new BlockPos(x - extent.minX, y - extent.minY, z - extent.minZ);",
+            replacedBy = "BlockPos anchor = new BlockPos(x - extent.minX, y - extent.minY, z - extent.minZ);",
+            fails = "Exterior controller must lie on its named hull face", on = "2026-12-08")
+    public void exteriorModulesKeepTheirControllerOnEachNamedFace() {
+        int visited = 0;
+        for (EnumFacing face : EnumFacing.values()) for (int thickness = 1; thickness <= 2; thickness++) {
+            CraftArchetype description = description(7, 8, 9, thickness);
+            List<Equipment> equipment = new ArrayList<>();
+            for (int index = 0; index < 3; index++) {
+                Map<BlockPos, PlacedBlock> footprint = new LinkedHashMap<>();
+                footprint.put(BlockPos.ORIGIN, chest("surface-" + index));
+                footprint.put(BlockPos.ORIGIN.offset(face.getOpposite()), shell());
+                equipment.add(equipment(description, footprint, Optional.of(face)));
+            }
+            Map<BlockPos, PlacedBlock> result = CraftConstruction.boxGenerator().layout(description, equipment, shell());
+            for (int index = 0; index < 3; index++) {
+                BlockPos controller = controller(result, "surface-" + index);
+                int coordinate = face.getAxis() == EnumFacing.Axis.X ? controller.getX()
+                        : face.getAxis() == EnumFacing.Axis.Y ? controller.getY() : controller.getZ();
+                int size = face.getAxis() == EnumFacing.Axis.X ? description.width
+                        : face.getAxis() == EnumFacing.Axis.Y ? description.height : description.length;
+                assertEquals("Exterior controller must lie on its named hull face: " + face + " thickness=" + thickness,
+                        face.getAxisDirection() == EnumFacing.AxisDirection.POSITIVE ? size - 1 : 0, coordinate);
+                assertSame("Exterior module's inward part must be preserved", Blocks.STONE,
+                        result.get(controller.offset(face.getOpposite())).state.getBlock());
+            }
+            visited++;
+        }
+        assertEquals("All six normals at both shell thicknesses", 12, visited);
+    }
+
+    /** A native multiblock may reserve an empty cell; another module must not fill it. */
+    @Test
+    @Pins("INV-CRAFT-03")
+    @Regions(of = "INV-CRAFT-03", value = {"air reservation"})
+    @RedWitness(member = "CraftConstruction#box",
+            at = "existing != null && !(module.exteriorFace.isPresent() && existing == shell)",
+            replacedBy = "existing != null && existing.state.getBlock() != Blocks.AIR && !(module.exteriorFace.isPresent() && existing == shell)",
+            fails = "Reserved air must survive later equipment", on = "2026-12-08")
+    public void reservedAirCannotBeOccupiedByLaterEquipment() {
+        int visited = 0;
+        for (EnumFacing direction : EnumFacing.values()) for (int distance = 1; distance <= 2; distance++) {
+            CraftArchetype description = description(7, 7, 7, 1);
+            BlockPos reserved = BlockPos.ORIGIN.offset(direction, distance);
+            Map<BlockPos, PlacedBlock> footprint = new LinkedHashMap<>();
+            footprint.put(BlockPos.ORIGIN, chest("with-cavity"));
+            footprint.put(reserved, new PlacedBlock(Blocks.AIR.getDefaultState(), new NBTTagCompound()));
+            List<Equipment> equipment = new ArrayList<>();
+            equipment.add(equipment(description, footprint, Optional.empty()));
+            // Filling the rest of the interior forces the later modules to contend with the reserved cell.
+            int capacity = 5 * 5 * 5;
+            for (int index = 0; index < capacity - 2; index++) equipment.add(equipment(description,
+                    Collections.singletonMap(BlockPos.ORIGIN, chest("later-" + index)), Optional.empty()));
+            Map<BlockPos, PlacedBlock> result = CraftConstruction.boxGenerator().layout(description, equipment, shell());
+            BlockPos anchor = controller(result, "with-cavity");
+            assertSame("Reserved air must survive later equipment: " + direction + " distance=" + distance,
+                    Blocks.AIR, result.get(anchor.add(reserved)).state.getBlock());
+            for (int index = 0; index < capacity - 2; index++) controller(result, "later-" + index);
+            visited++;
+        }
+        assertEquals("Both signs of three axes, at adjacent and separated cells", 12, visited);
+    }
+
+    private void verifyInterior(CraftArchetype description, int count, Map<BlockPos, PlacedBlock> result) {
+        int shellCount = description.width * description.height * description.length
+                - (description.width - 2 * description.shellThickness) * (description.height - 2 * description.shellThickness)
+                * (description.length - 2 * description.shellThickness);
+        assertEquals("Interior module preservation: shell plus every distinct module", shellCount + count, result.size());
+        for (int index = 0; index < count; index++) {
+            BlockPos position = controller(result, "module-" + index);
+            int t = description.shellThickness;
+            assertTrue("Interior footprint must stay inside the shell: " + position,
+                    position.getX() >= t && position.getX() < description.width - t
+                            && position.getY() >= t && position.getY() < description.height - t
+                            && position.getZ() >= t && position.getZ() < description.length - t);
+        }
+        for (int x = 0; x < description.width; x++) for (int y = 0; y < description.height; y++)
+            for (int z = 0; z < description.length; z++) {
+                BlockPos position = new BlockPos(x, y, z);
+                int distance = Math.min(Math.min(x, description.width - 1 - x), Math.min(Math.min(y,
+                        description.height - 1 - y), Math.min(z, description.length - 1 - z)));
+                if (distance < description.shellThickness)
+                    assertSame("Interior packing cannot consume the shell", Blocks.STONE, result.get(position).state.getBlock());
+            }
+    }
+
+    private BlockPos controller(Map<BlockPos, PlacedBlock> result, String name) {
+        BlockPos found = null;
+        for (Map.Entry<BlockPos, PlacedBlock> entry : result.entrySet())
+            if (name.equals(entry.getValue().tileData().getString("CustomName"))) {
+                assertNull("A module cannot be duplicated: " + name, found);
+                found = entry.getKey();
+            }
+        assertNotNull("Interior module preservation: missing " + name, found);
+        return found;
+    }
+
+    private Equipment equipment(CraftArchetype description, Map<BlockPos, PlacedBlock> footprint, Optional<EnumFacing> face) {
+        return new Equipment(description.parts.get(0), new Module(footprint, face));
+    }
+
+    private PlacedBlock chest(String name) {
+        NBTTagCompound tile = new NBTTagCompound();
+        tile.setString("CustomName", name);
+        return new PlacedBlock(Blocks.CHEST.getDefaultState(), tile);
+    }
+
+    private PlacedBlock shell() { return new PlacedBlock(Blocks.STONE.getDefaultState(), new NBTTagCompound()); }
+
+    /** Authoring input for geometry only; its explicitly idle doctrine supplies no layout decision. */
+    private CraftArchetype description(int width, int height, int length, int thickness) {
+        JsonObject json = new JsonParser().parse("{\"id\":\"test:packing\",\"driver\":\"CORE\","
+                + "\"generator\":{\"type\":\"stellurgy:box\",\"width\":3,\"height\":3,\"length\":3,\"shellThickness\":1,"
+                + "\"shell\":{\"block\":\"minecraft:stone\",\"properties\":{}}},"
+                + "\"parts\":[{\"role\":\"test:cargo\",\"mountClass\":\"stellurgy:block\",\"count\":1,"
+                + "\"state\":{\"block\":\"minecraft:chest\",\"properties\":{}},\"tileNbt\":\"{}\"}],"
+                + "\"doctrine\":{\"minimumIntervalTicks\":2,\"cadenceTicks\":2,"
+                + "\"tolerance\":{\"firstDamageFraction\":0.2,\"secondDamageFraction\":0.4,\"forgivenessFractionPerTick\":0},"
+                + "\"partThresholds\":{},\"rungs\":[{\"label\":\"idle\",\"when\":[],\"commands\":{"
+                + "\"name\":\"test:idle\",\"motion\":\"RETAIN\",\"rangeBlocks\":0,\"weapons\":\"HOLD_FIRE\","
+                + "\"sensors\":\"RETAIN\",\"classification\":\"RETAIN\",\"maximumContactAgeTicks\":0}}]}} ").getAsJsonObject();
+        JsonObject shape = json.getAsJsonObject("generator");
+        shape.addProperty("width", width);
+        shape.addProperty("height", height);
+        shape.addProperty("length", length);
+        shape.addProperty("shellThickness", thickness);
+        return CraftArchetype.read(json);
+    }
+}
