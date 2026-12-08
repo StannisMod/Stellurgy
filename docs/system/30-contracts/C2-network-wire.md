@@ -234,6 +234,11 @@ server is the source of every figure.
 
 ## Ship orders from the tactical console
 
+The flight computer keeps vanilla's identity/position-only chunk update tag. Its
+`handleUpdateTag` decodes only that base shape; `readFromNBT` remains the complete persistent
+decoder, including the required command-writer map. Client chunk loading does not restore or
+reset server command authority. `[V]` (`TileAdvancedFlightComputer#handleUpdateTag`).
+
 Console packet `NET_SHIP_ORDER` carries a typed command choice, the selected opaque contact key
 and explicit range/maximum measurement age text. The server validates finite nonnegative values,
 whole-tick age, interaction reach, the current console and its exact own flight computer. Client
@@ -241,6 +246,13 @@ coordinates are never target authority. The server's held contact supplies geome
 Admission results are returned through localized chat. No new packet discriminator is registered.
 The tile packet's decoded keys are `order`, `contact`, `range` and `ageSeconds`. The readout's
 `shipOrders` flag advertises the physical-hull command page; actual admission is still server-side.
+
+Console tile packet `NET_COMMAND_WRITER` (10) carries `controlSlot` then `controlWriter` as
+UTF-8 enum names. Decoding only copies bytes into the request; the game-thread handler resolves
+the names and checks local reach, the exact own hull, loaded hardware and physical helm admission.
+Malformed or refused requests leave delegation unchanged and return localized refusal feedback.
+The readout publishes `picture.commandWriters` for the Control page. `[V]`
+(`TileWeaponConsole#writeDataToNetwork`, `#readDataFromNetwork`, `#useNetworkData`).
 
 The AI-core container synchronizes six 16-bit words: energy halves (0/1), capacity halves (2/3),
 physical operating status (4) and resident decision-program status (5). The client waits for all

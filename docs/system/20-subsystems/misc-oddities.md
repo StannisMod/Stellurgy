@@ -20,6 +20,12 @@ the seams it opens.
 
 ## Responsibility boundary
 
+Each server lifetime owns its `CraftArchetypes` registry in `ServerState`. After establishing that
+lifetime, `Stellurgy#serverAboutToStart` posts `CraftArchetypeRegisterEvent` for code registrations,
+then loads the configuration directory's external descriptions into that same registry. Invalid
+files stop startup with their cause instead of installing replacement content. The format and
+construction contracts belong to [Ship archetypes](ship-archetypes.md). `[V]`
+
 Owns: `Stellurgy.java` (the `@Mod` entrypoint and every registration call in it);
 `CommonProxy` (server-side no-op proxy base for `ClientProxy`); `EnchantmentSpaceBreathing`;
 the `integrated_server_and_client_variable_sharing_fix` package (per-side terraforming

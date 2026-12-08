@@ -79,6 +79,7 @@ public class TileWeaponConsole extends TileEntity implements ITickable, ISubsyst
     private static final byte NET_OPEN_CONTROLS = 7;
     private static final byte NET_DESIGNATE_CONTACT = 8;
     private static final byte NET_SHIP_ORDER = 9;
+    private static final byte NET_COMMAND_WRITER = 10;
 
     /**
      * The screen's lines, in the order {@link #readoutLines} produces them.
@@ -113,6 +114,7 @@ public class TileWeaponConsole extends TileEntity implements ITickable, ISubsyst
     private ModuleTacticalPicture pictureDisplay;
     private String pendingDesignation = "";
     private String pendingShipOrder = "", pendingOrderRange = "", pendingOrderAge = "";
+    private String pendingControlSlot = "", pendingControlWriter = "";
 
     @Override
     public void update() {
@@ -578,6 +580,14 @@ public class TileWeaponConsole extends TileEntity implements ITickable, ISubsyst
                     policyState.getTarget() != null || policyState.getTargetEntity() != null || policyState.getTargetShip() != null
                             ? null : acquired == null ? null : acquired.getContactKey());
             picture.setBoolean("shipOrders", dev.stannismod.stellurgy.integration.vs.VSIntegration.shipIdOfBlock(world, pos) != null);
+            dev.stannismod.stellurgy.ship.driver.ShipIntentCommands.computerAtOwnHull(world, pos).ifPresent(computer -> {
+                NBTTagCompound writers = new NBTTagCompound();
+                for (dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem slot :
+                        dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem.values()) {
+                    writers.setString(slot.name(), computer.commandWriter(slot).name());
+                }
+                picture.setTag("commandWriters", writers);
+            });
             int sensors = 0;
             boolean degraded = false;
             for (BlockPos member : policyState.getMemberPositions()) {
@@ -764,6 +774,14 @@ public class TileWeaponConsole extends TileEntity implements ITickable, ISubsyst
         PacketHandler.sendToServer(new PacketMachine(this, NET_SHIP_ORDER));
     }
 
+    @net.minecraftforge.fml.relauncher.SideOnly(Side.CLIENT)
+    void commandWriterFromDisplay(dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem slot,
+                                  dev.stannismod.stellurgy.api.sensor.OrderProvenance writer) {
+        pendingControlSlot = slot.name();
+        pendingControlWriter = writer.name();
+        PacketHandler.sendToServer(new PacketMachine(this, NET_COMMAND_WRITER));
+    }
+
     /** Server path of a player's ordinary ship order, sharing the autonomous executor. */
     public dev.stannismod.stellurgy.ship.decision.DecisionProcess.Admission issueShipOrder(EntityPlayer player,
             dev.stannismod.stellurgy.ship.driver.ConsoleShipOrder order, String key, double rangeBlocks, long maximumAgeTicks) {
@@ -786,6 +804,30 @@ public class TileWeaponConsole extends TileEntity implements ITickable, ISubsyst
                 && world.getTileEntity(computer.getPos()) == computer
                 && ship.equals(dev.stannismod.stellurgy.integration.vs.VSIntegration.shipIdOfBlock(world, computer.getPos()))
                 && java.util.Objects.equals(ship, dev.stannismod.stellurgy.integration.vs.VSIntegration.shipIdOfBlock(world, pos));
+        dev.stannismod.stellurgy.ship.decision.DecisionBehaviour requested = order.commands(rangeBlocks, maximumAgeTicks,
+                order.usesHeldRoute() ? computer.motionReading().intent() : null);
+        java.util.Map<dev.stannismod.stellurgy.ship.decision.DecisionProcess.Command,
+                dev.stannismod.stellurgy.ship.decision.DecisionProcess.Outcome> refused =
+                new java.util.EnumMap<>(dev.stannismod.stellurgy.ship.decision.DecisionProcess.Command.class);
+        if (requested.motion != dev.stannismod.stellurgy.ship.decision.DecisionBehaviour.Motion.RETAIN
+                && !changeShipControl(player, dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem.MOTION,
+                dev.stannismod.stellurgy.api.sensor.OrderProvenance.PLAYER)) {
+            refused.put(dev.stannismod.stellurgy.ship.decision.DecisionProcess.Command.MOTION,
+                    dev.stannismod.stellurgy.ship.decision.DecisionProcess.Outcome.REFUSED);
+        }
+        if (requested.weapons != dev.stannismod.stellurgy.ship.decision.DecisionBehaviour.Weapons.RETAIN
+                && !changeShipControl(player, dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem.WEAPONS,
+                dev.stannismod.stellurgy.api.sensor.OrderProvenance.PLAYER)) {
+            refused.put(dev.stannismod.stellurgy.ship.decision.DecisionProcess.Command.WEAPONS,
+                    dev.stannismod.stellurgy.ship.decision.DecisionProcess.Outcome.REFUSED);
+        }
+        if (requested.sensors != null
+                && !changeShipControl(player, dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem.SENSORS,
+                dev.stannismod.stellurgy.api.sensor.OrderProvenance.PLAYER)) {
+            refused.put(dev.stannismod.stellurgy.ship.decision.DecisionProcess.Command.SENSORS,
+                    dev.stannismod.stellurgy.ship.decision.DecisionProcess.Outcome.REFUSED);
+        }
+        if (!refused.isEmpty()) return new dev.stannismod.stellurgy.ship.decision.DecisionProcess.Admission(refused);
         return dev.stannismod.stellurgy.ship.driver.ShipIntentCommands.issue(world, computer,
                 intent -> {
                     if (!eligible.getAsBoolean()) return false;
@@ -796,14 +838,44 @@ public class TileWeaponConsole extends TileEntity implements ITickable, ISubsyst
                     computer.issueMotion(intent);
                     return true;
                 }, eligible, SubsystemNetworkManager.of(world).tacticalPictures().forDriver(world, ship, state.getTolerance()),
-                order.commands(rangeBlocks, maximumAgeTicks, order == dev.stannismod.stellurgy.ship.driver.ConsoleShipOrder.FLY_ROUTE
-                        ? computer.motionReading().intent() : null), contact, new Vec3d(own[0], own[1], own[2]), tick,
+                requested, contact, new Vec3d(own[0], own[1], own[2]), tick,
                 dev.stannismod.stellurgy.api.sensor.OrderProvenance.PLAYER);
+    }
+
+    /** Local physical control, not ownership of the vessel: every caller must actually reach this console. */
+    public boolean changeShipControl(EntityPlayer player, dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem slot,
+                                     dev.stannismod.stellurgy.api.sensor.OrderProvenance writer) {
+        if (!canBeUsedBy(player) || slot == null || writer == null
+                || !dev.stannismod.stellurgy.ship.driver.ShipIntentCommands.controllableSlots().contains(slot)) return false;
+        dev.stannismod.stellurgy.tile.TileAdvancedFlightComputer computer =
+                dev.stannismod.stellurgy.ship.driver.ShipIntentCommands.computerAtOwnHull(world, pos).orElse(null);
+        if (computer == null || world.getTileEntity(pos) != this) return false;
+        String ship = dev.stannismod.stellurgy.integration.vs.VSIntegration.shipIdOfBlock(world, pos);
+        boolean[] unseen = {false};
+        if (ship == null || !dev.stannismod.stellurgy.integration.vs.VSIntegration.visitShipBlocks(world,
+                java.util.UUID.fromString(ship), block -> {
+                    if (!world.isBlockLoaded(block)) { unseen[0] = true; return; }
+                    TileEntity tile = world.getTileEntity(block);
+                    if (slot == dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem.WEAPONS
+                            && tile instanceof TileWeaponConsole && ((TileWeaponConsole) tile).network() == null) unseen[0] = true;
+                }) || unseen[0]) return false;
+        if (slot == dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem.MOTION) {
+            dev.stannismod.stellurgy.tile.TilePilotSeat seat = dev.stannismod.stellurgy.tile.TilePilotSeat.forShipPilot(
+                    player.getRidingEntity(), world);
+            if (seat != null && seat.getFlightComputer() == computer) {
+                if (!seat.canIssueIntents(player)) return false;
+            } else if (computer.controlStations().refusalFor(pos).isPresent()) return false;
+        }
+        computer.handCommandTo(slot, writer);
+        return true;
     }
 
     @Override
     public void writeDataToNetwork(ByteBuf out, byte id) {
-        if (id == NET_READOUT) {
+        if (id == NET_COMMAND_WRITER) {
+            ByteBufUtils.writeUTF8String(out, pendingControlSlot);
+            ByteBufUtils.writeUTF8String(out, pendingControlWriter);
+        } else if (id == NET_READOUT) {
             ByteBufUtils.writeTag(out, readoutTag());
         } else if (id == NET_SET_TOLERANCE) {
             for (ToleranceField field : toleranceFields) {
@@ -821,7 +893,10 @@ public class TileWeaponConsole extends TileEntity implements ITickable, ISubsyst
 
     @Override
     public void readDataFromNetwork(ByteBuf in, byte packetId, NBTTagCompound nbt) {
-        if (packetId == NET_READOUT) {
+        if (packetId == NET_COMMAND_WRITER) {
+            nbt.setString("controlSlot", ByteBufUtils.readUTF8String(in));
+            nbt.setString("controlWriter", ByteBufUtils.readUTF8String(in));
+        } else if (packetId == NET_READOUT) {
             nbt.setTag("readout", ByteBufUtils.readTag(in));
         } else if (packetId == NET_SET_TOLERANCE) {
             nbt.setString("first", ByteBufUtils.readUTF8String(in));
@@ -846,6 +921,17 @@ public class TileWeaponConsole extends TileEntity implements ITickable, ISubsyst
             return;
         }
         if ((id == NET_SET_TOLERANCE || id == NET_RESET_CONTACT_MEMORY) && !canBeUsedBy(player)) {
+            return;
+        }
+        if (id == NET_COMMAND_WRITER) {
+            if (!canBeUsedBy(player)) return;
+            boolean admitted;
+            try {
+                admitted = changeShipControl(player,
+                        dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem.valueOf(nbt.getString("controlSlot")),
+                        dev.stannismod.stellurgy.api.sensor.OrderProvenance.valueOf(nbt.getString("controlWriter")));
+            } catch (IllegalArgumentException malformed) { admitted = false; }
+            player.sendMessage(new TextComponentTranslation(admitted ? "msg.decision.controlChanged" : "msg.decision.controlRefused"));
             return;
         }
         if (id == NET_SHIP_ORDER) {

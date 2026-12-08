@@ -32,7 +32,7 @@ same target representation. Region holding names the observer's measured positio
   target motion after measurement cannot alter it. This is independent of ordinary live ship targets.
   Pinned by `GuidanceMeasurementTest#heldGeometryHasAnInclusiveExpiryAndNeverLooksUpItsSubject`.
 
-Owns: the motion slot and its states, the two motion verbs (`GO_TO`, `HOLD`), target kinds and
+Owns: the motion slot and its states, execution of the motion verbs (`GO_TO`, `HOLD`, `BREAK_OFF`), target kinds and
 how each is placed in the craft's world (the climb to an orbit and its corridor included), which leg of
 the way to a target in another world the craft flies and where its jump is aimed, the way around the
 descent shells it is not led into, the approach law (which attitude, how fast, when to turn over),
@@ -52,7 +52,7 @@ jump gate (hyperdrive MECH-HYP-20).
 | type | role |
 |---|---|
 | `GuidanceTarget` | what an intent wants: a ship by its durable id, a surface point (world + column), or a body's orbit (the body's planet world); placed in the craft's world per tick |
-| `MotionIntent` | one order: `GO_TO(target)` or `HOLD(target, range)`; immutable |
+| `MotionIntent` | one immutable order: `GO_TO(target)`, `HOLD(target, range)` or `BREAK_OFF(destination)` |
 | `MotionSlot` | at most one intent, its state (EMPTY / ACTIVE / REFUSED), the leg it flies (`Leg`), and the per-tick law (`fly`) |
 | `MotionSlot.Craft` | the craft as guidance reads it on one tick, all in its world's frame, with its hull's reach and the attitude law's gain and slew cap |
 | `JumpDestination` | where a jump leg is aimed: a body (its planet world and last-seen address) or a bare place — the pair the navigation computer is pointed at |
@@ -61,6 +61,13 @@ jump gate (hyperdrive MECH-HYP-20).
 | `AutoTakeoffPlanner` (`space/`) | the take-off corridor: whether a column of blocks holds anything solid, every block asked |
 
 ## Mechanics
+
+`BREAK_OFF` requires an explicit escape destination and flies the same destination geometry as
+`GO_TO`. It does not choose an escape route. The console derives it from the held route; external
+doctrine may supply it directly. A surface escape destination requests descent, while `HOLD`
+above a surface does not. Motion persistence uses the shared `ShipVerb` names and rejects words
+belonging to another subsystem instead of treating them as `HOLD`. `[V]`
+(`MotionIntent#breakOff`, `MotionIntent#readFromNBT`, `ConsoleShipOrder#commands`).
 
 - **MECH-GDN-01 — the slot.** One intent at most; issuing replaces whatever was held and starts it
   ACTIVE (`ship/guidance/MotionSlot.java:254`). While the slot holds anything — active or refused — it

@@ -118,6 +118,14 @@ formation is picked up [V] `TileMultiBlock.java:77-97`.
 
 ### MECH-LVP-05 — deconstruction and restoration
 
+`constructionRequirements(controllerState)` exposes the rotated native structure's block
+requirements at the controller's position, using the same private `structureCell` projection
+as formation and deconstruction. Ignored cells impose no requirement; the controller cell
+uses its actual state; other cells retain `getAllowableBlocks` alternatives. The caller supplies
+concrete counted materials and ordinary formation still validates them. This is structure data,
+not an alternate completion or power path `[V]` (`TileMultiBlock#constructionRequirements`,
+`TileMultiBlock#structureCell`).
+
 `deconstructMultiBlock(world, destroyedPos, blockBroken, state)` clears `completeStructure`/`canRender`, turns the controller's `STATE`
 property off (unless the controller itself is the block being broken), then walks the same cells (with the **destroyed controller's current facing**) and calls `destroyBlockAt` on each: a
 structure block has its formed bit cleared; a placeholder is marked incomplete, replaced by its stored state, and its stored tile is

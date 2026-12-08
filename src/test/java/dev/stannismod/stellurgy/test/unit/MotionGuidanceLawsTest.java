@@ -387,7 +387,7 @@ public class MotionGuidanceLawsTest {
     @Test
     @Pins("INV-GDN-11")
     @RedWitness(verdict = "arrived in the shell", member = "MotionIntent#aimFrom",
-            at = "double outer = kind == Kind.GO_TO ? inner : Math.max(inner, range);",
+            at = "double outer = kind == ShipVerb.HOLD ? Math.max(inner, range) : inner;",
             replacedBy = "double outer = inner;", fails = "INV-GDN-11 hold: inside the shell the craft has arrived",
             on = "2026-10-21")
     @RedWitness(verdict = "not moved", member = "MotionIntent#aimFrom",
@@ -1383,11 +1383,11 @@ public class MotionGuidanceLawsTest {
     @Test
     @Pins("SHIPCTL-21")
     @RedWitness(verdict = "leaving", member = "TileAdvancedFlightComputer#setPilotInput",
-            at = "input != null && motion.reclaim()", replacedBy = "input == null && motion.reclaim()",
-            fails = "SHIPCTL-21 leaving", on = "2026-10-21")
+            at = "input != null", replacedBy = "input == null",
+            fails = "SHIPCTL-21 leaving", on = "2026-12-08")
     @RedWitness(verdict = "arriving", member = "TileAdvancedFlightComputer#setPilotInput",
-            at = "input != null && motion.reclaim()", replacedBy = "input != null && motion.holdsAnIntent()",
-            fails = "SHIPCTL-21 arriving", on = "2026-10-21")
+            at = "handCommandTo(dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem.MOTION, dev.stannismod.stellurgy.api.sensor.OrderProvenance.PLAYER);",
+            replacedBy = "", fails = "SHIPCTL-21 arriving", on = "2026-12-08")
     @RedWitness(verdict = "nothing to resume", member = "MotionSlot#reclaim",
             at = "intent = null;", replacedBy = "",
             fails = "SHIPCTL-21 nothing to resume", on = "2026-10-21")

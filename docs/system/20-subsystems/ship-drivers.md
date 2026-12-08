@@ -1,6 +1,6 @@
 ---
 id: ship-drivers
-owns: [entity/EntityCrewMember.java, client/render/RenderCrewMember.java, ship/driver/, tile/multiblock/TileShipAiCore.java, block/BlockShipAiCore.java]
+owns: [entity/EntityCrewMember.java, client/render/RenderCrewMember.java, ship/driver/, ship/intent/, tile/multiblock/TileShipAiCore.java, block/BlockShipAiCore.java]
 entrypoints: [EntityCrewMember#orders, TileShipAiCore#orders, ShipControlStations#placed]
 depends-on: [ship-guidance, hyperdrive, integration-vs, libvulpes, fire-control-sensor, shields]
 depended-by: []
@@ -9,6 +9,13 @@ confidence: medium
 ---
 
 ## Purpose and boundary
+
+`ShipVerb` defines the shared command words and their subsystem. Motion uses `GO_TO`, `HOLD`
+and `BREAK_OFF`; destination scale does not introduce another verb. `DecisionBehaviour#verbs`
+projects a composition into those words for the production decision audit. Classification edits
+are knowledge changes, not ship commands. The vocabulary also names power, shield, thermal,
+communications and crew commands; naming them does not supply effectors for those families. `[V]`
+(`ShipVerb.java:6`, `DecisionBehaviour#verbs`, `DecisionAuditJson#write`).
 
 Physical hosts of autonomous intent, not the policy that chooses an intent. A real crew member
 occupies the ordinary pilot seat. An uncrewed ship carries a powered libVulpes AI multiblock.
@@ -77,6 +84,20 @@ Unloading a world stops its hosts under ordinary Minecraft lifecycle rules.
   port from an unloaded or destroyed host cannot command its replacement.
   FOR: the same 2026-10-20 physical-driver ruling and C9's exact control binding.
   Physical resolution: `ship/driver/ShipControlStations.java:69`.
+- **INV-DRV-03** [T][SYS] A subsystem has exactly one command writer. A handover changes only that
+  subsystem, clears its retained command before returning, and blocks the previous writer before
+  the clear callback runs. Submitting through a revoked writer does not execute the command;
+  other subsystems retain their writers. Repeated handovers do not retain a suspended command
+  to resume. Ordinary client chunk tags carry identity and position, not the saved writer map;
+  receiving one must not enter the complete-save decoder or reset delegation. REGIONS:
+  `player to autonomous`, `autonomous to player`, `same writer`, `revoked writer`, `client chunk tag`.
+  FOR: the maintainer's 2026-09-04 subsystem-delegation ruling: *"управление снова его, ИИ больше
+  не должен пытаться управлять этой системой"*.
+  Model: `CommandDelegation.java:13`; physical reach and station admission remain separate
+  requirements on the control endpoint. Native control-surface integration is not implied by
+  the model's law. Pinned by `CommandDelegationTest#handoversDiscardCommandsAndIsolateEveryOtherChannel`
+  and `CommandDelegationTest#oldWriterIsAlreadyRevokedWhileItsCommandIsBeingCleared`, with the
+  client packet boundary pinned by `CommandDelegationTest#clientChunkTagsDoNotRequireOrResetSavedDelegation`.
 
 ## Physical operation
 

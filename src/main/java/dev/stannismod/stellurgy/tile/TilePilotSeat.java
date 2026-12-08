@@ -198,8 +198,16 @@ public class TilePilotSeat extends TileEntity implements INetworkMachine, dev.st
         TileAdvancedFlightComputer computer = dev.stannismod.stellurgy.ship.driver.ShipControlStations.resolve(
                 world, pos, getFlightComputerPos());
         if (computer == null) return false;
-        computer.issueMotion(intent);
-        return true;
+        dev.stannismod.stellurgy.api.sensor.OrderProvenance source = pilot instanceof EntityPlayer
+                ? dev.stannismod.stellurgy.api.sensor.OrderProvenance.PLAYER
+                : dev.stannismod.stellurgy.api.sensor.OrderProvenance.AUTONOMOUS;
+        if (source == dev.stannismod.stellurgy.api.sensor.OrderProvenance.PLAYER) {
+            computer.handCommandTo(dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem.MOTION, source);
+        } else if (computer.commandWriter(dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem.MOTION) != source) {
+            return false;
+        }
+        return computer.submitCommand(dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem.MOTION,
+                source, () -> computer.issueMotion(intent));
     }
 
     public boolean canIssueIntents(net.minecraft.entity.EntityLivingBase pilot) {

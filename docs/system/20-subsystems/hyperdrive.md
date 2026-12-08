@@ -24,6 +24,12 @@ ends badly. Every one of them is measured off what the player actually built.
 
 ## Responsibility boundary
 
+Returning the motion subsystem to another command writer clears its retained intent and cruise
+input. If guidance started a jump wind-up, that handover aborts the wind-up before the new writer
+can submit motion; the abandoned order cannot launch later. This does not abort an already
+committed transit. `[V]` (`TileAdvancedFlightComputer#clearDelegatedCommand`). Command ownership
+and its physical admission are described in [Ship drivers](ship-drivers.md) and C9.
+
 The flight computer also owns relative physical control-station links. The ordinary pilot seat
 admits the same loaded living rider, including crew, through the restricted motion port; an AI
 host uses that same computer rather than another force controller. A replacement computer adopts

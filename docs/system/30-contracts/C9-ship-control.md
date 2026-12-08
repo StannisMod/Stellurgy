@@ -343,4 +343,23 @@ files and additional intent families remain owned by their respective tasks.
 Console motion respects the existing physical station reservation: an operator actually seated in
 this ship's pilot seat submits through that seat; a ground operator cannot replace motion while a
 seat or powered AI core reserves the helm. After starvation releases the core, the same ordinary
-console order can be admitted. Per-subsystem delegation is a separate concern.
+console order can be admitted.
+
+The flight computer keeps the command writer per subsystem in `commandWriters`: a complete list
+of `subsystem` / `writer` names, saved independently of the retained motion intent. A fresh
+uncrewed computer admits its physical autonomous host; a pilot's input takes motion back. The
+console's Control page explicitly hands each implemented slot to the pilot or the autonomous
+process. Handover discards the previous motion/weapon/sensor command; taking motion back also
+aborts that order's jump wind-up and discards its retained cruise input. Sensors become passive
+and weapons cease fire. Other slots and the held tactical picture survive. The autonomous
+executor reports `NOT_DELEGATED` for a pilot-held family and does not dispatch its writes.
+Native console reach, current hardware, fully observed hull blocks and the physical helm
+reservation are checked before handover. Weapon handover additionally requires each loaded
+console's network command state to be registered: a loaded tile with only an old saved order
+is not proof that the order was cleared. Thus the Control page cannot capture a live core's helm
+or acknowledge clearing an unobserved weapon command cache.
+The packet carries `controlSlot` then `controlWriter` as UTF-8 enum names, decoding bytes without
+world access and applying the request on the game thread. The readout includes `commandWriters`
+under `picture`, so clients display measured writer state rather than guessing from a sent request.
+Implementation: `TileWeaponConsole#changeShipControl`, `TileAdvancedFlightComputer#handCommandTo`,
+`ShipIntentCommands#issue`, `ModuleTacticalPicture#renderDelegation` `[V]`.

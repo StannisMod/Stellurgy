@@ -195,8 +195,8 @@ public class VSShipAutoTakeoffTest extends AbstractSharedServerTest {
      */
     @Pins("SHIPCTL-21")
     @RedWitness(member = "TileAdvancedFlightComputer#setPilotInput",
-            at = "if (input != null && motion.reclaim()) {", replacedBy = "if (false && motion.reclaim()) {",
-            fails = "the pilot's input must take the craft back for good", on = "2026-10-23")
+            at = "handCommandTo(dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem.MOTION, dev.stannismod.stellurgy.api.sensor.OrderProvenance.PLAYER);",
+            replacedBy = "", fails = "the pilot's input must take the craft back for good", on = "2026-12-08")
     @Wait(shape = Wait.Shape.STIMULUS, at = "GameTicks.advance(client(), GameTicks.server(), CLIMB_BEFORE_INPUT_TICKS);",
             why = "the climb is a dose before the pilot's input: how far it rose is read and required after it.")
     @Wait(shape = Wait.Shape.WINDOW, at = "Window<ShipInfo> climbing = Window.over(",

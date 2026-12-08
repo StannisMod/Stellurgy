@@ -82,6 +82,9 @@ public final class DecisionAuditJson {
             record.addProperty("rung", selection.rung);
             selection.contact.ifPresent(contact -> record.addProperty("selectedContact", contact.subjectId));
             JsonObject orders = new JsonObject();
+            JsonArray verbs = new JsonArray();
+            selection.behaviour.verbs().forEach(verb -> verbs.add(verb.name()));
+            orders.add("verbs", verbs);
             orders.addProperty("motion", selection.behaviour.motion.name());
             orders.addProperty("rangeBlocks", selection.behaviour.rangeBlocks);
             orders.addProperty("maximumContactAgeTicks", selection.behaviour.maximumContactAgeTicks);

@@ -17,7 +17,7 @@ public final class DecisionProcess {
     public interface Commands { Admission issue(Selection selection); }
     public enum Wake { INITIAL, PREDICATE_EVENT, HOST_RESUMED, CADENCE }
     public enum Command { MOTION, WEAPONS, SENSORS, CLASSIFICATION }
-    public enum Outcome { ADMITTED, PARTIAL, REFUSED, UNAVAILABLE, UNOBSERVED, STALE_OBSERVATION }
+    public enum Outcome { ADMITTED, PARTIAL, REFUSED, UNAVAILABLE, UNOBSERVED, STALE_OBSERVATION, NOT_DELEGATED }
 
     public static final class Admission {
         public final Map<Command, Outcome> outcomes;

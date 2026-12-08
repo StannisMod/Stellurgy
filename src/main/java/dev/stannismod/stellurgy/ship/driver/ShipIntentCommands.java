@@ -1,6 +1,7 @@
 package dev.stannismod.stellurgy.ship.driver;
 
 import dev.stannismod.stellurgy.api.sensor.PictureContact;
+import dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem;
 import dev.stannismod.stellurgy.integration.vs.VSIntegration;
 import dev.stannismod.stellurgy.sensor.TacticalPicture;
 import dev.stannismod.stellurgy.ship.decision.DecisionBehaviour;
@@ -25,6 +26,10 @@ import java.util.function.BooleanSupplier;
 /** Player and autonomous commands use this executor. It surveys only the commanded hull's hardware. */
 public final class ShipIntentCommands {
     private ShipIntentCommands() { }
+
+    public static java.util.Set<Subsystem> controllableSlots() {
+        return java.util.EnumSet.of(Subsystem.MOTION, Subsystem.WEAPONS, Subsystem.SENSORS);
+    }
 
     private static final class Hardware {
         final List<TileWeaponConsole> consoles = new ArrayList<>();
@@ -57,7 +62,8 @@ public final class ShipIntentCommands {
         }
         if (orders.motion != DecisionBehaviour.Motion.RETAIN) {
             Outcome result;
-            if (!eligible.getAsBoolean()) result = Outcome.REFUSED;
+            if (computer.commandWriter(Subsystem.MOTION) != source) result = Outcome.NOT_DELEGATED;
+            else if (!eligible.getAsBoolean()) result = Outcome.REFUSED;
             else if (orders.motion == DecisionBehaviour.Motion.ROUTE)
                 result = motionPort.issueMotion(orders.route) ? Outcome.ADMITTED : Outcome.REFUSED;
             else {
@@ -90,7 +96,8 @@ public final class ShipIntentCommands {
                 if (tile instanceof TileWeaponConsole) own.consoles.add((TileWeaponConsole) tile);
                 if (tile instanceof TileFireControlSensor) own.sensors.add((TileFireControlSensor) tile);
             });
-            if (orders.weapons != DecisionBehaviour.Weapons.RETAIN) {
+            if (orders.weapons != DecisionBehaviour.Weapons.RETAIN
+                    && computer.commandWriter(Subsystem.WEAPONS) == source) {
                 int admitted = 0;
                 for (TileWeaponConsole console : own.consoles) {
                     if (eligible.getAsBoolean() && (orders.weapons != DecisionBehaviour.Weapons.ENGAGE || fresh)
@@ -102,7 +109,9 @@ public final class ShipIntentCommands {
                         : own.consoles.isEmpty() ? Outcome.UNAVAILABLE
                         : admitted == own.consoles.size() ? Outcome.ADMITTED : admitted > 0 ? Outcome.PARTIAL : Outcome.REFUSED);
             }
-            if (orders.sensors != null) {
+            if (orders.weapons != DecisionBehaviour.Weapons.RETAIN
+                    && computer.commandWriter(Subsystem.WEAPONS) != source) results.put(Command.WEAPONS, Outcome.NOT_DELEGATED);
+            if (orders.sensors != null && computer.commandWriter(Subsystem.SENSORS) == source) {
                 int admitted = 0;
                 for (TileFireControlSensor sensor : own.sensors) if (eligible.getAsBoolean()) {
                     sensor.setMode(orders.sensors);
@@ -113,6 +122,8 @@ public final class ShipIntentCommands {
                         : own.sensors.isEmpty() ? Outcome.UNAVAILABLE : admitted == own.sensors.size()
                         ? Outcome.ADMITTED : admitted > 0 ? Outcome.PARTIAL : Outcome.REFUSED);
             }
+            if (orders.sensors != null && computer.commandWriter(Subsystem.SENSORS) != source)
+                results.put(Command.SENSORS, Outcome.NOT_DELEGATED);
         }
         return new DecisionProcess.Admission(results);
     }

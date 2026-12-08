@@ -70,6 +70,58 @@ public class TileAdvancedFlightComputer extends TileEntity
     private final dev.stannismod.stellurgy.ship.guidance.MotionSlot motion =
             new dev.stannismod.stellurgy.ship.guidance.MotionSlot();
 
+    private final dev.stannismod.stellurgy.ship.driver.CommandDelegation commandDelegation =
+            new dev.stannismod.stellurgy.ship.driver.CommandDelegation(
+                    dev.stannismod.stellurgy.api.sensor.OrderProvenance.AUTONOMOUS, this::clearDelegatedCommand);
+
+    public dev.stannismod.stellurgy.api.sensor.OrderProvenance commandWriter(
+            dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem subsystem) {
+        return commandDelegation.writer(subsystem);
+    }
+
+    /** The admitted station changes a writer; the computer discards the former writer's command. */
+    public void handCommandTo(dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem subsystem,
+                              dev.stannismod.stellurgy.api.sensor.OrderProvenance writer) {
+        commandDelegation.handTo(subsystem, writer);
+        markDirty();
+    }
+
+    public boolean submitCommand(dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem subsystem,
+                                 dev.stannismod.stellurgy.api.sensor.OrderProvenance writer, Runnable command) {
+        return commandDelegation.submit(subsystem, writer, command);
+    }
+
+    private void clearDelegatedCommand(dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem subsystem) {
+        if (subsystem == dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem.MOTION) {
+            motion.reclaim();
+            if (guidanceSpooled) {
+                jumpSpool.abort();
+                guidanceSpooled = false;
+            }
+            pilotInput = null;
+            velocitySetpoint = new double[3];
+            return;
+        }
+        if (world == null || world.isRemote) return;
+        String ship = dev.stannismod.stellurgy.integration.vs.VSIntegration.shipIdOfBlock(world, pos);
+        if (ship == null) return;
+        dev.stannismod.stellurgy.integration.vs.VSIntegration.visitShipBlocks(world, java.util.UUID.fromString(ship), block -> {
+            if (!world.isBlockLoaded(block)) return;
+            net.minecraft.tileentity.TileEntity tile = world.getTileEntity(block);
+            if (subsystem == dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem.WEAPONS
+                    && tile instanceof dev.stannismod.stellurgy.tile.weapon.TileWeaponConsole) {
+                ((dev.stannismod.stellurgy.tile.weapon.TileWeaponConsole) tile).issueWeaponIntent(
+                        dev.stannismod.stellurgy.ship.decision.DecisionBehaviour.Weapons.HOLD_FIRE, null,
+                        commandDelegation.writer(subsystem));
+            }
+            if (subsystem == dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem.SENSORS
+                    && tile instanceof dev.stannismod.stellurgy.tile.sensor.TileFireControlSensor) {
+                ((dev.stannismod.stellurgy.tile.sensor.TileFireControlSensor) tile).setMode(
+                        dev.stannismod.stellurgy.api.sensor.SensorMode.PASSIVE);
+            }
+        });
+    }
+
     private final dev.stannismod.stellurgy.ship.driver.ShipControlStations controlStations =
             new dev.stannismod.stellurgy.ship.driver.ShipControlStations(this);
 
@@ -406,16 +458,12 @@ public class TileAdvancedFlightComputer extends TileEntity
      * leaving — takes nothing back.</p>
      */
     public void setPilotInput(FreeFlightInput input) {
-        this.pilotInput = input;
-        if (input != null && motion.reclaim()) {
-            // Taking the craft back is total: a jump the order was winding up is the order's, and stops
-            // with it. It costs nothing — the burst fires only at the end of the wind-up.
-            if (guidanceSpooled) {
-                jumpSpool.abort();
-                guidanceSpooled = false;
-            }
-            markDirty();
+        if (input != null && (commandWriter(dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem.MOTION)
+                != dev.stannismod.stellurgy.api.sensor.OrderProvenance.PLAYER || motion.holdsAnIntent())) {
+            handCommandTo(dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem.MOTION,
+                    dev.stannismod.stellurgy.api.sensor.OrderProvenance.PLAYER);
         }
+        this.pilotInput = input;
     }
 
     /**
@@ -1806,6 +1854,14 @@ public class TileAdvancedFlightComputer extends TileEntity
     public NBTTagCompound writeToNBT(NBTTagCompound nbt) {
         super.writeToNBT(nbt);
         controlStations.write(nbt);
+        net.minecraft.nbt.NBTTagList commandWriters = new net.minecraft.nbt.NBTTagList();
+        commandDelegation.snapshot().forEach((subsystem, writer) -> {
+            NBTTagCompound row = new NBTTagCompound();
+            row.setString("subsystem", subsystem.name());
+            row.setString("writer", writer.name());
+            commandWriters.appendTag(row);
+        });
+        nbt.setTag("commandWriters", commandWriters);
         nbt.setBoolean(NBT_FLIGHT_ASSIST, flightAssistEnabled);
         nbt.setBoolean(NBT_STATION_KEEPING, stationKeeping);
         nbt.setBoolean(NBT_ENTRY_LATCHED, entryLatched);
@@ -1831,9 +1887,25 @@ public class TileAdvancedFlightComputer extends TileEntity
     }
 
     @Override
+    public void handleUpdateTag(NBTTagCompound tag) {
+        // Vanilla chunk tags contain identity only; persistent control state uses a different shape.
+        super.readFromNBT(tag);
+    }
+
+    @Override
     public void readFromNBT(NBTTagCompound nbt) {
         super.readFromNBT(nbt);
         controlStations.read(nbt);
+        net.minecraft.nbt.NBTTagList commandWriters = nbt.getTagList("commandWriters", 10);
+        java.util.Map<dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem,
+                dev.stannismod.stellurgy.api.sensor.OrderProvenance> writers =
+                new java.util.EnumMap<>(dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem.class);
+        for (int index = 0; index < commandWriters.tagCount(); index++) {
+            NBTTagCompound row = commandWriters.getCompoundTagAt(index);
+            writers.put(dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem.valueOf(row.getString("subsystem")),
+                    dev.stannismod.stellurgy.api.sensor.OrderProvenance.valueOf(row.getString("writer")));
+        }
+        commandDelegation.restore(writers);
         // Absent key -> default ON (a freshly-placed computer, or a pre-FA save).
         flightAssistEnabled = !nbt.hasKey(NBT_FLIGHT_ASSIST) || nbt.getBoolean(NBT_FLIGHT_ASSIST);
         // Absent key -> not station-keeping (a fresh, never-flown ship stays inert).

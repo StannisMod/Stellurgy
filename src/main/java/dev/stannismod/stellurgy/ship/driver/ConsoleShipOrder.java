@@ -7,10 +7,11 @@ import java.util.Locale;
 
 /** Each named operator command edits one slot; composed autonomous orders use these same slots. */
 public enum ConsoleShipOrder {
-    APPROACH, HOLD, SCAN, ENGAGE, HOLD_POSITION, CEASE_FIRE, PASSIVE, MARK_HOSTILE, FLY_ROUTE;
+    APPROACH, HOLD, SCAN, ENGAGE, HOLD_POSITION, CEASE_FIRE, PASSIVE, MARK_HOSTILE, FLY_ROUTE, BREAK_OFF;
 
     public boolean needsContact() { return this == APPROACH || this == HOLD || this == ENGAGE || this == MARK_HOSTILE; }
     public boolean needsRange() { return this == HOLD; }
+    public boolean usesHeldRoute() { return this == FLY_ROUTE || this == BREAK_OFF; }
 
     public DecisionBehaviour commands(double rangeBlocks, long maximumAgeTicks, MotionIntent route) {
         DecisionBehaviour.Motion motion = DecisionBehaviour.Motion.RETAIN;
@@ -30,10 +31,15 @@ public enum ConsoleShipOrder {
                 if (route == null) throw new IllegalArgumentException("no retained route");
                 motion = DecisionBehaviour.Motion.ROUTE;
                 break;
+            case BREAK_OFF:
+                if (route == null) throw new IllegalArgumentException("no explicit escape destination");
+                route = MotionIntent.breakOff(route.target());
+                motion = DecisionBehaviour.Motion.ROUTE;
+                break;
             default: throw new AssertionError(this);
         }
         return new DecisionBehaviour("stellurgy:operator/" + name().toLowerCase(Locale.ROOT), motion,
-                needsRange() ? rangeBlocks : 0, this == FLY_ROUTE ? route : null, weapons, sensors,
+                needsRange() ? rangeBlocks : 0, usesHeldRoute() ? route : null, weapons, sensors,
                 classification, needsContact() ? maximumAgeTicks : 0);
     }
 }

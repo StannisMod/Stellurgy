@@ -2,6 +2,7 @@ package dev.stannismod.stellurgy.ship.decision;
 
 import dev.stannismod.stellurgy.api.sensor.SensorMode;
 import dev.stannismod.stellurgy.ship.guidance.MotionIntent;
+import dev.stannismod.stellurgy.ship.intent.ShipVerb;
 import java.util.Objects;
 
 /** Extensible names over ordinary command compositions, not an executable scripting language. */
@@ -39,6 +40,26 @@ public final class DecisionBehaviour {
     public boolean requiresContact() {
         return motion == Motion.GO_TO_CONTACT || motion == Motion.HOLD_CONTACT || weapons == Weapons.ENGAGE
                 || classification == Classification.MARK_HOSTILE;
+    }
+
+    /** The actual command words, independent of contact binding or the console button's label. */
+    public java.util.Set<ShipVerb> verbs() {
+        java.util.EnumSet<ShipVerb> verbs = java.util.EnumSet.noneOf(ShipVerb.class);
+        switch (motion) {
+            case RETAIN: break;
+            case GO_TO_CONTACT: verbs.add(ShipVerb.GO_TO); break;
+            case HOLD_CONTACT: case HOLD_POSITION: verbs.add(ShipVerb.HOLD); break;
+            case ROUTE: verbs.add(route.kind()); break;
+            default: throw new AssertionError(motion);
+        }
+        switch (weapons) {
+            case RETAIN: break;
+            case ENGAGE: verbs.add(ShipVerb.ENGAGE); break;
+            case HOLD_FIRE: verbs.add(ShipVerb.HOLD_FIRE); break;
+            default: throw new AssertionError(weapons);
+        }
+        if (sensors != null) verbs.add(ShipVerb.SCAN);
+        return java.util.Collections.unmodifiableSet(verbs);
     }
 
     net.minecraft.nbt.NBTTagCompound write() {

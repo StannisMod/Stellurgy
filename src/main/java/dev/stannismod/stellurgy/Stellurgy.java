@@ -1756,6 +1756,14 @@ public class Stellurgy {
         // Before worlds load: the first tile to load registers into this server's networks, which
         // the server state builds.
         beginServerLifetime();
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(
+                new dev.stannismod.stellurgy.api.event.CraftArchetypeRegisterEvent(server.craftArchetypes));
+        try {
+            server.craftArchetypes.load(java.nio.file.Paths.get("config",
+                    dev.stannismod.stellurgy.api.StellurgyConfiguration.configFolder, "craft-archetypes"));
+        } catch (IOException failed) {
+            throw new IllegalStateException("Could not load this server's craft descriptions", failed);
+        }
         // Populate dimension properties before worlds get loaded
         serverDimensions().createAndLoadDimensions(resetFromXml);
     }

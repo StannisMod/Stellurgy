@@ -27,6 +27,9 @@ final class ModuleTacticalPicture extends ModuleBase {
     private String selected;
     private int page;
     private boolean commandsPage;
+    private boolean delegationPage;
+    private final java.util.List<dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem> controlSlots =
+            new java.util.ArrayList<>(dev.stannismod.stellurgy.ship.driver.ShipIntentCommands.controllableSlots());
     private final dev.stannismod.stellurgy.libvulpes.inventory.modules.ModuleTextBox rangeField;
     private final dev.stannismod.stellurgy.libvulpes.inventory.modules.ModuleTextBox ageField;
 
@@ -61,7 +64,8 @@ final class ModuleTacticalPicture extends ModuleBase {
                 : snapshot.getBoolean("degraded") ? "degraded" : "measured";
         font.drawString(font.trimStringToWidth(I18n.format("msg.tactical." + status), sizeX), offsetX, offsetY, 0x303030);
         if (commandsPage) {
-            renderCommands(guiOffsetX, guiOffsetY, mouseX, mouseY, z, gui, font);
+            if (delegationPage) renderDelegation(font);
+            else renderCommands(guiOffsetX, guiOffsetY, mouseX, mouseY, z, gui, font);
             return;
         }
         NBTTagList rows = snapshot.getTagList("contacts", 10);
@@ -134,6 +138,7 @@ final class ModuleTacticalPicture extends ModuleBase {
     private void renderCommands(int guiOffsetX, int guiOffsetY, int mouseX, int mouseY, float z,
                                 GuiContainer gui, FontRenderer font) {
         font.drawString(I18n.format("msg.decision.backToPicture"), offsetX, offsetY + 10, 0x202020);
+        font.drawString(I18n.format("msg.decision.control"), offsetX + 88, offsetY + 10, 0x202020);
         font.drawString(I18n.format("msg.decision.range"), offsetX, ROW_TOP, 0x303030);
         font.drawString(I18n.format("msg.decision.maximumAge"), offsetX + 88, ROW_TOP, 0x303030);
         rangeField.renderForeground(guiOffsetX, guiOffsetY, mouseX, mouseY, z, gui, font);
@@ -149,10 +154,29 @@ final class ModuleTacticalPicture extends ModuleBase {
         }
     }
 
+    @SideOnly(Side.CLIENT)
+    private void renderDelegation(FontRenderer font) {
+        font.drawString(I18n.format("msg.decision.backToOrders"), offsetX, offsetY + 10, 0x202020);
+        NBTTagCompound writers = snapshot.getCompoundTag("commandWriters");
+        for (int row = 0; row < controlSlots.size(); row++) {
+            int y = ROW_TOP + row * 31;
+            String writer = writers.getString(controlSlots.get(row).name());
+            font.drawString(I18n.format("msg.decision.slot." + controlSlots.get(row).name().toLowerCase(Locale.ROOT)) + ": "
+                    + I18n.format(writer.isEmpty() ? "msg.decision.controlUnknown"
+                    : "msg.decision.writer." + writer.toLowerCase(Locale.ROOT)), offsetX, y, 0x303030);
+            for (int column = 0; column < 2; column++) {
+                int x = offsetX + column * 82;
+                Gui.drawRect(x, y + 11, x + 76, y + 25, 0xff909090);
+                Gui.drawRect(x + 1, y + 12, x + 75, y + 24, 0xffc6c6c6);
+                font.drawString(I18n.format(column == 0 ? "msg.decision.reclaim" : "msg.decision.delegate"), x + 2, y + 14, 0x202020);
+            }
+        }
+    }
+
     @Override
     @SideOnly(Side.CLIENT)
     public boolean keyTyped(char key, int code) {
-        if (!commandsPage) return true;
+        if (!commandsPage || delegationPage) return true;
         boolean range = rangeField.keyTyped(key, code);
         boolean age = ageField.keyTyped(key, code);
         return range && age;
@@ -163,9 +187,24 @@ final class ModuleTacticalPicture extends ModuleBase {
     public void onMouseClicked(GuiModular gui, int x, int y, int button) {
         if (button != 0 || x < offsetX || x >= offsetX + sizeX) return;
         if (commandsPage) {
+            if (delegationPage) {
+                if (y >= offsetY + 10 && y < ROW_TOP) { delegationPage = false; return; }
+                int row = (y - ROW_TOP) / 31;
+                int column = (x - offsetX) / 82;
+                if (y < ROW_TOP || row >= controlSlots.size() || (y - ROW_TOP) % 31 < 11 || (y - ROW_TOP) % 31 >= 25
+                        || column > 1 || (x - offsetX) % 82 >= 76) return;
+                console.commandWriterFromDisplay(controlSlots.get(row), column == 0
+                        ? dev.stannismod.stellurgy.api.sensor.OrderProvenance.PLAYER
+                        : dev.stannismod.stellurgy.api.sensor.OrderProvenance.AUTONOMOUS);
+                return;
+            }
             rangeField.onMouseClicked(gui, x, y, button);
             ageField.onMouseClicked(gui, x, y, button);
-            if (y >= offsetY + 10 && y < ROW_TOP) { commandsPage = false; return; }
+            if (y >= offsetY + 10 && y < ROW_TOP) {
+                if (x >= offsetX + 88) delegationPage = true;
+                else commandsPage = false;
+                return;
+            }
             int top = ROW_TOP + 27;
             if (y >= top && y < top + 5 * 16 && (y - top) % 16 < 14) {
                 int column = (x - offsetX) / 82;

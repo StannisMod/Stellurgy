@@ -1,6 +1,8 @@
 package dev.stannismod.stellurgy.ship.guidance;
 
 import net.minecraft.nbt.NBTTagCompound;
+import dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem;
+import dev.stannismod.stellurgy.ship.intent.ShipVerb;
 
 /**
  * One order for a craft's MOTION — what a motion slot holds and its guidance flies.
@@ -14,23 +16,15 @@ import net.minecraft.nbt.NBTTagCompound;
  */
 public final class MotionIntent {
 
-    /** The verbs a motion slot can hold. */
-    public enum Kind {
-        /** Fly to the thing and stay there: alongside a ship, or landed on a surface point. */
-        GO_TO,
-        /** Keep the craft within {@link #range()} of the thing, never inside a ship's hull. */
-        HOLD
-    }
-
     private static final String NBT_KIND = "kind";
     private static final String NBT_RANGE = "range";
     private static final String NBT_TARGET = "target";
 
-    private final Kind kind;
+    private final ShipVerb kind;
     private final GuidanceTarget target;
     private final double range;
 
-    private MotionIntent(Kind kind, GuidanceTarget target, double range) {
+    private MotionIntent(ShipVerb kind, GuidanceTarget target, double range) {
         this.kind = kind;
         this.target = target;
         this.range = range;
@@ -41,7 +35,7 @@ public final class MotionIntent {
         if (target == null) {
             throw new IllegalArgumentException("a GO_TO needs a target");
         }
-        return new MotionIntent(Kind.GO_TO, target, 0.0D);
+        return new MotionIntent(ShipVerb.GO_TO, target, 0.0D);
     }
 
     /**
@@ -56,10 +50,16 @@ public final class MotionIntent {
         if (!(range >= 0.0D) || Double.isInfinite(range)) {
             throw new IllegalArgumentException("a HOLD's range must be a finite distance; got " + range);
         }
-        return new MotionIntent(Kind.HOLD, target, range);
+        return new MotionIntent(ShipVerb.HOLD, target, range);
     }
 
-    public Kind kind() {
+    /** Withdraw to the explicitly supplied escape destination; no escape route is invented. */
+    public static MotionIntent breakOff(GuidanceTarget destination) {
+        if (destination == null) throw new IllegalArgumentException("a BREAK_OFF needs an escape destination");
+        return new MotionIntent(ShipVerb.BREAK_OFF, destination, 0.0D);
+    }
+
+    public ShipVerb kind() {
         return kind;
     }
 
@@ -67,14 +67,14 @@ public final class MotionIntent {
         return target;
     }
 
-    /** The distance a HOLD keeps the craft within, blocks; zero for a GO_TO. */
+    /** The distance a HOLD keeps the craft within, blocks; zero for destination orders. */
     public double range() {
         return range;
     }
 
-    /** Whether this order is a landing: a GO_TO a surface point. */
+    /** Whether this destination order requests a surface arrival rather than holding above it. */
     boolean isLanding() {
-        return kind == Kind.GO_TO && target.isSurface();
+        return kind != ShipVerb.HOLD && target.isSurface();
     }
 
     /**
@@ -92,7 +92,7 @@ public final class MotionIntent {
         double[] target = placed.position();
         double inner = !(placed.keepOut() > 0.0D) ? 0.0D
                 : placed.hullsApart() ? placed.keepOut() + clearance : placed.keepOut();
-        double outer = kind == Kind.GO_TO ? inner : Math.max(inner, range);
+        double outer = kind == ShipVerb.HOLD ? Math.max(inner, range) : inner;
         double dx = position[0] - target[0];
         double dy = position[1] - target[1];
         double dz = position[2] - target[2];
@@ -117,18 +117,21 @@ public final class MotionIntent {
 
     /** The intent written by {@link #writeToNBT}, or {@code null} when {@code nbt} holds none. */
     public static MotionIntent readFromNBT(NBTTagCompound nbt) {
-        Kind kind;
+        ShipVerb kind;
         try {
-            kind = Kind.valueOf(nbt.getString(NBT_KIND));
+            kind = ShipVerb.valueOf(nbt.getString(NBT_KIND));
         } catch (IllegalArgumentException unknown) {
             return null;
         }
+        if (kind.subsystem != Subsystem.MOTION) return null;
         GuidanceTarget target = GuidanceTarget.readFromNBT(nbt.getCompoundTag(NBT_TARGET));
         if (target == null) {
             return null;
         }
         try {
-            return kind == Kind.GO_TO ? goTo(target) : hold(target, nbt.getDouble(NBT_RANGE));
+            if (kind == ShipVerb.GO_TO) return goTo(target);
+            if (kind == ShipVerb.BREAK_OFF) return breakOff(target);
+            return hold(target, nbt.getDouble(NBT_RANGE));
         } catch (IllegalArgumentException malformed) {
             return null;
         }
@@ -136,6 +139,6 @@ public final class MotionIntent {
 
     @Override
     public String toString() {
-        return kind == Kind.GO_TO ? "GO_TO " + target : "HOLD " + target + " within " + range;
+        return kind.name() + " " + target + (kind == ShipVerb.HOLD ? " within " + range : "");
     }
 }

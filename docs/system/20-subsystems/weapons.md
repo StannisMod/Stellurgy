@@ -21,6 +21,14 @@ binding; C2 owns the packet surface and C1 the saved representation.
 Motion additionally goes through the operator's actual pilot seat or the existing control-station
 reservation guard. A console is not a way around a live core's capture boundary.
 
+The Control page explicitly changes the writer of each implemented ship subsystem. Weapon
+handover enters ordinary `HOLD_FIRE` on the hull's weapon consoles and preserves the measured
+picture. It refuses when a hull block is unloaded or a console's network command state is not
+registered, so an unobserved saved designation cannot be acknowledged as cleared. The readout
+publishes the flight computer's `commandWriters`; the client displays that state after the
+server checks local reach and physical admission. `[V]` (`TileWeaponConsole#changeShipControl`,
+`TileAdvancedFlightComputer#clearDelegatedCommand`, `ModuleTacticalPicture#renderDelegation`).
+
 A **gun**: the block a player builds a weapon around, the parts that decide what it is worth, the mount
 that points it, and the decision to pull the trigger. It ends where the round leaves the muzzle —
 everything after that belongs to `projectile-substrate`.

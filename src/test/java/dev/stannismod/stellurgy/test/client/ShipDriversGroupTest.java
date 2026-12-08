@@ -183,9 +183,9 @@ public class ShipDriversGroupTest extends AbstractSharedClientTest {
             replacedBy = "(body instanceof dev.stannismod.stellurgy.entity.EntityCrewMember)",
             fails = "the flying ship must carry its seated NPC into space", on = "2026-11-27",
             verdict = "A seated physical crew body participates in the real crossing capture")
-    @RedWitness(member = "TileRocketAssemblingMachine#assembleRocket",
-            at = "else if (passenger instanceof dev.stannismod.stellurgy.entity.EntityCrewMember)",
-            replacedBy = "else if (false && passenger instanceof dev.stannismod.stellurgy.entity.EntityCrewMember)",
+    @RedWitness(member = "ShipAssembly#retainSeatedBodies",
+            at = "else if (passenger instanceof EntityCrewMember)",
+            replacedBy = "else if (false && passenger instanceof EntityCrewMember)",
             fails = "assembly must retain this NPC pilot", on = "2026-11-27",
             verdict = "The assembled ship retains its already seated NPC")
     @RedWitness(member = "AboardBodies#release", at = "restored.dimension = dstWorld.provider.getDimension();",

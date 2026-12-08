@@ -13,6 +13,15 @@ and the hazards.
 
 ## Persistence model — why most apparent clashes are not clashes
 
+The flight computer's private compound persists subsystem delegation in `commandWriters`, a
+compound list whose rows hold `subsystem` and `writer` enum names. Restoration requires a
+complete subsystem map and refuses unknown names or missing slots; it does not invent a writer
+for incomplete data. This state is independent of `motionSlot`, so an empty order and its
+authorized writer remain separate facts. Motion intent `kind` uses the shared `ShipVerb` names;
+only motion-family words are admitted, including explicit-destination `BREAK_OFF`. `[V]`
+(`TileAdvancedFlightComputer#writeToNBT`, `TileAdvancedFlightComputer#readFromNBT`,
+`CommandDelegation#restore`, `MotionIntent#readFromNBT`).
+
 Minecraft hands every persistence root its **own private `NBTTagCompound`**: one per
 `TileEntity` (`writeToNBT`), one per `Entity` (`writeEntityToNBT`), one per `ItemStack`
 (the stack tag), one per `WorldSavedData`, one per nested sub-tag a class allocates. Two

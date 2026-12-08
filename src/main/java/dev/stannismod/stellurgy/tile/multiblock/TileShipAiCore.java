@@ -133,11 +133,12 @@ public class TileShipAiCore extends TileMultiBlock implements ITickable, FlightC
     }
 
     private boolean issueMotion(MotionIntent intent) {
-        if (intent == null || !payForThisTick()) return false;
+        if (intent == null) return false;
         TileAdvancedFlightComputer computer = computer();
-        if (computer == null) return false;
-        computer.issueMotion(intent);
-        return true;
+        if (computer == null || computer.commandWriter(dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem.MOTION)
+                != dev.stannismod.stellurgy.api.sensor.OrderProvenance.AUTONOMOUS || !payForThisTick()) return false;
+        return computer.submitCommand(dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem.MOTION,
+                dev.stannismod.stellurgy.api.sensor.OrderProvenance.AUTONOMOUS, () -> computer.issueMotion(intent));
     }
 
     public boolean isOperational() {
