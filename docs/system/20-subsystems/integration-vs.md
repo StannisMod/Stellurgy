@@ -1,6 +1,6 @@
 ---
 id: integration-vs
-owns: [integration/vs/]
+owns: [integration/vs/, valkyrienskies:org/valkyrienskies/mod/common/ships/block_relocation/SpatialDetector.java]
 entrypoints: [VSIntegration#init, VSIntegration#assembleTier2Ship, VSIntegration#crossShip, ShipFrameTravel#handles, ShipFrameTravel#travel, ShipFrameTravel#followShipPoses, DeckHold#onPlayerTick, DeckHold#onShipUsable, ShipMeetingStop#onWorldTick]
 depends-on: [api-public, util-core, mixins-asm-coremod]
 depended-by: [weapons, fire-control-sensor, projectile-substrate, shields, structural-damage, hyperdrive, client-render]
@@ -24,6 +24,11 @@ The named-hull block survey stays behind the same port: `VSIntegration.visitShip
 to `VSBridge.visitShipBlocks`, passing immutable Minecraft block positions to its consumer. A false
 result means the named hull has no available block survey, rather than a successful empty survey.
 Sensor hardware collects its own state through that visitor and never imports a backend ship type.
+
+Assembly's connected-block detector bounds both its traversal and its chunk cache to the supplied
+inclusive footprint. Preparing a refusal or spawn search therefore reads the same already loaded
+construction region; it does not generate a surrounding terrain halo that can decorate over an
+existing hull (`SpatialDetector#SpatialDetector`, `#tryExpanding`) `[V]`.
 This is the PORT-1 containment region `[V]` (`VSIntegration.java:41`,
 `VSBridge.java:1840`, `TacticalPictures.java:252`).
 

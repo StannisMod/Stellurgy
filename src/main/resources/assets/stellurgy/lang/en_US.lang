@@ -1978,3 +1978,7 @@ msg.decision.reclaim=Take back
 msg.decision.delegate=Give to AI
 msg.decision.controlChanged=Control changed. The previous order was cleared.
 msg.decision.controlRefused=Control unchanged. Check your reach, loaded hardware and the physical helm reservation.
+commands.stellurgy.craft.usage=/stellurgy craft assemble <archetype> <dimension> <x> <y> <z>
+commands.stellurgy.craft.worldUnavailable=Dimension %s is not loaded. Load the destination before building a craft.
+commands.stellurgy.craft.queued=Queued archetype %s as vessel %s. Its appearance follows ordinary ship assembly.
+commands.stellurgy.craft.refused=Could not build archetype %s: %s

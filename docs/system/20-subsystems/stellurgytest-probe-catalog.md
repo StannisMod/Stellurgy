@@ -9,6 +9,30 @@ confidence: high
 ---
 
 ## Purpose
+
+`craft-reading <dimension> <ship UUID>` is a READ of one named hull: actual block counts, driver
+tile formation and computer links, and live crew mounted on its seats, returned in one observation.
+Its equipment rows include all physical tiles; FE buffers and ordinary turret specification/shot
+counts are read in the same snapshot, so a source's remaining reserve can be compared with the gun's.
+It neither builds nor repairs a craft (`CraftReading#read`).
+`surveyAvailable` distinguishes a complete physical survey from an unavailable one, which carries
+an explicit error. Successful block counts are sparse: an omitted registry id has count zero.
+An unloaded registered block makes the entire hull survey unavailable; this read never loads the
+named hull's chunks to turn an unavailable observation into an apparently successful one.
+`craft-site-reading <dimension> <min x y z> <max x y z>` reads an inclusive construction box:
+standing non-air blocks, direct inventory item count, and entities within a one-block halo, each with its actual removed state.
+It refuses an unloaded block rather than loading terrain and reporting apparent emptiness
+(`CraftReading#site`). This observes rollback in place; it never clears the site.
+The test-source `MixinCraftConstructionEvents` records that same declared-box survey at the real preflight
+after formation/seating, so an empty site after refusal can be compared with its populated premise.
+It records once per construction reaching admission, under `craft_construction_preflight`.
+If a generator's declared box cannot be surveyed, the event reports an unavailable survey and its
+error; observation does not refuse or change the construction decision.
+`craft-built <dimension> <min x y z> <max x y z>` is an ARRANGE instrument: queue an already hand-built
+inclusive region through ordinary `ShipAssembly.build`. It returns the queued identity, while actual
+appearance is still the ordinary lifecycle event. It is for arranging an operating-hardware comparison;
+it does not substitute for a player's assembly act in a test of assembly itself.
+It first forms the region's native multiblock controllers; an incomplete controller refuses arrangement.
 `/stellurgytest` is a **test-only** server command tree: a flat verb dispatcher that gives scenario tests in
 `src/test/` deterministic, side-effect-controlled observability into (and manipulation of) server-side Stellurgy
 state. It is not gameplay — it is a **contract surface**. Each verb reads or drives one subsystem and prints

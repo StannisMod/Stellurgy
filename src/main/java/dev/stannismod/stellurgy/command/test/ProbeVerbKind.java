@@ -375,6 +375,8 @@ enum ProbeVerbKind {
             case "space loose-body-find":
             case "space nebula-find":
             case "space nebulae":
+            case "craft-reading":
+            case "craft-site-reading":
             case "space subsystem-status":
             case "space transit-export":
             case "space zone-membership":
@@ -443,6 +445,7 @@ enum ProbeVerbKind {
             case "fill":
             case "fixture machine cutting":
             case "fixture machine plate-press":
+            case "craft-built":
             case "fixture multiblock beacon":
             case "fixture multiblock blackhole-gen":
             case "fixture multiblock gravity-controller":

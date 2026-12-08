@@ -201,6 +201,38 @@ public class TestProbeCommand extends CommandBase {
                 case "driver":
                     handleDriver(server, sender, tail(args));
                     break;
+                case "craft-reading":
+                    if (args.length != 3) throw new IllegalArgumentException("craft-reading <dimension> <ship UUID>");
+                    WorldServer craftWorld = net.minecraftforge.common.DimensionManager.getWorld(Integer.parseInt(args[1]));
+                    if (craftWorld == null) throw new IllegalArgumentException("craft world is not loaded");
+                    send(sender, jsonMap(CraftReading.read(craftWorld, UUID.fromString(args[2]))));
+                    break;
+                case "craft-site-reading":
+                    if (args.length != 8) throw new IllegalArgumentException("craft-site-reading <dimension> <min x y z> <max x y z>");
+                    WorldServer siteWorld = net.minecraftforge.common.DimensionManager.getWorld(Integer.parseInt(args[1]));
+                    if (siteWorld == null) throw new IllegalArgumentException("construction world is not loaded");
+                    send(sender, jsonMap(CraftReading.site(siteWorld,
+                            new BlockPos(Integer.parseInt(args[2]), Integer.parseInt(args[3]), Integer.parseInt(args[4])),
+                            new BlockPos(Integer.parseInt(args[5]), Integer.parseInt(args[6]), Integer.parseInt(args[7])))));
+                    break;
+                case "craft-built":
+                    if (args.length != 8) throw new IllegalArgumentException("craft-built <dimension> <min x y z> <max x y z>");
+                    WorldServer builtWorld = net.minecraftforge.common.DimensionManager.getWorld(Integer.parseInt(args[1]));
+                    if (builtWorld == null) throw new IllegalArgumentException("built craft world is not loaded");
+                    BlockPos builtMin = new BlockPos(Integer.parseInt(args[2]), Integer.parseInt(args[3]), Integer.parseInt(args[4]));
+                    BlockPos builtMax = new BlockPos(Integer.parseInt(args[5]), Integer.parseInt(args[6]), Integer.parseInt(args[7]));
+                    for (BlockPos position : BlockPos.getAllInBox(builtMin, builtMax)) {
+                        TileEntity component = builtWorld.getTileEntity(position);
+                        if (component instanceof dev.stannismod.stellurgy.libvulpes.tile.multiblock.TileMultiBlock
+                                && !((dev.stannismod.stellurgy.libvulpes.tile.multiblock.TileMultiBlock) component)
+                                .attemptCompleteStructure(builtWorld.getBlockState(position)))
+                            throw new IllegalArgumentException("hand-built fixture has an incomplete controller at " + position);
+                    }
+                    UUID built = dev.stannismod.stellurgy.ship.assembly.ShipAssembly.build(builtWorld,
+                            new net.minecraft.util.math.AxisAlignedBB(builtMin, builtMax));
+                    if (built == null) throw new IllegalArgumentException("the built hull was refused by ordinary assembly");
+                    send(sender, "{\"ok\":true,\"queued\":\"" + built + "\"}");
+                    break;
                 case "infra":
                     handleInfra(server, sender, tail(args));
                     break;

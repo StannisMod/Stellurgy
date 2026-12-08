@@ -509,8 +509,8 @@ final class E2EModeGate {
                 || leaf instanceof GoToStationCommand || leaf instanceof DumpBiomesCommand) {
             return ProbeVerbKind.ARRANGE;
         }
-        // Lays a launch pad and a rocket around the sender, then calls the rocket's own launch.
-        if (leaf instanceof RunTestsCommand) {
+        // Calls ordinary construction/launch entry points rather than writing their completed outcome.
+        if (leaf instanceof RunTestsCommand || leaf instanceof dev.stannismod.stellurgy.command.sub.CraftCommand) {
             return ProbeVerbKind.TRIGGER;
         }
         return ProbeVerbKind.UNCLASSIFIED;

@@ -116,6 +116,9 @@ public final class CraftConstruction {
     public CraftConstruction() {
         registerMount("stellurgy:block", (world, part, materials) -> block(part, false));
         registerMount("stellurgy:surface", (world, part, materials) -> block(part, true));
+        // A hull attachment's face is independent of whether its block has an orientation property.
+        for (EnumFacing face : EnumFacing.values())
+            registerMount("stellurgy:surface_" + face.getName(), (world, part, materials) -> blockOnFace(part, face));
         registerMount("stellurgy:multiblock", (world, part, materials) -> multiblock(world, part, materials, false));
         registerMount("stellurgy:surface_multiblock", (world, part, materials) -> multiblock(world, part, materials, true));
         registerGenerator("stellurgy:box", boxGenerator());
@@ -220,6 +223,10 @@ public final class CraftConstruction {
     private static Module block(CraftArchetype.Part part, boolean exterior) {
         PlacedBlock controller = placement(part);
         return new Module(Collections.singletonMap(BlockPos.ORIGIN, controller), exterior ? Optional.of(facing(controller.state)) : Optional.empty());
+    }
+
+    private static Module blockOnFace(CraftArchetype.Part part, EnumFacing face) {
+        return new Module(Collections.singletonMap(BlockPos.ORIGIN, placement(part)), Optional.of(face));
     }
 
     private static Module multiblock(WorldServer world, CraftArchetype.Part part, Materials materials, boolean exterior) {

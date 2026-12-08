@@ -1,7 +1,7 @@
 ---
 id: ship-archetypes
 owns: [ship/archetype/, api/event/CraftArchetypeRegisterEvent.java]
-entrypoints: [CraftArchetype#read, CraftArchetypes#load, CraftArchetypes#register]
+entrypoints: [CraftArchetype#read, CraftArchetypes#load, CraftArchetypes#register, CraftArchetypes#assemble, CraftConstruction#build]
 depends-on: [ship-decisions, ship-drivers, rocket-assembly, libvulpes, integration-vs]
 depended-by: []
 contracts: [C1, C4, C9, C25]
@@ -51,6 +51,48 @@ file name and cause; no stock craft is silently substituted. The registry belong
 
 ## Physical construction
 
+- **INV-CRAFT-04** [V][BEH] An installed external archetype builds an ordinary named physical hull
+  retaining its authored shell material, counted equipment and physical driver. Seats and cores link to that hull's actual
+  flight computer; a core's native structure must be formed and, where NPCs are enabled, a crewed
+  hull retains its live pilot. Ordinary server NPC admission remains in force.
+  No unlisted equipment or resource is supplied. Construction refusal removes the placed blocks and
+  generated bodies without releasing their configured inventory as drops. Ordinary power transfer
+  and weapon operation survive the handover: the same physical equipment and finite resource load
+  provide the same capability as a hand-built hull, with no construction-only energy or firing path.
+  REGIONS: `crewed`, `core`, `refused construction`, `powered effector`.
+  FOR: the external-content and ordinary-hardware assembly requirements, including both physical
+  driver kinds. Construction: `CraftConstruction#build`; common assembly: `ShipAssembly#build`.
+  The `crewed` and `core` native joints are pinned by
+  `CraftConstructionGroupTest#externalDescriptionsBecomeNamedHullsWithTheirPhysicalDrivers`,
+  including live-body retention. `CraftConstructionGroupTest#lateRefusalRemovesBlocksCrewAndConfiguredCargo`
+  exercises `refused construction` after core formation or crew seating, with configured cargo in
+  an ordinary chest. It does not cover cargo hidden inside a formed multiblock placeholder.
+  `exteriorHardwareRetainsItsFaceAndFiniteResourceLoad` and
+  `generatedAndHandBuiltGunsSpendTheirFiniteSupplyIdentically` exercise `powered effector`: explicit
+  roof mounts, a finite ordinary Forge output and a four-part gun, compared with separately placed
+  hand-built hardware in a real weightless space cell. This is not flight/propulsion acceptance or
+  the player's path through the assembler UI.
+
+Physical block inspection uses `VSIntegration#visitShipBlocks`: the named hull's registered
+block positions, rather than a scan of its reserved shipyard claim. Unoccupied claimed chunks are
+not a part of the hull and are not loaded by this inspection. An unavailable survey reports false;
+a successful empty survey describes a blockless remnant `[V]` (`VSBridge#visitShipBlocks`).
+
+Operators can preview installed pack content with
+`/stellurgy craft assemble <archetype> <dimension> <x> <y> <z>`. The destination world must already be
+loaded and the complete footprint must be empty. This calls the same registry construction API an
+addon uses; its reply reports queueing, while the ordinary ship-named lifecycle edge reports actual
+appearance (`CraftCommand#execute`) `[V]`. This command neither creates a population nor supplies a
+reason for an autonomous sortie.
+
+Minimal pack descriptions are provided for an [idle core-driven hull](../../examples/craft-archetypes/idle-core.json)
+and an [idle crewed hull](../../examples/craft-archetypes/idle-crew.json). Copy a file into
+`config/advRocketry/craft-archetypes/` before server startup, then use its exact namespaced id in the
+operator command. These examples describe physical construction with a computer and a driver.
+Propulsion, a power network, stored energy, weapons, ammunition and crew equipment are further
+ordinary hardware/resources to declare for the intended operation. In particular, a core requires
+its ordinary operating energy and a crew body requires the equipment its environment demands.
+
 - **INV-CRAFT-03** [T][SYS] The reusable box generator preserves each supplied module's complete
   relative footprint without overlapping another module, including cells reserved as air. Interior
   footprints stay wholly inside the shell and are packed in authored order, from the bottom layer.
@@ -81,6 +123,11 @@ reimplementing packing or accessing world mutation.
 
 `stellurgy:block` and `stellurgy:surface` mount single blocks; `stellurgy:multiblock` and
 `stellurgy:surface_multiblock` use the actual controller's native structure requirements.
+The six single-block mounts `stellurgy:surface_down`, `surface_up`, `surface_north`, `surface_south`,
+`surface_west` and `surface_east` name the attachment face explicitly (each uses the `stellurgy:`
+namespace). They accept blocks without a `facing` property, such as a rotating turret, and preserve
+the block's own state independently of its hull attachment. `stellurgy:surface` continues to use
+the supplied state's facing (`CraftConstruction#blockOnFace`) `[V]`.
 Entries with mount class `stellurgy:material` are counted construction supply, consumed in
 declared order against those requirements. No second multiblock geometry or palette is authored
 in the generator, and unused or insufficient declared supply refuses construction. Registry

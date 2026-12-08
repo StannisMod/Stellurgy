@@ -47,6 +47,8 @@ public final class GameDirSeed implements StartFiles {
     private String planetDefsDeclaredBy;
     private String thermalTable;
     private String thermalTableDeclaredBy;
+    private final Map<String, String> craftArchetypes = new LinkedHashMap<>();
+    private final Map<String, String> craftArchetypesDeclaredBy = new LinkedHashMap<>();
 
     /**
      * The seed every shared harness world starts from: fuel is not required to fly
@@ -123,7 +125,19 @@ public final class GameDirSeed implements StartFiles {
     }
 
     public boolean isEmpty() {
-        return config.isEmpty() && planetDefs == null && thermalTable == null;
+        return config.isEmpty() && planetDefs == null && thermalTable == null && craftArchetypes.isEmpty();
+    }
+
+    /** A pack's external archetype file, installed before the ordinary server registry loads it. */
+    public GameDirSeed craftArchetype(String filename, String json, Class<?> declarer) {
+        if (!filename.matches("[A-Za-z0-9_-]+\\.json"))
+            throw new IllegalArgumentException("archetype seed needs a plain JSON filename: " + filename);
+        if (craftArchetypes.containsKey(filename) && !craftArchetypes.get(filename).equals(json))
+            throw new IllegalStateException("two declarations disagree about craft-archetypes/" + filename
+                    + ": " + craftArchetypesDeclaredBy.get(filename) + " and " + declarer.getName());
+        craftArchetypes.put(filename, json);
+        craftArchetypesDeclaredBy.put(filename, declarer.getName());
+        return this;
     }
 
     /**
@@ -153,6 +167,7 @@ public final class GameDirSeed implements StartFiles {
         if (thermalTable != null) {
             files.put(CONFIG_DIR + "thermalMaterials.json", thermalTable);
         }
+        craftArchetypes.forEach((name, json) -> files.put(CONFIG_DIR + "craft-archetypes/" + name, json));
         return files;
     }
 
@@ -172,6 +187,8 @@ public final class GameDirSeed implements StartFiles {
         if (thermalTable != null) {
             described.append(" thermalMaterials.json(").append(thermalTableDeclaredBy).append(')');
         }
+        craftArchetypesDeclaredBy.forEach((name, who) -> described.append(" craft-archetypes/")
+                .append(name).append('(').append(who).append(')'));
         return described.toString();
     }
 }

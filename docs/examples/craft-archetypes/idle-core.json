@@ -1,0 +1,32 @@
+{
+  "id": "example:idle_core",
+  "generator": {
+    "type": "stellurgy:box",
+    "width": 9,
+    "height": 5,
+    "length": 7,
+    "shellThickness": 1,
+    "shell": {"block": "minecraft:stone", "properties": {}}
+  },
+  "driver": "CORE",
+  "parts": [
+    {"role": "example:computer", "mountClass": "stellurgy:block", "count": 1,
+      "state": {"block": "stellurgy:advancedflightcomputer", "properties": {}}, "tileNbt": "{}"},
+    {"role": "example:driver", "mountClass": "stellurgy:multiblock", "count": 1,
+      "state": {"block": "stellurgy:shipaicore", "properties": {}}, "tileNbt": "{}"},
+    {"role": "example:support", "mountClass": "stellurgy:material", "count": 2,
+      "state": {"block": "libvulpes:structuremachine", "properties": {}}, "tileNbt": "{}"}
+  ],
+  "doctrine": {
+    "minimumIntervalTicks": 2,
+    "cadenceTicks": 20,
+    "tolerance": {"firstDamageFraction": 0.2, "secondDamageFraction": 0.4, "forgivenessFractionPerTick": 0},
+    "partThresholds": {},
+    "rungs": [
+      {"label": "idle", "when": [], "commands": {
+        "name": "example:idle", "motion": "RETAIN", "rangeBlocks": 0,
+        "weapons": "HOLD_FIRE", "sensors": "RETAIN", "classification": "RETAIN", "maximumContactAgeTicks": 0
+      }}
+    ]
+  }
+}

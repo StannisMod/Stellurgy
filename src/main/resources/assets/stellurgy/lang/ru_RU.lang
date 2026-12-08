@@ -753,3 +753,7 @@ msg.decision.brain.1=Программа решений неактивна
 msg.decision.brain.2=Состояние корабля не измерено
 msg.decision.brain.3=Программа решений активна
 msg.decision.brain.4=Сохранённая программа решений отклонена
+commands.stellurgy.craft.usage=/stellurgy craft assemble <архетип> <измерение> <x> <y> <z>
+commands.stellurgy.craft.worldUnavailable=Измерение %s не загружено. Загрузите место назначения перед сборкой корабля.
+commands.stellurgy.craft.queued=Архетип %s поставлен в очередь сборки как корабль %s.
+commands.stellurgy.craft.refused=Не удалось собрать архетип %s: %s
