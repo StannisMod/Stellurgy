@@ -3,8 +3,6 @@ package dev.stannismod.stellurgy.api.projectile;
 import dev.stannismod.stellurgy.api.damage.ImpactKind;
 import net.minecraft.util.math.Vec3d;
 
-import java.util.UUID;
-
 /**
  * Everything a weapon states when it fires, and nothing about the weapon. The muzzle declares where
  * the round starts, how fast it is going, how much it is worth on arrival and how long it may live;
@@ -18,10 +16,6 @@ import java.util.UUID;
  * the same unit as a shield's impact energy and a damage budget, which is what lets a shell hand its
  * residual straight through with no conversion in between.</p>
  *
- * <h3>Owner and faction are tokens, not permissions</h3>
- * <p>The substrate never asks either one a question. They travel with the shot so that the layers
- * which do care — friend-or-foe at the turret, attribution at the impact — have something to read;
- * a shot does not decline to hit its owner, because deciding that is not the substrate's job.</p>
  */
 public final class ShotSpec {
 
@@ -35,13 +29,11 @@ public final class ShotSpec {
     private final int lifetimeTicks;
     private final int impactEnergy;
     private final ImpactKind kind;
-    private final UUID owner;
-    private final String faction;
     private final ShotEnvironment environment;
     private final String guidance;
 
     public ShotSpec(Vec3d origin, Vec3d velocity, double radius, double mass, int lifetimeTicks,
-                    int impactEnergy, ImpactKind kind, UUID owner, String faction,
+                    int impactEnergy, ImpactKind kind,
                     ShotEnvironment environment, String guidance) {
         this.origin = origin;
         this.velocity = velocity == null ? new Vec3d(0.0D, 0.0D, 0.0D) : velocity;
@@ -50,41 +42,34 @@ public final class ShotSpec {
         this.lifetimeTicks = Math.max(1, lifetimeTicks);
         this.impactEnergy = Math.max(0, impactEnergy);
         this.kind = kind == null ? ImpactKind.KINETIC : kind;
-        this.owner = owner;
-        this.faction = faction;
         this.environment = environment == null ? ShotEnvironment.VACUUM : environment;
         this.guidance = guidance;
     }
 
-    /** A plain unguided round in vacuum, owned by nobody: the shape every other one is built from. */
+    /** A plain unguided round in vacuum. */
     public static ShotSpec kinetic(Vec3d origin, Vec3d velocity, int impactEnergy) {
         return new ShotSpec(origin, velocity, 0.25D, 1.0D, DEFAULT_LIFETIME_TICKS, impactEnergy,
-                ImpactKind.KINETIC, null, null, ShotEnvironment.VACUUM, null);
+                ImpactKind.KINETIC, ShotEnvironment.VACUUM, null);
     }
 
     public ShotSpec withKind(ImpactKind newKind) {
-        return new ShotSpec(origin, velocity, radius, mass, lifetimeTicks, impactEnergy, newKind, owner,
-                faction, environment, guidance);
+        return new ShotSpec(origin, velocity, radius, mass, lifetimeTicks, impactEnergy, newKind,
+                environment, guidance);
     }
 
     public ShotSpec withLifetime(int ticks) {
-        return new ShotSpec(origin, velocity, radius, mass, ticks, impactEnergy, kind, owner, faction,
+        return new ShotSpec(origin, velocity, radius, mass, ticks, impactEnergy, kind,
                 environment, guidance);
     }
 
     public ShotSpec withBody(double newRadius, double newMass) {
         return new ShotSpec(origin, velocity, newRadius, newMass, lifetimeTicks, impactEnergy, kind,
-                owner, faction, environment, guidance);
-    }
-
-    public ShotSpec withOwner(UUID newOwner, String newFaction) {
-        return new ShotSpec(origin, velocity, radius, mass, lifetimeTicks, impactEnergy, kind, newOwner,
-                newFaction, environment, guidance);
+                environment, guidance);
     }
 
     public ShotSpec withEnvironment(ShotEnvironment newEnvironment) {
-        return new ShotSpec(origin, velocity, radius, mass, lifetimeTicks, impactEnergy, kind, owner,
-                faction, newEnvironment, guidance);
+        return new ShotSpec(origin, velocity, radius, mass, lifetimeTicks, impactEnergy, kind,
+                newEnvironment, guidance);
     }
 
     /**
@@ -93,8 +78,8 @@ public final class ShotSpec {
      * towards, without every shot in flight at that moment becoming unreadable.
      */
     public ShotSpec withGuidance(String newGuidance) {
-        return new ShotSpec(origin, velocity, radius, mass, lifetimeTicks, impactEnergy, kind, owner,
-                faction, environment, newGuidance);
+        return new ShotSpec(origin, velocity, radius, mass, lifetimeTicks, impactEnergy, kind,
+                environment, newGuidance);
     }
 
     /** Where the round starts, in WORLD coordinates. */
@@ -128,16 +113,6 @@ public final class ShotSpec {
 
     public ImpactKind getKind() {
         return kind;
-    }
-
-    /** Who fired it, or null. A token the substrate never reads. */
-    public UUID getOwner() {
-        return owner;
-    }
-
-    /** Whose side it is on, or null. A token the substrate never reads. */
-    public String getFaction() {
-        return faction;
     }
 
     public ShotEnvironment getEnvironment() {

@@ -475,13 +475,10 @@ game behaves: keeping strangers away from a block is a protection mod's job, and
 consulted before any block is TAKEN (`structural-damage` MECH-DMG-33). A bespoke permission layer here
 would duplicate that and still lose to a pickaxe.
 
-**Do not read `owner` / `faction` as that layer.** Both fields exist on `TileTurret`, both persist,
-and both are stamped onto every round — but `setOwner` and `setFaction` have **zero callers anywhere
-in the tree**, so `owner` is always null and `faction` always falls through to the network's access
-code. The access code is therefore what actually marks a round as ours, and it is a target-side
-credential (MECH-GUN-22), not a permission to command. The two setters are the seam a future
-attribution layer would use and are documented at their declarations as unwired.
-`TileWeaponConsole.java:117-181`, `TileTurret.java:354-356,688-706` [V]
+The turret and its rounds carry no owner or faction. The access code remains a target-side
+credential (MECH-GUN-22), used by acquisition and installation authorization; firing does not stamp
+that credential onto the round. Commanding a gun remains a local physical operation.
+`TileTurret#launch`, `TurretFireControl#fire`, `ShotSpec` [V]
 
 **MECH-GUN-23 — A build DECLARES what it needs delivered.** `GunSpec.getDeclaredInputs()` is never
 empty (Forge Energy is the floor), and a part shipped by an addon declares its own. `GAS` is declared

@@ -13,7 +13,6 @@ import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
 
 import java.util.Random;
-import java.util.UUID;
 
 /**
  * The seam between a gun that sits somewhere and a round that flies through the world.
@@ -161,7 +160,7 @@ public final class TurretFireControl {
      * @param reach how many blocks of gun sit between the controller and open space
      */
     public static long fire(World world, BlockPos mountPos, String shipId, Vec3d localAim, GunSpec spec,
-                            int reach, UUID owner, String faction, Random random) {
+                            int reach, Random random) {
         Muzzle muzzle = muzzleOf(world, mountPos, shipId, localAim, spec, reach, random);
         if (muzzle == null) {
             return -1L;
@@ -169,7 +168,7 @@ public final class TurretFireControl {
         Vec3d velocity = muzzle.direction.scale(spec.getMuzzleSpeed()).add(muzzle.carried);
         ShotSpec shot = new ShotSpec(muzzle.point, velocity, spec.getProjectileRadius(),
                 spec.getProjectileMass(), spec.getLifetimeTicks(), spec.getImpactEnergy(),
-                spec.getKind(), owner, faction, environmentOf(world), null);
+                spec.getKind(), environmentOf(world), null);
         return ShotSubstrate.launch(world, shot);
     }
 

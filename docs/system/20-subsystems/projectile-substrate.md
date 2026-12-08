@@ -23,14 +23,14 @@ admission rule; the end reason.
 
 **Does NOT own**: what a shell does to a body that reaches it (the field layer computes absorption and
 the mirrored velocity); what an impact does to blocks (the damage service); friend-or-foe decisions,
-aim, lead, or what a weapon costs to fire. It carries an owner and a faction token and **never reads
-either** — a shot does not decline to hit its shooter, because deciding that is not this layer's job.
+aim, lead, or what a weapon costs to fire. A shot carries no owner, faction or authorization token;
+its physical crossing is independent of who fired it (`ShotSpec`, `Shot`) `[V]`.
 
 ## Key types
 
 | type | role |
 |---|---|
-| `ShotSpec` | the launch declaration: origin, velocity (blocks/tick), body, energy, kind, tokens, environment |
+| `ShotSpec` | the launch declaration: origin, velocity (blocks/tick), body, energy, kind, environment and reserved guidance |
 | `ShotEnvironment` | what acts on the round in flight; gravity only, declared at the muzzle |
 | `ShotEndReason` | the FIVE ways a shot stops existing — `EXPIRED`, `FIELD_ABSORBED`, `REFLECTED_TOO_SLOW`, `STRUCTURE_IMPACT`, `WORLD_UNLOADED`. One of the five is never emitted: see Known gaps. A round stopped by armour it cannot pay for ends as `STRUCTURE_IMPACT`, at the face of the block that held (`structural-damage` MECH-DMG-35) |
 | `Shot` | the in-flight record: fixed properties plus position, velocity, age, remaining energy |

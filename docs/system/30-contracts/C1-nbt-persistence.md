@@ -357,7 +357,6 @@ collision with the tables above. Its `shots` list holds one compound per shot in
 | `energy` | one shot | what it is worth on arrival; a shell's short pay lowers it |
 | `age` / `lifetime` | one shot | ticks flown, and the declared limit |
 | `gravity` | one shot | the declared environment: downward acceleration in blocks/tick², `0` in vacuum |
-| `owner` / `faction` | one shot | attribution tokens the substrate never reads (absent = none) |
 | `guidance` | one shot | reserved; nothing steers today, but it round-trips so the layer that eventually does has somewhere to put its target |
 | `nextImpactId` | `advancedRocketryShots` | the next identity an impact declared in this world will be remembered by. A registry-level counter, beside `nextId`, NOT a per-shot field: an identity built from a shot's own id plus a bounded counter overflows into the id field, and the round that inherits those identities has every impact refused as a duplicate — it crosses a wall spending nothing. Persisted so a restart does not re-mint identities the dedup memory is still holding |
 
@@ -374,7 +373,6 @@ a flight that no longer exists.
 | `heat` / `cooldown` | how hot it is, and ticks left before the next round |
 | `shots` | how many rounds this gun has fired; diagnostics, and what the standalone tests read |
 | `hasTarget` + `targetX/Y/Z` | the gun's OWN target (the linker's), absent when it has none. The network's target is not saved here — it belongs to the network, not to the gun |
-| `faction` / `owner` | attribution tokens stamped onto every round fired (absent = none) |
 | `targetEntity` | the entity this gun follows on its own (absent = none). The network's entity target is the network's, not saved here |
 | `accessCode` | this gun's own credential, used when it is on no network or the network has none |
 | `manual` | whether the gun is under a hand: no target is assigned to it and firing is explicit |

@@ -99,8 +99,6 @@ public class TileTurret extends TileEntity implements ITickable, ISubsystemSink,
     private Vec3d localTarget;
     private UUID localTargetEntity;
     private String accessCode = "";
-    private String faction;
-    private UUID owner;
 
     private long lastShotId = -1L;
     private int shotsFired;
@@ -392,9 +390,8 @@ public class TileTurret extends TileEntity implements ITickable, ISubsystemSink,
     }
 
     private boolean launch(String shipId) {
-        String stamped = faction != null ? faction : getEffectiveAccessCode();
         long id = TurretFireControl.fire(world, pos, shipId, mechanism.getAimDirection(), spec,
-                assemblyReach, owner, stamped, random);
+                assemblyReach, random);
         if (id < 0L) {
             return false;
         }
@@ -854,37 +851,6 @@ public class TileTurret extends TileEntity implements ITickable, ISubsystemSink,
     }
 
     /**
-     * Whose side it is on. Travels with every round it fires so an impact can be attributed.
-     *
-     * <p><b>Nothing calls this yet, and nothing calls {@link #setOwner}.</b> Both fields persist and
-     * both are stamped onto every round, but with no writer {@code owner} is always null and
-     * {@code faction} always falls back to the network's access code — which is therefore what
-     * actually marks a round as ours today. They are the seam a future attribution or permission
-     * layer would use; until one exists, saying so here is more honest than a field that looks
-     * wired.</p>
-     *
-     * <p>Commanding a gun is likewise unguarded on purpose: the console takes no player and asks
-     * nothing, the same as most machines in this game. Keeping strangers away from a battery is a
-     * protection mod's job, and one is already consulted before any block is taken.</p>
-     */
-    public void setFaction(String faction) {
-        this.faction = faction;
-        markDirty();
-    }
-
-    public String getFaction() {
-        return faction;
-    }
-
-    /**
-     * Who built it. Unwired in the same way {@link #setFaction} is — see its note.
-     */
-    public void setOwner(UUID owner) {
-        this.owner = owner;
-        markDirty();
-    }
-
-    /**
      * Fills the buffer directly. For creative placement and for tests that are not about wiring.
      */
     public void chargeFully() {
@@ -1109,18 +1075,12 @@ public class TileTurret extends TileEntity implements ITickable, ISubsystemSink,
             nbt.setDouble("targetZ", localTarget.z);
             nbt.setBoolean("hasTarget", true);
         }
-        if (faction != null) {
-            nbt.setString("faction", faction);
-        }
         if (localTargetEntity != null) {
             nbt.setUniqueId("targetEntity", localTargetEntity);
         }
         nbt.setString("accessCode", accessCode);
         nbt.setBoolean("manual", manualControl);
         nbt.setBoolean("answersToConsole", answersToConsole);
-        if (owner != null) {
-            nbt.setUniqueId("owner", owner);
-        }
         return nbt;
     }
 
@@ -1139,11 +1099,9 @@ public class TileTurret extends TileEntity implements ITickable, ISubsystemSink,
         localTarget = nbt.getBoolean("hasTarget")
                 ? new Vec3d(nbt.getDouble("targetX"), nbt.getDouble("targetY"), nbt.getDouble("targetZ"))
                 : null;
-        faction = nbt.hasKey("faction") ? nbt.getString("faction") : null;
         localTargetEntity = nbt.hasUniqueId("targetEntity") ? nbt.getUniqueId("targetEntity") : null;
         accessCode = nbt.getString("accessCode");
         manualControl = nbt.getBoolean("manual");
         answersToConsole = nbt.getBoolean("answersToConsole");
-        owner = nbt.hasUniqueId("owner") ? nbt.getUniqueId("owner") : null;
     }
 }
