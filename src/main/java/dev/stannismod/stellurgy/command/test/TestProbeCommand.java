@@ -225,6 +225,11 @@ public class TestProbeCommand extends CommandBase {
                             String.join(" ", java.util.Arrays.copyOfRange(args, 6, args.length)));
                     send(sender, "{\"ok\":true}");
                     break;
+                case "craft-lair-queue-fixture":
+                    if (args.length != 6) throw new IllegalArgumentException("craft-lair-queue-fixture <cell> <archetype> <x y z>");
+                    send(sender, jsonMap(CraftLairReading.arrangeQueuedStock(server.getWorld(0), args[1], args[2],
+                            Integer.parseInt(args[3]), Integer.parseInt(args[4]), Integer.parseInt(args[5]))));
+                    break;
                 case "craft-site-reading":
                     if (args.length != 8) throw new IllegalArgumentException("craft-site-reading <dimension> <min x y z> <max x y z>");
                     WorldServer siteWorld = net.minecraftforge.common.DimensionManager.getWorld(Integer.parseInt(args[1]));

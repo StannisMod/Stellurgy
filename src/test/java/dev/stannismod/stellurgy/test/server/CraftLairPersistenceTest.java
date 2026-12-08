@@ -34,12 +34,14 @@ public class CraftLairPersistenceTest extends AbstractMechanicsTest {
     /**
      * INV-CRAFT-06/07 world seams: external selector -> loaded-cell tick -> overworld data -> restart.
      * The pure habitat/refill sweeps live in the fast owner; this stages full density and actual
-     * generated belts. It does not prove physical sortie construction, touch detection or arrival.
+     * generated belts and actual ship lifecycle edges. It does not prove automatic lair realization,
+     * cell-claim handoff, touch detection or arrival.
      */
     @Test
-    @Pins({"INV-CRAFT-06", "INV-CRAFT-07"})
+    @Pins({"INV-CRAFT-05", "INV-CRAFT-06", "INV-CRAFT-07"})
+    @Regions(of = "INV-CRAFT-05", value = {"physical identity", "queued appearance"})
     @Regions(of = "INV-CRAFT-06", value = {"full density"})
-    @Regions(of = "INV-CRAFT-07", value = {"new site", "repeat discovery", "saved survivors and losses"})
+    @Regions(of = "INV-CRAFT-07", value = {"new site", "repeat discovery", "saved survivors and losses", "unread disk", "physical handoff"})
     @RedWitness(member = "Stellurgy#serverStarted", at = "\"craft-lairs.json\"",
             replacedBy = "\"missing-craft-lairs.json\"", fails = "Eligible belts create logical lairs", on = "2026-12-08")
     @RedWitness(member = "SpaceSubsystemEvents#onServerTick",
@@ -52,6 +54,13 @@ public class CraftLairPersistenceTest extends AbstractMechanicsTest {
             fails = "Saved lairs survive a real restart", on = "2026-12-08")
     @RedWitness(member = "CraftLairData#discover", at = "if (existing != null) return existing;",
             replacedBy = "", fails = "Loss leaves one replacement debt", on = "2026-12-08")
+    @RedWitness(member = "CraftLairData#get",
+            at = "if (!data.decoded) throw new IllegalStateException(\"saved craft lairs could not be decoded; refusing an empty replacement\");",
+            replacedBy = "", fails = "Unread saved lairs must not boot as an empty population", on = "2026-12-08")
+    @RedWitness(member = "SpaceSubsystemEvents#onLairShipNamed", at = ".physicalShipNamed(event.durableId)",
+            replacedBy = ".physicalShipNamed(new java.util.UUID(0, 0))", fails = "The real naming edge completes its associated sortie", on = "2026-12-08")
+    @RedWitness(member = "SpaceSubsystemEvents#onShipUnnamed", at = ".physicalShipLost(event.durableId, SpaceSubsystem.spaceClock())",
+            replacedBy = ".physicalShipLost(new java.util.UUID(0, 0), SpaceSubsystem.spaceClock())", fails = "The real terminal edge charges its own loss", on = "2026-12-08")
     public void generatedLairsUseNoExtraSlotAndSurviveARealRestartWithTheirLosses() throws Exception {
         GameDirSeed seed = GameDirSeed.forTheSharedHarness();
         seed.craftArchetype("idle-core.json", new String(Files.readAllBytes(
@@ -93,6 +102,7 @@ public class CraftLairPersistenceTest extends AbstractMechanicsTest {
                     assertTrue("Selector addresses reach the world store", actual.containsKey(new JsonParser().parse(candidate).getAsJsonObject()));
                 assertEquals("Idle populations allocate no slot beyond the input cell", baseline.integer("loadedCells") + 1, discovered.integer("loadedCells"));
                 assertEquals("Idle populations create no physical ledger ship", baseline.integer("ledgerShips"), discovered.integer("ledgerShips"));
+                checkPhysicalHandoff(client, anchor.text("cell"));
                 changedSite = actual.keySet().iterator().next();
                 Reply position = Reply.of(changedSite.toString());
                 arrange(client, "stellurgytest craft-lair-fixture " + position.text("cell") + " "
@@ -123,9 +133,49 @@ public class CraftLairPersistenceTest extends AbstractMechanicsTest {
                 checkSpentStock(rediscovered.get(changedSite));
                 arrange(second.client(), "stellurgytest space release " + sectors);
             }
+            root.keepAside("before-unread-lair-save");
+            root.editBinaryWhileDown(SavedWorldNbtEdit.craftLairs(savedRoot -> {
+                savedRoot.getCompoundTag("data").setString("lairs", "not a record list");
+                return savedRoot;
+            }));
+            boolean bootedWithUnreadSave = false;
+            try (RealDedicatedServerHarness refused = RealDedicatedServerHarness.startWith(harnessBoot(), root, false)) {
+                // The vanilla ready message precedes FMLServerStarted. A bridge read requires its completion.
+                read(refused.client(), "stellurgytest craft-lair-reading");
+                bootedWithUnreadSave = true;
+            } catch (java.io.IOException | AssertionError expectedRefusal) {
+                System.out.println("Unread-save boot outcome: " + expectedRefusal);
+            }
+            assertFalse("Unread saved lairs must not boot as an empty population", bootedWithUnreadSave);
+            String failedBootLog = new String(Files.readAllBytes(
+                    RealDedicatedServerHarness.preservedLogPath()), StandardCharsets.UTF_8);
+            assertTrue("The refusal must name the actual unread world store, not an unrelated boot failure",
+                    failedBootLog.contains("saved craft lairs could not be decoded; refusing an empty replacement"));
         } finally {
             root.delete();
         }
+    }
+
+    /** Instrument: stage a queued hull and observe actual substrate edges; no synthetic lifecycle publication. */
+    private void checkPhysicalHandoff(TestClient client, String cell) throws Exception {
+        Events events = new Events(command -> String.join("\n", client.read(command)),
+                ticks -> GameTicks.advance(client, GameTicks.server(), ticks), new EvictionReports());
+        long mark = events.markInstrumented();
+        Reply queued = arrange(client, "stellurgytest craft-lair-queue-fixture " + cell + " example:idle_core 1000 200 1000");
+        String ship = queued.text("ship");
+        // A queued assembly and a marked discard are consumed by the next world tick; Events samples in steps of five.
+        events.awaitRecordWithFields(mark, "ship_lifecycle", "the arranged hull's actual naming", 5,
+                "edge", "named", "durable", ship, "cause", "ASSEMBLED");
+        JsonObject position = json(queued.object("position"));
+        Reply named = records(read(client, "stellurgytest craft-lair-reading")).get(position);
+        assertEquals("The real naming edge completes its associated sortie", "NAMED", Reply.of(named.objectArray("activeShips")[0]).text("phase"));
+        mark = events.mark();
+        arrange(client, "stellurgytest vs destroy-ship " + queued.integer("dim") + " " + ship);
+        events.awaitRecordWithFields(mark, "ship_lifecycle", "the arranged hull's actual terminal edge", 5,
+                "edge", "unnamed", "durable", ship, "cause", "DESTROYED");
+        Reply lost = records(read(client, "stellurgytest craft-lair-reading")).get(position);
+        assertEquals("The real terminal edge charges its own loss", 1, Reply.of(lost.object("missing")).integer("example:idle_core"));
+        assertEquals("A terminal ship leaves no active association", 0, lost.integer("active"));
     }
 
     /** Instrument: bind one input system and link its actual completed callback, never a population outcome. */

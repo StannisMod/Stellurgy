@@ -449,6 +449,7 @@ enum ProbeVerbKind {
             case "fixture machine plate-press":
             case "craft-built":
             case "craft-lair-fixture":
+            case "craft-lair-queue-fixture":
             case "fixture multiblock beacon":
             case "fixture multiblock blackhole-gen":
             case "fixture multiblock gravity-controller":

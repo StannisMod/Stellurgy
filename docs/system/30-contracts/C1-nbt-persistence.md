@@ -29,6 +29,12 @@ partition are [INV-CRAFT-05](../20-subsystems/ship-archetypes.md#logical-populat
 `CraftPopulation#writeToNBT` / `#readFromNBT` preserve partial refill time, resources and identities,
 and refuse contradictory data `[T]` (`CraftArchetypeTest#populationSaveContinuesTheSameStockAndPartialInterval`).
 This codec does not itself install a world-save owner or realize a physical craft.
+Every active/folded row writes `physicalState` (`UNBOUND`, `QUEUED` or `NAMED`) and, when associated,
+the canonical durable UUID string in `ship`. A queued/named row requires a UUID; folded survivors
+are unbound and retain an existing UUID for their next departure. A UUID is unique across both
+partitions and across the enclosing lairs. Missing phases, invalid combinations and duplicate
+physical identities are refused (`CraftPopulation#readSorties`, `#validateSavedPartition`,
+`CraftLairData#readFromNBT`) `[V]`. These fields are changed in place within the unreleased format.
 
 The overworld `WorldSavedData` named `stellurgy_craft_lairs` owns the enclosing `lairs` list. Each
 entry contains the canonical `galacticCoord` representation plus its complete `population` compound.
@@ -36,6 +42,11 @@ Duplicate sites, missing coordinate fields and partial population records refuse
 the previous live map is preserved. `CraftLairData#readFromNBT` / `#writeToNBT` own that outer codec,
 with the population handoff pinned by `CraftArchetypeJointsTest#savedLairHandsThePopulationItsSurvivorsAndPartialRefill`
 (ship-archetypes INV-CRAFT-07) `[T]`.
+Vanilla `MapStorage#getOrLoadData` can catch a decoder exception and return an unread instance.
+`CraftLairData#get` checks successful decoding before returning that existing instance to its
+callers; it refuses an empty replacement `[V]` (`CraftLairData.java:43`). The native
+`CraftLairPersistenceTest#generatedLairsUseNoExtraSlotAndSurviveARealRestartWithTheirLosses`
+enters this handoff through the real compressed file and a new server boot.
 
 Minecraft hands every persistence root its **own private `NBTTagCompound`**: one per
 `TileEntity` (`writeToNBT`), one per `Entity` (`writeEntityToNBT`), one per `ItemStack`

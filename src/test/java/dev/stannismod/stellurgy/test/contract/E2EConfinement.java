@@ -1252,7 +1252,8 @@ final class E2EConfinement {
     private static String gameDirectoryTypeRefusal(String at, String implemented) {
         boolean start = "com/github/stannismod/forge/testing/server/StartFiles".equals(implemented);
         boolean edit = "com/github/stannismod/forge/testing/server/BetweenBootsEdit".equals(implemented);
-        if (!start && !edit) {
+        boolean binaryEdit = "com/github/stannismod/forge/testing/server/BetweenBootsBinaryEdit".equals(implemented);
+        if (!start && !edit && !binaryEdit) {
             return null;
         }
         if (start && "dev/stannismod/stellurgy/test/client/GameDirSeed".equals(at)) {
@@ -1261,9 +1262,12 @@ final class E2EConfinement {
         if (edit && "dev/stannismod/stellurgy/test/server/SavedWorldEdit".equals(at)) {
             return null;
         }
+        if (binaryEdit && "dev/stannismod/stellurgy/test/server/SavedWorldNbtEdit".equals(at)) {
+            return null;
+        }
         return "confinement: " + at.replace('/', '.') + " implements " + implemented.replace('/', '.')
                 + " -- a game directory's start and its between-boots edits are TYPED: GameDirSeed and"
-                + " SavedWorldEdit are the implementations; a test states values through them, never a file";
+                + " SavedWorldEdit / SavedWorldNbtEdit are the implementations; a test states values through them, never a file";
     }
 
     /**

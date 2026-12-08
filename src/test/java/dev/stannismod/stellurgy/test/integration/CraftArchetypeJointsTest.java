@@ -32,6 +32,84 @@ import static org.junit.Assert.*;
 
 /** INV-CRAFT-03: external dimensions and native block states meet the generator, without a world or mod boot. */
 public class CraftArchetypeJointsTest {
+    /** INV-CRAFT-05/07: world persistence and lifecycle routing keep the population's exact identity. */
+    @Test
+    @Pins({"INV-CRAFT-05", "INV-CRAFT-07"})
+    @Regions(of = "INV-CRAFT-05", value = {"physical identity", "queued appearance", "save continuation"})
+    @Regions(of = "INV-CRAFT-07", value = {"physical handoff", "physical alias"})
+    @RedWitness(member = "CraftLairData#bindShip", at = "lair.population.bindShip(serial, shipId);",
+            replacedBy = "", fails = "World owner receives the reserved physical UUID", on = "2026-12-08")
+    @RedWitness(member = "CraftLairData#physicalShipNamed", at = "lair.population.shipNamed(sortie.get().serial, shipId);",
+            replacedBy = "", fails = "Naming edge reaches the owning population", on = "2026-12-08")
+    @RedWitness(member = "CraftLairData#physicalShipLost", at = "lair.population.releaseAsLoss(sortie.get().serial, now);",
+            replacedBy = "", fails = "Terminal edge consumes only its own population", on = "2026-12-08")
+    @RedWitness(member = "CraftLairData#bindShip", at = "for (CraftPopulation.Sortie sortie : other.population.activeSorties().values()) if (sortie.shipId().filter(shipId::equals).isPresent())",
+            replacedBy = "for (CraftPopulation.Sortie sortie : other.population.activeSorties().values()) if (false)",
+            fails = "A physical UUID cannot join two lairs", on = "2026-12-08")
+    @RedWitness(member = "CraftLairData#readFromNBT", at = "sortie.shipId().isPresent() && !ships.add(sortie.shipId().get())",
+            replacedBy = "false", fails = "A saved physical alias must refuse the whole world load", on = "2026-12-08")
+    public void worldLairsRoutePhysicalEdgesOnlyToTheirAssociatedSortie() {
+        Map<String, Integer> stock = new LinkedHashMap<>();
+        stock.put("pack:a", 1);
+        int handoffs = 0, aliases = 0;
+        for (int index = 1; index <= 24; index++) {
+            GalacticCoord first = GalacticCoord.ofSectorLocal(index, 2, 3, 17, 23, 31);
+            GalacticCoord second = GalacticCoord.ofSectorLocal(index + 1, 2, 3, -17, 23, 31);
+            java.util.UUID a = new java.util.UUID(51, index), b = new java.util.UUID(52, index);
+            CraftLairData data = new CraftLairData();
+            long firstSerial = data.discover(first, stock, 0, 0).population.reserveFresh("pack:a", 0).get().serial;
+            long secondSerial = data.discover(second, stock, 0, 0).population.reserveFresh("pack:a", 0).get().serial;
+            data.bindShip(first, firstSerial, a);
+            assertEquals("World owner receives the reserved physical UUID", Optional.of(a),
+                    populationAt(data, first).activeSorties().get(firstSerial).shipId());
+            boolean aliasRefused = false;
+            try { data.bindShip(second, secondSerial, a); }
+            catch (IllegalArgumentException expected) { aliasRefused = true; }
+            assertTrue("A physical UUID cannot join two lairs", aliasRefused);
+            data.bindShip(second, secondSerial, b);
+            NBTTagCompound saved = data.writeToNBT(new NBTTagCompound());
+            CraftLairData loaded = new CraftLairData();
+            loaded.readFromNBT(saved);
+            CraftPopulation owning = populationAt(loaded, first), neighbour = populationAt(loaded, second);
+            assertEquals("World codec receives the reserved physical UUID", Optional.of(a), owning.activeSorties().get(firstSerial).shipId());
+            assertEquals("World codec receives the queue phase", CraftPopulation.PhysicalState.QUEUED, owning.activeSorties().get(firstSerial).physicalState);
+            assertTrue("The named physical edge finds its lair", loaded.physicalShipNamed(a));
+            assertEquals("Naming edge reaches the owning population", CraftPopulation.PhysicalState.NAMED, owning.activeSorties().get(firstSerial).physicalState);
+            assertEquals("Another lair remains queued", CraftPopulation.PhysicalState.QUEUED, neighbour.activeSorties().get(secondSerial).physicalState);
+            assertFalse("An unrelated ship consumes no population", loaded.physicalShipLost(new java.util.UUID(53, index), 0));
+            NBTTagCompound duplicate = saved.copy();
+            int changed = 0;
+            for (net.minecraft.nbt.NBTBase raw : duplicate.getTagList("lairs", 10)) {
+                NBTTagCompound row = (NBTTagCompound) raw;
+                if (!GalacticCoord.readFromNBT(row).equals(second)) continue;
+                row.getCompoundTag("population").getTagList("active", 10).getCompoundTagAt(0).setString("ship", a.toString());
+                changed++;
+            }
+            assertEquals("The alias fixture changes exactly its declared lair", 1, changed);
+            boolean invalidSaveRefused = false;
+            try { loaded.readFromNBT(duplicate); }
+            catch (IllegalArgumentException expected) { invalidSaveRefused = true; }
+            assertTrue("A saved physical alias must refuse the whole world load", invalidSaveRefused);
+            assertEquals("An alias refusal preserves the existing named state", CraftPopulation.PhysicalState.NAMED,
+                    populationAt(loaded, first).activeSorties().get(firstSerial).physicalState);
+            aliases++;
+            assertTrue("A terminal edge finds its own lair", loaded.physicalShipLost(a, 0));
+            assertEquals("Terminal edge consumes only its own population", 0, owning.activeSorties().size());
+            assertEquals("Terminal edge records one loss", Integer.valueOf(1), owning.missingStock().get("pack:a"));
+            assertEquals("Another lair still owns its active ship", 1, neighbour.activeSorties().size());
+            assertFalse("Duplicate terminal edge cannot charge the loss twice", loaded.physicalShipLost(a, 0));
+            handoffs++;
+        }
+        assertEquals(24, handoffs);
+        assertEquals(24, aliases);
+    }
+
+    /** Instrument: resolve the declared address, independently of a world's iteration order. */
+    private CraftPopulation populationAt(CraftLairData data, GalacticCoord site) {
+        return data.snapshot().stream().filter(lair -> lair.site.equals(site)).findFirst()
+                .orElseThrow(() -> new AssertionError("Missing declared lair " + site)).population;
+    }
+
     /** INV-CRAFT-05/07: the world-owned record hands the complete population to its real codec. */
     @Test
     @Pins({"INV-CRAFT-05", "INV-CRAFT-07"})

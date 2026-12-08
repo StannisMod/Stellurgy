@@ -101,6 +101,26 @@ public final class ServerRoot {
                 + saved.length() + " -> " + edited.length() + " chars)");
     }
 
+    /** Edit a binary save without a text conversion, under the same stopped-server ownership. */
+    public void editBinaryWhileDown(BetweenBootsBinaryEdit edit) throws IOException {
+        requireUsable("edit a binary file");
+        if (boots == 0) {
+            throw new IllegalStateException("REFUSED: no boot has left a binary save on " + this);
+        }
+        Path target = resolve(edit.file());
+        if (!Files.isRegularFile(target)) {
+            throw new IllegalStateException("REFUSED: the last boot left no " + edit.file() + " to edit");
+        }
+        byte[] saved = Files.readAllBytes(target);
+        byte[] edited = edit.edit(saved);
+        if (edited == null || java.util.Arrays.equals(saved, edited)) {
+            throw new IllegalStateException("REFUSED: the binary edit of " + edit.file() + " changes nothing");
+        }
+        Files.write(target, edited);
+        System.out.println("[server root] " + dir.getFileName() + " edited " + edit.file() + " between boots ("
+                + saved.length + " -> " + edited.length + " bytes)");
+    }
+
     /**
      * Copy the last boot's {@code logs/latest.log} to {@code logs/<label>.log} and its player files to
      * {@code world/playerdata-<label>}, so the next boot (which rewrites both) does not destroy them.

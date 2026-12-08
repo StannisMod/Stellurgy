@@ -24,6 +24,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
+import java.util.Optional;
 
 /** Overworld-owned logical lairs. No discovery or persistence operation materializes a slot world. */
 public final class CraftLairData extends WorldSavedData {
@@ -114,6 +116,48 @@ public final class CraftLairData extends WorldSavedData {
 
     public List<Lair> snapshot() { return Collections.unmodifiableList(new ArrayList<>(lairs.values())); }
 
+    /** Queue completion is keyed by both the exact lair and its current logical reservation. */
+    public void bindShip(GalacticCoord site, long serial, UUID shipId) {
+        java.util.Objects.requireNonNull(shipId);
+        Lair lair = lairs.get(site);
+        if (lair == null) throw new IllegalArgumentException("unknown craft lair " + site);
+        for (Lair other : lairs.values()) if (other != lair) {
+            for (CraftPopulation.Sortie sortie : other.population.activeSorties().values())
+                if (sortie.shipId().filter(shipId::equals).isPresent())
+                    throw new IllegalArgumentException("physical ship already belongs to another lair " + shipId);
+            for (CraftPopulation.Sortie sortie : other.population.foldedSurvivors().values())
+                if (sortie.shipId().filter(shipId::equals).isPresent())
+                    throw new IllegalArgumentException("physical ship already belongs to another lair " + shipId);
+        }
+        lair.population.bindShip(serial, shipId);
+        markDirty();
+    }
+
+    public boolean physicalShipNamed(UUID shipId) {
+        for (Lair lair : lairs.values()) {
+            Optional<CraftPopulation.Sortie> sortie = lair.population.sortieOf(shipId);
+            if (sortie.isPresent()) {
+                lair.population.shipNamed(sortie.get().serial, shipId);
+                markDirty();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** A terminal lifecycle edge consumes its own reservation once; unrelated ships are ignored. */
+    public boolean physicalShipLost(UUID shipId, long now) {
+        for (Lair lair : lairs.values()) {
+            Optional<CraftPopulation.Sortie> sortie = lair.population.sortieOf(shipId);
+            if (sortie.isPresent()) {
+                lair.population.releaseAsLoss(sortie.get().serial, now);
+                markDirty();
+                return true;
+            }
+        }
+        return false;
+    }
+
     @Override
     public NBTTagCompound writeToNBT(NBTTagCompound out) {
         NBTTagList records = new NBTTagList();
@@ -140,6 +184,13 @@ public final class CraftLairData extends WorldSavedData {
             require(record, "population", Constants.NBT.TAG_COMPOUND);
             Lair lair = new Lair(site, CraftPopulation.readFromNBT(record.getCompoundTag("population")));
             if (candidate.putIfAbsent(site, lair) != null) throw new IllegalArgumentException("duplicate craft lair site " + site);
+        }
+        Set<UUID> ships = new HashSet<>();
+        for (Lair lair : candidate.values()) {
+            List<CraftPopulation.Sortie> population = new ArrayList<>(lair.population.activeSorties().values());
+            population.addAll(lair.population.foldedSurvivors().values());
+            for (CraftPopulation.Sortie sortie : population) if (sortie.shipId().isPresent() && !ships.add(sortie.shipId().get()))
+                throw new IllegalArgumentException("duplicate physical ship across craft lairs " + sortie.shipId().get());
         }
         lairs.clear();
         lairs.putAll(candidate);

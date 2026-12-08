@@ -24,6 +24,27 @@ public final class SpaceSubsystemEvents {
         if (event.world == null || event.world.isRemote || event.durableId == null) return;
         SpaceSubsystem live = Stellurgy.spaceSubsystem();
         if (live != null) live.ledger.onShipUnnamed(event.durableId, event.cause, live.manager);
+        if (event.cause == dev.stannismod.stellurgy.api.event.ShipLifecycleEvent.Cause.DESTROYED) {
+            try {
+                net.minecraft.world.WorldServer overworld = event.world.getMinecraftServer().getWorld(0);
+                if (overworld != null) dev.stannismod.stellurgy.ship.archetype.CraftLairData.get(overworld)
+                        .physicalShipLost(event.durableId, SpaceSubsystem.spaceClock());
+            } catch (RuntimeException failed) {
+                Stellurgy.logger.error("Could not record terminal lair ship loss {}; its stock was not refunded", event.durableId, failed);
+            }
+        }
+    }
+
+    @SubscribeEvent
+    public void onLairShipNamed(dev.stannismod.stellurgy.api.event.ShipLifecycleEvent.ShipNamed event) {
+        if (event.world == null || event.world.isRemote || event.durableId == null) return;
+        try {
+            net.minecraft.world.WorldServer overworld = event.world.getMinecraftServer().getWorld(0);
+            if (overworld != null) dev.stannismod.stellurgy.ship.archetype.CraftLairData.get(overworld)
+                    .physicalShipNamed(event.durableId);
+        } catch (RuntimeException failed) {
+            Stellurgy.logger.error("Could not attach named lair ship {}; its queue state remains unresolved", event.durableId, failed);
+        }
     }
 
     /**

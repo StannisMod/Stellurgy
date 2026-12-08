@@ -21,6 +21,14 @@ Finding a landable world is not sufficient evidence that its system has a qualif
 `craft-lair-fixture <cell> <local x y z> <archetype> <survivor SNBT>` is ARRANGE: consume two fresh
 logical members to prepare one loss and one folded survivor for a subsequent save/restart. It
 does not build or damage a physical craft and is not an act of a persistence test. The test-only
+`craft-lair-queue-fixture <cell> <archetype> <x y z>` is ARRANGE: create one explicit logical fixture
+record in that already bound cell, reserve one member, queue an actual registered archetype through
+ordinary construction and bind its returned UUID in the same game-thread command. It stages the
+input to lifecycle routing; it supplies no synthetic naming/destruction event, automatic proximity
+trigger, decision-caused arrival or cell-claim handoff (`CraftLairReading#arrangeQueuedStock`) `[V]`.
+`craft-lair-reading` additionally exposes active serial/phase/optional UUID directly from live
+population objects in `activeShips`, independently of the NBT writer (`CraftLairReading#read`) `[V]`.
+
 `craft_lair_tick` observation signals the completion of the actual server END callback for loaded
 input cells; emission never depends on whether a lair was produced. These instruments are used by
 `CraftLairPersistenceTest#generatedLairsUseNoExtraSlotAndSurviveARealRestartWithTheirLosses` `[T]`.

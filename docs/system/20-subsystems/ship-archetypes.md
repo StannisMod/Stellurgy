@@ -156,6 +156,11 @@ acceptance is not implied by format tests.
   of an earlier sortie cannot consume the current one. Unknown or already completed sortie identities
   are refused. A fresh sortie has no survivor state;
   reserving a folded survivor returns its saved state, never full archetype resources.
+  A physical association names the exact durable ship UUID and progresses from unbound to queued
+  to named. Another ship or an earlier sortie cannot complete that handoff. A UUID belongs to at
+  most one active/folded sortie, a resumed survivor retains it, and a named ship cannot be cancelled
+  as an unbuilt departure. A queued ship cannot fold before its actual appearance. Saving preserves
+  this association and phase; a malformed or duplicated physical identity refuses the save.
   Refill replaces one loss per configured number of server ticks, in loss order. Partial elapsed
   time survives calls and saves. Full populations bank no time; disabled populations and a zero
   refill period accrue nothing. Disabled populations cannot launch new sorties. Changing the refill
@@ -164,13 +169,15 @@ acceptance is not implied by format tests.
   partition, identities, order, survivor payload and partial interval; malformed or contradictory
   saves are refused rather than becoming a fresh population.
   REGIONS: `fresh and active`, `folded survivor`, `cancelled departure`, `partial interval`,
-  `full interval`, `no banked time`, `disabled`, `zero refill`, `save continuation`, `invalid save`.
+  `full interval`, `no banked time`, `disabled`, `zero refill`, `save continuation`, `invalid save`,
+  `physical identity`, `queued appearance`, `named cancellation`, `survivor identity`.
   FOR: the maintainer's 2026-10-20 ruling that idle population is a record, raided lairs refill
   slowly with configurable zero meaning never, and only untouched sortie craft fold back.
   Law and codec: `CraftPopulation#advance`, `#reserveFresh`, `#foldUntouched`, `#readFromNBT`.
   Pinned by `CraftArchetypeTest#populationReservationsNeverDuplicateOrEraseStock`,
   `CraftArchetypeTest#populationRefillsOnlyActualLossesDuringEnabledTime` and
   `CraftArchetypeTest#populationSaveContinuesTheSameStockAndPartialInterval`.
+  Physical association is pinned by `CraftArchetypeTest#physicalSortiesKeepTheirExactShipAndAppearancePhase`.
   The population-to-world codec handoff is also pinned by
   `CraftArchetypeJointsTest#savedLairHandsThePopulationItsSurvivorsAndPartialRefill`.
   This pure law does not claim world persistence, site discovery, physical realization, touch
@@ -197,16 +204,20 @@ field becomes a new population (`CraftPopulation#writeToNBT`, `#readFromNBT`) `[
   stellar orbital distance and the illumination of their bound star. An explicit habitat rule
   supplies minimum stellar distance in distance units, maximum irradiance relative to Earth,
   and counted registered archetypes. No authored coordinates or faction/ownership enter it.
-  Missing stellar identity or invalid stellar data cannot qualify as a dark site. Site addresses
+  Missing stellar identity, negative temperature/radius or nonfinite radius cannot qualify as a
+  dark site. Explicitly known zero temperature or optical radius is valid zero-emission data,
+  including a non-emitting companion; the system's total illumination still decides eligibility.
+  A zero emission value never supplies a missing stellar binding. Site addresses
   retain the body's named frame and offset. A seeded density draw accepts each eligible belt
   independently; zero accepts none, one accepts all. The same system/seed/rule repeats exactly;
   changing world data can change the answer. Malformed rules and unknown archetypes are refused.
   REGIONS: `covered dark belt`, `wrong body`, `too near`, `too bright`, `unknown star`,
-  `companion illumination`, `zero density`, `full density`, `seeded density`, `invalid rule`.
+  `companion illumination`, `known dark star`, `zero density`, `full density`, `seeded density`, `invalid rule`.
   FOR: the maintainer's 2026-10-20 ruling that lairs are found by stellar distance/illumination
   and asteroid cover, with population expressed as data and configurable density.
   Predicate and selection: `CraftLairRule#accepts`, `#sites`, `#read`. Pinned by
   `CraftArchetypeTest#lairHabitatsUseActualBeltAndStellarData`,
+  `CraftArchetypeTest#knownZeroEmissionDoesNotEraseAValidLairHabitat`,
   `CraftArchetypeTest#lairDensityUsesCanonicalSeededBeltDraws` and
   `CraftArchetypeTest#malformedLairStockCannotChooseAReplacementCraft`.
   The live selector-to-store seam at full density is pinned by
@@ -216,14 +227,22 @@ field becomes a new population (`CraftPopulation#writeToNBT`, `#readFromNBT`) `[
   address never replaces its population, losses or survivors. Idle discovery allocates no space
   slot or physical ship. Saving and loading preserve each complete named address and the
   population partition; malformed or duplicate entries refuse the whole candidate load. Existing
+  saved data which vanilla cannot decode must refuse access/startup, never become an
+  empty replacement population after vanilla catches the original decoding exception. Existing
   records without configured stock are retained but disabled rather than silently replenished.
+  Physical UUIDs cannot alias sorties in different lairs. A naming edge changes only its associated
+  queued sortie; a terminal destruction consumes only its associated active sortie, once. Ordinary
+  unrelated ships, unloads and departures do not consume lair stock. Physical association and phase
+  survive the enclosing world codec, and conflicting physical identities refuse its whole load.
   REGIONS: `new site`, `repeat discovery`, `saved survivors and losses`, `zoned address`,
-  `invalid record`, `disabled stock`.
+  `invalid record`, `unread disk`, `disabled stock`, `physical handoff`, `physical alias`.
   FOR: the maintainer's 2026-10-20 ruling that idle population is a persistent record, pins no
   cell, and distinguishes untouched returning craft from ordinary touched ships.
   Store/codec: `CraftLairData#discover`, `#readFromNBT`, `#writeToNBT`. Pinned by
   `CraftArchetypeTest#lairRecordsPreserveRaidStateAndRefusePartialReloads` and
   `CraftArchetypeJointsTest#savedLairHandsThePopulationItsSurvivorsAndPartialRefill`.
+  The physical association handoff is pinned by
+  `CraftArchetypeJointsTest#worldLairsRoutePhysicalEdgesOnlyToTheirAssociatedSortie`.
   The real overworld-save/restart and idle slot seam is pinned by
   `CraftLairPersistenceTest#generatedLairsUseNoExtraSlotAndSurviveARealRestartWithTheirLosses`.
 

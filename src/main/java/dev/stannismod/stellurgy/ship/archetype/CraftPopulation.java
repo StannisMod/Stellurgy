@@ -13,9 +13,13 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.UUID;
 
 /** One lair's logical stock. The server thread owns it; no operation loads or creates a world. */
 public final class CraftPopulation {
+    public enum PhysicalState { UNBOUND, QUEUED, NAMED }
     private final Map<String, Integer> capacities;
     private final Map<String, Integer> fresh = new LinkedHashMap<>();
     private final Map<Long, Sortie> active = new LinkedHashMap<>();
@@ -48,7 +52,7 @@ public final class CraftPopulation {
         advance(now);
         if (!enabled || fresh.get(archetype) == 0) return Optional.empty();
         long following = Math.addExact(nextSerial, 1);
-        Sortie sortie = new Sortie(nextSerial, archetype, null);
+        Sortie sortie = new Sortie(nextSerial, archetype, null, null, PhysicalState.UNBOUND);
         nextSerial = following;
         fresh.put(archetype, fresh.get(archetype) - 1);
         active.put(sortie.serial, sortie);
@@ -62,7 +66,7 @@ public final class CraftPopulation {
         advance(now);
         if (!enabled) return Optional.empty();
         long following = Math.addExact(nextSerial, 1);
-        Sortie departure = new Sortie(nextSerial, sortie.archetype, sortie.survivorState);
+        Sortie departure = new Sortie(nextSerial, sortie.archetype, sortie.survivorState, sortie.shipId, PhysicalState.UNBOUND);
         nextSerial = following;
         folded.remove(serial);
         active.put(departure.serial, departure);
@@ -72,16 +76,48 @@ public final class CraftPopulation {
     /** Construction never happened: restore the exact stock consumed by this reservation. */
     public void cancelDeparture(long serial, long now) {
         Sortie sortie = requireActive(serial);
+        if (sortie.physicalState == PhysicalState.NAMED)
+            throw new IllegalArgumentException("a named ship is not an unbuilt departure " + serial);
         advance(now);
         active.remove(serial);
         if (sortie.survivorState == null) fresh.put(sortie.archetype, fresh.get(sortie.archetype) + 1);
-        else folded.put(serial, sortie);
+        else folded.put(serial, new Sortie(serial, sortie.archetype, sortie.survivorState, sortie.shipId, PhysicalState.UNBOUND));
+    }
+
+    /** The queue's returned UUID is the vessel's durable name, not a second alias. */
+    public void bindShip(long serial, UUID shipId) {
+        Objects.requireNonNull(shipId);
+        Sortie sortie = requireActive(serial);
+        if (sortie.physicalState != PhysicalState.UNBOUND)
+            throw new IllegalArgumentException("sortie is already physically queued " + serial);
+        if (sortie.shipId != null && !sortie.shipId.equals(shipId))
+            throw new IllegalArgumentException("a survivor cannot acquire another ship identity " + serial);
+        for (Sortie other : active.values()) if (other.serial != serial && shipId.equals(other.shipId))
+            throw new IllegalArgumentException("ship identity already belongs to another active sortie " + shipId);
+        for (Sortie other : folded.values()) if (shipId.equals(other.shipId))
+            throw new IllegalArgumentException("ship identity already belongs to a folded survivor " + shipId);
+        active.put(serial, new Sortie(serial, sortie.archetype, sortie.survivorState, shipId, PhysicalState.QUEUED));
+    }
+
+    /** A real lifecycle edge completes only the reservation associated with exactly that ship. */
+    public void shipNamed(long serial, UUID shipId) {
+        Sortie sortie = requireActive(serial);
+        if (sortie.physicalState == PhysicalState.UNBOUND || !Objects.equals(sortie.shipId, shipId))
+            throw new IllegalArgumentException("ship appearance does not match this queued sortie " + serial);
+        active.put(serial, new Sortie(serial, sortie.archetype, sortie.survivorState, shipId, PhysicalState.NAMED));
+    }
+
+    public Optional<Sortie> sortieOf(UUID shipId) {
+        Objects.requireNonNull(shipId);
+        return active.values().stream().filter(sortie -> shipId.equals(sortie.shipId)).findFirst();
     }
 
     /** The physical owner must establish untouched status and supply its complete resumable state. */
     public void foldUntouched(long serial, long now, NBTTagCompound survivorState) {
         Sortie sortie = requireActive(serial);
-        Sortie survivor = new Sortie(serial, sortie.archetype, Objects.requireNonNull(survivorState));
+        if (sortie.physicalState == PhysicalState.QUEUED)
+            throw new IllegalArgumentException("a queued ship has not appeared to be folded " + serial);
+        Sortie survivor = new Sortie(serial, sortie.archetype, Objects.requireNonNull(survivorState), sortie.shipId, PhysicalState.UNBOUND);
         advance(now);
         active.remove(serial);
         folded.put(serial, survivor);
@@ -220,6 +256,13 @@ public final class CraftPopulation {
         capacities.forEach((id, count) -> {
             if (totals.get(id) != count.longValue()) throw new IllegalArgumentException("contradictory population stock " + id);
         });
+        Set<UUID> ships = new HashSet<>();
+        for (Map<Long, Sortie> sorties : java.util.Arrays.asList(active, folded)) {
+            for (Sortie sortie : sorties.values()) {
+                if (sortie.shipId != null && !ships.add(sortie.shipId))
+                    throw new IllegalArgumentException("duplicate physical ship identity " + sortie.shipId);
+            }
+        }
     }
 
     private void readSorties(NBTTagCompound in, String key, Map<Long, Sortie> target, boolean mustBeSurvivor) {
@@ -233,7 +276,18 @@ public final class CraftPopulation {
                 throw new IllegalArgumentException("invalid saved sortie " + serial);
             if (!fresh) requireTag(entry, "state", Constants.NBT.TAG_COMPOUND);
             else if (entry.hasKey("state")) throw new IllegalArgumentException("fresh sortie has survivor state");
-            Sortie sortie = new Sortie(serial, id, fresh ? null : entry.getCompoundTag("state"));
+            PhysicalState physicalState = PhysicalState.valueOf(requiredString(entry, "physicalState"));
+            UUID shipId = null;
+            if (entry.hasKey("ship")) {
+                String name = requiredString(entry, "ship");
+                shipId = UUID.fromString(name);
+                if (!shipId.toString().equals(name)) throw new IllegalArgumentException("noncanonical physical ship identity");
+            }
+            if ((physicalState != PhysicalState.UNBOUND && shipId == null)
+                    || (mustBeSurvivor && physicalState != PhysicalState.UNBOUND)
+                    || (fresh && physicalState == PhysicalState.UNBOUND && shipId != null))
+                throw new IllegalArgumentException("contradictory physical sortie state " + serial);
+            Sortie sortie = new Sortie(serial, id, fresh ? null : entry.getCompoundTag("state"), shipId, physicalState);
             if (target.putIfAbsent(serial, sortie) != null) throw new IllegalArgumentException("duplicate sortie identity " + serial);
         }
     }
@@ -245,6 +299,8 @@ public final class CraftPopulation {
             entry.setLong("serial", sortie.serial);
             entry.setString("archetype", sortie.archetype);
             entry.setBoolean("fresh", sortie.survivorState == null);
+            entry.setString("physicalState", sortie.physicalState.name());
+            if (sortie.shipId != null) entry.setString("ship", sortie.shipId.toString());
             if (sortie.survivorState != null) entry.setTag("state", sortie.survivorState.copy());
             out.appendTag(entry);
         });
@@ -284,12 +340,18 @@ public final class CraftPopulation {
         public final long serial;
         public final String archetype;
         private final NBTTagCompound survivorState;
+        private final UUID shipId;
+        public final PhysicalState physicalState;
 
-        private Sortie(long serial, String archetype, NBTTagCompound survivorState) {
+        private Sortie(long serial, String archetype, NBTTagCompound survivorState, UUID shipId, PhysicalState physicalState) {
             this.serial = serial;
             this.archetype = archetype;
             this.survivorState = survivorState == null ? null : survivorState.copy();
+            this.shipId = shipId;
+            this.physicalState = physicalState;
         }
+
+        public Optional<UUID> shipId() { return Optional.ofNullable(shipId); }
 
         public Optional<NBTTagCompound> survivorState() {
             return Optional.ofNullable(survivorState == null ? null : survivorState.copy());

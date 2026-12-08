@@ -46,6 +46,15 @@ public final class CraftLairReading {
             record.put("fresh", lair.population.freshStock());
             record.put("missing", lair.population.missingStock());
             record.put("active", lair.population.activeSorties().size());
+            List<Map<String, Object>> physical = new ArrayList<>();
+            for (CraftPopulation.Sortie sortie : lair.population.activeSorties().values()) {
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("serial", sortie.serial);
+                item.put("phase", sortie.physicalState.name());
+                sortie.shipId().ifPresent(id -> item.put("ship", id.toString()));
+                physical.add(item);
+            }
+            record.put("activeShips", physical);
             List<Map<String, Object>> folded = new ArrayList<>();
             for (CraftPopulation.Sortie survivor : lair.population.foldedSurvivors().values()) {
                 Map<String, Object> item = new LinkedHashMap<>();
@@ -140,6 +149,34 @@ public final class CraftLairReading {
         out.put("cellBlocks", site.cellBlocks());
         out.put("sx", site.sectorX()); out.put("sy", site.sectorY()); out.put("sz", site.sectorZ());
         out.put("lx", site.localX()); out.put("ly", site.localY()); out.put("lz", site.localZ());
+        return out;
+    }
+
+    /** Arrange a real queued hull and its stock association in one game-thread command, before its naming. */
+    public static Map<String, Object> arrangeQueuedStock(WorldServer overworld, String cell, String archetype, int x, int y, int z) {
+        SpaceSubsystem space = Stellurgy.spaceSubsystem();
+        if (space == null) throw new IllegalArgumentException("queued stock fixture requires a bound cell");
+        GalacticCoord frame = space.manager.loadedCells().keySet().stream().filter(candidate -> candidate.cellKey().equals(cell))
+                .findFirst().orElseThrow(() -> new IllegalArgumentException("queued stock fixture cell is not bound"));
+        int dim = space.manager.slotDimOf(frame);
+        WorldServer world = net.minecraftforge.common.DimensionManager.getWorld(dim);
+        if (world == null) throw new IllegalArgumentException("queued stock fixture cell is not loaded");
+        GalacticCoord site = GalacticCoord.inZone(frame.zone(), frame.cellBlocks(), frame.sectorX(), frame.sectorY(), frame.sectorZ(), x, y, z);
+        CraftLairData data = CraftLairData.get(overworld);
+        if (data.snapshot().stream().anyMatch(lair -> lair.site.equals(site)))
+            throw new IllegalArgumentException("queued stock fixture requires a fresh lair address");
+        Map<String, Integer> stock = new LinkedHashMap<>();
+        stock.put(archetype, 1);
+        long now = SpaceSubsystem.spaceClock();
+        CraftPopulation population = data.discover(site, stock, now, 0).population;
+        long serial = population.reserveFresh(archetype, now).get().serial;
+        java.util.UUID queued = Stellurgy.serverState().craftArchetypes.assemble(world, new net.minecraft.util.math.BlockPos(x, y, z), archetype);
+        data.bindShip(site, serial, queued);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ok", true);
+        out.put("ship", queued.toString());
+        out.put("dim", dim);
+        out.put("position", position(site));
         return out;
     }
 }

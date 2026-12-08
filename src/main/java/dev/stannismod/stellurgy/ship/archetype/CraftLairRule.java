@@ -69,7 +69,7 @@ public final class CraftLairRule {
         StellarBody bound = null;
         List<StellarBody> members = AstronomicalBodyHelper.systemOf(systemStar);
         for (StellarBody member : members) {
-            if (!Float.isFinite(member.getSize()) || member.getSize() <= 0 || member.getTemperature() <= 0)
+            if (!Float.isFinite(member.getSize()) || member.getSize() < 0 || member.getTemperature() < 0)
                 return false;
             if (member.getId() == body.starId()) bound = member;
         }

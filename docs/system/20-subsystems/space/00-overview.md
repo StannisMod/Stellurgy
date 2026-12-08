@@ -22,7 +22,13 @@ The server tick gives the lair store a snapshot of already loaded cell names and
 Lair discovery reads their universe systems without acquiring another slot or loading another
 world; the overworld owns the persistent populations. The habitat, stock and refill laws belong to
 [ship archetypes](../ship-archetypes.md#lair-sites-and-world-storage), while this subsystem supplies
-only loaded-cell names and time (`SpaceSubsystemEvents#onServerTick`) `[V]`.
+loaded-cell names and time (`SpaceSubsystemEvents#onServerTick`) `[V]`.
+Lifecycle routing additionally hands exact durable names to the lair store: `onLairShipNamed`
+completes an existing queued association, while `onShipUnnamed` reports only terminal destruction
+as a population loss. Unload/departure retain stock; ordinary unrelated ships have no association
+(`SpaceSubsystemEvents#onLairShipNamed`, `#onShipUnnamed`, `CraftLairData#physicalShipNamed`,
+`#physicalShipLost`) `[V]`. This routing does not acquire or transfer a cell claim, assemble a
+craft or implement the player-proximity trigger.
 
 **Owns**: the address value types (`GalacticCoord`, `AbsolutePos`, `BlockDelta`) and the cell/zone
 arithmetic (lattice width, seams, spheres); the fixed pool of slot worlds, the cell↔slot refcount/LRU

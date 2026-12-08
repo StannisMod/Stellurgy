@@ -54,8 +54,8 @@ public class CraftArchetypeTest {
             replacedBy = "", fails = "Population partition", on = "2026-12-08")
     @RedWitness(member = "Sortie#Sortie", at = "survivorState.copy()",
             replacedBy = "new NBTTagCompound()", fails = "Folded survivor retains spent resource state", on = "2026-12-08")
-    @RedWitness(member = "CraftPopulation#reserveFolded", at = "new Sortie(nextSerial, sortie.archetype, sortie.survivorState)",
-            replacedBy = "new Sortie(serial, sortie.archetype, sortie.survivorState)",
+    @RedWitness(member = "CraftPopulation#reserveFolded", at = "new Sortie(nextSerial, sortie.archetype, sortie.survivorState, sortie.shipId, PhysicalState.UNBOUND)",
+            replacedBy = "new Sortie(serial, sortie.archetype, sortie.survivorState, sortie.shipId, PhysicalState.UNBOUND)",
             fails = "Completed or unknown sortie cannot be consumed again", on = "2026-12-08")
     public void populationReservationsNeverDuplicateOrEraseStock() {
         Random random = new Random(395391L);
@@ -297,6 +297,110 @@ public class CraftArchetypeTest {
         populationPartition(distant, populationCapacity(2, 0), "large interval");
     }
 
+    /** INV-CRAFT-05: logical serials and durable ship names cannot substitute for each other. */
+    @Test
+    @Pins("INV-CRAFT-05")
+    @Regions(of = "INV-CRAFT-05", value = {"physical identity", "queued appearance", "named cancellation", "survivor identity", "save continuation", "invalid save"})
+    @RedWitness(member = "CraftPopulation#bindShip", at = "sortie.physicalState != PhysicalState.UNBOUND",
+            replacedBy = "false", fails = "An already queued sortie cannot be queued twice", on = "2026-12-08")
+    @RedWitness(member = "CraftPopulation#bindShip", at = "other.serial != serial && shipId.equals(other.shipId)",
+            replacedBy = "false", fails = "A physical UUID cannot name two active sorties", on = "2026-12-08")
+    @RedWitness(member = "CraftPopulation#bindShip", at = "sortie.shipId != null && !sortie.shipId.equals(shipId)",
+            replacedBy = "false", fails = "A survivor cannot be given another UUID", on = "2026-12-08")
+    @RedWitness(member = "CraftPopulation#bindShip", at = "if (shipId.equals(other.shipId))",
+            replacedBy = "if (false)", fails = "A folded survivor still owns its physical name", on = "2026-12-08")
+    @RedWitness(member = "CraftPopulation#shipNamed", at = "|| !Objects.equals(sortie.shipId, shipId)",
+            replacedBy = "", fails = "Appearance must name exactly the queued ship", on = "2026-12-08")
+    @RedWitness(member = "CraftPopulation#cancelDeparture", at = "sortie.physicalState == PhysicalState.NAMED",
+            replacedBy = "false", fails = "A named physical ship cannot refund an unbuilt departure", on = "2026-12-08")
+    @RedWitness(member = "CraftPopulation#cancelDeparture", at = "new Sortie(serial, sortie.archetype, sortie.survivorState, sortie.shipId, PhysicalState.UNBOUND)",
+            replacedBy = "new Sortie(serial, sortie.archetype, sortie.survivorState, sortie.shipId, PhysicalState.QUEUED)",
+            fails = "A failed resumed queue is unbound", on = "2026-12-08")
+    @RedWitness(member = "CraftPopulation#foldUntouched", at = "sortie.physicalState == PhysicalState.QUEUED",
+            replacedBy = "false", fails = "A queued ship has not appeared to fold", on = "2026-12-08")
+    @RedWitness(member = "CraftPopulation#writeSorties", at = "entry.setString(\"ship\", sortie.shipId.toString());",
+            replacedBy = "entry.setString(\"ship\", new java.util.UUID(0, 0).toString());",
+            fails = "Physical UUID survives a save", on = "2026-12-08")
+    @RedWitness(member = "CraftPopulation#validateSavedPartition", at = "sortie.shipId != null && !ships.add(sortie.shipId)",
+            replacedBy = "false", fails = "Contradictory physical identity must be refused", on = "2026-12-08")
+    public void physicalSortiesKeepTheirExactShipAndAppearancePhase() {
+        int queued = 0, named = 0, resumed = 0, invalid = 0;
+        for (int index = 1; index <= 32; index++) {
+            CraftPopulation population = new CraftPopulation(populationCapacity(2, 0), 0, true, 0);
+            long first = population.reserveFresh("pack:a", 0).get().serial;
+            long second = population.reserveFresh("pack:a", 0).get().serial;
+            java.util.UUID identity = new java.util.UUID(91, index), stranger = new java.util.UUID(92, index);
+            physicalRefuses("An unqueued reservation cannot announce a physical appearance", () -> population.shipNamed(first, identity));
+            population.bindShip(first, identity);
+            queued++;
+            physicalRefuses("An already queued sortie cannot be queued twice", () -> population.bindShip(first, identity));
+            physicalRefuses("A physical UUID cannot name two active sorties", () -> population.bindShip(second, identity));
+            physicalRefuses("Appearance must name exactly the queued ship", () -> population.shipNamed(first, stranger));
+            physicalRefuses("A queued ship has not appeared to fold", () -> population.foldUntouched(first, 0, new NBTTagCompound()));
+            NBTTagCompound saved = population.writeToNBT();
+            CraftPopulation loaded = CraftPopulation.readFromNBT(saved);
+            assertEquals("Physical UUID survives a save", identity, loaded.activeSorties().get(first).shipId().get());
+            assertEquals("Queue phase survives a save", CraftPopulation.PhysicalState.QUEUED, loaded.activeSorties().get(first).physicalState);
+            assertFalse("An unbound reservation has no invented physical name", loaded.activeSorties().get(second).shipId().isPresent());
+            NBTTagCompound duplicate = saved.copy();
+            NBTTagCompound duplicateRow = duplicate.getTagList("active", 10).getCompoundTagAt(1);
+            duplicateRow.setString("ship", identity.toString());
+            duplicateRow.setString("physicalState", "QUEUED");
+            physicalRefuses("Contradictory physical identity must be refused", () -> CraftPopulation.readFromNBT(duplicate));
+            for (String corrupt : new String[]{"missing ship", "missing phase", "noncanonical UUID", "unknown phase"}) {
+                NBTTagCompound broken = saved.copy();
+                NBTTagCompound row = broken.getTagList("active", 10).getCompoundTagAt(0);
+                if (corrupt.equals("missing ship")) row.removeTag("ship");
+                if (corrupt.equals("missing phase")) row.removeTag("physicalState");
+                if (corrupt.equals("noncanonical UUID")) row.setString("ship", "0-0-0-0-1");
+                if (corrupt.equals("unknown phase")) row.setString("physicalState", "APPEARED_MAYBE");
+                physicalRefuses("Contradictory physical identity must be refused " + corrupt, () -> CraftPopulation.readFromNBT(broken));
+                invalid++;
+            }
+            population.shipNamed(first, identity);
+            population.shipNamed(first, identity);
+            named++;
+            physicalRefuses("A named physical ship cannot refund an unbuilt departure", () -> population.cancelDeparture(first, 0));
+            assertEquals("Named phase survives a save", CraftPopulation.PhysicalState.NAMED,
+                    CraftPopulation.readFromNBT(population.writeToNBT()).activeSorties().get(first).physicalState);
+            population.cancelDeparture(second, 0);
+            NBTTagCompound survivor = new NBTTagCompound();
+            survivor.setInteger("energy", index);
+            population.foldUntouched(first, 0, survivor);
+            long third = population.reserveFresh("pack:a", 0).get().serial;
+            physicalRefuses("A folded survivor still owns its physical name", () -> population.bindShip(third, identity));
+            population.cancelDeparture(third, 0);
+            CraftPopulation.Sortie next = population.reserveFolded(first, 0).get();
+            assertEquals("A survivor retains its durable identity", identity, next.shipId().get());
+            assertEquals("A resumed survivor waits for a new queue", CraftPopulation.PhysicalState.UNBOUND, next.physicalState);
+            physicalRefuses("A survivor cannot be given another UUID", () -> population.bindShip(next.serial, stranger));
+            physicalRefuses("An old sortie cannot finish the current one", () -> population.shipNamed(first, identity));
+            population.bindShip(next.serial, identity);
+            population.cancelDeparture(next.serial, 0);
+            assertEquals("A failed resumed queue preserves its durable identity", identity, population.foldedSurvivors().get(next.serial).shipId().get());
+            assertEquals("A failed resumed queue is unbound", CraftPopulation.PhysicalState.UNBOUND, population.foldedSurvivors().get(next.serial).physicalState);
+            CraftPopulation.Sortie retry = population.reserveFolded(next.serial, 0).get();
+            population.bindShip(retry.serial, identity);
+            population.shipNamed(retry.serial, identity);
+            resumed++;
+            assertEquals("Physical lookup resolves the current serial", retry.serial, population.sortieOf(identity).get().serial);
+            assertEquals("Physical handoff does not refill resources", index, population.activeSorties().get(retry.serial).survivorState().get().getInteger("energy"));
+            populationPartition(population, populationCapacity(2, 0), "physical handoff " + index);
+        }
+        assertEquals(32, queued);
+        assertEquals(32, named);
+        assertEquals(32, resumed);
+        assertEquals(128, invalid);
+    }
+
+    /** Instrument: distinguish a domain refusal from a silently accepted transition. */
+    private void physicalRefuses(String message, Runnable operation) {
+        boolean refused = false;
+        try { operation.run(); }
+        catch (IllegalArgumentException expected) { refused = true; }
+        assertTrue(message, refused);
+    }
+
     /** Instrument for the population law: check every partition after each state transition. */
     private void populationPartition(CraftPopulation population, Map<String, Integer> capacity, String call) {
         for (String id : capacity.keySet()) {
@@ -370,11 +474,67 @@ public class CraftArchetypeTest {
         SystemBody companionBelt = SystemBody.fixedAt(address, SystemBodyKind.ASTEROID_BELT, -1, 8, 4 * au);
         assertFalse("Companion belt uses its own star", rule.accepts(companionBelt, sol));
         assertFalse("Companion illumination also reaches the primary belt", rule.accepts(covered, sol));
-        sol.setTemperature(0);
+        sol.setTemperature(-1);
         assertFalse("Invalid stellar data cannot enter the brightness floor", rule.accepts(covered, sol));
         assertEquals(SystemBodyKind.values().length - 1, wrongBodies);
         assertEquals(64, inside);
         assertEquals(64, admitted);
+    }
+
+    /** INV-CRAFT-06: known zero emission qualifies by total light; absence never acquires a binding. */
+    @Test
+    @Pins("INV-CRAFT-06")
+    @Regions(of = "INV-CRAFT-06", value = {"known dark star", "unknown star", "companion illumination"})
+    @RedWitness(member = "CraftLairRule#accepts", at = "member.getSize() < 0",
+            replacedBy = "member.getSize() <= 0", fails = "Known zero emission preserves the habitat", on = "2026-12-08")
+    @RedWitness(member = "CraftLairRule#accepts", at = "member.getTemperature() < 0",
+            replacedBy = "member.getTemperature() <= 0", fails = "Known zero emission preserves the habitat", on = "2026-12-08")
+    @RedWitness(member = "CraftLairRule#accepts", at = "member.getSize() < 0",
+            replacedBy = "false", fails = "Invalid stellar radius is refused", on = "2026-12-08")
+    @RedWitness(member = "CraftLairRule#accepts", at = "member.getTemperature() < 0",
+            replacedBy = "false", fails = "Negative stellar temperature is refused", on = "2026-12-08")
+    @RedWitness(member = "CraftLairRule#accepts", at = "!Float.isFinite(member.getSize())",
+            replacedBy = "false", fails = "Invalid stellar radius is refused", on = "2026-12-08")
+    @RedWitness(member = "CraftLairRule#accepts", at = "if (member.getId() == body.starId()) bound = member;",
+            replacedBy = "if (member.getId() == body.starId()) bound = member; else if (member.getTemperature() == 0) return false;",
+            fails = "A dark companion does not erase the primary habitat", on = "2026-12-08")
+    public void knownZeroEmissionDoesNotEraseAValidLairHabitat() {
+        long au = AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU;
+        CraftLairRule rule = new CraftLairRule(2 * au, 0.25, populationCapacity(2, 1));
+        GalacticCoord address = GalacticCoord.ofSectorLocal(2, 3, 4, 17, 23, 31);
+        SystemBody belt = SystemBody.fixedAt(address, SystemBodyKind.ASTEROID_BELT, -1, 7, 2 * au);
+        int cases = 0;
+        // Each zero factor independently eliminates emission, whatever the other nonnegative factor.
+        for (float radius : new float[]{0, 0.25f, 1, 4}) {
+            for (int temperature : new int[]{0, 1, AstronomicalBodyHelper.TEMPERATURE_UNITS_PER_SOL,
+                    2 * AstronomicalBodyHelper.TEMPERATURE_UNITS_PER_SOL}) {
+                if (radius != 0 && temperature != 0) continue;
+                StellarBody dark = lairStar(7, radius);
+                dark.setTemperature(temperature);
+                assertTrue("Known zero emission preserves the habitat " + radius + "/" + temperature,
+                        rule.accepts(belt, dark));
+                SystemBody unknown = SystemBody.fixedAt(address, SystemBodyKind.ASTEROID_BELT, -1, 99, 2 * au);
+                assertFalse("Known darkness cannot supply a missing binding", rule.accepts(unknown, dark));
+                StellarBody primary = lairStar(7, 1);
+                dark.setId(8);
+                dark.setOrbitalDistance(10 * au);
+                primary.addSubStar(dark);
+                assertTrue("A dark companion does not erase the primary habitat " + radius + "/" + temperature,
+                        rule.accepts(belt, primary));
+                primary.setSize(4);
+                assertFalse("A dark companion cannot hide a bright primary", rule.accepts(belt, primary));
+                cases++;
+            }
+        }
+        assertEquals("Both zero factors and their intersection are visited", 7, cases);
+        for (float radius : new float[]{-Float.MIN_VALUE, -1, Float.NaN, Float.NEGATIVE_INFINITY, Float.POSITIVE_INFINITY}) {
+            assertFalse("Invalid stellar radius is refused " + radius, rule.accepts(belt, lairStar(7, radius)));
+        }
+        for (int temperature : new int[]{-1, -AstronomicalBodyHelper.TEMPERATURE_UNITS_PER_SOL}) {
+            StellarBody invalid = lairStar(7, 1);
+            invalid.setTemperature(temperature);
+            assertFalse("Negative stellar temperature is refused " + temperature, rule.accepts(belt, invalid));
+        }
     }
 
     /** INV-CRAFT-06: seeded habitat sampling preserves actual named addresses and its configured rate. */

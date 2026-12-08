@@ -65,6 +65,15 @@ commands need `stellurgy.tests`. Headless CI skips server+client tiers.
 
 ## Mechanics
 
+Between-boots saved-file arrangements go through the vendored `ServerRoot`: `editWhileDown`
+accepts typed text edits, and `editBinaryWhileDown` accepts a `BetweenBootsBinaryEdit` without
+decoding its bytes as text. Both refuse live servers, pre-first-boot edits, missing files,
+escaping paths and unchanged results (`ServerRoot#editWhileDown`, `#editBinaryWhileDown`,
+`#resolve`) `[V]`. The mod's compressed-NBT adapter is `SavedWorldNbtEdit#craftLairs`; it reads
+and writes the real compressed root while the harness alone touches the game-directory file.
+`E2EConfinement#gameDirectoryTypeRefusal` admits this named adapter rather than arbitrary test
+implementations `[V]`.
+
 - **MECH-TST-01 — per-method dedicated-server harness.** `AbstractHeadlessServerTest`
   cold-starts a fresh server JVM per `@Test`; used by restart/isolation/pristine-registry
   tests that cannot tolerate shared state. `test/server/AbstractSharedServerTest.java:13`.
