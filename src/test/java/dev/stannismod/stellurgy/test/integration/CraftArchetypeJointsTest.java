@@ -3,6 +3,9 @@ package dev.stannismod.stellurgy.test.integration;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.stannismod.stellurgy.ship.archetype.CraftArchetype;
+import dev.stannismod.stellurgy.ship.archetype.CraftLairData;
+import dev.stannismod.stellurgy.ship.archetype.CraftPopulation;
+import dev.stannismod.stellurgy.space.GalacticCoord;
 import dev.stannismod.stellurgy.ship.archetype.CraftConstruction;
 import dev.stannismod.stellurgy.ship.archetype.CraftConstruction.Equipment;
 import dev.stannismod.stellurgy.ship.archetype.CraftConstruction.Module;
@@ -29,6 +32,50 @@ import static org.junit.Assert.*;
 
 /** INV-CRAFT-03: external dimensions and native block states meet the generator, without a world or mod boot. */
 public class CraftArchetypeJointsTest {
+    /** INV-CRAFT-05/07: the world-owned record hands the complete population to its real codec. */
+    @Test
+    @Pins({"INV-CRAFT-05", "INV-CRAFT-07"})
+    @Regions(of = "INV-CRAFT-05", value = {"save continuation"})
+    @Regions(of = "INV-CRAFT-07", value = {"saved survivors and losses", "zoned address"})
+    @RedWitness(member = "CraftLairData#writeToNBT", at = "lair.population.writeToNBT()",
+            replacedBy = "new CraftPopulation(lair.population.freshStock(), 0, true, 7).writeToNBT()",
+            fails = "World save receives folded population state", on = "2026-12-08")
+    @RedWitness(member = "CraftLairData#readFromNBT", at = "CraftPopulation.readFromNBT(record.getCompoundTag(\"population\"))",
+            replacedBy = "new CraftPopulation(CraftPopulation.readFromNBT(record.getCompoundTag(\"population\")).freshStock(), 0, true, 7)",
+            fails = "World save receives folded population state", on = "2026-12-08")
+    public void savedLairHandsThePopulationItsSurvivorsAndPartialRefill() {
+        Map<String, Integer> stock = new LinkedHashMap<>();
+        stock.put("pack:a", 3);
+        stock.put("pack:b", 1);
+        // Different frames and interval quanta make discarded offsets and partial credit observable.
+        for (int period = 4; period <= 19; period++) {
+            GalacticCoord site = GalacticCoord.inZone("9_8_7", 100000, period, 1, 0, 17, -23, 31);
+            CraftLairData owner = new CraftLairData();
+            CraftPopulation population = owner.discover(site, stock, 0, period).population;
+            long lost = population.reserveFresh("pack:a", 0).get().serial;
+            population.releaseAsLoss(lost, 0);
+            population.reserveFresh("pack:a", 0).get();
+            long returned = population.reserveFresh("pack:b", 0).get().serial;
+            NBTTagCompound survivor = new NBTTagCompound();
+            survivor.setInteger("energy", 77);
+            population.foldUntouched(returned, 0, survivor);
+            population.advance(period - 1);
+            CraftLairData loaded = new CraftLairData();
+            loaded.readFromNBT(owner.writeToNBT(new NBTTagCompound()));
+            CraftPopulation received = loaded.snapshot().get(0).population;
+            assertEquals("World save receives folded population state", population.foldedSurvivors().size(), received.foldedSurvivors().size());
+            assertEquals("World save preserves the named frame", site, loaded.snapshot().get(0).site);
+            assertEquals("World save preserves finite resource state", 77, received.foldedSurvivors().get(returned).survivorState().get().getInteger("energy"));
+            for (int tick = period - 1; tick <= period + 2; tick++) {
+                population.advance(tick);
+                received.advance(tick);
+                assertEquals("World save transfers the partial refill", population.freshStock(), received.freshStock());
+                assertEquals("World save transfers outstanding losses", population.missingStock(), received.missingStock());
+                assertEquals("World save transfers active reservations", population.activeSorties().keySet(), received.activeSorties().keySet());
+            }
+        }
+    }
+
     @BeforeClass
     public static void vanillaStates() { MinecraftBootstrap.ensure(); }
 

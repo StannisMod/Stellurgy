@@ -97,6 +97,14 @@ public class StellurgyConfiguration {
     // There is deliberately NO enable flag here: space is the mod's subject rather than one of its
     // features, and it registers wherever the mod runs. See SpaceSubsystem.shouldRegister.
     public int spaceCellPoolSize = 10;
+    /** Tunable: one lair per twenty eligible belts on average; zero disables generation and departures.
+     * Effectively final, client/dedicated-server configuration lifetime: written by loadPreInit. */
+    @ConfigProperty
+    public double craftLairDensity = 0.05;
+    /** Tunable: one replacement per seven Minecraft days of enabled deficit time; zero never refills.
+     * Effectively final, client/dedicated-server configuration lifetime: written by loadPreInit. */
+    @ConfigProperty
+    public int craftLairRefillTicks = 168000;
     public String spaceCellGcPolicy = "both";
     public int spaceCellMaxAgeTicks = 1728000;
     public int spaceMaxStoredCells = 4096;
@@ -1007,6 +1015,8 @@ public class StellurgyConfiguration {
         //mod's subject and not one of its features. An existing config file that still carries the
         //key is harmless - Forge leaves unread keys alone, so nothing has to be migrated.
         stellurgyConfig.spaceCellPoolSize = config.getInt("spaceCellPoolSize", PERFORMANCE, 10, 1, 64, "Number of pre-registered space 'bubble' worlds that can be live (ticking) at once. The direct performance knob for the movable-ship space subsystem.");
+        stellurgyConfig.craftLairDensity = config.getFloat("craftLairDensity", WORLDGEN, 0.05f, 0f, 1f, "Chance of a lair at each belt qualifying under craft-lairs.json. Default: one per twenty eligible belts on average. Zero disables discovery, refill and new departures; existing ordinary ships remain physical ships.");
+        stellurgyConfig.craftLairRefillTicks = config.getInt("craftLairRefillTicks", WORLDGEN, 168000, 0, Integer.MAX_VALUE, "Enabled server ticks per replacement after a lair loses a craft. Default: seven Minecraft days per craft. Zero means losses never refill. Time at full population is not banked.");
         stellurgyConfig.spaceCellGcPolicy = config.getString("spaceCellGcPolicy", PERFORMANCE, "both", "Garbage-collection policy for the on-disk store of modified space cells: age | count | both | never.", new String[]{"age", "count", "both", "never"});
         stellurgyConfig.spaceCellMaxAgeTicks = config.getInt("spaceCellMaxAgeTicks", PERFORMANCE, 1728000, 0, Integer.MAX_VALUE, "Ticks since last visit before an age/both GC deletes a stored space cell (1728000 = 24h at 20 tps).");
         stellurgyConfig.spaceMaxStoredCells = config.getInt("spaceMaxStoredCells", PERFORMANCE, 4096, 0, Integer.MAX_VALUE, "Max modified space cells kept on disk before a count/both GC trims the oldest.");

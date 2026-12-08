@@ -20,6 +20,12 @@ the seams it opens.
 
 ## Responsibility boundary
 
+After universe/space restoration, `Stellurgy#serverStarted` resolves the overworld-owned
+`CraftLairData` and loads the external habitat/stock rule. This opens no new cell world; a missing
+stock file announces inactive generation, while invalid stock refuses startup. The rule, record
+format and configuration are owned by [ship archetypes](ship-archetypes.md#lair-sites-and-world-storage)
+`[V]`.
+
 Each server lifetime owns its `CraftArchetypes` registry in `ServerState`. After establishing that
 lifetime, `Stellurgy#serverAboutToStart` posts `CraftArchetypeRegisterEvent` for code registrations,
 then loads the configuration directory's external descriptions into that same registry. Invalid

@@ -18,6 +18,12 @@ restart. It is the state-and-crossing half of the design in [space-model](../../
 
 ## Responsibility boundary
 
+The server tick gives the lair store a snapshot of already loaded cell names and the space clock.
+Lair discovery reads their universe systems without acquiring another slot or loading another
+world; the overworld owns the persistent populations. The habitat, stock and refill laws belong to
+[ship archetypes](../ship-archetypes.md#lair-sites-and-world-storage), while this subsystem supplies
+only loaded-cell names and time (`SpaceSubsystemEvents#onServerTick`) `[V]`.
+
 **Owns**: the address value types (`GalacticCoord`, `AbsolutePos`, `BlockDelta`) and the cell/zone
 arithmetic (lattice width, seams, spheres); the fixed pool of slot worlds, the cell↔slot refcount/LRU
 manager and the cell-store GC; the ship ledger and its durable store; the four crossing controllers

@@ -25,6 +25,11 @@ below for the resulting cyclic coupling).
 
 ## Responsibility boundary
 
+`craftLairDensity` and `craftLairRefillTicks` are server-only disk inputs annotated for reflective
+configuration copying, with no client synchronization. [C4](../../30-contracts/C4-config-surface.md#craft-lair-population)
+owns their units and zero paths; [ship archetypes](../ship-archetypes.md#lair-sites-and-world-storage)
+owns the external habitat/stock rule and world populations (`StellurgyConfiguration#loadPreInit`) `[V]`.
+
 Physical driver registration adds the `StellurgyBlocks.blockShipAiCore` holder. The configuration
 surface includes `shipAiCoreCapacityFE` and `shipAiCoreOperatingFEPerTick`, both annotated for
 reflective copy/network synchronization; C4 owns their units and defaults. Driver capability

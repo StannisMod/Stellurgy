@@ -49,6 +49,8 @@ public final class GameDirSeed implements StartFiles {
     private String thermalTableDeclaredBy;
     private final Map<String, String> craftArchetypes = new LinkedHashMap<>();
     private final Map<String, String> craftArchetypesDeclaredBy = new LinkedHashMap<>();
+    private String craftLairRule;
+    private String craftLairRuleDeclaredBy;
 
     /**
      * The seed every shared harness world starts from: fuel is not required to fly
@@ -125,7 +127,17 @@ public final class GameDirSeed implements StartFiles {
     }
 
     public boolean isEmpty() {
-        return config.isEmpty() && planetDefs == null && thermalTable == null && craftArchetypes.isEmpty();
+        return config.isEmpty() && planetDefs == null && thermalTable == null && craftArchetypes.isEmpty() && craftLairRule == null;
+    }
+
+    /** Explicit habitat/stock input consumed by the ordinary server-start lifecycle. */
+    public GameDirSeed craftLairRule(String json, Class<?> declarer) {
+        if (craftLairRule != null && !craftLairRule.equals(json))
+            throw new IllegalStateException("two declarations disagree about craft-lairs.json: "
+                    + craftLairRuleDeclaredBy + " and " + declarer.getName());
+        craftLairRule = json;
+        craftLairRuleDeclaredBy = declarer.getName();
+        return this;
     }
 
     /** A pack's external archetype file, installed before the ordinary server registry loads it. */
@@ -168,6 +180,7 @@ public final class GameDirSeed implements StartFiles {
             files.put(CONFIG_DIR + "thermalMaterials.json", thermalTable);
         }
         craftArchetypes.forEach((name, json) -> files.put(CONFIG_DIR + "craft-archetypes/" + name, json));
+        if (craftLairRule != null) files.put(CONFIG_DIR + "craft-lairs.json", craftLairRule);
         return files;
     }
 
@@ -189,6 +202,7 @@ public final class GameDirSeed implements StartFiles {
         }
         craftArchetypesDeclaredBy.forEach((name, who) -> described.append(" craft-archetypes/")
                 .append(name).append('(').append(who).append(')'));
+        if (craftLairRule != null) described.append(" craft-lairs.json(").append(craftLairRuleDeclaredBy).append(')');
         return described.toString();
     }
 }

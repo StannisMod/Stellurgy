@@ -1,0 +1,8 @@
+{
+  "minimumStellarDistanceUnits": 2991958,
+  "maximumStellarIrradianceEarths": 0.25,
+  "population": {
+    "example:idle_core": 2,
+    "example:idle_crew": 1
+  }
+}

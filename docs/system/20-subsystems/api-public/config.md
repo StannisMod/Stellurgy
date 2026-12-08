@@ -148,6 +148,11 @@ defaults. Both are dead config fields.
 
 ## Config surface
 
+The server-only craft lair settings `craftLairDensity` and `craftLairRefillTicks` are loaded at
+pre-init. They are not join-time client state. Habitat thresholds and counted craft stock live in
+the separate external rule file; [C4](../../30-contracts/C4-config-surface.md#craft-lair-population)
+owns the two settings' default, units and zero paths (`StellurgyConfiguration#loadPreInit`) `[V]`.
+
 This whole doc *is* the config surface for the subsystem; all owned flags are listed above. Global
 disable paths: the atmosphere system has none since 2026-10-06 — `breathingRequiresO2` and
 `enableToxicity` turn off what its chemistry does to living things, not the system; `partsWearSystem`/`advancedWeightSystem`

@@ -10,6 +10,21 @@ confidence: high
 
 ## Purpose
 
+`craft-lair-reading [cell key]` is a READ of the live overworld's logical lairs: complete position
+components, fresh/missing counts, active reservations and folded survivor SNBT, plus loaded-cell and
+physical ledger counts. With a query cell, `fileCandidates` is the production selector's output for
+the current external stock file and universe; it is explicitly independent of whether startup
+installed that file into the live store (`CraftLairReading#read`) `[V]`.
+`craft-lair-find <territory radius>` is a READ fixture finder over the universe's coarse territories:
+it selects input by that same external habitat, reports `found` explicitly and loads no cell world.
+Finding a landable world is not sufficient evidence that its system has a qualifying belt.
+`craft-lair-fixture <cell> <local x y z> <archetype> <survivor SNBT>` is ARRANGE: consume two fresh
+logical members to prepare one loss and one folded survivor for a subsequent save/restart. It
+does not build or damage a physical craft and is not an act of a persistence test. The test-only
+`craft_lair_tick` observation signals the completion of the actual server END callback for loaded
+input cells; emission never depends on whether a lair was produced. These instruments are used by
+`CraftLairPersistenceTest#generatedLairsUseNoExtraSlotAndSurviveARealRestartWithTheirLosses` `[T]`.
+
 `craft-reading <dimension> <ship UUID>` is a READ of one named hull: actual block counts, driver
 tile formation and computer links, and live crew mounted on its seats, returned in one observation.
 Its equipment rows include all physical tiles; FE buffers and ordinary turret specification/shot

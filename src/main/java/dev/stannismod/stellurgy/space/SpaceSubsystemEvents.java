@@ -103,6 +103,12 @@ public final class SpaceSubsystemEvents {
             return;
         }
         SpaceManager mgr = live.manager;
+        net.minecraft.world.WorldServer overworld = FMLCommonHandler.instance().getMinecraftServerInstance().getWorld(0);
+        dev.stannismod.stellurgy.api.StellurgyConfiguration config =
+                dev.stannismod.stellurgy.api.StellurgyConfiguration.getCurrentConfig();
+        dev.stannismod.stellurgy.ship.archetype.CraftLairData.get(overworld).tick(
+                dev.stannismod.stellurgy.universe.UniverseRegistry.get(overworld), mgr.loadedCells().keySet(),
+                SpaceSubsystem.spaceClock(), config.craftLairDensity, config.craftLairRefillTicks);
         // Advance in-flight ships every tick (parked ships step their coordinate logically; arrivals
         // perform the second crossing). Cheap when nothing is in transit.
         live.transit.tick();

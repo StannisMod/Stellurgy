@@ -207,6 +207,24 @@ public class TestProbeCommand extends CommandBase {
                     if (craftWorld == null) throw new IllegalArgumentException("craft world is not loaded");
                     send(sender, jsonMap(CraftReading.read(craftWorld, UUID.fromString(args[2]))));
                     break;
+                case "craft-lair-reading":
+                    if (args.length != 1 && args.length != 2) throw new IllegalArgumentException("craft-lair-reading [cell key]");
+                    dev.stannismod.stellurgy.space.GalacticCoord lairQuery = args.length == 2
+                            ? dev.stannismod.stellurgy.space.GalacticCoord.fromCellKey(args[1]) : null;
+                    if (args.length == 2 && lairQuery == null) throw new IllegalArgumentException("invalid lair query cell");
+                    send(sender, jsonMap(CraftLairReading.read(server.getWorld(0), lairQuery)));
+                    break;
+                case "craft-lair-find":
+                    if (args.length != 2) throw new IllegalArgumentException("craft-lair-find <territory radius>");
+                    send(sender, jsonMap(CraftLairReading.find(server.getWorld(0), Integer.parseInt(args[1]))));
+                    break;
+                case "craft-lair-fixture":
+                    if (args.length < 7) throw new IllegalArgumentException("craft-lair-fixture <cell> <local x y z> <archetype> <survivor SNBT>");
+                    CraftLairReading.arrangeSavedStock(server.getWorld(0), args[1], Integer.parseInt(args[2]),
+                            Integer.parseInt(args[3]), Integer.parseInt(args[4]), args[5],
+                            String.join(" ", java.util.Arrays.copyOfRange(args, 6, args.length)));
+                    send(sender, "{\"ok\":true}");
+                    break;
                 case "craft-site-reading":
                     if (args.length != 8) throw new IllegalArgumentException("craft-site-reading <dimension> <min x y z> <max x y z>");
                     WorldServer siteWorld = net.minecraftforge.common.DimensionManager.getWorld(Integer.parseInt(args[1]));

@@ -1744,6 +1744,14 @@ public class Stellurgy {
         // Layer-2: restore the persisted ship ledger (settled positions survive a restart) now that the
         // overworld MapStorage is reachable, before any player logs in.
         dev.stannismod.stellurgy.space.SpaceSubsystem.onServerStarted(spaceSubsystem);
+        try {
+            dev.stannismod.stellurgy.ship.archetype.CraftLairData.get(
+                    net.minecraftforge.fml.common.FMLCommonHandler.instance().getMinecraftServerInstance().getWorld(0))
+                    .loadRule(java.nio.file.Paths.get("config",
+                            dev.stannismod.stellurgy.api.StellurgyConfiguration.configFolder, "craft-lairs.json"), server.craftArchetypes);
+        } catch (IOException failed) {
+            throw new IllegalStateException("Could not load this server's craft lair stock", failed);
+        }
         // The two API services whose STATE belongs to this server, published together and released
         // together in serverStopped. Here rather than in either object's constructor: a constructor
         // runs from its class's own static initialiser, at whatever moment something first touches

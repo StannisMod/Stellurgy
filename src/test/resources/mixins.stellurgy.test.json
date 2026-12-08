@@ -18,6 +18,7 @@
     "MixinDecisionFixtureArrangement",
     "MixinConsoleShipOrderEvents",
     "MixinCraftConstructionEvents",
+    "MixinCraftLairTickEvents",
     "MixinDriverPortFixtureTool",
     "MixinEntityPositionWriters",
     "MixinEntityShipTouchEvents",

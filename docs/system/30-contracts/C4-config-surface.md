@@ -412,6 +412,19 @@ rungs is the mechanic and is not configurable; where they sit is balance.
 worlds: `spaceCellPoolSize` has a floor of 1 (`api/StellurgyConfiguration.java:959`), and hyperspace
 registers beside the pool `[V]`. See C16 CLOCK-5.1.
 
+## Craft lair population
+
+| key | category | default | zero / meaning |
+|---|---|---|---|
+| `craftLairDensity` | World and Ore Generation, server only | `0.05` (tunable) | Acceptance chance per eligible belt: one lair per twenty eligible belts on average. Zero disables discovery, replacement and new reservations; already physical ordinary ships are retained. |
+| `craftLairRefillTicks` | World and Ore Generation, server only | `168000` (tunable) | One replacement per seven Minecraft days of enabled deficit time. Zero never replenishes losses; full-stock time is not banked. |
+
+Habitat and stock are explicit external data in `config/advRocketry/craft-lairs.json`; no configured
+stock means no generated population. `CraftLairData#tick` applies both settings to the world-owned
+records and their `CraftPopulation` law (ship-archetypes INV-CRAFT-05..07) `[V]`. The seeded-density
+measurement is pinned by `CraftArchetypeTest#lairDensityUsesCanonicalSeededBeltDraws`; actual physical
+sortie disablement requires the corresponding realization/lifecycle wiring.
+
 ## Physical driver power inputs
 
 | key | category | default | meaning |

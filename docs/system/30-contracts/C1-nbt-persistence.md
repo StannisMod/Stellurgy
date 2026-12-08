@@ -22,6 +22,21 @@ only motion-family words are admitted, including explicit-destination `BREAK_OFF
 (`TileAdvancedFlightComputer#writeToNBT`, `TileAdvancedFlightComputer#readFromNBT`,
 `CommandDelegation#restore`, `MotionIntent#readFromNBT`).
 
+Logical craft population owns a private compound containing `stock`, `active`, `folded`, ordered
+`losses`, `lastTick`, `refillTicks`, `partialTicks`, `nextSerial` and `enabled`. Survivor `state` lives
+inside its reservation, independently of the stock rows. The complete typed format and conserved
+partition are [INV-CRAFT-05](../20-subsystems/ship-archetypes.md#logical-population);
+`CraftPopulation#writeToNBT` / `#readFromNBT` preserve partial refill time, resources and identities,
+and refuse contradictory data `[T]` (`CraftArchetypeTest#populationSaveContinuesTheSameStockAndPartialInterval`).
+This codec does not itself install a world-save owner or realize a physical craft.
+
+The overworld `WorldSavedData` named `stellurgy_craft_lairs` owns the enclosing `lairs` list. Each
+entry contains the canonical `galacticCoord` representation plus its complete `population` compound.
+Duplicate sites, missing coordinate fields and partial population records refuse the candidate load;
+the previous live map is preserved. `CraftLairData#readFromNBT` / `#writeToNBT` own that outer codec,
+with the population handoff pinned by `CraftArchetypeJointsTest#savedLairHandsThePopulationItsSurvivorsAndPartialRefill`
+(ship-archetypes INV-CRAFT-07) `[T]`.
+
 Minecraft hands every persistence root its **own private `NBTTagCompound`**: one per
 `TileEntity` (`writeToNBT`), one per `Entity` (`writeEntityToNBT`), one per `ItemStack`
 (the stack tag), one per `WorldSavedData`, one per nested sub-tag a class allocates. Two

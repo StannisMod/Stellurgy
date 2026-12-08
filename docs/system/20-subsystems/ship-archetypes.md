@@ -1,8 +1,8 @@
 ---
 id: ship-archetypes
 owns: [ship/archetype/, api/event/CraftArchetypeRegisterEvent.java]
-entrypoints: [CraftArchetype#read, CraftArchetypes#load, CraftArchetypes#register, CraftArchetypes#assemble, CraftConstruction#build]
-depends-on: [ship-decisions, ship-drivers, rocket-assembly, libvulpes, integration-vs]
+entrypoints: [CraftArchetype#read, CraftArchetypes#load, CraftArchetypes#register, CraftArchetypes#assemble, CraftConstruction#build, CraftPopulation#advance, CraftPopulation#readFromNBT, CraftLairRule#sites, CraftLairData#tick]
+depends-on: [ship-decisions, ship-drivers, rocket-assembly, libvulpes, integration-vs, universe, space/00-overview]
 depended-by: []
 contracts: [C1, C4, C9, C25]
 confidence: low
@@ -13,8 +13,8 @@ confidence: low
 External craft descriptions supply generated structure, heterogeneous role/mount counts and the
 same typed decision doctrine used by physical pilots and cores. A description is data, without
 an allegiance, an owner or an executable target query. Construction uses ordinary blocks and
-the shared physical assembly operation. Population generation and arrival are outside the
-parser/construction implementation described here.
+the shared physical assembly operation. Logical lair stock has a separate world-owned store;
+parsing and construction do not themselves supply a reason for arrival.
 
 ## Format contracts
 
@@ -143,6 +143,114 @@ vacuum immunity or substitute body is supplied. All target positions must be emp
 construction; a failed construction removes the blocks it placed. `[V]`
 (`CraftConstruction#configureTile`, `#configuration`, `#build`). Native construction/arrival
 acceptance is not implied by format tests.
+
+## Logical population
+
+- **INV-CRAFT-05** [T][SYS] An idle lair holds counted archetypes, not physical ships or loaded
+  worlds. For every archetype, fresh stock + folded survivors + active sorties + losses awaiting
+  refill equals its declared population. Reserving a sortie removes available stock, never creates
+  a loss; no second departure may consume it. Cancelling an unbuilt departure restores that same
+  stock. An untouched return folds once, preserving its caller-supplied physical/resource/history
+  state; a lost or touched sortie leaves the population once and becomes eligible for replacement.
+  Each departure has a new identity, including a folded survivor's next departure: late completion
+  of an earlier sortie cannot consume the current one. Unknown or already completed sortie identities
+  are refused. A fresh sortie has no survivor state;
+  reserving a folded survivor returns its saved state, never full archetype resources.
+  Refill replaces one loss per configured number of server ticks, in loss order. Partial elapsed
+  time survives calls and saves. Full populations bank no time; disabled populations and a zero
+  refill period accrue nothing. Disabled populations cannot launch new sorties. Changing the refill
+  period starts a new interval; disabling alone preserves already earned partial time but adds no
+  disabled time. Time is monotonic, and counters cannot wrap. Persistence preserves the population
+  partition, identities, order, survivor payload and partial interval; malformed or contradictory
+  saves are refused rather than becoming a fresh population.
+  REGIONS: `fresh and active`, `folded survivor`, `cancelled departure`, `partial interval`,
+  `full interval`, `no banked time`, `disabled`, `zero refill`, `save continuation`, `invalid save`.
+  FOR: the maintainer's 2026-10-20 ruling that idle population is a record, raided lairs refill
+  slowly with configurable zero meaning never, and only untouched sortie craft fold back.
+  Law and codec: `CraftPopulation#advance`, `#reserveFresh`, `#foldUntouched`, `#readFromNBT`.
+  Pinned by `CraftArchetypeTest#populationReservationsNeverDuplicateOrEraseStock`,
+  `CraftArchetypeTest#populationRefillsOnlyActualLossesDuringEnabledTime` and
+  `CraftArchetypeTest#populationSaveContinuesTheSameStockAndPartialInterval`.
+  The population-to-world codec handoff is also pinned by
+  `CraftArchetypeJointsTest#savedLairHandsThePopulationItsSurvivorsAndPartialRefill`.
+  This pure law does not claim world persistence, site discovery, physical realization, touch
+  detection or caused-arrival wiring.
+
+`CraftPopulation` is an instance owned by the server thread. Its constructor takes authored stock,
+the current server tick, enablement and an explicit refill interval in ticks. `reserveFresh` selects
+new stock by archetype; `reserveFolded` selects a saved survivor by identity. Either returns absence
+when disabled; exhausted fresh stock also returns absence. A reservation is not proof of a physical
+craft: the lifecycle owner cancels it if construction never happens. `foldUntouched` requires the
+physical owner's complete survivor payload, and `releaseAsLoss` records destruction or the departure
+of a touched craft from the lair population (`CraftPopulation#cancelDeparture`, `#foldUntouched`,
+`#releaseAsLoss`) `[V]`. This component never judges touch status or assembles a hull itself.
+
+The same-build NBT shape contains `stock` entries (`archetype`, `capacity`, `fresh`), `active` and
+`folded` reservations (`serial`, `archetype`, `fresh`, and `state` for survivors), and ordered string
+`losses`. `lastTick`, `refillTicks`, `partialTicks`, `nextSerial` and `enabled` retain the interval and
+identity state. The reader requires typed fields, unique identities and conserved stock; no missing
+field becomes a new population (`CraftPopulation#writeToNBT`, `#readFromNBT`) `[V]`.
+
+## Lair sites and world storage
+
+- **INV-CRAFT-06** [T][SYS] A lair site is derived from a system's actual asteroid belts, their
+  stellar orbital distance and the illumination of their bound star. An explicit habitat rule
+  supplies minimum stellar distance in distance units, maximum irradiance relative to Earth,
+  and counted registered archetypes. No authored coordinates or faction/ownership enter it.
+  Missing stellar identity or invalid stellar data cannot qualify as a dark site. Site addresses
+  retain the body's named frame and offset. A seeded density draw accepts each eligible belt
+  independently; zero accepts none, one accepts all. The same system/seed/rule repeats exactly;
+  changing world data can change the answer. Malformed rules and unknown archetypes are refused.
+  REGIONS: `covered dark belt`, `wrong body`, `too near`, `too bright`, `unknown star`,
+  `companion illumination`, `zero density`, `full density`, `seeded density`, `invalid rule`.
+  FOR: the maintainer's 2026-10-20 ruling that lairs are found by stellar distance/illumination
+  and asteroid cover, with population expressed as data and configurable density.
+  Predicate and selection: `CraftLairRule#accepts`, `#sites`, `#read`. Pinned by
+  `CraftArchetypeTest#lairHabitatsUseActualBeltAndStellarData`,
+  `CraftArchetypeTest#lairDensityUsesCanonicalSeededBeltDraws` and
+  `CraftArchetypeTest#malformedLairStockCannotChooseAReplacementCraft`.
+  The live selector-to-store seam at full density is pinned by
+  `CraftLairPersistenceTest#generatedLairsUseNoExtraSlotAndSurviveARealRestartWithTheirLosses`.
+
+- **INV-CRAFT-07** [T][SYS] The overworld owns lair records. Looking up an already discovered
+  address never replaces its population, losses or survivors. Idle discovery allocates no space
+  slot or physical ship. Saving and loading preserve each complete named address and the
+  population partition; malformed or duplicate entries refuse the whole candidate load. Existing
+  records without configured stock are retained but disabled rather than silently replenished.
+  REGIONS: `new site`, `repeat discovery`, `saved survivors and losses`, `zoned address`,
+  `invalid record`, `disabled stock`.
+  FOR: the maintainer's 2026-10-20 ruling that idle population is a persistent record, pins no
+  cell, and distinguishes untouched returning craft from ordinary touched ships.
+  Store/codec: `CraftLairData#discover`, `#readFromNBT`, `#writeToNBT`. Pinned by
+  `CraftArchetypeTest#lairRecordsPreserveRaidStateAndRefusePartialReloads` and
+  `CraftArchetypeJointsTest#savedLairHandsThePopulationItsSurvivorsAndPartialRefill`.
+  The real overworld-save/restart and idle slot seam is pinned by
+  `CraftLairPersistenceTest#generatedLairsUseNoExtraSlotAndSurviveARealRestartWithTheirLosses`.
+
+The server loads `config/advRocketry/craft-lairs.json` after loading the craft registry. Its three
+required fields are `minimumStellarDistanceUnits`, `maximumStellarIrradianceEarths` and `population`
+(an object mapping registered archetype ids to positive counts). A missing file announces inactive
+generation and retains saved stock disabled. An invalid file refuses startup; no registered craft
+is selected as a substitute (`Stellurgy#serverStarted`, `CraftLairData#loadRule`) `[V]`.
+An [example stock rule](../../examples/craft-lairs.json) uses the accompanying idle craft examples.
+
+On the server's space tick, already bound cells identify systems to survey through
+`UniverseRegistry#anchorForCell`, `#systemBodiesAt` and `#starAt`. Each system is surveyed once while
+one of its cells remains bound; a density change invalidates that bounded cache. No survey materializes
+a new cell. Eligible belt addresses come directly from
+`SystemBody#addressAt`; the density draw is the canonical `CellHash#ofBody` with field salt
+`0x4C414952`, in the universe catalogue's body order (`CraftLairRule#sites`) `[V]`.
+The overworld's `stellurgy_craft_lairs` saved data stores a `lairs` list of canonical `galacticCoord`
+and `population` compounds. Discovery never replaces an existing population. The load builds a
+complete candidate before publication; an unread object returned after vanilla MapStorage catches
+a decoding error is refused rather than accepted as empty (`CraftLairData#get`, `#readFromNBT`) `[V]`.
+
+`craftLairDensity` is tunable in [C4](../30-contracts/C4-config-surface.md): zero stops discovery,
+refill and new reservations. `craftLairRefillTicks` is an explicit server-tick interval, with zero
+meaning no replacement. Rule removal or a stock id no longer configured disables the affected
+record without deleting it (`CraftLairData#tick`) `[V]`. These records do not yet realize nearby
+physical craft or decide a sortie; world wiring and actual disk-reload acceptance are distinct from
+the fast rule/codec tests.
 
 ## Implementation boundary
 

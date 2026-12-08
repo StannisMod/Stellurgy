@@ -43,6 +43,7 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
             "MixinChunkLoadCount", "MixinWorldEntityRemoval", "MixinWorldFlightComputerTickCensus",
             "MixinConsoleShipOrderEvents",
             "MixinCraftConstructionEvents",
+            "MixinCraftLairTickEvents",
             "MixinEntityPositionWriters", "MixinEntityShipTouchEvents", "MixinAboardBodiesEvents",
             "MixinSpaceSubsystemSaveFaultEvents", "MixinPlanetWeatherCycleEvents", "MixinEntityVelocityWriters",
             "MixinShipTransformEntityWrites", "MixinHullSweepInputs", "MixinShipVelocityAtPoint",

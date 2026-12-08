@@ -4,6 +4,17 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.stannismod.stellurgy.ship.archetype.CraftArchetype;
 import dev.stannismod.stellurgy.ship.archetype.CraftArchetypes;
+import dev.stannismod.stellurgy.ship.archetype.CraftPopulation;
+import dev.stannismod.stellurgy.ship.archetype.CraftLairData;
+import dev.stannismod.stellurgy.ship.archetype.CraftLairRule;
+import dev.stannismod.stellurgy.api.dimension.solar.StellarBody;
+import dev.stannismod.stellurgy.space.GalacticCoord;
+import dev.stannismod.stellurgy.universe.SystemBody;
+import dev.stannismod.stellurgy.universe.SystemBodyKind;
+import dev.stannismod.stellurgy.universe.UniverseRegistry;
+import dev.stannismod.stellurgy.util.AstronomicalBodyHelper;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
 import dev.stannismod.stellurgy.ship.decision.DecisionBehaviour;
 import dev.stannismod.stellurgy.test.contract.Pins;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
@@ -17,15 +28,519 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Random;
 import java.util.function.Consumer;
 
 import static org.junit.Assert.*;
 
-/** External authoring contracts; these tests do not claim physical construction or arrival. */
+/** Authoring and population laws/codecs; no world realization, physical construction or arrival. */
 public class CraftArchetypeTest {
     @Rule public TemporaryFolder externalFiles = new TemporaryFolder();
 
     /** Inputs are authored from the JSON contract; this is data generation, not a world fixture. */
+    /** INV-CRAFT-05: stock is conserved across competing reservations and every terminal outcome. */
+    @Test
+    @Pins("INV-CRAFT-05")
+    @Regions(of = "INV-CRAFT-05", value = {"fresh and active", "folded survivor", "cancelled departure"})
+    @RedWitness(member = "CraftPopulation#reserveFresh", at = "fresh.put(archetype, fresh.get(archetype) - 1);",
+            replacedBy = "", fails = "Population partition", on = "2026-12-08")
+    @RedWitness(member = "CraftPopulation#cancelDeparture", at = "fresh.put(sortie.archetype, fresh.get(sortie.archetype) + 1)",
+            replacedBy = "fresh.put(sortie.archetype, fresh.get(sortie.archetype))", fails = "Population partition", on = "2026-12-08")
+    @RedWitness(member = "CraftPopulation#foldUntouched", at = "active.remove(serial);",
+            replacedBy = "", fails = "Population partition", on = "2026-12-08")
+    @RedWitness(member = "CraftPopulation#releaseAsLoss", at = "active.remove(serial);",
+            replacedBy = "", fails = "Population partition", on = "2026-12-08")
+    @RedWitness(member = "Sortie#Sortie", at = "survivorState.copy()",
+            replacedBy = "new NBTTagCompound()", fails = "Folded survivor retains spent resource state", on = "2026-12-08")
+    @RedWitness(member = "CraftPopulation#reserveFolded", at = "new Sortie(nextSerial, sortie.archetype, sortie.survivorState)",
+            replacedBy = "new Sortie(serial, sortie.archetype, sortie.survivorState)",
+            fails = "Completed or unknown sortie cannot be consumed again", on = "2026-12-08")
+    public void populationReservationsNeverDuplicateOrEraseStock() {
+        Random random = new Random(395391L);
+        int empty = 0, launched = 0, cancelled = 0, returned = 0;
+        // 64 authored populations include zero stock and two archetypes sharing one refill clock.
+        for (int trial = 0; trial < 64; trial++) {
+            Map<String, Integer> capacity = populationCapacity(trial % 9, 1 + random.nextInt(8));
+            CraftPopulation population = new CraftPopulation(capacity, 0, true, 3 + random.nextInt(20));
+            List<Long> reservations = new ArrayList<>();
+            for (String id : capacity.keySet()) {
+                for (int count = 0; count < capacity.get(id); count++) {
+                    CraftPopulation.Sortie sortie = population.reserveFresh(id, 0).get();
+                    reservations.add(sortie.serial);
+                    launched++;
+                    populationPartition(population, capacity, "reserve " + trial + "/" + id + "/" + count);
+                }
+                assertFalse("No second departure may consume exhausted stock", population.reserveFresh(id, 0).isPresent());
+                empty++;
+            }
+            population.advance(10000);
+            populationPartition(population, capacity, "active holds capacity " + trial);
+            assertEquals("Active sorties never refill as losses", Integer.valueOf(0), population.freshStock().get("pack:b"));
+            long first = reservations.get(0);
+            String firstType = population.activeSorties().get(first).archetype;
+            population.cancelDeparture(first, 10000);
+            cancelled++;
+            populationPartition(population, capacity, "cancel " + trial);
+            CraftPopulation.Sortie replacement = population.reserveFresh(firstType, 10000).get();
+            populationPartition(population, capacity, "retry construction " + trial);
+            NBTTagCompound survivor = new NBTTagCompound();
+            survivor.setInteger("energy", 77);
+            survivor.setString("history", "measured-contact-9");
+            population.foldUntouched(replacement.serial, 10000, survivor);
+            populationPartition(population, capacity, "fold " + trial);
+            survivor.setInteger("energy", 1000);
+            populationRefuses(() -> population.foldUntouched(replacement.serial, 10000, survivor));
+            CraftPopulation.Sortie resume = population.reserveFolded(replacement.serial, 10000).get();
+            returned++;
+            populationRefuses(() -> population.foldUntouched(replacement.serial, 10000, survivor));
+            assertEquals("Folded survivor retains spent resource state", 77, resume.survivorState().get().getInteger("energy"));
+            assertEquals("Folded survivor retains observation history", "measured-contact-9", resume.survivorState().get().getString("history"));
+            populationPartition(population, capacity, "resume " + trial);
+            population.cancelDeparture(resume.serial, 10000);
+            populationPartition(population, capacity, "cancel survivor " + trial);
+            CraftPopulation.Sortie repeated = population.reserveFolded(resume.serial, 10000).get();
+            populationPartition(population, capacity, "resume again " + trial);
+            populationRefuses(() -> population.releaseAsLoss(resume.serial, 10000));
+            population.releaseAsLoss(repeated.serial, 10000);
+            populationPartition(population, capacity, "touch or loss " + trial);
+            populationRefuses(() -> population.releaseAsLoss(repeated.serial, 10000));
+            populationRefuses(() -> population.reserveFolded(repeated.serial, 10000));
+        }
+        // Each of the 64 cases reaches both empty archetype stocks and all three terminal outcomes.
+        assertEquals(128, empty);
+        assertTrue(launched >= 64);
+        assertEquals(64, cancelled);
+        assertEquals(64, returned);
+    }
+
+    /** INV-CRAFT-05: one replacement per enabled interval; no credit for full or switched-off time. */
+    @Test
+    @Pins("INV-CRAFT-05")
+    @Regions(of = "INV-CRAFT-05", value = {"partial interval", "full interval", "no banked time", "disabled", "zero refill"})
+    @RedWitness(member = "CraftPopulation#advance", at = "partialTicks += elapsed;",
+            replacedBy = "partialTicks = 0;", fails = "Refill follows elapsed enabled loss time", on = "2026-12-08")
+    @RedWitness(member = "CraftPopulation#advance", at = "elapsed < remaining",
+            replacedBy = "elapsed <= remaining", fails = "Refill follows elapsed enabled loss time", on = "2026-12-08")
+    @RedWitness(member = "CraftPopulation#advance", at = "!enabled || refillTicks == 0",
+            replacedBy = "refillTicks == 0", fails = "Disabled time earns no replacement", on = "2026-12-08")
+    @RedWitness(member = "CraftPopulation#reserveFresh", at = "!enabled || fresh.get(archetype) == 0",
+            replacedBy = "fresh.get(archetype) == 0", fails = "Disabled population cannot launch", on = "2026-12-08")
+    @RedWitness(member = "CraftPopulation#advance", at = "if (losses.isEmpty()) { partialTicks = 0; return; }",
+            replacedBy = "if (losses.isEmpty()) { partialTicks = refillTicks - 1; return; }",
+            fails = "Refill follows elapsed enabled loss time", on = "2026-12-08")
+    @RedWitness(member = "CraftPopulation#configure", at = "this.refillTicks = refillTicks;",
+            replacedBy = "this.refillTicks = Math.max(1L, refillTicks);",
+            fails = "Zero refill never replaces a loss", on = "2026-12-08")
+    @RedWitness(member = "CraftPopulation#configure", at = "if (this.refillTicks != refillTicks) partialTicks = 0;",
+            replacedBy = "", fails = "Changed period discards old-rate credit", on = "2026-12-08")
+    public void populationRefillsOnlyActualLossesDuringEnabledTime() {
+        int partial = 0, boundary = 0, full = 0, disabled = 0, zero = 0;
+        for (int period = 2; period <= 23; period++) {
+            Map<String, Integer> capacity = populationCapacity(2, 1);
+            CraftPopulation population = new CraftPopulation(capacity, 0, true, period);
+            long a = population.reserveFresh("pack:a", 0).get().serial;
+            long b = population.reserveFresh("pack:b", 0).get().serial;
+            long start = 100L * period;
+            population.advance(start);
+            population.releaseAsLoss(a, start);
+            population.releaseAsLoss(b, start);
+            populationPartition(population, capacity, "first losses after full time " + period);
+            // Two losses require two full intervals; the extra ticks exercise full-stock time again.
+            for (int tick = 0; tick <= 2 * period + 2; tick++) {
+                population.advance(start + tick);
+                partial += tick > 0 && tick < period ? 1 : 0;
+                boundary += tick == period ? 1 : 0;
+                full += tick > 2 * period ? 1 : 0;
+                assertEquals("Refill follows elapsed enabled loss time A period=" + period + " tick=" + tick,
+                        Integer.valueOf(tick < period ? 1 : 2), population.freshStock().get("pack:a"));
+                assertEquals("Refill follows elapsed enabled loss time B period=" + period + " tick=" + tick,
+                        Integer.valueOf(tick < 2 * period ? 0 : 1), population.freshStock().get("pack:b"));
+                populationPartition(population, capacity, "refill " + period + "/" + tick);
+            }
+            long now = start + 3L * period;
+            long loss = population.reserveFresh("pack:a", now).get().serial;
+            population.releaseAsLoss(loss, now);
+            population.advance(now + period - 1);
+            assertEquals("Full population banks no refill time", Integer.valueOf(1), population.freshStock().get("pack:a"));
+            population.configure(now + period - 1, false, period);
+            for (int tick = 0; tick < 3 * period; tick++) {
+                population.advance(now + period + tick);
+                disabled++;
+                assertEquals("Disabled time earns no replacement", Integer.valueOf(1), population.freshStock().get("pack:a"));
+                assertFalse("Disabled population cannot launch", population.reserveFresh("pack:b", now + period + tick).isPresent());
+                populationPartition(population, capacity, "disabled " + period + "/" + tick);
+            }
+            now += 4L * period;
+            population.configure(now, true, period);
+            population.advance(now + 1);
+            assertEquals("Earned partial time survives disabling", Integer.valueOf(2), population.freshStock().get("pack:a"));
+            loss = population.reserveFresh("pack:b", now + 1).get().serial;
+            population.releaseAsLoss(loss, now + 1);
+            population.configure(now + 1, true, 0);
+            for (int tick = 0; tick < 3 * period; tick++) {
+                population.advance(now + 1 + tick);
+                zero++;
+                assertEquals("Zero refill never replaces a loss", Integer.valueOf(0), population.freshStock().get("pack:b"));
+                populationPartition(population, capacity, "zero " + period + "/" + tick);
+            }
+            long restart = now + 1 + 3L * period;
+            population.configure(restart, true, period);
+            population.advance(restart + period - 1);
+            assertEquals("Rate change starts a new interval", Integer.valueOf(0), population.freshStock().get("pack:b"));
+            population.advance(restart + period);
+            assertEquals("Rate change still permits refill", Integer.valueOf(1), population.freshStock().get("pack:b"));
+            populationPartition(population, capacity, "rate restart " + period);
+            long changedAt = restart + 2L * period;
+            long changedLoss = population.reserveFresh("pack:a", changedAt).get().serial;
+            population.releaseAsLoss(changedLoss, changedAt);
+            population.advance(changedAt + period - 1);
+            population.configure(changedAt + period - 1, true, period + 1);
+            population.advance(changedAt + 2L * period - 1);
+            assertEquals("Changed period discards old-rate credit", Integer.valueOf(1), population.freshStock().get("pack:a"));
+            population.advance(changedAt + 2L * period);
+            assertEquals("Changed period eventually replaces the loss", Integer.valueOf(2), population.freshStock().get("pack:a"));
+            populationPartition(population, capacity, "changed rate " + period);
+        }
+        // All 22 periods visit just-inside, exact and full boundaries and both disabled modes.
+        assertTrue(partial >= 22);
+        assertEquals(22, boundary);
+        assertEquals(44, full);
+        assertTrue(disabled >= 22);
+        assertTrue(zero >= 22);
+    }
+
+    /** INV-CRAFT-05: real writer/reader retain resumable state and reject malformed partitions. */
+    @Test
+    @Pins("INV-CRAFT-05")
+    @Regions(of = "INV-CRAFT-05", value = {"save continuation", "invalid save"})
+    @RedWitness(member = "CraftPopulation#writeToNBT", at = "out.setLong(\"partialTicks\", partialTicks);",
+            replacedBy = "out.setLong(\"partialTicks\", 0);", fails = "Saved partial interval continues", on = "2026-12-08")
+    @RedWitness(member = "CraftPopulation#writeSorties", at = "sortie.survivorState.copy()",
+            replacedBy = "new NBTTagCompound()", fails = "Saved survivor retains resource state", on = "2026-12-08")
+    @RedWitness(member = "CraftPopulation#validateSavedPartition", at = "totals.get(id) != count.longValue()",
+            replacedBy = "false", fails = "Contradictory population save must be refused", on = "2026-12-08")
+    @RedWitness(member = "CraftPopulation#reserveFresh", at = "Math.addExact(nextSerial, 1)",
+            replacedBy = "nextSerial + 1", fails = "Population serial cannot wrap", on = "2026-12-08")
+    @RedWitness(member = "CraftPopulation#advance", at = "now < lastTick",
+            replacedBy = "false", fails = "Population clock cannot rewind", on = "2026-12-08")
+    public void populationSaveContinuesTheSameStockAndPartialInterval() {
+        Map<String, Integer> capacity = populationCapacity(3, 2);
+        CraftPopulation original = new CraftPopulation(capacity, 0, true, 7);
+        long survivor = original.reserveFresh("pack:a", 0).get().serial;
+        NBTTagCompound payload = new NBTTagCompound();
+        payload.setInteger("energy", 77);
+        payload.setString("history", "contact-9");
+        original.foldUntouched(survivor, 0, payload);
+        long active = original.reserveFresh("pack:b", 0).get().serial;
+        long lost = original.reserveFresh("pack:a", 0).get().serial;
+        original.releaseAsLoss(lost, 0);
+        original.advance(6);
+        NBTTagCompound saved = original.writeToNBT();
+        // Independent format observations: loss order, live identity and stock are not invented by the reader.
+        assertEquals("Saved partial interval continues", 6, saved.getLong("partialTicks"));
+        assertEquals("pack:a", saved.getTagList("losses", 8).getStringTagAt(0));
+        assertEquals(active, saved.getTagList("active", 10).getCompoundTagAt(0).getLong("serial"));
+        CraftPopulation restored = CraftPopulation.readFromNBT(saved);
+        assertEquals("Saved survivor retains resource state", 77,
+                restored.foldedSurvivors().get(survivor).survivorState().get().getInteger("energy"));
+        for (long tick = 6; tick <= 21; tick++) {
+            restored = CraftPopulation.readFromNBT(restored.writeToNBT());
+            restored.advance(tick);
+            original.advance(tick);
+            assertEquals("Saved partial interval continues", Integer.valueOf(tick < 7 ? 1 : 2), restored.freshStock().get("pack:a"));
+            populationPartition(restored, capacity, "restored tick " + tick);
+            assertEquals("Saved live sortie remains reserved", original.activeSorties().keySet(), restored.activeSorties().keySet());
+        }
+        List<Consumer<NBTTagCompound>> malformed = new ArrayList<>();
+        malformed.add(tag -> tag.removeTag("lastTick"));
+        malformed.add(tag -> tag.setInteger("lastTick", 6));
+        malformed.add(tag -> tag.setByte("enabled", (byte) 2));
+        malformed.add(tag -> tag.setLong("nextSerial", active));
+        malformed.add(tag -> tag.setLong("partialTicks", 7));
+        malformed.add(tag -> tag.getTagList("stock", 10).getCompoundTagAt(0).setInteger("fresh", -1));
+        malformed.add(tag -> tag.getTagList("stock", 10).getCompoundTagAt(0).setInteger("capacity", 4));
+        malformed.add(tag -> tag.getTagList("active", 10).appendTag(tag.getTagList("active", 10).getCompoundTagAt(0).copy()));
+        malformed.add(tag -> tag.getTagList("folded", 10).getCompoundTagAt(0).setString("archetype", "pack:unknown"));
+        malformed.add(tag -> tag.getTagList("folded", 10).getCompoundTagAt(0).setBoolean("fresh", true));
+        malformed.add(tag -> tag.getTagList("folded", 10).getCompoundTagAt(0).removeTag("state"));
+        malformed.add(tag -> tag.setTag("losses", new NBTTagList()));
+        for (int index = 0; index < malformed.size(); index++) {
+            NBTTagCompound invalid = saved.copy();
+            malformed.get(index).accept(invalid);
+            boolean refused = false;
+            try { CraftPopulation.readFromNBT(invalid); }
+            catch (IllegalArgumentException expected) { refused = true; }
+            assertTrue("Contradictory population save must be refused case=" + index, refused);
+        }
+        NBTTagCompound serialLimit = saved.copy();
+        serialLimit.setLong("nextSerial", Long.MAX_VALUE);
+        CraftPopulation exhaustedSerials = CraftPopulation.readFromNBT(serialLimit);
+        boolean overflowRefused = false;
+        try { exhaustedSerials.reserveFresh("pack:a", 6); }
+        catch (ArithmeticException expected) { overflowRefused = true; }
+        assertTrue("Population serial cannot wrap", overflowRefused);
+        populationPartition(exhaustedSerials, capacity, "serial limit");
+        boolean rewindRefused = false;
+        try { original.advance(20); }
+        catch (IllegalArgumentException expected) { rewindRefused = true; }
+        assertTrue("Population clock cannot rewind", rewindRefused);
+        // Two large intervals must not overflow an elapsed-time accumulator.
+        CraftPopulation distant = new CraftPopulation(populationCapacity(2, 0), 0, true, Long.MAX_VALUE - 1);
+        long first = distant.reserveFresh("pack:a", 0).get().serial;
+        long second = distant.reserveFresh("pack:a", 0).get().serial;
+        distant.releaseAsLoss(first, 0);
+        distant.releaseAsLoss(second, 0);
+        distant.advance(Long.MAX_VALUE);
+        assertEquals("Large elapsed interval replaces only the elapsed share", Integer.valueOf(1), distant.freshStock().get("pack:a"));
+        populationPartition(distant, populationCapacity(2, 0), "large interval");
+    }
+
+    /** Instrument for the population law: check every partition after each state transition. */
+    private void populationPartition(CraftPopulation population, Map<String, Integer> capacity, String call) {
+        for (String id : capacity.keySet()) {
+            long count = population.freshStock().get(id) + population.missingStock().get(id);
+            count += population.activeSorties().values().stream().filter(sortie -> id.equals(sortie.archetype)).count();
+            count += population.foldedSurvivors().values().stream().filter(sortie -> id.equals(sortie.archetype)).count();
+            assertEquals("Population partition " + call + "/" + id, capacity.get(id).longValue(), count);
+        }
+    }
+
+    private Map<String, Integer> populationCapacity(int a, int b) {
+        Map<String, Integer> capacity = new LinkedHashMap<>();
+        capacity.put("pack:a", a);
+        capacity.put("pack:b", b);
+        return capacity;
+    }
+
+    private void populationRefuses(Runnable act) {
+        boolean refused = false;
+        try { act.run(); }
+        catch (IllegalArgumentException expected) { refused = true; }
+        assertTrue("Completed or unknown sortie cannot be consumed again", refused);
+    }
+
+    /** INV-CRAFT-06: cover, distance and actual bound-star illumination all decide eligibility. */
+    @Test
+    @Pins("INV-CRAFT-06")
+    @Regions(of = "INV-CRAFT-06", value = {"covered dark belt", "wrong body", "too near", "too bright", "unknown star", "companion illumination"})
+    @RedWitness(member = "CraftLairRule#accepts", at = "body.kind() != SystemBodyKind.ASTEROID_BELT",
+            replacedBy = "false", fails = "Only belt cover qualifies", on = "2026-12-08")
+    @RedWitness(member = "CraftLairRule#accepts", at = "body.orbitalDistance() < minimumStellarDistanceUnits",
+            replacedBy = "false", fails = "Inside the minimum distance is excluded", on = "2026-12-08")
+    @RedWitness(member = "CraftLairRule#accepts", at = "light <= maximumStellarIrradianceEarths",
+            replacedBy = "true", fails = "A brighter system changes the habitat", on = "2026-12-08")
+    @RedWitness(member = "CraftLairRule#accepts", at = "if (bound == null) return false;",
+            replacedBy = "if (bound == null) bound = systemStar;", fails = "Unknown stellar binding is not darkness", on = "2026-12-08")
+    @RedWitness(member = "CraftLairRule#accepts", at = "getStellarBrightness(bound, body.orbitalDistance())",
+            replacedBy = "getStellarBrightness(systemStar, body.orbitalDistance())", fails = "Companion belt uses its own star", on = "2026-12-08")
+    public void lairHabitatsUseActualBeltAndStellarData() {
+        long au = AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU;
+        StellarBody sol = lairStar(7, 1);
+        Map<String, Integer> stock = populationCapacity(2, 1);
+        CraftLairRule rule = new CraftLairRule(2 * au, 0.25, stock);
+        GalacticCoord address = GalacticCoord.ofSectorLocal(2, 3, 4, 17, 23, 31);
+        SystemBody covered = SystemBody.fixedAt(address, SystemBodyKind.ASTEROID_BELT, -1, 7, 2 * au);
+        assertTrue("A Sol belt at two AU has one quarter Earth irradiance", rule.accepts(covered, sol));
+        int wrongBodies = 0, inside = 0, admitted = 0;
+        for (SystemBodyKind kind : SystemBodyKind.values()) {
+            if (kind == SystemBodyKind.ASTEROID_BELT) continue;
+            wrongBodies++;
+            assertFalse("Only belt cover qualifies " + kind, rule.accepts(SystemBody.fixedAt(address, kind, -1, 7, 4 * au), sol));
+        }
+        // 64 habitat distances, each visited immediately inside and exactly on its boundary.
+        for (int orbitAu = 1; orbitAu <= 64; orbitAu++) {
+            CraftLairRule distanceRule = new CraftLairRule(orbitAu * au, 1000, stock);
+            inside++;
+            assertFalse("Inside the minimum distance is excluded " + orbitAu,
+                    distanceRule.accepts(SystemBody.fixedAt(address, SystemBodyKind.ASTEROID_BELT, -1, 7, orbitAu * au - 1), sol));
+            admitted++;
+            assertTrue("At the minimum distance work is possible " + orbitAu,
+                    distanceRule.accepts(SystemBody.fixedAt(address, SystemBodyKind.ASTEROID_BELT, -1, 7, orbitAu * au), sol));
+        }
+        assertFalse("Unknown stellar binding is not darkness", rule.accepts(SystemBody.fixedAt(address, SystemBodyKind.ASTEROID_BELT, -1, 99, 2 * au), sol));
+        assertFalse("Missing stellar data is not darkness", rule.accepts(covered, null));
+        StellarBody bright = lairStar(7, 4);
+        assertFalse("A brighter system changes the habitat", rule.accepts(covered, bright));
+        StellarBody companion = lairStar(8, 4);
+        companion.setOrbitalDistance(10 * au);
+        companion.setBaseTheta(0);
+        sol.addSubStar(companion);
+        SystemBody companionBelt = SystemBody.fixedAt(address, SystemBodyKind.ASTEROID_BELT, -1, 8, 4 * au);
+        assertFalse("Companion belt uses its own star", rule.accepts(companionBelt, sol));
+        assertFalse("Companion illumination also reaches the primary belt", rule.accepts(covered, sol));
+        sol.setTemperature(0);
+        assertFalse("Invalid stellar data cannot enter the brightness floor", rule.accepts(covered, sol));
+        assertEquals(SystemBodyKind.values().length - 1, wrongBodies);
+        assertEquals(64, inside);
+        assertEquals(64, admitted);
+    }
+
+    /** INV-CRAFT-06: seeded habitat sampling preserves actual named addresses and its configured rate. */
+    @Test
+    @Pins("INV-CRAFT-06")
+    @Regions(of = "INV-CRAFT-06", value = {"zero density", "full density", "seeded density"})
+    @RedWitness(member = "CraftLairRule#sites", at = "if (density == 0) return Collections.emptyList();",
+            replacedBy = "if (density == 0) density = 1;", fails = "Zero density creates no lairs", on = "2026-12-08")
+    @RedWitness(member = "CraftLairRule#sites", at = "draw < density",
+            replacedBy = "false", fails = "Full density includes each eligible belt", on = "2026-12-08")
+    @RedWitness(member = "CraftLairRule#sites", at = "body.addressAt(0)",
+            replacedBy = "body.name()", fails = "Full density includes each eligible belt", on = "2026-12-08")
+    @RedWitness(member = "CraftLairRule#sites", at = "CellHash.ofBody(worldSeed, systemAnchor, index, 0x4C414952L)",
+            replacedBy = "CellHash.ofBody(0, systemAnchor, index, 0x4C414952L)", fails = "Seeded lair density stays within its sampling bound", on = "2026-12-08")
+    public void lairDensityUsesCanonicalSeededBeltDraws() {
+        long au = AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU;
+        CraftLairRule rule = new CraftLairRule(2 * au, 0.25, populationCapacity(2, 1));
+        StellarBody sol = lairStar(7, 1);
+        GalacticCoord anchor = GalacticCoord.ofSectorLocal(9, 1, -2, 0, 0, 0);
+        GalacticCoord site = GalacticCoord.inZone(anchor.cellKey(), 100000, 2, 0, 0, 17, 23, 31);
+        List<SystemBody> bodies = java.util.Collections.singletonList(SystemBody.fixedAt(site, SystemBodyKind.ASTEROID_BELT, -1, 7, 4 * au));
+        assertTrue("Zero density creates no lairs", rule.sites(9, anchor, bodies, sol, 0).isEmpty());
+        assertEquals("Full density includes each eligible belt", java.util.Collections.singletonList(site), rule.sites(9, anchor, bodies, sol, 1));
+        double density = new dev.stannismod.stellurgy.api.StellurgyConfiguration().craftLairDensity;
+        // 4096 independent world seeds: the binomial sampling bound is six standard deviations.
+        int selected = 0;
+        for (int seed = 0; seed < 4096; seed++) {
+            List<GalacticCoord> first = rule.sites(seed, anchor, bodies, sol, density);
+            assertEquals("Identical universe inputs repeat", first, rule.sites(seed, anchor, bodies, sol, density));
+            selected += first.size();
+        }
+        double expected = 4096 * density;
+        double bound = 6 * Math.sqrt(4096 * density * (1 - density));
+        assertTrue("Seeded lair density stays within its sampling bound: " + selected + " expected=" + expected,
+                Math.abs(selected - expected) <= bound);
+        System.out.println("Lair density measurement: " + selected + "/4096 eligible systems at configured default " + density);
+    }
+
+    /** INV-CRAFT-06: external stock never becomes a guessed registered craft or authored location. */
+    @Test
+    @Pins("INV-CRAFT-06")
+    @Regions(of = "INV-CRAFT-06", value = {"invalid rule"})
+    @RedWitness(member = "CraftLairRule#read", at = "if (!archetypes.get(id).isPresent())",
+            replacedBy = "if (false)", fails = "Malformed habitat or stock is refused", on = "2026-12-08")
+    @RedWitness(member = "CraftLairRule#CraftLairRule", at = "count <= 0",
+            replacedBy = "count < 0", fails = "Malformed habitat or stock is refused", on = "2026-12-08")
+    @RedWitness(member = "CraftLairRule#read", at = "if (!key.equals(\"minimumStellarDistanceUnits\") && !key.equals(\"maximumStellarIrradianceEarths\") && !key.equals(\"population\"))",
+            replacedBy = "if (false)", fails = "Malformed habitat or stock is refused", on = "2026-12-08")
+    public void malformedLairStockCannotChooseAReplacementCraft() {
+        CraftArchetypes definitions = new CraftArchetypes();
+        JsonObject craft = description(700);
+        craft.addProperty("id", "pack:fixture");
+        definitions.register(CraftArchetype.read(craft));
+        JsonObject habitat = new JsonObject();
+        habitat.addProperty("minimumStellarDistanceUnits", 2L * AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU);
+        habitat.addProperty("maximumStellarIrradianceEarths", 0.25);
+        JsonObject stock = new JsonObject();
+        stock.addProperty("pack:fixture", 3);
+        habitat.add("population", stock);
+        CraftLairRule valid = CraftLairRule.read(habitat, definitions);
+        assertTrue("Valid external stock can inhabit a matching belt", valid.accepts(SystemBody.fixedAt(
+                GalacticCoord.ORIGIN, SystemBodyKind.ASTEROID_BELT, -1, 7, 4L * AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU), lairStar(7, 1)));
+        List<Consumer<JsonObject>> bad = new ArrayList<>();
+        bad.add(json -> json.remove("population"));
+        bad.add(json -> json.getAsJsonObject("population").addProperty("pack:unknown", 1));
+        bad.add(json -> json.getAsJsonObject("population").addProperty("pack:fixture", 0));
+        bad.add(json -> json.getAsJsonObject("population").addProperty("pack:fixture", 1.5));
+        bad.add(json -> json.addProperty("minimumStellarDistanceUnits", -1));
+        bad.add(json -> json.addProperty("minimumStellarDistanceUnits", "3"));
+        bad.add(json -> json.addProperty("maximumStellarIrradianceEarths", 0));
+        bad.add(json -> json.addProperty("authoredCoordinate", "0_0_0"));
+        for (int index = 0; index < bad.size(); index++) {
+            JsonObject malformed = new JsonParser().parse(habitat.toString()).getAsJsonObject();
+            bad.get(index).accept(malformed);
+            boolean refused = false;
+            try { CraftLairRule.read(malformed, definitions); }
+            catch (IllegalArgumentException | ArithmeticException expectedFailure) { refused = true; }
+            assertTrue("Malformed habitat or stock is refused " + index, refused);
+        }
+    }
+
+    /** INV-CRAFT-07: repeated discovery and malformed loads cannot erase raids or survivor stock. */
+    @Test
+    @Pins("INV-CRAFT-07")
+    @Regions(of = "INV-CRAFT-07", value = {"new site", "repeat discovery", "saved survivors and losses", "zoned address", "invalid record", "disabled stock"})
+    @RedWitness(member = "CraftLairData#discover", at = "if (existing != null) return existing;",
+            replacedBy = "", fails = "Repeated discovery preserves losses", on = "2026-12-08")
+    @RedWitness(member = "CraftLairData#tick", at = "boolean stockConfigured = enabled && rule.population().keySet().containsAll(lair.population.freshStock().keySet());",
+            replacedBy = "boolean stockConfigured = true;", fails = "Stock without a configured rule is disabled", on = "2026-12-08")
+    @RedWitness(member = "CraftLairData#readFromNBT", at = "Map<GalacticCoord, Lair> candidate = new LinkedHashMap<>();",
+            replacedBy = "Map<GalacticCoord, Lair> candidate = new LinkedHashMap<>(); lairs.clear();", fails = "Refused load keeps the existing lair", on = "2026-12-08")
+    @RedWitness(member = "CraftLairData#readFromNBT", at = "candidate.putIfAbsent(site, lair) != null",
+            replacedBy = "candidate.putIfAbsent(site, lair) != null && false", fails = "Duplicate lair sites must be refused", on = "2026-12-08")
+    @RedWitness(member = "CraftLairData#readSite", at = "throw new IllegalArgumentException(\"invalid craft lair parent frame \" + zone);",
+            replacedBy = "return GalacticCoord.ORIGIN;", fails = "Malformed named lair record is refused", on = "2026-12-08")
+    @RedWitness(member = "CraftLairData#readSite", at = "if (!canonical.equals(site) || site.localX() != coord.getInteger(\"lx\") || site.localY() != coord.getInteger(\"ly\") || site.localZ() != coord.getInteger(\"lz\"))",
+            replacedBy = "if (false)", fails = "Malformed named lair record is refused", on = "2026-12-08")
+    @RedWitness(member = "CraftLairData#require", at = "if (!in.hasKey(key, type)) throw new IllegalArgumentException(\"missing or mistyped craft lair field \" + key);",
+            replacedBy = "", fails = "Malformed named lair record is refused", on = "2026-12-08")
+    public void lairRecordsPreserveRaidStateAndRefusePartialReloads() {
+        GalacticCoord site = GalacticCoord.inZone("3_4_5", 100000, 2, 0, 0, 17, 23, 31);
+        CraftLairData data = new CraftLairData();
+        CraftLairData.Lair lair = data.discover(site, populationCapacity(3, 1), 0, 7);
+        long loss = lair.population.reserveFresh("pack:a", 0).get().serial;
+        lair.population.releaseAsLoss(loss, 0);
+        long survivor = lair.population.reserveFresh("pack:b", 0).get().serial;
+        NBTTagCompound state = new NBTTagCompound();
+        state.setInteger("energy", 77);
+        lair.population.foldUntouched(survivor, 0, state);
+        data.discover(site, populationCapacity(99, 99), 0, 7);
+        assertEquals("Repeated discovery preserves losses", Integer.valueOf(1), data.snapshot().get(0).population.missingStock().get("pack:a"));
+        assertEquals("Repeated discovery preserves the authored population", Integer.valueOf(2), data.snapshot().get(0).population.freshStock().get("pack:a"));
+        CraftLairData copy = new CraftLairData();
+        copy.readFromNBT(data.writeToNBT(new NBTTagCompound()));
+        assertEquals("Named zoned site survives the actual codec", site, copy.snapshot().get(0).site);
+        assertEquals("Named zoned site retains its scale", site.cellBlocks(), copy.snapshot().get(0).site.cellBlocks());
+        assertEquals("Saved lair retains folded resource state", 77, copy.snapshot().get(0).population.foldedSurvivors().get(survivor).survivorState().get().getInteger("energy"));
+        copy.tick(new UniverseRegistry(), java.util.Collections.emptyList(), 3, 1, 7);
+        assertFalse("Stock without a configured rule is disabled", copy.snapshot().get(0).population.reserveFresh("pack:a", 3).isPresent());
+        CraftLairData incoming = new CraftLairData();
+        incoming.discover(GalacticCoord.ORIGIN, populationCapacity(1, 1), 0, 7);
+        NBTTagCompound invalid = incoming.writeToNBT(new NBTTagCompound());
+        NBTTagCompound broken = new NBTTagCompound();
+        GalacticCoord.ofSectorLocal(5, 6, 7, 0, 0, 0).writeToNBT(broken);
+        invalid.getTagList("lairs", 10).appendTag(broken);
+        boolean refused = false;
+        try { copy.readFromNBT(invalid); }
+        catch (IllegalArgumentException expectedFailure) { refused = true; }
+        assertTrue("Malformed lair record is refused", refused);
+        assertEquals("Refused load keeps the existing lair", 1, copy.snapshot().size());
+        assertEquals("Refused load keeps the existing lair", site, copy.snapshot().get(0).site);
+        List<Consumer<NBTTagCompound>> malformedRecords = new ArrayList<>();
+        malformedRecords.add(record -> record.removeTag("galacticCoord"));
+        malformedRecords.add(record -> record.getCompoundTag("galacticCoord").setString("zone", "not-a-cell"));
+        malformedRecords.add(record -> record.getCompoundTag("galacticCoord").removeTag("cw"));
+        malformedRecords.add(record -> record.getCompoundTag("galacticCoord").removeTag("sx"));
+        malformedRecords.add(record -> record.getCompoundTag("galacticCoord").setInteger("lx", 100000));
+        malformedRecords.add(record -> record.removeTag("population"));
+        for (int index = 0; index < malformedRecords.size(); index++) {
+            NBTTagCompound badSave = data.writeToNBT(new NBTTagCompound());
+            malformedRecords.get(index).accept(badSave.getTagList("lairs", 10).getCompoundTagAt(0));
+            boolean badRefused = false;
+            try { copy.readFromNBT(badSave); }
+            catch (IllegalArgumentException expectedFailure) { badRefused = true; }
+            assertTrue("Malformed named lair record is refused " + index, badRefused);
+            assertEquals("Refused coordinate load preserves existing state", site, copy.snapshot().get(0).site);
+        }
+        NBTTagCompound duplicate = data.writeToNBT(new NBTTagCompound());
+        NBTTagList duplicates = duplicate.getTagList("lairs", 10);
+        duplicates.appendTag(duplicates.getCompoundTagAt(0).copy());
+        boolean duplicateRefused = false;
+        try { copy.readFromNBT(duplicate); }
+        catch (IllegalArgumentException expectedFailure) { duplicateRefused = true; }
+        assertTrue("Duplicate lair sites must be refused", duplicateRefused);
+    }
+
+    /** Instrument: explicit physical stellar inputs, without a global catalogue or world. */
+    private StellarBody lairStar(int id, float solarRadius) {
+        StellarBody star = new StellarBody();
+        star.setId(id);
+        star.setSize(solarRadius);
+        star.setTemperature(AstronomicalBodyHelper.TEMPERATURE_UNITS_PER_SOL);
+        return star;
+    }
+
+    /** Instrument: one valid external description, with an explicit test-owned identity. */
     private JsonObject description(int index) {
         JsonObject json = new JsonParser().parse("{"
                 + "\"id\":\"pack:craft_" + index + "\","
