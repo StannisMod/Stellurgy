@@ -23,7 +23,7 @@ import java.util.UUID;
  * <p><b>Refcount ownership:</b> a {@link State#SETTLED} entry owns ONE occupant refcount on its
  * cell (the {@link SpaceManager#materialize} the settling performed). Whoever moves the ship out
  * of the cell (a transit departure, a descent) releases that refcount and updates the entry —
- * the ledger records ownership, it does not call the manager itself.</p>
+ * terminal destruction returns that owned claim through the same manager.</p>
  *
  * <p>In-memory only (rebuilt as ships re-enter); NBT persistence is a follow-up concern. This is
  * the fix for transit-arrival amnesia: an arrived ship's coordinate now lives here instead of
@@ -154,6 +154,17 @@ public final class ShipLedger {
     /** Remove {@code shipId} (left the subsystem entirely, e.g. descended onto a planet). */
     public void remove(UUID shipId) {
         ships.remove(shipId);
+    }
+
+    /** Terminal loss returns a settled vessel's one cell claim; crossings own their own transfers. */
+    public void onShipUnnamed(UUID shipId, dev.stannismod.stellurgy.api.event.ShipLifecycleEvent.Cause cause,
+                              SpaceManager space) {
+        if (cause != dev.stannismod.stellurgy.api.event.ShipLifecycleEvent.Cause.DESTROYED) return;
+        Entry entry = ships.get(shipId);
+        if (entry == null || entry.state != State.SETTLED) return;
+        ships.remove(shipId);
+        space.markDirty(entry.coord);
+        space.dematerialize(entry.coord);
     }
 
     /** Number of ledgered ships. */

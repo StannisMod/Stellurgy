@@ -19,6 +19,13 @@ import net.minecraftforge.fml.common.gameevent.TickEvent;
  */
 public final class SpaceSubsystemEvents {
 
+    @SubscribeEvent
+    public void onShipUnnamed(dev.stannismod.stellurgy.api.event.ShipLifecycleEvent.ShipUnnamed event) {
+        if (event.world == null || event.world.isRemote || event.durableId == null) return;
+        SpaceSubsystem live = Stellurgy.spaceSubsystem();
+        if (live != null) live.ledger.onShipUnnamed(event.durableId, event.cause, live.manager);
+    }
+
     /**
      * Slot-dim client sync at login: a joining player's client learns the slot {@code DimensionType}
      * + dim ids BEFORE anything (login restore, entry, docking) can relocate him into a slot world —

@@ -1,7 +1,7 @@
 ---
 id: space/hyperspace-and-persistence
 parent: space/00-overview.md
-covers: MECH-SPC-09, 10, 15..19 · INV-SPC-03, 05, 07, 08, 09, 11, 12, 13, 14, 18, 20
+covers: MECH-SPC-09, 10, 15..19 · INV-SPC-03, 05, 07, 08, 09, 11, 12, 13, 14, 18, 20, 22
 ---
 
 # space — hyperspace, the ledger, the crew and a restart
@@ -166,6 +166,22 @@ returner is re-seated by a retry of up to 200 ticks (`SpaceEventHandler.java:384
 Pre-0.1.0: no migration anywhere in this root; a changed format changes in place (project rule).
 
 ## Invariants
+
+- **INV-SPC-22** [T][SYS] A terminal destruction of a settled vessel removes its ledger entry,
+  marks its cell dirty and releases exactly its one occupant claim. Repeated or unknown
+  destruction cannot release another occupant's claim. Unloading and departure retain the
+  ledger and its claim; in-transit entries have no settled cell claim to release here.
+  REGIONS: `settled destruction`, `shared cell`, `repeated destruction`, `unknown vessel`,
+  `nonterminal unnaming`, `in transit`.
+  FOR: the maintainer's 2026-10-20 requirement that destroyed/discarded vessels cannot permanently
+  consume the finite space-cell pool, and the ledger claim ownership in MECH-SPC-09.
+  Policy: `ShipLedger#onShipUnnamed`; production event wiring:
+  `SpaceSubsystemEvents#onShipUnnamed`. Pinned by
+  `ShipLedgerTest#terminalUnnamingReleasesExactlyTheDestroyedVesselsClaim` and
+  `ShipLedgerTest#inTransitAndUnknownUnnamingCannotReleaseSomeoneElsesCell`.
+  The native terminal-delivery joint is exercised by
+  `VSCrossingLeavesNoShipBehindTest#aDestroyedSettledHullReturnsItsOnlyPoolSlot`: the substrate's
+  actual DESTROYED identity must disappear from the ledger, and its slot must admit another cell.
 
 - **INV-SPC-03 [A]**  The transit map and the ledger never disagree: in the map ⇔ `IN_TRANSIT`
   (`ShipTransitManagerTest.java:679`).
