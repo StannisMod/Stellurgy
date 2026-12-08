@@ -9,13 +9,21 @@ confidence: high
 ---
 
 ## Purpose
-The `block/` package holds 59 `Block` subclasses — the placed-world half of Stellurgy's items. Almost every
+The `block/` package holds the placed-world half of Stellurgy's items. Almost every
 class is a **thin shell**: it declares metadata↔blockstate encoding, spawns its `TileEntity`, opens a GUI,
 draws a tooltip, and forwards real behaviour to a tile, the `AtmosphereHandler`, a `SpaceObject`, or
 `DimensionProperties`. A minority carry genuine block-local logic (custom fire, plate press piston,
 seal blob tracking, connected textures, atmosphere-gated relighting).
 
 ## Responsibility boundary
+
+Pilot-seat and flight-computer placement delegates physical arbitration to `ShipControlStations`:
+duplicate flight computers and conflicting pilot-seat placement are refused, and replacement
+hardware is linked to its own hull.
+A lead can board a physical crew member through the ordinary pilot seat's mount. These are the
+MECH-DRV-01/04/05 regions in [Ship drivers](ship-drivers.md) and C9 SHIPCTL-19 `[V]`
+(`BlockPilotSeat.java:69`, `BlockAdvancedFlightComputer.java:34`). The AI controller block and
+its multiblock are owned by that subsystem, rather than another flight-control implementation.
 Owns: block classes, their `PropertyEnum/Bool/Direction` blockstate properties, meta↔state serialization,
 placement/rotation rules, block-drop shaping, and block-side tooltip injection.
 Does NOT own: block **registration / registry names** (that is `Stellurgy#registerBlocks`, subsystem

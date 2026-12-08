@@ -290,7 +290,23 @@ public final class TacticalPicture {
                         && (previousMeasurement == ContactClass.GREEN || measured == ContactClass.GREEN)
                         ? PictureEvent.Cause.CREDENTIAL : cause));
             }
+            if (previous != null && (previous.observedTick != observedAt.get(subject) || previous.track != observation.track))
+                events.accept(new PictureEvent.MeasurementChanged(observer, previous, held.get(subject)));
         }
+    }
+
+    /** The same explicit local classification command an operator can issue; credentials are not overridden. */
+    public boolean markHostile(String subject, long tick, OrderProvenance source) {
+        Objects.requireNonNull(source);
+        advance(tick);
+        Memory memory = memories.get(subject);
+        PictureContact contact = held.get(subject);
+        if (memory == null || contact == null || memory.measuredClass != ContactClass.YELLOW
+                || contact.classification != ContactClass.YELLOW) return false;
+        memory.knowledgeClass = ContactClass.RED;
+        memoryChanged.run();
+        reconcile(tick, source == OrderProvenance.PLAYER ? PictureEvent.Cause.PLAYER_ORDER : PictureEvent.Cause.ARCHETYPE_RULE);
+        return true;
     }
 
     private ContactClass classify(ContactClass measured, Memory memory) {

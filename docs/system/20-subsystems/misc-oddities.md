@@ -51,7 +51,11 @@ the packets it registers (`network-wire`); `DimensionManager`/`SpaceObjectManage
   `@EventHandler` phases (`preInit` `:288` → `load`/init `:984` → `postInit` `:1082`). Blocks
   and items are instantiated then `setRegistryName`d and handed to `LibVulpesBlocks`; TEs via
   `GameRegistry.registerTileEntity` `:389+`; entities via `EntityRegistry.registerModEntity`
-  `:371+`; 19 packets via `PacketHandler.addDiscriminator` `:334+`; satellite types `:358+`.
+  `:371+`; packets via `PacketHandler.addDiscriminator` `:334+`; satellite types `:358+`.
+  The physical crew entity uses the existing `EntityNetworkIds` sequence, and the AI controller
+  block/tile uses the same main-mod registration phases (`Stellurgy.java:649`, `:673`, `:1343`)
+  `[V]`. Their canonical registry names are specified by C3; their physical operation is in
+  [Ship drivers](ship-drivers.md).
 - **MECH-MISC-02 One-shot XML reset.** `preInit` reads `resetPlanetsFromXML`; if
   `ResetOnlyOnce` is true it immediately writes the flag back to false and saves, so an XML
   reload happens exactly once per toggle `Stellurgy.java:308-324`.

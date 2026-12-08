@@ -18,6 +18,13 @@ GUI validation loop that tells the player why a structure is not yet a valid roc
 
 ## Responsibility boundary
 
+Physical driver wiring follows C9 and [Ship drivers](ship-drivers.md): the scan distinguishes a
+pilot seat from an inert AI core, and the assembly links every `FlightComputerLinked` component
+to the hull's own computer. An already seated physical crew member is queued by UUID for seat
+rebinding, just as the player is retained. This is hardware and passenger transport, not behaviour
+selection `[V]` (`TileRocketAssemblingMachine.java:623`, `:904`, `:966`). The inert-core/seat native
+Build-button path and NPC assembly handoff are exercised by `ShipDriversGroupTest` `[T]`.
+
 Owns: pad-bounds detection, the block scan → `StatsRocket` computation, error-code gating,
 the scan/build progress machine, world-cut/paste of the rocket blob, blob NBT + wire
 serialization, blob-side wear/breakage/weight helpers, and the unmanned (station-deployed)

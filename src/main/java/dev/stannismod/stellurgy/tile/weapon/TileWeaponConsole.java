@@ -78,6 +78,7 @@ public class TileWeaponConsole extends TileEntity implements ITickable, ISubsyst
     private static final byte NET_OPEN_PICTURE = 6;
     private static final byte NET_OPEN_CONTROLS = 7;
     private static final byte NET_DESIGNATE_CONTACT = 8;
+    private static final byte NET_SHIP_ORDER = 9;
 
     /**
      * The screen's lines, in the order {@link #readoutLines} produces them.
@@ -111,6 +112,7 @@ public class TileWeaponConsole extends TileEntity implements ITickable, ISubsyst
     private boolean toleranceShown;
     private ModuleTacticalPicture pictureDisplay;
     private String pendingDesignation = "";
+    private String pendingShipOrder = "", pendingOrderRange = "", pendingOrderAge = "";
 
     @Override
     public void update() {
@@ -284,6 +286,18 @@ public class TileWeaponConsole extends TileEntity implements ITickable, ISubsyst
 
     public boolean clearTarget() {
         return order(WeaponNetworkState::clearTarget);
+    }
+
+    /** Ordinary console intent, also used by a physically admitted autonomous driver. */
+    public boolean issueWeaponIntent(dev.stannismod.stellurgy.ship.decision.DecisionBehaviour.Weapons intent, String contact,
+                                     dev.stannismod.stellurgy.api.sensor.OrderProvenance source) {
+        if (intent == dev.stannismod.stellurgy.ship.decision.DecisionBehaviour.Weapons.HOLD_FIRE) return setHoldFire(true);
+        if (intent != dev.stannismod.stellurgy.ship.decision.DecisionBehaviour.Weapons.ENGAGE || contact == null) return false;
+        WeaponNetworkState state = network();
+        if (state == null || !state.designateContactFrom(contact, dev.stannismod.stellurgy.sensor.TacticalPictures.clock(world), source)) return false;
+        state.setHoldFire(false);
+        if (copyOrders(state)) markDirty();
+        return true;
     }
 
     /**
@@ -558,10 +572,12 @@ public class TileWeaponConsole extends TileEntity implements ITickable, ISubsyst
         }
         if (policyState != null) {
             long tick = dev.stannismod.stellurgy.sensor.TacticalPictures.clock(world);
-            NBTTagCompound picture = dev.stannismod.stellurgy.sensor.TacticalDisplay.write(
+            NBTTagCompound picture = dev.stannismod.stellurgy.sensor.TacticalDisplay.writeWithProvenance(
                     policyState.getPicture(tick), tick, policyState.getDesignatedContactKey(),
+                    policyState.getDesignationProvenance(),
                     policyState.getTarget() != null || policyState.getTargetEntity() != null || policyState.getTargetShip() != null
                             ? null : acquired == null ? null : acquired.getContactKey());
+            picture.setBoolean("shipOrders", dev.stannismod.stellurgy.integration.vs.VSIntegration.shipIdOfBlock(world, pos) != null);
             int sensors = 0;
             boolean degraded = false;
             for (BlockPos member : policyState.getMemberPositions()) {
@@ -738,6 +754,53 @@ public class TileWeaponConsole extends TileEntity implements ITickable, ISubsyst
         PacketHandler.sendToServer(new PacketMachine(this, NET_DESIGNATE_CONTACT));
     }
 
+    @net.minecraftforge.fml.relauncher.SideOnly(Side.CLIENT)
+    void shipOrderFromDisplay(dev.stannismod.stellurgy.ship.driver.ConsoleShipOrder order,
+                              String contact, String range, String ageSeconds) {
+        pendingShipOrder = order.name();
+        pendingDesignation = contact == null ? "" : contact;
+        pendingOrderRange = range;
+        pendingOrderAge = ageSeconds;
+        PacketHandler.sendToServer(new PacketMachine(this, NET_SHIP_ORDER));
+    }
+
+    /** Server path of a player's ordinary ship order, sharing the autonomous executor. */
+    public dev.stannismod.stellurgy.ship.decision.DecisionProcess.Admission issueShipOrder(EntityPlayer player,
+            dev.stannismod.stellurgy.ship.driver.ConsoleShipOrder order, String key, double rangeBlocks, long maximumAgeTicks) {
+        if (!canBeUsedBy(player)) throw new IllegalArgumentException("operator out of reach");
+        dev.stannismod.stellurgy.tile.TileAdvancedFlightComputer computer =
+                dev.stannismod.stellurgy.ship.driver.ShipIntentCommands.computerAtOwnHull(world, pos)
+                        .orElseThrow(() -> new IllegalArgumentException("no observed own flight computer"));
+        WeaponNetworkState state = network();
+        if (state == null) throw new IllegalArgumentException("no weapon network");
+        long tick = dev.stannismod.stellurgy.sensor.TacticalPictures.clock(world);
+        dev.stannismod.stellurgy.api.sensor.PictureContact contact = state.getPicture(tick).stream()
+                .filter(held -> held.subjectId.equals(key)).findFirst().orElse(null);
+        if (order.needsContact() && contact == null) throw new IllegalArgumentException("contact no longer held");
+        double[] own = dev.stannismod.stellurgy.integration.vs.VSIntegration.getShipWorldPosition(world, computer.getPos());
+        if (own == null) throw new IllegalArgumentException("own pose unobserved");
+        String ship = dev.stannismod.stellurgy.integration.vs.VSIntegration.shipIdOfBlock(world, pos);
+        if (ship == null) throw new IllegalArgumentException("own hull is no longer present");
+        java.util.function.BooleanSupplier eligible = () -> canBeUsedBy(player) && !computer.isInvalid()
+                && world.getTileEntity(pos) == this
+                && world.getTileEntity(computer.getPos()) == computer
+                && ship.equals(dev.stannismod.stellurgy.integration.vs.VSIntegration.shipIdOfBlock(world, computer.getPos()))
+                && java.util.Objects.equals(ship, dev.stannismod.stellurgy.integration.vs.VSIntegration.shipIdOfBlock(world, pos));
+        return dev.stannismod.stellurgy.ship.driver.ShipIntentCommands.issue(world, computer,
+                intent -> {
+                    if (!eligible.getAsBoolean()) return false;
+                    dev.stannismod.stellurgy.tile.TilePilotSeat seat = dev.stannismod.stellurgy.tile.TilePilotSeat.forShipPilot(
+                            player.getRidingEntity(), world);
+                    if (seat != null && seat.getFlightComputer() == computer) return seat.issueMotion(player, intent);
+                    if (computer.controlStations().refusalFor(pos).isPresent()) return false;
+                    computer.issueMotion(intent);
+                    return true;
+                }, eligible, SubsystemNetworkManager.of(world).tacticalPictures().forDriver(world, ship, state.getTolerance()),
+                order.commands(rangeBlocks, maximumAgeTicks, order == dev.stannismod.stellurgy.ship.driver.ConsoleShipOrder.FLY_ROUTE
+                        ? computer.motionReading().intent() : null), contact, new Vec3d(own[0], own[1], own[2]), tick,
+                dev.stannismod.stellurgy.api.sensor.OrderProvenance.PLAYER);
+    }
+
     @Override
     public void writeDataToNetwork(ByteBuf out, byte id) {
         if (id == NET_READOUT) {
@@ -748,6 +811,11 @@ public class TileWeaponConsole extends TileEntity implements ITickable, ISubsyst
             }
         } else if (id == NET_DESIGNATE_CONTACT) {
             ByteBufUtils.writeUTF8String(out, pendingDesignation);
+        } else if (id == NET_SHIP_ORDER) {
+            ByteBufUtils.writeUTF8String(out, pendingShipOrder);
+            ByteBufUtils.writeUTF8String(out, pendingDesignation);
+            ByteBufUtils.writeUTF8String(out, pendingOrderRange);
+            ByteBufUtils.writeUTF8String(out, pendingOrderAge);
         }
     }
 
@@ -761,6 +829,11 @@ public class TileWeaponConsole extends TileEntity implements ITickable, ISubsyst
             nbt.setString("forgiveness", ByteBufUtils.readUTF8String(in));
         } else if (packetId == NET_DESIGNATE_CONTACT) {
             nbt.setString("contact", ByteBufUtils.readUTF8String(in));
+        } else if (packetId == NET_SHIP_ORDER) {
+            nbt.setString("order", ByteBufUtils.readUTF8String(in));
+            nbt.setString("contact", ByteBufUtils.readUTF8String(in));
+            nbt.setString("range", ByteBufUtils.readUTF8String(in));
+            nbt.setString("ageSeconds", ByteBufUtils.readUTF8String(in));
         }
     }
 
@@ -773,6 +846,28 @@ public class TileWeaponConsole extends TileEntity implements ITickable, ISubsyst
             return;
         }
         if ((id == NET_SET_TOLERANCE || id == NET_RESET_CONTACT_MEMORY) && !canBeUsedBy(player)) {
+            return;
+        }
+        if (id == NET_SHIP_ORDER) {
+            if (!canBeUsedBy(player)) return;
+            try {
+                dev.stannismod.stellurgy.ship.driver.ConsoleShipOrder order =
+                        dev.stannismod.stellurgy.ship.driver.ConsoleShipOrder.valueOf(nbt.getString("order"));
+                double range = order.needsRange() ? Double.parseDouble(nbt.getString("range")) : 0;
+                double ageTicks = order.needsContact() ? Double.parseDouble(nbt.getString("ageSeconds")) * 20 : 0;
+                if (!Double.isFinite(range) || range < 0 || !Double.isFinite(ageTicks) || ageTicks < 0
+                        || ageTicks >= Long.MAX_VALUE || ageTicks != Math.rint(ageTicks))
+                    throw new IllegalArgumentException("invalid order units");
+                dev.stannismod.stellurgy.ship.decision.DecisionProcess.Admission result =
+                        issueShipOrder(player, order, nbt.getString("contact"), range, (long) ageTicks);
+                net.minecraft.util.text.ITextComponent message = new TextComponentTranslation("msg.decision.orderResult");
+                result.outcomes.forEach((command, outcome) -> message.appendText(" ").appendSibling(new TextComponentTranslation(
+                        "msg.decision.command." + command.name().toLowerCase(java.util.Locale.ROOT),
+                        new TextComponentTranslation("msg.decision.outcome." + outcome.name().toLowerCase(java.util.Locale.ROOT)))));
+                player.sendMessage(message);
+            } catch (IllegalArgumentException | ArithmeticException refused) {
+                player.sendMessage(new TextComponentTranslation("msg.decision.orderRefused"));
+            }
             return;
         }
         if (id == NET_OPEN_PICTURE || id == NET_OPEN_CONTROLS) {

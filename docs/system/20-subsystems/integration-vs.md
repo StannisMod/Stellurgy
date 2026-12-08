@@ -20,6 +20,13 @@ described here — C11, C8 and C9 own the clauses; this doc maps where in the co
 
 ## Responsibility boundary
 
+The named-hull block survey stays behind the same port: `VSIntegration.visitShipBlocks` delegates
+to `VSBridge.visitShipBlocks`, passing immutable Minecraft block positions to its consumer. A false
+result means the named hull has no available block survey, rather than a successful empty survey.
+Sensor hardware collects its own state through that visitor and never imports a backend ship type.
+This is the PORT-1 containment region `[V]` (`VSIntegration.java:41`,
+`VSBridge.java:1840`, `TacticalPictures.java:252`).
+
 **Owns**: the port surface and its containment (C11 PORT-1..13); a craft's single identity at assembly
 and its durable-id index; the per-ship crossing recipe (cut, paste, re-assemble); the registry watch
 that publishes ship events; the crude ship-meets-ship hold; the aboard-body state and its per-tick

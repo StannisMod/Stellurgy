@@ -175,6 +175,10 @@ so a hull keeps its domain while nobody is near it [T
 **MECH-SHD-19 — The access credential is a rotatable carried code, not an identity.** Authorisation asks
 whether the entity carries a code device matching the emitter's code; rotating regenerates it across the
 domain, so a leak is answered without touching identity or grouping.
+For living entities, held and armour equipment slots count; a player's backpack counts additionally.
+The physical crew body's offered code device is ordinary equipment, so its eligibility uses this same
+reader rather than an owner or faction. Crew handover and loot are described by MECH-DRV-06 in
+[Ship drivers](ship-drivers.md).
 `CodeUtils.java:43-71`, `ShieldControl.java:119-130` [V] [T `ShieldPriorityGroupControlTest`]
 
 **MECH-SHD-20 — A declared strike may carry its travelling BODY, and a full pay reflects it.** What the

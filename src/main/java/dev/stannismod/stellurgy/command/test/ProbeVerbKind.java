@@ -231,6 +231,12 @@ enum ProbeVerbKind {
             case "enchant check":
             case "enchant validates-as-airsuit":
             case "energy stored":
+            case "driver core":
+            case "driver decision-core":
+            case "driver decision-crew":
+            case "driver crew":
+            case "driver crew-uuid":
+            case "driver remembered":
             case "entity capsule-nbt-roundtrip":
             case "entity capsule-state":
             case "entity info":
@@ -482,6 +488,18 @@ enum ProbeVerbKind {
             case "drive charge":
             case "drive info":
             case "drive push":
+            case "driver drain":
+            case "driver allow-npcs":
+            case "driver remember-core":
+            case "driver doctrine-core":
+            case "driver doctrine-crew":
+            case "driver receipt":
+            case "driver remove-receipt":
+            case "driver retain-orbit-order":
+            case "driver forget":
+            case "driver invulnerable":
+            case "driver health-and-fire":
+            case "driver name-computer":
             case "energy inject":
             case "entity capsule-set-dst":
             case "entity capsule-set-motion":
@@ -669,6 +687,7 @@ enum ProbeVerbKind {
             case "vs load-ship":
             case "vs motion-go-to-ship-by-id":
             case "vs motion-go-to-surface-by-id":
+            case "vs motion-go-to-orbit-by-id":
             case "vs motion-hold-ship-by-id":
             case "vs permaload":
             case "vs point-at":

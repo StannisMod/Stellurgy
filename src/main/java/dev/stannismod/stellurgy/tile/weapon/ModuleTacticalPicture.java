@@ -26,12 +26,19 @@ final class ModuleTacticalPicture extends ModuleBase {
     private NBTTagCompound snapshot = new NBTTagCompound();
     private String selected;
     private int page;
+    private boolean commandsPage;
+    private final dev.stannismod.stellurgy.libvulpes.inventory.modules.ModuleTextBox rangeField;
+    private final dev.stannismod.stellurgy.libvulpes.inventory.modules.ModuleTextBox ageField;
 
     ModuleTacticalPicture(TileWeaponConsole console) {
         super(8, 20);
         this.console = console;
         sizeX = 160;
         sizeY = 140;
+        rangeField = new dev.stannismod.stellurgy.libvulpes.inventory.modules.ModuleTextBox(console,
+                offsetX, ROW_TOP + 10, 72, 14, 20);
+        ageField = new dev.stannismod.stellurgy.libvulpes.inventory.modules.ModuleTextBox(console,
+                offsetX + 88, ROW_TOP + 10, 72, 14, 20);
     }
 
     void receive(NBTTagCompound tag) {
@@ -53,9 +60,15 @@ final class ModuleTacticalPicture extends ModuleBase {
                 : snapshot.getInteger("sensors") == 0 ? "noSensors"
                 : snapshot.getBoolean("degraded") ? "degraded" : "measured";
         font.drawString(font.trimStringToWidth(I18n.format("msg.tactical." + status), sizeX), offsetX, offsetY, 0x303030);
+        if (commandsPage) {
+            renderCommands(guiOffsetX, guiOffsetY, mouseX, mouseY, z, gui, font);
+            return;
+        }
         NBTTagList rows = snapshot.getTagList("contacts", 10);
-        font.drawString(font.trimStringToWidth(I18n.format("msg.tactical.page", page + 1, Math.max(1, (rows.tagCount() + ROWS - 1) / ROWS)), sizeX),
+        font.drawString(font.trimStringToWidth(I18n.format("msg.tactical.page", page + 1, Math.max(1, (rows.tagCount() + ROWS - 1) / ROWS)), 98),
                 offsetX, offsetY + 10, 0x303030);
+        font.drawString(font.trimStringToWidth(I18n.format("msg.decision.shipOrders"), 60), offsetX + 100, offsetY + 10,
+                snapshot.getBoolean("shipOrders") ? 0x202020 : 0x888888);
         Vec3d eye = gui.mc.player.getPositionEyes(1);
         Vec3d look = gui.mc.player.getLook(1);
         double[] shipUp = ShipFrameCamera.shipUpFor(gui.mc.player, 1);
@@ -117,10 +130,58 @@ final class ModuleTacticalPicture extends ModuleBase {
         }
     }
 
+    @SideOnly(Side.CLIENT)
+    private void renderCommands(int guiOffsetX, int guiOffsetY, int mouseX, int mouseY, float z,
+                                GuiContainer gui, FontRenderer font) {
+        font.drawString(I18n.format("msg.decision.backToPicture"), offsetX, offsetY + 10, 0x202020);
+        font.drawString(I18n.format("msg.decision.range"), offsetX, ROW_TOP, 0x303030);
+        font.drawString(I18n.format("msg.decision.maximumAge"), offsetX + 88, ROW_TOP, 0x303030);
+        rangeField.renderForeground(guiOffsetX, guiOffsetY, mouseX, mouseY, z, gui, font);
+        ageField.renderForeground(guiOffsetX, guiOffsetY, mouseX, mouseY, z, gui, font);
+        dev.stannismod.stellurgy.ship.driver.ConsoleShipOrder[] orders =
+                dev.stannismod.stellurgy.ship.driver.ConsoleShipOrder.values();
+        for (int index = 0; index < orders.length; index++) {
+            int x = offsetX + index % 2 * 82, y = ROW_TOP + 27 + index / 2 * 16;
+            Gui.drawRect(x, y, x + 76, y + 14, 0xff909090);
+            Gui.drawRect(x + 1, y + 1, x + 75, y + 13, 0xffc6c6c6);
+            font.drawString(font.trimStringToWidth(I18n.format("msg.decision.order." + orders[index].name().toLowerCase(Locale.ROOT)), 72),
+                    x + 2, y + 3, orders[index].needsContact() && selected == null ? 0x888888 : 0x202020);
+        }
+    }
+
+    @Override
+    @SideOnly(Side.CLIENT)
+    public boolean keyTyped(char key, int code) {
+        if (!commandsPage) return true;
+        boolean range = rangeField.keyTyped(key, code);
+        boolean age = ageField.keyTyped(key, code);
+        return range && age;
+    }
+
     @Override
     @SideOnly(Side.CLIENT)
     public void onMouseClicked(GuiModular gui, int x, int y, int button) {
         if (button != 0 || x < offsetX || x >= offsetX + sizeX) return;
+        if (commandsPage) {
+            rangeField.onMouseClicked(gui, x, y, button);
+            ageField.onMouseClicked(gui, x, y, button);
+            if (y >= offsetY + 10 && y < ROW_TOP) { commandsPage = false; return; }
+            int top = ROW_TOP + 27;
+            if (y >= top && y < top + 5 * 16 && (y - top) % 16 < 14) {
+                int column = (x - offsetX) / 82;
+                if ((x - offsetX) % 82 >= 76) return;
+                int index = (y - top) / 16 * 2 + column;
+                dev.stannismod.stellurgy.ship.driver.ConsoleShipOrder[] orders =
+                        dev.stannismod.stellurgy.ship.driver.ConsoleShipOrder.values();
+                if (index < orders.length && (!orders[index].needsContact() || selected != null))
+                    console.shipOrderFromDisplay(orders[index], selected, rangeField.getText(), ageField.getText());
+            }
+            return;
+        }
+        if (y >= offsetY + 10 && y < ROW_TOP && x >= offsetX + 100 && snapshot.getBoolean("shipOrders")) {
+            commandsPage = true;
+            return;
+        }
         NBTTagList rows = snapshot.getTagList("contacts", 10);
         if (y >= ORDER_TOP && y < ORDER_TOP + 12) {
             if (x < offsetX + 12) page = Math.max(0, page - 1);

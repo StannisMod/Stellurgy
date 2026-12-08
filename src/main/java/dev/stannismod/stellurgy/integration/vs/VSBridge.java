@@ -1836,4 +1836,13 @@ final class VSBridge {
         return data.getBlockPositions() != null && data.getBlockPositions().isEmpty();
     }
 
+    /** Game-thread enumeration without exporting the backend's mutable ship record. */
+    public static boolean visitShipBlocks(World world, java.util.UUID ship,
+                                         java.util.function.Consumer<BlockPos> visitor) {
+        ShipData data = shipDataByUuid(world, ship);
+        if (data == null || data.getBlockPositions() == null) return false;
+        data.getBlockPositions().forEach((x, y, z) -> visitor.accept(new BlockPos(x, y, z)));
+        return true;
+    }
+
 }

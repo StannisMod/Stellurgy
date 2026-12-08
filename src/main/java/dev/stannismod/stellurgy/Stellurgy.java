@@ -646,6 +646,8 @@ public class Stellurgy {
         // another entity's fields out of it. EntityNetworkIds owns that one space and supplies the
         // id, so no registration here names a number; a new entity is declared there first.
         EntityNetworkIds.register(new ResourceLocation(Constants.modId, "mountDummy"), EntityDummy.class, "mountDummy", this, 16, 20, false);
+        EntityNetworkIds.register(new ResourceLocation(Constants.modId, "crewMember"),
+                dev.stannismod.stellurgy.entity.EntityCrewMember.class, "crewMember", this, 64, 3, true);
         // updateFrequency=1: Free Flight is a fast, piloted arcade craft whose
         // server motion the FA control loop nudges every tick. At the old 3-tick
         // cadence the client dead-reckoned across stale samples and the position
@@ -667,6 +669,8 @@ public class Stellurgy {
         GameRegistry.registerTileEntity(dev.stannismod.stellurgy.tile.TileWearable.class, "ARwearablePart");
         GameRegistry.registerTileEntity(TileRocketServiceStation.class, "ARserviceStation");
         GameRegistry.registerTileEntity(TileRocketAssemblingMachine.class, "ARrocketBuilder");
+        GameRegistry.registerTileEntity(dev.stannismod.stellurgy.tile.multiblock.TileShipAiCore.class,
+                new ResourceLocation(Constants.modId, "shipAiCore"));
         //GameRegistry.registerTileEntity(TileModelRender.class, "ARmodelRenderer");
         GameRegistry.registerTileEntity(TileFuelingStation.class, "ARfuelingStation");
         GameRegistry.registerTileEntity(TileRocketMonitoringStation.class, "ARmonitoringStation");
@@ -1102,6 +1106,8 @@ public class Stellurgy {
                 .setCreativeTab(tabAdvRocketry).setHardness(3f);
         StellurgyBlocks.blockGuidanceComputer = new BlockTile(TileGuidanceComputer.class, GuiHandler.guiId.MODULAR.ordinal()).setUnlocalizedName("guidanceComputer").setCreativeTab(tabAdvRocketry).setHardness(3f);
         StellurgyBlocks.blockAdvancedFlightComputer = new dev.stannismod.stellurgy.block.BlockAdvancedFlightComputer(GuiHandler.guiId.MODULARNOINV.ordinal()).setUnlocalizedName("advancedFlightComputer").setCreativeTab(tabAdvRocketry).setHardness(3f);
+        StellurgyBlocks.blockShipAiCore = new dev.stannismod.stellurgy.block.BlockShipAiCore(
+                GuiHandler.guiId.MODULARNOINV.ordinal()).setUnlocalizedName("shipAiCore").setCreativeTab(tabAdvRocketry).setHardness(3f);
         // MODULARNOINV, not MODULAR: the console needs the whole panel for its own controls, and a
         // MODULAR window spends y 89..143 on the player's inventory grid - which is exactly where
         // half of this console's buttons used to be drawn, unclickable. NOINV keeps the hotbar, so a
@@ -1334,6 +1340,7 @@ public class Stellurgy {
                 .setUnlocalizedName("repairBayPart").setCreativeTab(tabAdvRocketry).setRegistryName("repairBayPart"));
         LibVulpesBlocks.registerBlock(StellurgyBlocks.blockGuidanceComputer.setRegistryName("guidanceComputer"));
         LibVulpesBlocks.registerBlock(StellurgyBlocks.blockAdvancedFlightComputer.setRegistryName("advancedFlightComputer"));
+        LibVulpesBlocks.registerBlock(StellurgyBlocks.blockShipAiCore.setRegistryName("shipAiCore"));
         LibVulpesBlocks.registerBlock(StellurgyBlocks.blockNavigationComputer.setRegistryName("navigationComputer"));
         LibVulpesBlocks.registerBlock(StellurgyBlocks.blockHyperdriveGenerator.setRegistryName("hyperdriveGenerator"));
         LibVulpesBlocks.registerBlock(StellurgyBlocks.blockHyperdriveCoil.setRegistryName("hyperdriveCoil"));

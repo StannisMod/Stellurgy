@@ -37,6 +37,17 @@ final class InstallationHardware {
     private AxisAlignedBB bounds;
     private Set<BlockPos> currentMembers;
     private boolean conditionsInitialized;
+    private final Map<ShipConditionEvent.Subsystem, List<Double>> previousParts = new EnumMap<>(ShipConditionEvent.Subsystem.class);
+
+    Set<ShipConditionEvent.Subsystem> replacePartSurvey(Map<ShipConditionEvent.Subsystem, List<Double>> survey) {
+        Set<ShipConditionEvent.Subsystem> changed = EnumSet.noneOf(ShipConditionEvent.Subsystem.class);
+        changed.addAll(previousParts.keySet());
+        changed.addAll(survey.keySet());
+        changed.removeIf(key -> Objects.equals(previousParts.get(key), survey.get(key)));
+        previousParts.clear();
+        previousParts.putAll(survey);
+        return changed;
+    }
 
     void initializeConditions(Map<ShipConditionEvent.Subsystem, ShipConditionEvent.Condition> measured) {
         if (!conditionsInitialized) {
@@ -101,8 +112,19 @@ final class InstallationHardware {
     }
 
     Map<ShipConditionEvent.Subsystem, ShipConditionEvent.Condition> measure(World world) {
+        return playerConditions(measureParts(world));
+    }
+
+    Map<ShipConditionEvent.Subsystem, ShipConditionEvent.Condition> playerConditions(
+            Map<ShipConditionEvent.Subsystem, List<Double>> parts) {
         Map<ShipConditionEvent.Subsystem, ShipConditionEvent.Condition> measured =
                 new EnumMap<>(ShipConditionEvent.Subsystem.class);
+        parts.forEach((subsystem, damage) -> measured.put(subsystem, SubsystemCondition.ofDamage(damage)));
+        return measured;
+    }
+
+    Map<ShipConditionEvent.Subsystem, List<Double>> measureParts(World world) {
+        Map<ShipConditionEvent.Subsystem, List<Double>> measured = new EnumMap<>(ShipConditionEvent.Subsystem.class);
         subsystems:
         for (Map.Entry<ShipConditionEvent.Subsystem, Map<BlockPos, Block>> subsystem : parts.entrySet()) {
             List<Double> damage = new ArrayList<>();
@@ -117,7 +139,7 @@ final class InstallationHardware {
                 damage.add(world.getBlockState(part.getKey()).getBlock() == part.getValue()
                         ? DamageState.getDamageFraction(world, part.getKey()) : 1.0D);
             }
-            measured.put(subsystem.getKey(), SubsystemCondition.ofDamage(damage));
+            measured.put(subsystem.getKey(), Collections.unmodifiableList(damage));
         }
         return measured;
     }

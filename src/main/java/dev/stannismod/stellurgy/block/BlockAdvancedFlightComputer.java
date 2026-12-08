@@ -31,6 +31,13 @@ public class BlockAdvancedFlightComputer extends BlockTile {
     }
 
     @Override
+    public void onBlockPlacedBy(World world, BlockPos pos, IBlockState state,
+                               net.minecraft.entity.EntityLivingBase placer, net.minecraft.item.ItemStack stack) {
+        super.onBlockPlacedBy(world, pos, state, placer, stack);
+        dev.stannismod.stellurgy.ship.driver.ShipControlStations.placed(world, pos, placer);
+    }
+
+    @Override
     public void breakBlock(World world, BlockPos pos, IBlockState state) {
         if (!world.isRemote && !StorageChunk.isRelocationInProgress(world)
                 && world instanceof WorldServer) {

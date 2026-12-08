@@ -13,11 +13,17 @@ public final class TacticalDisplay {
 
     public static NBTTagCompound write(List<PictureContact> contacts, long tick, String playerDesignation,
                                        String automaticAcquisition) {
+        return writeWithProvenance(contacts, tick, playerDesignation,
+                dev.stannismod.stellurgy.api.sensor.OrderProvenance.PLAYER, automaticAcquisition);
+    }
+
+    public static NBTTagCompound writeWithProvenance(List<PictureContact> contacts, long tick, String explicitDesignation,
+            dev.stannismod.stellurgy.api.sensor.OrderProvenance provenance, String automaticAcquisition) {
         NBTTagCompound tag = new NBTTagCompound();
         NBTTagList rows = new NBTTagList();
         boolean designationPresent = false;
         for (PictureContact contact : contacts) {
-            designationPresent |= contact.subjectId.equals(playerDesignation);
+            designationPresent |= contact.subjectId.equals(explicitDesignation);
             NBTTagCompound row = new NBTTagCompound();
             row.setString("key", contact.subjectId);
             Vec3d point = contact.track.getPosition();
@@ -27,12 +33,13 @@ public final class TacticalDisplay {
             row.setString("class", contact.classification.name());
             row.setDouble("quality", contact.track.getQuality());
             row.setLong("age", Math.max(0, tick - contact.observedTick));
-            row.setString("designation", contact.subjectId.equals(playerDesignation) ? "player"
-                    : playerDesignation == null && contact.subjectId.equals(automaticAcquisition) ? "sensor" : "none");
+            row.setString("designation", contact.subjectId.equals(explicitDesignation)
+                    ? java.util.Objects.requireNonNull(provenance).name().toLowerCase(java.util.Locale.ROOT)
+                    : explicitDesignation == null && contact.subjectId.equals(automaticAcquisition) ? "sensor" : "none");
             rows.appendTag(row);
         }
         tag.setTag("contacts", rows);
-        tag.setBoolean("designationLost", playerDesignation != null && !designationPresent);
+        tag.setBoolean("designationLost", explicitDesignation != null && !designationPresent);
         return tag;
     }
 

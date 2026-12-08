@@ -72,6 +72,8 @@ public class TestProbeCommand extends CommandBase {
      * Made with this command in {@link TestProbeCommandRegistration}, and gone with the server.
      */
     private final E2EModeGate gate;
+    /** References owned by this server's probe, retained only for explicit host-lifetime scenarios. */
+    private final Map<String, dev.stannismod.stellurgy.tile.multiblock.TileShipAiCore> rememberedDriverCores = new HashMap<>();
 
     TestProbeCommand(WeaponFireVetoProbe veto, E2EModeGate gate) {
         this.veto = veto;
@@ -195,6 +197,9 @@ public class TestProbeCommand extends CommandBase {
                     break;
                 case "energy":
                     handleEnergy(server, sender, tail(args));
+                    break;
+                case "driver":
+                    handleDriver(server, sender, tail(args));
                     break;
                 case "infra":
                     handleInfra(server, sender, tail(args));
@@ -2951,8 +2956,9 @@ public class TestProbeCommand extends CommandBase {
         boolean motionGoToShip = args.length >= 4 && "motion-go-to-ship-by-id".equalsIgnoreCase(args[0]);
         boolean motionHoldShip = args.length >= 5 && "motion-hold-ship-by-id".equalsIgnoreCase(args[0]);
         boolean motionGoToSurface = args.length >= 6 && "motion-go-to-surface-by-id".equalsIgnoreCase(args[0]);
+        boolean motionGoToOrbit = args.length >= 4 && "motion-go-to-orbit-by-id".equalsIgnoreCase(args[0]);
         boolean motionRead = args.length >= 3 && "motion-read-by-id".equalsIgnoreCase(args[0]);
-        if (motionGoToShip || motionHoldShip || motionGoToSurface || motionRead) {
+        if (motionGoToShip || motionHoldShip || motionGoToSurface || motionGoToOrbit || motionRead) {
             net.minecraft.world.WorldServer world = vsWorld(sender, parseIntOr(args[1], Integer.MIN_VALUE));
             if (world == null) {
                 send(sender, "{\"error\":\"world not loaded\"}");
@@ -2974,7 +2980,10 @@ public class TestProbeCommand extends CommandBase {
             }
             dev.stannismod.stellurgy.tile.TileAdvancedFlightComputer afc =
                     (dev.stannismod.stellurgy.tile.TileAdvancedFlightComputer) te;
-            if (motionGoToSurface) {
+            if (motionGoToOrbit) {
+                afc.issueMotion(dev.stannismod.stellurgy.ship.guidance.MotionIntent.goTo(
+                        dev.stannismod.stellurgy.ship.guidance.GuidanceTarget.orbit(Integer.parseInt(args[3]))));
+            } else if (motionGoToSurface) {
                 afc.issueMotion(dev.stannismod.stellurgy.ship.guidance.MotionIntent.goTo(
                         dev.stannismod.stellurgy.ship.guidance.GuidanceTarget.surface(
                                 parseIntOr(args[3], Integer.MIN_VALUE), parseDoubleOr(args[4], 0),
@@ -16934,6 +16943,147 @@ public class TestProbeCommand extends CommandBase {
     }
 
     // Energy probe -------------------------------------------------------
+
+    /** Host readings and scene settings; no policy command or admission decision is invoked here. */
+    private void handleDriver(MinecraftServer server, ICommandSender sender, String[] args) {
+        if (args.length == 2 && ("remembered".equals(args[0]) || "forget".equals(args[0]))) {
+            dev.stannismod.stellurgy.tile.multiblock.TileShipAiCore core = rememberedDriverCores.get(args[1]);
+            if (core == null) {
+                send(sender, jsonError("no remembered core"));
+                return;
+            }
+            if ("forget".equals(args[0])) {
+                rememberedDriverCores.remove(args[1]);
+                send(sender, "{\"ok\":true}");
+                return;
+            }
+            World world = core.getWorld();
+            boolean current = world != null && net.minecraftforge.common.DimensionManager.getWorld(
+                    world.provider.getDimension()) == world && world.isBlockLoaded(core.getPos())
+                    && world.getTileEntity(core.getPos()) == core;
+            send(sender, "{\"ok\":true,\"currentInstance\":" + current + ",\"invalid\":" + core.isInvalid()
+                    + ",\"complete\":" + core.isComplete() + ",\"operational\":" + core.isOperational() + "}");
+            return;
+        }
+        if (args.length == 2 && "allow-npcs".equals(args[0])) {
+            boolean previous = server.getCanSpawnNPCs();
+            server.setCanSpawnNPCs(Boolean.parseBoolean(args[1]));
+            send(sender, "{\"ok\":true,\"previous\":" + previous + "}");
+            return;
+        }
+        if (args.length < 3) {
+            send(sender, jsonError("driver <core|crew> <dim> <position|entityId>"));
+            return;
+        }
+        WorldServer world = server.getWorld(Integer.parseInt(args[1]));
+        if (world == null) {
+            send(sender, jsonError("world not loaded"));
+            return;
+        }
+        Map<String, Object> reading = new LinkedHashMap<>();
+        reading.put("worldTick", world.getTotalWorldTime());
+        if ("name-computer".equals(args[0]) && args.length == 5) {
+            TileEntity tile = world.getTileEntity(new BlockPos(Integer.parseInt(args[2]),
+                    Integer.parseInt(args[3]), Integer.parseInt(args[4])));
+            if (!(tile instanceof dev.stannismod.stellurgy.tile.TileAdvancedFlightComputer)) {
+                send(sender, jsonError("no flight computer at position"));
+                return;
+            }
+            reading.put("shipId", ((dev.stannismod.stellurgy.tile.TileAdvancedFlightComputer) tile)
+                    .getOrCreateShipId().toString());
+            reading.put("ok", true);
+            send(sender, jsonMap(reading));
+            return;
+        }
+        if ("health-and-fire".equals(args[0]) && args.length == 5) {
+            Entity body = world.getEntityByID(Integer.parseInt(args[2]));
+            if (!(body instanceof dev.stannismod.stellurgy.entity.EntityCrewMember)) {
+                send(sender, jsonError("no crew body with requested entity id"));
+                return;
+            }
+            ((net.minecraft.entity.EntityLivingBase) body).setHealth(Float.parseFloat(args[3]));
+            body.setFire(Integer.parseInt(args[4]));
+            send(sender, "{\"ok\":true}");
+            return;
+        }
+        if ("invulnerable".equals(args[0]) && args.length == 4) {
+            Entity body = world.getEntityByID(Integer.parseInt(args[2]));
+            if (!(body instanceof dev.stannismod.stellurgy.entity.EntityCrewMember)) {
+                send(sender, jsonError("no crew body with requested entity id"));
+                return;
+            }
+            body.setEntityInvulnerable(Boolean.parseBoolean(args[3]));
+            send(sender, "{\"ok\":true}");
+            return;
+        }
+        if (("core".equals(args[0]) && args.length == 5)
+                || ("drain".equals(args[0]) && args.length == 6)
+                || ("remember-core".equals(args[0]) && args.length == 6)) {
+            BlockPos at = new BlockPos(Integer.parseInt(args[2]), Integer.parseInt(args[3]), Integer.parseInt(args[4]));
+            TileEntity tile = world.getTileEntity(at);
+            if (!(tile instanceof dev.stannismod.stellurgy.tile.multiblock.TileShipAiCore)) {
+                send(sender, jsonError("no AI core at position"));
+                return;
+            }
+            dev.stannismod.stellurgy.tile.multiblock.TileShipAiCore core =
+                    (dev.stannismod.stellurgy.tile.multiblock.TileShipAiCore) tile;
+            if ("remember-core".equals(args[0])) rememberedDriverCores.put(args[5], core);
+            reading.put("complete", core.isComplete());
+            reading.put("operational", core.isOperational());
+            reading.put("status", core.getData(4));
+            net.minecraftforge.energy.IEnergyStorage energy = core.getCapability(
+                    net.minecraftforge.energy.CapabilityEnergy.ENERGY, null);
+            if ("drain".equals(args[0])) reading.put("extracted",
+                    energy.extractEnergy(Integer.parseInt(args[5]), false));
+            reading.put("energy", energy.getEnergyStored());
+            reading.put("capacity", energy.getMaxEnergyStored());
+            reading.put("operatingFEPerTick", dev.stannismod.stellurgy.api.StellurgyConfiguration
+                    .getCurrentConfig().shipAiCoreOperatingFEPerTick);
+            reading.put("shipUnloadDistance", org.valkyrienskies.mod.common.config.VSConfig.SHIP_LOADING_SETTINGS.unloadDistance);
+            BlockPos computer = core.getFlightComputerPos();
+            reading.put("linked", computer != null);
+            if (computer != null) reading.put("computer", new int[]{computer.getX(), computer.getY(), computer.getZ()});
+            dev.stannismod.stellurgy.tile.TileAdvancedFlightComputer linkedComputer = core.computer();
+            reading.put("computerShip", linkedComputer == null || linkedComputer.shipIdOrNull() == null
+                    ? null : linkedComputer.shipIdOrNull().toString());
+        } else if (("crew".equals(args[0]) || "crew-uuid".equals(args[0])) && args.length == 3) {
+            Entity entity = "crew-uuid".equals(args[0]) ? world.getEntityFromUuid(UUID.fromString(args[2]))
+                    : world.getEntityByID(Integer.parseInt(args[2]));
+            if (!(entity instanceof dev.stannismod.stellurgy.entity.EntityCrewMember)) {
+                send(sender, jsonError("no crew body for " + args[0] + " " + args[2]
+                        + " in world " + world.provider.getDimension() + "; indexed type="
+                        + (entity == null ? "absent" : entity.getClass().getName())));
+                return;
+            }
+            dev.stannismod.stellurgy.entity.EntityCrewMember crew =
+                    (dev.stannismod.stellurgy.entity.EntityCrewMember) entity;
+            reading.put("uuid", crew.getUniqueID().toString());
+            reading.put("entityId", crew.getEntityId());
+            reading.put("entityDimension", crew.dimension);
+            reading.put("alive", crew.isEntityAlive());
+            reading.put("riding", crew.isRiding());
+            reading.put("leashed", crew.getLeashed());
+            reading.put("offhand", crew.getHeldItemOffhand().isEmpty() ? ""
+                    : crew.getHeldItemOffhand().getItem().getRegistryName().toString());
+            reading.put("offhandCode", dev.stannismod.stellurgy.affs.util.CodeUtils.getCode(crew.getHeldItemOffhand()));
+            dev.stannismod.stellurgy.tile.TilePilotSeat pilotSeat =
+                    dev.stannismod.stellurgy.tile.TilePilotSeat.forShipPilot(crew.getRidingEntity(), world);
+            dev.stannismod.stellurgy.tile.TileAdvancedFlightComputer computer =
+                    pilotSeat == null ? null : pilotSeat.getFlightComputer();
+            reading.put("linkedShip", computer == null || computer.shipIdOrNull() == null
+                    ? null : computer.shipIdOrNull().toString());
+            Entity ridden = crew.getRidingEntity();
+            if (ridden instanceof dev.stannismod.stellurgy.entity.EntityDummy) {
+                BlockPos seat = ((dev.stannismod.stellurgy.entity.EntityDummy) ridden).getSeatPos();
+                if (seat != null) reading.put("seat", new int[]{seat.getX(), seat.getY(), seat.getZ()});
+            }
+        } else {
+            send(sender, jsonError("driver <core dim x y z|crew dim entityId>"));
+            return;
+        }
+        reading.put("ok", true);
+        send(sender, jsonMap(reading));
+    }
 
     private void handleEnergy(MinecraftServer server, ICommandSender sender, String[] args) {
         if (args.length >= 4 && "stored".equalsIgnoreCase(args[0])) {

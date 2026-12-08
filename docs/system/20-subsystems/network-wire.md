@@ -10,7 +10,7 @@ confidence: high
 
 ## Purpose
 
-The 19 concrete `BasePacket` subclasses in `network/` are Stellurgy's entire custom
+The concrete `BasePacket` subclasses in `network/` are Stellurgy's custom
 wire vocabulary. They carry server→client world/registry state (planets, stars, stations,
 satellites, config, atmosphere) and a handful of FX/signal messages, plus one client→server
 GUI-navigation request. The dispatch channel, id assignment and side routing live in
@@ -18,6 +18,11 @@ libVulpes' `PacketHandler`/`BasePacket`; this subsystem owns only the payloads a
 registration order.
 
 ## Responsibility boundary
+
+`EntityNetworkIds` separately owns the Forge entity-spawn ID sequence shared by the bundled
+codebases. `stellurgy:crewMember` is appended to its declared tail; existing entries keep their
+indices. This is Forge's entity-spawn path, independent of BasePacket discriminators. The crew
+uses native living-entity equipment and mount replication; its renderer is registered client-side.
 
 Owns: the payload `write`/`read`/`readClient` serialization and `executeClient`/`executeServer`
 handlers of each `Packet*` class; the `addDiscriminator` registration block in
@@ -51,7 +56,7 @@ registration (`DimensionManager#withdrawDimension`; dimension-planets).
   is loud before `preInit`, and FML refuses a second opening. The channel is neither created by a static initialiser nor held in a field of ours: FML owns it. `PacketRegistry#registerAll`, `PacketHandler#openChannel`, `#channel` [V]
 - **MECH-NW-02 — server→client dispatch (dominant pattern).** Sender builds packet, calls a
   `PacketHandler.sendTo*`; on receipt libVulpes calls `readClient(ByteBuf)` then
-  `executeClient(EntityPlayer)`. 17 of 19 packets are this shape; their `read`/`executeServer`
+  `executeClient(EntityPlayer)`. Most packets are this shape; their `read`/`executeServer`
   are empty guards ("should never be read on the server"). e.g. `PacketDimInfo.java:80,113`.
 - **MECH-NW-09 — every packet EXECUTES on the game thread; the player is read when it runs.** The
   codec only decodes, on the netty thread. Each packet class is registered with a Forge
@@ -230,6 +235,11 @@ written to disk.
   StellarInfo/SyncKnownPlanets → not tested (the delete-flag short-circuit tests exist, `integration/PacketSerializationTest.java:521,539`).
 
 ## Open questions
+
+The tactical console's Orders page uses its existing tile packet channel with a distinct
+`NET_SHIP_ORDER` subtype. It sends a command choice, opaque contact handle and explicit numeric
+range/age text; C2 owns validation and authority. Neither autonomous nor player ship commands send
+authoritative target positions from the client. Admission outcomes use ordinary localized chat.
 
 - libVulpes assigns discriminator numbers from a shared static counter that also numbers
   libVulpes' own packets; the exact numeric id of each Stellurgy packet is a libVulpes-internal detail

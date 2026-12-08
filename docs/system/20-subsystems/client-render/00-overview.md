@@ -36,6 +36,10 @@ subsystem only supplies its HUD text via `KeyBindings.freeFlightHudLines`); the 
 particle classes (`entity/fx/`, owned by rocket-entity) — `ClientProxy` only spawns them; the
 GUI screens/containers (inventory-containers); the OBJ parser (`backwardCompat.WavefrontObject`).
 
+`RenderCrewMember` is owned by [ship-drivers](../ship-drivers.md): a native player-model renderer
+with UUID-derived default skin and armour/held-item layers. ClientProxy only registers it during
+the ordinary renderer lifecycle, documented in [proxy-lifecycle](./proxy-lifecycle.md).
+
 ## Mechanic index
 
 | cluster | doc | mechanics |

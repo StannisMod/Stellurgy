@@ -13,6 +13,9 @@ import java.util.UUID;
  */
 public interface Surroundings {
 
+    /** Absence is an unsupported observation clock, never permission to fly an expired measurement. */
+    default java.util.OptionalLong measurementClock() { return java.util.OptionalLong.empty(); }
+
     /**
      * Ask the craft's jump drive to take it to {@code destination}, the way the jump leg needs: the
      * destination armed at the craft's navigation computer as a pilot arms it, and the jump committed as

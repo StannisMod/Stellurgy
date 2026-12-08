@@ -699,7 +699,14 @@ public class StellurgyConfiguration {
     /** How many contacts one sensor can hold. A bound on work, and on how much a readout can say. */
     @ConfigProperty(needsSync = true)
     public int fireControlSensorMaxTracks = 8;
+    @ConfigProperty(needsSync = true)
     public int fireControlSensorSurfaceRays = 32;
+    /** Physical AI host battery capacity; provisional engineering input, not final balance. */
+    @ConfigProperty(needsSync = true)
+    public int shipAiCoreCapacityFE = 10000;
+    /** Loaded operational time is paid even when no new intent is submitted. */
+    @ConfigProperty(needsSync = true)
+    public int shipAiCoreOperatingFEPerTick = 10;
     /**
      * FE per tick an ACTIVE sensor draws. An illuminating sensor is a machine that is running; a
      * listening one costs nothing, which is what makes going quiet a genuine option rather than a
@@ -1068,6 +1075,10 @@ public class StellurgyConfiguration {
         stellurgyConfig.fireControlSensorMaxTracks = config.get(WEAPONS, "fireControlSensorMaxTracks", 8, "How many contacts one sensor holds at once", 1, 64).getInt();
         stellurgyConfig.fireControlSensorSurfaceRays = config.get(WEAPONS, "fireControlSensorSurfaceRays", 32,
                 "Active illumination rays for loaded terrain surface returns per sweep; zero disables the surface channel", 0, 512).getInt();
+        stellurgyConfig.shipAiCoreCapacityFE = config.get("Ship drivers", "shipAiCoreCapacityFE", 10000,
+                "AI core battery capacity in FE; provisional until power balance is set", 1, Integer.MAX_VALUE).getInt();
+        stellurgyConfig.shipAiCoreOperatingFEPerTick = config.get("Ship drivers", "shipAiCoreOperatingFEPerTick", 10,
+                "FE paid for each loaded operational tick of an AI core, including idle time", 1, Integer.MAX_VALUE).getInt();
         stellurgyConfig.fireControlSensorActiveEnergyPerTick = config.get(WEAPONS, "fireControlSensorActiveEnergyPerTick", 40, "FE per tick an actively illuminating sensor draws. Passive listening is free; a sensor that cannot pay falls back to listening", 0, Integer.MAX_VALUE).getInt();
         stellurgyConfig.fireControlSensorActiveLockQuality = config.get(WEAPONS, "fireControlSensorActiveLockQuality", 0.95, "Lock quality an active sensor holds a contact at inside its envelope, 0..1 — what illuminating buys over listening", 0.0, 1.0).getDouble();
         stellurgyConfig.fireControlSensorLockQualityToFire = config.get(WEAPONS, "fireControlSensorLockQualityToFire", 0.25, "How well a contact must be resolved, 0..1, before a gun fires at it. Below it the battery tracks without shooting", 0.0, 1.0).getDouble();

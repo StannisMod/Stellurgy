@@ -292,7 +292,7 @@ applies (no migration); cross-reference [C1](../30-contracts/C1-nbt-persistence.
 | `TileMultiPowerConsumer` | `completionTime`, `currentTime`, `powerPerTick`, `enabled`, `timeMult` (only if ≠ 1) | `TileMultiPowerConsumer.java:301-327`; also the network-data path |
 | `TileMultiblockMachine` | `outputItems`, `inputItems`, `outputFluids` (pending recipe); update packet adds `built`, `hadPowerLastTick` | `TileMultiblockMachine.java:538-620,66-98` |
 | `TileMultiPowerProducer` | `enabled` | `TileMultiPowerProducer.java:129-139` |
-| `TilePointer` (every hatch/plug/placeholder) | `masterX/Y/Z` (absent = none) | `TilePointer.java:138-169` |
+| `TilePointer` (every hatch/plug/placeholder) | `masterOffset` (packed BlockPos relative to this part; absent = none) | `TilePointer.java:138-169` |
 | `TilePlaceholder` | `ID` (**numeric** block id), `damage`, `tile` (replaced tile compound) | `TilePlaceholder.java:68-96` |
 | `TileSchematic` | `timeAlive`, `blockIds`, `blockMetas` (**numeric** ids) | `tile/TileSchematic.java:60-80` |
 | `EmbeddedInventory` | `size`, `outputItems` (`Slot`+stack), `slotInsert`, `slotExtract` (byte arrays) | `util/EmbeddedInventory.java:38-100` |
@@ -356,8 +356,10 @@ and vanilla `TileEntity.java:36-39` read; the resulting key was not printed in a
   `MachineGuiClientGroupTest.java:648,651,653`; the screen class under a machine GUI is `GuiModular` (`:264,411`).
 - **INV-LVP-19 [V]** A material's identity is its registration index (product damage, ore meta, block group `index/16`); registration
   order is therefore a save contract. `api/material/MaterialRegistry.java:68-72,170-186,299`.
-- **INV-LVP-20 [V]** A pointer persists only its master's coordinates; the master tile is resolved lazily and re-fetched when the cached
-  one is invalid. `tile/TilePointer.java:116-121,147-165`.
+- **INV-LVP-20 [A][SYS]** A pointer persists its master's offset from its own block position, so moving
+  the structure preserves the same part-to-controller relationship before any repair tick. The master
+  tile is resolved lazily; changing the link or reading NBT clears the cached tile.
+  `tile/TilePointer.java:116-121,147-165`. Real formed-core assembly is the relocation test region.
 - **INV-LVP-21 [V]** A hatch is mastered by the last controller that integrated it; the earlier master is not notified.
   `TileMultiBlock.java:357-372,508-510`.
 - **INV-LVP-22 [T][BEH]** A linker bound to an `ILinkAimedTile` hands it the block or creature the player's line of sight lands on.

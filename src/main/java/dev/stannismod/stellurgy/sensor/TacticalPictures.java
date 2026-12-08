@@ -12,8 +12,6 @@ import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
 import net.minecraftforge.common.MinecraftForge;
-import org.valkyrienskies.mod.common.util.ValkyrienUtils;
-import org.valkyrienskies.mod.common.ships.ShipData;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -105,6 +103,30 @@ public final class TacticalPictures {
      */
     public static long clock(World world) {
         return world.getMinecraftServer().getWorld(0).getTotalWorldTime();
+    }
+
+    /** A physical driver's own picture, including a craft with no weapon circuit yet. */
+    public TacticalPicture forDriver(World world, String ship, ContactTolerance initial) {
+        InstallationId observer = InstallationId.aboard(world.provider.getDimension(), ship);
+        String key = "ship:" + ship;
+        for (InstallationId previous : new ArrayList<>(memoryKeys.keySet()))
+            if (!previous.equals(observer) && key.equals(memoryKeys.get(previous))) retire(previous, clock(world));
+        TacticalPicture picture = pictures.get(observer);
+        if (picture == null) {
+            TacticalPictureData archive = TacticalPictureData.of(world);
+            picture = archive.open(key, observer, initial, event -> MinecraftForge.EVENT_BUS.post(event), clock(world));
+            pictures.put(observer, picture);
+            archives.put(observer, archive);
+            memoryKeys.put(observer, key);
+        }
+        InstallationHardware own = hardware.get(observer);
+        if (own != null) picture.updateOwnState(own.measure(world), own.strength());
+        return picture;
+    }
+
+    public Map<ShipConditionEvent.Subsystem, java.util.List<Double>> ownParts(World world, String ship) {
+        InstallationHardware own = hardware.get(InstallationId.aboard(world.provider.getDimension(), ship));
+        return own == null ? java.util.Collections.emptyMap() : own.measureParts(world);
     }
 
     public static final class ConditionsBeforeHit {
@@ -252,12 +274,10 @@ public final class TacticalPictures {
     }
 
     public void usable(World world, UUID ship) {
-        ShipData data = ValkyrienUtils.getQueryableData(world).getShip(ship).orElse(null);
-        if (data == null || data.getBlockPositions() == null) {
+        InstallationHardware own = new InstallationHardware();
+        if (!VSIntegration.visitShipBlocks(world, ship, position -> own.include(world, position))) {
             throw new IllegalStateException("usable craft has no own block survey: " + ship);
         }
-        InstallationHardware own = new InstallationHardware();
-        data.getBlockPositions().forEach((x, y, z) -> own.include(world, new BlockPos(x, y, z)));
         own.replaceConditions(own.measure(world));
         hardware.put(InstallationId.aboard(world.provider.getDimension(), ship.toString()), own);
     }
@@ -427,7 +447,10 @@ public final class TacticalPictures {
 
     private Map<ShipConditionEvent.Subsystem, ShipConditionEvent.Condition> refresh(World world,
                                                                                     InstallationId observer, InstallationHardware own) {
-        Map<ShipConditionEvent.Subsystem, ShipConditionEvent.Condition> measured = own.measure(world);
+        Map<ShipConditionEvent.Subsystem, java.util.List<Double>> parts = own.measureParts(world);
+        for (ShipConditionEvent.Subsystem changed : own.replacePartSurvey(parts))
+            MinecraftForge.EVENT_BUS.post(new ShipConditionEvent.PartsChanged(observer, changed, parts.get(changed)));
+        Map<ShipConditionEvent.Subsystem, ShipConditionEvent.Condition> measured = own.playerConditions(parts);
         Map<ShipConditionEvent.Subsystem, ShipConditionEvent.Condition> previous = own.replaceConditions(measured);
         TacticalPicture picture = pictures.get(observer);
         if (picture != null) {

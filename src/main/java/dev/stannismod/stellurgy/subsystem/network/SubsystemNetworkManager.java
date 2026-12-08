@@ -46,6 +46,11 @@ public final class SubsystemNetworkManager {
         return pictures;
     }
 
+    private final dev.stannismod.stellurgy.ship.driver.DecisionWakes decisionWakes =
+            new dev.stannismod.stellurgy.ship.driver.DecisionWakes();
+
+    public dev.stannismod.stellurgy.ship.driver.DecisionWakes decisionWakes() { return decisionWakes; }
+
     private final Map<SubsystemNetworkDomain, Map<Integer, WorldState>> worldStates = new HashMap<>();
 
     /**

@@ -80,7 +80,9 @@ public final class GuidanceTarget {
         /** The craft's world has no orbit line: no climb, however high, leaves it for space. */
         NO_ORBIT_LINE,
         /** Something solid stands in the column above the craft, between it and its world's orbit line. */
-        PATH_BLOCKED
+        PATH_BLOCKED,
+        MEASUREMENT_EXPIRED,
+        NO_MEASUREMENT_CLOCK
     }
 
     /**
@@ -129,7 +131,9 @@ public final class GuidanceTarget {
     private enum Kind {
         SHIP,
         SURFACE,
-        ORBIT
+        ORBIT,
+        MEASURED,
+        REGION
     }
 
     private final Kind kind;
@@ -140,12 +144,52 @@ public final class GuidanceTarget {
     private final double x;
     private final double z;
 
+    private final net.minecraft.util.math.Vec3d measuredPosition;
+    private final GalacticCoord measuredCell;
+    private final double measuredRadius;
+    private final long measuredUntil;
+
     private GuidanceTarget(Kind kind, UUID ship, int dimension, double x, double z) {
         this.kind = kind;
         this.ship = ship;
         this.dimension = dimension;
         this.x = x;
         this.z = z;
+        this.measuredPosition = null;
+        this.measuredCell = null;
+        this.measuredRadius = 0;
+        this.measuredUntil = 0;
+    }
+
+    private GuidanceTarget(Kind kind, int dimension, GalacticCoord cell,
+                           net.minecraft.util.math.Vec3d position, double radius, long until) {
+        if (!Double.isFinite(position.x) || !Double.isFinite(position.y) || !Double.isFinite(position.z)
+                || !Double.isFinite(radius) || radius < 0) throw new IllegalArgumentException("invalid measured geometry");
+        this.kind = kind;
+        this.ship = null;
+        this.dimension = dimension;
+        this.x = 0;
+        this.z = 0;
+        this.measuredPosition = position;
+        this.measuredCell = cell;
+        this.measuredRadius = radius;
+        this.measuredUntil = until;
+    }
+
+    /** A held observation, never a live subject lookup. Point-only bodies have no measured envelope. */
+    public static GuidanceTarget measured(int dimension, GalacticCoord cell,
+                                          dev.stannismod.stellurgy.api.sensor.TargetTrack observation, long until) {
+        net.minecraft.util.math.AxisAlignedBB extent = observation.getExtent();
+        if (extent == null && !observation.isSurface())
+            throw new IllegalArgumentException("contact motion requires a measured envelope");
+        double radius = extent == null ? 0 : Math.sqrt(Math.pow(extent.maxX - extent.minX, 2)
+                + Math.pow(extent.maxY - extent.minY, 2) + Math.pow(extent.maxZ - extent.minZ, 2)) * .5;
+        return new GuidanceTarget(Kind.MEASURED, dimension, cell, observation.getPosition(), radius, until);
+    }
+
+    /** A fixed region in this logical frame, without a target whose position can be looked up. */
+    public static GuidanceTarget region(int dimension, GalacticCoord cell, net.minecraft.util.math.Vec3d centre) {
+        return new GuidanceTarget(Kind.REGION, dimension, cell, centre, 0, Long.MAX_VALUE);
     }
 
     /** The ship whose durable id is {@code shipId}. */
@@ -167,6 +211,15 @@ public final class GuidanceTarget {
     /** The orbit of the body whose surface is the planet world {@code dimension}. */
     public static GuidanceTarget orbit(int dimension) {
         return new GuidanceTarget(Kind.ORBIT, null, dimension, 0.0D, 0.0D);
+    }
+
+    /** Whether placement follows a subject's current authoritative state instead of held geometry. */
+    public boolean tracksLiveSubject() {
+        switch (kind) {
+            case SHIP: return true;
+            case SURFACE: case ORBIT: case MEASURED: case REGION: return false;
+            default: throw new AssertionError(kind);
+        }
     }
 
     /** Whether going to this target means landing on it. */
@@ -199,6 +252,20 @@ public final class GuidanceTarget {
      * ({@link #intoTheShell}). A ship on its way is waited for ({@link Placement#waiting}).</p>
      */
     Placement placeIn(MotionSlot.Craft craft, Surroundings around) {
+        if (kind == Kind.MEASURED || kind == Kind.REGION) {
+            if (craft.dimension != dimension || (measuredCell == null) != (craft.cell == null)
+                    || measuredCell != null && !measuredCell.sameCell(craft.cell))
+                return Placement.unplaced(Unplaced.NO_FRAME);
+            if (kind == Kind.MEASURED) {
+                java.util.OptionalLong clock = around.measurementClock();
+                if (!clock.isPresent()) return Placement.unplaced(Unplaced.NO_MEASUREMENT_CLOCK);
+                if (clock.getAsLong() > measuredUntil) return Placement.unplaced(Unplaced.MEASUREMENT_EXPIRED);
+                if (!(craft.hullRadius >= 0)) return Placement.unplaced(Unplaced.NOT_MEASURED);
+                return Placement.at(new double[]{measuredPosition.x, measuredPosition.y, measuredPosition.z},
+                        craft.hullRadius + measuredRadius);
+            }
+            return Placement.sphere(new double[]{measuredPosition.x, measuredPosition.y, measuredPosition.z}, 0);
+        }
         if (kind == Kind.ORBIT) {
             return orbitIn(craft, around);
         }
@@ -393,7 +460,20 @@ public final class GuidanceTarget {
     }
 
     void writeToNBT(NBTTagCompound nbt) {
-        if (kind == Kind.SHIP) {
+        if (kind == Kind.MEASURED || kind == Kind.REGION) {
+            nbt.setString(NBT_KIND, kind.name());
+            nbt.setInteger(NBT_DIM, dimension);
+            nbt.setDouble("measuredX", measuredPosition.x);
+            nbt.setDouble("measuredY", measuredPosition.y);
+            nbt.setDouble("measuredZ", measuredPosition.z);
+            nbt.setDouble("measuredRadius", measuredRadius);
+            nbt.setLong("measuredUntil", measuredUntil);
+            if (measuredCell != null) {
+                NBTTagCompound cell = new NBTTagCompound();
+                measuredCell.writeToNBT(cell);
+                nbt.setTag("measuredCell", cell);
+            }
+        } else if (kind == Kind.SHIP) {
             nbt.setString(NBT_KIND, KIND_SHIP);
             nbt.setString(NBT_SHIP, ship.toString());
         } else if (kind == Kind.ORBIT) {
@@ -411,6 +491,14 @@ public final class GuidanceTarget {
     static GuidanceTarget readFromNBT(NBTTagCompound nbt) {
         String kind = nbt.getString(NBT_KIND);
         try {
+            if (Kind.MEASURED.name().equals(kind) || Kind.REGION.name().equals(kind)) {
+                if (!nbt.hasKey(NBT_DIM, 3) || !nbt.hasKey("measuredX", 6) || !nbt.hasKey("measuredY", 6)
+                        || !nbt.hasKey("measuredZ", 6) || !nbt.hasKey("measuredRadius", 6) || !nbt.hasKey("measuredUntil", 4)) return null;
+                return new GuidanceTarget(Kind.valueOf(kind), nbt.getInteger(NBT_DIM),
+                        nbt.hasKey("measuredCell", 10) ? GalacticCoord.readFromNBT(nbt.getCompoundTag("measuredCell")) : null,
+                        new net.minecraft.util.math.Vec3d(nbt.getDouble("measuredX"), nbt.getDouble("measuredY"),
+                                nbt.getDouble("measuredZ")), nbt.getDouble("measuredRadius"), nbt.getLong("measuredUntil"));
+            }
             if (KIND_SHIP.equals(kind)) {
                 return ship(UUID.fromString(nbt.getString(NBT_SHIP)));
             }
@@ -429,6 +517,8 @@ public final class GuidanceTarget {
     @Override
     public String toString() {
         switch (kind) {
+            case MEASURED: return "measured contact at " + measuredPosition + " until " + measuredUntil;
+            case REGION: return "region at " + measuredPosition;
             case SHIP:
                 return "ship " + ship;
             case ORBIT:
@@ -445,12 +535,15 @@ public final class GuidanceTarget {
         }
         GuidanceTarget t = (GuidanceTarget) o;
         return kind == t.kind && java.util.Objects.equals(ship, t.ship) && dimension == t.dimension
-                && Double.compare(x, t.x) == 0 && Double.compare(z, t.z) == 0;
+                && Double.compare(x, t.x) == 0 && Double.compare(z, t.z) == 0
+                && java.util.Objects.equals(measuredPosition, t.measuredPosition)
+                && java.util.Objects.equals(measuredCell, t.measuredCell)
+                && Double.compare(measuredRadius, t.measuredRadius) == 0 && measuredUntil == t.measuredUntil;
     }
 
     @Override
     public int hashCode() {
-        return java.util.Objects.hash(kind, ship, dimension, x, z);
+        return java.util.Objects.hash(kind, ship, dimension, x, z, measuredPosition, measuredCell, measuredRadius, measuredUntil);
     }
 
     /** A target placed in the craft's world, or the reason it could not be. */

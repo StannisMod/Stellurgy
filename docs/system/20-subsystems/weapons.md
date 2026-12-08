@@ -10,6 +10,17 @@ confidence: high
 
 ## Purpose
 
+The tactical console's Orders page exposes ordinary ship slot commands through
+`TileWeaponConsole#issueShipOrder` and `ShipIntentCommands`, the same executor used by physical
+autonomous drivers. Weapon commands still enter `issueWeaponIntent`: hold fire or explicitly
+designate a currently held contact. They never bypass normal acquisition, aim or firing checks.
+`WeaponNetworkState` preserves designation provenance through copy/save/load, and the display
+distinguishes autonomous from player designation. Unknown saved provenance refuses that order.
+The console accepts explicit measurement age/range and validates server-side reach and own-hull
+binding; C2 owns the packet surface and C1 the saved representation.
+Motion additionally goes through the operator's actual pilot seat or the existing control-station
+reservation guard. A console is not a way around a live core's capture boundary.
+
 A **gun**: the block a player builds a weapon around, the parts that decide what it is worth, the mount
 that points it, and the decision to pull the trigger. It ends where the round leaves the muzzle —
 everything after that belongs to `projectile-substrate`.

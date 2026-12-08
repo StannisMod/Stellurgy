@@ -88,7 +88,7 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
             at = "interceptOf(measured.getPosition(), measured.getVelocity())",
             replacedBy = "interceptOf(measured.getPosition().addVector(100, 0, 0), measured.getVelocity())",
             fails = "the measured rock is broken", on = "2026-11-25")
-    @RedWitness(member = "TacticalDisplay#write", at = "playerDesignation != null && !designationPresent",
+    @RedWitness(member = "TacticalDisplay#writeWithProvenance", at = "explicitDesignation != null && !designationPresent",
             replacedBy = "false", fails = "the lost designation remains explicit", on = "2026-11-25")
     public void thePictureDesignatesAMeasuredWhiteRockAndTheBatteryBreaksIt() throws Exception {
         int dim = site().dim, x = site().x + BEAM_GUN_DX, y = site().y, z = site().z;

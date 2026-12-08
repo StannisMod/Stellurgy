@@ -625,7 +625,9 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
                                 pilotSeatCount++;
                             } else if (tile instanceof TileNavigationComputer) {
                                 scannedNavComputerPos = currBlockPos;
-                            } else if (tile instanceof TileShipComponent) {
+                            } else if (tile instanceof dev.stannismod.stellurgy.tile.multiblock.TileShipAiCore) {
+                                scannedShipMachines.add(currBlockPos);
+                            } else if (tile instanceof dev.stannismod.stellurgy.ship.driver.FlightComputerLinked) {
                                 scannedShipMachines.add(currBlockPos);
                             }
                         }
@@ -899,8 +901,8 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
             // unlinked one is invisible to its own ship and available to none.
             for (BlockPos machinePos : scannedShipMachines) {
                 TileEntity machineTe = world.getTileEntity(machinePos);
-                if (machineTe instanceof TileShipComponent) {
-                    ((TileShipComponent) machineTe).linkToFlightComputer(shipAnchor);
+                if (machineTe instanceof dev.stannismod.stellurgy.ship.driver.FlightComputerLinked) {
+                    ((dev.stannismod.stellurgy.ship.driver.FlightComputerLinked) machineTe).linkToFlightComputer(shipAnchor);
                 }
             }
             // Mint the ship's durable identity at assembly (before the physics mod relocates the
@@ -960,6 +962,14 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
                                     shipAnchor.getY() - scannedPilotSeatPos.getY(),
                                     shipAnchor.getZ() - scannedPilotSeatPos.getZ(),
                                     durableShipId);
+                        } else if (passenger instanceof dev.stannismod.stellurgy.entity.EntityCrewMember) {
+                            dev.stannismod.stellurgy.Stellurgy.spaceSubsystem().crewRebind.enqueueCrew(
+                                    (net.minecraft.world.WorldServer) world,
+                                    (dev.stannismod.stellurgy.entity.EntityCrewMember) passenger,
+                                    mount.getEntityId(), shipAnchor,
+                                    shipAnchor.getX() - scannedPilotSeatPos.getX(),
+                                    shipAnchor.getY() - scannedPilotSeatPos.getY(),
+                                    shipAnchor.getZ() - scannedPilotSeatPos.getZ(), durableShipId);
                         }
                     }
                 }

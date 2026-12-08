@@ -55,12 +55,15 @@ public final class AboardBodies {
     public static final class Stowed {
         final NBTTagCompound nbt;
         final double dx, dy, dz;
+        /** A seated server-owned crew member's station, relative to the flight computer. */
+        final BlockPos seatOffset;
 
-        Stowed(NBTTagCompound nbt, double dx, double dy, double dz) {
+        Stowed(NBTTagCompound nbt, double dx, double dy, double dz, BlockPos seatOffset) {
             this.nbt = nbt;
             this.dx = dx;
             this.dy = dy;
             this.dz = dz;
+            this.seatOffset = seatOffset;
         }
     }
 
@@ -73,8 +76,8 @@ public final class AboardBodies {
      * {@link #release} them has destroyed them.
      *
      * <p>Players and seat dummies are never stowed: the crew transfer owns the first and the seat
-     * binding owns the second. A body that is RIDING something is left to its vehicle — stowing a
-     * passenger without its mount would put it back on the far side sitting on nothing.</p>
+     * binding owns the second. A seated server-owned crew body retains its computer-relative station;
+     * other riding bodies are left to their vehicle.</p>
      */
     public static List<Stowed> capture(WorldServer world, BlockPos afcPos) {
         List<Stowed> stowed = new ArrayList<>();
@@ -96,9 +99,20 @@ public final class AboardBodies {
         int considered = 0;
         for (Entity body : new ArrayList<>(world.loadedEntityList)) {
             scanned++;
-            if (body.isDead || body instanceof EntityPlayer || body instanceof EntityDummy
-                    || body.isRiding()) {
+            if (body.isDead || body instanceof EntityPlayer || body instanceof EntityDummy) {
                 continue;
+            }
+            BlockPos seatOffset = null;
+            if (body.isRiding()) {
+                if (!(body instanceof dev.stannismod.stellurgy.entity.EntityCrewMember)
+                        || !(body.getRidingEntity() instanceof EntityDummy)) continue;
+                BlockPos seatPos = ((EntityDummy) body.getRidingEntity()).getSeatPos();
+                net.minecraft.tileentity.TileEntity tile = seatPos == null ? null : world.getTileEntity(seatPos);
+                if (!(tile instanceof dev.stannismod.stellurgy.tile.TilePilotSeat)
+                        || !afcPos.equals(((dev.stannismod.stellurgy.tile.TilePilotSeat) tile).getFlightComputerPos())) {
+                    continue;
+                }
+                seatOffset = seatPos.subtract(afcPos);
             }
             considered++;
             double[] local = VSIntegration.toShipFrameFor(
@@ -109,12 +123,13 @@ public final class AboardBodies {
             NBTTagCompound nbt = new NBTTagCompound();
             // An entity that refuses to be written down is one vanilla itself would not save across
             // a world unload — leave it alone rather than delete it for the sake of a carry.
-            if (!body.writeToNBTOptional(nbt)) {
+            if (!body.writeToNBTAtomically(nbt)) {
                 continue;
             }
             double[] offset = ShipRelativePoint.offsetOfSubspacePoint(
                     afcPos, local[0], local[1], local[2]);
-            stowed.add(new Stowed(nbt, offset[0], offset[1], offset[2]));
+            stowed.add(new Stowed(nbt, offset[0], offset[1], offset[2], seatOffset));
+            if (seatOffset != null) body.dismountRidingEntity();
             body.setDead();
         }
         if (!stowed.isEmpty()) {
@@ -203,6 +218,7 @@ public final class AboardBodies {
                 unbuildable++;
                 continue; // an entity type this world cannot build; its record is dropped, not retried
             }
+            restored.dimension = dstWorld.provider.getDimension();
             restored.motionX = 0.0D;
             restored.motionY = 0.0D;
             restored.motionZ = 0.0D;
@@ -228,6 +244,20 @@ public final class AboardBodies {
                         .append(" chunk ").append(net.minecraft.util.math.MathHelper.floor(world[0] / 16.0))
                         .append(',').append(net.minecraft.util.math.MathHelper.floor(world[2] / 16.0));
                 continue;
+            }
+            if (body.seatOffset != null && restored instanceof dev.stannismod.stellurgy.entity.EntityCrewMember) {
+                BlockPos station = afcPos.add(body.seatOffset);
+                double[] stationWorld = VSIntegration.getSeatWorldPosition(dstWorld, station);
+                if (stationWorld != null) restored.setPositionAndUpdate(
+                        stationWorld[0], stationWorld[1], stationWorld[2]);
+                boolean seated = dev.stannismod.stellurgy.block.BlockPilotSeat.seatCrew(dstWorld, station,
+                        (dev.stannismod.stellurgy.entity.EntityCrewMember) restored);
+                if (seated) {
+                    placed++;
+                    continue;
+                }
+                LOGGER.warn("[SPACE] carried crew {} could not retake station {}; arriving standing on deck",
+                        restored.getUniqueID(), station);
             }
             // Plain concatenation, never String.format("%.1f"): the default locale on a Russian
             // Windows prints a DECIMAL COMMA, which turns three coordinates into six numbers and

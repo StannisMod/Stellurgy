@@ -52,6 +52,7 @@ public class WeaponNetworkState extends SubsystemNetworkState {
     private java.util.UUID targetEntity;
     private String targetShip;
     private String designatedContact;
+    private dev.stannismod.stellurgy.api.sensor.OrderProvenance designationProvenance;
     private HullAllegianceRule hullAllegiance = HullAllegianceRule.CODE_ON_WEAPONS;
     private String accessCode = "";
     private boolean holdFire;
@@ -216,6 +217,7 @@ public class WeaponNetworkState extends SubsystemNetworkState {
      */
     void dropTarget() {
         designatedContact = null;
+        designationProvenance = null;
         this.target = null;
         this.targetEntity = null;
         this.targetShip = null;
@@ -267,10 +269,16 @@ public class WeaponNetworkState extends SubsystemNetworkState {
 
     /** Accept an opaque selection only while this installation still holds that measurement. */
     public boolean designateContact(String key, long tick) {
+        return designateContactFrom(key, tick, dev.stannismod.stellurgy.api.sensor.OrderProvenance.PLAYER);
+    }
+
+    public boolean designateContactFrom(String key, long tick, dev.stannismod.stellurgy.api.sensor.OrderProvenance source) {
+        java.util.Objects.requireNonNull(source);
         for (dev.stannismod.stellurgy.api.sensor.PictureContact contact : getPicture(tick)) {
             if (contact.subjectId.equals(key)) {
                 dropTarget();
                 designatedContact = key;
+                designationProvenance = source;
                 ordersRevision++;
                 return true;
             }
@@ -280,6 +288,10 @@ public class WeaponNetworkState extends SubsystemNetworkState {
 
     public String getDesignatedContactKey() {
         return designatedContact;
+    }
+
+    public dev.stannismod.stellurgy.api.sensor.OrderProvenance getDesignationProvenance() {
+        return designatedContact == null ? null : designationProvenance;
     }
 
     /** Loss of the measurement suspends the order; it never acquires a replacement subject. */
@@ -428,7 +440,10 @@ public class WeaponNetworkState extends SubsystemNetworkState {
         if (targetShip != null) {
             tag.setString(NBT_TARGET_SHIP, targetShip);
         }
-        if (designatedContact != null) tag.setString("designatedContact", designatedContact);
+        if (designatedContact != null) {
+            tag.setString("designatedContact", designatedContact);
+            tag.setString("designationProvenance", designationProvenance.name());
+        }
         return tag;
     }
 
@@ -463,6 +478,15 @@ public class WeaponNetworkState extends SubsystemNetworkState {
         targetEntity = tag.hasUniqueId(NBT_TARGET_ENTITY) ? tag.getUniqueId(NBT_TARGET_ENTITY) : null;
         targetShip = tag.hasKey(NBT_TARGET_SHIP) ? tag.getString(NBT_TARGET_SHIP) : null;
         designatedContact = tag.hasKey("designatedContact") ? tag.getString("designatedContact") : null;
+        designationProvenance = null;
+        if (designatedContact != null) {
+            try { designationProvenance = dev.stannismod.stellurgy.api.sensor.OrderProvenance.valueOf(tag.getString("designationProvenance")); }
+            catch (IllegalArgumentException unknown) {
+                Stellurgy.logger.warn("[WeaponNetwork] refused saved designation with unknown provenance '{}'",
+                        tag.getString("designationProvenance"));
+                designatedContact = null;
+            }
+        }
         ordersRevision++;
         stampedRevision = ordersRevision;
         ordersStamp = stamp;
@@ -478,6 +502,7 @@ public class WeaponNetworkState extends SubsystemNetworkState {
         copy.targetEntity = targetEntity;
         copy.targetShip = targetShip;
         copy.designatedContact = designatedContact;
+        copy.designationProvenance = designationProvenance;
         copy.hullAllegiance = hullAllegiance;
         copy.accessCode = accessCode;
         copy.holdFire = holdFire;

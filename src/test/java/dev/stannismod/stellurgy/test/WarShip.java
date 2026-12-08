@@ -59,6 +59,12 @@ public final class WarShip {
         assertTrue("an AFC-bearing build must become a ship, not a rocket — its assembler made " + rockets
                 + ": " + asm, rockets.isEmpty());
         String durable = ShipIdentity.nameFromAssembly(asm);
+        return observeAssembly(log, commands, mark, durable, what);
+    }
+
+    /** Observe a craft built by another actor, without performing any assembly action. */
+    public static WarShip observeAssembly(Events log, ServerCommands commands, long mark, String durable,
+                                         String what) throws Exception {
         String spawned = log.awaitRecordWithField(mark, "ship_spawned", "stellurgyShip", durable,
                 what + " — no hull was ever registered for this craft", LINK_TICKS);
         String vsShip = Events.text(spawned, "vsShip");

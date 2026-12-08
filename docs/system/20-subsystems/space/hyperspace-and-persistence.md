@@ -127,6 +127,12 @@ motion zeroed, its chunk loaded by `ArrivalSpawn`, and *held* to the deck; relea
 `VSShipCellSeamTest.java:262,470`. `ShipRelativePoint` measures from the computer's raw block origin both ways
 (`ShipRelativePoint.java:38-52`) [T] `ShipRelativePointTest.java:43`. `AssemblyCrewRebind` carries a seated pilot
 across the *asynchronous assembly* (1200 ticks, 3-tick off-mount debounce) (`AssemblyCrewRebind.java:40-159`) [V].
+Server-owned crew bodies use the same assembly queue, resolved by UUID in their current world rather
+than through the online-player list. A seated crew body crosses through `AboardBodies`, retaining its
+computer-relative seat offset as well as its entity NBT; it is restored to that station on arrival.
+If the station is no longer available, arrival explicitly reports the lost seat and leaves the body
+standing on deck. Other riding bodies remain their vehicle's responsibility
+(`AboardBodies.java:98`; `AssemblyCrewRebind.java:126`; `CrewTransfer.java:749`) [A].
 Contract: C18 JUMP-3/4/11/12.
 
 ### MECH-SPC-19 — The aboard record has one deriver; login restore is a pure, total decision

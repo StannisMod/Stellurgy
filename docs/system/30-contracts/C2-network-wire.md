@@ -17,6 +17,14 @@ cross-cutting risks.
 
 ## Registration order (= wire discriminator)
 
+Forge entity-spawn IDs are a separate wire namespace owned by `EntityNetworkIds`. The physical
+crew registration appends `stellurgy:crewMember` to that sequence, preserving earlier indices.
+Crew equipment, damage and mounting use native living-entity replication. AI-core screen state
+uses its existing modular container, and the two annotated integer settings
+`shipAiCoreCapacityFE` / `shipAiCoreOperatingFEPerTick` join the reflective configuration payload
+of PacketConfigSync (C4). The configured `fireControlSensorSurfaceRays` is also annotated for that
+copy/synchronization path. No additional BasePacket discriminator is required by these hosts.
+
 `PacketRegistry.registerAll` opens the channel with ONE ordered list (`PacketRegistry#declared`) during
 `Stellurgy#preInit`; the codec numbers the classes in list order — MECH-NW-01, INV-NW-01. The list
 carries three libVulpes packets (`PacketMachine`, `PacketEntity`, `PacketChangeKeyState`) at its head and
@@ -223,3 +231,17 @@ computer's console open, on a new model revision, and the live slice at most eve
 (`tunable`); whoever pressed Scan/Build on an assembler, once per scan. Nobody else receives a byte. The
 client hands it to the tile at that position (`IShipReadoutReceiver`); nothing reads it back — the
 server is the source of every figure.
+
+## Ship orders from the tactical console
+
+Console packet `NET_SHIP_ORDER` carries a typed command choice, the selected opaque contact key
+and explicit range/maximum measurement age text. The server validates finite nonnegative values,
+whole-tick age, interaction reach, the current console and its exact own flight computer. Client
+coordinates are never target authority. The server's held contact supplies geometry and age.
+Admission results are returned through localized chat. No new packet discriminator is registered.
+The tile packet's decoded keys are `order`, `contact`, `range` and `ageSeconds`. The readout's
+`shipOrders` flag advertises the physical-hull command page; actual admission is still server-side.
+
+The AI-core container synchronizes six 16-bit words: energy halves (0/1), capacity halves (2/3),
+physical operating status (4) and resident decision-program status (5). The client waits for all
+six words before presenting a complete reading; these values are display data, not another authority.

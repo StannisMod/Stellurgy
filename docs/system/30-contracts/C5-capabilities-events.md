@@ -404,6 +404,14 @@ FE source in the ecosystem can charge a gun without knowing what it is. `TileTur
 
 ## Ship flight model
 
+The provisional `DecisionEvent` is a noncancelable server-game-thread after-fact notification. It
+carries the observer installation, physical driver label and immutable `DecisionProcess.Audit`:
+held measurements and predicate readings, selected composition and ordinary command admissions.
+It exposes no live target capability. `PictureEvent.MeasurementChanged` reports replacement held
+measurement data; `ShipConditionEvent.PartsChanged` reports raw own-part evidence (or explicit lost
+observation), allowing each doctrine's thresholds to derive its own condition. Consumers must
+distinguish subclasses rather than casting an unrecognized condition event to `HitTaken`.
+
 | event | posted by | side | meaning |
 |---|---|---|---|
 | `ShipEvent.FlightModelChangedEvent` | `TileAdvancedFlightComputer#rebuildFlightModel` | S | the ship's flight model was rebuilt (hull changed, or the load round); carries the flight computer's position and the new `ShipReadout`. The STAT-10 registration seam: a system with a characteristic of its own joins the readout by hearing this. May repeat identical figures on a load round; silence is not "unchanged" |

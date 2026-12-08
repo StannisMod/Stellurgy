@@ -41,12 +41,13 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
      */
     public static final Set<String> OBSERVATION = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
             "MixinChunkLoadCount", "MixinWorldEntityRemoval", "MixinWorldFlightComputerTickCensus",
+            "MixinConsoleShipOrderEvents",
             "MixinEntityPositionWriters", "MixinEntityShipTouchEvents", "MixinAboardBodiesEvents",
             "MixinSpaceSubsystemSaveFaultEvents", "MixinPlanetWeatherCycleEvents", "MixinEntityVelocityWriters",
             "MixinShipTransformEntityWrites", "MixinHullSweepInputs", "MixinShipVelocityAtPoint",
             "MixinDeckMovementBoundInputs", "MixinFlightComputerMotionSample",
             "MixinPhysicsCalculationsMotionSample", "MixinPlayerPacketRubberBand", "MixinShipTransformUpdateDiag",
-            "MixinTilePilotSeatDiag", "MixinWorldServerShipManagerDiag", "MixinShipTransitManagerEvents",
+            "MixinTilePilotSeatDiag", "MixinShipAiCoreEvents", "MixinCrewLootEvents", "MixinMultiblockRelocationEvents", "MixinShipControlStationsEvents", "MixinWorldServerShipManagerDiag", "MixinShipTransitManagerEvents",
             "MixinVSShipCrosserEvents", "MixinLoginRestoreEvents", "MixinShipFrameTravelEvents",
             "MixinShipAboardTagEvents", "MixinShipEntryControllerEvents", "MixinDescentControllerEvents",
             "MixinCellCrossingControllerEvents", "MixinShipCrossingServiceEvents", "MixinVSShipCrossingOpsEvents",
@@ -101,6 +102,10 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
 
     private static Map<String, String> behaviourRows() {
         Map<String, String> rows = new HashMap<>();
+        rows.put("MixinDecisionFixtureArrangement", "stages typed doctrine and sensor receipts without evaluating decisions or issuing orders");
+        rows.put("MixinDriverPortFixtureWorld", "world-owned state of a mechanics-only addon API client, consumed by a real item-use packet");
+        rows.put("MixinDriverPortFixtureArrangement", "stages a published DriverOrders port and explicit orbit input without invoking admission");
+        rows.put("MixinDriverPortFixtureTool", "a mechanics-only stick-use API client submits the retained command through the real player's packet path");
         rows.put("MixinWorldServerAlwaysTicks", "a headless server has no player near the worlds a mechanics test"
                 + " arranges in, and vanilla's idle rule would stop them ticking; this keeps them ticking");
         rows.put("MixinMinecraftServerShipLoadHold", "the test server's hold on every ship's loading: a shared"

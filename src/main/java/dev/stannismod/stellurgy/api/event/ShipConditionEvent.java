@@ -59,4 +59,16 @@ public class ShipConditionEvent extends Event {
             this.to = to;
         }
     }
+
+    /** Raw own-part evidence for archetype thresholds; empty means that survey became unobserved. */
+    public static final class PartsChanged extends ShipConditionEvent {
+        public final Subsystem subsystem;
+        public final java.util.Optional<java.util.List<Double>> damageFractions;
+        public PartsChanged(InstallationId installation, Subsystem subsystem, java.util.List<Double> damageFractions) {
+            super(installation);
+            this.subsystem = subsystem;
+            this.damageFractions = damageFractions == null ? java.util.Optional.empty()
+                    : java.util.Optional.of(java.util.Collections.unmodifiableList(new java.util.ArrayList<>(damageFractions)));
+        }
+    }
 }

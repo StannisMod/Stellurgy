@@ -126,6 +126,7 @@ DimensionProperties above): `id`, `posX`, `posY`, `posZ`, `altitude`, `spawnX`/`
 `assemblerPoses`/`partsProcessing`/`statesProcessing`.
 
 **multiblock-machines** — energy tiles: `amtPwr`, `canRender`, `numPanels`, `powerMadeLastTick`,
+`masterOffset` (native part pointers: packed BlockPos relative to the part; absent = no master),
 `slot`, `items`, `savedHatchInv`. Gravity/railgun: `state`, `redstoneState`, `radius`, `bytes`,
 `gravity`, `currGravity`, `progress`, `minTfrSize`/`minTransferSize`, `fireStatus`.
 Astrobody: `researchingAtmosphere`/`Distance`/`Mass`, `atmosphereProgress`/`distanceProgress`/
@@ -472,6 +473,8 @@ is restored from this readout.
 
 ## The repair bay (2026-10-06)
 
+
+
 | Key | Where | What |
 |---|---|---|
 | `reserve` | repair bay TE (`TileRepairBay#writeToNBT` / `#readFromNBT`) | compound written by vanilla `ItemStackHelper.saveAllItems` (its `Items` list): the reserve of finished blocks `[V]` |
@@ -483,3 +486,36 @@ is restored from this readout.
 the claim is transient by C20 REPAIR-13 (the claim map in `BlockDamageSavedData` is an instance field
 never written to NBT), and the answer and size are re-derived at the bay's first look after load.
 
+## Physical autonomous drivers
+
+The flight computer's `driverStations` is a list of packed long block offsets relative to that
+computer, not absolute world positions. Pilot-seat and AI-core link writers register the offsets;
+real destruction removes them. Rigid relocation preserves them. The AI core writes `afcLinked`
+and `afcOffset` with the same relative-link meaning as other ship components, plus `aiCoreEnergy`
+(stored FE). Paid operating time is runtime-only and is not restored from a save.
+
+Crew use the ordinary entity UUID, equipment and persistence NBT supplied by `EntityCreature`.
+There is no custom owner, faction or allegiance tag. The AI screen's split-word energy/capacity,
+status and initial-reception mask are transient container data, not another saved authority.
+
+Both physical hosts save their `DecisionBrain` doctrine, decision count, next permitted decision
+time and positive hit timestamps. Doctrine is typed internal NBT: ordered rungs, closed predicates,
+explicit command compositions, tolerance and own-part thresholds. Missing required fields refuse
+the program with `INVALID_PROGRAM` and a diagnostic; they never select a substitute policy.
+Snapshot/audit caches and subscriptions are transient. Observation coverage restarts after a gap;
+remembered positive hits remain evidence, but a gap cannot prove that no hit happened.
+Measured motion targets save their position, extent radius, expiry and logical cell alongside the
+ordinary intent. A recycled dimension slot does not make a measurement valid in a different cell.
+
+| Keys | Representation and meaning |
+|---|---|
+| `decisionDoctrine`, `decisionNotBefore`, `decisionCount`, `decisionHitTicks` | doctrine compound, absolute server-clock eligibility tick, completed selection count and list of positive hit ticks |
+| `ladder`, `partThresholds` | ordered program compound and own-subsystem threshold list |
+| `firstDamageFraction`, `secondDamageFraction`, `forgivenessFractionPerTick` | explicit contact-tolerance fractions and per-tick forgiveness |
+| `subsystem`, `minimumIntactFractionForWorking`, `minimumFunctioningFraction` | subsystem enum and both archetype part-fraction thresholds |
+| `minimumIntervalTicks`, `cadenceTicks`, `rungs` | bounded scheduling intervals and ordered rung compounds |
+| `label`, `behaviour`, `predicates` | audit label, command composition and conjunction of typed terms; an absent predicate list is invalid |
+| `kind`, `quantity`, `comparison`, `threshold`, `windowTicks`, `class`, `condition` | closed predicate encoding; hit thresholds are nonnegative whole counts, windows are ticks |
+| `name`, `motion`, `rangeBlocks`, `weapons`, `classification`, `maximumContactAgeTicks`, `sensors`, `route` | namespaced behaviour and explicit ordinary command slots; absent sensors means retain, route is required exactly for ROUTE motion |
+| `measuredX`, `measuredY`, `measuredZ`, `measuredRadius`, `measuredUntil`, `measuredCell` | held world geometry, observed envelope radius, inclusive expiry and optional logical space cell; region holding uses the same geometry representation |
+| `designationProvenance` | PLAYER or AUTONOMOUS for a saved explicit weapon designation; unknown values refuse the designation |

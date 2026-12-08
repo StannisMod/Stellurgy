@@ -24,6 +24,15 @@ ends badly. Every one of them is measured off what the player actually built.
 
 ## Responsibility boundary
 
+The flight computer also owns relative physical control-station links. The ordinary pilot seat
+admits the same loaded living rider, including crew, through the restricted motion port; an AI
+host uses that same computer rather than another force controller. A replacement computer adopts
+its exact existing hull identity and relinks its own hardware. Physical admission and capture are
+MECH-DRV-01..05 in [Ship drivers](ship-drivers.md), with C9 SHIPCTL-19 governing placement.
+Implementation `[V]`: `TileAdvancedFlightComputer.java:1243`, `TilePilotSeat.java:195`,
+`ship/driver/ShipControlStations.java:82`; client repair/capture region `[T]`:
+`ShipDriversGroupTest#loadedIdleCorePaysAndCanRecoverFromStarvation`.
+
 **Owns**: the machine family and its scans; the capacitor's stored charge and the cooldown that falls
 out of it; the window's geometry and its coverage against the hull; the speed formula; the jump gate's
 drive/power/supply clauses; the arm→press→spool→commit sequence and where the first cost is incurred.

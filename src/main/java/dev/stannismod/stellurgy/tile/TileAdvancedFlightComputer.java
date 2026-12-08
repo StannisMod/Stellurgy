@@ -70,6 +70,13 @@ public class TileAdvancedFlightComputer extends TileEntity
     private final dev.stannismod.stellurgy.ship.guidance.MotionSlot motion =
             new dev.stannismod.stellurgy.ship.guidance.MotionSlot();
 
+    private final dev.stannismod.stellurgy.ship.driver.ShipControlStations controlStations =
+            new dev.stannismod.stellurgy.ship.driver.ShipControlStations(this);
+
+    public dev.stannismod.stellurgy.ship.driver.ShipControlStations controlStations() {
+        return controlStations;
+    }
+
     /**
      * The CRAFT's durable identity: a UUID minted once (at tier-2 assembly, or lazily on first
      * use for a pre-existing computer) and persisted in this tile's NBT. Crossings carry tile
@@ -1232,6 +1239,22 @@ public class TileAdvancedFlightComputer extends TileEntity
         return shipId;
     }
 
+    /** First contact for a replacement computer: the existing physical hull supplies its identity. */
+    public void adoptExistingHullIdentity() {
+        if (world == null || world.isRemote) {
+            throw new IllegalStateException("Hull identity adoption requires a placed server-side computer");
+        }
+        String hull = VSIntegration.shipIdOfBlock(world, getPos());
+        if (hull == null) {
+            throw new IllegalStateException("No existing hull at replacement computer " + getPos());
+        }
+        java.util.UUID physicalIdentity = java.util.UUID.fromString(hull);
+        if (!physicalIdentity.equals(shipId)) {
+            shipId = physicalIdentity;
+            markDirty();
+        }
+    }
+
     /**
      * Give this computer a NEW durable id, abandoning the one it carried.
      *
@@ -1782,6 +1805,7 @@ public class TileAdvancedFlightComputer extends TileEntity
     @Override
     public NBTTagCompound writeToNBT(NBTTagCompound nbt) {
         super.writeToNBT(nbt);
+        controlStations.write(nbt);
         nbt.setBoolean(NBT_FLIGHT_ASSIST, flightAssistEnabled);
         nbt.setBoolean(NBT_STATION_KEEPING, stationKeeping);
         nbt.setBoolean(NBT_ENTRY_LATCHED, entryLatched);
@@ -1809,6 +1833,7 @@ public class TileAdvancedFlightComputer extends TileEntity
     @Override
     public void readFromNBT(NBTTagCompound nbt) {
         super.readFromNBT(nbt);
+        controlStations.read(nbt);
         // Absent key -> default ON (a freshly-placed computer, or a pre-FA save).
         flightAssistEnabled = !nbt.hasKey(NBT_FLIGHT_ASSIST) || nbt.getBoolean(NBT_FLIGHT_ASSIST);
         // Absent key -> not station-keeping (a fresh, never-flown ship stays inert).

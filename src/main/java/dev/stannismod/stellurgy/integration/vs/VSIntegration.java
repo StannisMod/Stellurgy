@@ -37,6 +37,12 @@ public final class VSIntegration {
 
     private VSIntegration() {}
 
+    /** Visits the exact named hull's block positions; false means its survey is unavailable. */
+    public static boolean visitShipBlocks(World world, java.util.UUID ship,
+                                         java.util.function.Consumer<BlockPos> visitor) {
+        return VSBridge.visitShipBlocks(world, ship, visitor);
+    }
+
     // THERE IS NO `isAvailable()` HERE ANY MORE, and a new one is a defect, not an omission.
     //
     // It was a `Class.forName` probe for a class compiled into this very jar, so it answered yes in

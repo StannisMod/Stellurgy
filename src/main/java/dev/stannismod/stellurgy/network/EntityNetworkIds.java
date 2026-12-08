@@ -61,6 +61,7 @@ public final class EntityNetworkIds {
             // the vendored physics engine
             "valkyrienskies:entity_mountable",
             "valkyrienskies:entity_mountable_chair",
+            "stellurgy:crewMember",
     };
 
     private static final Map<String, Integer> IDS = index(SPACE);

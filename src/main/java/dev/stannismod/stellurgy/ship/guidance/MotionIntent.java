@@ -107,7 +107,7 @@ public final class MotionIntent {
         return new double[]{target[0] + dx * s, target[1] + dy * s, target[2] + dz * s};
     }
 
-    void writeToNBT(NBTTagCompound nbt) {
+    public void writeToNBT(NBTTagCompound nbt) {
         nbt.setString(NBT_KIND, kind.name());
         nbt.setDouble(NBT_RANGE, range);
         NBTTagCompound t = new NBTTagCompound();
@@ -116,7 +116,7 @@ public final class MotionIntent {
     }
 
     /** The intent written by {@link #writeToNBT}, or {@code null} when {@code nbt} holds none. */
-    static MotionIntent readFromNBT(NBTTagCompound nbt) {
+    public static MotionIntent readFromNBT(NBTTagCompound nbt) {
         Kind kind;
         try {
             kind = Kind.valueOf(nbt.getString(NBT_KIND));

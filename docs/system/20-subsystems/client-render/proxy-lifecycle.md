@@ -14,6 +14,11 @@ that binds every TESR / entity renderer, registers item & fluid models, wires co
 and services the proxy verbs the common code calls to spawn particles, sounds, and status
 messages. This cluster also holds the small client helpers it leans on.
 
+Physical crew rendering is registered by this proxy (`ClientProxy.java:117`) and implemented by
+`RenderCrewMember`: a player-shaped biped with the UUID's native default skin and ordinary armour
+and held-item layers `[V]`. The body and renderer belong to MECH-DRV-01 in
+[Ship drivers](../ship-drivers.md); no player identity or downloaded skin is required.
+
 ## Key types
 
 | class | role |

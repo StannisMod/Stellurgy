@@ -738,7 +738,15 @@ public final class CrewTransfer {
     public static RebindOutcome rebindAcrossAssembly(WorldServer world, BlockPos anchor,
             EntityPlayerMP player, int staleDummyId, int afcDx, int afcDy, int afcDz,
             java.util.UUID expectedShipId) {
-        if (player.hasDisconnected() || player.world != world) {
+        if (player.hasDisconnected()) return RebindOutcome.NOT_ON_STALE_MOUNT;
+        return rebindBodyAcrossAssembly(world, anchor, player, staleDummyId,
+                afcDx, afcDy, afcDz, expectedShipId);
+    }
+
+    public static RebindOutcome rebindBodyAcrossAssembly(WorldServer world, BlockPos anchor,
+            net.minecraft.entity.EntityLivingBase player, int staleDummyId, int afcDx, int afcDy, int afcDz,
+            java.util.UUID expectedShipId) {
+        if (!player.isEntityAlive() || player.world != world) {
             return RebindOutcome.NOT_ON_STALE_MOUNT; // gone from this world; login-restore owns him
         }
         Entity riding = player.getRidingEntity();
@@ -747,8 +755,10 @@ public final class CrewTransfer {
         }
         // No crossing identity here: a stale-mount rebind is driven by the player's own position,
         // not by a crossing that knows which ship it created.
-        TilePilotSeat seat = matchSeat(seatsOfShipAt(world, anchor, null),
-                new Crew(player, afcDx, afcDy, afcDz), expectedShipId, DURABLE_SHIP_ID);
+        java.util.UUID physicsId = expectedShipId == null ? null
+                : VSIntegration.registeredShipUuid(world, expectedShipId);
+        TilePilotSeat seat = matchSeatLink(seatsOfShipAt(world, anchor, physicsId),
+                afcDx, afcDy, afcDz, expectedShipId, DURABLE_SHIP_ID);
         // getSeatWorldPosition is non-null only for a block MANAGED by a live ship, so a seat tile
         // still sitting at the paste site (relocation unfinished) does not pass - rebinding to it
         // would just go stale again the moment the blocks move.
@@ -869,15 +879,21 @@ public final class CrewTransfer {
     public static TilePilotSeat matchSeat(List<TilePilotSeat> seats, Crew rider,
             java.util.UUID expectedShipId,
             java.util.function.Function<TilePilotSeat, java.util.UUID> shipIdOf) {
+        return matchSeatLink(seats, rider.afcDx, rider.afcDy, rider.afcDz, expectedShipId, shipIdOf);
+    }
+
+    private static TilePilotSeat matchSeatLink(List<TilePilotSeat> seats, int afcDx, int afcDy, int afcDz,
+            java.util.UUID expectedShipId,
+            java.util.function.Function<TilePilotSeat, java.util.UUID> shipIdOf) {
         for (TilePilotSeat seat : seats) {
             BlockPos afc = seat.getFlightComputerPos();
             if (afc == null) {
                 continue;
             }
             BlockPos p = seat.getPos();
-            if (afc.getX() - p.getX() != rider.afcDx
-                    || afc.getY() - p.getY() != rider.afcDy
-                    || afc.getZ() - p.getZ() != rider.afcDz) {
+            if (afc.getX() - p.getX() != afcDx
+                    || afc.getY() - p.getY() != afcDy
+                    || afc.getZ() - p.getZ() != afcDz) {
                 continue;
             }
             if (expectedShipId != null && !expectedShipId.equals(shipIdOf.apply(seat))) {

@@ -61,6 +61,11 @@ import java.util.UUID;
 public final class WorldSurroundings implements Surroundings {
 
     private final WorldServer world;
+
+    @Override
+    public java.util.OptionalLong measurementClock() {
+        return java.util.OptionalLong.of(dev.stannismod.stellurgy.sensor.TacticalPictures.clock(world));
+    }
     private final GalacticCoord cell;
     private final java.util.OptionalInt orbitLine;
     private final java.util.function.Function<JumpDestination, JumpAnswer> drive;

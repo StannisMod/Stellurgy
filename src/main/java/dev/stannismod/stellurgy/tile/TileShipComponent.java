@@ -20,7 +20,7 @@ import net.minecraft.util.math.BlockPos;
  * was never assembled into a ship — one sitting in a workshop, or a spare on a shelf — simply has no
  * link, and nothing on a ship will ever mistake it for part of one.</p>
  */
-public abstract class TileShipComponent extends TileEntity {
+public abstract class TileShipComponent extends TileEntity implements dev.stannismod.stellurgy.ship.driver.FlightComputerLinked {
 
     private static final String NBT_AFC_OFFSET = "afcOffset";
     private static final String NBT_HAS_AFC = "afcLinked";

@@ -11,7 +11,7 @@ import net.minecraftforge.fml.common.eventhandler.Event;
  * Concrete because Forge EventBus.java:130 instantiates the subscribed event type during registration.
  */
 public class PictureEvent extends Event {
-    public enum Cause {CREDENTIAL, ACT, KNOWLEDGE, ARCHETYPE_RULE}
+    public enum Cause {CREDENTIAL, ACT, KNOWLEDGE, ARCHETYPE_RULE, PLAYER_ORDER}
 
     public enum Act {HIT_TAKEN, ROUND_LAUNCHED}
 
@@ -39,6 +39,17 @@ public class PictureEvent extends Event {
         public ContactLost(InstallationId observer, PictureContact last) {
             super(observer);
             this.last = last;
+        }
+    }
+
+    /** A new held measurement, including refreshes of range/quality without a class transition. */
+    public static final class MeasurementChanged extends PictureEvent {
+        public final PictureContact previous;
+        public final PictureContact current;
+        public MeasurementChanged(InstallationId observer, PictureContact previous, PictureContact current) {
+            super(observer);
+            this.previous = previous;
+            this.current = current;
         }
     }
 

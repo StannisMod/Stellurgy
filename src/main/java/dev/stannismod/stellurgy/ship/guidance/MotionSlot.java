@@ -104,7 +104,9 @@ public final class MotionSlot {
         /** The target is orbit, and the craft's world has no orbit line: no climb leaves it. */
         NO_ORBIT_LINE,
         /** The target is orbit, and something solid stands in the column above the craft on the way up. */
-        PATH_BLOCKED
+        PATH_BLOCKED,
+        MEASUREMENT_EXPIRED,
+        NO_MEASUREMENT_CLOCK
     }
 
     /**
@@ -546,6 +548,10 @@ public final class MotionSlot {
         switch (why) {
             case NOT_FOUND:
                 return Refusal.TARGET_NOT_FOUND;
+            case MEASUREMENT_EXPIRED:
+                return Refusal.MEASUREMENT_EXPIRED;
+            case NO_MEASUREMENT_CLOCK:
+                return Refusal.NO_MEASUREMENT_CLOCK;
             case ARRIVAL_FAILED:
                 return Refusal.TARGET_ARRIVAL_FAILED;
             case IS_THE_CRAFT:

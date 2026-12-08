@@ -21,6 +21,12 @@ memory, own hardware condition, and public picture edges. The running server's n
 `TacticalPictures`; a ship's separate weapon circuits share its picture. A ground network has its own
 picture at its current root and a separate durable memory id.
 
+Own-hull hardware enumeration crosses the substrate boundary through
+`VSIntegration.visitShipBlocks(world, exactShipUuid, visitor)`. The visitor receives immutable block
+positions, not physics-engine objects. If enumeration is unavailable for a craft announced as usable,
+`TacticalPictures.usable` reports an IllegalStateException rather than publishing a successful empty
+survey. This is the observer's own hardware inventory, not a channel for target truth.
+
 **Does NOT own**: aiming, leading or firing (`weapons` consumes the contact and does all three); what
 a round does after it leaves (`projectile-substrate`); how a target's temperature is produced — that
 is the unbuilt heat subsystem's, and until it exists a target's numbers are ESTIMATED here behind one
@@ -485,3 +491,15 @@ elevation. [A]
   bounds and their motion, all through `VSIntegration`.
 - **shields** — `CodeUtils` (the vendored AFFS access-code layer) is the credential this screens on.
 - **stellurgytest-probe-catalog** — `/stellurgytest sensor read|mode|code|charge|sees`.
+
+## Decision consumers
+
+`TacticalPictures.forDriver` supplies a physical driver's own persistent picture even without a
+weapon circuit; this grants no new acquisition channel. The decision layer consumes snapshots.
+Replacing a held measurement posts `PictureEvent.MeasurementChanged`; unchanged retained data
+does not emit a redundant per-tick wake. Raw own-part changes are published separately from the
+player console's condition thresholds, so archetypes assess the same evidence from their data.
+
+Explicit weapon designations retain `OrderProvenance`: player and autonomous decisions are
+distinguished in the tactical display and saved orders. An unknown saved provenance refuses that
+designation with a diagnostic. Neither source converts an opaque contact key into a live target.

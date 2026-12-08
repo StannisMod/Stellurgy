@@ -45,6 +45,13 @@ public class BlockPilotSeat extends BlockSeat {
         return new TilePilotSeat();
     }
 
+    @Override
+    public void onBlockPlacedBy(World world, BlockPos pos, IBlockState state,
+                               net.minecraft.entity.EntityLivingBase placer, ItemStack stack) {
+        super.onBlockPlacedBy(world, pos, state, placer, stack);
+        dev.stannismod.stellurgy.ship.driver.ShipControlStations.placed(world, pos, placer);
+    }
+
     /**
      * Sit like {@link BlockSeat}, but BIND the mount dummy to this seat block ({@link
      * EntityDummy#setSeatPos}). On a Valkyrien Skies ship the dummy renders at world coordinates
@@ -71,17 +78,30 @@ public class BlockPilotSeat extends BlockSeat {
                 }
                 return true; // someone is already piloting from this seat
             }
-            if (existing != null) {
-                existing.setPosition(pos.getX() + 0.5f, pos.getY() + 0.2f, pos.getZ() + 0.5f);
-                existing.setSeatPos(pos);
-                player.startRiding(existing);
-            } else {
-                EntityDummy dummy = new EntityDummy(world,
-                        pos.getX() + 0.5f, pos.getY() + 0.2f, pos.getZ() + 0.5f);
-                dummy.setSeatPos(pos);
-                world.spawnEntity(dummy);
-                player.startRiding(dummy);
+            if (player.getHeldItem(hand).getItem() == net.minecraft.init.Items.LEAD) {
+                double[] point = seatPoint(world, pos);
+                boolean boarded = false;
+                if (point != null) {
+                    for (dev.stannismod.stellurgy.entity.EntityCrewMember crew : world.getEntitiesWithinAABB(
+                            dev.stannismod.stellurgy.entity.EntityCrewMember.class,
+                            new AxisAlignedBB(point[0] - 2, point[1] - 2, point[2] - 2,
+                                    point[0] + 2, point[1] + 2, point[2] + 2))) {
+                        if (crew.getLeashHolder() == player && seatCrew(world, pos, crew)) {
+                            crew.clearLeashed(true, true);
+                            boarded = true;
+                            break;
+                        }
+                    }
+                }
+                if (!boarded) player.sendStatusMessage(new TextComponentTranslation("msg.shipdriver.noCrew"), true);
+                return true;
             }
+            EntityDummy mount = emptyMount(world, pos);
+            if (mount == null) {
+                player.sendStatusMessage(new TextComponentTranslation("msg.shipdriver.unobserved"), true);
+                return true;
+            }
+            player.startRiding(mount);
             TileEntity te = world.getTileEntity(pos);
             // "Assembled" means a physics ship actually manages this seat, NOT that the seat carries
             // a link. The link is recorded by the assembler before the physics mod confirms the
@@ -123,6 +143,7 @@ public class BlockPilotSeat extends BlockSeat {
             if (te instanceof TilePilotSeat) {
                 TileAdvancedFlightComputer afc = ((TilePilotSeat) te).getFlightComputer();
                 if (afc != null) {
+                    afc.controlStations().remove(pos);
                     afc.onControlStationLost();
                 }
             }
@@ -135,6 +156,39 @@ public class BlockPilotSeat extends BlockSeat {
             }
         }
         super.breakBlock(world, pos, state);
+    }
+
+    /** Physical boarding: an adjacent real body uses the same mount as the player. */
+    public static boolean seatCrew(World world, BlockPos pos, dev.stannismod.stellurgy.entity.EntityCrewMember crew) {
+        if (world.isRemote || crew == null || !crew.isEntityAlive() || crew.world != world || crew.isRiding()
+                || !(world.getTileEntity(pos) instanceof TilePilotSeat)) return false;
+        double[] point = seatPoint(world, pos);
+        if (point == null || crew.getDistanceSq(point[0], point[1], point[2]) > 4) return false;
+        EntityDummy mount = emptyMount(world, pos);
+        return mount != null && crew.startRiding(mount);
+    }
+
+    private static double[] seatPoint(World world, BlockPos pos) {
+        if (VSIntegration.shipIdOfBlock(world, pos) == null) {
+            return new double[]{pos.getX() + 0.5D, pos.getY() + 0.2D, pos.getZ() + 0.5D};
+        }
+        return VSIntegration.getSeatWorldPosition(world, pos);
+    }
+
+    private static EntityDummy emptyMount(World world, BlockPos pos) {
+        EntityDummy mount = boundDummyAt(world, pos);
+        if (mount != null && !mount.getPassengers().isEmpty()) return null;
+        double[] point = seatPoint(world, pos);
+        if (point == null) return null;
+        if (mount == null) {
+            mount = new EntityDummy(world, point[0], point[1], point[2]);
+            mount.setSeatPos(pos);
+            if (!world.spawnEntity(mount)) return null;
+        } else {
+            mount.setPosition(point[0], point[1], point[2]);
+            mount.setSeatPos(pos);
+        }
+        return mount;
     }
 
     /**

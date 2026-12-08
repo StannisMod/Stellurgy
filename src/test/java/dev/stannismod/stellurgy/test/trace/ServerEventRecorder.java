@@ -97,7 +97,7 @@ public final class ServerEventRecorder {
                     (dev.stannismod.stellurgy.api.event.ShipConditionEvent.SubsystemChanged) event;
             fields = ",\"subsystem\":\"" + change.subsystem + "\",\"from\":\"" + change.from
                     + "\",\"to\":\"" + change.to + "\"";
-        } else {
+        } else if (event instanceof dev.stannismod.stellurgy.api.event.ShipConditionEvent.HitTaken) {
             dev.stannismod.stellurgy.api.event.ShipConditionEvent.HitTaken hit =
                     (dev.stannismod.stellurgy.api.event.ShipConditionEvent.HitTaken) event;
             fields = ",\"energy\":" + hit.energy + ",\"shieldSpent\":" + hit.shieldEnergySpent
@@ -106,8 +106,20 @@ public final class ServerEventRecorder {
                     + (hit.launchOrigin.isPresent() ? ",\"launchX\":" + hit.launchOrigin.get().x
                                                       + ",\"launchY\":" + hit.launchOrigin.get().y
                                                       + ",\"launchZ\":" + hit.launchOrigin.get().z : "");
-        }
+        } else if (event instanceof dev.stannismod.stellurgy.api.event.ShipConditionEvent.PartsChanged) {
+            dev.stannismod.stellurgy.api.event.ShipConditionEvent.PartsChanged change =
+                    (dev.stannismod.stellurgy.api.event.ShipConditionEvent.PartsChanged) event;
+            fields = ",\"subsystem\":\"" + change.subsystem + "\",\"observed\":" + change.damageFractions.isPresent();
+        } else fields = "";
         recordTactical(event.installation, "ship_condition", event.getClass().getSimpleName(), fields);
+    }
+
+    @SubscribeEvent
+    public static void onDecision(dev.stannismod.stellurgy.api.event.DecisionEvent event) {
+        com.google.gson.JsonObject audit = dev.stannismod.stellurgy.ship.decision.DecisionAuditJson.write(
+                event.observer, event.driver, event.audit);
+        recordTactical(event.observer, "decision", "selected", ",\"driver\":\"" + str(event.driver)
+                + "\",\"behaviour\":" + audit.get("behaviour") + ",\"audit\":" + audit);
     }
 
     private static void recordTactical(dev.stannismod.stellurgy.api.sensor.InstallationId observer,
@@ -288,6 +300,7 @@ public final class ServerEventRecorder {
         }
         record(world, "entity_joined_world",
                 "\"e\":" + e.getEntityId()
+                        + ",\"entityDim\":" + e.dimension
                         + ",\"uuid\":\"" + e.getUniqueID() + "\""
                         + ",\"cls\":\"" + str(e.getClass().getSimpleName()) + "\""
                         + ",\"x\":" + num(e.posX) + ",\"y\":" + num(e.posY)

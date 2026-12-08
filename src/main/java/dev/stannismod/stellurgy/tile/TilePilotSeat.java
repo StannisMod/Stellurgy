@@ -33,7 +33,7 @@ import net.minecraftforge.fml.relauncher.Side;
  * linked computer's {@link TileAdvancedFlightComputer#setPilotInput}. The computer's own server
  * tick turns that into the force/torque the ship flies under.</p>
  */
-public class TilePilotSeat extends TileEntity implements INetworkMachine {
+public class TilePilotSeat extends TileEntity implements INetworkMachine, dev.stannismod.stellurgy.ship.driver.FlightComputerLinked {
 
     private static final String NBT_LINKED = "afcLinked";
     private static final String NBT_DX = "afcDx";
@@ -82,6 +82,10 @@ public class TilePilotSeat extends TileEntity implements INetworkMachine {
         this.afcDz = afcPos.getZ() - pos.getZ();
         this.linked = true;
         markDirty();
+        if (world != null && !world.isRemote) {
+            TileAdvancedFlightComputer computer = getFlightComputer();
+            if (computer != null) computer.controlStations().register(pos);
+        }
         // Push the linked state to clients so the piloting client knows this seat steers a ship.
         if (world != null && !world.isRemote) {
             IBlockState state = world.getBlockState(pos);
@@ -187,6 +191,26 @@ public class TilePilotSeat extends TileEntity implements INetworkMachine {
         return te instanceof TileAdvancedFlightComputer ? (TileAdvancedFlightComputer) te : null;
     }
 
+    /** The same motion-intent entry used by an autonomous pilot, guarded by its real seat binding. */
+    public boolean issueMotion(net.minecraft.entity.EntityLivingBase pilot,
+                               dev.stannismod.stellurgy.ship.guidance.MotionIntent intent) {
+        if (intent == null || !canIssueIntents(pilot)) return false;
+        TileAdvancedFlightComputer computer = dev.stannismod.stellurgy.ship.driver.ShipControlStations.resolve(
+                world, pos, getFlightComputerPos());
+        if (computer == null) return false;
+        computer.issueMotion(intent);
+        return true;
+    }
+
+    public boolean canIssueIntents(net.minecraft.entity.EntityLivingBase pilot) {
+        if (pilot == null || !pilot.isEntityAlive() || world == null || world.isRemote
+                || pilot.world != world || world.getEntityByID(pilot.getEntityId()) != pilot
+                || !world.isBlockLoaded(pos) || world.getTileEntity(pos) != this
+                || net.minecraftforge.common.DimensionManager.getWorld(world.provider.getDimension()) != world
+                || !isLinked() || !isManagedByShip(world) || !isPilotOf(pilot)) return false;
+        return dev.stannismod.stellurgy.ship.driver.ShipControlStations.resolve(world, pos, getFlightComputerPos()) != null;
+    }
+
     @Override
     public void writeDataToNetwork(ByteBuf out, byte id) {
         if (id == PACKET_PILOT_INPUT) {
@@ -229,7 +253,7 @@ public class TilePilotSeat extends TileEntity implements INetworkMachine {
         return isPilotOf(player) && MachineReach.reaches(player, this);
     }
 
-    private boolean isPilotOf(EntityPlayer player) {
+    private boolean isPilotOf(Entity player) {
         if (player == null) {
             return false;
         }

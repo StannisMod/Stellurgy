@@ -26,6 +26,25 @@ persistent state of its own; the NBT keys it touches (§State) are asserted thro
 
 ## Shared pattern (read once, applies to every row)
 
+The `driver` family instruments physical crew and AI-core hosts:
+
+| subcommand | role and scope |
+|---|---|
+| `core dim x y z` | READ: formation, eligibility, energy, linked computer and non-minting hull identity |
+| `crew dim entityId`, `crew-uuid dim uuid` | READ: exact body, equipment, mount and linked hull |
+| `remember-core dim x y z handle`, `forget handle` | ARRANGE: retain/release a core reference in command-instance fixture state |
+| `remembered handle` | READ: retained instance flags and eligibility; this getter does not perform an order |
+| `drain dim x y z amount` | ARRANGE: extract core FE through its public capability |
+| `allow-npcs boolean` | ARRANGE: change native spawn-npcs, returning its previous value for restoration |
+| `health-and-fire dim entityId hp seconds`, `invulnerable dim entityId boolean` | ARRANGE: survival/transport inputs on an exact crew body |
+| `name-computer dim x y z` | ARRANGE: name the fixture's AFC before the actual native build |
+| `retain-orbit-order dim x y z handle planetDim` | ARRANGE, mechanics-only fixture mixin: capture public DriverOrders and a raw intent without submitting it |
+
+The retained-port fixture consumes that staged request on a real player's stick-use packet, recording
+`driver_retained_order` with raw instance flags and the actual admission result. It is explicitly a
+mechanics addon API client, excluded from e2e/M1 children. The probe never performs that admission act.
+Ordinary play and e2e children do not install the fixture's handler. `forget` clears both fixture stores.
+
 `sensor picture <dim> <x> <y> <z>` and `weaponconsole picture <dim> <x> <y> <z>` are READ instruments
 for the installation's complete situation. They report whether it is known, its tolerance policy,
 optional measured full strength, classified contact snapshots and measured own subsystem conditions.
@@ -398,6 +417,11 @@ in-harness assertions of the C1/C2 contracts.
   stale help text; cosmetic, test-only.
 
 ## Open questions
+
+Decision mechanics instruments are declared in `MixinDecisionFixtureArrangement` and classified
+in `ProbeVerbKind`. They install typed doctrine or controlled sensor receipts and read host audit;
+they never evaluate the selector, submit its commands or create authoritative target bodies.
+The mixin is explicitly behavioural and is excluded from e2e/M1 children.
 - Exact success-field schema of the largest handlers (`rocket`, `player`, `infra`, `satellite`) was mapped at
   the sub-verb level, not field-by-field for every branch; individual response keys beyond those cited were not
   each read.

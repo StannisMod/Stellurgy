@@ -11,17 +11,28 @@ confidence: medium — the laws are unit-pinned, the in-world flights are pinned
 
 Flies a tier-2 craft to what an ORDER names, with nobody at the stick: a motion slot on the flight
 computer holds one motion intent, and guidance turns it, tick by tick, into the same `FlightCommand`
-every other producer on that computer publishes. An order names a THING — a ship, a point on the
-surface of a planet, or a body's orbit — never a bare point of space; a thing in another world is
+every other producer on that computer publishes. An order names a ship, a point on a planet's
+surface, a body's orbit, a held measurement or the observer's current region. A thing in another world is
 reached by flying the legs of one fixed chain between (MECH-GDN-12), a jump among them when it is
-farther than the next cell (MECH-GDN-13); a ship on its way there is waited for (MECH-GDN-15). The one
-order a
-player issues today is take-off: the pilot's auto-takeoff key hands the slot `GO_TO` the orbit of the body
-the craft stands on (C9 SHIPCTL-22); everything else fills the slot through the flight computer's own entry.
+farther than the next cell (MECH-GDN-13); a ship on its way there is waited for (MECH-GDN-15). The
+pilot's auto-takeoff key hands the slot `GO_TO` the orbit of the body the craft stands on
+(C9 SHIPCTL-22). Tactical-console commands use held measurements through the same admission entry.
 
 ## Responsibility boundary
 
-Owns: the motion slot and its states, the two motion verbs (`GO_TO`, `HOLD`), the three target kinds and
+The console also submits commands over a held contact measurement or the observer's current
+region. `GuidanceTarget.measured` carries fixed measured geometry, a logical frame and an expiry;
+it never resolves the contact key to a live body. Expiry, missing clock, unknown own hull extent or
+another logical cell produces an explicit refusal. Both autonomous and player orders use this
+same target representation. Region holding names the observer's measured position at admission.
+
+- **MECH-GDN-16** [T][BEH] A held measurement places fixed observed geometry without any target
+  lookup, through its inclusive expiry tick. A missing observation clock, a later tick or another
+  logical cell refuses placement explicitly. Serialization preserves that geometry and boundary;
+  target motion after measurement cannot alter it. This is independent of ordinary live ship targets.
+  Pinned by `GuidanceMeasurementTest#heldGeometryHasAnInclusiveExpiryAndNeverLooksUpItsSubject`.
+
+Owns: the motion slot and its states, the two motion verbs (`GO_TO`, `HOLD`), target kinds and
 how each is placed in the craft's world (the climb to an orbit and its corridor included), which leg of
 the way to a target in another world the craft flies and where its jump is aimed, the way around the
 descent shells it is not led into, the approach law (which attitude, how fast, when to turn over),

@@ -371,7 +371,7 @@ can observe, and syncing keeps the readout honest.
 | `fireControlSensorRadius` | `Weapons` | `96.0` | How far the device can look at all. Not its lock range: a contact inside the envelope may still be resolved too poorly to shoot at |
 | `fireControlSensorScanIntervalTicks` | `Weapons` | `10` | Ticks between sweeps — the cadence at which the sensor reconsiders WHICH contact to hand its battery. The mount still follows the contact every tick |
 | `fireControlSensorMaxTracks` | `Weapons` | `8` | How many contacts one sensor holds. A bound on work |
-| `fireControlSensorSurfaceRays` | `Weapons` | `32` | Loaded-terrain rays per active sweep; zero disables the surface channel. Cardinal directions followed by spherical samples; a small body can fall between rays. Server measurements, not client world discovery |
+| `fireControlSensorSurfaceRays` | `Weapons` | `32` | Loaded-terrain rays per active sweep; zero disables the surface channel. Included in reflective config copies and synchronization. Cardinal directions followed by spherical samples; a small body can fall between rays. Server measurements, not client world discovery |
 | `fireControlSensorActiveEnergyPerTick` | `Weapons` | `40` | FE per tick an illuminating sensor draws. `0` makes the active mode free; listening is always free, and a sensor that cannot pay falls back to listening rather than reporting a lock it does not have |
 | `fireControlSensorActiveLockQuality` | `Weapons` | `0.95` | The quality an illuminated contact is held at inside the envelope — this number IS the passive/active gap |
 | `fireControlSensorLockQualityToFire` | `Weapons` | `0.25` | How well a contact must be resolved before a gun fires at it. `0` = any contact may be engaged, which deletes the detect-but-cannot-hold state the active mode exists to fix |
@@ -411,3 +411,13 @@ rungs is the mechanic and is not configurable; where they sit is balance.
 `[V]`; a leftover key in a config file is not read. There is no way to boot a server with no space
 worlds: `spaceCellPoolSize` has a floor of 1 (`api/StellurgyConfiguration.java:959`), and hyperspace
 registers beside the pool `[V]`. See C16 CLOCK-5.1.
+
+## Physical driver power inputs
+
+| key | category | default | meaning |
+|---|---|---|---|
+| `shipAiCoreCapacityFE` | `Ship drivers` | `10000` | AI controller battery capacity in FE; synchronized; provisional engineering input |
+| `shipAiCoreOperatingFEPerTick` | `Ship drivers` | `10` | FE for each loaded, operational tick, including idle time; synchronized; provisional until power balance is set |
+
+Both inputs are positive integers. They price operation, not the number of drones. The physical
+driver layer contains no drone-count cap. An incomplete, unlinked or blocked core does not operate.

@@ -87,6 +87,7 @@ public final class AssemblyCrewRebind {
         /** The assembling ship's durable id, so the rebind can never grab an equal-offset seat of
          *  a neighbouring craft ({@code null} when the assembler had none to give). */
         final UUID shipId;
+        final boolean playerBody;
         int attempts;
         /** Consecutive ticks the pilot was observed NOT riding the stale mount (see debounce). */
         int notOnMountStreak;
@@ -95,7 +96,7 @@ public final class AssemblyCrewRebind {
         boolean craftLive;
 
         Pending(int dimension, UUID playerId, int staleDummyId, BlockPos anchor,
-                int afcDx, int afcDy, int afcDz, UUID shipId) {
+                int afcDx, int afcDy, int afcDz, UUID shipId, boolean playerBody) {
             this.dimension = dimension;
             this.playerId = playerId;
             this.staleDummyId = staleDummyId;
@@ -104,6 +105,7 @@ public final class AssemblyCrewRebind {
             this.afcDy = afcDy;
             this.afcDz = afcDz;
             this.shipId = shipId;
+            this.playerBody = playerBody;
         }
     }
 
@@ -117,7 +119,15 @@ public final class AssemblyCrewRebind {
             BlockPos anchor, int afcDx, int afcDy, int afcDz, UUID shipId) {
         noteRebindQueue("queued", player.getUniqueID(), staleDummyId, anchor, 0);
         queue.add(new Pending(world.provider.getDimension(), player.getUniqueID(),
-                staleDummyId, anchor, afcDx, afcDy, afcDz, shipId));
+                staleDummyId, anchor, afcDx, afcDy, afcDz, shipId, true));
+    }
+
+    /** The same assembly binding for a server-owned crew body, resolved in its own world by UUID. */
+    public void enqueueCrew(WorldServer world, dev.stannismod.stellurgy.entity.EntityCrewMember crew,
+            int staleDummyId, BlockPos anchor, int afcDx, int afcDy, int afcDz, UUID shipId) {
+        noteRebindQueue("queued", crew.getUniqueID(), staleDummyId, anchor, 0);
+        queue.add(new Pending(world.provider.getDimension(), crew.getUniqueID(),
+                staleDummyId, anchor, afcDx, afcDy, afcDz, shipId, false));
     }
 
     /**
@@ -145,8 +155,12 @@ public final class AssemblyCrewRebind {
         Iterator<Pending> it = queue.iterator();
         while (it.hasNext()) {
             Pending pending = it.next();
-            EntityPlayerMP player = server.getPlayerList().getPlayerByUUID(pending.playerId);
-            WorldServer world = player == null ? null : server.getWorld(pending.dimension);
+            WorldServer world = net.minecraftforge.common.DimensionManager.getWorld(pending.dimension);
+            net.minecraft.entity.Entity resolved = pending.playerBody
+                    ? server.getPlayerList().getPlayerByUUID(pending.playerId)
+                    : world == null ? null : world.getEntityFromUuid(pending.playerId);
+            net.minecraft.entity.EntityLivingBase player = resolved instanceof net.minecraft.entity.EntityLivingBase
+                    ? (net.minecraft.entity.EntityLivingBase) resolved : null;
             if (player == null || world == null) {
                 // Debounced like the mount check: a transient lookup miss must not strand a
                 // still-connected pilot on a dead binding.
@@ -166,9 +180,11 @@ public final class AssemblyCrewRebind {
                 }
                 continue;
             }
-            CrewTransfer.RebindOutcome outcome = CrewTransfer.rebindAcrossAssembly(world,
-                    pending.anchor, player, pending.staleDummyId,
-                    pending.afcDx, pending.afcDy, pending.afcDz, pending.shipId);
+            CrewTransfer.RebindOutcome outcome = pending.playerBody
+                    ? CrewTransfer.rebindAcrossAssembly(world, pending.anchor, (EntityPlayerMP) player,
+                            pending.staleDummyId, pending.afcDx, pending.afcDy, pending.afcDz, pending.shipId)
+                    : CrewTransfer.rebindBodyAcrossAssembly(world, pending.anchor, player,
+                            pending.staleDummyId, pending.afcDx, pending.afcDy, pending.afcDz, pending.shipId);
             if (outcome == CrewTransfer.RebindOutcome.REBOUND) {
                 noteRebindQueue("rebound", pending.playerId, pending.staleDummyId,
                         pending.anchor, pending.attempts);
@@ -192,7 +208,7 @@ public final class AssemblyCrewRebind {
     }
 
     /** Say that an entry ran out of budget; the caller removes it. */
-    private static void expire(Pending pending, EntityPlayerMP player) {
+    private static void expire(Pending pending, net.minecraft.entity.EntityLivingBase player) {
         noteRebindQueue("expired", pending.playerId, pending.staleDummyId,
                 pending.anchor, pending.attempts);
         LOGGER.warn("gave up rebinding {} onto the ship assembled at {} after {} ticks - {}; he keeps"

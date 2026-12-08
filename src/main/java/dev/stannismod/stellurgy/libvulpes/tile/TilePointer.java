@@ -65,6 +65,7 @@ public class TilePointer extends TileEntity implements IMultiblock, ILinkableTil
 
 	public void setBlockPos(BlockPos pos) {
 		masterBlockPos = pos;
+		masterBlock = null;
 	}
 
 	@Override
@@ -126,7 +127,7 @@ public class TilePointer extends TileEntity implements IMultiblock, ILinkableTil
 
 	@Override
 	public void setComplete(BlockPos pos) {
-		masterBlockPos = pos;
+		setBlockPos(pos);
 	}
 
 	@Override
@@ -144,9 +145,7 @@ public class TilePointer extends TileEntity implements IMultiblock, ILinkableTil
 
 	protected NBTTagCompound writeToNBTHelper(NBTTagCompound nbtTagCompound) {
 		if(masterBlockPos != null) {
-			nbtTagCompound.setInteger("masterX", masterBlockPos.getX());
-			nbtTagCompound.setInteger("masterY", masterBlockPos.getY());
-			nbtTagCompound.setInteger("masterZ", masterBlockPos.getZ());
+			nbtTagCompound.setLong("masterOffset", masterBlockPos.subtract(pos).toLong());
 		}
 		return nbtTagCompound;
 	}
@@ -159,12 +158,8 @@ public class TilePointer extends TileEntity implements IMultiblock, ILinkableTil
 	}
 
 	protected void readFromNBTHelper(NBTTagCompound nbtTagCompound) {
-		if(nbtTagCompound.hasKey("masterX")) {
-			masterBlockPos = new BlockPos(nbtTagCompound.getInteger("masterX"),
-					nbtTagCompound.getInteger("masterY"),
-					nbtTagCompound.getInteger("masterZ"));
-		}
-		else
-			masterBlockPos = null;
+		masterBlock = null;
+		masterBlockPos = nbtTagCompound.hasKey("masterOffset")
+				? pos.add(BlockPos.fromLong(nbtTagCompound.getLong("masterOffset"))) : null;
 	}
 }

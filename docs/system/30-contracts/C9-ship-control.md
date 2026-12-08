@@ -159,7 +159,9 @@ pilot's own jump key pressed anywhere on the JUMP leg takes the craft back (SHIP
   second AFC aboard is an UNCONSTRUCTIBLE state. **(b)** a pilot seat
   placed on a ship with NO pilot seat **auto-links** (the replacement path after SHIPCTL-14); a
   second seat's placement is refused with a message. R10/R11 hold for the ship's LIFETIME. **(c)**
-  Mid-flight building of non-control blocks is OUT of scope.
+    Mid-flight building of non-control blocks is OUT of scope. A powered complete AI core occupies
+    the same control-station slot; starving or destroying it permits seat replacement, and the new
+    seat blocks that core from resuming merely because its power returns (ship-drivers MECH-DRV-04).
 - **SHIPCTL-20** `[V][SYS]` A RIDERLESS mount dummy whose seat no longer stands removes itself, on the
   server, on its own tick — whatever took the seat away, including a discarded ship whose chunks are
   deleted and whose blocks are therefore never broken. Its seat stands while the bound seat position
@@ -297,9 +299,13 @@ Which test pins which clause, and what is still violated.
 - **SHIPCTL-9's R10/R11 door** `[T]`: multi-AFC / multi-pilot-seat builds are REJECTED at scan
   (`MULTIPLEFLIGHTCOMPUTERS` / `MULTIPLEPILOTSEATS`, VS-gated). Pinned by
   `VSShipMultiControlScanTest` (server).
-- **SHIPCTL-19(a) — VIOLATED**: nothing rejects a second AFC's/seat's PLACEMENT onto an
-  already-assembled ship (the R20/R21 repair-or-refuse door). Whether VS accepts placement onto an
-  assembled ship at all is unverified `[A]`.
+- **SHIPCTL-19 — placement implementation, runtime verification owed**: `ShipControlStations#placed`
+  rejects duplicate flight computers/seats, links a replacement seat and relinks components after a
+  flight-computer repair. The blocks call it from real placement. A powered AI core reserves the
+  same slot. `ShipDriversGroupTest#loadedIdleCorePaysAndCanRecoverFromStarvation` exercises real
+  seat placement against a live core, capture after starvation and reservation after recharge.
+  The same method replaces the computer through real ItemBlock placement, retaining the exact hull
+  identity and the captured seat's reservation. Duplicate-computer refusal remains a separate runtime region `[A]`.
 - **SHIPCTL-17** `[T]`: capture runs AFTER the entry grant in BOTH crossings — entry
   (`ShipEntryController.requestEntry`: materialize → capture → cut) and descent
   (`DescentController.requestDescent`: landing-resolve → capture → cut). A refusal messages the crew
@@ -322,3 +328,19 @@ Which test pins which clause, and what is still violated.
   disconnected rider by UUID — pinned by `VSMidTransitRelogControlTest` (client, incl. post-arrival
   held-key climb). Residual (unpinned): the slot-cell restart-with-taken-seat path's MESSAGE is
   code-shared with the pinned planet-side one but has no e2e of its own.
+
+## Decision command surface
+
+The resident physical driver chooses typed compositions from its own held picture; `ship-decisions`
+owns their selection, cadence and audit contracts. The executor is shared with ordinary console
+orders. Contact motion uses finite measured geometry and age rather than a live ship/entity query.
+Weapon and sensor commands enter their existing console/mode APIs. Host eligibility is checked
+again before each command family; an unavailable family is reported, never simulated as success.
+The tactical console exposes the ordinary slot commands through its Orders page, including hold,
+approach, sensor mode, engagement, classification and an explicitly held route. External archetype
+files and additional intent families remain owned by their respective tasks.
+
+Console motion respects the existing physical station reservation: an operator actually seated in
+this ship's pilot seat submits through that seat; a ground operator cannot replace motion while a
+seat or powered AI core reserves the helm. After starvation releases the core, the same ordinary
+console order can be admitted. Per-subsystem delegation is a separate concern.

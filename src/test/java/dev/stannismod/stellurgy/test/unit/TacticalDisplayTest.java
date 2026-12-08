@@ -18,7 +18,7 @@ public class TacticalDisplayTest {
     /** Pure designation foundation of MECH-FCS-31; UI and actual weapon handoff are separate client checks. */
     @Test
     @Pins("MECH-FCS-31")
-    @RedWitness(member = "WeaponNetworkState#designateContact", at = "if (contact.subjectId.equals(key)) {",
+    @RedWitness(member = "WeaponNetworkState#designateContactFrom", at = "if (contact.subjectId.equals(key)) {",
             replacedBy = "if (true) {", fails = "a forged or disappeared selection is refused", on = "2026-11-25")
     public void aSelectionCannotTurnIntoTheNextRowAndUsesOnlyHeldGeometry() {
         for (ContactClass classification : ContactClass.values()) {
@@ -52,7 +52,7 @@ public class TacticalDisplayTest {
     /** Every class, independent observers, empty/nonempty, fresh/aged; identities carry no descriptive metadata. */
     @Test
     @Pins("INV-FCS-28")
-    @RedWitness(member = "TacticalDisplay#write", at = "row.setString(\"class\", contact.classification.name());",
+    @RedWitness(member = "TacticalDisplay#writeWithProvenance", at = "row.setString(\"class\", contact.classification.name());",
             replacedBy = "row.setString(\"class\", \"RED\");", fails = "observer class", on = "2026-11-25")
     @RedWitness(member = "TargetTrack#ofSurface", at = "java.util.Objects.requireNonNull(measurementFrame)",
             replacedBy = "\"one-frame\"", fails = "different logical frames cannot share a surface selection", on = "2026-11-25")

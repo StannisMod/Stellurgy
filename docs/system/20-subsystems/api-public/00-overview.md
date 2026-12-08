@@ -12,7 +12,7 @@ confidence: high
 
 `api-public` is the mod's contract layer: the classes every other subsystem imports and that
 downstream addons compile against. It holds the master `StellurgyConfiguration` (one flat object of
-**147** tunable/contract flags `[V]`, network-synced field-by-field — C4's
+tunable/contract flags, network-synced field-by-field — C4's
 matrix is audited at 128 of them and says so), the static registries and holder
 classes (satellites, fuels, atmospheres, fluids, biomes, blocks, items), the persisted value
 objects that ride in NBT (`StatsRocket`, `SatelliteProperties`, `DataStorage`, `StellarBody`),
@@ -24,6 +24,11 @@ of its concrete classes reach back up into `dimension`, `util` and `atmosphere` 
 below for the resulting cyclic coupling).
 
 ## Responsibility boundary
+
+Physical driver registration adds the `StellurgyBlocks.blockShipAiCore` holder. The configuration
+surface includes `shipAiCoreCapacityFE` and `shipAiCoreOperatingFEPerTick`, both annotated for
+reflective copy/network synchronization; C4 owns their units and defaults. Driver capability
+semantics belong to [ship-drivers](../ship-drivers.md), rather than this registration layer.
 
 The provisional tactical observation surface is `api/sensor/` and the picture, knowledge and
 own-condition event families in `api/event/`. Immutable snapshots expose no target/world handles;
@@ -127,3 +132,8 @@ flags) · C5 capabilities (`PART_WEAR`, `PROTECTIVEARMOR`) & events (`RocketEven
 `AtmosphereEvent.*`, `ShipLifecycleEvent.ShipNamed`/`ShipUsable`/`ShipReleased`/`ShipUnnamed`/`ShipDeparted`).
 
 > File and line counts for `api/` are not stated here: they drift, and no single measure of "lines" is agreed.
+
+The provisional tactical event API also publishes immutable decision audits and measurement/raw
+own-part changes; C5 owns their after-fact, noncancelable server-thread contract. `OrderProvenance`
+distinguishes a player's explicit designation from one emitted by the resident autonomous driver.
+Opaque contact handles remain outputs, never identity operands in the decision predicate grammar.

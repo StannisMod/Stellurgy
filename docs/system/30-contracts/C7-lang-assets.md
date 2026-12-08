@@ -234,3 +234,17 @@ through any other wrapper, is invisible to it.
 | `msg.rocketbuilder.shiptwr`, `msg.rocketbuilder.lowtwr.gui`, `msg.rocketbuilder.lowtwr` | the assembler's tier-2 readout and the TWR < 1 warning (GUI line and chat) `[V]` |
 
 `en_US` and `ru_RU`.
+
+## Physical driver presentation
+
+`tile.shipAiCore.name`, `entity.stellurgy.crewMember.name` and `msg.shipdriver.*` name the physical
+crew/core surfaces in English and Russian. `msg.shipdriver.coreState.0` through `.5` distinguish
+incomplete structure, no live link, insufficient power, an occupied slot, unobserved hardware and
+available command admission. `blockstates/shipaicore.json` uses existing generic machine textures; crew rendering
+uses the vanilla player model and UUID-selected vanilla player skins, including equipment layers.
+
+Decision status, console commands, range/measurement-age units and admission outcomes use
+`msg.decision.*` in both languages. Autonomous designations have their own tactical marker;
+they are never labelled as player orders. Guidance reports expired measurements and missing
+observation clocks explicitly. The console's numeric command fields start blank so a range or
+permitted age is a visible operator choice.
