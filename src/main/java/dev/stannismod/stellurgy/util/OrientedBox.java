@@ -1,10 +1,12 @@
 package dev.stannismod.stellurgy.util;
 
 import net.minecraft.util.math.AxisAlignedBB;
+import net.minecraft.util.math.Vec3d;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * A box turned by any rotation, standing where vanilla expects an axis-aligned obstacle: its own
@@ -153,6 +155,55 @@ public final class OrientedBox extends AxisAlignedBB {
             return 1.0; // already overlapping: vanilla does not stop a body inside a box
         }
         return first;
+    }
+
+    /** The open interval along a ray where the two shapes overlap, with the entering outward normal. */
+    public static final class ContactInterval {
+        public final double enter, exit;
+        public final Vec3d normal;
+
+        private ContactInterval(double enter, double exit, Vec3d normal) {
+            this.enter = enter;
+            this.exit = exit;
+            this.normal = normal;
+        }
+    }
+
+    /** Unlike clip, the interval also describes an initially penetrating body's way out. */
+    public Optional<ContactInterval> contactInterval(AxisAlignedBB body, Vec3d displacement) {
+        double enter = Double.NEGATIVE_INFINITY, exit = Double.POSITIVE_INFINITY;
+        Vec3d normal = Vec3d.ZERO;
+        for (double[] axis : separatingAxes()) {
+            if (axis == null) continue;
+            double gap = gap(body, axis, new double[3]);
+            double radius = bodyRadius(body, axis) + boxRadius(axis);
+            double speed = displacement.x * axis[0] + displacement.y * axis[1] + displacement.z * axis[2];
+            if (Math.abs(speed) <= 32 * Math.ulp(displacement.lengthVector())) {
+                if (Math.abs(gap) >= radius - CONTACT) return Optional.empty();
+                continue;
+            }
+            double a = (gap - radius) / speed, b = (gap + radius) / speed;
+            double start = Math.min(a, b), end = Math.max(a, b);
+            if (start > enter) {
+                enter = start;
+                double sign = speed > 0 ? -1 : 1;
+                normal = new Vec3d(sign * axis[0], sign * axis[1], sign * axis[2]);
+            }
+            exit = Math.min(exit, end);
+            if (enter >= exit) return Optional.empty();
+        }
+        return Optional.of(new ContactInterval(enter, exit, normal));
+    }
+
+    /** Candidate separating directions, including both signs; returned vectors have unit length. */
+    public List<Vec3d> separatingDirections() {
+        List<Vec3d> result = new ArrayList<>();
+        for (double[] axis : separatingAxes()) {
+            if (axis == null) continue;
+            result.add(new Vec3d(axis[0], axis[1], axis[2]));
+            result.add(new Vec3d(-axis[0], -axis[1], -axis[2]));
+        }
+        return result;
     }
 
     /** The gap between the centres along {@code l}, the body shifted by {@code shift}: box minus body. */

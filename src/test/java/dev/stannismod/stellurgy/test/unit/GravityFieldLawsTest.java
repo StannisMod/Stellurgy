@@ -1,6 +1,10 @@
 package dev.stannismod.stellurgy.test.unit;
 
 import dev.stannismod.stellurgy.gravity.GravityField;
+import dev.stannismod.stellurgy.gravity.BodyFrame;
+import dev.stannismod.stellurgy.gravity.BodyFrameContacts;
+import dev.stannismod.stellurgy.util.OrientedBox;
+import dev.stannismod.stellurgy.api.FreeFlightPhysics.Quat;
 import dev.stannismod.stellurgy.gravity.GravitySource;
 import dev.stannismod.stellurgy.test.contract.Pins;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
@@ -32,6 +36,172 @@ import static org.junit.Assert.fail;
  * server tier), and what a body does with the resultant.</p>
  */
 public class GravityFieldLawsTest {
+
+    /**
+     * INV-GRV-09's contact law, independently resolved on a horizontal host plane. All signs and
+     * right/oblique body turns, inward/outward/tangent movement, and one/two/three simultaneous
+     * plane constraints are entered explicitly. This pure law does not see the native move wiring.
+     */
+    @Pins("INV-GRV-09")
+    @Regions(of = "INV-GRV-09", value = {"identity", "quarter turn", "oblique", "tangent contact", "continuous support", "contact damping"})
+    @RedWitness(member = "BodyFrameContacts#moveWithStep",
+            at = "Move down = slide(body.offset(up.displacement.add(across.displacement)), obstacles, new Vec3d(0, desired.y - up.displacement.y, 0));",
+            replacedBy = "Move down = new Move(new Vec3d(0, desired.y - up.displacement.y, 0), direct.normals);",
+            fails = "INV-GRV-09 a continuous support plane cannot grant step progress", on = "2026-12-08")
+    @RedWitness(member = "BodyFrameContacts#dampOnContact",
+            at = "return velocity.scale(tangentMultiplier).add(normalPart.scale(normalMultiplier - tangentMultiplier));",
+            replacedBy = "return new Vec3d(velocity.x * tangentMultiplier, velocity.y * normalMultiplier, velocity.z * tangentMultiplier);",
+            fails = "INV-GRV-09 contact damping must preserve the normal/tangent split:", on = "2026-12-08")
+    @RedWitness(member = "BodyFrameContacts#slide", at = "Vec3d projected = project(tail, normals);",
+            replacedBy = "Vec3d projected = Vec3d.ZERO;", fails = "INV-GRV-09 tangent at", on = "2026-12-08")
+    @RedWitness(member = "BodyFrameContacts#slide", at = "return new Move(moved, normals);",
+            replacedBy = "return new Move(moved, java.util.Collections.emptyList());",
+            fails = "INV-GRV-09 velocity must obey the same contact cone", on = "2026-12-08")
+    @Test
+    public void bodyContactsPreserveTheUnobstructedTangentAtEveryTurn() {
+        int entered = 0;
+        Random rotations = new Random(591946L);
+        for (int orientation = 0; orientation < 153; orientation++) {
+            double angle = orientation < 25 ? Math.toRadians(-180 + orientation * 15)
+                    : (rotations.nextDouble() * 2 - 1) * Math.PI;
+            double azimuth = orientation < 25 ? 0 : rotations.nextDouble() * 2 * Math.PI;
+            double c = Math.cos(angle), s = Math.sin(angle), u = Math.cos(azimuth), v = Math.sin(azimuth);
+            Vec3d hostUpInBody = new Vec3d(s * u, c, s * v);
+            Vec3d hostXInBody = new Vec3d(c * u * u + v * v, -s * u, (c - 1) * u * v);
+            Vec3d hostZInBody = new Vec3d((c - 1) * u * v, -s * v, c * v * v + u * u);
+            double bottom = -0.3 * (Math.abs(hostUpInBody.x) + Math.abs(hostUpInBody.z))
+                    + Math.min(0, 1.8 * hostUpInBody.y);
+            AxisAlignedBB body = new AxisAlignedBB(-0.3, 0, -0.3, 0.3, 1.8, 0.3).offset(hostUpInBody.scale(-bottom));
+            OrientedBox floor = new OrientedBox(-0.5 * hostUpInBody.x, -0.5 * hostUpInBody.y, -0.5 * hostUpInBody.z,
+                    new double[][]{{hostXInBody.x, hostXInBody.y, hostXInBody.z},
+                            {hostUpInBody.x, hostUpInBody.y, hostUpInBody.z},
+                            {hostZInBody.x, hostZInBody.y, hostZInBody.z}}, new double[]{8, 0.5, 8});
+            for (double x : new double[]{-0.4, 0, 0.4}) for (double y : new double[]{-0.2, 0, 0.2})
+                    for (double z : new double[]{-0.17, 0, 0.17}) {
+                Vec3d desired = hostXInBody.scale(x).add(hostUpInBody.scale(y)).add(hostZInBody.scale(z));
+                BodyFrameContacts.Move result = BodyFrameContacts.slide(body, Collections.singletonList(floor), desired);
+                entered++;
+                double expectedY = Math.max(0, y);
+                Vec3d expected = hostXInBody.scale(x).add(hostUpInBody.scale(expectedY)).add(hostZInBody.scale(z));
+                assertTrue("INV-GRV-09 tangent at angle=" + angle + ", azimuth=" + azimuth + ", desired=" + desired + ", got="
+                        + result.displacement + ", expected=" + expected,
+                        result.displacement.subtract(expected).lengthVector() <= 4 * OrientedBox.CONTACT);
+                assertTrue("INV-GRV-09 velocity must obey the same contact cone",
+                        result.clipVelocity(desired).subtract(expected).lengthVector() <= 4 * OrientedBox.CONTACT);
+                BodyFrameContacts.Move assisted = BodyFrameContacts.moveWithStep(body, Collections.singletonList(floor), desired, 0.6, true);
+                assertTrue("INV-GRV-09 a continuous support plane cannot grant step progress: angle=" + angle
+                        + ", azimuth=" + azimuth + ", desired=" + desired + ", got=" + assisted.displacement + ", expected=" + expected,
+                        assisted.displacement.subtract(expected).lengthVector() <= 4 * OrientedBox.CONTACT);
+                for (double tangent : new double[]{-0.1, 0, (double) (0.6F * 0.91F), 0.91, 1, 1.3}) {
+                    double normalMultiplier = 0.9800000190734863;
+                    Vec3d damped = BodyFrameContacts.dampOnContact(desired, hostUpInBody, tangent, normalMultiplier);
+                    Vec3d expectedDamping = hostXInBody.scale(x * tangent)
+                            .add(hostUpInBody.scale(y * normalMultiplier)).add(hostZInBody.scale(z * tangent));
+                    // The rigid-basis bound plus the scaled vector sums: 32 ulps of their scale.
+                    double dampingRoundoff = 32 * Math.ulp(Math.max(1, desired.lengthVector()
+                            * (Math.abs(tangent) + Math.abs(normalMultiplier))));
+                    assertTrue("INV-GRV-09 contact damping must preserve the normal/tangent split: angle=" + angle
+                            + ", azimuth=" + azimuth + ", tangent multiplier=" + tangent + ", velocity=" + desired + ", got=" + damped,
+                            damped.subtract(expectedDamping).lengthVector() <= dampingRoundoff);
+                }
+            }
+        }
+        org.junit.Assert.assertEquals("every declared turn and all three velocity signs must enter the solver", 4131, entered);
+        AxisAlignedBB body = new AxisAlignedBB(0, 0, 0, 1, 1, 1);
+        for (int planes = 1; planes <= 3; planes++) {
+            List<OrientedBox> scene = new ArrayList<>();
+            scene.add(new OrientedBox(-0.5, 0.5, 0.5, new double[][]{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, new double[]{0.5, 8, 8}));
+            if (planes >= 2) scene.add(new OrientedBox(0.5, -0.5, 0.5,
+                    new double[][]{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, new double[]{8, 0.5, 8}));
+            if (planes == 3) scene.add(new OrientedBox(0.5, 0.5, -0.5,
+                    new double[][]{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, new double[]{8, 8, 0.5}));
+            BodyFrameContacts.Move result = BodyFrameContacts.slide(body, scene, new Vec3d(-0.2, -0.3, -0.4));
+            Vec3d expected = new Vec3d(0, planes >= 2 ? 0 : -0.3, planes == 3 ? 0 : -0.4);
+            assertTrue("INV-GRV-09 joint contact planes=" + planes + ": " + result.displacement,
+                    result.displacement.subtract(expected).lengthVector() <= 4 * OrientedBox.CONTACT);
+        }
+    }
+
+    /**
+     * A shallow overlap introduced by turning an upright body on a wide plane must leave the
+     * whole support, including tile seams. Both turn signs and several body dimensions are used.
+     * This law covers translation out of a union; it does not specify the path of a full inversion.
+     */
+    @Pins("INV-GRV-09")
+    @Regions(of = "INV-GRV-09", value = {"identity", "quarter turn", "oblique", "frame change on support"})
+    @RedWitness(member = "BodyFrameContacts#depenetration", at = "return best;", replacedBy = "return Vec3d.ZERO;",
+            fails = "INV-GRV-09 support union escape", on = "2026-12-08")
+    @RedWitness(member = "BodyFrameContacts#depenetration", at = "if (interval.enter <= exit && interval.exit >= exit)",
+            replacedBy = "if (interval.enter <= 0 && interval.exit >= 0)",
+            fails = "INV-GRV-09 support union escape", on = "2026-12-08")
+    @Test
+    public void aTurnedBodyEscapesTheWholeSupportRatherThanOneFloorTile() {
+        int overlaps = 0, clear = 0;
+        for (int degrees = -90; degrees <= 90; degrees += 15) {
+            double angle = Math.toRadians(degrees), c = Math.cos(angle), s = Math.sin(angle);
+            for (double width : new double[]{0.3, 0.6, 1.2}) for (double height : new double[]{0.5, 1.8, 3}) {
+                AxisAlignedBB body = new AxisAlignedBB(-width / 2, 0, -width / 2, width / 2, height, width / 2);
+                for (boolean tiled : new boolean[]{false, true}) {
+                    List<OrientedBox> scene = new ArrayList<>();
+                    if (tiled) {
+                        for (int x = -4; x < 4; x++) for (int z = -4; z < 4; z++) {
+                            scene.add(new OrientedBox(c * (x + 0.5) - 0.5 * s, -s * (x + 0.5) - 0.5 * c, z + 0.5,
+                                    new double[][]{{c, -s, 0}, {s, c, 0}, {0, 0, 1}}, new double[]{0.5, 0.5, 0.5}));
+                        }
+                    } else scene.add(new OrientedBox(-0.5 * s, -0.5 * c, 0,
+                            new double[][]{{c, -s, 0}, {s, c, 0}, {0, 0, 1}}, new double[]{8, 0.5, 8}));
+                    double penetration = width / 2 * Math.abs(s);
+                    Vec3d shift = BodyFrameContacts.depenetration(body, scene);
+                    if (penetration <= OrientedBox.CONTACT) clear++; else overlaps++;
+                    Vec3d expected = new Vec3d(s, c, 0).scale(penetration <= OrientedBox.CONTACT ? 0
+                            : penetration + OrientedBox.CONTACT);
+                    assertTrue("INV-GRV-09 support union escape at " + degrees + " degrees, tiled=" + tiled
+                            + ", got=" + shift + ", expected=" + expected,
+                            shift.subtract(expected).lengthVector() <= 4 * OrientedBox.CONTACT);
+                    for (OrientedBox obstacle : scene) assertTrue("INV-GRV-09 escape must clear every support tile",
+                            !obstacle.intersects(body.offset(shift)));
+                }
+            }
+        }
+        org.junit.Assert.assertEquals("all identity entries are initially clear", 18, clear);
+        org.junit.Assert.assertEquals("both signs of every shallow turn overlap at entry", 216, overlaps);
+        List<OrientedBox> chain = new ArrayList<>();
+        for (int x = -2; x <= 2; x++) chain.add(new OrientedBox(x, 0, 0,
+                new double[][]{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, new double[]{0.5, 8, 8}));
+        Vec3d exit = BodyFrameContacts.depenetration(new AxisAlignedBB(-0.1, -0.1, -0.1, 0.1, 0.1, 0.1), chain);
+        org.junit.Assert.assertEquals("INV-GRV-09 union escape must leave the entire connected chain",
+                2.6 + OrientedBox.CONTACT, Math.abs(exit.x), 4 * OrientedBox.CONTACT);
+    }
+
+    /** A step must improve requested horizontal progress and have support at its new height. */
+    @Pins("INV-GRV-09")
+    @Regions(of = "INV-GRV-09", value = {"identity", "tangent contact"})
+    @RedWitness(member = "BodyFrameContacts#moveWithStep", at = "return new Move(stepped, normals);", replacedBy = "return direct;",
+            fails = "INV-GRV-09 step clearance:", on = "2026-12-08")
+    @RedWitness(member = "BodyFrameContacts#moveWithStep", at = "Move up = slide(body, obstacles, new Vec3d(0, stepHeightBlocks, 0));",
+            replacedBy = "Move up = new Move(new Vec3d(0, stepHeightBlocks, 0), java.util.Collections.emptyList());",
+            fails = "INV-GRV-09 step clearance:", on = "2026-12-08")
+    @Test
+    public void bodyContactsStepOnlyWithClearanceAndSupport() {
+        AxisAlignedBB body = new AxisAlignedBB(-0.3, 0, -0.3, 0.3, 1.8, 0.3);
+        for (double direction : new double[]{-1, 1}) for (boolean grounded : new boolean[]{false, true})
+                for (boolean ceiling : new boolean[]{false, true}) for (double height : new double[]{0.25, 0.5, 0.75}) {
+            List<OrientedBox> scene = new ArrayList<>();
+            scene.add(new OrientedBox(0, -0.5, 0, new double[][]{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, new double[]{8, 0.5, 8}));
+            scene.add(new OrientedBox(direction * 1.1, height / 2, 0,
+                    new double[][]{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, new double[]{0.5, height / 2, 2}));
+            if (ceiling) scene.add(new OrientedBox(0, 2.5, 0,
+                    new double[][]{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, new double[]{8, 0.5, 8}));
+            Vec3d desired = new Vec3d(direction, grounded ? -0.08 : 0.08, 0);
+            BodyFrameContacts.Move result = BodyFrameContacts.moveWithStep(body, scene, desired, 0.6, grounded);
+            boolean canStep = grounded && !ceiling && height <= 0.6;
+            Vec3d expected = canStep ? new Vec3d(direction, height, 0)
+                    : new Vec3d(direction * 0.3, grounded ? 0 : 0.08, 0);
+            assertTrue("INV-GRV-09 step clearance: direction=" + direction + ", grounded=" + grounded
+                    + ", ceiling=" + ceiling + ", height=" + height + ", got=" + result.displacement,
+                    result.displacement.subtract(expected).lengthVector() <= 4 * OrientedBox.CONTACT);
+        }
+    }
 
     /** A constant: the sweep's seed, so a red reproduces bit for bit. */
     private static final long SEED = 594L;
@@ -572,6 +742,141 @@ public class GravityFieldLawsTest {
 
     private static void count(Map<String, Integer> visits, String region) {
         visits.merge(region, 1, Integer::sum);
+    }
+
+    /** INV-GRV-06: all direction regions, translated coordinates, scale extremes and a two-turn history. */
+    @Pins("INV-GRV-06")
+    @Regions(of = "INV-GRV-06", value = {"unchanged down", "oblique down", "antipodal down", "zero resultant",
+            "translated anchors", "extreme finite magnitude", "invalid input"})
+    @RedWitness(member = "BodyFrame#alignedToResultantG", at = "change.mul(rotationToHost)", replacedBy = "rotationToHost",
+            fails = "body down must follow the nonzero resultant", on = "2026-12-08")
+    @RedWitness(member = "BodyFrame#alignedToResultantG", at = "if (sine <= crossRoundoff)", replacedBy = "if (sine == 0.0)",
+            fails = "body down must follow the nonzero resultant", on = "2026-12-08")
+    @RedWitness(member = "BodyFrame#alignedToResultantG", at = "if (scale == 0.0) return this;",
+            replacedBy = "if (scale == 0.0) return new BodyFrame(bodyAnchorBlocks, hostAnchorBlocks, Quat.IDENTITY);",
+            fails = "zero resultant must retain the previous frame", on = "2026-12-08")
+    @RedWitness(member = "BodyFrame#bodyPointInHostBlocks", at = "bodyPointBlocks.subtract(bodyAnchorBlocks)", replacedBy = "bodyPointBlocks",
+            fails = "point mapping must use both anchors and the stated rotation", on = "2026-12-08")
+    @RedWitness(member = "BodyFrame#BodyFrame", at = "this.rotationToHost = unit(rotationToHost);", replacedBy = "this.rotationToHost = rotationToHost;",
+            fails = "frame rotation must stay unit for finite nonzero input", on = "2026-12-08")
+    @RedWitness(member = "BodyFrame#unit", at = "if (scale == 0.0) throw new IllegalArgumentException(\"a body frame requires a nonzero rotation\");",
+            replacedBy = "if (scale == 0.0) return Quat.IDENTITY;",
+            fails = "invalid frame data must be refused instead of becoming a plausible frame", on = "2026-12-08")
+    @Test
+    public void aBodyFrameIsRigidAndTransportsItsDownAlongTheResultant() {
+        int aligned = 0, oblique = 0, antipodal = 0, zero = 0, translated = 0, extreme = 0;
+        for (int degrees = 0; degrees < 360; degrees += 15) {
+            double a = Math.toRadians(degrees), n = Math.sqrt(14);
+            Vec3d axis = new Vec3d(1 / n, 2 / n, 3 / n);
+            BodyFrame frame = new BodyFrame(new Vec3d(28000000, 150, -28000000),
+                    new Vec3d(-12345, 71, 6789), Quat.fromAxisAngle(axis.x, axis.y, axis.z, degrees));
+            verifyRigidBodyFrame(frame, axis, a);
+            translated++;
+            Vec3d up = frame.bodyDirectionInHost(new Vec3d(0, 1, 0));
+            verifyFrameDown(frame.alignedToResultantG(up.scale(-1)), up.scale(-1), "unchanged down");
+            aligned++;
+            BodyFrame reversed = frame.alignedToResultantG(up);
+            verifyFrameDown(reversed, up, "antipodal down");
+            assertFrameVector("an antipodal frame must retain its previous right axis",
+                    frame.bodyDirectionInHost(new Vec3d(1, 0, 0)), reversed.bodyDirectionInHost(new Vec3d(1, 0, 0)), 1e-12);
+            antipodal++;
+            BodyFrame floated = frame.alignedToResultantG(Vec3d.ZERO);
+            assertFrameVector("zero resultant must retain the previous frame", up,
+                    floated.bodyDirectionInHost(new Vec3d(0, 1, 0)), 1e-12);
+            zero++;
+            verifyFrameDown(frame.alignedToResultantG(new Vec3d(2, -3, 5)), new Vec3d(2, -3, 5), "oblique down");
+            oblique++;
+            for (double magnitude : new double[]{Double.MIN_VALUE, 1e-300, 1, 1e300}) {
+                for (int sign : new int[]{-1, 1}) {
+                    Vec3d force = new Vec3d(sign * magnitude, 0, 0);
+                    verifyFrameDown(frame.alignedToResultantG(force), new Vec3d(sign, 0, 0), "finite magnitude " + magnitude);
+                    extreme++;
+                }
+            }
+        }
+        // A stateful transport must agree on every step, not only after the final revolution.
+        BodyFrame transported = new BodyFrame(Vec3d.ZERO, Vec3d.ZERO, Quat.IDENTITY);
+        for (int step = 0; step <= 1440; step++) {
+            double angle = step * Math.PI / 360;
+            Vec3d force = new Vec3d(Math.sin(angle), -Math.cos(angle), 0);
+            transported = transported.alignedToResultantG(force);
+            verifyFrameDown(transported, force, "two-turn history at " + step);
+            assertFrameVector("transport must not add twist while following a planar gradient",
+                    new Vec3d(Math.cos(angle), Math.sin(angle), 0),
+                    transported.bodyDirectionInHost(new Vec3d(1, 0, 0)), 1e-12);
+        }
+        verifyFrameDown(new BodyFrame(Vec3d.ZERO, Vec3d.ZERO, new Quat(Double.MIN_VALUE, 0, 0, 0)),
+                new Vec3d(0, -1, 0), "subnormal nonzero quaternion");
+        verifyFrameDown(new BodyFrame(Vec3d.ZERO, Vec3d.ZERO, new Quat(0, 1e300, 0, 0)),
+                new Vec3d(0, 1, 0), "large nonzero quaternion");
+        verifyFrameDown(new BodyFrame(Vec3d.ZERO, Vec3d.ZERO, Quat.IDENTITY)
+                .alignedToResultantG(new Vec3d(Double.MIN_VALUE, 1, 0)),
+                new Vec3d(Double.MIN_VALUE, 1, 0), "near antipode with subnormal cross product");
+        for (double lateral : new double[]{1e-16, 1e-14, 1e-10, -1e-16, -1e-14, -1e-10}) {
+            Vec3d force = new Vec3d(lateral, 1, 0);
+            verifyFrameDown(new BodyFrame(Vec3d.ZERO, Vec3d.ZERO, Quat.IDENTITY).alignedToResultantG(force),
+                    force, "both sides of the antipodal roundoff envelope " + lateral);
+        }
+        requireInvalidFrame(() -> new BodyFrame(Vec3d.ZERO, Vec3d.ZERO, new Quat(0, 0, 0, 0)));
+        requireInvalidFrame(() -> new BodyFrame(Vec3d.ZERO, Vec3d.ZERO, null));
+        requireInvalidFrame(() -> new BodyFrame(Vec3d.ZERO, Vec3d.ZERO, new Quat(Double.NaN, 0, 0, 0)));
+        requireInvalidFrame(() -> new BodyFrame(null, Vec3d.ZERO, Quat.IDENTITY));
+        requireInvalidFrame(() -> new BodyFrame(Vec3d.ZERO, new Vec3d(Double.POSITIVE_INFINITY, 0, 0), Quat.IDENTITY));
+        requireInvalidFrame(() -> transportedFrameWithInvalidForce(new Vec3d(Double.NaN, 0, 0)));
+        requireInvalidFrame(() -> transportedFrameWithInvalidForce(new Vec3d(0, Double.NEGATIVE_INFINITY, 0)));
+        requireInvalidFrame(() -> transportedFrameWithInvalidForce(null));
+        assertTrue("all 24 initial attitudes must visit every ordinary frame region",
+                aligned == 24 && oblique == 24 && antipodal == 24 && zero == 24 && translated == 24);
+        assertTrue("both signs of all four force scales must be exercised at every attitude", extreme == 24 * 4 * 2);
+    }
+
+    private static void transportedFrameWithInvalidForce(Vec3d force) {
+        new BodyFrame(Vec3d.ZERO, Vec3d.ZERO, Quat.IDENTITY).alignedToResultantG(force);
+    }
+
+    private static void requireInvalidFrame(Runnable operation) {
+        try {
+            operation.run();
+            fail("invalid frame data must be refused instead of becoming a plausible frame");
+        } catch (IllegalArgumentException expected) {
+            // The refusal is the contract; an unrelated runtime exception must still fail.
+        }
+    }
+
+    private static void verifyFrameDown(BodyFrame frame, Vec3d force, String region) {
+        Quat rotation = frame.rotationToHost();
+        double norm = rotation.w * rotation.w + rotation.x * rotation.x + rotation.y * rotation.y + rotation.z * rotation.z;
+        assertTrue("frame rotation must stay unit for finite nonzero input: " + region, Math.abs(norm - 1) <= 1e-12);
+        double scale = Math.max(Math.abs(force.x), Math.max(Math.abs(force.y), Math.abs(force.z)));
+        Vec3d scaled = force.scale(1 / scale);
+        double length = Math.sqrt(scaled.dotProduct(scaled));
+        assertFrameVector("body down must follow the nonzero resultant: " + region,
+                scaled.scale(1 / length), frame.bodyDirectionInHost(new Vec3d(0, -1, 0)), 1e-12);
+    }
+
+    private static void verifyRigidBodyFrame(BodyFrame frame, Vec3d axis, double angle) {
+        Vec3d offset = new Vec3d(0.75, -1.25, 2.5);
+        Vec3d turned = offset.scale(Math.cos(angle)).add(axis.crossProduct(offset).scale(Math.sin(angle)))
+                .add(axis.scale(axis.dotProduct(offset) * (1 - Math.cos(angle))));
+        Vec3d input = new Vec3d(28000000.75, 148.75, -27999997.5);
+        Vec3d mapped = frame.bodyPointInHostBlocks(input);
+        double pointBound = 32 * Math.ulp(28000000.0);
+        assertFrameVector("point mapping must use both anchors and the stated rotation",
+                new Vec3d(-12345, 71, 6789).add(turned), mapped, pointBound);
+        assertFrameVector("point mapping must have a rigid inverse", input, frame.hostPointInBodyBlocks(mapped), pointBound);
+        assertFrameVector("direction mapping must omit anchor translation", turned, frame.bodyDirectionInHost(offset), 1e-12);
+        assertFrameVector("direction mapping must have a rigid inverse", offset,
+                frame.hostDirectionInBody(frame.bodyDirectionInHost(offset)), 1e-12);
+        Vec3d x = frame.bodyDirectionInHost(new Vec3d(1, 0, 0));
+        Vec3d y = frame.bodyDirectionInHost(new Vec3d(0, 1, 0));
+        Vec3d z = frame.bodyDirectionInHost(new Vec3d(0, 0, 1));
+        assertFrameVector("a body frame must preserve handedness", z, x.crossProduct(y), 1e-12);
+    }
+
+    private static void assertFrameVector(String message, Vec3d expected, Vec3d actual, double tolerance) {
+        assertTrue(message + ": expected=" + expected + " actual=" + actual,
+                Math.abs(expected.x - actual.x) <= tolerance && Math.abs(expected.y - actual.y) <= tolerance
+                        && Math.abs(expected.z - actual.z) <= tolerance);
     }
 
     private static void requireVisited(Map<String, Integer> visits, String... regions) {

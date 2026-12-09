@@ -2,7 +2,7 @@
 id: gravity-field
 owns: [gravity/]
 entrypoints: [GravityField#resultant, GravitySources#of, GravityResolution#fieldOnBody]
-depends-on: [integration-vs, util-core]
+depends-on: [integration-vs, util-core, multiblock-machines]
 depended-by: [util-core, multiblock-machines, event-handlers]
 contracts: [C25, C30]
 confidence: high
@@ -21,9 +21,12 @@ direction.
 ## Responsibility boundary
 
 **Owns:** the field model (shapes, coverage, the resultant); which sources stand in a world and in which
-frame each is read; the field sum at a body, on the axes of the frame its update runs in.
-**Does NOT own:** applying it to a body — `util/GravityHandler` (util-core, space-nav) adds it beside the
-dimension's gravity; the deck that holds a body and owns its frame (integration-vs, `DeckFrameTick`); what a
+frame each is read; the field sum at a body, on the axes of the frame its update runs in; rigid
+host-relative body-frame geometry and transport toward the resultant; the WORLD non-player
+frame consumer and its contact response.
+**Does NOT own:** the deck that holds a craft's body and owns its host frame
+(integration-vs, `DeckFrameTick`); the native gravity-hook entry and dimension baseline supplied by
+`util/GravityHandler` (util-core, space-nav); what a
 source costs to run or how it is configured (the emitter's own subsystem: the area gravity block is
 multiblock-machines MECH-MBM-27).
 
@@ -50,12 +53,26 @@ multiblock-machines MECH-MBM-27).
 - **MECH-GRV-03 — sources stand in their frames.** An emitter registers its source under its own block
   while it runs and withdraws it when it stops, unloads or is broken. A source whose block is in a craft's
   subspace is read at the subspace image of the point and its force is rotated out to the world; one in the
-  world is read where it is. A source in a subspace no craft claims emits nothing — nothing aboard a craft
-  acts until the craft is named. `[V]` `GravitySources.java:32-39`, `GravityResolution.java:29-63`,
+  world is read where it is. A source whose craft identity or pose is unavailable is marked unresolved
+  in the structured sample. The legacy vector view returns only known contributions and reports this
+  degradation once per source/world; its zero is not proof that no field acts. `[V]`
+  `GravitySources.java:32-39`, `GravityResolution.java:34-94`,
   `TileAreaGravityController.java:263-274,353-363`.
 - **MECH-GRV-04 — the field at a body.** Asked once per body per tick by the gravity application: the
-  field sum at the middle of the body's box, on the axes of the frame its update is running in — the deck's
-  while a deck runs it there, the world's otherwise. `[V]` `GravityResolution.java:71-98`, consumed at
+  field sum at the middle of the body's oriented box, on the axes its update is running in. The
+  WORLD consumer in `WorldBodyFrameTick` prepares one sample, activates body axes only at the
+  actual native gravity hook, and reuses the sample when declining WORLD ownership. Its living
+  consumer applies the resultant at vanilla's travel gravity phase; `BodyFrameMove` runs a private
+  body-coordinate collision solve and restores WORLD coordinates before callbacks/registration.
+  `BodyFrameContacts` provides vector contact, tangent velocity and step clearance. Land damping
+  captures the actual native normal multiplier and tangent coefficient, then applies them on
+  the contact normal/tangent instead of the body's unrelated X/Z and Y. Supporting contact is
+  published before native fall/walking callbacks, including upstream motion with positive body Y.
+  Its current
+  rotation escape is verified for shallow turns on existing support; full inversion and constrained
+  rotation paths remain unverified. Coverage at the feet and force at the box middle
+  come from the same loaded-registry read, with one pose per craft and explicit WORLD/CRAFT source keys.
+  This does not yet select a generalised body host. `[V]` `GravityResolution.java:153-188`, consumed at
   `GravityHandler.java:92-99`. For a body a deck holds it is `g_field` of C8 CREW-C5: with
   `shipGravityByDefault` off the deck adds `g_world − a_ship` beside it and takes its own one g back
   (`GravityHandler.java:107-120`); the field share itself lands one damping step early on a living body
@@ -63,6 +80,22 @@ multiblock-machines MECH-MBM-27).
   sideways on the ground — a known defect, not yet corrected. `[V]` `GravityHandler.java:197`.
 
 ## Invariants
+
+`GravityResolution.craftFieldCoverage` answers coverage separately from force summation. It unions
+explicit emitters on the named craft with the built-in source when the caller requests it. The
+built-in region uses C8 CREW-C17's radius-2 distance to occupied block cells in that craft's frame,
+read through `VSIntegration.shipBlocksWithinDistance`. The query reads only loaded chunks of the
+craft's actual claim; it does not substitute a whole bounding box or generate chunks. Positive
+coverage can be known from one present source. Negative coverage requires the data to rule out
+unseen sources, including chunks that may still contain an emitter. It also needs every loaded
+gravity controller to have resolved its first active-or-inactive source state: loaded block data
+alone cannot establish absence before that update. The integration returns a complete tile snapshot
+only when all claimed chunks are loaded (`VSBridge.java:1867`); controllers report first-source
+readiness from their own update (`TileAreaGravityController.java:220,290`). Unknown is an empty Optional,
+reported once per craft/world by world-owned diagnostic state, never disguised as known no-field.
+Deck admission stands down on unknown; a pending restore keeps waiting within its original bound.
+This query does not select the host or change the coverage-weighted force sum. Retiring the deck's
+other geometric gates and reconciling hull/terrain semantics remain separate unfinished work.
 
 - **INV-GRV-01 [T][SYS] Coverage is a smooth partition across the edge.** For every point, a source's
   coverage is in [0, 1]; it is exactly 1 wherever the point lies at least one blend width inside the
@@ -109,10 +142,89 @@ multiblock-machines MECH-MBM-27).
   `llama spit`, `weightless`. Pinned by `GravityFieldLawsTest#everyBodyIsPulledAsVanillaPullsItsClass`.
   `[V]` `BodyPull.java:32-54`, applied through `GravityHandler.java:148-155`.
 
+- **INV-GRV-06 [T][SYS] A body frame is rigid and follows the nonzero resultant.** Its point
+  mapping uses explicit body and host anchors in blocks; its direction mapping has no translation.
+  The inverse preserves points, lengths and handedness. Transport aligns body -Y with the resultant
+  using the shortest rotation from the previous up, without extra twist; at an exact antipode the
+  previous body-right axis fixes the otherwise ambiguous half-turn. Zero resultant retains the
+  previous orientation, since it supplies no down. Magnitude alone cannot change orientation.
+  Nonfinite data and a zero quaternion are refused rather than replaced by identity. Unit-direction
+  error is at most 1e-12; point round-trip error is at most 32 ulps of the largest participating
+  coordinate (or 1e-12 blocks near zero). FOR: C8 CREW-C17's field-owned body frame and C25 HYPER-33's
+  smooth resultant. REGIONS: `unchanged down`, `oblique down`, `antipodal down`, `zero resultant`,
+  `translated anchors`, `extreme finite magnitude`, `invalid input`.
+  Pinned by `GravityFieldLawsTest#aBodyFrameIsRigidAndTransportsItsDownAlongTheResultant`.
+- **INV-GRV-07 [T][SYS] A mapped obstacle keeps its geometry.** A host-axis-aligned block becomes
+  an oriented box in body coordinates, with the same faces and swept contact, rather than the
+  enclosing AABB as its collision shape. The broad-phase host bounds include every corner of a
+  body-space query. At right-angle frames the resulting move agrees with vanilla's axis-aligned
+  move within OrientedBox.CONTACT plus INV-GRV-06's coordinate-rounding bound. FOR: C8 CREW-C17's
+  required world collision in the body's frame.
+  REGIONS: `identity frame`, `quarter-turn frame`, `oblique frame`, `translated frame`, `broad phase`.
+  Pinned by `GravityFieldJointsTest#aBodyFramesObstaclesKeepTheirFacesAndSweptContact`.
+
+`BodyFrame` supplies the host-relative geometry independently of a ship identity. The craft
+collision path now obtains one immutable pose snapshot and uses this same geometry for its world
+query and obstacles. Resultant transport exists in the kernel; runtime world-host ownership,
+rotated world-body updates, look/camera and wire integration remain unfinished.
+
+- **INV-GRV-08 [T][SYS] Coverage and force share one source read with explicit hosts.** A body's
+  field sample reports positive coverage at its feet separately from force at the middle of its
+  box. Every registered explicit source contributes on WORLD axes and retains its WORLD or CRAFT
+  source identity. One craft pose maps both points and its force within that read. An unavailable
+  craft identity or pose makes the sample incomplete; the known contributions remain available,
+  but neither a complete zero nor loss of an eligible prior host follows from them. Completeness
+  concerns the loaded source registry, not all world chunks. Environmental gravity, host
+  acceleration and the implicit built-in source are separate terms. A prepared WORLD read is reused
+  by ordinary WORLD gravity when that native update declines field hold; it does not evaluate the
+  same update twice on that handoff. FOR: C25 HYPER-33's sum and
+  C8 CREW-C17 / C31 HOLD-1's distinction between coverage and host choice.
+  REGIONS: `mixed source hosts`, `feet and force point differ`, `unavailable source pose`,
+  `unavailable source identity`, `recovery`, `WORLD fallback reuse`.
+  Implementation: `GravityResolution.java:34-94,174-188`, `GravityFieldSample.java:13-77`.
+  Pinned by `GravityFieldSourceTest#oneBodyReadKeepsSourceHostsCoverageAndForceTogether`; the native
+  tier is needed for the loaded registry and actual craft-pose handoff, beyond the pure field/frame laws.
+
+- **INV-GRV-09 [A][SYS] A body-relative move preserves host coordinates at callbacks.** A move
+  solves displacement, step and contact in body coordinates against host geometry transformed
+  into that frame. Its block callbacks see the resolved host position and host bounds; Forge chunk
+  registration sees WORLD coordinates. Ordinary block coordinates retain their meaning. A frame
+  change on existing support resolves any introduced shape overlap before normal movement; a
+  blocking contact removes the inward normal component, preserving an unobstructed tangent.
+  Step assist must not gain tangent distance by leaving and returning to the same continuous
+  support plane; an actual higher supporting face remains a valid step.
+  A blocking supporting face remains ground when the requested body-Y velocity is positive:
+  support is a contact whose outward normal has a positive component along body up, rather
+  than a test of that velocity's sign alone.
+  Contact damping uses the native tangent multiplier on the contact tangent and the native
+  normal multiplier along its normal; changing the body axes cannot turn tangent momentum
+  into motion away from that support.
+  Fall, landing, walking and slipperiness use the actual supporting block and its host cell.
+  A probe along body down is not evidence of that block when an oblique corner touches elsewhere;
+  a collision shape extending beyond its cell still belongs to the block that supplied it.
+  Position differences used for
+  walking and fall distance remain body-relative. The move restores its scope even when a callback
+  throws. FOR: C8 CREW-C17's generalised frame and C30 ENT-2's single movement resolution.
+  REGIONS: `identity`, `quarter turn`, `oblique`, `frame change on support`, `tangent contact`, `continuous support`, `upstream support`, `contact damping`,
+  `block callback`, `support block`, `chunk registration`, `exception`.
+
+- **INV-GRV-10 [A][SYS] A WORLD body spends its effective gravity once at the native phase.**
+  The dimension's gravity, an explicit per-body override when present, and the registered explicit
+  fields form one resultant on WORLD axes. Kinematics spends that vector on body axes at the
+  body's own gravity phase; it does not also add a head-of-update correction. A zero resultant
+  adds no gravity velocity and supplies no new down. FOR: C25 HYPER-33's sum, C30 ENT-7's one
+  gravity writer and C8 CREW-C17's resultant-oriented body.
+  REGIONS: `world baseline`, `field resultant`, `zero resultant`, `native phase`, `body axes`.
+
 ## Failure modes & edge cases
 
-- A body's frame does not rotate yet: a field that is not parallel to the frame's −Y pushes the body along
-  the frame's axes (a sideways field slides a body standing on a floor) rather than turning its "down".
+- WORLD non-player body updates now have a native frame consumer at their gravity hook, with
+  quarter-turn wall contact and zero-resultant retention verified in `GravityFieldSourceTest`.
+  Shallow existing-support rotation and oblique sliding have native evidence; full inversions,
+  constrained rotations remain unfinished. Ordinary land damping and upstream ground publication
+  have native evidence; fluid/Elytra damping and WORLD client/player behaviour remain unverified.
+  Player input/look/wire and
+  the generalised craft-relative body frame are not implemented by that WORLD consumer.
 - A source is read at the middle of the body's box, so a body straddling an edge feels its mean coverage
   there, not an integral over its volume.
 - Zero resultant (equal opposite fields): the body floats, with no locomotion of its own.

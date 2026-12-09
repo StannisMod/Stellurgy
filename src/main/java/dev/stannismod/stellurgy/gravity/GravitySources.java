@@ -20,6 +20,9 @@ import java.util.Map;
 public final class GravitySources {
 
     private final Map<BlockPos, GravitySource> byEmitter = new HashMap<>();
+    /** Diagnostic suppression belongs to this world, never to a JVM-wide registry. */
+    private final java.util.Set<String> unavailableCraftsReported = new java.util.HashSet<>();
+    private final java.util.Set<String> unavailableFieldFramesReported = new java.util.HashSet<>();
 
     private GravitySources() {}
 
@@ -42,7 +45,22 @@ public final class GravitySources {
         return byEmitter.isEmpty();
     }
 
+    boolean hasWorldEmitters() {
+        for (BlockPos emitter : byEmitter.keySet()) {
+            if (!dev.stannismod.stellurgy.integration.vs.VSIntegration.isBlockInShipyard(emitter)) return true;
+        }
+        return false;
+    }
+
     Collection<Map.Entry<BlockPos, GravitySource>> entries() {
         return Collections.unmodifiableMap(byEmitter).entrySet();
+    }
+
+    boolean firstUnavailableCraftReport(String craft) {
+        return unavailableCraftsReported.add(craft);
+    }
+
+    boolean firstUnavailableFieldFrameReport(BlockPos emitter, java.util.Optional<GravityHost> host) {
+        return unavailableFieldFramesReported.add(emitter.toString() + "/" + host);
     }
 }

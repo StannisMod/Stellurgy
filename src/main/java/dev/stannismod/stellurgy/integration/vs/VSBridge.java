@@ -3,6 +3,7 @@ package dev.stannismod.stellurgy.integration.vs;
 import dev.stannismod.stellurgy.api.FreeFlightPhysics;
 import dev.stannismod.stellurgy.api.event.ShipLifecycleEvent;
 import net.minecraft.entity.Entity;
+import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.ChunkPos;
@@ -24,6 +25,8 @@ import org.valkyrienskies.mod.common.util.ValkyrienUtils;
 import valkyrienwarfare.api.TransformType;
 
 import java.util.LinkedHashMap;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -1527,6 +1530,11 @@ final class VSBridge {
      * confirm in each candidate's own frame.
      */
     static java.util.Map<String, AxisAlignedBB> loadedShipWorldBounds(World world) {
+        return loadedShipWorldBoundsIfAvailable(world)
+                .orElse(java.util.Collections.<String, AxisAlignedBB>emptyMap());
+    }
+
+    static java.util.Optional<java.util.Map<String, AxisAlignedBB>> loadedShipWorldBoundsIfAvailable(World world) {
         java.util.Map<String, AxisAlignedBB> out = new java.util.LinkedHashMap<>();
         try {
             for (PhysicsObject physo : ValkyrienUtils.getPhysosLoadedInWorld(world)) {
@@ -1535,9 +1543,30 @@ final class VSBridge {
                     out.put(physo.getShipData().getUuid().toString(), bb.grow(ABOARD_MARGIN));
                 }
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable failure) {
+            reportSuppressed(world, "loadedShipWorldBounds", failure);
+            return java.util.Optional.empty();
         }
-        return out;
+        return java.util.Optional.of(out);
+    }
+
+    /** One immutable game-pose snapshot, with the ship's local centre and world centre kept explicit. */
+    static Optional<dev.stannismod.stellurgy.gravity.BodyFrame> shipBodyFrameFor(World world, String shipId) {
+        try {
+            PhysicsObject craft = physoById(world, shipId);
+            if (craft == null) return Optional.empty();
+            ShipTransform pose = craft.getShipData().getShipTransform();
+            Vector3dc center = pose.getCenterCoord();
+            Vec3d localAnchor = new Vec3d(center.x(), center.y(), center.z());
+            Vec3d worldAnchor = pose.transform(localAnchor, TransformType.SUBSPACE_TO_GLOBAL);
+            Quaterniond rotation = pose.rotationQuaternion(TransformType.SUBSPACE_TO_GLOBAL);
+            return Optional.of(new dev.stannismod.stellurgy.gravity.BodyFrame(
+                    localAnchor, worldAnchor,
+                    new FreeFlightPhysics.Quat(rotation.w, rotation.x, rotation.y, rotation.z)));
+        } catch (RuntimeException failure) {
+            reportSuppressed(world, "shipBodyFrame", failure);
+            return Optional.empty();
+        }
     }
 
     /** World point -> ship-frame point, for the ship {@code shipId}. Null when it is not loaded. */
@@ -1753,9 +1782,9 @@ final class VSBridge {
             return;
         }
         dev.stannismod.stellurgy.Stellurgy.logger.warn(
-                "[VS-PORT] " + operation + " answered NOTHING because " + t.getClass().getSimpleName()
-                        + " was thrown at " + site + " — a caller that reads this as \"not moving\""
-                        + " is acting on a wrong answer. Reported once per cause per world.", t);
+                "[VS-PORT] " + operation + " is unavailable because " + t.getClass().getSimpleName()
+                        + " was thrown at " + site + " — no result was obtained; this does not establish"
+                        + " a zero or empty result. Reported once per cause per world.", t);
     }
 
     /**
@@ -1811,6 +1840,66 @@ final class VSBridge {
         } catch (Throwable t) {
             return -1;
         }
+    }
+
+    /** Distance to occupied unit cells in this craft's frame; client chunk absence stays unknown. */
+    static Optional<Boolean> shipBlocksWithinDistance(World world, String shipId, Vec3d point, double radiusBlocks) {
+        PhysicsObject ship = physoById(world, shipId);
+        if (ship == null || point == null || !Double.isFinite(point.x) || !Double.isFinite(point.y)
+                || !Double.isFinite(point.z)) {
+            return Optional.empty();
+        }
+        if (!Double.isFinite(radiusBlocks) || radiusBlocks < 0.0) {
+            throw new IllegalArgumentException("radiusBlocks must be finite and nonnegative");
+        }
+        if (point.x < Integer.MIN_VALUE - radiusBlocks || point.x > (double) Integer.MAX_VALUE + 1 + radiusBlocks
+                || point.z < Integer.MIN_VALUE - radiusBlocks || point.z > (double) Integer.MAX_VALUE + 1 + radiusBlocks
+                || point.y < -radiusBlocks || point.y > 256.0 + radiusBlocks) {
+            return Optional.of(false);
+        }
+        double radiusSquared = radiusBlocks * radiusBlocks;
+        boolean missing = false;
+        long minX = (long) Math.max(Integer.MIN_VALUE, Math.floor(point.x - radiusBlocks) - 1);
+        long maxX = (long) Math.min(Integer.MAX_VALUE, Math.floor(point.x + radiusBlocks));
+        long minZ = (long) Math.max(Integer.MIN_VALUE, Math.floor(point.z - radiusBlocks) - 1);
+        long maxZ = (long) Math.min(Integer.MAX_VALUE, Math.floor(point.z + radiusBlocks));
+        int minY = (int) Math.max(0, Math.floor(point.y - radiusBlocks) - 1);
+        int maxY = (int) Math.min(255, Math.floor(point.y + radiusBlocks));
+        for (long x = minX; x <= maxX; x++) {
+            if (x < Integer.MIN_VALUE || x > Integer.MAX_VALUE) continue;
+            double dx = Math.max(Math.max(x - point.x, point.x - (x + 1)), 0.0);
+            for (long z = minZ; z <= maxZ; z++) {
+                if (z < Integer.MIN_VALUE || z > Integer.MAX_VALUE) continue;
+                double dz = Math.max(Math.max(z - point.z, point.z - (z + 1)), 0.0);
+                if (dx * dx + dz * dz > radiusSquared
+                        || !ship.getChunkClaim().getClaimedChunks().contains(ChunkPos.asLong((int) x >> 4, (int) z >> 4))) continue;
+                net.minecraft.world.chunk.Chunk chunk = world.getChunkProvider().getLoadedChunk((int) x >> 4, (int) z >> 4);
+                if (chunk == null) {
+                    missing = true;
+                    continue;
+                }
+                for (int y = minY; y <= maxY; y++) {
+                    double dy = Math.max(Math.max(y - point.y, point.y - (y + 1)), 0.0);
+                    if (dx * dx + dy * dy + dz * dz > radiusSquared) continue;
+                    BlockPos cell = new BlockPos((int) x, y, (int) z);
+                    net.minecraft.block.state.IBlockState state = chunk.getBlockState(cell);
+                    if (!state.getBlock().isAir(state, world, cell)) return Optional.of(true);
+                }
+            }
+        }
+        return missing ? Optional.empty() : Optional.of(false);
+    }
+
+    static Optional<List<TileEntity>> shipTileEntitiesIfChunksLoaded(World world, String shipId) {
+        PhysicsObject ship = physoById(world, shipId);
+        if (ship == null) return Optional.empty();
+        List<TileEntity> tiles = new ArrayList<>();
+        for (ChunkPos chunk : ship.getChunkClaim()) {
+            net.minecraft.world.chunk.Chunk loaded = world.getChunkProvider().getLoadedChunk(chunk.x, chunk.z);
+            if (loaded == null) return Optional.empty();
+            tiles.addAll(loaded.getTileEntityMap().values());
+        }
+        return Optional.of(tiles);
     }
 
     /** The loaded ship in {@code world} whose data matches {@code target}, or null. */

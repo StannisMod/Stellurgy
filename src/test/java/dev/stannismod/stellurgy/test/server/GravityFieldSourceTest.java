@@ -1,6 +1,8 @@
 package dev.stannismod.stellurgy.test.server;
 
 import dev.stannismod.stellurgy.test.AssembledCraft;
+import dev.stannismod.stellurgy.test.CraftGravityDevice;
+import dev.stannismod.stellurgy.test.PilotSeat;
 import dev.stannismod.stellurgy.test.Disposal;
 import dev.stannismod.stellurgy.test.EntityState;
 import dev.stannismod.stellurgy.test.Events;
@@ -8,6 +10,8 @@ import dev.stannismod.stellurgy.test.FixtureSite;
 import dev.stannismod.stellurgy.test.GameTicks;
 import dev.stannismod.stellurgy.test.Reply;
 import dev.stannismod.stellurgy.test.Window;
+import dev.stannismod.stellurgy.test.WorldGravityDevice;
+import dev.stannismod.stellurgy.test.WorldBodyMoveHistory;
 import dev.stannismod.stellurgy.test.contract.Pins;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.test.contract.Regions;
@@ -31,6 +35,504 @@ import static org.junit.Assert.assertTrue;
  * motion, and how the block is configured from its GUI — a probe presses the GUI's server handler.</p>
  */
 public class GravityFieldSourceTest extends AbstractSharedServerTest {
+
+    /**
+     * A supported native body first has half-g down, then a real half-g east source turns its
+     * down by 45 degrees. The same stone support must exclude the new shape and allow its east
+     * tangent. Twelve moves expose persistent burial and a solver that simply arrests body Y;
+     * the two-second link deadline bounds observation, not a physical settling criterion.
+     * SYS wiring exception: real source registration, native travel and block collision are the joint.
+     * Does not see player controls, a rotating craft or the radial-field path.
+     */
+    @Pins("INV-GRV-09")
+    @Regions(of = "INV-GRV-09", value = {"oblique", "frame change on support", "tangent contact", "upstream support", "contact damping", "support block"})
+    @RedWitness(member = "MixinLivingBodyFrame#stellurgy$finishContactDamping",
+            at = "WorldBodyFrameTick.finishLivingDamping((EntityLivingBase) (Object) this);", replacedBy = "",
+            fails = "WORLD upstream motion remains on the same supporting plane:", on = "2026-12-08")
+    @RedWitness(member = "BodyFrameMove#applyGroundContact",
+            at = "if (scope != null && scope.contacts != null) body.onGround = scope.contacts.supportNormal().isPresent();",
+            replacedBy = "", fails = "WORLD upstream supporting contact remains ground with positive body Y:", on = "2026-12-08")
+    @RedWitness(member = "WorldBodyFrameTick#activate", at = "BodyFrameMove.resolveShapeOverlap(body);", replacedBy = "",
+            fails = "WORLD frame change must not bury the new body shape in existing support:", on = "2026-12-08")
+    @RedWitness(member = "BodyFrameContacts#slide", at = "Vec3d projected = project(tail, normals);",
+            replacedBy = "Vec3d projected = Vec3d.ZERO;",
+            fails = "WORLD oblique support preserves the requested tangent on every move:", on = "2026-12-08")
+    @Test
+    public void aWorldBodyTurnsOnExistingSupportAndSlidesAlongItsTangent() throws Exception {
+        FixtureSite site = clearedSite(13, 18, "existing stone support under a changing WORLD resultant");
+        int cx = site.x, cy = site.y + 2, cz = site.z, floorTop = cy + 4;
+        WorldGravityDevice up = null, east = null;
+        int body = -1;
+        Events events = new Events(c -> read(c).raw(), n -> GameTicks.advance(client(), GameTicks.world(site.dim), n),
+                evictionReports());
+        try {
+            arrange("stellurgytest chunk hold " + site.dim + " " + cx + " " + cy + " " + cz + " 3").requireOk();
+            up = WorldGravityDevice.place(commands(), site.dim, cx, cy, cz, "up", 50);
+            arrange("stellurgytest arrange gravity-field " + site.dim + " " + cx + " " + cy + " " + cz + " up 50 12").requireOk();
+            Reply floor = arrange("stellurgytest fill " + site.dim + " " + (cx + 1) + " " + (floorTop - 1) + " "
+                    + (cz - 2) + " " + (cx + 10) + " " + (floorTop - 1) + " " + (cz + 2) + " minecraft:stone").requireOk();
+            requireArranged("the declared support must contain fifty stone cells", floor.integer("placed") == 50);
+            body = arrange("stellurgytest vs drop-living " + site.dim + " minecraft:armor_stand "
+                    + (cx + 3.5) + " " + floorTop + " " + (cz + 0.5)).requireOk().integer("entityId");
+            java.util.List<String> supported = WorldBodyMoveHistory.capture(commands(), events, site.dim, body, 6, 40);
+            com.google.gson.JsonObject resting = new com.google.gson.JsonParser().parse(supported.get(5)).getAsJsonObject();
+            requireArranged("before the field changes the same native body must stand on its floor: " + resting,
+                    resting.get("onGround").getAsBoolean() && Math.abs(sampleNumbers(resting, "bounds")[1] - floorTop) < 1e-6);
+            east = WorldGravityDevice.place(commands(), site.dim, cx, cy, cz + 5, "east", 50);
+            arrange("stellurgytest arrange gravity-field " + site.dim + " " + cx + " " + cy + " " + (cz + 5)
+                    + " east 50 12").requireOk();
+            java.util.List<String> turning = WorldBodyMoveHistory.capture(commands(), events, site.dim, body, 12, 40);
+            double tolerance = 2 * dev.stannismod.stellurgy.util.OrientedBox.CONTACT + 32 * Math.ulp((double) cx);
+            com.google.gson.JsonObject first = new com.google.gson.JsonParser().parse(turning.get(0)).getAsJsonObject();
+            com.google.gson.JsonObject last = new com.google.gson.JsonParser().parse(turning.get(11)).getAsJsonObject();
+            requireArranged("the turning interval must include twelve actual native moves",
+                    last.get("ticksExisted").getAsInt() - first.get("ticksExisted").getAsInt() >= 11);
+            for (String event : turning) {
+                com.google.gson.JsonObject row = new com.google.gson.JsonParser().parse(event).getAsJsonObject();
+                double[] box = sampleNumbers(row, "bounds");
+                assertTrue("WORLD frame change must not bury the new body shape in existing support: " + row,
+                        box[1] >= floorTop - tolerance);
+                org.junit.Assert.assertEquals("WORLD oblique contact must remain on its support: " + row,
+                        floorTop, box[1], tolerance);
+                assertTrue("WORLD supporting contact must actually reach the landed handler: " + row, row.has("landedBlock"));
+                org.junit.Assert.assertEquals("WORLD oblique contact must land on the actual supporting block: " + row,
+                        "minecraft:stone", row.get("landedBlock").getAsString());
+                double[] requested = sampleNumbers(row, "requestedBodyDelta"), start = sampleNumbers(row, "begin"),
+                        end = sampleNumbers(row, "position");
+                double tangentX = (requested[0] - requested[1]) / Math.sqrt(2);
+                org.junit.Assert.assertEquals("WORLD oblique support preserves the requested tangent on every move: " + row,
+                        tangentX, end[0] - start[0], tolerance);
+            }
+            assertTrue("WORLD oblique support must preserve eastward tangent movement: " + last,
+                    sampleNumbers(last, "position")[0] - sampleNumbers(first, "begin")[0] > 0.05);
+            // Relocation leaves room for the externally supplied westward momentum on this same
+            // floor. It changes no frame or owner; the following native moves decide contact.
+            arrange("stellurgytest entity set-pos " + site.dim + " " + body + " " + (cx + 8) + " "
+                    + sampleNumbers(last, "position")[1] + " " + (cz + 0.5)).requireOk();
+            arrange("stellurgytest entity set-motion " + site.dim + " " + body + " -0.6 -0.08 0").requireOk();
+            java.util.List<String> upstream = WorldBodyMoveHistory.capture(commands(), events, site.dim, body, 6, 40);
+            int positiveBodyY = 0;
+            for (String event : upstream) {
+                com.google.gson.JsonObject row = new com.google.gson.JsonParser().parse(event).getAsJsonObject();
+                if (sampleNumbers(row, "requestedBodyDelta")[1] > 0.01) positiveBodyY++;
+            }
+            requireArranged("the real westward momentum must exercise positive body-Y requests", positiveBodyY > 0);
+            for (String event : upstream) {
+                com.google.gson.JsonObject row = new com.google.gson.JsonParser().parse(event).getAsJsonObject();
+                org.junit.Assert.assertEquals("WORLD upstream motion remains on the same supporting plane: " + row,
+                        floorTop, sampleNumbers(row, "bounds")[1], tolerance);
+                boolean walked = false;
+                for (com.google.gson.JsonElement callback : row.getAsJsonArray("callbacks")) {
+                    if ("walk".equals(callback.getAsJsonObject().get("kind").getAsString())) walked = true;
+                }
+                assertTrue("WORLD upstream supporting contact remains ground with positive body Y: " + row,
+                        row.get("onGround").getAsBoolean() && walked);
+                double[] requested = sampleNumbers(row, "requestedBodyDelta");
+                org.junit.Assert.assertEquals("WORLD upstream contact preserves its full requested tangent: " + row,
+                        (requested[0] - requested[1]) / Math.sqrt(2),
+                        sampleNumbers(row, "position")[0] - sampleNumbers(row, "begin")[0], tolerance);
+            }
+        } finally {
+            try {
+                if (body != -1) arrange("stellurgytest entity remove " + site.dim + " " + body).requireOk();
+            } finally {
+                try { if (east != null) east.remove(commands()); }
+                finally {
+                    try { if (up != null) up.remove(commands()); }
+                    finally { arrange("stellurgytest chunk release").requireOk(); }
+                }
+            }
+        }
+    }
+
+    /**
+     * One g east plus one g up cancels Earth's down and makes a vertical WORLD wall the floor.
+     * The body crosses an actual chunk boundary while landing. Thirty-two native moves cover
+     * the 9.5-block approach at 0.08 blocks/tick squared and six resting updates; the callback
+     * records expose transient wrong coordinates even when a move's final return repairs them.
+     */
+    @Pins({"INV-GRV-09", "INV-GRV-10"})
+    @Regions(of = "INV-GRV-09", value = {"quarter turn", "block callback", "chunk registration"})
+    @Regions(of = "INV-GRV-10", value = {"world baseline", "field resultant", "zero resultant", "native phase", "body axes"})
+    @RedWitness(member = "BodyFrameMove#solveNativeMove", at = "Vec3d desired = scope.nativeDisplacement;",
+            replacedBy = "Vec3d desired = new Vec3d(query.minX - box.minX + query.maxX - box.maxX, query.minY - box.minY + query.maxY - box.maxY, query.minZ - box.minZ + query.maxZ - box.maxZ);",
+            fails = "WORLD body must rest against the wall:", on = "2026-12-08")
+    @RedWitness(member = "BodyFrameMove#restorePosition", at = "WorldBodyFrameTick.restoreHostBounds(body);",
+            replacedBy = "body.setEntityBoundingBox(new AxisAlignedBB(body.posX - body.width / 2.0, body.posY, body.posZ - body.width / 2.0, body.posX + body.width / 2.0, body.posY + body.height, body.posZ + body.width / 2.0));",
+            fails = "WORLD body-oriented host bounds at callback", on = "2026-12-08")
+    @RedWitness(member = "MixinEntityBodyFrameMove#stellurgy$restoreHostBeforeChunkRegistration",
+            at = "body.world.updateEntityWithOptionalForce(body, false);", replacedBy = "",
+            fails = "WORLD chunk registration must precede the callback", on = "2026-12-08")
+    @RedWitness(member = "WorldBodyFrameTick#livingGravityMagnitude", at = "return -nativePullBlocksPerTickSquared * gravity.y;",
+            replacedBy = "return nativePullBlocksPerTickSquared;", fails = "WORLD zero resultant has no gravity drift", on = "2026-12-08")
+    @RedWitness(member = "GravityHandler#apply", at = "if (entity instanceof EntityLivingBase) return;", replacedBy = "",
+            fails = "WORLD zero resultant has no gravity drift", on = "2026-12-08")
+    @RedWitness(member = "BodyFrame#alignedToResultantG", at = "if (scale == 0.0) return this;",
+            replacedBy = "if (scale == 0.0) return new BodyFrame(bodyAnchorBlocks, hostAnchorBlocks, Quat.IDENTITY);",
+            fails = "WORLD zero resultant retains the previous body frame", on = "2026-12-08")
+    @Test
+    public void aWorldFieldBodyLandsOnAWallWithHostCoordinatesAtEveryCallback() throws Exception {
+        FixtureSite site = clearedSite(13, 18, "a WORLD wall across a chunk boundary and two uniform fields");
+        int boundary = ((site.x >> 4) + 1) << 4;
+        int cx = boundary - 12, cy = site.y + 2, cz = site.z;
+        int wallX = boundary;
+        Events events = new Events(c -> read(c).raw(), n -> GameTicks.advance(client(), GameTicks.world(site.dim), n),
+                evictionReports());
+        WorldGravityDevice east = null, up = null;
+        int body = -1;
+        try {
+            arrange("stellurgytest chunk hold " + site.dim + " " + cx + " " + cy + " " + cz + " 3").requireOk();
+            east = WorldGravityDevice.place(commands(), site.dim, cx, cy, cz, "east", 100);
+            up = WorldGravityDevice.place(commands(), site.dim, cx, cy, cz + 5, "up", 100);
+            Reply wall = arrange("stellurgytest fill " + site.dim + " " + wallX + " " + (cy + 1) + " "
+                    + (cz - 2) + " " + wallX + " " + (cy + 8) + " " + (cz + 2) + " minecraft:stone").requireOk();
+            requireArranged("the wall must contain all forty declared cells", wall.integer("placed") == 40);
+            Reply spawn = arrange("stellurgytest vs drop-living " + site.dim + " minecraft:armor_stand "
+                    + (cx + 2.5) + " " + (cy + 4) + " " + (cz + 0.5)).requireOk();
+            body = spawn.integer("entityId");
+            requireArranged("the world's lookup must find the falling body", spawn.bool("found"));
+            java.util.List<String> moves = WorldBodyMoveHistory.capture(commands(), events, site.dim, body, 32, 80);
+            com.google.gson.JsonObject first = new com.google.gson.JsonParser().parse(moves.get(0)).getAsJsonObject();
+            com.google.gson.JsonObject last = new com.google.gson.JsonParser().parse(moves.get(31)).getAsJsonObject();
+            requireArranged("the world body must actually tick throughout the interval",
+                    last.get("ticksExisted").getAsInt() - first.get("ticksExisted").getAsInt() >= 31);
+            requireArranged("the body must start before the boundary, away from its wall",
+                    sampleNumbers(first, "begin")[0] < boundary - 1);
+            boolean crossed = false;
+            int landed = 0, registrations = 0;
+            double tolerance = dev.stannismod.stellurgy.util.OrientedBox.CONTACT * 2
+                    + 32 * Math.ulp(Math.max(Math.abs(cx), Math.abs(cz)));
+            for (int i = 0; i < moves.size(); i++) {
+                com.google.gson.JsonObject row = new com.google.gson.JsonParser().parse(moves.get(i)).getAsJsonObject();
+                double[] origin = sampleNumbers(row, "begin"), delta = sampleNumbers(row, "bodyDelta");
+                double[] position = sampleNumbers(row, "position");
+                double[] expected = {origin[0] - delta[1], origin[1] + delta[0], origin[2] + delta[2]};
+                for (int axis = 0; axis < 3; axis++) org.junit.Assert.assertEquals("WORLD frame resolves the body step on host axes: "
+                        + row, expected[axis], position[axis], tolerance);
+                assertTrue("WORLD wall must block the body's down: " + row, position[0] <= wallX + tolerance);
+                if (i >= moves.size() - 6) {
+                    org.junit.Assert.assertEquals("WORLD body must rest against the wall: " + row, wallX, position[0], tolerance);
+                    assertTrue("WORLD wall is the body's ground: " + row, row.get("onGround").getAsBoolean());
+                }
+                for (com.google.gson.JsonElement entry : row.getAsJsonArray("callbacks")) {
+                    com.google.gson.JsonObject callback = entry.getAsJsonObject();
+                    double[] point = sampleNumbers(callback, "position"), box = sampleNumbers(callback, "bounds");
+                    String context = "WORLD body-oriented host bounds at callback: " + callback;
+                    for (int axis = 0; axis < 3; axis++) org.junit.Assert.assertEquals("WORLD callback sees the resolved host point: "
+                            + callback, position[axis], point[axis], tolerance);
+                    double width = row.get("widthBlocks").getAsDouble(), height = row.get("heightBlocks").getAsDouble();
+                    double[] expectedBox = {point[0] - height, point[1] - width / 2, point[2] - width / 2,
+                            point[0], point[1] + width / 2, point[2] + width / 2};
+                    for (int axis = 0; axis < 6; axis++) org.junit.Assert.assertEquals(context, expectedBox[axis], box[axis], tolerance);
+                    org.junit.Assert.assertEquals("WORLD chunk registration must precede the callback: " + callback,
+                            (int) Math.floor(point[0] / 16), callback.get("chunkX").getAsInt());
+                    org.junit.Assert.assertEquals("WORLD vertical chunk registration uses host height: " + callback,
+                            (int) Math.floor(point[1] / 16), callback.get("chunkY").getAsInt());
+                    if ("chunk".equals(callback.get("kind").getAsString())) registrations++;
+                    if ("landed".equals(callback.get("kind").getAsString())) landed++;
+                    if (row.get("beginChunkX").getAsInt() != (int) Math.floor(point[0] / 16)) crossed = true;
+                }
+            }
+            assertTrue("WORLD body must cross the measured chunk boundary during a move", crossed);
+            assertTrue("WORLD body must publish Forge registration during its moves", registrations >= 32);
+            assertTrue("WORLD wall must invoke actual landed callbacks", landed >= 6);
+            east.remove(commands());
+            east = null;
+            arrange("stellurgytest entity set-pos " + site.dim + " " + body + " " + (cx + 2.5) + " "
+                    + (cy + 4) + " " + (cz + 0.5)).requireOk();
+            arrange("stellurgytest entity set-motion " + site.dim + " " + body + " 0 0 0").requireOk();
+            java.util.List<String> floating = WorldBodyMoveHistory.capture(commands(), events, site.dim, body, 12, 40);
+            com.google.gson.JsonObject floatStart = new com.google.gson.JsonParser().parse(floating.get(0)).getAsJsonObject();
+            double[] rest = sampleNumbers(floatStart, "begin");
+            requireArranged("the zero-resultant body must be clear of its old wall", rest[0] < wallX - 5);
+            com.google.gson.JsonObject floatEnd = new com.google.gson.JsonParser().parse(floating.get(11)).getAsJsonObject();
+            requireArranged("the zero-resultant interval must contain native body updates",
+                    floatEnd.get("ticksExisted").getAsInt() - floatStart.get("ticksExisted").getAsInt() >= 11);
+            for (String event : floating) {
+                com.google.gson.JsonObject row = new com.google.gson.JsonParser().parse(event).getAsJsonObject();
+                double[] point = sampleNumbers(row, "position"), box = sampleNumbers(row, "bounds");
+                for (int axis = 0; axis < 3; axis++) org.junit.Assert.assertEquals("WORLD zero resultant has no gravity drift: "
+                        + row, rest[axis], point[axis], tolerance);
+                org.junit.Assert.assertEquals("WORLD zero resultant retains the previous body frame: " + row,
+                        row.get("heightBlocks").getAsDouble(), box[3] - box[0], tolerance);
+            }
+        } finally {
+            try {
+                if (body != -1) arrange("stellurgytest entity remove " + site.dim + " " + body).requireOk();
+            } finally {
+                try {
+                    if (east != null) east.remove(commands());
+                } finally {
+                    try { if (up != null) up.remove(commands()); }
+                    finally { arrange("stellurgytest chunk release").requireOk(); }
+                }
+            }
+        }
+    }
+
+    /**
+     * The shared field read is observed during a real cow update, with real WORLD/CRAFT emitters.
+     * No AI holds the sampling points fixed; this pins source resolution, not locomotion. Six
+     * updates give a history rather than one lucky read; the event deadline is 40 ticks, two
+     * seconds of native updates. Expected forces use the declared device settings and the raw
+     * substrate pose, independently of BodyFrame's mapping and GravitySource's evaluation.
+     */
+    @Pins("INV-GRV-08")
+    @Regions(of = "INV-GRV-08", value = {"mixed source hosts", "feet and force point differ",
+            "unavailable source pose", "unavailable source identity", "recovery", "WORLD fallback reuse"})
+    @RedWitness(verdict = "world coverage", member = "GravityResolution#readFields",
+            at = "source.coverage(localFeet)", replacedBy = "source.coverage(localForcePoint)",
+            fails = "INV-GRV-08 feet and force point differ/recovery:", on = "2026-12-08")
+    @RedWitness(verdict = "craft force", member = "GravityResolution#readFields",
+            at = "frame.get().bodyDirectionInHost(inCraft)", replacedBy = "inCraft",
+            fails = "INV-GRV-08 mixed source hosts:", on = "2026-12-08")
+    @RedWitness(verdict = "force point", member = "WorldBodyFrameTick#forcePointWorldBlocks",
+            at = "new Vec3d(0, body.height / 2.0, 0)", replacedBy = "Vec3d.ZERO",
+            fails = "INV-GRV-08 mixed source hosts:", on = "2026-12-08")
+    @RedWitness(member = "GravityResolution#fieldOnBody", at = "if (prepared != null) return knownContribution(world, prepared);",
+            replacedBy = "", fails = "INV-GRV-08 one field read per native update", on = "2026-12-08")
+    @RedWitness(verdict = "completeness", member = "GravityResolution#readFields",
+            at = "unavailable.put(emitter.toImmutable(), java.util.Optional.of(host));", replacedBy = "",
+            fails = "INV-GRV-08 unavailable source pose:", on = "2026-12-08")
+    @RedWitness(verdict = "unknown source identity", member = "GravityResolution#readFields",
+            at = "unavailable.put(emitter.toImmutable(), java.util.Optional.empty());", replacedBy = "",
+            fails = "INV-GRV-08 unavailable source identity:", on = "2026-12-08")
+    @RedWitness(verdict = "source identity", member = "GravityResolution#readFields",
+            at = "contributions.put(host, before == null ? contribution : before.add(contribution));",
+            replacedBy = "contributions.put(GravityHost.world(), before == null ? contribution : before.add(contribution));",
+            fails = "INV-GRV-08 mixed source hosts:", on = "2026-12-08")
+    @RedWitness(verdict = "resultant", member = "GravityResolution#readFields",
+            at = "x += contribution.x;", replacedBy = "x += 0;",
+            fails = "INV-GRV-08 mixed source hosts:", on = "2026-12-08")
+    @RedWitness(verdict = "shared pose", member = "GravityResolution#readFields",
+            at = "frames.computeIfAbsent(craft, id -> VSIntegration.shipBodyFrameFor(world, id))",
+            replacedBy = "VSIntegration.shipBodyFrameFor(world, craft)",
+            fails = "INV-GRV-08 mixed source hosts:", on = "2026-12-08")
+    @Wait(shape = Wait.Shape.WINDOW, at = "Window.over(() -> read(",
+            why = "the attitude is a physical value; compare the actual poses before and after a 60-tick torque interval")
+    @Test
+    public void oneBodyReadKeepsSourceHostsCoverageAndForceTogether() throws Exception {
+        FixtureSite site = site();
+        Events events = new Events(c -> read(c).raw(), n -> GameTicks.advance(client(), GameTicks.world(site.dim), n),
+                evictionReports());
+        Reply fixture = AssembledCraft.lay(site, c -> arrange(c).raw(), "with-pilot-deck", 10, 40,
+                "a turned craft field overlapping a world field");
+        AssembledCraft craft = AssembledCraft.assemble(site, c -> act(c).raw(), events, fixture,
+                "the craft supplying the overlapping sources");
+        int body = -1;
+        int wx = 0, wy = 0, wz = 0;
+        boolean worldDevice = false;
+        try {
+            // Vanilla requires every chunk within 32 blocks before updating a non-player body.
+            arrange("stellurgytest chunk hold " + site.dim + " " + site.x + " " + site.y + " " + site.z + " 3")
+                    .requireOk();
+            arrange("stellurgytest vs teleport-ship-by-id " + site.dim + " " + craft.physicsId + " "
+                    + site.x + " " + (site.y + 24) + " " + site.z).requireOk();
+            PilotSeat seat = PilotSeat.of(read("stellurgytest vs find-seat " + site.dim + " id "
+                    + craft.physicsId).raw()).requireFound("the assembled source craft");
+            // Two devices four blocks apart require two source mappings but one shared craft pose.
+            CraftGravityDevice[] devices = new CraftGravityDevice[2];
+            Reply[] craftSettings = new Reply[2];
+            double doseG = (double) (float) 0.01;
+            for (int i = 0; i < devices.length; i++) {
+                devices[i] = CraftGravityDevice.besideTheDeck(c -> read(c).raw(), c -> arrange(c).raw(),
+                        c -> act(c).raw(), events, 40, site.dim, seat.seatX, seat.seatY, seat.seatZ + 4 * i, 1);
+                String craftCell = site.dim + " " + devices[i].x + " " + devices[i].y + " " + devices[i].z;
+                act("stellurgytest tile force-tick " + craftCell + " 20").requireOk();
+                craftSettings[i] = read("stellurgytest tile gravity-field " + craftCell);
+                requireArranged("the craft source must reach the declared hundredth-g setting: " + craftSettings[i],
+                        Math.abs(craftSettings[i].number("currGravity") - doseG) < 1e-9);
+            }
+            requireArranged("the craft must accept the declared roll target", arrange("stellurgytest vs point-by-id "
+                    + site.dim + " " + craft.physicsId + " " + Math.cos(Math.PI / 12) + " "
+                    + Math.sin(Math.PI / 12) + " 0 0").bool("commanded"));
+            Window<Reply> turning = Window.over(() -> read("stellurgytest vs ship-info " + site.dim
+                            + " id " + craft.physicsId), client(), GameTicks.world(site.dim),
+                    n -> GameTicks.advance(client(), GameTicks.world(site.dim), n), 60);
+            requireArranged("the torque interval must advance the physical pose: " + turning,
+                    turning.tickSpan() >= 60 && Math.abs(turning.change(r -> r.number("qx"))) > 0.1);
+            seat = PilotSeat.of(read("stellurgytest vs find-seat " + site.dim + " id "
+                    + craft.physicsId).raw()).requireFound("the turned source craft");
+            wx = (int) Math.floor(seat.shipWorldX) + 10;
+            wy = (int) Math.floor(seat.shipWorldY);
+            wz = (int) Math.floor(seat.shipWorldZ);
+            WorldGravityDevice worldEmitter = WorldGravityDevice.place(commands(), site.dim, wx, wy, wz, "east", 1);
+            worldDevice = true;
+            Reply worldSetting = worldEmitter.setting;
+            requireArranged("the world source must reach the declared hundredth-g setting: " + worldSetting,
+                    Math.abs(worldSetting.number("currGravity") - doseG) < 1e-9);
+            double x = wx + 2.5, z = wz + 0.5;
+            arrange("stellurgytest place " + site.dim + " " + (wx + 2) + " " + (wy + 2) + " "
+                    + wz + " minecraft:stone").requireOk();
+            Reply spawned = arrange("stellurgytest vs drop-living " + site.dim + " minecraft:cow "
+                    + x + " " + (wy + 3) + " " + z + " no-ai").requireOk();
+            body = spawned.integer("entityId");
+            requireArranged("the native world must resolve the sampling body", spawned.bool("found"));
+            int reach = worldSetting.integer("reachBlocks");
+            int blend = worldSetting.integer("blend");
+            verifySharedSamples(events, craft, body, false, false, false, devices, craftSettings, wx, wy, wz, reach, blend, doseG);
+
+            // A bottom slab puts the feet half a block below the field's lower face while the
+            // cow's force point is above it; world support also excludes deck admission.
+            arrange("stellurgytest place " + site.dim + " " + (wx + 2) + " " + (wy - reach - 1)
+                    + " " + wz + " minecraft:stone_slab").requireOk();
+            arrange("stellurgytest entity set-pos " + site.dim + " " + body + " " + x + " "
+                    + (wy - reach - 0.5) + " " + z).requireOk();
+            verifySharedSamples(events, craft, body, false, false, true, devices, craftSettings, wx, wy, wz, reach, blend, doseG);
+            verifySharedSamples(events, craft, body, true, false, true, devices, craftSettings, wx, wy, wz, reach, blend, doseG);
+            verifySharedSamples(events, craft, body, false, true, true, devices, craftSettings, wx, wy, wz, reach, blend, doseG);
+            verifySharedSamples(events, craft, body, false, false, true, devices, craftSettings, wx, wy, wz, reach, blend, doseG);
+        } finally {
+            try {
+                try {
+                    if (body != -1) arrange("stellurgytest entity remove " + site.dim + " " + body).requireOk();
+                } finally {
+                    if (worldDevice) arrange("stellurgytest place " + site.dim + " " + wx + " " + wy + " " + wz
+                            + " minecraft:air").requireOk();
+                }
+            } finally {
+                try {
+                    Disposal.ship(c -> arrange(c).raw(), events, site.dim, craft.physicsId);
+                } finally {
+                    arrange("stellurgytest chunk release").requireOk();
+                }
+            }
+        }
+    }
+
+    private void verifySharedSamples(Events events, AssembledCraft craft, int body, boolean hidePose,
+            boolean hideIdentity, boolean edge, CraftGravityDevice[] devices, Reply[] craftSettings, int wx, int wy, int wz,
+            int reach, int blend, double doseG) throws Exception {
+        java.util.UUID uuid = java.util.UUID.fromString(craft.physicsId);
+        long high = uuid.getMostSignificantBits(), low = uuid.getLeastSignificantBits();
+        long mark = events.markInstrumented();
+        String factory = hideIdentity ? "openWithUnavailableCraftIdentityServer " : "openServer ";
+        int handle = read("stellurgytest invoke-static dev.stannismod.stellurgy.test.trace.GravitySampleWindow " + factory
+                + craft.dim + " " + body + " 6 " + (hideIdentity ? "" : (hidePose ? 1 : 0) + " ") + (int) (high >> 32) + " "
+                + (int) high + " " + (int) (low >> 32) + " " + (int) low).integer("returned");
+        try {
+            String record = events.awaitRecordWithFields(mark, "gravity_sample_window",
+                    "the actual body update must finish its field-read history", 40,
+                    "e", String.valueOf(body), "ship", craft.physicsId);
+            com.google.gson.JsonArray rows = new com.google.gson.JsonParser().parse(record).getAsJsonObject()
+                    .getAsJsonArray("samples");
+            requireArranged("the recorder must observe six native body updates", rows.size() == 6);
+            int firstTick = rows.get(0).getAsJsonObject().get("ticksExisted").getAsInt();
+            int lastTick = rows.get(5).getAsJsonObject().get("ticksExisted").getAsInt();
+            requireArranged("native body updates must advance throughout the history", lastTick > firstTick);
+            int previousTick = firstTick - 1;
+            for (com.google.gson.JsonElement element : rows) {
+                com.google.gson.JsonObject row = element.getAsJsonObject();
+                int tick = row.get("ticksExisted").getAsInt();
+                assertTrue("INV-GRV-08 one field read per native update: " + row, tick > previousTick);
+                previousTick = tick;
+                String context = "INV-GRV-08 " + (hideIdentity ? "unavailable source identity" : hidePose ? "unavailable source pose" : edge
+                        ? "feet and force point differ/recovery" : "mixed source hosts") + ": " + row;
+                requireArranged("the subject must retain WORLD support: " + row, !row.get("inDeckFrame").getAsBoolean());
+                requireArranged("the raw craft must remain present: " + row, row.get("actualCraftPresent").getAsBoolean());
+                double[] q = sampleNumbers(row, "rotation"), feet = sampleNumbers(row, "feet");
+                double[] point = sampleNumbers(row, "forcePoint");
+                requireArranged("the real craft must have an oblique pose: " + row, Math.abs(q[1]) > 0.1
+                        && Math.abs(q[1]) < 0.5);
+                double[] actualFeet = sampleNumbers(row, "bodyFeet");
+                double[] up = row.get("bodyFrameRotation").isJsonNull() ? new double[]{0, 1, 0}
+                        : sampleRotate(sampleNumbers(row, "bodyFrameRotation"), new double[]{0, 1, 0});
+                for (int axis = 0; axis < 3; axis++) {
+                    org.junit.Assert.assertEquals(context + " feet", actualFeet[axis], feet[axis], 1e-9);
+                    org.junit.Assert.assertEquals(context + " force point", feet[axis]
+                            + up[axis] * row.get("heightBlocks").getAsDouble() / 2, point[axis], 1e-9);
+                }
+                double worldWeight = sampleCoverage(point, new double[]{wx, wy, wz}, reach, blend);
+                requireArranged("the force point must lie inside the world field: " + row, worldWeight > 0);
+                requireArranged("the edge phase must straddle the field surface: " + row,
+                        !edge || (feet[1] < wy - reach && point[1] > wy - reach));
+                org.junit.Assert.assertEquals(context + " world coverage", edge ? 0 : 1,
+                        row.get("worldCoverage").getAsInt());
+                org.junit.Assert.assertEquals(context + " completeness", !(hidePose || hideIdentity), row.get("complete").getAsBoolean());
+                org.junit.Assert.assertEquals(context + " missing identity", hidePose ? devices.length : 0,
+                        row.get("unavailableCraft").getAsInt());
+                org.junit.Assert.assertEquals(context + " unavailable sources", hidePose || hideIdentity ? devices.length : 0,
+                        row.get("unavailable").getAsInt());
+                requireArranged("the missing-pose input must reach the real pose read: " + row,
+                        row.get("masked").getAsInt() == (hidePose ? 1 : 0));
+                requireArranged("the missing-identity input must reach both real ownership reads: " + row,
+                        row.get("maskedIdentities").getAsInt() == (hideIdentity ? devices.length : 0));
+                org.junit.Assert.assertEquals(context + " shared pose", hideIdentity ? 0 : 1, row.get("poseReads").getAsInt());
+                org.junit.Assert.assertEquals(context + " unknown identities", hideIdentity ? devices.length : 0,
+                        row.get("unavailableIdentity").getAsInt());
+                double[] expectedCraft = new double[3];
+                double forceErrorG = 1e-12;
+                if (!(hidePose || hideIdentity)) {
+                    double[] local = point.clone(), position = sampleNumbers(row, "position"), center = sampleNumbers(row, "center");
+                    double largestCoordinate = 0;
+                    for (int axis = 0; axis < 3; axis++) largestCoordinate = Math.max(largestCoordinate,
+                            Math.max(Math.abs(center[axis]), Math.max(Math.abs(position[axis]), Math.abs(point[axis]))));
+                    // INV-GRV-06 allows 32 coordinate ulps; INV-GRV-01 bounds coverage's slope
+                    // by 2/blend. Propagate that error for every declared craft source.
+                    for (Reply setting : craftSettings) forceErrorG += doseG
+                            * (32 * Math.ulp(largestCoordinate) * 2 / setting.integer("blend") + 1e-12);
+                    for (int axis = 0; axis < 3; axis++) local[axis] -= position[axis];
+                    local = sampleRotate(new double[]{q[0], -q[1], -q[2], -q[3]}, local);
+                    for (int axis = 0; axis < 3; axis++) local[axis] += center[axis];
+                    double[] localFeet = new double[]{feet[0] - position[0], feet[1] - position[1], feet[2] - position[2]};
+                    localFeet = sampleRotate(new double[]{q[0], -q[1], -q[2], -q[3]}, localFeet);
+                    for (int axis = 0; axis < 3; axis++) localFeet[axis] += center[axis];
+                    double weight = 0;
+                    int expectedCoverage = 0;
+                    for (int i = 0; i < devices.length; i++) {
+                        double contribution = sampleCoverage(local, new double[]{devices[i].x, devices[i].y, devices[i].z},
+                                craftSettings[i].integer("reachBlocks"), craftSettings[i].integer("blend"));
+                        requireArranged("the body must receive each actual craft field: " + row, contribution > 0);
+                        weight += contribution;
+                        if (sampleCoverage(localFeet, new double[]{devices[i].x, devices[i].y, devices[i].z},
+                                craftSettings[i].integer("reachBlocks"), craftSettings[i].integer("blend")) > 0) expectedCoverage++;
+                    }
+                    org.junit.Assert.assertEquals(context + " craft coverage", expectedCoverage, row.get("craftCoverage").getAsInt());
+                    expectedCraft = sampleRotate(q, new double[]{0, -doseG * weight, 0});
+                    assertTrue(context + " source identity", row.get("craftForce").isJsonArray());
+                    double[] gotCraft = sampleNumbers(row, "craftForce");
+                    for (int axis = 0; axis < 3; axis++) org.junit.Assert.assertEquals(context + " craft force",
+                            expectedCraft[axis], gotCraft[axis], forceErrorG);
+                } else {
+                    assertTrue(context + " unresolved craft must not become a known zero",
+                            row.get("craftForce").isJsonNull());
+                    org.junit.Assert.assertEquals(context + " unresolved coverage", 0, row.get("craftCoverage").getAsInt());
+                }
+                double[] worldForce = sampleNumbers(row, "worldForce"), sum = sampleNumbers(row, "sum");
+                for (int axis = 0; axis < 3; axis++) {
+                    double expectedWorld = axis == 0 ? doseG * worldWeight : 0;
+                    org.junit.Assert.assertEquals(context + " world force", expectedWorld, worldForce[axis], 1e-12);
+                    org.junit.Assert.assertEquals(context + " resultant", expectedWorld + expectedCraft[axis], sum[axis], forceErrorG);
+                }
+            }
+        } finally {
+            read("stellurgytest invoke-static dev.stannismod.stellurgy.test.trace.GravitySampleWindow closeServer " + handle)
+                    .requireOk();
+        }
+    }
+
+    /** Instrument: a numeric array from one actual event, with no fixture or oracle policy. */
+    private double[] sampleNumbers(com.google.gson.JsonObject row, String key) {
+        com.google.gson.JsonArray array = row.getAsJsonArray(key);
+        double[] values = new double[array.size()];
+        for (int i = 0; i < values.length; i++) values[i] = array.get(i).getAsDouble();
+        return values;
+    }
+
+    private double sampleCoverage(double[] point, double[] emitter, double reach, double blend) {
+        double distance = Double.POSITIVE_INFINITY;
+        for (int axis = 0; axis < 3; axis++) distance = Math.min(distance,
+                Math.min(point[axis] - (emitter[axis] - reach), emitter[axis] + 1 + reach - point[axis]));
+        double t = Math.max(0, Math.min(1, distance / blend));
+        return t * t * (3 - 2 * t);
+    }
+
+    private double[] sampleRotate(double[] q, double[] v) {
+        double w = q[0], x = q[1], y = q[2], z = q[3];
+        return new double[]{(1 - 2 * (y * y + z * z)) * v[0] + 2 * (x * y - w * z) * v[1] + 2 * (x * z + w * y) * v[2],
+                2 * (x * y + w * z) * v[0] + (1 - 2 * (x * x + z * z)) * v[1] + 2 * (y * z - w * x) * v[2],
+                2 * (x * z - w * y) * v[0] + 2 * (y * z + w * x) * v[1] + (1 - 2 * (x * x + y * y)) * v[2]};
+    }
 
     /**
      * A constant: the field's target, in hundredths of a g — the experiment's dose. Half a g pushes a
@@ -103,8 +605,12 @@ public class GravityFieldSourceTest extends AbstractSharedServerTest {
 
     @Pins("INV-GRV-04")
     @Regions(of = "INV-GRV-04", value = {"world source, world body"})
-    @RedWitness(verdict = "inside", member = "GravityHandler#apply", at = "entity.motionX += pull * field.x;",
-            replacedBy = "", fails = "INV-GRV-04 inside", on = "2026-10-19")
+    @RedWitness(verdict = "inside", member = "WorldBodyFrameTick#update",
+            at = "GravityResolution.knownContribution(body.world, fields)", replacedBy = "Vec3d.ZERO",
+            fails = "INV-GRV-04 inside", on = "2026-12-08")
+    @RedWitness(verdict = "inside", member = "WorldBodyFrameTick#readLivingTangentDamping",
+            at = "state.tangentDamping = nativeTangentMultiplier;", replacedBy = "state.tangentDamping = 0;",
+            fails = "INV-GRV-04 inside", on = "2026-12-08")
     @RedWitness(verdict = "inside", member = "GravityHandler#apply", at = "entity.motionX += pull * field.x;",
             replacedBy = "entity.motionX += 2 * pull * field.x;", fails = "INV-GRV-04 inside", on = "2026-10-19")
     @RedWitness(verdict = "outside", member = "TileAreaGravityController#field", at = ".grow(getRadius())",
@@ -147,6 +653,16 @@ public class GravityFieldSourceTest extends AbstractSharedServerTest {
                     + (floorY + 1) + " " + (cz + 0.5) + " minecraft:armor_stand").integer("entityId");
             int outside = act("stellurgytest entity spawn " + dim + " " + (cx + OUTSIDE_OFFSET + 0.5) + " "
                     + (floorY + 1) + " " + (cz + 0.5) + " minecraft:armor_stand").integer("entityId");
+
+            // Traverse the initial zero move, first gravity impulse, contact and one further
+            // native move before using the constant-floor-friction recurrence. This is not settling.
+            Events supportEvents = new Events(c -> read(c).raw(), n -> GameTicks.advanceWorld(client(), dim, n), evictionReports());
+            java.util.List<String> support = WorldBodyMoveHistory.capture(commands(), supportEvents, dim, inside, 4, 40);
+            com.google.gson.JsonObject supported = new com.google.gson.JsonParser().parse(support.get(3)).getAsJsonObject();
+            requireArranged("the WORLD body must be on the declared stone before measuring its floor recurrence: " + supported,
+                    supported.get("onGround").getAsBoolean()
+                            && Math.abs(sampleNumbers(supported, "bounds")[1] - (floorY + 1))
+                                    <= 2 * dev.stannismod.stellurgy.util.OrientedBox.CONTACT + 32 * Math.ulp((double) cx));
 
             Window<Bodies> window = Window.over(
                     () -> new Bodies(
@@ -204,10 +720,9 @@ public class GravityFieldSourceTest extends AbstractSharedServerTest {
 
     @Pins("INV-GRV-04")
     @Regions(of = "INV-GRV-04", value = {"craft source, held body"})
-    @RedWitness(verdict = "aboard", member = "GravityResolution#fieldAt",
-            at = "VSIntegration.toShipFrameFor(world, craft, worldPoint.x, worldPoint.y, worldPoint.z)",
-            replacedBy = "new double[]{worldPoint.x, worldPoint.y, worldPoint.z}", fails = "INV-GRV-04 aboard",
-            on = "2026-10-19")
+    @RedWitness(verdict = "aboard", member = "GravityResolution#readFields",
+            at = "frame.get().hostPointInBodyBlocks(forcePointWorldBlocks)", replacedBy = "forcePointWorldBlocks",
+            fails = "INV-GRV-04 aboard", on = "2026-12-08")
     @RedWitness(verdict = "aboard", member = "GravityHandler#apply", at = "entity.motionX += pull * field.x;",
             replacedBy = "", fails = "INV-GRV-04 aboard", on = "2026-10-19")
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advanceWorld(client(), dim, SETTLE_UPDATES)",
@@ -370,6 +885,14 @@ public class GravityFieldSourceTest extends AbstractSharedServerTest {
                     best = i;
                 }
             }
+            // Initial simultaneous coverage may select either host. Establish this scenario's
+            // craft owner before the WORLD source arrives, so it measures a field on a held body.
+            Vec3 drop = worldOf(dim, craft, laneX, onDeck, az + 2.5);
+            long mark = events.mark();
+            int body = arrange("stellurgytest vs drop-stand " + dim + " " + drop.x + " " + drop.y + " " + drop.z)
+                    .integer("entityId");
+            events.awaitRecordWithFields(mark, "deck_entered", what + " — the craft's deck must take the body put"
+                    + " down on it", ADMISSION_LINK_TICKS, "e", String.valueOf(body), "ship", craft.physicsId);
             int bx = site.x + 2, by = site.y - 12, bz = site.z + 2;
             arrange("stellurgytest fixture multiblock gravity-controller " + dim + " " + bx + " " + by + " " + bz)
                     .requireOk();
@@ -389,12 +912,6 @@ public class GravityFieldSourceTest extends AbstractSharedServerTest {
                     block.number("currGravity") == fieldG && origin.y - by < reach - 2
                             && Math.abs(origin.x - bx) < reach - 2 && Math.abs(origin.z - bz) < reach - 2);
 
-            Vec3 drop = worldOf(dim, craft, laneX, onDeck, az + 2.5);
-            long mark = events.mark();
-            int body = arrange("stellurgytest vs drop-stand " + dim + " " + drop.x + " " + drop.y + " " + drop.z)
-                    .integer("entityId");
-            events.awaitRecordWithFields(mark, "deck_entered", what + " — the craft's deck must take the body put"
-                    + " down on it", ADMISSION_LINK_TICKS, "e", String.valueOf(body), "ship", craft.physicsId);
             GameTicks.advanceWorld(client(), dim, SETTLE_UPDATES);
 
             String state = "stellurgytest vs player-ship-data " + dim + " " + body + " " + craft.physicsId;
@@ -554,11 +1071,11 @@ public class GravityFieldSourceTest extends AbstractSharedServerTest {
 
     /**
      * The eastward acceleration {@code a} body {@code which} was given per update across the window,
-     * recovered through vanilla's law for a living body standing on a floor: each update the push is added,
-     * the body moves by the sum, and the sum is damped by d. Over k updates from an unknown v0 that gives
+     * recovered through the native phase of a living body standing on a floor: each update moves by v,
+     * then adds the push and damps the sum by d. Over k updates from an unknown v0 that gives
      * two equations in the window's two CHANGES —
      * <pre>
-     *   Δx = v0·G + a·H,   G = Σ_{i<k} dⁱ,   H = Σ_{i<k} (1 + d·(1 − dⁱ)/(1 − d))
+     *   Δx = v0·G + a·H,   G = Σ_{i<k} dⁱ,   H = Σ_{i<k} d·(1 − dⁱ)/(1 − d)
      *   Δv = v0·(dᵏ − 1) + a·S,   S = d·(1 − dᵏ)/(1 − d)
      * </pre>
      * — solved for a, so no single read of the window is ever taken.
@@ -568,7 +1085,7 @@ public class GravityFieldSourceTest extends AbstractSharedServerTest {
         double g = 0, h = 0;
         for (int i = 0; i < k; i++) {
             g += Math.pow(d, i);
-            h += 1 + d * (1 - Math.pow(d, i)) / (1 - d);
+            h += d * (1 - Math.pow(d, i)) / (1 - d);
         }
         double c = Math.pow(d, k) - 1;
         double s = d * (1 - Math.pow(d, k)) / (1 - d);

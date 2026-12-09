@@ -26,6 +26,8 @@ public abstract class MixinAreaGravityControllerEvents {
     /** Whether this block's last update placed a field; cleared by the update's own withdraw. */
     @Unique
     private boolean stellurgyTest$placed;
+    @Unique
+    private boolean stellurgyTest$resolved;
 
     @Inject(method = "update", at = @At(value = "INVOKE",
             target = "Ldev/stannismod/stellurgy/gravity/GravitySources;place(Lnet/minecraft/util/math/BlockPos;"
@@ -33,6 +35,7 @@ public abstract class MixinAreaGravityControllerEvents {
     private void stellurgyTest$placing(CallbackInfo ci) {
         World world = ((TileEntity) (Object) this).getWorld();
         TestTrace.instrument(world, INSTRUMENT);
+        stellurgyTest$firstResolution(true);
         if (stellurgyTest$placed) {
             return;
         }
@@ -45,6 +48,19 @@ public abstract class MixinAreaGravityControllerEvents {
     @Inject(method = "update", at = @At(value = "INVOKE",
             target = "Ldev/stannismod/stellurgy/gravity/GravitySources;withdraw(Lnet/minecraft/util/math/BlockPos;)V"))
     private void stellurgyTest$withdrawing(CallbackInfo ci) {
+        World world = ((TileEntity) (Object) this).getWorld();
+        TestTrace.instrument(world, "gravity_source_withdraw_events");
+        stellurgyTest$firstResolution(false);
         stellurgyTest$placed = false;
+    }
+
+    @Unique
+    private void stellurgyTest$firstResolution(boolean active) {
+        if (stellurgyTest$resolved) return;
+        stellurgyTest$resolved = true;
+        TileEntity tile = (TileEntity) (Object) this;
+        BlockPos pos = tile.getPos();
+        TestTrace.record(tile.getWorld(), "gravity_source_resolved", "\"x\":" + pos.getX()
+                + ",\"y\":" + pos.getY() + ",\"z\":" + pos.getZ() + ",\"active\":" + active);
     }
 }

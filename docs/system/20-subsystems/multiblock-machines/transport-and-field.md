@@ -59,6 +59,11 @@ block is aboard — and is placed in the world's `GravitySources` while the bloc
 stops, unloads or is broken. It moves no body itself and leaves fall distance alone: bodies feel it
 through the gravity application. Fields add (`C25` HYPER-33), so none replaces the dimension's gravity.
 When disabled it decays `currentProgress` to 0. [V] `TileAreaGravityController.java`, `update`, `field`.
+The first source update resolves this loaded instance's field state, including an inactive answer.
+Until then `hasResolvedFieldState` is false: receiving block data does not establish that the
+device sustains no field. Readiness belongs to the tile instance, is not saved, and resets when
+the tile invalidates or unloads (`TileAreaGravityController.java:108,220,290,361,368`) [V].
+Gravity coverage uses it to distinguish incomplete emitter data from known no-field (C30 ENT-7).
 
 ### MECH-MBM-28 — Beacon register/unregister
 `setMachineEnabled` adds/removes a `HashedBlockPosition` beacon on the local dim's

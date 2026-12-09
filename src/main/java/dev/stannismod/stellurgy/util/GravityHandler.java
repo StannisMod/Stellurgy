@@ -85,7 +85,18 @@ public class GravityHandler implements IGravityManager {
     }
 
     private void apply(Entity entity) {
+        if (!(entity instanceof EntityFlying)) dev.stannismod.stellurgy.gravity.WorldBodyFrameTick.activate(entity);
         if (entity.hasNoGravity()) return;
+        if (dev.stannismod.stellurgy.gravity.WorldBodyFrameTick.updating(entity)) {
+            if (entity instanceof EntityLivingBase) return;
+            Vec3d resultant = dev.stannismod.stellurgy.gravity.WorldBodyFrameTick.resultantBodyG(entity);
+            double pull = framePull(entity);
+            double[] phase = framePhase(entity);
+            entity.motionX += phase[0] * pull * resultant.x;
+            entity.motionY += phase[1] * pull * (resultant.y + 1);
+            entity.motionZ += phase[2] * pull * resultant.z;
+            return;
+        }
         //Because working gravity on elytra-flying players can cause..... severe problems at lower gravity, it is my utter delight to announce to you elytra are now magic!
         //This totally isn't because Mojang decided for some godforsaken @#@#@#% reason to make ALL WAYS TO SET ELYTRA FLIGHT _protected_
         //With no set methods
@@ -203,7 +214,9 @@ public class GravityHandler implements IGravityManager {
             return new double[]{0.5, 0.5, 0.5};
         double horizontal = 0.91;
         if (entity.onGround) {
-            BlockPos under = new BlockPos(entity.posX, entity.getEntityBoundingBox().minY - 1.0D, entity.posZ);
+            BlockPos under = dev.stannismod.stellurgy.gravity.WorldBodyFrameTick.updating(entity)
+                    ? new BlockPos(dev.stannismod.stellurgy.gravity.WorldBodyFrameTick.floorPointHostBlocks(entity, 1.0))
+                    : new BlockPos(entity.posX, entity.getEntityBoundingBox().minY - 1.0D, entity.posZ);
             IBlockState state = entity.world.getBlockState(under);
             horizontal = state.getBlock().getSlipperiness(state, entity.world, under, entity) * 0.91F;
         }
@@ -217,6 +230,9 @@ public class GravityHandler implements IGravityManager {
      * Never negative: a body a field pulls up did not fall.
      */
     public static double fallWeight(Entity body) {
+        if (dev.stannismod.stellurgy.gravity.WorldBodyFrameTick.updating(body)) {
+            return Math.max(0, -dev.stannismod.stellurgy.gravity.WorldBodyFrameTick.resultantBodyG(body).y);
+        }
         double frame;
         if (dev.stannismod.stellurgy.integration.vs.DeckFrameTick.holds(body)) {
             frame = !StellurgyConfiguration.getCurrentConfig().shipGravityByDefault
@@ -232,6 +248,26 @@ public class GravityHandler implements IGravityManager {
 
     public static boolean isOtherEntity(Entity entity) {
         return entity instanceof EntityBoat || entity instanceof EntityMinecart || entity instanceof EntityFallingBlock || entity instanceof EntityTNTPrimed;
+    }
+
+    /** The WORLD baseline in g, before explicit fields and without a craft's inertial term. */
+    public static double worldBaselineG(Entity entity) {
+        OptionalDouble override = StellurgyAPI.gravityManager().gravityMultiplier(entity);
+        if (override.isPresent()) return override.getAsDouble();
+        if (entity.world.provider instanceof IPlanetaryProvider) {
+            return ((IPlanetaryProvider) entity.world.provider).getGravitationalMultiplier(entity.getPosition());
+        }
+        if (DimensionManager.getInstance().isDimensionCreated(entity.world.provider.getDimension())) {
+            return DimensionManager.getInstance().getDimensionProperties(entity.world.provider.getDimension()).gravitationalMultiplier;
+        }
+        if (gcWorldProvider != null && gcWorldProvider.isAssignableFrom(entity.world.provider.getClass())) {
+            try {
+                return 1 + (LIVING_OFFSET - (float) gcGetGravity.invoke(entity.world.provider)) / framePull(entity);
+            } catch (IllegalAccessException | InvocationTargetException failure) {
+                throw new IllegalStateException("cannot read foreign world gravity for a body frame", failure);
+            }
+        }
+        return 1;
     }
 
     @Override

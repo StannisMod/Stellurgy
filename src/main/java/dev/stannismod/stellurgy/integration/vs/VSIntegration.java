@@ -63,6 +63,7 @@ public final class VSIntegration {
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(new DeckFollowsItsShip());
         // A body a deck holds collides with the world's blocks too, turned into the deck's frame.
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(new DeckWorldCollision());
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(new DeckHostSync());
         // Two craft stop when they meet. Its own module, deletable in one piece — see its javadoc
         // for what it deliberately does not do.
         ShipMeetingStop.register();
@@ -1203,6 +1204,17 @@ public final class VSIntegration {
                 : VSBridge.loadedShipWorldBounds(world);
     }
 
+    /** A known snapshot (possibly empty), or no snapshot when the backend cannot answer. */
+    public static java.util.Optional<java.util.Map<String, AxisAlignedBB>> loadedShipWorldBoundsIfAvailable(World world) {
+        return world == null ? java.util.Optional.empty()
+                : VSBridge.loadedShipWorldBoundsIfAvailable(world);
+    }
+
+    /** The anchored craft's immutable game-pose frame, absent when its real pose cannot be read. */
+    public static java.util.Optional<dev.stannismod.stellurgy.gravity.BodyFrame> shipBodyFrameFor(World world, String shipId) {
+        return world == null ? java.util.Optional.empty() : VSBridge.shipBodyFrameFor(world, shipId);
+    }
+
     /** World point to ship-frame point, for the anchored ship. See the anchored-access note. */
     public static double[] toShipFrameFor(World world, String shipId, double x, double y, double z) {
         return (world == null) ? null : VSBridge.toShipFrameFor(world, shipId, x, y, z);
@@ -1279,6 +1291,19 @@ public final class VSIntegration {
      *  count — a fixture that should have N blocks but reports fewer lost them at assembly. */
     public static int shipBlockCount(World world, String shipId) {
         return (world == null) ? -1 : VSBridge.shipBlockCount(world, shipId);
+    }
+
+    /** Known radius coverage of this craft's non-air block cells; empty while required chunks are absent. */
+    public static java.util.Optional<Boolean> shipBlocksWithinDistance(World world, String shipId,
+            net.minecraft.util.math.Vec3d subspacePoint, double radiusBlocks) {
+        return world == null ? java.util.Optional.empty()
+                : VSBridge.shipBlocksWithinDistance(world, shipId, subspacePoint, radiusBlocks);
+    }
+
+    /** Complete tile snapshot only when every claimed chunk is present; never loads a missing chunk. */
+    public static java.util.Optional<java.util.List<net.minecraft.tileentity.TileEntity>> shipTileEntitiesIfChunksLoaded(
+            World world, String shipId) {
+        return world == null ? java.util.Optional.empty() : VSBridge.shipTileEntitiesIfChunksLoaded(world, shipId);
     }
 
     /**

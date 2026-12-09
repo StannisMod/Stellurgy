@@ -104,6 +104,8 @@ public class TileAreaGravityController extends TileWasteHeatPowerConsumer implem
     private ModuleButton shapeButton;
     private String[] sideStateNames;
     private ModuleBlockSideSelector sideSelectorModule;
+    /** A loaded emitter has no active-or-inactive answer until its own first source update. */
+    private boolean fieldStateKnown;
 
     public TileAreaGravityController() {
         textRadius = new ModuleText(6, 82, LibVulpes.proxy.getLocalizedString("msg.gravitycontroller.radius") + "5", 0x202020);
@@ -215,6 +217,10 @@ public class TileAreaGravityController extends TileWasteHeatPowerConsumer implem
         return getMachineEnabled() && isStateActive(state, world.isBlockIndirectlyGettingPowered(getPos()) > 0);
     }
 
+    public boolean hasResolvedFieldState() {
+        return fieldStateKnown;
+    }
+
     @Override
     public void update() {
 
@@ -281,6 +287,7 @@ public class TileAreaGravityController extends TileWasteHeatPowerConsumer implem
             } else
                 currentProgress = 0;
         }
+        fieldStateKnown = true;
     }
 
     /**
@@ -353,12 +360,14 @@ public class TileAreaGravityController extends TileWasteHeatPowerConsumer implem
     @Override
     public void invalidate() {
         super.invalidate();
+        fieldStateKnown = false;
         GravitySources.of(world).withdraw(pos);
     }
 
     @Override
     public void onChunkUnload() {
         super.onChunkUnload();
+        fieldStateKnown = false;
         GravitySources.of(world).withdraw(pos);
     }
 

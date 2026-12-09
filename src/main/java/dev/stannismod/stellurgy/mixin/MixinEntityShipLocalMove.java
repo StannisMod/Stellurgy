@@ -35,6 +35,10 @@ public abstract class MixinEntityShipLocalMove {
     private void stellurgy$shipLocalMove(MoverType type, double x, double y, double z,
                                                 CallbackInfo ci) {
         Entity self = (Entity) (Object) this;
+        if (dev.stannismod.stellurgy.gravity.BodyFrameMove.move(self, type, x, y, z)) {
+            ci.cancel();
+            return;
+        }
         // A body a deck holds, moved from outside its own update: replayed against the deck's blocks
         // in the deck's frame (for now a player's own step, which the server replays from his packet).
         if (dev.stannismod.stellurgy.integration.vs.DeckFrameTick.moveHeld(self, type, x, y, z)) {

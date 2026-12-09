@@ -35,10 +35,14 @@ public abstract class MixinWorldDeckFrameTick implements DeckFrameWorld {
     @Redirect(method = "updateEntityWithOptionalForce",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/entity/Entity;onUpdate()V"))
     private void stellurgy$updateInDeckFrame(Entity entity) {
-        if (!DeckFrameTick.update(entity)) {
-            entity.onUpdate();
+        try {
+            if (!dev.stannismod.stellurgy.gravity.WorldBodyFrameTick.update(entity) && !DeckFrameTick.update(entity)) {
+                entity.onUpdate();
+            }
+        } finally {
+            dev.stannismod.stellurgy.gravity.WorldBodyFrameTick.finishRead(entity);
+            DeckFrameTick.betweenUpdates((World) (Object) this);
         }
-        DeckFrameTick.betweenUpdates((World) (Object) this);
     }
 
     /** The world's block ticks have run since the last return; its entities are about to. */
