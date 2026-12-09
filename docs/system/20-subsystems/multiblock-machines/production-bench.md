@@ -81,10 +81,17 @@ Config: see `C4-config-surface`.
 
 - **INV-MBM-13** [T][BEH] A centrifuge and a crystallizer run a full recipe end-to-end producing the
   expected output. `CentrifugeRecipeEndToEndTest`, `CrystallizerRecipeEndToEndTest`. Pinned by `CentrifugeRecipeEndToEndTest#centrifugeRunsFirstRegisteredRecipe`, `CrystallizerRecipeEndToEndTest#crystallizerRunsFirstRegisteredRecipe`.
-- **INV-MBM-14** [V][BEH] `reloadRecipesSpecial` is idempotent: it removes the prior special set before
-  regenerating, so repeated reloads never duplicate suit recipes. `TileChemicalReactor.java:49-77`.
-- **INV-MBM-15** [V][BEH] The crystallizer's gravity gate blocks *accrual* (`onRunningPoweredTick`),
+- **INV-MBM-14** [T][BEH] `reloadRecipesSpecial` is idempotent: it removes the prior special set before
+  regenerating, so repeated reloads never duplicate suit recipes. `TileChemicalReactor.java:61-81`.
+  Pinned by `ChemicalReactorSpecialReloadTest#repeatedSpecialReloadsNeitherDuplicateNorLoseRegisteredRecipes`:
+  repeated calls preserve the actual complete recipe multiset, including ingredient alternatives,
+  declared chance outputs, fluids and costs. The recipe registry also replaces matching ingredients,
+  independently protecting against duplicates (`RecipesMachine.java:302-304`).
+- **INV-MBM-15** [T][BEH] The crystallizer's gravity gate blocks *accrual* (`onRunningPoweredTick`),
   not merely the GUI text. `TileCrystallizer.java:62-67`.
+  Pinned by `CrystallizerRecipeEndToEndTest#theGravityLimitGatesActualPoweredRecipeAccrual`:
+  a supplied registered recipe reaches actual powered ticks; limits below or equal to local
+  gravity stop progress, a higher limit permits it, and zero disables the gate.
 
 ## Test coverage
 

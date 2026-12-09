@@ -138,8 +138,12 @@ No dedicated disable flags; these are gated by block presence and data availabil
   client request leaves the output empty and spends no blank chip; another selection and a new scan
   each allow printing. The verdict observes the completed server request, independently of the
   client's subsequent composition-pane rebuild.
-- **INV-MBM-18** [V][BEH] View distance is a pure function of installed optics computed once at
-  formation; it resets to 0 on deconstruct. `TileObservatory.java:232-251,228`.
+- **INV-MBM-18** [T][BEH] View distance is a pure function of installed optics computed once at
+  formation; its optics contribution resets to 0 on deconstruct, while `getMaxDistance` adds the
+  base reach of 10. `TileObservatory.java:304-321,286-300,821-823`.
+  Pinned by `ObservatoryMultiblockTest#observatoryReachFollowsItsOpticsAcrossRepeatedFormations`:
+  installed lenses and each motor tier determine reach, repeated formation does not add it again,
+  and removing the motor discards the optics contribution before the next formation.
 - **INV-MBM-19** [V][SYS] Chip printing is server-authoritative (client button press only requests;
   the write, energy cost and dedup are inside `!world.isRemote`). `TileObservatory.java:635-663,700-774`. FOR: INV-MBM-17.
 

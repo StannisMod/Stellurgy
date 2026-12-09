@@ -825,6 +825,8 @@ public class MachineLibraryGroupTest extends AbstractSharedServerTest {
     @RedWitness(verdict = "an output-only hatch must take nothing from an outside fill",
             member = "TileFluidHatch#fill(FluidStack,boolean)", at = "if(outputOnly)", replacedBy = "if(Boolean.FALSE)",
             fails = "an output-only hatch must take nothing from an outside fill", on = "2026-10-26")
+    @RedWitness(member = "TileMultiPowerConsumer#onRunningPoweredTick", at = "currentTime++;", replacedBy = "",
+            fails = "the recipe must complete", on = "2026-11-27")
     @Test
     public void aRecipeTakesItsInputsAtTheStartAndDeliversToTheOutputHatchesAtTheEnd() throws Exception {
         FixtureSite site = clearedSite(0, 2, "the reactor's volume");
@@ -889,6 +891,9 @@ public class MachineLibraryGroupTest extends AbstractSharedServerTest {
     @RedWitness(member = "TileMultiblockMachine#deconstructMultiBlock", at = "outputFluidStacks = null;",
             replacedBy = "", fails = "a reactor torn down mid-recipe and rebuilt must start its next batch",
             on = "2026-10-26")
+    @RedWitness(member = "TileMultiblockMachine#deconstructMultiBlock", at = "outputItemStacks = null;",
+            replacedBy = "dumpOutputToInventory(); outputItemStacks = null;",
+            fails = "an aborted fluid batch must never reach the output hatches", on = "2026-11-27")
     @Test
     public void aMachineTornDownMidRecipeLosesTheBatchAndTakesTheNext() throws Exception {
         FixtureSite site = clearedSite(0, 2, "the reactor's volume");
@@ -903,6 +908,9 @@ public class MachineLibraryGroupTest extends AbstractSharedServerTest {
 
         tearDownByItsPlug(reactor, plug);
         form(reactor);
+        String abortedFluid = Reply.of(recipe.objectArray("fluidOutputs")[0]).text("fluid");
+        assertEquals("an aborted fluid batch must never reach the output hatches",
+                0, heldIn(reactor.dim, reactor.fluidOutputs, abortedFluid));
         fillOneBatch(reactor, recipe);
         switchOn(reactor);
 

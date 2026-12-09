@@ -38,6 +38,56 @@ import static org.junit.Assert.assertTrue;
  * x=3500 fixtures).</p>
  */
 public class ObservatoryMultiblockTest extends AbstractSharedServerTest {
+    @Pins("INV-MBM-18")
+    @RedWitness(member = "TileObservatory#replaceStandardBlock", at = "viewDistance += 5;", replacedBy = "viewDistance += 0;",
+            fails = "formed reach must account for the installed lenses and motor", on = "2026-11-25")
+    @RedWitness(member = "TileObservatory#replaceStandardBlock", at = "viewDistance += 25;", replacedBy = "viewDistance += 0;",
+            fails = "formed reach must account for the installed lenses and motor", on = "2026-11-25")
+    @RedWitness(member = "TileObservatory#replaceStandardBlock", at = "viewDistance += 50;", replacedBy = "viewDistance += 0;",
+            fails = "formed reach must account for the installed lenses and motor", on = "2026-11-25")
+    @RedWitness(member = "TileObservatory#replaceStandardBlock", at = "viewDistance += 100;", replacedBy = "viewDistance += 0;",
+            fails = "formed reach must account for the installed lenses and motor", on = "2026-11-25")
+    @RedWitness(member = "TileObservatory#replaceStandardBlock", at = "viewDistance += 175;", replacedBy = "viewDistance += 0;",
+            fails = "formed reach must account for the installed lenses and motor", on = "2026-11-25")
+    @RedWitness(member = "TileObservatory#deconstructMultiBlock", at = "viewDistance = 0;", replacedBy = "",
+            fails = "a deconstructed observatory must lose its optics contribution", on = "2026-11-25")
+    @Test public void observatoryReachFollowsItsOpticsAcrossRepeatedFormations() throws Exception {
+        int dim = plot().dim, x = plot().x(0), y = FixtureSite.OPEN_AIR_Y, z = plot().z(0);
+        String controller = dim + " " + x + " " + y + " " + z;
+        arrange("stellurgytest fixture multiblock observatory " + controller).requireOk();
+        dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("the glass-optics control must be formed before its teardown",
+                act("stellurgytest machine try-complete " + controller).bool("isComplete"));
+        String motor = dim + " " + x + " " + (y - 1) + " " + (z + 2);
+        arrange("stellurgytest place " + motor + " minecraft:air").requireOk();
+        Reply dismantled = read("stellurgytest telescope observable-distance " + controller);
+        dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("the motor removal must leave the fixture unformed",
+                !dismantled.bool("complete"));
+        assertEquals("a deconstructed observatory must lose its optics contribution", 10,
+                dismantled.integer("observableDistance"));
+        for (int i = 0; i < 3; i++) {
+            String lens = dim + " " + x + " " + (y + 3 - i) + " " + (z + 1 + i);
+            dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("the fixture must have three glass optics cells",
+                    read("stellurgytest block at " + lens).text("block").equals("minecraft:glass"));
+            arrange("stellurgytest place " + lens + " stellurgy:blocklens").requireOk();
+        }
+        String[] motors = {"motor", "advancedmotor", "enhancedmotor", "elitemotor"};
+        int[] reach = {50, 75, 125, 200};
+        for (int i = 0; i < motors.length; i++) {
+            arrange("stellurgytest place " + motor + " libvulpes:" + motors[i]).requireOk();
+            dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("the actual selected motor must stand in the fixture",
+                    read("stellurgytest block at " + motor).text("block").equals("libvulpes:" + motors[i]));
+            dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("the optics-bearing structure must form",
+                    act("stellurgytest machine try-complete " + controller).bool("isComplete"));
+            assertEquals("formed reach must account for the installed lenses and motor", reach[i],
+                    read("stellurgytest telescope observable-distance " + controller).integer("observableDistance"));
+            act("stellurgytest machine try-complete " + controller);
+            assertEquals("asking an already formed structure must not count its optics twice", reach[i],
+                    read("stellurgytest telescope observable-distance " + controller).integer("observableDistance"));
+            arrange("stellurgytest place " + motor + " minecraft:air").requireOk();
+            assertEquals("a deconstructed observatory must lose its optics contribution", 10,
+                    read("stellurgytest telescope observable-distance " + controller).integer("observableDistance"));
+        }
+    }
 
     private static final int CX = 4000;
     private static final int CY = FixtureSite.OPEN_AIR_Y;

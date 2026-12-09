@@ -91,14 +91,24 @@ constants are code-level (`tunable`).
 
 ## Invariants
 
-- **INV-MBM-20** [T][BEH] The railgun fires to a linked railgun in the same dimension, drains the
+- **INV-MBM-20** [V][BEH] The railgun fires to a linked railgun in the same dimension, drains the
   source and fills the destination, and sets `FireStatus.FIRED`; firing at a registered-but-
   unloaded dim loads it and reports `TARGET_UNAVAILABLE` when no railgun is there, preserving cargo.
-  `RailgunFiringContractTest.java:75-165`. Pinned by `RailgunFiringContractTest#railgunFiresCargoToLinkedRailgunInSameDimension`, `RailgunFiringContractTest#railgunLoadsRegisteredButUnloadedDestinationDimension`, `RailgunFiringContractTest#railgunReportsUnavailableForUnloadableDestination`.
+  `TileRailgun.java:307-315,331-429`. The direct transfer and destination guards are exercised by
+  `RailgunFiringContractTest#railgunFiresCargoToLinkedRailgunInSameDimension`,
+  `RailgunFiringContractTest#railgunLoadsRegisteredButUnloadedDestinationDimension` and
+  `RailgunFiringContractTest#railgunReportsUnavailableForUnloadableDestination`.
+  This is partial: the probe calls the private transfer directly, bypassing the ordinary powered
+  entry. That entry currently delivers nothing despite an enabled, linked, funded installation
+  (ledger #922). A passing direct callback is not a whole pin of an operating railgun.
 - **INV-MBM-21** [T][BEH] A failed shot never destroys cargo (cargo preserved on every non-FIRED path).
   `RailgunFiringContractTest.java:95,137,165`. Pinned by `RailgunFiringContractTest#railgunLoadsRegisteredButUnloadedDestinationDimension`, `RailgunFiringContractTest#railgunReportsUnavailableForUnloadableDestination`.
-- **INV-MBM-22** [V][BEH] The elevator refuses a same-dimension link and a non-geostationary link, and
-  keeps at most one live capsule per line. `TileSpaceElevator.java:307-353,204-219,252-268`.
+- **INV-MBM-22** [T][BEH] The elevator refuses a same-dimension link and a non-geostationary link, and
+  keeps at most one live capsule per line. `TileSpaceElevator.java:308-367,208-227,257-293`.
+  Pinned by `ElevatorLinkAndCapsuleAdmissionTest#linkGuardsAndBothSummonDirectionsKeepOneLiveCapsulePerLine`:
+  actual callbacks reject both invalid pairings, establish a valid geostationary tether, and leave
+  exactly one live capsule after repeated summons from either endpoint. The observation follows
+  capsule source identities across both worlds, independently of the controller's search box and cache.
 - **INV-MBM-23** [T][BEH] The area gravity controller zeroes entity `fallDistance` while active.
   `AreaGravityControllerFallDistanceResetTest`. Pinned by `AreaGravityControllerFallDistanceResetTest#controllerResetsFallDistanceInsideRadiusOnly`.
 - **INV-MBM-24** — retired.

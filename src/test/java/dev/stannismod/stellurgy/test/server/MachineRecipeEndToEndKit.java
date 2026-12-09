@@ -197,6 +197,15 @@ final class MachineRecipeEndToEndKit {
 
     // ---- The machine runs its first recipe end-to-end ------------------------
 
+    /** Supplies the registered recipe's inputs without advancing the controller or enabling it. */
+    static FirstRecipe supplyFirstRecipe(TestClient c, String fixtureKey, String tileShortName,
+                                        FixturePositions positions) throws Exception {
+        FirstRecipe recipe = resolveFirstRecipe(c, tileShortName);
+        fillItemIngredients(c, fixtureKey, positions, recipe.itemIngredients);
+        fillFluidIngredients(c, fixtureKey, positions, recipe.fluidIngredients);
+        return recipe;
+    }
+
     /**
      * same as {@link #runFirstRecipeEndToEnd} except output
      * identity is NOT asserted. Returns the final output-hatch read so the
