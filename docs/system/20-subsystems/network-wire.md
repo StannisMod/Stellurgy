@@ -4,13 +4,13 @@ owns: [network/]
 entrypoints: [PacketRegistry#registerAll, PacketHandler#openChannel, BasePacket#write/read/readClient/executeClient/executeServer]
 depends-on: [dimension-planets, space-stations, satellite, atmosphere-oxygen, api-public, util-core]
 depended-by: [rocket-entity, atmosphere-oxygen, dimension-planets, space-stations, satellite, event-handlers, commands-gameplay, client-render]
-contracts: [C2, C4, C1]
+contracts: [C2, C4, C1, C31]
 confidence: high
 ---
 
 ## Purpose
 
-The 19 concrete `BasePacket` subclasses in `network/` are Stellurgy's entire custom
+The concrete `BasePacket` subclasses in `network/` are Stellurgy's entire custom
 wire vocabulary. They carry server→client world/registry state (planets, stars, stations,
 satellites, config, atmosphere) and a handful of FX/signal messages, plus one client→server
 GUI-navigation request. The dispatch channel, id assignment and side routing live in
@@ -55,9 +55,56 @@ registration (`DimensionManager#withdrawDimension`; dimension-planets).
   that moment (`mc.player` / the connection's `player`), not on arrival: a respawn or dimension change
   queued ahead of it replaces the player, and one captured on arrival would send the packet to the
   world he left. `BasePacket.java` handlers, `PacketHandler.Codec#decodeInto` [V]
+  `PacketDeckCapture` additionally checks its addressed entity id and dimension before installing
+  a client intent. Its body-owned request sequence survives re-sends, and C31's terminal slot absorbs
+  copies after expiry or replacement; an older sequence cannot replace a newer request. Numeric
+  entity ids alone do not identify a respawned presence: C31 owns that lifecycle boundary.
+  A packet implementing `BasePacket.RequiresCurrentClientConnection` additionally belongs to the
+  play handler that received it. The queued executor rejects a different or closed connection;
+  a respawn ahead of it still supplies the current player on the same connection. This opt-in is
+  necessary because login payloads such as `PacketConfigSync` execute before a player exists.
+  `PacketDeckHost` uses this scope and checks dimension, numeric body id and body UUID at execution.
+  It publishes the existing deck episode to tracking observers, including the first tracking edge;
+  it gives the renderer that body's acquisition history without granting a new movement authority.
+  INV-NW-09 owns the native delayed-delivery evidence across replaced and closed connections.
+  `PacketTeleportOrigin` precedes its vanilla position-look on the same connection. It carries the
+  recipient id/dimension, vanilla teleport id and explicit automatic flag. The client connection
+  pairs by id and consumes the record only when vanilla applies that position. Missing origin is
+  reported once per connection and counts as a new request; coordinates never grant the automatic
+  exemption. This leaves the vanilla packet format intact (C31 HOLD-2).
   [T `ModPacketDeliveryClientGroupTest#aModPacketQueuedBehindARespawnRunsForTheNewPlayer`, client
   half only: a test mixin hands a packet to the client handler in the window between a respawn being
   queued and applied; the server handler's half has no test]
+- **Vanilla movement ownership** — all CPacketPlayer variants carry the explicit nullable deck-owner
+  UUID through their base codec (C2). The client captures the owner at send time. A server body keeps
+  the latest accepted ownership declaration, including WORLD, independently of substrate contact.
+  MixinNetHandlerDeckMovementBound reconciles it only after vanilla acceptance and the deck bound;
+  pending teleports and refused movement cannot publish it. C31 defines the ownership boundary.
+- **Mount control handoff** — SPacketSetPassengers carries an optional DeckMountHandoff with the
+  actual body/controller identities, dimension, request sequence, ship and exact S point. It is
+  consumed after the real local mounting transition, through the existing pending-seed lifecycle;
+  remote riders cannot consume it; repeats keep the same intent and cannot reseed an ended slot.
+  First capture of an already-controlled mount publishes the same handoff path. This avoids converting a
+  server world point through a different shown craft pose. Full lifecycle verification remains open.
+- **Vehicle movement** — CPacketVehicleMove carries DeckVehicleMovement's body UUID/id/dimension,
+  explicit nullable owner and S point. The server decodes the point through its own pose only for
+  the current placement context: trailing observed/resolved request sequences distinguish reception
+  from a completed client placement. Old input re-sends the same authoritative request; pending
+  input is withheld until resolution, including an explicit terminal give-up. It then checks
+  vanilla's actual vehicle/controller, then retains vanilla speed/collision validation. Its accepted
+  branch commits the canonical point and owner; WORLD prevents proximity recapture during that
+  controller's interval. Identity is checked again after chunk-watch callbacks before commitment.
+  The ordinary native joint and mapper-disabled control are measured by
+  `VSRiderKeepsHisMountAtCruiseTest#aPlayerSteeringAPigOnARolledDeckKeepsItsFeetOnTheDeck`.
+- **Vehicle corrections** — SPacketMoveVehicle carries that same immutable declaration plus the
+  server vehicle's positive placement-request sequence. A matching
+  local vehicle reconstructs the S point through its own pose before vanilla writes the position
+  and sends its ordinary acknowledgement. Native testing observes an actual excessive movement,
+  refusal and correction write, not a probe call of the correction. The written world-owned queue
+  waits up to 40 client ticks for a missing transform or unknown field data, retaining exact weak
+  presence and sharing request ordering with mount seeds. Nonfinite targets refuse explicitly.
+  C31 describes the native queuing and terminal-path evidence; it must not be inferred
+  from the loaded-pose case or the distinct-body duplicate control.
 - **MECH-NW-03 — client→server request.** `PacketBackToRocketGui` is the sole server-bound Stellurgy
   packet: `write` on client, `read`+`executeServer` on server (calls
   `RocketGuiNavigation.openRocketGuiFromReturnContext`); its `readClient` merely delegates to
@@ -116,6 +163,28 @@ written to disk.
 - **INV-NW-07 [A]** A hostile out-of-range `Type` ordinal fails bounded (no OOB read past a
   bad buffer) — inferred from the read at `PacketStationUpdate.java:86` (`Type.values()[in.readInt()]`,
   which throws on an out-of-range index rather than reading past anything). No test pins it.
+
+## Shared connection queue
+
+- **INV-NW-09 [T][SYS] A deck-host publication belongs to its receiving client presence.** It may
+  affect a body only on the same current, open play connection. A queued publication from a
+  replaced connection or a connection already closed cannot write to a body, even if dimension,
+  numeric id and UUID match. A publication received on the current open connection still applies.
+  FOR: C8 CREW-C17's existing host on remote observation and C31 HOLD-2's actual-presence boundary.
+  REGIONS: `current open connection`, `replaced connection`, `current closed connection`.
+  Its native proof needs actual receiving handlers, decoded packets, world replacement and channel
+  closure; a fake player or a manually substituted context would skip that boundary. Login data
+  preceding a player has its separate lifecycle and does not opt into this body scope.
+  Pinned by `VSRemoteBodyModelGateTest#aLateObserverDrawsAnOverlappingBodyAlongTheHostThatAlreadyHoldsIt`.
+
+- **INV-NW-08 [T][SYS]** Concurrent flush requests on one connection hand each queued packet to the
+  transport exactly once, in insertion order, without dereferencing an absent queue element.
+  An empty queue dispatches nothing. FOR: C18 connection continuity across relog/transfer and C31
+  outgoing-world request completion; either thread may flush during connection establishment.
+  `MixinNetworkManagerQueueDrain.java:20` serializes consumers with the connection's existing
+  exclusive lock. Pinned by
+  `OutboundConnectionQueueTest#concurrentFlushAndSendPreserveQueuedPacketsExactlyOnceInOrder`;
+  its mechanics proof requires the real woven NetworkManager, rather than a copy of its loop.
 
 ## Failure modes & edge cases
 

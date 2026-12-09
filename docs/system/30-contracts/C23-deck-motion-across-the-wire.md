@@ -216,10 +216,12 @@ angular). *Carry* is the part of a body's velocity that comes from the deck rath
   declares it where its deck frame left him (`DeckFrameTick#mapOut` → `IDraggable#setMovementClaimInShip`,
   valid for that tick and that world position only), the physics mod's packet carries it as a ship-frame
   position and maps it through the server's pose (`MixinNetHandlerPlayServer#preProcessPlayer`), and the
-  server takes it onto the deck in the same phase of its tick (`DeckFrameTick#claimArrived`, at the tail
-  of `processPlayer`, `DeckFrameTick.java:338`) — his next update comes after the world tick has moved the
+  server takes it onto the deck in the same phase of its tick, only after vanilla and the deck bound
+  accept movement (`DeckFrameTick.acceptClientOwner` → `claimArrived`, from
+  `MixinNetHandlerDeckMovementBound`) — his next update comes after the world tick has moved the
   craft, and re-derived there from a world position it would land 0.08–0.15 off the floor at a roll's
-  onset.
+  onset. The movement packet also declares the actual nullable deck owner independently of substrate
+  last contact (C31 HOLD-5); an accepted WORLD declaration prevents spatial re-admission on the server.
 
 ## What this contract does NOT decide
 

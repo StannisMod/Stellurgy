@@ -43,8 +43,9 @@ holds, and who may displace one. **The code is a snapshot; this document is the 
   contract (below). Two bodies are not S's to hold: one a mechanism of the mod's or the substrate's own
   moves (a rocket, a hovercraft, an elevator capsule, a seat's mount, a laser node, an abducted item, the
   planet selector's bodies, the substrate's mountables) — two movers would fight over it; and, on a client,
-  one the client INTERPOLATES (a mob, a minecart, a boat — anything but its own player, an item, an XP orb,
-  a falling block and primed TNT), which the server alone holds `[V]` (`DeckFrameTick#admissible`,
+  one the client INTERPOLATES, which the server alone holds. A vehicle controlled by this client's
+  own rider executes local physics (`canPassengerSteer`) and is eligible, as are the client's own
+  player, items, XP orbs, falling blocks and primed TNT `[V]` (`DeckFrameTick#admissible`,
   `#movedByItsOwnMechanism`, `#placedByTheClient`).
   **Which states end HELD — ruled 2026-10-17 (R4), for every class.** Only a state that hands the body
   to ANOTHER owner ends it: riding (its vehicle places it; a ridden MOUNT stays held, ENT-8), elytra flight, creative flight outside
@@ -118,7 +119,8 @@ holds, and who may displace one. **The code is a snapshot; this document is the 
 
 - **ENT-7 (no split) — an entity is moved by exactly one mechanism per tick.** An entity no deck holds
   is the substrate's until it is admitted; nothing is resolved by the deck AND by the substrate in the
-  same tick. **A rider is placed by his vehicle alone**: the substrate's carry of a body that touched a
+  same tick. Selection among overlapping field hosts follows C31 HOLD-1.
+  **A rider is placed by his vehicle alone**: the substrate's carry of a body that touched a
   hull never moves the rider of a seat bound to a craft. **One gravity resolution per body** (ruled
   2026-10-06 as "one source", widened 2026-10-19): every gravity source — the craft's own device, an area
   gravity block on the craft or in the world — is a FIELD in one resolution; the body feels their
@@ -143,7 +145,35 @@ holds, and who may displace one. **The code is a snapshot; this document is the 
   and server), `VSLivingBodyOnADeckTest#aCowAStandRidesStaysOnADeckRolledTo60DegreesAndTheStandOnIt` and
   `VSLivingBodyOnADeckTest#aStandRidingACowADeckHoldsIsOnTheCowWhereItStandsWhileTheCraftRolls`,
   `VSRiderKeepsHisMountAtCruiseTest#aPlayerRidingAPigADeckHoldsRidesItOnTheDeckWhileTheDeckRolls` (held
-  mount). Not visited: a mount its rider steers.
+  mount). Initial local steering is measured below; continuous control and server convergence
+  remain unverified.
+
+  **Local-control evidence:** the client admits actual local vehicle physics independently of
+  remote interpolation. `VSRiderKeepsHisMountAtCruiseTest#aPlayerSteeringAPigOnARolledDeckKeepsItsFeetOnTheDeck`
+  checks every one of the first six completed travel results and forward progress. A measured
+  client body-pose discrepancy after vanilla riding is restored from the actual S handoff. Its
+  physical result is read at the packet caller's return, after the complete handler and before a
+  later correction can rescue it. Dropping handoff application reproduces the point failure.
+  An accepted server point must match the client's S point within representation error; removing
+  server-pose decoding reproduces that joint's failure. C31 describes the delayed-input and
+  correction lifecycle evidence and its remaining regions.
+
+  Loaded-data correction is now measured through one actual excessive wire claim, vanilla refusal
+  and actual client position-write. Retaining a displaced legacy world target while preserving the
+  real S declaration makes the frame condition explicit; the S-point decoder passes, and disabling
+  it reproduces the wrong client point. This test stimulus is not a claim of a measured live ship
+  pose offset. A duplicate of the actual correction after
+  changing to another locally steered pig leaves the new recipient unmoved; removing the recipient
+  guard reproduces a jump to the old target. A terminal same-body duplicate also leaves its later
+  position unchanged; removing request-order rejection reproduces another application.
+  With both relevant client floor chunks absent, the old decoder still wrote immediately despite
+  unknown field data. The bounded queue is now measured with no immediate
+  write, two real server chunks replayed, known covering field at the actual deferred write, the
+  same canonical point, maximum displacement over every waiting update, and foot contact at every
+  one of six completed post-correction results. Its readiness, movement-hold and deferred-delivery
+  controls reproduce. C31 describes the individual missing-pose and terminal-path evidence.
+  Replacement objects with reused identities, the full terminal-sender matrix and WORLD
+  collision/control transitions remain unproven.
 
 - **ENT-9 (environment is read in both frames, each for its own fact)** — ruled 2026-09-30. Whether a
   WORLD fact holds (weather, biome, the dimension's own atmosphere, sky light) is read at the body's
@@ -214,7 +244,7 @@ the reverse (a raytrace through subspace both ways).
 
 | clause | what the code does instead | where |
 |---|---|---|
-| ENT-1 | the field's REGION (CREW-C17) is absent: admission is a 0.30 standing probe, an enclosed interior, or a declared craft — each only where the craft's field reaches (its built-in one under `shipGravityByDefault`, else a gravity block on the craft) | `DeckFrameTick.admissible:753-770`, `admissionFor:870-929` `[V]` |
+| ENT-1 | the common field query and its incomplete-data handling exist, but admission and retention still add geometric contact, enclosure and bounding-region gates; FIELD(S) alone is not yet the eligibility region | `GravityResolution.java:85`, `DeckFrameTick.java:1407`, `DeckBoarding.java:789` `[V]` |
 
 The substrate's `move` HEAD (priority 1) still runs inside the deck frame's swap for a held body's own
 `move`, and it is inert there by construction: it asks for the ships whose world box meets the body's own

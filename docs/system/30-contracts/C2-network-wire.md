@@ -12,7 +12,7 @@ Stellurgy's custom wire vocabulary is the `BasePacket` subclasses in `network/`.
 id→class BiMap and `sendTo*` transport are the vendored `libvulpes.network` `PacketHandler` /
 `BasePacket`; this contract pins only **which packets exist, their direction, their payload shape, and
 their registration (discriminator) order**. Behavioural detail and citations are owned by subsystem doc
-`network-wire` (anchors `MECH-NW-01..08`, `INV-NW-01..07`) — this file is the wire surface and the
+`network-wire` (its `MECH-NW-*` and `INV-NW-*` anchors) — this file is the wire surface and the
 cross-cutting risks.
 
 ## Registration order (= wire discriminator)
@@ -49,7 +49,7 @@ reordering renumbers the tail.**
 | 17 | `PacketSatellitesUpdate` | S→C | all ticking satellites of a dim, keyed by id | MECH-NW-04 |
 | 18 | `PacketSyncKnownPlanets` | S→C | station id + known-planet id set | dual-sourced (CON-C2-08) |
 | 19 | `PacketBackToRocketGui` | **C→S** | 4 ints: dimId, x, y, z | the only real `executeServer` (MECH-NW-03) |
-| 20 | `PacketDeckCapture` | S→C | UTF8 `shipId` + `double subX,subY,subZ` (the deck point in ship SUBSPACE) + `boolean restore` | C8; the server re-sends it until the client seeds its own capture |
+| 20 | `PacketDeckCapture` | S→C | UTF8 `shipId` + `double subX,subY,subZ` (the deck point in ship SUBSPACE) + `boolean restore` + `int recipientEntityId,recipientDimension` + `long intentSequence` | C8/C31; the bounded server window re-sends one body-owned request sequence; the client ignores copies of terminal requests and obsolete sequences |
 | 21 | `PacketSlotDimSync` | S→C | `int typeId`, **`int hyperDim`**, `int count`, `count × int dimId` | registers the slot `DimensionType` + dims client-side BEFORE anything can move a player into one; see below |
 | 22 | `PacketSystemBodiesSync` | S→C | see its own section below | the cell-sky feed |
 | 23 | `PacketNavBodyInfo` | S→C | `int tierOrdinal` + `int count` + per field (`int fieldOrdinal`, `String value`) | the redacted nav channel; see below |
@@ -59,10 +59,77 @@ reordering renumbers the tail.**
 | 27 | `PacketBeamState` | S→C | see its own section below | the held-beam drawing channel |
 | 28 | `PacketKnownPlanets` | S→C | `int count`, `count × int dimId` | the save's globally known planets, added to the client galaxy's `knownPlanets` at every login, local too |
 | 29 | `PacketShipReadout` | S→C | see its own section below | a ship's readout to one player |
+| 30 | `PacketTeleportOrigin` | S→C | `int recipientEntityId,recipientDimension,teleportId` + `boolean automatic` | C31; precedes the vanilla position-look on the same connection, consumed by id when it actually applies; mismatched recipient is ignored |
+| 31 | `PacketDeckHost` | S→C | `int bodyEntityId,dimension` + UUID body + `boolean hasShip` + optional UUID ship | C8/C31; existing server deck host, sent to a new observer after vanilla spawn and on actual ownership changes; addresses the exact body and current play connection |
 | — | `PacketMoveRocketInSpace` | dead | 3 doubles + hasWorld bool (+int) + hasStar bool (+int) | **UNREGISTERED** — CON-C2-01 |
 
 Every S→C packet has an `executeClient` body and an empty `executeServer`, so a spoofed inbound copy on
 the server is inert (INV-NW-02).
+
+## Vanilla movement extension
+
+CPacketPlayer's base codec additionally carries `boolean deckOwnerPresent`, followed by a UUID when
+present. Absence declares no deck and means WORLD for accepted unmounted movement; vanilla's rider
+branch retains MOUNT ownership. This is separate from the substrate's last-contact
+metadata: contact is not ownership. The movement variants write/read their own coordinates before
+delegating to this base codec. MixinClientMovementDeckOwner supplies the owner at send time;
+MixinPlayerMovementDeckOwner writes and reads the same extension. No PacketRegistry id is allocated
+and the public PlayerMovementData constructor is unchanged. This pre-release wire change is made
+in place. The server publishes that owner only after both vanilla and deck movement validation;
+C31 owns its lifetime and cross-side convergence. A changed deck owner makes the ordinary movement
+report due even if position, look and ground state did not change; the client body remembers the
+owner actually handed to the sender. This uses the existing position-report timer and packet path.
+
+SPacketSetPassengers additionally appends a boolean handoff-present marker. A held mount whose
+controlling passenger is a server player and whose vanilla steering condition is active carries
+its body UUID, controller UUID, dimension (int),
+body-owned capture intent (long), ship UUID and three S-frame doubles in blocks. The client applies
+this point only after vanilla has actually mounted the matching local controller on that body.
+The first completed server capture also publishes it when control preceded capture; a later
+transition into canBeSteered publishes when an already-mounted living vehicle becomes steerable.
+One intent
+belongs to the actual driver's current control interval on that deck episode. Genuine server
+passenger changes end the interval immediately, including loss/return within one update; the
+driver is retained weakly by object identity. Repeated passenger updates retain it and ended
+pending slots absorb them without reapplying the point. The
+existing pending-seed lifecycle waits for craft/field data and also voids on controller replacement.
+This extension has no PacketRegistry discriminator. The full vehicle-control lifecycle matrix
+remains unproven.
+
+CPacketVehicleMove appends body UUID, runtime entity id (int), dimension (int), and a nullable deck
+owner marker. A present owner carries ship UUID and three S-frame doubles in blocks; absence
+explicitly declares WORLD. The immutable declaration stays separate from vanilla's world target.
+Two trailing `long`s identify the latest placement request observed by this body and the latest
+request it has resolved. Both are nonnegative, with resolved not exceeding observed. An unresolved
+request cannot authorize movement merely because its packet arrived. The server accepts replay
+only after both receipts match its current request for the exact body/controller/world; stale
+observations re-send the existing request without allocating another sequence. Terminal give-up
+also resolves a request, allowing the explicit WORLD path rather than freezing movement forever.
+After vanilla's raw-finiteness and actual-controller checks, the server validates the addressed body
+and maps an S point through its own pose before vanilla's speed/collision validation. Only the
+accepted path publishes ownership and the canonical point. Rejected claims cannot publish an owner;
+missing or unrepresentable ship coordinates are refused, never read as world coordinates. The
+accepted controller/world association is weak and belongs to the vehicle, not the connection clock.
+SPacketMoveVehicle appends the same identity/owner/S-point declaration and a positive `long`
+placement request sequence allocated on the server vehicle. Its packet adapter is
+separate because the similarly named coordinate fields have different SRG identities. The client
+checks the actual vehicle identity inside vanilla's locally-controlled branch and maps an S
+correction through its own pose before the original position-write and acknowledgement. WORLD
+retains the vanilla world target. The written pending path waits for an unavailable transform or
+unknown field data, with a 40-client-tick give-up and weak exact body/controller/world identity.
+Corrections and mount seeds share the body's increasing request order; a terminal/older request
+cannot reopen, and a newer promise ends the preceding one. Nonfinite mapped points are refused
+with a diagnostic. The wire fields alone do not establish replacement, expiry, foreign-write
+or other-world endings; C31 describes their individual behavioural evidence and remaining gaps.
+The allocator is DeckHeld.stellurgy$nextPlacementRequestSequence. Its original public capture entry
+point remains available and advances the same per-body counter; external implementations of that
+original interface keep the default route through their capture allocator. This is one request
+namespace, not separate counters chosen by packet type. Lifecycle evidence and remaining regions
+are owned by C31 rather than inferred from these wire fields.
+One negative region now has native proof: replaying the actual correction after changing to a
+different locally controlled pig leaves that pig's position unchanged. Removing the client recipient
+guard moves it to the previous pig's target. This does not cover replacement objects with reused
+identities, another world, or pending corrections whose data has not arrived.
 
 ## Collisions & risks
 

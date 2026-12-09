@@ -2,7 +2,6 @@ package dev.stannismod.stellurgy.test.client;
 
 import dev.stannismod.stellurgy.test.*;
 import com.google.gson.JsonObject;
-import dev.stannismod.stellurgy.test.contract.LegacyWitness;
 import dev.stannismod.stellurgy.test.contract.Pins;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.test.contract.Regions;
@@ -72,8 +71,7 @@ public class VSRiderKeepsHisMountAtCruiseTest extends AbstractSharedVsClientTest
     /** Commanded cruise, blocks/SECOND (the physics velocity unit): 2 blocks/tick, the reported speed. */
     private static final double COMMANDED_SPEED_BLOCKS_PER_SECOND = 40.0;
 
-    /** Ticks between the two samples a cruise-speed measurement is taken from — twenty, so a
-     *  reading's quantization is half what a ten-tick one carries (measured below). */
+    /** Minimum world ticks per cruise-speed window; its actual span includes bridge round trips. */
     private static final int SETTLE_SAMPLE_TICKS = 20;
 
     /**
@@ -129,22 +127,18 @@ public class VSRiderKeepsHisMountAtCruiseTest extends AbstractSharedVsClientTest
      * The rider keeps his mount through a coasting horizontal cruise faster than the mount's
      * tracking headroom.
      */
-    @LegacyWitness(prose = "with {@code MixinEntityTrackerRiderSeesVehicle#ar$aRiderNeverLosesItsVehicle} at"
-            + " {@code cir.setReturnValue(true);} removed — no longer forcing the mount visible to its own rider —"
-            + " this fails with \"the client threw the rider off his mount 24 of 40"
-            + " samples\", worst anchor lag 40.0 blocks against a 16-block range — 2026-09-28, on the stimulus as"
-            + " it stands after the settle became a dose and a two-speed window.")
+    @RedWitness(member = "MixinEntityTrackerRiderSeesVehicle#ar$aRiderNeverLosesItsVehicle",
+            at = "cir.setReturnValue(true);", replacedBy = "",
+            fails = "the client threw the rider off his mount", on = "2026-12-07")
     @Test
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "advanceServerAndClient(CRUISE_RAMP_TICKS);",
             why = "CRUISE_RAMP_TICKS from the command for the ship to reach its cruise (measured, see the"
                     + " constant); then the cruise is judged ONCE, by the window below.")
-    @Wait(shape = Wait.Shape.WINDOW, at = "ShipInfo s0 = ShipInfo.byId(c -> read(c).raw(), dim, shipId);",
-            why = "three reads, two consecutive SETTLE_SAMPLE_TICKS-long speeds; the verdict names both. The"
+    @Wait(shape = Wait.Shape.WINDOW, at = "Window<ShipInfo> firstWindow = Window.over(cruisePose, serverClient(), GameTicks.world(dim),",
+            why = "two reads measure the first cruise rate over the world's actual elapsed ticks; the"
                     + " physics velocity controller never decides it has arrived, so no record answers.")
-    @Wait(shape = Wait.Shape.WINDOW, at = "ShipInfo s1 = ShipInfo.byId(c -> read(c).raw(), dim, shipId);",
-            why = "a cruise speed is a value, not an event; no record answers.")
-    @Wait(shape = Wait.Shape.WINDOW, at = "ShipInfo s2 = ShipInfo.byId(c -> read(c).raw(), dim, shipId);",
-            why = "the second speed of the pair.")
+    @Wait(shape = Wait.Shape.WINDOW, at = "Window<ShipInfo> secondWindow = Window.over(cruisePose, serverClient(), GameTicks.world(dim),",
+            why = "the next cruise rate, also stamped by the ship's world's clock; the verdict names both.")
     @Wait(shape = Wait.Shape.WINDOW, at = "for (int t = 0; t < OBSERVE_TICKS; t += POLL_EVERY_TICKS) {",
             why = "it COUNTS how many samples of a cruise found the rider unseated, his mount missing or the"
                     + " anchor lagging, plus the WORST lag seen. Every one of those is a statistic over the"
@@ -324,23 +318,27 @@ public class VSRiderKeepsHisMountAtCruiseTest extends AbstractSharedVsClientTest
                 + commanded, readBool(commanded, "commanded"));
 
         advanceServerAndClient(CRUISE_RAMP_TICKS);
-        ShipInfo s0 = ShipInfo.byId(c -> read(c).raw(), dim, shipId);
-        advanceServerAndClient(SETTLE_SAMPLE_TICKS);
-        ShipInfo s1 = ShipInfo.byId(c -> read(c).raw(), dim, shipId);
-        advanceServerAndClient(SETTLE_SAMPLE_TICKS);
-        ShipInfo s2 = ShipInfo.byId(c -> read(c).raw(), dim, shipId);
-        double first = Math.hypot(s1.x - s0.x, s1.z - s0.z) / SETTLE_SAMPLE_TICKS;
-        double second = Math.hypot(s2.x - s1.x, s2.z - s1.z) / SETTLE_SAMPLE_TICKS;
+        Window.Read<ShipInfo> cruisePose = () -> ShipInfo.byId(c -> read(c).raw(), dim, shipId);
+        Window<ShipInfo> firstWindow = Window.over(cruisePose, serverClient(), GameTicks.world(dim),
+                ticks -> advanceWorldAndClient(dim, ticks), SETTLE_SAMPLE_TICKS);
+        Window<ShipInfo> secondWindow = Window.over(cruisePose, serverClient(), GameTicks.world(dim),
+                ticks -> advanceWorldAndClient(dim, ticks), SETTLE_SAMPLE_TICKS);
+        double first = Math.hypot(firstWindow.rate(s -> s.x), firstWindow.rate(s -> s.z));
+        double second = Math.hypot(secondWindow.rate(s -> s.x), secondWindow.rate(s -> s.z));
         scenario().requireArranged("the ship must be in a STEADY cruise above "
                 + EVICTION_THRESHOLD_BLOCKS_PER_TICK + " blocks/tick - while it is still accelerating"
                 + " the mount re-pins its own tracking anchor every tick and nothing can be evicted,"
                 + " so an unsettled ship makes this leg unfalsifiable. Speeds over two consecutive "
                 + SETTLE_SAMPLE_TICKS + "-tick windows, " + CRUISE_RAMP_TICKS + " ticks after the"
-                + " command: " + first + ", " + second + " (steady within " + STEADY_TOLERANCE + ")",
+                + " command: " + first + ", " + second + " (steady within " + STEADY_TOLERANCE + ")"
+                + "; first=" + firstWindow + "; second=" + secondWindow,
                 first > EVICTION_THRESHOLD_BLOCKS_PER_TICK && second > EVICTION_THRESHOLD_BLOCKS_PER_TICK
                         && Math.abs(first - second) < STEADY_TOLERANCE);
+        System.out.println("cruise speed windows: " + first + ", " + second
+                + "; first=" + firstWindow + "; second=" + secondWindow);
 
         ShipInfo before = ShipInfo.byId(c -> read(c).raw(), dim, shipId);
+        long observationStart = GameTicks.read(serverClient(), GameTicks.world(dim));
         double x0 = before.x, z0 = before.z;
         double px0 = bot().reportState().get("playerX").getAsDouble();
         double pz0 = bot().reportState().get("playerZ").getAsDouble();
@@ -395,16 +393,17 @@ public class VSRiderKeepsHisMountAtCruiseTest extends AbstractSharedVsClientTest
                 + " 'M' mount gone, 'X' both): " + trace);
 
         ShipInfo after = ShipInfo.byId(c -> read(c).raw(), dim, shipId);
+        long observationTicks = GameTicks.read(serverClient(), GameTicks.world(dim)) - observationStart;
         double shipDX = after.x - x0, shipDZ = after.z - z0;
         double shipTravel = Math.hypot(shipDX, shipDZ);
-        double perTickX = Math.abs(shipDX) / OBSERVE_TICKS;
-        double perTickZ = Math.abs(shipDZ) / OBSERVE_TICKS;
+        double perTickX = Math.abs(shipDX) / observationTicks;
+        double perTickZ = Math.abs(shipDZ) / observationTicks;
         double fastestAxis = Math.max(perTickX, perTickZ);
         double playerTravel = Math.hypot(
                 bot().reportState().get("playerX").getAsDouble() - px0,
                 bot().reportState().get("playerZ").getAsDouble() - pz0);
 
-        String measured = " [ship " + shipTravel + " blocks over " + OBSERVE_TICKS + " ticks ="
+        String measured = " [ship " + shipTravel + " blocks over " + observationTicks + " actual ticks ="
                 + fastestAxis + "/tick on its fastest axis (x=" + perTickX + ", z=" + perTickZ + ");"
                 + " client player travelled " + playerTravel + " blocks; " + samples + " samples,"
                 + " " + notRiding + " unseated, " + mountMissing + " with the mount gone,"
@@ -747,6 +746,777 @@ public class VSRiderKeepsHisMountAtCruiseTest extends AbstractSharedVsClientTest
                 Math.abs(onDeck[1]) <= MOUNT_ON_THE_DECK);
     }
 
+    /**
+     * A rider's own vanilla travel keeps his pig on a rolled deck. Mounting is arranged by id;
+     * steering is the real client's carrot-in-hand path, not a probe movement. Does not test
+     * right-click mounting or rendered pixels. The deck is parked before the control window so
+     * deck-relative displacement measures travel rather than the attitude controller's slew.
+     * One excessive wire claim then exercises actual refusal/correction. A displaced legacy world
+     * target leaves the real canonical correction intact and makes its coordinate basis observable.
+     * A duplicate of that actual correction is delivered after changing mounts; it must not move
+     * the new locally controlled recipient, even though vanilla would otherwise apply it there.
+     * Before the original correction, one actual floor chunk is unloaded on the client. Its real
+     * server snapshot is delayed separately: no correction may write until those field data arrive.
+     */
+    @RedWitness(member = "MixinClientPassengerDeckHandoff#stellurgy$afterPassengerHandoff",
+            at = "handoff.applyToLocalController(vehicle);", replacedBy = "",
+            fails = "a control handoff must restore the server's canonical deck point", on = "2026-11-28")
+    @RedWitness(member = "MixinServerVehicleDeckMovement#stellurgy$decodeVehiclePoint",
+            at = "coordinates.stellurgy$setVehicleWorldPosition(world[0], world[1], world[2]);", replacedBy = "",
+            fails = "the server must accept the steered mount at the client's deck point", on = "2026-11-28")
+    @RedWitness(member = "MixinClientVehicleDeckCorrection#stellurgy$decodeVehicleCorrection",
+            at = "coordinates.stellurgy$setVehicleWorldPosition(world[0], world[1], world[2]);", replacedBy = "",
+            fails = "the client must apply the server correction at the same deck point", on = "2026-11-28")
+    @RedWitness(member = "MixinClientVehicleDeckCorrection#stellurgy$decodeVehicleCorrection",
+            at = "if (!correction.matchesVehicle(vehicle)) {", replacedBy = "if (false) {",
+            fails = "a correction for the previous mount must not move the new controlled mount", on = "2026-11-28")
+    @RedWitness(member = "MixinClientVehicleDeckCorrection#stellurgy$decodeVehicleCorrection",
+            at = "if (!DeckVehicleCorrections.fieldDataKnown(vehicle, correction.shipId(), new double[]{point.x, point.y, point.z})) {",
+            replacedBy = "if (false) {", fails = "a vehicle correction must wait for unknown field data", on = "2026-11-28")
+    @RedWitness(member = "DeckFrameTick#update",
+            at = "if (DeckVehicleCorrections.holdMovement(entity)) return true;", replacedBy = "",
+            fails = "a pending vehicle correction must keep its current deck point while field data is unknown", on = "2026-11-28")
+    @RedWitness(member = "DeckVehicleCorrections#receive",
+            at = "if (sequence <= placement.stellurgy$latestClientPlacementIntent()) return false;",
+            replacedBy = "if (false) return false;", fails = "a terminal vehicle correction must not move the same mount again", on = "2026-11-28")
+    @RedWitness(member = "DeckVehicleCorrections#clientTick",
+            at = "deliver.accept(current.packet);", replacedBy = "",
+            fails = "the actual client correction position-write must execute", on = "2026-11-28")
+    @RedWitness(member = "DeckVehicleCorrections#applied", at = "state.finish(\"taken\");", replacedBy = "",
+            fails = "a recovered vehicle correction must end once as TAKEN", on = "2026-11-28")
+    @RedWitness(member = "DeckVehicleCorrections#finish", at = "pending = null;", replacedBy = "",
+            fails = "a completed vehicle correction must not publish another outcome after later control changes", on = "2026-11-28")
+    @Pins({"ENT-8", "HOLD-4"})
+    @Regions(of = "ENT-8", value = {"held mount"})
+    @Test
+    public void aPlayerSteeringAPigOnARolledDeckKeepsItsFeetOnTheDeck() throws Exception {
+        exerciseRolledSteeredMountProtocol(MountProtocolEnding.APPLIED);
+    }
+
+    /** Missing data must not turn an expired correction into a later placement. No rendered-pixel claim. */
+    @RedWitness(member = "DeckVehicleCorrections#clientTick",
+            at = "if (--current.ticksLeft <= 0) {", replacedBy = "if (false) {",
+            fails = "the pending correction must expire while its field data remains unavailable", on = "2026-11-28")
+    @RedWitness(member = "DeckVehicleCorrections#receive",
+            at = "if (sequence <= placement.stellurgy$latestClientPlacementIntent()) return false;",
+            replacedBy = "if (false) return false;",
+            fails = "an expired vehicle correction must not undo a later placement", on = "2026-11-28")
+    @RedWitness(member = "DeckVehicleCorrections#finish", at = "pending = null;", replacedBy = "",
+            fails = "an expired correction must publish one terminal outcome", on = "2026-11-28")
+    @Pins("HOLD-4")
+    @Test
+    public void anExpiredMountCorrectionNeverReopensWhenItsFieldDataArrives() throws Exception {
+        exerciseRolledSteeredMountProtocol(MountProtocolEnding.EXPIRED);
+    }
+
+    /** Two complete passenger transactions, with no intervening correction clock tick. */
+    @RedWitness(member = "MixinClientPassengerDeckHandoff#stellurgy$afterPassengerHandoff",
+            at = "dev.stannismod.stellurgy.integration.vs.DeckBoarding.controllerChanged(vehicle);", replacedBy = "",
+            fails = "losing the controller must end the waiting correction before the same driver returns", on = "2026-11-28")
+    @Pins("HOLD-2")
+    @Test
+    public void losingAndRegainingTheSameDriverVoidsTheWaitingMountCorrection() throws Exception {
+        exerciseRolledSteeredMountProtocol(MountProtocolEnding.CONTROLLER_CHANGED);
+    }
+
+    @RedWitness(member = "DeckVehicleCorrections#positionWritten", at = "state.finish(\"void-result-written\");", replacedBy = "",
+            fails = "a foreign placement must end the pending correction once as VOID", on = "2026-11-28")
+    @Pins("HOLD-4")
+    @Test
+    public void aForeignPlacementEndsTheWaitingMountCorrectionOnce() throws Exception {
+        exerciseRolledSteeredMountProtocol(MountProtocolEnding.FOREIGN_PLACEMENT);
+    }
+
+    @RedWitness(member = "DeckBoarding#controllerChanged",
+            at = "if (slot != null) finishPendingSeed(body, slot, \"void-controller-changed\");", replacedBy = "",
+            fails = "controller loss must end the pending mount restore before the driver returns", on = "2026-11-28")
+    @RedWitness(member = "DeckBoarding#finishPendingSeed", at = "if (!slot.ended) {", replacedBy = "if (true) {",
+            fails = "the returned driver and real old handoff must not reopen the ended restore", on = "2026-11-28")
+    @Pins("HOLD-2")
+    @Test
+    public void losingAndRegainingTheSameDriverEndsAPendingMountRestoreOnce() throws Exception {
+        exerciseRolledSteeredMountProtocol(MountProtocolEnding.SEED_CONTROLLER_CHANGED);
+    }
+
+    @RedWitness(member = "MixinClientVehicleDeckCorrection#stellurgy$decodeVehicleCorrection",
+            at = "if (world == null) { DeckVehicleCorrections.awaitData(vehicle); ci.cancel(); return; }",
+            replacedBy = "if (world == null) { ci.cancel(); return; }",
+            fails = "a pending vehicle correction must keep its world point while its ship pose is unavailable", on = "2026-11-28")
+    @Pins("HOLD-4")
+    @Test
+    public void aMountCorrectionWaitsForItsClientShipPoseToReturn() throws Exception {
+        exerciseRolledSteeredMountProtocol(MountProtocolEnding.POSE_RECOVERED);
+    }
+
+    @RedWitness(member = "MixinEntityDeckHeld#stellurgy$notePassengerChange",
+            at = "DeckFrameTick.endMountControlIfPassengerChanged((Entity) (Object) this);", replacedBy = "",
+            fails = "a new server control interval must publish a newer placement request", on = "2026-11-28")
+    @RedWitness(member = "DeckFrameTick#mountControlIntent",
+            at = "if (episode.mountControlDriver == null || episode.mountControlDriver.get() != driver) {",
+            replacedBy = "if (true) {", fails = "a passenger refresh must retain its existing control request", on = "2026-11-28")
+    @Pins("HOLD-4")
+    @Test
+    public void aNewServerControlIntervalGetsANewRequestButARefreshKeepsIt() throws Exception {
+        exerciseRolledSteeredMountProtocol(MountProtocolEnding.SERVER_CONTROL_CYCLE);
+    }
+
+    @RedWitness(member = "ServerVehiclePlacements#acceptInput",
+            at = "if (observed < state.sequence) {",
+            replacedBy = "if (observed < state.sequence) return true; if (false) {",
+            fails = "an older vehicle movement must not undo a newer server result", on = "2026-11-28")
+    @Pins({"ENT-4", "HOLD-3"})
+    @Test
+    public void anOldVehicleMoveDoesNotUndoAServerResultWrittenBeforeReplay() throws Exception {
+        exerciseRolledSteeredMountProtocol(MountProtocolEnding.SERVER_FOREIGN_RESULT);
+    }
+
+    @RedWitness(member = "DeckVehicleCorrections#worldUnloaded", at = "of(world).finish(\"void-world-unloaded\");", replacedBy = "",
+            fails = "world unload must end its original waiting vehicle correction", on = "2026-12-07")
+    @Pins({"HOLD-2", "HOLD-4"})
+    @Test
+    public void unloadingTheWorldEndsItsWaitingVehicleCorrection() throws Exception {
+        exerciseRolledSteeredMountProtocol(MountProtocolEnding.WORLD_UNLOADED);
+    }
+
+    @RedWitness(member = "Pending#valid",
+            at = "&& (!(current instanceof EntityLivingBase) || ((EntityLivingBase) current).isEntityAlive())", replacedBy = "",
+            fails = "zero health must void the waiting correction on its first clock decision", on = "2026-12-07")
+    @RedWitness(member = "DeckVehicleCorrections#finish", at = "pending = null;", replacedBy = "",
+            fails = "later client clock decisions must not end the same dead-body request again", on = "2026-12-07")
+    @Pins({"HOLD-2", "HOLD-4"})
+    @Test
+    public void zeroHealthVoidsAWaitingVehicleCorrectionBeforeBodyRemoval() throws Exception {
+        exerciseRolledSteeredMountProtocol(MountProtocolEnding.ZERO_HEALTH);
+    }
+
+    private enum MountProtocolEnding { APPLIED, EXPIRED, CONTROLLER_CHANGED, FOREIGN_PLACEMENT, SEED_CONTROLLER_CHANGED, POSE_RECOVERED, SERVER_CONTROL_CYCLE, SERVER_FOREIGN_RESULT, ZERO_HEALTH, WORLD_UNLOADED }
+
+    @RedWitness(member = "ServerVehiclePlacements#resultWritten", at = "if (state != null &&",
+            replacedBy = "if (state == null && episode == null || state != null &&",
+            fails = "the first WORLD input must preserve the intervening server placement", on = "2026-12-07")
+    @Pins({"ENT-4", "HOLD-3"})
+    @Test
+    public void theFirstWorldVehicleMoveCannotUndoAnInterveningServerPlacement() throws Exception {
+        Events server = serverEvents();
+        int x = site().x, z = site().z, floorY = site().y + 1;
+        String floor = (x - 2) + " " + floorY + " " + (z - 2) + " " + (x + 2) + " " + floorY + " " + (z + 2);
+        arrange("fill " + (x - 2) + " " + (floorY + 1) + " " + (z - 2) + " "
+                + (x + 2) + " " + (floorY + 5) + " " + (z + 2) + " minecraft:air");
+        arrange("fill " + floor + " minecraft:stone");
+        int pig = arrange("stellurgytest vs drop-living 0 minecraft:pig " + (x + 0.5) + " "
+                + (floorY + 1) + " " + (z - 0.5)).integer("entityId");
+        int window = -1;
+        try {
+            bot().selectHotbar(0);
+            arrange("replaceitem entity " + botName() + " slot.hotbar.0 minecraft:carrot_on_a_stick");
+            long mark = server.markInstrumented();
+            Reply opened = read("stellurgytest invoke-static dev.stannismod.stellurgy.test.trace.VehicleForeignResultWindow"
+                    + " openBeforeFirstWorldMove 0 " + pig + " 0.125 6");
+            scenario().requireArranged("observe the first genuine WORLD input: " + opened, opened.ok());
+            window = Integer.parseInt(opened.text("returned"));
+            scenario().requireArranged("the actual player must mount the observed body",
+                    arrange("stellurgytest player mount-entity " + pig).ok());
+            bot().setLook(0, 0);
+            Reply replay = Reply.of(server.awaitRecordWithFields(mark, "vehicle_foreign_server_result_replayed",
+                    "link completion of the first WORLD packet after the real server write", MOUNT_LINK_TICKS,
+                    "e", String.valueOf(pig)));
+            scenario().requireArranged("the write must precede any placement state or accepted movement: " + replay,
+                    replay.bool("worldMovement") && replay.bool("sameBody") && replay.bool("mapped")
+                            && replay.bool("inputApplied") && replay.bool("stateAbsentAtWrite")
+                            && replay.bool("episodeAbsentAtWrite") && replay.integer("acceptedBeforeWrite") == 0);
+            double tolerance = 8 * Math.ulp(Math.abs(replay.number("beforeX")));
+            org.junit.Assert.assertEquals("the separate server displacement must actually be written", 0.125,
+                    replay.number("writtenX") - replay.number("beforeX"), tolerance);
+            org.junit.Assert.assertEquals("the old WORLD packet must carry no lateral movement",
+                    replay.number("beforeX"), replay.number("claimX"), tolerance);
+            org.junit.Assert.assertEquals("the first WORLD input must preserve the intervening server placement: " + replay,
+                    replay.number("writtenX"), replay.number("afterX"), tolerance);
+            Reply resumed = Reply.of(server.awaitRecordWithFields(mark, "vehicle_server_result_steering_resumed",
+                    "link six actual accepted WORLD movements after placement", MOUNT_LINK_TICKS,
+                    "e", String.valueOf(pig)));
+            assertTrue("continued WORLD steering must preserve the server's lateral placement: " + resumed,
+                    resumed.number("maxLateralError") <= tolerance && resumed.integer("acceptedMoves") >= 6
+                            && resumed.number("afterZ") > resumed.number("writtenZ") + 0.01);
+        } finally {
+            if (window >= 0) read("stellurgytest invoke-static dev.stannismod.stellurgy.test.trace.VehicleForeignResultWindow closeServer " + window);
+            arrange("stellurgytest player dismount");
+            arrange("stellurgytest entity remove 0 " + pig);
+            arrange("replaceitem entity " + botName() + " slot.hotbar.0 minecraft:air");
+            arrange("fill " + floor + " minecraft:air");
+        }
+    }
+
+    /** Shared physical protocol fixture and its common verdicts; the caller explicitly selects data recovery or expiry. */
+    @Wait(shape = Wait.Shape.WINDOW, at = "advanceServerAndClient(MOUNT_ROLL_SLEW_TICKS);",
+            why = "spend the attitude slew, then measure the actual parked roll once")
+    private void exerciseRolledSteeredMountProtocol(MountProtocolEnding ending) throws Exception {
+        Events server = serverEvents();
+        long spawn = server.markInstrumented();
+        ShipAssembly built = ShipAssembly.at(site(), c -> arrange(c).raw(), c -> act(c).raw(), server,
+                "with-pilot-deck", 4, 14, "the steered mount's deck and roll clearance");
+        scenario().requireArranged("the build must become a ship: " + built, built.madeNoRocket());
+        String ship = awaitShipSpawned(server, spawn, "the controlled mount needs its own craft");
+        awaitShipUsable(server, spawn, ship);
+        disposeOfShipAtEnd(ship);
+        PilotSeat seat = PilotSeat.byId(c -> read(c).raw(), 0, ship).requireFound("the deck's local origin");
+        double half = Math.toRadians(MOUNT_ROLL_DEG) / 2.0;
+        scenario().requireArranged("the attitude hold must accept the roll",
+                arrange("stellurgytest vs point-by-id 0 " + ship + " " + Math.cos(half) + " "
+                        + Math.sin(half) + " 0 0").bool("commanded"));
+        advanceServerAndClient(MOUNT_ROLL_SLEW_TICKS);
+        double upY = ShipInfo.of(shipInfoById(ship)).upY();
+        scenario().requireArranged("the deck must actually be rolled 60 degrees: upY=" + upY,
+                Math.abs(upY - Math.cos(Math.toRadians(MOUNT_ROLL_DEG))) <= MOUNT_ROLL_UP_Y_TOLERANCE);
+        double[] at = deckToWorld(ship, seat, 1.5, 0, -0.5);
+        int pig = Reply.of(arrange("stellurgytest vs drop-living 0 minecraft:pig "
+                + at[0] + " " + at[1] + " " + at[2]).raw()).integer("entityId");
+        bot().selectHotbar(0);
+        ClientWindow excessiveClaim = ending == MountProtocolEnding.SEED_CONTROLLER_CHANGED || ending == MountProtocolEnding.SERVER_CONTROL_CYCLE
+                || ending == MountProtocolEnding.SERVER_FOREIGN_RESULT
+                ? null : ClientWindow.openWithFactory(bot(),
+                "dev.stannismod.stellurgy.test.trace.VehicleWildClaimWindow", "openAfterControlledSteps", pig, 7, 30, 1, 1);
+        int replacementPig = -1;
+        ClientWindow delayedFloor = null;
+        ClientWindow correctionGap = null;
+        ClientWindow pendingMountSeed = null;
+        int serverControlWindow = -1;
+        long serverIntervalMark = 0;
+        int serverForeignWindow = -1;
+        long serverResultMark = 0;
+        boolean floorReleased = false;
+        try {
+            arrange("replaceitem entity " + botName() + " slot.hotbar.0 minecraft:air");
+            if (ending == MountProtocolEnding.SERVER_CONTROL_CYCLE) {
+                serverIntervalMark = server.mark();
+                Reply opened = read("stellurgytest invoke-static dev.stannismod.stellurgy.test.trace.MountControlIntervalWindow openServer 0 " + pig);
+                scenario().requireArranged("open this body's server control input window: " + opened, opened.ok());
+                serverControlWindow = Integer.parseInt(opened.text("returned"));
+            }
+            if (ending == MountProtocolEnding.SERVER_FOREIGN_RESULT) {
+                serverResultMark = server.mark();
+                Reply opened = read("stellurgytest invoke-static dev.stannismod.stellurgy.test.trace.VehicleForeignResultWindow"
+                        + " openAfterAcceptedMoves 0 " + pig + " 6 0.125 6");
+                scenario().requireArranged("open the warmed server movement/result window: " + opened, opened.ok());
+                serverForeignWindow = Integer.parseInt(opened.text("returned"));
+            }
+            long mounted = clientEvents().mark();
+            scenario().requireArranged("mount the exact pig",
+                    arrange("stellurgytest player mount-entity " + pig).ok());
+            JsonObject riding = awaitClientMount(mounted, "the client must ride this pig", MOUNT_LINK_TICKS, "");
+            scenario().requireArranged("the client's mount must be the staged pig: " + riding,
+                    riding.get("riding").getAsBoolean() && riding.get("entityId").getAsInt() == pig);
+            bot().setLook(0, 0);
+            if (ending == MountProtocolEnding.SERVER_FOREIGN_RESULT) {
+                arrange("replaceitem entity " + botName() + " slot.hotbar.0 minecraft:carrot_on_a_stick");
+                Reply replayed = Reply.of(server.awaitRecordWithFields(serverResultMark, "vehicle_foreign_server_result_replayed",
+                        "observe the actual old movement packet after the real intervening server result", MOUNT_LINK_TICKS,
+                        "e", String.valueOf(pig)));
+                scenario().requireArranged("the real result must be applied on the same controlled deck body: " + replayed,
+                        replayed.bool("inputApplied") && replayed.bool("mapped") && replayed.bool("sameShip")
+                                && replayed.bool("sameBody") && replayed.integer("acceptedBeforeWrite") >= 6);
+                double errorBlocks = 8 * Math.ulp(Math.max(Math.abs(replayed.number("beforeX")), Math.abs(replayed.number("writtenX"))));
+                scenario().requireArranged("the packet must carry no lateral step, while the engine actually wrote the separate result: " + replayed,
+                        Math.abs(replayed.number("claimX") - replayed.number("beforeX")) <= errorBlocks
+                                && Math.abs(replayed.number("writtenX") - replayed.number("beforeX") - replayed.number("offsetBlocksX")) <= errorBlocks);
+                System.out.println("[steered-mount] server result replay=" + replayed);
+                assertTrue("an older vehicle movement must not undo a newer server result: " + replayed,
+                        Math.abs(replayed.number("afterX") - replayed.number("writtenX")) <= errorBlocks);
+                Reply resumed = Reply.of(server.awaitRecordWithFields(serverResultMark, "vehicle_server_result_steering_resumed",
+                        "link six genuinely accepted movements after the server placement", MOUNT_LINK_TICKS,
+                        "e", String.valueOf(pig)));
+                assertTrue("all intervening movement must preserve the lateral server result: " + resumed,
+                        resumed.number("maxLateralError") <= errorBlocks);
+                assertTrue("real accepted steering must advance the body after placement: " + resumed,
+                        resumed.integer("acceptedMoves") >= 6 && resumed.number("afterZ") > resumed.number("writtenZ") + 0.01);
+                return;
+            }
+            if (ending == MountProtocolEnding.SERVER_CONTROL_CYCLE) {
+                arrange("replaceitem entity " + botName() + " slot.hotbar.0 minecraft:carrot_on_a_stick");
+                Reply cycle = Reply.of(server.awaitRecordWithFields(serverIntervalMark, "server_mount_control_cycle",
+                        "observe the completed server update after actual passenger loss and return", MOUNT_LINK_TICKS,
+                        "e", String.valueOf(pig)));
+                scenario().requireArranged("the server must lose and restore the same driver within one tick: " + cycle,
+                        cycle.bool("lost") && cycle.bool("remounted") && cycle.bool("sameDriver")
+                                && cycle.longInteger("tickBefore") == cycle.longInteger("tickAfter")
+                                && cycle.longInteger("firstIntent") > 0);
+                assertTrue("a new server control interval must publish a newer placement request: " + cycle,
+                        cycle.longInteger("afterIntent") > cycle.longInteger("firstIntent"));
+                Reply refresh = Reply.of(server.awaitRecordWithFields(serverIntervalMark, "server_mount_control_refresh",
+                        "observe an actual same-controller passenger refresh after the new interval", MOUNT_LINK_TICKS,
+                        "e", String.valueOf(pig)));
+                scenario().requireArranged("the unchanged-controller packet must actually construct a handoff: " + refresh,
+                        refresh.bool("sent") && refresh.integer("publications") > 0);
+                assertEquals("a passenger refresh must retain its existing control request: " + refresh,
+                        refresh.longInteger("cycleIntent"), refresh.longInteger("refreshIntent"));
+                System.out.println("[steered-mount] server interval=" + cycle + "; refresh=" + refresh);
+                return;
+            }
+            int floorX = seat.seatX + 1, floorZ = seat.seatZ - 1;
+            int floorChunkX = floorX >> 4, floorChunkZ = floorZ >> 4;
+            delayedFloor = ClientWindow.open(bot(), "dev.stannismod.stellurgy.test.trace.ClientChunkArrivalHold",
+                    floorChunkX, floorChunkZ, floorChunkX, floorChunkZ + 1);
+            correctionGap = ClientWindow.openWithFactory(bot(), "dev.stannismod.stellurgy.test.trace.VehicleCorrectionChunkGap",
+                    ending == MountProtocolEnding.POSE_RECOVERED ? "openWithMissingPose" : "open",
+                    pig, floorChunkX, floorChunkZ, floorChunkZ + 1);
+            if (ending == MountProtocolEnding.SEED_CONTROLLER_CHANGED) {
+                pendingMountSeed = ClientWindow.openWithFactory(bot(),
+                        "dev.stannismod.stellurgy.test.trace.PendingMountSeedWindow", "openForControllerCycle",
+                        pig, floorChunkX, floorChunkZ, floorChunkZ + 1);
+            }
+            Reply originalBiome = read("stellurgytest block biome-at 0 " + floorX + " " + (seat.seatY - 1) + " " + floorZ);
+            long floorSnapshot = clientEvents().mark();
+            Reply resentFloor = arrange("stellurgytest block set-biome-and-sync 0 " + floorX + " " + floorZ
+                    + " 0 " + originalBiome.text("biome"));
+            scenario().requireArranged("a real full server chunk snapshot must be sent to this client: " + resentFloor,
+                    resentFloor.ok() && resentFloor.integer("chunksSent") == 1);
+            clientEvents().awaitRecordWithFields(floorSnapshot, "client_chunk_held",
+                    "retain the real floor snapshot before steering starts", MOUNT_LINK_TICKS,
+                    "cx", String.valueOf(floorChunkX), "cz", String.valueOf(floorChunkZ));
+            int nextFloorZ = (floorChunkZ + 1) << 4;
+            Reply nextBiome = read("stellurgytest block biome-at 0 " + floorX + " " + (seat.seatY - 1) + " " + nextFloorZ);
+            Reply nextSnapshot = arrange("stellurgytest block set-biome-and-sync 0 " + floorX + " " + nextFloorZ
+                    + " 0 " + nextBiome.text("biome"));
+            scenario().requireArranged("the adjacent source chunk must also be retained: " + nextSnapshot,
+                    nextSnapshot.ok() && nextSnapshot.integer("chunksSent") == 1);
+            clientEvents().awaitRecordWithFields(floorSnapshot, "client_chunk_held",
+                    "retain the neighboring floor data within the field radius", MOUNT_LINK_TICKS,
+                    "cx", String.valueOf(floorChunkX), "cz", String.valueOf(floorChunkZ + 1));
+            long control = clientEvents().mark();
+            long serverControl = server.mark();
+            arrange("replaceitem entity " + botName() + " slot.hotbar.0 minecraft:carrot_on_a_stick");
+            if (ending == MountProtocolEnding.SEED_CONTROLLER_CHANGED) {
+                Reply input = Reply.of(clientEvents().awaitRecordWithFields(control, "pending_mount_seed_input",
+                        "the actual handoff must meet missing real field chunks", MOUNT_LINK_TICKS, "e", String.valueOf(pig)));
+                Reply cycle = Reply.of(clientEvents().awaitRecordWithFields(control, "pending_mount_seed_cycle",
+                        "observe refresh, controller loss/return and actual old handoff delivery", MOUNT_LINK_TICKS,
+                        "e", String.valueOf(pig), "intent", String.valueOf(input.longInteger("intent"))));
+                scenario().requireArranged("the real seed must wait with unknown field data and actually lose/restore its controller: " + cycle,
+                        !input.bool("fieldKnown") && !cycle.bool("fieldKnown") && cycle.bool("pendingObserved")
+                                && cycle.bool("lost") && cycle.bool("sameController") && cycle.bool("localControl"));
+                assertEquals("a same-controller refresh must preserve the pending mount restore", 0, cycle.integer("refreshOutcomes"));
+                assertTrue("controller loss must end the pending mount restore before the driver returns: " + cycle,
+                        cycle.integer("lossOutcomes") == 1 && "void-controller-changed".equals(cycle.text("lossOutcome")));
+                assertEquals("the returned driver and real old handoff must not reopen the ended restore", 1, cycle.integer("finalOutcomes"));
+                System.out.println("[steered-mount] pending seed input=" + input + "; cycle=" + cycle);
+                return;
+            }
+            String started = clientEvents().awaitRecordWithFields(control, "pig_steering_started",
+                    "the client's real vanilla controlled-travel branch must execute", MOUNT_LINK_TICKS,
+                    "e", String.valueOf(pig));
+            String sampled = clientEvents().awaitRecordWithFields(control, "pig_steering_sixth_step",
+                    "observe the sixth controlled step while the short runway still contains the pig",
+                    MOUNT_LINK_TICKS, "e", String.valueOf(pig));
+            Reply first = Reply.of(started);
+            Reply last = Reply.of(sampled);
+            Reply handoffInput = Reply.of(clientEvents().awaitRecordWithFields(control, "mount_handoff_pose_input",
+                    "the actual fresh handoff must meet an independently displaced client body pose", MOUNT_LINK_TICKS,
+                    "e", String.valueOf(pig)));
+            Reply handoffResult = Reply.of(clientEvents().awaitRecordWithFields(control, "mount_handoff_pose_result",
+                    "observe the completed passenger handler before another packet can correct its result", MOUNT_LINK_TICKS,
+                    "e", String.valueOf(pig)));
+            scenario().requireArranged("the fresh handoff must have a representable input and known field data: " + handoffInput,
+                    handoffInput.bool("mapped") && handoffInput.bool("fieldKnown"));
+            double handoffScale = Math.max(Math.abs(handoffInput.number("claimX")),
+                    Math.max(Math.abs(handoffInput.number("claimY")), Math.abs(handoffInput.number("claimZ"))));
+            double handoffRepresentationErrorBlocks = 8 * Math.ulp(handoffScale);
+            double handoffInputDifference = Math.max(Math.abs(handoffInput.number("rawX") - handoffInput.number("claimX")),
+                    Math.max(Math.abs(handoffInput.number("rawY") - handoffInput.number("claimY")),
+                            Math.abs(handoffInput.number("rawZ") - handoffInput.number("claimZ"))));
+            scenario().requireArranged("the initial client pose must actually differ from the canonical handoff: " + handoffInput,
+                    handoffInputDifference > handoffRepresentationErrorBlocks);
+            System.out.println("[steered-mount] handoff input=" + handoffInput + "; completed handler=" + handoffResult);
+            assertTrue("a control handoff must restore the server's canonical deck point: input="
+                    + handoffInput + "; result=" + handoffResult,
+                    handoffResult.bool("mapped")
+                            && Math.abs(handoffResult.number("subX") - handoffInput.number("claimX")) <= handoffRepresentationErrorBlocks
+                            && Math.abs(handoffResult.number("subY") - handoffInput.number("claimY")) <= handoffRepresentationErrorBlocks
+                            && Math.abs(handoffResult.number("subZ") - handoffInput.number("claimZ")) <= handoffRepresentationErrorBlocks);
+            scenario().record("steeredMountFirstControl", new com.google.gson.JsonParser().parse(started).getAsJsonObject());
+            scenario().record("steeredMountSixthControl", new com.google.gson.JsonParser().parse(sampled).getAsJsonObject());
+            assertTrue("the observed world points must be representable: " + started + "; " + sampled,
+                    first.bool("mapped") && last.bool("mapped"));
+            double[] beginning = worldToDeck(ship, seat, first.number("x"), first.number("y"), first.number("z"));
+            double[] foot = worldToDeck(ship, seat, last.number("x"), last.number("y"), last.number("z"));
+            Reply held = read("stellurgytest vs player-ship-data 0 " + pig + " " + ship);
+            String evidence = "; deck foot=" + java.util.Arrays.toString(foot)
+                    + "; first foot=" + java.util.Arrays.toString(beginning)
+                    + "; first client=" + started + "; client=" + sampled + "; later server diagnostic=" + held
+                    + "; sent=" + clientEvents().since(control, "vehicle_move_sent")
+                    + "; corrections=" + clientEvents().since(control, "vehicle_move_corrected")
+                    + "; server replay=" + server.since(serverControl, "vehicle_move_replayed")
+                    + "; before steps=" + clientEvents().since(control, "pig_control_step_before")
+                    + "; after steps=" + clientEvents().since(control, "pig_control_step_after")
+                    + "; handoff snapshots=" + server.since(spawn, "mount_handoff_snapshot")
+                    + "; handoff deliveries=" + clientEvents().since(mounted, "mount_handoff_delivered");
+            String steps = clientEvents().since(control, "pig_control_step_after");
+            scenario().record("steeredMountEarlySteps", new com.google.gson.JsonParser().parse(steps).getAsJsonObject());
+            java.util.List<String> controlled = Events.recordsWhereAll(steps, "e", String.valueOf(pig));
+            scenario().requireArranged("all six actual controlled travel results must be observed: " + steps,
+                    controlled.size() == 6);
+            for (String step : controlled) {
+                Reply sample = Reply.of(step);
+                assertTrue("the controlled step must map to a world point: " + step, sample.bool("mapped"));
+                double[] actual = worldToDeck(ship, seat, sample.number("x"), sample.number("y"), sample.number("z"));
+                scenario().requireArranged("the early sample must retain clearance from every runway edge: " + step,
+                        actual[0] > 0.5 && actual[0] < 2.5 && actual[2] > -1.5 && actual[2] < 2.5);
+                assertTrue("a locally steered pig must keep its feet on the deck at every early step; point="
+                        + java.util.Arrays.toString(actual) + "; sample=" + step + evidence,
+                        Math.abs(actual[1]) <= MOUNT_ON_THE_DECK);
+            }
+            scenario().requireArranged("the sampled step must still be above the finite runway" + evidence,
+                    foot[0] > 0.5 && foot[0] < 2.5 && foot[2] > -1.5 && foot[2] < 2.5);
+            assertTrue("a locally steered pig must keep its feet on the deck" + evidence,
+                    Math.abs(foot[1]) <= MOUNT_ON_THE_DECK);
+            assertTrue("real steering must advance the pig along the deck" + evidence,
+                    foot[2] > beginning[2]);
+            String accepted = server.since(serverControl, "vehicle_point_accepted");
+            scenario().record("steeredMountAcceptedPoints", new com.google.gson.JsonParser().parse(accepted).getAsJsonObject());
+            java.util.List<String> receipts = Events.recordsWhereAll(accepted,
+                    "e", String.valueOf(pig), "ship", ship);
+            scenario().requireArranged("actual vanilla-accepted deck movement must be observed: " + accepted,
+                    !receipts.isEmpty());
+            for (String receipt : receipts) {
+                Reply received = Reply.of(receipt);
+                assertTrue("the accepted point must be representable: " + receipt, received.bool("mapped"));
+                double scale = Math.max(Math.abs(received.number("claimX")),
+                        Math.max(Math.abs(received.number("claimY")), Math.abs(received.number("claimZ"))));
+                // DeckFrameTick.clearOfMappingNoise documents the measured four-ulp round trip;
+                // eight ulps cover that representation error, not a physical position discrepancy.
+                double representationErrorBlocks = 8 * Math.ulp(scale);
+                assertTrue("the server must accept the steered mount at the client's deck point: " + receipt,
+                        Math.abs(received.number("subX") - received.number("claimX")) <= representationErrorBlocks
+                                && Math.abs(received.number("subY") - received.number("claimY")) <= representationErrorBlocks
+                                && Math.abs(received.number("subZ") - received.number("claimZ")) <= representationErrorBlocks);
+            }
+            Reply wild = Reply.of(clientEvents().awaitRecordWithFields(control, "vehicle_wild_claim_created",
+                    "one actual packet must carry the excessive point after six normal steps", MOUNT_LINK_TICKS,
+                    "e", String.valueOf(pig)));
+            Reply refused = Reply.of(server.awaitRecordWithFields(serverControl, "vehicle_move_replayed",
+                    "the server must process that exact excessive declaration", MOUNT_LINK_TICKS,
+                    "e", String.valueOf(pig), "claimX", String.valueOf(wild.number("claimX")),
+                    "claimY", String.valueOf(wild.number("claimY")), "claimZ", String.valueOf(wild.number("claimZ"))));
+            scenario().requireArranged("vanilla must refuse the excessive target, not move the mount there: " + refused,
+                    refused.number("askedX") != refused.number("x") || refused.number("askedY") != refused.number("y")
+                            || refused.number("askedZ") != refused.number("z"));
+            String missingRecord = clientEvents().awaitRecordWithFields(control, "vehicle_chunk_gap_delivered",
+                    "the actual correction must be handled while its floor chunk is absent", MOUNT_LINK_TICKS,
+                    "e", String.valueOf(pig));
+            Reply missing = Reply.of(missingRecord);
+            scenario().record("vehicleCorrectionMissingFieldData", new com.google.gson.JsonParser().parse(missingRecord).getAsJsonObject());
+            scenario().requireArranged("the client's actual field data must be unknown: " + missing,
+                    !missing.bool("chunkLoaded") && !missing.bool("lastChunkLoaded") && !missing.bool("fieldKnown"));
+            if (ending == MountProtocolEnding.POSE_RECOVERED) {
+                scenario().requireArranged("the real ship object must be absent at correction delivery: " + missing,
+                        !missing.bool("poseKnown") && missing.bool("worldMeasured"));
+            }
+            System.out.println("[steered-mount] missing field data=" + missing);
+            assertEquals("a vehicle correction must wait for unknown field data", 0, missing.integer("immediateWrites"));
+            Reply waiting = Reply.of(clientEvents().awaitRecordWithFields(control, "vehicle_chunk_gap_sixth_body_update",
+                    "observe six actual update opportunities while the floor remains absent", MOUNT_LINK_TICKS,
+                    "e", String.valueOf(pig)));
+            scenario().requireArranged("the waiting measurement must have its declared frame and unknown field data: " + waiting,
+                    (ending == MountProtocolEnding.POSE_RECOVERED
+                            ? !waiting.bool("mapped") && waiting.bool("worldMeasured") && waiting.bool("allPosesUnknown")
+                            : waiting.bool("mapped") && !waiting.bool("worldMeasured"))
+                            && !waiting.bool("fieldKnown") && waiting.bool("allFieldsUnknown") && waiting.integer("updates") == 6);
+            double waitingScale = Math.max(Math.abs(waiting.number("beforeX")),
+                    Math.max(Math.abs(waiting.number("beforeY")), Math.abs(waiting.number("beforeZ"))));
+            double waitingRepresentationErrorBlocks = 8 * Math.ulp(waitingScale);
+            System.out.println("[steered-mount] waiting body=" + waiting);
+            System.out.println("[steered-mount] correction origins=" + server.since(serverControl, "vehicle_correction_created"));
+            assertTrue((ending == MountProtocolEnding.POSE_RECOVERED
+                            ? "a pending vehicle correction must keep its world point while its ship pose is unavailable: "
+                            : "a pending vehicle correction must keep its current deck point while field data is unknown: ") + waiting,
+                    waiting.number("maxDisplacementBlocks") <= waitingRepresentationErrorBlocks);
+            if (ending == MountProtocolEnding.WORLD_UNLOADED) {
+                long unloadMark = clientEvents().mark();
+                delayedFloor.close();
+                delayedFloor = null;
+                floorReleased = true;
+                bot().reconnect();
+                clientEvents().await(unloadMark, "client_dimension_changed",
+                        "the reconnect must actually create a new client world", MOUNT_LINK_TICKS);
+                bot().waitForWorld();
+                Reply unloaded = Reply.of(clientEvents().awaitRecordWithFields(unloadMark, "vehicle_correction_world_unload_return",
+                        "observe the original world's real unload-handler return", MOUNT_LINK_TICKS,
+                        "e", String.valueOf(pig), "requestSequence", String.valueOf(missing.longInteger("requestSequence"))));
+                scenario().requireArranged("the old request must still be active when its exact world unloads: " + unloaded,
+                        unloaded.bool("activeBefore") && unloaded.bool("outgoingStillCurrent"));
+                assertTrue("world unload must end its original waiting vehicle correction: " + unloaded, unloaded.bool("endedAfter"));
+                assertEquals("world unload must publish exactly one end for its correction", 1, unloaded.integer("terminalOutcomes"));
+                java.util.List<String> outcomes = Events.recordsWhereAll(clientEvents().since(unloadMark, "vehicle_correction_ended"),
+                        "e", String.valueOf(pig), "requestSequence", String.valueOf(missing.longInteger("requestSequence")));
+                assertEquals("the outgoing correction must identify world unload as its terminal reason",
+                        "void-world-unloaded", Reply.of(outcomes.get(0)).text("outcome"));
+                return;
+            }
+            if (ending == MountProtocolEnding.ZERO_HEALTH) {
+                long deathMark = clientEvents().mark();
+                correctionGap.call("zeroHealth");
+                Reply input = Reply.of(clientEvents().awaitRecordWithFields(deathMark, "vehicle_zero_health_input",
+                        "observe actual zero health while the controller and body remain", MOUNT_LINK_TICKS,
+                        "e", String.valueOf(pig)));
+                scenario().requireArranged("health must change before removal or control loss: " + input,
+                        input.number("health") == 0 && !input.bool("deadFlag") && input.bool("sameDriver") && input.bool("canSteer"));
+                Reply decision = Reply.of(clientEvents().awaitRecordWithFields(deathMark, "vehicle_zero_health_checked",
+                        "link the first actual correction-clock decision after zero health", MOUNT_LINK_TICKS,
+                        "e", String.valueOf(pig)));
+                scenario().requireArranged("the first decision must still address the same unremoved body: " + decision,
+                        decision.bool("sameBody") && !decision.bool("deadFlag") && decision.number("health") == 0);
+                assertTrue("zero health must void the waiting correction on its first clock decision: " + decision,
+                        decision.bool("ended"));
+                java.util.List<String> ends = Events.recordsWhereAll(clientEvents().since(deathMark, "vehicle_correction_ended"),
+                        "e", String.valueOf(pig), "requestSequence", String.valueOf(missing.longInteger("requestSequence")));
+                scenario().requireArranged("the actual zero-health terminal publisher must be observed", !ends.isEmpty());
+                assertEquals("zero health must void presence instead of expiring", "void-presence-changed", Reply.of(ends.get(0)).text("outcome"));
+                Reply later = Reply.of(clientEvents().awaitRecordWithFields(deathMark, "vehicle_zero_health_sixth_decision",
+                        "observe repeated actual clock opportunities after the terminal decision", MOUNT_LINK_TICKS,
+                        "e", String.valueOf(pig)));
+                assertEquals("later client clock decisions must not end the same dead-body request again: " + later,
+                        1, later.integer("terminalOutcomes"));
+                return;
+            }
+            if (ending == MountProtocolEnding.FOREIGN_PLACEMENT) {
+                long placementMark = clientEvents().mark();
+                excessiveClaim.callWithInts("replayCapturedAfterPlacement", 8);
+                Reply placed = Reply.of(clientEvents().awaitRecordWithFields(placementMark, "vehicle_duplicate_correction_delivered",
+                        "deliver the real pending packet after a foreign engine placement", MOUNT_LINK_TICKS,
+                        "e", String.valueOf(pig), "packetIntent", String.valueOf(missing.longInteger("requestSequence"))));
+                double separation = Math.max(Math.abs(placed.number("beforeX") - placed.number("targetX")),
+                        Math.max(Math.abs(placed.number("beforeY") - placed.number("targetY")),
+                                Math.abs(placed.number("beforeZ") - placed.number("targetZ"))));
+                scenario().requireArranged("the foreign placement must differ from the pending target: " + placed,
+                        separation > MOUNT_ON_THE_DECK && placed.bool("canSteer"));
+                assertTrue("the old pending packet must preserve a foreign placement: " + placed,
+                        placed.number("beforeX") == placed.number("afterX") && placed.number("beforeY") == placed.number("afterY")
+                                && placed.number("beforeZ") == placed.number("afterZ"));
+                java.util.List<String> endings = Events.recordsWhereAll(clientEvents().since(control, "vehicle_correction_ended"),
+                        "e", String.valueOf(pig), "requestSequence", String.valueOf(missing.longInteger("requestSequence")));
+                assertTrue("a foreign placement must end the pending correction once as VOID: " + endings,
+                        endings.size() == 1 && "void-result-written".equals(Reply.of(endings.get(0)).text("outcome")));
+                Reply terminal = Reply.of(clientEvents().awaitRecordWithFields(placementMark, "vehicle_chunk_gap_ended",
+                        "read the original request's field data at its actual foreign-placement ending", MOUNT_LINK_TICKS,
+                        "e", String.valueOf(pig), "requestSequence", String.valueOf(missing.longInteger("requestSequence"))));
+                assertFalse("the foreign result must end the request before its field data recovers: " + terminal, terminal.bool("fieldKnown"));
+                System.out.println("[steered-mount] foreign placement=" + placed + "; terminal=" + terminal);
+                return;
+            }
+            if (ending == MountProtocolEnding.CONTROLLER_CHANGED) {
+                long cycleMark = clientEvents().mark();
+                correctionGap.call("cycleController");
+                Reply cycle = Reply.of(clientEvents().awaitRecordWithFields(cycleMark, "vehicle_controller_cycle",
+                        "deliver loss and return of the same driver in one client call", MOUNT_LINK_TICKS,
+                        "e", String.valueOf(pig)));
+                scenario().requireArranged("the actual handlers must lose and restore the same driver without a clock tick: " + cycle,
+                        cycle.bool("refreshPreservedController") && cycle.bool("lost") && cycle.bool("sameController") && cycle.bool("localControl")
+                                && cycle.integer("ticksBefore") == cycle.integer("ticksAfter"));
+                assertFalse("refreshing the same controller must preserve the waiting correction: " + cycle,
+                        cycle.bool("refreshEnded"));
+                assertTrue("losing the controller must end the waiting correction before the same driver returns: " + cycle,
+                        cycle.bool("endedBeforeReturn") && cycle.bool("ended"));
+                java.util.List<String> endings = Events.recordsWhereAll(clientEvents().since(control, "vehicle_correction_ended"),
+                        "e", String.valueOf(pig), "requestSequence", String.valueOf(missing.longInteger("requestSequence")));
+                assertEquals("controller loss must publish one terminal outcome", 1, endings.size());
+                assertEquals("controller loss must void the old correction", "void-controller-changed", Reply.of(endings.get(0)).text("outcome"));
+                return;
+            }
+            if (ending == MountProtocolEnding.EXPIRED) {
+                Reply expired = Reply.of(clientEvents().awaitRecordWithFields(control, "vehicle_chunk_gap_ended",
+                        "the pending correction must expire while its field data remains unavailable", MOUNT_LINK_TICKS,
+                        "e", String.valueOf(pig), "requestSequence", String.valueOf(missing.longInteger("requestSequence")),
+                        "outcome", "expired"));
+                assertEquals("the correction's data grace must be forty actual client ticks: " + expired,
+                        40, expired.integer("clientTicks"));
+                scenario().requireArranged("the data must still be unavailable at expiry: " + expired, !expired.bool("fieldKnown"));
+                delayedFloor.call("release");
+                floorReleased = true;
+                clientEvents().awaitRecordWithFields(floorSnapshot, "client_chunk_released",
+                        "restore the actual floor after the request expired", MOUNT_LINK_TICKS,
+                        "minCx", String.valueOf(floorChunkX), "minCz", String.valueOf(floorChunkZ));
+                long replay = clientEvents().mark();
+                excessiveClaim.callWithInts("replayCapturedAfterPlacement", 8);
+                Reply late = Reply.of(clientEvents().awaitRecordWithFields(replay, "vehicle_duplicate_correction_delivered",
+                        "deliver the expired real packet after a new engine placement", MOUNT_LINK_TICKS,
+                        "e", String.valueOf(pig), "packetIntent", String.valueOf(missing.longInteger("requestSequence"))));
+                double separation = Math.max(Math.abs(late.number("beforeX") - late.number("targetX")),
+                        Math.max(Math.abs(late.number("beforeY") - late.number("targetY")), Math.abs(late.number("beforeZ") - late.number("targetZ"))));
+                scenario().requireArranged("the post-expiry placement must actually differ from the old target: " + late,
+                        separation > MOUNT_ON_THE_DECK && late.bool("canSteer"));
+                System.out.println("[steered-mount] expired=" + expired + "; late packet=" + late);
+                assertTrue("an expired vehicle correction must not undo a later placement: " + late,
+                        late.number("beforeX") == late.number("afterX") && late.number("beforeY") == late.number("afterY")
+                                && late.number("beforeZ") == late.number("afterZ"));
+                java.util.List<String> endings = Events.recordsWhereAll(clientEvents().since(control, "vehicle_correction_ended"),
+                        "e", String.valueOf(pig), "requestSequence", String.valueOf(missing.longInteger("requestSequence")));
+                assertEquals("an expired correction must publish one terminal outcome", 1, endings.size());
+                return;
+            }
+            if (ending == MountProtocolEnding.POSE_RECOVERED) correctionGap.call("restorePoseAfterFloorData");
+            delayedFloor.call("release");
+            floorReleased = true;
+            Reply restoredFloor = Reply.of(clientEvents().awaitRecordWithFields(floorSnapshot, "client_chunk_released",
+                    "the actual retained server chunks must be applied", MOUNT_LINK_TICKS,
+                    "minCx", String.valueOf(floorChunkX), "minCz", String.valueOf(floorChunkZ)));
+            scenario().requireArranged("both real floor snapshots must be restored: " + restoredFloor,
+                    restoredFloor.integer("packets") >= 2);
+            Reply written = Reply.of(clientEvents().awaitRecordWithFields(control, "vehicle_correction_written",
+                    "the actual client correction position-write must execute", MOUNT_LINK_TICKS,
+                    "e", String.valueOf(pig)));
+            Reply fieldAtWrite = Reply.of(clientEvents().awaitRecordWithFields(control, "vehicle_correction_field_at_write",
+                    "measure actual field readiness at the deferred position-write", MOUNT_LINK_TICKS,
+                    "e", String.valueOf(pig)));
+            assertTrue("a deferred vehicle correction must apply with known covering field data: " + fieldAtWrite,
+                    fieldAtWrite.bool("fieldKnown") && fieldAtWrite.bool("fieldCovered"));
+            System.out.println("[steered-mount] restored floor=" + restoredFloor + "; field at write=" + fieldAtWrite);
+            java.util.List<String> corrections = Events.recordsWhereAll(
+                    server.since(serverControl, "vehicle_correction_created"), "e", String.valueOf(pig));
+            scenario().requireArranged("the single excessive claim must have one unambiguous actual correction: " + corrections,
+                    corrections.size() == 1);
+            Reply expectedCorrection = Reply.of(corrections.get(0));
+            assertTrue("both sides must know the corrected deck point: " + expectedCorrection + "; " + written,
+                    expectedCorrection.bool("mapped") && written.bool("mapped"));
+            double correctionScale = Math.max(Math.abs(expectedCorrection.number("subX")),
+                    Math.max(Math.abs(expectedCorrection.number("subY")), Math.abs(expectedCorrection.number("subZ"))));
+            double correctionRepresentationErrorBlocks = 8 * Math.ulp(correctionScale);
+            String frameRecord = clientEvents().awaitRecordWithFields(control, "vehicle_correction_frame",
+                    "observe the unconverted correction before the client's point decoder", MOUNT_LINK_TICKS,
+                    "e", String.valueOf(pig), "mapped", "true");
+            Reply frame = Reply.of(frameRecord);
+            scenario().record("vehicleCorrectionInputFrame", new com.google.gson.JsonParser().parse(frameRecord).getAsJsonObject());
+            scenario().record("vehicleCorrectionServerPoint", new com.google.gson.JsonParser().parse(corrections.get(0)).getAsJsonObject());
+            scenario().record("vehicleCorrectionWrittenPoint", new com.google.gson.JsonParser().parse(written.toString()).getAsJsonObject());
+            scenario().requireArranged("the original correction world point must map: " + frame, frame.bool("mapped"));
+            double rawFrameDifference = Math.max(Math.abs(frame.number("rawSubX") - frame.number("claimX")),
+                    Math.max(Math.abs(frame.number("rawSubY") - frame.number("claimY")),
+                            Math.abs(frame.number("rawSubZ") - frame.number("claimZ"))));
+            scenario().requireArranged("the controlled legacy target must expose different correction frames: " + frame,
+                    rawFrameDifference > correctionRepresentationErrorBlocks);
+            System.out.println("[steered-mount] first=" + first + "; sixth=" + last
+                    + "; correction input=" + frame + "; server point=" + expectedCorrection + "; written=" + written);
+            assertTrue("the client must apply the server correction at the same deck point: server="
+                    + expectedCorrection + "; client=" + written,
+                    Math.abs(expectedCorrection.number("subX") - written.number("subX")) <= correctionRepresentationErrorBlocks
+                            && Math.abs(expectedCorrection.number("subY") - written.number("subY")) <= correctionRepresentationErrorBlocks
+                            && Math.abs(expectedCorrection.number("subZ") - written.number("subZ")) <= correctionRepresentationErrorBlocks);
+            Reply afterCorrection = Reply.of(clientEvents().awaitRecordWithFields(control, "vehicle_after_correction_step",
+                    "the same mount must execute six controlled steps after correction", MOUNT_LINK_TICKS,
+                    "e", String.valueOf(pig)));
+            assertTrue("the corrected mount's world point must be known: " + afterCorrection, afterCorrection.bool("mapped"));
+            java.util.List<String> correctedResults = Events.recordsWhereAll(
+                    clientEvents().since(control, "vehicle_corrected_control_result"), "e", String.valueOf(pig));
+            scenario().requireArranged("all six completed post-correction travel results must be observed: " + correctedResults,
+                    correctedResults.size() == 6);
+            for (String result : correctedResults) {
+                Reply step = Reply.of(result);
+                assertTrue("every completed post-correction step must retain its known deck point: " + step, step.bool("mapped"));
+                double dx = step.number("subX") - seat.seatX, dz = step.number("subZ") - seat.seatZ;
+                scenario().requireArranged("the completed post-correction step must remain over the runway: " + step,
+                        dx > 0.5 && dx < 2.5 && dz > -1.5 && dz < 2.5);
+                assertTrue("a server-corrected steered mount must keep its feet on the deck at every completed step: " + step,
+                        Math.abs(step.number("subY") - seat.seatY) <= MOUNT_ON_THE_DECK);
+            }
+            System.out.println("[steered-mount] completed post-correction results=" + correctedResults);
+            double[] correctedFoot = worldToDeck(ship, seat, afterCorrection.number("x"),
+                    afterCorrection.number("y"), afterCorrection.number("z"));
+            scenario().requireArranged("the corrected sample must remain over the finite runway: " + afterCorrection,
+                    correctedFoot[0] > 0.5 && correctedFoot[0] < 2.5 && correctedFoot[2] > -1.5 && correctedFoot[2] < 2.5);
+            assertTrue("a server-corrected steered mount must keep its feet on the deck: "
+                    + java.util.Arrays.toString(correctedFoot) + "; sample=" + afterCorrection + "; refusal=" + refused,
+                    Math.abs(correctedFoot[1]) <= MOUNT_ON_THE_DECK);
+            java.util.List<String> taken = Events.recordsWhereAll(clientEvents().since(control, "vehicle_correction_ended"),
+                    "e", String.valueOf(pig), "requestSequence", String.valueOf(missing.longInteger("requestSequence")));
+            assertTrue("a recovered vehicle correction must end once as TAKEN: " + taken,
+                    taken.size() == 1 && "taken".equals(Reply.of(taken.get(0)).text("outcome")));
+            System.out.println("[steered-mount] recovered ending=" + taken);
+            long duplicateMark = clientEvents().mark();
+            excessiveClaim.call("replayOnCurrentMount");
+            Reply duplicate = Reply.of(clientEvents().awaitRecordWithFields(duplicateMark, "vehicle_duplicate_correction_delivered",
+                    "deliver the terminal correction again to its original controlled mount", MOUNT_LINK_TICKS,
+                    "e", String.valueOf(pig), "originalE", String.valueOf(pig)));
+            scenario().requireArranged("the duplicate must be an already observed request for the same controlled body: " + duplicate,
+                    duplicate.bool("canSteer") && duplicate.longInteger("packetIntent") <= duplicate.longInteger("latestIntentBefore"));
+            double duplicateTargetDistance = Math.max(Math.abs(duplicate.number("beforeX") - duplicate.number("targetX")),
+                    Math.max(Math.abs(duplicate.number("beforeY") - duplicate.number("targetY")),
+                            Math.abs(duplicate.number("beforeZ") - duplicate.number("targetZ"))));
+            scenario().requireArranged("the old target must differ from the body's later position: " + duplicate,
+                    duplicateTargetDistance > MOUNT_ON_THE_DECK);
+            System.out.println("[steered-mount] duplicate=" + duplicate);
+            assertTrue("a terminal vehicle correction must not move the same mount again: " + duplicate,
+                    duplicate.number("beforeX") == duplicate.number("afterX")
+                            && duplicate.number("beforeY") == duplicate.number("afterY")
+                            && duplicate.number("beforeZ") == duplicate.number("afterZ"));
+            arrange("replaceitem entity " + botName() + " slot.hotbar.0 minecraft:air");
+            double[] replacementAt = deckToWorld(ship, seat, 0.75, 0, 1.5);
+            replacementPig = Reply.of(arrange("stellurgytest vs drop-living 0 minecraft:pig "
+                    + replacementAt[0] + " " + replacementAt[1] + " " + replacementAt[2]).raw()).integer("entityId");
+            scenario().requireArranged("the new recipient must be a different actual mount", replacementPig != pig);
+            excessiveClaim.call("replayAfterMountChange");
+            long replacement = clientEvents().mark();
+            arrange("replaceitem entity " + botName() + " slot.hotbar.0 minecraft:carrot_on_a_stick");
+            scenario().requireArranged("transfer the rider to the other pig",
+                    arrange("stellurgytest player mount-entity " + replacementPig).ok());
+            String staleRecord = clientEvents().awaitRecordWithFields(replacement, "vehicle_stale_correction_delivered",
+                    "the actual old correction must be processed while another mount is locally controlled",
+                    MOUNT_LINK_TICKS, "e", String.valueOf(replacementPig), "originalE", String.valueOf(pig));
+            Reply stale = Reply.of(staleRecord);
+            scenario().record("vehicleCorrectionDifferentRecipient", new com.google.gson.JsonParser().parse(staleRecord).getAsJsonObject());
+            scenario().requireArranged("the replacement must enter the real local steering branch: " + stale,
+                    stale.bool("canSteer"));
+            double targetDistance = Math.max(Math.abs(stale.number("beforeX") - stale.number("targetX")),
+                    Math.max(Math.abs(stale.number("beforeY") - stale.number("targetY")),
+                            Math.abs(stale.number("beforeZ") - stale.number("targetZ"))));
+            scenario().requireArranged("the old correction target must differ from the replacement's position: " + stale,
+                    targetDistance > MOUNT_ON_THE_DECK);
+            System.out.println("[steered-mount] post-correction=" + afterCorrection + "; stale recipient=" + stale);
+            assertTrue("a correction for the previous mount must not move the new controlled mount: " + stale,
+                    stale.number("beforeX") == stale.number("afterX")
+                            && stale.number("beforeY") == stale.number("afterY")
+                            && stale.number("beforeZ") == stale.number("afterZ"));
+            clientEvents().awaitRecordWithFields(replacement, "vehicle_passenger_packet_completed",
+                    "the original mount's actual empty passenger packet must finish", MOUNT_LINK_TICKS,
+                    "e", String.valueOf(pig), "controllerId", "-1");
+            long returnedMark = clientEvents().mark();
+            scenario().requireArranged("return the rider to the original body",
+                    arrange("stellurgytest player mount-entity " + pig).ok());
+            Reply returned = Reply.of(clientEvents().awaitRecordWithFields(returnedMark, "mount_handoff_delivered",
+                    "the original body must receive its new real control handoff", MOUNT_LINK_TICKS,
+                    "e", String.valueOf(pig), "localControl", "true"));
+            scenario().requireArranged("the later handoff must actually be a newer request: " + returned,
+                    returned.longInteger("intent") > missing.longInteger("requestSequence"));
+            clientEvents().awaitRecordWithFields(returnedMark, "vehicle_passenger_packet_completed",
+                    "the complete new handoff must finish before counting the old request's outcomes", MOUNT_LINK_TICKS,
+                    "e", String.valueOf(pig), "localControl", "true");
+            java.util.List<String> finalEndings = Events.recordsWhereAll(clientEvents().since(control, "vehicle_correction_ended"),
+                    "e", String.valueOf(pig), "requestSequence", String.valueOf(missing.longInteger("requestSequence")));
+            assertEquals("a completed vehicle correction must not publish another outcome after later control changes", 1, finalEndings.size());
+            System.out.println("[steered-mount] later handoff=" + returned + "; final original endings=" + finalEndings);
+        } finally {
+            if (serverForeignWindow >= 0) {
+                read("stellurgytest invoke-static dev.stannismod.stellurgy.test.trace.VehicleForeignResultWindow closeServer " + serverForeignWindow);
+            }
+            if (serverControlWindow >= 0) {
+                read("stellurgytest invoke-static dev.stannismod.stellurgy.test.trace.MountControlIntervalWindow closeServer " + serverControlWindow);
+            }
+            if (pendingMountSeed != null) pendingMountSeed.close();
+            if (correctionGap != null) correctionGap.close();
+            if (delayedFloor != null) {
+                if (!floorReleased) {
+                    long release = clientEvents().mark();
+                    delayedFloor.call("release");
+                    clientEvents().awaitRecordWithFields(release, "client_chunk_released",
+                            "restore the retained client floor before closing its window", MOUNT_LINK_TICKS,
+                            "minCx", String.valueOf((seat.seatX + 1) >> 4), "minCz", String.valueOf((seat.seatZ - 1) >> 4));
+                }
+                delayedFloor.close();
+            }
+            if (excessiveClaim != null) excessiveClaim.close();
+            arrange("replaceitem entity " + botName() + " slot.hotbar.0 minecraft:air");
+            arrange("stellurgytest player dismount");
+            arrange("stellurgytest entity remove 0 " + pig);
+            if (replacementPig >= 0) arrange("stellurgytest entity remove 0 " + replacementPig);
+        }
+    }
+
     /** Deck point {@code (dx, dy, dz)} from the seat's corner, in the world through this craft. */
     private double[] deckToWorld(String shipId, PilotSeat seat, double dx, double dy, double dz) throws Exception {
         Reply r = read("stellurgytest vs to-world 0 id " + shipId + " " + (seat.seatX + dx) + " " + (seat.seatY + dy)
@@ -755,18 +1525,11 @@ public class VSRiderKeepsHisMountAtCruiseTest extends AbstractSharedVsClientTest
         return new double[]{r.number("worldX"), r.number("worldY"), r.number("worldZ")};
     }
 
-    /**
-     * World point {@code (x, y, z)} on the deck's axes from the seat's corner: its offset from where the corner
-     * stands, projected on the deck's three unit axes as they stand in the world now.
-     */
+    /** A single named-ship transform read, expressed from the seat's fixed subspace corner. */
     private double[] worldToDeck(String shipId, PilotSeat seat, double x, double y, double z) throws Exception {
-        double[] o = deckToWorld(shipId, seat, 0, 0, 0);
-        double[] r = {x - o[0], y - o[1], z - o[2]};
-        double[] d = new double[3];
-        for (int k = 0; k < 3; k++) {
-            double[] w = deckToWorld(shipId, seat, k == 0 ? 1 : 0, k == 1 ? 1 : 0, k == 2 ? 1 : 0);
-            d[k] = r[0] * (w[0] - o[0]) + r[1] * (w[1] - o[1]) + r[2] * (w[2] - o[2]);
-        }
-        return d;
+        Reply point = read("stellurgytest vs to-ship 0 id " + shipId + " " + x + " " + y + " " + z);
+        scenario().requireArranged("the named craft must map the observed point: " + point, point.ok());
+        return new double[]{point.number("subX") - seat.seatX,
+                point.number("subY") - seat.seatY, point.number("subZ") - seat.seatZ};
     }
 }
