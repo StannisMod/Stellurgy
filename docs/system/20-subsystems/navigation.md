@@ -143,7 +143,7 @@ ticks (0 with no drive); the "direct crossing?" answer is delegated to
 itself reads; `plannedJumpIsDirect` has no caller today. [V]
 `ShipNavigation.java:51-54,109-115,128-139,149-158,168-178,181-188,194-212`;
 `ShipTransitManager.java:1030`. [T] the lookup's per-ship identity under two craft:
-`NavLookupNamesItsOwnShipTest.java:62` (requires VS; skips otherwise).
+`NavLookupNamesItsOwnShipTest`, methods named at INV-NVG-09.
 
 ### MECH-NVG-13 — Sync across consoles is opt-in by channel, server-only
 `syncOnChannel` does nothing on the client or at channel 0; otherwise it syncs this console's ship crystal
@@ -168,27 +168,50 @@ a rolled-back clock.
 
 ## Invariants
 
-- **INV-NVG-01** `[V][BEH]` A `CrystalMemory` holds at most one entry per identity key; the key is the body's
+- **INV-NVG-01** `[T][BEH]` A `CrystalMemory` holds at most one entry per identity key; the key is the body's
   `dimId` when it has one, else the coordinate's cell. `CrystalMemory.java:48-64`; `CrystalEntry.java:89`.
-  `[T]` `CrystalMemoryTest.java:35`, `:68`.
-- **INV-NVG-02** `[V][BEH]` `record`/`copyFrom`/`sync` never remove an address and never replace a record with
+  Pinned in game by `NavigationComputerTest#copyPacketsKeepBodyIdentitiesDistinctAndRefreshEachOnlyOnce`,
+  `…#aCopyPacketKeepsNewerPointObservationsAndUnrelatedAddresses` and
+  `…#aCopyPacketRefreshesOnePointWithoutDuplicatingItOrTakingItsSource`. Recorded positions can
+  share a cell across different bodies or change for one body without conflating or duplicating
+  destinations; point observations at different local positions in one cell merge. Pure laws:
+  `CrystalMemoryTest#twoSightingsOfOneBodyAreOneRecord`, `…#oneAddressIsHeldOnce`.
+- **INV-NVG-02** `[T][BEH]` `record`/`copyFrom`/`sync` never remove an address and never replace a record with
   an older observation. `CrystalMemory.java:71-82`, `CrystalEntry.java:132-137`; unit `CrystalMemoryTest.java:90`, `:101`.
-  Pinned by `NavigationComputerTest#copyingACrystalAddsToTheShipWithoutTakingFromTheSource`,
-  `…#syncingOnAChannelLeavesBothComputersHoldingTheUnion`.
+  Pinned by `NavigationComputerTest#aCopyPacketKeepsNewerPointObservationsAndUnrelatedAddresses`,
+  `…#aCopyPacketRefreshesOnePointWithoutDuplicatingItOrTakingItsSource` and
+  `…#syncPacketsKeepBothCrystalsHoldingTheirUnionAndFreshestObservation`. Actual packet decoding
+  reaches the server callback; item-record snapshots verify retained addresses, refused stale
+  observations even with greater detail, accepted fresh ones even with lower detail, and unchanged
+  copy sources. Sync retains both sides' distinct
+  knowledge and their freshest shared observation, with independent handoff/writeback witnesses.
 - **INV-NVG-03** — retired.
 - **INV-NVG-04** — retired.
 - **INV-NVG-05** `[V][SYS]` Starter entries are stamped at `TELESCOPE` and with the space clock, never a world's
   own, so seeded stamps are comparable with each other. `CrystalSeeding.java:58-62,99-100`. FOR: INV-NVG-02.
-- **INV-NVG-06** `[V][BEH]` The redaction is applied by the server before the packet is built; an unearned field
-  is never written to the wire. `TileNavigationComputer.java:1008-1010`; `NavInfoRedaction.java:70-81`.
-- **INV-NVG-07** `[V][BEH]` The tier is never lower than the crystal's recorded tier and never lower than
+- **INV-NVG-06** `[T][BEH]` The redaction is applied by the server before the packet is built; an unearned field
+  is never written to the wire. `TileNavigationComputer#answerBodyInfo`; `NavInfoRedaction#redact`.
+  `NavigationComputerTest#selectedBodyFieldsAreRedactedBeforeTheyReachTheConnection` observes the
+  actual outbound FML bytes for all three recorded tiers and compares every supplied field/value
+  against the full server view and the declared visibility schema. It does not rely on the client
+  packet reader to discard secrets. The frame count must disclose all bytes, including trailing fields.
+- **INV-NVG-07** `[T][BEH]` The tier is never lower than the crystal's recorded tier and never lower than
   proximity gives. `NavInfoRedaction.java:60-63`. `[T]` `NavRedactionAndSyncTest.java:74`, `:82`.
+  `NavigationComputerTest#selectedBodyAnswersKeepTheBetterOfMemoryAndShipProximity` reads the
+  encoded answer for distant observers with each recorded tier, and for telescope memories in the
+  body's neighbourhood and orbit. Actual frame-aware distance and cell identity establish each
+  premise. The unlinked-observer case independently checks all recorded tiers in
+  `…#selectedBodyFieldsAreRedactedBeforeTheyReachTheConnection`. Neither scenario claims GUI display.
 - **INV-NVG-08** `[V][BEH]` `TargetPrediction.aimAt` returns `null` only when the body has no address at the
   start; never an invented coordinate; it runs at most `MAX_PASSES` refinement passes.
   `TargetPrediction.java:64-91`. `[T]` `TargetPredictionTest.java:169`.
-- **INV-NVG-09** `[V][BEH]` A ship's navigation computer is found by the console's link to THIS ship's flight
+- **INV-NVG-09** `[T][BEH]` A ship's navigation computer is found by the console's link to THIS ship's flight
   computer block, and by nothing else. `ShipNavigation.java:220-237`. Pinned by
-  `NavLookupNamesItsOwnShipTest#eachShipsNavigationLookupAnswersForItsOwnShip`.
+  `NavLookupNamesItsOwnShipTest#eachShipsNavigationLookupAnswersForItsOwnShip` and
+  `…#aConsoleLinkedElsewhereCannotNavigateForItsFormerShip`. With two actual ships loaded,
+  changing a console's link makes it unavailable to its former flight computer and usable by the
+  new one, even while the console remains physically on its former ship. The latter method reads
+  the chosen console's link and has independent refusal and successful-lookup witnesses.
 - **INV-NVG-10** `[V][SYS]` Crystal mutation requests are honoured on the server only. `TileNavigationComputer.java:841-844`. FOR: INV-NVG-02.
 - **INV-NVG-11** `[T][BEH]` The readout's MASS line carries the body's mass in Earth masses, never its surface
   gravity, and a body nobody stated a mass for has no MASS line (`NavBodyView.java:46-51`; MECH-NVG-11). Pinned by

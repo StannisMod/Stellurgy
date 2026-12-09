@@ -8,11 +8,13 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 /**
- * End-to-end contracts of the navigation computer in a real world: what a pilot can do with the block
- * he built, and what the jump gate tells him when he cannot jump.
+ * Server mechanics of the navigation console: knowledge exchange and jump admission.
  *
- * <p>Everything here drives production code through {@code /stellurgytest nav} — the probe only places the
- * block and stocks the crystals; the copy, the sync and the gate verdict are production's own.</p>
+ * <p>Observation snapshots come from actual crystal items. Packet scenarios enter through
+ * PacketMachine's decoder/executor and the console's server callback. They do not exercise
+ * the GUI or client input pipeline. Body-info scenarios additionally observe the encoded FML
+ * answer at the server connection; they do not exercise a receiving client or inbound FML
+ * dispatch. The direct nav-command scenarios make no claim about those paths.</p>
  */
 public class NavigationComputerTest extends AbstractSharedServerTest {
 
@@ -237,6 +239,425 @@ public class NavigationComputerTest extends AbstractSharedServerTest {
         assertTrue("the navigation computer must be placeable: " + placed, Reply.of(placed).ok());
         act("stellurgytest nav sync " + at + " 0"); // a fresh block starts on no channel
         arrange("stellurgytest nav cleartarget " + at).raw();
+    }
+
+    /**
+     * Historical observations carry positions, not an assertion that a body is still there. Two
+     * dimensions may have observations naming the same cell; refreshing one may name another cell.
+     * The real packet decoder/callback must preserve their body identities. No GUI or Netty framing
+     * is observed; the pure merge law is covered separately by CrystalMemoryTest.
+     */
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-NVG-01")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "CrystalEntry#identityKey",
+            at = "return namesBody() ? bodyIdentityKey(dimId) : \"cell:\" + coord.cellKey();",
+            replacedBy = "return \"cell:\" + coord.cellKey();", verdict = "distinct body identities",
+            fails = "two bodies sharing an observed cell remain two destinations", on = "2026-11-27")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "CrystalEntry#identityKey",
+            at = "bodyIdentityKey(dimId)", replacedBy = "bodyIdentityKey(dimId) + \":\" + observedTick",
+            verdict = "one refreshed body identity",
+            fails = "a refreshed body remains one destination after its observed position changes", on = "2026-11-27")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "TileNavigationComputer#useNetworkData",
+            at = "copySourceIntoShipCrystal();", replacedBy = "", verdict = "copy packet handoff",
+            fails = "two bodies sharing an observed cell remain two destinations", on = "2026-11-27")
+    @Test
+    public void copyPacketsKeepBodyIdentitiesDistinctAndRefreshEachOnlyOnce() throws Exception {
+        dev.stannismod.stellurgy.test.FixtureSite where = site();
+        String at = memoryComputer(where);
+        int[] moons = read("stellurgytest planet named Luna").intArray("dims");
+        dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("the shipped Moon is named unambiguously",
+                moons.length == 1 && moons[0] != 0);
+        int moon = moons[0];
+        int profiles = 0;
+        for (String previousDetail : new String[]{"TELESCOPE", "ORBIT"}) {
+            seedMemory(at, 1, bodyObservationOnXAxis(0, "PLANET", 500, 10, 100, "earth-history", "TELESCOPE"));
+            seedMemory(at, 0, bodyObservationOnXAxis(moon, "MOON", 500, 20, 200, "moon-history", previousDetail));
+            Reply input = memorySnapshot(at);
+            java.util.List<String> expected = orderedRecords("500_0_0|10|100|earth-history|TELESCOPE|0",
+                    "500_0_0|20|200|moon-history|" + previousDetail + "|" + moon);
+            dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("two separate crystals hold historical body observations",
+                    recordRows(input, "ship").equals(orderedRecords(expected.get(0)))
+                            && recordRows(input, "source").equals(orderedRecords(expected.get(1))));
+            memoryPacket(where, 0); // TileNavigationComputer#NET_COPY.
+            assertEquals("two bodies sharing an observed cell remain two destinations", expected,
+                    recordRows(memorySnapshot(at), "ship"));
+            seedMemory(at, 0, bodyObservationOnXAxis(moon, "MOON", 600, 30, 300, "moon-refreshed", "TELESCOPE"));
+            memoryPacket(where, 0);
+            assertEquals("a refreshed body remains one destination after its observed position changes",
+                    orderedRecords("500_0_0|10|100|earth-history|TELESCOPE|0",
+                            "600_0_0|30|300|moon-refreshed|TELESCOPE|" + moon),
+                    recordRows(memorySnapshot(at), "ship"));
+            profiles++;
+        }
+        dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("equal-detail and lower-detail body refresh profiles completed", profiles == 2);
+    }
+
+    @dev.stannismod.stellurgy.test.contract.Pins({"INV-NVG-01", "INV-NVG-02"})
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "CrystalEntry#identityKey",
+            at = "\"cell:\" + coord.cellKey()", replacedBy = "\"cell:\" + coord.cellKey() + \":\" + observedTick",
+            verdict = "one point identity despite another observation",
+            fails = "an older point observation neither duplicates a destination nor rolls its record back", on = "2026-11-27")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "CrystalEntry#mergeWith",
+            at = "if (other.observedTick < observedTick) { return this; }",
+            replacedBy = "if (other.observedTick < observedTick) { return other; }", verdict = "older observation refused",
+            fails = "an older point observation neither duplicates a destination nor rolls its record back", on = "2026-11-27")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "CrystalEntry#mergeWith",
+            at = "if (other.observedTick < observedTick) { return this; }",
+            replacedBy = "if (other.observedTick < observedTick) { return other.detail != detail && other.detail.atLeast(detail) ? other : this; }",
+            verdict = "greater detail cannot rescue an older observation",
+            fails = "an older point observation neither duplicates a destination nor rolls its record back", on = "2026-11-27")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "CrystalMemory#copyFrom", at = "int changed = 0;",
+            replacedBy = "int changed = 0; entries.clear();", verdict = "existing destinations retained",
+            fails = "an older point observation neither duplicates a destination nor rolls its record back", on = "2026-11-27")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "TileNavigationComputer#copySourceIntoShipCrystal",
+            at = "ItemMemoryCrystal.writeMemory(shipStack, ship);",
+            replacedBy = "ItemMemoryCrystal.writeMemory(shipStack, ship); ItemMemoryCrystal.writeMemory(getStackInSlot(SLOT_SOURCE), new CrystalMemory());",
+            verdict = "source crystal retained", fails = "copying old knowledge leaves the source crystal intact", on = "2026-11-27")
+    @Test
+    public void aCopyPacketKeepsNewerPointObservationsAndUnrelatedAddresses() throws Exception {
+        dev.stannismod.stellurgy.test.FixtureSite where = site();
+        String at = memoryComputer(where);
+        int profiles = 0;
+        for (String offeredDetail : new String[]{"TELESCOPE", "ORBIT"}) {
+            seedMemory(at, 1, pointObservationOnXAxis(500, 3, 200, "ship-new", "STATION_SLOT", "TELESCOPE") + ","
+                    + pointObservationOnXAxis(600, 5, 300, "ship-only", "STATION_SLOT", "TELESCOPE"));
+            seedMemory(at, 0, pointObservationOnXAxis(500, 7, 100, "source-old", "STATION_SLOT", offeredDetail) + ","
+                    + pointObservationOnXAxis(700, 9, 150, "source-only", "STATION_SLOT", "TELESCOPE"));
+            Reply before = memorySnapshot(at);
+            java.util.List<String> shipBefore = recordRows(before, "ship");
+            java.util.List<String> sourceBefore = recordRows(before, "source");
+            int noBody = dev.stannismod.stellurgy.api.Constants.INVALID_PLANET;
+            dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("the offered point is older, with measured equal or greater detail and another local position",
+                    shipBefore.equals(orderedRecords("500_0_0|3|200|ship-new|TELESCOPE|" + noBody,
+                            "600_0_0|5|300|ship-only|TELESCOPE|" + noBody))
+                            && sourceBefore.equals(orderedRecords("500_0_0|7|100|source-old|" + offeredDetail + "|" + noBody,
+                                    "700_0_0|9|150|source-only|TELESCOPE|" + noBody)));
+            memoryPacket(where, 0);
+            Reply after = memorySnapshot(at);
+            assertEquals("an older point observation neither duplicates a destination nor rolls its record back",
+                    orderedRecords(shipBefore.get(0), shipBefore.get(1), sourceBefore.get(1)), recordRows(after, "ship"));
+            assertEquals("copying old knowledge leaves the source crystal intact", sourceBefore, recordRows(after, "source"));
+            profiles++;
+        }
+        dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("equal-detail and greater-detail stale offers completed", profiles == 2);
+    }
+
+    @dev.stannismod.stellurgy.test.contract.Pins({"INV-NVG-01", "INV-NVG-02"})
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "CrystalEntry#mergeWith",
+            at = "if (other.observedTick > observedTick) { return other; }",
+            replacedBy = "if (other.observedTick > observedTick) { return this; }", verdict = "new observation accepted",
+            fails = "a newer point observation refreshes one destination and preserves the others", on = "2026-11-27")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "CrystalEntry#mergeWith",
+            at = "if (other.observedTick > observedTick) { return other; }",
+            replacedBy = "if (other.observedTick > observedTick) { return other.detail.atLeast(detail) ? other : this; }",
+            verdict = "lower detail cannot reject a newer observation",
+            fails = "a newer point observation refreshes one destination and preserves the others", on = "2026-11-27")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "TileNavigationComputer#useNetworkData",
+            at = "copySourceIntoShipCrystal();", replacedBy = "", verdict = "copy reaches its receiver",
+            fails = "a newer point observation refreshes one destination and preserves the others", on = "2026-11-27")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "TileNavigationComputer#copySourceIntoShipCrystal",
+            at = "ItemMemoryCrystal.writeMemory(shipStack, ship);",
+            replacedBy = "ItemMemoryCrystal.writeMemory(shipStack, ship); ItemMemoryCrystal.writeMemory(getStackInSlot(SLOT_SOURCE), new CrystalMemory());",
+            verdict = "new source observation retained", fails = "sharing fresh knowledge leaves its source intact", on = "2026-11-27")
+    @Test
+    public void aCopyPacketRefreshesOnePointWithoutDuplicatingItOrTakingItsSource() throws Exception {
+        dev.stannismod.stellurgy.test.FixtureSite where = site();
+        String at = memoryComputer(where);
+        int profiles = 0;
+        for (String previousDetail : new String[]{"TELESCOPE", "ORBIT"}) {
+            seedMemory(at, 1, pointObservationOnXAxis(500, 3, 200, "ship-old", "STATION_SLOT", previousDetail) + ","
+                    + pointObservationOnXAxis(600, 5, 300, "ship-only", "STATION_SLOT", "TELESCOPE"));
+            seedMemory(at, 0, pointObservationOnXAxis(500, 7, 400, "source-new", "STATION_SLOT", "TELESCOPE"));
+            Reply before = memorySnapshot(at);
+            java.util.List<String> sourceBefore = recordRows(before, "source");
+            int noBody = dev.stannismod.stellurgy.api.Constants.INVALID_PLANET;
+            dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("the new observation is fresher even when its measured detail is lower",
+                    recordRows(before, "ship").equals(orderedRecords("500_0_0|3|200|ship-old|" + previousDetail + "|" + noBody,
+                            "600_0_0|5|300|ship-only|TELESCOPE|" + noBody))
+                            && sourceBefore.equals(orderedRecords("500_0_0|7|400|source-new|TELESCOPE|" + noBody)));
+            memoryPacket(where, 0);
+            Reply after = memorySnapshot(at);
+            assertEquals("a newer point observation refreshes one destination and preserves the others",
+                    orderedRecords(sourceBefore.get(0), "600_0_0|5|300|ship-only|TELESCOPE|" + noBody),
+                    recordRows(after, "ship"));
+            assertEquals("sharing fresh knowledge leaves its source intact", sourceBefore, recordRows(after, "source"));
+            profiles++;
+        }
+        dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("equal-detail and lower-detail fresh offers completed", profiles == 2);
+    }
+
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-NVG-02")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "CrystalSync#sync", at = "int changed = a.copyFrom(b);",
+            replacedBy = "int changed = 0;", verdict = "receiver gains the peer's knowledge",
+            fails = "the syncing crystal receives the union and the fresher observation", on = "2026-11-27")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "TileNavigationComputer#syncOnChannel",
+            at = "ItemMemoryCrystal.writeMemory(ourStack, ours);", replacedBy = "", verdict = "receiver writeback",
+            fails = "the syncing crystal receives the union and the fresher observation", on = "2026-11-27")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "CrystalSync#sync", at = "changed += b.copyFrom(beforeA);",
+            replacedBy = "", verdict = "peer gains receiver's knowledge",
+            fails = "the peer also receives the union without surrendering its fresher observation", on = "2026-11-27")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "TileNavigationComputer#syncOnChannel",
+            at = "ItemMemoryCrystal.writeMemory(peerStack, theirs);", replacedBy = "", verdict = "peer writeback",
+            fails = "the peer also receives the union without surrendering its fresher observation", on = "2026-11-27")
+    @Test
+    public void syncPacketsKeepBothCrystalsHoldingTheirUnionAndFreshestObservation() throws Exception {
+        dev.stannismod.stellurgy.test.FixtureSite left = plot().siteAt(dev.stannismod.stellurgy.test.Plot.SIZE / 4,
+                dev.stannismod.stellurgy.test.Plot.SIZE / 4);
+        dev.stannismod.stellurgy.test.FixtureSite right = plot().siteAt(3 * dev.stannismod.stellurgy.test.Plot.SIZE / 4,
+                dev.stannismod.stellurgy.test.Plot.SIZE / 4);
+        String a = memoryComputer(left);
+        String b = memoryComputer(right);
+        int profiles = 0;
+        for (String olderDetail : new String[]{"TELESCOPE", "ORBIT"}) {
+            seedMemory(a, 1, pointObservationOnXAxis(500, 3, 300, "a-new", "STATION_SLOT", "TELESCOPE") + ","
+                    + pointObservationOnXAxis(600, 5, 100, "a-only", "STATION_SLOT", "TELESCOPE"));
+            seedMemory(b, 1, pointObservationOnXAxis(500, 7, 100, "b-old", "STATION_SLOT", olderDetail) + ","
+                    + pointObservationOnXAxis(700, 9, 200, "b-only", "STATION_SLOT", "TELESCOPE"));
+            int noBody = dev.stannismod.stellurgy.api.Constants.INVALID_PLANET;
+            java.util.List<String> expected = orderedRecords("500_0_0|3|300|a-new|TELESCOPE|" + noBody,
+                    "600_0_0|5|100|a-only|TELESCOPE|" + noBody, "700_0_0|9|200|b-only|TELESCOPE|" + noBody);
+            dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("both endpoints have distinct knowledge and measured competing age/detail",
+                    recordRows(memorySnapshot(a), "ship").equals(orderedRecords(expected.get(0), expected.get(1)))
+                            && recordRows(memorySnapshot(b), "ship").equals(orderedRecords(
+                                    "500_0_0|7|100|b-old|" + olderDetail + "|" + noBody, expected.get(2))));
+            // TileNavigationComputer#NET_SYNC is 5; the channel is this experiment's own nonzero id.
+            try {
+                memoryPacket(left, 5, 12345);
+                memoryPacket(right, 5, 12345);
+                assertEquals("the syncing crystal receives the union and the fresher observation", expected,
+                        recordRows(memorySnapshot(b), "ship"));
+                assertEquals("the peer also receives the union without surrendering its fresher observation", expected,
+                        recordRows(memorySnapshot(a), "ship"));
+            } finally {
+                memoryPacket(left, 5, 0);
+                memoryPacket(right, 5, 0);
+            }
+            profiles++;
+        }
+        dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("equal-detail and competing-detail sync profiles completed", profiles == 2);
+    }
+
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-NVG-06")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "TileNavigationComputer#answerBodyInfo",
+            at = "NavInfoRedaction.redact(NavBodyView.of(body, entry), tier)",
+            replacedBy = "NavBodyView.of(body, entry)", verdict = "server redacts before encoding",
+            fails = "the actual outbound bytes contain exactly the earned body fields and values", on = "2026-11-27")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "NavInfoRedaction#redact",
+            at = "e.getKey() != null && PlanetInfoField.isVisible(e.getKey(), tier)",
+            replacedBy = "e.getKey() != null", verdict = "unearned fields excluded",
+            fails = "the actual outbound bytes contain exactly the earned body fields and values", on = "2026-11-27")
+    @Test
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "TileNavigationComputer#answerBodyInfo",
+            at = "PacketNavBodyInfo.of(tier,", replacedBy = "PacketNavBodyInfo.of(InfoTier.TELESCOPE,",
+            verdict = "memory tier is encoded unchanged", fails = "the packet carries the crystal's earned tier without a ship position", on = "2026-11-27")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "PacketNavBodyInfo#write",
+            at = "buffer.writeInt(fields.size());", replacedBy = "buffer.writeInt(0);",
+            verdict = "all encoded fields are disclosed by the wire count", fails = "no undisclosed trailing fields are hidden behind the wire count", on = "2026-11-27")
+    public void selectedBodyFieldsAreRedactedBeforeTheyReachTheConnection() throws Exception {
+        dev.stannismod.stellurgy.test.FixtureSite where = site();
+        String at = memoryComputer(where);
+        Reply context = read("stellurgytest nav body-view " + at + " 0").requireOk("registered Earth and its full server view");
+        com.google.gson.JsonObject full = new com.google.gson.JsonParser().parse(context.raw()).getAsJsonObject().getAsJsonObject("full");
+        dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("Earth supplies a private biome field and public identity",
+                full.has("BIOMES") && full.has("NAME") && full.has("COORDINATE"));
+        int profiles = 0;
+        for (String tier : new String[]{"TELESCOPE", "APPROACH", "ORBIT"}) {
+            seedSelectedEarth(at, context, tier);
+            java.util.Map<String, String> expected = new java.util.LinkedHashMap<>();
+            for (java.util.Map.Entry<String, com.google.gson.JsonElement> field : full.entrySet()) {
+                // PlanetInfoField's declared schema: all fields NavBodyView currently supplies are
+                // telescope fields except BIOMES, which requires approach. Fail if that supplier grows.
+                dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("the supplied field has an explicit schema expectation",
+                        java.util.Arrays.asList("COORDINATE", "NAME", "TOPOLOGY", "ATMOSPHERE_DENSITY",
+                                "ATMOSPHERE_PRESENCE", "TEMPERATURE", "MASS", "BIOMES").contains(field.getKey()));
+                if (!"BIOMES".equals(field.getKey()) || !"TELESCOPE".equals(tier)) {
+                    expected.put(field.getKey(), field.getValue().getAsString());
+                }
+            }
+            com.google.gson.JsonObject wire = selectAndReadBodyWire(where);
+            java.util.Map<String, String> received = new com.google.gson.Gson().fromJson(wire.get("fields"),
+                    new com.google.gson.reflect.TypeToken<java.util.LinkedHashMap<String, String>>() { }.getType());
+            assertEquals("the actual outbound bytes contain exactly the earned body fields and values", expected, received);
+            assertEquals("the packet carries the crystal's earned tier without a ship position", tier, wire.get("tier").getAsString());
+            profiles++;
+        }
+        dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("all three information tiers were checked", profiles == 3);
+    }
+
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-NVG-07")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "NavInfoRedaction#tierFor",
+            at = "return recorded.atLeast(byProximity) ? recorded : byProximity;", replacedBy = "return byProximity;",
+            verdict = "memory is not forgotten at a distance", fails = "the selected body answer preserves both memory and proximity knowledge", on = "2026-11-27")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "NavInfoRedaction#tierFor",
+            at = "return recorded.atLeast(byProximity) ? recorded : byProximity;", replacedBy = "return recorded;",
+            verdict = "proximity upgrades old memory", fails = "the selected body answer preserves both memory and proximity knowledge", on = "2026-11-27")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "TileNavigationComputer#answerBodyInfo",
+            at = "entry.detail()", replacedBy = "null", verdict = "the console supplies crystal knowledge",
+            fails = "the selected body answer preserves both memory and proximity knowledge", on = "2026-11-27")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "TileNavigationComputer#answerBodyInfo",
+            at = "NavInfoRedaction.tierFor(shipCoord(), body.name(),", replacedBy = "NavInfoRedaction.tierFor(null, body.name(),",
+            verdict = "the console supplies ship proximity", fails = "the selected body answer preserves both memory and proximity knowledge", on = "2026-11-27")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "TileNavigationComputer#answerBodyInfo",
+            at = "PacketNavBodyInfo.of(tier,", replacedBy = "PacketNavBodyInfo.of(InfoTier.TELESCOPE,",
+            verdict = "the earned tier reaches the wire", fails = "the selected body answer preserves both memory and proximity knowledge", on = "2026-11-27")
+    @Test
+    public void selectedBodyAnswersKeepTheBetterOfMemoryAndShipProximity() throws Exception {
+        dev.stannismod.stellurgy.test.FixtureSite where = site();
+        where.makeRoom(c -> arrange(c).raw(), 0, 2, "the linked navigation and flight computers");
+        String at = where.dim + " " + where.x + " " + where.y + " " + where.z;
+        arrange("stellurgytest nav place " + at).requireOk("navigation console");
+        String ship = arrange("stellurgytest nav flight-computer " + at + " " + (where.x + 1) + " " + where.y + " " + where.z)
+                .requireOk("an actual linked flight computer with its own id").text("shipId");
+        Reply body = read("stellurgytest nav body-view " + at + " 0").requireOk("the registered body's current position");
+        com.google.gson.JsonArray address = new com.google.gson.JsonParser().parse(body.raw()).getAsJsonObject().getAsJsonArray("coord");
+        long[] coord = new long[6];
+        for (int i = 0; i < coord.length; i++) coord[i] = address.get(i).getAsLong();
+        long orbitZone = body.longInteger("orbitZoneBlocks");
+        String[] memories = {"TELESCOPE", "APPROACH", "ORBIT", "TELESCOPE", "TELESCOPE"};
+        String[] earned = {"TELESCOPE", "APPROACH", "ORBIT", "APPROACH", "ORBIT"};
+        String occupiedCell = null;
+        int profiles = 0;
+        try {
+            for (int profile = 0; profile < memories.length; profile++) {
+                long[] position = coord.clone();
+                if (profile < 3) position[0] += 100; // A hundred galactic cells separates the far observer.
+                else if (profile == 3) position[3] += orbitZone * 4;
+                StringBuilder settle = new StringBuilder("stellurgytest space ledger-settle ").append(ship);
+                for (long component : position) settle.append(' ').append(component);
+                Reply settled = arrange(settle.toString()).requireOk("the ship's declared galactic position");
+                String previousCell = occupiedCell;
+                occupiedCell = settled.text("cellKey");
+                if (previousCell != null && !previousCell.equals(occupiedCell)) {
+                    arrange("stellurgytest space release " + previousCell).requireOk("the previous unoccupied fixture cell");
+                }
+                Reply measured = read("stellurgytest nav body-view " + at + " 0").requireOk("actual ship-to-body geometry");
+                double distance = new com.google.gson.JsonParser().parse(measured.raw()).getAsJsonObject().get("distance").getAsDouble();
+                dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("the declared far, same-cell and orbit profiles are physically distinct",
+                        profile < 3 ? !measured.text("shipCell").equals(measured.text("cell")) && distance > orbitZone
+                                : profile == 3 ? measured.text("shipCell").equals(measured.text("cell")) && distance > orbitZone
+                                : distance < orbitZone / 2);
+                seedSelectedEarth(at, body, memories[profile]);
+                com.google.gson.JsonObject wire = selectAndReadBodyWire(where);
+                assertEquals("the selected body answer preserves both memory and proximity knowledge", earned[profile], wire.get("tier").getAsString());
+                profiles++;
+            }
+            dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("all five knowledge/proximity profiles completed", profiles == memories.length);
+        } finally {
+            arrange("stellurgytest space ledger-forget " + ship).requireOk("release the fixture ship's ledger row");
+            if (occupiedCell != null) arrange("stellurgytest space release " + occupiedCell).requireOk("release the fixture's cell slot");
+        }
+    }
+
+    private void seedSelectedEarth(String at, Reply body, String detail) throws Exception {
+        com.google.gson.JsonObject context = new com.google.gson.JsonParser().parse(body.raw()).getAsJsonObject();
+        com.google.gson.JsonObject record = new com.google.gson.JsonObject();
+        record.addProperty("identity", "body");
+        record.addProperty("dim", 0);
+        record.add("coord", context.get("coord"));
+        record.addProperty("name", context.getAsJsonObject("full").get("NAME").getAsString());
+        record.addProperty("kind", "PLANET");
+        record.addProperty("detail", detail);
+        record.addProperty("tick", 1);
+        seedMemory(at, 1, record.toString());
+        Reply stored = memorySnapshot(at);
+        String[] rows = stored.objectArray("ship");
+        dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("the actual selected crystal holds exactly the declared Earth detail",
+                rows.length == 1 && Reply.of(rows[0]).integer("dim") == 0
+                        && detail.equals(Reply.of(rows[0]).text("detail")));
+    }
+
+    /** Observes encoded FML bytes at the connection; it deliberately does not invoke PacketNavBodyInfo's reader. */
+    private com.google.gson.JsonObject selectAndReadBodyWire(dev.stannismod.stellurgy.test.FixtureSite where) throws Exception {
+        String player = "stellurgytest player ensure-fake " + where.dim + " " + (where.x + 0.5) + " " + (where.y + 0.5) + " " + (where.z + 0.5);
+        act(player + " connected").requireOk("a recording connection at the console");
+        try {
+            // TileNavigationComputer NET_PICK is 3; its payload is the selected crystal index.
+            act("stellurgytest packet machine " + where.dim + " " + where.x + " " + where.y + " " + where.z + " 3 0")
+                    .requireOk("select through the actual machine packet");
+            Reply sent = read("stellurgytest player sent").requireOk("the attached connection's outbound observation");
+            com.google.gson.JsonObject observation = new com.google.gson.JsonParser().parse(sent.raw()).getAsJsonObject();
+            // PacketRegistry#declared owns the wire order: PacketNavBodyInfo is discriminator 25.
+            String kind = "fml:libVulpes#25";
+            dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("selecting a registered body produced one observable body-info answer",
+                    observation.getAsJsonObject("byKind").has(kind) && observation.getAsJsonObject("byKind").get(kind).getAsInt() == 1);
+            byte[] payload = java.util.Base64.getDecoder().decode(observation.getAsJsonObject("lastPayloadByKind").get(kind).getAsString());
+            io.netty.buffer.ByteBuf raw = io.netty.buffer.Unpooled.wrappedBuffer(payload);
+            try {
+                dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("the observed bytes name the registered body-info channel", raw.readUnsignedByte() == 25);
+                net.minecraft.network.PacketBuffer wire = new net.minecraft.network.PacketBuffer(raw);
+                com.google.gson.JsonObject result = new com.google.gson.JsonObject();
+                result.addProperty("tier", dev.stannismod.stellurgy.universe.InfoTier.values()[wire.readInt()].name());
+                int count = wire.readInt();
+                com.google.gson.JsonObject fields = new com.google.gson.JsonObject();
+                for (int i = 0; i < count; i++) {
+                    String field = dev.stannismod.stellurgy.universe.PlanetInfoField.values()[wire.readInt()].name();
+                    dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("the observation can represent each wire field without losing duplicates", !fields.has(field));
+                    fields.addProperty(field, wire.readString(512));
+                }
+                assertEquals("no undisclosed trailing fields are hidden behind the wire count", 0, wire.readableBytes());
+                result.add("fields", fields);
+                return result;
+            } finally {
+                raw.release();
+            }
+        } finally {
+            act(player).requireOk("release the recording connection");
+        }
+    }
+
+    private String memoryComputer(dev.stannismod.stellurgy.test.FixtureSite where) throws Exception {
+        where.makeRoom(c -> arrange(c).raw(), 0, 1, "the navigation memory console");
+        String at = where.dim + " " + where.x + " " + where.y + " " + where.z;
+        arrange("stellurgytest nav place " + at).requireOk("the memory console");
+        return at;
+    }
+
+    private void seedMemory(String at, int slot, String records) throws Exception {
+        arrange("stellurgytest nav crystal-records " + at + " " + slot + " [" + records + "]")
+                .requireOk("an independently held observation crystal");
+    }
+
+    private Reply memorySnapshot(String at) throws Exception {
+        return read("stellurgytest nav memories " + at).requireOk("the console's actual observation records");
+    }
+
+    private void memoryPacket(dev.stannismod.stellurgy.test.FixtureSite where, int packetId, int... payload) throws Exception {
+        String player = "stellurgytest player ensure-fake " + where.dim + " "
+                + (where.x + 0.5) + " " + (where.y + 0.5) + " " + (where.z + 0.5);
+        act(player + " connected").requireOk("the packet sender stands at the console");
+        try {
+            String command = "stellurgytest packet machine " + where.dim + " " + where.x + " " + where.y + " " + where.z + " " + packetId;
+            for (int word : payload) command += " " + word;
+            act(command).requireOk("the bytes entered the actual machine packet decoder and executor");
+        } finally {
+            act(player).requireOk("the scenario releases its recording connection");
+        }
+    }
+
+    private static String bodyObservationOnXAxis(int dim, String kind, long cellX, int localXBlocks, long observedTick, String name, String detail) {
+        return "{\"identity\":\"body\",\"dim\":" + dim + ",\"coord\":[" + cellX + ",0,0," + localXBlocks
+                + ",0,0],\"tick\":" + observedTick + ",\"name\":\"" + name + "\",\"kind\":\"" + kind + "\",\"detail\":\"" + detail + "\"}";
+    }
+
+    private static String pointObservationOnXAxis(long cellX, int localXBlocks, long observedTick, String name, String kind, String detail) {
+        return "{\"identity\":\"point\",\"coord\":[" + cellX + ",0,0," + localXBlocks + ",0,0],\"tick\":"
+                + observedTick + ",\"name\":\"" + name + "\",\"kind\":\"" + kind + "\",\"detail\":\"" + detail + "\"}";
+    }
+
+    private static java.util.List<String> recordRows(Reply memory, String slot) {
+        java.util.List<String> rows = new java.util.ArrayList<>();
+        for (String object : memory.objectArray(slot)) {
+            Reply row = Reply.of(object);
+            rows.add(row.text("cell") + "|" + row.intArray("coord")[3] + "|" + row.longInteger("tick")
+                    + "|" + row.text("name") + "|" + row.text("detail") + "|" + row.integer("dim"));
+        }
+        java.util.Collections.sort(rows);
+        return rows;
+    }
+
+    private static java.util.List<String> orderedRecords(String... rows) {
+        java.util.List<String> result = new java.util.ArrayList<>(java.util.Arrays.asList(rows));
+        java.util.Collections.sort(result);
+        return result;
     }
 
     private void stock(String at, int slot, int addresses, int firstSector) throws Exception {

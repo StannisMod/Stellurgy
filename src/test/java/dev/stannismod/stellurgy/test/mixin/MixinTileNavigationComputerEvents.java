@@ -99,6 +99,40 @@ public abstract class MixinTileNavigationComputerEvents {
      *  #stellurgyTest$disarmDecided}. */
     @Shadow private boolean armed;
 
+    @Inject(method = "getUpdatePacket", at = @At("RETURN"))
+    private void stellurgyTest$labelPacketEncoded(
+            CallbackInfoReturnable<net.minecraft.network.play.server.SPacketUpdateTileEntity> cir) {
+        TileNavigationComputer self = (TileNavigationComputer) (Object) this;
+        if (self.getWorld() == null || self.getWorld().isRemote || cir.getReturnValue() == null) return;
+        NBTTagCompound payload = ((MixinTileUpdatePacketData) cir.getReturnValue()).stellurgyTest$payload();
+        TestTrace.recordHere("nav_labels_packet_encoded", "\"pos\":\"" + stellurgyTest$xyz(self.getPos())
+                + "\",\"dim\":" + self.getWorld().provider.getDimension()
+                + ",\"hasFlag\":" + payload.hasKey("navSkyLabels")
+                + ",\"receivedFlag\":" + payload.getBoolean("navSkyLabels")
+                + ",\"labelsEnabled\":" + self.skyLabelsEnabled());
+    }
+
+    @Inject(method = "useNetworkData", at = @At("RETURN"))
+    private void stellurgyTest$packetReturned(EntityPlayer player, Side side, byte id, NBTTagCompound nbt,
+                                             CallbackInfo ci) {
+        TileNavigationComputer self = (TileNavigationComputer) (Object) this;
+        if (self.getWorld() == null || self.getWorld().isRemote) return;
+        TestTrace.recordHere("nav_packet_returned", "\"pos\":\"" + stellurgyTest$xyz(self.getPos())
+                + "\",\"dim\":" + self.getWorld().provider.getDimension() + ",\"id\":" + id
+                + ",\"labelsEnabled\":" + self.skyLabelsEnabled());
+    }
+
+    @Inject(method = "readFromNBT", at = @At("RETURN"))
+    private void stellurgyTest$labelSyncReturned(NBTTagCompound nbt, CallbackInfo ci) {
+        TileNavigationComputer self = (TileNavigationComputer) (Object) this;
+        if (self.getWorld() == null || !self.getWorld().isRemote) return;
+        TestTrace.recordHere("nav_labels_sync_returned", "\"pos\":\"" + stellurgyTest$xyz(self.getPos())
+                + "\",\"dim\":" + self.getWorld().provider.getDimension()
+                + ",\"hasFlag\":" + nbt.hasKey("navSkyLabels")
+                + ",\"receivedFlag\":" + nbt.getBoolean("navSkyLabels")
+                + ",\"labelsEnabled\":" + self.skyLabelsEnabled());
+    }
+
     @Inject(method = "useNetworkData", at = @At("HEAD"))
     private void stellurgyTest$commandReceived(EntityPlayer player, Side side, byte id, NBTTagCompound nbt,
                                         CallbackInfo ci) {

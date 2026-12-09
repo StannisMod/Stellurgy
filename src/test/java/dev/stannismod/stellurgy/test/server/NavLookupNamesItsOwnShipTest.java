@@ -29,7 +29,8 @@ import static org.junit.Assert.assertTrue;
  * asked only about the first would pass whenever the frame-confused lookup happened to pick that
  * ship's claim, which it does half the time by construction.</p>
  *
- * <p>Gated on the server's real VS presence; skips cleanly otherwise.</p>
+ * <p>The rebind scenario also observes the chosen console's actual link. It does not exercise the
+ * linker's input pipeline or a client's jump GUI.</p>
  */
 public class NavLookupNamesItsOwnShipTest extends AbstractSharedServerTest {
 
@@ -43,7 +44,7 @@ public class NavLookupNamesItsOwnShipTest extends AbstractSharedServerTest {
     @dev.stannismod.stellurgy.test.contract.Pins("INV-NVG-09")
     @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ShipNavigation#findNavComputer",
             at = "if (flightComputerPos.equals(nav.getFlightComputerPos())) {", replacedBy = "if (Boolean.FALSE) {",
-            fails = "ship A carries a navigation computer built into it", on = "2026-10-26")
+            fails = "ship A carries a navigation computer built into it", on = "2026-11-27")
     @Test
     public void eachShipsNavigationLookupAnswersForItsOwnShip() throws Exception {
 
@@ -68,6 +69,54 @@ public class NavLookupNamesItsOwnShipTest extends AbstractSharedServerTest {
 
         assertNavigationIsFound("A", shipA, shipB);
         assertNavigationIsFound("B", shipB, shipA);
+    }
+
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-NVG-09")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ShipNavigation#findNavComputer",
+            at = "if (flightComputerPos.equals(nav.getFlightComputerPos())) {", replacedBy = "if (Boolean.TRUE) {",
+            verdict = "the former ship cannot borrow a console linked elsewhere",
+            fails = "a console linked elsewhere cannot navigate for its former ship", on = "2026-11-27")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ShipNavigation#findNavComputer",
+            at = "if (flightComputerPos.equals(nav.getFlightComputerPos())) {", replacedBy = "if (Boolean.FALSE) {",
+            verdict = "the new link is usable",
+            fails = "the new flight computer finds a console that points back at it", on = "2026-11-27")
+    @Test
+    public void aConsoleLinkedElsewhereCannotNavigateForItsFormerShip() throws Exception {
+        // Two 8-block-wide fixture envelopes fit in opposite quarters of the allocated plot.
+        ShipBirth first = assemble(plot().siteAt(Plot.SIZE / 4, Plot.SIZE / 4), "the former ship");
+        ShipBirth second = assemble(plot().siteAt(3 * Plot.SIZE / 4, Plot.SIZE / 4), "the receiving ship");
+        String firstId = ArrangementFailure.arranged(
+                () -> first.awaitUsable(c -> read(c).raw(), events, NAMING_LINK_TICKS));
+        String secondId = ArrangementFailure.arranged(
+                () -> second.awaitUsable(c -> read(c).raw(), events, NAMING_LINK_TICKS));
+        requireArranged("the presses must produce distinct craft", !firstId.equals(secondId));
+        int[] firstComputer = flightComputerOf(firstId);
+        int[] secondComputer = flightComputerOf(secondId);
+        requireArranged("both named craft have their own flight computer",
+                firstComputer != null && secondComputer != null
+                        && !java.util.Arrays.equals(firstComputer, secondComputer));
+        // TestProbeCommand#handleFixture places with-nav-computer's console exactly one Z cell from its AFC.
+        String console = "0 " + firstComputer[0] + " " + firstComputer[1] + " " + (firstComputer[2] + 1);
+        Reply original = read("stellurgytest nav status " + console).requireOk("the former ship's physical console");
+        requireArranged("the console was originally linked to this ship's computer",
+                original.bool("linked") && java.util.Arrays.equals(firstComputer, original.blockPos("flightComputer")));
+        arrange("stellurgytest nav link " + console + " " + secondComputer[0] + " "
+                + secondComputer[1] + " " + secondComputer[2]).requireOk("the console's new link");
+        Reply rebound = read("stellurgytest nav status " + console).requireOk("the console after re-linking");
+        requireArranged("the physical console now points to the other craft",
+                rebound.bool("linked") && java.util.Arrays.equals(secondComputer, rebound.blockPos("flightComputer")));
+
+        Reply former = navigationLookup(firstComputer);
+        assertTrue("a console linked elsewhere cannot navigate for its former ship: " + former.raw(),
+                !former.bool("found"));
+        Reply receiver = navigationLookup(secondComputer);
+        assertTrue("the new flight computer finds a console that points back at it: " + receiver.raw(),
+                receiver.bool("found") && java.util.Arrays.equals(secondComputer, receiver.blockPos("linkedTo")));
+    }
+
+    private Reply navigationLookup(int[] computer) throws Exception {
+        return read("stellurgytest nav lookup 0 " + computer[0] + " " + computer[1] + " " + computer[2])
+                .requireOk("navigation lookup for the named craft's flight computer");
     }
 
     /** The physics ids of the crafts this scenario's presses named; disposed of when it ends. */
@@ -131,21 +180,9 @@ public class NavLookupNamesItsOwnShipTest extends AbstractSharedServerTest {
     }
 
 
-    /**
-     * WHERE this scenario's craft stands, and the first link that says the volume is empty.
-     *
-     * <p>What stood here was a pair: a {@code clearArea} that ran a chunk warmup and an air fill
-     * over {@code y-2 .. y+12}, and a {@code placeFixture} that laid the blocks. The fill DUG
-     * rather than asked, and threw away its own answer — {@code placed}, the count of blocks that
-     * were standing in the volume. The shared builder asks instead, and on an open-air site
-     * anything found is an arrangement failure that names itself. The warmup went with it: the
-     * fill force-loads every chunk in its own box, so the first link was already doing that job.</p>
-     *
-     * <p>HALO 4 and HEIGHT 12 are the old volume's own numbers, kept rather than re-derived:
-     * they are what this scenario's green runs were taken over.</p>
-     */
+    /** Fixture bounds: tower reaches site y+6, builder/tower reach z-1/x-1 (TestProbeCommand#handleFixture). */
     private int[] placeFixture(FixtureSite site, String variant) throws Exception {
-        return RocketFixture.placeAt(site, c -> arrange(c).raw(), variant, 4, 12,
+        return RocketFixture.placeAt(site, c -> arrange(c).raw(), variant, 1, 6,
                 "the craft this scenario builds stands in this volume");
     }
 }

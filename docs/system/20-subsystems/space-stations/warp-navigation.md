@@ -89,11 +89,14 @@ Config: see `C4-config-surface`.
 
 ## Invariants
 
-- **INV-STN-16 [V][BEH]** A station warp is refused today whatever its fuel, anchor and destination:
+- **INV-STN-16 [T][BEH]** A station warp is refused today whatever its fuel, anchor and destination:
   `SpaceStationObject#canTravel()` is a flat false since the warp core was removed (object-model
   MECH-STN-05), so the gate's other conditions — unanchored, the destination's artifacts, fuel ≥ travel
   cost spent atomically before the move — describe code no station reaches. Exercised with every other
-  gate satisfied by `WarpControllerDepthTest#aFullyFuelledStationStillDoesNotDepart` (no witness yet).
+  gate independently measured by `WarpControllerDepthTest#aFullyFuelledStationStillDoesNotDepart`:
+  a real registered Luna destination, actual maximum fuel, no anchor, satisfied artifact requirements
+  and an affordable positive cost. Enabling station FTL or bypassing the actual button's travel check
+  breaks its verdicts. A general "not all gates green" is not the premise used by this test.
 - **INV-STN-17 [T][BEH]** Same-star travel cost is the in-plane separation in AU × 100 (floored at 1),
   independent of the unit orbits are stored in; a cross-star hop is a flat constant, and an
   unreachable/default parent is `Integer.MAX_VALUE` (`:96-176`).
@@ -101,9 +104,14 @@ Config: see `C4-config-surface`.
 - **INV-STN-18 [T][BEH]** A data-search discovery run cannot start unless all three data types are
   ≥ 100, and completing one consumes exactly 100 of each (`TileWarpController.java:537-540,990-992`).
   Pinned by `WarpControllerDepthTest#aPlanetSearchNeedsAHundredOfEachDataTypeAndSpendsExactlyAHundred`.
-- **INV-STN-19 [V][BEH]** Destination selection routes through `ISpaceObject.setDestOrbitingBody`,
+- **INV-STN-19 [T][BEH]** Destination selection routes through `ISpaceObject.setDestOrbitingBody`,
   which broadcasts `DEST_ORBIT_UPDATE` server-side, keeping clients' warp preview consistent
-  (`TileHolographicPlanetSelector.java:189`; `SpaceStationObject.java:613-619`).
+  (`TileHolographicPlanetSelector#selectSystem`; `SpaceStationObject#setDestOrbitingBody`).
+  `WarpControllerDepthTest#clickingAHologramBroadcastsTheSelectedBodyForItsOwnStation` selects Earth
+  and Luna by the actual hologram interaction, compares the chosen station state to the actual codec
+  bytes and checks the ALL target, station identity and destination update type. An independent fuel
+  packet proves the codec observer is live before the destination stimulus. This pins server broadcast
+  encoding, not receipt or rendering on a real client.
 - **INV-STN-20** — retired.
 - **INV-STN-21** — retired.
 
