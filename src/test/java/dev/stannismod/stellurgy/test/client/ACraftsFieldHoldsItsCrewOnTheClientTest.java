@@ -14,6 +14,8 @@ import dev.stannismod.stellurgy.test.Reply;
 import dev.stannismod.stellurgy.test.RocketFixture;
 import dev.stannismod.stellurgy.test.ShipBirth;
 import dev.stannismod.stellurgy.test.ShipInfo;
+import dev.stannismod.stellurgy.test.ShipIdentity;
+import dev.stannismod.stellurgy.test.ShipAssembly;
 import dev.stannismod.stellurgy.test.contract.OwnBoot;
 import dev.stannismod.stellurgy.test.contract.Pins;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
@@ -42,6 +44,56 @@ import static org.junit.Assert.assertTrue;
 public class ACraftsFieldHoldsItsCrewOnTheClientTest extends AbstractOwnBootClientTest {
 
     private final EvictionReports evictions = new EvictionReports();
+
+    @RedWitness(member = "ServerVehiclePlacements#resultWritten",
+            at = "|| state.temporaryPositionDepth > 0", replacedBy = "",
+            fails = "temporary substrate calculations must not publish authoritative vehicle placements", on = "2026-12-07")
+    @Pins({"ENT-4", "HOLD-3"})
+    @Test
+    public void aWorldSteeredMountDoesNotPublishTheSubstratesTemporaryPositions() throws Exception {
+        Events.Step clock = GameTicks.serverAndClient(serverClient(), GameTicks.server(), bot()::waitWorldTicks);
+        Events server = new Events(command -> read(command).raw(), clock, evictions);
+        requireArranged("the substrate must carry this body without a built-in craft field",
+                "false".equals(read("stellurgytest config get shipGravityByDefault").text("value")));
+        FixtureSite plot = Plot.forScenario(2, getClass().getSimpleName(), OVERWORLD, Plot.Lane.DEFAULT).site();
+        dev.stannismod.stellurgy.test.ShipAssembly assembly = dev.stannismod.stellurgy.test.ShipAssembly.at(
+                plot, command -> arrange(command).raw(), command -> act(command).raw(), server,
+                "with-pilot-deck", HALO, HEIGHT, "a deviceless hull supporting a WORLD-steered mount");
+        String ship = Reply.of(assembly.reply).text("shipId");
+        int pig = -1, window = -1;
+        try {
+            requireArranged("the fixture must assemble as a ship", assembly.madeNoRocket() && ship != null);
+            PilotSeat seat = PilotSeat.byId(command -> read(command).raw(), OVERWORLD, ship)
+                    .requireFound("locate the five-by-five fixture deck");
+            Reply position = read("stellurgytest vs to-world 0 id " + ship + " " + (seat.seatX + 1.5)
+                    + " " + seat.seatY + " " + (seat.seatZ - 0.5)).requireOk("map a clear column beside the seat");
+            pig = arrange("stellurgytest vs drop-living 0 minecraft:pig " + position.number("worldX")
+                    + " " + position.number("worldY") + " " + position.number("worldZ")).integer("entityId");
+            String owner = PlayerState.botName(command -> read(command).raw());
+            bot().selectHotbar(0);
+            arrange("replaceitem entity " + owner + " slot.hotbar.0 minecraft:carrot_on_a_stick");
+            long observation = server.markInstrumented();
+            Reply opened = read("stellurgytest invoke-static dev.stannismod.stellurgy.test.trace.VehiclePositionCalculationWindow"
+                    + " openServer 0 " + pig + " 6").requireOk("observe actual substrate calculations for this mount");
+            window = Integer.parseInt(opened.text("returned"));
+            arrange("stellurgytest player mount-entity " + pig).requireOk("mount the observed WORLD body");
+            bot().setLook(0, 0);
+            Reply result = Reply.of(server.awaitRecordWithFields(observation, "vehicle_position_calculation_window",
+                    "link actual substrate calculations and accepted WORLD steering", LINK_TICKS, "e", String.valueOf(pig)));
+            requireArranged("the body must stay WORLD-owned through actual reversible calculations: " + result,
+                    result.bool("allWorld") && result.bool("allRestored") && result.integer("calculations") >= 6
+                            && result.integer("acceptedMoves") >= 6);
+            assertTrue("temporary substrate calculations must not publish authoritative vehicle placements: " + result,
+                    result.integer("publications") == 0);
+            assertTrue("WORLD steering must still advance the mount: " + result,
+                    result.number("afterZ") > result.number("beginningZ") + 0.01);
+        } finally {
+            if (window >= 0) read("stellurgytest invoke-static dev.stannismod.stellurgy.test.trace.VehiclePositionCalculationWindow closeServer " + window);
+            arrange("stellurgytest player dismount");
+            if (pig >= 0) arrange("stellurgytest entity remove 0 " + pig);
+            Disposal.ship(command -> arrange(command).raw(), server, OVERWORLD, ship);
+        }
+    }
 
     private static final int OVERWORLD = 0;
 
@@ -74,11 +126,142 @@ public class ACraftsFieldHoldsItsCrewOnTheClientTest extends AbstractOwnBootClie
     /** How far over the deck the player is put, in blocks: he falls onto it under the world's gravity. */
     private static final double DROP_ABOVE = 1.0;
 
+    @RedWitness(member = "GravityResolution#craftFieldCoverage",
+            at = "&& !((TileAreaGravityController) tile).hasResolvedFieldState()", replacedBy = "&& false",
+            fails = "the first device field must restore its waiting client without premature refusal",
+            on = "2026-11-27")
+    @RedWitness(member = "TileAreaGravityController#update",
+            at = "fieldStateKnown = true;", replacedBy = "fieldStateKnown = isRunning();",
+            fails = "an initially disabled device must resolve no-field instead of keeping a restore pending",
+            on = "2026-11-27")
+    @RedWitness(member = "DeckHold#onPlayerTick",
+            at = "endHold(player, \"taken\", \"resolving\");",
+            replacedBy = "endHold(player, \"expired\", \"expired\");",
+            fails = "the server must acknowledge the same device-powered deck", on = "2026-11-27")
+    @Pins({"CREW-C17", "HOLD-5"})
+    @Test
+    public void aDeclaredRestoreWaitsForItsDevicesInitialClientField() throws Exception {
+        Events.Step step = GameTicks.serverAndClient(serverClient(), GameTicks.server(), bot()::waitWorldTicks);
+        Events server = new Events(c -> read(c).raw(), step, evictions);
+        Events client = ClientEvents.of(bot(), step, evictions);
+        requireArranged("the device alone must supply the craft's field",
+                "false".equals(read("stellurgytest config get shipGravityByDefault").text("value")));
+        String player = PlayerState.botName(c -> read(c).raw());
+        FixtureSite site = Plot.forScenario(2, getClass().getSimpleName(), OVERWORLD, Plot.Lane.DEFAULT).site();
+        long away = client.mark();
+        arrange("tp " + player + " " + (site.x + 600) + " 120 " + (site.z + 600));
+        ClientEvents.awaitPlacedNear(client, away, site.x + 600, site.z + 600,
+                "the client must leave before the server craft and its device are built", LINK_TICKS);
+        int[] builder = RocketFixture.placeAt(site, c -> arrange(c).raw(), "with-pilot-deck", HALO, HEIGHT,
+                "the device-powered craft whose initial data is delayed");
+        long pressMark = server.mark();
+        String press = act("stellurgytest rocket assemble " + OVERWORLD + " " + builder[0] + " "
+                + builder[1] + " " + builder[2]).raw();
+        String ship = ShipBirth.ofPress(server, pressMark, OVERWORLD, builder, press, LINK_TICKS,
+                "the device-powered craft").awaitUsable(c -> read(c).raw(), server, LINK_TICKS);
+        ClientWindow chunks = null;
+        try {
+            PilotSeat seat = PilotSeat.byId(c -> read(c).raw(), OVERWORLD, ship)
+                    .requireFound("the actual destination of the device-powered restore");
+            CraftGravityDevice device = CraftGravityDevice.besideTheDeck(c -> read(c).raw(),
+                    c -> arrange(c).raw(), c -> act(c).raw(), server, LINK_TICKS, OVERWORLD,
+                    seat.seatX, seat.seatY, seat.seatZ, DEVICE_HUNDREDTHS);
+            Reply target = read("stellurgytest vs to-world " + OVERWORLD + " id " + ship + " "
+                    + (seat.seatX + 1.5) + " " + (seat.seatY + 0.1) + " " + (seat.seatZ + 1.5))
+                    .requireOk("map the real deck target");
+            device.requireFieldAt(c -> read(c).raw(), target.number("worldX"), target.number("worldY"),
+                    target.number("worldZ"), "at the restore target before the client arrives");
+            // Eight cells cover this fixture's deck and the controller five cells off the seat.
+            chunks = ClientWindow.openWithFactory(bot(),
+                    dev.stannismod.stellurgy.test.trace.ClientChunkArrivalHold.class.getName(),
+                    "openAroundBlockCell", seat.seatX, seat.seatZ, 8);
+            long receipt = client.mark();
+            long declared = server.markInstrumented();
+            Reply armed = arrange("stellurgytest player hold-on-deck " + ship + " " + (seat.seatX + 1.5)
+                    + " " + (seat.seatY + 0.1) + " " + (seat.seatZ + 1.5));
+            requireArranged("the server must declare the real device-powered restore: " + armed,
+                    armed.bool("held") && ship.equals(armed.text("heldFor")));
+            Reply arrived = Reply.of(client.awaitRecordWithFields(receipt, "deck_seed_arrived",
+                    "the device-powered restore must reach its actual client", LINK_TICKS,
+                    "ship", ship, "restore", "true"));
+            client.awaitRecordWithFields(receipt, "ship_loaded",
+                    "the client must load the craft while its device chunk remains delayed", LINK_TICKS,
+                    "vsShip", ship);
+            client.awaitRecordWithFields(receipt, "client_chunk_held",
+                    "the real device chunk must be absent before release", LINK_TICKS,
+                    "cx", String.valueOf(device.x >> 4), "cz", String.valueOf(device.z >> 4));
+            client.awaitRecordWithFields(receipt, "ship_frame_seed",
+                    "a device-powered restore must wait while its field data is absent", LINK_TICKS,
+                    "ship", ship, "outcome", "pending-field-data");
+            int delayed = Integer.parseInt(chunks.call("release"));
+            requireArranged("the initial device data must really have been delayed", delayed > 0);
+            String decisions = client.awaitMatching(receipt, "ship_frame_seed",
+                    history -> !Events.recordsWhereAll(history, "ship", ship, "outcome", "applied").isEmpty()
+                            || !Events.recordsWhereAll(history, "ship", ship, "outcome", "refused-by-deck").isEmpty(),
+                    "an applied or refused decision", "the device-powered restore must reach a decision", LINK_TICKS);
+            assertTrue("the first device field must restore its waiting client without premature refusal: "
+                            + decisions + " sources=" + client.since(receipt, "gravity_source_placed"),
+                    !Events.recordsWhereAll(decisions, "ship", ship, "outcome", "applied").isEmpty());
+            client.awaitRecordWithFields(receipt, "gravity_source_placed",
+                    "the actual controller must publish its first client field", LINK_TICKS,
+                    "x", String.valueOf(device.x), "y", String.valueOf(device.y), "z", String.valueOf(device.z));
+            ShipIdentity.awaitCaptureHeldBy(client, receipt, ship,
+                    "the restored client must actually own this device-powered deck", LINK_TICKS);
+            Reply ended = Reply.of(server.awaitRecordWithFields(declared, "deck_hold_ended",
+                    "the server must finish this delivered device-powered intent", LINK_TICKS,
+                    "who", player, "intent", String.valueOf(arrived.longInteger("intent"))));
+            assertTrue("the server must acknowledge the same device-powered deck: " + ended,
+                    "taken".equals(ended.text("outcome")) && ship.equals(ended.text("aboard")));
+            long broken = client.mark();
+            device.breakIt(c -> arrange(c).raw());
+            client.awaitRecordWithFields(broken, "deck_released",
+                    "removing the active device must release this client before the inactive case", LINK_TICKS,
+                    "who", player, "reason", "noField");
+            // A fresh tile, not a disabled instance whose earlier active update already answered.
+            long rebuilt = client.mark();
+            arrange("stellurgytest fixture multiblock gravity-controller " + OVERWORLD + " "
+                    + device.x + " " + device.y + " " + device.z).requireOk("rebuild the inactive controller");
+            requireArranged("the fresh inactive controller must have a complete multiblock",
+                    act("stellurgytest machine try-complete " + OVERWORLD + " " + device.x + " "
+                            + device.y + " " + device.z).bool("isComplete"));
+            arrange("stellurgytest machine set-enabled " + OVERWORLD + " " + device.x + " "
+                    + device.y + " " + device.z + " false").requireOk("keep the fresh controller disabled");
+            Reply inactiveTarget = read("stellurgytest vs to-world " + OVERWORLD + " id " + ship + " "
+                    + (seat.seatX + 1.5) + " " + (seat.seatY + 0.1) + " " + (seat.seatZ + 1.5))
+                    .requireOk("map the inactive device's restore target");
+            device.requireNoFieldAt(c -> read(c).raw(), inactiveTarget.number("worldX"),
+                    inactiveTarget.number("worldY"), inactiveTarget.number("worldZ"),
+                    "at the disabled device's restore target");
+            client.awaitRecordWithFields(rebuilt, "gravity_source_resolved",
+                    "the new inactive controller must actually update on this client before its refusal is tested",
+                    LINK_TICKS, "x", String.valueOf(device.x), "y", String.valueOf(device.y),
+                    "z", String.valueOf(device.z), "active", "false");
+            long inactive = client.mark();
+            Reply inactiveHold = arrange("stellurgytest player hold-on-deck " + ship + " "
+                    + (seat.seatX + 1.5) + " " + (seat.seatY + 0.1) + " " + (seat.seatZ + 1.5));
+            requireArranged("the inactive-field refusal must concern a real fresh intent: " + inactiveHold,
+                    inactiveHold.bool("held") && ship.equals(inactiveHold.text("heldFor")));
+            client.awaitRecordWithFields(inactive, "deck_seed_arrived",
+                    "the inactive device's restore must actually arrive", LINK_TICKS,
+                    "ship", ship, "restore", "true");
+            client.awaitRecordWithFields(inactive, "ship_frame_seed",
+                    "an initially disabled device must resolve no-field instead of keeping a restore pending",
+                    LINK_TICKS, "ship", ship, "outcome", "refused-by-deck");
+        } finally {
+            try {
+                if (chunks != null) chunks.close();
+                act("stellurgytest player release");
+            } finally {
+                Disposal.ship(c -> arrange(c).raw(), server, OVERWORLD, ship);
+            }
+        }
+    }
+
     @RedWitness(verdict = "no deck takes him", member = "DeckBoarding#craftFieldReaches",
-            at = "return local != null && dev.stannismod.stellurgy.gravity.GravityResolution.craftFieldCovers(",
-            replacedBy = "return true || dev.stannismod.stellurgy.gravity.GravityResolution.craftFieldCovers(",
+            at = "return craftFieldCoverage(entity, shipId, local).orElse(false);",
+            replacedBy = "return true;",
             fails = "with no ship gravity, a craft with no gravity device must not hold the player on his client",
-            on = "2026-10-21")
+            on = "2026-11-27")
     @RedWitness(verdict = "the dismount's deck point is refused", member = "DeckFrameTick#holdSeeded",
             at = "|| !DeckBoarding.craftFieldReaches(entity, shipId, new double[]{subX, subY, subZ})) {",
             replacedBy = ") {",
@@ -199,14 +382,18 @@ public class ACraftsFieldHoldsItsCrewOnTheClientTest extends AbstractOwnBootClie
      * two legs are each other's control. Does not see: how far the drawn rotation is from the craft's real
      * attitude beyond "a rotation was pushed", a player as the remote body.</p>
      */
-    @RedWitness(verdict = "drawn upright", member = "DeckBoarding#firstContactCandidate",
-            at = "if (craftFieldReachesFor(entity, shipId) && shipSupportObstacleCountFor(entity, shipId) > 0) {",
-            replacedBy = "if (shipSupportObstacleCountFor(entity, shipId) > 0) {",
-            fails = "a body on a craft with no gravity device must be drawn upright", on = "2026-10-21")
+    @RedWitness(verdict = "drawn upright", member = "ShipFrameCamera#fieldCoverageAtFeet",
+            at = "StellurgyConfiguration.getCurrentConfig().shipGravityByDefault);",
+            replacedBy = "true);",
+            fails = "a body on a craft with no gravity device must be drawn upright", on = "2026-12-08")
     @RedWitness(verdict = "an armor stand drawn along the deck", member = "MixinRenderArmorStandShipRoll#stellurgy$rollWithShip",
             at = "double[] rotation = ShipFrameCamera.modelRotationFor(entity, partialTicks);",
             replacedBy = "double[] rotation = null;",
-            fails = "an armor stand in a craft's field must be drawn along the deck", on = "2026-10-21")
+            fails = "an armor stand in a craft's field must be drawn along the deck", on = "2026-12-08")
+    @RedWitness(verdict = "a cow drawn along the deck", member = "ShipFrameCamera#viewShipQuat",
+            at = ": VSIntegration.shipAttitudeForId(view.world, supporting, partialTicks);", replacedBy = ": null;",
+            fails = "a body in the field of a craft's gravity device must be drawn along the deck",
+            on = "2026-12-08")
     @Pins("CREW-C17")
     @Test
     @Wait(shape = Wait.Shape.WINDOW, at = "step.ticks(ROLL_SLEW_TICKS);",
@@ -270,8 +457,9 @@ public class ACraftsFieldHoldsItsCrewOnTheClientTest extends AbstractOwnBootClie
 
             // -- an armor stand in the same field: its renderer has a turn of its own, past the base one.
             // The cow is sent far off the craft first, so no rotation in the window can be the cow's.
-            arrange("tp @e[type=minecraft:cow] " + at.number("worldX") + " " + (at.number("worldY") + COW_AWAY_Y)
-                    + " " + at.number("worldZ"));
+            arrange("stellurgytest entity set-pos " + OVERWORLD + " " + cow + " " + at.number("worldX")
+                    + " " + (at.number("worldY") + COW_AWAY_Y) + " " + at.number("worldZ"))
+                    .requireOk("move this scenario's cow clear of the stand's placement");
             int stand = arrange("stellurgytest vs drop-stand " + OVERWORLD + " " + at.number("worldX") + " "
                     + at.number("worldY") + " " + at.number("worldZ")).integer("entityId");
             String standing = drawnOver(client, step, stand,
@@ -281,6 +469,183 @@ public class ACraftsFieldHoldsItsCrewOnTheClientTest extends AbstractOwnBootClie
         } finally {
             Disposal.ship(c -> arrange(c).raw(), server, OVERWORLD, ship);
         }
+    }
+
+    /**
+     * An emitter's unreceived state is unknown, even with an already-known competing field.
+     * The stand has no gravity so the input gap changes presentation alone; it still has an actual
+     * server deck episode. Both devices and both client field premises are real. This withholds
+     * provider reads, not packets, and does not test the field's force or ordinary movement.
+     */
+    @Pins("CREW-C17")
+    @Test
+    @RedWitness(verdict = "unknown emitter is not absent coverage", member = "GravityResolution#craftFieldCoverage",
+            at = "&& !((TileAreaGravityController) tile).hasResolvedFieldState()",
+            replacedBy = "&& ((TileAreaGravityController) tile).hasResolvedFieldState()",
+            fails = "an unresolved emitter must preserve the published host without selecting its known peer", on = "2026-12-08")
+    @Wait(shape = Wait.Shape.WINDOW, at = "step.ticks(ROLL_SLEW_TICKS);",
+            why = "the peer's real attitude controller slews before it approaches; its resulting roll is measured")
+    @Wait(shape = Wait.Shape.WINDOW, at = "step.ticks(MODEL_WINDOW_TICKS);",
+            why = "every rendered decision during the emitter-state gap is counted; an endpoint cannot detect a temporary peer selection")
+    public void aRemoteHostSurvivesItsDevicesUnresolvedClientState() throws Exception {
+        Events.Step step = GameTicks.serverAndClient(serverClient(), GameTicks.server(), bot()::waitWorldTicks);
+        Events server = new Events(c -> read(c).raw(), step, evictions);
+        Events client = ClientEvents.of(bot(), step, evictions);
+        requireArranged("these fields must come from the actual devices",
+                "false".equals(read("stellurgytest config get shipGravityByDefault").text("value")));
+        Plot plot = Plot.forScenario(3, getClass().getSimpleName(), OVERWORLD, Plot.Lane.DEFAULT);
+        int separation = 2 * FixtureSite.PAD + 2 * HALO;
+        String host = null, peer = null;
+        int body = -1, heldChunkX = 0, heldChunkZ = 0;
+        boolean chunkHeld = false;
+        try {
+            host = createReadyDeviceModelHost(plot.site(), server);
+            peer = createReadyDeviceModelHost(plot.siteAt(Plot.FIXTURE_INSET + separation, Plot.FIXTURE_INSET), server);
+            PilotSeat hostSeat = PilotSeat.byId(c -> read(c).raw(), OVERWORLD, host).requireFound("the original device host");
+            PilotSeat peerSeat = PilotSeat.byId(c -> read(c).raw(), OVERWORLD, peer).requireFound("the competing device host");
+            ShipInfo original = ShipInfo.byId(c -> read(c).raw(), OVERWORLD, host);
+            arrange("stellurgytest vs teleport-ship-by-id 0 " + host + " " + original.x + " "
+                    + (original.y + HEIGHT) + " " + original.z).requireOk("separate the held body from the world launchpad");
+            double halfRoll = Math.toRadians(MODEL_ROLL_DEG) / 2;
+            requireArranged("the peer must accept a real roll command", arrange("stellurgytest vs point-by-id 0 " + peer
+                    + " " + Math.cos(halfRoll) + " " + Math.sin(halfRoll) + " 0 0").bool("commanded"));
+            step.ticks(ROLL_SLEW_TICKS);
+            ShipInfo peerPose = ShipInfo.byId(c -> read(c).raw(), OVERWORLD, peer);
+            requireArranged("the peer's pose must distinguish a wrong host",
+                    2 * Math.acos(Math.min(1, Math.abs(peerPose.qw))) > Math.toRadians(10));
+            CraftGravityDevice.besideTheDeck(c -> read(c).raw(), c -> arrange(c).raw(), c -> act(c).raw(),
+                    server, LINK_TICKS, OVERWORLD, hostSeat.seatX, hostSeat.seatY, hostSeat.seatZ, DEVICE_HUNDREDTHS);
+            CraftGravityDevice.besideTheDeck(c -> read(c).raw(), c -> arrange(c).raw(), c -> act(c).raw(),
+                    server, LINK_TICKS, OVERWORLD, peerSeat.seatX, peerSeat.seatY, peerSeat.seatZ, DEVICE_HUNDREDTHS);
+            Reply point = read("stellurgytest vs to-world 0 id " + host + " " + (hostSeat.seatX + 1.5)
+                    + " " + (hostSeat.seatY + 0.1) + " " + (hostSeat.seatZ + 1.5)).requireOk("map the original deck support");
+            heldChunkX = ((int) Math.floor(point.number("worldX"))) >> 4;
+            heldChunkZ = ((int) Math.floor(point.number("worldZ"))) >> 4;
+            arrange("stellurgytest chunk forceload 0 " + heldChunkX + " " + heldChunkZ).requireOk("tick this body's actual world chunk");
+            chunkHeld = true;
+            long born = server.markInstrumented();
+            body = arrange("stellurgytest vs drop-living 0 minecraft:armor_stand " + point.number("worldX")
+                    + " " + point.number("worldY") + " " + point.number("worldZ")).integer("entityId");
+            server.awaitRecordWithFields(born, "deck_entered", "the original device must establish the body's host first",
+                    LINK_TICKS, "e", String.valueOf(body), "ship", host);
+            server.awaitRecordWithFields(born, "deck_contact", "the original deck must actually support this body",
+                    LINK_TICKS, "e", String.valueOf(body));
+            arrange("stellurgytest entity set-no-gravity 0 " + body + " true").requireOk("keep forces out of this presentation-only experiment");
+            Reply held = read("stellurgytest vs player-ship-data 0 " + body + " " + host);
+            requireArranged("a real server episode must exist before overlap: " + held, host.equals(held.text("deckHeldBy")));
+            Reply peerPoint = read("stellurgytest vs to-world 0 id " + peer + " " + (peerSeat.seatX + 1.5)
+                    + " " + peerSeat.seatY + " " + (peerSeat.seatZ + 1.5)).requireOk("locate the competing deck");
+            peerPose = ShipInfo.byId(c -> read(c).raw(), OVERWORLD, peer);
+            arrange("stellurgytest vs teleport-ship-by-id 0 " + peer + " "
+                    + (peerPose.x + held.number("playerX") - separation - peerPoint.number("worldX")) + " "
+                    + (peerPose.y + held.number("playerY") - peerPoint.number("worldY")) + " "
+                    + (peerPose.z + held.number("playerZ") - peerPoint.number("worldZ")))
+                    .requireOk("overlap the device regions while keeping the physical hulls separate");
+
+            int cameraX = (int) Math.floor(held.number("playerX"));
+            int cameraY = (int) Math.floor(held.number("playerY")) + 3;
+            int cameraZ = (int) Math.floor(held.number("playerZ")) + 4 * FixtureSite.PAD + 2 * HALO;
+            arrange("stellurgytest place 0 " + cameraX + " " + (cameraY - 1) + " " + cameraZ + " minecraft:stone")
+                    .requireOk("support a world-frame observer beyond the devices' regions");
+            long arrived = client.mark();
+            arrange("tp @a " + (cameraX + 0.5) + " " + cameraY + " " + (cameraZ + 0.5) + " 180 0");
+            ClientEvents.awaitPlacedNear(client, arrived, cameraX + 0.5, cameraZ + 0.5, "the observer must arrive", LINK_TICKS);
+            client.awaitRecordWithFields(arrived, "chunk_data_applied", "the observer must receive its real floor chunk",
+                    LINK_TICKS, "cx", String.valueOf(cameraX >> 4), "cz", String.valueOf(cameraZ >> 4));
+            Reply floor = Reply.of(bot().blockState(cameraX, cameraY - 1, cameraZ).toString());
+            requireArranged("the observer must have its actual stone support: " + floor,
+                    "minecraft:stone".equals(floor.text("block")) && !floor.bool("chunkEmpty"));
+            int observer = read("stellurgytest vs player-ship-data").integer("entityId");
+            long stopped = client.mark();
+            arrange("stellurgytest entity set-motion 0 " + observer + " 0 0 0").requireOk("stop the arriving observer");
+            client.awaitRecordWithFields(stopped, "client_entity_velocity_applied", "the observer must receive zero velocity",
+                    LINK_TICKS, "e", String.valueOf(observer), "velocityX8000ths", "0", "velocityY8000ths", "0", "velocityZ8000ths", "0");
+            long seated = client.mark();
+            arrange("tp @a " + (cameraX + 0.5) + " " + cameraY + " " + (cameraZ + 0.5) + " 180 0");
+            ClientEvents.awaitPlacedNear(client, seated, cameraX + 0.5, cameraZ + 0.5, "the observer must stand on the received floor", LINK_TICKS);
+            client.awaitRecordWithFields(arrived, "deck_host_publication_applied", "tracking must publish this body's existing host",
+                    LINK_TICKS, "e", String.valueOf(body), "ship", host);
+            Reply eye = Reply.of(bot().reportState().toString());
+            requireArranged("the observer must be world-supported before looking: " + eye,
+                    eye.number("playerX") == cameraX + 0.5 && eye.number("playerY") == cameraY
+                            && eye.number("playerZ") == cameraZ + 0.5);
+            double dx = held.number("playerX") - eye.number("playerX");
+            double dz = held.number("playerZ") - eye.number("playerZ");
+            double dy = held.number("playerY") + 1 - eye.number("playerY") - eye.number("playerEyeHeightBlocks");
+            bot().setLook((float) Math.toDegrees(Math.atan2(-dx, dz)),
+                    (float) -Math.toDegrees(Math.atan2(dy, Math.hypot(dx, dz))));
+            Reply before = observeDeviceOverlap(client, step, body, host, peer);
+            assertTrue("a device-powered model must use its established host before the gap: " + before,
+                    before.integer("invalidRotationSamples") == 0 && before.number("maxCoveredRotationErrorRadians") <= 1.0E-4);
+            java.util.UUID peerId = java.util.UUID.fromString(peer);
+            long gap = client.mark();
+            ClientWindow missing = ClientWindow.openWithFactory(bot(), "dev.stannismod.stellurgy.test.trace.FieldHostDataWindow",
+                    "openForBodyWithPeer", body, (int) (peerId.getMostSignificantBits() >>> 32), (int) peerId.getMostSignificantBits(),
+                    (int) (peerId.getLeastSignificantBits() >>> 32), (int) peerId.getLeastSignificantBits());
+            try {
+                missing.call("hideEmitterState");
+                step.ticks(MODEL_WINDOW_TICKS);
+            } finally {
+                missing.close();
+            }
+            Reply during = Reply.of(Events.lastRecord(client.since(gap, "field_host_data_window")));
+            System.out.println("[field-model] unresolved emitter " + during);
+            int samples = during.integer("samples");
+            requireArranged("every model call must see the missing source and unresolved emitter amid actual overlap: " + during,
+                    during.integer("e") == body && host.equals(during.text("ship")) && peer.equals(during.text("peerShip"))
+                            && samples > 0 && during.integer("withheldSourceSamples") == samples
+                            && during.integer("unresolvedEmitterSamples") == samples
+                            && during.integer("underlyingOverlapSamples") == samples && !during.bool("unfinished"));
+            assertTrue("an unresolved emitter must preserve the published host without selecting its known peer: " + during,
+                    during.integer("publishedHostSamples") == samples && during.integer("selectedSamples") == 0
+                            && during.integer("rotatedSamples") == 0);
+            Reply after = observeDeviceOverlap(client, step, body, host, peer);
+            System.out.println("[field-model] emitter recovery " + after);
+            assertTrue("resolved emitter data must restore the same device host: " + after,
+                    after.integer("invalidRotationSamples") == 0 && after.number("maxCoveredRotationErrorRadians") <= 1.0E-4);
+        } finally {
+            if (body >= 0) arrange("stellurgytest entity remove 0 " + body);
+            if (chunkHeld) arrange("stellurgytest chunk release 0 " + heldChunkX + " " + heldChunkZ);
+            if (peer != null) Disposal.ship(c -> arrange(c).raw(), server, OVERWORLD, peer);
+            if (host != null) Disposal.ship(c -> arrange(c).raw(), server, OVERWORLD, host);
+        }
+    }
+
+    private String createReadyDeviceModelHost(FixtureSite site, Events server) throws Exception {
+        long birth = server.markInstrumented();
+        ShipAssembly assembly = ShipAssembly.at(site, c -> arrange(c).raw(), c -> act(c).raw(), server,
+                "with-pilot-deck", HALO, HEIGHT, "an independent device-powered model host");
+        requireArranged("the model host must assemble as a craft", assembly.madeNoRocket());
+        return ShipBirth.ofPress(server, birth, OVERWORLD, assembly.builderPos, assembly.reply, LINK_TICKS,
+                "the independent device host").awaitUsable(c -> read(c).raw(), server, LINK_TICKS);
+    }
+
+    @Wait(shape = Wait.Shape.WINDOW, at = "step.ticks(MODEL_WINDOW_TICKS);",
+            why = "both actual client fields and the model's host-relative rotation are read on every frame over two seconds")
+    private Reply observeDeviceOverlap(Events client, Events.Step step, int body, String host, String peer) throws Exception {
+        java.util.UUID first = java.util.UUID.fromString(host), second = java.util.UUID.fromString(peer);
+        long mark = client.mark();
+        ClientWindow window = ClientWindow.openWithFactory(bot(), REMOTE_MODEL_WINDOW, "openWithTwoCraftFields", body,
+                (int) (first.getMostSignificantBits() >>> 32), (int) first.getMostSignificantBits(),
+                (int) (first.getLeastSignificantBits() >>> 32), (int) first.getLeastSignificantBits(),
+                (int) (second.getMostSignificantBits() >>> 32), (int) second.getMostSignificantBits(),
+                (int) (second.getLeastSignificantBits() >>> 32), (int) second.getLeastSignificantBits());
+        try {
+            client.awaitRecordWithFields(mark, "remote_model_field_state", "the actual host device's field must reach this model",
+                    LINK_TICKS, "e", String.valueOf(body), "ship", host, "fieldKnown", "true", "fieldCovered", "true");
+            client.awaitRecordWithFields(mark, "remote_model_peer_field_state", "the actual peer device's field must reach this model",
+                    LINK_TICKS, "e", String.valueOf(body), "ship", peer, "fieldKnown", "true", "fieldCovered", "true");
+            step.ticks(MODEL_WINDOW_TICKS);
+        } finally {
+            window.close();
+        }
+        Reply result = Reply.of(Events.lastRecord(client.since(mark, "remote_model_window")));
+        int samples = result.integer("samples");
+        requireArranged("every model sample must have both device fields and the actual host pose: " + result,
+                result.integer("e") == body && host.equals(result.text("ship")) && peer.equals(result.text("peerShip"))
+                        && samples > 0 && result.integer("coveredPoseSamples") == samples
+                        && result.integer("peerKnownFieldSamples") == samples && result.integer("peerCoveredFieldSamples") == samples);
+        return result;
     }
 
     /** The roll of the craft the cow stands on: well past noise, inside the substrate's 40° standing limit. */
@@ -314,16 +679,20 @@ public class ACraftsFieldHoldsItsCrewOnTheClientTest extends AbstractOwnBootClie
             why = "the model gate decides every frame and publishes only the window's sum, read at its close")
     private String drawnOver(Events client, Events.Step step, int body, String drawn) throws Exception {
         long mark = client.mark();
-        ClientWindow window = ClientWindow.open(bot(), REMOTE_MODEL_WINDOW);
+        ClientWindow window = ClientWindow.open(bot(), REMOTE_MODEL_WINDOW, body);
         try {
             client.awaitField(mark, "remote_model_first_sample", "e", body, drawn, LINK_TICKS);
             step.ticks(MODEL_WINDOW_TICKS);
+        } catch (AssertionError failure) {
+            System.out.println("[field-model] missing sample for " + body + " client=" + bot().reportState()
+                    + " entities=" + bot().reportEntities("", 64.0));
+            throw failure;
         } finally {
             window.close();
         }
         String summary = Events.lastRecord(client.since(mark, "remote_model_window"));
-        requireArranged("the model gate must have decided about a remote body in the window: " + summary,
-                Events.number(summary, "samples") > 0);
+        requireArranged("the model gate must have decided about this body in the window: " + summary,
+                Reply.of(summary).integer("e") == body && Events.number(summary, "samples") > 0);
         return summary;
     }
 

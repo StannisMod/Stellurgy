@@ -1,7 +1,7 @@
 ---
 id: C8
 covers: any-attitude crew behaviour on a tier-2 (VS) ship — the deck's hold, frames, camera, interaction
-owner-subsystem: integration-vs — the code is tier-2 VS integration in integration/vs + client + mixin; CREW-C17's field term is built, its region is not
+owner-subsystem: integration-vs — the code is tier-2 VS integration in integration/vs + client + mixin; CREW-C17's radius query is written, its full geometric reconciliation remains open
 see-also: [C2 (wire — PacketDeckCapture ship id), C30 (what a deck does to any entity it holds), C31 (the hold lifecycle)]
 confidence: high
 ---
@@ -233,28 +233,32 @@ reaches LOADED entities only. The pending dismount/boarding seed is per client w
   yank-down; region exit releases).
 - **CREW-C14 (persistence)** `[A]` ABOARD survives a relog: a player who logs out
   ABOARD(S) logs back in ABOARD(S) at the same subspace point, at any ship attitude —
-  never handed to world gravity while the hold re-seeds. The anchor is the durable aboard
-  record (`space/AboardRecord`, read through `DeckBoarding.aboardShipId` /
-  `aboardShipFramePoint:126`); `DeckHold` (armed by `onPlayerLoggedIn`) teleports the returning body
+  never handed to world gravity while the hold re-seeds.
+  REGIONS: `upright at rest`, `upright walking`, `tilted at rest`, `tilted walking`,
+  `inverted at rest`, `inverted walking`.
+  The standing body's durable aboard
+  record is `space/ShipAboardTag`: durable ship identity and a flight-computer-relative point.
+  `DeckHold` (armed by `onPlayerLoggedIn`) resolves it and teleports the returning body
   onto its deck point ONCE and re-sends `PacketDeckCapture` (200-tick window) until the owning
   client seeds, while the client's pending restore seed keeps the body still; ends on hold /
-  excluded state / a teleport after its own / timeout (clean vanilla handover) — the lifecycle is
-  C31's (HOLD-2, HOLD-3, HOLD-6). Pinned:
+  excluded state / timeout (clean vanilla handover); presence invalidation and the complete lifecycle
+  are C31's (HOLD-2, HOLD-3, HOLD-6). Same-dimension coverage:
+  `VSCrewRelogPersistenceTest#aCrewMemberWhoLogsOutWalkingComesBackStandingStillOnHisDeckSpot`
+  covers an upright walking logout and the client's actual application of the restore seed.
   `VSCrewRelogPersistenceTest.aPlayerWhoRelogsOnAnInvertedDeckStaysAboardIt` (real
   FTF relog, 170° deck, dY=0.03) — a method that carries no witness (measured 2026-10-17), so the
-  clause is not pinned.
+  full attitude range is not yet pinned.
   **Scope limit: this clause holds for a SAME-DIMENSION relog only.**
-  Across a server restart in a space cell it does not hold, and the anchor it relies on cannot
-  make it hold — the anchor is keyed by the VS ship id and stores a raw subspace point, both of
-  which a re-assembly invalidates, and it is read after vanilla has already chosen the world.
-  That case is owned by **C13 (space presence)**, clauses PRES-2/3/5. Do not extend this clause to
-  cover it — the cross-dimension case is Layer 1 and belongs there, not in the ship-frame contract.
+  Restoring across a server restart in a space cell additionally requires **C13 (space presence)**,
+  clauses PRES-2/3/5: selecting the world and resolving the rebuilt craft. Same-dimension relog
+  evidence does not establish those promises.
 - **CREW-C15 (the seat is current)** `[A]` An ABOARD body stands at the image of its held deck
-  point under S's pose **as S holds it now** — never under the pose S held a tick ago. The
-  substrate advances every ship's pose at tick phase END, i.e. AFTER the world's entities have
+  point under S's pose **as S holds it now** — never under the pose S held a tick ago.
+  REGIONS: `local player`, `non-player body`.
+  The substrate advances every ship's pose at tick phase END, i.e. AFTER the world's entities have
   moved, on both sides (`EventsCommon.onWorldTickEvent`, `EventsClient.onClientTick`), so the
   derivation a body performs during its own movement tick is against the previous pose and is
-  redone once the poses are current: `DeckFrameTick.followShipPoses:99`, registered at
+  redone once the poses are current: `DeckFrameTick.followShipPoses`, registered at
   `EventPriority.LOWEST` so it lands after the substrate's own END handler
   (`DeckFollowsItsShip` on the world tick; `ClientDeckFollowsItsShip` on the client tick, which
   is where the client ticks its ships — Forge fires no world tick event there). Excluded: a
@@ -266,8 +270,11 @@ reaches LOADED entities only. The pending dismount/boarding seed is per client w
   on a wider craft. It does not accumulate (the deck point is re-imaged each tick) and no carry
   can remove it: a body's position never comes from a velocity. Measured by
   `VSCrewRelogPersistenceTest.aCrewMemberStandingOnADeckIsNotReleasedWhileTheShipRolls`
-  (seat miss 0.001 against a 0.02 bar, with the deck stepping 0.197 a tick as the arrangement
-  witness) — a method that carries no red witness (measured 2026-10-17), so the clause is not pinned.
+  pins the `local player` region: the body and committed deck point are compared before the body's
+  own update, in the same pose. The craft first clears the world's launchpad, with a gate on the
+  whole body's swept height; launchpad collisions must not be mistaken for free-space drift.
+  A replayed half-step pose placement fault fails the 0.02-block placement bar while the deck-step
+  sensitivity gate remains live (2026-11-27). The `non-player body` region remains unpinned.
 - **CREW-C16 (acceleration hurts)** `[A]` A body aboard takes damage when the craft's **proper
   acceleration** — thrust and drag over mass, so a ship hovering on Earth reads 1 g and one in free fall
   reads 0 — stays above a tolerance for long enough (what is read is the
@@ -282,7 +289,7 @@ reaches LOADED entities only. The pending dismount/boarding seed is per client w
   prices what holding it costs) and with C10's rider (the control system argues against high g and
   never refuses). Edge: creative and spectator players are exempt as for every other damage source.
 
-- **CREW-C17 (a deck holds where its artificial gravity reaches — RULED 2026-10-03; its field term built 2026-10-21, its region not)** `[A]`
+- **CREW-C17 (a deck holds where its artificial gravity reaches — RULED 2026-10-03; radius query written, full region reconciliation unfinished)** `[A]`
   The rulings, in order, verbatim. First a definition, then its refinement, which supersedes it:
   *"Если в BB корабля - на корабле, иначе - не на корабле..."*; *"BB, а не AABB. OBB у нас вроде
   существуют"*; *"И захват тоже. Ступни, да"* — then: *"в идеале тело должно захватываться только в
@@ -307,6 +314,7 @@ reaches LOADED entities only. The pending dismount/boarding seed is per client w
   (`VSIntegration.toShipFrameFor`), from p to the nearest block of S — a coarse SDF over S's block set —
   and **R = 2.0 blocks**: enough to cover a body jumping on a deck (apex ~1.25) and a narrow
   compartment; it reaches world ground beside a hull only within two blocks of it.
+  Where several field hosts qualify, ownership follows C31 HOLD-1's stable selection rule.
   **HELD(e,S) may begin only while e's FEET** (`posX, posY, posZ`) **are in FIELD(S)**, and every
   consumer asks this one predicate:
   - **C1 (b) first contact** becomes: feet in FIELD(S). The standing-support term and "a body on world
@@ -316,9 +324,28 @@ reaches LOADED entities only. The pending dismount/boarding seed is per client w
   - **C12**'s roof and deck-below terms and **C13**'s eligibility (`flyCaptureEligible`) become the same
     predicate.
   - **C7, remote bodies**: a model is drawn ship-aligned iff its feet are in FIELD(S) as the client sees
-    S — replacing the support-memory gate (`ShipFrameCamera.recentlySupportingShipId`) and closing the
-    open question below. Client side must hold what d_S needs; whether `ShipData.blockPositions`
-    reaches the client is NOT yet established.
+    S (`ShipFrameCamera.fieldHostShipId`); standing support and its memory are not eligibility.
+    Where fields overlap, S is the body's eligible host under C31 HOLD-1, including when an
+    observer first sees a body that another host already held. A fresh observer does not choose a
+    different presentation host merely because its local history starts later.
+    Client side must hold what d_S needs: `ShipData.blockPositions` is
+    `@PacketIgnore` (`ShipData.java:51`), so coverage reads actually loaded chunks of the actual
+    claim, retaining unknown while required data is missing (`VSBridge.java:1820`).
+    For a remote model, an unavailable candidate snapshot, a not-yet-loaded published host or
+    unknown coverage does not establish that the existing host has stopped covering it. Preserve
+    that ownership choice, supply no unverified rotation, and resume the same eligible host when
+    its data returns; a known overlapping field cannot take ownership during the data gap.
+    The radius edge is pinned by `VSCrewRelogPersistenceTest#aDeclaredRestoreUsesTheTwoBlockFieldBoundary`:
+    delivered restores at 1.9 and 2.0 blocks above a verified floor apply; at 2.1 they refuse.
+    This pins admission at that edge, not the remaining first-contact and retention reconciliation.
+    The fresh-bystander model region is pinned by
+    `VSRemoteBodyModelGateTest#aBodyStandingOnTerrainBesideARolledShipIsNotDrawnShipAligned`: a carried
+    body rotates and a world-supported body outside the known field stays upright while inside the
+    raw craft AABB, with per-body geometry checked throughout the render windows. The same method
+    observes a formerly carried body's transition onto that outside-field support, beginning before
+    relocation: every sampled known-outside frame stays upright. During the actual turn it compares
+    every covered model quaternion to the client's current hull render transform, not its tick pose;
+    support-only eligibility and ignoring the frame fraction independently falsify that verdict.
   **World collision while held**: a held body's displacement is resolved against
   S's blocks AND, whenever the body's own world box swept by the displacement meets any world collision
   box (asked per body, the query vanilla already makes for every entity each tick), against those world
@@ -344,24 +371,27 @@ reaches LOADED entities only. The pending dismount/boarding seed is per client w
      unless the outer hull is carved out of FIELD(S) — e.g. the field is on the deck side only — and that
      is a question about the field's SHAPE, which the coarse SDF does not answer.
   Falsifiable: feet at d_S = 1.9 → held and drawn ship-aligned; 2.1 → neither; a held body over world
-  ground with no deck beneath it in S's frame stands on the ground. Code: the REGION is absent — first
-  contact is still support-based (`DeckFrameTick.admissionFor:909`); no SDF exists (`FieldSurfaceMath.
-  compositeHullDistance` is a union of spheres around shield emitters, not a hull). The held sweep meets
+  ground with no deck beneath it in S's frame stands on the ground. Code: a shared radius-2 block-cell
+  coverage query exists, but first contact is still support-based (`DeckFrameTick.admissionFor`), so
+  the full region rule is not yet implemented. The held sweep meets
   the world's blocks (integration-vs MECH-VSI-23).
-  **Built — the field TERM, not the region** `[T]`. Every hold of S begins and lasts only while S's gravity
+  **Built field term; radius query written, reconciliation unfinished.** Every hold of S begins and lasts only while S's gravity
   acts at the body's feet, one predicate (`DeckBoarding.craftFieldReaches:769`) asked by the deck's
   admission for each candidate craft (`DeckFrameTick.java:944`, declined `noField`), by the enclosed
   interior and the flyer's eligibility (`DeckBoarding.interiorCandidate:787`, `firstContactCandidate:91`),
   by the two direct placements (`DeckFrameTick.holdAt:201`, `holdSeeded:839`), and by the keep, flying or
   not, before every geometric test (`DeckFrameTick.java:284`, `:579`, released `noField`). Under
-  `shipGravityByDefault` the craft's built-in field is taken to reach wherever the geometric tests reach —
-  the standing probe, the enclosed interior and `deckMayKeep` stay its interim SHAPE — so nothing changes
-  under it. Without it, FIELD(S) is the union of the fields standing ON S: an area gravity block whose
+  `shipGravityByDefault` the craft's built-in field now uses distance to its non-air unit block cells,
+  at most 2 blocks, read from actually loaded chunks on both sides. Explicit fields on that craft
+  extend this region under either config value. Missing data is unknown rather than empty; the
+  bounded pending restore waits for it. The standing probe, enclosed interior and `deckMayKeep`
+  still impose additional geometric gates and have not been retired. Without the built-in source,
+  FIELD(S) is the union of the fields standing ON S: an area gravity block whose
   emitter S manages, read in S's subspace (`GravityResolution.craftFieldCovers:71`); feet covered by any
   of them at any magnitude are in it, and **a craft with no gravity device holds nobody** — its crew is the
   physics substrate's (ruled 2026-10-21, on the fork between that and a hold kept at zero felt gravity:
   *"вот этот вариант"* — this option). A field in the world, or on another craft, is not S's field (it
-  gives a body a frame of its own, unbuilt). Still unbuilt: the SDF region and the retirement of the
+  gives a body a frame of its own, unbuilt). Still unfinished: boundary/availability verification and retirement of the
   geometric terms, and with them the four cases above where a field's region and C4 / C11 / C12 disagree.
   Pinned: `VSLivingBodyOnADeckTest#aCraftWithNoGravityDeviceHoldsNobodyWithoutShipGravity` (a stand held
   under `true` is let go for want of a field when it turns off) and
@@ -459,9 +489,27 @@ Its contracts are **C30** (`ENT-1..9`, what a deck does to any body it holds) an
 (`HOLD-1..7`, who owns a body's position when several mechanisms want it). Measured `[T]` by
 `test/server/VSItemOnADeckTest` and `test/server/VSLivingBodyOnADeckTest`.
 
-## Open questions
+## Known gaps
 
 - CREW-C8 is unimplemented/unverified — promote to `[T]` when pinned.
-- Remote-crew model rotation still gates on containment until CREW-C17's spatial gate exists
-  (`client/ShipFrameCamera.java` comment) — a deliberate, documented exception to
-  CREW-C7's gate rule for non-local bodies.
+- Remote models select a field host at the current feet, preserving an eligible prior choice
+  and using stable id order initially (`ShipFrameCamera.fieldHostShipId`). No support timer remains.
+  The server's published deck episode now precedes that observer-local history. `DeckHostSync`
+  sends it at the actual tracking edge and episode changes through `PacketDeckHost`, addressed to
+  the exact body. The late-observer baseline exposes a 29-degree wrong-host rotation while both
+  fields are known. First observation and an ongoing host change have native positives and
+  independent inversions at the actual model verdict in
+  `VSRemoteBodyModelGateTest#aLateObserverDrawsAnOverlappingBodyAlongTheHostThatAlreadyHoldsIt`.
+  The selector represents craft hosts; the generalised world-field host and resultant-aligned
+  body frame remain unbuilt. The same native method now withholds the candidate snapshot, the
+  published host's physics enumeration entry and its loaded claim chunks during actual model
+  calls. Each gap refuses an unverified model host and recovers the same eligible host; independent
+  source inversions falsify each refusal. The device-only scenario
+  `ACraftsFieldHoldsItsCrewOnTheClientTest#aRemoteHostSurvivesItsDevicesUnresolvedClientState`
+  also withholds the existing host's source publication and emitter readiness during actual model
+  calls, with a known competing device field. It preserves ownership and recovers the same host;
+  inverting the readiness decision selects the peer and falsifies the verdict. These are scoped
+  provider-input proofs, not packet-delay or generalised body-frame acceptance. Recipient-identity
+  mismatch still needs its own region. The host-publication connection lifecycle is pinned under
+  INV-NW-09 (`network-wire`). Ordinary movement admission and retention retain their
+  separate geometric reconciliation under CREW-C17.

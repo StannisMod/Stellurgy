@@ -1,12 +1,15 @@
 package dev.stannismod.stellurgy.client;
 
 import dev.stannismod.stellurgy.api.FreeFlightPhysics;
+import dev.stannismod.stellurgy.api.StellurgyConfiguration;
+import dev.stannismod.stellurgy.gravity.GravityResolution;
 import dev.stannismod.stellurgy.integration.vs.VSIntegration;
 import dev.stannismod.stellurgy.tile.TilePilotSeat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.math.Vec3d;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
@@ -67,72 +70,66 @@ public final class ShipFrameCamera {
             }
             return DeckLook.slerpedShipQuat(view, partialTicks);
         }
-        // A REMOTE body has no capture state on this side (the client resolves only its own
-        // player's movement), so the movement truth is unavailable and containment is not a
-        // substitute: it is true across the whole air volume around the hull, which drew any mob
-        // merely standing on the ground beside a tilted ship lying on its side. Ask the same
-        // SPATIAL question first contact asks instead - standing support in the ship's subspace -
-        // which needs only the ship's blocks, and those this side has.
-        String supporting = recentlySupportingShipId(view);
+        // Remote models have no client movement episode. Their frame follows current field
+        // coverage; a support probe can disappear halfway through a turn without leaving the field.
+        String supporting = fieldHostShipId(view);
         return supporting == null ? null
-                : VSIntegration.shipAttitudeForId(view.world, supporting);
+                : VSIntegration.shipAttitudeForId(view.world, supporting, partialTicks);
     }
 
-    /** How long a remote body keeps its supporting ship after standing support is last measured.
-     *  A jump on the deck is unsupported for its whole arc, and a probe with no memory would pop
-     *  the model upright mid-jump; the window only has to outlast a jump, not a walk-off. */
-    private static final int SUPPORT_MEMORY_TICKS = 20;
-
-    /** Per-body memory of the last ship measured to carry it, as a part of the client world the
-     *  bodies are in ({@link dev.stannismod.stellurgy.world.WorldRuntime}), so it goes with that world.
-     *  Weak keys: an entity that despawns must not be held alive by this. */
-    private static final class SupportMemos {
-        final java.util.Map<EntityLivingBase, SupportMemo> byBody =
-                new java.util.WeakHashMap<EntityLivingBase, SupportMemo>();
-    }
-
-    private static final class SupportMemo {
-        String shipId;
-        long probedTick;
-        long supportedTick;
+    /** Client-world ownership choices; weak keys do not retain bodies after despawn. */
+    private static final class FieldHosts {
+        final java.util.Map<EntityLivingBase, String> byBody =
+                new java.util.WeakHashMap<EntityLivingBase, String>();
     }
 
     /**
-     * The ship carrying {@code view} by STANDING support in its subspace, kept for
-     * {@link #SUPPORT_MEMORY_TICKS} after support was last seen; {@code null} when no loaded ship
-     * has carried it recently.
-     *
-     * <p>The probe runs at most once per body per TICK - {@code applyRotations} asks twice per body
-     * per FRAME (rotation and deck yaw), and a collision query at frame rate for every rendered mob
-     * is not a cost this may pay.</p>
+     * Keeps an eligible prior field host; otherwise selects a known covering craft in stable id
+     * order. Unknown prior coverage retains the choice but supplies no rotation until resolved.
      */
-    private static String recentlySupportingShipId(Entity view) {
+    private static String fieldHostShipId(Entity view) {
         if (!(view instanceof EntityLivingBase) || view.world == null) {
             return null;
         }
         EntityLivingBase body = (EntityLivingBase) view;
-        long tick = view.world.getTotalWorldTime();
-        java.util.Map<EntityLivingBase, SupportMemo> memos = dev.stannismod.stellurgy.world.WorldRuntime
-                .of(view.world, SupportMemos.class, SupportMemos::new).byBody;
-        SupportMemo memo = memos.get(body);
-        if (memo == null) {
-            memo = new SupportMemo();
-            memo.supportedTick = Long.MIN_VALUE;
-            memos.put(body, memo);
-        }
-        if (memo.probedTick != tick) {
-            memo.probedTick = tick;
-            String carrying =
-                    dev.stannismod.stellurgy.integration.vs.DeckBoarding.standingOnShipIdFor(body);
-            if (carrying != null) {
-                memo.shipId = carrying;
-                memo.supportedTick = tick;
+        java.util.Map<EntityLivingBase, String> hosts = dev.stannismod.stellurgy.world.WorldRuntime
+                .of(view.world, FieldHosts.class, FieldHosts::new).byBody;
+        java.util.Optional<java.util.Map<String, net.minecraft.util.math.AxisAlignedBB>> snapshot =
+                VSIntegration.loadedShipWorldBoundsIfAvailable(view.world);
+        if (!snapshot.isPresent()) return null;
+        java.util.Map<String, net.minecraft.util.math.AxisAlignedBB> loaded = snapshot.get();
+        // A new observer has no local history of this body's acquisition. Its existing server
+        // episode outranks a choice guessed from the fields that happen to be visible now.
+        String previous = ((dev.stannismod.stellurgy.integration.vs.DeckHeld) body).stellurgy$publishedDeckHostShipId();
+        // A tracked body can arrive before its owning hull's physics object. Missing local data
+        // cannot revoke that published host in favour of another field already loaded here.
+        if (previous != null && !loaded.containsKey(previous)) return null;
+        if (previous == null) previous = hosts.get(body);
+        if (previous != null && loaded.containsKey(previous)) {
+            java.util.Optional<Boolean> coverage = fieldCoverageAtFeet(body, previous);
+            if (!coverage.isPresent()) return null;
+            if (coverage.get()) {
+                hosts.put(body, previous);
+                return previous;
             }
         }
-        if (memo.shipId == null || tick - memo.supportedTick > SUPPORT_MEMORY_TICKS) {
-            return null;
+        hosts.remove(body);
+        java.util.List<String> candidates = new java.util.ArrayList<>(loaded.keySet());
+        java.util.Collections.sort(candidates);
+        for (String candidate : candidates) {
+            if (!candidate.equals(previous) && fieldCoverageAtFeet(body, candidate).orElse(false)) {
+                hosts.put(body, candidate);
+                return candidate;
+            }
         }
-        return memo.shipId;
+        return null;
+    }
+
+    private static java.util.Optional<Boolean> fieldCoverageAtFeet(EntityLivingBase body, String shipId) {
+        double[] local = VSIntegration.toShipFrameFor(body.world, shipId, body.posX, body.posY, body.posZ);
+        return local == null ? java.util.Optional.empty() : GravityResolution.craftFieldCoverage(body.world, shipId,
+                new Vec3d(local[0], local[1], local[2]),
+                StellurgyConfiguration.getCurrentConfig().shipGravityByDefault);
     }
 
     /** The ship's local up in world coordinates for {@code view}, or {@code null} when not aboard. */
