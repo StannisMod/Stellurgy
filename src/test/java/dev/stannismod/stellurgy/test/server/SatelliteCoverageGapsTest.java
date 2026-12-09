@@ -39,6 +39,40 @@ import static org.junit.Assert.assertTrue;
  * </ul>
  */
 public class SatelliteCoverageGapsTest extends AbstractSharedServerTest {
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-SAT-10")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "SatelliteBiomeChanger#addBlockToList",
+            at = "if (toChangeList.size() < maxQueuedBlocks)", replacedBy = "if (Boolean.TRUE)",
+            fails = "an untouched satellite must stop accepting positions at its initial limit", on = "2026-11-25")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "SatelliteBiomeChanger#performAction",
+            at = "maxQueuedBlocks = 8000;", replacedBy = "maxQueuedBlocks = 1024;",
+            fails = "the activated satellite must accept positions up to its raised limit", on = "2026-11-25")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "SatelliteBiomeChanger#performAction",
+            at = "maxQueuedBlocks = 8000;",
+            replacedBy = "maxQueuedBlocks = 8000; for (SatelliteBase other : dev.stannismod.stellurgy.dimension.DimensionManager.getInstance().getDimensionProperties(getDimensionId()).getAllSatellites()) { if (other instanceof SatelliteBiomeChanger) ((SatelliteBiomeChanger) other).maxQueuedBlocks = 8000; }",
+            fails = "activating another satellite must not raise this satellite's limit", on = "2026-11-25")
+    @Test public void aBiomeChangersFirstActionRaisesOnlyItsOwnQueueLimit() throws Exception {
+        int dim = plot().dim;
+        String first = arrange("stellurgytest satellite create " + dim + " biomeChanger 0 0 0").text("id");
+        String second = arrange("stellurgytest satellite create " + dim + " biomeChanger 0 0 0").text("id");
+        String location = " " + plot().centerX() + " 0 " + plot().centerZ();
+        try {
+            for (String id : new String[]{first, second}) {
+                arrange("stellurgytest satellite queue-biome-batch " + dim + " " + id + location + " 1025").requireOk();
+                assertEquals("an untouched satellite must stop accepting positions at its initial limit",
+                        1024 * 3, read("stellurgytest satellite poslist-size " + dim + " " + id).integer("posListSize"));
+            }
+            act("stellurgytest satellite perform-action " + dim + " " + first + location).requireOk();
+            for (String id : new String[]{first, second}) {
+                arrange("stellurgytest satellite queue-biome-batch " + dim + " " + id + location + " 8001").requireOk();
+            }
+            assertEquals("the activated satellite must accept positions up to its raised limit", 8000 * 3,
+                    read("stellurgytest satellite poslist-size " + dim + " " + first).integer("posListSize"));
+            assertEquals("activating another satellite must not raise this satellite's limit", 1024 * 3,
+                    read("stellurgytest satellite poslist-size " + dim + " " + second).integer("posListSize"));
+        } finally {
+            for (String id : new String[]{first, second}) arrange("stellurgytest satellite set-dead " + dim + " " + id);
+        }
+    }
 
     private static final String ID = "id";
     private static final String BLOCK = "block";

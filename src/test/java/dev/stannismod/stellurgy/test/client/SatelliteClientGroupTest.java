@@ -31,6 +31,198 @@ import static org.junit.Assert.assertTrue;
 public class SatelliteClientGroupTest extends AbstractSharedClientTest {
 
     @Override
+    protected void seedGameDirectory(GameDirSeed seed) {
+        seed.planetDefs("<galaxy><star name=\"Sol\" temp=\"100\" size=\"1\" numPlanets=\"0\" numGasGiants=\"0\">"
+                + "<planet name=\"Earth\" DIMID=\"0\"><mass>1</mass><radius>1</radius><atmosphere>"
+                + "<gas name=\"nitrogen\" ppm=\"790000\"/><gas name=\"oxygen\" ppm=\"210000\"/></atmosphere></planet>"
+                + "<planet name=\"Remote\" DIMID=\"200\"><mass>1</mass><radius>1</radius><atmosphere>"
+                + "<gas name=\"nitrogen\" ppm=\"1000000\"/></atmosphere></planet></star></galaxy>", getClass());
+    }
+
+    /** Reads the real terminal module after window synchronization; placement and chip loading are arrangement. */
+    @Pins("INV-SAT-07")
+    @RedWitness(member = "ModuleSatelliteTerminal#computeStatusFromTile",
+            at = "return new int[] { 0, 0, 0, 0 };", replacedBy = "return new int[] { 3, 0, 0, 0 };",
+            fails = "an unchipped terminal must display no link", on = "2026-11-26")
+    @RedWitness(member = "ModuleSatelliteTerminal#computeStatusFromTile", at = "status = 1;", replacedBy = "status = 3;",
+            fails = "an unpowered terminal must display the power refusal", on = "2026-11-27")
+    @RedWitness(member = "ModuleSatelliteTerminal#computeStatusFromTile", at = "status = 2;", replacedBy = "status = 3;",
+            fails = "a satellite in another planetary system must display out of range", on = "2026-11-27")
+    @RedWitness(member = "ModuleSatelliteTerminal#computeStatusFromTile", at = "status = 3;", replacedBy = "status = 2;",
+            fails = "a powered terminal linked locally must display connected", on = "2026-11-27")
+    @RedWitness(member = "TileSatelliteTerminal#useNetworkData",
+            at = "removeSatellite(sat.getId())", replacedBy = "getSatellite(sat.getId())",
+            fails = "erasing must remove the addressed satellite from its dimension", on = "2026-11-27")
+    @RedWitness(member = "TileSatelliteTerminal#useNetworkData", at = "idchip.erase(stack);", replacedBy = "",
+            fails = "erasing must blank the chip identity", on = "2026-11-27")
+    @Test
+    public void theRealTerminalDisplaysEveryLinkStateAndErasesItsOwnSatellite() throws Exception {
+        dev.stannismod.stellurgy.test.FixtureSite site = site();
+        String at = site.dim + " " + site.x + " " + site.y + " " + site.z;
+        site.requireClear(command -> arrange(command).raw(), 3, 4, "the terminal work area");
+        arrange("stellurgytest fill " + site.dim + " " + (site.x - 3) + " " + (site.y - 1) + " " + (site.z - 3)
+                + " " + (site.x + 3) + " " + (site.y - 1) + " " + (site.z + 3) + " minecraft:stone").requireOk();
+        arrange("stellurgytest place " + at + " stellurgy:satelliteControlCenter").requireOk();
+        standOnFloorTheClientHolds(site.x + 0.5, site.y, site.z + 2.5, 180, 0,
+                "the pilot must stand beside the terminal");
+        String local = arrange("stellurgytest satellite create " + site.dim + " optical 0 0 100 1").text("id");
+        String remote = arrange("stellurgytest satellite create 200 optical 0 0 100 1").text("id");
+        try {
+            assertEquals("an unchipped terminal must display no link", 0, openTerminalStatusAt(site));
+            bot().closeScreen();
+            arrange("stellurgytest satellite-terminal load-chip " + at + " " + local).requireOk();
+            arrange("stellurgytest machine stored-energy " + at + " 0").requireOk();
+            assertEquals("an unpowered terminal must display the power refusal", 1, openTerminalStatusAt(site));
+            bot().closeScreen();
+            arrange("stellurgytest energy inject " + at + " 100").requireOk();
+            assertEquals("a powered terminal linked locally must display connected", 3, openTerminalStatusAt(site));
+            bot().closeScreen();
+            arrange("stellurgytest satellite-terminal load-chip " + at + " " + remote).requireOk();
+            scenario().requireArranged("the remote chip must resolve a satellite in the other system",
+                    read("stellurgytest satellite terminal-info " + at).integer("linkedDim") == 200);
+            assertEquals("a satellite in another planetary system must display out of range", 2, openTerminalStatusAt(site));
+            long erased = serverEvents().mark();
+            bot().clickButtonById(1);
+            serverEvents().awaitRecordWithFields(erased, "satellite_terminal_request",
+                    "the server must finish this terminal's erase request", 200,
+                    "x", Integer.toString(site.x), "y", Integer.toString(site.y), "z", Integer.toString(site.z), "packet", "101");
+            Reply removed = read("stellurgytest satellite info 200 " + remote);
+            assertTrue("erasing must remove the addressed satellite from its dimension",
+                    removed.refused() && "satellite not found".equals(removed.error()));
+            assertEquals("erasing must blank the chip identity", -1L,
+                    read("stellurgytest satellite-terminal info " + at).longInteger("slotSatId"));
+        } finally {
+            bot().closeScreen();
+            arrange("stellurgytest satellite set-dead " + site.dim + " " + local);
+            arrange("stellurgytest satellite set-dead 200 " + remote);
+        }
+    }
+
+    /** Actual connect requests; fresh terminal buffers separate the accepted and refused regions. */
+    @Pins("INV-SAT-08")
+    @RedWitness(member = "TileSatelliteTerminal#useNetworkData", at = "sat.performAction(player, world, pos);",
+            replacedBy = "", fails = "only an eligible satellite may transfer its data to the terminal", on = "2026-11-26")
+    @RedWitness(member = "TileSatelliteTerminal#useNetworkData", at = "(sat instanceof SatelliteData) && inRange",
+            replacedBy = "(sat != null) && inRange", fails = "only an accepted download may spend terminal power", on = "2026-11-26")
+    @RedWitness(member = "TileSatelliteTerminal#useNetworkData", at = "(sat instanceof SatelliteData) && inRange",
+            replacedBy = "(sat instanceof SatelliteData) && true",
+            fails = "only an eligible satellite may transfer its data to the terminal", on = "2026-11-26")
+    @RedWitness(member = "TileSatelliteTerminal#useNetworkData",
+            at = "boolean hasPower = getUniversalEnergyStored() >= getPowerPerOperation();",
+            replacedBy = "boolean hasPower = true;",
+            fails = "only an eligible satellite may transfer its data to the terminal", on = "2026-11-26")
+    @RedWitness(member = "TileSatelliteTerminal#useNetworkData",
+            at = "this.energy.extractEnergy(getPowerPerOperation(), false);", replacedBy = "",
+            fails = "only an accepted download may spend terminal power", on = "2026-11-26")
+    @RedWitness(member = "SatelliteData#performAction",
+            at = "data.removeData(dataInv.addData(data.getData(), data.getDataType(), EnumFacing.DOWN, true), true);",
+            replacedBy = "dataInv.addData(data.getData(), data.getDataType(), EnumFacing.DOWN, true);",
+            fails = "a download must remove exactly the data accepted by the terminal", on = "2026-11-26")
+    @RedWitness(member = "TileSatelliteTerminal#hasLinkAndPower",
+            at = "if (!(sat instanceof dev.stannismod.stellurgy.satellite.SatelliteData)) return false;",
+            replacedBy = "if (Boolean.FALSE) return false;", fails = "only an accepted download may spend terminal power", on = "2026-11-26")
+    @RedWitness(member = "TileSatelliteTerminal#hasLinkAndPower", at = "if (!inRange) return false;",
+            replacedBy = "if (Boolean.FALSE) return false;",
+            fails = "only an eligible satellite may transfer its data to the terminal", on = "2026-11-26")
+    @RedWitness(member = "TileSatelliteTerminal#hasLinkAndPower",
+            at = "return getUniversalEnergyStored() >= getPowerPerOperation();", replacedBy = "return true;",
+            fails = "only an eligible satellite may transfer its data to the terminal", on = "2026-11-26")
+    @RedWitness(member = "TileSatelliteTerminal#maybeAutoDownloadFromSatellite(boolean)",
+            at = "sat.performAction(null, world, pos);", replacedBy = "",
+            fails = "only an eligible satellite may transfer its data to the terminal", on = "2026-11-26")
+    @RedWitness(member = "TileSatelliteTerminal#maybeAutoDownloadFromSatellite(boolean)",
+            at = "this.energy.extractEnergy(getPowerPerOperation(), false);", replacedBy = "",
+            fails = "only an accepted download may spend terminal power", on = "2026-11-26")
+    @Wait(shape = Wait.Shape.STIMULUS, at = "for (int region = 0; region < 8; region++)",
+            why = "each iteration supplies a different eligibility input to a manual request or a natural wired refill;"
+                    + " its completion is linked independently of the expected decision, with no early exit")
+    @Test
+    public void aDownloadRequiresADataSatelliteInRangeAndEnoughTerminalPower() throws Exception {
+        int points = 37;
+        int halo = 3;
+        int stride = dev.stannismod.stellurgy.test.FixtureSite.PAD + 2 * halo + 1;
+        for (int region = 0; region < 8; region++) {
+            int condition = region % 4;
+            boolean automatic = region >= 4;
+            dev.stannismod.stellurgy.test.FixtureSite site = plot().siteAt(
+                    halo + (region % 2) * stride, halo + (region / 2) * stride);
+            String at = site.dim + " " + site.x + " " + site.y + " " + site.z;
+            site.requireClear(command -> arrange(command).raw(), halo, 4, "an isolated terminal region");
+            arrange("stellurgytest fill " + site.dim + " " + (site.x - halo) + " " + (site.y - 1) + " " + (site.z - halo)
+                    + " " + (site.x + halo) + " " + (site.y - 1) + " " + (site.z + halo) + " minecraft:stone").requireOk();
+            arrange("stellurgytest place " + at + " stellurgy:satelliteControlCenter").requireOk();
+            standOnFloorTheClientHolds(site.x + 0.5, site.y, site.z + 2.5, 180, 0, "stand beside this region's terminal");
+            int satelliteDim = condition == 2 ? 200 : site.dim;
+            boolean dataSatellite = condition != 3;
+            String satellite = arrange("stellurgytest satellite create " + satelliteDim + " "
+                    + (dataSatellite ? "optical" : "solarEnergy") + " 0 0 100 1").text("id");
+            String plug = site.dim + " " + (site.x + 1) + " " + site.y + " " + site.z;
+            boolean plugged = false;
+            try {
+                if (dataSatellite) {
+                    scenario().requireArranged("the owned optical satellite must hold the input data",
+                            arrange("stellurgytest satellite data-store " + satelliteDim + " " + satellite + " "
+                                    + points + " DISTANCE").bool("accepted"));
+                }
+                arrange("stellurgytest satellite-terminal load-chip " + at + " " + satellite).requireOk();
+                openTerminalStatusAt(site);
+                int cost = read("stellurgytest satellite-terminal info " + at).integer("powerPerOperation");
+                scenario().requireArranged("a positive operation cost must separate the power boundary", cost > 0);
+                int supplied = condition == 1 ? cost - 1 : cost;
+                arrange("stellurgytest machine stored-energy " + at + " " + supplied).requireOk();
+                if (automatic) {
+                    arrange("stellurgytest tile data-add " + at + " DISTANCE 1").requireOk();
+                    arrange("stellurgytest place " + plug + " stellurgy:wirelessTransciever "
+                            + net.minecraft.util.EnumFacing.EAST.getIndex()).requireOk();
+                    plugged = true;
+                }
+                long requested = serverEvents().mark();
+                if (automatic) {
+                    arrange("stellurgytest pipe wireless-set-mode " + plug + " extract").requireOk();
+                } else {
+                    bot().clickButtonById(0);
+                }
+                String finishType = automatic ? "satellite_auto_forced_finished" : "satellite_terminal_request";
+                String startType = automatic ? "satellite_auto_forced_started" : "satellite_terminal_request_started";
+                Reply completed = Reply.of(serverEvents().awaitRecordWithFields(requested, finishType,
+                        "this terminal's actual download attempt must finish", 200,
+                        "x", Integer.toString(site.x), "y", Integer.toString(site.y), "z", Integer.toString(site.z)));
+                java.util.List<String> starts = Events.recordsWhereAll(
+                        serverEvents().since(requested, startType), "x", Integer.toString(site.x),
+                        "worldTick", completed.text("worldTick"));
+                scenario().requireArranged("one actual request must expose its power input", starts.size() == 1);
+                Reply started = Reply.of(starts.get(0));
+                scenario().requireArranged("the request must enter on the arranged side of the power boundary",
+                        started.integer("energy") == supplied);
+                scenario().requireArranged("the download must begin with an empty terminal buffer", started.integer("data") == 0);
+                boolean accepted = condition == 0;
+                assertEquals("only an eligible satellite may transfer its data to the terminal: region " + region,
+                        accepted ? points : 0, completed.integer("data"));
+                assertEquals("only an accepted download may spend terminal power: region " + region,
+                        accepted ? cost : 0, started.integer("energy") - completed.integer("energy"));
+                if (dataSatellite) {
+                    assertEquals("a download must remove exactly the data accepted by the terminal",
+                            accepted ? 0 : points, read("stellurgytest satellite data " + satelliteDim + " " + satellite).integer("data"));
+                }
+            } finally {
+                bot().closeScreen();
+                if (plugged) arrange("stellurgytest pipe wireless-set-enabled " + plug + " false");
+                arrange("stellurgytest satellite set-dead " + satelliteDim + " " + satellite);
+            }
+        }
+    }
+
+    private int openTerminalStatusAt(dev.stannismod.stellurgy.test.FixtureSite site) throws Exception {
+        bot().closeScreen();
+        long opened = clientEvents().mark();
+        bot().interactBlock(site.x, site.y, site.z);
+        String applied = clientEvents().awaitRecordWithFields(opened, "satellite_terminal_status",
+                "the terminal's actual module must apply its initial status", 200,
+                "x", Integer.toString(site.x), "y", Integer.toString(site.y), "z", Integer.toString(site.z));
+        return Reply.of(applied).integer("status");
+    }
+
+    @Override
     protected String subsystem() {
         return "satellite-client";
     }

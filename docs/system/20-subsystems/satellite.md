@@ -123,18 +123,29 @@ re-derived each tick from redstone + chip, and `powergen`/`blockpertick` exist o
   `completionTime`. `SatelliteBuilderPressBuildContractTest.java:76` Pinned by `SatelliteBuilderPressBuildContractTest#pressBuildAssemblesOpticalSatellite`.
 - **INV-SAT-06** [T][BEH] A chip-overriding type (weatherController) rejects the default id chip in
   `canAssembleSatellite`. `SatelliteBuilderPressBuildContractTest.java:133` Pinned by `SatelliteBuilderPressBuildContractTest#pressBuildRejectsDefaultChipForChipOverridingType`.
-- **INV-SAT-07** [A][BEH] Terminal status ladder: no chip→0, chip+no power→1, out of range→2,
+- **INV-SAT-07** [T][BEH] Terminal status ladder: no chip→0, chip+no power→1, out of range→2,
   linked→3; erase removes the satellite from its dim and blanks the chip.
-  `SatelliteTerminalChipRecognitionTest.java:87,107,120,133` (the out-of-range rung, status 2, has no test here) Pinned by `SatelliteTerminalChipRecognitionTest#chippedTerminalWithPowerReachesStatus3`, `SatelliteTerminalChipRecognitionTest#unchippedTerminalReportsNoLink`, `SatelliteTerminalChipRecognitionTest#chippedTerminalWithoutPowerReportsNoPower`, `SatelliteTerminalChipRecognitionTest#pressEraseRemovesSatelliteFromDimAndBlanksChip`.
-- **INV-SAT-08** [V][BEH] Terminal download requires the resolved satellite be a `SatelliteData`
+  Pinned by `SatelliteClientGroupTest#theRealTerminalDisplaysEveryLinkStateAndErasesItsOwnSatellite`:
+  the real client module displays all four states; the erase button removes the owned satellite
+  and blanks its chip.
+- **INV-SAT-08** [T][BEH] Terminal download requires the resolved satellite be a `SatelliteData`
   subclass, in the same planetary system, with ≥`getPowerPerOperation()` RF.
   `TileSatelliteTerminal.java:83,228`
-- **INV-SAT-09** [V][BEH] `TileTerraformingTerminal` hides its Forge-Energy / Tesla capability so
-  probes/pipes see no energy handler. `TileTerraformingTerminal.java:327,337`
-- **INV-SAT-10** [V][BEH] `maxQueuedBlocks` bounds a biome changer's `toChangeList` PER SATELLITE: 1 024
+  Pinned by `SatelliteClientGroupTest#aDownloadRequiresADataSatelliteInRangeAndEnoughTerminalPower`:
+  manual download and extraction-triggered refill both enforce type, range and the exact power
+  threshold, transfer the satellite's data and charge the operation cost.
+- **INV-SAT-09** [T][BEH] `TileTerraformingTerminal` hides its Forge-Energy / Tesla capability so
+  probes/pipes see no energy handler. `TileTerraformingTerminal.java:329-344`
+  Pinned by `TerraformingTerminalSmokeTest#energyPipesCannotSeeAnyTerminalEnergyCapabilityOnAnyFace`:
+  with the energy APIs registered, both capability discovery and handler retrieval are hidden for
+  the unsided query and every face, including Tesla consumer, producer and holder interfaces.
+- **INV-SAT-10** [T][BEH] `maxQueuedBlocks` bounds a biome changer's `toChangeList` PER SATELLITE: 1 024
   until that satellite's first `performAction`, which raises its own cap to 8 000. The cap is per satellite, never a
   mutable static that one satellite's action would raise for every changer.
   `SatelliteBiomeChanger.java:24,114,125`
+  Pinned by `SatelliteCoverageGapsTest#aBiomeChangersFirstActionRaisesOnlyItsOwnQueueLimit`:
+  two registered changers stop at the ordinary limit, then only the one acted on accepts the
+  expanded queue; further requests cannot exceed either limit.
 
 ## Failure modes & edge cases
 
@@ -175,7 +186,7 @@ Config: see `C4-config-surface` (`enableTerraforming` false ⇒ the terminal sti
 ## Test coverage
 
 INV-SAT-01/02 → `SatelliteTickBehaviourTest`; INV-SAT-03/04 are storage round trips, read in code, not tested;
-INV-SAT-05/06 → `SatelliteBuilderPressBuildContractTest`; INV-SAT-07 → `SatelliteTerminalChipRecognitionTest`;
+INV-SAT-05/06 → `SatelliteBuilderPressBuildContractTest`; INV-SAT-07/08 → `SatelliteClientGroupTest`;
 terraforming chip recognition → `TerraformingTerminalChipRecognitionTest`,
 `TerraformingTerminalSmokeTest`; scanning types → `ScanningSatelliteTickContractTest`,
 `SatelliteTypeBehaviourTest`, `ScanningSatelliteContractTest`; lifecycle →

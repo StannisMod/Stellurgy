@@ -10,6 +10,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(StellurgyJeiPlugin.class)
 public abstract class MixinJeiRegistrationReading {
+    @Inject(method = "refreshGasGiantRecipes", at = @At("RETURN"), require = 1, remap = false)
+    private void stellurgyTest$gasRecipesRefreshed(org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<Boolean> ci) {
+        if (Boolean.TRUE.equals(ci.getReturnValue())) JeiRegistrationReading.gasRecipesRefreshed();
+    }
     @Inject(method = "register", at = @At("RETURN"), require = 1, remap = false)
     private void stellurgyTest$registered(IModRegistry registry, CallbackInfo ci) {
         JeiRegistrationReading.capture(registry);

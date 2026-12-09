@@ -135,9 +135,12 @@ seam-registry, seam-packets, seam-mixin.
 
 ## Invariants
 
-- **INV-JEI-01 [V][BEH]** Each `RecipeHandler.getRecipeCategoryUid` returns the same
+- **INV-JEI-01 [T][BEH]** Each `RecipeHandler.getRecipeCategoryUid` returns the same
   `StellurgyJeiPlugin.*UUID` constant used to register that category's recipes; mismatch = empty
-  tab. [LatheRecipeHandler.java:16, StellurgyJeiPlugin.java:251]
+  tab. [LatheRecipeHandler.java:16, StellurgyJeiPlugin.java:247,261,144]
+  Pinned by `JeiVoidDrillClientTest#everyRecipeHandlerRoutesTheRegisteredRecipesToTheirOwnCategory`:
+  every registered handler is exercised with actual registered recipes, including configured
+  asteroids and the live runtime gas recipes after a refresh has seen the connected galaxy.
 - **INV-JEI-02** — retired.
 - **INV-JEI-03** — retired.
 - **INV-JEI-04** — retired.
@@ -189,8 +192,9 @@ Machine titles reuse existing `tile.*.name` keys. Verified present in en_US.lang
 
 ## Test coverage
 
-No dedicated tests in `src/test` reference `integration/jei` (client-render code).
-INV-JEI-06 is pinned by the real-client startup matrix. INV-JEI-01 remains `[V]`.
+INV-JEI-01 is pinned by the registration-routing test named above; the reader retains startup
+registration before JEI discards orphan entries and observes dynamic gas recipes in JEI's runtime.
+INV-JEI-06 is pinned by the real-client startup matrix.
 
 ## Open questions
 

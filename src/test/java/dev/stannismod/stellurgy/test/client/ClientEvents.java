@@ -36,6 +36,16 @@ import dev.stannismod.stellurgy.test.EvictionReports;
  * log is not a slower answer, it is a different question.</p>
  */
 public final class ClientEvents {
+    /** The latest renderer publication for this mount; unchanged text has no new publication. */
+    public static String lastHudForMount(Events events, long mark, int mountEntityId) throws Exception {
+        String seen = events.since(mark, "ff_hud");
+        String last = null;
+        for (String record : Events.records(seen)) {
+            if (Integer.toString(mountEntityId).equals(Events.text(record, "mount"))) last = record;
+        }
+        if (last == null) throw new AssertionError("no HUD publication for mount " + mountEntityId + ": " + seen);
+        return Events.text(last, "text");
+    }
 
     private ClientEvents() {
     }

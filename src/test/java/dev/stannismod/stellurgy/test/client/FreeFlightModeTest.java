@@ -827,6 +827,69 @@ public class FreeFlightModeTest extends AbstractSharedClientTest {
         arrange("stellurgytest player dismount");
     }
 
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-CLR-12")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "KeyBindings#freeFlightHudLines",
+            at = "key(gs.keyBindForward), key(gs.keyBindBack)",
+            replacedBy = "\"W\", key(gs.keyBindBack)",
+            fails = "the rendered movement legend must use the new forward binding", on = "2026-11-25")
+    @Test public void rebindingForwardUpdatesTheRenderedFlightLegend() throws Exception {
+        long mark = clientEvents().mark();
+        int rocketId = mountFreshFreeFlightRocket();
+        awaitHudLine(mark, line -> line.contains("ENGINES ON") || line.contains("Engines started"),
+                "the in-flight engine line", "the live rocket must draw the in-flight HUD");
+        long edited = clientEvents().mark();
+        int old = bot().rebindKey("key.forward", Keyboard.KEY_UP).get("previousKeyCode").getAsInt();
+        try {
+            dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("the new binding must differ from the previous binding",
+                    old != Keyboard.KEY_UP);
+            bot().screenshot("rebound-flight-legend");
+            String drawn = clientEvents().since(edited, "ff_hud");
+            assertTrue("the rendered movement legend must use the new forward binding: " + drawn,
+                    Events.records(drawn).stream().anyMatch(record -> Events.text(record, "text").contains("UP")));
+        } finally {
+            bot().rebindKey("key.forward", old);
+            act("stellurgytest rocket free-flight-input " + rocketId + " 0 0 0 0 0");
+            arrange("stellurgytest player dismount");
+        }
+    }
+
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-CLR-12")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "KeyBindings#freeFlightHudLines",
+            at = "key(gs.keyBindJump)", replacedBy = "GameSettings.getKeyDisplayString(gs.keyBindJump.getKeyCodeDefault())",
+            fails = "prelaunch hints must display both rebound controls", on = "2026-11-25")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "KeyBindings#freeFlightHudLines",
+            at = "key(toggleFlightMode)", replacedBy = "GameSettings.getKeyDisplayString(toggleFlightMode.getKeyCodeDefault())",
+            fails = "prelaunch hints must display both rebound controls", on = "2026-11-25")
+    @Test
+    public void allPreLaunchControlHintsUseTheirCurrentBindings() throws Exception {
+        tpNearBuildSite();
+        int rocketId = buildAndAssemble();
+        tpOntoPad();
+        long boarded = clientEvents().mark();
+        arrange("stellurgytest rocket set-flight-mode " + rocketId + " FREE_FLIGHT");
+        arrange("stellurgytest player mount-entity " + rocketId);
+        clientEvents().awaitMatching(boarded, "ff_hud", seen -> Events.records(seen).stream().anyMatch(record ->
+                        Integer.toString(rocketId).equals(Events.text(record, "mount"))
+                                && Events.text(record, "text").contains("ENGINES OFF")),
+                "this rocket's prelaunch HUD", "the pilot must see the prelaunch state", CLIENT_SHOWS_BUDGET_TICKS);
+        java.util.Map<String, Integer> old = new java.util.LinkedHashMap<>();
+        try {
+            old.put("key.jump", bot().rebindKey("key.jump", Keyboard.KEY_F1).get("previousKeyCode").getAsInt());
+            old.put("Toggle Flight Mode", bot().rebindKey("Toggle Flight Mode", Keyboard.KEY_F2).get("previousKeyCode").getAsInt());
+            bot().screenshot("rebound-prelaunch-controls");
+            java.util.Set<String> actual = new java.util.HashSet<>();
+            for (String line : ClientEvents.lastHudForMount(clientEvents(), boarded, rocketId).split(" \\| ")) {
+                if (line.startsWith("ENGINES OFF") || line.endsWith(" Classic mode")) actual.add(line);
+            }
+            java.util.Set<String> expected = new java.util.HashSet<>(java.util.Arrays.asList(
+                    "ENGINES OFF \u2014 hold F1 to start", "F2 Classic mode"));
+            assertEquals("prelaunch hints must display both rebound controls", expected, actual);
+        } finally {
+            for (java.util.Map.Entry<String, Integer> entry : old.entrySet()) bot().rebindKey(entry.getKey(), entry.getValue());
+            arrange("stellurgytest player dismount");
+        }
+    }
+
     @Test
     public void freeFlightHudPreLaunchShowsLaunchHint() throws Exception {
         // FF mode, mounted but NOT launched: HUD shows the title + how to launch /

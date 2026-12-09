@@ -26,6 +26,45 @@ import static org.junit.Assert.assertEquals;
  */
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)
 public class HelmControlsClientGroupTest extends AbstractSharedVsClientTest {
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-CLR-12")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "KeyBindings#key",
+            at = "return GameSettings.getKeyDisplayString(binding.getKeyCode());",
+            replacedBy = "return GameSettings.getKeyDisplayString(binding.getKeyCodeDefault());",
+            fails = "every flight-control hint must display its current binding", on = "2026-11-25")
+    @Test
+    public void everyFlightControlHintUsesItsCurrentBinding() throws Exception {
+        long boarded = clientEvents().mark();
+        controlShip();
+        int mount = bot().reportRidingEntity().get("entityId").getAsInt();
+        clientEvents().awaitMatching(boarded, "ff_hud", seen -> Events.records(seen).stream().anyMatch(record ->
+                        Integer.toString(mount).equals(Events.text(record, "mount"))
+                                && Events.text(record, "text").contains("FREE FLIGHT")),
+                "this helm's flight HUD", "the live ship must draw its control legend", ROUND_TRIP_TICKS);
+        String[] descriptions = {"key.forward", "key.back", "Strafe Left (Free Flight)", "Strafe Right (Free Flight)",
+                "Move Up (Free Flight)", "Move Down (Free Flight)", "Rotate Vehicle Left", "Rotate Vehicle Right",
+                "Move Vehicle Down", "key.sneak", "Toggle Flight Assist"};
+        int[] codes = {org.lwjgl.input.Keyboard.KEY_F1, org.lwjgl.input.Keyboard.KEY_F2, org.lwjgl.input.Keyboard.KEY_F3,
+                org.lwjgl.input.Keyboard.KEY_F4, org.lwjgl.input.Keyboard.KEY_F5, org.lwjgl.input.Keyboard.KEY_F6,
+                org.lwjgl.input.Keyboard.KEY_F7, org.lwjgl.input.Keyboard.KEY_F8, org.lwjgl.input.Keyboard.KEY_F9,
+                org.lwjgl.input.Keyboard.KEY_F10, org.lwjgl.input.Keyboard.KEY_F11};
+        java.util.Map<String, Integer> old = new java.util.LinkedHashMap<>();
+        try {
+            for (int i = 0; i < descriptions.length; i++) {
+                old.put(descriptions[i], bot().rebindKey(descriptions[i], codes[i]).get("previousKeyCode").getAsInt());
+            }
+            bot().screenshot("all-rebound-flight-controls");
+            java.util.Set<String> actual = new java.util.HashSet<>();
+            for (String line : ClientEvents.lastHudForMount(clientEvents(), boarded, mount).split(" \\| ")) {
+                if (line.matches("F[0-9]+.*")) actual.add(line);
+            }
+            java.util.Set<String> expected = new java.util.HashSet<>(java.util.Arrays.asList(
+                    "F1 / F2  Forward / Back", "F3 / F4  Strafe", "F5 / F6  Up / Down", "F7 / F8  Yaw",
+                    "F9  Brake to hover", "F10 Brake", "F11 Flight Assist"));
+            assertEquals("every flight-control hint must display its current binding", expected, actual);
+        } finally {
+            for (java.util.Map.Entry<String, Integer> entry : old.entrySet()) bot().rebindKey(entry.getKey(), entry.getValue());
+        }
+    }
 
     /** The harness's own client username ({@code RealClientHarness}'s single-client default). */
     private static final String PLAYER = "ForgeTestClient";

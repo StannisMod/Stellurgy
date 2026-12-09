@@ -44,6 +44,62 @@ import static org.junit.Assert.assertTrue;
  */
 public class BlackHoleGeneratorPoweredCycleTest extends AbstractSharedServerTest {
 
+    /** Characterizes continued output after disabling a burning generator; no input-pipeline claim. */
+    @Pins("INV-MBM-10")
+    @RedWitness(member = "TileBlackHoleGenerator#update",
+            at = "energyReceived = last_usage > this.world.getTotalWorldTime() ? 500f : 0f;",
+            replacedBy = "energyReceived = enabled && last_usage > this.world.getTotalWorldTime() ? 500f : 0f;",
+            fails = "a disabled generator currently keeps producing from its burning item", on = "2026-11-26")
+    @Test
+    public void disablingABurningGeneratorCurrentlyLeavesItsOutputRunning() throws Exception {
+        flipSolBlackHole(true);
+        int[] origin = createStationAndQuerySpawn();
+        java.util.List<String> heldChunks = new java.util.ArrayList<>();
+        try {
+        for (int chunkX = (origin[0] - 1) >> 4; chunkX <= (origin[0] + 1) >> 4; chunkX++) {
+            for (int chunkZ = origin[2] >> 4; chunkZ <= (origin[2] + 2) >> 4; chunkZ++) {
+                String chunk = SPACE_DIM + " " + chunkX + " " + chunkZ;
+                arrange("stellurgytest chunk forceload " + chunk).requireOk("hold this generator's structure loaded");
+                heldChunks.add(chunk);
+            }
+        }
+        String fixture = buildFixture(SPACE_DIM, origin[0], origin[1], origin[2]);
+        int[] input = parseTriple(fixture, ITEM_IN_POS);
+        // Dirt has an explicit one-tick fuel duration; an unlisted item uses defaultBurnTime.
+        arrange("stellurgytest hatch fill " + SPACE_DIM + " " + input[0] + " " + input[1] + " "
+                + input[2] + " 0 minecraft:iron_ingot 64 0").requireOk("fuel a sustained burn");
+        enableMachine(SPACE_DIM, origin[0], origin[1], origin[2]);
+        int[] output = powerOutPosFrom(fixture);
+        dev.stannismod.stellurgy.test.Window<Long> working = dev.stannismod.stellurgy.test.Window.over(
+                () -> readEnergyStored(SPACE_DIM, output), client(),
+                dev.stannismod.stellurgy.test.GameTicks.world(SPACE_DIM),
+                ticks -> dev.stannismod.stellurgy.test.GameTicks.advanceWorld(client(), SPACE_DIM, ticks), 20);
+        dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged(
+                "the generator must actually be burning before it is disabled: " + working,
+                working.change(value -> value) > 0);
+        String controller = SPACE_DIM + " " + origin[0] + " " + origin[1] + " " + origin[2];
+        dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("the fueled generator must remain formed",
+                read("stellurgytest machine info " + controller).bool("isComplete"));
+        dev.stannismod.stellurgy.test.Events ticks = new dev.stannismod.stellurgy.test.Events(
+                command -> read(command).raw(), count -> dev.stannismod.stellurgy.test.GameTicks.advanceWorld(
+                        client(), SPACE_DIM, count), evictionReports());
+        long disabledMark = ticks.mark();
+        dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("the generator must be disabled",
+                !arrange("stellurgytest machine set-enabled " + controller + " false").bool("enabled"));
+        arrange("stellurgytest machine stored-energy " + SPACE_DIM + " " + output[0] + " " + output[1] + " "
+                + output[2] + " 0").requireOk("make room to observe continued output");
+        dev.stannismod.stellurgy.test.Window<Long> disabled = dev.stannismod.stellurgy.test.Window.over(
+                () -> readEnergyStored(SPACE_DIM, output), client(),
+                dev.stannismod.stellurgy.test.GameTicks.world(SPACE_DIM),
+                count -> dev.stannismod.stellurgy.test.GameTicks.advanceWorld(client(), SPACE_DIM, count), 20);
+        assertTrue("a disabled generator currently keeps producing from its burning item: " + disabled
+                        + "; ticks=" + ticks.since(disabledMark, "black_hole_generator_tick"),
+                disabled.change(value -> value) > 0);
+        } finally {
+            for (String chunk : heldChunks) arrange("stellurgytest chunk release " + chunk).requireOk();
+        }
+    }
+
     /** A full stack — what the hatch fill asks for, read back from its reply. Not a threshold. */
     private static final int FULL_STACK = 64;
 

@@ -136,11 +136,14 @@ Config read: `oxygenVentSize` (C4). Constants: `ENGINE_START_HOLD_TICKS=60` (con
   send at the exact hold boundary, a continued full hold without repetition, and release/re-arm.
   `FreeFlightModeTest#realSpaceHoldStartsEnginesAndHoversOneBlock` and
   `…#spaceEarlyReleaseCancelsEngineStart` cover successful start and cancellation.
-- **INV-CLR-12 [V][BEH]** HUD lines read the player's live bound keys, so a rebind reflows the legend.
-  `KeyBindings.java:302-304,343-360`.
-  Partial pin: `HelmControlsClientGroupTest#theHudLegendFollowsAReboundForwardKey` observes the live
-  in-flight forward legend change from W to P on the renderer's actual output. Other bindings,
-  pre-launch and drive legends are not exercised by that rebind; the whole clause remains owed.
+- **INV-CLR-12 [T][BEH]** HUD lines read the player's live bound keys, so a rebind reflows the legend.
+  `KeyBindings.java:302-304,341-360,399-419`.
+  Pinned on actual rendered output by `FreeFlightModeTest#allPreLaunchControlHintsUseTheirCurrentBindings`
+  (engine-start and mode keys), `HelmControlsClientGroupTest#everyFlightControlHintUsesItsCurrentBinding`
+  (all displayed flight controls), and
+  `VSJumpDriveFixtureBoardingTest#theJumpHintsFollowTheBoundKeyBeforeAndDuringTheWindUp`
+  (idle, armed and spooling drive hints). `FreeFlightModeTest#rebindingForwardUpdatesTheRenderedFlightLegend`
+  also observes the rocket's rebound forward hint in flight.
 
 ## Failure modes & edge cases
 
@@ -161,7 +164,7 @@ Config read: `oxygenVentSize` (C4). Constants: `ENGINE_START_HOLD_TICKS=60` (con
 - INV-CLR-08 ← `test/unit/StellurgyKeyConflictContextTest.java:23-46`.
 - INV-CLR-07 ← `HelmControlsClientGroupTest#aMenuBlocksBothHeldSteeringAndCommandEdges` (both dispatch
   guards, a held-key control and the physical Space transition on the menu-opening poll).
-- INV-CLR-10 and INV-CLR-12 have the partial pins described in their clauses and stay owed.
+- INV-CLR-10 has the partial pins described in its clause and stays owed.
 - FF input / engine-start / HUD readback ← `test/client/FreeFlightModeTest.java` (client e2e,
   reads the published `KeyBindings` statics and HUD lines).
 

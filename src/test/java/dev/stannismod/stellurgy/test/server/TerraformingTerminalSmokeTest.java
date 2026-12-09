@@ -46,6 +46,40 @@ import static org.junit.Assert.assertTrue;
  * if a regression in the bridge-layer ever motivates the deeper pin.</p>
  */
 public class TerraformingTerminalSmokeTest extends AbstractSharedServerTest {
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-SAT-09")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "TileTerraformingTerminal#hasCapability",
+            at = "if (capability == CapabilityEnergy.ENERGY) return false;",
+            replacedBy = "if (capability == CapabilityEnergy.ENERGY) return true;",
+            fails = "the terminal must not advertise an energy capability", on = "2026-11-25")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "TileTerraformingTerminal#getCapability",
+            at = "if (capability == CapabilityEnergy.ENERGY) return null;",
+            replacedBy = "if (capability == CapabilityEnergy.ENERGY) return super.getCapability(capability, facing);",
+            fails = "the terminal must not supply an energy capability", on = "2026-11-25")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "TileTerraformingTerminal#hasCapability",
+            at = "if (TeslaHandler.hasTeslaCapability(this, capability)) return false;",
+            replacedBy = "if (TeslaHandler.hasTeslaCapability(this, capability)) return true;",
+            fails = "the terminal must not advertise an energy capability", on = "2026-11-25")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "TileTerraformingTerminal#getCapability",
+            at = "if (TeslaHandler.hasTeslaCapability(this, capability)) return null;",
+            replacedBy = "if (TeslaHandler.hasTeslaCapability(this, capability)) return super.getCapability(capability, facing);",
+            fails = "the terminal must not supply an energy capability", on = "2026-11-25")
+    @Test public void energyPipesCannotSeeAnyTerminalEnergyCapabilityOnAnyFace() throws Exception {
+        String location = plot().dim + " " + plot().x(0) + " " + dev.stannismod.stellurgy.test.FixtureSite.OPEN_AIR_Y + " " + plot().z(0);
+        arrange("stellurgytest place " + location + " stellurgy:terraformingTerminal").requireOk();
+        com.google.gson.JsonObject capabilities = new com.google.gson.JsonParser().parse(
+                read("stellurgytest energy capabilities " + location).raw()).getAsJsonObject();
+        for (String name : new String[]{"forge", "teslaConsumer", "teslaProducer", "teslaHolder"}) {
+            com.google.gson.JsonObject capability = capabilities.getAsJsonObject(name);
+            dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("the actual energy API must be loaded: " + name,
+                    capability.get("registered").getAsBoolean());
+            for (com.google.gson.JsonElement advertised : capability.getAsJsonArray("advertised")) {
+                org.junit.Assert.assertFalse("the terminal must not advertise an energy capability: " + name, advertised.getAsBoolean());
+            }
+            for (com.google.gson.JsonElement supplied : capability.getAsJsonArray("supplied")) {
+                org.junit.Assert.assertFalse("the terminal must not supply an energy capability: " + name, supplied.getAsBoolean());
+            }
+        }
+    }
 
     private static final int CY = FixtureSite.OPEN_AIR_Y;
     private static final int CZ = 9500;

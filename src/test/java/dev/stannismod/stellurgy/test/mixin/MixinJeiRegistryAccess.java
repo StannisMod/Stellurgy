@@ -11,4 +11,5 @@ public interface MixinJeiRegistryAccess {
     @Accessor("recipes") ListMultiMap<String, Object> stellurgyTest$recipes();
     @Accessor("recipeCatalysts") ListMultiMap<String, Object> stellurgyTest$catalysts();
     @Accessor("unsortedRecipeHandlers") List<IRecipeHandler> stellurgyTest$handlers();
+    @Accessor("recipeCategories") List<mezz.jei.api.recipe.IRecipeCategory> stellurgyTest$categories();
 }
