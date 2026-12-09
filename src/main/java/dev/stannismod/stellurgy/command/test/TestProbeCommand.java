@@ -26176,8 +26176,9 @@ public class TestProbeCommand extends CommandBase {
                     + ",\"riding\":\""
                     + escapeJson(player.getRidingEntity() == null ? ""
                             : player.getRidingEntity().getClass().getSimpleName()) + "\""
-                    + ",\"grace\":" + player.getEntityData().getLong(
-                            dev.stannismod.stellurgy.atmosphere.RocketTransferGrace.KEY)
+                    + ",\"graceActive\":"
+                    + dev.stannismod.stellurgy.atmosphere.RocketTransferGrace.isActive(
+                            player, player.world.getTotalWorldTime())
                     + ",\"worldTime\":" + player.world.getTotalWorldTime()
                     + ",\"atmos\":\"" + escapeJson(atmos) + "\""
                     + ",\"health\":" + player.getHealth()

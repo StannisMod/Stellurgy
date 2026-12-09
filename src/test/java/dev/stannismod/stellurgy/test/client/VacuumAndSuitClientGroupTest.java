@@ -1020,7 +1020,9 @@ public class VacuumAndSuitClientGroupTest extends AbstractSharedClientTest {
      * Two limit-seconds per native opportunity stays below injury during the arrival window.
      */
     @Pins("INV-ATM-05")
-    @org.junit.Ignore("Player arrival grace is capability-owned but atmosphere immunity reads flat NBT; enable when the immunity reader uses the arrival-window owner")
+    @RedWitness(member = "AtmosphereHazards#immune", at = "if (RocketTransferGrace.isActive(entity, entity.world.getTotalWorldTime())) {",
+            replacedBy = "if (Boolean.FALSE) {",
+            fails = "an active arrival window must protect an unsuited player from poison", on = "2026-12-09")
     @Test
     public void anActiveArrivalWindowProtectsAnUnsuitedPlayerFromPoison() throws Exception {
         boolean toxicity = read("stellurgytest config get enableToxicity").requireOk().bool("value");
@@ -2369,9 +2371,10 @@ public class VacuumAndSuitClientGroupTest extends AbstractSharedClientTest {
      * already requires a client health below the start, so the comparison could not go red on its
      * own.</p>
      */
-    @dev.stannismod.stellurgy.test.contract.NotYetRed(prose = "HazardExposure#applyTo at `if (row.damage() != null)` ->"
-            + " `if (Boolean.FALSE)` (no row deals damage), then Poisoning#tick at `double index = air == null ? 0.0D :"
-            + " air.toxicIndex();` -> `double index = 0.0D;` (nothing poisons) — green under both"
+    @dev.stannismod.stellurgy.test.contract.NotYetRed(prose = "{@code HazardExposure#applyTo} at"
+            + " {@code if (row.damage() != null)} -> `if (Boolean.FALSE)` (no row deals damage), then"
+            + " {@code Poisoning#tick} at {@code double index = air == null ? 0.0D : air.toxicIndex();}"
+            + " -> `double index = 0.0D;` (nothing poisons) — green under both"
             + " (logs/fix-tests/w3-replay-14.log, -15.log), 2026-10-19: the stale room hurts him by each path alone,"
             + " so one break per run cannot take the verdict.")
     @Test
@@ -2412,8 +2415,8 @@ public class VacuumAndSuitClientGroupTest extends AbstractSharedClientTest {
      * looks like.</p>
      */
     @dev.stannismod.stellurgy.test.contract.NotYetRed(prose = "the drain verdict (\"the stale air must reach the suit's"
-            + " buffer\"): AtmosphereHazards#byAtmosphere at `put(table, Atmosphere.LOWOXYGEN, THIN_AIR);` dropped, then"
-            + " at `put(table, Atmosphere.NOO2, SUFFOCATION);` dropped — green under both"
+            + " buffer\"): {@code AtmosphereHazards#byAtmosphere} at {@code put(table, Atmosphere.LOWOXYGEN, THIN_AIR);}"
+            + " dropped, then at {@code put(table, Atmosphere.NOO2, SUFFOCATION);} dropped — green under both"
             + " (logs/fix-tests/w3-replay-14.log, -15.log), 2026-10-19: the suit is drained by another row the stale"
             + " room raises.")
     @RedWitness(verdict = "no refusal", member = "ItemAirWrapper#protectsFrom",

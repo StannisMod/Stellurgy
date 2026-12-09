@@ -432,7 +432,9 @@ TE id `ARairRecirculator`. No atmosphere is registered by name any more: there i
   the creative, spectator and unprotected survival cases by
   `VacuumAndSuitClientGroupTest#creativeAndSpectatorProtectWithoutArmourButSurvivalDoesNot`;
   protection while riding either vehicle and its loss after dismounting by
-  `VacuumAndSuitClientGroupTest#rocketAndCapsuleProtectOnlyWhileThePlayerRidesThem`.
+  `VacuumAndSuitClientGroupTest#rocketAndCapsuleProtectOnlyWhileThePlayerRidesThem`;
+  the arrival grace window by
+  `VacuumAndSuitClientGroupTest#anActiveArrivalWindowProtectsAnUnsuitedPlayerFromPoison`.
   `VacuumAndSuitClientGroupTest#everyArmourSubsetFacesTheWholeBodyPoisonRequirement` exercises every
   armour subset against whole-body poison; the breathing-only head/chest requirement is exercised by
   `VacuumAndSuitClientGroupTest#headAndChestAloneProtectBreathingButEitherMissingPieceDoesNot`.
