@@ -9,8 +9,12 @@ import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.world.World;
+import net.minecraftforge.event.world.WorldEvent;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 
 import dev.stannismod.stellurgy.api.FreeFlightPhysics;
+import dev.stannismod.stellurgy.api.Constants;
 
 /**
  * Who a deck may hold, where a deck point the server sends puts a body, and which craft's deck holds
@@ -23,6 +27,7 @@ import dev.stannismod.stellurgy.api.FreeFlightPhysics;
  * deck point after a dismount or a relog, and the deck heading the client steers by. A body no deck
  * holds is the physics substrate's, the outer hull of a craft included.</p>
  */
+@Mod.EventBusSubscriber(modid = Constants.modId)
 public final class DeckBoarding {
 
     private DeckBoarding() {}
@@ -122,9 +127,7 @@ public final class DeckBoarding {
      * parameters are exactly those locals: it computes nothing, allocates nothing and stores
      * nothing.</p>
      *
-     * @param outcome {@code pending-not-loaded} (it waits on), or how it ended: {@code applied},
-     *                {@code refused-by-deck}, {@code expired}, {@code already-seeded},
-     *                {@code kept-preexisting}, {@code void-teleported}, {@code void-mounted}
+     * @param outcome a nonterminal wait observation, or the terminal decision for this seed
      */
     private static void noteSeedOutcome(Entity entity, String shipId, String outcome) {
     }
@@ -156,10 +159,11 @@ public final class DeckBoarding {
     // noteSeedOutcome.
 
     /** How long a pending seed waits for the body to become capturable. Comfortably above the
-     *  riding-flag tail and a ship's client-side streaming delay; re-sent packets refresh it. */
+     *  riding-flag tail and a ship's client-side streaming delay; active re-sends refresh it. */
     private static final int PENDING_SEED_TTL_TICKS = 40;
 
     private static final class PendingSeed {
+        final long intentSequence;
         final java.lang.ref.WeakReference<Entity> body;
         final String shipId;
         final double subX, subY, subZ;
@@ -174,6 +178,8 @@ public final class DeckBoarding {
         /** The id of what the body rode when the slot was made, or -1: riding anything else voids it
          *  (the dismount's own riding tail is the seat it is leaving). */
         final int ridingAtInstall;
+        final java.lang.ref.WeakReference<Entity> controllerAtInstall;
+        final boolean hadController;
         /** Where the body was when the slot was made - where a restore seed keeps it while it waits. */
         final double atX, atY, atZ;
         int ticksLeft;
@@ -181,8 +187,9 @@ public final class DeckBoarding {
          *  absorbs re-sends of it until they stop. */
         boolean ended;
 
-        PendingSeed(Entity body, String shipId, double subX, double subY, double subZ,
+        PendingSeed(Entity body, long intentSequence, String shipId, double subX, double subY, double subZ,
                     boolean restore) {
+            this.intentSequence = intentSequence;
             this.body = new java.lang.ref.WeakReference<Entity>(body);
             this.shipId = shipId;
             this.subX = subX;
@@ -192,6 +199,9 @@ public final class DeckBoarding {
             this.restore = restore;
             this.teleports = ((DeckHeld) body).stellurgy$teleports();
             this.ridingAtInstall = body.getRidingEntity() == null ? -1 : body.getRidingEntity().getEntityId();
+            Entity controller = body.getControllingPassenger();
+            this.controllerAtInstall = new java.lang.ref.WeakReference<Entity>(controller);
+            this.hadController = controller != null;
             this.atX = body.posX;
             this.atY = body.posY;
             this.atZ = body.posZ;
@@ -200,6 +210,10 @@ public final class DeckBoarding {
 
         /** Why this slot no longer stands for the body, or {@code null} while it does. */
         String voidedBy(Entity body) {
+            Entity controller = controllerAtInstall.get();
+            if (controller != body.getControllingPassenger() || hadController && controller == null) {
+                return "void-controller-changed";
+            }
             if (((DeckHeld) body).stellurgy$teleports() != teleports) {
                 return "void-teleported";
             }
@@ -213,13 +227,29 @@ public final class DeckBoarding {
 
     /** The pending seeds of the bodies in one client world, as that world's part
      *  ({@link dev.stannismod.stellurgy.world.WorldRuntime}): a seed places a body in that world and
-     *  goes with it. Weak keys, so a seed never keeps a body alive. Client main thread only. */
+     *  goes with it. Slots hold weak body references. Client main thread only. */
     private static final class PendingSeeds {
-        final Map<Entity, PendingSeed> byBody = new java.util.WeakHashMap<Entity, PendingSeed>();
+        final java.util.List<PendingSeed> byBody = new java.util.ArrayList<>();
     }
 
-    private static Map<Entity, PendingSeed> pendingSeedsIn(World world) {
+    private static java.util.List<PendingSeed> pendingSeedsIn(World world) {
         return dev.stannismod.stellurgy.world.WorldRuntime.of(world, PendingSeeds.class, PendingSeeds::new).byBody;
+    }
+
+    private static PendingSeed pendingSeedOf(Entity body) {
+        // Entity.equals compares the numeric id, which vanilla reuses when replacing a player body.
+        // The intent is for the object it saw, not for a later object bearing that id.
+        java.util.Iterator<PendingSeed> slots = pendingSeedsIn(body.world).iterator();
+        while (slots.hasNext()) {
+            PendingSeed slot = slots.next();
+            Entity owner = slot.body.get();
+            if (owner == null) {
+                slots.remove();
+            } else if (owner == body) {
+                return slot;
+            }
+        }
+        return null;
     }
 
     /** What a pending seed should do this tick. Pure - pinned by unit tests. */
@@ -266,36 +296,36 @@ public final class DeckBoarding {
 
     /**
      * Install (or refresh) the pending seed for {@code entity} - the client half of
-     * {@code PacketDeckCapture}. A re-send for the same target refreshes the TTL and keeps the
-     * ORIGINAL epoch (the window is one logical dismount); a seed that has already taken no-ops.
+     * {@code PacketDeckCapture}. The server body's increasing request sequence distinguishes a new
+     * intent from a copy of an old one, even after expiry or replacement. An active copy keeps the
+     * original epoch and deadline; an ended request stays ended for this body.
      */
-    public static void installPendingSeed(Entity entity, String shipId,
-                                          double subX, double subY, double subZ) {
-        installPendingSeed(entity, shipId, subX, subY, subZ, false);
-    }
-
-    /** As above; {@code restore} marks a seed that re-establishes a recorded state (a login) rather
-     *  than opening a new episode (a dismount). See {@link #pendingSeedDecision}. */
-    public static void installPendingSeed(Entity entity, String shipId,
+    public static void installPendingSeed(Entity entity, long intentSequence, String shipId,
                                           double subX, double subY, double subZ, boolean restore) {
-        if (entity == null || shipId == null || entity.world == null || !entity.world.isRemote) {
+        if (entity == null || shipId == null || intentSequence <= 0
+                || entity.world == null || !entity.world.isRemote) {
             return;
         }
-        DeckFrameTick.Episode deck = DeckFrameTick.episodeOf(entity);
-        if (deck != null && deck.seedAnchored && shipId.equals(deck.shipId)) {
-            return; // the seed already took; a re-send must not teleport the body again
+        java.util.List<PendingSeed> seeds = pendingSeedsIn(entity.world);
+        DeckHeld placement = (DeckHeld) entity;
+        if (intentSequence < placement.stellurgy$latestClientPlacementIntent()) return;
+        if (intentSequence > placement.stellurgy$latestClientPlacementIntent()) {
+            placement.stellurgy$setLatestClientPlacementIntent(intentSequence);
+            DeckVehicleCorrections.withdraw(entity, "void-replaced-by-seed");
         }
-        Map<Entity, PendingSeed> seeds = pendingSeedsIn(entity.world);
-        PendingSeed slot = seeds.get(entity);
-        // The same intent re-sent: same craft, same kind, and the body still where the slot was made
-        // for it. A new intent always comes with a teleport of its own (a dismount, a hold's one
-        // teleport), so it never matches a slot made before it and replaces it.
-        if (slot != null && slot.shipId.equals(shipId) && slot.restore == restore
-                && slot.voidedBy(entity) == null) {
-            slot.ticksLeft = PENDING_SEED_TTL_TICKS;
-        } else {
-            seeds.put(entity, new PendingSeed(entity, shipId, subX, subY, subZ, restore));
+        PendingSeed slot = pendingSeedOf(entity);
+        if (slot != null && intentSequence <= slot.intentSequence) {
+            if (intentSequence == slot.intentSequence) {
+                tryApplyPendingSeed(entity);
+            }
+            return;
         }
+        if (slot != null) {
+            String reason = slot.voidedBy(entity);
+            finishPendingSeed(entity, slot, reason == null ? "void-replaced" : reason);
+            seeds.remove(slot);
+        }
+        seeds.add(new PendingSeed(entity, intentSequence, shipId, subX, subY, subZ, restore));
         tryApplyPendingSeed(entity); // zero-tick fast path when nothing blocks
     }
 
@@ -304,46 +334,106 @@ public final class DeckBoarding {
         if (player == null || player.world == null) {
             return;
         }
-        Map<Entity, PendingSeed> seeds = pendingSeedsIn(player.world);
-        PendingSeed slot = seeds.get(player);
-        if (slot == null) {
+        PendingSeed slot = pendingSeedOf(player);
+        if (slot == null || slot.ended) {
             return;
         }
-        if (player.isDead) {
-            seeds.remove(player);
+        if (seedBodyIsDead(player)) {
+            finishDeadSeed(player, slot);
             return;
         }
         slot.ticksLeft--;
         tryApplyPendingSeed(player);
     }
 
+    /** Non-player restores must expire even if their old vehicle stops ticking or loses its rider. */
+    public static void clientTickPendingMountSeeds(World world) {
+        if (world == null || !world.isRemote) {
+            return;
+        }
+        java.util.List<Entity> bodies = new java.util.ArrayList<>();
+        java.util.Iterator<PendingSeed> slots = pendingSeedsIn(world).iterator();
+        while (slots.hasNext()) {
+            Entity body = slots.next().body.get();
+            if (body == null || body.world != world) {
+                slots.remove();
+            } else if (!(body instanceof net.minecraft.entity.player.EntityPlayer)) {
+                bodies.add(body);
+            }
+        }
+        for (Entity body : bodies) {
+            clientTickPendingSeed(body);
+        }
+    }
+
+    private static boolean seedBodyIsDead(Entity body) {
+        return body.isDead || body instanceof EntityLivingBase && !((EntityLivingBase) body).isEntityAlive();
+    }
+
+    private static void finishDeadSeed(Entity body, PendingSeed slot) {
+        finishPendingSeed(body, slot, "void-dead");
+        // Keep this body's ended slot so queued capture re-sends cannot create a second dying intent.
+    }
+
+    private static void finishPendingSeed(Entity body, PendingSeed slot, String outcome) {
+        if (!slot.ended) {
+            slot.ended = true;
+            ((VehiclePlacementBody) body).stellurgy$resolveClientPlacementIntent(slot.intentSequence);
+            noteSeedOutcome(body, slot.shipId, outcome);
+        }
+    }
+
+    /** The correction's newer server promise supersedes the unfinished seed before any write. */
+    static void withdrawSeedForCorrection(Entity body) {
+        PendingSeed slot = pendingSeedOf(body);
+        if (slot != null) finishPendingSeed(body, slot, "void-replaced-by-correction");
+    }
+
+    /** A complete passenger transaction changed control, even if another packet restores it this tick. */
+    public static void controllerChanged(Entity body) {
+        PendingSeed slot = pendingSeedOf(body);
+        if (slot != null) finishPendingSeed(body, slot, "void-controller-changed");
+        DeckVehicleCorrections.withdraw(body, "void-controller-changed");
+    }
+
+    @SubscribeEvent
+    public static void onWorldUnload(WorldEvent.Unload event) {
+        World world = event.getWorld();
+        if (!world.isRemote) {
+            return;
+        }
+        DeckVehicleCorrections.worldUnloaded(world);
+        for (PendingSeed slot : pendingSeedsIn(world)) {
+            Entity body = slot.body.get();
+            if (body != null) {
+                finishPendingSeed(body, slot, "void-world-unloaded");
+            }
+        }
+    }
+
     private static void tryApplyPendingSeed(Entity body) {
         if (body.world == null) {
             return;
         }
-        Map<Entity, PendingSeed> seeds = pendingSeedsIn(body.world);
-        PendingSeed slot = seeds.get(body);
+        PendingSeed slot = pendingSeedOf(body);
         if (slot == null) {
             return;
         }
-        if (body.isDead) {
-            seeds.remove(body);
+        if (seedBodyIsDead(body)) {
+            finishDeadSeed(body, slot);
             return;
         }
-        // An intent that has ended keeps its slot while its sender is still re-sending it, so a
-        // re-send is recognised as the same intent and absorbed instead of applied a second time;
-        // once nothing has re-sent it for a whole TTL, the slot goes.
+        // A late packet can outlive any silence window. Keep the latest request's terminal state;
+        // a larger server sequence, rather than elapsed time, is what permits a new intent.
         if (slot.ended) {
-            if (slot.ticksLeft <= 0) {
-                seeds.remove(body);
-            }
             return;
         }
         DeckFrameTick.Episode deck = DeckFrameTick.episodeOf(body);
         boolean excluded = body instanceof EntityLivingBase
                 && excludedStateOf((EntityLivingBase) body) != null;
         boolean captureExists = deck != null;
-        boolean captureIsThisSeed = deck != null && deck.seedAnchored && slot.shipId.equals(deck.shipId);
+        boolean captureIsThisSeed = deck != null && deck.seedAnchored
+                && deck.seedIntentSequence == slot.intentSequence && slot.shipId.equals(deck.shipId);
         boolean capturePredatesSlot = deck != null && deck.installEpoch <= slot.epoch;
         String voidedBy = slot.voidedBy(body);
         PendingSeedDecision decision = pendingSeedDecision(excluded, slot.ticksLeft,
@@ -353,18 +443,20 @@ public final class DeckBoarding {
                 return;
             case VOID:
                 slot.ended = true;
+                ((VehiclePlacementBody) body).stellurgy$resolveClientPlacementIntent(slot.intentSequence);
                 noteSeedOutcome(body, slot.shipId, voidedBy);
                 return;
             case EXPIRE:
-                seeds.remove(body);
-                noteSeedOutcome(body, slot.shipId, "expired");
+                finishPendingSeed(body, slot, "expired");
                 return;
             case ALREADY_SEEDED:
                 slot.ended = true;
+                ((VehiclePlacementBody) body).stellurgy$resolveClientPlacementIntent(slot.intentSequence);
                 noteSeedOutcome(body, slot.shipId, "already-seeded");
                 return;
             case KEEP_PREEXISTING:
                 slot.ended = true;
+                ((VehiclePlacementBody) body).stellurgy$resolveClientPlacementIntent(slot.intentSequence);
                 noteSeedOutcome(body, slot.shipId, "kept-preexisting");
                 return;
             case APPLY:
@@ -375,16 +467,22 @@ public final class DeckBoarding {
                     noteSeedOutcome(body, slot.shipId, "pending-not-loaded");
                     return; // the ship is not on this side yet: stay pending, retry next tick
                 }
-                if (dev.stannismod.stellurgy.command.test.TestProbeCommandRegistration.isTestMode()) {
-                    dev.stannismod.stellurgy.Stellurgy.logger.info("[FF-TRACE/CAP] pending "
-                            + "seed applied ship=" + slot.shipId + " superseded=" + captureExists
-                            + " world=(" + world[0] + "," + world[1] + "," + world[2] + ")");
+                if (!craftFieldCoverage(body, slot.shipId, new double[]{slot.subX, slot.subY, slot.subZ}).isPresent()) {
+                    noteSeedOutcome(body, slot.shipId, "pending-field-data");
+                    return;
                 }
                 // A deck point for the player this client plays is the deck frame's to hold: a body it
                 // refuses is in a state no deck holds, so the seed is spent either way and the
                 // server's window decides whether to send another.
-                boolean taken = DeckFrameTick.holdSeeded(body, slot.shipId, slot.subX, slot.subY, slot.subZ, world);
+                boolean taken = DeckFrameTick.holdSeeded(body, slot.intentSequence,
+                        slot.shipId, slot.subX, slot.subY, slot.subZ, world);
                 slot.ended = true;
+                ((VehiclePlacementBody) body).stellurgy$resolveClientPlacementIntent(slot.intentSequence);
+                if (dev.stannismod.stellurgy.command.test.TestProbeCommandRegistration.isTestMode()) {
+                    dev.stannismod.stellurgy.Stellurgy.logger.info("[FF-TRACE/CAP] pending seed result ship="
+                            + slot.shipId + " taken=" + taken + " superseded=" + captureExists
+                            + " world=(" + world[0] + "," + world[1] + "," + world[2] + ")");
+                }
                 noteSeedOutcome(body, slot.shipId, taken ? "applied" : "refused-by-deck");
         }
     }
@@ -405,7 +503,7 @@ public final class DeckBoarding {
         if (body == null || body.world == null) {
             return false;
         }
-        PendingSeed slot = pendingSeedsIn(body.world).get(body);
+        PendingSeed slot = pendingSeedOf(body);
         if (slot == null || slot.ended || !slot.restore || slot.voidedBy(body) != null
                 || DeckFrameTick.episodeOf(body) != null
                 || (body instanceof EntityLivingBase && excludedStateOf((EntityLivingBase) body) != null)) {
@@ -471,6 +569,11 @@ public final class DeckBoarding {
         }
         m.put("isRemote", entity.world.isRemote);
         m.put("isServerWorld", entity.isServerWorld());
+        if (entity instanceof net.minecraft.entity.player.EntityPlayerMP) {
+            DeckHeld ownership = (DeckHeld) entity;
+            m.put("clientOwnerKnown", ownership.stellurgy$hasClientDeckOwner());
+            m.put("clientDeckOwnerShipId", ownership.stellurgy$clientDeckOwnerShipId());
+        }
         m.put("canPassengerSteer", entity.canPassengerSteer());
         m.put("isRiding", entity.isRiding());
         m.put("isElytraFlying", entity.isElytraFlying());
@@ -701,7 +804,9 @@ public final class DeckBoarding {
                 local[0] - half, local[1] - reach, local[2] - half,
                 local[0] + half, local[1], local[2] + half);
         int standing = 0;
-        for (AxisAlignedBB box : entity.world.getCollisionBoxes(entity, underFeet)) {
+        // Support is the craft's blocks (CREW-C1), not another body's collision box. Passing the
+        // body also opens an entity query whose temporary deck-frame placements outlive this read.
+        for (AxisAlignedBB box : entity.world.getCollisionBoxes(null, underFeet)) {
             if (box.maxY <= local[1] + STANDING_TOLERANCE) {
                 standing++;
             }
@@ -751,7 +856,7 @@ public final class DeckBoarding {
         AxisAlignedBB column = new AxisAlignedBB(
                 local[0] - half, local[1] - FLOOR_PROBE_DEPTH, local[2] - half,
                 local[0] + half, local[1] + STANDING_TOLERANCE, local[2] + half);
-        for (AxisAlignedBB box : entity.world.getCollisionBoxes(entity, column)) {
+        for (AxisAlignedBB box : entity.world.getCollisionBoxes(null, column)) {
             if (box.maxY <= local[1] + STANDING_TOLERANCE) {
                 return true;
             }
@@ -762,16 +867,18 @@ public final class DeckBoarding {
     /**
      * Whether craft {@code shipId}'s gravity acts at the feet of {@code entity}, which stand at its
      * subspace point {@code local}: the one condition every hold of that craft begins and lasts under
-     * (C8 CREW-C17). With built-in ship gravity the craft's field is everywhere the deck's geometric
-     * tests reach; without it, only where a field standing on the craft covers the feet - a craft with
-     * no gravity device holds nobody, and its crew is the physics substrate's.
+     * (C8 CREW-C17). Missing data refuses admission and is reported by the coverage query; it is
+     * distinguishable from known absence. A pending restore waits on unknown data.
      */
     static boolean craftFieldReaches(Entity entity, String shipId, double[] local) {
-        if (dev.stannismod.stellurgy.api.StellurgyConfiguration.getCurrentConfig().shipGravityByDefault) {
-            return true;
-        }
-        return local != null && dev.stannismod.stellurgy.gravity.GravityResolution.craftFieldCovers(
-                entity.world, shipId, new net.minecraft.util.math.Vec3d(local[0], local[1], local[2]));
+        return craftFieldCoverage(entity, shipId, local).orElse(false);
+    }
+
+    static java.util.Optional<Boolean> craftFieldCoverage(Entity entity, String shipId, double[] local) {
+        if (local == null) return java.util.Optional.empty();
+        return dev.stannismod.stellurgy.gravity.GravityResolution.craftFieldCoverage(entity.world, shipId,
+                new net.minecraft.util.math.Vec3d(local[0], local[1], local[2]),
+                dev.stannismod.stellurgy.api.StellurgyConfiguration.getCurrentConfig().shipGravityByDefault);
     }
 
     /** {@link #craftFieldReaches}, at the body's own position mapped into craft {@code shipId}. */
@@ -836,7 +943,7 @@ public final class DeckBoarding {
         AxisAlignedBB column = new AxisAlignedBB(
                 local[0] - half, top, local[2] - half,
                 local[0] + half, region.maxY, local[2] + half);
-        return !entity.world.getCollisionBoxes(entity, column).isEmpty();
+        return !entity.world.getCollisionBoxes(null, column).isEmpty();
     }
 
     /** How many SHIP-frame collision boxes sit directly beneath the entity's feet, resolved by
@@ -860,7 +967,7 @@ public final class DeckBoarding {
         AxisAlignedBB underFeet = new AxisAlignedBB(
                 local[0] - half, local[1] - reach, local[2] - half,
                 local[0] + half, local[1], local[2] + half);
-        return entity.world.getCollisionBoxes(entity, underFeet).size();
+        return entity.world.getCollisionBoxes(null, underFeet).size();
     }
 
     /** Whether solid WORLD collision sits directly beneath the entity's feet - it stands on real

@@ -35,12 +35,32 @@ public abstract class MixinPacketDeckCaptureEvents {
     @Shadow
     private boolean restore;
 
+    @Shadow
+    private long intentSequence;
+
+    @Shadow private int recipientEntityId;
+    @Shadow private int recipientDimension;
+
     @Inject(method = "executeClient", at = @At("HEAD"))
     private void stellurgyTest$seedArrived(EntityPlayer thePlayer, CallbackInfo ci) {
         TestTrace.instrumentHere(INSTRUMENT);
         TestTrace.recordHere("deck_seed_arrived", "\"ship\":\"" + TestTrace.json(String.valueOf(shipId))
                 + "\",\"restore\":" + restore
+                + ",\"intent\":" + intentSequence
                 + ",\"player\":" + (thePlayer != null)
                 + ",\"thread\":\"" + TestTrace.json(Thread.currentThread().getName()) + "\"");
+    }
+
+    /** Receipt at HEAD cannot establish what the handler subsequently did to the body. */
+    @Inject(method = "executeClient", at = @At("RETURN"))
+    private void stellurgyTest$seedHandled(EntityPlayer thePlayer, CallbackInfo ci) {
+        TestTrace.instrumentHere(INSTRUMENT);
+        String owner = thePlayer == null ? null
+                : dev.stannismod.stellurgy.integration.vs.DeckFrameTick.heldShipId(thePlayer);
+        boolean recipient = thePlayer != null && thePlayer.getEntityId() == recipientEntityId
+                && thePlayer.dimension == recipientDimension;
+        TestTrace.recordHere("deck_seed_handled", "\"ship\":\"" + TestTrace.json(String.valueOf(shipId))
+                + "\",\"intent\":" + intentSequence + ",\"recipientMatches\":" + recipient
+                + ",\"aboard\":" + (owner == null ? "null" : "\"" + TestTrace.json(owner) + "\""));
     }
 }

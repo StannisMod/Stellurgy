@@ -42,7 +42,7 @@ weapon or shield does with a ship's pose (their own docs).
 | `VSIntegration` | public facade over the bridge, no engine type in any signature; also the crossing recipe, the assembly entry, the scans of a shipyard, `init()` |
 | `DeckFrameTick` | the deck frame: admission, stay and release, running a held body's own update in the craft's frame, the server player's update/claim/replayed step, pose follow, seeds |
 | `DeckBoarding` | the questions around a hold: excluded states, the keep test, the enclosed interior, the pending seed state machine, the deck heading the client steers by, probes |
-| `DeckHeld` | per-`Entity` slot (installed by `MixinEntityDeckHeld`) holding that body's deck episode, hold stamp and teleport count |
+| `DeckHeld` | per-`Entity` deck state installed by `MixinEntityDeckHeld`; each body owns its movement state and server placement-request order |
 | `DeckFollowsItsShip` | server `WorldTickEvent` END handler at `LOWEST`: calls `DeckFrameTick#followShipPoses` after the engine has moved the ships |
 | `DeckHold` | login/crossing hold that pins a body and re-asks its client to capture; `Holds` is the per-server registry |
 | `DeckMovementBound` | server's per-packet region test for a player a deck holds |
@@ -104,8 +104,23 @@ still backs the facade's positional forms (see Failure modes). `[V]` C11 PORT-7.
 directions exist keyed by entity and keyed by ship id (`VSBridge.java:1345-1390`, `:1496-1583`), plus a
 **render** transform (`renderToWorldFrameFor`, `:1546`), meaningful on the client only. Attitude is read by
 block (`:247`), by id (`:1513`) and by containment (`:1805`); the facade interpolates previous→current tick
-by slerp for a camera (`VSIntegration.java:1025-1039`). `shipVelocityAtPointFor` answers `v + ω×r` in
-**blocks per TICK** (the engine is per second; converted once at `VSBridge.java:1641-1645`, `SECONDS_PER_TICK`
+by slerp for a camera (`VSIntegration.java:1025-1039`).
+
+`loadedShipWorldBoundsIfAvailable` distinguishes a successful candidate snapshot, including an empty
+one, from an unavailable backend read. The legacy map entry point preserves its signature and reports
+the empty degradation; it does not establish an empty world. Failed reads discard partial results and
+report once per cause per world through the same world-owned diagnostic filter as motion reads.
+`VSBridge.loadedShipWorldBoundsIfAvailable`, `VSIntegration.loadedShipWorldBoundsIfAvailable`; INV-VSI-20.
+
+Remote presentation reads acquisition history through `DeckHostSync`: the existing server episode's
+ship id is published at first tracking and actual episode changes, on the exact observed body.
+`ShipFrameCamera.fieldHostShipId` prefers that published host over observer-local history while
+its field is eligible. A published host missing locally withholds rotation until its data is
+available; an observer cannot infer a new owner merely from which physics objects arrived first.
+C8 CREW-C17 owns the presentation promise; C2 describes `PacketDeckHost`. This does not implement
+the generalised world-field host or a body frame aligned to the resultant field.
+
+`shipVelocityAtPointFor` answers `v + ω×r` in **blocks per TICK** (the engine is per second; converted once at `VSBridge.java:1641-1645`, `SECONDS_PER_TICK`
 `:1586`); on the client it reads the interpolator's shown velocity, not the declared one
 `[T]` `test/server/TurretOnAShipTest.java:178`. `declaredShipVelocityAtPointFor` answers the same
 `v + ω×r` from the craft's DECLARED motion (`ITransformInterpolator#getDeclaredVelocity` on the client;
@@ -189,7 +204,7 @@ candidates once, at admission). `[V]` `DeckBoarding#explainDeckCapture` replicat
 the probe (`DeckBoarding.java:449`).
 
 **MECH-VSI-13 — Admission, stay and release.** `DeckFrameTick#admissionFor` (`DeckFrameTick.java:870-929`)
-asks, in order: may a deck hold this body at all (`admissible`, `:753` — by state, never by class: any body but one a mechanism of the mod's or the substrate's own moves (`#movedByItsOwnMechanism`), and on a client only what the client moves by its own update (`#placedByTheClient`: its player, an item, an XP orb, a falling block, primed TNT). A non-living body's own update acts in the deck's frame: a falling block landing aboard places its block there, a block of the craft; TNT explodes in subspace, which the substrate does not repeat into the world (`EventsCommon#onExplosionStart` returns for a centre inside a craft's block region); a projectile's raytrace meets the craft's blocks. A
+asks, in order: may a deck hold this body at all (`admissible` — by state, never by class: any body but one a mechanism of the mod's or the substrate's own moves (`#movedByItsOwnMechanism`), and on a client only what the client moves by its own update (`#placedByTheClient`). A vehicle whose rider is this client's player has local physics (`canPassengerSteer`), while remote copies retain interpolation; living-state exclusions still apply after that ownership check. A non-living body's own update acts in the deck's frame: a falling block landing aboard places its block there, a block of the craft; TNT explodes in subspace, which the substrate does not repeat into the world (`EventsCommon#onExplosionStart` returns for a centre inside a craft's block region); a projectile's raytrace meets the craft's blocks. A
 living body that is not riding (a ridden one is admitted, and after the end-of-tick re-image
 `DeckFrameTick#placeRiders` puts its riders on it again by vanilla's `Entity#updatePassenger`), on the server
 and on a client only the player it plays; and none of
@@ -197,11 +212,16 @@ and on a client only the player it plays; and none of
 levitation, and creative flight unless a deck already holds the flyer or may claim him); a DECLARED craft
 (`DeckHold.Holds#heldShipId`) first; a body supported by world terrain is never admitted (`:889`); a
 candidate craft whose gravity does not reach the feet is declined (`noField`, `DeckBoarding#craftFieldReaches`
-— always true under `shipGravityByDefault`, else a gravity block standing on the craft must cover them;
-`C8` CREW-C17's field term); each remaining candidate tested in its own frame for STANDING support (`SUPPORT_PROBE` 0.30 extended by fall speed,
+— a shared coverage query unions the radius-2 built-in block-cell region, when configured, with
+explicit emitters on that craft. Unknown chunk data or an emitter awaiting its first active-or-inactive
+source update refuses admission with a distinct diagnostic;
+a pending restore waits for it instead of ending as refused. `C8` CREW-C17's other geometric
+reconciliation is still incomplete); each remaining candidate tested in its own frame for STANDING support (`SUPPORT_PROBE` 0.30 extended by fall speed,
 `STANDING_TOLERANCE` 0.05, `:917`) — a declared craft is boarded by the keep test instead; else an enclosed
 interior (`DeckBoarding#interiorCandidate`, `:750`: inside the margin-0 region, a deck below and a roof
-above). **Stay**: the craft's own subspace region grown by `STAY_REGION_MARGIN` = 4.0, so a jump above the
+above). These support, floor and roof reads ask for block collision boxes without an entity: another
+body cannot supply the craft's geometry, and a read of that geometry must not open an entity query
+that leaves its neighbours temporarily in subspace. **Stay**: the craft's own subspace region grown by `STAY_REGION_MARGIN` = 4.0, so a jump above the
 deck never exits (`:45`, `:543-548`). **Release reasons**, each reported through the `noteReleased` seam:
 `excludedState`, `declaredElsewhere`, `shipUnloaded`, `leftShipRegion`, `noField` (the same predicate, asked
 before the keep test and of a flyer too), `noDeckBelow` (the keep test
@@ -258,14 +278,20 @@ through `VSIntegration#suppressShipDrag`, after the rider's own update and befor
 **MECH-VSI-17 — Seeds: placing a body on an explicit deck point.** A server placement of a non-player body
 (a crossing's carried cargo) is `DeckFrameTick#holdAt`, refused for a body the deck would not take
 (`DeckFrameTick.java:185`; caller `AboardBodies.java:245`). For the player a client plays, a deck point sent
-as `PacketDeckCapture` is a **pending seed** per body in each client world (`DeckBoarding#pendingSeedsIn`,
-`DeckBoarding.java:207`), driven by a pure decision (`pendingSeedDecision`, `:229`): already taken → done;
+as `PacketDeckCapture` is a **pending seed** per actual body in each client world (`DeckBoarding#pendingSeedOf`),
+driven by a pure decision (`pendingSeedDecision`): already taken → done;
 void when the body was teleported since or mounts something it was not on; a hold that predates the slot wins
 (a dismount only); expired after `PENDING_SEED_TTL_TICKS` = 40 dissolves without snapping; an excluded body
-waits; else apply once through `DeckFrameTick#holdSeeded` (`:801`), which opens the hold, anchors it
-(`Episode.seedAnchored`, so a re-send is absorbed) and maps the point through the pose the client reads now.
+waits; else apply once through `DeckFrameTick#holdSeeded`, which opens the hold and maps the point
+through the pose the client reads now. The packet binds the addressed body/world and an increasing
+server-body request sequence, shared by the declared-hold and dismount senders. An active copy refreshes
+the streaming grace within the sender's bounded window; after a terminal outcome its slot keeps the latest sequence for the body's
+world lifetime. Only a newer request can replace it, so expiry and replacement survive late delivery.
+Lookup compares body objects, not Entity equality: vanilla reuses a player id at respawn.
+The outgoing client world's Forge unload event ends its live pending requests; an already terminal
+slot cannot acquire another outcome there. C31 owns the lifetime and its remaining boundaries.
 A **restore** seed (login, crossing arrival) outranks a hold the client made for itself, and while it waits for
-its craft to stream in the body is kept still (`DeckBoarding#holdStillForRestore`, `:390`). A seed the deck
+its craft to stream in the body is kept still (`DeckBoarding#holdStillForRestore`). A seed the deck
 refuses is spent (`noteSeedOutcome` `refused-by-deck`). `[T]` `test/unit/DismountPendingSeedTest` (state
 machine). Lifecycle: C31.
 
@@ -301,8 +327,24 @@ re-spawned dummy into the seat's resident, or — seat taken while he was away �
 him who took it. `[T]` seat taken offline: `test/client/VSPilotSeatTakenWhileOfflineTest`; one teleport:
 `VSCrewRelogPersistenceTest#aDeclaredHoldPutsHimOnItsDeckPointByOneTeleport`. Lifecycle: C31.
 
+`Holds.install` records cancellation of an old declared request before installing its successor;
+`Holds.releaseHold` records only a request it actually removes. The DEBUG lifecycle diagnostics
+carry the removed hold's body-owned capture-request sequence (`DeckHold.noteIntentStarted`,
+`noteIntentEnded`), so a replacement and its predecessor do not share an outcome. An empty release
+adds no end. Ordinary terminal paths use `DeckHold.endHold` to record the actual nonempty removal;
+destruction records its iterator's removed hold through the same endpoint. The test observer reads
+that endpoint rather than inferring an end from reaching a map operation. The remaining outcome
+coverage is stated by C31 rather than inferred from these paths. `[V]`
+
+The dismount sender likewise closes its active slot once before reporting the outgoing body's
+request sequence, outcome and reason (`EntityDummy#endWindow`, `#noteWindowEnded`). Death and world
+removal use that endpoint as well as the normal update. Presence invalidation precedes expiry;
+the elapsed delivery window reports TAKEN only for its own craft's actual deck capture. Server
+capture does not stop the delivery window's re-sends early. This endpoint emits production DEBUG
+diagnostics; its test observer reads the same typed arguments. C31 states the remaining coverage.
+
 **MECH-VSI-20 — Seams for observers are empty production methods.** `DeckFrameTick#noteHeldTick`,
-`#noteEntered`, `#noteReleased` and `DeckBoarding#noteSeedOutcome`, `#clientCensusTick`, `EntityDummy#noteWindowEnded`
+`#noteEntered`, `#noteReleased` and `DeckBoarding#noteSeedOutcome`, `#clientCensusTick`
 have empty bodies in production (`DeckFrameTick.java:668`, `:775`, `:779`; `DeckBoarding.java:115`, `:536`);
 the test tree injects at their HEAD to read the values that are parameters there, so no telemetry ships. A
 change to their parameter lists is a change to the test harness's mixin targets. `ShipLocalMove.resolve` is a
@@ -329,9 +371,12 @@ his server velocity (`DeckFrameTick#keepCarry`, `:845`). `[T]` `VSCrewRidesRolli
 `MixinNetHandlerServerTeleportCount` (every `setPlayerLocation` that puts the player somewhere the server does
 not already have him) and `MixinNetHandlerClientTeleportCount` (every applied position-look that puts him
 somewhere other than the previous one did); vanilla's re-send of an unconfirmed teleport and its "moved too
-quickly" correction are not counted. A seed, the dismount window and a resolved declared hold remember the
-count they began at, and a different count voids them (C31 HOLD-2). `[V]` `DeckHeld.java:26-28`,
-`DeckBoarding.java:148-197`, `DeckHold.java:397-398`. `[T]` `DismountPendingSeedTest#aSeedWhoseBodyWasPutElsewhereOrMountedIsVoidAndNeverApplies`.
+quickly" correction are not counted. A seed, the dismount window and every declared hold remember the
+count they began at, and a different count voids them (C31 HOLD-2). The declared hold validates its
+original body, world, dimension and mount before either unresolved protection or resolved placement;
+its own one teleport advances its remembered count. `[V]` `DeckHeld`, `DeckBoarding.PendingSeed`,
+`DeckHold.Hold.stillFor`. `[T]` `DismountPendingSeedTest#aSeedWhoseBodyWasPutElsewhereOrMountedIsVoidAndNeverApplies`,
+`VSCrewRelogPersistenceTest#aForeignTeleportVoidsAnUnresolvedDeclaredHold` (unresolved server intent).
 
 - **MECH-VSI-23 — A held body collides with the world's blocks, turned into the deck's frame.** `[T][BEH]`
   While a body's update runs in its deck's frame, every collision query vanilla makes for it
@@ -339,6 +384,9 @@ count they began at, and a different count voids them (C31 HOLD-2). `[V]` `DeckH
   `GetCollisionBoxesEvent`: the world's block boxes under the query's world bounds are asked with no entity,
   each is turned into the deck's frame as an `OrientedBox` (INV-VSI-19), and those that meet the query are
   added — so vanilla's own move, step-up and ground contact see the world's blocks where the body really is.
+  The query bounds and every obstacle now use one immutable `BodyFrame` snapshot from
+  `VSIntegration.shipBodyFrameFor`; its host-relative geometry also supports frames without a craft
+  (`gravity-field`, INV-GRV-06/07). This does not yet give world fields their own runtime body episode.
   Blocks only, no world entity's box. A body already inside a turned box is not stopped by it, so the two
   ways in are closed apart from the move (C30 ENT-10): vanilla's step up under a turned overhang clips its
   rise against the body box widened by the step, which the turned box reads as already inside, and ends a
@@ -423,6 +471,16 @@ timestamps and the announcer's memory are runtime state — on the entity, the w
   `ClientProxy#preinit`). A null port therefore means "dedicated server" and nothing else.
 - **INV-VSI-17 [V]** Ship-meets-ship holding is a no-op, with no event and no cost beyond one config read,
   while `shipsCollide` is false (`ShipMeetingStop.java:83-87`).
+- **INV-VSI-20 [T][SYS] Candidate-read unavailability is not an empty snapshot.** A successful loaded-craft
+  bounds read is known, including an empty snapshot. A failed backend read is unavailable, not a known
+  empty snapshot, and reports its degradation once per cause per world. Entries collected before a
+  cursor failure are not a complete snapshot and remain unavailable. A later successful read recovers
+  normally. Replacing a world starts that world's own reporting scope. FOR: C8 CREW-C17's common field
+  predicate and C31 HOLD-1's eligible prior owner; absent data cannot establish absent coverage.
+  REGIONS: `known empty`, `known nonempty`, `unavailable`, `partial read`, `recovery`, `world replacement`.
+  The client backend's actual world manager and woven provider require a native world; a fake world would
+  exercise a different failure. The availability entry point is `VSIntegration.loadedShipWorldBoundsIfAvailable`.
+  Pinned: `ClientCraftCandidateReadTest#aFailedCandidateReadIsUnknownAndReportedWhileEmptyAndRecoveredReadsStayKnown`.
 - **INV-VSI-19 [T][SYS] A turned box stops a body where the two would first overlap, and nowhere before.** A
   box moved in a straight line — along one axis, or in any direction — against a box turned by any rotation
   is stopped at the first point of the move at which the two would overlap: moved by the clipped amount it does not overlap the turned box beyond contact,
@@ -466,8 +524,9 @@ timestamps and the announcer's memory are runtime state — on the entity, the w
   (`shipUnloaded`); the declared deck hold exists for the window where that is wrong.
 - **A held body whose chunk is not loaded is not re-seated**: `followShipPoses` walks `world.loadedEntityList`
   (`DeckFrameTick.java:100`).
-- **Some deck edges are not recorded**: a declared hold's capture and excluded-state ends leave no record, and
-  an unresolved hold is not voided by a teleport (C31 HOLD-4, HOLD-2).
+- **The complete lifecycle is not yet proved:** C31's known violations and coverage own the remaining
+  owner-edge, exactly-once outcome and presence-transition work. Capture and excluded-state endings
+  already have test observations; unresolved foreign-teleport invalidation is now pinned.
 - **Weak spots of the crude hold:** boxes not hulls, nothing conserved, a craft nobody flies never stops
   (class javadoc `ShipMeetingStop.java:23-52`).
 

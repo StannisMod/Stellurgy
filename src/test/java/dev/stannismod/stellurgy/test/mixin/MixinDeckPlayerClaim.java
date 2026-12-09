@@ -59,6 +59,7 @@ public abstract class MixinDeckPlayerClaim {
             return;
         }
         TestTrace.instrument(self, "deck_player_claim_events");
+        dev.stannismod.stellurgy.test.trace.MovementExchangeWindow.received(self, packet);
         if (!DeckFrameTick.holds(self)) {
             return;
         }

@@ -12,6 +12,11 @@ public interface DeckHeld {
 
     void stellurgy$setDeckEpisode(DeckFrameTick.Episode episode);
 
+    /** The server's published deck host for this remote body; null when no deck is published. */
+    String stellurgy$publishedDeckHostShipId();
+
+    void stellurgy$setPublishedDeckHostShipId(String shipId);
+
     /** The stamp of the most recent deck hold opened on this body, counting up from {@code 0} before
      *  the first: a pending deck point compares it to tell a hold opened during its window from one
      *  that predates it. Held by the body, so the two sides of one player in one JVM count apart. */
@@ -26,4 +31,29 @@ public interface DeckHeld {
     int stellurgy$teleports();
 
     void stellurgy$countTeleport();
+
+    /** Allocate one server-side capture request for this body. Re-sends retain the allocated value. */
+    long stellurgy$nextCaptureIntent();
+
+    /** Shared server ordering for captures, control handoffs and vehicle corrections on this body. */
+    default long stellurgy$nextPlacementRequestSequence() {
+        return stellurgy$nextCaptureIntent();
+    }
+
+    /** Highest server placement request observed by this client body, including terminal requests. */
+    long stellurgy$latestClientPlacementIntent();
+
+    void stellurgy$setLatestClientPlacementIntent(long sequence);
+
+    /** Whether this body has sent (client) or accepted (server) a movement ownership declaration. */
+    boolean stellurgy$hasClientDeckOwner();
+
+    String stellurgy$clientDeckOwnerShipId();
+
+    void stellurgy$setClientDeckOwnerShipId(String shipId);
+
+    /** The accepted server controller in this exact world; weak, body lifetime. */
+    net.minecraft.entity.Entity stellurgy$vehicleMovementController();
+
+    void stellurgy$setVehicleMovementController(net.minecraft.entity.Entity controller);
 }

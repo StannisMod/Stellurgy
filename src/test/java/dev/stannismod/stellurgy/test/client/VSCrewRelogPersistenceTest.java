@@ -15,12 +15,15 @@ import dev.stannismod.stellurgy.test.FixtureSite;
 import dev.stannismod.stellurgy.test.PilotSeat;
 import dev.stannismod.stellurgy.test.RocketFixture;
 import dev.stannismod.stellurgy.test.ShipIdentity;
+import dev.stannismod.stellurgy.test.ShipBirth;
+import dev.stannismod.stellurgy.test.Disposal;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import dev.stannismod.stellurgy.test.contract.Pins;
 import dev.stannismod.stellurgy.test.contract.NotYetRed;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
+import dev.stannismod.stellurgy.test.contract.Regions;
 import dev.stannismod.stellurgy.test.contract.Wait;
 
 /**
@@ -57,6 +60,1031 @@ public class VSCrewRelogPersistenceTest extends AbstractSharedVsClientTest {
      */
     private String scenarioShipId;
 
+    /**
+     * HOLD-5's initial-streaming handoff: the server has real geometry while the client's ship
+     * manager has not admitted it yet. This region releases loading before the pending seed expires;
+     * loss lasting beyond expiry and a client which never accepts are separate regions.
+     */
+    @Pins("HOLD-5")
+    @RedWitness(member = "DeckBoarding#tryApplyPendingSeed",
+            at = "boolean taken = DeckFrameTick.holdSeeded(body, slot.intentSequence, slot.shipId, slot.subX, slot.subY, slot.subZ, world);",
+            replacedBy = "boolean taken = false;",
+            fails = "the restore waiting for initial loading must capture on that craft", on = "2026-11-27")
+    @RedWitness(member = "DeckHold#endHold",
+            at = "noteIntentEnded(removed.body, removed.captureIntentSequence, outcome, reason);",
+            replacedBy = "noteIntentEnded(removed.body, removed.captureIntentSequence + 1, outcome, reason);",
+            fails = "the declared restore must have a terminal outcome for its delivered request", on = "2026-11-27")
+    @RedWitness(member = "MixinClientMovementDeckOwner#stellurgy$captureDeckOwner",
+            at = "DeckFrameTick.heldShipId(Minecraft.getMinecraft().player)", replacedBy = "null",
+            fails = "a restored deck episode must finish the declared intent as taken", on = "2026-11-27")
+    @RedWitness(member = "DeckBoarding#tryApplyPendingSeed",
+            at = "noteSeedOutcome(body, slot.shipId, \"pending-field-data\"); return;",
+            replacedBy = "noteSeedOutcome(body, slot.shipId, \"pending-field-data\");",
+            fails = "the restore waiting for initial loading must capture on that craft", on = "2026-11-27")
+    @Test
+    public void aDeclaredRestoreCapturesWhenItsClientCanFinallyLoadTheShip() throws Exception {
+        leaveTheAssemblyOutOfClientRange();
+        String shipId = assembleServerCraft(site());
+        ClientWindow loading = null;
+        ClientWindow chunks = null;
+        try {
+            PilotSeat target = PilotSeat.byId(c -> read(c).raw(), 0, shipId)
+                    .requireFound("the declared restore's actual destination deck");
+            loading = ClientWindow.open(bot(),
+                    dev.stannismod.stellurgy.test.trace.ShipLoadDecisionHold.class.getName());
+            int cx = (int) Math.floor(target.seatX + 1.5) >> 4;
+            int cz = (int) Math.floor(target.seatZ + 1.5) >> 4;
+            chunks = ClientWindow.openWithFactory(bot(),
+                    dev.stannismod.stellurgy.test.trace.ClientChunkArrivalHold.class.getName(),
+                    "openAroundBlockCell", target.seatX + 1, target.seatZ + 1, 2);
+            Events client = clientEvents();
+            Events server = serverEvents();
+            long receipt = client.mark();
+            long declared = server.markInstrumented();
+            Reply armed = Reply.of(arrange("stellurgytest player hold-on-deck " + shipId + " "
+                    + (target.seatX + 1.5) + " " + (target.seatY + 0.1) + " "
+                    + (target.seatZ + 1.5)).raw());
+            scenario().requireArranged("the crossing-arrival entry must arm this craft's intent: " + armed,
+                    armed.bool("ok") && armed.bool("held") && shipId.equals(armed.text("heldFor")));
+            client.awaitRecordWithFields(receipt, "ship_frame_seed",
+                    "the real restore must reach a client that has not loaded its craft",
+                    CAPTURE_BUDGET_TICKS, "ship", shipId, "outcome", "pending-not-loaded");
+            String arrived = client.awaitRecordWithFields(receipt, "deck_seed_arrived",
+                    "the pending restore must belong to the actual delivered request",
+                    CAPTURE_BUDGET_TICKS, "ship", shipId, "restore", "true");
+            long request = Reply.of(arrived).longInteger("intent");
+            client.awaitRecordWithFields(receipt, "client_chunk_held",
+                    "the target chunk must actually be delayed independently of the ship object",
+                    CAPTURE_BUDGET_TICKS, "cx", String.valueOf(cx), "cz", String.valueOf(cz));
+            long resumed = client.mark();
+            int skipped = Integer.parseInt(loading.call("release"));
+            scenario().requireArranged("initial ship loading must actually have been deferred", skipped > 0);
+            client.awaitRecordWithFields(resumed, "ship_loaded",
+                    "the released client must load the intended craft", CAPTURE_BUDGET_TICKS,
+                    "vsShip", shipId);
+            client.awaitRecordWithFields(receipt, "ship_frame_seed",
+                    "a loaded craft with missing field blocks must keep its restore pending",
+                    CAPTURE_BUDGET_TICKS, "ship", shipId, "outcome", "pending-field-data");
+            long released = client.mark();
+            int delayed = Integer.parseInt(chunks.call("release"));
+            scenario().requireArranged("the scenario must release real queued chunk packets", delayed > 0);
+            client.awaitRecordWithFields(released, "client_chunk_released",
+                    "the original chunk packets must be applied by the engine", CAPTURE_BUDGET_TICKS,
+                    "packets", String.valueOf(delayed));
+            client.awaitRecordWithFields(receipt, "ship_frame_seed",
+                    "the restore waiting for initial loading must capture on that craft",
+                    CAPTURE_BUDGET_TICKS, "ship", shipId, "outcome", "applied");
+            ShipIdentity.awaitCaptureHeldBy(client, receipt, shipId,
+                    "the client must actually own a deck episode after applying its restore",
+                    CAPTURE_BUDGET_TICKS);
+            String ended = server.awaitRecordWithFields(declared, "deck_hold_ended",
+                    "the declared restore must have a terminal outcome for its delivered request",
+                    HOLD_END_BUDGET_TICKS, "who", BOT, "intent", Long.toString(request));
+            Reply terminal = Reply.of(ended);
+            assertEquals("a restored deck episode must finish the declared intent as taken",
+                    "taken", terminal.text("outcome"));
+            assertEquals("the server terminal must name the same deck the client captured",
+                    shipId, terminal.text("aboard"));
+            DeckCapture actualServer = DeckCapture.read(c -> read(c).raw());
+            assertTrue("the server must agree with the client's actual deck owner: " + actualServer,
+                    actualServer.anchoredOn(shipId));
+        } finally {
+            try {
+                if (chunks != null) {
+                    chunks.close();
+                }
+                if (loading != null) {
+                    loading.close();
+                }
+                act("stellurgytest player release");
+            } finally {
+                Disposal.ship(c -> arrange(c).raw(), serverEvents(), 0, shipId);
+            }
+        }
+    }
+
+    /** Admission at the built-in field edge; subsequent airborne motion is a separate contract. */
+    @Pins({"CREW-C17", "HOLD-5"})
+    @RedWitness(member = "VSBridge#shipBlocksWithinDistance",
+            at = "double radiusSquared = radiusBlocks * radiusBlocks;",
+            replacedBy = "double radiusSquared = 3.24;",
+            fails = "the built-in field must accept restore points through radius 2 and refuse beyond it",
+            on = "2026-11-27")
+    @RedWitness(member = "VSBridge#shipBlocksWithinDistance",
+            at = "double radiusSquared = radiusBlocks * radiusBlocks;",
+            replacedBy = "double radiusSquared = 4.84;",
+            fails = "the built-in field must accept restore points through radius 2 and refuse beyond it",
+            on = "2026-11-27")
+    @RedWitness(member = "VSBridge#shipBlocksWithinDistance",
+            at = "if (dx * dx + dy * dy + dz * dz > radiusSquared) continue;",
+            replacedBy = "if (dx * dx + dy * dy + dz * dz >= radiusSquared) continue;",
+            fails = "the built-in field must accept restore points through radius 2 and refuse beyond it",
+            on = "2026-11-27")
+    @Test
+    public void aDeclaredRestoreUsesTheTwoBlockFieldBoundary() throws Exception {
+        Events client = clientEvents();
+        long loading = client.mark();
+        buildShip(site());
+        String ship = scenarioShipId;
+        try {
+            client.awaitRecordWithFields(loading, "ship_loaded",
+                    "the boundary experiment needs its actual loaded craft", CAPTURE_BUDGET_TICKS,
+                    "vsShip", ship);
+            PilotSeat seat = PilotSeat.byId(c -> read(c).raw(), 0, ship)
+                    .requireFound("the seat locates the floor in the craft frame");
+            Reply floor = Reply.of(read("stellurgytest block at 0 " + (seat.seatX + 2) + " "
+                    + (seat.seatY - 1) + " " + (seat.seatZ + 2)).raw());
+            scenario().requireArranged("the boundary points must be above a real full floor cell: " + floor,
+                    "minecraft:iron_block".equals(floor.text("block")));
+            // The centre column is horizontally sqrt(1.5^2 + 1.5^2) away, beyond radius 2.
+            // Everything else above this corner that could reach the points must actually be air.
+            for (int dx = 0; dx <= 4; dx++) {
+                for (int dz = 0; dz <= 4; dz++) {
+                    if (dx != 0 || dz != 0) {
+                        for (int dy = 0; dy <= 4; dy++) {
+                            Reply cell = Reply.of(read("stellurgytest block at 0 " + (seat.seatX + dx)
+                                    + " " + (seat.seatY + dy) + " " + (seat.seatZ + dz)).raw());
+                            scenario().requireArranged("another block must not shorten the measured floor distance: "
+                                    + cell, cell.bool("isAir"));
+                        }
+                    }
+                }
+            }
+            restoreAtFieldBoundary(ship, seat, 1.9, "applied");
+            restoreAtFieldBoundary(ship, seat, 2.0, "applied");
+            restoreAtFieldBoundary(ship, seat, 2.1, "refused-by-deck");
+        } finally {
+            try {
+                act("stellurgytest player release");
+            } finally {
+                Disposal.ship(c -> arrange(c).raw(), serverEvents(), 0, ship);
+            }
+        }
+    }
+
+    private void restoreAtFieldBoundary(String ship, PilotSeat seat, double distanceAboveFloor,
+                                        String expectedOutcome) throws Exception {
+        Events client = clientEvents();
+        long receipt = client.mark();
+        Reply armed = Reply.of(arrange("stellurgytest player hold-on-deck " + ship + " "
+                + (seat.seatX + 2.5) + " " + (seat.seatY + distanceAboveFloor) + " "
+                + (seat.seatZ + 2.5)).raw());
+        scenario().requireArranged("the boundary restore must use a real server intent: " + armed,
+                armed.bool("held") && ship.equals(armed.text("heldFor")));
+        client.awaitRecordWithFields(receipt, "deck_seed_arrived",
+                "the boundary restore must reach this client", CAPTURE_BUDGET_TICKS,
+                "ship", ship, "restore", "true");
+        String decisions = client.awaitMatching(receipt, "ship_frame_seed",
+                history -> !Events.recordsWhereAll(history, "ship", ship, "outcome", "applied").isEmpty()
+                        || !Events.recordsWhereAll(history, "ship", ship, "outcome", "refused-by-deck").isEmpty(),
+                "an applied or refused decision", "the loaded field must decide the boundary restore",
+                CAPTURE_BUDGET_TICKS);
+        assertTrue("the built-in field must accept restore points through radius 2 and refuse beyond it: distance="
+                        + distanceAboveFloor + " expected=" + expectedOutcome + " decisions=" + decisions,
+                !Events.recordsWhereAll(decisions, "ship", ship, "outcome", expectedOutcome).isEmpty());
+    }
+
+    /** A loaded craft can still refuse a restore point outside its field; re-sends cannot keep it alive. */
+    @Pins({"HOLD-4", "HOLD-5"})
+    @RedWitness(member = "DeckFrameTick#holdSeeded",
+            at = "|| !DeckBoarding.craftFieldReaches(entity, shipId, new double[]{subX, subY, subZ})",
+            replacedBy = "", fails = "the loaded client must refuse the out-of-field restore", on = "2026-11-27")
+    @RedWitness(member = "DeckHold#onPlayerTick", at = "if (--hold.ticksLeft <= 0) {",
+            replacedBy = "if (false) {", fails = "the server must end the request its loaded client refused",
+            on = "2026-11-27")
+    @Test
+    public void aLoadedClientRefusesAnOutOfFieldRestoreAndItsServerRequestEnds() throws Exception {
+        Events client = clientEvents();
+        Events server = serverEvents();
+        long loading = client.mark();
+        buildShip(site());
+        client.awaitRecordWithFields(loading, "ship_loaded",
+                "this refusal must be decided by a client that already loaded its craft",
+                CAPTURE_BUDGET_TICKS, "vsShip", scenarioShipId);
+        PilotSeat seat = PilotSeat.byId(c -> read(c).raw(), 0, scenarioShipId)
+                .requireFound("the loaded craft whose old deck point is no longer in its field");
+        int body = DeckCapture.read(c -> read(c).raw()).entityId;
+        String recorder = dev.stannismod.stellurgy.test.trace.MovementExchangeWindow.class.getName();
+        int clientWindow = bot().invokeStaticInt(recorder, "openClient").get("returned").getAsInt();
+        int serverWindow = -1;
+        try {
+            serverWindow = Reply.of(read("stellurgytest invoke-static " + recorder + " openServer 0 " + body)
+                    .raw()).integer("returned");
+            long receipt = client.mark();
+            long declared = server.markInstrumented();
+            // A 30-block offset is outside this 5x5 fixture and its radius-2 field, still in client range.
+            Reply armed = Reply.of(arrange("stellurgytest player hold-on-deck " + scenarioShipId + " "
+                    + (seat.seatX + 30.5) + " " + (seat.seatY + 0.1) + " " + (seat.seatZ + 1.5)).raw());
+            scenario().requireArranged("the real server intent must be armed: " + armed,
+                    armed.bool("ok") && armed.bool("held") && scenarioShipId.equals(armed.text("heldFor")));
+            Reply delivered = Reply.of(client.awaitRecordWithFields(receipt, "deck_seed_arrived",
+                    "the restore must reach its actual loaded client", CAPTURE_BUDGET_TICKS,
+                    "ship", scenarioShipId, "restore", "true"));
+            long request = delivered.longInteger("intent");
+            Reply refused = Reply.of(client.awaitRecordWithFields(receipt, "ship_frame_seed",
+                    "the loaded client must refuse the out-of-field restore", CAPTURE_BUDGET_TICKS,
+                    "ship", scenarioShipId, "outcome", "refused-by-deck"));
+            Reply first = Reply.of(client.awaitRecordWithFields(receipt, "first_refused_movement_sent",
+                    "the first movement after actual refusal must be observed", CAPTURE_BUDGET_TICKS,
+                    "ship", scenarioShipId));
+            scenario().requireArranged("the first refusal exchange must have unique movement metadata: " + first,
+                    first.bool("unique"));
+            assertTrue("the refusing client must send WORLD ownership: " + first,
+                    first.text("wire").startsWith("null|")
+                            && new com.google.gson.JsonParser().parse(first.raw()).getAsJsonObject()
+                                    .get("aboard").isJsonNull());
+            Reply received = Reply.of(server.awaitRecordWithFields(declared, "movement_exchange_received",
+                    "the server must process that exact first refusal packet", CAPTURE_BUDGET_TICKS,
+                    "wire", first.text("wire")));
+            assertTrue("the first refusal exchange must leave the server in WORLD: " + received,
+                    received.bool("ownerKnown")
+                            && new com.google.gson.JsonParser().parse(received.raw()).getAsJsonObject()
+                                    .get("aboard").isJsonNull()
+                            && new com.google.gson.JsonParser().parse(received.raw()).getAsJsonObject()
+                                    .get("declaredOwner").isJsonNull());
+            Reply terminal = Reply.of(server.awaitRecordWithFields(declared, "deck_hold_ended",
+                    "the server must end the request its loaded client refused", HOLD_END_BUDGET_TICKS,
+                    "who", BOT, "intent", String.valueOf(request)));
+            assertEquals("the refused server request must reach its give-up outcome", "expired", terminal.text("outcome"));
+            String outcomes = client.since(refused.longInteger("seq"), "ship_frame_seed");
+            Events.assertInstrumentRan(outcomes, "deck_seed_events", "the refused client's subsequent copies");
+            java.util.List<String> retained = Events.records(outcomes);
+            scenario().requireArranged("the complete suffix must retain the actual refusal: " + outcomes,
+                    !retained.isEmpty() && Reply.of(retained.get(0)).longInteger("seq") == refused.longInteger("seq"));
+            assertEquals("re-sends must not give a refused client request another ending", 1,
+                    Events.recordsWhereAll(outcomes, "ship", scenarioShipId, "outcome", "refused-by-deck").size());
+            assertTrue("the refused request must never apply through a later copy: " + outcomes,
+                    Events.recordsWhereAll(outcomes, "ship", scenarioShipId, "outcome", "applied").isEmpty());
+            Reply live = Reply.of(read("stellurgytest player deck-hold").raw());
+            DeckCapture actual = DeckCapture.read(c -> read(c).raw());
+            assertTrue("a loaded client refusal must leave no live server intent or deck owner: " + live + actual,
+                    !live.bool("held") && !actual.alreadyTracked);
+        } finally {
+            try {
+                bot().invokeStaticInt(recorder, "closeClient", clientWindow);
+                if (serverWindow >= 0) {
+                    read("stellurgytest invoke-static " + recorder + " closeServer " + serverWindow);
+                }
+            } finally {
+                act("stellurgytest player release");
+            }
+        }
+    }
+
+    /**
+     * The client never loads this craft during the request's lifetime. Once its real pending
+     * request expires, a server-only deck episode cannot remain the player's movement owner.
+     * The first post-expiry send is correlated by unchanged metadata. A duplicate earlier payload
+     * refuses the premise rather than substituting a later packet. Later loading and an actual
+     * copy of the ended request must not revive that old promise.
+     */
+    @Pins({"HOLD-4", "HOLD-5"})
+    @RedWitness(member = "DeckBoarding#installPendingSeed",
+            at = "if (slot != null && intentSequence <= slot.intentSequence) {",
+            replacedBy = "if (slot != null && (intentSequence < slot.intentSequence || intentSequence == slot.intentSequence && !slot.ended)) {",
+            fails = "late loading must not let an expired request recapture its body", on = "2026-11-27")
+    @RedWitness(member = "MixinNetHandlerDeckMovementBound#stellurgyDeckMovementBound",
+            at = "DeckFrameTick.acceptClientOwner(subject, ((DeckMovementPacket) packet).stellurgy$deckOwnerShipId());",
+            replacedBy = "", fails = "the first post-expiry movement exchange must agree with the unheld client",
+            on = "2026-11-27")
+    @Test
+    @Wait(shape = Wait.Shape.STIMULUS, at = "bot().waitWorldTicks(80);",
+            why = "ordinary forward input carries the unheld player away before late loading; displacement is measured separately")
+    @Wait(shape = Wait.Shape.STIMULUS, at = "bot().holdKey(Keyboard.KEY_W);",
+            why = "the unheld player walks away under normal input before the old craft loads")
+    public void aRestoreThatExpiresBeforeClientLoadingDoesNotLeaveAServerOnlyDeckOwner() throws Exception {
+        leaveTheAssemblyOutOfClientRange();
+        String waitingFor = assembleServerCraft(site());
+        ClientWindow deferred = ClientWindow.open(bot(),
+                dev.stannismod.stellurgy.test.trace.ShipLoadDecisionHold.class.getName());
+        String recorder = dev.stannismod.stellurgy.test.trace.MovementExchangeWindow.class.getName();
+        int clientRecording = -1;
+        int serverRecording = -1;
+        try {
+            int body = DeckCapture.read(c -> read(c).raw()).entityId;
+            clientRecording = bot().invokeStaticInt(recorder, "openClient").get("returned").getAsInt();
+            serverRecording = Reply.of(read("stellurgytest invoke-static " + recorder
+                    + " openServer 0 " + body).raw()).integer("returned");
+            PilotSeat seat = PilotSeat.byId(c -> read(c).raw(), 0, waitingFor)
+                    .requireFound("the deck whose client loading will remain deferred until expiry");
+            Events client = clientEvents();
+            Events server = serverEvents();
+            long initialClient = client.mark();
+            long initialServer = server.markInstrumented();
+            Reply promise = Reply.of(arrange("stellurgytest player hold-on-deck " + waitingFor + " "
+                    + (seat.seatX + 1.5) + " " + (seat.seatY + 0.1) + " " + (seat.seatZ + 1.5)).raw());
+            scenario().requireArranged("this request must start as an actual declared hold: " + promise,
+                    promise.bool("ok") && promise.bool("held")
+                            && waitingFor.equals(promise.text("heldFor")));
+            client.awaitRecordWithFields(initialClient, "ship_frame_seed",
+                    "the client must receive the restore without its ship being loaded",
+                    CAPTURE_BUDGET_TICKS, "ship", waitingFor, "outcome", "pending-not-loaded");
+            Reply expiry = Reply.of(client.awaitRecordWithFields(initialClient, "ship_frame_seed",
+                    "the unaccepted restore must actually reach its client expiry",
+                    2 * HOLD_END_BUDGET_TICKS, "ship", waitingFor, "outcome", "expired"));
+            Reply first = Reply.of(client.awaitRecordWithFields(initialClient, "first_expired_movement_sent",
+                    "the actual first movement send after expiry must be observed", CAPTURE_BUDGET_TICKS,
+                    "ship", waitingFor));
+            scenario().requireArranged("the first post-expiry metadata must identify one exchange: " + first,
+                    first.bool("unique"));
+            assertTrue("the first post-expiry client packet must come from an unheld body: " + first,
+                    new com.google.gson.JsonParser().parse(first.raw()).getAsJsonObject()
+                            .get("aboard").isJsonNull());
+            String wire = first.text("wire");
+            String handled = server.awaitMatching(initialServer, "movement_exchange_received",
+                    history -> !Events.recordsWhereAll(history, "wire", wire).isEmpty(),
+                    "the exact unchanged movement metadata of the first post-expiry send",
+                    "the server must process the actual first post-expiry movement packet", CAPTURE_BUDGET_TICKS);
+            Reply received = Reply.of(Events.recordsWhereAll(handled, "wire", wire).get(0));
+            assertTrue("the first post-expiry movement exchange must agree with the unheld client: "
+                            + received + " | client first: " + first,
+                    new com.google.gson.JsonParser().parse(received.raw()).getAsJsonObject()
+                            .get("aboard").isJsonNull());
+            String clientEntries = client.since(initialClient, "deck_entered");
+            Events.assertInstrumentRan(clientEntries, "deck_capture_events",
+                    "no client deck owner during deferred initial loading");
+            scenario().requireArranged("the client must never have acquired the unloaded deck: " + clientEntries,
+                    Events.recordsWhereAll(clientEntries, "who", BOT, "ship", waitingFor).isEmpty());
+            DeckCapture after = DeckCapture.read(c -> read(c).raw());
+            assertTrue("the server must relinquish the owner its client never acquired: " + after,
+                    !after.alreadyTracked);
+            String delivered = client.awaitRecordWithFields(initialClient, "deck_seed_arrived",
+                    "the late copy must retain the original delivered identity", CAPTURE_BUDGET_TICKS,
+                    "ship", waitingFor, "restore", "true");
+            long request = Reply.of(delivered).longInteger("intent");
+            com.google.gson.JsonObject beforeWalk = bot().reportState();
+            bot().holdKey(Keyboard.KEY_W);
+            try {
+                bot().waitWorldTicks(80);
+            } finally {
+                bot().releaseKey(Keyboard.KEY_W);
+            }
+            com.google.gson.JsonObject afterWalk = bot().reportState();
+            double walked = Math.hypot(afterWalk.get("playerX").getAsDouble() - beforeWalk.get("playerX").getAsDouble(),
+                    afterWalk.get("playerZ").getAsDouble() - beforeWalk.get("playerZ").getAsDouble());
+            // The fixture spans 5x5 horizontally: its diagonal, field radius 2 and body margin fit inside 10.
+            scenario().requireArranged("the ordinary walk must clear the unloaded craft's capture region: " + walked,
+                    walked > 10.0);
+            long loading = client.mark();
+            int skipped = Integer.parseInt(deferred.call("release"));
+            scenario().requireArranged("initial loading must really have stayed deferred through expiry", skipped > 0);
+            client.awaitRecordWithFields(loading, "ship_loaded",
+                    "the craft must actually load after this request expired", CAPTURE_BUDGET_TICKS,
+                    "vsShip", waitingFor);
+            String beforeCopy = client.since(initialClient, "deck_entered");
+            scenario().requireArranged("late loading must find this body outside natural deck capture: " + beforeCopy,
+                    Events.recordsWhereAll(beforeCopy, "who", BOT, "ship", waitingFor).isEmpty()
+                            && Events.droppedOf(beforeCopy, "deck_entered") == 0);
+            long copied = resendRestoreSeed(waitingFor, initialClient);
+            String completed = client.awaitRecordWithFields(copied, "deck_seed_handled",
+                    "the loaded client must finish handling the actual old copy", CAPTURE_BUDGET_TICKS,
+                    "ship", waitingFor, "intent", String.valueOf(request), "recipientMatches", "true");
+            assertTrue("late loading must not let an expired request recapture its body: " + completed,
+                    new com.google.gson.JsonParser().parse(completed).getAsJsonObject().get("aboard").isJsonNull());
+            String outcomes = client.since(expiry.longInteger("seq"), "ship_frame_seed");
+            Events.assertInstrumentRan(outcomes, "deck_seed_events", "the ended request after late loading");
+            // The ring may have lost old pending retries. Retaining expiry proves this later suffix is complete.
+            java.util.List<String> retained = Events.records(outcomes);
+            scenario().requireArranged("the complete terminal suffix must still start at the observed expiry: " + outcomes,
+                    !retained.isEmpty() && Reply.of(retained.get(0)).longInteger("seq") == expiry.longInteger("seq"));
+            assertEquals("the late-loaded expired request must keep one expiry and no application", 1,
+                    Events.recordsWhereAll(outcomes, "ship", waitingFor, "outcome", "expired").size());
+            assertTrue("the late-loaded expired request must keep one expiry and no application: " + outcomes,
+                    Events.recordsWhereAll(outcomes, "ship", waitingFor, "outcome", "applied").isEmpty());
+        } finally {
+            try {
+                if (clientRecording >= 0) {
+                    bot().invokeStaticInt(recorder, "closeClient", clientRecording);
+                }
+                if (serverRecording >= 0) {
+                    read("stellurgytest invoke-static " + recorder + " closeServer " + serverRecording);
+                }
+                deferred.close();
+                act("stellurgytest player release");
+            } finally {
+                Disposal.ship(c -> arrange(c).raw(), serverEvents(), 0, waitingFor);
+            }
+        }
+    }
+
+    @Pins({"HOLD-2", "HOLD-4"})
+    @RedWitness(member = "DeckBoarding#finishPendingSeed",
+            at = "noteSeedOutcome(body, slot.shipId, outcome);", replacedBy = "",
+            fails = "death must record the pending seed's VOID outcome", on = "2026-11-27")
+    @RedWitness(member = "DeckBoarding#finishDeadSeed", at = "finishPendingSeed(body, slot, \"void-dead\");",
+            replacedBy = "finishPendingSeed(body, slot, \"void-dead\"); pendingSeedsIn(body.world).remove(slot);",
+            fails = "the pending seed must end only once while the dead client keeps ticking", on = "2026-11-27")
+    @RedWitness(member = "DeckBoarding#pendingSeedOf", at = "owner == body", replacedBy = "owner.equals(body)",
+            fails = "the client must actually wait for this craft", on = "2026-11-27")
+    @Test
+    public void aPendingRestoreSeedEndsOnceWhenItsPlayerDies() throws Exception {
+        leaveTheAssemblyOutOfClientRange();
+        String shipId = assembleServerCraft(site());
+        long seed = sendPendingRestore(shipId);
+        long screen = clientEvents().mark();
+        try {
+            Reply killed = Reply.of(arrange("stellurgytest player set-health 0").raw());
+            scenario().requireArranged("the pending seed's body must reach zero health: " + killed,
+                    killed.bool("ok") && killed.number("health") == 0);
+            clientEvents().awaitRecordWithFields(seed, "ship_frame_seed",
+                    "death must record the pending seed's VOID outcome", 100,
+                    "ship", shipId, "outcome", "void-dead");
+            long resent = resendRestoreSeed(shipId, seed);
+            clientEvents().awaitRecordWithFields(resent, "deck_seed_arrived",
+                    "the dead client must receive a real re-send of the same request", 100, "ship", shipId);
+            clientEvents().await(screen, "death_screen_ready", "the dead client must continue to its ready screen", 100);
+            java.util.List<String> ends = Events.recordsWhereAll(clientEvents().since(seed, "ship_frame_seed"),
+                    "ship", shipId, "outcome", "void-dead");
+            assertEquals("the pending seed must end only once while the dead client keeps ticking", 1, ends.size());
+        } finally {
+            try {
+                respawnSharedAccount(screen, 0);
+                long fresh = sendPendingRestore(shipId);
+                clientEvents().awaitRecordWithFields(fresh, "ship_frame_seed",
+                        "the respawned body's own new request must reach its own end", 100,
+                        "ship", shipId, "outcome", "expired");
+            } finally {
+                Disposal.ship(c -> arrange(c).raw(), serverEvents(), 0, shipId);
+            }
+        }
+    }
+
+    @Pins("HOLD-4")
+    @RedWitness(member = "DeckBoarding#finishPendingSeed",
+            at = "noteSeedOutcome(body, slot.shipId, outcome);",
+            replacedBy = "", fails = "replacement must record the previous pending seed's VOID outcome",
+            on = "2026-11-27")
+    @RedWitness(member = "DeckBoarding#installPendingSeed",
+            at = "intentSequence <= slot.intentSequence", replacedBy = "intentSequence == slot.intentSequence",
+            fails = "an older replaced request must not open another pending wait", on = "2026-11-27")
+    @Test
+    public void aNewPendingRestoreEndsTheUnfinishedOneItReplaces() throws Exception {
+        leaveTheAssemblyOutOfClientRange();
+        String first = assembleServerCraft(site());
+        String second = null;
+        try {
+            int halo = 2;
+            second = assembleServerCraft(plot().siteAt(
+                    dev.stannismod.stellurgy.test.Plot.FIXTURE_INSET + FixtureSite.PAD + 2 * halo + 1,
+                    dev.stannismod.stellurgy.test.Plot.FIXTURE_INSET));
+            long seed = sendPendingRestore(first);
+            sendPendingRestore(second);
+            clientEvents().awaitRecordWithFields(seed, "ship_frame_seed",
+                    "replacement must record the previous pending seed's VOID outcome", 100,
+                    "ship", first, "outcome", "void-replaced");
+            java.util.List<String> ends = Events.recordsWhereAll(clientEvents().since(seed, "ship_frame_seed"),
+                    "ship", first, "outcome", "void-replaced");
+            assertEquals("the replaced pending seed must have one terminal outcome", 1, ends.size());
+            long resent = resendRestoreSeed(first, seed);
+            clientEvents().awaitRecordWithFields(resent, "deck_seed_arrived",
+                    "the replaced request must really be delivered after its successor", 100, "ship", first);
+            assertEquals("an older replaced request must not open another pending wait", 0,
+                    Events.recordsWhereAll(clientEvents().since(resent, "ship_frame_seed"),
+                            "ship", first, "outcome", "pending-not-loaded").size());
+        } finally {
+            try {
+                if (second != null) {
+                    Disposal.ship(c -> arrange(c).raw(), serverEvents(), 0, second);
+                }
+            } finally {
+                Disposal.ship(c -> arrange(c).raw(), serverEvents(), 0, first);
+            }
+        }
+    }
+
+    @Pins("HOLD-4")
+    @RedWitness(member = "DeckBoarding#tryApplyPendingSeed",
+            at = "finishPendingSeed(body, slot, \"expired\");",
+            replacedBy = "pendingSeedsIn(body.world).remove(slot); noteSeedOutcome(body, slot.shipId, \"expired\");",
+            fails = "a delivered copy of an expired request must not open another pending wait", on = "2026-11-27")
+    @Test
+    public void anExpiredPendingRestoreDoesNotStartAgainWhenItsRequestIsDeliveredAgain() throws Exception {
+        leaveTheAssemblyOutOfClientRange();
+        String shipId = assembleServerCraft(site());
+        try {
+            long seed = sendPendingRestore(shipId);
+            clientEvents().awaitRecordWithFields(seed, "ship_frame_seed",
+                    "the unresolved restore must reach its EXPIRED outcome", 100,
+                    "ship", shipId, "outcome", "expired");
+            long resent = resendRestoreSeed(shipId, seed);
+            clientEvents().awaitRecordWithFields(resent, "deck_seed_arrived",
+                    "the expired request must actually be delivered again", 100, "ship", shipId);
+            assertEquals("a delivered copy of an expired request must not open another pending wait", 0,
+                    Events.recordsWhereAll(clientEvents().since(resent, "ship_frame_seed"),
+                            "ship", shipId, "outcome", "pending-not-loaded").size());
+            assertEquals("the expired intent must have exactly one terminal outcome", 1,
+                    Events.recordsWhereAll(clientEvents().since(seed, "ship_frame_seed"),
+                            "ship", shipId, "outcome", "expired").size());
+            long fresh = sendPendingRestore(shipId);
+            clientEvents().awaitRecordWithFields(fresh, "ship_frame_seed",
+                    "a new request for the same craft must still be allowed and reach its own end", 100,
+                    "ship", shipId, "outcome", "expired");
+            assertEquals("the two distinct intents must each end once", 2,
+                    Events.recordsWhereAll(clientEvents().since(seed, "ship_frame_seed"),
+                            "ship", shipId, "outcome", "expired").size());
+        } finally {
+            Disposal.ship(c -> arrange(c).raw(), serverEvents(), 0, shipId);
+        }
+    }
+
+    @Pins("HOLD-4")
+    @RedWitness(member = "DeckBoarding#onWorldUnload",
+            at = "finishPendingSeed(body, slot, \"void-world-unloaded\");", replacedBy = "",
+            fails = "world unload must record the pending restore's VOID outcome", on = "2026-11-27")
+    @RedWitness(member = "DeckBoarding#finishPendingSeed", at = "if (!slot.ended)", replacedBy = "if (true)",
+            fails = "an already expired request must not gain another terminal outcome on unload", on = "2026-11-27")
+    @Test
+    public void aPendingRestoreEndsOnceWhenItsWorldUnloads() throws Exception {
+        leaveTheAssemblyOutOfClientRange();
+        String shipId = assembleServerCraft(site());
+        try {
+            long seed = sendPendingRestore(shipId);
+            long reconnect = clientEvents().mark();
+            bot().reconnect();
+            bot().waitForWorld();
+            clientEvents().await(reconnect, "client_dimension_changed",
+                    "the reconnect must install an actual new client world", 200);
+            clientEvents().awaitRecordWithFields(seed, "ship_frame_seed",
+                    "world unload must record the pending restore's VOID outcome", 100,
+                    "ship", shipId, "outcome", "void-world-unloaded");
+            assertEquals("the outgoing world's intent must end once across reconnect", 1,
+                    Events.recordsWhereAll(clientEvents().since(seed, "ship_frame_seed"),
+                            "ship", shipId, "outcome", "void-world-unloaded").size());
+            long fresh = sendPendingRestore(shipId);
+            clientEvents().awaitRecordWithFields(fresh, "ship_frame_seed",
+                    "the new world's request must have its own lifetime", 100,
+                    "ship", shipId, "outcome", "expired");
+            long expiredWorld = clientEvents().mark();
+            bot().reconnect();
+            bot().waitForWorld();
+            clientEvents().await(expiredWorld, "client_dimension_changed",
+                    "the expired request's world must actually unload too", 200);
+            assertEquals("an already expired request must not gain another terminal outcome on unload", 1,
+                    Events.recordsWhereAll(clientEvents().since(seed, "ship_frame_seed"),
+                            "ship", shipId, "outcome", "void-world-unloaded").size());
+        } finally {
+            Disposal.ship(c -> arrange(c).raw(), serverEvents(), 0, shipId);
+        }
+    }
+
+    @Pins("HOLD-2")
+    @RedWitness(member = "MixinNetHandlerClientTeleportCount#stellurgy$countTeleport",
+            at = "if (automatic == null || !automatic)", replacedBy = "if (false)",
+            fails = "a new foreign teleport to the previous client target must void its pending restore",
+            on = "2026-11-27")
+    @Test
+    public void aForeignTeleportToThePreviousClientTargetVoidsAPendingRestore() throws Exception {
+        FixtureSite assembly = site();
+        int floorX = assembly.x + 600;
+        int floorZ = assembly.z + 600;
+        Reply floor = Reply.of(arrange("stellurgytest fill 0 " + (floorX - 2) + " 119 " + (floorZ - 2) + " "
+                + (floorX + 2) + " 119 " + (floorZ + 2) + " minecraft:stone").raw());
+        scenario().requireArranged("the distant floor must actually be placed: " + floor, floor.ok());
+        double targetX = floorX + 0.5;
+        double targetZ = floorZ + 0.5;
+        standOnFloorTheClientHolds(targetX, 120.0, targetZ, 0f, 0f,
+                "the initial placement must use a floor the client has outside craft streaming range");
+        double[] point = clientPos();
+        scenario().requireArranged("the body must stand on the floor at the first teleport's exact target: "
+                        + java.util.Arrays.toString(point),
+                point[0] == targetX && point[1] == 120.0 && point[2] == targetZ);
+        String shipId = assembleServerCraft(assembly);
+        try {
+            long seed = sendPendingRestore(shipId);
+            arrange("tp @a " + targetX + " 120 " + targetZ);
+            clientEvents().awaitRecordWithFields(seed, "ship_frame_seed",
+                    "a new foreign teleport to the previous client target must void its pending restore",
+                    100, "ship", shipId, "outcome", "void-teleported");
+        } finally {
+            Disposal.ship(c -> arrange(c).raw(), serverEvents(), 0, shipId);
+        }
+    }
+
+    /** Keep the real client outside the assembly's chunk range; the pending-not-loaded edge proves it. */
+    private void leaveTheAssemblyOutOfClientRange() throws Exception {
+        FixtureSite assembly = site();
+        long away = clientEvents().mark();
+        arrange("tp @a " + (assembly.x + 600) + " 120 " + (assembly.z + 600));
+        awaitClientPlacedNear(away, assembly.x + 600, assembly.z + 600,
+                "the observer must leave before a server-only craft is assembled");
+    }
+
+    /** Assemble real server geometry without taking the client to the ship's blocks. */
+    private String assembleServerCraft(FixtureSite assembly) throws Exception {
+        int[] builder = RocketFixture.placeAt(assembly, c -> arrange(c).raw(), VARIANT, 2, 12,
+                "the server-side craft and assembly tower, with no body or rolling envelope");
+        Events events = serverEvents();
+        long pressed = events.markInstrumented();
+        String reply = act("stellurgytest rocket assemble 0 " + builder[0] + " " + builder[1] + " " + builder[2]).raw();
+        ShipBirth birth = ShipBirth.ofPress(events, pressed, 0, builder, reply, 200,
+                "the actual server craft a client seed will wait for");
+        birth.awaitUsable(c -> read(c).raw(), events, 200);
+        return birth.physicsId;
+    }
+
+    /** Send through the real packet handler and await the client's positive unresolved-slot observation. */
+    private long sendPendingRestore(String shipId) throws Exception {
+        long seed = sendRestoreSeed(shipId);
+        clientEvents().awaitRecordWithFields(seed, "ship_frame_seed", "the client must actually wait for this craft",
+                100, "ship", shipId, "outcome", "pending-not-loaded");
+        return seed;
+    }
+
+    private long sendRestoreSeed(String shipId) throws Exception {
+        PilotSeat seat = PilotSeat.byId(c -> read(c).raw(), 0, shipId)
+                .requireFound("the actual server-side deck point of the pending request");
+        long seed = clientEvents().mark();
+        Reply sent = Reply.of(act("stellurgytest player send-restore-seed " + shipId + " "
+                + (seat.seatX + 1.5) + " " + (seat.seatY + 0.1) + " " + (seat.seatZ + 1.5)).raw());
+        scenario().requireArranged("the ordinary restore packet must be sent: " + sent, sent.bool("ok"));
+        return seed;
+    }
+
+    private long resendRestoreSeed(String shipId, long originalMark) throws Exception {
+        String original = clientEvents().awaitRecordWithFields(originalMark, "deck_seed_arrived",
+                "the re-send must name the request this client actually received", 100, "ship", shipId);
+        long intent = (long) Events.number(original, "intent");
+        PilotSeat seat = PilotSeat.byId(c -> read(c).raw(), 0, shipId)
+                .requireFound("the original restore target");
+        long resent = clientEvents().mark();
+        Reply sent = Reply.of(act("stellurgytest player send-restore-seed " + shipId + " "
+                + (seat.seatX + 1.5) + " " + (seat.seatY + 0.1) + " " + (seat.seatZ + 1.5)
+                + " " + intent).raw());
+        scenario().requireArranged("the same request must be re-sent: " + sent,
+                sent.bool("ok") && sent.number("intent") == intent);
+        return resent;
+    }
+
+    /** Recovery creates a real new player entity and leaves the shared account usable. */
+    private void respawnSharedAccount(long screen, int dimension) throws Exception {
+        clientEvents().await(screen, "death_screen_ready", "the real respawn button must be enabled", 100);
+        long respawn = clientEvents().mark();
+        bot().clickButtonById(0);
+        awaitClientDim(respawn, dimension, "the client must receive its respawn");
+        Reply living = Reply.of(read("stellurgytest player deck-hold").raw());
+        scenario().requireArranged("the shared account must have a new living body: " + living,
+                living.bool("alive") && !living.bool("held"));
+    }
+
+    /** HOLD-2 applies while a crossing's departure intent has no ship to resolve against. */
+    @Pins("HOLD-2")
+    @RedWitness(member = "DeckHold#onPlayerTick", at = "if (!hold.stillFor(player))",
+            replacedBy = "if (false)", fails = "a foreign teleport must void the unresolved hold",
+            on = "2026-11-27")
+    @Test
+    public void aForeignTeleportVoidsAnUnresolvedDeclaredHold() throws Exception {
+        Events events = serverEvents();
+        Reply before = armUnresolvedHold(events);
+        long foreign = events.mark();
+        arrange("tp @a " + before.number("posX") + " " + (before.number("posY") + 10)
+                + " " + before.number("posZ"));
+        events.awaitRecordWithFields(foreign, "deck_hold_ended",
+                "a foreign teleport must void the unresolved hold", 40, "who", BOT, "why", "void");
+        Reply after = Reply.of(read("stellurgytest player deck-hold").raw());
+        assertTrue("the foreign teleport must leave no live unresolved intent: " + after,
+                !after.bool("held"));
+        scenario().requireArranged("the actual server teleport must have advanced its body stamp: " + after,
+                after.integer("teleports") > before.integer("teleports"));
+    }
+
+    @Pins("HOLD-2")
+    @RedWitness(member = "MixinNetHandlerServerTeleportCount#stellurgy$countTeleport",
+            at = "if (player != null && stellurgy$automaticTeleportDepth == 0)",
+            replacedBy = "if (player != null && stellurgy$automaticTeleportDepth == 0"
+                    + " && (x != player.posX || y != player.posY || z != player.posZ))",
+            fails = "a foreign teleport to the same point must void the unresolved hold", on = "2026-11-27")
+    @Test
+    public void aForeignTeleportToTheSamePointVoidsAnUnresolvedDeclaredHold() throws Exception {
+        Events events = serverEvents();
+        Reply before = armUnresolvedHold(events);
+        try {
+            long foreign = events.mark();
+            arrange("tp " + BOT + " " + BOT);
+            events.awaitRecordWithFields(foreign, "deck_hold_ended",
+                    "a foreign teleport to the same point must void the unresolved hold", 40,
+                    "who", BOT, "why", "void");
+            Reply after = Reply.of(read("stellurgytest player deck-hold").raw());
+            assertTrue("the deliberate same-point teleport must leave no old intent: " + after,
+                    !after.bool("held"));
+            scenario().requireArranged("the new foreign teleport must advance the body stamp: " + after,
+                    after.integer("teleports") > before.integer("teleports"));
+        } finally {
+            act("stellurgytest player release");
+        }
+    }
+
+    @Pins({"HOLD-2", "HOLD-7"})
+    @RedWitness(member = "DeckHold#onPlayerTick", at = "if (!hold.stillFor(player))",
+            replacedBy = "if (false)", fails = "a new mount must void the unresolved hold",
+            on = "2026-11-27")
+    @Test
+    public void aNewMountVoidsAnUnresolvedDeclaredHold() throws Exception {
+        Events events = serverEvents();
+        Reply before = armUnresolvedHold(events);
+        int boat = -1;
+        try {
+            Reply spawned = Reply.of(arrange("stellurgytest vs drop-entity " + before.integer("dim")
+                    + " minecraft:boat " + before.number("posX") + " " + before.number("posY")
+                    + " " + before.number("posZ")).raw());
+            scenario().requireArranged("the independent mount must exist: " + spawned,
+                    spawned.bool("ok") && spawned.bool("found"));
+            boat = spawned.integer("entityId");
+            long mounted = events.mark();
+            Reply seated = Reply.of(arrange("stellurgytest player mount-entity " + boat).raw());
+            scenario().requireArranged("the player must actually mount this boat: " + seated,
+                    seated.bool("ok") && seated.bool("mounted") && seated.integer("ridingEntityId") == boat);
+            events.awaitRecordWithFields(mounted, "deck_hold_ended", "a new mount must void the unresolved hold",
+                    40, "who", BOT, "why", "void");
+            Reply after = Reply.of(read("stellurgytest player deck-hold").raw());
+            assertTrue("the mount must own the player with no surviving declared intent: " + after,
+                    !after.bool("held") && after.integer("ridingEntityId") == boat);
+        } finally {
+            if (boat >= 0) {
+                arrange("stellurgytest player dismount");
+                Reply removed = Reply.of(arrange("stellurgytest entity remove " + before.integer("dim")
+                        + " " + boat).raw());
+                scenario().requireArranged("dispose the scenario's mount by identity: " + removed, removed.bool("ok"));
+            }
+        }
+    }
+
+    @Pins("HOLD-2")
+    @RedWitness(member = "DeckHold#onPlayerTick", at = "if (!hold.stillFor(player))",
+            replacedBy = "if (false)", fails = "death must void the unresolved hold",
+            on = "2026-11-27")
+    @Test
+    public void deathVoidsAnUnresolvedDeclaredHold() throws Exception {
+        Events events = serverEvents();
+        Reply before = armUnresolvedHold(events);
+        long died = events.mark();
+        long screen = clientEvents().mark();
+        try {
+            Reply killed = Reply.of(arrange("stellurgytest player set-health 0").raw());
+            scenario().requireArranged("the body must actually reach zero health: " + killed,
+                    killed.bool("ok") && killed.number("health") == 0);
+            events.awaitRecordWithFields(died, "deck_hold_ended", "death must void the unresolved hold",
+                    40, "who", BOT, "why", "void");
+            Reply after = Reply.of(read("stellurgytest player deck-hold").raw());
+            assertTrue("the dead body must have no surviving declared intent: " + after,
+                    !after.bool("alive") && !after.bool("held"));
+        } finally {
+            // Respawn replaces the entity; setting its old health back would poison the shared player.
+            act("stellurgytest player release");
+            respawnSharedAccount(screen, before.integer("dim"));
+        }
+    }
+
+    @Pins("HOLD-2")
+    @RedWitness(member = "DeckHold#onPlayerTick", at = "if (!hold.stillFor(player))",
+            replacedBy = "if (false)", fails = "a foreign dimension transfer must void the unresolved hold",
+            on = "2026-11-27")
+    @Test
+    public void aForeignDimensionTransferVoidsAnUnresolvedDeclaredHold() throws Exception {
+        Events events = serverEvents();
+        Reply before = armUnresolvedHold(events);
+        scenario().requireArranged("this scenario departs the ordinary overworld: " + before,
+                before.integer("dim") == 0);
+        long transfer = events.mark();
+        long clientTransfer = clientEvents().mark();
+        try {
+            Reply sent = Reply.of(arrange("stellurgytest tp -1 " + BOT).raw());
+            scenario().requireArranged("the real player must be transferred to the Nether: " + sent,
+                    sent.bool("ok") && sent.integer("fromDim") == 0 && sent.integer("toDim") == -1);
+            awaitClientDim(clientTransfer, -1, "the client must enter the destination world");
+            events.awaitRecordWithFields(transfer, "deck_hold_ended",
+                    "a foreign dimension transfer must void the unresolved hold", 40, "who", BOT, "why", "void");
+            Reply after = Reply.of(read("stellurgytest player deck-hold").raw());
+            assertTrue("the body in the other dimension must have no surviving departure intent: " + after,
+                    after.integer("dim") == -1 && !after.bool("held"));
+        } finally {
+            act("stellurgytest player release");
+            long home = clientEvents().mark();
+            Reply returned = Reply.of(arrange("stellurgytest space enter " + BOT + " 0 "
+                    + before.number("posX") + " " + before.number("posY") + " " + before.number("posZ")).raw());
+            scenario().requireArranged("return the shared account to its original world: " + returned,
+                    returned.bool("ok") && returned.integer("dim") == 0);
+            awaitClientDim(home, 0, "the shared client must return to the overworld");
+        }
+    }
+
+    @Pins("HOLD-2")
+    @RedWitness(member = "DeckHold#onPlayerTick", at = "if (!hold.stillFor(player))",
+            replacedBy = "if (false)", fails = "a foreign teleport before the first pin must void the resolved hold",
+            on = "2026-11-27")
+    @Test
+    public void aForeignTeleportBeforeItsFirstPinVoidsAResolvedDeclaredHold() throws Exception {
+        buildShip(site());
+        PilotSeat seat = PilotSeat.byId(c -> read(c).raw(), 0, scenarioShipId)
+                .requireFound("the resolved intent's actual deck anchor");
+        Reply start = Reply.of(read("stellurgytest player deck-hold").raw());
+        Events events = serverEvents();
+        long installed = events.markInstrumented();
+        Reply disturbed = Reply.of(arrange("stellurgytest player resolved-hold-then-teleport " + scenarioShipId
+                + " " + (seat.seatX + 1.5) + " " + (seat.seatY + 0.1) + " " + (seat.seatZ + 1.5)
+                + " " + start.number("posX") + " " + (start.number("posY") + 10)
+                + " " + start.number("posZ")).raw());
+        scenario().requireArranged("the resolved intent must be installed then teleported before any tick: " + disturbed,
+                disturbed.bool("ok") && disturbed.bool("held")
+                        && disturbed.integer("teleportsAfter") > disturbed.integer("teleportsBefore"));
+        events.awaitRecordWithFields(installed, "deck_hold_ended",
+                "a foreign teleport before the first pin must void the resolved hold", 40,
+                "who", BOT, "why", "void");
+        Reply after = Reply.of(read("stellurgytest player deck-hold").raw());
+        assertTrue("a resolved intent may not survive the foreign write before its first pin: " + after,
+                !after.bool("held"));
+    }
+
+    @Pins("HOLD-4")
+    @RedWitness(member = "Holds#install",
+            at = "noteIntentEnded(previous.body, previous.captureIntentSequence, \"void\", \"replaced\");",
+            replacedBy = "", fails = "replacement must record one VOID for the old intent", on = "2026-11-27")
+    @RedWitness(member = "Holds#install",
+            at = "noteIntentEnded(previous.body, previous.captureIntentSequence, \"void\", \"replaced\");",
+            replacedBy = "noteIntentEnded(previous.body, previous.captureIntentSequence, \"void\", \"replaced\");"
+                    + " noteIntentEnded(previous.body, previous.captureIntentSequence, \"void\", \"replaced\");",
+            fails = "replacement must record one VOID for the old intent", on = "2026-11-27")
+    @RedWitness(member = "Holds#releaseHold",
+            at = "noteIntentEnded(removed.body, removed.captureIntentSequence, \"void\", \"released\");",
+            replacedBy = "", fails = "explicit release must record one VOID for its intent", on = "2026-11-27")
+    @RedWitness(member = "Holds#releaseHold", at = "Hold removed = byPlayer.remove(player.getUniqueID());",
+            replacedBy = "Hold removed = byPlayer.get(player.getUniqueID());",
+            fails = "explicit release must leave no live declared intent", on = "2026-11-27")
+    @RedWitness(member = "Hold#rememberPresence",
+            at = "captureIntentSequence = ((DeckHeld) player).stellurgy$nextCaptureIntent();",
+            replacedBy = "captureIntentSequence = 1;",
+            fails = "the successor must have a distinct newer request identity", on = "2026-11-27")
+    @Test
+    public void aDeclaredIntentEndsOnceWhenReplacedAndWhenExplicitlyReleased() throws Exception {
+        act("stellurgytest player release");
+        Events events = serverEvents();
+        long began = events.markInstrumented();
+        Reply first = Reply.of(arrange("stellurgytest player pin-in-place").raw());
+        scenario().requireArranged("the first declared intent must actually be installed: " + first,
+                first.ok() && first.bool("held"));
+        String firstHistory = events.since(began, "deck_hold_started");
+        Events.assertInstrumentRan(firstHistory, "deck_hold_events", "the declared intent's start");
+        java.util.List<String> starts = Events.recordsWhereAll(firstHistory, "who", BOT);
+        scenario().requireArranged("the first installation must name one intent: " + firstHistory,
+                starts.size() == 1);
+        long firstIntent = Reply.of(starts.get(0)).longInteger("intent");
+
+        long replaced = events.mark();
+        Reply second = Reply.of(arrange("stellurgytest player pin-in-place").raw());
+        scenario().requireArranged("the successor must actually be installed: " + second,
+                second.ok() && second.bool("held"));
+        String replacementEnds = events.since(replaced, "deck_hold_ended");
+        scenario().requireArranged("the replacement history must be complete: " + replacementEnds,
+                Events.droppedOf(replacementEnds, "deck_hold_ended") == 0);
+        assertEquals("replacement must record one VOID for the old intent", 1,
+                Events.recordsWhereAll(replacementEnds, "who", BOT, "intent", String.valueOf(firstIntent),
+                        "outcome", "void", "why", "replaced").size());
+        String successorHistory = events.since(replaced, "deck_hold_started");
+        java.util.List<String> successors = Events.recordsWhereAll(successorHistory, "who", BOT);
+        scenario().requireArranged("the successor must have its own start record: " + successorHistory,
+                successors.size() == 1);
+        long secondIntent = Reply.of(successors.get(0)).longInteger("intent");
+        assertTrue("the successor must have a distinct newer request identity", secondIntent > firstIntent);
+        Reply active = Reply.of(read("stellurgytest player deck-hold").raw());
+        assertTrue("ending the old intent must leave its successor live: " + active, active.bool("held"));
+
+        act("stellurgytest player release");
+        String releaseEnds = events.since(replaced, "deck_hold_ended");
+        assertEquals("explicit release must record one VOID for its intent", 1,
+                Events.recordsWhereAll(releaseEnds, "who", BOT, "intent", String.valueOf(secondIntent),
+                        "outcome", "void", "why", "released").size());
+        Reply released = Reply.of(read("stellurgytest player deck-hold").raw());
+        assertTrue("explicit release must leave no live declared intent: " + released, !released.bool("held"));
+        act("stellurgytest player release");
+        String allEnds = events.since(began, "deck_hold_ended");
+        scenario().requireArranged("the terminal history must be complete: " + allEnds,
+                Events.droppedOf(allEnds, "deck_hold_ended") == 0);
+        assertEquals("the replaced intent must have exactly one terminal outcome", 1,
+                Events.recordsWhereAll(allEnds, "who", BOT, "intent", String.valueOf(firstIntent)).size());
+        assertEquals("repeated release must not add a second terminal outcome", 1,
+                Events.recordsWhereAll(allEnds, "who", BOT, "intent", String.valueOf(secondIntent)).size());
+    }
+
+    @Pins("HOLD-4")
+    @RedWitness(member = "DeckHold#endHold",
+            at = "noteIntentEnded(removed.body, removed.captureIntentSequence, outcome, reason);",
+            replacedBy = "", fails = "a logout with a live declared intent must record one end", on = "2026-11-27")
+    @RedWitness(member = "DeckHold#endHold",
+            at = "if (removed != null) { noteIntentEnded(removed.body, removed.captureIntentSequence, outcome, reason); }",
+            replacedBy = "if (removed != null) { noteIntentEnded(removed.body, removed.captureIntentSequence, outcome, reason); }"
+                    + " else { noteIntentEnded((EntityPlayerMP) player, 0L, outcome, reason); }",
+            fails = "an empty logout must not report a declared intent ending", on = "2026-11-27")
+    @RedWitness(member = "DeckHold#endHold",
+            at = "noteIntentEnded(removed.body, removed.captureIntentSequence, outcome, reason);",
+            replacedBy = "noteIntentEnded(removed.body, removed.captureIntentSequence + 1, outcome, reason);",
+            fails = "the real logout must end the actual outgoing request as VOID", on = "2026-11-27")
+    @Test
+    public void aLogoutEndsOnlyTheDeclaredIntentItActuallyRemoves() throws Exception {
+        act("stellurgytest player release");
+        Events events = serverEvents();
+        long installed = events.markInstrumented();
+        Reply armed = Reply.of(arrange("stellurgytest player pin-in-place").raw());
+        scenario().requireArranged("the outgoing body must have a declared intent: " + armed,
+                armed.ok() && armed.bool("held"));
+        java.util.List<String> starts = Events.recordsWhereAll(
+                events.since(installed, "deck_hold_started"), "who", BOT);
+        scenario().requireArranged("the outgoing request must have one observed identity", starts.size() == 1);
+        long intent = Reply.of(starts.get(0)).longInteger("intent");
+        long firstLogout = events.mark();
+        bot().reconnect();
+        events.awaitRecordWithField(firstLogout, "player_logged_out", "who", BOT,
+                "the first connection must actually log out", 200);
+        events.awaitRecordWithField(firstLogout, "deck_hold_login", "who", BOT,
+                "the new server presence must actually log in", 200);
+        bot().waitForWorld();
+        String firstEnds = events.since(firstLogout, "deck_hold_ended");
+        Events.assertInstrumentRan(firstEnds, "deck_hold_events", "the real logout's declared outcome");
+        assertEquals("a logout with a live declared intent must record one end", 1,
+                Events.recordsWhereAll(firstEnds, "who", BOT, "why", "loggedOut").size());
+
+        act("stellurgytest player release");
+        Reply empty = Reply.of(read("stellurgytest player deck-hold").raw());
+        scenario().requireArranged("the next logout must start without a declared intent: " + empty,
+                !empty.bool("held"));
+        long emptyLogout = events.mark();
+        bot().reconnect();
+        events.awaitRecordWithField(emptyLogout, "player_logged_out", "who", BOT,
+                "the empty-slot connection must actually log out", 200);
+        events.awaitRecordWithField(emptyLogout, "deck_hold_login", "who", BOT,
+                "the account must return after the empty logout", 200);
+        bot().waitForWorld();
+        String emptyEnds = events.since(emptyLogout, "deck_hold_ended");
+        scenario().requireArranged("the empty logout's history must be complete: " + emptyEnds,
+                Events.droppedOf(emptyEnds, "deck_hold_ended") == 0);
+        assertEquals("an empty logout must not report a declared intent ending", 0,
+                Events.recordsWhereAll(emptyEnds, "who", BOT, "why", "loggedOut").size());
+        assertEquals("the real logout must end the actual outgoing request as VOID", 1,
+                Events.recordsWhereAll(firstEnds, "who", BOT, "intent", String.valueOf(intent),
+                        "outcome", "void", "why", "loggedOut").size());
+    }
+
+    @Pins("HOLD-4")
+    @RedWitness(member = "DeckHold#giveUp", at = "endHold(player, \"expired\", \"expired\");",
+            replacedBy = "", fails = "the unresolved declared intent must reach its expiry outcome",
+            on = "2026-11-27")
+    @RedWitness(member = "DeckHold#giveUp", at = "endHold(player, \"expired\", \"expired\");",
+            replacedBy = "noteIntentEnded(player, hold.captureIntentSequence, \"expired\", \"expired\");",
+            fails = "expiry must remove the actual declared intent", on = "2026-11-27")
+    @RedWitness(member = "DeckHold#giveUp", at = "endHold(player, \"expired\", \"expired\");",
+            replacedBy = "endHold(player, \"void\", \"expired\");",
+            fails = "expiry must identify its own request as EXPIRED exactly once", on = "2026-11-27")
+    @RedWitness(member = "Holds#releaseHold", at = "if (removed == null) { return false; }",
+            replacedBy = "if (removed == null) { noteIntentEnded((EntityPlayerMP) player, 0L,"
+                    + " \"void\", \"released\"); return false; }",
+            fails = "releasing an expired intent must add no second terminal outcome", on = "2026-11-27")
+    @Test
+    public void anUnresolvedDeclaredIntentExpiresOnceAndIsNoLongerHeld() throws Exception {
+        act("stellurgytest player release");
+        Events events = serverEvents();
+        long began = events.markInstrumented();
+        try {
+            Reply installed = Reply.of(arrange("stellurgytest player pin-in-place").raw());
+            scenario().requireArranged("the expiring intent must actually exist: " + installed,
+                    installed.ok() && installed.bool("held"));
+            String history = events.since(began, "deck_hold_started");
+            Events.assertInstrumentRan(history, "deck_hold_events", "the expiring intent's start");
+            java.util.List<String> starts = Events.recordsWhereAll(history, "who", BOT);
+            scenario().requireArranged("one installation must identify the expiring request: " + history,
+                    starts.size() == 1 && Events.droppedOf(history, "deck_hold_started") == 0);
+            long intent = Reply.of(starts.get(0)).longInteger("intent");
+            events.awaitRecordWithFields(began, "deck_hold_ended",
+                    "the unresolved declared intent must reach its expiry outcome",
+                    HOLD_END_BUDGET_TICKS, "who", BOT, "why", "expired");
+            Reply after = Reply.of(read("stellurgytest player deck-hold").raw());
+            assertTrue("expiry must remove the actual declared intent: " + after, !after.bool("held"));
+            act("stellurgytest player release");
+            String ends = events.since(began, "deck_hold_ended");
+            scenario().requireArranged("the expiry history must be complete: " + ends,
+                    Events.droppedOf(ends, "deck_hold_ended") == 0);
+            assertEquals("expiry must identify its own request as EXPIRED exactly once", 1,
+                    Events.recordsWhereAll(ends, "who", BOT, "intent", String.valueOf(intent),
+                            "outcome", "expired", "why", "expired").size());
+            assertEquals("releasing an expired intent must add no second terminal outcome", 1,
+                    Events.recordsWhereAll(ends, "who", BOT).size());
+        } finally {
+            act("stellurgytest player release");
+        }
+    }
+
+    /** Arrange the real departure intent and observe it on a live, unmounted body before disturbing it. */
+    private Reply armUnresolvedHold(Events events) throws Exception {
+        long installed = events.markInstrumented();
+        Reply armed = Reply.of(arrange("stellurgytest player pin-in-place").raw());
+        scenario().requireArranged("the crossing-departure intent must be armed: " + armed,
+                armed.bool("ok") && armed.bool("held"));
+        events.awaitRecordWithFields(installed, "deck_hold_pin", "the unresolved hold must actually run",
+                40, "who", BOT, "where", "inPlace");
+        Reply before = Reply.of(read("stellurgytest player deck-hold").raw());
+        scenario().requireArranged("the intent must still await its ship on a live, unmounted player: " + before,
+                before.bool("held") && !before.has("heldFor") && before.bool("alive")
+                        && before.integer("ridingEntityId") == -1);
+        return before;
+    }
+
     /** The account every client harness launches under; the server keys his data by it. */
     private static final String BOT = "ForgeTestClient";
 
@@ -90,6 +1118,12 @@ public class VSCrewRelogPersistenceTest extends AbstractSharedVsClientTest {
      * <p>The idle window before the roll is the control: the guard must be quiet while nothing rotates,
      * or a count taken during the roll is not attributable to the roll.</p>
      */
+    @Pins("CREW-C15")
+    @Regions(of = "CREW-C15", value = "local player")
+    @RedWitness(member = "DeckFrameTick#followShipPoses",
+            at = "entity.setPosition(pos[0], pos[1], pos[2]);",
+            replacedBy = "entity.setPosition((pos[0] + entity.posX) / 2, (pos[1] + entity.posY) / 2, (pos[2] + entity.posZ) / 2);",
+            fails = "a crew member must stand on his deck point at the pose the ship holds NOW", on = "2026-11-27")
     @Test
     public void aCrewMemberStandingOnADeckIsNotReleasedWhileTheShipRolls() throws Exception {
         requireHeIsHeldThroughARoll(site(), "ordinary world coordinates");
@@ -114,13 +1148,45 @@ public class VSCrewRelogPersistenceTest extends AbstractSharedVsClientTest {
                     + " is ADOPTED and then HELD — a window longer than the slew cannot walk back out of the"
                     + " state. Overshoot adds held-attitude ticks to a window whose pins are zeros and maxima —"
                     + " the strict direction.")
+    @Wait(shape = Wait.Shape.WINDOW, at = "liftClearOfThePad(scenarioShipId, rollClearanceBlocks);",
+            why = "the shared lift measures the craft after a fixed stretch running unparked, so a pose"
+                    + " that reverted to the launchpad fails its altitude gate before the roll begins;")
     private void requireHeIsHeldThroughARoll(FixtureSite site, String where) throws Exception {
         // The caller asks the allocator for this site; it used to pass two coordinates it had chosen,
         // and the Y was a bare `final int by = 64;` until 2026-09-14 — a staging decision with no
         // name, which the fixture-site counter's own patterns could not see either.
         final int bx = site.x, by = site.y, bz = site.z;
 
-        double[] ship = buildShip(site);
+        buildShip(site);
+        // The 24-block assembly envelope includes the hull and crew's sweep. On its launchpad a
+        // roll carries this body through WORLD launchpad blocks, which DeckWorldCollision.afterCarry
+        // must push out of the body; free-space retention needs the whole swept body above them.
+        final int rollClearanceBlocks = 24;
+        liftClearOfThePad(scenarioShipId, rollClearanceBlocks);
+        PilotSeat seat = PilotSeat.byId(c -> read(c).raw(), 0, scenarioShipId)
+                .requireFound("the standing body's actual clear deck cell");
+        Reply floor = Reply.of(read("stellurgytest block at 0 " + (seat.seatX + 1) + " "
+                + (seat.seatY - 1) + " " + (seat.seatZ + 1)).raw());
+        scenario().requireArranged("the standing cell must have a real deck floor: " + floor,
+                "minecraft:iron_block".equals(floor.text("block")));
+        for (int dy = 0; dy < 2; dy++) {
+            Reply room = Reply.of(read("stellurgytest block at 0 " + (seat.seatX + 1) + " "
+                    + (seat.seatY + dy) + " " + (seat.seatZ + 1)).raw());
+            scenario().requireArranged("the body must start beside the seat, with free headroom: " + room,
+                    room.bool("isAir"));
+        }
+        Reply standing = Reply.of(read("stellurgytest vs to-world 0 id " + scenarioShipId + " "
+                + (seat.seatX + 1.5) + " " + (seat.seatY + 0.1) + " " + (seat.seatZ + 1.5)).raw());
+        scenario().requireArranged("the clear standing cell must map through this craft: " + standing,
+                standing.bool("ok"));
+        Reply rollCentre = Reply.of(shipInfo());
+        double footRadius = distance(new double[] {standing.number("worldX"), standing.number("worldY"),
+                standing.number("worldZ")}, new double[] {rollCentre.number("posX"),
+                rollCentre.number("posY"), rollCentre.number("posZ")});
+        // Two blocks bound every point of a standing player's box relative to his feet.
+        double lowestSweptBodyY = rollCentre.number("posY") - footRadius - 2.0;
+        scenario().requireArranged("the entire rotating body must clear the world's launchpad: lowest="
+                        + lowestSweptBodyY + " padTop=" + (by + 1), lowestSweptBodyY > by + 1);
         // The mark BEFORE he is put on the deck. A capture is an EPISODE the resolver opens when a
         // body meets a deck, and the 80-tick sleep this replaces could only ask whether it happened
         // to be open when it finally looked - an episode that opened and closed inside the sleep,
@@ -132,7 +1198,9 @@ public class VSCrewRelogPersistenceTest extends AbstractSharedVsClientTest {
         // on 2026-09-15, in the tick-burst leg. `awaitCaptureHeldBy` states the whole chain.
         Events events = serverEvents();
         long captureMark = events.markInstrumented();
-        arrange("tp @a " + ship[0] + " " + (ship[1] + 4) + " " + ship[2] + " 0 0");
+        long clientContact = clientEvents().mark();
+        arrange("tp @a " + standing.number("worldX") + " " + standing.number("worldY")
+                + " " + standing.number("worldZ") + " 0 0");
         ShipIdentity.awaitCaptureHeldBy(events, captureMark, scenarioShipId,
                 "the crew member must be TAKEN by THIS ship's deck"
                 + " after being put on it - nothing below is about a deck capture until there is"
@@ -145,6 +1213,9 @@ public class VSCrewRelogPersistenceTest extends AbstractSharedVsClientTest {
         scenario().requireArranged("he must be captured on the deck before anything rotates: "
                         + deckCapture.raw(),
                 deckCapture.alreadyTracked);
+        clientEvents().awaitRecordWithFields(clientContact, "deck_contact",
+                "the local body must land on the clear floor before the rotation experiment", 100,
+                "ship", scenarioShipId);
 
         // CONTROL: a still ship must produce no releases and no travel. Without it, a nonzero count
         // during the roll could belong to the arrangement (the walk onto the deck, the settle) rather
@@ -208,6 +1279,8 @@ public class VSCrewRelogPersistenceTest extends AbstractSharedVsClientTest {
         String rollReleases = clientReleases(rollReleaseMark, "the roll");
         long dropsDuringRoll = guardReleases(rollReleases);
         double rollTravel = bodyPointTravel(rollHistory, rollMark);
+        System.out.println("[roll-local-travel] found=" + rollTravel
+                + " held=" + heldPointTravel(rollHistory, rollMark));
         int resolvedDuringRoll = resolvedSince(rollHistory, rollMark);
 
         String observed = "\n  at rest (client ticks after " + restMark + "):      drops="
@@ -427,9 +1500,10 @@ public class VSCrewRelogPersistenceTest extends AbstractSharedVsClientTest {
         final int bx = site.x, by = site.y, bz = site.z;
 
         buildShip(site);
+        leaveTheAssemblyOutOfClientRange();
         Events events = serverEvents();
         long captureMark = events.markInstrumented();
-        putOnTheDeckBesideTheSeat();
+        putOnTheDeckBesideTheSeat(0.5);
         ShipIdentity.awaitCaptureHeldBy(events, captureMark, scenarioShipId,
                 "the crew member must be TAKEN by THIS ship's deck"
                 + " before he walks on it (" + where + ")", CAPTURE_BUDGET_TICKS);
@@ -514,12 +1588,12 @@ public class VSCrewRelogPersistenceTest extends AbstractSharedVsClientTest {
      * steps onto the pilot seat, an eighth of a block over the deck, where he is not on the deck
      * (measured 2026-10-15: offDeckTicks=2, both at the seat's height).
      */
-    private void putOnTheDeckBesideTheSeat() throws Exception {
+    private void putOnTheDeckBesideTheSeat(double forwardOffsetBlocks) throws Exception {
         PilotSeat seat = PilotSeat.byId(c -> read(c).raw(), 0, scenarioShipId)
                 .requireFound("the seat names this ship's deck in its subspace");
         // The seat stands on the deck, so the deck's top is the seat block's own floor.
         Reply at = Reply.of(read("stellurgytest vs to-world 0 id " + scenarioShipId + " "
-                + (seat.seatX + 1.5) + " " + (seat.seatY + 0.1) + " " + (seat.seatZ + 0.5)).raw());
+                + (seat.seatX + 1.5) + " " + (seat.seatY + 0.1) + " " + (seat.seatZ + forwardOffsetBlocks)).raw());
         scenario().requireArranged("the deck point beside the seat must map to the world through this"
                 + " ship: " + at, at.ok());
         arrange("tp @a " + at.number("worldX") + " " + at.number("worldY") + " " + at.number("worldZ") + " 0 0");
@@ -543,10 +1617,15 @@ public class VSCrewRelogPersistenceTest extends AbstractSharedVsClientTest {
             bot().setLook(burst % 2 == 0 ? 0f : 180f, 0f);
             bot().waitWorldTicks(4);
             double[] from = clientPos();
+            long beforeTick = lastClientTick();
             bot().holdKey(Keyboard.KEY_W);
             bot().waitWorldTicks(WALK_BURST_TICKS);
             bot().releaseKey(Keyboard.KEY_W);
-            walked += distance(from, clientPos());
+            double[] to = clientPos();
+            walked += distance(from, to);
+            System.out.println("[walk-burst] index=" + burst + " fromWorld=" + java.util.Arrays.toString(from)
+                    + " toWorld=" + java.util.Arrays.toString(to)
+                    + " resolvedUpdates=" + (lastClientTick() - beforeTick));
         }
         return walked;
     }
@@ -592,13 +1671,6 @@ public class VSCrewRelogPersistenceTest extends AbstractSharedVsClientTest {
             why = "the stall probe answers only once the loop resumes, so these ticks are the post-resume half of"
                     + " the window, where the two sides re-converge and any release would land. Overshoot only"
                     + " lengthens it.")
-    @Wait(shape = Wait.Shape.STIMULUS, at = "bot().waitWorldTicks(WALK_BURST_TICKS);",
-            why = "the walking leg's dose, to put the far edge behind him.")
-    @Wait(shape = Wait.Shape.EXPERIMENT, at = "bot().waitWorldTicks(4);",
-            why = "a gap between the reposition walk and the window that opens below, so the first ticks of its"
-                    + " coast — toward the edge he was walked to — fall before `stallMark` rather than inside a"
-                    + " window whose arrangement gate is zero off-deck ticks. Deck drag spends the coast per"
-                    + " client tick, the clock this counts; overshoot only widens the gap.")
     @Wait(shape = Wait.Shape.WINDOW, at = "advanceServerAndClient(15);",
             why = "`resolved=` in the message is its measured width. Overshoot only lengthens the watch for a"
                     + " release that must not come.")
@@ -609,10 +1681,14 @@ public class VSCrewRelogPersistenceTest extends AbstractSharedVsClientTest {
         buildShip(site);
         Events events = serverEvents();
         long captureMark = events.markInstrumented();
-        putOnTheDeckBesideTheSeat();
+        long clientContact = clientEvents().mark();
+        putOnTheDeckBesideTheSeat(-1.5);
         ShipIdentity.awaitCaptureHeldBy(events, captureMark, scenarioShipId,
                 "the crew member must be TAKEN by THIS ship's deck"
                 + " before the server is made to stall under him", CAPTURE_BUDGET_TICKS);
+        clientEvents().awaitRecordWithFields(clientContact, "deck_contact",
+                "the no-stall control must start after the local body lands on the deck", 100,
+                "ship", scenarioShipId);
         // Read ONCE, and proved to be about THIS ship: the two execs this replaces
         // printed one sample and asserted a second, and neither said which craft
         // held the body.
@@ -656,17 +1732,14 @@ public class VSCrewRelogPersistenceTest extends AbstractSharedVsClientTest {
         // has to absorb everything the client did meanwhile. That accumulated step is what the
         // reporter's log shows the guard measuring against its flat per-tick 0.2 blocks.
         //
-        // He is walked to the far edge first, so the whole freeze happens with a deck's width of
-        // runway ahead of him - the freeze is not shortened to fit the fixture, the runway is
-        // arranged to fit the freeze.
-        // `setLook` writes the client player's rotation on the client thread before it answers, so
-        // the next client tick already walks the new way; the body is at rest after control B.
-        bot().setLook(180f, 0f);
-        bot().holdKey(Keyboard.KEY_W);
-        bot().waitWorldTicks(WALK_BURST_TICKS);
-        bot().releaseKey(Keyboard.KEY_W);
+        // The no-stall bursts can leave him anywhere along the finite lane. Establish the far-end
+        // start again, outside the measured window, so a reverse approach cannot walk him off it.
+        long driverContact = clientEvents().mark();
+        putOnTheDeckBesideTheSeat(-1.5);
+        clientEvents().awaitRecordWithFields(driverContact, "deck_contact",
+                "the moving-stall window must start with the local body landed on its runway", 100,
+                "ship", scenarioShipId);
         bot().setLook(0f, 0f);
-        bot().waitWorldTicks(4);
         long stallMark = lastClientTick();
         long stallReleaseMark = clientEvents().mark();
         double[] beforeStalledWalk = clientPos();
@@ -804,9 +1877,9 @@ public class VSCrewRelogPersistenceTest extends AbstractSharedVsClientTest {
         // Capture the client player on the OPEN top deck while the ship is upright, then roll the
         // ship to inverted UNDER him - the capture carries his deck spot through the roll, leaving
         // him standing on the deck of an inverted ship (hanging under the hull in world terms).
-        double[] ship = buildShip(site);
         Events events = serverEvents();
         long captureMark = events.markInstrumented();
+        double[] ship = buildShip(site);
         arrange("tp @a " + ship[0] + " " + (ship[1] + 4) + " " + ship[2] + " 0 0");
         ShipIdentity.awaitCaptureHeldBy(events, captureMark, scenarioShipId,
                 "the player must be TAKEN by THIS ship's deck while the"
@@ -925,49 +1998,74 @@ public class VSCrewRelogPersistenceTest extends AbstractSharedVsClientTest {
     private static final int HOLD_END_BUDGET_TICKS = 240;
 
     /**
-     * How far above the deck the declared hold's point is, in blocks: past the 6 blocks of floor below
-     * the feet within which a deck keeps a body ({@code DeckBoarding#FLOOR_PROBE_DEPTH}), so neither
-     * side's deck takes him where the hold puts him — he has to fall to within reach of the deck
-     * first, about five blocks, and the hold runs and asks on every tick of that fall.
-     */
-    private static final double HOLD_POINT_ABOVE_DECK = 10.0;
-
-    /**
      * A declared deck hold puts a crew member on its deck point by ONE teleport, and his
      * client applies it ONCE. After that the hold only asks his client to take him, and his client
      * treats every re-send as the request it already answered — so neither side ever teleports him
      * again, and the hold never stands between him and his own clicks (a server that has sent a
      * teleport drops the player's block clicks until his client confirms it).
      *
-     * <p>Arranged with the hold a crossing arms at its arrival ({@code player hold-on-deck}), on a
-     * point the deck cannot take him at, so that the hold runs for as many ticks as he takes to fall
-     * into the deck's reach. That is the state a hold waiting for its craft is in; on a deck that takes
-     * him at once the hold ends on its second tick and can show nothing about the ones after.</p>
+     * <p>The target is in the actual field. Its incoming block data is held until repeated copies
+     * arrive, so this exercises a real waiting intent rather than a point no deck may take.
+     * Another copy is delivered after success to expose a second application even if the server
+     * already stopped asking.</p>
      */
     @RedWitness(verdict = "by one teleport", member = "DeckHold#onPlayerTick",
             at = "if (!hold.pinned)", replacedBy = "if (true)",
-            fails = "a declared hold must put him on its deck point by one teleport, then only ask: 199 teleports"
-                    + " over the 199 ticks it asked", on = "2026-10-07")
+            fails = "a declared hold must put him on its deck point by one teleport, then only ask", on = "2026-11-27")
     @RedWitness(verdict = "his client must apply it once", member = "DeckBoarding#tryApplyPendingSeed",
-            at = "boolean taken = DeckFrameTick.holdSeeded(body, slot.shipId, slot.subX, slot.subY, slot.subZ, world);"
+            at = "boolean taken = DeckFrameTick.holdSeeded(body, slot.intentSequence, slot.shipId, slot.subX, slot.subY, slot.subZ, world);"
                     + " slot.ended = true;",
-            replacedBy = "boolean taken = DeckFrameTick.holdSeeded(body, slot.shipId, slot.subX, slot.subY, slot.subZ,"
-                    + " world); seeds.remove(body);",
-            fails = "...and his client must apply it once, however many times it is asked: applied 198 times over"
-                    + " 199 requests", on = "2026-10-07")
-    @Pins("HOLD-3")
+            replacedBy = "boolean taken = DeckFrameTick.holdSeeded(body, slot.intentSequence, slot.shipId, slot.subX, slot.subY, slot.subZ,"
+                    + " world); pendingSeedsIn(body.world).remove(slot); if (taken) { DeckFrameTick.episodeOf(body).seedIntentSequence = 0; }",
+            fails = "...and his client must apply it once, however many times it is asked", on = "2026-11-27")
+    @RedWitness(member = "MixinNetHandlerServerTeleportCount#stellurgy$sendTeleportOrigin",
+            at = "stellurgy$automaticTeleportDepth != 0", replacedBy = "false",
+            fails = "his client must take the hold's point at all", on = "2026-11-27")
+    @RedWitness(member = "MixinNetHandlerClientTeleportCount#stellurgy$rememberTeleportOrigin",
+            at = "stellurgy$teleportOrigins.put(teleportId, automatic);", replacedBy = "",
+            fails = "his client must take the hold's point at all", on = "2026-11-27")
+    @Pins({"HOLD-2", "HOLD-3"})
     @Test
     public void aDeclaredHoldPutsHimOnItsDeckPointByOneTeleport() throws Exception {
-        buildShip(site());
-        PilotSeat seat = PilotSeat.byId(c -> read(c).raw(), 0, scenarioShipId)
+        leaveTheAssemblyOutOfClientRange();
+        String ship = assembleServerCraft(site());
+        scenario().requireArranged("the repeated-request experiment must start without an older server capture",
+                !DeckCapture.read(c -> read(c).raw()).alreadyTracked);
+        PilotSeat seat = PilotSeat.byId(c -> read(c).raw(), 0, ship)
                 .requireFound("the seat names this ship's deck in its subspace");
+        ClientWindow chunks = ClientWindow.openWithFactory(bot(),
+                dev.stannismod.stellurgy.test.trace.ClientChunkArrivalHold.class.getName(),
+                "openAroundBlockCell", seat.seatX + 1, seat.seatZ + 1, 2);
         Events events = serverEvents();
+        Events client = clientEvents();
         long holdMark = events.markInstrumented();
-        long clientHoldMark = clientEvents().mark();
-        Reply armed = Reply.of(arrange("stellurgytest player hold-on-deck " + scenarioShipId + " "
-                + (seat.seatX + 0.5) + " " + (seat.seatY + HOLD_POINT_ABOVE_DECK) + " " + (seat.seatZ + 0.5)).raw());
+        long clientHoldMark = client.mark();
+        try {
+        Reply armed = Reply.of(arrange("stellurgytest player hold-on-deck " + ship + " "
+                + (seat.seatX + 1.5) + " " + (seat.seatY + 0.1) + " " + (seat.seatZ + 1.5)).raw());
         scenario().requireArranged("the hold must be armed on this ship: " + armed,
-                armed.bool("held") && scenarioShipId.equals(armed.text("heldFor")));
+                armed.bool("held") && ship.equals(armed.text("heldFor")));
+        Reply delivered = Reply.of(client.awaitRecordWithFields(clientHoldMark, "deck_seed_arrived",
+                "the waiting hold's real request must reach the client", CAPTURE_BUDGET_TICKS,
+                "ship", ship, "restore", "true"));
+        long request = delivered.longInteger("intent");
+        events.awaitMatching(holdMark, "deck_hold_asked",
+                history -> Events.recordsWhere(history, "who", BOT).size() > 1,
+                "more than one server request", "the hold must ask again without teleporting again",
+                CAPTURE_BUDGET_TICKS);
+        String waitingPins = events.since(holdMark, "deck_hold_pin");
+        assertTrue("a declared hold must put him on its deck point by one teleport, then only ask: "
+                        + waitingPins,
+                Events.recordsWhereAll(waitingPins, "who", BOT, "where", "deckPoint").size() == 1);
+        client.awaitRecordWithFields(clientHoldMark, "ship_frame_seed",
+                "his client must take the hold's point at all: first it waits for missing block data",
+                CAPTURE_BUDGET_TICKS, "ship", ship, "outcome", "pending-field-data");
+        client.awaitMatching(clientHoldMark, "deck_seed_arrived",
+                history -> Events.recordsWhereAll(history, "ship", ship, "intent", String.valueOf(request)).size() > 1,
+                "more than one actual copy of the same request", "the waiting hold must really ask repeatedly",
+                CAPTURE_BUDGET_TICKS);
+        int delayed = Integer.parseInt(chunks.call("release"));
+        scenario().requireArranged("the valid target must really have waited on chunk packets", delayed > 0);
 
         // LINK: the hold's own end, whichever way it ends.
         String end = events.awaitRecordWithField(holdMark, "deck_hold_ended", "who", BOT,
@@ -981,13 +2079,27 @@ public class VSCrewRelogPersistenceTest extends AbstractSharedVsClientTest {
         int teleports = Events.recordsWhereAll(pins, "who", BOT, "where", "deckPoint").size();
         assertTrue("a declared hold must put him on its deck point by one teleport, then only ask: "
                         + teleports + " teleports over the " + asked + " ticks it asked; " + pins,
-                teleports <= 1);
-        String seeds = clientEvents().since(clientHoldMark, "ship_frame_seed");
+                teleports == 1);
+        String seeds = client.since(clientHoldMark, "ship_frame_seed");
         Events.assertInstrumentRan(seeds, "ship_frame_seed_events", "his client applied the hold's point");
-        int applied = Events.recordsWhereAll(seeds, "ship", scenarioShipId, "outcome", "applied").size();
+        int applied = Events.recordsWhereAll(seeds, "ship", ship, "outcome", "applied").size();
         scenario().requireArranged("his client must take the hold's point at all: " + seeds, applied >= 1);
+        long duplicate = resendRestoreSeed(ship, clientHoldMark);
+        client.awaitRecordWithFields(duplicate, "deck_seed_handled",
+                "the old request must actually finish handling after the successful capture", CAPTURE_BUDGET_TICKS,
+                "ship", ship, "intent", String.valueOf(request), "recipientMatches", "true");
+        seeds = client.since(clientHoldMark, "ship_frame_seed");
+        applied = Events.recordsWhereAll(seeds, "ship", ship, "outcome", "applied").size();
         assertTrue("...and his client must apply it once, however many times it is asked: applied "
-                + applied + " times over " + asked + " requests; " + seeds, applied <= 1);
+                + applied + " times over " + asked + " requests; " + seeds, applied == 1);
+        } finally {
+            try {
+                chunks.close();
+                act("stellurgytest player release");
+            } finally {
+                Disposal.ship(c -> arrange(c).raw(), events, 0, ship);
+            }
+        }
     }
 
     /**
@@ -1008,6 +2120,16 @@ public class VSCrewRelogPersistenceTest extends AbstractSharedVsClientTest {
      * carried him somewhere. The walk itself is witnessed (he must actually cover ground before the
      * logout), because a leg where the body never moved would pass without exercising anything.</p>
      */
+    @Pins("CREW-C14")
+    @Regions(of = "CREW-C14", value = "upright walking")
+    @RedWitness(member = "DeckHold#onPlayerTick",
+            at = "hold.shipId, hold.subX, hold.subY, hold.subZ, true",
+            replacedBy = "null, hold.subX, hold.subY, hold.subZ, true",
+            fails = "after the relog the client must apply the restore seed", on = "2026-11-27")
+    @RedWitness(member = "DeckFrameTick#runInDeckFrame", at = "String shipId = episode.shipId;",
+            replacedBy = "if (episode.seedAnchored) { episode.localMotionZ = 0.01; } String shipId = episode.shipId;",
+            fails = "a crew member restored onto his deck must not SLIDE along it",
+            on = "2026-11-27")
     @Test
     @Wait(shape = Wait.Shape.WINDOW, at = "advanceServerAndClient(30);",
             why = "the creep across it is what the post-relog pin quotes; staying put is not an event.")
@@ -1019,12 +2141,29 @@ public class VSCrewRelogPersistenceTest extends AbstractSharedVsClientTest {
                     + " cannot see: motion that went and came back inside one 5-tick step.")
     public void aCrewMemberWhoLogsOutWalkingComesBackStandingStillOnHisDeckSpot() throws Exception {
         final FixtureSite site = site();
-        final int bx = site.x, by = site.y, bz = site.z;
-
-        double[] ship = buildShip(site);
+        buildShip(site);
+        leaveTheAssemblyOutOfClientRange();
+        Reply pose = Reply.of(shipInfo());
+        scenario().requireArranged("park the deck for the walking logout",
+                Reply.of(arrange("stellurgytest vs teleport-ship-by-id 0 " + scenarioShipId + " "
+                        + pose.number(POS_X) + " " + pose.number(POS_Y) + " " + pose.number(POS_Z)).raw()).bool("ok"));
+        PilotSeat seat = PilotSeat.byId(c -> read(c).raw(), 0, scenarioShipId)
+                .requireFound("the walk's runway must be located from the actual deck, not its mass centre");
+        for (int dz = -2; dz <= 2; dz++) {
+            Reply floor = Reply.of(read("stellurgytest block at 0 " + (seat.seatX + 1) + " "
+                    + (seat.seatY - 1) + " " + (seat.seatZ + dz)).raw());
+            scenario().requireArranged("the five-cell walking lane must have its actual floor: " + floor,
+                    "minecraft:iron_block".equals(floor.text("block")));
+        }
+        // The fixture spans seatZ-2 through seatZ+2. This start leaves 4.5 blocks ahead of the body;
+        // starting at the mass centre left too little runway for the walk and its coast into logout.
+        Reply walkStart = Reply.of(read("stellurgytest vs to-world 0 id " + scenarioShipId + " "
+                + (seat.seatX + 1.5) + " " + (seat.seatY + 0.1) + " " + (seat.seatZ - 1.5)).raw());
+        scenario().requireArranged("the runway start must resolve on this craft: " + walkStart, walkStart.bool("ok"));
         Events events = serverEvents();
         long captureMark = events.markInstrumented();
-        arrange("tp @a " + ship[0] + " " + (ship[1] + 4) + " " + ship[2] + " 0 0");
+        arrange("tp @a " + walkStart.number("worldX") + " " + walkStart.number("worldY")
+                + " " + walkStart.number("worldZ") + " 0 0");
         ShipIdentity.awaitCaptureHeldBy(events, captureMark, scenarioShipId,
                 "the player must be TAKEN by THIS ship's deck before he"
                 + " walks on it - the walk he logs out carrying is only meaningful under a capture",
@@ -1038,10 +2177,7 @@ public class VSCrewRelogPersistenceTest extends AbstractSharedVsClientTest {
                 + deckCapture5.raw(),
                 deckCapture5.alreadyTracked);
 
-        // CONTROL, before anything is done to him: does a settled crew member creep along this deck
-        // ANYWAY? The ship holds station rather than standing still, and a station-keeping deck is
-        // documented to feed its crew a constant no-input drift. Without this baseline, any creep
-        // measured after the relog would be blamed on the restore by default.
+        // A pre-relog baseline separates any idle creep from motion introduced by the restore.
         double[] idle0 = deckPoint();
         advanceServerAndClient(30);
         double[] idle1 = deckPoint();
@@ -1052,8 +2188,8 @@ public class VSCrewRelogPersistenceTest extends AbstractSharedVsClientTest {
         double[] beforeWalk = clientPos();
         bot().holdKey(Keyboard.KEY_W);
         bot().waitWorldTicks(12);
-        double[] walking = clientPos();
         bot().releaseKey(Keyboard.KEY_W);
+        double[] walking = clientPos();
         // No gap before the logout. The subject of this leg is an inherited VELOCITY, not an
         // inherited INPUT, and the release above already ended the input: `releaseKey` clears the
         // binding on the client thread before it answers, so no key is held across the reconnect
@@ -1326,14 +2462,28 @@ public class VSCrewRelogPersistenceTest extends AbstractSharedVsClientTest {
      */
     private double seatMiss(String history, long fromTick) {
         double worst = 0.0;
+        String worstRecord = null;
+        double largestOwnStep = 0.0;
+        String largestOwnStepRecord = null;
         for (String record : Events.records(history)) {
             if (tickOf(record) <= fromTick) {
                 continue;
             }
-            double[] found = pointOf(record, BODY_LOCAL);
-            double[] committed = pointOf(record, HELD);
-            worst = Math.max(worst, distance(found, committed));
+            scenario().requireArranged("pose placement needs both points from before the body's own update: " + record,
+                    "true".equals(Events.text(record, "poseStartResolved")));
+            double miss = Events.number(record, "poseStartMiss");
+            double ownStep = Events.number(record, "heldUpdateStep");
+            if (ownStep > largestOwnStep) {
+                largestOwnStep = ownStep;
+                largestOwnStepRecord = record;
+            }
+            if (miss > worst) {
+                worst = miss;
+                worstRecord = record;
+            }
         }
+        System.out.println("[roll-pose-start] worst=" + worstRecord);
+        System.out.println("[roll-own-step] largest=" + largestOwnStepRecord);
         return worst;
     }
 

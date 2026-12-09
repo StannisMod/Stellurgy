@@ -55,6 +55,8 @@ public final class DeckFrameTick {
         final String shipId;
         /** Whether {@code local*} has been written by an update yet. */
         boolean held;
+        java.lang.ref.WeakReference<Entity> mountControlDriver;
+        long mountControlIntent;
         double localX, localY, localZ;
         /**
          * Where its last update put the entity in the WORLD, through the pose of that moment; set once
@@ -89,6 +91,7 @@ public final class DeckFrameTick {
         /** Opened by a server-sent deck point: a re-sent copy of that point must not put the body back
          *  on it. */
         boolean seedAnchored;
+        long seedIntentSequence;
         /**
          * Put in the deck's frame by a query made in it ({@link #answerInDeckFrame}), from the deck point
          * {@code swapFrom*}, out of the world position {@code swapWorld*}; it goes back at
@@ -176,6 +179,53 @@ public final class DeckFrameTick {
         Episode episode = episodeOf(entity);
         return episode == null || !episode.held
                 ? null : new double[]{episode.localX, episode.localY, episode.localZ};
+    }
+
+    /** The current S point in blocks, including an external placement since the last completed update. */
+    public static double[] currentDeckPoint(Entity entity) {
+        Episode episode = episodeOf(entity);
+        if (episode == null) {
+            return null;
+        }
+        if (episode.writing) {
+            return new double[]{entity.posX, entity.posY, entity.posZ};
+        }
+        if (episode.worldWritten) {
+            return VSIntegration.toShipFrameFor(entity.world, episode.shipId, entity.posX, entity.posY, entity.posZ);
+        }
+        return heldDeckPoint(entity);
+    }
+
+    /** Repeated passenger packets describe one control handoff on this episode, not new restores. */
+    public static long mountControlIntent(Entity vehicle, java.util.UUID controller) {
+        Episode episode = episodeOf(vehicle);
+        if (episode == null || !episode.held) {
+            throw new IllegalStateException("mount handoff needs a resolved deck episode");
+        }
+        Entity driver = vehicle.getControllingPassenger();
+        if (driver == null || !controller.equals(driver.getUniqueID())) {
+            throw new IllegalStateException("mount handoff needs its actual current controller");
+        }
+        if (episode.mountControlDriver == null || episode.mountControlDriver.get() != driver) {
+            episode.mountControlDriver = new java.lang.ref.WeakReference<Entity>(driver);
+            episode.mountControlIntent = ((DeckHeld) vehicle).stellurgy$nextPlacementRequestSequence();
+        }
+        return episode.mountControlIntent;
+    }
+
+    /** Tick snapshots cannot observe a driver lost and regained between two body updates. */
+    public static void endMountControlIfPassengerChanged(Entity vehicle) {
+        if (vehicle.world == null || vehicle.world.isRemote) return;
+        ServerVehiclePlacements.passengersChanged(vehicle);
+        Episode episode = episodeOf(vehicle);
+        if (episode == null || episode.mountControlDriver == null) return;
+        EntityPlayerMP driver = dev.stannismod.stellurgy.network.DeckMountHandoff.serverSteeringPlayer(vehicle);
+        if (driver == null || episode.mountControlDriver.get() != driver) clearMountControl(episode);
+    }
+
+    private static void clearMountControl(Episode episode) {
+        episode.mountControlDriver = null;
+        episode.mountControlIntent = 0;
     }
 
     /**
@@ -339,14 +389,20 @@ public final class DeckFrameTick {
         returnToWorld(world);
         DeckHeld slot = (DeckHeld) player;
         Episode episode = slot.stellurgy$deckEpisode();
+        if (slot.stellurgy$hasClientDeckOwner() && episode != null
+                && !episode.shipId.equals(slot.stellurgy$clientDeckOwnerShipId())) {
+            release(player, "clientOwnerChanged");
+            episode = null;
+        }
         if (episode != null && !admissible(player)) {
             release(player, "excludedState");
             return false;
         }
-        // A hold that names ANOTHER craft for him outranks the episode this deck opened by where he
-        // stood: let go, and he is taken again, declared craft first.
+        // Before any client owner arrives, a declared arrival outranks a spatial guess. Once the
+        // client has declared an owner, the promise works toward capture without owning the body.
         String declared = dev.stannismod.stellurgy.Stellurgy.serverState().deckHolds.heldShipId(player);
-        if (episode != null && declared != null && !declared.equals(episode.shipId)) {
+        if (episode != null && !slot.stellurgy$hasClientDeckOwner()
+                && declared != null && !declared.equals(episode.shipId)) {
             release(player, "declaredElsewhere");
             episode = null;
         }
@@ -459,10 +515,31 @@ public final class DeckFrameTick {
     }
 
     /**
-     * A movement packet from a player a deck holds has just been handled: where it left him in the
-     * world is his client's claim, and it is taken onto the deck NOW, through the pose the packet was
-     * handled under - his next update comes after the world tick has moved the craft.
+     * Reconcile ownership only after vanilla and the deck movement bound accepted the packet.
+     * Remembering WORLD also prevents the next server update from reacquiring by proximity alone.
      */
+    public static void acceptClientOwner(EntityPlayerMP player, String shipId) {
+        ((DeckHeld) player).stellurgy$setClientDeckOwnerShipId(shipId);
+        Episode existing = episodeOf(player);
+        if (existing != null && (!existing.shipId.equals(shipId) || !admissible(player))) {
+            release(player, "clientOwnerChanged");
+            existing = null;
+        }
+        if (shipId == null) {
+            return;
+        }
+        if (existing == null) {
+            String admitted = admissionFor(player);
+            if (!shipId.equals(admitted)) {
+                return;
+            }
+            open(player, shipId);
+        }
+        claimArrived(player);
+        VSIntegration.suppressShipDrag(player);
+    }
+
+    /** Take the accepted world position onto the current deck before the next hull pose advances. */
     public static void claimArrived(EntityPlayerMP player) {
         Episode episode = episodeOf(player);
         if (episode == null) {
@@ -479,6 +556,50 @@ public final class DeckFrameTick {
         episode.localZ = local[2];
         episode.held = true;
         episode.worldWritten = false;
+    }
+
+    /** Vehicle declarations become ownership only on vanilla's accepted movement path. */
+    public static void acceptVehicleOwner(Entity vehicle, EntityPlayerMP controller, String shipId, Vec3d point) {
+        DeckHeld ownership = (DeckHeld) vehicle;
+        ownership.stellurgy$setClientDeckOwnerShipId(shipId);
+        ownership.stellurgy$setVehicleMovementController(controller);
+        Episode episode = episodeOf(vehicle);
+        if (episode != null && (!episode.shipId.equals(shipId) || !admissible(vehicle))) {
+            release(vehicle, "clientVehicleOwnerChanged");
+            episode = null;
+        }
+        if (shipId == null) {
+            return;
+        }
+        double[] local = {point.x, point.y, point.z};
+        if (!DeckBoarding.craftFieldReaches(vehicle, shipId, local)
+                || !isFlying(vehicle) && !DeckBoarding.deckMayKeep(vehicle, shipId, local)
+                || DeckBoarding.worldMediumReaches(vehicle, shipId, local)) {
+            if (episode != null) release(vehicle, "clientVehicleOutsideDeck");
+            return;
+        }
+        if (episode == null) {
+            if (!shipId.equals(admissionFor(vehicle))) return;
+            episode = open(vehicle, shipId);
+        }
+        double[][] axes = {VSIntegration.rotateToWorldFrameFor(vehicle.world, shipId, 1, 0, 0),
+                VSIntegration.rotateToWorldFrameFor(vehicle.world, shipId, 0, 1, 0),
+                VSIntegration.rotateToWorldFrameFor(vehicle.world, shipId, 0, 0, 1)};
+        if (axes[0] == null || axes[1] == null || axes[2] == null) {
+            release(vehicle, "shipUnloaded");
+            return;
+        }
+        episode.localX = point.x;
+        episode.localY = point.y;
+        episode.localZ = point.z;
+        episode.held = true;
+        episode.worldWritten = false;
+        episode.outX = vehicle.posX;
+        episode.outY = vehicle.posY;
+        episode.outZ = vehicle.posZ;
+        episode.outAxes = axes;
+        episode.mappedOut = true;
+        VSIntegration.suppressShipDrag(vehicle);
     }
 
     /**
@@ -799,6 +920,12 @@ public final class DeckFrameTick {
         if (entity instanceof EntityPlayer) {
             return false;
         }
+        if (entity.world.isRemote) {
+            if (DeckVehicleCorrections.holdMovement(entity)) return true;
+            if (DeckBoarding.holdStillForRestore(entity)) {
+                return true;
+            }
+        }
         return runInDeckFrame(entity, entity::onUpdate);
     }
 
@@ -852,7 +979,6 @@ public final class DeckFrameTick {
         return entity instanceof EntityPlayer && ((EntityPlayer) entity).capabilities.isFlying;
     }
 
-    /** The player this client plays: the one body on a client whose movement the client owns. */
     private static boolean isLocalPlayer(Entity entity) {
         return entity.world != null && entity.world.isRemote && entity instanceof EntityPlayer
                 && ((EntityPlayer) entity).isUser();
@@ -868,13 +994,23 @@ public final class DeckFrameTick {
         returnToWorld(world);
         DeckHeld slot = (DeckHeld) entity;
         Episode episode = slot.stellurgy$deckEpisode();
+        Entity controller = dev.stannismod.stellurgy.network.DeckMountHandoff.serverSteeringPlayer(entity);
+        if (!world.isRemote && controller == null) {
+            slot.stellurgy$setVehicleMovementController(null);
+        }
+        boolean vehicleDeclaration = controller != null && slot.stellurgy$vehicleMovementController() == controller
+                && slot.stellurgy$hasClientDeckOwner();
+        if (vehicleDeclaration && slot.stellurgy$clientDeckOwnerShipId() == null) {
+            if (episode != null) release(entity, "clientVehicleWorld");
+            return false;
+        }
         if (episode != null && !admissible(entity)) {
             release(entity, "excludedState");
             return false;
         }
         if (episode == null) {
             String shipId = admissionFor(entity);
-            if (shipId == null) {
+            if (shipId == null || vehicleDeclaration && !shipId.equals(slot.stellurgy$clientDeckOwnerShipId())) {
                 return false;
             }
             trace(entity, "admit ship=" + shipId);
@@ -1034,6 +1170,10 @@ public final class DeckFrameTick {
      */
     public static void noteWrite(Entity entity) {
         Episode episode = ((DeckHeld) entity).stellurgy$deckEpisode();
+        if (entity.world != null && entity.world.isRemote
+                && ((DeckHeld) entity).stellurgy$latestClientPlacementIntent() > 0 && (episode == null || !episode.writing)) {
+            DeckVehicleCorrections.positionWritten(entity);
+        }
         if (episode != null && !episode.writing) {
             episode.worldWritten = true;
             if (dev.stannismod.stellurgy.command.test.TestProbeCommandRegistration.isTestMode()) {
@@ -1132,6 +1272,17 @@ public final class DeckFrameTick {
             noteHeldTick(entity, shipId, episode.localX, episode.localY, episode.localZ,
                     v == null ? 0.0 : v[0], v == null ? 0.0 : v[1],
                     v == null ? 0.0 : v[2], entity.onGround);
+            if (!world.isRemote) {
+                EntityPlayerMP controller = dev.stannismod.stellurgy.network.DeckMountHandoff.serverSteeringPlayer(entity);
+                if (controller != null) {
+                    if (episode.mountControlDriver == null || episode.mountControlDriver.get() != controller) {
+                        controller.connection.sendPacket(
+                                new net.minecraft.network.play.server.SPacketSetPassengers(entity));
+                    }
+                } else {
+                    clearMountControl(episode);
+                }
+            }
         }
     }
 
@@ -1238,8 +1389,8 @@ public final class DeckFrameTick {
         if (entity.isDead || movedByItsOwnMechanism(entity)) {
             return false;
         }
-        if (entity.world.isRemote && !isLocalPlayer(entity)) {
-            return placedByTheClient(entity);
+        if (entity.world.isRemote && !isLocalPlayer(entity) && !placedByTheClient(entity)) {
+            return false;
         }
         return !(entity instanceof EntityLivingBase) || !DeckBoarding.isExcludedFromCapture((EntityLivingBase) entity);
     }
@@ -1263,13 +1414,15 @@ public final class DeckFrameTick {
 
     /**
      * Whether a client moves {@code entity} by its own update, setting it straight to each world position
-     * the server sends. A client INTERPOLATES a mob, a minecart and a boat toward those positions instead
-     * (their {@code setPositionAndRotationDirect}), so their update run in the deck's frame would walk
+     * the server sends. A local controlling rider also gives its vehicle real client physics
+     * ({@code EntityLivingBase#travel}, {@code EntityBoat#onUpdate}). Other client copies interpolate
+     * toward server positions, so their update run in the deck's frame would walk
      * them toward a world point read as a deck point - measured 2026-09-29, a cow carried on a rolled deck
      * was never drawn by the client once its update ran here. Those the server alone holds.
      */
     private static boolean placedByTheClient(Entity entity) {
-        return entity instanceof EntityItem || entity instanceof EntityXPOrb || entity instanceof EntityFallingBlock
+        return entity.canPassengerSteer()
+                || entity instanceof EntityItem || entity instanceof EntityXPOrb || entity instanceof EntityFallingBlock
                 || entity instanceof EntityTNTPrimed;
     }
 
@@ -1288,12 +1441,14 @@ public final class DeckFrameTick {
 
     /** Open an episode on {@code shipId} for {@code entity}, announcing the edge and stamping it. */
     private static Episode open(Entity entity, String shipId) {
+        dev.stannismod.stellurgy.gravity.WorldBodyFrameTick.release(entity);
         noteEntered(entity, shipId, heldShipId(entity));
         Episode episode = new Episode(shipId);
         DeckHeld body = (DeckHeld) entity;
         episode.installEpoch = body.stellurgy$holdStamp() + 1;
         body.stellurgy$setHoldStamp(episode.installEpoch);
         body.stellurgy$setDeckEpisode(episode);
+        DeckHostSync.changed(entity, shipId);
         return episode;
     }
 
@@ -1305,14 +1460,15 @@ public final class DeckFrameTick {
      * @param world the deck point mapped into the world through the pose the caller read it at
      * @return whether the deck now holds him
      */
-    static boolean holdSeeded(Entity entity, String shipId, double subX, double subY, double subZ,
+    static boolean holdSeeded(Entity entity, long intentSequence, String shipId, double subX, double subY, double subZ,
                               double[] world) {
-        if (!isLocalPlayer(entity) || !admissible(entity)
+        if (!(isLocalPlayer(entity) || entity.world.isRemote && entity.canPassengerSteer()) || !admissible(entity)
                 || !DeckBoarding.craftFieldReaches(entity, shipId, new double[]{subX, subY, subZ})) {
             return false;
         }
         Episode episode = open(entity, shipId);
         episode.seedAnchored = true;
+        episode.seedIntentSequence = intentSequence;
         episode.localX = subX;
         episode.localY = subY;
         episode.localZ = subZ;
@@ -1336,6 +1492,7 @@ public final class DeckFrameTick {
         Episode episode = ((DeckHeld) entity).stellurgy$deckEpisode();
         noteReleased(entity, reason);
         ((DeckHeld) entity).stellurgy$setDeckEpisode(null);
+        if (episode != null) DeckHostSync.changed(entity, null);
         forgetPath(entity);
         if (episode != null && entity instanceof EntityPlayerMP) {
             keepCarry(entity, episode.shipId);
@@ -1390,6 +1547,18 @@ public final class DeckFrameTick {
         // A hold has no client half: a client body declares nothing.
         String declared = world.isRemote ? null
                 : dev.stannismod.stellurgy.Stellurgy.serverState().deckHolds.heldShipId(entity);
+        String clientDeclared = null;
+        if (entity instanceof EntityPlayerMP && ((DeckHeld) entity).stellurgy$hasClientDeckOwner()) {
+            clientDeclared = ((DeckHeld) entity).stellurgy$clientDeckOwnerShipId();
+            if (clientDeclared == null) {
+                return null;
+            }
+            candidates.clear();
+            candidates.add(clientDeclared);
+            if (!clientDeclared.equals(declared)) {
+                declared = null;
+            }
+        }
         if (declared != null) {
             candidates.remove(declared);
             candidates.add(0, declared);
@@ -1430,7 +1599,8 @@ public final class DeckFrameTick {
             // its enclosure), not by the standing probe. Measured 2026-10-04: a crossing pinned a
             // crew member 0.5 above his deck, this probe refused him every tick, and the hold that
             // pinned him re-teleported him every tick waiting for a deck that would never take him.
-            if (shipId.equals(declared) && DeckBoarding.deckMayKeep(entity, shipId, local)) {
+            if ((shipId.equals(declared) || shipId.equals(clientDeclared))
+                    && DeckBoarding.deckMayKeep(entity, shipId, local)) {
                 return shipId;
             }
             double reach = SUPPORT_PROBE + Math.max(0.0, -motion[1]);

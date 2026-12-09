@@ -39,6 +39,9 @@ public interface EntityTrace {
      *  position, before the update moved it into the shipyard. */
     final class DeckFrameUpdate {
         public double startX, startY, startZ;
+        public String poseShipAtStart;
+        public double[] bodyLocalAtStart;
+        public double[] heldLocalAtStart;
     }
 
     /** What a server player's update in the deck's frame was handed: the deck point and deck-frame

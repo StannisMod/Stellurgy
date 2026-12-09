@@ -40,12 +40,19 @@ public class PacketDeckCapture extends BasePacket {
      * direction he logged out walking.</p>
      */
     private boolean restore;
+    private int recipientEntityId;
+    private int recipientDimension;
+    /** Allocated once by the server body, so a delayed copy cannot reopen an ended request. */
+    private long intentSequence;
 
-    public PacketDeckCapture(String shipId, double subX, double subY, double subZ) {
-        this(shipId, subX, subY, subZ, false);
-    }
-
-    public PacketDeckCapture(String shipId, double subX, double subY, double subZ, boolean restore) {
+    public PacketDeckCapture(EntityPlayerMP recipient, long intentSequence, String shipId,
+                             double subX, double subY, double subZ, boolean restore) {
+        if (intentSequence <= 0) {
+            throw new IllegalArgumentException("capture intent sequence must be positive");
+        }
+        this.recipientEntityId = recipient.getEntityId();
+        this.recipientDimension = recipient.dimension;
+        this.intentSequence = intentSequence;
         this.shipId = shipId;
         this.subX = subX;
         this.subY = subY;
@@ -64,6 +71,9 @@ public class PacketDeckCapture extends BasePacket {
         out.writeDouble(subY);
         out.writeDouble(subZ);
         out.writeBoolean(restore);
+        out.writeInt(recipientEntityId);
+        out.writeInt(recipientDimension);
+        out.writeLong(intentSequence);
     }
 
     @Override
@@ -74,6 +84,9 @@ public class PacketDeckCapture extends BasePacket {
         subY = in.readDouble();
         subZ = in.readDouble();
         restore = in.readBoolean();
+        recipientEntityId = in.readInt();
+        recipientDimension = in.readInt();
+        intentSequence = in.readLong();
     }
 
     @Override
@@ -90,7 +103,9 @@ public class PacketDeckCapture extends BasePacket {
         // an exclusion that persists (a pilot who flew away in creative) lets the seed expire
         // without ever snapping him.
         if (thePlayer != null) {
-            DeckBoarding.installPendingSeed(thePlayer, shipId, subX, subY, subZ, restore);
+            if (thePlayer.getEntityId() == recipientEntityId && thePlayer.dimension == recipientDimension) {
+                DeckBoarding.installPendingSeed(thePlayer, intentSequence, shipId, subX, subY, subZ, restore);
+            }
         }
     }
 

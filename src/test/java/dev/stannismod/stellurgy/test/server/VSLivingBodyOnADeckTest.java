@@ -8,6 +8,12 @@ import dev.stannismod.stellurgy.test.Window;
 import dev.stannismod.stellurgy.test.GameTicks;
 import dev.stannismod.stellurgy.test.Reply;
 import dev.stannismod.stellurgy.test.ShipInfo;
+import dev.stannismod.stellurgy.test.Disposal;
+import dev.stannismod.stellurgy.test.FixtureSite;
+import dev.stannismod.stellurgy.test.PilotSeat;
+import dev.stannismod.stellurgy.test.Plot;
+import dev.stannismod.stellurgy.test.RocketFixture;
+import dev.stannismod.stellurgy.test.ShipBirth;
 
 import org.junit.Test;
 
@@ -43,6 +49,151 @@ import dev.stannismod.stellurgy.test.contract.Wait;
  * rules in {@link VSItemOnADeckTest}.</p>
  */
 public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
+
+    /** HOLD-1: an incoming field cannot steal a body from its still-eligible host. */
+    @Pins("HOLD-1")
+    @RedWitness(member = "DeckFrameTick#runInDeckFrame", at = "String shipId = episode.shipId;",
+            replacedBy = "java.util.List<String> otherHosts = VSIntegration.shipIdsAt(world, entity.posX, entity.posY, entity.posZ);"
+                    + " otherHosts.remove(episode.shipId); if (!otherHosts.isEmpty()) { release(entity, \"fieldReselected\");"
+                    + " episode = open(entity, otherHosts.get(0)); } String shipId = episode.shipId;",
+            fails = "every held update must retain the initially chosen eligible owner", on = "2026-11-27")
+    @Test
+    public void aSecondDeckAtTheSameFeetDoesNotStealAnExistingHold() throws Exception {
+        assertStableOwnerAtSharedEdge(false);
+    }
+
+    /** HOLD-1: either initial host is valid, but that body's choice must then remain fixed. */
+    @Pins("HOLD-1")
+    @RedWitness(member = "DeckFrameTick#runInDeckFrame", at = "String shipId = episode.shipId;",
+            replacedBy = "java.util.List<String> otherHosts = VSIntegration.shipIdsAt(world, entity.posX, entity.posY, entity.posZ);"
+                    + " otherHosts.remove(episode.shipId); if (!otherHosts.isEmpty()) { release(entity, \"fieldReselected\");"
+                    + " episode = open(entity, otherHosts.get(0)); } String shipId = episode.shipId;",
+            fails = "every held update must retain the initially chosen eligible owner", on = "2026-11-27")
+    @Test
+    public void aBodyFirstMeetingTwoDecksKeepsTheHostItInitiallyChose() throws Exception {
+        assertStableOwnerAtSharedEdge(true);
+    }
+
+    /**
+     * The decision reads real support boxes and field coverage in admissionFor, so it needs a world.
+     * Two parked 5x5 decks meet at an edge without overlapping hull blocks. An armor stand's vanilla
+     * width is 0.5 (EntityArmorStand constructor); half of its footprint rests on each deck. This
+     * exercises built-in craft fields, not world-host fields or the player's input/network path.
+     */
+    @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advance(client(), GameTicks.server(), 20);",
+            why = "observe ownership across one second of real body updates; the entire edge chain is read")
+    private void assertStableOwnerAtSharedEdge(boolean overlapAtBirth) throws Exception {
+        Craft first = buildCraft();
+        String peerId = null;
+        int body = -1;
+        try {
+            int halo = 4;
+            FixtureSite peerSite = plot().siteAt(Plot.FIXTURE_INSET + FixtureSite.PAD + 2 * halo + 1,
+                    Plot.FIXTURE_INSET);
+            int[] builder = RocketFixture.placeAt(peerSite, c -> arrange(c).raw(), "with-pilot-deck",
+                    halo, 12, "a second independent field host, initially clear of the first craft");
+            long assembly = deckLog.mark();
+            String pressed = act("stellurgytest rocket assemble 0 " + builder[0] + " " + builder[1] + " "
+                    + builder[2]).raw();
+            ShipBirth peerBirth = ShipBirth.ofPress(deckLog, assembly, 0, builder, pressed, 200,
+                    "the independently assembled second field host");
+            peerId = peerBirth.physicsId;
+            peerBirth.awaitUsable(c -> read(c).raw(), deckLog, 200);
+            Craft peer = new Craft(peerId, PilotSeat.byId(c -> read(c).raw(), 0, peerId)
+                    .requireFound("the second deck's coordinate anchor"));
+            ShipInfo firstPose = ShipInfo.byId(c -> read(c).raw(), 0, first.shipId);
+            requireArranged("park the first host before comparing the two support planes",
+                    arrange("stellurgytest vs teleport-ship-by-id 0 " + first.shipId + " "
+                            + firstPose.x + " " + firstPose.y + " " + firstPose.z).bool("ok"));
+            if (overlapAtBirth) {
+                parkDeckAtAdjacentEdge(first, peer);
+            }
+            double[] edge = toWorld(first, 3.0, 0.1, 1.5);
+            long birth = deckLog.markInstrumented();
+            Reply born = arrange("stellurgytest vs drop-living 0 minecraft:armor_stand "
+                    + edge[0] + " " + edge[1] + " " + edge[2] + " ai");
+            requireArranged("the overlap subject must exist", born.bool("ok") && born.bool("found"));
+            body = born.integer("entityId");
+            String entered = deckLog.awaitRecordWithFields(birth, "deck_entered",
+                    "one of the actual decks must take the body", 200, "e", Integer.toString(body));
+            String owner = Events.text(entered, "ship");
+            requireArranged("the initial owner must be one of this scenario's hosts",
+                    first.shipId.equals(owner) || (overlapAtBirth && peerId.equals(owner)));
+            deckLog.awaitRecordWithFields(birth, "deck_contact", "the body must land before the overlap window",
+                    100, "e", Integer.toString(body));
+            long overlap = overlapAtBirth ? birth : deckLog.markInstrumented();
+            if (!overlapAtBirth) {
+                parkDeckAtAdjacentEdge(first, peer);
+            }
+            Reply before = read("stellurgytest vs player-ship-data 0 " + body + " " + first.shipId + " " + peerId);
+            GameTicks.advance(client(), GameTicks.server(), 20);
+            java.util.List<String> updates = Events.recordsWhere(deckLog.since(overlap, "deck_carry"),
+                    "e", Integer.toString(body));
+            requireArranged("the held-update recorder must cover the entire 20-tick window", updates.size() >= 20);
+            for (String update : updates) {
+                assertTrue("every held update must retain the initially chosen eligible owner: " + update,
+                        owner.equals(Events.text(update, "ship")));
+            }
+            requireSharedSupport(before, first, peer);
+            java.util.List<String> releases = Events.recordsWhere(deckLog.since(overlap, "deck_released"),
+                    "e", Integer.toString(body));
+            java.util.List<String> entries = Events.recordsWhere(deckLog.since(overlap, "deck_entered"),
+                    "e", Integer.toString(body));
+            assertTrue("overlapping fields must not replace or race an eligible owner: " + releases + entries,
+                    releases.isEmpty() && entries.size() == (overlapAtBirth ? 1 : 0));
+            Reply after = read("stellurgytest vs player-ship-data 0 " + body + " " + first.shipId + " " + peerId);
+            assertTrue("the body must keep its initially chosen field host: " + after,
+                    owner.equals(after.text("deckHeldBy")));
+            requireSharedSupport(after, first, peer);
+            requireArranged("the subject must really update throughout the ownership window: " + after,
+                    after.integer("ticksExisted") - before.integer("ticksExisted") >= 20);
+        } finally {
+            if (body >= 0) {
+                requireArranged("remove the overlap subject by identity",
+                        arrange("stellurgytest entity remove 0 " + body).bool("ok"));
+            }
+            if (peerId != null) {
+                Disposal.ship(c -> arrange(c).raw(), deckLog, 0, peerId);
+            }
+        }
+    }
+
+    private void parkDeckAtAdjacentEdge(Craft first, Craft peer) throws Exception {
+        // The fixture's floor spans seatX-2 through seatX+2, so five blocks puts the faces together.
+        double[] wanted = toWorld(first, 5.0, 0, 0);
+        double[] current = toWorld(peer, 0, 0, 0);
+        ShipInfo pose = ShipInfo.byId(c -> read(c).raw(), 0, peer.shipId);
+        requireArranged("the second parked deck must meet the first at their shared edge",
+                arrange("stellurgytest vs teleport-ship-by-id 0 " + peer.shipId + " "
+                        + (pose.x + wanted[0] - current[0]) + " " + (pose.y + wanted[1] - current[1]) + " "
+                        + (pose.z + wanted[2] - current[2])).bool("ok"));
+        Reply firstFloor = read("stellurgytest block at 0 " + (first.seat.seatX + 2) + " "
+                + (first.seat.seatY - 1) + " " + (first.seat.seatZ + 1));
+        Reply peerFloor = read("stellurgytest block at 0 " + (peer.seat.seatX - 2) + " "
+                + (peer.seat.seatY - 1) + " " + (peer.seat.seatZ + 1));
+        requireArranged("both actual support blocks must exist, not merely their coordinate frames",
+                "minecraft:iron_block".equals(firstFloor.text("block"))
+                        && "minecraft:iron_block".equals(peerFloor.text("block")));
+        for (int dy = 0; dy < 2; dy++) {
+            Reply firstSpace = read("stellurgytest block at 0 " + (first.seat.seatX + 2) + " "
+                    + (first.seat.seatY + dy) + " " + (first.seat.seatZ + 1));
+            Reply peerSpace = read("stellurgytest block at 0 " + (peer.seat.seatX - 2) + " "
+                    + (peer.seat.seatY + dy) + " " + (peer.seat.seatZ + 1));
+            requireArranged("both halves of the stand's 1.975-block height must be free",
+                    firstSpace.bool("isAir") && peerSpace.bool("isAir"));
+        }
+    }
+
+    private void requireSharedSupport(Reply body, Craft first, Craft peer) {
+        requireArranged("both named frames must resolve in the same body snapshot: " + body,
+                body.bool("shipResolved:" + first.shipId) && body.bool("shipResolved:" + peer.shipId));
+        // 0.25 is this actor's half-width; 0.05 is DeckBoarding.STANDING_TOLERANCE.
+        requireArranged("the body's footprint must straddle both floor edges at standing height: " + body,
+                Math.abs(body.number("bodyShipFrameX:" + first.shipId) - (first.seat.seatX + 3)) < 0.25
+                        && Math.abs(body.number("bodyShipFrameX:" + peer.shipId) - (peer.seat.seatX - 2)) < 0.25
+                        && Math.abs(body.number("bodyShipFrameY:" + first.shipId) - first.seat.seatY) < 0.05
+                        && Math.abs(body.number("bodyShipFrameY:" + peer.shipId) - peer.seat.seatY) < 0.05);
+    }
 
     /** How long a body put a tenth of a block above the deck is given to land on it. */
     private static final int LAND_TICKS = 20;
@@ -2851,9 +3002,9 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
      * nor the client's own hold of its player.</p>
      */
     @RedWitness(member = "DeckBoarding#craftFieldReaches",
-            at = "return local != null && dev.stannismod.stellurgy.gravity.GravityResolution.craftFieldCovers(",
-            replacedBy = "return true || dev.stannismod.stellurgy.gravity.GravityResolution.craftFieldCovers(",
-            fails = "with no ship gravity, a craft with no gravity device must hold nobody", on = "2026-10-21")
+            at = "return craftFieldCoverage(entity, shipId, local).orElse(false);",
+            replacedBy = "return true;",
+            fails = "with no ship gravity, a craft with no gravity device must hold nobody", on = "2026-11-27")
     @Pins("CREW-C17")
     @Test
     public void aCraftWithNoGravityDeviceHoldsNobodyWithoutShipGravity() throws Exception {

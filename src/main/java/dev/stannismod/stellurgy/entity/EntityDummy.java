@@ -169,6 +169,7 @@ public class EntityDummy extends Entity {
     private int dismountHoldTicks = 0;
     /** The ex-pilot's teleport count when the window opened, after the dismount's own teleport. */
     private int dismountTeleports = 0;
+    private long dismountCaptureIntentSequence;
     /** How long (ticks) to keep asking a just-dismounted pilot's client to stand him on the deck. One
      *  request is not enough: the seat block has no collision and the deck sits a fraction below the
      *  seat, so the deck's support probe only barely overlaps it - a single tick where it just misses
@@ -193,8 +194,8 @@ public class EntityDummy extends Entity {
     private void keepDismountedPilotOnDeck() {
         Entity current = getPassengers().isEmpty() ? null : getPassengers().get(0);
         if (current != null) {
+            endWindow("void", "seatOccupied");
             lastRider = current;
-            dismountedPilot = null;
             dismountHoldTicks = 0;
             return;
         }
@@ -206,27 +207,27 @@ public class EntityDummy extends Entity {
             dismountHoldTicks = DISMOUNT_HOLD_TICKS;
             dismountTeleports = ((dev.stannismod.stellurgy.integration.vs.DeckHeld) dismountedPilot)
                     .stellurgy$teleports();
+            dismountCaptureIntentSequence = ((dev.stannismod.stellurgy.integration.vs.DeckHeld) dismountedPilot)
+                    .stellurgy$nextCaptureIntent();
         }
         if (dismountedPilot == null) {
             return;
         }
-        if (dismountHoldTicks <= 0) {
-            // The 20-tick window ran out. Where the client seeded, the deck holds him already; where it
-            // did not - at steep tilt the seed keeps failing - he is left to vanilla's dismount spot.
-            logHold("holdExpired", dismountedPilot);
-            endWindow("expired");
-            return;
-        }
-        dismountHoldTicks--;
         Entity exit = dismountedPilot;
-        if (exit.isDead || exit.world != world) {
-            endWindow("gone");
+        if (exit.isDead || exit.world != world
+                || exit instanceof net.minecraft.entity.EntityLivingBase
+                && !((net.minecraft.entity.EntityLivingBase) exit).isEntityAlive()) {
+            endWindow("void", "gone");
             return;
         }
         if (((dev.stannismod.stellurgy.integration.vs.DeckHeld) exit).stellurgy$teleports()
                 != dismountTeleports) {
             logHold("teleported", exit);
-            endWindow("teleported");
+            endWindow("void", "teleported");
+            return;
+        }
+        if (exit.isRiding()) {
+            endWindow("void", "mounted");
             return;
         }
         TilePilotSeat seat = TilePilotSeat.forRider(this, world);
@@ -239,7 +240,7 @@ public class EntityDummy extends Entity {
                 // plain unlinked chair is expected and stays silent.
                 logHold("seatWorldPosLost", exit);
             }
-            endWindow("noShipSeat"); // a plain seat, or off a loaded ship: leave vanilla's dismount alone
+            endWindow("refused", "noShipSeat");
             return;
         }
         // Deliberately NOT stopped by a deck holding him on THIS side (the server): the server's
@@ -248,16 +249,24 @@ public class EntityDummy extends Entity {
         // degenerated to vanilla's world-frame spot. The seed packet is idempotent on the client
         // (a taken seed no-ops, a pending one just refreshes), so re-sending the whole short
         // window is harmless and is what actually delivers the deck point.
-        // Pilot in an excluded state (creative flight, riding, water...): the client-side seed
-        // refuses such a capture, so re-sending it every window tick is a packet-per-tick war for
-        // nothing. He is moving under his own (world-frame) power; the deck hold is moot.
         if (exit instanceof net.minecraft.entity.EntityLivingBase
                 && dev.stannismod.stellurgy.integration.vs.DeckBoarding.isExcludedFromCapture(
                         (net.minecraft.entity.EntityLivingBase) exit)) {
             logHold("pilotExcluded", exit);
-            endWindow("excluded");
+            endWindow("refused", "excluded");
             return;
         }
+        if (dismountHoldTicks <= 0) {
+            String shipId = VSIntegration.shipIdManagingBlock(world, seatPos);
+            boolean taken = shipId != null && shipId.equals(
+                    dev.stannismod.stellurgy.integration.vs.DeckFrameTick.heldShipId(exit));
+            if (!taken) {
+                logHold("holdExpired", exit);
+            }
+            endWindow(taken ? "taken" : "expired", "expired");
+            return;
+        }
+        dismountHoldTicks--;
         // Not seeded yet. Crew movement is client-authoritative, so the server cannot place him on the
         // deck itself. Instead ASK his client, handing it the deck point in ship SUBSPACE (the seat
         // column's centre at the deck top); the client maps that through its OWN ship transform and
@@ -270,26 +279,28 @@ public class EntityDummy extends Entity {
             if (shipId != null) {
                 dev.stannismod.stellurgy.libvulpes.network.PacketHandler.sendToPlayer(
                         new dev.stannismod.stellurgy.network.PacketDeckCapture(
-                                shipId, seatPos.getX() + 0.5, seatPos.getY(), seatPos.getZ() + 0.5),
+                                (net.minecraft.entity.player.EntityPlayerMP) exit, dismountCaptureIntentSequence,
+                                shipId, seatPos.getX() + 0.5, seatPos.getY(), seatPos.getZ() + 0.5, false),
                         (net.minecraft.entity.player.EntityPlayerMP) exit);
             }
         }
     }
 
     /** Close the dismount window, saying how it ended. */
-    private void endWindow(String how) {
-        noteWindowEnded(dismountedPilot, how);
+    private void endWindow(String outcome, String how) {
+        Entity pilot = dismountedPilot;
+        if (pilot == null) {
+            return;
+        }
         dismountedPilot = null;
+        noteWindowEnded(pilot, dismountCaptureIntentSequence, outcome, how);
     }
 
-    /**
-     * Seam: the dismount window for {@code pilot} has closed, and {@code how} — {@code expired} (its
-     * ticks ran out), {@code teleported} (he was sent a position-look after it opened), {@code gone}
-     * (dead, or in another world), {@code excluded} (in a state no deck takes), {@code noShipSeat}
-     * (the seat is not a linked seat of a loaded ship). Empty in production; it needs a method because
-     * the pilot is a field the closing line clears.
-     */
-    private static void noteWindowEnded(Entity pilot, String how) {
+    /** The request identity belongs to the outgoing pilot's window, never to a later occupant. */
+    private static void noteWindowEnded(Entity pilot, long intentSequence, String outcome, String how) {
+        dev.stannismod.stellurgy.Stellurgy.logger.debug(
+                "[SPACE] dismount window ended for {}: intent={} outcome={} why={}",
+                pilot.getUniqueID(), intentSequence, outcome, how);
     }
 
     /** [FF-TRACE/HOLD] server-side: the just-dismounted-pilot deck hold gave up before the client seeded
@@ -458,9 +469,22 @@ public class EntityDummy extends Entity {
     }
 
     @Override
+    public void setDead() {
+        endWindow("void", "removed");
+        super.setDead();
+    }
+
+    @Override
+    public void onRemovedFromWorld() {
+        endWindow("void", "removedFromWorld");
+        super.onRemovedFromWorld();
+    }
+
+    @Override
     public void onUpdate() {
         super.onUpdate();
         if (!world.isRemote && getPassengers().isEmpty() && !seatStands()) {
+            endWindow("void", "seatGone");
             setDead();
             return;
         }

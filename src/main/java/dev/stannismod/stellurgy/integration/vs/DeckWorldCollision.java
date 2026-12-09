@@ -1,6 +1,7 @@
 package dev.stannismod.stellurgy.integration.vs;
 
 import dev.stannismod.stellurgy.util.OrientedBox;
+import dev.stannismod.stellurgy.gravity.BodyFrame;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.world.World;
@@ -255,50 +256,21 @@ public final class DeckWorldCollision {
 
     /** The world's blocks under {@code region}, a box in {@code craft}'s subspace, each turned into its frame. */
     private static List<OrientedBox> turnedWorldBlocks(World world, String craft, AxisAlignedBB region) {
-        AxisAlignedBB inWorld = worldBounds(world, craft, region);
-        double[] ux = VSIntegration.rotateToShipFrameFor(world, craft, 1, 0, 0);
-        double[] uy = VSIntegration.rotateToShipFrameFor(world, craft, 0, 1, 0);
-        double[] uz = VSIntegration.rotateToShipFrameFor(world, craft, 0, 0, 1);
-        if (inWorld == null || ux == null || uy == null || uz == null) {
+        java.util.Optional<BodyFrame> snapshot = VSIntegration.shipBodyFrameFor(world, craft);
+        if (!snapshot.isPresent()) {
             // The deck lets a body go before running it in its frame when the craft does not map, so
             // this is a craft that stopped mapping during the update itself.
             throw new IllegalStateException("craft " + craft + " holds a body but does not map");
         }
+        BodyFrame frame = snapshot.get();
+        AxisAlignedBB inWorld = frame.bodyBoxInHostBounds(region);
         // Asked with no entity, so this query is not a deck body's and does not come back here.
         List<AxisAlignedBB> blocks = world.getCollisionBoxes(null, inWorld);
         List<OrientedBox> turned = new ArrayList<>(blocks.size());
-        double[][] axes = {ux, uy, uz};
         for (AxisAlignedBB block : blocks) {
-            double[] c = VSIntegration.toShipFrameFor(world, craft, (block.minX + block.maxX) * 0.5,
-                    (block.minY + block.maxY) * 0.5, (block.minZ + block.maxZ) * 0.5);
-            if (c == null) {
-                throw new IllegalStateException("craft " + craft + " maps a direction but not a point");
-            }
-            turned.add(new OrientedBox(c[0], c[1], c[2], axes, new double[]{
-                    (block.maxX - block.minX) * 0.5, (block.maxY - block.minY) * 0.5, (block.maxZ - block.minZ) * 0.5}));
+            turned.add(frame.hostAxisAlignedBoxInBody(block));
         }
         return turned;
     }
 
-    /** The world box that holds every corner of {@code query}, a box in {@code craft}'s subspace. */
-    private static AxisAlignedBB worldBounds(World world, String craft, AxisAlignedBB query) {
-        double minX = Double.POSITIVE_INFINITY, minY = Double.POSITIVE_INFINITY, minZ = Double.POSITIVE_INFINITY;
-        double maxX = Double.NEGATIVE_INFINITY, maxY = Double.NEGATIVE_INFINITY, maxZ = Double.NEGATIVE_INFINITY;
-        for (int i = 0; i < 8; i++) {
-            double[] w = VSIntegration.toWorldFrameFor(world, craft,
-                    (i & 1) == 0 ? query.minX : query.maxX,
-                    (i & 2) == 0 ? query.minY : query.maxY,
-                    (i & 4) == 0 ? query.minZ : query.maxZ);
-            if (w == null) {
-                return null;
-            }
-            minX = Math.min(minX, w[0]);
-            minY = Math.min(minY, w[1]);
-            minZ = Math.min(minZ, w[2]);
-            maxX = Math.max(maxX, w[0]);
-            maxY = Math.max(maxY, w[1]);
-            maxZ = Math.max(maxZ, w[2]);
-        }
-        return new AxisAlignedBB(minX, minY, minZ, maxX, maxY, maxZ);
-    }
 }

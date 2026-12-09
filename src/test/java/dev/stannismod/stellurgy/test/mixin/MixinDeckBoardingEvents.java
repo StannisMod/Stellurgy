@@ -145,6 +145,8 @@ public abstract class MixinDeckBoardingEvents {
             return;
         }
         TestTrace.instrument(entity, "ship_frame_seed_events");
+        dev.stannismod.stellurgy.test.trace.MovementExchangeWindow.seedOutcome(entity, shipId, outcome);
+        if (entity.world.isRemote) dev.stannismod.stellurgy.test.trace.PendingMountSeedWindow.seedOutcome(entity, shipId, outcome);
         TestTrace.record(entity, "ship_frame_seed",
                 "\"e\":" + entity.getEntityId()
                         + ",\"ship\":\"" + TestTrace.json(String.valueOf(shipId)) + "\""

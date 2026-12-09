@@ -176,6 +176,16 @@ public final class ShipIdentity {
         return dim == null || Events.number(record, "dim") == dim;
     }
 
+    /** A fresh accepted movement receipt closes the client/server handoff even without a new episode edge. */
+    public static String awaitNextServerOwnerReceipt(Events server, int entityId, String shipId,
+                                                     String what, int tickBudget) throws Exception {
+        assertTrue("a server receipt must name the intended craft", shipId != null);
+        long mark = server.markInstrumented();
+        return server.awaitRecordWithFields(mark, "deck_owner_receipt", what, tickBudget,
+                "e", String.valueOf(entityId), "requestedShip", shipId, "acceptedShip", shipId,
+                "ownerKnown", "true", "aboard", shipId);
+    }
+
 
     /**
      * Wait until a deck episode OPENED on {@code shipId} since {@code mark} and is still unbroken: a

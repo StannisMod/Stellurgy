@@ -25,14 +25,24 @@ import dev.stannismod.stellurgy.test.trace.TestTrace;
 @Mixin(value = EntityDummy.class, remap = false)
 public abstract class MixinEntityDummyDismountWindow {
 
+    @Inject(method = "keepDismountedPilotOnDeck", at = @At("HEAD"), require = 1)
+    private void stellurgyTest$observeWindow(CallbackInfo ci) {
+        TestTrace.instrument((EntityDummy) (Object) this, "dismount_window_events");
+    }
+
     @Inject(method = "noteWindowEnded", at = @At("HEAD"), require = 1)
-    private static void stellurgyTest$windowEnded(Entity pilot, String how, CallbackInfo ci) {
+    private static void stellurgyTest$windowEnded(Entity pilot, long intentSequence, String outcome,
+                                                 String how, CallbackInfo ci) {
         if (pilot == null || pilot.world == null || pilot.world.isRemote) {
             return;
         }
         TestTrace.instrument(pilot, "dismount_window_events");
+        String aboard = dev.stannismod.stellurgy.integration.vs.DeckFrameTick.heldShipId(pilot);
         TestTrace.record(pilot, "dismount_window_ended",
                 "\"e\":" + pilot.getEntityId()
+                        + ",\"intent\":" + intentSequence
+                        + ",\"outcome\":\"" + TestTrace.json(outcome) + "\""
+                        + ",\"aboard\":" + (aboard == null ? "null" : "\"" + TestTrace.json(aboard) + "\"")
                         + ",\"who\":\"" + TestTrace.json(pilot.getName()) + "\""
                         + ",\"how\":\"" + TestTrace.json(how) + "\"");
     }

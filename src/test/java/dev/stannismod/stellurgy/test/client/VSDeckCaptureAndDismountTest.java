@@ -385,6 +385,10 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
         closeDeckGateWindow();
         System.out.println("[deckcap] grounded client landing=" + landed + " capture=" + landing);
 
+        ShipIdentity.awaitNextServerOwnerReceipt(serverEvents(), DeckCapture.read(c -> read(c).raw()).entityId,
+                scenarioShipId, "the server must receive the client's grounded-deck ownership",
+                DECK_LINK_BUDGET_TICKS);
+
         // Server oracle: does the server capture the standing player on the deck at all, and is the deck
         // solid under his feet in the ship frame? deck-capture prints the whole handles() decision.
         PlayerShipData server = PlayerShipData.read(c -> read(c).raw());
@@ -757,6 +761,10 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
                         + " playtest's \"old ships drop me through\" is exactly this link missing",
                 DECK_LINK_BUDGET_TICKS);
         System.out.println("[deckcap] reloaded ship=" + reloaded + " clientCapture=" + landing);
+
+        ShipIdentity.awaitNextServerOwnerReceipt(serverEvents(), DeckCapture.read(c -> read(c).raw()).entityId,
+                scenarioShipId, "the server must receive ownership of the client's reloaded deck",
+                DECK_LINK_BUDGET_TICKS);
 
         PlayerShipData server = PlayerShipData.read(c -> read(c).raw());
         DeckCapture capture = deckCaptureOfThisShip(scenarioShipId,
@@ -1608,6 +1616,9 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
                 "leaving the seat on THIS INVERTED ship must leave the ex-pilot captured BY IT on his"
                         + " own client, which is where the reported fall-through happens",
                 DECK_LINK_BUDGET_TICKS);
+        ShipIdentity.awaitNextServerOwnerReceipt(serverEvents(), DeckCapture.read(c -> read(c).raw()).entityId,
+                scenarioShipId, "the server must receive the inverted ex-pilot's deck ownership",
+                DECK_LINK_BUDGET_TICKS);
         DeckCapture capture = deckCaptureOfThisShip(scenarioShipId,
                 "after leaving the seat on an INVERTED ship the ex-pilot must stay resolved on THAT"
                         + " ship, not on whatever else is in the airspace");
@@ -1801,7 +1812,7 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
             member = "DeckFrameTick#admissible",
             at = "entity.world.isRemote && !isLocalPlayer(entity)", replacedBy = "entity.world.isRemote",
             fails = "the client must be captured on THIS upright deck before the ship is tilted under him — no"
-                    + " `deck_entered`", on = "2026-10-29")
+                    + " `deck_entered`", on = "2026-11-28")
     @Test
     @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advanceWorld(serverClient(), 0, SIDE_SLEW_WINDOW_TICKS);",
             why = "\"on its side\" is the band this class already holds the same 90-degree command to"
@@ -1826,11 +1837,17 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
         Events clientEvents = clientEvents();
         long landingMark = clientEvents.mark();
         arrange("tp @a " + ship[0] + " " + (ship[1] + 4) + " " + ship[2] + " 0 0");
+        ClientEvents.awaitPlacedNear(clientEvents, landingMark, ship[0], ship[2],
+                "the requested upright-deck placement must actually reach the client before capture is tested",
+                DECK_LINK_BUDGET_TICKS);
         // The message says CLIENT, so the read is the client's: his own resolver's capture record,
         // awaited rather than given 80 ticks. (The server probe beside it re-evaluates handles() for
         // the SERVER player and reads the SERVER state map — a second opinion, not this one.)
         ShipIdentity.awaitCaptureHeldBy(clientEvents, landingMark, scenarioShipId,
                 "the client must be captured on THIS upright deck before the ship is tilted under him",
+                DECK_LINK_BUDGET_TICKS);
+        ShipIdentity.awaitNextServerOwnerReceipt(serverEvents(), DeckCapture.read(c -> read(c).raw()).entityId,
+                scenarioShipId, "the server must receive upright-deck ownership before the tilt",
                 DECK_LINK_BUDGET_TICKS);
         // Read ONCE, and proved to be about THIS ship: the two execs this replaces
         // printed one sample and asserted a second, and neither said which craft
@@ -2018,7 +2035,15 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
             + " \"a pilot teleported away right after standing up must not be put back on the deck he left:"
             + " captures since the teleport\" - his client applied the window's deck point three more times"
             + " after the teleport ({@code ship_frame_seed} outcome {@code applied}).")
-    @Pins("HOLD-2")
+    @Pins({"HOLD-2", "HOLD-4"})
+    @RedWitness(member = "EntityDummy#keepDismountedPilotOnDeck",
+            at = "endWindow(\"void\", \"teleported\");",
+            replacedBy = "endWindow(\"expired\", \"teleported\");",
+            fails = "a foreign teleport must end its dismount window once as VOID", on = "2026-11-27")
+    @RedWitness(member = "EntityDummy#endWindow",
+            at = "noteWindowEnded(pilot, dismountCaptureIntentSequence, outcome, how);",
+            replacedBy = "noteWindowEnded(pilot, dismountCaptureIntentSequence + 1, outcome, how);",
+            fails = "a foreign teleport must end its dismount window once as VOID", on = "2026-11-27")
     @Test
     @Wait(shape = Wait.Shape.STIMULUS, at = "arrange(\"stellurgytest player dismount\");",
             why = "stand up — the server's own dismount, the call a Shift press ends in.")
@@ -2058,6 +2083,22 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
                 teleportTick - dismountTick < DISMOUNT_WINDOW_TICKS);
 
         advanceServerAndClient(DISMOUNT_WINDOW_TICKS + PENDING_SEED_TICKS);
+        String windowEnds = server.since(dismountMark, "dismount_window_ended");
+        Events.assertInstrumentRan(windowEnds, "dismount_window_events", "the dismount window's end");
+        scenario().requireArranged("the dismount window history must be complete: " + windowEnds,
+                Events.droppedOf(windowEnds, "dismount_window_ended") == 0);
+        List<String> endedWindows = Events.recordsWhereAll(windowEnds, "who", who);
+        String arrivals = clientEvents().since(clientDismountMark, "deck_seed_arrived");
+        Events.assertInstrumentRan(arrivals, "deck_seed_packet_events", "the window's delivered request");
+        List<String> requests = Events.recordsWhereAll(arrivals, "ship", scenarioShipId, "restore", "false");
+        scenario().requireArranged("the actual dismount request must be visible on its client: " + arrivals,
+                !requests.isEmpty() && Events.droppedOf(arrivals, "deck_seed_arrived") == 0);
+        long intent = Reply.of(requests.get(0)).longInteger("intent");
+        assertTrue("a foreign teleport must end its dismount window once as VOID: " + windowEnds,
+                endedWindows.size() == 1 && intent > 0
+                        && Reply.of(endedWindows.get(0)).longInteger("intent") == intent
+                        && "void".equals(Reply.of(endedWindows.get(0)).text("outcome"))
+                        && "teleported".equals(Reply.of(endedWindows.get(0)).text("how")));
         String retaken = clientEvents().since(clientTeleportMark, "deck_entered");
         Events.assertInstrumentRan(retaken, "deck_capture_events",
                 "no deck took the teleported pilot back");
@@ -2072,6 +2113,338 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
         assertTrue("...and he must still be where he was teleported (" + Math.hypot(offX, offZ)
                         + " blocks off it, his ship " + TELEPORTED_AWAY_BLOCKS * Math.sqrt(2) + " away)",
                 Math.hypot(offX, offZ) < TELEPORTED_AWAY_BLOCKS / 2.0);
+    }
+
+    @Pins("HOLD-4")
+    @RedWitness(member = "EntityDummy#endWindow", at = "if (pilot == null) { return; }",
+            replacedBy = "if (pilot == null || \"removed\".equals(how)"
+                    + " || \"removedFromWorld\".equals(how)) { return; }",
+            fails = "removing the mount must end its active request once as VOID", on = "2026-11-27")
+    @RedWitness(member = "EntityDummy#endWindow", at = "dismountedPilot = null;", replacedBy = "",
+            fails = "removing the mount must end its active request once as VOID", on = "2026-11-27")
+    @RedWitness(member = "EntityDummy#endWindow",
+            at = "noteWindowEnded(pilot, dismountCaptureIntentSequence, outcome, how);",
+            replacedBy = "noteWindowEnded(pilot, dismountCaptureIntentSequence + 1, outcome, how);",
+            fails = "removing the mount must end its active request once as VOID", on = "2026-11-27")
+    @Test
+    @Wait(shape = Wait.Shape.STIMULUS, at = "arrange(\"stellurgytest player dismount\");",
+            why = "a real dismount opens the window; an armed foreign engine removal follows its first step")
+    public void aRemovedMountEndsItsActiveDismountRequestOnce() throws Exception {
+        buildAndBoardShip(site());
+        String who = botName();
+        com.google.gson.JsonObject riding = bot().reportRidingEntity();
+        scenario().requireArranged("the client must actually occupy the selected mount: " + riding,
+                riding.get("riding").getAsBoolean()
+                        && "dev.stannismod.stellurgy.entity.EntityDummy".equals(
+                                riding.get("entityClass").getAsString()));
+        int dummy = riding.get("entityId").getAsInt();
+        String instrument = "stellurgytest invoke-static dev.stannismod.stellurgy.test.trace.DismountWindowInput ";
+        Reply armed = Reply.of(read(instrument + "openRemoval 0 " + dummy).raw());
+        scenario().requireArranged("the scenario must own its removal input: " + armed, armed.ok());
+        int handle = armed.integer("returned");
+        Events events = serverEvents();
+        long began = events.markInstrumented();
+        try {
+            arrange("stellurgytest player dismount");
+            String input = events.awaitRecordWithFields(began, "dismount_removal_input",
+                    "the foreign removal must act on a real active dismount window",
+                    DECK_LINK_BUDGET_TICKS, "dummy", String.valueOf(dummy), "dead", "true");
+            long intent = Reply.of(input).longInteger("intent");
+            events.awaitRecordWithFields(began, "entity_removed",
+                    "the engine must finish removing the dead mount from the world",
+                    DECK_LINK_BUDGET_TICKS, "e", String.valueOf(dummy), "dead", "true");
+            String ends = events.since(began, "dismount_window_ended");
+            Events.assertInstrumentRan(ends, "dismount_window_events", "the removed mount's window");
+            scenario().requireArranged("the terminal history must be complete: " + ends,
+                    Events.droppedOf(ends, "dismount_window_ended") == 0);
+            List<String> ended = Events.recordsWhereAll(ends, "who", who, "intent", String.valueOf(intent));
+            assertTrue("removing the mount must end its active request once as VOID: " + ends,
+                    intent > 0 && ended.size() == 1 && "void".equals(Reply.of(ended.get(0)).text("outcome")));
+        } finally {
+            read(instrument + "close " + handle);
+        }
+    }
+
+    @Pins({"HOLD-2", "HOLD-4"})
+    @RedWitness(member = "EntityDummy#keepDismountedPilotOnDeck",
+            at = "endWindow(\"void\", \"seatOccupied\");", replacedBy = "",
+            fails = "reoccupation must close the old dismount window", on = "2026-11-27")
+    @RedWitness(member = "EntityDummy#keepDismountedPilotOnDeck",
+            at = "endWindow(\"void\", \"seatOccupied\");",
+            replacedBy = "endWindow(\"refused\", \"seatOccupied\");",
+            fails = "reoccupation must record one VOID for the outgoing request", on = "2026-11-27")
+    @RedWitness(member = "EntityDummy#endWindow", at = "dismountedPilot = null;", replacedBy = "",
+            fails = "reoccupation must record one VOID for the outgoing request", on = "2026-11-27")
+    @RedWitness(member = "EntityDummy#endWindow",
+            at = "noteWindowEnded(pilot, dismountCaptureIntentSequence, outcome, how);",
+            replacedBy = "noteWindowEnded(pilot, dismountCaptureIntentSequence, outcome, how);"
+                    + " if (\"seatOccupied\".equals(how)) { pilot.dismountRidingEntity(); }",
+            fails = "the client must remain on the reoccupied mount", on = "2026-11-27")
+    @Test
+    @Wait(shape = Wait.Shape.STIMULUS, at = "arrange(\"stellurgytest player dismount\");",
+            why = "opens the real window before the armed engine remount")
+    @Wait(shape = Wait.Shape.WINDOW, at = "advanceServerAndClient(DISMOUNT_WINDOW_TICKS);",
+            why = "the old delivery window must not re-end or undo the new mount over its full duration")
+    public void reoccupyingTheSeatVoidsItsOldDismountRequestOnce() throws Exception {
+        buildAndBoardShip(site());
+        com.google.gson.JsonObject occupied = bot().reportRidingEntity();
+        scenario().requireArranged("the return must target an occupied pilot mount: " + occupied,
+                occupied.get("riding").getAsBoolean()
+                        && "dev.stannismod.stellurgy.entity.EntityDummy".equals(
+                                occupied.get("entityClass").getAsString()));
+        int mount = occupied.get("entityId").getAsInt();
+        String inputCalls = "stellurgytest invoke-static dev.stannismod.stellurgy.test.trace.DismountWindowInput ";
+        Reply inputHandle = Reply.of(read(inputCalls + "openRemount 0 " + mount).raw());
+        scenario().requireArranged("the remount input must be armed: " + inputHandle, inputHandle.ok());
+        int handle = inputHandle.integer("returned");
+        String pilot = botName();
+        Events events = serverEvents();
+        long serverStart = events.markInstrumented();
+        try {
+            arrange("stellurgytest player dismount");
+            String applied = events.awaitRecordWithFields(serverStart, "dismount_remount_input",
+                    "the engine must remount the pilot during the actual active window",
+                    DECK_LINK_BUDGET_TICKS, "dummy", String.valueOf(mount), "mounted", "true");
+            long request = Reply.of(applied).longInteger("intent");
+            events.awaitRecordWithFields(serverStart, "dismount_window_ended",
+                    "reoccupation must close the old dismount window", DECK_LINK_BUDGET_TICKS,
+                    "who", pilot, "how", "seatOccupied");
+            advanceServerAndClient(DISMOUNT_WINDOW_TICKS);
+            String history = events.since(serverStart, "dismount_window_ended");
+            Events.assertInstrumentRan(history, "dismount_window_events", "the reoccupied window");
+            scenario().requireArranged("the reoccupation history must be complete: " + history,
+                    Events.droppedOf(history, "dismount_window_ended") == 0);
+            List<String> ended = Events.recordsWhereAll(history, "who", pilot, "intent", String.valueOf(request));
+            assertTrue("reoccupation must record one VOID for the outgoing request: " + history,
+                    request > 0 && ended.size() == 1 && "void".equals(Reply.of(ended.get(0)).text("outcome")));
+            com.google.gson.JsonObject current = bot().reportRidingEntity();
+            assertTrue("the client must remain on the reoccupied mount: " + current,
+                    current.get("riding").getAsBoolean() && current.get("entityId").getAsInt() == mount);
+        } finally {
+            read(inputCalls + "close " + handle);
+        }
+    }
+
+    @Pins("HOLD-4")
+    @RedWitness(member = "EntityDummy#keepDismountedPilotOnDeck",
+            at = "endWindow(\"void\", \"seatOccupied\");", replacedBy = "",
+            fails = "another occupant must close the former pilot's window", on = "2026-11-27")
+    @RedWitness(member = "EntityDummy#endWindow", at = "dismountedPilot = null;", replacedBy = "",
+            fails = "the former pilot's request must end once as VOID", on = "2026-11-27")
+    @RedWitness(member = "EntityDummy#endWindow",
+            at = "noteWindowEnded(pilot, dismountCaptureIntentSequence, outcome, how);",
+            replacedBy = "noteWindowEnded(pilot, dismountCaptureIntentSequence, outcome, how);"
+                    + " if (\"seatOccupied\".equals(how)) { pilot.startRiding(this, true); }",
+            fails = "the new occupant must keep the seat without the old pilot returning", on = "2026-11-27")
+    @Test
+    @Wait(shape = Wait.Shape.STIMULUS, at = "arrange(\"stellurgytest player dismount\");",
+            why = "the real dismount opens a window before the armed other occupant takes the seat")
+    @Wait(shape = Wait.Shape.WINDOW, at = "advanceServerAndClient(DISMOUNT_WINDOW_TICKS);",
+            why = "the outgoing window must neither re-end nor steal the seat over its full delivery duration")
+    public void anotherOccupantEndsTheFormerPilotsActiveWindowOnce() throws Exception {
+        buildAndBoardShip(site());
+        PilotSeat seat = PilotSeat.byId(c -> read(c).raw(), 0, scenarioShipId)
+                .requireFound("the occupied seat must belong to this assembled craft");
+        com.google.gson.JsonObject original = bot().reportRidingEntity();
+        scenario().requireArranged("the outgoing pilot must actually be seated: " + original,
+                original.get("riding").getAsBoolean()
+                        && "dev.stannismod.stellurgy.entity.EntityDummy".equals(original.get("entityClass").getAsString()));
+        int dummy = original.get("entityId").getAsInt();
+        String calls = "stellurgytest invoke-static dev.stannismod.stellurgy.test.trace.DismountWindowInput ";
+        Reply opened = Reply.of(read(calls + "openOtherOccupant 0 " + dummy).raw());
+        scenario().requireArranged("the other-occupant input must be armed: " + opened, opened.ok());
+        int handle = opened.integer("returned");
+        Events events = serverEvents();
+        String formerPilot = botName();
+        long mark = events.markInstrumented();
+        try {
+            arrange("stellurgytest player dismount");
+            String input = events.awaitRecordWithFields(mark, "dismount_occupant_input",
+                    "another body must actually take the empty seat during the live window",
+                    DECK_LINK_BUDGET_TICKS, "dummy", String.valueOf(dummy), "spawned", "true", "mounted", "true");
+            Reply applied = Reply.of(input);
+            long request = applied.longInteger("intent");
+            String occupant = applied.text("occupantUuid");
+            events.awaitRecordWithFields(mark, "dismount_window_ended",
+                    "another occupant must close the former pilot's window", DECK_LINK_BUDGET_TICKS,
+                    "who", formerPilot, "how", "seatOccupied");
+            advanceServerAndClient(DISMOUNT_WINDOW_TICKS);
+            String ends = events.since(mark, "dismount_window_ended");
+            Events.assertInstrumentRan(ends, "dismount_window_events", "the former pilot's ending");
+            scenario().requireArranged("the window history must be complete: " + ends,
+                    Events.droppedOf(ends, "dismount_window_ended") == 0);
+            List<String> formerEnds = Events.recordsWhereAll(ends, "who", formerPilot, "intent", String.valueOf(request));
+            assertTrue("the former pilot's request must end once as VOID: " + ends,
+                    request > 0 && formerEnds.size() == 1
+                            && "void".equals(Reply.of(formerEnds.get(0)).text("outcome")));
+            Reply status = Reply.of(read("stellurgytest vs seat-status 0 " + seat.seatX + " "
+                    + seat.seatY + " " + seat.seatZ).raw());
+            String[] passengers = status.objectArray("passengers");
+            com.google.gson.JsonObject client = bot().reportRidingEntity();
+            assertTrue("the new occupant must keep the seat without the old pilot returning: seat="
+                            + status + " client=" + client,
+                    passengers.length == 1 && occupant.equals(Reply.of(passengers[0]).text("uuid"))
+                            && !client.get("riding").getAsBoolean());
+        } finally {
+            int occupant = Reply.of(read(calls + "occupantId " + handle).raw()).integer("returned");
+            if (occupant >= 0) {
+                arrange("stellurgytest entity remove 0 " + occupant);
+            }
+            read(calls + "close " + handle);
+        }
+    }
+
+    @Pins("HOLD-4")
+    @RedWitness(member = "EntityDummy#keepDismountedPilotOnDeck",
+            at = "dev.stannismod.stellurgy.integration.vs.DeckFrameTick.heldShipId(exit)",
+            replacedBy = "null",
+            fails = "a successful window must end once as TAKEN on its own craft", on = "2026-11-27")
+    @RedWitness(member = "EntityDummy#endWindow", at = "dismountedPilot = null;", replacedBy = "",
+            fails = "a successful window must end once as TAKEN on its own craft", on = "2026-11-27")
+    @RedWitness(member = "EntityDummy#endWindow",
+            at = "noteWindowEnded(pilot, dismountCaptureIntentSequence, outcome, how);",
+            replacedBy = "noteWindowEnded(pilot, dismountCaptureIntentSequence + 1, outcome, how);",
+            fails = "a successful window must end once as TAKEN on its own craft", on = "2026-11-27")
+    @Test
+    @Wait(shape = Wait.Shape.STIMULUS, at = "arrange(\"stellurgytest player dismount\");",
+            why = "a real dismount opens the ordinary delivery window")
+    @Wait(shape = Wait.Shape.WINDOW, at = "advanceServerAndClient(DISMOUNT_WINDOW_TICKS);",
+            why = "an ended request must not produce another end during a further full window")
+    public void aSuccessfulDismountWindowEndsItsDeliveredRequestOnceAsTaken() throws Exception {
+        buildAndBoardShip(site());
+        Events events = serverEvents();
+        String pilot = botName();
+        long start = events.markInstrumented();
+        long delivery = clientEvents().mark();
+        arrange("stellurgytest player dismount");
+        String request = clientEvents().awaitRecordWithFields(delivery, "deck_seed_arrived",
+                "the dismount request must reach its actual client", DECK_LINK_BUDGET_TICKS,
+                "ship", scenarioShipId, "restore", "false");
+        long intent = Reply.of(request).longInteger("intent");
+        events.awaitRecordWithFields(start, "dismount_window_ended",
+                "the ordinary delivery window must actually finish", DECK_LINK_BUDGET_TICKS, "who", pilot);
+        advanceServerAndClient(DISMOUNT_WINDOW_TICKS);
+        String history = events.since(start, "dismount_window_ended");
+        Events.assertInstrumentRan(history, "dismount_window_events", "the successful window");
+        scenario().requireArranged("the successful window history must be complete: " + history,
+                Events.droppedOf(history, "dismount_window_ended") == 0);
+        List<String> ends = Events.recordsWhereAll(history, "who", pilot);
+        assertTrue("a successful window must end once as TAKEN on its own craft: request=" + intent
+                        + " ship=" + scenarioShipId + " ends=" + history,
+                intent > 0 && ends.size() == 1
+                        && Reply.of(ends.get(0)).longInteger("intent") == intent
+                        && "taken".equals(Events.text(ends.get(0), "outcome"))
+                        && scenarioShipId.equals(Events.text(ends.get(0), "aboard")));
+    }
+
+    @Pins("HOLD-4")
+    @RedWitness(member = "EntityDummy#keepDismountedPilotOnDeck",
+            at = "endWindow(\"refused\", \"excluded\");",
+            replacedBy = "endWindow(\"expired\", \"excluded\");",
+            fails = "elytra flight must end its delivered dismount request once as REFUSED", on = "2026-11-27")
+    @RedWitness(member = "EntityDummy#endWindow", at = "dismountedPilot = null;", replacedBy = "",
+            fails = "elytra flight must end its delivered dismount request once as REFUSED", on = "2026-11-27")
+    @Test
+    @Wait(shape = Wait.Shape.STIMULUS, at = "arrange(\"stellurgytest player dismount\");",
+            why = "the real dismount opens a request before the armed external flight-state transition")
+    @Wait(shape = Wait.Shape.WINDOW, at = "advanceServerAndClient(DISMOUNT_WINDOW_TICKS);",
+            why = "an ended request must stay ended through another full delivery window")
+    public void enteringElytraFlightEndsTheActiveDismountRequestOnceAsRefused() throws Exception {
+        buildAndBoardShip(site());
+        com.google.gson.JsonObject riding = bot().reportRidingEntity();
+        scenario().requireArranged("the selected seat must actually carry the client pilot: " + riding,
+                riding.get("riding").getAsBoolean()
+                        && "dev.stannismod.stellurgy.entity.EntityDummy".equals(riding.get("entityClass").getAsString()));
+        int dummy = riding.get("entityId").getAsInt();
+        String call = "stellurgytest invoke-static dev.stannismod.stellurgy.test.trace.DismountWindowInput ";
+        int input = Reply.of(read(call + "openElytraFlight 0 " + dummy).raw()).integer("returned");
+        Events server = serverEvents();
+        Events client = clientEvents();
+        long began = server.markInstrumented();
+        long delivery = client.mark();
+        try {
+            arrange("stellurgytest player dismount");
+            Reply transition = Reply.of(server.awaitRecordWithFields(began, "dismount_elytra_input",
+                    "elytra flight must begin during the actual live window", DECK_LINK_BUDGET_TICKS,
+                    "dummy", String.valueOf(dummy), "flying", "true"));
+            long intent = transition.longInteger("intent");
+            client.awaitRecordWithFields(delivery, "deck_seed_arrived",
+                    "the outgoing request must have reached its actual client", DECK_LINK_BUDGET_TICKS,
+                    "ship", scenarioShipId, "intent", String.valueOf(intent));
+            server.awaitRecordWithFields(began, "dismount_window_ended",
+                    "the window must decide after seeing the flight transition", DECK_LINK_BUDGET_TICKS,
+                    "who", botName(), "intent", String.valueOf(intent));
+            advanceServerAndClient(DISMOUNT_WINDOW_TICKS);
+            String history = server.since(began, "dismount_window_ended");
+            Events.assertInstrumentRan(history, "dismount_window_events", "the refused request's ending");
+            scenario().requireArranged("the ending history must be complete: " + history,
+                    Events.droppedOf(history, "dismount_window_ended") == 0);
+            List<String> ends = Events.recordsWhereAll(history, "who", botName());
+            assertTrue("elytra flight must end its delivered dismount request once as REFUSED: " + history,
+                    intent > 0 && ends.size() == 1
+                            && Reply.of(ends.get(0)).longInteger("intent") == intent
+                            && "refused".equals(Events.text(ends.get(0), "outcome"))
+                            && "excluded".equals(Events.text(ends.get(0), "how")));
+        } finally {
+            read(call + "close " + input);
+        }
+    }
+
+    @Pins("HOLD-4")
+    @RedWitness(member = "EntityDummy#keepDismountedPilotOnDeck",
+            at = "endWindow(taken ? \"taken\" : \"expired\", \"expired\");",
+            replacedBy = "endWindow(\"taken\", \"expired\");",
+            fails = "walking off the deck must leave one EXPIRED dismount request", on = "2026-11-27")
+    @Test
+    @Wait(shape = Wait.Shape.STIMULUS, at = "bot().holdKey(Keyboard.KEY_W);",
+            why = "ordinary forward input continues from dismount until the delivery window ends")
+    @Wait(shape = Wait.Shape.STIMULUS, at = "arrange(\"stellurgytest player dismount\");",
+            why = "a linked seat's real dismount opens the bounded request")
+    @Wait(shape = Wait.Shape.WINDOW, at = "advanceServerAndClient(DISMOUNT_WINDOW_TICKS);",
+            why = "expiry must stay terminal throughout a further full delivery window")
+    public void walkingOffTheDeckLetsTheDismountRequestExpireOnce() throws Exception {
+        buildAndBoardShip(site());
+        Events server = serverEvents();
+        Events client = clientEvents();
+        long began = server.markInstrumented();
+        long delivery = client.mark();
+        String ended;
+        bot().holdKey(Keyboard.KEY_W);
+        try {
+            arrange("stellurgytest player dismount");
+            ended = server.awaitRecordWithFields(began, "dismount_window_ended",
+                    "the ordinary delivery window must finish while the player walks away",
+                    DECK_LINK_BUDGET_TICKS, "who", botName());
+        } finally {
+            bot().releaseKey(Keyboard.KEY_W);
+        }
+        Reply terminal = Reply.of(ended);
+        long intent = terminal.longInteger("intent");
+        client.awaitRecordWithFields(delivery, "deck_seed_arrived",
+                "the walking pilot must receive the actual outgoing request", DECK_LINK_BUDGET_TICKS,
+                "ship", scenarioShipId, "intent", String.valueOf(intent));
+        String entries = client.since(delivery, "deck_entered");
+        String releases = client.since(delivery, "deck_released");
+        Events.assertInstrumentRan(entries, "deck_capture_events", "the walking pilot's initial deck");
+        Events.assertInstrumentRan(releases, "deck_capture_events", "the walking pilot's departure");
+        scenario().requireArranged("the pilot must actually take and leave this deck: " + entries + releases,
+                !Events.recordsWhereAll(entries, "who", botName(), "ship", scenarioShipId).isEmpty()
+                        && !Events.recordsWhereAll(releases, "who", botName()).isEmpty()
+                        && Events.droppedOf(entries, "deck_entered") == 0
+                        && Events.droppedOf(releases, "deck_released") == 0);
+        scenario().requireArranged("the actual server owner must already be WORLD when the window ends: " + ended,
+                terminal.textOr("aboard", null) == null);
+        advanceServerAndClient(DISMOUNT_WINDOW_TICKS);
+        String history = server.since(began, "dismount_window_ended");
+        Events.assertInstrumentRan(history, "dismount_window_events", "the expired request's ending");
+        scenario().requireArranged("the ending history must be complete: " + history,
+                Events.droppedOf(history, "dismount_window_ended") == 0);
+        List<String> ends = Events.recordsWhereAll(history, "who", botName());
+        assertTrue("walking off the deck must leave one EXPIRED dismount request: " + history,
+                intent > 0 && ends.size() == 1
+                        && Reply.of(ends.get(0)).longInteger("intent") == intent
+                        && "expired".equals(Events.text(ends.get(0), "outcome"))
+                        && "expired".equals(Events.text(ends.get(0), "how")));
     }
 
     // ---- helpers (self-contained, mirroring the other tier-2 e2e classes) ----------------------

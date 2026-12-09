@@ -3,6 +3,7 @@ package dev.stannismod.stellurgy.test.client;
 import com.google.gson.JsonObject;
 import dev.stannismod.stellurgy.test.*;
 import dev.stannismod.stellurgy.test.contract.Pins;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.test.contract.Wait;
 import org.junit.FixMethodOrder;
 import org.junit.Test;
@@ -88,6 +89,11 @@ public class VSPilotSeatTakenWhileOfflineTest extends AbstractSharedVsClientTest
 
     /** Pins SHIPCTL-16 (a pilot who logs out seated logs back in seated with a working control chain). */
     @Pins("SHIPCTL-16")
+    @RedWitness(member = "DeckBoarding#shipSupportObstacleCountAt",
+            at = "for (AxisAlignedBB box : entity.world.getCollisionBoxes(null, underFeet)) {",
+            replacedBy = "for (AxisAlignedBB box : entity.world.getCollisionBoxes(entity, underFeet)) {",
+            fails = "the displaced pilot must be restored ABOARD at his post on X",
+            on = "2026-11-27")
     @Test
     @Wait(shape = Wait.Shape.WINDOW, at = "advanceServerAndClient(20);",
             why = "an absence; nothing records a remount that did not happen.")
@@ -204,6 +210,7 @@ public class VSPilotSeatTakenWhileOfflineTest extends AbstractSharedVsClientTest
         // The mark BEFORE the login, because everything this act asserts happens DURING it: the
         // reconciliation is an edge, and an edge read after the fact is one that never existed.
         long loginMark = events.markInstrumented();
+        long clientLoginMark = clientEvents().mark();
         bot().connect();
         bot().waitForWorld();
 
@@ -270,7 +277,8 @@ public class VSPilotSeatTakenWhileOfflineTest extends AbstractSharedVsClientTest
         double cy = state.get("playerY").getAsDouble();
         double cz = state.get("playerZ").getAsDouble();
         String posObserved = "client=(" + cx + "," + cy + "," + cz + ") seatWorld=("
-                + seatWorld[0] + "," + seatWorld[1] + "," + seatWorld[2] + ") " + observed;
+                + seatWorld[0] + "," + seatWorld[1] + "," + seatWorld[2] + ") " + observed
+                + " clientPositionWriters=" + clientEvents().since(clientLoginMark, "pos_jump");
         assertEquals("the displaced pilot must be restored ABOARD at his post on X: " + posObserved,
                 seatWorld[0], cx, ABOARD_EPSILON);
         assertEquals("the displaced pilot must be restored ABOARD at his post on Y: " + posObserved,

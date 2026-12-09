@@ -3,6 +3,7 @@ package dev.stannismod.stellurgy.test.mixin;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.EntityPlayerMP;
 
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -11,6 +12,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import dev.stannismod.stellurgy.integration.vs.DeckFrameTick;
+import dev.stannismod.stellurgy.integration.vs.DeckHeld;
 import dev.stannismod.stellurgy.integration.vs.VSIntegration;
 import dev.stannismod.stellurgy.test.trace.DeckGateWindow;
 import dev.stannismod.stellurgy.test.trace.EntityTrace;
@@ -33,6 +35,30 @@ import dev.stannismod.stellurgy.test.trace.TravelPassMemory;
  */
 @Mixin(value = DeckFrameTick.class, remap = false)
 public abstract class MixinDeckFrameTickEvents {
+
+    @Inject(method = "update", at = @At("RETURN"), require = 1)
+    private static void stellurgyTest$pendingVehicleBodyUpdate(Entity body, CallbackInfoReturnable<Boolean> cir) {
+        if (body.world != null && body.world.isRemote) {
+            dev.stannismod.stellurgy.test.trace.VehicleCorrectionChunkGap.bodyUpdated(body);
+        }
+        if (body.world != null && !body.world.isRemote) {
+            dev.stannismod.stellurgy.test.trace.MountControlIntervalWindow.afterUpdate(body);
+        }
+    }
+
+    /** A client edge cannot confirm a server movement receipt; the host need not change. */
+    @Inject(method = "acceptClientOwner", at = @At("RETURN"))
+    private static void stellurgyTest$ownerReceipt(EntityPlayerMP player, String requestedShip, CallbackInfo ci) {
+        TestTrace.instrument(player, "deck_owner_receipt_events");
+        DeckHeld ownership = (DeckHeld) player;
+        String accepted = ownership.stellurgy$clientDeckOwnerShipId();
+        String aboard = DeckFrameTick.heldShipId(player);
+        TestTrace.record(player, "deck_owner_receipt", "\"e\":" + player.getEntityId()
+                + ",\"requestedShip\":" + (requestedShip == null ? "null" : "\"" + TestTrace.json(requestedShip) + "\"")
+                + ",\"acceptedShip\":" + (accepted == null ? "null" : "\"" + TestTrace.json(accepted) + "\"")
+                + ",\"ownerKnown\":" + ownership.stellurgy$hasClientDeckOwner()
+                + ",\"aboard\":" + (aboard == null ? "null" : "\"" + TestTrace.json(aboard) + "\""));
+    }
 
     private static final String INSTRUMENT = "deck_capture_events";
     private static final String INSTRUMENT_MODE = "deck_mode_events";
@@ -126,6 +152,35 @@ public abstract class MixinDeckFrameTickEvents {
         start.startX = entity.posX;
         start.startY = entity.posY;
         start.startZ = entity.posZ;
+        start.poseShipAtStart = null;
+        start.bodyLocalAtStart = null;
+        start.heldLocalAtStart = null;
+    }
+
+    /** Own movement may legitimately change the held point; pose placement is judged before it runs. */
+    @Inject(method = "runInDeckFrame", require = 1, at = @At(value = "INVOKE",
+            target = "Ldev/stannismod/stellurgy/integration/vs/DeckFrameTick;returnToWorld(Lnet/minecraft/world/World;)V",
+            shift = At.Shift.AFTER))
+    private static void stellurgyTest$poseBeforeOwnUpdate(Entity entity, Runnable ownUpdate,
+                                                         CallbackInfoReturnable<Boolean> cir) {
+        if (!(entity instanceof EntityPlayer) || entity.world == null || !entity.world.isRemote) {
+            return;
+        }
+        TestTrace.instrument(entity, "deck_pose_start_events");
+        String ship = DeckFrameTick.heldShipId(entity);
+        double[] held = DeckFrameTick.heldDeckPoint(entity);
+        if (ship == null || held == null) {
+            return;
+        }
+        double[] found = VSIntegration.toShipFrameFor(entity.world, ship, entity.posX, entity.posY, entity.posZ);
+        if (found == null) {
+            return;
+        }
+        EntityTrace.DeckFrameUpdate start =
+                EntityTrace.memory(entity, EntityTrace.DeckFrameUpdate.class, EntityTrace.DeckFrameUpdate::new);
+        start.poseShipAtStart = ship;
+        start.bodyLocalAtStart = found;
+        start.heldLocalAtStart = held;
     }
 
     /**
@@ -161,6 +216,25 @@ public abstract class MixinDeckFrameTickEvents {
         EntityTrace.DeckFrameUpdate start =
                 EntityTrace.memory(entity, EntityTrace.DeckFrameUpdate.class, EntityTrace.DeckFrameUpdate::new);
         double[] found = VSIntegration.toShipFrameFor(entity.world, shipId, start.startX, start.startY, start.startZ);
+        boolean poseStartResolved = shipId.equals(start.poseShipAtStart)
+                && start.bodyLocalAtStart != null && start.heldLocalAtStart != null;
+        String poseStart = "";
+        if (poseStartResolved) {
+            double dx = start.bodyLocalAtStart[0] - start.heldLocalAtStart[0];
+            double dy = start.bodyLocalAtStart[1] - start.heldLocalAtStart[1];
+            double dz = start.bodyLocalAtStart[2] - start.heldLocalAtStart[2];
+            double stepX = localX - start.heldLocalAtStart[0];
+            double stepY = localY - start.heldLocalAtStart[1];
+            double stepZ = localZ - start.heldLocalAtStart[2];
+            poseStart = ",\"poseStartMiss\":" + Math.sqrt(dx * dx + dy * dy + dz * dz)
+                    + ",\"heldUpdateStep\":" + Math.sqrt(stepX * stepX + stepY * stepY + stepZ * stepZ)
+                    + ",\"bodyBeforeX\":" + start.bodyLocalAtStart[0]
+                    + ",\"bodyBeforeY\":" + start.bodyLocalAtStart[1]
+                    + ",\"bodyBeforeZ\":" + start.bodyLocalAtStart[2]
+                    + ",\"heldBeforeX\":" + start.heldLocalAtStart[0]
+                    + ",\"heldBeforeY\":" + start.heldLocalAtStart[1]
+                    + ",\"heldBeforeZ\":" + start.heldLocalAtStart[2];
+        }
         long ticks = ++TravelPassMemory.of(SideTrace.here()).resolvedTicks;
         EntityLivingBase body = (EntityLivingBase) entity;
         TestTrace.record(entity, "ship_frame_tick",
@@ -173,6 +247,7 @@ public abstract class MixinDeckFrameTickEvents {
                                 : ",\"bodyLocalX\":" + found[0] + ",\"bodyLocalY\":" + found[1]
                                         + ",\"bodyLocalZ\":" + found[2])
                         + ",\"heldX\":" + localX + ",\"heldY\":" + localY + ",\"heldZ\":" + localZ
+                        + ",\"poseStartResolved\":" + poseStartResolved + poseStart
                         + ",\"carryX\":" + carryX + ",\"carryY\":" + carryY + ",\"carryZ\":" + carryZ
                         + ",\"inStrafe\":" + body.moveStrafing + ",\"inForward\":" + body.moveForward
                         + ",\"by\":\"deckFrame\"");
