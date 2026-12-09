@@ -13,6 +13,10 @@ package dev.stannismod.stellurgy.command.test;
  */
 enum MechanicsInstrument {
 
+    GAS_HARVEST_WINDOW_OPEN("dev.stannismod.stellurgy.test.trace.GasHarvestWindow", "openFlightTick", Kind.RECORDER),
+    GAS_HARVEST_WINDOW_CLOSE("dev.stannismod.stellurgy.test.trace.GasHarvestWindow", "close", Kind.RECORDER),
+    GAS_HARVEST_WINDOW_ENCODED("dev.stannismod.stellurgy.test.trace.GasHarvestWindow", "encodedMission", Kind.RECORDER),
+
     SERVER_EVENT_LOG_MARK("dev.stannismod.stellurgy.test.trace.ServerEventLog", "markReply", Kind.READ),
     SERVER_EVENT_LOG_SINCE("dev.stannismod.stellurgy.test.trace.ServerEventLog", "sinceReply", Kind.READ),
     SPAWN_MEMORY_SNAPSHOT("dev.stannismod.stellurgy.test.trace.SpawnMemory", "snapshot", Kind.READ),
@@ -29,7 +33,16 @@ enum MechanicsInstrument {
     // A window the behaviour mixin MixinArrivalSpawnMountRefusal reads to refuse that many seat mounts; open and
     // close write only the window's own count.
     MOUNT_REFUSAL_ARMING_OPEN("dev.stannismod.stellurgy.test.trace.MountRefusalArming", "open", Kind.RECORDER),
-    MOUNT_REFUSAL_ARMING_CLOSE("dev.stannismod.stellurgy.test.trace.MountRefusalArming", "close", Kind.RECORDER);
+    MOUNT_REFUSAL_ARMING_CLOSE("dev.stannismod.stellurgy.test.trace.MountRefusalArming", "close", Kind.RECORDER),
+    SUBSYSTEM_SOLVE_OPEN("dev.stannismod.stellurgy.test.trace.SubsystemSolveWindow", "open", Kind.RECORDER),
+    SUBSYSTEM_SOLVE_CLOSE("dev.stannismod.stellurgy.test.trace.SubsystemSolveWindow", "close", Kind.RECORDER),
+    NETWORK_UNLOAD_OPEN("dev.stannismod.stellurgy.test.trace.NetworkWorldUnloadWindow", "open", Kind.RECORDER),
+    NETWORK_UNLOAD_CLOSE("dev.stannismod.stellurgy.test.trace.NetworkWorldUnloadWindow", "close", Kind.RECORDER),
+    SUBSYSTEM_TICK_OPEN("dev.stannismod.stellurgy.test.trace.SubsystemTickWindow", "openSpan", Kind.RECORDER),
+    SUBSYSTEM_TICK_CLOSE("dev.stannismod.stellurgy.test.trace.SubsystemTickWindow", "close", Kind.RECORDER),
+    PLANET_NBT_WIRE_OPEN("dev.stannismod.stellurgy.test.trace.PlanetNbtWireWindow", "open", Kind.RECORDER),
+    PLANET_NBT_WIRE_CLOSE("dev.stannismod.stellurgy.test.trace.PlanetNbtWireWindow", "close", Kind.RECORDER),
+    PLANET_NBT_WIRE_INCLUDE("dev.stannismod.stellurgy.test.trace.PlanetNbtWireWindow", "includeDimension", Kind.RECORDER);
 
     /** What an instrument does; the kind is the claim a reviewer checks against the body. */
     enum Kind {

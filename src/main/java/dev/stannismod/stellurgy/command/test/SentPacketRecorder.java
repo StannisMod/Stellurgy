@@ -31,7 +31,7 @@ import java.util.Map;
  *
  * <p>What it is NOT: a client. Nothing is decoded on the far side, no keep-alive is answered, and the player
  * is not in the server's player list, so a broadcast to every player does not reach him and a disconnect of
- * this connection is not a logout. It holds the counts it has seen and nothing else; it is reached only
+ * this connection is not a logout. It holds counts and the last raw mod payload of each kind; it is reached only
  * through the player it is attached to, and it goes with that player's connection.</p>
  */
 final class SentPacketRecorder extends ChannelOutboundHandlerAdapter {
@@ -40,6 +40,8 @@ final class SentPacketRecorder extends ChannelOutboundHandlerAdapter {
     static final String NAME = "stellurgy-test-sent-recorder";
 
     private final Map<String, Integer> byKind = new LinkedHashMap<>();
+    /** Written by this connection's outbound handler; released with this recorder or by clear. */
+    private final Map<String, String> lastPayloadByKind = new LinkedHashMap<>();
     private int total;
 
     private SentPacketRecorder() {
@@ -85,6 +87,12 @@ final class SentPacketRecorder extends ChannelOutboundHandlerAdapter {
         synchronized (this) {
             byKind.merge(kind, 1, Integer::sum);
             total++;
+            if (msg instanceof FMLProxyPacket) {
+                io.netty.buffer.ByteBuf payload = ((FMLProxyPacket) msg).payload();
+                byte[] bytes = new byte[payload.readableBytes()];
+                payload.getBytes(payload.readerIndex(), bytes);
+                lastPayloadByKind.put(kind, java.util.Base64.getEncoder().encodeToString(bytes));
+            }
         }
         // Delivered nowhere: the write is complete as far as the sender is concerned.
         promise.trySuccess();
@@ -113,9 +121,11 @@ final class SentPacketRecorder extends ChannelOutboundHandlerAdapter {
             b.append('"').append(e.getKey().replace("\\", "\\\\").replace("\"", "\\\"")).append("\":")
                     .append(e.getValue());
         }
-        b.append("},\"cleared\":").append(clear).append('}');
+        b.append("},\"lastPayloadByKind\":").append(new com.google.gson.Gson().toJson(lastPayloadByKind))
+                .append(",\"cleared\":").append(clear).append('}');
         if (clear) {
             byKind.clear();
+            lastPayloadByKind.clear();
             total = 0;
         }
         return b.toString();

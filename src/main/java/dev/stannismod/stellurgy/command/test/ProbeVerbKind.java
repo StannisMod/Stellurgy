@@ -218,6 +218,7 @@ enum ProbeVerbKind {
             case "atmosphere detector-output":
             case "atmosphere for-player":
             case "atmosphere get":
+            case "atmosphere poison-model":
             case "beacon list":
             case "block at":
             case "block biome-at":
@@ -232,11 +233,15 @@ enum ProbeVerbKind {
             case "client tile-byte":
             case "clock":
             case "commands list":
+            case "commands inspect":
             case "config get":
             case "damage impact-memory":
             case "damage records":
             case "damage stage":
             case "dim celestial-angle":
+            case "dim biome-lists":
+            case "dim catalogue":
+            case "dim saved-biome-loads":
             case "dim here":
             case "dim info":
             case "dim list":
@@ -260,6 +265,7 @@ enum ProbeVerbKind {
             case "fluid stored":
             case "gamerule get":
             case "hatch read":
+            case "hatch data-info":
             case "heat emitter":
             case "heat item":
             case "heat material":
@@ -268,15 +274,26 @@ enum ProbeVerbKind {
             case "infra astrobody-chip-data":
             case "infra comparator-override":
             case "infra info":
+            case "infra guidance-info":
             case "infra item-armor-slot":
             case "infra monitor-info":
+            case "infra monitor-owner-info":
+            case "infra elevator-line-info":
             case "infra service-state":
+            case "infra service-repair-info":
             case "infra unloader-debug":
             case "item check":
             case "jettison info":
             case "machine controller-state":
+            case "machine consumer-info":
+            case "machine first-ore-block":
             case "machine info":
             case "machine recipe-info":
+            case "machine chemical-recipe-state":
+            case "machine drill-info":
+            case "machine plug-info":
+            case "machine plug-construct":
+            case "machine pointer-info":
             case "machine recipe-info-block":
             case "machine recipes-summary":
             case "machine tick-until":
@@ -284,6 +301,9 @@ enum ProbeVerbKind {
             case "mission infra-state":
             case "mission rocket-cargo":
             case "mission state":
+            case "nav lookup":
+            case "nav memories":
+            case "nav body-view":
             case "nav status":
             case "oredict empty":
             case "oredict get":
@@ -339,6 +359,7 @@ enum ProbeVerbKind {
             case "rocket wire-symmetry":
             case "satellite battery":
             case "satellite biome-list-size":
+            case "energy capabilities":
             case "satellite can-tick":
             case "satellite create-from-nbt-unknown":
             case "satellite data":
@@ -405,6 +426,11 @@ enum ProbeVerbKind {
             case "station info":
             case "station list":
             case "station pads":
+            case "station ports":
+            case "orbital-registry state":
+            case "sky-fixture console":
+            case "sky-fixture world-ids":
+            case "gas-harvest-fixture site":
             case "subnet info":
             case "telescope entries":
             case "telescope info":
@@ -462,6 +488,7 @@ enum ProbeVerbKind {
             case "fixture machine cutting":
             case "fixture machine plate-press":
             case "fixture multiblock beacon":
+            case "fixture multiblock biome-scanner":
             case "fixture multiblock blackhole-gen":
             case "fixture multiblock gravity-controller":
             case "fixture multiblock microwave-receiver":
@@ -502,6 +529,7 @@ enum ProbeVerbKind {
             case "damage guard":
             case "damage unguard-all":
             case "dim load":
+            case "dim unload":
             case "dim set-spawn":
             case "dim time":
             case "docking-port set-ids":
@@ -535,14 +563,27 @@ enum ProbeVerbKind {
             case "guidance launch-seq":
             case "hatch fill":
             case "machine stored-energy":
+            case "machine terraformer-mode":
+            case "machine drill-energy":
+            case "machine drill-terraform-queue":
+            case "machine plug-tier":
+            case "machine plug-capacity":
+            case "machine pointer-bind":
             case "heat dump":
             case "heat set":
             case "heat silent":
             case "infra astrobody-load-chip":
+            case "infra railgun-prepare-cargo":
             case "infra databus-set-data":
             // Data handed to a tile through its own addData, as a wired neighbour hands it over.
             case "tile data-add":
             case "infra link":
+            case "infra guidance-settings":
+            case "infra monitor-owner-master":
+            case "infra monitor-owner-claim":
+            case "infra elevator-orbit":
+            case "infra service-repair-fill":
+            case "infra guidance-rocket-chip":
             case "infra unlink":
             case "jettison load":
             case "machine clear-batteries":
@@ -554,6 +595,8 @@ enum ProbeVerbKind {
             case "mission strip-guidance":
             case "nav cleartarget":
             case "nav crystal":
+            case "nav crystal-records":
+            case "nav flight-computer":
             case "nav gate":
             case "nav link":
             case "nav target":
@@ -571,15 +614,22 @@ enum ProbeVerbKind {
             case "player bind-aboard":
             case "player bind-grace":
             case "player clear-armor":
+            case "player clear-poison-dose":
+            case "player clear-effects":
+            case "player set-poison-dose":
             case "player deop-self":
             case "player dismount":
             case "player equip-airsuit":
             case "player equip-biomechanger":
             case "player equip-orescanner":
             case "player equip-space-chest":
+            case "player pad-chest":
             case "player equip-stationchip":
             // One armour slot of the probe's player holds a fresh stack of an item, or nothing.
             case "player equip-slot":
+            case "orbital-registry slot":
+            case "orbital-registry create-pending":
+            case "orbital-registry forget-satellite":
             // The headless test player's game mode, through his interaction manager; invulnerable still.
             case "player fake-gamemode":
             case "player far-tp":
@@ -599,6 +649,7 @@ enum ProbeVerbKind {
             case "rocket disarm-prelaunch-cancel":
             case "rocket drain-fuel":
             case "rocket fill-fuel":
+            case "rocket storage-item-remove":
             case "rocket force-dest-dim":
             case "rocket set-destination":
             case "rocket set-flight-assist":
@@ -607,9 +658,11 @@ enum ProbeVerbKind {
             case "rocket storage-item-fill":
             case "rocket strip-guidance":
             case "satellite biome-add-pos":
+            case "satellite queue-biome-batch":
             case "satellite biome-null":
             case "satellite biome-set":
             case "satellite create":
+            case "satellite data-store":
             case "satellite create-spy-telescope":
             case "satellite force-charge":
             case "satellite imprint-terminal":
@@ -621,6 +674,8 @@ enum ProbeVerbKind {
             case "seal-detector add-block-ban":
             case "seal-detector remove-block-ban":
             case "selector simulate-click":
+            case "selector hologram-place":
+            case "selector hologram-clear":
             case "sensor charge":
             case "sensor code":
             case "sensor mode":
@@ -636,6 +691,18 @@ enum ProbeVerbKind {
             case "space auto-takeoff":
             case "space enter":
             case "space entry-clear":
+            case "sky-fixture clear-pois":
+            case "sky-fixture remove-boat":
+            case "gas-harvest-fixture parent":
+            case "gas-harvest-fixture parent-model-gases":
+            case "gas-harvest-fixture prepare-menu":
+            case "gas-harvest-fixture clear-menu-floor":
+            case "gas-harvest-fixture prepare":
+            case "gas-harvest-fixture arm":
+            case "gas-harvest-fixture clear":
+            case "gas-harvest-fixture dispose":
+            case "gas-harvest-fixture dispose-mission":
+            case "gas-harvest-fixture clear-infrastructure":
             case "space entry-setup":
             case "space forget-name":
             case "space gen-empty":
@@ -668,6 +735,7 @@ enum ProbeVerbKind {
             case "station create":
             case "station fuel":
             case "station remove-pad":
+            case "station forget":
             case "station set-anchor":
             case "station set-autoland":
             case "station set-dest":
@@ -686,6 +754,7 @@ enum ProbeVerbKind {
             case "turret target":
             case "turret target-player":
             case "vent setair":
+            case "vent setair-input":
             case "vs afc-clear":
             case "vs destroy-ship":
             case "vs drop-item":
@@ -737,8 +806,12 @@ enum ProbeVerbKind {
             case "worldgen clear-biomes":
             case "worldgen create-asteroid-dim":
             case "worldgen create-terrain-dim":
+            case "worldgen configure-surface":
+            case "worldgen saving":
+            case "worldgen forget-unsaved-chunk":
                 return ARRANGE;
             case "block activate":
+            case "commands invoke":
             // A player's dig packet and his use of a block item: PlayerInteractionManager's own entries.
             case "block break":
             case "block place":
@@ -747,6 +820,9 @@ enum ProbeVerbKind {
             // A slot click, handed to the open container's slotClick as the click packet's handler does.
             case "client click":
             case "client entity":
+            case "station unpack-copy":
+            case "orbital-registry packet":
+            case "docking-port set-id":
             case "client machine":
             case "damage impact":
             case "damage weld":
@@ -756,6 +832,9 @@ enum ProbeVerbKind {
             case "entity spawn":
             case "entity tick":
             case "heat cycle":
+            case "terraforming heavy-column":
+            case "worldgen load-chunk":
+            case "worldgen load-and-hold-world":
             case "infra astrobody-set-research":
             case "infra laserdrill-mine":
             case "infra railgun-fire":
@@ -764,6 +843,15 @@ enum ProbeVerbKind {
             case "infra service-relink":
             case "infra service-scan-assemblers":
             case "machine deconstruct":
+            case "machine chemical-special-reload":
+            case "machine drill-check":
+            case "machine drill-operation":
+            case "machine consumer-update-with-energy":
+            case "machine recirculator-cycle-with-energy":
+            case "machine drill-world-teardown":
+            case "machine pointer-resolve":
+            case "machine pointer-read-update":
+            case "machine drill-callback":
             case "machine try-complete":
             case "nav copy":
             case "nav erase":
@@ -773,6 +861,15 @@ enum ProbeVerbKind {
             case "packet entity":
             case "packet item":
             case "packet machine":
+            case "hatch insert-data-chip":
+            case "infra guidance-write":
+            case "infra guidance-take":
+            case "infra guidance-start-link":
+            case "infra service-start-link":
+            case "infra monitor-owner-link":
+            case "infra monitor-owner-unlink":
+            case "infra elevator-link":
+            case "infra elevator-summon":
             // GalactiCraft's pre-suffocation event posted on the Forge bus, as its oxygen tick posts it; the
             // subscribers decide whether it is cancelled.
             case "galacticraft suffocate":
@@ -802,10 +899,13 @@ enum ProbeVerbKind {
             case "rocket send-planet-data":
             case "rocket tick":
             case "rocket toggle-rcs":
+            case "rocket receive-flight-mode":
+            case "assembler build-attempt":
             case "satellite announce-unknown":
             case "satellite deploy-unresolved":
             case "satellite force-tick-dim":
             case "satellite tick":
+            case "satellite perform-action":
             case "satellite weather-apply":
             case "satellite weather-discard-test":
             case "satellite weather-tick-unloaded":
@@ -852,6 +952,8 @@ enum ProbeVerbKind {
             case "vulpes link":
             case "wear damage-parts":
             case "weather tick-provider":
+            case "gas-harvest-fixture send-irregular-infrastructure":
+            case "gas-harvest-fixture send-reused-infrastructure":
                 return TRIGGER;
             case "atmosphere detector-force-sample":
             case "atmosphere extinguish-at":
@@ -859,6 +961,7 @@ enum ProbeVerbKind {
             case "mission complete-now":
             case "rocket explode":
             case "rocket force-orbit-reached":
+            case "rocket legacy-rcs-input":
             case "rocket launch":
             case "rocket set-state":
             case "rocket start-free-flight":

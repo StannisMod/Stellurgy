@@ -154,6 +154,14 @@ public class TestProbeCommand extends CommandBase {
                 case "rocket":
                     handleRocket(server, sender, tail(args));
                     break;
+                case "gas-harvest-fixture":
+                    try {
+                        GasHarvestFixtureProbe.handle(server, sender, tail(args));
+                    } catch (ReflectiveOperationException | RuntimeException e) {
+                        throw new IllegalStateException("Gas harvest fixture " + args[1] + " failed: " + e
+                                + " at " + (e.getStackTrace().length == 0 ? "unknown frame" : e.getStackTrace()[0]), e);
+                    }
+                    break;
                 case "galacticraft":
                     // galacticraft suffocate -- GalactiCraft's pre-suffocation event posted for the headless
                     // player (ensure-fake first), answering whether a subscriber cancelled it. Reached only
@@ -264,6 +272,12 @@ public class TestProbeCommand extends CommandBase {
                     break;
                 case "docking-port":
                     handleDockingPort(server, sender, tail(args));
+                    break;
+                case "orbital-registry":
+                    OrbitalRegistryProbe.handle(server, sender, tail(args), fakePlayer);
+                    break;
+                case "sky-fixture":
+                    SkyFixtureProbe.handle(server, sender, tail(args));
                     break;
                 case "block":
                     handleBlock(server, sender, tail(args));
@@ -5030,6 +5044,24 @@ public class TestProbeCommand extends CommandBase {
             return;
         }
 
+        if ("lookup".equalsIgnoreCase(verb)) {
+            if (!(world.getTileEntity(pos) instanceof dev.stannismod.stellurgy.tile.TileAdvancedFlightComputer)) {
+                send(sender, "{\"error\":\"no flight computer at that position\"}");
+                return;
+            }
+            dev.stannismod.stellurgy.navigation.ShipNavigation observation =
+                    dev.stannismod.stellurgy.navigation.ShipNavigation.observedFrom(world, pos, null);
+            dev.stannismod.stellurgy.tile.TileNavigationComputer chosen = observation.findNavComputer();
+            Map<String, Object> info = new LinkedHashMap<>();
+            info.put("ok", true);
+            info.put("found", chosen != null);
+            if (chosen != null) {
+                BlockPos linkedTo = chosen.getFlightComputerPos();
+                info.put("linkedTo", java.util.Arrays.asList(linkedTo.getX(), linkedTo.getY(), linkedTo.getZ()));
+            }
+            send(sender, jsonMap(info));
+            return;
+        }
         if ("gate".equalsIgnoreCase(verb)) {
             // Asked about the ship whose FLIGHT computer sits at the given position - exactly the
             // production path, including finding the nav computer from it. Deliberately answerable for
@@ -5058,6 +5090,106 @@ public class TestProbeCommand extends CommandBase {
             return;
         }
 
+        if ("flight-computer".equalsIgnoreCase(verb) && args.length == 8) {
+            BlockPos afcPos = new BlockPos(Integer.parseInt(args[5]), Integer.parseInt(args[6]), Integer.parseInt(args[7]));
+            world.getChunkProvider().provideChunk(afcPos.getX() >> 4, afcPos.getZ() >> 4);
+            world.setBlockState(afcPos, dev.stannismod.stellurgy.api.StellurgyBlocks
+                    .blockAdvancedFlightComputer.getDefaultState(), 3);
+            dev.stannismod.stellurgy.tile.TileAdvancedFlightComputer afc =
+                    (dev.stannismod.stellurgy.tile.TileAdvancedFlightComputer) world.getTileEntity(afcPos);
+            nav.linkToFlightComputer(afcPos);
+            send(sender, "{\"ok\":true,\"shipId\":\"" + afc.getOrCreateShipId() + "\"}");
+            return;
+        }
+        if ("body-view".equalsIgnoreCase(verb) && args.length == 6) {
+            int bodyDim = Integer.parseInt(args[5]);
+            dev.stannismod.stellurgy.universe.UniverseRegistry registry =
+                    dev.stannismod.stellurgy.universe.UniverseRegistry.get(server);
+            java.util.Optional<dev.stannismod.stellurgy.space.GalacticCoord> location =
+                    registry.coordForPlanet(bodyDim);
+            if (!location.isPresent()) {
+                throw new IllegalArgumentException("body has no registered address: " + bodyDim);
+            }
+            dev.stannismod.stellurgy.universe.SystemBody body = null;
+            for (dev.stannismod.stellurgy.universe.SystemBody candidate : registry.bodiesAt(location.get())) {
+                if (candidate.dimId() == bodyDim) {
+                    body = candidate;
+                    break;
+                }
+            }
+            if (body == null) {
+                throw new IllegalStateException("registered address does not resolve body: " + bodyDim);
+            }
+            long now = dev.stannismod.stellurgy.space.SpaceSubsystem.spaceClock();
+            dev.stannismod.stellurgy.space.GalacticCoord address = body.addressAt(now);
+            dev.stannismod.stellurgy.space.GalacticCoord ship = nav.shipCoord();
+            Map<String, Object> info = new LinkedHashMap<>();
+            info.put("ok", true);
+            info.put("cell", body.name().cellKey());
+            info.put("coord", java.util.Arrays.asList(address.sectorX(), address.sectorY(), address.sectorZ(),
+                    address.localX(), address.localY(), address.localZ()));
+            info.put("shipCell", ship == null ? null : ship.cellKey());
+            info.put("distance", ship == null ? null : registry.distanceBetween(ship, address, now));
+            info.put("orbitZoneBlocks", dev.stannismod.stellurgy.navigation.NavInfoRedaction.ORBIT_ZONE_BLOCKS);
+            info.put("full", dev.stannismod.stellurgy.navigation.NavBodyView.of(body, null));
+            send(sender, new com.google.gson.Gson().toJson(info));
+            return;
+        }
+        if ("crystal-records".equalsIgnoreCase(verb) && args.length >= 7) {
+            int slot = Integer.parseInt(args[5]);
+            if (slot < 0 || slot >= nav.getSizeInventory()) {
+                throw new IllegalArgumentException("no crystal slot " + slot);
+            }
+            com.google.gson.JsonArray records = new com.google.gson.JsonParser().parse(
+                    String.join(" ", java.util.Arrays.copyOfRange(args, 6, args.length))).getAsJsonArray();
+            dev.stannismod.stellurgy.navigation.CrystalMemory memory =
+                    new dev.stannismod.stellurgy.navigation.CrystalMemory();
+            for (com.google.gson.JsonElement element : records) {
+                com.google.gson.JsonObject record = element.getAsJsonObject();
+                String identity = record.get("identity").getAsString();
+                int bodyDim;
+                if ("body".equals(identity)) {
+                    bodyDim = record.get("dim").getAsInt();
+                    if (DimensionManager.getInstance().getDimensionPropertiesOrNull(bodyDim) == null) {
+                        throw new IllegalArgumentException("unknown body dimension " + bodyDim);
+                    }
+                } else if ("point".equals(identity)) {
+                    bodyDim = dev.stannismod.stellurgy.api.Constants.INVALID_PLANET;
+                } else {
+                    throw new IllegalArgumentException("identity must be body or point");
+                }
+                com.google.gson.JsonArray coord = record.getAsJsonArray("coord");
+                if (coord.size() != 6) {
+                    throw new IllegalArgumentException("coord requires three sector and three local components");
+                }
+                memory.record(new dev.stannismod.stellurgy.navigation.CrystalEntry(
+                        dev.stannismod.stellurgy.space.GalacticCoord.ofSectorLocal(
+                                coord.get(0).getAsLong(), coord.get(1).getAsLong(), coord.get(2).getAsLong(),
+                                coord.get(3).getAsLong(), coord.get(4).getAsLong(), coord.get(5).getAsLong()),
+                        record.get("name").getAsString(),
+                        dev.stannismod.stellurgy.universe.SystemBodyKind.valueOf(record.get("kind").getAsString()),
+                        dev.stannismod.stellurgy.universe.InfoTier.valueOf(record.get("detail").getAsString()),
+                        record.get("tick").getAsLong(), bodyDim));
+            }
+            net.minecraft.item.ItemStack stack = new net.minecraft.item.ItemStack(dev.stannismod.stellurgy.api.StellurgyItems.itemMemoryCrystal);
+            net.minecraft.nbt.NBTTagCompound tag = new net.minecraft.nbt.NBTTagCompound();
+            tag.setBoolean("navSeeded", true);
+            stack.setTagCompound(tag);
+            dev.stannismod.stellurgy.item.ItemMemoryCrystal.writeMemory(stack, memory);
+            nav.setInventorySlotContents(slot, stack);
+            send(sender, "{\"ok\":true,\"slot\":" + slot + "}");
+            return;
+        }
+        if ("memories".equalsIgnoreCase(verb)) {
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("ok", true);
+            out.put("sourceCrystal", dev.stannismod.stellurgy.item.ItemMemoryCrystal.isCrystal(nav.getStackInSlot(0)));
+            out.put("shipCrystal", dev.stannismod.stellurgy.item.ItemMemoryCrystal.isCrystal(nav.getStackInSlot(1)));
+            out.put("source", navigationRecords(nav.getStackInSlot(0)));
+            out.put("ship", navigationRecords(nav.getStackInSlot(1)));
+            send(sender, new com.google.gson.Gson().toJson(out));
+            return;
+        }
         if ("crystal".equalsIgnoreCase(verb) && args.length >= 7) {
             int slot = parseIntOr(args[5], 0);
             int count = parseIntOr(args[6], 0);
@@ -5236,7 +5368,11 @@ public class TestProbeCommand extends CommandBase {
                     }
                 }
             }
+            BlockPos linkedComputer = nav.getFlightComputerPos();
+            String linkedPosition = linkedComputer == null ? "null" : "[" + linkedComputer.getX()
+                    + "," + linkedComputer.getY() + "," + linkedComputer.getZ() + "]";
             send(sender, "{\"ok\":true,\"linked\":" + nav.isLinked()
+                    + ",\"flightComputer\":" + linkedPosition
                     + ",\"target\":" + (nav.getTarget() == null ? "null" : "\"" + nav.getTarget().cellKey() + "\"")
                     + ",\"targetDim\":" + targetDim
                     + ",\"targetResolved\":" + nav.isTargetResolved()
@@ -5263,6 +5399,25 @@ public class TestProbeCommand extends CommandBase {
             return;
         }
         send(sender, "{\"error\":\"unknown nav verb\"}");
+    }
+
+    private static List<Map<String, Object>> navigationRecords(net.minecraft.item.ItemStack stack) {
+        List<Map<String, Object>> records = new java.util.ArrayList<>();
+        for (dev.stannismod.stellurgy.navigation.CrystalEntry entry
+                : dev.stannismod.stellurgy.item.ItemMemoryCrystal.memoryOf(stack).list()) {
+            Map<String, Object> record = new LinkedHashMap<>();
+            dev.stannismod.stellurgy.space.GalacticCoord coord = entry.coord();
+            record.put("dim", entry.dimId());
+            record.put("cell", coord.cellKey());
+            record.put("coord", java.util.Arrays.asList(coord.sectorX(), coord.sectorY(), coord.sectorZ(),
+                    coord.localX(), coord.localY(), coord.localZ()));
+            record.put("name", entry.name());
+            record.put("kind", entry.kind().name());
+            record.put("detail", entry.detail().name());
+            record.put("tick", entry.observedTick());
+            records.add(record);
+        }
+        return records;
     }
 
     /** One body of a {@code space cell-info} list. */
@@ -9034,6 +9189,81 @@ public class TestProbeCommand extends CommandBase {
     // Dimension probes ----------------------------------------------------
 
     private void handleDim(ICommandSender sender, String[] args) {
+        if (args.length == 1 && "catalogue".equals(args[0])) {
+            DimensionManager manager = DimensionManager.getInstance();
+            java.util.List<Map<String, Object>> bodies = new java.util.ArrayList<>();
+            for (int dim : manager.getRegisteredDimensions()) {
+                DimensionProperties properties = manager.getDimensionProperties(dim);
+                Map<String, Object> body = new LinkedHashMap<>();
+                body.put("dim", dim);
+                body.put("name", properties.getName());
+                body.put("native", properties.isNativeDimension);
+                body.put("gasGiant", properties.isGasGiant());
+                body.put("parent", properties.getParentPlanet());
+                bodies.add(body);
+            }
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("bodies", bodies);
+            send(sender, new com.google.gson.Gson().toJson(out));
+            return;
+        }
+        if (args.length == 1 && "saved-biome-loads".equals(args[0])) {
+            Object manager = DimensionManager.getInstance();
+            if (!(manager instanceof SavedBiomeLoadProbe))
+                throw new IllegalStateException("Saved-biome-load observation was not installed");
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("records", ((SavedBiomeLoadProbe) manager).savedBiomeLoadRecords());
+            send(sender, jsonMap(out));
+            return;
+        }
+        if (args.length == 2 && "biome-lists".equals(args[0])) {
+            int dim = Integer.parseInt(args[1]);
+            if (!DimensionManager.getInstance().isDimensionCreated(dim))
+                throw new IllegalArgumentException("No registered planet " + dim);
+            DimensionProperties properties = DimensionManager.getInstance().getDimensionProperties(dim);
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("dim", dim);
+            result.put("native", properties.isNativeDimension);
+            result.put("hasSurface", properties.hasSurface());
+            result.put("name", properties.getName());
+            int nullEntries = 0;
+            for (String kind : new String[]{"biomes", "craterBiomes"}) {
+                java.util.List<String> names = new java.util.ArrayList<>();
+                java.util.List<Integer> weights = new java.util.ArrayList<>();
+                java.util.List<net.minecraftforge.common.BiomeManager.BiomeEntry> entries =
+                        "biomes".equals(kind) ? properties.getBiomes() : properties.getCraterBiomeWeights();
+                for (net.minecraftforge.common.BiomeManager.BiomeEntry entry : entries) {
+                    String name = entry == null || entry.biome == null || entry.biome.getRegistryName() == null
+                            ? null : entry.biome.getRegistryName().toString();
+                    if (name == null) nullEntries++;
+                    names.add(name);
+                    weights.add(entry == null ? null : entry.itemWeight);
+                }
+                result.put(kind, names);
+                result.put(kind + "Weights", weights);
+            }
+            result.put("nullBiomeEntries", nullEntries);
+            send(sender, jsonMap(result));
+            return;
+        }
+        if (args.length == 2 && "unload".equals(args[0])) {
+            int dim = Integer.parseInt(args[1]);
+            net.minecraft.world.WorldServer world = net.minecraftforge.common.DimensionManager.getWorld(dim);
+            boolean releasedKeepLoaded = world != null && net.minecraftforge.common.DimensionManager.keepDimensionLoaded(dim, false);
+            if (world != null) {
+                net.minecraftforge.common.DimensionManager.unloadWorld(dim);
+                if (!net.minecraftforge.common.DimensionManager.isWorldQueuedToUnload(dim)) {
+                    if (releasedKeepLoaded) net.minecraftforge.common.DimensionManager.keepDimensionLoaded(dim, true);
+                    throw new IllegalStateException("Forge refused to queue world " + dim + " for unloading: players="
+                            + world.playerEntities.size() + ", persistentChunks="
+                            + net.minecraftforge.common.ForgeChunkManager.getPersistentChunksFor(world).size()
+                            + ", keepsSpawn=" + world.provider.getDimensionType().shouldLoadSpawn());
+                }
+            }
+            send(sender, "{\"ok\":true,\"loaded\":" + (world != null) + ",\"releasedKeepLoaded\":" + releasedKeepLoaded
+                    + ",\"queueDelayTicks\":" + net.minecraftforge.common.ForgeModContainer.dimensionUnloadQueueDelay + "}");
+            return;
+        }
         if (args.length == 0 || "list".equalsIgnoreCase(args[0])) {
             Integer[] stellurgyDims = DimensionManager.getInstance().getRegisteredDimensions();
             Integer[] forgeDims = net.minecraftforge.common.DimensionManager.getStaticDimensionIDs();
@@ -10293,6 +10523,35 @@ public class TestProbeCommand extends CommandBase {
                     + ",\"totalFilled\":" + totalFilled + "}");
             return;
         }
+        if ("storage-item-remove".equals(args[0]) && args.length == 4) {
+            EntityRocket rocket = findRocket(server, Integer.parseInt(args[1]));
+            net.minecraft.item.Item item = ForgeRegistries.ITEMS.getValue(new ResourceLocation(args[2]));
+            if (rocket == null || rocket.storage == null || item == null) {
+                send(sender, "{\"error\":\"rocket storage and registered item are required\"}");
+                return;
+            }
+            int requested = Integer.parseInt(args[3]);
+            if (requested < 0) {
+                send(sender, "{\"error\":\"removal amount must be nonnegative\"}");
+                return;
+            }
+            int removed = 0;
+            for (TileEntity tile : rocket.storage.getInventoryTiles()) {
+                if (tile instanceof dev.stannismod.stellurgy.tile.TileGuidanceComputer
+                        || tile instanceof dev.stannismod.stellurgy.tile.hatch.TileSatelliteHatch
+                        || !(tile instanceof net.minecraft.inventory.IInventory)) continue;
+                net.minecraft.inventory.IInventory inventory = (net.minecraft.inventory.IInventory) tile;
+                for (int slot = 0; slot < inventory.getSizeInventory() && removed < requested; slot++) {
+                    net.minecraft.item.ItemStack stack = inventory.getStackInSlot(slot);
+                    if (!stack.isEmpty() && stack.getItem() == item) {
+                        removed += inventory.decrStackSize(slot, requested - removed).getCount();
+                    }
+                }
+                tile.markDirty();
+            }
+            send(sender, "{\"ok\":true,\"removed\":" + removed + "}");
+            return;
+        }
         if ("storage-item-fill".equalsIgnoreCase(args[0]) && args.length >= 4) {
             // mirror of `storage-fluid-fill` for items.
             // Iterates rocket.storage.getInventoryTiles() and inserts up to
@@ -10550,6 +10809,22 @@ public class TestProbeCommand extends CommandBase {
                     + ",\"motionY\":" + rocket.motionY + "}");
             return;
         }
+        if ("receive-flight-mode".equals(args[0]) && args.length == 3) {
+            EntityRocket rocket = findRocket(server, Integer.parseInt(args[1]));
+            if (rocket == null) throw new IllegalArgumentException("rocket not found: " + args[1]);
+            if (fakePlayer == null || fakePlayer.world != rocket.world || fakePlayer.connection == null)
+                throw new IllegalStateException("a connected headless sender in the rocket's world is required");
+            dev.stannismod.stellurgy.api.RocketFlightMode selected =
+                    dev.stannismod.stellurgy.api.RocketFlightMode.valueOf(args[2]);
+            net.minecraft.nbt.NBTTagCompound payload = new net.minecraft.nbt.NBTTagCompound();
+            payload.setString("flightMode", selected.name());
+            // Mechanics entry: the entity owns passenger authorization; PacketEntity's visibility
+            // gate is a separate mechanic and cannot stage a visible connectionless bystander.
+            rocket.useNetworkData(fakePlayer, net.minecraftforge.fml.relauncher.Side.SERVER,
+                    (byte) EntityRocket.PacketType.SET_FLIGHT_MODE.ordinal(), payload);
+            send(sender, "{\"ok\":true,\"entityId\":" + rocket.getEntityId() + "}");
+            return;
+        }
         if ("toggle-rcs".equalsIgnoreCase(args[0]) && args.length >= 2) {
             // Drive the (deprecated) TOGGLE_RCS server path directly, bypassing
             // the passenger-packet requirement the R keybind imposes, so the
@@ -10566,6 +10841,25 @@ public class TestProbeCommand extends CommandBase {
             send(sender, "{\"ok\":true,\"entityId\":" + entityId
                     + ",\"rcsBefore\":" + before
                     + ",\"rcsAfter\":" + rocket.getRCS() + "}");
+            return;
+        }
+        if ("legacy-rcs-input".equals(args[0]) && args.length == 3) {
+            EntityRocket rocket = findRocket(server, Integer.parseInt(args[1]));
+            if (rocket == null) throw new IllegalArgumentException("No live rocket " + args[1]);
+            if (!"true".equals(args[2]) && !"false".equals(args[2]))
+                throw new IllegalArgumentException("Legacy RCS input must explicitly be true or false");
+            boolean selected = Boolean.parseBoolean(args[2]);
+            // Supply one named legacy save input through the native entity loader. The scenario
+            // exercises toggleRCS afterwards; it does not claim this fixture is a persistence test.
+            net.minecraft.nbt.NBTTagCompound saved = new net.minecraft.nbt.NBTTagCompound();
+            rocket.writeToNBT(saved);
+            saved.setBoolean("rcs_mode", selected);
+            rocket.readFromNBT(saved);
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("ok", true);
+            out.put("entityId", rocket.getEntityId());
+            out.put("rcs", rocket.getRCS());
+            send(sender, jsonMap(out));
             return;
         }
         if ("ff-prepare-launch".equalsIgnoreCase(args[0]) && args.length >= 2) {
@@ -11027,6 +11321,17 @@ public class TestProbeCommand extends CommandBase {
     }
 
     private void handleAssembler(MinecraftServer server, ICommandSender sender, String[] args) {
+        if (args.length == 5 && "build-attempt".equals(args[0])) {
+            net.minecraft.world.WorldServer world = server.getWorld(Integer.parseInt(args[1]));
+            if (world == null) throw new IllegalArgumentException("assembler world is not loaded");
+            TileEntity tile = world.getTileEntity(new BlockPos(Integer.parseInt(args[2]),
+                    Integer.parseInt(args[3]), Integer.parseInt(args[4])));
+            if (!(tile instanceof dev.stannismod.stellurgy.tile.TileRocketAssemblingMachine))
+                throw new IllegalArgumentException("no assembler at the supplied position");
+            ((dev.stannismod.stellurgy.tile.TileRocketAssemblingMachine) tile).assembleRocket();
+            send(sender, "{\"ok\":true}");
+            return;
+        }
         if (args.length >= 1 && "max-y".equalsIgnoreCase(args[0])) {
             Map<String, Object> info = new LinkedHashMap<>();
             info.put("rocketAssemblerMaxY", readPrivateIntStatic(
@@ -11489,6 +11794,15 @@ public class TestProbeCommand extends CommandBase {
     // Station probes -----------------------------------------------------
 
     private void handleStation(ICommandSender sender, String[] args) {
+        if (args.length == 2 && "forget".equalsIgnoreCase(args[0])) {
+            int id = Integer.parseInt(args[1]);
+            if (SpaceObjectManager.getSpaceManager().getSpaceStation(id) == null) {
+                throw new IllegalArgumentException("no station " + id);
+            }
+            SpaceObjectManager.getSpaceManager().forgetSpaceObject(id);
+            send(sender, "{\"ok\":true}");
+            return;
+        }
         if (args.length >= 2 && "create".equalsIgnoreCase(args[0])) {
             int orbitingDim = parseIntOr(args[1], Integer.MIN_VALUE);
             int stationDim = args.length >= 3 ? parseIntOr(args[2], Integer.MIN_VALUE) : Integer.MIN_VALUE;
@@ -11704,6 +12018,57 @@ public class TestProbeCommand extends CommandBase {
             int after = sso.getLandingPads().size();
             send(sender, "{\"ok\":true,\"id\":" + id + ",\"removed\":"
                     + (before - after) + ",\"padCount\":" + after + "}");
+            return;
+        }
+        if ("unpack-copy".equalsIgnoreCase(args[0]) && args.length == 9) {
+            ISpaceObject station = SpaceObjectManager.getSpaceManager().getSpaceStation(Integer.parseInt(args[1]));
+            if (!(station instanceof SpaceStationObject)) {
+                send(sender, "{\"error\":\"station not found or wrong type\"}");
+                return;
+            }
+            net.minecraft.world.WorldServer source = sender.getServer().getWorld(Integer.parseInt(args[2]));
+            if (source == null) {
+                send(sender, "{\"error\":\"module source world is not loaded\"}");
+                return;
+            }
+            net.minecraft.util.math.AxisAlignedBB volume = new net.minecraft.util.math.AxisAlignedBB(
+                    Integer.parseInt(args[3]), Integer.parseInt(args[4]), Integer.parseInt(args[5]),
+                    Integer.parseInt(args[6]), Integer.parseInt(args[7]), Integer.parseInt(args[8]));
+            dev.stannismod.stellurgy.util.StorageChunk module = dev.stannismod.stellurgy.util.StorageChunk.copyWorldBB(source, volume);
+            ((SpaceStationObject) station).onModuleUnpack(module);
+            send(sender, "{\"ok\":true,\"moduleTiles\":" + module.getTileEntityList().size() + "}");
+            return;
+        }
+        if ("ports".equalsIgnoreCase(args[0]) && args.length >= 2) {
+            int id = parseIntOr(args[1], Integer.MIN_VALUE);
+            ISpaceObject station = SpaceObjectManager.getSpaceManager().getSpaceStation(id);
+            if (!(station instanceof SpaceStationObject)) {
+                send(sender, "{\"error\":\"station not found or wrong type\",\"id\":" + id + "}");
+                return;
+            }
+            net.minecraft.nbt.NBTTagCompound saved = new net.minecraft.nbt.NBTTagCompound();
+            station.writeToNbt(saved);
+            if (!saved.hasKey("dockingPositons", net.minecraftforge.common.util.Constants.NBT.TAG_LIST)) {
+                send(sender, "{\"error\":\"station writer omitted docking positions\",\"id\":" + id + "}");
+                return;
+            }
+            net.minecraft.nbt.NBTTagList list = saved.getTagList("dockingPositons", net.minecraftforge.common.util.Constants.NBT.TAG_COMPOUND);
+            List<Map<String, Object>> ports = new ArrayList<>();
+            for (int n = 0; n < list.tagCount(); n++) {
+                net.minecraft.nbt.NBTTagCompound port = list.getCompoundTagAt(n);
+                int[] position = port.getIntArray("pos");
+                if (position.length != 3) {
+                    send(sender, "{\"error\":\"station writer emitted an invalid port position\",\"id\":" + id + "}");
+                    return;
+                }
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("x", position[0]); row.put("y", position[1]); row.put("z", position[2]);
+                row.put("portId", port.getString("id"));
+                ports.add(row);
+            }
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("ok", true); result.put("id", id); result.put("ports", ports);
+            send(sender, new com.google.gson.Gson().toJson(result));
             return;
         }
         if ("pads".equalsIgnoreCase(args[0]) && args.length >= 2) {
@@ -11988,6 +12353,57 @@ public class TestProbeCommand extends CommandBase {
     // Satellite probes ---------------------------------------------------
 
     private void handleSatellite(MinecraftServer server, ICommandSender sender, String[] args) {
+        if (args.length == 5 && "data-store".equalsIgnoreCase(args[0])) {
+            int dim = Integer.parseInt(args[1]);
+            DimensionProperties properties = DimensionManager.getInstance().getDimensionProperties(dim);
+            if (properties == null || properties.getId() != dim) {
+                send(sender, "{\"error\":\"satellite dimension is not registered\"}");
+                return;
+            }
+            SatelliteBase satellite = properties.getSatellite(Long.parseLong(args[2]));
+            if (!(satellite instanceof dev.stannismod.stellurgy.satellite.SatelliteData)) {
+                send(sender, "{\"error\":\"not a data satellite\"}");
+                return;
+            }
+            dev.stannismod.stellurgy.api.DataStorage store = ((dev.stannismod.stellurgy.satellite.SatelliteData) satellite).data;
+            boolean accepted = store.setData(Integer.parseInt(args[3]), dev.stannismod.stellurgy.api.DataStorage.DataType.valueOf(args[4]));
+            send(sender, "{\"ok\":true,\"accepted\":" + accepted + ",\"data\":" + store.getData() + "}");
+            return;
+        }
+        if (args.length >= 7 && "queue-biome-batch".equalsIgnoreCase(args[0])) {
+            int dim = Integer.parseInt(args[1]);
+            SatelliteBase satellite = DimensionManager.getInstance().getDimensionProperties(dim)
+                    .getSatellite(Long.parseLong(args[2]));
+            if (!(satellite instanceof dev.stannismod.stellurgy.satellite.SatelliteBiomeChanger)) {
+                send(sender, "{\"error\":\"not a biome-changing satellite\"}");
+                return;
+            }
+            int count = Integer.parseInt(args[6]);
+            if (count < 0) throw new IllegalArgumentException("position count must be nonnegative");
+            int x = Integer.parseInt(args[3]);
+            int y = Integer.parseInt(args[4]);
+            int z = Integer.parseInt(args[5]);
+            for (int i = 0; i < count; i++) {
+                ((dev.stannismod.stellurgy.satellite.SatelliteBiomeChanger) satellite).addBlockToList(
+                        new dev.stannismod.stellurgy.libvulpes.util.HashedBlockPosition(
+                                x, y, z));
+            }
+            send(sender, "{\"ok\":true}");
+            return;
+        }
+        if (args.length >= 6 && "perform-action".equalsIgnoreCase(args[0])) {
+            int dim = Integer.parseInt(args[1]);
+            SatelliteBase satellite = DimensionManager.getInstance().getDimensionProperties(dim)
+                    .getSatellite(Long.parseLong(args[2]));
+            if (!(satellite instanceof dev.stannismod.stellurgy.satellite.SatelliteBiomeChanger) || server.getWorld(dim) == null) {
+                send(sender, "{\"error\":\"biome-changing satellite or world unavailable\"}");
+                return;
+            }
+            boolean result = satellite.performAction(null, server.getWorld(dim), new BlockPos(
+                    Integer.parseInt(args[3]), Integer.parseInt(args[4]), Integer.parseInt(args[5])));
+            send(sender, "{\"ok\":true,\"result\":" + result + "}");
+            return;
+        }
         if (args.length >= 1 && "deploy-unresolved".equalsIgnoreCase(args[0])) {
             // C151: mount the (single) online player on a rocket and deploy a hatch
             // holding an UNRESOLVABLE satellite chassis (a bare itemSatellite has no
@@ -12260,6 +12676,9 @@ public class TestProbeCommand extends CommandBase {
             SatelliteBase linked = terminal.getSatelliteFromSlot(0);
             Map<String, Object> info = new LinkedHashMap<>();
             info.put("hasChip", !((net.minecraft.inventory.IInventory) tile).getStackInSlot(0).isEmpty());
+            info.put("terminalData", terminal.getDataObject().getData());
+            info.put("terminalDataType", terminal.getDataObject().getDataType().name());
+            info.put("terminalEnergy", terminal.getUniversalEnergyStored());
             if (linked == null) {
                 info.put("linkedSatelliteId", -1);
                 info.put("linkedType", "null");
@@ -14072,6 +14491,20 @@ public class TestProbeCommand extends CommandBase {
     // Atmosphere probe ---------------------------------------------------
 
     private void handleAtmosphere(MinecraftServer server, ICommandSender sender, String[] args) {
+        if (args.length == 1 && "poison-model".equals(args[0])) {
+            try {
+                Class<?> owner = dev.stannismod.stellurgy.atmosphere.hazard.Poisoning.class;
+                java.lang.reflect.Field threshold = owner.getDeclaredField("DOSE_THRESHOLD");
+                java.lang.reflect.Field period = owner.getDeclaredField("TICKS_PER_SECOND");
+                threshold.setAccessible(true);
+                period.setAccessible(true);
+                send(sender, "{\"ok\":true,\"doseThresholdLimitSeconds\":" + threshold.getDouble(null)
+                        + ",\"periodTicks\":" + period.getInt(null) + "}");
+            } catch (ReflectiveOperationException failure) {
+                send(sender, "{\"error\":\"cannot read native poison model: " + escapeJson(failure.toString()) + "\"}");
+            }
+            return;
+        }
         if (args.length >= 5 && "get".equalsIgnoreCase(args[0])) {
             int dim = parseIntOr(args[1], Integer.MIN_VALUE);
             int x = parseIntOr(args[2], 0);
@@ -14413,7 +14846,377 @@ public class TestProbeCommand extends CommandBase {
 
     // Machine probes -----------------------------------------------------
 
+    private void handleDrillLifecycle(MinecraftServer server, ICommandSender sender, String[] args) throws ReflectiveOperationException {
+        if (args.length < 5) {
+            send(sender, "{\"error\":\"drill verb needs dim x y z\"}");
+            return;
+        }
+        World world = server.getWorld(Integer.parseInt(args[1]));
+        TileEntity tile = world == null ? null : world.getTileEntity(new BlockPos(Integer.parseInt(args[2]),
+                Integer.parseInt(args[3]), Integer.parseInt(args[4])));
+        if (!(tile instanceof dev.stannismod.stellurgy.tile.multiblock.orbitallaserdrill.TileOrbitalLaserDrill)) {
+            send(sender, "{\"error\":\"no orbital laser drill at this address\"}");
+            return;
+        }
+        dev.stannismod.stellurgy.tile.multiblock.orbitallaserdrill.TileOrbitalLaserDrill drill =
+                (dev.stannismod.stellurgy.tile.multiblock.orbitallaserdrill.TileOrbitalLaserDrill) tile;
+        if ("drill-world-teardown".equals(args[0]) && args.length == 6) {
+            DrillResourceSnapshot before = DrillResourceSnapshot.capture(drill);
+            net.minecraft.world.WorldServer source = (net.minecraft.world.WorldServer) world;
+            Map<String, Object> details = new LinkedHashMap<>();
+            if ("block".equals(args[5])) {
+                details.put("blockRemoved", source.setBlockToAir(drill.getPos()));
+            } else if ("chunk".equals(args[5])) {
+                int cx = drill.getPos().getX() >> 4, cz = drill.getPos().getZ() >> 4;
+                net.minecraft.world.gen.ChunkProviderServer provider = source.getChunkProvider();
+                net.minecraft.world.chunk.Chunk loaded = provider.getLoadedChunk(cx, cz);
+                net.minecraftforge.common.ForgeChunkManager.Ticket fixture = chunkTickets.remove(ticketKey(source.provider.getDimension(), cx, cz));
+                if (fixture != null) net.minecraftforge.common.ForgeChunkManager.releaseTicket(fixture);
+                if (loaded != null) {
+                    provider.queueUnload(loaded);
+                    int loadedAtStart = provider.id2ChunkMap.size();
+                    for (int drain = 0; drain < loadedAtStart && provider.id2ChunkMap.containsKey(net.minecraft.util.math.ChunkPos.asLong(cx, cz)); drain++) {
+                        provider.tick();
+                    }
+                    source.updateEntities();
+                }
+                details.put("chunkRemoved", !provider.id2ChunkMap.containsKey(net.minecraft.util.math.ChunkPos.asLong(cx, cz)));
+            } else if ("dimension".equals(args[5])) {
+                for (Map.Entry<String, net.minecraftforge.common.ForgeChunkManager.Ticket> entry : new ArrayList<>(chunkTickets.entrySet())) {
+                    if (entry.getValue().world == source && chunkTickets.remove(entry.getKey(), entry.getValue())) {
+                        net.minecraftforge.common.ForgeChunkManager.releaseTicket(entry.getValue());
+                    }
+                }
+                int sourceDim = source.provider.getDimension();
+                net.minecraftforge.common.DimensionManager.keepDimensionLoaded(sourceDim, false);
+                net.minecraftforge.common.DimensionManager.unloadWorld(sourceDim);
+                for (int drain = 0; drain <= net.minecraftforge.common.ForgeModContainer.dimensionUnloadQueueDelay; drain++) {
+                    net.minecraftforge.common.DimensionManager.unloadWorlds(server.worldTickTimes);
+                }
+                details.put("dimensionRemoved", net.minecraftforge.common.DimensionManager.getWorld(sourceDim) == null);
+            } else {
+                send(sender, "{\"error\":\"unknown world teardown: block, chunk or dimension required\"}");
+                return;
+            }
+            Map<String, Object> result = before.fields();
+            result.putAll(details);
+            result.put("ok", true);
+            send(sender, new com.google.gson.Gson().toJson(result));
+            return;
+        }
+        if ("drill-terraform-queue".equals(args[0]) && args.length == 7) {
+            java.lang.reflect.Field orbit = drill.getClass().getDeclaredField("orbitWorld");
+            orbit.setAccessible(true);
+            World target = (World) orbit.get(drill);
+            dev.stannismod.stellurgy.util.TerraformingHelper helper = target == null ? null
+                    : dev.stannismod.stellurgy.util.TerraformingHelper.of(target);
+            if (helper == null) {
+                send(sender, "{\"error\":\"the controller has no initialized terraforming helper\"}");
+                return;
+            }
+            helper.add_position_to_queue(new BlockPos(Integer.parseInt(args[5]), 0, Integer.parseInt(args[6])));
+            send(sender, "{\"ok\":true,\"hasQueuedWork\":" + helper.has_blocks_in_tf_queue() + "}");
+            return;
+        }
+        if ("drill-operation".equals(args[0]) && args.length == 5) {
+            if (!drill.isRunning()) {
+                send(sender, "{\"error\":\"the selected drill strategy is not active\"}");
+                return;
+            }
+            java.lang.reflect.Field selected = drill.getClass().getDeclaredField("drill");
+            selected.setAccessible(true);
+            Object strategy = selected.get(drill);
+            java.lang.reflect.Method operation = strategy.getClass().getDeclaredMethod("performOperation");
+            operation.setAccessible(true);
+            DrillResourceSnapshot before = DrillResourceSnapshot.capture(drill);
+            try {
+                operation.invoke(strategy);
+            } catch (java.lang.reflect.InvocationTargetException failure) {
+                send(sender, "{\"error\":\"the drill operation threw\",\"detail\":\""
+                        + escapeJson(failure.getCause().toString()) + "\"}");
+                return;
+            }
+            Map<String, Object> result = before.fields();
+            result.put("ok", true);
+            send(sender, new com.google.gson.Gson().toJson(result));
+            return;
+        }
+        if ("drill-check".equals(args[0]) && args.length == 5) {
+            DrillResourceSnapshot before = DrillResourceSnapshot.capture(drill);
+            drill.checkCanRun();
+            Map<String, Object> result = before.fields();
+            result.put("ok", true);
+            send(sender, new com.google.gson.Gson().toJson(result));
+            return;
+        }
+        if ("drill-energy".equals(args[0]) && args.length == 6) {
+            int requestedRf = Integer.parseInt(args[5]);
+            if (requestedRf < 0) {
+                send(sender, "{\"error\":\"stored RF must be nonnegative\"}");
+                return;
+            }
+            drill.getBatteries().setEnergyStored(requestedRf);
+            send(sender, "{\"ok\":true,\"storedRf\":" + drill.getBatteries().getUniversalEnergyStored()
+                    + ",\"capacityRf\":" + drill.getBatteries().getMaxEnergyStored() + "}");
+            return;
+        }
+        if ("drill-callback".equals(args[0]) && args.length == 6) {
+            DrillResourceSnapshot before = DrillResourceSnapshot.capture(drill);
+            if ("onDestroy".equals(args[5])) drill.onDestroy();
+            else if ("onChunkUnload".equals(args[5])) drill.onChunkUnload();
+            else if ("invalidate".equals(args[5])) drill.invalidate();
+            else {
+                send(sender, "{\"error\":\"unknown drill lifecycle callback\"}");
+                return;
+            }
+            Map<String, Object> result = before.fields();
+            result.put("ok", true);
+            send(sender, new com.google.gson.Gson().toJson(result));
+            return;
+        }
+        if ("drill-info".equals(args[0]) && args.length == 5) {
+            Map<String, Object> result = DrillResourceSnapshot.capture(drill).fields();
+            java.lang.reflect.Field voidMode = drill.getClass().getDeclaredField("voidMiningMode");
+            voidMode.setAccessible(true);
+            result.put("ok", true);
+            result.put("mode", drill.getMode().name());
+            result.put("voidMiningMode", voidMode.getBoolean(drill));
+            result.put("running", drill.isRunning());
+            result.put("hasOperationPower", drill.hasPowerForOperation());
+            result.put("storedRf", drill.getBatteries().getUniversalEnergyStored());
+            send(sender, new com.google.gson.Gson().toJson(result));
+            return;
+        }
+        send(sender, "{\"error\":\"unknown drill verb or arguments\"}");
+    }
+
+    private void handleConsumerEnergyTick(MinecraftServer server, ICommandSender sender, String[] args) throws ReflectiveOperationException {
+        boolean updating = "consumer-update-with-energy".equals(args[0]);
+        if (args.length != (updating ? 6 : 5)) {
+            send(sender, "{\"error\":\"consumer verb needs dim x y z and, for an update, initial stored FE\"}");
+            return;
+        }
+        World world = server.getWorld(Integer.parseInt(args[1]));
+        TileEntity tile = world == null ? null : world.getTileEntity(new BlockPos(Integer.parseInt(args[2]), Integer.parseInt(args[3]), Integer.parseInt(args[4])));
+        if (!(tile instanceof dev.stannismod.stellurgy.libvulpes.tile.multiblock.TileMultiPowerConsumer)) {
+            send(sender, "{\"error\":\"no multiblock consumer at this address\"}");
+            return;
+        }
+        dev.stannismod.stellurgy.libvulpes.tile.multiblock.TileMultiPowerConsumer consumer =
+                (dev.stannismod.stellurgy.libvulpes.tile.multiblock.TileMultiPowerConsumer) tile;
+        java.lang.reflect.Field power = dev.stannismod.stellurgy.libvulpes.tile.multiblock.TileMultiPowerConsumer.class.getDeclaredField("powerPerTick");
+        java.lang.reflect.Field completion = dev.stannismod.stellurgy.libvulpes.tile.multiblock.TileMultiPowerConsumer.class.getDeclaredField("completionTime");
+        java.lang.reflect.Field progress = dev.stannismod.stellurgy.libvulpes.tile.multiblock.TileMultiPowerConsumer.class.getDeclaredField("currentTime");
+        power.setAccessible(true);
+        completion.setAccessible(true);
+        progress.setAccessible(true);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("tileClass", consumer.getClass().getName());
+        result.put("baseFePerTick", power.getInt(consumer));
+        result.put("multiplier", consumer.getPowerMultiplier());
+        if (updating) {
+            int requested = Integer.parseInt(args[5]);
+            if (requested < 0) {
+                send(sender, "{\"error\":\"initial stored FE must be nonnegative\"}");
+                return;
+            }
+            consumer.getBatteries().setEnergyStored(requested);
+            result.put("storedBeforeFe", consumer.getBatteries().getUniversalEnergyStored());
+            result.put("progressBeforeTicks", progress.getInt(consumer));
+            result.put("completionBeforeTicks", completion.getInt(consumer));
+            result.put("runningBefore", consumer.isRunning());
+            result.put("formedBefore", consumer.isComplete());
+            if (consumer instanceof dev.stannismod.stellurgy.tile.multiblock.TileAstrobodyDataProcessor) {
+                result.put("compositionBeforeTicks", consumer.getProgress(1));
+                result.put("compositionCompletionTicks", consumer.getTotalProgress(1));
+            }
+            consumer.update();
+            result.put("storedAfterFe", consumer.getBatteries().getUniversalEnergyStored());
+            result.put("progressAfterTicks", progress.getInt(consumer));
+            if (consumer instanceof dev.stannismod.stellurgy.tile.multiblock.TileAstrobodyDataProcessor) {
+                result.put("compositionAfterTicks", consumer.getProgress(1));
+            }
+        } else {
+            result.put("storedFe", consumer.getBatteries().getUniversalEnergyStored());
+            result.put("progressTicks", progress.getInt(consumer));
+            result.put("completionTicks", completion.getInt(consumer));
+            result.put("enabled", consumer.getMachineEnabled());
+            result.put("formed", consumer.isComplete());
+        }
+        result.put("ok", true);
+        send(sender, new com.google.gson.Gson().toJson(result));
+    }
+
+    private void handleRecirculatorEnergyCycle(MinecraftServer server, ICommandSender sender, String[] args) throws ReflectiveOperationException {
+        if (args.length != 7) {
+            send(sender, "{\"error\":\"recirculator cycle needs dim x y z initialStoredFe updateCount\"}");
+            return;
+        }
+        World world = server.getWorld(Integer.parseInt(args[1]));
+        TileEntity tile = world == null ? null : world.getTileEntity(new BlockPos(Integer.parseInt(args[2]), Integer.parseInt(args[3]), Integer.parseInt(args[4])));
+        if (!(tile instanceof dev.stannismod.stellurgy.tile.atmosphere.TileAirRecirculator)) {
+            send(sender, "{\"error\":\"no recirculator at this address\"}");
+            return;
+        }
+        int requested = Integer.parseInt(args[5]);
+        int updates = Integer.parseInt(args[6]);
+        if (requested < 0 || updates < 1) {
+            send(sender, "{\"error\":\"energy must be nonnegative and update count positive\"}");
+            return;
+        }
+        dev.stannismod.stellurgy.tile.atmosphere.TileAirRecirculator consumer =
+                (dev.stannismod.stellurgy.tile.atmosphere.TileAirRecirculator) tile;
+        java.lang.reflect.Method zoneAir = consumer.getClass().getDeclaredMethod("getZoneAir");
+        zoneAir.setAccessible(true);
+        dev.stannismod.stellurgy.atmosphere.AirState before = (dev.stannismod.stellurgy.atmosphere.AirState) zoneAir.invoke(consumer);
+        if (before == null) {
+            send(sender, "{\"error\":\"recirculator has no served zone\"}");
+            return;
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("baseFePerOperation", consumer.getPowerPerOperation());
+        result.put("multiplier", dev.stannismod.stellurgy.libvulpes.Configuration.powerMult);
+        result.put("co2Before", before.getCarbonDioxide());
+        result.put("oxygenBefore", before.getOxygen());
+        consumer.setEnergyStored(requested);
+        result.put("storedBeforeFe", consumer.getUniversalEnergyStored());
+        for (int step = 0; step < updates; step++) consumer.update();
+        dev.stannismod.stellurgy.atmosphere.AirState after = (dev.stannismod.stellurgy.atmosphere.AirState) zoneAir.invoke(consumer);
+        if (after == null) {
+            send(sender, "{\"error\":\"recirculator lost its served zone during updates\"}");
+            return;
+        }
+        result.put("storedAfterFe", consumer.getUniversalEnergyStored());
+        result.put("co2After", after.getCarbonDioxide());
+        result.put("oxygenAfter", after.getOxygen());
+        result.put("updates", updates);
+        result.put("ok", true);
+        send(sender, new com.google.gson.Gson().toJson(result));
+    }
+
     private void handleMachine(MinecraftServer server, ICommandSender sender, String[] args) {
+        if (args.length == 2 && "first-ore-block".equals(args[0])) {
+            // getOres(name) can create a missing entry; this verb only reads an existing one.
+            if (!net.minecraftforge.oredict.OreDictionary.doesOreNameExist(args[1])) {
+                send(sender, "{\"error\":\"ore entry does not exist\"}");
+                return;
+            }
+            net.minecraft.block.state.IBlockState state = firstOreDictBlockState(args[1]);
+            if (state == null) {
+                send(sender, "{\"error\":\"first ore entry is not a placeable block\"}");
+                return;
+            }
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("ore", args[1]);
+            result.put("block", state.getBlock().getRegistryName().toString());
+            result.put("meta", state.getBlock().getMetaFromState(state));
+            result.put("ok", true);
+            send(sender, new com.google.gson.Gson().toJson(result));
+            return;
+        }
+        if (args.length > 0 && "recirculator-cycle-with-energy".equals(args[0])) {
+            try {
+                handleRecirculatorEnergyCycle(server, sender, args);
+            } catch (ReflectiveOperationException | IllegalArgumentException failure) {
+                send(sender, "{\"error\":\"recirculator cycle failed\",\"detail\":\"" + escapeJson(failure.toString()) + "\"}");
+            }
+            return;
+        }
+        if (args.length > 0 && ("consumer-info".equals(args[0]) || "consumer-update-with-energy".equals(args[0]))) {
+            try {
+                handleConsumerEnergyTick(server, sender, args);
+            } catch (ReflectiveOperationException | IllegalArgumentException failure) {
+                send(sender, "{\"error\":\"consumer observation failed\",\"detail\":\"" + escapeJson(failure.toString()) + "\"}");
+            }
+            return;
+        }
+        if (args.length > 0 && (args[0].startsWith("plug-") || args[0].startsWith("pointer-"))) {
+            try {
+                send(sender, new com.google.gson.Gson().toJson(PowerPointerProbe.execute(server, args)));
+            } catch (ReflectiveOperationException | IllegalArgumentException failure) {
+                send(sender, "{\"error\":\"power port operation failed\",\"detail\":\"" + escapeJson(failure.toString()) + "\"}");
+            }
+            return;
+        }
+        if (args.length > 0 && args[0].startsWith("drill-")) {
+            try {
+                handleDrillLifecycle(server, sender, args);
+            } catch (ReflectiveOperationException failure) {
+                send(sender, "{\"error\":\"the drill mode could not be read\",\"detail\":\"" + escapeJson(failure.toString()) + "\"}");
+            }
+            return;
+        }
+        if (args.length == 1 && "chemical-special-reload".equals(args[0])) {
+            dev.stannismod.stellurgy.tile.multiblock.machine.TileChemicalReactor.reloadRecipesSpecial();
+            send(sender, "{\"ok\":true}");
+            return;
+        }
+        if (args.length == 1 && "chemical-recipe-state".equals(args[0])) {
+            List<Map<String, Object>> rows = new ArrayList<>();
+            int sealedOutputs = 0;
+            for (dev.stannismod.stellurgy.libvulpes.interfaces.IRecipe recipe :
+                    dev.stannismod.stellurgy.libvulpes.recipe.RecipesMachine.getInstance().getRecipes(
+                            dev.stannismod.stellurgy.tile.multiblock.machine.TileChemicalReactor.class)) {
+                if (!(recipe instanceof dev.stannismod.stellurgy.libvulpes.recipe.RecipesMachine.Recipe)) {
+                    send(sender, "{\"error\":\"the recipe's declared chance outputs cannot be inspected\",\"type\":\"" + escapeJson(recipe.getClass().getName()) + "\"}");
+                    return;
+                }
+                Map<String, Object> row = new LinkedHashMap<>();
+                List<String> inputs = new ArrayList<>();
+                for (List<net.minecraft.item.ItemStack> variants : recipe.getIngredients()) {
+                    inputs.add(new com.google.gson.Gson().toJson(chemicalRecipeItems(variants)));
+                }
+                java.util.Collections.sort(inputs);
+                row.put("inputs", inputs);
+                List<net.minecraft.item.ItemStack> outputs = new ArrayList<>();
+                List<String> outputChances = new ArrayList<>();
+                for (dev.stannismod.stellurgy.libvulpes.recipe.RecipesMachine.ChanceItemStack output :
+                        ((dev.stannismod.stellurgy.libvulpes.recipe.RecipesMachine.Recipe) recipe).getChanceOutputs()) {
+                    outputs.add(output.stack);
+                    outputChances.add(output.stack.writeToNBT(new net.minecraft.nbt.NBTTagCompound()).toString() + "@" + output.chance);
+                }
+                java.util.Collections.sort(outputChances);
+                row.put("outputs", outputChances);
+                row.put("fluidInputs", chemicalRecipeFluids(recipe.getFluidIngredients()));
+                row.put("fluidOutputs", chemicalRecipeFluids(recipe.getFluidOutputs()));
+                row.put("time", recipe.getTime());
+                row.put("power", recipe.getPower());
+                rows.add(row);
+                for (net.minecraft.item.ItemStack output : outputs) {
+                    if (net.minecraft.enchantment.EnchantmentHelper.getEnchantmentLevel(
+                            dev.stannismod.stellurgy.api.StellurgyAPI.enchantmentSpaceProtection, output) > 0) sealedOutputs++;
+                }
+            }
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("recipes", rows);
+            result.put("sealedOutputs", sealedOutputs);
+            result.put("serverTick", server.getTickCounter());
+            send(sender, new com.google.gson.Gson().toJson(result));
+            return;
+        }
+        if (args.length == 6 && "terraformer-mode".equalsIgnoreCase(args[0])) {
+            World world = server.getWorld(Integer.parseInt(args[1]));
+            TileEntity tile = world == null ? null : world.getTileEntity(new BlockPos(
+                    Integer.parseInt(args[2]), Integer.parseInt(args[3]), Integer.parseInt(args[4])));
+            if (!(tile instanceof dev.stannismod.stellurgy.tile.multiblock.TileAtmosphereTerraformer)) {
+                send(sender, "{\"error\":\"no terraformer at this address\"}");
+                return;
+            }
+            int selected;
+            if ("increase".equals(args[5])) selected = 0;
+            else if ("decrease".equals(args[5])) selected = 1;
+            else {
+                send(sender, "{\"error\":\"mode must be increase or decrease\"}");
+                return;
+            }
+            net.minecraft.nbt.NBTTagCompound state = tile.writeToNBT(new net.minecraft.nbt.NBTTagCompound());
+            state.setInteger("selected", selected);
+            tile.readFromNBT(state);
+            tile.markDirty();
+            net.minecraft.nbt.NBTTagCompound readback = tile.writeToNBT(new net.minecraft.nbt.NBTTagCompound());
+            send(sender, "{\"ok\":true,\"selected\":" + readback.getInteger("selected") + "}");
+            return;
+        }
         if (args.length == 6 && "stored-energy".equalsIgnoreCase(args[0])) {
             World world = server.getWorld(Integer.parseInt(args[1]));
             TileEntity tile = world == null ? null : world.getTileEntity(new BlockPos(
@@ -14968,6 +15771,20 @@ public class TestProbeCommand extends CommandBase {
      * keep the timeout below ~1200 ticks (1 minute) to avoid harness deadline
      * issues.</p>
      */
+    private List<String> chemicalRecipeItems(List<net.minecraft.item.ItemStack> stacks) {
+        List<String> items = new ArrayList<>();
+        for (net.minecraft.item.ItemStack stack : stacks) items.add(stack.writeToNBT(new net.minecraft.nbt.NBTTagCompound()).toString());
+        java.util.Collections.sort(items);
+        return items;
+    }
+
+    private List<String> chemicalRecipeFluids(List<net.minecraftforge.fluids.FluidStack> stacks) {
+        List<String> fluids = new ArrayList<>();
+        for (net.minecraftforge.fluids.FluidStack stack : stacks) fluids.add(stack.writeToNBT(new net.minecraft.nbt.NBTTagCompound()).toString());
+        java.util.Collections.sort(fluids);
+        return fluids;
+    }
+
     private void handleMachineTickUntil(MinecraftServer server, ICommandSender sender, String[] args) {
         // tick-until <dim> <x> <y> <z> <condition> <timeoutTicks>
         int dim = parseIntOr(args[1], Integer.MIN_VALUE);
@@ -15105,6 +15922,9 @@ public class TestProbeCommand extends CommandBase {
             new java.util.LinkedHashSet<>(java.util.Arrays.asList(
                     "allowTerraformNonStellurgy",
                     "terraformRequiresFluid",
+                    "crystalliserMaximumGravity",
+                    "terraformSpeed",
+                    "dataBusBigMultiplier",
                     // Whether a laser drill mines the planet below or the void. Read when a drill tile is
                     // CONSTRUCTED, so a test flips it, then has a drill built or reloaded under it — the
                     // runtime form of a pack whose config changed between two sessions.
@@ -15133,6 +15953,11 @@ public class TestProbeCommand extends CommandBase {
                     // systems do not.
                     "breathingRequiresO2",
                     "enableToxicity",
+                    "enableNausea",
+                    "generateCraters",
+                    "generateGeodes",
+                    "generateVolcanos",
+                    "generateVanillaStructures",
                     // Disableability-contract tests: toggle each opt-in
                     // mechanic and its tuning knobs from the test JVM.
                     "advancedWeightSystem",
@@ -15213,6 +16038,9 @@ public class TestProbeCommand extends CommandBase {
                     // make the assertion re-state a tuned number instead of the rule it enforces.
                     "lifeSupportMaxPartialO2",
                     "lifeSupportMinPartialO2",
+                    // The free-protection region lies between ignition and breathing: measure both
+                    // bands rather than assuming a particular configured gap between them.
+                    "lifeSupportCombustionMinPartialO2",
                     // The ventilation plant's supply and a duct's capacity: a priority test needs a
                     // real DEFICIT, and the honest way to create one is to turn the supply down
                     // rather than to build a contrived amount of demand.
@@ -15672,6 +16500,17 @@ public class TestProbeCommand extends CommandBase {
     // Terraforming probe -------------------------------------------------
 
     private void handleTerraforming(ICommandSender sender, String[] args) {
+        if (args.length == 4 && "heavy-column".equals(args[0])) {
+            int dim = Integer.parseInt(args[1]), x = Integer.parseInt(args[2]), z = Integer.parseInt(args[3]);
+            net.minecraft.world.World world = net.minecraftforge.common.DimensionManager.getWorld(dim);
+            dev.stannismod.stellurgy.util.TerraformingHelper helper = world == null ? null : dev.stannismod.stellurgy.util.TerraformingHelper.of(world);
+            if (helper == null) throw new IllegalStateException("Requires a loaded world and initialized native terraforming helper");
+            BlockPos position = new BlockPos(x, 0, z);
+            net.minecraft.world.biome.Biome target = helper.chunkMgrTerraformed.getBiome(position);
+            dev.stannismod.stellurgy.util.BiomeHandler.terraform(world, target, position, false, dim);
+            send(sender, "{\"ok\":true,\"dim\":" + dim + ",\"x\":" + x + ",\"z\":" + z + "}");
+            return;
+        }
         // terraforming mark <dim> <cx> <cz>: record that chunk as fully terraformed in the world's own
         // record — progress for a test to watch being kept or retired. Loaded worlds only.
         if (args.length >= 4 && "mark".equalsIgnoreCase(args[0])) {
@@ -15877,6 +16716,171 @@ public class TestProbeCommand extends CommandBase {
     }
 
     private void handleWorldgen(MinecraftServer server, ICommandSender sender, String[] args) {
+        if (args.length == 2 && "load-and-hold-world".equals(args[0])) {
+            int dim = Integer.parseInt(args[1]);
+            if (!net.minecraftforge.common.DimensionManager.isDimensionRegistered(dim))
+                throw new IllegalStateException("Fixture dimension has no Forge registration: " + dim);
+            boolean loadedBefore = net.minecraftforge.common.DimensionManager.getWorld(dim) != null;
+            net.minecraftforge.common.DimensionManager.keepDimensionLoaded(dim, true);
+            net.minecraftforge.common.DimensionManager.initDimension(dim);
+            net.minecraft.world.WorldServer world = net.minecraftforge.common.DimensionManager.getWorld(dim);
+            if (world == null) throw new IllegalStateException("Forge did not initialize the registered fixture world: " + dim);
+            send(sender, "{\"ok\":true,\"dim\":" + dim + ",\"loadedBefore\":" + loadedBefore
+                    + ",\"providerClass\":\"" + escapeJson(world.provider.getClass().getName()) + "\"}");
+            return;
+        }
+        if (args.length == 3 && "saving".equals(args[0])) {
+            int dim = Integer.parseInt(args[1]);
+            if (!"true".equals(args[2]) && !"false".equals(args[2])) throw new IllegalArgumentException("Expected an explicit saving-enabled boolean");
+            net.minecraft.world.WorldServer world = net.minecraftforge.common.DimensionManager.getWorld(dim);
+            if (world == null) throw new IllegalStateException("Fixture world is not loaded: " + dim);
+            boolean previous = !world.disableLevelSaving;
+            world.disableLevelSaving = !Boolean.parseBoolean(args[2]);
+            send(sender, "{\"ok\":true,\"savingPreviouslyEnabled\":" + previous + ",\"savingEnabled\":" + !world.disableLevelSaving + "}");
+            return;
+        }
+        if (args.length == 4 && "forget-unsaved-chunk".equals(args[0])) {
+            int dim = Integer.parseInt(args[1]), x = Integer.parseInt(args[2]), z = Integer.parseInt(args[3]);
+            net.minecraft.world.WorldServer world = net.minecraftforge.common.DimensionManager.getWorld(dim);
+            if (world == null || !world.disableLevelSaving) throw new IllegalStateException("Requires a loaded fixture world with saving explicitly disabled");
+            net.minecraft.world.gen.ChunkProviderServer provider = world.getChunkProvider();
+            if (provider.chunkLoader.isChunkGeneratedAt(x, z)) throw new IllegalStateException("Refusing to forget a saved chunk; this fixture never deletes region data");
+            Chunk chunk = provider.getLoadedChunk(x, z);
+            if (chunk == null) throw new IllegalStateException("Fixture chunk is not loaded");
+            if (!world.playerEntities.isEmpty() || world.getPersistentChunks().containsKey(new net.minecraft.util.math.ChunkPos(x, z)))
+                throw new IllegalStateException("Refusing to forget a player-owned or forced fixture chunk");
+            chunk.onUnload();
+            provider.id2ChunkMap.remove(net.minecraft.util.math.ChunkPos.asLong(x, z));
+            world.updateEntities();
+            send(sender, "{\"ok\":true,\"loadedAfter\":" + provider.chunkExists(x, z)
+                    + ",\"savedAfter\":" + provider.chunkLoader.isChunkGeneratedAt(x, z) + "}");
+            return;
+        }
+        if (args.length == 4 && "load-chunk".equals(args[0])) {
+            int dim = Integer.parseInt(args[1]);
+            int x = Integer.parseInt(args[2]);
+            int z = Integer.parseInt(args[3]);
+            WorldServer world = net.minecraftforge.common.DimensionManager.getWorld(dim);
+            if (world == null) {
+                send(sender, "{\"error\":\"world not loaded\",\"dim\":" + dim + "}");
+                return;
+            }
+            boolean generatedBefore = world.getChunkProvider().isChunkGeneratedAt(x, z);
+            Chunk chunk = world.getChunkProvider().provideChunk(x, z);
+            send(sender, "{\"ok\":true,\"generatedBefore\":" + generatedBefore + ",\"chunkX\":" + chunk.x
+                    + ",\"chunkZ\":" + chunk.z + "}");
+            return;
+        }
+        if (args.length >= 3 && "configure-surface".equals(args[0])) {
+            int dim = Integer.parseInt(args[1]);
+            dev.stannismod.stellurgy.dimension.DimensionManager manager = dev.stannismod.stellurgy.dimension.DimensionManager.getInstance();
+            if (!manager.isDimensionCreated(dim) || net.minecraftforge.common.DimensionManager.getWorld(dim) != null) {
+                send(sender, "{\"error\":\"requires a registered, unloaded fixture planet\"}");
+                return;
+            }
+            DimensionProperties props = manager.getDimensionProperties(dim);
+            if (props.getGenType() != 0 || props.getTerrainSource() != dev.stannismod.stellurgy.dimension.TerrainSource.NATIVE) {
+                send(sender, "{\"error\":\"requires the native surface terrain source\"}");
+                return;
+            }
+            Map<String, Object> values = new LinkedHashMap<>();
+            for (int i = 2; i < args.length; i++) {
+                int split = args[i].indexOf('=');
+                if (split <= 0) throw new IllegalArgumentException("Expected a named generation input: " + args[i]);
+                String key = args[i].substring(0, split);
+                String value = args[i].substring(split + 1);
+                switch (key) {
+                    case "densityCentiAtm": case "averageKelvin":
+                        values.put(key, Integer.parseInt(value));
+                        break;
+                    case "nitrogenQuanta": case "oxygenQuanta": case "carbonDioxideQuanta":
+                        long quantity = Long.parseLong(value);
+                        if (quantity < 0) throw new IllegalArgumentException("Expected a nonnegative gas quantity: " + key);
+                        values.put(key, quantity);
+                        break;
+                    case "craters": case "geodes": case "volcanoes": case "structures": case "rivers":
+                        if (!"true".equals(value) && !"false".equals(value)) throw new IllegalArgumentException("Expected true or false: " + key);
+                        values.put(key, Boolean.valueOf(value));
+                        break;
+                    case "craterMultiplier": case "geodeMultiplier":
+                        float multiplier = Float.parseFloat(value);
+                        if (!Float.isFinite(multiplier)) throw new IllegalArgumentException("Expected a finite multiplier: " + key);
+                        values.put(key, multiplier);
+                        break;
+                    case "biome":
+                        net.minecraft.util.ResourceLocation name = new net.minecraft.util.ResourceLocation(value);
+                        if (!net.minecraft.world.biome.Biome.REGISTRY.containsKey(name)) throw new IllegalArgumentException("Unknown biome: " + value);
+                        values.put(key, net.minecraft.world.biome.Biome.REGISTRY.getObject(name));
+                        break;
+                    case "craterOreNames": case "geodeOreNames":
+                        com.google.gson.JsonArray entries = new com.google.gson.JsonParser().parse(value).getAsJsonArray();
+                        java.util.List<String> oreNames = new java.util.ArrayList<>();
+                        for (com.google.gson.JsonElement entry : entries) {
+                            if (!entry.isJsonPrimitive() || !entry.getAsJsonPrimitive().isString())
+                                throw new IllegalArgumentException("Expected ore-dictionary names: " + key);
+                            String oreName = entry.getAsString();
+                            if (!net.minecraftforge.oredict.OreDictionary.doesOreNameExist(oreName)
+                                    || net.minecraftforge.oredict.OreDictionary.getOres(oreName).isEmpty())
+                                throw new IllegalArgumentException("The fixture ore name has no registered candidates: " + oreName);
+                            oreNames.add(oreName);
+                        }
+                        values.put(key, oreNames);
+                        break;
+                    case "craterBiomeFilter":
+                        if (!"unrestricted".equals(value)) throw new IllegalArgumentException("This fixture accepts explicit craterBiomeFilter=unrestricted");
+                        values.put(key, value);
+                        break;
+                    default: throw new IllegalArgumentException("Unknown generation input: " + key);
+                }
+            }
+            boolean authorAir = values.containsKey("nitrogenQuanta") || values.containsKey("oxygenQuanta") || values.containsKey("carbonDioxideQuanta");
+            if (authorAir && (values.containsKey("densityCentiAtm") || !values.containsKey("nitrogenQuanta")
+                    || !values.containsKey("oxygenQuanta") || !values.containsKey("carbonDioxideQuanta")))
+                throw new IllegalArgumentException("State all three gas quantities together, without a separate total density");
+            if (values.containsKey("densityCentiAtm")) props.setAtmosphereDensity((Integer) values.get("densityCentiAtm"));
+            if (values.containsKey("craters")) props.setGenerateCraters((Boolean) values.get("craters"));
+            if (values.containsKey("geodes")) props.setGenerateGeodes((Boolean) values.get("geodes"));
+            if (values.containsKey("volcanoes")) props.setGenerateVolcanos((Boolean) values.get("volcanoes"));
+            if (values.containsKey("structures")) props.setGenerateStructures((Boolean) values.get("structures"));
+            if (values.containsKey("rivers")) props.hasRivers = (Boolean) values.get("rivers");
+            if (values.containsKey("craterMultiplier")) props.setCraterMultiplier((Float) values.get("craterMultiplier"));
+            if (values.containsKey("geodeMultiplier")) props.setGeodeMultiplier((Float) values.get("geodeMultiplier"));
+            if (values.containsKey("averageKelvin")) props.setAverageTemp((Integer) values.get("averageKelvin"));
+            if (authorAir) props.authorAtmosphere(new dev.stannismod.stellurgy.atmosphere.AirState(
+                    (Long) values.get("nitrogenQuanta"), (Long) values.get("oxygenQuanta"), (Long) values.get("carbonDioxideQuanta"),
+                    Math.multiplyExact(props.getAverageTemp(), 1000)));
+            if (values.containsKey("biome")) props.setBiomes(java.util.Collections.singletonList((net.minecraft.world.biome.Biome) values.get("biome")));
+            if (values.containsKey("craterOreNames")) {
+                props.craterOres.clear();
+                for (Object ore : (java.util.List<?>) values.get("craterOreNames")) props.craterOres.add((String) ore);
+            }
+            if (values.containsKey("craterBiomeFilter")) props.getCraterBiomeWeights().clear();
+            if (values.containsKey("geodeOreNames")) {
+                props.geodeOres.clear();
+                for (Object ore : (java.util.List<?>) values.get("geodeOreNames")) props.geodeOres.add((String) ore);
+            }
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("ok", true);
+            out.put("dim", dim);
+            out.put("densityCentiAtm", props.getAtmosphereDensity());
+            out.put("craters", props.canGenerateCraters());
+            out.put("geodes", props.canGenerateGeodes());
+            out.put("volcanoes", props.canGenerateVolcanos());
+            out.put("structures", props.canGenerateStructures());
+            out.put("biomeCount", props.getBiomes().size());
+            out.put("craterMultiplier", props.getCraterMultiplier());
+            out.put("geodeMultiplier", props.getGeodeMultiplier());
+            out.put("averageKelvin", props.getAverageTemp());
+            out.put("nitrogenQuanta", props.getAir().getNitrogen());
+            out.put("oxygenQuanta", props.getAir().getOxygen());
+            out.put("carbonDioxideQuanta", props.getAir().getCarbonDioxide());
+            out.put("craterOreNames", new java.util.ArrayList<>(props.craterOres));
+            out.put("craterBiomeFilterEntries", props.getCraterBiomeWeights().size());
+            out.put("geodeOreNames", new java.util.ArrayList<>(props.geodeOres));
+            out.put("globalGeodeOreNames", new java.util.ArrayList<>(dev.stannismod.stellurgy.api.StellurgyConfiguration.getCurrentConfig().standardGeodeOres));
+            send(sender, jsonMap(out));
+            return;
+        }
         if (args.length >= 3 && "create-asteroid-dim".equalsIgnoreCase(args[0])) {
             // worldgen create-asteroid-dim <newDimId> <templateDimId>
             // register a brand-new ASTEROID dimension by
@@ -15938,7 +16942,17 @@ public class TestProbeCommand extends CommandBase {
             // terrainSource (+ an optional worldType/template param). Lets a test load
             // the dim and confirm which chunk generator each mode dispatches to while
             // the provider stays WorldProviderPlanet and atmosphere/gravity persist.
-            int newId = parseIntOr(args[1], Integer.MIN_VALUE);
+            int newId;
+            if ("allocate".equals(args[1])) {
+                newId = net.minecraftforge.common.DimensionManager.getNextFreeDimId();
+                while (newId < dev.stannismod.stellurgy.api.Constants.STAR_ID_OFFSET
+                        && (DimensionManager.getInstance().isDimensionCreated(newId)
+                        || net.minecraftforge.common.DimensionManager.isDimensionRegistered(newId))) newId++;
+                if (newId >= dev.stannismod.stellurgy.api.Constants.STAR_ID_OFFSET) {
+                    send(sender, "{\"error\":\"no representable fixture planet dimension id remains below the star-proxy range\"}");
+                    return;
+                }
+            } else newId = parseIntOr(args[1], Integer.MIN_VALUE);
             int templateId = parseIntOr(args[2], Integer.MIN_VALUE);
             dev.stannismod.stellurgy.dimension.TerrainSource terrain =
                     dev.stannismod.stellurgy.dimension.TerrainSource.byName(args[3]);
@@ -16383,6 +17397,69 @@ public class TestProbeCommand extends CommandBase {
      * when the stack has no tag).
      */
     private void handleHatch(MinecraftServer server, ICommandSender sender, String[] args) {
+        if (args.length >= 5 && ("data-info".equals(args[0]) || "insert-data-chip".equals(args[0]))) {
+            World world = server.getWorld(Integer.parseInt(args[1]));
+            TileEntity tile = world == null ? null : world.getTileEntity(new BlockPos(
+                    Integer.parseInt(args[2]), Integer.parseInt(args[3]), Integer.parseInt(args[4])));
+            if (!(tile instanceof dev.stannismod.stellurgy.tile.hatch.TileDataBus)) {
+                send(sender, "{\"error\":\"no data bus at this address\"}");
+                return;
+            }
+            dev.stannismod.stellurgy.tile.hatch.TileDataBus bus =
+                    (dev.stannismod.stellurgy.tile.hatch.TileDataBus) tile;
+            if ("insert-data-chip".equals(args[0])) {
+                if (args.length != 10) {
+                    send(sender, "{\"error\":\"insert-data-chip needs dim x y z slot item amount type meta\"}");
+                    return;
+                }
+                net.minecraft.item.Item item = ForgeRegistries.ITEMS.getValue(new ResourceLocation(args[6]));
+                if (!(item instanceof dev.stannismod.stellurgy.item.IDataItem)) {
+                    send(sender, "{\"error\":\"item does not carry data\"}");
+                    return;
+                }
+                int slot = Integer.parseInt(args[5]);
+                if (slot < 0 || slot >= bus.getSizeInventory() || !bus.getStackInSlot(slot).isEmpty()) {
+                    send(sender, "{\"error\":\"target slot must exist and be empty\"}");
+                    return;
+                }
+                net.minecraft.item.ItemStack chip = new net.minecraft.item.ItemStack(item, 1, Integer.parseInt(args[9]));
+                dev.stannismod.stellurgy.item.IDataItem dataItem = (dev.stannismod.stellurgy.item.IDataItem) item;
+                dataItem.setData(chip, Integer.parseInt(args[7]),
+                        dev.stannismod.stellurgy.api.DataStorage.DataType.valueOf(args[8]));
+                dev.stannismod.stellurgy.api.DataStorage offered = dataItem.getDataStorage(chip);
+                int offeredData = offered.getData();
+                int offeredMax = offered.getMaxData();
+                bus.setInventorySlotContents(slot, chip);
+                send(sender, "{\"ok\":true,\"offeredData\":" + offeredData + ",\"offeredMax\":" + offeredMax + "}");
+                return;
+            }
+            java.util.Map<String, Object> info = new java.util.LinkedHashMap<>();
+            info.put("data", bus.getData());
+            info.put("max", bus.getDataObject().getMaxData());
+            info.put("type", bus.getDataObject().getDataType().name());
+            java.util.List<java.util.Map<String, Object>> slots = new java.util.ArrayList<>();
+            for (int slot = 0; slot < bus.getSizeInventory(); slot++) {
+                net.minecraft.item.ItemStack chip = bus.getStackInSlot(slot);
+                java.util.Map<String, Object> entry = new java.util.LinkedHashMap<>();
+                entry.put("slot", slot);
+                entry.put("empty", chip.isEmpty());
+                if (!chip.isEmpty()) {
+                    entry.put("item", chip.getItem().getRegistryName().toString());
+                    entry.put("count", chip.getCount());
+                    if (chip.getItem() instanceof dev.stannismod.stellurgy.item.IDataItem) {
+                        dev.stannismod.stellurgy.api.DataStorage contents =
+                                ((dev.stannismod.stellurgy.item.IDataItem) chip.getItem()).getDataStorage(chip);
+                        entry.put("data", contents.getData());
+                        entry.put("max", contents.getMaxData());
+                        entry.put("type", contents.getDataType().name());
+                    }
+                }
+                slots.add(entry);
+            }
+            info.put("slots", slots);
+            send(sender, new com.google.gson.Gson().toJson(info));
+            return;
+        }
         if (args.length >= 6 && "fill".equalsIgnoreCase(args[0])) {
             int dim = parseIntOr(args[1], Integer.MIN_VALUE);
             int x = parseIntOr(args[2], 0);
@@ -16489,6 +17566,32 @@ public class TestProbeCommand extends CommandBase {
      * </ul>
      */
     private void handleSelector(MinecraftServer server, ICommandSender sender, String[] args) {
+        if (args.length == 6 && ("hologram-place".equals(args[0]) || "hologram-clear".equals(args[0]))) {
+            net.minecraft.world.WorldServer world = server.getWorld(Integer.parseInt(args[1]));
+            if (world == null) throw new IllegalArgumentException("selector world is not loaded");
+            BlockPos at = new BlockPos(Integer.parseInt(args[2]), Integer.parseInt(args[3]), Integer.parseInt(args[4]));
+            if ("hologram-clear".equals(args[0])) {
+                net.minecraft.entity.Entity entity = world.getEntityByID(Integer.parseInt(args[5]));
+                if (entity != null) entity.setDead();
+                world.setBlockToAir(at);
+                send(sender, "{\"ok\":true}");
+                return;
+            }
+            DimensionProperties body = DimensionManager.getInstance().getDimensionPropertiesOrNull(Integer.parseInt(args[5]));
+            if (body == null) throw new IllegalArgumentException("unknown hologram body " + args[5]);
+            world.getChunkProvider().provideChunk(at.getX() >> 4, at.getZ() >> 4);
+            if (!(world.getTileEntity(at) instanceof dev.stannismod.stellurgy.tile.station.TileHolographicPlanetSelector)) {
+                if (!world.isAirBlock(at)) throw new IllegalArgumentException("the hologram fixture requires an empty controller cell");
+                world.setBlockState(at, dev.stannismod.stellurgy.api.StellurgyBlocks.blockPlanetHoloSelector.getDefaultState(), 3);
+            }
+            dev.stannismod.stellurgy.tile.station.TileHolographicPlanetSelector tile =
+                    (dev.stannismod.stellurgy.tile.station.TileHolographicPlanetSelector) world.getTileEntity(at);
+            dev.stannismod.stellurgy.entity.EntityUIPlanet hologram = new dev.stannismod.stellurgy.entity.EntityUIPlanet(
+                    world, body, tile, at.getX() + 0.5, at.getY() + 1.0, at.getZ() + 0.5);
+            boolean spawned = world.spawnEntity(hologram);
+            send(sender, "{\"ok\":" + spawned + ",\"entityId\":" + hologram.getEntityId() + ",\"body\":" + hologram.getPlanetID() + "}");
+            return;
+        }
         if (args.length >= 5 && "info".equalsIgnoreCase(args[0])) {
             int dim = parseIntOr(args[1], Integer.MIN_VALUE);
             int x = parseIntOr(args[2], 0), y = parseIntOr(args[3], 0), z = parseIntOr(args[4], 0);
@@ -17033,6 +18136,57 @@ public class TestProbeCommand extends CommandBase {
     // Commands probe -------------------------------------------------------
 
     private void handleCommands(MinecraftServer server, ICommandSender sender, String[] args) {
+        if (args.length == 1 && "inspect".equals(args[0])) {
+            Map<String, Object> report = new LinkedHashMap<>();
+            Map<String, String> registrations = new java.util.TreeMap<>();
+            for (Map.Entry<String, ICommand> registration : server.getCommandManager().getCommands().entrySet()) {
+                registrations.put(registration.getKey(), registration.getValue().getName());
+            }
+            report.put("ok", true);
+            report.put("registrations", registrations);
+            report.put("bodyIds", java.util.Arrays.asList(DimensionManager.getInstance().getRegisteredDimensions()));
+            List<Integer> stars = new java.util.ArrayList<>();
+            for (dev.stannismod.stellurgy.api.dimension.solar.StellarBody star : DimensionManager.getInstance().getStars()) stars.add(star.getId());
+            report.put("starIds", stars);
+            report.put("loadedWorlds", java.util.Arrays.asList(net.minecraftforge.common.DimensionManager.getIDs()));
+            send(sender, new com.google.gson.Gson().toJson(report));
+            return;
+        }
+        if (args.length >= 3 && "invoke".equals(args[0])) {
+            int permissionLevel = Integer.parseInt(args[1]);
+            if (!("ar".equals(args[2]) || "stellurgy".equals(args[2]) || "advrocketry".equals(args[2]))) {
+                throw new IllegalArgumentException("commands invoke accepts only Stellurgy's command roots");
+            }
+            com.google.gson.JsonArray messages = new com.google.gson.JsonArray();
+            List<Integer> requestedLevels = new java.util.ArrayList<>();
+            ICommandSender observed = new ICommandSender() {
+                @Override public String getName() { return "StellurgyTestCommandSender"; }
+                @Override public void sendMessage(net.minecraft.util.text.ITextComponent message) {
+                    messages.add(new com.google.gson.JsonParser().parse(net.minecraft.util.text.ITextComponent.Serializer.componentToJson(message)));
+                }
+                @Override public boolean canUseCommand(int requiredLevel, String commandName) {
+                    requestedLevels.add(requiredLevel);
+                    return permissionLevel >= requiredLevel;
+                }
+                @Override public net.minecraft.world.World getEntityWorld() { return sender.getEntityWorld(); }
+                @Override public BlockPos getPosition() { return sender.getPosition(); }
+                @Override public net.minecraft.util.math.Vec3d getPositionVector() { return sender.getPositionVector(); }
+                @Override public MinecraftServer getServer() { return server; }
+                @Override public boolean sendCommandFeedback() { return false; }
+            };
+            String command = String.join(" ", java.util.Arrays.copyOfRange(args, 2, args.length));
+            List<Integer> before = new java.util.ArrayList<>(java.util.Arrays.asList(net.minecraftforge.common.DimensionManager.getIDs()));
+            int result = server.getCommandManager().executeCommand(observed, command);
+            Map<String, Object> report = new LinkedHashMap<>();
+            report.put("ok", true);
+            report.put("result", result);
+            report.put("messages", messages);
+            report.put("requestedLevels", requestedLevels);
+            report.put("loadedBefore", before);
+            report.put("loadedAfter", java.util.Arrays.asList(net.minecraftforge.common.DimensionManager.getIDs()));
+            send(sender, new com.google.gson.Gson().toJson(report));
+            return;
+        }
         if (args.length == 0 || "list".equalsIgnoreCase(args[0])) {
             // Use a TreeSet for stable / sorted output so test diffs stay readable.
             java.util.Set<String> sortedNames = new java.util.TreeSet<>();
@@ -17056,6 +18210,39 @@ public class TestProbeCommand extends CommandBase {
     // Energy probe -------------------------------------------------------
 
     private void handleEnergy(MinecraftServer server, ICommandSender sender, String[] args) {
+        if (args.length >= 5 && "capabilities".equalsIgnoreCase(args[0])) {
+            TileEntity tile = tileAt(server, args, 1);
+            if (tile == null) {
+                send(sender, "{\"error\":\"no tile at the requested position\"}");
+                return;
+            }
+            java.util.Map<String, Object> report = new java.util.LinkedHashMap<>();
+            java.util.Map<String, net.minecraftforge.common.capabilities.Capability<?>> capabilities = new java.util.LinkedHashMap<>();
+            capabilities.put("forge", net.minecraftforge.energy.CapabilityEnergy.ENERGY);
+            capabilities.put("teslaConsumer", dev.stannismod.stellurgy.libvulpes.cap.TeslaHandler.TESLA_CONSUMER);
+            capabilities.put("teslaProducer", dev.stannismod.stellurgy.libvulpes.cap.TeslaHandler.TESLA_PRODUCER);
+            capabilities.put("teslaHolder", dev.stannismod.stellurgy.libvulpes.cap.TeslaHandler.TESLA_HOLDER);
+            for (java.util.Map.Entry<String, net.minecraftforge.common.capabilities.Capability<?>> entry : capabilities.entrySet()) {
+                java.util.Map<String, Object> capability = new java.util.LinkedHashMap<>();
+                capability.put("registered", entry.getValue() != null);
+                java.util.List<Boolean> advertised = new java.util.ArrayList<>();
+                java.util.List<Boolean> supplied = new java.util.ArrayList<>();
+                if (entry.getValue() != null) {
+                    java.util.List<net.minecraft.util.EnumFacing> faces = new java.util.ArrayList<>();
+                    faces.add(null);
+                    faces.addAll(java.util.Arrays.asList(net.minecraft.util.EnumFacing.values()));
+                    for (net.minecraft.util.EnumFacing face : faces) {
+                        advertised.add(tile.hasCapability(entry.getValue(), face));
+                        supplied.add(tile.getCapability(entry.getValue(), face) != null);
+                    }
+                }
+                capability.put("advertised", advertised);
+                capability.put("supplied", supplied);
+                report.put(entry.getKey(), capability);
+            }
+            send(sender, new com.google.gson.Gson().toJson(report));
+            return;
+        }
         if (args.length >= 4 && "stored".equalsIgnoreCase(args[0])) {
             // energy stored [dim] <x> <y> <z>  — single signature: dim required for clarity.
             int dim = parseIntOr(args[1], Integer.MIN_VALUE);
@@ -17151,7 +18338,340 @@ public class TestProbeCommand extends CommandBase {
 
     // Rocket infrastructure probe ---------------------------------------
 
+    private void handleGuidanceHatch(MinecraftServer server, ICommandSender sender, String[] args) {
+        if ("guidance-rocket-chip".equals(args[0]) && args.length == 3) {
+            EntityRocket rocket = findRocket(server, Integer.parseInt(args[1]));
+            if (rocket == null || rocket.storage == null || rocket.storage.getGuidanceComputer() == null) {
+                send(sender, "{\"error\":\"rocket has no guidance computer\"}");
+                return;
+            }
+            net.minecraft.item.Item item = ForgeRegistries.ITEMS.getValue(new ResourceLocation(args[2]));
+            if (item == null) {
+                send(sender, "{\"error\":\"unknown chip item\"}");
+                return;
+            }
+            rocket.storage.getGuidanceComputer().setInventorySlotContents(0, new net.minecraft.item.ItemStack(item));
+            send(sender, "{\"ok\":true}");
+            return;
+        }
+        if (args.length < 5) {
+            send(sender, "{\"error\":\"guidance hatch verb needs dim x y z and its argument\"}");
+            return;
+        }
+        World world = server.getWorld(Integer.parseInt(args[1]));
+        TileEntity tile = world == null ? null : world.getTileEntity(new BlockPos(
+                Integer.parseInt(args[2]), Integer.parseInt(args[3]), Integer.parseInt(args[4])));
+        if (!(tile instanceof dev.stannismod.stellurgy.tile.infrastructure.TileGuidanceComputerAccessHatch)) {
+            send(sender, "{\"error\":\"no guidance hatch at this address\"}");
+            return;
+        }
+        dev.stannismod.stellurgy.tile.infrastructure.TileGuidanceComputerAccessHatch hatch =
+                (dev.stannismod.stellurgy.tile.infrastructure.TileGuidanceComputerAccessHatch) tile;
+        if ("guidance-start-link".equals(args[0]) && args.length == 5) {
+            if (fakePlayer == null || fakePlayer.world != world) {
+                send(sender, "{\"error\":\"ensure the headless player in this world before using its linker\"}");
+                return;
+            }
+            boolean accepted = hatch.onLinkStart(new net.minecraft.item.ItemStack(
+                    dev.stannismod.stellurgy.libvulpes.api.LibVulpesItems.itemLinker), hatch, fakePlayer, world);
+            send(sender, "{\"ok\":true,\"accepted\":" + accepted + "}");
+            return;
+        }
+        if ("guidance-settings".equals(args[0]) && args.length == 6) {
+            net.minecraft.nbt.NBTTagCompound saved = hatch.writeToNBT(new net.minecraft.nbt.NBTTagCompound());
+            saved.setShort("statuses", Short.parseShort(args[5]));
+            hatch.readFromNBT(saved);
+            hatch.markDirty();
+            send(sender, "{\"ok\":true,\"mask\":" + hatch.writeToNBT(new net.minecraft.nbt.NBTTagCompound()).getShort("statuses") + "}");
+            return;
+        }
+        if ("guidance-take".equals(args[0]) && args.length == 6) {
+            net.minecraft.item.ItemStack taken;
+            if ("decrement".equals(args[5])) taken = hatch.decrStackSize(0, 1);
+            else if ("remove".equals(args[5])) taken = hatch.removeStackFromSlot(0);
+            else if ("clear".equals(args[5])) {
+                hatch.clear();
+                taken = net.minecraft.item.ItemStack.EMPTY;
+            } else {
+                send(sender, "{\"error\":\"operation must be decrement, remove or clear\"}");
+                return;
+            }
+            send(sender, "{\"ok\":true,\"empty\":" + taken.isEmpty() + ",\"count\":" + taken.getCount()
+                    + ",\"item\":\"" + (taken.isEmpty() ? "" : taken.getItem().getRegistryName()) + "\"}");
+            return;
+        }
+        if (("guidance-info".equals(args[0]) && args.length == 7)
+                || ("guidance-write".equals(args[0]) && args.length == 6)) {
+            String itemName = args[args.length - 1];
+            net.minecraft.item.Item item = ForgeRegistries.ITEMS.getValue(new ResourceLocation(itemName));
+            if (item == null) {
+                send(sender, "{\"error\":\"unknown inventory item\"}");
+                return;
+            }
+            net.minecraft.item.ItemStack offered = new net.minecraft.item.ItemStack(item);
+            if ("guidance-write".equals(args[0])) {
+                hatch.setInventorySlotContents(0, offered);
+                send(sender, "{\"ok\":true}");
+                return;
+            }
+            EntityRocket rocket = findRocket(server, Integer.parseInt(args[5]));
+            if (rocket == null || rocket.storage == null || rocket.storage.getGuidanceComputer() == null) {
+                send(sender, "{\"error\":\"observation rocket has no guidance computer\"}");
+                return;
+            }
+            net.minecraft.item.ItemStack proxy = hatch.getStackInSlot(0);
+            net.minecraft.item.ItemStack direct = rocket.storage.getGuidanceComputer().getStackInSlot(0);
+            send(sender, "{\"ok\":true,\"proxyEmpty\":" + proxy.isEmpty()
+                    + ",\"proxyItem\":\"" + (proxy.isEmpty() ? "" : proxy.getItem().getRegistryName())
+                    + "\",\"rocketEmpty\":" + direct.isEmpty()
+                    + ",\"rocketItem\":\"" + (direct.isEmpty() ? "" : direct.getItem().getRegistryName())
+                    + "\",\"valid\":" + hatch.isItemValidForSlot(0, offered)
+                    + ",\"rocketValid\":" + rocket.storage.getGuidanceComputer().isItemValidForSlot(0, offered) + "}");
+            return;
+        }
+        send(sender, "{\"error\":\"unknown guidance hatch verb or arguments\"}");
+    }
+
+    private void handleServiceRepair(MinecraftServer server, ICommandSender sender, String[] args) {
+        if (args.length < 5) {
+            send(sender, "{\"error\":\"service repair verb needs dim x y z\"}");
+            return;
+        }
+        World world = server.getWorld(Integer.parseInt(args[1]));
+        TileEntity tile = world == null ? null : world.getTileEntity(new BlockPos(
+                Integer.parseInt(args[2]), Integer.parseInt(args[3]), Integer.parseInt(args[4])));
+        if (!(tile instanceof dev.stannismod.stellurgy.tile.infrastructure.TileRocketServiceStation)) {
+            send(sender, "{\"error\":\"no service station at this address\"}");
+            return;
+        }
+        dev.stannismod.stellurgy.tile.infrastructure.TileRocketServiceStation station =
+                (dev.stannismod.stellurgy.tile.infrastructure.TileRocketServiceStation) tile;
+        if ("service-start-link".equals(args[0]) && args.length == 5) {
+            if (fakePlayer == null || fakePlayer.world != world) {
+                send(sender, "{\"error\":\"ensure the headless player in this world before using its linker\"}");
+                return;
+            }
+            boolean accepted = station.onLinkStart(new net.minecraft.item.ItemStack(
+                    dev.stannismod.stellurgy.libvulpes.api.LibVulpesItems.itemLinker), station, fakePlayer, world);
+            send(sender, "{\"ok\":true,\"accepted\":" + accepted + "}");
+            return;
+        }
+        net.minecraftforge.items.IItemHandlerModifiable inventory = station.getRepairInventory();
+        if ("service-repair-fill".equals(args[0]) && args.length == 9) {
+            int slot = Integer.parseInt(args[5]);
+            net.minecraft.item.Item item = ForgeRegistries.ITEMS.getValue(new ResourceLocation(args[6]));
+            int count = Integer.parseInt(args[7]);
+            if (slot < 0 || slot >= inventory.getSlots() || item == null || count < 0) {
+                send(sender, "{\"error\":\"valid repair slot, item and nonnegative count are required\"}");
+                return;
+            }
+            net.minecraft.item.ItemStack stack = new net.minecraft.item.ItemStack(item, count, Integer.parseInt(args[8]));
+            if (count > Math.min(inventory.getSlotLimit(slot), stack.getMaxStackSize())) {
+                send(sender, "{\"error\":\"the material stack exceeds this slot's item capacity\"}");
+                return;
+            }
+            inventory.setStackInSlot(slot, stack);
+            station.markDirty();
+            send(sender, "{\"ok\":true,\"count\":" + inventory.getStackInSlot(slot).getCount() + "}");
+            return;
+        }
+        if ("service-repair-info".equals(args[0]) && args.length == 6) {
+            java.util.Map<String, Object> info = new java.util.LinkedHashMap<>();
+            java.util.List<java.util.Map<String, Object>> slots = new java.util.ArrayList<>();
+            for (int slot = 0; slot < inventory.getSlots(); slot++) {
+                net.minecraft.item.ItemStack stack = inventory.getStackInSlot(slot);
+                java.util.Map<String, Object> entry = new java.util.LinkedHashMap<>();
+                entry.put("slot", slot);
+                entry.put("count", stack.getCount());
+                entry.put("item", stack.isEmpty() ? "" : stack.getItem().getRegistryName().toString());
+                entry.put("meta", stack.getMetadata());
+                slots.add(entry);
+            }
+            info.put("slots", slots);
+            java.util.List<java.util.Map<String, Object>> parts = new java.util.ArrayList<>();
+            if (!"none".equals(args[5])) {
+                EntityRocket rocket = findRocket(server, Integer.parseInt(args[5]));
+                if (rocket == null || rocket.storage == null) {
+                    send(sender, "{\"error\":\"the named rocket has no live storage\"}");
+                    return;
+                }
+                for (TileEntity part : rocket.storage.getTileEntityList()) {
+                    if (!(part instanceof dev.stannismod.stellurgy.tile.TileBrokenPart)) continue;
+                    java.util.Map<String, Object> entry = new java.util.LinkedHashMap<>();
+                    entry.put("key", part.getPos().getX() + "," + part.getPos().getY() + "," + part.getPos().getZ());
+                    entry.put("stage", ((dev.stannismod.stellurgy.tile.TileBrokenPart) part).getStage());
+                    parts.add(entry);
+                }
+            }
+            info.put("parts", parts);
+            info.put("powered", station.getEquivalentPower());
+            send(sender, new com.google.gson.Gson().toJson(info));
+            return;
+        }
+        send(sender, "{\"error\":\"unknown service repair verb or arguments\"}");
+    }
+
+    private void handleMonitorOwnership(MinecraftServer server, ICommandSender sender, String[] args) throws ReflectiveOperationException {
+        if (args.length < 5) {
+            send(sender, "{\"error\":\"monitor ownership needs dim x y z\"}");
+            return;
+        }
+        World world = server.getWorld(Integer.parseInt(args[1]));
+        TileEntity tile = world == null ? null : world.getTileEntity(new BlockPos(
+                Integer.parseInt(args[2]), Integer.parseInt(args[3]), Integer.parseInt(args[4])));
+        if (!(tile instanceof dev.stannismod.stellurgy.tile.infrastructure.TileRocketMonitoringStation)) {
+            send(sender, "{\"error\":\"no monitoring station at this address\"}");
+            return;
+        }
+        dev.stannismod.stellurgy.tile.infrastructure.TileRocketMonitoringStation monitor =
+                (dev.stannismod.stellurgy.tile.infrastructure.TileRocketMonitoringStation) tile;
+        if ("monitor-owner-master".equals(args[0]) && args.length == 8) {
+            BlockPos masterPos = new BlockPos(Integer.parseInt(args[5]), Integer.parseInt(args[6]), Integer.parseInt(args[7]));
+            if (!(world.getTileEntity(masterPos) instanceof dev.stannismod.stellurgy.tile.TileRocketAssemblingMachine)) {
+                send(sender, "{\"error\":\"the named master is not a live rocket assembler\"}");
+                return;
+            }
+            monitor.setMasterBlock(masterPos);
+            send(sender, "{\"ok\":true}");
+            return;
+        }
+        if ("monitor-owner-unlink".equals(args[0]) && args.length == 5) {
+            monitor.unlinkRocket();
+            send(sender, "{\"ok\":true}");
+            return;
+        }
+        Boolean accepted = null;
+        if (("monitor-owner-claim".equals(args[0]) || "monitor-owner-link".equals(args[0])) && args.length == 6) {
+            EntityRocket rocket = findRocket(server, Integer.parseInt(args[5]));
+            if (rocket == null || rocket.world != world) {
+                send(sender, "{\"error\":\"the named rocket is not live in the monitor's world\"}");
+                return;
+            }
+            if ("monitor-owner-claim".equals(args[0])) monitor.markRocketFromAssembler(rocket);
+            else accepted = monitor.linkRocket(rocket);
+        } else if (!("monitor-owner-info".equals(args[0]) && args.length == 5)) {
+            send(sender, "{\"error\":\"unknown monitor ownership verb or arguments\"}");
+            return;
+        }
+        Class<?> type = dev.stannismod.stellurgy.tile.infrastructure.TileRocketMonitoringStation.class;
+        java.lang.reflect.Field linkedField = type.getDeclaredField("linkedRocket");
+        java.lang.reflect.Field claimField = type.getDeclaredField("expectedRocketId");
+        java.lang.reflect.Field expiryField = type.getDeclaredField("expectedRocketExpiry");
+        linkedField.setAccessible(true);
+        claimField.setAccessible(true);
+        expiryField.setAccessible(true);
+        Entity linked = (Entity) linkedField.get(monitor);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("ok", true);
+        result.put("hasMaster", monitor.hasMaster());
+        result.put("linkedRocketId", linked == null ? -1 : linked.getEntityId());
+        result.put("claimRocketId", claimField.getInt(monitor));
+        result.put("claimExpiry", expiryField.getLong(monitor));
+        result.put("worldTick", world.getTotalWorldTime());
+        if (accepted != null) result.put("accepted", accepted);
+        send(sender, jsonMap(result));
+    }
+
+    private void handleElevatorLine(MinecraftServer server, ICommandSender sender, String[] args) throws ReflectiveOperationException {
+        if ("elevator-orbit".equals(args[0]) && args.length == 3) {
+            ISpaceObject station = SpaceObjectManager.getSpaceManager().getSpaceStation(Integer.parseInt(args[1]));
+            if (!(station instanceof SpaceStationObject)) {
+                send(sender, "{\"error\":\"the named station does not exist\"}");
+                return;
+            }
+            station.setOrbitalDistance(Float.parseFloat(args[2]));
+            send(sender, "{\"ok\":true,\"orbitalDistance\":" + station.getOrbitalDistance() + "}");
+            return;
+        }
+        if (args.length < 5) {
+            send(sender, "{\"error\":\"elevator verb needs dim x y z\"}");
+            return;
+        }
+        int dim = Integer.parseInt(args[1]);
+        World world = server.getWorld(dim);
+        BlockPos pos = new BlockPos(Integer.parseInt(args[2]), Integer.parseInt(args[3]), Integer.parseInt(args[4]));
+        TileEntity tile = world == null ? null : world.getTileEntity(pos);
+        if (!(tile instanceof dev.stannismod.stellurgy.tile.multiblock.TileSpaceElevator)) {
+            send(sender, "{\"error\":\"no elevator controller at this address\"}");
+            return;
+        }
+        dev.stannismod.stellurgy.tile.multiblock.TileSpaceElevator elevator =
+                (dev.stannismod.stellurgy.tile.multiblock.TileSpaceElevator) tile;
+        if ("elevator-summon".equals(args[0]) && args.length == 5) {
+            elevator.summonCapsule();
+            send(sender, "{\"ok\":true}");
+            return;
+        }
+        if (args.length != 9) {
+            send(sender, "{\"error\":\"the other endpoint must be named as dim x y z\"}");
+            return;
+        }
+        int otherDim = Integer.parseInt(args[5]);
+        BlockPos otherPos = new BlockPos(Integer.parseInt(args[6]), Integer.parseInt(args[7]), Integer.parseInt(args[8]));
+        if ("elevator-link".equals(args[0])) {
+            if (fakePlayer == null || fakePlayer.world != world || fakePlayer.connection == null) {
+                send(sender, "{\"error\":\"ensure a connected headless player in the source world\"}");
+                return;
+            }
+            net.minecraft.item.ItemStack linker = new net.minecraft.item.ItemStack(dev.stannismod.stellurgy.libvulpes.api.LibVulpesItems.itemLinker);
+            dev.stannismod.stellurgy.libvulpes.items.ItemLinker.setDimId(linker, otherDim);
+            dev.stannismod.stellurgy.libvulpes.items.ItemLinker.setMasterCoords(linker, otherPos);
+            boolean accepted = elevator.onLinkComplete(linker, elevator, fakePlayer, world);
+            send(sender, "{\"ok\":true,\"accepted\":" + accepted + ",\"connected\":" + elevator.isTetherConnected() + "}");
+            return;
+        }
+        if ("elevator-line-info".equals(args[0])) {
+            java.lang.reflect.Field sourceField = dev.stannismod.stellurgy.entity.EntityElevatorCapsule.class.getDeclaredField("srcTilePos");
+            sourceField.setAccessible(true);
+            List<Map<String, Object>> live = new ArrayList<>();
+            for (World loaded : server.worlds) {
+                for (Entity entity : loaded.loadedEntityList) {
+                    if (!(entity instanceof dev.stannismod.stellurgy.entity.EntityElevatorCapsule) || entity.isDead) continue;
+                    dev.stannismod.stellurgy.util.DimensionBlockPosition source =
+                            (dev.stannismod.stellurgy.util.DimensionBlockPosition) sourceField.get(entity);
+                    if (source == null || !((source.dimid == dim && source.pos.getBlockPos().equals(pos))
+                            || (source.dimid == otherDim && source.pos.getBlockPos().equals(otherPos)))) continue;
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("uuid", entity.getUniqueID().toString());
+                    item.put("id", entity.getEntityId());
+                    item.put("dim", loaded.provider.getDimension());
+                    live.add(item);
+                }
+            }
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("connected", elevator.isTetherConnected());
+            result.put("capsules", live);
+            send(sender, new com.google.gson.Gson().toJson(result));
+            return;
+        }
+        send(sender, "{\"error\":\"unknown elevator verb\"}");
+    }
+
     private void handleInfra(MinecraftServer server, ICommandSender sender, String[] args) {
+        if (args.length > 0 && args[0].startsWith("elevator-")) {
+            try {
+                handleElevatorLine(server, sender, args);
+            } catch (ReflectiveOperationException failure) {
+                send(sender, "{\"error\":\"elevator ownership could not be read\",\"detail\":\"" + escapeJson(failure.toString()) + "\"}");
+            }
+            return;
+        }
+        if (args.length > 0 && args[0].startsWith("monitor-owner-")) {
+            try {
+                handleMonitorOwnership(server, sender, args);
+            } catch (ReflectiveOperationException failure) {
+                send(sender, "{\"error\":\"monitor ownership fields could not be read\",\"detail\":\"" + escapeJson(failure.toString()) + "\"}");
+            }
+            return;
+        }
+        if (args.length > 0 && (args[0].startsWith("service-repair-") || "service-start-link".equals(args[0]))) {
+            handleServiceRepair(server, sender, args);
+            return;
+        }
+        if (args.length > 0 && args[0].startsWith("guidance-")) {
+            handleGuidanceHatch(server, sender, args);
+            return;
+        }
         if (args.length >= 5 && "service-state".equalsIgnoreCase(args[0])) {
             handleInfraServiceState(server, sender,
                     parseIntOr(args[1], Integer.MIN_VALUE),
@@ -17837,7 +19357,7 @@ public class TestProbeCommand extends CommandBase {
                     + ",\"matchedCount\":" + matchedCount + "}");
             return;
         }
-        if (args.length >= 10 && "railgun-fire".equalsIgnoreCase(args[0])) {
+        if (args.length >= 10 && ("railgun-fire".equalsIgnoreCase(args[0]) || "railgun-prepare-cargo".equalsIgnoreCase(args[0]))) {
             // Issue #61 repro — the SOURCE-side firing path. Unlike
             // railgun-receive-cargo (which probes only the receiver endpoint
             // on a solo railgun), this drives the full
@@ -17914,6 +19434,12 @@ public class TestProbeCommand extends CommandBase {
                 send(sender, "{\"error\":\"itemInPorts reflection failed\","
                         + "\"detail\":\"" + escapeJson(
                                 e.getClass().getSimpleName() + ": " + e.getMessage()) + "\"}");
+                return;
+            }
+
+            if ("railgun-prepare-cargo".equalsIgnoreCase(args[0])) {
+                send(sender, "{\"ok\":true,\"linkerSet\":" + linkerSet + ",\"loadedInput\":" + loadedInput
+                        + ",\"inPortCount\":" + inPortCount + "}");
                 return;
             }
 
@@ -18647,6 +20173,11 @@ public class TestProbeCommand extends CommandBase {
             boolean seatHullVariant = bareHull || wheelOnlyHull;
             boolean includeEngines = !"invalid-no-engine".equals(variant) && !bareHull && !wheelOnlyHull;
             boolean includeFuelTanks = !"invalid-no-fuel-tank".equals(variant);
+            boolean bipropellantCraft = "bipropellant".equals(variant)
+                    || "bipropellant-no-propellant".equals(variant) || "bipropellant-no-oxidizer".equals(variant)
+                    || "bipropellant-without-tanks".equals(variant);
+            boolean includeBipropellant = !"bipropellant-no-propellant".equals(variant) && !"bipropellant-without-tanks".equals(variant);
+            boolean includeOxidizer = !"bipropellant-no-oxidizer".equals(variant) && !"bipropellant-without-tanks".equals(variant);
             boolean includeSeat = !"invalid-no-seat".equals(variant)
                     && !"with-pilot-seat".equals(variant) // pilot seat replaces the generic seat
                     && !"with-shield-emitter".equals(variant)
@@ -18759,6 +20290,14 @@ public class TestProbeCommand extends CommandBase {
                     ForgeRegistries.BLOCKS.getValue(new ResourceLocation("stellurgy", "advRocketmotor"));
             net.minecraft.block.Block fuelTank =
                     ForgeRegistries.BLOCKS.getValue(new ResourceLocation("stellurgy", "fuelTank"));
+            net.minecraft.block.Block bipropellantMotor = bipropellantCraft
+                    ? ForgeRegistries.BLOCKS.getValue(new ResourceLocation("stellurgy", "advbipropellantRocketmotor")) : null;
+            net.minecraft.block.Block bipropellantTank = bipropellantCraft
+                    ? ForgeRegistries.BLOCKS.getValue(new ResourceLocation("stellurgy", "bipropellantfueltank")) : null;
+            net.minecraft.block.Block oxidizerTank = bipropellantCraft
+                    ? ForgeRegistries.BLOCKS.getValue(new ResourceLocation("stellurgy", "oxidizerfueltank")) : null;
+            if (bipropellantCraft && (bipropellantMotor == null || bipropellantTank == null || oxidizerTank == null))
+                throw new IllegalStateException("Bipropellant fixture blocks are not registered");
             net.minecraft.block.Block guidanceComputer =
                     ForgeRegistries.BLOCKS.getValue(new ResourceLocation("stellurgy", "guidanceComputer"));
             net.minecraft.block.Block seat =
@@ -18878,7 +20417,8 @@ public class TestProbeCommand extends CommandBase {
 
             // Rocket structure (centered around baseX+3, y+1, baseZ+3).
             int rocketX = baseX + 3, rocketY = baseY + 1, rocketZ = baseZ + 3;
-            net.minecraft.block.Block engineBlock = replaceEnginesWithNuclear ? nuclearMotor : advEngine;
+            net.minecraft.block.Block engineBlock = replaceEnginesWithNuclear ? nuclearMotor
+                    : bipropellantCraft ? bipropellantMotor : advEngine;
             if (includeEngines) {
                 world.setBlockState(new BlockPos(rocketX - 1, rocketY, rocketZ), engineBlock.getDefaultState());
                 world.setBlockState(new BlockPos(rocketX + 1, rocketY, rocketZ), engineBlock.getDefaultState());
@@ -18894,8 +20434,10 @@ public class TestProbeCommand extends CommandBase {
             if (includeFuelTanks) {
                 for (int dx = -1; dx <= 1; dx++) {
                     for (int dy = 1; dy <= 2; dy++) {
+                        if (bipropellantCraft && ((dy == 1 && !includeBipropellant) || (dy == 2 && !includeOxidizer)))
+                            continue;
                         world.setBlockState(new BlockPos(rocketX + dx, rocketY + dy, rocketZ),
-                                fuelTankBlock.getDefaultState());
+                                (bipropellantCraft ? (dy == 1 ? bipropellantTank : oxidizerTank) : fuelTankBlock).getDefaultState());
                     }
                 }
             }
@@ -19243,6 +20785,15 @@ public class TestProbeCommand extends CommandBase {
                     parseIntOr(args[3], 0),
                     parseIntOr(args[4], 64),
                     parseIntOr(args[5], 0));
+            return;
+        }
+        if (args.length >= 6 && "multiblock".equalsIgnoreCase(args[0])
+                && "biome-scanner".equalsIgnoreCase(args[1])) {
+            handleFixtureGenericFromStructure(server, sender,
+                    parseIntOr(args[2], Integer.MIN_VALUE),
+                    parseIntOr(args[3], 0), parseIntOr(args[4], 64), parseIntOr(args[5], 0),
+                    "stellurgy", "biomeScanner",
+                    "dev.stannismod.stellurgy.tile.multiblock.TileBiomeScanner", "structure", null);
             return;
         }
         if (args.length >= 6 && "multiblock".equalsIgnoreCase(args[0])
@@ -19771,6 +21322,8 @@ public class TestProbeCommand extends CommandBase {
         info.put("controllerPos", new int[]{cx, cy, cz});
         info.put("motorPos",      new int[]{cx, cy, cz + 3});
         info.put("coreTopPos",    new int[]{cx, cy + 10, cz + 3});
+        info.put("inputPos",      new int[]{cx + 1, cy, cz});
+        info.put("outputPos",     new int[]{cx - 1, cy, cz});
         send(sender, jsonMap(info));
     }
 
@@ -21194,6 +22747,7 @@ public class TestProbeCommand extends CommandBase {
 
         // Place each non-null cell.
         int placed = 0, skipped = 0, unresolved = 0;
+        java.util.List<Map<String, Object>> oreCells = new java.util.ArrayList<>();
         for (int y = 0; y < dimY; y++) {
             for (int z = 0; z < dimZ; z++) {
                 for (int x = 0; x < dimX; x++) {
@@ -21223,6 +22777,12 @@ public class TestProbeCommand extends CommandBase {
                         continue;
                     }
                     world.setBlockState(p, state);
+                    if (cell instanceof String) {
+                        Map<String, Object> oreCell = new LinkedHashMap<>();
+                        oreCell.put("ore", cell);
+                        oreCell.put("pos", new int[]{gx, gy, gz});
+                        oreCells.add(oreCell);
+                    }
                     placed++;
                 }
             }
@@ -21316,6 +22876,7 @@ public class TestProbeCommand extends CommandBase {
         out.append(",\"placed\":").append(placed);
         out.append(",\"skipped\":").append(skipped);
         out.append(",\"unresolved\":").append(unresolved);
+        out.append(",\"oreCells\":").append(new com.google.gson.Gson().toJson(oreCells));
         // Emit first-position aliases (back-compat) AND full position lists.
         appendHatchPositions(out, hatchPositions, 'I', "inputPos",        "inputPositions");
         appendHatchPositions(out, hatchPositions, 'O', "outputPos",       "outputPositions");
@@ -23012,7 +24573,7 @@ public class TestProbeCommand extends CommandBase {
         // needs `energy inject`. The temperature is optional and defaults to ambient: a mixing test
         // has to be able to arrange two zones that genuinely differ, and no production path sets a
         // compartment's temperature directly.
-        if (args.length >= 8 && "setair".equalsIgnoreCase(args[0])) {
+        if (args.length >= 8 && ("setair".equalsIgnoreCase(args[0]) || "setair-input".equalsIgnoreCase(args[0]))) {
             int dim = parseIntOr(args[1], Integer.MIN_VALUE);
             int x = parseIntOr(args[2], 0);
             int y = parseIntOr(args[3], 0);
@@ -23064,7 +24625,9 @@ public class TestProbeCommand extends CommandBase {
             }
             boolean ok = handler.setAirState(
                     (dev.stannismod.stellurgy.api.util.IBlobHandler) tile, written);
-            if (ok)
+            // Input-only staging leaves the published label to the native lifecycle. A classifier
+            // scenario must not receive its subject's answer from its own fixture command.
+            if (ok && "setair".equalsIgnoreCase(args[0]))
                 handler.refreshDerivedAtmosphereAt(new BlockPos(x, y + 1, z));
             send(sender, "{\"ok\":" + ok + "}");
             return;
@@ -23247,11 +24810,15 @@ public class TestProbeCommand extends CommandBase {
         // claim as a position being in a zone — a blob starts out earth-like whether or not it has
         // ever sealed.
         String airSource = "none";
+        java.util.Map<String, Long> airGasPartialPressureUnits = new java.util.LinkedHashMap<>();
         if (handler != null) {
             dev.stannismod.stellurgy.atmosphere.AirState air =
                     handler.getAirStateAt(new BlockPos(x, y + 1, z));
             if (air != null) {
                 airSource = "zone";
+                for (dev.stannismod.stellurgy.atmosphere.gas.Gas gas : dev.stannismod.stellurgy.atmosphere.gas.GasRegistry.all()) {
+                    airGasPartialPressureUnits.put(gas.name(), air.partialPressure(gas));
+                }
             }
             if (air != null) {
                 airN2 = air.getNitrogen();
@@ -23298,6 +24865,7 @@ public class TestProbeCommand extends CommandBase {
         out.append(",\"airCO2\":").append(airCo2);
         out.append(",\"airPressure\":").append(airPressure);
         out.append(",\"airSource\":\"").append(airSource).append('"');
+        out.append(",\"airGasPartialPressureUnits\":").append(new com.google.gson.Gson().toJson(airGasPartialPressureUnits));
         // Air as a RESERVOIR: what it is at, and how much it takes to move it. The capacity is the
         // half a mixing test needs, because two zones at the same pressure and different volumes mix
         // by their capacities and would otherwise look like they should meet in the middle.
@@ -23628,6 +25196,7 @@ public class TestProbeCommand extends CommandBase {
                 return;
             }
             send(sender, "{\"isAlive\":true,\"entityId\":" + id
+                    + ",\"uuid\":\"" + entity.getUniqueID() + "\""
                     + ",\"entityClass\":\"" + escapeJson(entity.getClass().getName()) + "\""
                     + ",\"posX\":" + entity.posX
                     + ",\"posY\":" + entity.posY
@@ -25365,6 +26934,55 @@ public class TestProbeCommand extends CommandBase {
                     + ",\"chestAir\":" + chestAir + "}");
             return;
         }
+        if ("pad-chest".equals(sub) && args.length == 5) {
+            // Explicit wearable inputs for a real pad tick; this verb never runs the pad or its selector.
+            String mode = args[1];
+            int initialAir = Integer.parseInt(args[2]);
+            int initialModule = Integer.parseInt(args[4]);
+            if (players.isEmpty() || initialAir < 0 || initialModule < 0
+                    || !("plain".equals(mode) || "vanilla-protection".equals(mode) || "space-protection".equals(mode)
+                    || "vanilla-then-space-protection".equals(mode) || "space-then-vanilla-protection".equals(mode) || "modular".equals(mode))) {
+                send(sender, "{\"error\":\"a connected player, explicit wearable mode and nonnegative amounts are required\"}");
+                return;
+            }
+            net.minecraft.item.ItemStack chest;
+            if ("modular".equals(mode)) {
+                net.minecraftforge.fluids.Fluid moduleFluid = net.minecraftforge.fluids.FluidRegistry.getFluid(args[3]);
+                if (moduleFluid == null) {
+                    send(sender, "{\"error\":\"modular pad fixture requires a named component fluid\"}");
+                    return;
+                }
+                chest = new net.minecraft.item.ItemStack(dev.stannismod.stellurgy.api.StellurgyItems.itemSpaceSuit_Chest);
+                dev.stannismod.stellurgy.armor.ItemSpaceArmor armor = (dev.stannismod.stellurgy.armor.ItemSpaceArmor) chest.getItem();
+                for (int slot : new int[]{0, 2}) {
+                    net.minecraft.item.ItemStack component = new net.minecraft.item.ItemStack(dev.stannismod.stellurgy.api.StellurgyItems.itemPressureTank);
+                    net.minecraftforge.fluids.capability.IFluidHandlerItem handler = component.getCapability(
+                            net.minecraftforge.fluids.capability.CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, net.minecraft.util.EnumFacing.UP);
+                    int requested = slot == 0 ? initialAir : initialModule;
+                    if (handler == null || handler.fill(new net.minecraftforge.fluids.FluidStack(
+                            slot == 0 ? dev.stannismod.stellurgy.api.StellurgyFluids.fluidOxygen : moduleFluid, requested), true) != requested) {
+                        send(sender, "{\"error\":\"component tank could not hold the declared fixture amount\"}");
+                        return;
+                    }
+                    armor.addArmorComponent(player.world, chest, component, slot);
+                }
+            } else {
+                if (!"none".equals(args[3]) || initialModule != 0) {
+                    send(sender, "{\"error\":\"ordinary armour has no component tank; state none and zero\"}");
+                    return;
+                }
+                chest = new net.minecraft.item.ItemStack(net.minecraft.init.Items.IRON_CHESTPLATE);
+                dev.stannismod.stellurgy.util.ItemAirUtils.INSTANCE.setAirRemaining(chest, initialAir);
+                if ("vanilla-protection".equals(mode) || "vanilla-then-space-protection".equals(mode)) chest.addEnchantment(net.minecraft.init.Enchantments.PROTECTION, 1);
+                if ("space-protection".equals(mode) || "vanilla-then-space-protection".equals(mode) || "space-then-vanilla-protection".equals(mode)) chest.addEnchantment(dev.stannismod.stellurgy.api.StellurgyAPI.enchantmentSpaceProtection, 1);
+                if ("space-then-vanilla-protection".equals(mode)) chest.addEnchantment(net.minecraft.init.Enchantments.PROTECTION, 1);
+            }
+            player.setItemStackToSlot(net.minecraft.inventory.EntityEquipmentSlot.CHEST, chest);
+            player.inventoryContainer.detectAndSendChanges();
+            send(sender, "{\"ok\":true,\"player\":\"" + escapeJson(player.getName()) + "\",\"mode\":\"" + mode
+                    + "\",\"ordinaryAirCapacityUnits\":" + dev.stannismod.stellurgy.util.ItemAirUtils.INSTANCE.getMaxAir(chest) + "}");
+            return;
+        }
         if ("equip-space-chest".equals(sub)) {
             // /stellurgytest player equip-space-chest [pressureTankOxygenAmount]
             //
@@ -25906,6 +27524,34 @@ public class TestProbeCommand extends CommandBase {
             send(sender, "{\"ok\":true,\"mode\":\"" + fakePlayer.interactionManager.getGameType().getName()
                     + "\",\"creative\":" + fakePlayer.capabilities.isCreativeMode
                     + ",\"spectator\":" + fakePlayer.isSpectator() + "}");
+            return;
+        }
+        if ("clear-poison-dose".equals(sub)) {
+            String key = dev.stannismod.stellurgy.atmosphere.hazard.Poisoning.DOSE_KEY;
+            double before = player.getEntityData().getDouble(key);
+            player.getEntityData().removeTag(key);
+            send(sender, "{\"ok\":true,\"doseBefore\":" + before
+                    + ",\"doseAfter\":" + player.getEntityData().getDouble(key) + "}");
+            return;
+        }
+        if ("clear-effects".equals(sub)) {
+            int effectsBefore = player.getActivePotionEffects().size();
+            boolean burningBefore = player.isBurning();
+            player.clearActivePotions();
+            player.extinguish();
+            send(sender, "{\"ok\":true,\"effectsBefore\":" + effectsBefore
+                    + ",\"effectsAfter\":" + player.getActivePotionEffects().size()
+                    + ",\"burningBefore\":" + burningBefore + ",\"burningAfter\":" + player.isBurning() + "}");
+            return;
+        }
+        if ("set-poison-dose".equals(sub) && args.length == 2) {
+            double dose = Double.parseDouble(args[1]);
+            if (!Double.isFinite(dose)) {
+                send(sender, "{\"error\":\"dose must be finite\"}");
+                return;
+            }
+            player.getEntityData().setDouble(dev.stannismod.stellurgy.atmosphere.hazard.Poisoning.DOSE_KEY, dose);
+            send(sender, "{\"ok\":true,\"doseLimitSeconds\":" + dose + "}");
             return;
         }
         if ("clear-armor".equals(sub)) {
@@ -27791,6 +29437,25 @@ public class TestProbeCommand extends CommandBase {
     // packet schema through dedicated subcommands.
     private void handleDockingPort(MinecraftServer server, ICommandSender sender,
                                    String[] args) {
+        if (args.length == 7 && "set-id".equalsIgnoreCase(args[0])) {
+            int dim = Integer.parseInt(args[1]);
+            dev.stannismod.stellurgy.tile.station.TileDockingPort port = requireDockingPort(server, sender, dim,
+                    Integer.parseInt(args[2]), Integer.parseInt(args[3]), Integer.parseInt(args[4]));
+            if (port == null) return;
+            byte packet;
+            if ("own".equals(args[5])) packet = 0;
+            else if ("target".equals(args[5])) packet = 1;
+            else {
+                send(sender, "{\"error\":\"port id role must be own or target\"}");
+                return;
+            }
+            net.minecraft.nbt.NBTTagCompound payload = new net.minecraft.nbt.NBTTagCompound();
+            payload.setString("id", args[6]);
+            port.useNetworkData(net.minecraftforge.common.util.FakePlayerFactory.getMinecraft(server.getWorld(dim)),
+                    net.minecraftforge.fml.relauncher.Side.SERVER, packet, payload);
+            send(sender, "{\"ok\":true}");
+            return;
+        }
         if (args.length >= 6 && "set-ids".equalsIgnoreCase(args[0])) {
             // set-ids <dim> <x> <y> <z> <myIdStr> [<targetIdStr>]
             int dim = parseIntOr(args[1], Integer.MIN_VALUE);
