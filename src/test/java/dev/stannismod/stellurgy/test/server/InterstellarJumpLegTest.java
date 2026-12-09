@@ -157,6 +157,7 @@ public class InterstellarJumpLegTest extends AbstractSharedServerTest {
                 dev.stannismod.stellurgy.space.GalacticCoord.fromCellKey(inSpace.cellKey);
         requireArranged(what + " — its ledger row must name a cell: " + inSpace.raw(), origin != null);
 
+        long jumpMark = events.mark();
         Reply jump = act("stellurgytest space jump id " + craft.durable + " "
                 + (origin.sectorX() + INTERSTELLAR_SECTORS) + " " + origin.sectorY() + " " + origin.sectorZ() + " "
                 + inSpace.slotDim + " " + FLIGHT_SPEED);
@@ -176,6 +177,10 @@ public class InterstellarJumpLegTest extends AbstractSharedServerTest {
         assertEquals("C16 CLOCK-7: a ship in flight is carried through the skip — it flies its speed for every tick the"
                         + " space clock moved, the skipped ones included; before=" + before + " after=" + after,
                 (double) FLIGHT_SPEED * clockMoved, flown, 0.0);
+
+        // Disposing the hyperspace hull does not retire its transit. Let this flight finish before
+        // cleanup releases the cells, so the next scenario inherits neither a flight nor its lane.
+        awaitArrival(jumpMark, jump.text("toCell"), "the time-skip flight", ARRIVAL_TICKS, craft.durable);
     }
 
     /** The mark taken before this scenario's build, and the durable name of the craft it built. */
@@ -289,8 +294,9 @@ public class InterstellarJumpLegTest extends AbstractSharedServerTest {
             return -1L;
         }
         long elapsed = clock() - departed;
-        assertEquals("[" + label + "] nothing may still be in transit once the ledger reports arrival",
-                0, SubsystemStatus.read(c -> read(c).raw()).transits);
+        Reply progress = read("stellurgytest space transit-progress " + durableId).requireOk();
+        assertFalse("[" + label + "] the arrived ship must no longer be in transit: " + progress,
+                progress.bool("inTransit"));
         return elapsed;
     }
 
