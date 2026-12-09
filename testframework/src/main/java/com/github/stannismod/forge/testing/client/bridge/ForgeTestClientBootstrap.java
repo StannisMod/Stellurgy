@@ -853,6 +853,7 @@ public final class ForgeTestClientBootstrap {
                         response.addProperty("playerX", mc.player.posX);
                         response.addProperty("playerY", mc.player.posY);
                         response.addProperty("playerZ", mc.player.posZ);
+                        response.addProperty("playerEyeHeightBlocks", mc.player.getEyeHeight());
                         response.addProperty("playerYaw", mc.player.rotationYaw);
                         response.addProperty("playerPitch", mc.player.rotationPitch);
                         // The client owns a player's movement, so his VELOCITY is what decides

@@ -384,7 +384,8 @@ tasks.named('check') {
 tasks.register('replayFastWitnesses', JavaExec) {
     group = 'verification'
     description = 'Replays every replayable red witness of the unit and integration tiers, in process.'
-    classpath = sourceSets.test.runtimeClasspath
+    // Its javac compiles whole production files, including references to compile-only types.
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.test.compileClasspath
     mainClass = 'dev.stannismod.stellurgy.test.contract.WitnessReplay'
     javaLauncher.set(javaToolchains.launcherFor {
         languageVersion = JavaLanguageVersion.of(8)

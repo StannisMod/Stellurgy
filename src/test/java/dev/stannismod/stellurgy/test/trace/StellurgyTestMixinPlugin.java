@@ -38,6 +38,12 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
      * backing set nothing else references.
      */
     public static final Set<String> OBSERVATION =Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+            "MixinWorldBodyMoveEvents", "MixinWorldBodyChunkEvents", "MixinWorldBodyBlockEvents",
+            "ShipIndexPacketView", "MixinShipIndexRegistryEvents", "ShipPosePacketView", "MixinShipPoseDeliveryEvents",
+            "MountHandoffReading",
+            "MixinPassengerHandoffCompleted",
+            "MixinVehicleCorrectionEndEvents",
+            "MixinVehiclePacketCompleted",
             "MixinEngineSkyEvents",
             "MixinHeldPlayerWetEvents",
             "MixinLivingDespawnEvents",
@@ -92,9 +98,11 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
             "MixinClientShotTrackerEvents", "MixinTileWeaponConsoleReadoutEvents",
             "MixinPacketThreadUtilRespawnWindow", "MixinTestClientMuteEvents", "MixinMinecraftSideTrace",
             "MixinDeckBoardingEvents", "MixinDeckFramePlayerUpdate", "MixinDeckFrameReseatPass",
-            "MixinDeckFrameTickEvents", "MixinDeckPlayerClaim", "MixinDeclaredMotionPoseTrace",
+            "MixinDeckFrameTickEvents", "MixinDeckPlayerClaim", "MixinDeclaredMotionPoseTrace", "MixinClientMovementExchange",
+            "MixinClientMovementReportInputs",
             "MixinEntityDummyDismountWindow", "MixinEntityDummyGlueTrace", "MixinRiderMoveTrace", "MixinRiderGravityTrace", "MixinSeatRiderShownTrace", "MixinSeatRiderPlacedTrace","MixinGuiGameOverReady",
-            "MixinPacketDeckCaptureEvents", "MixinAreaGravityControllerEvents")));
+            "MixinPacketDeckCaptureEvents", "DeckHostPacketView", "MixinPlayHostPacketEvents", "MixinAreaGravityControllerEvents", "MixinPigSteeringEvents",
+            "MixinVehicleMovementEvents", "MixinMountHandoffEvents", "MixinVehicleCorrectionEvents")));
 
     /**
      * Mixins that change what the game does — the declared ENVIRONMENT of a mechanics child, each with the
@@ -106,6 +114,41 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
 
     private static Map<String, String> behaviourRows() {
         Map<String, String> rows = new HashMap<>();
+        rows.put("MixinGravitySampleInput", "opens the armed body's field-read scope and records its actual result");
+        rows.put("MixinGravitySampleFrameInput", "withholds only the armed craft identity or pose during the named body's field read");
+        rows.put("MixinCraftCandidateReadInput", "faults only explicitly armed candidate reads or the named remote body's field-host decision; other backend calls remain genuine");
+        rows.put("MixinFieldHostDataInput", "scopes armed provider outages to the named body's actual model decision");
+        rows.put("MixinFieldHostChunkInput", "withholds loaded chunks only during the armed host's actual field-coverage read");
+        rows.put("MixinFieldHostSourceInput", "withholds the armed host's source publication only within its body's actual model decision");
+        rows.put("MixinFieldHostEmitterInput", "withholds the armed host emitter's readiness only within its body's actual model decision");
+        rows.put("MixinPlayHostTaskInput", "retains only one armed real body-host publication job on its receiving play connection");
+        rows.put("MixinPlayHostDisconnectInput", "releases an armed original job after real channel closure and before world removal");
+        rows.put("MixinShipIndexTaskInput", "retains explicitly armed original client index jobs without changing messages or handler decisions");
+        rows.put("MixinShipReplicationTaskClock", "releases armed original replication jobs on a client tick or after actual world unload");
+        rows.put("MixinShipPoseTaskInput", "retains armed original pose jobs after one unmodified calibration delivery, without changing packet values");
+        rows.put("MixinOutboundQueueRaceInput", "runs explicitly armed detached real NetworkManager actors with controlled queue observations and a local Netty transport");
+        rows.put("MixinVehicleForeignResultInput", "writes one armed real server result after a genuine movement packet exists"
+                + " and before it is decoded, leaving the packet and acceptance decisions untouched");
+        rows.put("MixinServerMountControlCycleInput", "stages a real server passenger loss/return within one update"
+                + " and then an actual unchanged-controller packet refresh for an explicitly armed body");
+        rows.put("MixinMountHandoffPoseInput", "displaces the selected client's pre-handoff body pose while retaining"
+                + " the actual canonical handoff, then observes the completed passenger handler before another packet can rescue it");
+        rows.put("MixinVehicleClaimFault", "changes one armed vehicle deck declaration after normal controlled steps"
+                + " to exercise vanilla refusal and its actual client correction");
+        rows.put("MixinVehicleCorrectionTargetSkew", "holds a displaced legacy world target in one actual correction"
+                + " while retaining its real canonical S point, and may defer it for an explicitly armed chunk gap");
+        rows.put("MixinDelayedVehicleCorrection", "duplicates the scenario's actual vehicle correction on a client tick"
+                + " after a different mount becomes locally controlled, or delivers one original correction after"
+                + " an armed client chunk unload, and applies an explicitly armed zero-health input to the actual"
+                + " correction body, to exercise recipient isolation, data readiness and presence invalidation");
+        rows.put("MixinClientChunkArrivalHold", "delays a scenario-selected chunk's actual client application"
+                + " while allowing its ship object to load; release replays the original packets on a manager tick");
+        rows.put("MixinClientShoveDeclaration", "substitutes WORLD in the armed wild-step packet before"
+                + " it is queued, to test that rejected movement cannot publish a different owner");
+        rows.put("MixinGroundedReportSupportRemoval", "removes a scenario's world support once after"
+                + " its unheld player sends a grounded position, to stage stationary admission");
+        rows.put("MixinDismountWindowInput", "applies a selected foreign engine input once while a real"
+                + " dismount window is active, when a mechanics scenario arms it");
         rows.put("MixinWorldServerAlwaysTicks", "a headless server has no player near the worlds a mechanics test"
                 + " arranges in, and vanilla's idle rule would stop them ticking; this keeps them ticking");
         rows.put("MixinMinecraftServerShipLoadHold", "the test server's hold on every ship's loading: a shared"

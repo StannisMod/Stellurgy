@@ -454,6 +454,7 @@ public final class TestBindingsCheck {
             case "E2EConfinement":      // the build's confinement of e2e and mechanics test code
             case "PinMap":              // what pins a clause
             case "TestBindingsCheck":   // this check
+            case "WitnessReplay":       // whether a witness resolves and reproduces its declared decision
                 return true;
             default:
                 break;
@@ -549,7 +550,7 @@ public final class TestBindingsCheck {
      * docs/system (0 = the oldest such commit); answers why not, when git cannot say.
      */
     static String clauseAges(Path root, Map<String, Integer> ages) {
-        ProcessBuilder pb = new ProcessBuilder("git", "log", "--reverse", "-p", "--format=COMMIT %H", "--", "docs/system")
+        ProcessBuilder pb = new ProcessBuilder("git", "log", "--reverse", "--topo-order", "-m", "-p", "--format=COMMIT %H", "--", "docs/system")
                 .directory(root.toFile()).redirectError(ProcessBuilder.Redirect.INHERIT);
         int commits = 0;
         try {

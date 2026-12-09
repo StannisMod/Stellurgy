@@ -40,11 +40,17 @@ public final class ClientWindow {
      * window's method — the bridge's {@code ClientInstruments}.)</p>
      */
     public static ClientWindow open(ClientReads bot, String windowClass, int... args) throws Exception {
+        return openWithFactory(bot, windowClass, "open", args);
+    }
+
+    /** Open the explicitly named factory of a test window. */
+    public static ClientWindow openWithFactory(ClientReads bot, String windowClass, String factory, int... args)
+            throws Exception {
         if (!windowClass.startsWith(TRACE_PACKAGE)) {
             throw new IllegalArgumentException("a client window must be a test recorder under "
                     + TRACE_PACKAGE + ", not " + windowClass);
         }
-        String returned = bot.invokeStaticInt(windowClass, "open", args).get("returned").getAsString();
+        String returned = bot.invokeStaticInt(windowClass, factory, args).get("returned").getAsString();
         return new ClientWindow(bot, windowClass, Integer.parseInt(returned));
     }
 
@@ -60,6 +66,14 @@ public final class ClientWindow {
      */
     public String call(String verb) throws Exception {
         return bot.invokeStaticInt(windowClass, verb, handle).get("returned").getAsString();
+    }
+
+    /** Pass explicit integer inputs after this window's own handle. */
+    public String callWithInts(String verb, int... inputs) throws Exception {
+        int[] arguments = new int[inputs.length + 1];
+        arguments[0] = handle;
+        System.arraycopy(inputs, 0, arguments, 1, inputs.length);
+        return bot.invokeStaticInt(windowClass, verb, arguments).get("returned").getAsString();
     }
 
     /** End the window and write its summary; a second call does nothing. */

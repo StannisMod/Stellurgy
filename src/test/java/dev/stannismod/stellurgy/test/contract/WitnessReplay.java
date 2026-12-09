@@ -111,12 +111,12 @@ final class WitnessReplay {
     /** Null when the record's fragment occurs exactly once in its member; otherwise why not. */
     private String locate(Record r) throws IOException {
         String cls = r.member.substring(0, r.member.indexOf('#'));
-        Path file = typeFile(cls);
+        Path file = typeFileForRecord(r);
         if (file == null) {
             return "MISSING no type " + cls;
         }
         String src = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
-        int[] body = memberBody(src, r.member.substring(r.member.indexOf('#') + 1));
+        int[] body = declaredMemberBody(src, cls, r.member.substring(r.member.indexOf('#') + 1));
         if (body == null) {
             return "MISSING no member " + r.member;
         }
@@ -214,12 +214,12 @@ final class WitnessReplay {
     private String replay(Record r) throws Exception {
         String cls = r.member.substring(0, r.member.indexOf('#'));
         String member = r.member.substring(r.member.indexOf('#') + 1);
-        Path file = typeFile(cls);
+        Path file = typeFileForRecord(r);
         if (file == null) {
             return "MISSING no type " + cls;
         }
         String src = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
-        int[] body = memberBody(src, member);
+        int[] body = declaredMemberBody(src, cls, member);
         if (body == null) {
             return "MISSING no member " + r.member;
         }
@@ -250,6 +250,37 @@ final class WitnessReplay {
         return s.replaceAll("\\s+", " ").trim();
     }
 
+    private Path typeFileForRecord(Record record) throws IOException {
+        String[] member = record.member.split("#", 2);
+        Path direct = typeFile(member[0]);
+        if (direct != null) return direct;
+        Pattern declaration = Pattern.compile("\\b(?:class|enum|interface)\\s+" + Pattern.quote(member[0]) + "\\b");
+        List<Path> candidates = new ArrayList<>();
+        for (String base : roots()) {
+            try (Stream<Path> walk = Files.walk(root.resolve(base))) {
+                for (Path file : walk.filter(p -> p.toString().endsWith(".java")).collect(Collectors.toList())) {
+                    String source = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
+                    Matcher declared = declaration.matcher(source);
+                    while (declared.find()) {
+                        int opening = source.indexOf('{', declared.end());
+                        if (opening < 0) continue;
+                        int depth = 1, end = opening + 1;
+                        while (end < source.length() && depth > 0) {
+                            char c = source.charAt(end++);
+                            depth += c == '{' ? 1 : c == '}' ? -1 : 0;
+                        }
+                        String typeBody = source.substring(opening, end);
+                        int[] body = memberBody(typeBody, member[1]);
+                        if (body != null) {
+                            for (int i = occurrences(typeBody, body, record.at); i > 0; i--) candidates.add(file);
+                        }
+                    }
+                }
+            }
+        }
+        return candidates.size() == 1 ? candidates.get(0) : null;
+    }
+
     private Path typeFile(String cls) throws IOException {
         for (String base : roots()) {
             try (Stream<Path> walk = Files.walk(root.resolve(base))) {
@@ -273,6 +304,22 @@ final class WitnessReplay {
             }
         }
         return found.size() == 1 ? found.get(0) : null;
+    }
+
+    private static int[] declaredMemberBody(String src, String cls, String member) {
+        Matcher declared = Pattern.compile("\\b(?:class|enum|interface)\\s+" + Pattern.quote(cls) + "\\b").matcher(src);
+        while (declared.find()) {
+            int opening = src.indexOf('{', declared.end());
+            if (opening < 0) continue;
+            int depth = 1, end = opening + 1;
+            while (end < src.length() && depth > 0) {
+                char c = src.charAt(end++);
+                depth += c == '{' ? 1 : c == '}' ? -1 : 0;
+            }
+            int[] body = memberBody(src.substring(opening + 1, end - 1), member);
+            if (body != null) return new int[]{opening + 1 + body[0], opening + 1 + body[1]};
+        }
+        return null;
     }
 
     /** The span inside the braces of the first declaration of {@code member}, or null. */
