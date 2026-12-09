@@ -306,7 +306,8 @@ public class TileRailgun extends TileWasteHeatPowerConsumer implements IInventor
 
     @Override
     protected void onRunningPoweredTick() {
-        //Do nothing, or add charge effect
+        if (!world.isRemote)
+            useEnergy(usedPowerPerTick());
     }
 
     @Override

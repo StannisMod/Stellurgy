@@ -426,17 +426,18 @@ and vanilla `TileEntity.java:36-39` read; the resulting key was not printed in a
 - **INV-LVP-13 [V][T]** `MultiBattery` conserves both ways: `acceptEnergy` passes the remainder on, `extractEnergy` asks each battery only
   for what is still owed. `util/MultiBattery.java:26-37,68-80`; `MachineEnergyBoundaryTest`. Pinned by
   `MachineEnergyBoundaryTest#aMachineWithTwoPowerPlugsPaysItsRequestOnceInTotal`.
-- **INV-LVP-14 [V][BEH]** A `PowerMultiplier` ≠ 1 scales what a multiblock consumer — recipe machines included — must hold to run AND what it
+- **INV-LVP-14 [T][BEH]** A `PowerMultiplier` ≠ 1 scales what a multiblock consumer — recipe machines included — must hold to run AND what it
   spends, by the one figure `requiredPowerPerTick` / `usedPowerPerTick`. `TileMultiPowerConsumer.java:162,206-220`,
-  `TileMultiblockMachine.java:135`, `tile/TileEntityRFConsumer.java:119-120`.
+  `TileMultiblockMachine.java:135`, `tile/TileEntityRFConsumer.java:119-124`.
   `GameDirSeed.libVulpesConfig` can now supply the actual integer `general/I:PowerMultiplier` in
-  `config/libvulpes.cfg` before preInit. `MultiblockStartupPowerMultiplierTest` exercises a real boot at 3:
-  a lathe, atmosphere terraformer and astrobody data processor must refuse underfunded work, then
-  advance their actual work counter and spend the scaled cost when funded. This is partial coverage:
-  actual railgun ticking currently delivers nothing despite a working direct-transfer control
-  (ledger #922), while a real recirculator spends the raw cost despite scaled admission (ledger #713).
-  Both violations await their production disposition.
-  The anchor stays V; the former inability-to-seed explanation is superseded by the startup-file test.
+  `config/libvulpes.cfg` before preInit. `MultiblockStartupPowerMultiplierTest#aStartupMultiplierControlsAdmissionAndSpendingForRecipesAndTerraforming`
+  exercises a real boot at 3: a lathe, atmosphere terraformer and astrobody data processor must refuse
+  underfunded work, then advance their actual work counter and spend the scaled cost when funded. The
+  direct RF-consumer leg is pinned by
+  `RfConsumerStartupPowerMultiplierRegressionTest#actualRegenerationMustSpendTheSameScaledCostThatAdmitsItsOperation`
+  (a real recirculator computes its scaled cost once, admits the operation on that figure and
+  debits the same figure), and the railgun's ordinary powered entry by
+  `RailgunPoweredUpdateRegressionTest#aFundedOrdinaryUpdateMustDeliverCargoAndPayTheStartupScaledCost`.
 - **INV-LVP-15 [T][BEH]** Window-property values are 16 bits on the wire; a module sending more must split. `SPacketWindowProperty.java:52`,
   `inventory/modules/ModulePower.java:66-104`.
   Pinned by `MachineGuiClientGroupTest#windowPropertiesReconstructEnergyAcrossBothWordBoundaries`:

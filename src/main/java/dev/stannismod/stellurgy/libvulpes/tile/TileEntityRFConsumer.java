@@ -116,8 +116,9 @@ public abstract class TileEntityRFConsumer extends TileEntity implements IPower,
 
 		if(canPerformFunction()) {
 
-			if(hasEnoughEnergy( (int) Math.max(Configuration.powerMult*getPowerPerOperation(), 1))) {
-				if(!world.isRemote) this.energy.extractEnergy(getPowerPerOperation(), false);
+			int costPerOperationFe = (int) Math.max(Configuration.powerMult*getPowerPerOperation(), 1);
+			if(hasEnoughEnergy(costPerOperationFe)) {
+				if(!world.isRemote) this.energy.extractEnergy(costPerOperationFe, false);
 				performFunction();
 			}
 			else
