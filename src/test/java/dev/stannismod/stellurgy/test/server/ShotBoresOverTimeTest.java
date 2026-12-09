@@ -60,8 +60,9 @@ public class ShotBoresOverTimeTest extends AbstractSharedServerTest {
             at = "else if (!contact.leftTheStructure) {",
             replacedBy = "else if (!contact.leftTheStructure) { shot.setPosition(structure.point); shot.setVelocity(new Vec3d(0.0D, 0.0D, 0.0D)); return ShotEndReason.STRUCTURE_IMPACT; } else if (shot == null) {",
             fails = "the round paid for depth on fewer than two ticks before it ended", on = "2026-10-18")
-    @dev.stannismod.stellurgy.test.contract.NotYetRed(prose = "far side — StructureDamageEngine#spendInto at left -= stageCost; -> left -= (int)"
-            + " Math.ceil(stageCost / 2.7D);, then left -= stageCost; spent += stageCost; -> both charged 1/2.7 of the"
+    @dev.stannismod.stellurgy.test.contract.NotYetRed(prose = "far side — {@code StructureDamageEngine#spendInto} at"
+            + " {@code left -= stageCost;} -> left -= (int) Math.ceil(stageCost / 2.7D);, then at"
+            + " {@code left -= stageCost; spent += stageCost;} -> both charged 1/2.7 of the"
             + " price: the verdict stayed green under both, 2026-10-18 (w2b-replay-3, -11). The 2026-09-30 prose"
             + " broke an older line of the engine; the walk's per-layer allowance still bounds what a cheapened"
             + " stage can buy.")
@@ -160,8 +161,9 @@ public class ShotBoresOverTimeTest extends AbstractSharedServerTest {
             at = "else if (!contact.leftTheStructure) {",
             replacedBy = "else if (!contact.leftTheStructure) { shot.setPosition(structure.point); shot.setVelocity(new Vec3d(0.0D, 0.0D, 0.0D)); return ShotEndReason.STRUCTURE_IMPACT; } else if (shot == null) {",
             fails = "blocks on its first tick and never deeper on a later one", on = "2026-10-18")
-    @dev.stannismod.stellurgy.test.contract.NotYetRed(prose = "far side — StructureDamageEngine#spendInto at left -= stageCost; -> left -= (int)"
-            + " Math.ceil(stageCost / 2.7D);, then left -= stageCost; spent += stageCost; -> both charged 1/2.7 of the"
+    @dev.stannismod.stellurgy.test.contract.NotYetRed(prose = "far side — {@code StructureDamageEngine#spendInto} at"
+            + " {@code left -= stageCost;} -> left -= (int) Math.ceil(stageCost / 2.7D);, then at"
+            + " {@code left -= stageCost; spent += stageCost;} -> both charged 1/2.7 of the"
             + " price: the verdict stayed green under both, 2026-10-18 (w2b-replay-3, -11).")
     @LegacyWitness(prose = "2026-09-30: with both of {@code ShotSubstrate#step}'s come-to-rest returns ({@code return ShotEndReason.STRUCTURE_IMPACT;}, the one after {@code contact.result.isStopped()} and the one under the penetration speed floor) answering EXPIRED, this fails at \"the round stopped, but not by coming to rest in what it was drilling ... but was:&lt;[EXPIRED]&gt;\".")
     @Test

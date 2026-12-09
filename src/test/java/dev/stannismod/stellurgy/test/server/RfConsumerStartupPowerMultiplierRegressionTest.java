@@ -8,6 +8,7 @@ import dev.stannismod.stellurgy.test.FixtureSite;
 import dev.stannismod.stellurgy.test.Reply;
 import dev.stannismod.stellurgy.test.client.GameDirSeed;
 import dev.stannismod.stellurgy.test.contract.OwnBoot;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import org.junit.Test;
 
 import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
@@ -18,6 +19,14 @@ public class RfConsumerStartupPowerMultiplierRegressionTest extends AbstractMech
     private TestClient client;
 
     @dev.stannismod.stellurgy.test.contract.Pins("INV-LVP-14")
+    @RedWitness(verdict = "underfunded operations preserve charge and room gases",
+            member = "TileEntityRFConsumer#update", at = "if(hasEnoughEnergy(costPerOperationFe)) {",
+            replacedBy = "if(Boolean.TRUE) {",
+            fails = "underfunded RF operations must preserve charge and room gases", on = "2026-12-09")
+    @RedWitness(verdict = "a funded operation spends its startup-scaled admission cost",
+            member = "TileEntityRFConsumer#update", at = "this.energy.extractEnergy(costPerOperationFe, false);",
+            replacedBy = "this.energy.extractEnergy(getPowerPerOperation(), false);",
+            fails = "a real RF consumer operation must spend its startup-scaled admission cost", on = "2026-12-09")
     @Test
     public void actualRegenerationMustSpendTheSameScaledCostThatAdmitsItsOperation() throws Exception {
         int multiplier = 3;

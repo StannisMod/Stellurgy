@@ -418,9 +418,10 @@ public class VSShipFlightTelemetryTest extends AbstractSharedVsClientTest {
      * reference is pinned where the ship is, which brakes any residue. Measured the same day: the rate
      * is already near zero on the tick the cursor reaches the dead-zone.</p>
      */
-    @dev.stannismod.stellurgy.test.contract.NotYetRed(prose = "TileAdvancedFlightComputer#onPhysicsTick at `Vector3d alpha"
-            + " = angAccel == null ? new Vector3d() : …` -> the wanted angular acceleration zeroed whenever it opposes the"
-            + " spin (spin-up allowed, braking not), then at `if (attCmd != null && attCmd.length >= 4) {` -> the attitude"
+    @dev.stannismod.stellurgy.test.contract.NotYetRed(prose = "{@code TileAdvancedFlightComputer#onPhysicsTick} at"
+            + " {@code Vector3d alpha = angAccel == null ? new Vector3d() : new Vector3d(angAccel[0], angAccel[1], angAccel[2]).div(k);}"
+            + " -> the wanted angular acceleration zeroed whenever it opposes the spin (spin-up allowed, braking not),"
+            + " then at {@code if (attCmd != null && attCmd.length >= 4)} -> the attitude"
             + " hold run only while the pilot commands a turn — green under both (logs/fix-tests/w3-replay-12.log, -13.log),"
             + " 2026-10-19: on the actuator form something besides the commanded torque stops the spin once the cursor"
             + " is centred.")

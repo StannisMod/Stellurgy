@@ -223,7 +223,7 @@ public class PlanetWorldOnTheClientGroupTest extends AbstractSharedClientTest {
     @LegacyWitness(prose = "(kept as prose: taken on a form no longer in the tree, and no member of ours now sits on"
             + " the spawn packet's path) taken on the pre-fix form, with {@code MixinPlayerList} cancelling"
             + " {@code updateTimeAndWeatherForPlayer} for a copy that dropped vanilla's spawn packet; the mixin now"
-            + " stands as {@code MixinPlayerList#rainFlagInsteadOfLerpedStrength} at"
+            + " stands as {@code dev.stannismod.stellurgy.mixin.MixinPlayerList#ar$rainFlagInsteadOfLerpedStrength} at"
             + " {@code return world.getWorldInfo().isRaining()}, redirecting one call instead of replacing the method:"
             + " \"the client must be TOLD the world spawn — no `client_spawn_set` carrying x = -2048 …\" at the wait"
             + " after the transfer, with the positive control before it green, 2026-09-28.")

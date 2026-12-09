@@ -192,8 +192,8 @@ public class AtmospherePlayerEventTest extends AbstractSharedServerTest {
     /**
      * The overworld is breathable, and the gate says so for a player standing in it.
      */
-    @NotYetRed(prose = "AtmosphereHandler#getAtmosphereType (the BlockPos overload, the first of the name) at"
-            + " `HashedBlockPosition pos = new HashedBlockPosition(pos2);` -> preceded by `if (dimId == 0) { return"
+    @NotYetRed(prose = "{@code AtmosphereHandler#getAtmosphereType(BlockPos)} at"
+            + " {@code HashedBlockPosition pos = new HashedBlockPosition(pos2);} -> preceded by `if (dimId == 0) { return"
             + " Atmosphere.VACUUM; }`: the verdict stayed green -- the player gate reads the Entity overload, which the"
             + " replay cannot address; the verdict is witnessed through DimensionProperties#getAtmosphere below, 2026-10-17")
     @RedWitness(verdict = "the world's own air", member = "DimensionProperties#getAtmosphere",

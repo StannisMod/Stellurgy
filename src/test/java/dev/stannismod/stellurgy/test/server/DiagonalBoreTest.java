@@ -54,7 +54,7 @@ public class DiagonalBoreTest extends AbstractSharedServerTest {
      * Pins INV-DMG-09 (The damaged blocks of one impact form an UNBROKEN chain).
      */
     @Pins("INV-DMG-09")
-    @LegacyWitness(prose = "with {@code SweptVolume#visit} at {@code List<BlockPos> blocks = new ArrayList<BlockPos>(1);}'s"
+    @LegacyWitness(prose = "with {@code SweptVolume#traverseAsRay} at {@code List<BlockPos> blocks = new ArrayList<BlockPos>(1);}'s"
             + " ray visitor made to skip every voxel entered through a Z face (a sampled path's missed diagonal step),"
             + " this fails with \"the bore has 6 hole(s) ... (11600,84,11601) -> (11601,84,11602) (2 apart)\"; the"
             + " axis-aligned control stayed green on the same run. 2026-09-30.")

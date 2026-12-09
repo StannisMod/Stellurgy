@@ -196,9 +196,9 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
             at = "return VSBridge.flightComputerOfLoadedShip(world, shipUuid);", replacedBy = "return null;",
             fails = "attitude hold must accept the inversion", on = "2026-10-18")
     @dev.stannismod.stellurgy.test.contract.NotYetRed(prose = "the contract verdict (\"the client camera must engage for"
-            + " the re-seated interior body\"): ShipFrameTravel#applySeedCapture at `installed.seedAnchored = true;` ->"
-            + " `installed.seedAnchored = true; installed.hullStand = true;`, then at"
-            + " `captureState(entity, shipId, subX, subY, subZ, 0.0, 0.0, 0.0);` dropped — green under both"
+            + " the re-seated interior body\"): {@code ShipFrameTravel#applySeedCapture} at"
+            + " {@code installed.seedAnchored = true;} -> `installed.seedAnchored = true; installed.hullStand = true;`,"
+            + " then at {@code captureState(entity, shipId, subX, subY, subZ, 0.0, 0.0, 0.0);} dropped — green under both"
             + " (logs/fix-tests/w3-replay-9.log, -11.log), 2026-10-19: the re-seat reaches the deck by another path"
             + " than the seed's capture.")
     @Test

@@ -63,7 +63,7 @@ public class AtmosphereDetectorWatchesAStatementTest extends AbstractSharedServe
     @RedWitness(verdict = "unbreathable", member = "AtmosphereAssertions#holdsAt", at = "return !breathable(air, published);",
             replacedBy = "return false;", fails = "air nobody can breathe must satisfy it", on = "2026-10-17")
     @LegacyWitness(prose = "one inversion per verdict. OFF AGAIN — {@code TileAtmosphereDetector#statementHolds} at"
-            + " {@code AtmosphereHandler handler = AtmosphereHandler.getOxygenHandler(world.provider.getDimension());}"
+            + " {@code AtmosphereHandler handler = AtmosphereHandler.getOxygenHandler(world);}"
             + " ({@code statementHolds}) latching true for a statement once it has held: \"and refilling the room must"
             + " switch it off again (after a forced sample): … expected:&lt;false&gt; but was:&lt;true&gt;\", 2026-09-30.")
     @Test

@@ -168,8 +168,9 @@ public class AtmospherePredicatesTest {
      * Corrosion needs something corrosive, something to dissolve it into, and heat — and it reads all
      * three rather than switching on one.
      */
-    @NotYetRed(prose = "WET IS WORSE, 2026-10-17: AirState#corrosionIndex at `double wet = 1.0D + (double)"
-            + " roleTotal(GasRole.SOLVENT) / ONE_ATM;` replaced by `double wet = 1.0D;` (the solvent ignored), and then"
+    @NotYetRed(prose = "WET IS WORSE, 2026-10-17: {@code AirState#corrosionIndex} at"
+            + " {@code double wet = 1.0D + (double) roleTotal(GasRole.SOLVENT) / ONE_ATM;} replaced by `double wet = 1.0D;`"
+            + " (the solvent ignored), and then"
             + " by `double wet = 1.0D / (1.0D + (double) roleTotal(GasRole.SOLVENT) / ONE_ATM);` (water made it"
             + " better): the verdict \"water makes it worse\" stayed GREEN under both. The prose record of 2026-09-30"
             + " read dry=10.0 wet=10.0 under the first.")

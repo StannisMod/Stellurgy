@@ -1375,7 +1375,7 @@ public class FreeFlightModeTest extends AbstractSharedClientTest {
     @LegacyWitness(prose = "(kept as prose: two members broken in one run) NEVER LIT — the"
             + " release sending ENGINE_START ({@code KeyBindings#onClientTick} at"
             + " {@code kbTrace(\"engine-start hold released at \" + pilot.engineStartHoldTicks)}), with"
-            + " {@code EntityRocket#useNetworkData} at {@code ffTrace(\"ENGINE_START accepted\")}"
+            + " {@code EntityRocket#useAcceptedNetworkData} at {@code ffTrace(\"ENGINE_START accepted\")}"
             + " then clearing the client's in-flight"
             + " flag so the HUD stays pre-launch while the server flies: \"early release must cancel the start"
             + " … isInFlight:true\". A start that also reaches the client fails the HUD verdict first; the"

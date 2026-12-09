@@ -127,7 +127,7 @@ public class LifeSupportZoneTest extends AbstractSharedServerTest {
             at = "set(GasRegistry.OXYGEN, getOxygen() + converted);",
             replacedBy = "set(GasRegistry.OXYGEN, getOxygen() + 2L * converted);",
             fails = "regeneration must not change the room's pressure", on = "2026-10-17")
-    @NotYetRed(prose = "TileAirRecirculator#performFunction at `handler.refreshDerivedAtmosphereAt(cell);` -> dropped"
+    @NotYetRed(prose = "{@code TileAirRecirculator#performFunction} at {@code handler.refreshDerivedAtmosphereAt(cell);} -> dropped"
             + " (the prose record's own break): the verdict \"a regenerated room must read as breathable\" stayed green"
             + " -- something else refreshes the published atmosphere since the record was taken, 2026-10-17")
     @RedWitness(verdict = "dust", member = "TileAirRecirculator#performFunction",

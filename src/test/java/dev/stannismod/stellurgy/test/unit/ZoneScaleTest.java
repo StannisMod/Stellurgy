@@ -387,7 +387,7 @@ public class ZoneScaleTest {
      * Pins ADDR-19 (a zone's cell size is a property of the zone: a moon gets a cell of its own and a cell contains the sphere of the body it names).
      */
     @Pins("ADDR-19")
-    @NotYetRed(prose = "2026-10-17: ZoneScale#addressOnLattice at `long ix = cellIndex(offset.dx(), cellBlocks);`"
+    @NotYetRed(prose = "2026-10-17: {@code ZoneScale#addressOnLattice} at {@code long ix = cellIndex(offset.dx(), cellBlocks);}`"
             + " replaced by `cellIndex(offset.dx(), 2 * cellBlocks)`, then by `cellIndex(offset.dx(), 7_397_280L)` (the"
             + " undivided width the prose record of 2026-09-29 used): the verdict \"a craft standing exactly where the"
             + " moon stands is named by cell …\" stayed GREEN under both.")

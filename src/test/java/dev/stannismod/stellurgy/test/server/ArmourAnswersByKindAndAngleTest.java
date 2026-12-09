@@ -109,7 +109,7 @@ public class ArmourAnswersByKindAndAngleTest extends AbstractSharedServerTest {
      * one buys nothing this tick and — carrying its energy onward rather than banking it — nothing on
      * any later tick either.</p>
      */
-    @LegacyWitness(prose = "(taken on the pre-merge form, where the table was reached through a static instance): with the kinetic column used for every kind ({@code StructureDamageEngine#stageCost} at {@code double resistance = dev.stannismod.stellurgy.Stellurgy.weights().getResistance(world, pos, kind);})"
+    @LegacyWitness(prose = "(taken on the pre-merge form, where the table was reached through a static instance): with the kinetic column used for every kind ({@code StructureDamageEngine#stageCost(World,BlockPos,double,ImpactKind)} at {@code double resistance = dev.stannismod.stellurgy.Stellurgy.weights().getResistance(world, pos, kind);})"
             + " AND the intensity gate disabled ({@code StructureDamageEngine#tooFaintToDrill} at {@code if (!WeightEngine.isThermalChannel(kind))}) — either alone leaves it"
             + " green, because the faint beam is refused by both — this fails at \"a beam removed material with a"
             + " slug's price for it\" (2026-09-29).")

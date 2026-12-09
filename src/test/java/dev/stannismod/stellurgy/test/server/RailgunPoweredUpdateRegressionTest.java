@@ -8,6 +8,7 @@ import dev.stannismod.stellurgy.test.FixtureSite;
 import dev.stannismod.stellurgy.test.Reply;
 import dev.stannismod.stellurgy.test.client.GameDirSeed;
 import dev.stannismod.stellurgy.test.contract.OwnBoot;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import org.junit.Test;
 
 import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
@@ -18,6 +19,8 @@ public class RailgunPoweredUpdateRegressionTest extends AbstractMechanicsTest {
     private TestClient client;
 
     @dev.stannismod.stellurgy.test.contract.Pins("INV-LVP-14")
+    @RedWitness(member = "TileRailgun#onRunningPoweredTick", at = "useEnergy(usedPowerPerTick());", replacedBy = ";",
+            fails = "a funded ordinary railgun update must deliver cargo and pay the scaled cost", on = "2026-12-09")
     @Test
     public void aFundedOrdinaryUpdateMustDeliverCargoAndPayTheStartupScaledCost() throws Exception {
         int multiplier = 3;

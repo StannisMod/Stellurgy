@@ -35,12 +35,16 @@ public class OrbitalDrillWorldTeardownTest extends AbstractMechanicsTest {
     }
 
     @Pins("INV-MBM-05")
+    @RedWitness(member = "PlanetEventHandler#worldUnloadEvent", at = "tile.onChunkUnload();", replacedBy = "",
+            fails = "world teardown must release the drill's allocated ticket", on = "2026-12-09")
     @Test
     public void unloadingTheSourceDimensionReleasesItsCrossWorldTickets() throws Exception {
         runDisposals(new String[]{"dimension"}, new boolean[]{false});
     }
 
     @Pins("INV-MBM-05")
+    @RedWitness(member = "PlanetEventHandler#worldUnloadEvent", at = "tile.onChunkUnload();", replacedBy = "",
+            fails = "world teardown must release the drill's allocated ticket", on = "2026-12-09")
     @Test
     public void unloadingTheSourceDimensionReleasesItsTerraformingTicket() throws Exception {
         runDisposals(new String[]{"dimension"}, new boolean[]{true});

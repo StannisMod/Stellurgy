@@ -448,10 +448,11 @@ public class VSAssembledShipRealRightClickBoardingTest extends AbstractSharedVsC
     @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "broken on the server", member = "MixinCPacketPlayerDigging#getPacketParent",
             at = "return physicsObject.get().getShipData();", replacedBy = "return null;",
             fails = "a real attack-key press aimed at an ASSEMBLED ship's block must BREAK it on the server", on = "2026-10-18")
-    @LegacyWitness(prose = "(kept as prose: it names a line, not a member, and no member of MixinChunk can refuse the"
-            + " write — its setBlockState hook is not cancellable) With {@code MixinChunk:62} refusing to write AIR into a"
-            + " ship's chunk, the break event still stands and the read-back fails — \"the block must be gone"
-            + " now\" ({@code minecraft:iron_block}) — 2026-09-30.")
+    @LegacyWitness(prose = "(kept as prose: no member of MixinChunk can refuse the write — its setBlockState hook is"
+            + " not cancellable) With {@code MixinChunk#pre_setBlockState} at"
+            + " {@code ShipDataMethods.onSetBlockState(shipData, pos, oldState, state)} — the hook the 2026-09-30"
+            + " line patch sat in — refusing to write AIR into a ship's chunk, the break event still stands and the"
+            + " read-back fails — \"the block must be gone now\" ({@code minecraft:iron_block}) — 2026-09-30.")
     @Test
     @Wait(shape = Wait.Shape.STIMULUS, at = "bot().waitWorldTicks(10);",
             why = "the attack key held across client ticks, as a mouse button is.")
@@ -487,13 +488,16 @@ public class VSAssembledShipRealRightClickBoardingTest extends AbstractSharedVsC
      * A real use-key press with a block in hand, aimed at an assembled ship's deck, places that block
      * onto the ship — at the subspace position the crosshair's own side-hit names.
      */
-    @LegacyWitness(prose = "(kept as prose: a double defence, two members broken in one run) the placement passes"
-            + " the server's reach check by TWO routes, and only with"
-            + " both removed does the wait fail — no {@code block_placed} at the aimed position — 2026-09-30:"
-            + " the packet transform ({@code MixinCPacketPlayerTryUseItemOnBlock#getPacketParent} at {@code if (physicsObject.isPresent())}, {@code getPacketParent}"
-            + " answering null) and the ship-aware distance ({@code MixinEntity#getDistanceSq} at {@code if (vanilla < 64.0D)}, whose {@code @Overwrite}"
-            + " of {@code getDistanceSq} maps a subspace position to the world). The transform alone was broken"
-            + " on 2026-09-29 and the leg stayed GREEN, which is how the second route was found.")
+    // The two routes were found one at a time: the transform alone was broken on 2026-09-29 and the
+    // leg stayed GREEN, which is how the second route was found. Each route alone passes the
+    // placement; only both broken together refuse it.
+    @dev.stannismod.stellurgy.test.contract.RedWitness(together = {
+            @dev.stannismod.stellurgy.test.contract.RedWitness.Site(member = "org.valkyrienskies.mixin.network.play.client.MixinCPacketPlayerTryUseItemOnBlock#getPacketParent",
+                    at = "if (physicsObject.isPresent()) {", replacedBy = "if (Boolean.FALSE) {"),
+            @dev.stannismod.stellurgy.test.contract.RedWitness.Site(member = "org.valkyrienskies.mixin.entity.MixinEntity#getDistanceSq(double,double,double)",
+                    at = "if (vanilla < 64.0D) {", replacedBy = "if (Boolean.TRUE) {")},
+            fails = "a real use-key press with a block in hand, aimed at an ASSEMBLED ship's deck, must"
+                    + " place that block ON the ship", on = "2026-12-09")
     @Test
     @Wait(shape = Wait.Shape.STIMULUS, at = "bot().waitWorldTicks(5);",
             why = "the raytrace refreshes once per client tick, so the new rotation needs a tick.")

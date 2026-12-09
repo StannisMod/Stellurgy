@@ -305,7 +305,7 @@ public class M1PlanetToPlanetMilestoneE2ETest extends AbstractPlayerE2ETest {
             replacedBy = "", fails = "a first crystal must carry the home world", on = "2026-10-18")
     @LegacyWitness(prose = "(kept as prose: the break reddens an arrangement, two attempts — with the ring and the"
             + " clearance dropped, and with the ring alone, the replay fails at \"the moon he jumped to must be in his"
-            + " sky on arrival\" (logs/fix-tests/w3-replay-17.log, -18.log)) {@code SpaceSubsystem.arrivalStandoff} back on"
+            + " sky on arrival\" (logs/fix-tests/w3-replay-17.log, -18.log)) {@code SpaceSubsystem#arrivalStandoff} back on"
             + " the flat 1 024 ring — leg 7b, \"a jump must stand the ship OFF its destination … range=1024 shell=7066\","
             + " 2026-09-30.")
     @RedWitness(verdict = "leg 7b: carried into the moon's zone", member = "CellSeam#hasEnteredZone",
@@ -342,8 +342,10 @@ public class M1PlanetToPlanetMilestoneE2ETest extends AbstractPlayerE2ETest {
             at = "if (latchPos != null && latchPos[1] <= line.getAsInt()) {",
             replacedBy = "if (latchPos != null && latchPos[1] < -1.0e9) {",
             fails = "no `entry_latch_released` carrying ship", on = "2026-10-18")
-    @LegacyWitness(prose = "(kept as prose: TelescopeScan#characterise's first declaration is the delegating overload,"
-            + " which the replay takes for the member) the MOON links, 2026-09-30: {@code TelescopeScan#characterise}"
+    @LegacyWitness(prose = "(kept as prose: the replay of this method exceeds the tool's 2400 s cap, measured twice —"
+            + " logs/fix-tests/w3-replay-17.log, -19.log — and the untyped name the 2026-09-30 break was taken on"
+            + " resolves to the delegating overload, so the loop is named by its parameter types)"
+            + " the MOON links, 2026-09-30: {@code TelescopeScan#characterise(UniverseRegistry,Detection,CrystalMemory,long,IntFunction,boolean,IntConsumer)}"
             + " at {@code for (SystemBody body : registry.systemBodiesAt(anchor))}"
             + " — the body loop — skipping a {@code MOON} — leg T, \"the observatory's"
             + " local radar, run at home, must write the home world's moon … crystal names [0]\".")

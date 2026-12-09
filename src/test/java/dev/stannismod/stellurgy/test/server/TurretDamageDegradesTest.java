@@ -57,9 +57,10 @@ public class TurretDamageDegradesTest extends AbstractSharedServerTest {
             at = "if (damageFraction >= Math.max(derateAt, jamAt))",
             replacedBy = "if (damageFraction >= Math.min(derateAt, jamAt))",
             fails = "a damaged mount went straight from turning to seizing", on = "2026-10-18")
-    @dev.stannismod.stellurgy.test.contract.NotYetRed(prose = "seizes — TileTurret#launch setting the mount's drive back to WORKING as a round leaves,"
-            + " at markDirty(); and then before String stamped = …: the verdict stayed green under both,"
-            + " 2026-10-18 (w2b-replay-7, -11). The fired record likely reads the drive from the damage stage"
+    @dev.stannismod.stellurgy.test.contract.NotYetRed(prose = "seizes — {@code TileTurret#launch} setting the mount's"
+            + " drive back to WORKING as a round leaves, at {@code markDirty();} and then before"
+            + " {@code String stamped = faction != null ? faction : getEffectiveAccessCode();}: the verdict stayed green"
+            + " under both, 2026-10-18 (w2b-replay-7, -11). The fired record likely reads the drive from the damage stage"
             + " rather than from the mechanism's state, so a reset on the mechanism does not reach it.")
     @Test
     public void aGunShotUpTurnsSlowlyThenSeizesAndStillFires() throws Exception {
