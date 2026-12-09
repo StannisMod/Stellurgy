@@ -121,22 +121,38 @@ No NBT owned. Command-driven persistence is delegated:
 - **INV-CMD-03 [T][BEH]** `weatherRefusalKey` is a pure function of (action, rainMarker, thunderMarker,
   canRain) and returns a refusal lang-key (or null) matching what `updateWeather` would
   revert. `WeatherCommand.java:118-133`, `WeatherCommandRefusalTest.java:26-92`. Pinned by `WeatherCommandRefusalTest#rainAllowedWhenDynamicMarkerAndAtmosphereOk`, `WeatherCommandRefusalTest#rainRefusedByNeverMarker`, `WeatherCommandRefusalTest#rainRefusedByThinAtmosphere`, `WeatherCommandRefusalTest#clearRefusedByAlwaysRainMarker`.
-- **INV-CMD-04 [V][BEH]** `planet set atmosphereDensity` bypasses reflection and calls
+- **INV-CMD-04 [T][BEH]** `planet set atmosphereDensity` bypasses reflection and calls
   `setAtmosphereDensity` (rescale, refused on an airless world); all other props go through
-  `PropLookup` MethodHandles. `PlanetSetCommand.java:64-78`.
+  `PropLookup` MethodHandles. `PlanetSetCommand.java:64-78`. Pinned by
+  `CommandsSmokeTest#densityCommandsScaleGasRefuseVacuumAndKeepOrdinaryPropertyWrites`: real registered
+  commands on a disposable generated body, an exact 3:1 nitrogen/oxygen mix rescaled to 40 centi-atm,
+  the atmosphere getter, a typed no-gas refusal after emptying it, and scalar/array property writes.
+  The original rescale-only lifecycle test remains a compatibility check.
 - **INV-CMD-05 [V][SYS]** Station creation flips `created=true` (`beginTransition(0)`) BEFORE
   `registerSpaceObject`, so the broadcast `PacketSpaceStationInfo` carries a valid station.
   `CreateStationCommand.java:66-70`. FOR: INV-STN-22.
 - **INV-CMD-06 [T][BEH]** `reloadRecipes` deliberately never calls `createAutoGennedRecipes` — those
   register into Forge's frozen recipe registry and would throw at runtime. `ReloadRecipesCommand.java:41-46`. Pinned by
   `WorldCommandStarMiscContractTest#reloadRecipesEmitsSuccessConfirmationMessage`.
-- **INV-CMD-07 [A][BEH]** `/ar` primary command and its help/usage survive server registration and a
-  malformed invocation without crashing the server. `[T]` for registration and help only —
-  `CommandsSmokeTest.java:21,36`; the malformed-invocation half is `[A]` (no test pins it). Pinned by `CommandsSmokeTest#primaryCommandsAreRegistered`, `CommandsSmokeTest#stellurgyHelpCommandPrintsUsageWithoutCrash`.
-- **INV-CMD-08 [V][BEH]** Planet/star edit commands assume the target dimension/star is
+- **INV-CMD-07 [T][BEH]** `/ar` primary command and its help/usage survive server registration and a
+  malformed invocation without crashing the server. Pinned by
+  `CommandsSmokeTest#registeredArHelpSurvivesMalformedPlanetAndStarInvocations`: actual alias
+  registration, structured help, four missing-argument forms and an unknown subcommand, with a
+  successful help request after each refusal. Native dispatcher results and message components
+  distinguish usage/refusal from an internal exception. The earlier registration/help smoke methods
+  remain compatibility checks. Registration, aliases, usage and each argument guard have witnesses.
+- **INV-CMD-08 [T][BEH]** Planet/star edit commands assume the target dimension/star is
   registered (guarded by `isDimensionCreated`/`getStar != null`); unloaded worlds are not
-  re-created by get/set (unlike goto/create which init the dim). Inferred from guards, not
-  a dedicated test. `PlanetSetCommand.java:60-61`, `PlanetGetCommand.java:49-50`, `StarSetCommand.java:40-42`, `StarGetCommand.java:33-35`; `GoToDimensionCommand.java:38-39` initialises the dimension.
+  re-created by get/set (unlike goto/create which init the dim). Pinned by
+  `CommandsSmokeTest#planetAndStarCommandsRefuseTargetsAbsentFromTheirRegistries` (all four
+  guards, including a missing-id edit that would otherwise fall back to Earth) and
+  `…#registeredPlanetAndStarMetadataCommandsDoNotInitializeWorlds` (all four valid metadata
+  commands). The latter explicitly queues target-world unloading and observes its completion;
+  each command's atomic before-snapshot confirms the target is cold. Planet get/set witnesses
+  initialize that same world, changing the actual loaded-world set. Valid setters echo measured
+  values to avoid persistent property edits; field-value correctness is a different contract.
+  `PlanetSetCommand#execute`, `PlanetGetCommand#execute`, `StarSetCommand#execute`,
+  `StarGetCommand#execute`; `GoToDimensionCommand#execute` initializes its destination.
 
 ## Failure modes & edge cases
 

@@ -73,9 +73,14 @@ Ruled by the maintainer on 2026-08-19. The clause numbers here are permanent ide
 - **CON-C21-10** `[A][SYS]` A planet's atmosphere is the **same object** as a compartment's. There is one
   atmosphere model in the mod, and the boundary between indoors and outdoors is a boundary between two
   instances of it, not between two vocabularies. FOR: INV-ATM-18.
-- **CON-C21-11** `[A][BEH]` Where a composition is not authored it is **derived**, from the body's own
+- **CON-C21-11** `[T][BEH]` Where a composition is not authored it is **derived**, from the body's own
   properties (gravity and temperature — thermal escape), by the same rule everywhere. Authoring
-  overrides derivation; derivation never overrides authoring.
+  overrides derivation; derivation never overrides authoring. Pinned by
+  `AtmosphereModelContractTest#bodyRealizationUsesItsOwnTemperatureAndRadius` and
+  `…#planetFileDerivesFromEachBodyAndKeepsAnExplicitComposition` (thermal-escape regions and loader
+  selection), with `PlanetXmlConfigIntegrationTest#serverStartInstallsDerivedAndAuthoredAirWithoutSubstitution`
+  observing the registered bodies after actual server startup. The shared definition instrument is
+  `BodyAirDefinitions`; `BodyAtmosphereTest` exercises the underlying rocky/giant gas law.
 - **CON-C21-11b** `[T][SYS]` Authoring happens ONCE, at creation, and the body's own saved state is the
   authority ever after. An authored body either states a composition or **names another body of the
   same definition file**, which is resolved by COPY — never by alias, so nothing that changes the
@@ -103,9 +108,13 @@ Ruled by the maintainer on 2026-08-19. The clause numbers here are permanent ide
 
 ## Hazards
 
-- **CON-C21-14** `[A][BEH]` A toxic gas harms by its OWN limit, independently of total pressure and of
+- **CON-C21-14** `[T][BEH]` A toxic gas harms by its OWN limit, independently of total pressure and of
   oxygen. "Enough air to breathe" is not a defence against a poison in it. Pinned by
-  `PoisonedAirTest#aLivingThingBreathingPoisonedAirIsHurtByTheDoseAndNotInCleanAir`.
+  `PoisonedAirTest#aLivingThingBreathingPoisonedAirIsHurtByTheDoseAndNotInCleanAir` for actual injury in
+  breathable planetary air, and `VacuumAndSuitClientGroupTest#everyToxicGasUsesItsOwnLimitAcrossPressureAndOxygen`
+  for every registered toxin absent, just below, at and above its own limit, in two carrier pressures
+  with and without breathable oxygen. The latter observes native dose changes and injury requests;
+  vanilla acceptance of those requests is distinct from issuing them.
 - **CON-C21-15** `[PLANNED][BEH]` Corrosion acts on EXPOSED blocks and is spent through the block-damage budget,
   never as ad-hoc block replacement. A raised shield removes the EXPOSURE; it does not acquire a
   corrosion mechanic of its own.
@@ -119,7 +128,9 @@ Ruled by the maintainer on 2026-08-19. The clause numbers here are permanent ide
   atmosphere lie about its composition** — a zone with no oxygen may not be configured breathable, and
   a vacuum may not be configured combustible.
 - **CON-C21-18** `[T][SYS]` Adding a gas is a **registry row plus thresholds** — never a class, never a
-  per-type lang key, never a name on the wire. The cost of a new substance is data. FOR: INV-ATM-18.
+  model-specific per-type lang key, never a name on the wire. Standard Forge `fluid.*` display names
+  for extraction resources are permitted (maintainer, 2026-12-08: "Исправить сейчас, ключи fluid.* разрешаю").
+  The cost of a new substance is data. FOR: INV-ATM-18.
   Pinned (every row is judged by the roles and limit it declares) by
   `AtmosphereModelContractTest#eachGasIsJudgedByTheRolesAndLimitItsRowDeclares`; the lang-key and wire
   halves have no pin.
@@ -224,7 +235,7 @@ half-built: the state answers, and the types still carry their own flags.
 | clause | state | evidence |
 |---|---|---|
 | 01 one representation | **half-built** | the composition is a sparse map over the gas registry and every derived question is answered from it (`AirState.deriveAtmosphere`). The hazard-type singletons are a table; what survives is one concrete `Atmosphere` carrying `isBreathable`/`allowsCombustion` as hand-assigned `final` fields, unchangeable after construction. A second answer still exists — immutable and in one place — until the flags become derivations of a composition |
-| 02 presence is availability | **BUILT `[T]` over a gas giant only, except depletion. VIOLATED for every other body**: the only harvest mechanic, `EntityStationDeployedRocket`, is gated to giants twice (`offeredGases`, and the in-orbit check), so a gas in a rocky world's air is present and unextractable. Maintainer ruled 2026-10-05 to close it with a new mechanic, not by narrowing this clause | the offer is `DimensionProperties.getHarvestableGases` (`DimensionProperties.java:694`): every gas present in the world's air with a registered fluid, and nothing else — pinned by `server/MissionGasCompletionTest.aHarvesterIsOfferedExactlyTheGasesTheAirHolds` (a one-nano-atm trace is offered; empty air offers nothing). The yield follows the partial pressure: `GasHarvest.missionSeconds` draws at intake × pp, pinned by `unit/GasHarvestTest`. There is no second list of harvestable or spawnable gases, no `AtmosphereRegister`, no planet NBT `fluids` key and no planet-level XML `<gas>`; a file carrying `<gas>` outside `<atmosphere>` is refused for that body (`integration/PlanetFileStatesItsAirTest`). **Open**: the harvest does not deplete the air (a planet has no amounts yet; maintainer 2026-10-04); there is no depth axis, the pp is the body's reference level (maintainer 2026-10-04); the `onOrbitReached` → `GasHarvest` wiring is unpinned |
+| 02 presence is availability | **PARTLY BUILT.** Giant collection works for present gases with registered fluid resources. Stock registration does not cover every model gas: helium is in the giant mixture (`BodyAtmosphere.java:60-63`) and names a fluid (`GasRegistry.java:44`), but `Stellurgy.java:1184-1206` does not register it. A gas can therefore be present and unavailable even on a giant. Rocky-world extraction is also absent: `EntityStationDeployedRocket.launch` and `onOrbitReached` require a giant parent. Maintainer ruled 2026-10-05 to supply a new mechanic, not narrow the clause | `DimensionProperties.getHarvestableGases:705-712` offers present gases whose fluid resolves; `MissionGasCompletionTest#aHarvesterIsOfferedExactlyTheGasesTheAirHolds` checks that answer. The pressure law is pinned by `GasHarvestTest`; its native planning/packet joint by `GasHarvestClientGroupTest` and its infinite-budget profile, using stock hydrogen and nitrogen. **Open**: missing stock fluid registrations; extraction on other bodies; no depletion or depth axis (maintainer 2026-10-04). The partial pressure is the body's reference level. The whole clause remains owed |
 | 03 a gas earns its slot | **built `[T]`** | `GasRegistry` — eleven substances, each declaring at least one role, enforced at registration and pinned by `unit/AtmospherePredicatesTest.everyGasHasAJobAndEveryHazardHasAGas`, which also refuses a hazard role no substance can raise |
 | 04 floor is honest | **BUILT, both halves `[T]`** | SUBSTANCE: an unknown gas is dropped rather than stored under a null key (which would count silently toward the pressure). UNITS: nano-atmospheres in a `long`, so the resolution and range are STATED and a Martian trace survives being stored (`[V]` `AirState.java:75,102`, amounts kept as `long`, unrounded) — the range is pinned by `unit/AirStateTest.oneCompositionHoldsAGasGiantAndATraceAtTheSameTime` (falsified by summing through an int). What is gone is absent from the composition, the pressure and every predicate alike (`.whatIsGoneIsAbsentEverywhereRatherThanKeptAsAZero`) |
 | 05 predicates, not flags | **half-built** | every ignition path asks `AtmosphereHandler.allowsCombustionAt`, which reads the air; no consumer branches on the type's combustion FLAG (the chest decides whether to spend its tank by asking about the hazard). The two flags survive as final fields of each `Atmosphere` value and still pick the blob default |

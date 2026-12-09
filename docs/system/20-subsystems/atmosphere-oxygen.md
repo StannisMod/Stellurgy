@@ -131,8 +131,9 @@ themselves (network-wire); `CapabilitySpaceArmor`/`CapabilityWear` declarations 
   whitelists all hostile atmosphere singletons. `armor/ItemSpaceArmor.java:119-245`.
 - **MECH-ATM-12 fillable chest O2** — air is the sum of oxygen held in inner fluid-tank
   components; `decrementAir`/`increment`/`getMaxAir` iterate the embedded inventory's fluid
-  capabilities; `protectsFromSubstance` consumes 1 O2 per protection commit unless the
-  atmosphere `allowsCombustion()`. `armor/ItemSpaceChest.java:56-286`.
+  capabilities; `protectsFrom` consumes 1 mB O2 per protection commit when the exposure requires
+  supplied oxygen. The caller supplies that requirement; the chest does not infer it from a
+  combustion flag. `armor/ItemSpaceChest.java:56-292`.
 - **MECH-ATM-13 suit workstation** — slot 0 holds the armor; slots 1..N proxy onto the armor's
   component slots via `IModularArmor`, enabling/disabling textured slot modules on insert.
   `tile/TileSuitWorkStation.java:56-128`.
@@ -165,9 +166,10 @@ themselves (network-wire); `CapabilitySpaceArmor`/`CapabilityWear` declarations 
 - **MECH-ATM-16d immunity is keyed by HAZARD, and spending is keyed by what the air lacks** — what a
   suit is asked is "do you stop this kind of harm", never "do you recognise this named atmosphere";
   the piece requirement is the STRICTEST among the active hazards, which reproduces every one of the
-  eleven hand-written mask-or-full-suit answers. A suit spends its tank only where there is no oxidiser
-  outside to concentrate — said of the hazard rather than read off the label's hand-assigned
-  combustion flag, which is the wrong source.
+  eleven hand-written mask-or-full-suit answers. The exposure explicitly requires a supply or lets
+  the suit use outside oxidiser: thin air can be concentrated without spending the tank, whereas
+  poison requires an isolated supply (MECH-ATM-32). The chest does not infer this requirement from
+  the label's hand-assigned combustion flag, which is the wrong source.
   <b>Immunity remains all-or-nothing per ZONE</b>: an entity that meets the strictest requirement is
   untouched, one that does not takes everything. Per-hazard protection is a live behavioural change
   for a partially suited player and is deliberately not taken here.
@@ -341,6 +343,9 @@ themselves (network-wire); `CapabilitySpaceArmor`/`CapabilityWear` declarations 
   With `breathingRequiresO2` off the suit keeps poison out without spending its chest's air. The
   readout warns `msg.poison` when nothing worse is wrong and toxicity is on (`AtmosphereSummary`).
   Rulings 2026-10-04.
+  The own-limit behaviour across pressure and oxygen is pinned by
+  `VacuumAndSuitClientGroupTest#everyToxicGasUsesItsOwnLimitAcrossPressureAndOxygen` (native dose
+  and injury requests), together with `PoisonedAirTest` (actual health lost in breathable air).
   `Poisoning.java` `[T]` — `unit/PoisoningTest`, `server/PoisonedAirTest`; the whole suit keeping
   it out by `client/VacuumAndSuitClientGroupTest.aSealedSuitKeepsPoisonedAirOut` (outdoors, on the test mixin's `poison_breathed` record), and a helmet and a chest without legs and
   boots NOT keeping it out by `…aHelmetAndTankWithoutTheRestOfTheSuitDoNotKeepPoisonedAirOut`. NOT
@@ -422,8 +427,27 @@ TE id `ARairRecirculator`. No atmosphere is registered by name any more: there i
 - **INV-ATM-05 [V][BEH]** Unprotected entities are affected; immunity requires creative/spectator, a
   rocket/capsule ride, the grace window, or helm+chest (+legs+feet where a hazard acts on the whole
   body rather than on what is breathed). All of it or none of it: an entity that fails the strictest
-  requirement takes every active hazard. `AtmosphereHazards.java`. Pinned by
-  `VacuumAndSuitClientGroupTest#aHelmetAndTankWithoutTheRestOfTheSuitDoNotKeepPoisonedAirOut`.
+  requirement takes every active hazard. `AtmosphereHazards.java`. The suit case is exercised by
+  `VacuumAndSuitClientGroupTest#aHelmetAndTankWithoutTheRestOfTheSuitDoNotKeepPoisonedAirOut`;
+  the creative, spectator and unprotected survival cases by
+  `VacuumAndSuitClientGroupTest#creativeAndSpectatorProtectWithoutArmourButSurvivalDoesNot`;
+  protection while riding either vehicle and its loss after dismounting by
+  `VacuumAndSuitClientGroupTest#rocketAndCapsuleProtectOnlyWhileThePlayerRidesThem`.
+  `VacuumAndSuitClientGroupTest#everyArmourSubsetFacesTheWholeBodyPoisonRequirement` exercises every
+  armour subset against whole-body poison; the breathing-only head/chest requirement is exercised by
+  `VacuumAndSuitClientGroupTest#headAndChestAloneProtectBreathingButEitherMissingPieceDoesNot`.
+  Joint injury requests for heat and suffocation, including the different row-clock phases, are
+  exercised by `VacuumAndSuitClientGroupTest#aMixedHeatAndSuffocationExposureAppliesAllRowsOrNone`.
+  The observation distinguishes a row's damage request from vanilla accepting that injury.
+  Non-damage application is exercised by
+  `VacuumAndSuitClientGroupTest#nonDamageEffectsFollowTheWholeExposureAcrossClocksAndNauseaSettings`:
+  hot breathable/airless, vacuum and deep airless profiles; both nausea settings; full and partial
+  armour; every reachable row-clock phase. It observes the actual merged potion applications,
+  ignition and oxygen-packet dispatch, rather than effects lingering from previous ticks. For
+  narcosis this covers delivery of the jump-effect kind, not its amplifier or subsequent jump motion.
+  Arrival-window expiry remains a separate question.
+  The pure strongest-request merge is checked separately by `HazardPotionMergeTest`; the declared
+  input rows are checked by `AtmosphereHazardTableTest`.
 - **INV-ATM-06 [V][SYS]** Tick effects are suppressed when `AtmosphereTickEvent` is cancelled or the
   type is immune to the entity class. `AtmosphereHandler.java:329-332`. FOR: INV-ATM-05.
 - **INV-ATM-07 [T][BEH]** A vent holds its room only while it is powered: without power there is no seal
@@ -438,24 +462,32 @@ TE id `ARairRecirculator`. No atmosphere is registered by name any more: there i
   `LifeSupportZoneTest#aRoomWhoseVentHasNoOxygenIsStillBreathedDown`. `TileOxygenVent#isMaintainingAtmosphere`.
 - **INV-ATM-10 [T][BEH]** Empty scrubber → comparator 0; fresh cartridge → comparator > 0.
   `CO2ScrubberComparatorOutputTest.java:41-74`. Pinned by `CO2ScrubberComparatorOutputTest#emptyScrubberReportsZeroComparatorOutput`, `CO2ScrubberComparatorOutputTest#freshCartridgeReportsNonZeroComparatorOutput`.
-- **INV-ATM-11 [V][BEH]** Gas pad transfers O2 only when tank fluid is oxygen and H2 only when it is
-  not, never both in one tick. `TileGasChargePad.java:120-168`.
+- **INV-ATM-11 [T][BEH]** Gas pad transfers O2 only when tank fluid is oxygen and H2 only when it is
+  not, never both in one tick. `TileGasChargePad.java:95-174`. Pinned by
+  `VacuumAndSuitClientGroupTest#thePadRoutesOxygenAndHydrogenToDifferentWearableTanks`: real pad
+  opportunities fill an empty breathing tank with O2 or an empty externally fillable component with
+  H2. The other gas reserve stays unchanged, the delivered fluid keeps its identity, and the
+  transferred amount is conserved. Both the native inventories and the synchronised client armour
+  copy are observed after the player steps off; no armour component consumes gas in these windows.
 - **INV-ATM-12 [V][SYS]** Blob membership excludes cells that are sealed or already owned by another
   blob. `AtmosphereBlob.java:64-71` (seam). FOR: INV-ATM-08.
-- **INV-ATM-13 [V][BEH]** Chest protection is free in a combustible (O2-bearing) atmosphere but costs
-  1 O2 per commit otherwise; zero air → no protection. `ItemSpaceChest.java:279-292`. Pinned by
-  `VacuumAndSuitClientGroupTest#vacuumDrainsOxygenFromChestSubInventoryTank`, `…#drainedChestTankTransitionsToVacuumDamage`,
-  `…#withBreathingNotNeedingOxygenASpaceSuitChestInVacuumSpendsNoAir`.
+- **INV-ATM-13 [T][BEH]** Chest protection costs 1 mB O2 per commit when the exposure requires supplied
+  oxygen; an empty reserve then refuses protection. Without that requirement protection is free,
+  even with an empty reserve. Thin air can supply the suit even below the independent combustion
+  threshold (MECH-ATM-16d). `ItemSpaceChest.java:279-292`. Pinned by
+  `VacuumAndSuitClientGroupTest#oxygenBearingAirProtectsForFreeButNitrogenSpendsTheLastTwoQuanta`.
 - **INV-ATM-14** — retired.
 - **INV-ATM-15** — retired.
 - **INV-ATM-16 [T][SYS]** Breathing conserves zone pressure: oxygen falls by exactly the amount that
   appears as CO2, and never below zero. `AirStateTest`. Pinned by `AirStateTest#breathingConvertsOxygenIntoCarbonDioxideWithoutChangingPressure`, `AirStateTest#breathingCannotTakeOxygenThatIsNotThere`. FOR: INV-ATM-18.
 - **INV-ATM-17 [T][SYS]** An untouched zone reports 100 (= 1.00 atm), the figure the analyser and
   `PacketAtmSync` carried when zone pressure was a constant. `AirStateTest`. Pinned by `AirStateTest#breathableAirReadsAsOneAtmosphere`. FOR: INV-ATM-18.
-- **INV-ATM-18 [V][BEH]** Oxygen inside the configured band is breathable; below it `LOWOXYGEN` (or
+- **INV-ATM-18 [T][BEH]** Oxygen inside the configured band is breathable; below it `LOWOXYGEN` (or
   `NOO2` at exactly zero), above it `HIGHOXYGEN`; no gas at all is `VACUUM` whatever the
-  composition (`AirState.java:506-507`, `oxygenRung` at `:544-557`). Only the vacuum half has a test
-  (`AirStateTest#aZoneWithNoGasInItIsVacuumWhateverItsComposition`); the band bounds are read from code.
+  composition (`AirState.java:506-507`, `oxygenRung` at `:544-557`). Pinned by
+  `VacuumAndSuitClientGroupTest#theOxygenBandIncludesBothBoundsAndItsHazardsReachTheClient`:
+  the loaded band, including both endpoints, is classified by the native player tick and reaches
+  the actual client readout.
 - **INV-ATM-19 [V][SYS]** Life support acts on a zone exactly while the MACHINE holding it says it is
   maintaining the air — `IBlobHandler.isMaintainingAtmosphere()`, which both zone ports answer as
   "my zone is sealed" (`SealedZone#isSealed`) and every other handler leaves at its `false` default.
@@ -471,7 +503,9 @@ TE id `ARairRecirculator`. No atmosphere is registered by name any more: there i
 - **INV-ATM-22 [T][A][SYS]** A strictly better atmosphere never reads as worse — adding oxidiser never takes
   breathability or combustion away, and removing a poison never leaves the room toxic. The poison half
   `[T]`: `test/unit/AtmospherePredicatesTest#aPoisonMakesAirToxicAndDrawingItOffClearsIt`. The oxidiser
-  half `[A]`, unpinned: no test sweeps the configured bands. FOR: INV-ATM-18.
+  half `[A]`, unpinned: the classification sweep in
+  `VacuumAndSuitClientGroupTest#theOxygenBandIncludesBothBoundsAndItsHazardsReachTheClient` pins
+  the named oxygen rungs, not a monotonicity promise across the upper bound. FOR: INV-ATM-18.
 - **INV-ATM-23 [T][SYS]** A poison is judged against ITS OWN limit, so the same amount of two different
   gases is not the same hazard, and good air is no defence.
   `test/unit/AtmospherePredicatesTest#aPoisonIsJudgedAgainstItsOwnLimitAndNotAgainstTheAirAroundIt` FOR: INV-ATM-18.

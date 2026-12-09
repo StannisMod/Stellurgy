@@ -76,6 +76,80 @@ public class AtmosphereModelContractTest {
         MinecraftBootstrap.ensure();
     }
 
+    @Pins("CON-C21-11")
+    @RedWitness(member = "DimensionProperties#realizeAtmosphere",
+            at = "getAverageTemp(), isGasGiant, oxygenated,", replacedBy = "288, isGasGiant, oxygenated,",
+            fails = "warming the same body changes which unauthored gases it can retain", on = "2026-11-27")
+    @RedWitness(member = "DimensionProperties#realizeAtmosphere",
+            at = "BodyAtmosphere.derive(mass, radius, getAverageTemp(), isGasGiant, oxygenated,",
+            replacedBy = "BodyAtmosphere.derive(radius, mass, getAverageTemp(), isGasGiant, oxygenated,",
+            fails = "shrinking the same mass strengthens retention", on = "2026-11-27")
+    @RedWitness(member = "DimensionProperties#realizeAtmosphere",
+            at = "statedDensity * CENTI_ATM);", replacedBy = "0L);",
+            fails = "a temperate massive rocky body keeps its outgassed atmosphere", on = "2026-11-27")
+    @Test
+    public void bodyRealizationUsesItsOwnTemperatureAndRadius() {
+        DimensionProperties body = new DimensionProperties(4104);
+        body.setBulk(1.0, 1.0);
+        body.setAverageTemp(288);
+        body.realizeAtmosphere(false, 100);
+        assertTrue("a temperate massive rocky body keeps its outgassed atmosphere", body.getAir().getTotalPressure() > 0);
+        body.setAverageTemp(20000);
+        body.realizeAtmosphere(false, 100);
+        assertEquals("warming the same body changes which unauthored gases it can retain", 0L, body.getAir().getTotalPressure());
+        // At 4000 K and M/R=1 even CO2 escapes (288/4000 * 44 < 4.6); reducing R tenfold
+        // makes every outgassed species retainable. Only the body's radius changes in this pair.
+        body.setAverageTemp(4000);
+        body.realizeAtmosphere(false, 100);
+        requireArranged("the larger body is in the gas-escape region", body.getAir().getTotalPressure() == 0L);
+        body.setBulk(1.0, 0.1);
+        body.realizeAtmosphere(false, 100);
+        assertTrue("shrinking the same mass strengthens retention", body.getAir().getTotalPressure() > 0);
+    }
+
+    @Pins("CON-C21-11")
+    @RedWitness(member = "XMLPlanetLoader#readPlanetFromNode",
+            at = "properties.realizeAtmosphere(oxygenated, statedDensity);", replacedBy = "properties.realizeAtmosphere(true, statedDensity);",
+            fails = "the loaded rocky body retains outgassed heavy gases, not an oxygen default", on = "2026-11-27")
+    @RedWitness(member = "DimensionProperties#realizeAtmosphere",
+            at = "BodyAtmosphere.derive(mass, radius, getAverageTemp(), isGasGiant, oxygenated,",
+            replacedBy = "BodyAtmosphere.derive(1.0, 1.0, getAverageTemp(), isGasGiant, oxygenated,",
+            fails = "the loaded low-mass body's unauthored gas escapes", on = "2026-11-27")
+    @RedWitness(member = "XMLPlanetLoader#readPlanetFromNode",
+            at = "properties.authorAtmosphere(statedAir);", replacedBy = "properties.realizeAtmosphere(false, 100);",
+            fails = "authored hydrogen survives even on the low-mass body", on = "2026-11-27")
+    @Test
+    public void planetFileDerivesFromEachBodyAndKeepsAnExplicitComposition() throws Exception {
+        // The two derived bodies share a Sun-like star and one AU orbit. Their mass/radius ratio
+        // differs by twenty: at their measured temperatures heavy outgassed gases stay on one and
+        // escape from the other. Explicit hydrogen on a third, equally weak body must win over that.
+        String xml = new dev.stannismod.stellurgy.test.BodyAirDefinitions().galaxy();
+        File definition = files.newFile("body-air.xml");
+        Files.write(definition.toPath(), xml.getBytes(StandardCharsets.UTF_8));
+        XMLPlanetLoader.DimensionPropertyCoupling loaded = new XMLPlanetLoader().loadPlanetsOrThrow(definition, new DimensionManager(4101));
+        requireArranged("all three definitions were accepted", loaded.dims.size() == 3);
+        java.util.Map<String, DimensionProperties> bodies = new java.util.HashMap<>();
+        for (DimensionProperties body : loaded.dims) bodies.put(body.getName(), body);
+        requireArranged("the loader preserved all declared identities", bodies.keySet().equals(
+                new java.util.HashSet<>(java.util.Arrays.asList("Heavy", "Weak", "Authored"))));
+        DimensionProperties heavy = bodies.get("Heavy");
+        DimensionProperties weak = bodies.get("Weak");
+        // At 200..400 K, CO2 and N2 are gaseous; the strong body's retention exceeds their escape
+        // boundary and the weak body's does not. This is a premise, never the expected gas answer.
+        requireArranged("the loaded bodies are in the stated thermal-escape regions: "
+                + heavy.getAverageTemp() + ", " + weak.getAverageTemp(),
+                heavy.getAverageTemp() >= 200 && heavy.getAverageTemp() <= 400
+                        && weak.getAverageTemp() >= 200 && weak.getAverageTemp() <= 400);
+        assertTrue("the loaded rocky body retains outgassed heavy gases, not an oxygen default",
+                heavy.getAir().composition().containsKey(GasRegistry.CARBON_DIOXIDE)
+                        && heavy.getAir().composition().containsKey(GasRegistry.NITROGEN)
+                        && !heavy.getAir().composition().containsKey(GasRegistry.OXYGEN));
+        assertEquals("the loaded low-mass body's unauthored gas escapes", 0L, weak.getAir().getTotalPressure());
+        assertEquals("authored hydrogen survives even on the low-mass body",
+                java.util.Collections.singletonMap(GasRegistry.HYDROGEN, 250000L * AirState.PER_PPM),
+                bodies.get("Authored").getAir().composition());
+    }
+
     // ------------------------------------------------------------------ CON-C21-04
 
     /**

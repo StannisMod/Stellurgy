@@ -73,10 +73,14 @@ static weak-ref/weak-map bypass state; `RocketGuiNavigation` holds a static
   instance and restored on removal `[V]` (`RocketInventoryHelper.java:21,48-53,59-70`). Pinned by
   `MachineGuiClientGroupTest#mixinRedirectKeepsContainerOpenAcrossDistance`.
 - **INV-HLP-03** — retired.
-- **INV-HLP-04 [V][BEH]** Air-container validity requires the space-protection enchant, not just
-  the item type. `ItemAirUtils.java:117-131`. The predicate's law is held by
-  `AtmosphereOxygenSmokeTest#spaceBreathingEnchantBypassesVacuumDamage` (the probe asks it of a bare and
-  an enchanted chestplate); no test sees a consumer act on the answer (the suit check, the gas charge pad).
+- **INV-HLP-04 [T][BEH]** Air-container validity requires the space-protection enchant, not just
+  the item type. `ItemAirUtils.java:117-131`. Pinned through the actual gas-pad consumer by
+  `VacuumAndSuitClientGroupTest#thePadChargesOrdinaryArmourOnlyWithTheSpaceProtectionEnchant`:
+  the same ordinary chest armour refuses O2 when bare or carrying only vanilla Protection, and
+  receives it with space protection alone or alongside Protection in either tag order. The real
+  native pad tick and the client's synchronised scalar air are observed, with configured headroom
+  measured and unrelated atmosphere consumption excluded. The direct predicate probe in
+  `AtmosphereOxygenSmokeTest#spaceBreathingEnchantBypassesVacuumDamage` remains a compatibility check.
 - **INV-HLP-05 [T][BEH]** Suit-armor protective ticks spend chest-slot air (MECH-HLP-02): an enchanted
   chest asked to protect pays a unit of air per protective tick. Pinned by
   `VacuumAndSuitClientGroupTest#suitedPlayerInVacuumLosesChestAirOverTime`.

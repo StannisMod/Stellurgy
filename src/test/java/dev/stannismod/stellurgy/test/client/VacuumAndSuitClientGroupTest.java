@@ -633,6 +633,1155 @@ public class VacuumAndSuitClientGroupTest extends AbstractSharedClientTest {
                 + " before=" + airBefore + " after=" + airAfter, airAfter > airBefore);
     }
 
+    @Pins("INV-HLP-04")
+    @RedWitness(member = "TileGasChargePad#canPerformFunction", at = "FluidStack drained = this.drain(toDrain, true);",
+            replacedBy = "FluidStack drained = this.drain(toDrain, false);",
+            fails = "space-enchanted ordinary armour receives the pad oxygen on the client", on = "2026-11-27")
+    @RedWitness(member = "ItemAirUtils#isStackValidAirContainer", at = "return isEnchanted;", replacedBy = "return true;",
+            fails = "ordinary armour without the space enchant receives no pad oxygen", on = "2026-11-27")
+    @RedWitness(member = "ItemAirUtils#isStackValidAirContainer", at = "isEnchanted = compound.getShort(\"id\") == Enchantment.getEnchantmentID(StellurgyAPI.enchantmentSpaceProtection);",
+            replacedBy = "isEnchanted = compound.hasKey(\"id\");", fails = "an unrelated enchant does not make armour a pad air container", on = "2026-11-27")
+    @RedWitness(member = "ItemAirUtils#isStackValidAirContainer", at = "return isEnchanted;", replacedBy = "return false;",
+            fails = "space-enchanted ordinary armour receives the pad oxygen on the client", on = "2026-11-27")
+    @RedWitness(member = "ItemAirUtils#isStackValidAirContainer", at = "i < enchList.tagCount()", replacedBy = "i < Math.min(1, enchList.tagCount())",
+            fails = "space-enchanted ordinary armour receives the pad oxygen on the client", on = "2026-11-27")
+    @RedWitness(member = "ItemAirUtils#isStackValidAirContainer", at = "if (isEnchanted)\n                break;", replacedBy = "",
+            fails = "space-enchanted ordinary armour receives the pad oxygen on the client", on = "2026-11-27")
+    @Test
+    public void thePadChargesOrdinaryArmourOnlyWithTheSpaceProtectionEnchant() throws Exception {
+        FixtureSite pad = prepareGasPadPlot();
+        JsonObject plain = gasPadPhase(pad, "plain", 0, "none", 0, "oxygen");
+        JsonObject unrelated = gasPadPhase(pad, "vanilla-protection", 0, "none", 0, "oxygen");
+        scenario().asserting("ordinary armour is filled exactly when its enchantments permit it");
+        assertEquals("ordinary armour without the space enchant receives no pad oxygen", "0|1000",
+                plain.getAsJsonObject("client").get("air").getAsInt() + "|" + plain.getAsJsonObject("tankAfter").get("amount").getAsInt());
+        assertEquals("an unrelated enchant does not make armour a pad air container", "0|1000",
+                unrelated.getAsJsonObject("client").get("air").getAsInt() + "|" + unrelated.getAsJsonObject("tankAfter").get("amount").getAsInt());
+        for (String mode : new String[]{"space-protection", "vanilla-then-space-protection", "space-then-vanilla-protection"}) {
+            JsonObject enchanted = gasPadPhase(pad, mode, 0, "none", 0, "oxygen");
+            int received = enchanted.getAsJsonObject("client").get("air").getAsInt();
+            scenario().asserting("space protection anywhere in the enchant list permits charging");
+            assertTrue("space-enchanted ordinary armour receives the pad oxygen on the client: " + mode,
+                    received > 0 && received + enchanted.getAsJsonObject("tankAfter").get("amount").getAsInt() == 1000);
+        }
+    }
+
+    @Pins("INV-ATM-11")
+    @RedWitness(member = "TileGasChargePad#canPerformFunction", at = "FluidStack drained = this.drain(toDrain, true);",
+            replacedBy = "FluidStack drained = this.drain(toDrain, false);",
+            fails = "oxygen reaches only the breathing tank and is conserved", on = "2026-11-27")
+    @RedWitness(member = "TileGasChargePad#canPerformFunction", at = "this.drain(amtFilled, true);", replacedBy = "",
+            fails = "hydrogen reaches only the externally fillable module and is conserved", on = "2026-11-27")
+    @RedWitness(member = "ItemSpaceChest#increment", at = "new FluidStack(StellurgyFluids.fluidOxygen, amtDrained)",
+            replacedBy = "new FluidStack(StellurgyFluids.fluidHydrogen, amtDrained)",
+            fails = "oxygen reaches only the breathing tank and is conserved", on = "2026-11-27")
+    @RedWitness(member = "TileGasChargePad#canPerformFunction", at = "fillable.increment(stack, drained.amount);",
+            replacedBy = "fillable.increment(stack, drained.amount); if (stack.getItem() instanceof IModularArmor) {"
+                    + " IInventory crossInventory = ((IModularArmor) stack.getItem()).loadModuleInventory(stack);"
+                    + " net.minecraftforge.fluids.capability.IFluidHandlerItem crossTank = crossInventory.getStackInSlot(2)"
+                    + ".getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, EnumFacing.UP);"
+                    + " crossTank.fill(new FluidStack(StellurgyFluids.fluidHydrogen, 1), true);"
+                    + " ((IModularArmor) stack.getItem()).saveModuleInventory(stack, crossInventory); }",
+            fails = "oxygen reaches only the breathing tank and is conserved", on = "2026-11-27")
+    @RedWitness(member = "TileGasChargePad#canPerformFunction", at = "((IModularArmor) stack.getItem()).saveModuleInventory(stack, inv);",
+            replacedBy = "((IModularArmor) stack.getItem()).saveModuleInventory(stack, inv);"
+                    + " if (stack.getItem() instanceof IFillableArmor) ((IFillableArmor) stack.getItem()).increment(stack, 1);",
+            fails = "hydrogen reaches only the externally fillable module and is conserved", on = "2026-11-27")
+    @RedWitness(member = "TileGasChargePad#canPerformFunction", at = "fillable.increment(stack, drained.amount);", replacedBy = "",
+            fails = "oxygen reaches only the breathing tank and is conserved", on = "2026-11-27")
+    @RedWitness(member = "TileGasChargePad#canPerformFunction", at = "&& FluidUtils.areFluidsSameType(tf.getFluid(), StellurgyFluids.fluidOxygen)",
+            replacedBy = "&& tf.getFluid() != null", fails = "hydrogen reaches only the externally fillable module and is conserved", on = "2026-11-27")
+    @RedWitness(member = "TileGasChargePad#canPerformFunction", at = "int amtFilled = fh.fill(trial, true);", replacedBy = "int amtFilled = 0;",
+            fails = "hydrogen reaches only the externally fillable module and is conserved", on = "2026-11-27")
+    @RedWitness(member = "TileGasChargePad#canPerformFunction", at = "FluidStack trial = new FluidStack(this.tank.getFluid(), trialAmt);",
+            replacedBy = "FluidStack trial = new FluidStack(StellurgyFluids.fluidOxygen, trialAmt);",
+            fails = "hydrogen reaches only the externally fillable module and is conserved", on = "2026-11-27")
+    @RedWitness(member = "TileGasChargePad#canPerformFunction", at = "((IModularArmor) stack.getItem()).saveModuleInventory(stack, inv);", replacedBy = "",
+            fails = "hydrogen reaches only the externally fillable module and is conserved", on = "2026-11-27")
+    @RedWitness(member = "TileGasChargePad#canPerformFunction", at = "!FluidUtils.areFluidsSameType(this.tank.getFluid().getFluid(), StellurgyFluids.fluidOxygen)",
+            replacedBy = "FluidUtils.areFluidsSameType(this.tank.getFluid().getFluid(), StellurgyFluids.fluidOxygen)",
+            fails = "hydrogen reaches only the externally fillable module and is conserved", on = "2026-11-27")
+    @Test
+    public void thePadRoutesOxygenAndHydrogenToDifferentWearableTanks() throws Exception {
+        FixtureSite pad = prepareGasPadPlot();
+        // These are declared loads, not capacities. Each component's actual capacity/headroom is
+        // measured before the player enters; the empty pad receives exactly 1000 mB in each phase.
+        JsonObject oxygen = gasPadPhase(pad, "modular", 0, "hydrogen", 100, "oxygen");
+        JsonObject hydrogen = gasPadPhase(pad, "modular", 100, "hydrogen", 0, "hydrogen");
+        JsonObject oxygenClient = oxygen.getAsJsonObject("client").getAsJsonObject("modules");
+        int oxygenEnd = oxygenClient.getAsJsonObject("0").get("amount").getAsInt();
+        int hydrogenUnchanged = oxygenClient.getAsJsonObject("2").get("amount").getAsInt();
+        scenario().asserting("each pad gas reaches its own tank without creating gas or filling the other channel");
+        assertTrue("oxygen reaches only the breathing tank and is conserved", oxygenEnd > 0 && hydrogenUnchanged == 100
+                && oxygenClient.getAsJsonObject("0").get("fluid").getAsString().equals("oxygen")
+                && oxygenEnd + oxygen.getAsJsonObject("tankAfter").get("amount").getAsInt() == 1000);
+        JsonObject hydrogenClient = hydrogen.getAsJsonObject("client").getAsJsonObject("modules");
+        int oxygenUnchanged = hydrogenClient.getAsJsonObject("0").get("amount").getAsInt();
+        int hydrogenEnd = hydrogenClient.getAsJsonObject("2").get("amount").getAsInt();
+        assertTrue("hydrogen reaches only the externally fillable module and is conserved", oxygenUnchanged == 100 && hydrogenEnd > 0
+                && hydrogenClient.getAsJsonObject("2").get("fluid").getAsString().equals("hydrogen")
+                && hydrogenEnd + hydrogen.getAsJsonObject("tankAfter").get("amount").getAsInt() == 1000);
+    }
+
+    private FixtureSite prepareGasPadPlot() throws Exception {
+        scenario().arranging("stand an isolated pad and its local platform");
+        FixtureSite pad = plot().site();
+        pad.requireClear(command -> arrange(command).raw(), 0, 3, "the pad and the player's standing volume start empty");
+        arrange("gamemode creative @p"); // Isolate charging from atmosphere-driven air consumption.
+        arrange("stellurgytest fill " + pad.dim + " " + pad.x + " " + pad.y + " " + pad.z + " "
+                + (pad.x + 2) + " " + pad.y + " " + (pad.z + 2) + " minecraft:stone").requireOk("build a three-block-wide standing platform");
+        return pad;
+    }
+
+    private JsonObject gasPadPhase(FixtureSite pad, String mode, int air, String moduleFluid, int module, String gas) throws Exception {
+        scenario().arranging("prepare explicit wearable inputs and pad gas: " + mode + " / " + gas);
+        String address = pad.dim + " " + pad.x + " " + pad.y + " " + pad.z;
+        arrange("tp @p " + (pad.x + 2.5) + " " + (pad.y + 1) + " " + (pad.z + 0.5));
+        arrange("stellurgytest place " + address + " minecraft:air").requireOk("remove the previous phase's pad and gas");
+        arrange("stellurgytest place " + address + " stellurgy:oxygencharger").requireOk("stand a fresh gas pad");
+        Reply injected = arrange("stellurgytest fluid inject " + address + " " + gas + " 1000").requireOk("supply the declared gas");
+        scenario().requireArranged("the pad accepted exactly the declared gas load", injected.integer("filled") == 1000);
+        long equipMark = clientEvents().mark();
+        Reply equipped = arrange("stellurgytest player pad-chest " + mode + " " + air + " " + moduleFluid + " " + module).requireOk("equip explicit pad inputs");
+        String player = equipped.text("player");
+        Events events = serverEvents();
+        JsonObject initial = gasPadObservation(events, events.mark(), pad, player, false).getAsJsonObject("after");
+        if ("modular".equals(mode)) {
+            JsonObject oxygenTank = initial.getAsJsonObject("modules").getAsJsonObject("0").getAsJsonArray("tanks").get(0).getAsJsonObject();
+            JsonObject moduleTank = initial.getAsJsonObject("modules").getAsJsonObject("2").getAsJsonArray("tanks").get(0).getAsJsonObject();
+            scenario().requireArranged("both real component tanks hold the declared gases with headroom",
+                    oxygenTank.get("fluid").getAsString().equals(air == 0 ? "none" : "oxygen") && oxygenTank.get("amount").getAsInt() == air
+                            && oxygenTank.get("capacity").getAsInt() > air && moduleTank.get("fluid").getAsString().equals(module == 0 ? "none" : moduleFluid)
+                            && moduleTank.get("amount").getAsInt() == module && moduleTank.get("capacity").getAsInt() > module);
+        } else scenario().requireArranged("ordinary armour starts with the declared air and configured headroom",
+                initial.get("air").getAsInt() == air && equipped.integer("ordinaryAirCapacityUnits") > air);
+        awaitGasPadClientCopy(equipMark, gasPadVisibleState(initial), "the equipped inputs reached the client's armour slot");
+        scenario().measuring("observe a native pad opportunity and its settled client copy");
+        long clientMark = clientEvents().mark();
+        long enterMark = events.mark();
+        arrange("tp @p " + (pad.x + 0.5) + " " + (pad.y + 1) + " " + (pad.z + 0.5));
+        gasPadObservation(events, enterMark, pad, player, true);
+        long leaveMark = events.mark();
+        arrange("tp @p " + (pad.x + 2.5) + " " + (pad.y + 1) + " " + (pad.z + 0.5));
+        JsonObject result = gasPadObservation(events, leaveMark, pad, player, false);
+        // Outside the measured AABB no later pad tick changes the wearable. The client may have
+        // observed several charge ticks; compare its settled copy, not one earlier tick's snapshot.
+        result.add("client", awaitGasPadClientCopy(clientMark, gasPadVisibleState(result.getAsJsonObject("after")), "the final charge reached the client"));
+        scenario().record("gasPad-" + mode + "-" + gas, result);
+        arrange("stellurgytest place " + address + " minecraft:air").requireOk("remove the completed phase's pad so it records no later scenario");
+        return result;
+    }
+
+    private JsonObject gasPadObservation(Events events, long mark, FixtureSite pad, String player, boolean inside) throws Exception {
+        return new com.google.gson.JsonParser().parse(events.awaitRecordWithFields(mark, "gas_pad_evaluated",
+                "a completed native pad opportunity observes the player's measured position", LINK_BUDGET_TICKS,
+                "dim", String.valueOf(pad.dim), "x", String.valueOf(pad.x), "y", String.valueOf(pad.y), "z", String.valueOf(pad.z),
+                "player", player, "inside", String.valueOf(inside))).getAsJsonObject();
+    }
+
+    private JsonObject gasPadVisibleState(JsonObject worn) {
+        JsonObject state = new JsonObject();
+        state.add("item", worn.get("item"));
+        state.add("air", worn.get("air"));
+        state.add("enchantments", worn.get("enchantments"));
+        JsonObject modules = new JsonObject();
+        for (java.util.Map.Entry<String, com.google.gson.JsonElement> entry : worn.getAsJsonObject("modules").entrySet()) {
+            com.google.gson.JsonArray tanks = entry.getValue().getAsJsonObject().getAsJsonArray("tanks");
+            scenario().requireArranged("each declared pressure-tank component has one observed tank", tanks.size() == 1);
+            JsonObject fluid = new JsonObject();
+            fluid.add("fluid", tanks.get(0).getAsJsonObject().get("fluid"));
+            fluid.add("amount", tanks.get(0).getAsJsonObject().get("amount"));
+            modules.add(entry.getKey(), fluid);
+        }
+        state.add("modules", modules);
+        return state;
+    }
+
+    private JsonObject gasPadClientState() throws Exception {
+        JsonObject chest = bot().reportPlayerItems().getAsJsonArray("armor").get(2).getAsJsonObject();
+        JsonObject tag = chest.getAsJsonObject("tag");
+        JsonObject state = new JsonObject();
+        // stackJson always supplies tag, including for an empty/in-flight old slot. These NBT keys
+        // are optional: no air key means no scalar buffer, no ench means no enchantments, and no
+        // outputItems means no stored modules (ItemStack / EmbeddedInventory writers). An empty
+        // pressure tank has no Fluid subtag and may have no tag compound at all (FluidHandlerItemStack).
+        state.add("item", chest.get("id"));
+        state.add("air", tag.has("air") ? tag.get("air") : com.google.gson.JsonNull.INSTANCE);
+        com.google.gson.JsonArray enchantments = new com.google.gson.JsonArray();
+        if (tag.has("ench")) for (com.google.gson.JsonElement entry : tag.getAsJsonArray("ench")) enchantments.add(entry.getAsJsonObject().get("id"));
+        state.add("enchantments", enchantments);
+        JsonObject modules = new JsonObject();
+        if (tag.has("outputItems")) for (com.google.gson.JsonElement entry : tag.getAsJsonArray("outputItems")) {
+            JsonObject component = entry.getAsJsonObject();
+            JsonObject componentTag = component.has("tag") ? component.getAsJsonObject("tag") : new JsonObject();
+            JsonObject tank = componentTag.has("Fluid") ? componentTag.getAsJsonObject("Fluid") : null;
+            JsonObject fluid = new JsonObject();
+            fluid.add("fluid", tank == null ? new com.google.gson.JsonPrimitive("none") : tank.get("FluidName"));
+            fluid.add("amount", tank == null ? new com.google.gson.JsonPrimitive(0) : tank.get("Amount"));
+            modules.add(String.valueOf(component.get("Slot").getAsInt()), fluid);
+        }
+        state.add("modules", modules);
+        return state;
+    }
+
+    private JsonObject awaitGasPadClientCopy(long mark, JsonObject expected, String what) throws Exception {
+        JsonObject actual = gasPadClientState();
+        if (!actual.equals(expected)) {
+            clientEvents().awaitRecordWithFields(mark, "client_slot_tag_set", what, LINK_BUDGET_TICKS, "window", "0", "slot", "6");
+            actual = gasPadClientState();
+        }
+        scenario().requireArranged(what + ": " + actual + " versus " + expected, actual.equals(expected));
+        return actual;
+    }
+
+    /**
+     * The configured oxygen band includes both endpoints. Nine declared regions exercise a live
+     * room and the readout the real client receives: no gas, a trace-only vacuum, nitrogen alone,
+     * trace oxygen, just below the band, its lower end, its interior, its upper end and just above.
+     * Respiration is disabled only to hold an exact boundary while its packet travels; its rate is
+     * not a part of classification. The vent has no gas supply that could move that boundary.
+     */
+    @Pins("INV-ATM-18")
+    @RedWitness(member = "AtmosphereHandler#respire", at = "blob.setData(blob.getAirState().deriveAtmosphere());",
+            replacedBy = "", fails = "oxygen band classifies the room", on = "2026-11-28")
+    @RedWitness(member = "AirState#oxygenRung", at = "oxidiser < config.lifeSupportMinPartialO2",
+            replacedBy = "oxidiser <= config.lifeSupportMinPartialO2", fails = "oxygen band classifies the room", on = "2026-11-28")
+    @RedWitness(member = "AirState#oxygenRung", at = "oxidiser > config.lifeSupportMaxPartialO2",
+            replacedBy = "oxidiser >= config.lifeSupportMaxPartialO2", fails = "oxygen band classifies the room", on = "2026-11-28")
+    @RedWitness(member = "AirState#oxygenRung", at = "oxidiser <= 0L ? Atmosphere.NOO2 : Atmosphere.LOWOXYGEN",
+            replacedBy = "Atmosphere.NOO2", fails = "oxygen band classifies the room", on = "2026-11-28")
+    @RedWitness(member = "AirState#oxygenRung", at = "oxidiser <= 0L ? Atmosphere.NOO2 : Atmosphere.LOWOXYGEN",
+            replacedBy = "Atmosphere.LOWOXYGEN", fails = "oxygen band classifies the room", on = "2026-11-28")
+    @RedWitness(member = "AirState#deriveAtmosphere", at = "if (getTotalPressure() <= VACUUM_CEILING)",
+            replacedBy = "if (Boolean.FALSE)", fails = "oxygen band classifies the room", on = "2026-11-28")
+    @RedWitness(member = "AirState#oxygenRung", at = "return Atmosphere.HIGHOXYGEN;",
+            replacedBy = "return inBand;", fails = "oxygen band classifies the room", on = "2026-11-28")
+    @RedWitness(member = "AtmosphereSummary#of", at = "published != null && published.isBreathable()",
+            replacedBy = "false", fails = "oxygen band reaches the client's breathing readout", on = "2026-11-28")
+    @RedWitness(member = "AtmosphereAssertions#holdsAt", at = "return raises(published, AtmosphereHazard.OXYGEN_TOXICITY);",
+            replacedBy = "return false;", fails = "oxygen hazards reach the client's readout", on = "2026-11-28")
+    @RedWitness(member = "AtmosphereAssertions#holdsAt", at = "return raises(published, AtmosphereHazard.SUFFOCATION);",
+            replacedBy = "return false;", fails = "oxygen hazards reach the client's readout", on = "2026-11-28")
+    @RedWitness(member = "AtmosphereAssertions#holdsAt", at = "return air != null ? air.getTotalPressure() <= 0L : published == Atmosphere.VACUUM;",
+            replacedBy = "return false;", fails = "oxygen hazards reach the client's readout", on = "2026-11-28")
+    @Test
+    public void theOxygenBandIncludesBothBoundsAndItsHazardsReachTheClient() throws Exception {
+        long respiration = read("stellurgytest config get lifeSupportRespirationRate").requireOk("read respiration").longInteger("value");
+        boolean needsOxygen = read("stellurgytest config get breathingRequiresO2").requireOk("read the oxygen requirement").bool("value");
+        FixtureSite room = null;
+        try {
+            arrange("stellurgytest config set lifeSupportRespirationRate 0").requireOk("hold the declared composition");
+            arrange("stellurgytest config set breathingRequiresO2 true").requireOk("keep the native classification tick enabled");
+            room = prepareMeasuredAtmosphereRoom();
+            int roomTemperatureMilliKelvin = read("stellurgytest vent info " + atmosphereRoomVent(room)).integer("airTempMilliK");
+            long min = read("stellurgytest config get lifeSupportMinPartialO2").requireOk("read oxygen minimum").longInteger("value");
+            long max = read("stellurgytest config get lifeSupportMaxPartialO2").requireOk("read oxygen maximum").longInteger("value");
+            long atm = dev.stannismod.stellurgy.atmosphere.AirState.ONE_ATM;
+            scenario().requireArranged("the loaded band has an interior and fits inside ordinary pressure", min > 1 && max > min + 1 && max < atm);
+            long[] oxygen = {0, 1, 0, 1, min - 1, min, min + (max - min) / 2, max, max + 1};
+            String[] types = {"vacuum", "vacuum", "NoO2", "lowO2", "lowO2", "PressurizedAir", "PressurizedAir", "PressurizedAir", "highO2"};
+            String who = read("stellurgytest atmosphere for-player").requireOk("identify the connected player").text("player");
+            for (int region = 0; region < oxygen.length; region++) {
+                int pressure = region < 2 ? 0 : 100 + region;
+                long total = region < 2 ? oxygen[region] : atm + region * (atm / 100);
+                String vent = atmosphereRoomVent(room);
+                arrange("stellurgytest vent setair-input " + vent + " " + (total - oxygen[region]) + " " + oxygen[region] + " 0 " + roomTemperatureMilliKelvin).requireOk("author only the declared room inputs");
+                Reply gas = read("stellurgytest vent info " + vent);
+                scenario().requireArranged("the room still holds the exact boundary input", gas.text("airSource").equals("zone")
+                        && gas.longInteger("airO2") == oxygen[region] && gas.longInteger("airN2") == total - oxygen[region]
+                        && gas.longInteger("airCO2") == 0);
+                // Fence earlier packets, including the previous zero-pressure region's readout.
+                armChatObservation();
+                long mark = clientEvents().mark();
+                JsonObject client = new com.google.gson.JsonParser().parse(clientEvents().awaitRecordWithFields(mark,
+                        "client_atmosphere_accepted", "the input pressure identifies this region independently of the oxygen verdict",
+                        LINK_BUDGET_TICKS, "who", who, "dim", String.valueOf(room.dim), "pressure", String.valueOf(pressure))).getAsJsonObject();
+                Reply actual = read("stellurgytest atmosphere get " + room.dim + " " + (room.x + 2) + " " + (room.y + 3) + " " + (room.z + 2));
+                scenario().record("oxygenBandRegion", region).record("oxygenBandClient", client).asserting("classify the measured region on the server and client");
+                assertEquals("oxygen band classifies the room: region " + region, types[region], actual.text("type"));
+                assertEquals("oxygen band reaches the client's breathing readout: region " + region,
+                        region >= 5 && region <= 7, client.get("breathable").getAsBoolean());
+                java.util.Set<String> hazards = new java.util.HashSet<>();
+                for (com.google.gson.JsonElement holding : client.getAsJsonArray("holds")) {
+                    String name = holding.getAsString();
+                    if (name.equals("VACUUM") || name.equals("SUFFOCATING") || name.equals("OXYGEN_RICH")) hazards.add(name);
+                }
+                java.util.Set<String> expected = new java.util.HashSet<>();
+                if (region == 0) expected.add("VACUUM");
+                else if (region >= 2 && region < 5) expected.add("SUFFOCATING");
+                else if (region == 8) expected.add("OXYGEN_RICH");
+                assertEquals("oxygen hazards reach the client's readout: region " + region, expected, hazards);
+            }
+        } finally {
+            arrange("gamemode creative @p");
+            if (room != null) arrange("stellurgytest place " + atmosphereRoomVent(room) + " minecraft:air").requireOk("remove the completed room's vent");
+            arrange("stellurgytest config set lifeSupportRespirationRate " + respiration).requireOk("restore respiration");
+            arrange("stellurgytest config set breathingRequiresO2 " + needsOxygen).requireOk("restore the oxygen requirement");
+        }
+    }
+
+    /**
+     * Protection's price is per native chest commit, not per wall-clock window. Ignition is not a
+     * payment boundary: empty and loaded tanks face thin air on both sides of it and oxygen-rich
+     * air, repeatedly. Nitrogen-only
+     * air then spends the last two quanta and refuses the third attempt. Respiration is held at
+     * zero so the room, rather than a changing composition, stays the same input to those commits.
+     */
+    @Pins("INV-ATM-13")
+    @RedWitness(member = "ItemSpaceChest#protectsFrom", at = "if (!needsSuppliedOxygen)",
+            replacedBy = "if (Boolean.FALSE)", fails = "oxygen-bearing air protects even with an empty tank", on = "2026-11-28")
+    @RedWitness(member = "ItemSpaceChest#protectsFrom", at = "if (!needsSuppliedOxygen)\n            return true;",
+            replacedBy = "if (!needsSuppliedOxygen) { if (commitProtection) ((IFillableArmor) StellurgyItems.itemSpaceSuit_Chest).decrementAir(stack, 1); return true; }",
+            fails = "oxygen-bearing protection spends no tank air", on = "2026-11-28")
+    @RedWitness(member = "ItemSpaceChest#protectsFrom", at = "decrementAir(stack, 1)",
+            replacedBy = "decrementAir(stack, 2)", fails = "each oxygen-free protection commit spends exactly one quantum", on = "2026-11-28")
+    @RedWitness(member = "ItemSpaceChest#protectsFrom", at = "decrementAir(stack, 1) > 0",
+            replacedBy = "decrementAir(stack, 1) > 1", fails = "the last paid quantum still protects", on = "2026-11-28")
+    @RedWitness(member = "ItemSpaceChest#protectsFrom", at = "decrementAir(stack, 1) > 0",
+            replacedBy = "decrementAir(stack, 1) >= 0", fails = "an empty tank refuses oxygen-free protection", on = "2026-11-28")
+    @Test
+    public void oxygenBearingAirProtectsForFreeButNitrogenSpendsTheLastTwoQuanta() throws Exception {
+        long respiration = read("stellurgytest config get lifeSupportRespirationRate").requireOk().longInteger("value");
+        boolean needsOxygen = read("stellurgytest config get breathingRequiresO2").requireOk().bool("value");
+        FixtureSite room = null;
+        try {
+            arrange("stellurgytest config set lifeSupportRespirationRate 0").requireOk("hold the room composition");
+            arrange("stellurgytest config set breathingRequiresO2 true").requireOk("exercise oxygen-dependent protection");
+            room = prepareMeasuredAtmosphereRoom();
+            int roomTemperatureMilliKelvin = read("stellurgytest vent info " + atmosphereRoomVent(room)).integer("airTempMilliK");
+            long combustion = read("stellurgytest config get lifeSupportCombustionMinPartialO2").requireOk().longInteger("value");
+            long min = read("stellurgytest config get lifeSupportMinPartialO2").requireOk().longInteger("value");
+            long max = read("stellurgytest config get lifeSupportMaxPartialO2").requireOk().longInteger("value");
+            long atm = dev.stannismod.stellurgy.atmosphere.AirState.ONE_ATM;
+            scenario().requireArranged("the loaded combustion and breathing bands leave all three hostile oxygen-bearing regions",
+                    combustion > 1 && min > combustion + 1 && max > min && max + 1 < atm);
+            String vent = atmosphereRoomVent(room);
+            long[] freeOxygen = {combustion / 2, combustion + (min - combustion) / 2, max + 1};
+            String[] freeTypes = {"lowO2", "lowO2", "highO2"};
+            boolean[] combustible = {false, true, true};
+            for (int gas = 0; gas < freeOxygen.length; gas++) {
+                arrange("stellurgytest vent setair " + vent + " " + (atm - freeOxygen[gas]) + " " + freeOxygen[gas] + " 0 " + roomTemperatureMilliKelvin).requireOk("author hostile oxygen-bearing air");
+                Reply air = read("stellurgytest atmosphere get " + room.dim + " " + (room.x + 2) + " " + (room.y + 3) + " " + (room.z + 2));
+                Reply contents = read("stellurgytest vent info " + vent);
+                scenario().requireArranged("the hostile room holds the declared oxygen on the intended side of ignition: " + air,
+                        contents.longInteger("airO2") == freeOxygen[gas]
+                                && air.text("type").equals(freeTypes[gas]) && air.bool("combustible") == combustible[gas]);
+                for (int load : new int[]{0, 2}) {
+                    Reply suit = arrange("stellurgytest player equip-space-chest " + load).requireOk("equip a complete native suit and the declared tank load");
+                    List<JsonObject> decisions = atmosphereChestOpportunities(suit.text("player"));
+                    scenario().requireArranged("the first native opportunity sees the declared load", decisions.get(0).get("airBefore").getAsInt() == load);
+                    scenario().record("freeProtection", decisions).asserting("oxygen-bearing protection is free for empty and loaded tanks");
+                    for (JsonObject decision : decisions) {
+                        assertTrue("oxygen-bearing air protects even with an empty tank", decision.get("protected").getAsBoolean());
+                        assertEquals("oxygen-bearing protection spends no tank air", load, decision.get("airAfter").getAsInt());
+                    }
+                }
+            }
+            arrange("stellurgytest vent setair " + vent + " " + atm + " 0 0 " + roomTemperatureMilliKelvin).requireOk("author nitrogen without oxygen");
+            Reply airless = read("stellurgytest atmosphere get " + room.dim + " " + (room.x + 2) + " " + (room.y + 3) + " " + (room.z + 2));
+            scenario().requireArranged("the final room contains gas but no oxidiser", airless.text("type").equals("NoO2") && !airless.bool("combustible"));
+            Reply suit = arrange("stellurgytest player equip-space-chest 2").requireOk("equip the last two quanta");
+            List<JsonObject> paid = atmosphereChestOpportunities(suit.text("player"));
+            scenario().requireArranged("the first oxygen-free opportunity starts with the declared two quanta", paid.get(0).get("airBefore").getAsInt() == 2);
+            scenario().record("paidProtection", paid).asserting("pay each quantum, including the last one, then refuse");
+            for (int commit = 0; commit < 3; commit++) {
+                assertEquals("each oxygen-free protection commit spends exactly one quantum", Math.max(0, 1 - commit), paid.get(commit).get("airAfter").getAsInt());
+            }
+            assertTrue("the last paid quantum still protects", paid.get(0).get("protected").getAsBoolean() && paid.get(1).get("protected").getAsBoolean());
+            assertTrue("an empty tank refuses oxygen-free protection", !paid.get(2).get("protected").getAsBoolean());
+        } finally {
+            arrange("gamemode creative @p");
+            if (room != null) arrange("stellurgytest place " + atmosphereRoomVent(room) + " minecraft:air").requireOk("remove the completed room's vent");
+            arrange("stellurgytest config set lifeSupportRespirationRate " + respiration).requireOk("restore respiration");
+            arrange("stellurgytest config set breathingRequiresO2 " + needsOxygen).requireOk("restore the oxygen requirement");
+        }
+    }
+
+    /** Three completed native commits, including refusals; the observation does not await success. */
+    private List<JsonObject> atmosphereChestOpportunities(String who) throws Exception {
+        scenario().measuring("observe three actual chest protection opportunities");
+        Events events = serverEvents();
+        long mark = events.mark();
+        arrange("gamemode survival @p");
+        String observed = events.awaitMatching(mark, "suit_chest_evaluated",
+                reply -> Events.recordsWhereAll(reply, "who", who, "commit", "true").size() >= 3,
+                "three chest commits for " + who, "the native atmosphere tick must ask the worn chest", LINK_BUDGET_TICKS);
+        arrange("gamemode creative @p");
+        List<JsonObject> result = new ArrayList<>();
+        List<String> records = Events.recordsWhereAll(observed, "who", who, "commit", "true");
+        for (int index = 0; index < 3; index++) result.add(new com.google.gson.JsonParser().parse(records.get(index)).getAsJsonObject());
+        return result;
+    }
+
+    /**
+     * An active arrival binding protects a real player without a suit. The binding owner is read
+     * before and after a completed native poison opportunity, so expiry cannot explain refusal.
+     * The poison record includes refusals and successes; waiting never chooses the immune answer.
+     * Two limit-seconds per native opportunity stays below injury during the arrival window.
+     */
+    @Pins("INV-ATM-05")
+    @org.junit.Ignore("Player arrival grace is capability-owned but atmosphere immunity reads flat NBT; enable when the immunity reader uses the arrival-window owner")
+    @Test
+    public void anActiveArrivalWindowProtectsAnUnsuitedPlayerFromPoison() throws Exception {
+        boolean toxicity = read("stellurgytest config get enableToxicity").requireOk().bool("value");
+        FixtureSite room = null;
+        try {
+            arrange("stellurgytest config set enableToxicity true").requireOk("enable the poison consumer");
+            room = preparePoisonedAtmosphereRoom();
+            act("stellurgytest player release").requireOk("start without earlier player bindings");
+            arrange("stellurgytest player clear-armor").requireOk("leave no armour immunity");
+            Reply stamped = arrange("stellurgytest player bind-grace").requireOk("open the actual arrival binding");
+            scenario().requireArranged("the owner reports an active window", stamped.bool("active"));
+            arrange("gamemode survival @p");
+            Reply state = read("stellurgytest player suit-diag").requireOk("measure immunity inputs");
+            scenario().requireArranged("neither game mode nor a vehicle protects this player",
+                    !state.bool("creative") && !state.bool("spectator") && state.text("riding").isEmpty());
+            Reply before = read("stellurgytest player bindings").requireOk("read the arrival-window owner");
+            scenario().requireArranged("the window is active before observation", before.holdsText("bound", "rocket transfer grace"));
+            String who = read("stellurgytest atmosphere for-player").requireOk().text("player");
+            Events events = serverEvents();
+            long mark = events.mark();
+            JsonObject decision = new com.google.gson.JsonParser().parse(events.awaitRecordWithField(mark,
+                    "poison_breathed", "who", who, "a completed native poison opportunity inside the arrival window",
+                    (int) dev.stannismod.stellurgy.atmosphere.RocketTransferGrace.WINDOW_TICKS)).getAsJsonObject();
+            Reply after = read("stellurgytest player bindings").requireOk("read the owner after the native decision");
+            scenario().record("arrivalBindingsBefore", before.raw()).record("arrivalPoisonDecision", decision)
+                    .record("arrivalBindingsAfter", after.raw()).record("arrivalPlayerInputs", state.raw());
+            scenario().requireArranged("the owner still holds the window after that decision", after.holdsText("bound", "rocket transfer grace"));
+            scenario().requireArranged("the native decision was given no armour", decision.get("worn").getAsString().equals("none"));
+            scenario().asserting("an active arrival window protects the exposed player");
+            assertTrue("an active arrival window must protect an unsuited player from poison", decision.get("immune").getAsBoolean());
+        } finally {
+            arrange("gamemode creative @p");
+            act("stellurgytest player release").requireOk("release the arrival binding");
+            if (room != null) arrange("stellurgytest place " + atmosphereRoomVent(room) + " minecraft:air").requireOk("remove the completed room owner");
+            arrange("stellurgytest config set enableToxicity " + toxicity).requireOk("restore toxicity");
+        }
+    }
+
+    /**
+     * Game-mode exemptions act on the same native poison exposure as an unprotected control.
+     * Every phase waits for a completed decision without filtering its immune answer.
+     */
+    @Pins("INV-ATM-05")
+    @RedWitness(member = "AtmosphereHazards#immune", at = "((EntityPlayer) entity).capabilities.isCreativeMode",
+            replacedBy = "Boolean.FALSE", fails = "creative immunity must match the game mode", on = "2026-11-28")
+    @RedWitness(member = "AtmosphereHazards#immune", at = "((EntityPlayer) entity).isSpectator()",
+            replacedBy = "Boolean.FALSE", fails = "spectator immunity must match the game mode", on = "2026-11-28")
+    @RedWitness(member = "AtmosphereHazards#immune", at = "return false;",
+            replacedBy = "return true;", fails = "survival immunity must match the game mode", on = "2026-11-28")
+    @Test
+    public void creativeAndSpectatorProtectWithoutArmourButSurvivalDoesNot() throws Exception {
+        boolean toxicity = read("stellurgytest config get enableToxicity").requireOk().bool("value");
+        FixtureSite room = null;
+        try {
+            arrange("stellurgytest config set enableToxicity true").requireOk("enable the native poison consumer");
+            room = preparePoisonedAtmosphereRoom();
+            act("stellurgytest player release").requireOk("remove every previous arrival binding");
+            arrange("stellurgytest player clear-armor").requireOk("isolate game-mode protection from armour");
+            String who = read("stellurgytest atmosphere for-player").requireOk().text("player");
+            for (String mode : new String[] {"creative", "spectator", "survival"}) {
+                arrange("gamemode " + mode + " @p");
+                Reply inputs = read("stellurgytest player suit-diag").requireOk("measure the mode supplied to immunity");
+                scenario().requireArranged("the actual flags match " + mode,
+                        inputs.bool("creative") == mode.equals("creative")
+                                && inputs.bool("spectator") == mode.equals("spectator")
+                                && inputs.text("riding").isEmpty());
+                Reply bindings = read("stellurgytest player bindings").requireOk("exclude arrival protection");
+                scenario().requireArranged("no arrival window masks " + mode,
+                        !bindings.holdsText("bound", "rocket transfer grace"));
+                Events events = serverEvents();
+                long mark = events.mark();
+                JsonObject decision = new com.google.gson.JsonParser().parse(events.awaitRecordWithField(mark,
+                        "poison_breathed", "who", who, "the completed poison decision for " + mode,
+                        LINK_BUDGET_TICKS)).getAsJsonObject();
+                scenario().record(mode + "Inputs", inputs.raw()).record(mode + "PoisonDecision", decision);
+                scenario().requireArranged("no armour masks " + mode, decision.get("worn").getAsString().equals("none"));
+                scenario().asserting(mode + " immunity follows the game-mode exemption");
+                assertEquals(mode + " immunity must match the game mode", !mode.equals("survival"),
+                        decision.get("immune").getAsBoolean());
+            }
+        } finally {
+            arrange("gamemode creative @p");
+            if (room != null) arrange("stellurgytest place " + atmosphereRoomVent(room) + " minecraft:air").requireOk("remove the poison room owner");
+            arrange("stellurgytest config set enableToxicity " + toxicity).requireOk("restore toxicity");
+        }
+    }
+
+    /**
+     * Both vehicle classes exempt their real passenger, but leaving either vehicle does not.
+     * The rocket is assembled by the existing fixture instrument, not a storage-less entity.
+     */
+    @Pins("INV-ATM-05")
+    @RedWitness(member = "AtmosphereHazards#immune", at = "entity.getRidingEntity() instanceof EntityRocketBase",
+            replacedBy = "Boolean.FALSE", fails = "EntityRocket mounted=true immunity must follow the actual ride", on = "2026-11-28")
+    @RedWitness(member = "AtmosphereHazards#immune", at = "entity.getRidingEntity() instanceof EntityElevatorCapsule",
+            replacedBy = "Boolean.FALSE", fails = "EntityElevatorCapsule mounted=true immunity must follow the actual ride", on = "2026-11-28")
+    @RedWitness(member = "AtmosphereHazards#immune", at = "return false;",
+            replacedBy = "return true;", fails = "EntityRocket mounted=false immunity must follow the actual ride", on = "2026-11-28")
+    @Test
+    public void rocketAndCapsuleProtectOnlyWhileThePlayerRidesThem() throws Exception {
+        boolean toxicity = read("stellurgytest config get enableToxicity").requireOk().bool("value");
+        FixtureSite room = null;
+        int rocket = -1;
+        String capsuleUuid = null;
+        try {
+            arrange("stellurgytest config set enableToxicity true").requireOk("enable the native poison consumer");
+            room = preparePoisonedAtmosphereRoom();
+            FixtureSite pad = plot().siteAt(plot().size / 2, plot().size / 2);
+            // The simple fixture's tower reaches baseY+6 and its builder stands one cell off the pad.
+            int[] builder = RocketFixture.placeAt(pad, command -> arrange(command).raw(), "simple", 1, 6,
+                    "an independent complete rocket, separated from the poison room");
+            long birth = serverEvents().mark();
+            RocketFixture.assembleBuilt(pad, command -> act(command).raw(), builder);
+            rocket = RocketFixture.rocketBornAt(serverEvents(), birth, builder);
+            Reply geometry = read("stellurgytest rocket info " + rocket);
+            scenario().requireArranged("the assembled rocket carries its actual seat geometry",
+                    geometry.has("seatX") && geometry.has("seatY") && geometry.has("seatZ"));
+            double cx = room.x + 2.5;
+            double cy = room.y + 3.0;
+            double cz = room.z + 2.5;
+            // Landed updatePassenger uses the stored seat, with half-cell offsets for even hulls.
+            double rx = cx - geometry.integer("seatX") - (geometry.integer("storageSizeX") % 2 == 0 ? 0.5 : 0.0);
+            double ry = cy - geometry.integer("seatY") + 0.5;
+            double rz = cz - geometry.integer("seatZ") - (geometry.integer("storageSizeZ") % 2 == 0 ? 0.5 : 0.0);
+            arrange("stellurgytest entity set-pos " + room.dim + " " + rocket + " " + rx + " " + ry + " " + rz)
+                    .requireOk("place the actual rocket seat in the measured poison room");
+            Reply capsule = arrange("stellurgytest entity spawn " + room.dim + " " + cx + " " + cy + " " + cz
+                    + " stellurgy:StellurgySpaceElevatorCapsule").requireOk("spawn the second vehicle");
+            scenario().requireArranged("the world accepted the capsule", capsule.bool("spawned") && !capsule.bool("isDead"));
+            int capsuleId = capsule.integer("entityId");
+            capsuleUuid = read("stellurgytest entity info " + room.dim + " " + capsuleId).text("uuid");
+            arrange("stellurgytest player clear-armor").requireOk("exclude armour from both vehicle decisions");
+            String who = read("stellurgytest atmosphere for-player").requireOk().text("player");
+            for (int vehicle : new int[] {rocket, capsuleId}) {
+                String type = vehicle == rocket ? "EntityRocket" : "EntityElevatorCapsule";
+                for (boolean mounted : new boolean[] {true, false}) {
+                    arrange("gamemode creative @p");
+                    if (mounted) {
+                        Reply seat = arrange("stellurgytest player mount-entity " + vehicle).requireOk("take the named vehicle seat");
+                        scenario().requireArranged("the player mounted " + type, seat.bool("mounted") && seat.integer("ridingEntityId") == vehicle);
+                    } else {
+                        arrange("stellurgytest player dismount").requireOk("leave " + type);
+                        arrange("stellurgytest entity set-pos " + room.dim + " " + vehicle + " " + (pad.x + 2.5) + " " + (pad.y + 1) + " " + (pad.z + 2.5))
+                                .requireOk("park the empty vehicle away from the control");
+                        arrange("tp @p " + cx + " " + cy + " " + cz);
+                    }
+                    act("stellurgytest player release").requireOk("exclude an arrival binding from this phase");
+                    arrange("gamemode survival @p");
+                    Reply inputs = read("stellurgytest player suit-diag").requireOk("measure the actual ride and game mode");
+                    scenario().requireArranged(type + " supplies exactly the intended ride",
+                            !inputs.bool("creative") && !inputs.bool("spectator")
+                                    && inputs.text("riding").equals(mounted ? type : ""));
+                    Reply bindings = read("stellurgytest player bindings").requireOk("measure arrival protection");
+                    scenario().requireArranged("no arrival window masks the vehicle", !bindings.holdsText("bound", "rocket transfer grace"));
+                    Events events = serverEvents();
+                    long mark = events.mark();
+                    JsonObject decision = new com.google.gson.JsonParser().parse(events.awaitRecordWithField(mark,
+                            "poison_breathed", "who", who, "the actual poison opportunity for " + type + " mounted=" + mounted,
+                            LINK_BUDGET_TICKS)).getAsJsonObject();
+                    scenario().record(type + "Mounted" + mounted + "Inputs", inputs.raw())
+                            .record(type + "Mounted" + mounted + "Decision", decision);
+                    scenario().requireArranged("the passenger and control have no armour", decision.get("worn").getAsString().equals("none"));
+                    scenario().asserting(type + " protection follows the current ride");
+                    assertEquals(type + " mounted=" + mounted + " immunity must follow the actual ride", mounted,
+                            decision.get("immune").getAsBoolean());
+                }
+            }
+        } finally {
+            arrange("gamemode creative @p");
+            arrange("stellurgytest player dismount");
+            if (rocket != -1) arrange("stellurgytest rocket remove " + rocket).requireOk("dispose of the assembled fixture");
+            if (capsuleUuid != null) arrange("kill " + capsuleUuid);
+            if (room != null) arrange("stellurgytest place " + atmosphereRoomVent(room) + " minecraft:air").requireOk("remove the vehicle poison room");
+            arrange("stellurgytest config set enableToxicity " + toxicity).requireOk("restore toxicity");
+        }
+    }
+
+    /**
+     * Mixed heat and suffocation are applied together. Observe actual damage requests inside one
+     * completed native opportunity; vanilla hurt resistance need not accept both injuries.
+     */
+    @Pins("INV-ATM-05")
+    @RedWitness(member = "Atmosphere#onTick", at = "exposure.applyTo(player);", replacedBy = "",
+            fails = "mixed damage requests must match unfiltered exposure for mask 0", on = "2026-11-28")
+    @RedWitness(member = "HazardExposure#applyTo", at = "entity.attackEntityFrom(row.damage(), row.damageAmount());",
+            replacedBy = "if (row.hazard() != dev.stannismod.stellurgy.api.atmosphere.AtmosphereHazard.SUFFOCATION || entity.getItemStackFromSlot(net.minecraft.inventory.EntityEquipmentSlot.HEAD).isEmpty() || entity.getItemStackFromSlot(net.minecraft.inventory.EntityEquipmentSlot.CHEST).isEmpty()) entity.attackEntityFrom(row.damage(), row.damageAmount());",
+            fails = "mixed damage requests must match unfiltered exposure for mask 12", on = "2026-11-28")
+    @RedWitness(member = "HazardExposure#applyTo", at = "entity.attackEntityFrom(row.damage(), row.damageAmount());",
+            replacedBy = "if (row.hazard() != dev.stannismod.stellurgy.api.atmosphere.AtmosphereHazard.HEAT) entity.attackEntityFrom(row.damage(), row.damageAmount());",
+            fails = "mixed damage requests must match unfiltered exposure for mask 0", on = "2026-11-28")
+    @RedWitness(member = "AtmosphereHazards#immune", at = "exposure.needsFullSuit()", replacedBy = "Boolean.FALSE",
+            fails = "mixed damage requests must match unfiltered exposure for mask 12", on = "2026-11-28")
+    @RedWitness(member = "AtmosphereHazards#immune", at = "protects(exposure, entity, EntityEquipmentSlot.CHEST, commit)",
+            replacedBy = "Boolean.FALSE", fails = "mixed damage requests must match unfiltered exposure for mask 15", on = "2026-11-28")
+    @RedWitness(member = "HazardExposure#applyTo", at = "entity.attackEntityFrom(row.damage(), row.damageAmount());",
+            replacedBy = "entity.attackEntityFrom(dev.stannismod.stellurgy.atmosphere.AtmosphereHandler.heatDamage, row.damageAmount());",
+            fails = "every due damage source must be applied for mask 0", on = "2026-11-28")
+    @RedWitness(member = "HazardExposure#firesOn", at = "return true;", replacedBy = "return false;",
+            fails = "mixed damage requests must match unfiltered exposure for mask 0", on = "2026-11-28")
+    @RedWitness(member = "AtmosphereHazards#immune", at = "exposure.needsFullSuit()",
+            replacedBy = "exposure.needsFullSuit() && exposure.rows().stream().anyMatch(effect -> effect.hazard() == dev.stannismod.stellurgy.api.atmosphere.AtmosphereHazard.HEAT && effect.firesOn(entity.world.getTotalWorldTime()))",
+            fails = "mixed damage requests must match unfiltered exposure for mask 12 due 1", on = "2026-11-28")
+    @Test
+    public void aMixedHeatAndSuffocationExposureAppliesAllRowsOrNone() throws Exception {
+        boolean breathing = read("stellurgytest config get breathingRequiresO2").requireOk().bool("value");
+        boolean heat = read("stellurgytest config get shipHeat").requireOk().bool("value");
+        boolean toxicity = read("stellurgytest config get enableToxicity").requireOk().bool("value");
+        FixtureSite room = null;
+        try {
+            arrange("stellurgytest config set breathingRequiresO2 true").requireOk("enable the breathing part of the exposure");
+            arrange("stellurgytest config set shipHeat true").requireOk("enable the thermal atmosphere ladder");
+            arrange("stellurgytest config set enableToxicity false").requireOk("isolate atmosphere rows from a carried poison dose");
+            room = prepareMeasuredAtmosphereRoom();
+            String vent = atmosphereRoomVent(room);
+            Reply original = read("stellurgytest vent info " + vent);
+            int hotKelvin = Math.max(read("stellurgytest config get shipHeatCrewVeryHotKelvin").requireOk().integer("value"),
+                    read("stellurgytest config get shipHeatCrewSuperheatedKelvin").requireOk().integer("value"));
+            scenario().requireArranged("a loaded heat rung fits an explicitly hotter fixture input",
+                    hotKelvin > 0 && hotKelvin <= Integer.MAX_VALUE / 2000);
+            int fixtureMilliK = Math.multiplyExact(hotKelvin, 2000);
+            arrange("stellurgytest vent setair " + vent + " " + (original.longInteger("airN2") + original.longInteger("airO2"))
+                    + " 0 " + original.longInteger("airCO2") + " " + fixtureMilliK)
+                    .requireOk("give the room hot nitrogen at its measured pressure");
+            Reply air = read("stellurgytest atmosphere get " + room.dim + " " + (room.x + 2) + " " + (room.y + 3) + " " + (room.z + 2));
+            scenario().requireArranged("the actual room is both hot and suffocating without vacuum",
+                    air.holdsText("statements", "TOO_HOT") && air.holdsText("statements", "SUFFOCATING")
+                            && !air.holdsText("statements", "VACUUM"));
+            arrange("stellurgytest player dismount").requireOk("remove transport protection");
+            act("stellurgytest player release").requireOk("remove arrival protection");
+            String who = read("stellurgytest atmosphere for-player").requireOk().text("player");
+            double maxHealth = read("stellurgytest player health").requireOk().number("maxHealth");
+            String[] hazards = {"SUFFOCATION", "HEAT"};
+            int completeMask = (1 << 4) - 1;
+            for (int mask : new int[] {0, 12, 3, completeMask}) {
+                arrange("gamemode creative @p");
+                arrange("stellurgytest player set-health " + maxHealth).requireOk("keep the shared subject alive between exposures");
+                String worn = equipProtectiveArmourSubset(mask);
+                arrange("gamemode survival @p");
+                Reply inputs = read("stellurgytest player suit-diag").requireOk("measure the actual immunity inputs");
+                Reply bindings = read("stellurgytest player bindings").requireOk("exclude an arrival exemption");
+                scenario().requireArranged("the exposure is answered by the selected armour alone",
+                        !inputs.bool("creative") && !inputs.bool("spectator") && inputs.text("riding").isEmpty()
+                                && !bindings.holdsText("bound", "rocket transfer grace"));
+                for (int dueRows : new int[] {hazards.length, 1, 0}) {
+                    arrange("stellurgytest player set-health " + maxHealth).requireOk("keep the subject alive for this clock region");
+                    Events events = serverEvents();
+                    long mark = events.mark();
+                    Reply completed = Reply.of(events.awaitRecordWithFields(mark, "atmosphere_tick_completed",
+                            "a completed native opportunity in the selected row-clock region", LINK_BUDGET_TICKS,
+                            "who", who, "dueRowCount", Integer.toString(dueRows)));
+                    JsonObject sources = new com.google.gson.JsonParser().parse(completed.raw()).getAsJsonObject().getAsJsonObject("sources");
+                    scenario().requireArranged("both hazards remain in the exposure across their firing phases",
+                            sources.has(hazards[0]) && sources.has(hazards[1]) && sources.entrySet().size() == hazards.length
+                                    && completed.textArray("due").length == dueRows);
+                    String tick = Long.toString(completed.longInteger("tick"));
+                    List<String> operations = Events.recordsWhereAll(events.since(mark, "atmosphere_damage_attempted"), "who", who, "tick", tick);
+                    String phase = "mixedMask" + mask + "Due" + dueRows;
+                    scenario().record(phase + "Inputs", inputs.raw()).record(phase + "AuthoredWear", worn)
+                            .record(phase + "Completed", completed.raw()).record(phase + "Operations", operations.toString())
+                            .record(phase + "GateDecisions", events.since(mark, "suit_immunity_sampled"));
+                    scenario().asserting("the whole exposure acts or the whole exposure is stopped");
+                    assertEquals("mixed damage requests must match unfiltered exposure for mask " + mask + " due " + dueRows,
+                            mask == completeMask ? 0 : dueRows, operations.size());
+                    for (String hazard : hazards) {
+                        String source = sources.get(hazard).getAsString();
+                        long applied = 0;
+                        for (String operation : operations) if (Reply.of(operation).text("source").equals(source)) applied++;
+                        scenario().asserting("each due hazard retains its own injury source");
+                        assertEquals("every due damage source must be applied for mask " + mask,
+                                mask != completeMask && completed.holdsText("due", hazard) ? 1L : 0L, applied);
+                    }
+                }
+            }
+        } finally {
+            arrange("gamemode creative @p");
+            arrange("stellurgytest player clear-armor").requireOk("remove mixed-exposure equipment");
+            if (room != null) arrange("stellurgytest place " + atmosphereRoomVent(room) + " minecraft:air").requireOk("remove the hot room owner");
+            arrange("stellurgytest config set breathingRequiresO2 " + breathing).requireOk("restore breathing");
+            arrange("stellurgytest config set shipHeat " + heat).requireOk("restore heat");
+            arrange("stellurgytest config set enableToxicity " + toxicity).requireOk("restore toxicity");
+        }
+    }
+
+    /**
+     * CON-C21-14: each registered toxin crosses its own limit in different carrier mixtures.
+     * Respiration is held at zero solely to keep a second toxin from changing the authored input;
+     * the native poison clock, dose update and attack remain active. A carried dose just below the
+     * injury threshold exposes the damage handoff without replacing it or waiting out its buildup.
+     */
+    @Pins("CON-C21-14")
+    @RedWitness(member = "AirState#toxicIndex", at = "index += (double) entry.getValue() / gas.hazardThreshold();",
+            replacedBy = "index += (double) entry.getValue() / GasRegistry.CARBON_DIOXIDE.hazardThreshold();",
+            fails = "poison intake must match its own gas limit", on = "2026-11-28")
+    @RedWitness(member = "AirState#toxicIndex", at = "index += (double) entry.getValue() / gas.hazardThreshold();",
+            replacedBy = "index += (double) entry.getValue() / getTotalPressure();",
+            fails = "poison intake must match its own gas limit", on = "2026-11-28")
+    @RedWitness(member = "Poisoning#tick", at = "double index = air == null ? 0.0D : air.toxicIndex();",
+            replacedBy = "double index = air == null || air.isBreathableAir() ? 0.0D : air.toxicIndex();",
+            fails = "poison intake must match its own gas limit", on = "2026-11-28")
+    @RedWitness(member = "AirState#toxicIndex", at = "return index;",
+            replacedBy = "return getOxygen() > 0L ? index : 0.0D;",
+            fails = "poison intake must match its own gas limit", on = "2026-11-28")
+    @RedWitness(member = "Poisoning#nextDose", at = "return dose + toxicIndex;", replacedBy = "return dose + 1.0D;",
+            fails = "poison intake must match its own gas limit", on = "2026-11-28")
+    @RedWitness(member = "Poisoning#nextDose", at = "if (toxicIndex >= 1.0D)", replacedBy = "if (toxicIndex >= 0.0D)",
+            fails = "sub-limit gas must not add dose", on = "2026-11-28")
+    @RedWitness(member = "Poisoning#damageFor", at = "dose >= DOSE_THRESHOLD", replacedBy = "Boolean.FALSE",
+            fails = "poison injury requests must follow the gas limit", on = "2026-11-28")
+    @RedWitness(member = "Poisoning#tick", at = "if (entity.world.getTotalWorldTime() % TICKS_PER_SECOND != 0L)",
+            replacedBy = "if (Boolean.TRUE)", fails = "poison intake must match its own gas limit", on = "2026-11-28")
+    @Test
+    public void everyToxicGasUsesItsOwnLimitAcrossPressureAndOxygen() throws Exception {
+        boolean toxicity = read("stellurgytest config get enableToxicity").requireOk().bool("value");
+        boolean breathing = read("stellurgytest config get breathingRequiresO2").requireOk().bool("value");
+        long respiration = read("stellurgytest config get lifeSupportRespirationRate").requireOk().longInteger("value");
+        FixtureSite room = null;
+        try {
+            arrange("stellurgytest config set enableToxicity true").requireOk("enable poisoning");
+            arrange("stellurgytest config set breathingRequiresO2 true").requireOk("load the oxygen band");
+            arrange("stellurgytest config set lifeSupportRespirationRate 0").requireOk("keep the authored gas vector unchanged");
+            Reply model = read("stellurgytest atmosphere poison-model").requireOk();
+            double threshold = model.number("doseThresholdLimitSeconds");
+            int period = model.integer("periodTicks");
+            scenario().requireArranged("the native injury threshold admits a below-threshold carried dose",
+                    Double.isFinite(threshold) && threshold > 1.0D && period > 0);
+            long minOxygen = read("stellurgytest config get lifeSupportMinPartialO2").requireOk().longInteger("value");
+            long maxOxygen = read("stellurgytest config get lifeSupportMaxPartialO2").requireOk().longInteger("value");
+            scenario().requireArranged("the loaded breathing band has an interior", minOxygen > 0 && maxOxygen > minOxygen);
+            room = prepareMeasuredAtmosphereRoom();
+            String vent = atmosphereRoomVent(room);
+            int temperature = read("stellurgytest vent info " + vent).integer("airTempMilliK");
+            arrange("stellurgytest player clear-armor").requireOk("expose the whole body");
+            arrange("stellurgytest player dismount").requireOk("exclude vehicle protection");
+            act("stellurgytest player release").requireOk("exclude arrival protection");
+            String who = read("stellurgytest atmosphere for-player").requireOk().text("player");
+            double health = read("stellurgytest player health").requireOk().number("maxHealth");
+            java.util.List<dev.stannismod.stellurgy.atmosphere.gas.Gas> gases =
+                    dev.stannismod.stellurgy.atmosphere.gas.GasRegistry.withRole(dev.stannismod.stellurgy.atmosphere.gas.GasRole.TOXIC);
+            scenario().requireArranged("the registry supplies toxic gas inputs", !gases.isEmpty());
+            int cases = 0;
+            for (dev.stannismod.stellurgy.atmosphere.gas.Gas gas : gases) {
+                long limit = gas.hazardThreshold();
+                scenario().requireArranged("the gas limit admits adjacent and doubled inputs: " + gas.name(),
+                        limit > 1 && limit <= Long.MAX_VALUE / 2);
+                for (long nitrogen : new long[]{dev.stannismod.stellurgy.atmosphere.AirState.ONE_ATM / 2,
+                        2 * dev.stannismod.stellurgy.atmosphere.AirState.ONE_ATM}) {
+                    for (long oxygen : new long[]{0, minOxygen + (maxOxygen - minOxygen) / 2}) {
+                        for (long partial : new long[]{0, limit - 1, limit, 2 * limit}) {
+                            arrange("gamemode creative @p");
+                            arrange("stellurgytest energy inject " + vent + " 1000000").requireOk("replenish fan energy to native capacity");
+                            arrange("stellurgytest vent setair " + vent + " " + nitrogen + " " + oxygen + " 0 " + temperature
+                                    + " " + gas.name() + "=" + partial).requireOk("author one toxic gas in the carrier mixture");
+                            Reply contents = read("stellurgytest vent info " + vent);
+                            scenario().requireArranged("the measured position belongs to the sealed fixture zone",
+                                    contents.bool("isSealed") && contents.text("airSource").equals("zone"));
+                            JsonObject actual = new com.google.gson.JsonParser().parse(contents.raw()).getAsJsonObject()
+                                    .getAsJsonObject("airGasPartialPressureUnits");
+                            for (dev.stannismod.stellurgy.atmosphere.gas.Gas registered : dev.stannismod.stellurgy.atmosphere.gas.GasRegistry.all()) {
+                                long authored = registered == gas ? partial
+                                        : registered == dev.stannismod.stellurgy.atmosphere.gas.GasRegistry.NITROGEN ? nitrogen
+                                        : registered == dev.stannismod.stellurgy.atmosphere.gas.GasRegistry.OXYGEN ? oxygen : 0;
+                                scenario().requireArranged("the raw partial pressure matches the authored input: " + registered.name(),
+                                        actual.has(registered.name()) && actual.get(registered.name()).getAsLong() == authored);
+                            }
+                            arrange("stellurgytest player set-health " + health).requireOk("keep the shared subject alive");
+                            arrange("gamemode survival @p");
+                            arrange("stellurgytest player set-poison-dose " + (threshold - 1.0D)).requireOk("start below the native injury threshold");
+                            Events events = serverEvents();
+                            long mark = events.mark();
+                            Reply clock = Reply.of(events.awaitRecordWithFields(mark, "poison_clock_sampled",
+                                    "the next native poison opportunity regardless of its outcome", LINK_BUDGET_TICKS,
+                                    "who", who, "opportunity", "true"));
+                            String tick = Long.toString(clock.longInteger("tick"));
+                            Reply completed = Reply.of(events.awaitRecordWithFields(mark, "poison_tick_completed",
+                                    "completion of the observed poison opportunity", LINK_BUDGET_TICKS, "who", who, "tick", tick));
+                            List<String> damage = Events.recordsWhereAll(events.since(mark, "poison_damage_attempted"), "who", who, "tick", tick);
+                            double before = clock.number("doseBeforeLimitSeconds");
+                            double after = completed.number("doseAfterLimitSeconds");
+                            scenario().record("gasCase" + cases, gas.name() + " limit=" + limit + " partial=" + partial
+                                            + " nitrogen=" + nitrogen + " oxygen=" + oxygen)
+                                    .record("gasClock" + cases, clock.raw()).record("gasCompleted" + cases, completed.raw())
+                                    .record("gasDamage" + cases, damage.toString()).asserting("each gas follows its own limit independently of the carrier mixture");
+                            if (partial < limit) assertTrue("sub-limit gas must not add dose", after <= before);
+                            else assertEquals("poison intake must match its own gas limit", (double) partial / limit, after - before, 0.0D);
+                            assertEquals("poison injury requests must follow the gas limit", partial < limit ? 0 : 1, damage.size());
+                            cases++;
+                        }
+                    }
+                }
+            }
+            scenario().record("completedToxicGasCases", cases);
+        } finally {
+            arrange("gamemode creative @p");
+            arrange("stellurgytest player clear-poison-dose").requireOk("remove the arranged carried dose");
+            if (room != null) arrange("stellurgytest place " + atmosphereRoomVent(room) + " minecraft:air").requireOk("remove the gas fixture owner");
+            arrange("stellurgytest config set lifeSupportRespirationRate " + respiration).requireOk("restore respiration");
+            arrange("stellurgytest config set breathingRequiresO2 " + breathing).requireOk("restore breathing");
+            arrange("stellurgytest config set enableToxicity " + toxicity).requireOk("restore toxicity");
+        }
+    }
+
+    /**
+     * INV-ATM-05: native potion, ignition and oxygen dispatch operations follow the whole exposure.
+     * Outdoor compositions and temperature arrange hot breathable/airless, vacuum and deep airless
+     * profiles; no probe calls the decision. Both nausea settings and every reachable row-clock
+     * region are visited. Counts concern new applications, not effects lingering from earlier ticks.
+     * Raw row amplitudes are fixture inputs to the strongest-effect oracle; narcosis delivery is
+     * checked here, not the player's subsequent jump motion. Arrival/expiry remains separate.
+     * Registry names are authored inputs: the controller must not initialise Minecraft's registry
+     * holders, which belong to the separately booted game.
+     */
+    @Pins({"INV-ATM-05", "MECH-ATM-16c"})
+    @RedWitness(member = "Atmosphere#onTick", at = "exposure.applyTo(player);", replacedBy = "",
+            fails = "native potion kinds must match the whole exposure", on = "2026-11-28")
+    @RedWitness(member = "HazardExposure#keepStrongest", at = "amplifier > held", replacedBy = "amplifier < held",
+            fails = "native potion amplifier must keep the strongest due row", on = "2026-11-28")
+    @RedWitness(member = "HazardExposure#applyTo", at = "entity.addPotionEffect(new PotionEffect(potion, duration, effect.getValue()));",
+            replacedBy = "if (effect.getKey() != HazardEffect.SLOWNESS) entity.addPotionEffect(new PotionEffect(potion, duration, effect.getValue()));",
+            fails = "native potion kinds must match the whole exposure", on = "2026-11-28")
+    @RedWitness(member = "HazardExposure#applyTo", at = "if (StellurgyConfiguration.getCurrentConfig().enableNausea)",
+            replacedBy = "if (Boolean.FALSE)", fails = "native potion kinds must match the whole exposure", on = "2026-11-28")
+    @RedWitness(member = "HazardExposure#applyTo", at = "if (StellurgyConfiguration.getCurrentConfig().enableNausea)",
+            replacedBy = "if (Boolean.TRUE)", fails = "native potion kinds must match the whole exposure", on = "2026-11-28")
+    @RedWitness(member = "HazardExposure#applyTo", at = "if (ignite)", replacedBy = "if (Boolean.FALSE)",
+            fails = "native ignition count must match the whole exposure", on = "2026-11-28")
+    @RedWitness(member = "HazardExposure#applyTo", at = "if (ignite)", replacedBy = "if (Boolean.TRUE)",
+            fails = "native ignition count must match the whole exposure", on = "2026-11-28")
+    @RedWitness(member = "HazardExposure#applyTo", at = "if (announce && entity instanceof EntityPlayer)",
+            replacedBy = "if (Boolean.FALSE)", fails = "native oxygen dispatch count must match the whole exposure", on = "2026-11-28")
+    @RedWitness(member = "HazardExposure#applyTo", at = "if (announce && entity instanceof EntityPlayer)",
+            replacedBy = "if (entity instanceof EntityPlayer)", fails = "native oxygen dispatch count must match the whole exposure", on = "2026-11-28")
+    @RedWitness(member = "HazardExposure#applyTo", at = "if (row.narcosis())", replacedBy = "if (Boolean.FALSE)",
+            fails = "native potion kinds must match the whole exposure", on = "2026-11-28")
+    @RedWitness(member = "HazardExposure#applyTo", at = "new PotionEffect(potion, duration, effect.getValue())",
+            replacedBy = "new PotionEffect(potion, 0, effect.getValue())", fails = "native potion application must have a living duration", on = "2026-11-28")
+    @RedWitness(member = "HazardExposure#applyTo", at = "entity.addPotionEffect(new PotionEffect(potion, duration, effect.getValue()));",
+            replacedBy = "entity.addPotionEffect(new PotionEffect(potion, duration, effect.getValue())); entity.addPotionEffect(new PotionEffect(potion, duration, effect.getValue()));",
+            fails = "native potions must be merged once per kind", on = "2026-11-28")
+    @RedWitness(member = "HazardExposure#applyTo", at = "entity.setFire(1);", replacedBy = "entity.setFire(0);",
+            fails = "native ignition must leave the player burning", on = "2026-11-28")
+    @RedWitness(member = "AtmosphereHazards#immune", at = "exposure.needsFullSuit()", replacedBy = "Boolean.FALSE",
+            fails = "native potion kinds must match the whole exposure", on = "2026-11-28")
+    @RedWitness(member = "AtmosphereHazards#immune", at = "protects(exposure, entity, EntityEquipmentSlot.CHEST, commit)",
+            replacedBy = "Boolean.FALSE", fails = "native potion kinds must match the whole exposure", on = "2026-11-28")
+    @Test
+    public void nonDamageEffectsFollowTheWholeExposureAcrossClocksAndNauseaSettings() throws Exception {
+        int dim = plot().dim;
+        PlanetAir originalAir = PlanetAir.snapshot(c -> read(c).raw(), dim);
+        int originalTemperature = read("stellurgytest planet info " + dim).integer("averageTemperature");
+        boolean originalNausea = read("stellurgytest config get enableNausea").requireOk().bool("value");
+        boolean originalBreathing = read("stellurgytest config get breathingRequiresO2").requireOk().bool("value");
+        boolean originalToxicity = read("stellurgytest config get enableToxicity").requireOk().bool("value");
+        try {
+            arrange("gamemode creative @p");
+            arrange("stellurgytest config set breathingRequiresO2 true").requireOk("enable all breathing rows");
+            arrange("stellurgytest config set enableToxicity false").requireOk("isolate row effects from an earlier carried poison dose");
+            arrange("stellurgytest player clear-poison-dose").requireOk("remove an earlier dose");
+            arrange("stellurgytest player dismount").requireOk("exclude vehicle protection");
+            act("stellurgytest player release").requireOk("exclude arrival protection");
+            FixtureSite place = plot().site();
+            place.requireClear(c -> arrange(c).raw(), 0, 4, "the open-sided platform has no inherited structure or zone");
+            Reply floor = arrange("stellurgytest fill " + dim + " " + place.x + " " + place.y + " " + place.z
+                    + " " + (place.x + 2) + " " + place.y + " " + (place.z + 2) + " minecraft:stone").requireOk();
+            Reply roof = arrange("stellurgytest fill " + dim + " " + place.x + " " + (place.y + 4) + " " + place.z
+                    + " " + (place.x + 2) + " " + (place.y + 4) + " " + (place.z + 2) + " minecraft:stone").requireOk();
+            scenario().requireArranged("the declared three-by-three floor and rain roof were built", floor.integer("placed") == 9 && roof.integer("placed") == 9);
+            arrange("tp @p " + (place.x + 1.5) + " " + (place.y + 1) + " " + (place.z + 1.5));
+            String who = read("stellurgytest atmosphere for-player").requireOk().text("player");
+            double maxHealth = read("stellurgytest player health").requireOk().number("maxHealth");
+            long min = read("stellurgytest config get lifeSupportMinPartialO2").requireOk().longInteger("value");
+            long max = read("stellurgytest config get lifeSupportMaxPartialO2").requireOk().longInteger("value");
+            scenario().requireArranged("the loaded oxygen band admits breathable fixture air", min > 0 && max > min);
+            long atm = dev.stannismod.stellurgy.atmosphere.AirState.ONE_ATM;
+            long deep = (dev.stannismod.stellurgy.dimension.DimensionProperties.AtmosphereTypes.SUPERHIGHPRESSURE.getAtmosphereValue() + 1L) * atm / 100;
+            long[] nitrogen = {atm, atm, 0, deep};
+            long[] oxygen = {min + (max - min) / 2, 0, 0, 0};
+            int normal = dev.stannismod.stellurgy.dimension.DimensionProperties.Temps.NORMAL.getTemp();
+            int hot = dev.stannismod.stellurgy.dimension.DimensionProperties.Temps.TOOHOT.getTemp();
+            int[] temperature = {hot, hot, normal, normal};
+            dev.stannismod.stellurgy.api.atmosphere.Atmosphere[] types = {
+                    dev.stannismod.stellurgy.api.atmosphere.Atmosphere.VERYHOT,
+                    dev.stannismod.stellurgy.api.atmosphere.Atmosphere.VERYHOTNOO2,
+                    dev.stannismod.stellurgy.api.atmosphere.Atmosphere.VACUUM,
+                    dev.stannismod.stellurgy.api.atmosphere.Atmosphere.SUPERHIGHPRESSURENOO2};
+            int[] rowCounts = {1, 2, 1, 2};
+            int cases = 0;
+            for (int profile = 0; profile < types.length; profile++) {
+                arrange("gamemode creative @p");
+                arrange("stellurgytest atmosphere set-density " + dim + " 0").requireOk("empty the outdoor composition");
+                if (nitrogen[profile] > 0) arrange("stellurgytest planet add-gas " + dim + " nitrogen " + nitrogen[profile]).requireOk("author the nitrogen carrier");
+                if (oxygen[profile] > 0) arrange("stellurgytest planet add-gas " + dim + " oxygen " + oxygen[profile]).requireOk("author breathable oxygen");
+                arrange("stellurgytest planet set-temp " + dim + " " + temperature[profile]).requireOk("author the thermal rung");
+                Reply air = read("stellurgytest atmosphere for-player").requireOk();
+                scenario().requireArranged("the actual player stands in the authored outdoor profile: " + air,
+                        air.text("atmosphere").equals(types[profile].getUnlocalizedName()));
+                for (boolean nausea : new boolean[]{false, true}) {
+                    arrange("stellurgytest config set enableNausea " + nausea).requireOk("select the runtime nausea setting");
+                    for (int mask : new int[]{0, 12, 3, 15}) {
+                        arrange("gamemode creative @p");
+                        arrange("stellurgytest player set-health " + maxHealth).requireOk("keep the subject alive between profiles");
+                        String worn = equipProtectiveArmourSubset(mask);
+                        arrange("gamemode survival @p");
+                        Reply inputs = read("stellurgytest player suit-diag").requireOk();
+                        scenario().requireArranged("the selected armour is the only protection",
+                                !inputs.bool("creative") && !inputs.bool("spectator") && inputs.text("riding").isEmpty());
+                        int[] phases = rowCounts[profile] == 2 ? new int[]{2, 1, 0} : new int[]{1, 0};
+                        for (int due : phases) {
+                            arrange("stellurgytest player set-health " + maxHealth).requireOk("keep the subject alive for the next completed opportunity");
+                            Events events = serverEvents();
+                            long mark = events.mark();
+                            Reply completed = Reply.of(events.awaitRecordWithFields(mark, "atmosphere_tick_completed",
+                                    "a completed tick in the selected native row-clock region", LINK_BUDGET_TICKS,
+                                    "who", who, "dueRowCount", Integer.toString(due)));
+                            JsonObject fields = new com.google.gson.JsonParser().parse(completed.raw()).getAsJsonObject();
+                            scenario().requireArranged("the input rows and nausea setting belong to this fixture profile",
+                                    completed.text("atmosphere").equals(types[profile].getUnlocalizedName())
+                                            && completed.bool("nauseaEnabled") == nausea
+                                            && fields.getAsJsonArray("rows").size() == rowCounts[profile]);
+                            java.util.Map<String, java.util.List<Integer>> requested = new java.util.TreeMap<>();
+                            boolean ignite = false, announce = false, narcosis = false;
+                            for (com.google.gson.JsonElement element : fields.getAsJsonArray("rows")) {
+                                JsonObject row = element.getAsJsonObject();
+                                if (!row.get("due").getAsBoolean() || mask == 15) continue;
+                                collectAtmosphereAmplifier(requested, "minecraft:slowness", row.get("slowness").getAsInt());
+                                collectAtmosphereAmplifier(requested, "minecraft:mining_fatigue", row.get("miningFatigue").getAsInt());
+                                if (nausea) collectAtmosphereAmplifier(requested, "minecraft:nausea", row.get("nausea").getAsInt());
+                                ignite |= row.get("ignites").getAsBoolean();
+                                announce |= row.get("announces").getAsBoolean();
+                                narcosis |= row.get("narcosis").getAsBoolean();
+                            }
+                            java.util.Set<String> expectedKinds = new java.util.TreeSet<>(requested.keySet());
+                            if (narcosis) expectedKinds.add("minecraft:jump_boost");
+                            String tick = Long.toString(completed.longInteger("tick"));
+                            List<String> potions = Events.recordsWhereAll(events.since(mark, "atmosphere_potion_applied"), "who", who, "tick", tick);
+                            List<String> fires = Events.recordsWhereAll(events.since(mark, "atmosphere_fire_applied"), "who", who, "tick", tick);
+                            List<String> packets = Events.recordsWhereAll(events.since(mark, "atmosphere_oxygen_dispatched"), "who", who, "tick", tick);
+                            java.util.Set<String> actualKinds = new java.util.TreeSet<>();
+                            for (String operation : potions) actualKinds.add(Reply.of(operation).text("potion"));
+                            scenario().record("nonDamageCase" + cases, "profile=" + profile + " mask=" + mask + " worn=" + worn + " nausea=" + nausea + " due=" + due)
+                                    .record("nonDamageCompleted" + cases, completed.raw()).record("nonDamagePotions" + cases, potions.toString())
+                                    .record("nonDamageFire" + cases, fires.toString()).record("nonDamageOxygen" + cases, packets.toString())
+                                    .asserting("all non-damage channels follow the whole exposure and the native row clocks");
+                            assertEquals("native potion kinds must match the whole exposure", expectedKinds, actualKinds);
+                            assertEquals("native potions must be merged once per kind", expectedKinds.size(), potions.size());
+                            for (String operation : potions) {
+                                Reply potion = Reply.of(operation);
+                                java.util.List<Integer> amplitudes = requested.get(potion.text("potion"));
+                                if (amplitudes != null) assertEquals("native potion amplifier must keep the strongest due row",
+                                        java.util.Collections.max(amplitudes).intValue(), potion.integer("amplifier"));
+                                assertTrue("native potion application must have a living duration", potion.integer("durationTicks") > 0 && potion.bool("activeAfter"));
+                            }
+                            assertEquals("native ignition count must match the whole exposure", ignite ? 1 : 0, fires.size());
+                            for (String operation : fires) assertTrue("native ignition must leave the player burning", Reply.of(operation).bool("burningAfter"));
+                            assertEquals("native oxygen dispatch count must match the whole exposure", announce ? 1 : 0, packets.size());
+                            cases++;
+                        }
+                    }
+                }
+            }
+            scenario().record("completedNonDamageCases", cases);
+        } finally {
+            arrange("gamemode creative @p");
+            arrange("stellurgytest player clear-armor").requireOk("remove the non-damage fixture equipment");
+            Reply cleaned = arrange("stellurgytest player clear-effects").requireOk("remove lingering fixture potions and fire");
+            scenario().requireArranged("the fixture leaves no potion or burning state", cleaned.integer("effectsAfter") == 0 && !cleaned.bool("burningAfter"));
+            originalAir.restore(c -> arrange(c).raw());
+            arrange("stellurgytest planet set-temp " + dim + " " + originalTemperature).requireOk("restore the outdoor temperature");
+            arrange("stellurgytest config set enableNausea " + originalNausea).requireOk("restore nausea");
+            arrange("stellurgytest config set breathingRequiresO2 " + originalBreathing).requireOk("restore breathing");
+            arrange("stellurgytest config set enableToxicity " + originalToxicity).requireOk("restore toxicity");
+        }
+    }
+
+    private void collectAtmosphereAmplifier(java.util.Map<String, java.util.List<Integer>> into,
+            String potion, int amplifier) {
+        if (amplifier >= 0) into.computeIfAbsent(potion, key -> new java.util.ArrayList<>()).add(amplifier);
+    }
+
+    /** Every subset of the four armour slots is given the same whole-body poison exposure. */
+    @Pins("INV-ATM-05")
+    @RedWitness(member = "AtmosphereHazards#immune", at = "protects(exposure, entity, EntityEquipmentSlot.FEET, commit)",
+            replacedBy = "Boolean.TRUE", fails = "poison immunity must match complete armour for mask 14", on = "2026-11-28")
+    @RedWitness(member = "AtmosphereHazards#immune", at = "protects(exposure, entity, EntityEquipmentSlot.LEGS, commit)",
+            replacedBy = "Boolean.TRUE", fails = "poison immunity must match complete armour for mask 13", on = "2026-11-28")
+    @RedWitness(member = "AtmosphereHazards#immune", at = "protects(exposure, entity, EntityEquipmentSlot.CHEST, commit)",
+            replacedBy = "Boolean.TRUE", fails = "poison immunity must match complete armour for mask 11", on = "2026-11-28")
+    @RedWitness(member = "AtmosphereHazards#immune", at = "protects(exposure, entity, EntityEquipmentSlot.HEAD, commit)",
+            replacedBy = "Boolean.TRUE", fails = "poison immunity must match complete armour for mask 7", on = "2026-11-28")
+    @RedWitness(member = "AtmosphereHazards#immune", at = "protects(exposure, entity, EntityEquipmentSlot.CHEST, commit)",
+            replacedBy = "Boolean.FALSE", fails = "poison immunity must match complete armour for mask 15", on = "2026-11-28")
+    @Test
+    public void everyArmourSubsetFacesTheWholeBodyPoisonRequirement() throws Exception {
+        boolean toxicity = read("stellurgytest config get enableToxicity").requireOk().bool("value");
+        FixtureSite room = null;
+        try {
+            arrange("stellurgytest config set enableToxicity true").requireOk("enable the native poison opportunity");
+            room = preparePoisonedAtmosphereRoom();
+            arrange("stellurgytest player clear-poison-dose").requireOk("start without a previous scenario's carried dose");
+            arrange("stellurgytest player dismount").requireOk("remove vehicle immunity");
+            act("stellurgytest player release").requireOk("remove an earlier arrival binding");
+            String who = read("stellurgytest atmosphere for-player").requireOk().text("player");
+            double maxHealth = read("stellurgytest player health").requireOk().number("maxHealth");
+            int fullMask = (1 << 4) - 1;
+            for (int mask = 0; mask <= fullMask; mask++) {
+                arrange("gamemode creative @p");
+                // Health is not the verdict: keep a carried dose from killing the shared player.
+                arrange("stellurgytest player set-health " + maxHealth).requireOk("keep the immunity subject alive");
+                String worn = equipProtectiveArmourSubset(mask);
+                arrange("gamemode survival @p");
+                Reply inputs = read("stellurgytest player suit-diag").requireOk("read the actual immunity inputs");
+                Reply bindings = read("stellurgytest player bindings").requireOk("exclude arrival protection");
+                scenario().requireArranged("armour alone answers this poison opportunity",
+                        !inputs.bool("creative") && !inputs.bool("spectator") && inputs.text("riding").isEmpty()
+                                && !bindings.holdsText("bound", "rocket transfer grace"));
+                Events events = serverEvents();
+                long mark = events.mark();
+                JsonObject decision = new com.google.gson.JsonParser().parse(events.awaitRecordWithField(mark,
+                        "poison_breathed", "who", who, "a completed native poison decision for armour mask " + mask,
+                        LINK_BUDGET_TICKS)).getAsJsonObject();
+                scenario().record("poisonMask" + mask + "Inputs", inputs.raw()).record("poisonMask" + mask + "Decision", decision);
+                scenario().requireArranged("the native gate saw precisely armour mask " + mask,
+                        decision.get("worn").getAsString().equals(worn));
+                scenario().asserting("whole-body poison requires every protective piece");
+                assertEquals("poison immunity must match complete armour for mask " + mask, mask == fullMask,
+                        decision.get("immune").getAsBoolean());
+            }
+        } finally {
+            arrange("gamemode creative @p");
+            arrange("stellurgytest player clear-armor").requireOk("remove the matrix's worn fixture");
+            arrange("stellurgytest player clear-poison-dose").requireOk("leave no carried dose to the next scenario");
+            if (room != null) arrange("stellurgytest place " + atmosphereRoomVent(room) + " minecraft:air").requireOk("remove the poison room owner");
+            arrange("stellurgytest config set enableToxicity " + toxicity).requireOk("restore toxicity");
+        }
+    }
+
+    /** Breathing alone needs head and chest protection, with both lower-body slots empty. */
+    @Pins("INV-ATM-05")
+    @RedWitness(member = "AtmosphereHazards#immune", at = "protects(exposure, entity, EntityEquipmentSlot.HEAD, commit)",
+            replacedBy = "Boolean.TRUE", fails = "breathing immunity must match head and chest for mask 2", on = "2026-11-28")
+    @RedWitness(member = "AtmosphereHazards#immune", at = "protects(exposure, entity, EntityEquipmentSlot.CHEST, commit)",
+            replacedBy = "Boolean.TRUE", fails = "breathing immunity must match head and chest for mask 1", on = "2026-11-28")
+    @RedWitness(member = "AtmosphereHazards#immune", at = "exposure.needsFullSuit()",
+            replacedBy = "Boolean.TRUE", fails = "breathing immunity must match head and chest for mask 3", on = "2026-11-28")
+    @Test
+    public void headAndChestAloneProtectBreathingButEitherMissingPieceDoesNot() throws Exception {
+        boolean breathing = read("stellurgytest config get breathingRequiresO2").requireOk().bool("value");
+        FixtureSite room = null;
+        try {
+            arrange("stellurgytest config set breathingRequiresO2 true").requireOk("enable the breathing hazard");
+            room = prepareMeasuredAtmosphereRoom();
+            String vent = atmosphereRoomVent(room);
+            Reply air = read("stellurgytest vent info " + vent);
+            arrange("stellurgytest vent setair " + vent + " " + (air.longInteger("airN2") + air.longInteger("airO2"))
+                    + " 0 " + air.longInteger("airCO2") + " " + air.integer("airTempMilliK"))
+                    .requireOk("replace the room's oxygen with nitrogen without removing its pressure");
+            Reply exposure = read("stellurgytest atmosphere get " + room.dim + " " + (room.x + 2) + " " + (room.y + 3) + " " + (room.z + 2));
+            scenario().requireArranged("the fixture suffocates without vacuum or heat",
+                    exposure.holdsText("statements", "SUFFOCATING") && !exposure.holdsText("statements", "VACUUM")
+                            && !exposure.holdsText("statements", "TOO_HOT"));
+            arrange("stellurgytest player dismount").requireOk("remove vehicle protection");
+            act("stellurgytest player release").requireOk("remove arrival protection");
+            String who = read("stellurgytest atmosphere for-player").requireOk().text("player");
+            double maxHealth = read("stellurgytest player health").requireOk().number("maxHealth");
+            int completeMask = (1 << 2) - 1;
+            for (int mask = 0; mask <= completeMask; mask++) {
+                arrange("gamemode creative @p");
+                arrange("stellurgytest player set-health " + maxHealth).requireOk("keep the immunity subject alive");
+                int wornMask = ((mask & 1) != 0 ? 1 << 3 : 0) | ((mask & 2) != 0 ? 1 << 2 : 0);
+                equipProtectiveArmourSubset(wornMask);
+                arrange("gamemode survival @p");
+                Reply inputs = read("stellurgytest player suit-diag").requireOk("read the actual breathing inputs");
+                Reply bindings = read("stellurgytest player bindings").requireOk("exclude arrival protection");
+                scenario().requireArranged("no non-armour exemption masks the breathing case",
+                        !inputs.bool("creative") && !inputs.bool("spectator") && inputs.text("riding").isEmpty()
+                                && !bindings.holdsText("bound", "rocket transfer grace"));
+                Events events = serverEvents();
+                long mark = events.mark();
+                Reply decision = Reply.of(events.awaitRecordWithFields(mark, "suit_immunity_sampled",
+                        "a completed native breathing decision for mask " + mask, LINK_BUDGET_TICKS,
+                        "who", who, "hazards", "SUFFOCATION"));
+                scenario().record("breathingMask" + mask + "Inputs", inputs.raw()).record("breathingMask" + mask + "Decision", decision.raw());
+                scenario().requireArranged("the gate saw exactly the selected head and chest",
+                        decision.holdsText("worn", "HEAD") == ((mask & 1) != 0)
+                                && decision.holdsText("worn", "CHEST") == ((mask & 2) != 0)
+                                && !decision.holdsText("worn", "LEGS") && !decision.holdsText("worn", "FEET"));
+                scenario().asserting("a breathing exposure needs a sealed head and chest, not lower-body armour");
+                assertEquals("breathing immunity must match head and chest for mask " + mask, mask == completeMask, decision.bool("immune"));
+            }
+        } finally {
+            arrange("gamemode creative @p");
+            arrange("stellurgytest player clear-armor").requireOk("remove breathing fixture pieces");
+            if (room != null) arrange("stellurgytest place " + atmosphereRoomVent(room) + " minecraft:air").requireOk("remove the breathing room owner");
+            arrange("stellurgytest config set breathingRequiresO2 " + breathing).requireOk("restore breathing configuration");
+        }
+    }
+
+    /** A class fixture input: breathing reserve and selected pieces, not a protection decision. */
+    private String equipProtectiveArmourSubset(int wornMask) throws Exception {
+        String[] slots = {"feet", "legs", "chest", "head"};
+        Reply supplied = arrange("stellurgytest player equip-airsuit " + FULL_TANK).requireOk("supply protective fixture pieces");
+        scenario().requireArranged("the fixture loaded breathing reserve", supplied.integer("chestAir") > 0);
+        StringBuilder expected = new StringBuilder();
+        for (int slot = 0; slot < slots.length; slot++) {
+            if ((wornMask & (1 << slot)) == 0) {
+                arrange("stellurgytest player equip-slot " + slots[slot] + " empty").requireOk("leave " + slots[slot] + " unprotected");
+            } else {
+                if (expected.length() > 0) expected.append('+');
+                expected.append(slots[slot].toUpperCase(java.util.Locale.ROOT));
+            }
+        }
+        return expected.length() == 0 ? "none" : expected.toString();
+    }
+
+    /** A fixture input for immunity consumers, not an instrument of native gas classification. */
+    private FixtureSite preparePoisonedAtmosphereRoom() throws Exception {
+        FixtureSite room = prepareMeasuredAtmosphereRoom();
+        String vent = atmosphereRoomVent(room);
+        Reply original = read("stellurgytest vent info " + vent);
+        Gas poison = GasRegistry.CARBON_MONOXIDE;
+        scenario().requireArranged("the poison has a positive exposure limit", poison.hazardThreshold() > 0);
+        arrange("stellurgytest vent setair " + vent + " " + original.longInteger("airN2") + " "
+                + original.longInteger("airO2") + " " + original.longInteger("airCO2") + " "
+                + original.integer("airTempMilliK") + " " + poison.name() + "=" + 2L * poison.hazardThreshold())
+                .requireOk("author a two-limit poison input in the measured room");
+        Reply air = read("stellurgytest atmosphere get " + room.dim + " " + (room.x + 2) + " " + (room.y + 3) + " " + (room.z + 2));
+        scenario().requireArranged("the player stands in a poisonous zone", air.holdsText("statements", "TOXIC"));
+        return room;
+    }
+
+    /** A measured room with power but no vent gas supply; the caller authors its contents. */
+    private FixtureSite prepareMeasuredAtmosphereRoom() throws Exception {
+        scenario().arranging("build an isolated room without a gas supply");
+        arrange("gamemode creative @p");
+        FixtureSite room = plot().site();
+        room.requireClear(command -> arrange(command).raw(), 0, 5, "the whole room starts in empty allocated air");
+        // The flood fill starts at the vent itself, so its underside also needs a solid boundary.
+        // A single floor layer replaced by the vent opens the root directly into the outside air.
+        String box = room.dim + " " + room.x + " " + (room.y + 1) + " " + room.z + " " + (room.x + 4) + " " + (room.y + 5) + " " + (room.z + 4);
+        Reply shell = arrange("stellurgytest fill " + box + " minecraft:stone").requireOk("build the room shell");
+        scenario().requireArranged("the shell occupies its declared five by five by five volume", shell.integer("placed") == 125);
+        Reply hollow = arrange("stellurgytest fill " + room.dim + " " + (room.x + 1) + " " + (room.y + 3) + " " + (room.z + 1)
+                + " " + (room.x + 3) + " " + (room.y + 4) + " " + (room.z + 3) + " minecraft:air").requireOk("hollow the room");
+        scenario().requireArranged("the standing volume is three by two by three", hollow.integer("placed") == 18);
+        String vent = atmosphereRoomVent(room);
+        arrange("stellurgytest place " + vent + " stellurgy:oxygenVent").requireOk("place the room owner");
+        arrange("stellurgytest energy inject " + vent + " 1000000").requireOk("supply the fan up to its native capacity");
+        act("stellurgytest tile force-tick " + vent + " 1").requireOk("register the vent's zone");
+        Reply seal = arrange("stellurgytest vent reseal " + vent).requireOk("resolve the built enclosure");
+        scenario().record("oxygenRoomSeal", seal.raw());
+        Reply info = read("stellurgytest vent info " + vent);
+        scenario().record("oxygenRoomInfo", info.raw());
+        scenario().requireArranged("the native zone is sealed and the vent has no gas to alter a test input: " + info,
+                info.bool("isSealed") && info.integer("fluidAmount") == 0);
+        standOnFloorTheClientHolds(room.x + 2.5, room.y + 3, room.z + 2.5, 0f, 0f, "the client holds the room floor below the player");
+        return room;
+    }
+
+    private String atmosphereRoomVent(FixtureSite room) {
+        return room.dim + " " + (room.x + 2) + " " + (room.y + 2) + " " + (room.z + 2);
+    }
+
     // ── enchanted-armour route ────────────────────────────────────────────────
 
     /**
