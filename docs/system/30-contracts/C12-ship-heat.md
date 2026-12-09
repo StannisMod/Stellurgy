@@ -32,6 +32,21 @@ detectable emission a ship cannot avoid. **slug** = a chargeable, ejectable heat
   connected network is ONE thermodynamic object — one `Q`, one `C`, one `T = T₀ + Q/C`. Per-pipe
   temperature is a violation (explicitly rejected as unaffordable). Pinned by `HeatLoopTest#theSameHeatInALongerLoopIsALowerTemperature`. FOR: HEAT-2.
 
+  > **Fixed-phase cryogenic storage — ratified 2026-11-26.** The boiling-loss
+  > calculation uses the fluid's declared boiling temperature as a material
+  > property. It adds no simulated wall temperature, pre-cooling state, pressure
+  > or sensible-heat reservoir. Compute the heat ingress from insulation,
+  > geometry and the existing environmental incident-flux model; actual paid
+  > cooling offsets that load. The remaining positive energy boils mass
+  > `dm = max(0, Q_in - Q_cooling_actual) / L_vaporisation`. Matter leaves as
+  > collected gas or explicitly accounted discharge. There is no fixed loss
+  > percentage/timer and no banked cold reserve. The approximation begins with
+  > cooled liquid; start-up transients, subcooling and freezing are outside it.
+  > It does not add a passive sink for arbitrary network heat: HEAT-4 and
+  > HEAT-6 continue to govern exits and the refrigerator's hot-side `Qc + W`.
+  > **Code today:** cryogenic storage/receiver unimplemented; the existing
+  > dynamic reservoir kinds are unchanged.
+
   > **Why a PLANET is not on that list.** Not an
   > omission: **a reservoir is something whose `T` rises when `Q` is added to it, and a planet's does
   > not.** An infinite sink cannot be a reservoir by definition. The planet participates as a TERM
