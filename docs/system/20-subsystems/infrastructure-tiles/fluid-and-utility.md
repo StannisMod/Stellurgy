@@ -54,8 +54,12 @@ NBT keys (`TilePump` `tank`, `TileForceFieldProjector` `ext`, `TileFluidTank` vi
   `cache` (`canPerformFunction` returns `!cache.isEmpty()`). [V TilePump.java:280-314] Pinned by
   `TilePumpFillsFromAdjacentWaterSourceTest#aPumpSpendsNoEnergyUntilItHasASourceToDrain` (a powered pump
   over stone keeps its energy; the same pump over a water source spends).
-- **INV-INFRA-24 [V][BEH]** Fluid injected into a pressure tank survives a server restart at the
-  same coords. [V TileFluidTank.java:222 write, :229 read]
+- **INV-INFRA-24 [T][BEH]** Fluid injected into a pressure tank survives a server restart at the
+  same coords. [V TileFluidTank.java:220-230; TileFluidHatch.java:226-243]
+  Pinned by `PressureTankServerRestartTest#twoDistinctFluidsKeepTheirIdentityAndQuantityAcrossARealServerRestart`:
+  two isolated tanks retain their independently supplied fluid identities and quantities after a new
+  server JVM opens the saved world. Both the virtual helper and inherited writer serialize fluid;
+  the inherited reader replaces the tank after the helper has run.
 - **INV-INFRA-25 [T][BEH]** Stacked pressure tanks distribute a fill correctly (top-down column
   fill). [T FluidTankStackedFillTest.java] Pinned by `FluidTankStackedFillTest#smallInjectionFillsBottomTankAndLeavesTopEmpty`, `FluidTankStackedFillTest#overflowingInjectionFillsBottomThenSpillsIntoTop`.
 - **INV-INFRA-26 [T][BEH]** A solar panel in aStellurgy dimension gains energy on a forced tick,
@@ -88,7 +92,7 @@ Config: see `C4-config-surface`. Pump/force-field constants are `tunable`; there
 ## Test coverage
 
 INV-INFRA-22 → TilePumpFillsFromAdjacentWaterSourceTest:77-82 · INV-INFRA-23 →
-TilePumpFillsFromAdjacentWaterSourceTest#aPumpSpendsNoEnergyUntilItHasASourceToDrain · INV-INFRA-24 → none (a storage
-round trip, `[V]`) · INV-INFRA-25 → FluidTankStackedFillTest · INV-INFRA-26 →
+TilePumpFillsFromAdjacentWaterSourceTest#aPumpSpendsNoEnergyUntilItHasASourceToDrain · INV-INFRA-24 →
+PressureTankServerRestartTest · INV-INFRA-25 → FluidTankStackedFillTest · INV-INFRA-26 →
 SolarPanelInsolationTest:118 · INV-INFRA-27 → ForceFieldProjectorProjectsAndRetractsTest,
 ForceFieldProjectionSmokeTest.

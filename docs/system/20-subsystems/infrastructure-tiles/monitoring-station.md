@@ -62,9 +62,13 @@ unchanged); `masterX/Y/Z` only if `hasMaster()` (the `masterY>-1` gate); `abortR
   redstone rising edge on a linked monitor triggers a launch attempt.
   [T RocketMonitoringStationLaunchTriggerTest.java:115-123] Pinned by `RocketMonitoringStationLaunchTriggerTest#risingRedstoneEdgeFiresPrepareLaunchExactlyOnce_andSustainedDoesNotRefire`, `RocketMonitoringStationLaunchTriggerTest#fallingRedstoneEdgeResetsTheGate_andSecondRisingEdgeRefires`.
 - **INV-INFRA-03** — retired.
-- **INV-INFRA-04 [V][BEH]** `linkRocket` never accepts a foreign rocket while the monitor is
+- **INV-INFRA-04 [T][BEH]** `linkRocket` never accepts a foreign rocket while the monitor is
   owned by an assembler without a fresh claim or prior ownership.
-  [V TileRocketMonitoringStation.java:335-364]
+  [V TileRocketMonitoringStation.java:337-383]
+  Pinned by `MonitoringStationOwnershipAdmissionTest#masterClaimsMatchIdentityAndExpiryWhilePreviousOwnershipSurvives`
+  and `MonitoringStationOwnershipAdmissionTest#anUnownedMonitorDoesNotRequireAnAssemblerClaim`:
+  actual callbacks distinguish unclaimed, mismatched, fresh, expired and renewed claims, retain a
+  previous owner, and leave ownership unchanged on refusal; a free monitor needs no assembler claim.
 - **INV-INFRA-05** — retired.
 
 ## Failure modes & edge cases
