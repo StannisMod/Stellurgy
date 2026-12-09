@@ -3,7 +3,6 @@
 # a line here that is no longer an unpinned @Test. This list only SHRINKS: delete a line when its method
 # gains a @Pins or goes away; never add one. The current set is written to
 # build/reports/test-bindings/unpinned-test-methods.txt on every run.
-dev.stannismod.stellurgy.test.client.BoundarySkyRendersInSlotCellTest#aPilotNearACloudSeesIt
 dev.stannismod.stellurgy.test.client.ClientBootBaselineGroupTest#everyLoadedModIsActiveAndTheDummyContainerIsGone
 dev.stannismod.stellurgy.test.client.ClientBootBaselineGroupTest#serverPlayedStellurgySoundReachesClientSoundManager
 dev.stannismod.stellurgy.test.client.ClientBootBaselineGroupTest#theRepairWelderHasAnInventoryModel
@@ -419,7 +418,6 @@ dev.stannismod.stellurgy.test.server.RocketInfrastructureSmokeTest#linkerRejects
 dev.stannismod.stellurgy.test.server.RocketInfrastructureSmokeTest#rocketLoaderTransfersItemsAfterLanding
 dev.stannismod.stellurgy.test.server.RocketLaunchDepthTest#aRocketOnAMoonMayGoToItsPlanetAndASiblingMoonButNotToAnotherPlanet
 dev.stannismod.stellurgy.test.server.RocketLaunchDepthTest#launchInstantWithDestinationActuallyTakesOff
-dev.stannismod.stellurgy.test.server.RocketLaunchDepthTest#launchOnAlreadyInFlightRocketIsNoOp
 dev.stannismod.stellurgy.test.server.RocketLaunchDepthTest#launchTargetingSameDimensionStaysGrounded
 dev.stannismod.stellurgy.test.server.RocketLaunchDepthTest#theAssemblerAndTheWeightGateGiveOneVerdictOnOneCraft
 dev.stannismod.stellurgy.test.server.RocketLaunchDepthTest#theThrustTheWeightGateComparesIsScaledByTheThrustMultiplier
@@ -633,7 +631,6 @@ dev.stannismod.stellurgy.test.server.VacuumGuardsTest#sleepInVacuumDimIsRefused
 dev.stannismod.stellurgy.test.server.VentilationNetworkTest#aCentralPlantRegeneratesARoomItDoesNotStandIn
 dev.stannismod.stellurgy.test.server.VentilationNetworkTest#underADeficitTheHigherPriorityZoneIsServedFirst
 dev.stannismod.stellurgy.test.server.VsVendorSmokeTest#theShipRegistryAnswersForALoadedWorld
-dev.stannismod.stellurgy.test.server.WarpControllerDepthTest#aFullyFuelledStationStillDoesNotDepart
 dev.stannismod.stellurgy.test.server.WarpControllerDepthTest#multipleStationsHaveDistinctWarpControllerContexts
 dev.stannismod.stellurgy.test.server.WarpControllerDepthTest#threeStationsArrivingSameTickDoNotThrowConcurrentModification
 dev.stannismod.stellurgy.test.server.WarpControllerDepthTest#warpControllerForceTickOutsideStationDoesNotCrash
@@ -1455,7 +1452,6 @@ dev.stannismod.stellurgy.test.unit.SignatureModelTest#twoTargetsSheddingTheSameW
 dev.stannismod.stellurgy.test.unit.SkyNebulaeProducerTest#aCloudLiesInTheDirectionItReallyLies
 dev.stannismod.stellurgy.test.unit.SkyNebulaeProducerTest#aCloudLooksBiggerFromCloser
 dev.stannismod.stellurgy.test.unit.SkyNebulaeProducerTest#aCloudTooSmallToBeALandmarkIsNotDrawn
-dev.stannismod.stellurgy.test.unit.SkyNebulaeProducerTest#aGeneratorWithNoCloudsGivesAnEmptySkyAndNotAFabricatedOne
 dev.stannismod.stellurgy.test.unit.SkyNebulaeProducerTest#insideACloudItIsAllAroundYou
 dev.stannismod.stellurgy.test.unit.SkyNebulaeProducerTest#theSkyIsOrderedLargestFirstSoTheCapDropsTheLeastVisible
 dev.stannismod.stellurgy.test.unit.SkyNebulaeProducerTest#whatIsSeatedAndWhatIsDrawnAreSeparatelyReadable
