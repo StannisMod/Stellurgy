@@ -107,9 +107,7 @@ public class FreeFlightCycleTest extends AbstractSharedServerTest {
      * put in flight by the probe. The choice itself is the rider's packet, handed to the server as from
      * him, so the server's handler decides.</p>
      *
-     * <p><b>NOT pinned: the passenger half</b> (a player who is not aboard is refused). The server asks
-     * it twice — the packet's sender check ({@code acceptsFromClient}) and the mode branch itself — and
-     * either alone refuses a bystander, so no single break of production turns a test of it red.</p>
+     * <p>The passenger half is exercised separately at the entity's packet authorization entry.</p>
      */
     @Pins("INV-RKT-14")
     @RedWitness(verdict = "on the pad", member = "EntityRocket#useAcceptedNetworkData", at = "setFlightMode(mode);",
@@ -148,6 +146,62 @@ public class FreeFlightCycleTest extends AbstractSharedServerTest {
             Reply off = arrange("stellurgytest player dismount").requireOk();
             ArrangementFailure.requireArranged("the rider must be off the rocket before it is disposed of: "
                     + off, off.integer("ridingEntityIdNow") == -1);
+        }
+    }
+
+    /**
+     * INV-RKT-14: proximity and riding another craft do not confer control of this craft.
+     * Passenger membership is live entity state, so this is a mechanics test. Packet ingress is
+     * the single owner of pilot authorization; the mode branch only decides whether flight allows
+     * the transition. This
+     * scenario enters the existing entity handler, below the channel's separate visibility gate;
+     * aRiderChoosesFreeFlightOnThePadButNotInFlight covers the actual packet path.
+     */
+    @Pins("INV-RKT-14")
+    @RedWitness(member = "EntityRocket#useAcceptedNetworkData", at = "setFlightMode(mode);", replacedBy = "",
+            fails = "this rocket's passenger must be able to choose its mode", on = "2026-11-28")
+    @RedWitness(member = "EntityRocket#acceptsFromClient", at = "return isPassenger(player);", replacedBy = "return true;",
+            fails = "a bystander must not change this rocket's mode", on = "2026-11-28")
+    @Test
+    public void onlyThisRocketsPassengerMayChooseItsMode() throws Exception {
+        Plot area = plot();
+        FixtureSite targetSite = area.siteAt(area.size / 4, area.size / 4);
+        FixtureSite otherSite = area.siteAt(3 * area.size / 4, area.size / 4);
+        int target = rockets.assembleAt(targetSite, c -> act(c).raw(), "simple", 2, 10,
+                "the rocket whose pilot permission is exercised");
+        int other = rockets.assembleAt(otherSite, c -> act(c).raw(), "simple", 2, 10,
+                "the other rocket supplies a passenger who is not this rocket's pilot");
+        Reply at = infoOf(target);
+        act("stellurgytest player ensure-fake " + targetSite.dim + " " + at.number("posX") + " "
+                + at.number("posY") + " " + at.number("posZ") + " connected").requireOk();
+        try {
+            for (boolean aboardOther : new boolean[]{false, true}) {
+                for (int chosen : new int[]{FREE_FLIGHT_ORDINAL, CLASSIC_LAUNCH_ORDINAL}) {
+                    String expected = chosen == FREE_FLIGHT_ORDINAL ? "CLASSIC_LAUNCH" : "FREE_FLIGHT";
+                    ArrangementFailure.requireArranged("the target starts opposite the attempted choice",
+                            expected.equals(flightModeOf(target)));
+                    arrange("stellurgytest player dismount").requireOk();
+                    if (aboardOther) {
+                        Reply seated = arrange("stellurgytest player mount-entity " + other).requireOk();
+                        ArrangementFailure.requireArranged("the sender is aboard the other rocket",
+                                seated.integer("ridingEntityId") == other);
+                    }
+                    act("stellurgytest rocket receive-flight-mode " + target + " "
+                            + (chosen == FREE_FLIGHT_ORDINAL ? "FREE_FLIGHT" : "CLASSIC_LAUNCH")).requireOk();
+                    assertEquals("a bystander must not change this rocket's mode (other craft="
+                            + aboardOther + ")", expected, flightModeOf(target));
+                    arrange("stellurgytest player dismount").requireOk();
+                    Reply seated = arrange("stellurgytest player mount-entity " + target).requireOk();
+                    ArrangementFailure.requireArranged("the same sender is now the target's passenger",
+                            seated.integer("ridingEntityId") == target);
+                    act("stellurgytest rocket receive-flight-mode " + target + " "
+                            + (chosen == FREE_FLIGHT_ORDINAL ? "FREE_FLIGHT" : "CLASSIC_LAUNCH")).requireOk();
+                    assertEquals("this rocket's passenger must be able to choose its mode",
+                            chosen == FREE_FLIGHT_ORDINAL ? "FREE_FLIGHT" : "CLASSIC_LAUNCH", flightModeOf(target));
+                }
+            }
+        } finally {
+            arrange("stellurgytest player dismount").requireOk();
         }
     }
 

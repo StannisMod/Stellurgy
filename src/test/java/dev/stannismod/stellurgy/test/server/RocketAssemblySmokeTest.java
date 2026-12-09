@@ -312,9 +312,8 @@ public class RocketAssemblySmokeTest extends AbstractSharedServerTest {
      * each short region takes one block row or one course off it.</p>
      *
      * <p>Regions visited: tower one short, depth one short, width one short, all three exactly at the
-     * floors. Not visited: a pad longer than the maximum (a different clause). The "early-out on a null
-     * box" half of the clause is seen only as the press leaving no box and no pass; a witness that
-     * removes the early-out makes the handler throw, which is not a verdict this test reads.</p>
+     * floors. Not visited: a pad longer than the maximum (a different clause). The downstream
+     * refusal is exercised by {@code anAbsentPadStopsScanBuildAndTheBuildCallback}.</p>
      */
     @Pins("INV-RASM-01")
     @RedWitness(verdict = "exactly at the floors", member = "TileRocketAssemblingMachine#getRocketPadBounds",
@@ -406,6 +405,202 @@ public class RocketAssemblySmokeTest extends AbstractSharedServerTest {
     }
 
     /**
+     * INV-RASM-01, downstream half: scan/build commands and the native build callback safely
+     * refuse a missing pad. A completed real scan first calibrates this machine and observer.
+     * These are mechanics entries, not a client input-pipeline test; the callback is the same
+     * assembleRocket entry a completed build pass invokes, with its pad cache already cleared
+     * by the real rejected Scan command. No private state is written by the probe.
+     */
+    @Pins("INV-RASM-01")
+    @RedWitness(member = "TileRocketAssemblingMachine#useAcceptedNetworkData",
+            at = "if (cancelWorkWithoutPad()) return;", replacedBy = "if (id != 0 && cancelWorkWithoutPad()) return;",
+            fails = "scan must refuse an absent pad without throwing", on = "2026-12-07")
+    @RedWitness(member = "TileRocketAssemblingMachine#cancelWorkWithoutPad",
+            at = "totalProgress = -1;", replacedBy = "totalProgress = Integer.MAX_VALUE / MAXSCANDELAY;",
+            fails = "a refused command must leave no active work without a pad", on = "2026-12-07")
+    @RedWitness(member = "TileRocketAssemblingMachine#useAcceptedNetworkData",
+            at = "if (cancelWorkWithoutPad()) return;", replacedBy = "if (id != 1 && cancelWorkWithoutPad()) return;",
+            fails = "build must refuse an absent pad without throwing", on = "2026-12-07")
+    @RedWitness(member = "TileRocketAssemblingMachine#assembleRocket", at = "if (cancelWorkWithoutPad()) return;",
+            replacedBy = "", fails = "the build callback must refuse an absent pad without throwing", on = "2026-12-07")
+    @RedWitness(member = "TileRocketAssemblingMachine#assembleRocket", at = "if (cancelWorkWithoutPad()) return;",
+            replacedBy = "if (cancelWorkWithoutPad()) { totalProgress = Integer.MAX_VALUE / MAXSCANDELAY; return; }",
+            fails = "the build callback must leave no active work without a pad", on = "2026-12-07")
+    @Test
+    public void anAbsentPadStopsScanBuildAndTheBuildCallback() throws Exception {
+        FixtureSite site = site();
+        int[] builder = RocketFixture.placeAt(site, c -> arrange(c).raw(), "simple", 2, 10,
+                "the assembler whose valid pad is removed before another command");
+        Events events = log();
+        try {
+            long calibration = events.markInstrumented();
+            press(site.dim, builder, SCAN_PACKET);
+            awaitPassEnd(events, calibration, builder, false, "the calibration scan finishes");
+            Reply scanned = assemblerState(site.dim, builder);
+            requireArranged("the complete pad must have scanned successfully", "SUCCESS".equals(scanned.text("status")));
+            requireArranged("the scan-return observer must see the valid pad",
+                    commandReturn(events.since(calibration), builder, SCAN_PACKET).bool("canScan"));
+            fill(site.dim, site.x, site.y, site.z, site.x + 5, site.y, site.z + 5, "minecraft:air");
+            for (int packet : new int[]{SCAN_PACKET, BUILD_PACKET}) {
+                String operation = packet == SCAN_PACKET ? "scan" : "build";
+                long mark = events.markInstrumented();
+                Reply outcome = act("stellurgytest client machine " + site.dim + " " + xyz(builder) + " " + packet);
+                assertTrue(operation + " must refuse an absent pad without throwing: " + outcome, outcome.ok());
+                Reply state = commandReturn(events.since(mark), builder, packet);
+                System.out.println("absent-pad-" + operation + " " + state.raw());
+                assertTrue("a refused command must leave no active work without a pad", !state.bool("canScan") && !state.bool("isScanning"));
+            }
+            long mark = events.markInstrumented();
+            Reply outcome = act("stellurgytest assembler build-attempt " + site.dim + " " + xyz(builder));
+            assertTrue("the build callback must refuse an absent pad without throwing: " + outcome, outcome.ok());
+            java.util.List<String> returned = Events.recordsWhereAll(events.since(mark), "type", "rocket_assembled",
+                    "pos", builder[0] + "," + builder[1] + "," + builder[2]);
+            requireArranged("the native callback-return observer must report this attempt", returned.size() == 1);
+            Reply state = Reply.of(returned.get(0));
+            System.out.println("absent-pad-callback " + state.raw());
+            assertTrue("the build callback must leave no active work without a pad", !state.bool("canScan") && !state.bool("isScanning"));
+        } finally {
+            fill(site.dim, builder[0], builder[1], builder[2], builder[0], builder[1], builder[2], "minecraft:air");
+        }
+    }
+
+    /** INV-RASM-01 also applies when the refused command interrupts an existing scan or build. */
+    @Pins("INV-RASM-01")
+    @RedWitness(member = "TileRocketAssemblingMachine#cancelWorkWithoutPad",
+            at = "totalProgress = -1; progress = 0; prevProgress = 0; building = false;",
+            replacedBy = "if (building) { totalProgress = -1; progress = 0; prevProgress = 0; building = false; }",
+            fails = "a pending scan must stop when its pad is invalidated", on = "2026-12-07")
+    @RedWitness(member = "TileRocketAssemblingMachine#cancelWorkWithoutPad",
+            at = "totalProgress = -1; progress = 0; prevProgress = 0; building = false;",
+            replacedBy = "if (!building) { totalProgress = -1; progress = 0; prevProgress = 0; building = false; }",
+            fails = "a pending build must stop when its pad is invalidated", on = "2026-12-07")
+    @Test
+    public void aRejectedScanCancelsWorkThatLostItsPad() throws Exception {
+        Plot area = plot();
+        for (int running : new int[]{SCAN_PACKET, BUILD_PACKET}) {
+            FixtureSite site = area.siteAt((running * 2 + 1) * area.size / 4, area.size / 4);
+            int[] builder = RocketFixture.placeAt(site, c -> arrange(c).raw(), "simple", 2, 10,
+                    "the pad disappears while this assembler has accepted work");
+            Events events = log();
+            try {
+                press(site.dim, builder, running);
+                requireArranged("the complete pad is removed before another Scan", fill(site.dim,
+                        site.x, site.y, site.z, site.x + 5, site.y, site.z + 5, "minecraft:air") == 36);
+                long mark = events.markInstrumented();
+                act("stellurgytest client machine " + site.dim + " " + xyz(builder) + " " + SCAN_PACKET).requireOk();
+                String window = events.since(mark);
+                java.util.List<String> entered = Events.recordsWhereAll(window, "type", "assembler_command_received",
+                        "pos", builder[0] + "," + builder[1] + "," + builder[2], "id", String.valueOf(SCAN_PACKET));
+                requireArranged("the refused Scan must interrupt work still active at its native entry: " + window,
+                        entered.size() == 1 && Reply.of(entered.get(0)).bool("isScanning"));
+                Reply returned = commandReturn(window, builder, SCAN_PACKET);
+                requireArranged("the command must find the pad gone", !returned.bool("canScan"));
+                System.out.println("interrupted-pad " + running + " " + window);
+                assertFalse((running == SCAN_PACKET ? "a pending scan" : "a pending build")
+                        + " must stop when its pad is invalidated", returned.bool("isScanning"));
+            } finally {
+                fill(site.dim, builder[0], builder[1], builder[2], builder[0], builder[1], builder[2], "minecraft:air");
+            }
+        }
+    }
+
+    /**
+     * INV-RASM-01 across a real chunk unload/save/load: valid pads retain pending work, missing
+     * pads cannot revive it. The pad and tower chunks stay loaded; the builder chunk is deliberately
+     * dropped and loaded through the native provider. Native callback records own the snapshots.
+     */
+    @Pins("INV-RASM-01")
+    @RedWitness(member = "TileRocketAssemblingMachine#onLoad", at = "cancelWorkWithoutPad();",
+            replacedBy = "if (building) cancelWorkWithoutPad();", fails = "loading without a pad must cancel the scan", on = "2026-12-07")
+    @RedWitness(member = "TileRocketAssemblingMachine#onLoad", at = "cancelWorkWithoutPad();",
+            replacedBy = "if (!building) cancelWorkWithoutPad();", fails = "loading without a pad must cancel the build", on = "2026-12-07")
+    @RedWitness(member = "TileRocketAssemblingMachine#onLoad", at = "cancelWorkWithoutPad();",
+            replacedBy = "totalProgress = -1; progress = 0; prevProgress = 0; building = false;",
+            fails = "loading a valid pad must retain pending work", on = "2026-12-07")
+    @RedWitness(member = "TileRocketAssemblingMachine#scanRocket", at = "else { status = ErrorCodes.SUCCESS; }",
+            replacedBy = "else { status = ErrorCodes.NOENGINES; }", fails = "a reloaded valid scan must succeed", on = "2026-12-07")
+    @RedWitness(member = "TileRocketAssemblingMachine#assembleRocket", at = "world.spawnEntity(rocket);",
+            replacedBy = "if (world.isRemote) world.spawnEntity(rocket);", fails = "a reloaded valid build must produce its rocket", on = "2026-12-07")
+    @Test
+    public void loadingAnAssemblerKeepsWorkOnlyWithAValidPad() throws Exception {
+        Plot area = plot();
+        java.util.List<String> held = new java.util.ArrayList<>();
+        Reply fuel = arrange("stellurgytest config set rocketRequireFuel false").requireOk();
+        try {
+            for (int running : new int[]{SCAN_PACKET, BUILD_PACKET}) {
+                for (boolean padPresent : new boolean[]{true, false}) {
+                    int index = running * 2 + (padPresent ? 0 : 1);
+                    FixtureSite site = area.siteAt((index % 2 * 2 + 1) * area.size / 4,
+                            (index / 2 * 2 + 1) * area.size / 4);
+                    String padChunk = site.dim + " " + (site.x >> 4) + " " + (site.z >> 4);
+                    String towerChunk = site.dim + " " + ((site.x - 1) >> 4) + " " + (site.z >> 4);
+                    arrange("stellurgytest chunk forceload " + padChunk).requireOk();
+                    held.add(padChunk);
+                    arrange("stellurgytest chunk forceload " + towerChunk).requireOk();
+                    held.add(towerChunk);
+                    int[] builder = RocketFixture.placeAt(site, c -> arrange(c).raw(), "simple", 2, 10,
+                            "the loaded pad and tower surround a builder whose chunk will be reloaded");
+                    String builderChunk = site.dim + " " + (builder[0] >> 4) + " " + (builder[2] >> 4);
+                    requireArranged("the builder is in its own reloadable chunk",
+                            !builderChunk.equals(padChunk) && !builderChunk.equals(towerChunk));
+                    Events events = log();
+                    try {
+                        press(site.dim, builder, running);
+                        if (!padPresent) requireArranged("the entire pad is removed", fill(site.dim,
+                                site.x, site.y, site.z, site.x + 5, site.y, site.z + 5, "minecraft:air") == 36);
+                        long mark = events.markInstrumented();
+                        Reply dropped = arrange("stellurgytest vulpes chunk-drop " + builderChunk).requireOk();
+                        requireArranged("the actual loaded builder chunk was dropped",
+                                dropped.bool("wasLoaded") && dropped.bool("dropped"));
+                        arrange("stellurgytest chunk forceload " + builderChunk).requireOk();
+                        held.add(builderChunk);
+                        events.awaitRecordWithFields(mark, "assembler_loaded", "the builder's native load callback returns",
+                                PASS_DEADLINE_TICKS, "pos", builder[0] + "," + builder[1] + "," + builder[2],
+                                "dim", String.valueOf(site.dim));
+                        String window = events.since(mark);
+                        java.util.List<String> before = Events.recordsWhereAll(window, "type", "assembler_unloading",
+                                "pos", builder[0] + "," + builder[1] + "," + builder[2], "dim", String.valueOf(site.dim));
+                        java.util.List<String> after = Events.recordsWhereAll(window, "type", "assembler_loaded",
+                                "pos", builder[0] + "," + builder[1] + "," + builder[2], "dim", String.valueOf(site.dim));
+                        requireArranged("one native unload and load belong to this builder", before.size() == 1 && after.size() == 1);
+                        Reply unloading = Reply.of(before.get(0));
+                        Reply loaded = Reply.of(after.get(0));
+                        requireArranged("the actual scan/build was pending when it unloaded",
+                                unloading.bool("isScanning") && unloading.bool("building") == (running == BUILD_PACKET));
+                        requireArranged("the native bounds match the actual remaining pad", loaded.bool("canScan") == padPresent);
+                        System.out.println("assembler-reloaded " + running + " " + padPresent + " " + window);
+                        assertEquals(padPresent ? "loading a valid pad must retain pending work"
+                                        : (running == SCAN_PACKET ? "loading without a pad must cancel the scan" : "loading without a pad must cancel the build"),
+                                padPresent, loaded.bool("isScanning"));
+                        if (padPresent) {
+                            awaitPassEnd(events, mark, builder, running == BUILD_PACKET, "the reloaded valid job finishes");
+                            if (running == BUILD_PACKET) assertEquals("a reloaded valid build must produce its rocket", 1,
+                                    rockets.allBornAt(mark, builder).size());
+                            else assertEquals("a reloaded valid scan must succeed", "SUCCESS", assemblerState(site.dim, builder).text("status"));
+                        }
+                    } finally {
+                        rockets.disposeStanding();
+                        fill(site.dim, builder[0], builder[1], builder[2], builder[0], builder[1], builder[2], "minecraft:air");
+                    }
+                }
+            }
+        } finally {
+            try {
+                arrange("stellurgytest config set rocketRequireFuel " + fuel.text("oldValue")).requireOk();
+            } finally {
+                for (String chunk : held) arrange("stellurgytest chunk release " + chunk).requireOk();
+            }
+        }
+    }
+
+    private Reply commandReturn(String window, int[] builder, int packet) {
+        java.util.List<String> returned = Events.recordsWhereAll(window, "type", "assembler_command_finished",
+                "pos", builder[0] + "," + builder[1] + "," + builder[2], "id", String.valueOf(packet));
+        requireArranged("the native command-return observer must report this press: " + window, returned.size() == 1);
+        return Reply.of(returned.get(0));
+    }
+
+    /**
      * The stats an assembler shows, as one comparable map: thrust, mass, drilling power, seats, engines,
      * and each fuel type's capacity and base rate — the figures the screen derives its lines from.
      */
@@ -485,17 +680,14 @@ public class RocketAssemblySmokeTest extends AbstractSharedServerTest {
      * that carries BOTH bipropellant and oxidizer capacity passes the scan's fuel gate.
      *
      * <p>Arranged: fuel required ({@code rocketRequireFuel}, restored after); the home world's orbit
-     * line stated one block above the assembler (restored after), so the scan's separate "can its
-     * tanks reach the line" judgement asks for a one-block climb and is not what decides here; the
+     * line stated at the environment's minimum legal height (restored after), so the scan's separate
+     * climb judgement is exercised against the actual effective line; the
      * fixture's two engines swapped for advanced bipropellant ones (the same thrust as the fixture's
      * own engines, so the thrust-to-weight judgement the fixture already passes is unchanged) and its
      * six tanks for three bipropellant over three oxidizer.</p>
      *
-     * <p><b>NOT pinned here: the refusal half</b> — bipropellant with no oxidizer reads NOFUEL. Production
-     * refuses that build in two places, an early gate before the status chain and the same condition
-     * again inside it, and either alone refuses it, so no single break of production turns a test of
-     * the refusal red; a verdict no witness can redden is not shipped. The flag-off half is
-     * {@code RocketRequireFuelDisableAssemblesTest}'s.</p>
+     * <p>The missing-tank and flag-off regions are exercised separately by
+     * {@code bipropellantAssemblyNeedsBothTanksOnlyWhenFuelIsRequired}.</p>
      */
     @Pins("INV-RASM-11")
     @RedWitness(member = "TileRocketAssemblingMachine#scanRocket",
@@ -527,7 +719,10 @@ public class RocketAssemblySmokeTest extends AbstractSharedServerTest {
         boolean lineWasStated = line.bool("stated");
         Reply required = arrange("stellurgytest config set rocketRequireFuel true").requireOk();
         try {
-            arrange("stellurgytest planet state-orbit-line " + dim + " " + (builder[1] + 1)).requireOk();
+            Reply effectiveLine = arrange("stellurgytest planet state-orbit-line " + dim + " "
+                    + dev.stannismod.stellurgy.space.TerrainHeightFinder.MAX_BUILD_Y).requireOk();
+            requireArranged("the scan uses the effective minimum legal orbit line",
+                    effectiveLine.integer("line") == dev.stannismod.stellurgy.space.TerrainHeightFinder.MAX_BUILD_Y);
             Events log = log();
             long scanned = log.markInstrumented();
             press(dim, builder, SCAN_PACKET);
@@ -541,6 +736,90 @@ public class RocketAssemblySmokeTest extends AbstractSharedServerTest {
             arrange("stellurgytest planet state-orbit-line " + dim + " "
                     + (lineWasStated ? String.valueOf(line.integer("line")) : "unset")).requireOk();
             arrange("stellurgytest config set rocketRequireFuel " + required.text("oldValue")).requireOk();
+        }
+    }
+
+    /**
+     * INV-RASM-11: each tank is necessary when fuel is required, and neither is an assembly
+     * requirement when fuel is disabled. The actual pad scan reads placed engine/tank blocks.
+     * All four tank combinations and both fuel settings are visited. A zero propellant capacity
+     * also fails the climb calculation, because the legal orbit line cannot be below a buildable
+     * pad. These are different requirements: the capacity gate requires both reactants, while
+     * hasEnoughFuel prices the climb. Their joint controls must fail, each alone must pass.
+     * The effective line is measured and the world and flag are restored.
+     */
+    @Pins("INV-RASM-11")
+    @RedWitness(together = {
+            @RedWitness.Site(member = "TileRocketAssemblingMachine#scanRocket",
+                    at = "fuelCapacityBipropellant <= 0 || fuelCapacityOxidizer <= 0", replacedBy = "fuelCapacityOxidizer <= 0"),
+            @RedWitness.Site(member = "TileRocketAssemblingMachine#hasEnoughFuel", at = "return s_can > target_s;", replacedBy = "return true;")},
+            fails = "missing propellant must refuse assembly", on = "2026-12-07")
+    @RedWitness(member = "TileRocketAssemblingMachine#scanRocket",
+            at = "fuelCapacityBipropellant <= 0 || fuelCapacityOxidizer <= 0",
+            replacedBy = "fuelCapacityBipropellant <= 0", fails = "missing oxidizer must refuse assembly", on = "2026-12-07")
+    @RedWitness(member = "TileRocketAssemblingMachine#scanRocket",
+            at = "StellurgyConfiguration.getCurrentConfig().rocketRequireFuel && thrustBipropellant > 0",
+            replacedBy = "thrustBipropellant > 0", fails = "disabled fuel requirement must admit the same craft", on = "2026-12-07")
+    @RedWitness(together = {
+            @RedWitness.Site(member = "TileRocketAssemblingMachine#scanRocket",
+                    at = "fuelCapacityBipropellant <= 0 || fuelCapacityOxidizer <= 0",
+                    replacedBy = "(fuelCapacityBipropellant <= 0 || fuelCapacityOxidizer <= 0) && (fuelCapacityBipropellant > 0 || fuelCapacityOxidizer > 0)"),
+            @RedWitness.Site(member = "TileRocketAssemblingMachine#hasEnoughFuel", at = "return s_can > target_s;", replacedBy = "return true;")},
+            fails = "missing both tanks must refuse assembly", on = "2026-12-07")
+    @RedWitness(member = "TileRocketAssemblingMachine#scanRocket",
+            at = "fuelCapacityOxidizer += (((IFuelTank) block).getMaxFill(world, currBlockPos, state) * StellurgyConfiguration.getCurrentConfig().fuelCapacityMultiplier);",
+            replacedBy = "", fails = "both tanks must admit required-fuel assembly", on = "2026-12-07")
+    @Test
+    public void bipropellantAssemblyNeedsBothTanksOnlyWhenFuelIsRequired() throws Exception {
+        Plot area = plot();
+        Reply originalLine = read("stellurgytest planet orbit-line " + area.dim);
+        Reply required = arrange("stellurgytest config set rocketRequireFuel true").requireOk();
+        java.util.List<String> heldChunks = new java.util.ArrayList<>();
+        try {
+            String[] variants = {"bipropellant-no-propellant", "bipropellant-no-oxidizer",
+                    "bipropellant-without-tanks", "bipropellant"};
+            String[] verdicts = {"missing propellant must refuse assembly", "missing oxidizer must refuse assembly",
+                    "missing both tanks must refuse assembly", "both tanks must admit required-fuel assembly"};
+            for (int index = 0; index < variants.length; index++) {
+                FixtureSite site = area.siteAt((index % 2 * 2 + 1) * area.size / 4, (index / 2 * 2 + 1) * area.size / 4);
+                for (int cx = (site.x - 2) >> 4; cx <= (site.x + 7) >> 4; cx++) {
+                    for (int cz = (site.z - 2) >> 4; cz <= (site.z + 7) >> 4; cz++) {
+                        String chunk = site.dim + " " + cx + " " + cz;
+                        arrange("stellurgytest chunk forceload " + chunk).requireOk();
+                        heldChunks.add(chunk);
+                    }
+                }
+                int[] builder = RocketFixture.placeAt(site, c -> arrange(c).raw(), variants[index], 2, 10,
+                        "the tank combination is a declared input to the bipropellant scan");
+                Reply effectiveLine = arrange("stellurgytest planet state-orbit-line " + site.dim + " "
+                        + dev.stannismod.stellurgy.space.TerrainHeightFinder.MAX_BUILD_Y).requireOk();
+                requireArranged("the effective orbit line is the legal minimum above this pad",
+                        effectiveLine.integer("line") == dev.stannismod.stellurgy.space.TerrainHeightFinder.MAX_BUILD_Y
+                                && effectiveLine.integer("line") > builder[1]);
+                arrange("stellurgytest config set rocketRequireFuel true").requireOk();
+                Events events = log();
+                long scan = events.markInstrumented();
+                press(site.dim, builder, SCAN_PACKET);
+                awaitPassEnd(events, scan, builder, false, "the required-fuel scan ends");
+                Reply refused = assemblerState(site.dim, builder);
+                System.out.println("bipropellant-required " + variants[index] + " " + refused.raw());
+                assertEquals(verdicts[index], index == variants.length - 1 ? "SUCCESS" : "NOFUEL", refused.text("status"));
+                arrange("stellurgytest config set rocketRequireFuel false").requireOk();
+                scan = events.markInstrumented();
+                press(site.dim, builder, SCAN_PACKET);
+                awaitPassEnd(events, scan, builder, false, "the disabled-fuel scan ends");
+                Reply admitted = assemblerState(site.dim, builder);
+                System.out.println("bipropellant-disabled " + variants[index] + " " + admitted.raw());
+                assertEquals("disabled fuel requirement must admit the same craft", "SUCCESS", admitted.text("status"));
+            }
+        } finally {
+            try {
+                arrange("stellurgytest planet state-orbit-line " + area.dim + " "
+                        + (originalLine.bool("stated") ? String.valueOf(originalLine.integer("line")) : "unset")).requireOk();
+                arrange("stellurgytest config set rocketRequireFuel " + required.text("oldValue")).requireOk();
+            } finally {
+                for (String chunk : heldChunks) arrange("stellurgytest chunk release " + chunk).requireOk();
+            }
         }
     }
 

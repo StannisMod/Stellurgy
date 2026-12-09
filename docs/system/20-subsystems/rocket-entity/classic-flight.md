@@ -121,23 +121,29 @@ persists `destDimId`, `landingx/y/z`, `stationMapping` (list of `pos` int[3] + `
 
 ## Invariants
 
-- **INV-RKT-01 [V][BEH]** A countdown launch fires `launch()` exactly once, at
-  `LAUNCH_COUNTER==0` `EntityRocket.java:1929`; `launch()` re-guards
-  `if (isInFlight()) return` `:2646`. The countdown half is pinned by
-  `RocketLaunchDepthTest#theCountdownCallsLaunchOnceAtZero`; the re-guard is asserted by
-  `RocketLaunchDepthTest#launchOnAlreadyInFlightRocketIsNoOp`, which carries no witness.
+- **INV-RKT-01 [T][BEH]** A countdown launch fires `launch()` exactly once, at
+  `LAUNCH_COUNTER==0`; a repeated `launch()` on an in-flight rocket emits no further launch/refusal
+  decision and changes no control state. Pinned by
+  `RocketLaunchDepthTest#theCountdownCallsLaunchOnceAtZero` and
+  `RocketLaunchDepthTest#launchOnAlreadyInFlightRocketIsNoOp`. The latter exercises reachable and
+  unreachable destinations, calibrates the native decision listener on a first call, and compares
+  state at the repeated call's synchronous entry and return rather than across two game ticks.
 - **INV-RKT-02 [V][SYS]** Fuel burn and downward gravity accrual run server-side only
   (`!world.isRemote`) — the client re-integrates `motionY` cosmetically
   `EntityRocket.java:2112`, `:2193`. FOR: INV-RKT-01.
-- **INV-RKT-03 [V][BEH]** An unreachable destination aborts the launch with
-  `setError("error.rocket.cannotGetThere")` before flight begins
-  `EntityRocket.java:2793-2796`. Pinned by `RocketLaunchDepthTest#launchWithoutDestinationReportsCannotGetThereError`.
+- **INV-RKT-03 [T][BEH]** An unreachable destination aborts the launch with
+  `error.rocket.cannotGetThere` before flight begins. Pinned by
+  `RocketLaunchDepthTest#launchWithoutDestinationReportsCannotGetThereError`, reading the native
+  return's error key and flight state together; separate witnesses cover the error and staying grounded.
 - **INV-RKT-04 [T][SYS]** `RocketFlightMode.DEFAULT == CLASSIC_LAUNCH`, so a legacy
   save with no `flightMode` key loads onto this path `RocketFlightMode.java:20`;
   pinned by `RocketFlightModeNbtTest` (missing-key → DEFAULT)
   `RocketFlightModeNbtTest.java:29`. Pinned by `RocketFlightModeNbtTest#missingNbtKeyReadsDefault`. FOR: save format: flightMode key.
-- **INV-RKT-05 [V][BEH]** `toggleRCS` never mutates `RCS_MODE` or launch state — it only
-  messages `EntityRocket.java:441`; a deprecation notice cannot abort a launch.
+- **INV-RKT-05 [T][BEH]** `toggleRCS` never mutates `RCS_MODE` or launch state — it only
+  sends a deprecation notice; that notice cannot abort a launch. Pinned by
+  `RocketLaunchDepthTest#deprecatedRcsPacketOnlyNotifiesDuringCountdown` with both legacy RCS inputs,
+  an active countdown, the native packet handler and actual message emission. This server mechanics
+  test observes the send, not the client's displayed chat.
 - **INV-RKT-06 [V][BEH]** A rocket's climb does not depend on server lag: a stall of n ticks, caught up,
   leaves the rocket where n ordinary ticks would. **VIOLATED TODAY**: the catch-up adds `a·n` to the
   velocity (`EntityRocket.java:2145`) and then moves by the new velocity times n (`:2158`), so it climbs

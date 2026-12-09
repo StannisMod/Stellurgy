@@ -158,11 +158,16 @@ holds the blob's block-damage stages (MECH-RASM-15), absent ⇒ an undamaged blo
 
 ## Invariants
 
-- **INV-RASM-01 [V][BEH]** `getRocketPadBounds` returns `null` unless both horizontal sizes
-  `≥ MIN_SIZE` and the tower `≥ MIN_SIZE_Y`; all downstream scan/build early-outs on
-  `bbCache==null` (`canScan`). `TileRocketAssemblingMachine.java:776`, `:920`. The bounds rule is pinned by
+- **INV-RASM-01 [T][BEH]** `getRocketPadBounds` returns `null` unless both horizontal sizes
+  `≥ MIN_SIZE` and the tower `≥ MIN_SIZE_Y`. A missing cached pad cancels pending work when
+  Scan/Build is accepted, when the tile loads, and before a work pass or build callback proceeds.
+  A valid pad preserves pending work across a chunk reload. `TileRocketAssemblingMachine#getRocketPadBounds`,
+  `#cancelWorkWithoutPad`, `#onLoad`, `#performFunction`, `#assembleRocket`, `#useAcceptedNetworkData`.
+  The bounds rule is pinned by
   `RocketAssemblySmokeTest#aPadBelowEitherFloorIsNotTakenAndOneAtTheFloorsIs` (each floor one short is not
-  taken, exactly at the floors is, through the screen's Scan); the downstream early-outs are not witnessed.
+  taken, exactly at the floors is, through the screen's Scan). Downstream refusal and cancellation are
+  exercised by `RocketAssemblySmokeTest#anAbsentPadStopsScanBuildAndTheBuildCallback`,
+  `#aRejectedScanCancelsWorkThatLostItsPad` and `#loadingAnAssemblerKeepsWorkOnlyWithAValidPad`.
 - **INV-RASM-02 [T][BEH]** A valid pad structure assembles to a spawned entity with a positive-axis
   storage chunk whose `storageChunkSize == sx*sy*sz`. `RocketAssemblySmokeTest.java:56`. Pinned by `RocketAssemblySmokeTest#fixtureRocketAssemblesToLiveEntity`, `RocketAssemblySmokeTest#rocketStorageChunkMatchesScanFootprint`.
 - **INV-RASM-03 [T][BEH]** `scanRocket` gives a structure with no engine the `NOENGINES` verdict
@@ -192,11 +197,13 @@ holds the blob's block-damage stages (MECH-RASM-15), absent ⇒ an undamaged blo
   `RocketAssemblySmokeTest#aCargoChestCapturedByAssemblyLeavesNoCopyOnThePad` (witnessed by one record
   breaking both, each alone measured green) and
   `RocketAssemblySmokeTest#aRecordInACapturedJukeboxLeavesNoCopyOnThePad` (the kill alone).
-- **INV-RASM-11 [V][BEH]** Biprop engines gate assembly on BOTH bipropellant and oxidizer capacity
+- **INV-RASM-11 [T][BEH]** Biprop engines gate assembly on BOTH bipropellant and oxidizer capacity
   (`NOFUEL` otherwise), but only when `rocketRequireFuel` is on.
-  `TileRocketAssemblingMachine.java:544`, `:570`. The passing half is pinned by
-  `RocketAssemblySmokeTest#aBipropellantCraftCarryingOxidizerTooPassesTheFuelGate`; the `NOFUEL` refusal is
-  made twice in `scanRocket` (an early gate and the status chain), so no single break reddens a test of it.
+  `TileRocketAssemblingMachine#scanRocket`, `#hasEnoughFuel`. The physical-reactant capacity gate is
+  separate from the rocket's climb-range requirement. Pinned regions are the complete tank combination
+  in `RocketAssemblySmokeTest#aBipropellantCraftCarryingOxidizerTooPassesTheFuelGate` and all four
+  propellant/oxidizer tank combinations with the flag on and off in
+  `#bipropellantAssemblyNeedsBothTanksOnlyWhenFuelIsRequired`.
 - **INV-RASM-12 [A][BEH]** A structure flies with the stats its assembler showed: the scan on the pad
   tile, on the UV tile and `StorageChunk.recalculateStats` on the assembled craft agree for the same
   blocks. They are three implementations with nothing shared, so only a test holds them together.

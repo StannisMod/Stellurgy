@@ -33,6 +33,58 @@ public class LatheAnimationClientGroupTest extends AbstractSharedClientTest {
         guardedModel("machine lathe", site().x + 3, site().y + 1, site().z + 3);
         guardedModel("multiblock beacon", site().x + 23, site().y + 1, site().z + 3);
     }
+    @Pins("INV-CLR-17")
+    @RedWitness(member = "RenderAreaGravityController#render", at = "if (!multiBlockTile.canRender())", replacedBy = "if (Boolean.FALSE)",
+            fails = "an unready machine must draw no model parts", on = "2026-12-07")
+    @RedWitness(member = "RendererElectrolyser#render", at = "if (!multiBlockTile.canRender())", replacedBy = "if (Boolean.FALSE)",
+            fails = "an unready machine must draw no model parts", on = "2026-12-07")
+    @RedWitness(member = "RenderTerraformerAtm#render", at = "if (!multiBlockTile.canRender())", replacedBy = "if (Boolean.FALSE)",
+            fails = "an unready machine must draw no model parts", on = "2026-12-07")
+    @RedWitness(member = "RendererPrecisionLaserEtcher#render", at = "if (!multiBlockTile.canRender())", replacedBy = "if (Boolean.FALSE)",
+            fails = "an unready machine must draw no model parts", on = "2026-12-07")
+    @RedWitness(member = "RendererCuttingMachine#render", at = "if (!multiBlockTile.canRender())", replacedBy = "if (Boolean.FALSE)",
+            fails = "an unready machine must draw no model parts", on = "2026-12-07")
+    @RedWitness(member = "RenderOrbitalLaserDrill#render", at = "if (!multiBlockTile.canRender())", replacedBy = "if (Boolean.FALSE)",
+            fails = "an unready machine must draw no model parts", on = "2026-12-07")
+    @RedWitness(member = "RendererCrystallizer#render", at = "if (!multiBlockTile.canRender())", replacedBy = "if (Boolean.FALSE)",
+            fails = "an unready machine must draw no model parts", on = "2026-12-07")
+    @RedWitness(member = "RendererPrecisionAssembler#render", at = "if (!multiBlockTile.canRender())", replacedBy = "if (Boolean.FALSE)",
+            fails = "an unready machine must draw no model parts", on = "2026-12-07")
+    @RedWitness(member = "RendererSpaceElevator#render", at = "if (!multiBlockTile.canRender())", replacedBy = "if (Boolean.FALSE)",
+            fails = "an unready machine must draw no model parts", on = "2026-12-07")
+    @RedWitness(member = "RendererChemicalReactor#render", at = "if (!multiBlockTile.canRender())", replacedBy = "if (Boolean.FALSE)",
+            fails = "an unready machine must draw no model parts", on = "2026-12-07")
+    @RedWitness(member = "RendererObservatory#render", at = "if (!multiBlockTile.canRender())", replacedBy = "if (Boolean.FALSE)",
+            fails = "an unready machine must draw no model parts", on = "2026-12-07")
+    @RedWitness(member = "RendererSolarArray#render", at = "if (!multiBlockTile.canRender())", replacedBy = "if (Boolean.FALSE)",
+            fails = "an unready machine must draw no model parts", on = "2026-12-07")
+    @RedWitness(member = "RenderCentrifuge#render", at = "if (!multiBlockTile.canRender())", replacedBy = "if (Boolean.FALSE)",
+            fails = "an unready machine must draw no model parts", on = "2026-12-07")
+    @RedWitness(member = "RendererRollingMachine#render", at = "if (!multiBlockTile.canRender())", replacedBy = "if (Boolean.FALSE)",
+            fails = "an unready machine must draw no model parts", on = "2026-12-07")
+    @RedWitness(member = "RendererMicrowaveReciever#render", at = "if (!multiBlockTile.canRender())", replacedBy = "if (Boolean.FALSE)",
+            fails = "an unready machine must draw no model parts", on = "2026-12-07")
+    @RedWitness(member = "RendererRailgun#render", at = "if (!multiBlockTile.canRender())", replacedBy = "if (Boolean.FALSE)",
+            fails = "an unready machine must draw no model parts", on = "2026-12-07")
+    @RedWitness(member = "RenderBiomeScanner#render", at = "if (!multiBlockTile.canRender())", replacedBy = "if (Boolean.FALSE)",
+            fails = "an unready machine must draw no model parts", on = "2026-12-07")
+    @RedWitness(member = "RenderAstrobodyDataProcessor#render", at = "if (!multiBlockTile.canRender())", replacedBy = "if (Boolean.FALSE)",
+            fails = "an unready machine must draw no model parts", on = "2026-12-07")
+    @RedWitness(member = "RenderBlackHoleGenerator#render", at = "if (!multiBlockTile.canRender())", replacedBy = "if (Boolean.FALSE)",
+            fails = "an unready machine must draw no model parts", on = "2026-12-07")
+    @Test public void everyOtherRegisteredMachineModelRequiresClientRenderReadiness() throws Exception {
+        for (String fixture : new String[]{"machine electrolyser", "machine precision-laser-etcher",
+                "machine cutting", "machine crystallizer", "machine precision-assembler",
+                "machine chemical-reactor", "machine centrifuge", "machine rolling-machine",
+                "multiblock gravity-controller", "multiblock terraformer", "multiblock orbital-laser-drill",
+                "multiblock space-elevator", "multiblock observatory", "multiblock solar-array",
+                "multiblock microwave-receiver", "multiblock railgun", "multiblock biome-scanner",
+                "multiblock planet-analyser", "multiblock blackhole-gen"}) {
+            System.out.println("MACHINE readiness fixture: " + fixture);
+            guardedModel(fixture, site().x + 3, site().y + 1, site().z + 3);
+        }
+    }
+
     private void guardedModel(String fixture, int x, int y, int z) throws Exception {
         arrange("stellurgytest fill 0 " + (x - 7) + " " + (y - 1) + " " + (z - 7) + " "
                 + (x + 7) + " " + (y + 6) + " " + (z + 7) + " minecraft:air");

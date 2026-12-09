@@ -148,10 +148,13 @@ re-seeded per flight.
   `FreeFlightPhysicsTest.java:64`. Pinned by `FreeFlightPhysicsTest#cannotThrustDisablesThrustButStillRotatesAndApplyGravity`, `FreeFlightAssistsTest#noFuelMeansNewtonianBrick`.
 - **INV-RKT-13 [V][SYS]** FF physics/fuel run server-side only; `tickFreeFlight` early-returns
   on `world.isRemote` and on non-FF/not-in-flight `EntityRocket.java:1022`. FOR: INV-RKT-09.
-- **INV-RKT-14 [V][BEH]** FF mode selection is passenger-gated and refused in flight
-  `EntityRocket.java:3348`. The in-flight refusal (and a rider's choice on the pad taking) is pinned by
-  `FreeFlightCycleTest#aRiderChoosesFreeFlightOnThePadButNotInFlight`; the passenger gate is asked twice
-  (`acceptsFromClient` and the mode branch), so no single break reddens a test of it.
+- **INV-RKT-14 [T][BEH]** FF mode selection is passenger-gated and refused in flight.
+  `FreeFlightCycleTest#aRiderChoosesFreeFlightOnThePadButNotInFlight` exercises the rider's packet on
+  the pad and in flight. `FreeFlightCycleTest#onlyThisRocketsPassengerMayChooseItsMode` exercises the
+  entity handler's authorization for a bystander on foot and aboard another craft, both mode choices,
+  with the target's own passenger succeeding. Passenger authorization belongs to the packet ingress;
+  a single-site witness disables that decision. The mode branch only decides whether flight permits
+  the transition; it does not repeat passenger authorization.
 - **INV-RKT-23 [T][BEH]** Free flight bounds ACCELERATION and not speed: no step path caps
   velocity, and no tick may add more than `MAX_THRUST_ACCEL`
   `FreeFlightPhysics.java:414,448,683,747`. So burning for `n` ticks buys exactly

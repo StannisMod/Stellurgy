@@ -136,64 +136,130 @@ public class RocketLaunchDepthTest extends AbstractSharedServerTest {
     @Pins("INV-RKT-03")
     @RedWitness(verdict = "the error", member = "EntityRocket#launch",
             at = "setError(\"error.rocket.cannotGetThere\"); return;", replacedBy = "return;",
-            fails = "rocket must report a cannot-get-there error message", on = "2026-10-26")
+            fails = "rocket must report a cannot-get-there error message", on = "2026-11-28")
+    @RedWitness(verdict = "grounded", member = "EntityRocket#launch",
+            at = "setError(\"error.rocket.cannotGetThere\"); return;",
+            replacedBy = "setInFlight(true); setError(\"error.rocket.cannotGetThere\"); return;",
+            fails = "an unreachable destination must leave the rocket grounded", on = "2026-11-28")
     @Test
     public void launchWithoutDestinationReportsCannotGetThereError() throws Exception {
         // No set-destination call -> guidance computer slot 0 is empty ->
         // getDestinationDimId returns Constants.INVALID_PLANET -> launch
         // bails with "error.rocket.cannotGetThere".
-        int id = buildAndAssemble(FixtureSite.openAir(0, 1100, 500));
+        int id = buildAndAssemble(site());
+        Events log = serverLog();
+        long mark = log.mark();
 
         String launch = ok(client().act(
                 "stellurgytest rocket launch " + id + " true instant"));
-        assertTrue("launch probe must succeed (wiring is fine): " + launch,
+        requireArranged("launch probe must succeed (wiring is fine): " + launch,
                 Reply.of(launch).ok());
 
-        RocketInfo info = rocketInfo(id);
-        // Production: the cannotGetThere branch calls setError(...) AND
-        // returns BEFORE setInFlight. Pin both observations.
-        assertFalse("launch without destination must NOT flip isInFlight: " + info.raw(),
-                info.inFlight);
-        // The error message is a localised string; in dev we get either
-        // the raw key OR the localised form. Match the substring that's
-        // common to both: "cannotGetThere". This is a substring of ONE field's
-        // value, not of the reply.
-        assertTrue("rocket must report a cannot-get-there error message: " + info.raw(),
-                info.errorMessage.contains("cannotGetThere"));
+        Reply state = controlState(log.since(mark), id, "launch", "return");
+        System.out.println("unreachable-return " + state.raw());
+        assertFalse("an unreachable destination must leave the rocket grounded", state.bool("inFlight"));
+        assertEquals("rocket must report a cannot-get-there error message",
+                new com.google.gson.JsonPrimitive("error.rocket.cannotGetThere"),
+                new com.google.gson.JsonParser().parse(state.raw()).getAsJsonObject().get("error"));
     }
 
+    /** Native method boundaries avoid comparing positions or clocks from different server ticks. */
+    private Reply controlState(String window, int rocket, String operation, String phase) {
+        List<String> frames = Events.recordsWhereAll(window, "type", "rocket_control_state", "e",
+                String.valueOf(rocket), "operation", operation, "phase", phase);
+        requireArranged("one native control boundary must be recorded: " + window, frames.size() == 1);
+        return Reply.of(Reply.of(frames.get(0)).object("state"));
+    }
+
+    /** INV-RKT-01: live flight state must prevent both a new launch decision and state changes. */
+    @Pins("INV-RKT-01")
+    @RedWitness(member = "EntityRocket#launch", at = "if (isInFlight()) return;", replacedBy = "",
+            fails = "a repeated launch must not emit another decision", on = "2026-11-28")
+    @RedWitness(member = "EntityRocket#launch", at = "if (isInFlight()) return;",
+            replacedBy = "if (isInFlight()) { setInFlight(false); return; }",
+            fails = "a repeated launch must preserve the native control state", on = "2026-11-28")
     @Test
     public void launchOnAlreadyInFlightRocketIsNoOp() throws Exception {
-        // Production guard at top of launch(): if (isInFlight()) return;
-        // A second launch on an already-flying rocket must NOT re-fire
-        // any events and must NOT mutate state. Verify by force-launching
-        // (cheap, deterministic), then calling instant launch — the
-        // second call must complete cleanly with isInFlight still true.
-        int id = buildAndAssemble(FixtureSite.openAir(0, 1200, 500));
-        ok(client().arrange("stellurgytest rocket launch " + id + " false force"));
+        Plot area = plot();
+        for (boolean validDestination : new boolean[]{false, true}) {
+            FixtureSite site = area.siteAt(validDestination ? 3 * area.size / 4 : area.size / 4, area.size / 4);
+            int id = buildAndAssemble(site);
+            Events log = serverLog();
+            if (validDestination) {
+                int[] moons = read("stellurgytest planet authored " + site.dim).intArray("children");
+                requireArranged("the launch world's authored moon must exist", moons.length > 0);
+                arrange("stellurgytest rocket set-destination " + id + " " + moons[0]).requireOk();
+            }
+            long calibration = log.mark();
+            act("stellurgytest rocket launch " + id + " true instant").requireOk();
+            String first = log.since(calibration);
+            System.out.println("repeat-calibration " + first);
+            requireArranged("the native decision listener must have seen the first launch",
+                    Events.recordsWhereAll(first, "type", validDestination ? "rocket_launched" : "rocket_aborted",
+                            "e", String.valueOf(id)).size() == 1);
+            if (!validDestination) arrange("stellurgytest rocket launch " + id + " false force").requireOk();
+            long mark = log.mark();
+            act("stellurgytest rocket launch " + id + " false instant").requireOk();
+            String window = log.since(mark);
+            System.out.println("repeat-window " + window);
+            Reply before = controlState(window, id, "launch", "enter");
+            Reply after = controlState(window, id, "launch", "return");
+            requireArranged("the repeated call must enter with a flying rocket", before.bool("inFlight"));
+            assertTrue("a repeated launch must not emit another decision: " + window,
+                    Events.recordsWhereAll(window, "type", "rocket_launched", "e", String.valueOf(id)).isEmpty()
+                    && Events.recordsWhereAll(window, "type", "rocket_aborted", "e", String.valueOf(id)).isEmpty());
+            assertEquals("a repeated launch must preserve the native control state",
+                    new com.google.gson.JsonParser().parse(before.raw()), new com.google.gson.JsonParser().parse(after.raw()));
+        }
+    }
 
-        // Now invoke production launch() on the already-flying rocket.
-        // The early-return at line 1761-1762 must prevent any state
-        // mutation. The launch response should still report ok=true (probe
-        // wiring), isInFlight should remain true, and the destinationDim
-        // (which is INVALID_PLANET since we never programmed) must NOT
-        // suddenly become anything else because the destination-lookup
-        // branch is skipped by the early return.
-        String secondLaunch = ok(client().act(
-                "stellurgytest rocket launch " + id + " true instant"));
-        assertTrue("second launch on in-flight rocket must still be probe-ok: "
-                        + secondLaunch, Reply.of(secondLaunch).ok());
-
-        RocketInfo postInfo = rocketInfo(id);
-        // destinationDim must NOT have been updated by the re-launch — the
-        // early-return guard skipped the destinationDimId assignment branch.
-        // For force-launched rocket without a chip, destinationDim starts
-        // at whatever default the rocket was constructed with. We pin
-        // "no error message added by the re-launch" as the testable
-        // observation: a regression that removed the early-return would
-        // run the destination-lookup branch and call setError().
-        assertFalse("no-op re-launch must not add a new error message: " + postInfo.raw(),
-                postInfo.hasError());
+    /**
+     * INV-RKT-05: the deprecated packet is a notice, including during a running countdown.
+     * The server owns data watchers, the countdown and the message send; no client display is claimed.
+     * A typed fixture supplies the legacy true save input through the native entity loader.
+     */
+    @Pins("INV-RKT-05")
+    @RedWitness(member = "EntityRocket#toggleRCS", at = "messagePilot(\"msg.entity.rocket.rcsDeprecated\");",
+            replacedBy = "", fails = "the deprecated packet must send its notice to the passenger", on = "2026-11-28")
+    @RedWitness(member = "EntityRocket#toggleRCS", at = "messagePilot(\"msg.entity.rocket.rcsDeprecated\");",
+            replacedBy = "setRCS(!getRCS()); messagePilot(\"msg.entity.rocket.rcsDeprecated\");",
+            fails = "the deprecated packet must preserve RCS and launch state", on = "2026-11-28")
+    @RedWitness(member = "EntityRocket#toggleRCS", at = "messagePilot(\"msg.entity.rocket.rcsDeprecated\");",
+            replacedBy = "messagePilot(\"msg.entity.rocket.rcsDeprecated\"); setError(\"error.rocket.cannotGetThere\");",
+            fails = "the deprecated packet must preserve RCS and launch state", on = "2026-11-28")
+    @Test
+    public void deprecatedRcsPacketOnlyNotifiesDuringCountdown() throws Exception {
+        Plot area = plot();
+        for (boolean legacyRcs : new boolean[]{false, true}) {
+            FixtureSite site = area.siteAt(legacyRcs ? 3 * area.size / 4 : area.size / 4, area.size / 4);
+            int id = buildAndAssemble(site);
+            if (legacyRcs) arrange("stellurgytest rocket legacy-rcs-input " + id + " true").requireOk();
+            Reply at = read("stellurgytest rocket info " + id);
+            act("stellurgytest player ensure-fake " + site.dim + " " + at.number("posX") + " "
+                    + at.number("posY") + " " + at.number("posZ") + " connected").requireOk();
+            try {
+                Reply seated = arrange("stellurgytest player mount-entity " + id).requireOk();
+                requireArranged("the notice recipient must be aboard", seated.integer("ridingEntityId") == id);
+                act("stellurgytest rocket launch " + id + " false prepare").requireOk();
+                Events log = serverLog();
+                long mark = log.mark();
+                act("stellurgytest client entity " + site.dim + " " + id + " "
+                        + dev.stannismod.stellurgy.entity.EntityRocket.PacketType.TOGGLE_RCS.ordinal()).requireOk();
+                String window = log.since(mark);
+                System.out.println("deprecated-rcs-window " + window);
+                Reply before = controlState(window, id, "deprecated_rcs", "enter");
+                Reply after = controlState(window, id, "deprecated_rcs", "return");
+                requireArranged("the packet enters during the countdown with the selected legacy RCS input",
+                        before.integer("counter") > 0 && before.bool("rcs") == legacyRcs);
+                assertEquals("the deprecated packet must send its notice to the passenger", 1,
+                        Events.recordsWhereAll(window, "type", "rocket_pilot_message_sent", "e", String.valueOf(id),
+                                "key", "msg.entity.rocket.rcsDeprecated").size());
+                assertEquals("the deprecated packet must preserve RCS and launch state",
+                        new com.google.gson.JsonParser().parse(before.raw()), new com.google.gson.JsonParser().parse(after.raw()));
+            } finally {
+                arrange("stellurgytest player dismount").requireOk();
+            }
+        }
     }
 
     @Test

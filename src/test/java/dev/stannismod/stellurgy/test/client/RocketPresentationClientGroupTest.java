@@ -156,6 +156,103 @@ public class RocketPresentationClientGroupTest extends AbstractSharedClientTest 
         requireArranged("a draw observation must contain " + field + ": " + frame, Double.isFinite(value));
         return (int) value;
     }
+    @Pins("INV-CLR-05")
+    @RedWitness(member = "SoundRocketEngine#update", at = "rocket == null", replacedBy = "rocket != null",
+            fails = "a live rocket in the current world must keep its engine sound active", on = "2026-12-07")
+    @RedWitness(member = "SoundRocketEngine#update", at = "rocket == null", replacedBy = "false",
+            fails = "an ended engine sound must be finished and silent", on = "2026-12-07")
+    @RedWitness(member = "SoundRocketEngine#update", at = "|| rocket.isDead", replacedBy = "",
+            fails = "an ended engine sound must be finished and silent", on = "2026-12-07")
+    @RedWitness(member = "SoundRocketEngine#update", at = "this.donePlaying = true;", replacedBy = "this.donePlaying = false;",
+            fails = "an ended engine sound must be finished and silent", on = "2026-12-07")
+    @RedWitness(member = "SoundRocketEngine#update", at = "this.volume = 0f;", replacedBy = "this.volume = 1f;",
+            fails = "an ended engine sound must be finished and silent", on = "2026-12-07")
+    @Test public void aRocketEngineSoundStopsWhenItsRocketIsGone() throws Exception {
+        String instrument = dev.stannismod.stellurgy.test.trace.RocketEngineSoundWindow.class.getName();
+        int live = Integer.parseInt(bot().invokeStaticInt(instrument, "openLiveAtPlayer").get("returned").getAsString());
+        try {
+            Reply playing = engineSoundSample(live);
+            requireArranged("the sound has a live rocket in this world", playing.bool("hasRocket")
+                    && !playing.bool("dead") && playing.bool("hasWorld") && playing.bool("sameWorld")
+                    && playing.text("failure").isEmpty());
+            org.junit.Assert.assertFalse("a live rocket in the current world must keep its engine sound active", playing.bool("done"));
+            requireArranged("the live sound has positive effective volume before its rocket dies", playing.number("volume") > 0);
+            bot().invokeStaticInt(instrument, "killOwnedRocket", live);
+            Reply ended = engineSoundSample(live);
+            requireArranged("only the owned rocket has died", ended.bool("dead") && ended.bool("sameWorld"));
+            assertEndedEngineSound(ended);
+        } finally { bot().invokeStaticInt(instrument, "close", live); }
+        int missing = Integer.parseInt(bot().invokeStaticInt(instrument, "openWithoutRocket").get("returned").getAsString());
+        try {
+            Reply ended = engineSoundSample(missing);
+            requireArranged("this sound was constructed without a rocket", !ended.bool("hasRocket"));
+            assertEndedEngineSound(ended);
+        } finally { bot().invokeStaticInt(instrument, "close", missing); }
+    }
+
+    @Pins("INV-CLR-05")
+    @RedWitness(member = "SoundRocketEngine#update", at = "|| rocket.world != mc.world", replacedBy = "",
+            fails = "a sound from the previous client world must stop", on = "2026-12-07")
+    @RedWitness(member = "SoundRocketEngine#update", at = "this.donePlaying = true;", replacedBy = "this.donePlaying = false;",
+            fails = "a sound without a client world must stop", on = "2026-12-07")
+    @RedWitness(member = "SoundRocketEngine#update", at = "this.volume = 0f;", replacedBy = "this.volume = 1f;",
+            fails = "a sound without a client world must stop", on = "2026-12-07")
+    @Test public void aRocketEngineSoundCannotSurviveLeavingItsClientWorld() throws Exception {
+        String instrument = dev.stannismod.stellurgy.test.trace.RocketEngineSoundWindow.class.getName();
+        int offline = Integer.parseInt(bot().invokeStaticInt(instrument, "openLiveAtPlayer").get("returned").getAsString());
+        int previous = Integer.parseInt(bot().invokeStaticInt(instrument, "openLiveAtPlayer").get("returned").getAsString());
+        boolean disconnected = false;
+        try {
+            for (int handle : new int[]{offline, previous}) {
+                Reply playing = engineSoundSample(handle);
+                requireArranged("each sound begins active in the current client world", playing.bool("sameWorld")
+                        && !playing.bool("dead") && !playing.bool("done") && playing.number("volume") > 0
+                        && playing.text("failure").isEmpty());
+            }
+            Events connection = clientConnectionEvents();
+            long mark = connection.mark();
+            disconnected = true;
+            bot().disconnect();
+            connection.awaitRecordWithFields(mark, "client_disconnected", "the real client releases its connection", LINK_TICKS,
+                    "remote", "true");
+            Reply withoutWorld = engineSoundSample(offline);
+            requireArranged("the rocket lives but the real client has no world", !withoutWorld.bool("hasWorld")
+                    && withoutWorld.bool("hasRocket") && !withoutWorld.bool("dead"));
+            assertTrue("a sound without a client world must stop: " + withoutWorld, endedEngineSound(withoutWorld));
+            bot().connect();
+            bot().waitForWorld();
+            disconnected = false;
+            Reply oldWorld = engineSoundSample(previous);
+            requireArranged("a new client world replaced the live rocket's original world", oldWorld.bool("hasWorld")
+                    && oldWorld.bool("hasRocket") && !oldWorld.bool("dead") && !oldWorld.bool("sameWorld"));
+            assertTrue("a sound from the previous client world must stop: " + oldWorld, endedEngineSound(oldWorld));
+        } finally {
+            if (disconnected) { bot().connect(); bot().waitForWorld(); }
+            bot().invokeStaticInt(instrument, "close", offline);
+            bot().invokeStaticInt(instrument, "close", previous);
+        }
+    }
+
+    private Reply engineSoundSample(int handle) throws Exception {
+        Events events = clientConnectionEvents();
+        long mark = events.mark();
+        bot().invokeStaticInt(dev.stannismod.stellurgy.test.trace.RocketEngineSoundWindow.class.getName(), "sample", handle);
+        Reply sample = Reply.of(events.awaitRecordWithFields(mark, "rocket_engine_sound_sample",
+                "the owned sound's real update returns", LINK_TICKS, "handle", String.valueOf(handle)));
+        requireArranged("the engine sound begins as a loop with positive effective volume", sample.bool("repeats")
+                && sample.number("initialVolume") > 0);
+        System.out.println("ENGINE sound sample: " + sample.raw());
+        return sample;
+    }
+
+    private void assertEndedEngineSound(Reply state) {
+        assertTrue("an ended engine sound must be finished and silent: " + state, endedEngineSound(state));
+    }
+
+    private boolean endedEngineSound(Reply state) {
+        return state.text("failure").isEmpty() && state.bool("done") && state.number("volume") == 0D;
+    }
+
     private int rocket() throws Exception {
         FixtureSite site = site();
         arrange("stellurgytest fill 0 " + (site.x - 12) + " " + (site.y - 1) + " " + (site.z - 12)

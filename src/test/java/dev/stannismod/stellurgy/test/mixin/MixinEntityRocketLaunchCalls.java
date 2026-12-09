@@ -34,6 +34,10 @@ public abstract class MixinEntityRocketLaunchCalls {
     @Final
     private static DataParameter<Integer> LAUNCH_COUNTER;
 
+    @Shadow private String errorStr;
+    @Shadow private long lastErrorTime;
+    @Shadow protected int destinationDimId;
+
     @Inject(method = "launch", at = @At("HEAD"), require = 1)
     private void stellurgyTest$launchEntered(CallbackInfo ci) {
         EntityRocket self = (EntityRocket) (Object) this;
@@ -41,11 +45,76 @@ public abstract class MixinEntityRocketLaunchCalls {
         if (self.world == null) {
             return;
         }
-        // NO-READER-YET: RocketLaunchDepthTest#theCountdownCallsLaunchOnceAtZero reads it; that test is
-        // written in the edit straight after this file.
         TestTrace.record(self, "rocket_launch_called", "\"e\":" + self.getEntityId()
                 + ",\"counter\":" + self.getDataManager().get(LAUNCH_COUNTER)
                 + ",\"inFlight\":" + self.isInFlight()
                 + ",\"remote\":" + self.world.isRemote);
+        stellurgyTest$controlState("launch", "enter");
+    }
+
+    @Inject(method = "launch", at = @At("RETURN"), require = 1)
+    private void stellurgyTest$launchReturned(CallbackInfo ci) {
+        stellurgyTest$controlState("launch", "return");
+    }
+
+    @Inject(method = "toggleRCS", at = @At("HEAD"), require = 1)
+    private void stellurgyTest$noticeEntered(CallbackInfo ci) {
+        stellurgyTest$controlState("deprecated_rcs", "enter");
+    }
+
+    @Inject(method = "toggleRCS", at = @At("RETURN"), require = 1)
+    private void stellurgyTest$noticeReturned(CallbackInfo ci) {
+        stellurgyTest$controlState("deprecated_rcs", "return");
+    }
+
+    @org.spongepowered.asm.mixin.injection.Redirect(method = "messagePilot", require = 1,
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/entity/player/EntityPlayerMP;sendMessage(Lnet/minecraft/util/text/ITextComponent;)V"))
+    private void stellurgyTest$messageSent(net.minecraft.entity.player.EntityPlayerMP recipient,
+            net.minecraft.util.text.ITextComponent message) {
+        recipient.sendMessage(message);
+        EntityRocket self = (EntityRocket) (Object) this;
+        TestTrace.instrument(self, "rocket_pilot_message_sent");
+        com.google.gson.JsonObject frame = new com.google.gson.JsonObject();
+        frame.addProperty("e", self.getEntityId());
+        frame.addProperty("recipient", recipient.getEntityId());
+        frame.addProperty("translation", message instanceof net.minecraft.util.text.TextComponentTranslation);
+        if (message instanceof net.minecraft.util.text.TextComponentTranslation)
+            frame.addProperty("key", ((net.minecraft.util.text.TextComponentTranslation) message).getKey());
+        else frame.add("key", com.google.gson.JsonNull.INSTANCE);
+        String payload = frame.toString();
+        TestTrace.record(self, "rocket_pilot_message_sent", payload.substring(1, payload.length() - 1));
+    }
+
+    @org.spongepowered.asm.mixin.Unique
+    private void stellurgyTest$controlState(String operation, String phase) {
+        EntityRocket self = (EntityRocket) (Object) this;
+        TestTrace.instrument(self, "rocket_control_" + operation + "_" + phase);
+        com.google.gson.JsonObject state = new com.google.gson.JsonObject();
+        state.addProperty("inFlight", self.isInFlight());
+        state.addProperty("inOrbit", self.isInOrbit());
+        state.addProperty("inSpaceFlight", self.getInSpaceFlight());
+        state.addProperty("rcs", self.getRCS());
+        state.addProperty("mode", self.getFlightMode().name());
+        state.addProperty("counter", self.getDataManager().get(LAUNCH_COUNTER));
+        state.addProperty("destination", destinationDimId);
+        state.addProperty("error", errorStr);
+        state.addProperty("errorAtTick", lastErrorTime);
+        state.addProperty("x", self.posX);
+        state.addProperty("y", self.posY);
+        state.addProperty("z", self.posZ);
+        state.addProperty("vx", self.motionX);
+        state.addProperty("vy", self.motionY);
+        state.addProperty("vz", self.motionZ);
+        com.google.gson.JsonObject fuel = new com.google.gson.JsonObject();
+        for (dev.stannismod.stellurgy.api.fuel.FuelRegistry.FuelType type : dev.stannismod.stellurgy.api.fuel.FuelRegistry.FuelType.values())
+            fuel.addProperty(type.name(), self.getFuelAmount(type));
+        state.add("fuel", fuel);
+        com.google.gson.JsonObject frame = new com.google.gson.JsonObject();
+        frame.addProperty("e", self.getEntityId());
+        frame.addProperty("operation", operation);
+        frame.addProperty("phase", phase);
+        frame.add("state", state);
+        String payload = frame.toString();
+        TestTrace.record(self, "rocket_control_state", payload.substring(1, payload.length() - 1));
     }
 }
