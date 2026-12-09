@@ -2274,6 +2274,41 @@ public class TestProbeCommand extends CommandBase {
             send(sender, jsonMap(m));
             return;
         }
+        if (args.length == 7 && "to-ship".equalsIgnoreCase(args[0]) && "id".equalsIgnoreCase(args[2])) {
+            int dimension;
+            double x, y, z;
+            try {
+                dimension = Integer.parseInt(args[1]);
+                x = Double.parseDouble(args[4]);
+                y = Double.parseDouble(args[5]);
+                z = Double.parseDouble(args[6]);
+            } catch (NumberFormatException invalid) {
+                send(sender, "{\"ok\":false,\"error\":\"invalid dimension or world coordinate\"}");
+                return;
+            }
+            if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)) {
+                send(sender, "{\"ok\":false,\"error\":\"nonfinite world coordinate\"}");
+                return;
+            }
+            net.minecraft.world.WorldServer world = vsWorld(sender, dimension);
+            if (world == null) {
+                send(sender, "{\"ok\":false,\"error\":\"world not loaded\"}");
+                return;
+            }
+            double[] point = dev.stannismod.stellurgy.integration.vs.VSIntegration.toShipFrameFor(world, args[3], x, y, z);
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("ok", point != null);
+            result.put("shipId", args[3]);
+            if (point == null) {
+                result.put("error", "ship not loaded");
+            } else {
+                result.put("subX", point[0]);
+                result.put("subY", point[1]);
+                result.put("subZ", point[2]);
+            }
+            send(sender, jsonMap(result));
+            return;
+        }
         // ship-repack <dim> id <shipId> <sx> <sy> <sz> <dstX> <dstY> <dstZ>
         //   — the per-ship "crossing":
         // snapshot the ship's subspace SHIPYARD blocks (+TileEntities) via StorageChunk, deregister
@@ -3717,6 +3752,18 @@ public class TestProbeCommand extends CommandBase {
                     m.put("bodyShipFrameX", local[0]);
                     m.put("bodyShipFrameY", local[1]);
                     m.put("bodyShipFrameZ", local[2]);
+                }
+                if (args.length > 4) {
+                    for (int i = 3; i < args.length; i++) {
+                        double[] point = dev.stannismod.stellurgy.integration.vs.VSIntegration.toShipFrameFor(
+                                subject.world, args[i], subject.posX, subject.posY, subject.posZ);
+                        m.put("shipResolved:" + args[i], point != null);
+                        if (point != null) {
+                            m.put("bodyShipFrameX:" + args[i], point[0]);
+                            m.put("bodyShipFrameY:" + args[i], point[1]);
+                            m.put("bodyShipFrameZ:" + args[i], point[2]);
+                        }
+                    }
                 }
             }
             send(sender, jsonMap(m));
@@ -25324,6 +25371,75 @@ public class TestProbeCommand extends CommandBase {
             send(sender, "{\"ok\":true,\"mounted\":" + mounted
                     + ",\"ridingEntityId\":" + (player.getRidingEntity() == null
                             ? -1 : player.getRidingEntity().getEntityId()) + "}");
+            return;
+        }
+        if ("send-restore-seed".equals(sub) && args.length >= 5) {
+            if (player.connection == null) {
+                send(sender, "{\"error\":\"a connected player is required\"}");
+                return;
+            }
+            double subX = parseDoubleOr(args[2], Double.NaN);
+            double subY = parseDoubleOr(args[3], Double.NaN);
+            double subZ = parseDoubleOr(args[4], Double.NaN);
+            if (!Double.isFinite(subX) || !Double.isFinite(subY) || !Double.isFinite(subZ)) {
+                send(sender, "{\"error\":\"three finite subspace coordinates are required\"}");
+                return;
+            }
+            long intent = args.length >= 6 ? Long.parseLong(args[5])
+                    : ((dev.stannismod.stellurgy.integration.vs.DeckHeld) player).stellurgy$nextCaptureIntent();
+            dev.stannismod.stellurgy.libvulpes.network.PacketHandler.sendToPlayer(
+                    new dev.stannismod.stellurgy.network.PacketDeckCapture(player, intent,
+                            args[1], subX, subY, subZ, true), player);
+            send(sender, "{\"ok\":true,\"intent\":" + intent + "}");
+            return;
+        }
+        if ("resolved-hold-then-teleport".equals(sub) && args.length >= 8) {
+            // A foreign result write may follow installation before the next player tick.
+            // One server command preserves that ordering without freezing or deciding the tick.
+            if (player.connection == null) {
+                send(sender, "{\"error\":\"a connected player is required\"}");
+                return;
+            }
+            double[] coordinates = new double[6];
+            for (int i = 0; i < coordinates.length; i++) {
+                coordinates[i] = parseDoubleOr(args[i + 2], Double.NaN);
+                if (!Double.isFinite(coordinates[i])) {
+                    send(sender, "{\"error\":\"six finite coordinates are required\"}");
+                    return;
+                }
+            }
+            if (dev.stannismod.stellurgy.integration.vs.VSIntegration.toWorldFrameFor(player.world, args[1],
+                    coordinates[0], coordinates[1], coordinates[2]) == null) {
+                send(sender, "{\"error\":\"the named target ship must resolve before installation\"}");
+                return;
+            }
+            dev.stannismod.stellurgy.Stellurgy.serverState().deckHolds.holdOnDeck(player, args[1],
+                    coordinates[0], coordinates[1], coordinates[2]);
+            int before = ((dev.stannismod.stellurgy.integration.vs.DeckHeld) player).stellurgy$teleports();
+            player.connection.setPlayerLocation(coordinates[3], coordinates[4], coordinates[5],
+                    player.rotationYaw, player.rotationPitch);
+            send(sender, "{\"ok\":true,\"held\":"
+                    + dev.stannismod.stellurgy.Stellurgy.serverState().deckHolds.isHeld(player)
+                    + ",\"teleportsBefore\":" + before + ",\"teleportsAfter\":"
+                    + ((dev.stannismod.stellurgy.integration.vs.DeckHeld) player).stellurgy$teleports() + "}");
+            return;
+        }
+        if ("pin-in-place".equals(sub)) {
+            // A crossing departure arms this intent before it has a destination craft.
+            dev.stannismod.stellurgy.Stellurgy.serverState().deckHolds.pinInPlace(player);
+            send(sender, "{\"ok\":true,\"held\":"
+                    + dev.stannismod.stellurgy.Stellurgy.serverState().deckHolds.isHeld(player) + "}");
+            return;
+        }
+        if ("deck-hold".equals(sub)) {
+            String heldFor = dev.stannismod.stellurgy.Stellurgy.serverState().deckHolds.heldShipId(player);
+            send(sender, "{\"held\":"
+                    + dev.stannismod.stellurgy.Stellurgy.serverState().deckHolds.isHeld(player)
+                    + ",\"heldFor\":" + (heldFor == null ? "null" : "\"" + escapeJson(heldFor) + "\"")
+                    + ",\"teleports\":" + ((dev.stannismod.stellurgy.integration.vs.DeckHeld) player).stellurgy$teleports()
+                    + ",\"alive\":" + player.isEntityAlive() + ",\"dim\":" + player.dimension
+                    + ",\"ridingEntityId\":" + (player.getRidingEntity() == null ? -1 : player.getRidingEntity().getEntityId())
+                    + ",\"posX\":" + player.posX + ",\"posY\":" + player.posY + ",\"posZ\":" + player.posZ + "}");
             return;
         }
         if ("hold-on-deck".equals(sub) && args.length >= 5) {

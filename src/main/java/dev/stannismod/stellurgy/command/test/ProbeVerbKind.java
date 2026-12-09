@@ -270,6 +270,7 @@ enum ProbeVerbKind {
             case "player inventory-contains":
             case "player last-chat":
             case "player open-container":
+            case "player deck-hold":
             case "player position-of":
             case "player riding-entity":
             case "player riding-of":
@@ -397,6 +398,7 @@ enum ProbeVerbKind {
             case "vs ship-uuid":
             case "vs subspace-census":
             case "vs to-world":
+            case "vs to-ship":
             case "vs yard-census":
             case "weaponconsole read":
             case "wear get":
@@ -528,6 +530,8 @@ enum ProbeVerbKind {
             case "player give-suit-chest":
             case "player held-air":
             case "player hold-on-deck":
+            case "player pin-in-place":
+            case "player resolved-hold-then-teleport":
             case "player inv-bypass add":
             case "player inv-bypass remove":
             case "player mount-entity":
@@ -712,6 +716,7 @@ enum ProbeVerbKind {
             case "player load-from-file":
             case "player open-chest":
             case "player release":
+            case "player send-restore-seed":
             case "player tick-living":
             case "player try-atm-analyze":
             case "player try-biomechanger-rclick":

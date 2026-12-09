@@ -37,7 +37,51 @@ it sends each changed chunk once to its watchers and reports `chunksSent`. `weat
 sets both server interpolation strengths and sends the ordinary weather states to that dimension's
 players, so subsequent weather delivery is observable. These are arrangements, not environment verdicts.
 
+## Named body frames
+
+`vs to-ship <dim> id <shipId> <worldX> <worldY> <worldZ>` is a READ that converts one world point
+through one transform of the named craft, returning `subX/subY/subZ` in blocks. It does not find a
+craft by proximity. Missing world/craft and malformed or nonfinite coordinates return an explicit
+failure, never a stand-in point. Use this when a saved body sample must be compared to a deck;
+several `to-world` calls for an origin and three axes would mix independent pose reads.
+
+For a server player, `vs deck-capture` also reports `clientOwnerKnown` and
+`clientDeckOwnerShipId`: whether movement has published a declaration and which deck it named.
+Known with a null deck means accepted WORLD; unknown is not that declaration. These are read with
+the current episode and eligibility gates, so a missing report can be distinguished from refused
+admission. A positive first-contact candidate alone does not say a deck actually holds the body.
+
+`vs player-ship-data <dim> <entityId> <shipId> [otherShipId ...]` reads one body's state and its
+coordinates in the explicitly named frames in one server-thread snapshot. With several ids, the
+additional fields are `shipResolved:<id>` and `bodyShipFrameX/Y/Z:<id>`. An unresolved frame reports
+false and omits coordinates. The original first-frame fields remain available. This reader does
+not discover crafts or choose an owner.
+
+## Declared holds
+
+`player send-restore-seed <shipId> <subX> <subY> <subZ> [intentSequence]` is a TRIGGER: it sends the ordinary
+server-to-client `PacketDeckCapture` through the real packet handler, with restore explicitly true.
+It neither installs a server declared hold nor decides the client's pending-seed outcome. Client
+lifecycle scenarios use it to deliver a request for an actual assembled craft before the client has
+loaded that craft, then observe the client's own wait and terminal decisions.
+Without the optional sequence it allocates a new request on the current server body and reports
+`intent`; passing that value explicitly delivers another copy of the same request.
+
+`player pin-in-place` arranges the unresolved declared hold used at a crossing departure; it reports
+`ok` and `held` without resolving a craft. `player deck-hold` is a read of the server player's live
+declared intent (`held`, nullable `heldFor`), teleport count, live/dead state (`alive`), dimension
+(`dim`), mount (`ridingEntityId`, -1 when absent) and position in one snapshot. These
+complement the arrival's resolved `player hold-on-deck` arrangement.
+
+`player resolved-hold-then-teleport <shipId> <subX> <subY> <subZ> <worldX> <worldY> <worldZ>` is an
+ARRANGE for the interval before the first pin. It requires the named ship to resolve, installs the
+ordinary arrival hold, then performs a real server connection teleport before returning control to
+the next player tick. It reports the live map slot and teleport counts before/after that write;
+it does not run the hold's tick, choose its outcome or send its capture seed. Two separate bridge
+requests cannot guarantee that no player tick occurred between these two independent operations.
+
 ## Shared pattern (read once, applies to every row)
+
 1. **Flat two-level dispatch.** `execute` lower-cases `args[0]` and `switch`es to a `handle*` method
    (`TestProbeCommand.java:81`); each handler dispatches its own **sub-verb** off the *next* token via
    `"x".equalsIgnoreCase(args[0])` / `.equals(sub)` / `case "x":`. `tail(args)` drops the consumed token
@@ -267,6 +311,74 @@ again, the answer is `permaload false` plus a poll.
   (`TestProbeCommand#handleTypedArrangement`). Everything else is admitted and tallied per server
   (`E2EModeGate#mechanicsRefusalOf`, `E2EModeGate.Tally`). The harness's client bridge refuses, in the same
   mode, a static chain, a static field read and a static call on no row of its mechanics table.
+  `DismountWindowInput` supplies scenario-owned foreign input staging; its permitted bridge entry
+  points are the `MechanicsInstrument` ARMING rows, sent through read. They change only the scenario's
+  test state. The separately declared BEHAVIOUR mixin applies the selected engine operation once
+  after the selected mount's real active window
+  step; it does not invoke the window's end decision. The native scenario can therefore observe
+  death followed by world removal without racing a command round trip against the short window.
+  This staging is excluded from e2e children and does not establish the explosion frontend's wiring.
+  `GravitySampleWindow` records the named body's actual gravity reads, including both sampling
+  points, source hosts, completeness and the real substrate pose. Its bridge entry points only
+  open/close test-owned state. The BEHAVIOUR input can withhold one named craft's identity or pose only
+  during that body's read in the original world; the actual craft and registered emitters remain
+  present. It stops at the declared sample count and is absent from e2e children. This observes
+  field resolution and recovery, not generalised host admission or locomotion.
+  `WorldBodyMoveWindow` observes a named body's actual WORLD-framed move: requested and resolved
+  body displacement, WORLD bounds/position, native body clock and actual chunk/block callback
+  snapshots. `WorldBodyMoveHistory.capture` opens a finite window, waits for its addressed completion
+  record and closes it in finally; it does not move the body or select its frame. This catches
+  temporary wrong callback coordinates that a return-only observation misses. `WorldGravityDevice`
+  is the shared mechanics arrangement for a real formed, powered WORLD device; field settings go
+  through its GUI server handler and the ramp through its actual tile updates. Neither instrument
+  proves player input, camera orientation or the radial walking path.
+  `VehicleCorrectionChunkGap.cycleController` arms controlled passenger packets at the next
+  client tick return: a same-driver refresh, no passengers, then the same local driver. Each is decoded through the real
+  packet codec and dispatched through its handler; neither carries a new deck handoff. Its record
+  checks the actual intermediate loss, final controller identity and unchanged correction-clock
+  count, including completion immediately after loss and before return. It observes completion
+  publication without ending the request itself. This isolates the
+  client receiver's control-presence boundary; it does not prove the server's passenger sender.
+  `PendingMountSeedWindow` retains an actual mount-handoff packet and unloads real client field
+  chunks before production consumes it. After observing the actual pending-field-data publication,
+  its BEHAVIOUR tick input sends a refresh, loss, return and the retained original packet. The seed
+  publisher is observed for the original body and request order, including the loss boundary before
+  return. The shared stateless `PassengerPacketInput` decodes the controlled metadata for this and
+  the correction scenario. This instrumentation does not install or finish a seed itself.
+  `VehicleCorrectionChunkGap.openWithMissingPose` stages a real client manager unload before
+  delivering the retained correction. It waits for the physics object to disappear, then samples
+  WORLD displacement while no transform exists. `restorePoseAfterFloorData` arms a real load once
+  both retained floor chunks are present. The world/S measurement frame is explicit in each record;
+  no transform or coverage query is overridden. This controls the client lifecycle, not the server
+  sender's unload/reload decision.
+  `MountControlIntervalWindow` stages an armed server passenger loss/return at a real body-update
+  entry, after observing the body's first actual handoff declaration. Its independent update-return
+  observer records the latest declaration even when no new packet was constructed. It next sends
+  an actual unchanged-controller passenger refresh to distinguish a new interval from a resend.
+  The window records actual controller identity and world-clock boundaries; it never allocates or
+  resets the production request counter. Its bridge factories are ARMING; the engine inputs live in
+  the separately declared `MixinServerMountControlCycleInput` BEHAVIOUR mixin.
+  `VehicleForeignResultWindow.openAfterAcceptedMoves` arms a real server result write after the
+  requested number of actual accepted S moves. The original next packet is untouched. The
+  BEHAVIOUR input runs after thread handoff at a distinct controller-check instruction before
+  movement decoding; caller RETURN observes completion even after a cancelled handler. It records
+  actual before/written/after S coordinates, immutable claim X and vanilla acceptance. The caller
+  supplies the nonzero X offset explicitly in blocks. This isolates stale movement across a result
+  write; it does not forge a large claim or bypass vanilla collision checks.
+  Its flight-state input runs at the next live step's entry, using vanilla's elytra-flight setter
+  before the window reads that state. It neither calls the refusal nor changes the intent.
+  `ShoveArming.openWithWorldDeclaration` stages a hostile movement header together with its wild
+  step. `MixinClientShoveDeclaration` substitutes WORLD after production has stamped the packet
+  and before NetworkManager queues it. This is BEHAVIOUR, excluded from e2e children; the server's
+  acceptance and ownership decisions are untouched. `MovementExchangeWindow` correlates the wire
+  metadata with the immediate server receipt, including actual episode and accepted declaration,
+  so a later correct packet cannot conceal a rejected packet's ownership effect.
+  `ClientChunkArrivalHold` delays the actual incoming chunk packets of a scenario-selected region
+  after vanilla's client-thread handoff, while its ship object can load. The factory and release
+  change only owned test state; the separately classified BEHAVIOUR mixin defers application, and
+  the ship-manager tick applies released packets through the original handler. This stages absent
+  field data, without changing production's coverage query or refusal decision. It is excluded
+  from e2e children.
   `MechanicsModeRefusesAtTheCallTest#aMechanicsPairRefusesStaticCallsAndTagWritesAtTheCallAndAnswersItsArrangements`
   [V] In either mode a command the gate admitted at `HIGHEST` (`E2EModeGate.java:244`) is judged again at
   `LOWEST`, cancelled events included (`E2EModeGate.java:274`), on the command the handler resolved before the

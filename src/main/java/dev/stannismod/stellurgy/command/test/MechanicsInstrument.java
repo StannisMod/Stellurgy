@@ -14,6 +14,25 @@ package dev.stannismod.stellurgy.command.test;
 enum MechanicsInstrument {
 
     SERVER_EVENT_LOG_MARK("dev.stannismod.stellurgy.test.trace.ServerEventLog", "markReply", Kind.READ),
+    CRAFT_FIELD_POINT("dev.stannismod.stellurgy.test.trace.CraftFieldReading", "serverPoint", Kind.READ),
+    WORLD_BODY_MOVE_OPEN("dev.stannismod.stellurgy.test.trace.WorldBodyMoveWindow", "openServer", Kind.RECORDER),
+    WORLD_BODY_MOVE_CLOSE("dev.stannismod.stellurgy.test.trace.WorldBodyMoveWindow", "closeServer", Kind.RECORDER),
+    GRAVITY_SAMPLE_OPEN("dev.stannismod.stellurgy.test.trace.GravitySampleWindow", "openServer", Kind.ARMING),
+    GRAVITY_SAMPLE_UNAVAILABLE_IDENTITY_OPEN("dev.stannismod.stellurgy.test.trace.GravitySampleWindow", "openWithUnavailableCraftIdentityServer", Kind.ARMING),
+    GRAVITY_SAMPLE_CLOSE("dev.stannismod.stellurgy.test.trace.GravitySampleWindow", "closeServer", Kind.ARMING),
+    MOVEMENT_EXCHANGE_OPEN("dev.stannismod.stellurgy.test.trace.MovementExchangeWindow", "openServer", Kind.RECORDER),
+    MOVEMENT_EXCHANGE_CLOSE("dev.stannismod.stellurgy.test.trace.MovementExchangeWindow", "closeServer", Kind.RECORDER),
+    MOUNT_CONTROL_INTERVAL_OPEN("dev.stannismod.stellurgy.test.trace.MountControlIntervalWindow", "openServer", Kind.ARMING),
+    MOUNT_CONTROL_INTERVAL_CLOSE("dev.stannismod.stellurgy.test.trace.MountControlIntervalWindow", "closeServer", Kind.ARMING),
+    VEHICLE_FOREIGN_RESULT_OPEN("dev.stannismod.stellurgy.test.trace.VehicleForeignResultWindow", "openAfterAcceptedMoves", Kind.ARMING),
+    VEHICLE_FIRST_WORLD_RESULT_OPEN("dev.stannismod.stellurgy.test.trace.VehicleForeignResultWindow", "openBeforeFirstWorldMove", Kind.ARMING),
+    VEHICLE_FOREIGN_RESULT_CLOSE("dev.stannismod.stellurgy.test.trace.VehicleForeignResultWindow", "closeServer", Kind.ARMING),
+    VEHICLE_POSITION_CALCULATION_OPEN("dev.stannismod.stellurgy.test.trace.VehiclePositionCalculationWindow", "openServer", Kind.ARMING),
+    VEHICLE_POSITION_CALCULATION_CLOSE("dev.stannismod.stellurgy.test.trace.VehiclePositionCalculationWindow", "closeServer", Kind.ARMING),
+    OUTBOUND_QUEUE_RACE_OPEN("dev.stannismod.stellurgy.test.trace.OutboundQueueRaceWindow", "openServer", Kind.ARMING),
+    OUTBOUND_QUEUE_RACE_CLOSE("dev.stannismod.stellurgy.test.trace.OutboundQueueRaceWindow", "closeServer", Kind.ARMING),
+    SUPPORT_REPORT_REMOVAL_OPEN("dev.stannismod.stellurgy.test.trace.GroundedReportSupportRemoval", "open", Kind.ARMING),
+    SUPPORT_REPORT_REMOVAL_CLOSE("dev.stannismod.stellurgy.test.trace.GroundedReportSupportRemoval", "close", Kind.ARMING),
     SERVER_EVENT_LOG_SINCE("dev.stannismod.stellurgy.test.trace.ServerEventLog", "sinceReply", Kind.READ),
     SPAWN_MEMORY_SNAPSHOT("dev.stannismod.stellurgy.test.trace.SpawnMemory", "snapshot", Kind.READ),
     SPAWN_MEMORY_RESET("dev.stannismod.stellurgy.test.trace.SpawnMemory", "reset", Kind.RECORDER),
@@ -22,6 +41,12 @@ enum MechanicsInstrument {
     SEAT_DELIVERY_WINDOW_OPEN("dev.stannismod.stellurgy.test.trace.SeatDeliveryWindow", "open", Kind.RECORDER),
     SEAT_DELIVERY_WINDOW_PEEK("dev.stannismod.stellurgy.test.trace.SeatDeliveryWindow", "peek", Kind.RECORDER),
     SEAT_DELIVERY_WINDOW_CLOSE("dev.stannismod.stellurgy.test.trace.SeatDeliveryWindow", "close", Kind.RECORDER),
+    DISMOUNT_WINDOW_INPUT_REMOVAL("dev.stannismod.stellurgy.test.trace.DismountWindowInput", "openRemoval", Kind.ARMING),
+    DISMOUNT_WINDOW_INPUT_REMOUNT("dev.stannismod.stellurgy.test.trace.DismountWindowInput", "openRemount", Kind.ARMING),
+    DISMOUNT_WINDOW_INPUT_OCCUPANT("dev.stannismod.stellurgy.test.trace.DismountWindowInput", "openOtherOccupant", Kind.ARMING),
+    DISMOUNT_WINDOW_INPUT_ELYTRA("dev.stannismod.stellurgy.test.trace.DismountWindowInput", "openElytraFlight", Kind.ARMING),
+    DISMOUNT_WINDOW_INPUT_OCCUPANT_ID("dev.stannismod.stellurgy.test.trace.DismountWindowInput", "occupantId", Kind.READ),
+    DISMOUNT_WINDOW_INPUT_CLOSE("dev.stannismod.stellurgy.test.trace.DismountWindowInput", "close", Kind.ARMING),
     PHYSICS_STEP_WINDOW_OPEN("dev.stannismod.stellurgy.test.trace.PhysicsStepWindow", "open", Kind.RECORDER),
     PHYSICS_STEP_WINDOW_CLOSE("dev.stannismod.stellurgy.test.trace.PhysicsStepWindow", "close", Kind.RECORDER),
     SIDE_TRACE_DISCARD_WINDOWS("dev.stannismod.stellurgy.test.trace.SideTrace", "discardServerWindows", Kind.RECORDER);
@@ -31,7 +56,10 @@ enum MechanicsInstrument {
         /** Answers a value of the test's own recorders; writes nothing. */
         READ,
         /** Opens, peeks, closes or clears a recording the test owns; writes only that recording's state. */
-        RECORDER
+        RECORDER,
+        /** Arms test-owned behaviour without calling the production decision from the bridge.
+         *  An immutable enum value, created once at class initialisation for the class lifetime. */
+        ARMING
     }
 
     /**
