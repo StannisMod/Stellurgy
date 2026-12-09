@@ -112,6 +112,7 @@ public class PacketSlotDimSync extends BasePacket {
         for (Integer d : dims) {
             if (!net.minecraftforge.common.DimensionManager.isDimensionRegistered(d)) {
                 net.minecraftforge.common.DimensionManager.registerDimension(d, SpaceSlotPool.slotType);
+                dev.stannismod.stellurgy.client.ServerView.current().rememberSlotDimensionRegistration(d);
             }
         }
     }

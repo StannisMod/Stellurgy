@@ -24,4 +24,14 @@ public abstract class MixinMinecraftServerSideTrace implements SideTraceOwner {
     public SideTrace stellurgyTest$sideTrace() {
         return stellurgyTest$sideTrace;
     }
+
+    @org.spongepowered.asm.mixin.injection.Inject(method = "tick", at = @org.spongepowered.asm.mixin.injection.At("HEAD"), require = 1)
+    private void stellurgyTest$networkFrameBegin(org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+        dev.stannismod.stellurgy.test.trace.SubsystemTickWindow.beginServerTick((MinecraftServer) (Object) this);
+    }
+
+    @org.spongepowered.asm.mixin.injection.Inject(method = "tick", at = @org.spongepowered.asm.mixin.injection.At("RETURN"), require = 1)
+    private void stellurgyTest$networkFrameEnd(org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+        dev.stannismod.stellurgy.test.trace.SubsystemTickWindow.endServerTick((MinecraftServer) (Object) this);
+    }
 }

@@ -366,6 +366,7 @@ public class ClientProxy extends CommonProxy {
     private void release(ServerView view) {
         if (view.remote()) {
             view.dimensions.unregisterAllDimensions();
+            view.releaseSlotDimensions();
         }
         serverView = null;
     }

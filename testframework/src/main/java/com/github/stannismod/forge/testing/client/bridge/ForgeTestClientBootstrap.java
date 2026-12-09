@@ -1019,11 +1019,61 @@ public final class ForgeTestClientBootstrap {
                         m.loadWorld((net.minecraft.client.multiplayer.WorldClient) null);
                         m.displayGuiScreen(new net.minecraft.client.gui.GuiMainMenu());
                         System.out.println("[forge-test] disconnect: at main menu");
+                        publishWorldLiveness();
+                        noteInstrumentEntered("client_connection_closed");
+                        recordEvent("client_connection_closed", "\"worldAbsent\":" + (m.world == null));
                     });
                     response.addProperty("applied", true);
                     response.addProperty("host", lastServerHost);
                     response.addProperty("port", lastServerPort);
                     return response;
+                });
+            case "create_integrated_world":
+            case "open_integrated_world":
+                return runOnClientThread(() -> {
+                    Minecraft mc = Minecraft.getMinecraft();
+                    if (mc.world != null || mc.getIntegratedServer() != null) {
+                        return error("A local world can only be opened from the main menu");
+                    }
+                    String folder = request.get("folder").getAsString();
+                    if (!folder.matches("[A-Za-z0-9_-]+")) return error("Invalid local save folder: " + folder);
+                    net.minecraft.world.storage.WorldInfo saved = mc.getSaveLoader().getWorldInfo(folder);
+                    boolean create = "create_integrated_world".equals(request.get("command").getAsString());
+                    if (create && new java.io.File(new java.io.File(mc.mcDataDir, "saves"), folder).exists())
+                        return error("The local save folder already exists");
+                    if (!create && saved == null) return error("The local save is missing or unreadable");
+                    net.minecraft.world.WorldSettings settings = null;
+                    String displayName;
+                    if (create) {
+                        String gameName = request.get("gameType").getAsString();
+                        net.minecraft.world.GameType gameType = net.minecraft.world.GameType.getByName(gameName);
+                        net.minecraft.world.WorldType worldType = net.minecraft.world.WorldType.parseWorldType(
+                                request.get("worldType").getAsString());
+                        if (!gameType.getName().equals(gameName) || worldType == null) return error("Unknown world settings");
+                        settings = new net.minecraft.world.WorldSettings(request.get("seed").getAsLong(), gameType,
+                                request.get("mapFeatures").getAsBoolean(), request.get("hardcore").getAsBoolean(), worldType);
+                        settings.setGeneratorOptions(request.get("generatorOptions").getAsString());
+                        if (request.get("commands").getAsBoolean()) settings.enableCommands();
+                        if (request.get("bonusChest").getAsBoolean()) settings.enableBonusChest();
+                        displayName = request.get("displayName").getAsString();
+                    } else {
+                        displayName = saved.getWorldName();
+                    }
+                    net.minecraft.world.WorldSettings launchSettings = settings;
+                    pendingConnectionAction.set(() -> mc.launchIntegratedServer(folder, displayName, launchSettings));
+                    return ok();
+                });
+            case "leave_integrated_world":
+                return runOnClientThread(() -> {
+                    Minecraft mc = Minecraft.getMinecraft();
+                    if (!mc.isIntegratedServerRunning() || mc.world == null) return error("No local world is running");
+                    pendingConnectionAction.set(() -> {
+                        mc.world.sendQuittingDisconnectingPacket();
+                        mc.loadWorld((net.minecraft.client.multiplayer.WorldClient) null);
+                        mc.displayGuiScreen(new net.minecraft.client.gui.GuiMainMenu());
+                        publishWorldLiveness();
+                    });
+                    return ok();
                 });
             case "connect":
                 return runOnClientThread(() -> {
