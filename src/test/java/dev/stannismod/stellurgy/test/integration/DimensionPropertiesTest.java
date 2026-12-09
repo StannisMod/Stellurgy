@@ -22,6 +22,29 @@ import static org.junit.Assert.*;
  */
 public class DimensionPropertiesTest {
 
+    @Pins("INV-DIM-04")
+    @RedWitness(member = "DimensionProperties#getGeodeMultiplier", at = "return geodeFrequencyMultiplier;",
+            replacedBy = "return volcanoFrequencyMultiplier;", fails = "each feature reads its own multiplier",
+            on = "2026-12-08")
+    @RedWitness(member = "DimensionProperties#getCraterMultiplier", at = "return craterFrequencyMultiplier;",
+            replacedBy = "return volcanoFrequencyMultiplier;", fails = "each feature reads its own multiplier",
+            on = "2026-12-08")
+    @RedWitness(member = "DimensionProperties#getVolcanoMultiplier", at = "return volcanoFrequencyMultiplier;",
+            replacedBy = "return geodeFrequencyMultiplier;", fails = "each feature reads its own multiplier",
+            on = "2026-12-08")
+    @Test public void eachFeatureMultiplierReadsTheValueItsOwnSetterWasGiven() {
+        DimensionProperties properties = new DimensionProperties(9921);
+        float[] values = {0.01f, 0.5f, 1.5f, 4f};
+        for (float crater : values) for (float geode : values) for (float volcano : values) {
+            properties.setCraterMultiplier(crater);
+            properties.setGeodeMultiplier(geode);
+            properties.setVolcanoMultiplier(volcano);
+            assertArrayEquals("each feature reads its own multiplier",
+                    new float[]{crater, geode, volcano}, new float[]{properties.getCraterMultiplier(),
+                            properties.getGeodeMultiplier(), properties.getVolcanoMultiplier()}, 0f);
+        }
+    }
+
     @BeforeClass
     public static void bootstrap() {
         MinecraftBootstrap.ensure();

@@ -2255,14 +2255,12 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
         }
         nbt.setTag("fogColor", list);
 
-        if (hasRings) {
-            nbt.setInteger("ringAngle", ringAngle);
-            list = new NBTTagList();
-            for (float f : ringColor) {
-                list.appendTag(new NBTTagFloat(f));
-            }
-            nbt.setTag("ringColor", list);
+        nbt.setInteger("ringAngle", ringAngle);
+        list = new NBTTagList();
+        for (float f : ringColor) {
+            list.appendTag(new NBTTagFloat(f));
         }
+        nbt.setTag("ringColor", list);
 
 
         // Only save planet-generation biomes for Stellurgy-owned dimensions with real surfaces.

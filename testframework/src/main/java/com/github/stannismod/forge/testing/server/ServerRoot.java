@@ -135,6 +135,27 @@ public final class ServerRoot {
         }
     }
 
+    /** Binary save inspection while no server owns the directory; never exposes a writable path. */
+    public byte[] readBytesWhileDown(String relative) throws IOException {
+        requireUsable("read a stopped server's binary save");
+        return Files.readAllBytes(resolve(relative));
+    }
+
+    /** Refuses a live server, a missing prior boot/file, and an edit that changes no bytes. */
+    public void editBinaryWhileDown(BetweenBootsBinaryEdit edit) throws IOException {
+        requireUsable("edit a stopped server's binary save");
+        if (boots == 0) throw new IllegalStateException("REFUSED: no previous boot saved a binary file");
+        Path target = resolve(edit.file());
+        if (!Files.isRegularFile(target)) throw new IllegalStateException("REFUSED: no saved " + edit.file());
+        byte[] saved = Files.readAllBytes(target);
+        byte[] edited = edit.edit(saved.clone());
+        if (edited == null || java.util.Arrays.equals(saved, edited))
+            throw new IllegalStateException("REFUSED: binary edit changes nothing: " + edit.file());
+        Files.write(target, edited);
+        System.out.println("[server root] " + dir.getFileName() + " edited " + edit.file()
+                + " between boots (" + saved.length + " -> " + edited.length + " bytes)");
+    }
+
     /** Whether {@code relative} exists in the directory. */
     public boolean exists(String relative) {
         return Files.exists(resolve(relative));

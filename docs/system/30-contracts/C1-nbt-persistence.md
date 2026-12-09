@@ -18,6 +18,12 @@ Minecraft hands every persistence root its **own private `NBTTagCompound`**: one
 (the stack tag), one per `WorldSavedData`, one per nested sub-tag a class allocates. Two
 tiles that both write `state` write into two different compounds that never meet on disk.
 
+A helper's name does not determine its storage boundary. `TileMultiBlock.writeToNBT/readFromNBT`
+calls the virtual `writeNetworkData/readNetworkData` helpers too, so their subclass fields can be
+both saved and synchronized. The terraformer's `selected` radio option follows this path; its
+`oofluid` flag is written, then explicitly reset after the disk read. Determine persistence from
+the complete entry-point call path and any subsequent reset, rather than the helper's name.
+
 Therefore a key is a **collision only when two *unrelated* owners co-write it into the
 *same* compound**. In this codebase that happens in exactly three structural ways:
 
@@ -273,8 +279,6 @@ collides with a `DimensionProperties` key (`orbitalDistance`≠`orbitalDist`, `r
 - **Enum-ordinal persistence, no migration:** `status`=`ErrorCodes.ordinal()`,
   `redstoneState`=`RedstoneState.values()[ordinal]`. Reordering either enum
   silently reinterprets every saved value.
-- **Integer biome-id persistence:** `craterBiomes`/`craterWeights` persist raw biome ids —
-  the exact drift hazard the `biomeNames` encoding avoids.
 - **Float in persisted physics** (Free-Flight v2 watch-list): `StorageChunk` blob `mass`
   (low — recomputed on scan), `ItemStationChip` landing `x`/`y`/`z`,
   `SpaceStationObject.orbitalDistance` float.

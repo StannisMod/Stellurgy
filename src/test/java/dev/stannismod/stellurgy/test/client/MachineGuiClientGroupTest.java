@@ -63,6 +63,43 @@ import static org.junit.Assert.*;
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)
 public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
 
+    /** Side admission on a real client tile; GUI input and server admission have separate owners. */
+    @Pins("INV-STN-27")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "TileOrbitalRegistry#writeChipForCurrentTab",
+            at = "if (world == null || world.isRemote) return;", replacedBy = "if (world == null) return;",
+            fails = "a client-side registry packet must return without changing either chip slot", on = "2026-12-07")
+    @Test
+    public void aClientRegistryCannotProgramEvenACompatibleSelectedChip() throws Exception {
+        Events events = clientConnectionEvents();
+        long mark = events.mark();
+        long target = arrange("stellurgytest satellite create 0 optical 1 0 1 1").requireOk().longInteger("id");
+        String instrument = dev.stannismod.stellurgy.test.trace.OrbitalRegistryWriteWindow.class.getName();
+        int handle = -1;
+        try {
+            events.awaitRecordWithFields(mark, "client_satellite_packet_applied", "the selected target reaches the client",
+                    GUI_LINK_BUDGET_TICKS, "satellite", String.valueOf(target));
+            handle = Integer.parseInt(bot().invokeStaticInt(instrument, "openSatellite", (int) (target >>> 32), (int) target)
+                    .get("returned").getAsString());
+            mark = events.mark();
+            bot().invokeStaticInt(instrument, "write", handle);
+            Reply result = Reply.of(events.awaitRecordWithFields(mark, "client_registry_write_returned",
+                    "the client-side registry write call returns", GUI_LINK_BUDGET_TICKS, "handle", String.valueOf(handle)));
+            Reply before = Reply.of(result.object("before")), after = Reply.of(result.object("after"));
+            scenario().requireArranged("the client has a selected optical target, one compatible chip and an empty output",
+                    before.bool("remote") && before.longInteger("selectedSatellite") == target
+                    && Reply.of(before.object("input")).integer("count") == 1
+                    && "stellurgy:satelliteidchip".equals(Reply.of(before.object("input")).text("item"))
+                    && Reply.of(before.object("output")).bool("empty"));
+            System.out.println("CLIENT registry write: " + result.raw());
+            assertTrue("a client-side registry packet must return without changing either chip slot",
+                    result.bool("callReturned") && before.object("input").equals(after.object("input"))
+                    && before.object("output").equals(after.object("output")));
+        } finally {
+            if (handle >= 0) bot().invokeStaticInt(instrument, "close", handle);
+            arrange("stellurgytest orbital-registry forget-satellite 0 " + target).requireOk();
+        }
+    }
+
     /**
      * The cargo this scenario FIRES, and therefore what the destination must hold.
      *
