@@ -168,6 +168,8 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
         boolean sameMeasurement = false;
         for (String candidate : held.objectArray("contacts")) {
             Reply serverRow = Reply.of("held contact", candidate);
+            // The producer always writes a subject on every contact row: the picture serialises
+            // each track's subject id unconditionally.
             if (key.equals(serverRow.text("subject"))) {
                 assertEquals("the wire carries the picture's measured point", serverRow.number("x"), row.get("x").getAsDouble(), 0);
                 sameMeasurement = true;
@@ -476,7 +478,7 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
         Reply gun = readTurret(gunX, y, z).requireOk("read the gun's spread");
         int half = (int) Math.ceil(Math.tan(Math.toRadians(gun.number("spread"))) * BEAM_TARGET_RANGE + 0.5D);
         requireArranged("the gun's cone at its target must fit the cleared site (half-width " + half
-                + ", spread " + gun.number("spread") + ")", half >= 1 && half <= 4);
+                + ", spread " + gun.number("spread") + ")", half >= 1 && half <= MAX_CLEARED_CONE_HALF_BLOCKS);
         clearAtEnd(targetX, y - half, z - half, targetX + 1, y + half, z + half, "the walls the beam burns into");
         String wall = targetX + " " + (y - half) + " " + (z - half) + " " + targetX + " " + (y + half) + " " + (z + half);
         String backing = (targetX + 1) + " " + (y - half) + " " + (z - half) + " " + (targetX + 1) + " " + (y + half)
@@ -977,7 +979,7 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
         // Predicted, not read back: a ray aimed at the centre of the block's near face lands there.
         assertTrue("his line of sight must land on the centre of the target's near face "
                         + Arrays.toString(faceCentre) + ", not " + Arrays.toString(hit),
-                distance(hit, faceCentre) < 0.05D);
+                distance(hit, faceCentre) < SAME_POINT_BLOCKS);
 
         awaitGun(server, namingBlock, seqOf(designated), gx, gy, gz, "turret_aim", "onTarget", "true",
                 "the gun must turn onto the block he named");
@@ -1031,7 +1033,7 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
         Reply onZombie = readTurret(gx, gy, gz).requireOk("turret read");
         assertTrue("the gun must follow the zombie's body centre " + Arrays.toString(zombieCentre)
                 + " — a designation that left the block order standing would still point at the"
-                + " block: " + onZombie, onZombie.bool("hasTarget") && distance(zombieCentre, targetOf(onZombie)) < 0.05D);
+                + " block: " + onZombie, onZombie.bool("hasTarget") && distance(zombieCentre, targetOf(onZombie)) < SAME_POINT_BLOCKS);
         awaitGun(server, namingZombie, seqOf(designatedZombie), gx, gy, gz, "turret_fired", null, null,
                 "the gun must fire on the zombie he named");
 
@@ -1051,7 +1053,7 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
         Reply back = readTurret(gx, gy, gz).requireOk("turret read");
         assertTrue("the gun must point at the block again, not keep following the zombie "
                         + Arrays.toString(zombieCentre) + ": " + back,
-                back.bool("hasTarget") && distance(faceCentre, targetOf(back)) < 0.05D);
+                back.bool("hasTarget") && distance(faceCentre, targetOf(back)) < SAME_POINT_BLOCKS);
     }
 
     // ---- a round reaches the player near it, and its end with it
@@ -1570,6 +1572,18 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
      * How far east of a beam gun the block it burns into stands.
      */
     private static final int BEAM_TARGET_RANGE = 20;
+
+    /** The widest cone half-width this leg's site is cleared for: the cube of walls the beam burns
+     *  into is cleared to this half-width around the target (see the clearAtEnd below), so a gun
+     *  whose cone at BEAM_TARGET_RANGE spreads wider stops the leg as an arrangement failure —
+     *  the ceiling is the site's clearing budget, not a verdict about the gun. */
+    private static final int MAX_CLEARED_CONE_HALF_BLOCKS = 4;
+
+    /** How far the designation ray's landing, the gun's reported aim and the point they name may
+     *  sit from that exact point: all three are doubles computed from the same geometry, so this
+     *  is identity slack — and it stays twenty times inside the whole-block gap that separates
+     *  the point from the nearest wrong one, rather than being tuned. */
+    private static final double SAME_POINT_BLOCKS = 0.05D;
     /**
      * A beam gun's parts: three emitters and two cooling jackets; the controller is not a part.
      */

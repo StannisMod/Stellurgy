@@ -76,6 +76,16 @@ public class VSShipMotionServerTest extends AbstractSharedServerTest {
      */
     private static final double MIN_DISPLACEMENT_PER_DRIVE = 1.0;
 
+    /** The release's motion is the hull's motion PLUS the port's push, both published on the
+     *  record, so the hull alone carries the release clear of the push only when its own motion
+     *  exceeds the push twice over — the factor says hull − push > push, the margin the two
+     *  predictions below are separated by. */
+    private static final double PUSH_DOMINANCE_FACTOR = 2.0D;
+
+    /** The middle of the two carry predictions this leg separates — 0 (not carried at all) and
+     *  1 (carried per tick) — where the leg's comment places the discriminator. */
+    private static final double CARRY_PREDICTIONS_MIDDLE = 0.5D;
+
     /** This class's reader of the server's ordered event log. */
     private final Events events =
             new Events(c -> read(c).raw(), ticks -> GameTicks.advance(client(), GameTicks.server(), ticks), evictionReports());
@@ -212,9 +222,9 @@ public class VSShipMotionServerTest extends AbstractSharedServerTest {
         // port PLUS this push, so it is the margin the two predictions below are separated by.
         double push = Events.number(released, "push");
         requireArranged("the hull must be moving at more than twice the port's push when it releases"
-                + " (" + hullSpeed + " blocks/tick against " + (2 * push) + "), or the"
+                + " (" + hullSpeed + " blocks/tick against " + (PUSH_DOMINANCE_FACTOR * push) + "), or the"
                 + " push alone could carry the release across either bound: " + released,
-                hullSpeed > 2 * push);
+                hullSpeed > PUSH_DOMINANCE_FACTOR * push);
 
         double along = (Events.number(released, "motionX") * hullX
                 + Events.number(released, "motionY") * hullY
@@ -232,7 +242,7 @@ public class VSShipMotionServerTest extends AbstractSharedServerTest {
         assertTrue("the item must leave WITH the hull's motion, or it is back inside the hull a tick"
                         + " later: it carried " + carried + "x the hull's " + hullSpeed
                         + " blocks/tick along its course: " + released,
-                carried > 0.5);
+                carried > CARRY_PREDICTIONS_MIDDLE);
     }
 
     /**

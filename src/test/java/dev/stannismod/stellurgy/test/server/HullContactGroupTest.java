@@ -97,6 +97,11 @@ public class HullContactGroupTest extends AbstractSharedServerTest {
      */
     private static final double AT_REST_BLOCKS_PER_TICK = 1.0E-12D;
 
+    /** The closing rate of a body that stands exactly still: the projection of a zero velocity on
+     *  any line is zero, so this is the exact rest value the sweep records for the creature —
+     *  not a tolerance. */
+    private static final double STILL_CLOSING = 0.0D;
+
     /**
      * A constant: the closing speed, blocks per tick, above which a hull is MOVING for an arrangement.
      * The hull is commanded at 4 blocks a second (0.2 a tick); a twentieth of that is unmistakably
@@ -203,8 +208,9 @@ public class HullContactGroupTest extends AbstractSharedServerTest {
         requireArranged(what + " — nobody may have named the gun a target: " + gun,
                 !gun.bool("trackingEntity") && !read("stellurgytest weaponconsole read "
                         + battery.consoleAt()).bool("hasTarget"));
-        // `acquiredShip` is written only while the gun holds an acquisition: its absence means "nothing
-        // was handed over", which is exactly the failure this verdict names, so it reads as null.
+        // `acquiredShip` is written only while the gun holds an acquisition. Absence is the answer:
+        // it means "nothing was handed over", which is exactly the failure this verdict names, so it
+        // reads as null.
         assertEquals("INV-FCS-09 published: the battery's acquisition must be the hull, by its ship id: " + gun,
                 hull.vsShip, gun.textOr("acquiredShip", null));
         awaitFiredOn(onMark, battery, hull, "INV-FCS-09 the gun must fire on the hull its sensor published");
@@ -407,7 +413,7 @@ public class HullContactGroupTest extends AbstractSharedServerTest {
                         && closing(s, s.hull(hull.vsShip)) > MOVING_BLOCKS_PER_TICK,
                 what + " — a sweep that measures the hull closing");
         requireArranged(what + " — the creature must still be at rest and the hull still the farther: "
-                + closing.record, closing(closing, closing.entity(creature)) == 0.0D
+                + closing.record, closing(closing, closing.entity(creature)) == STILL_CLOSING
                 && closing.hull(hull.vsShip).get("distance").getAsDouble()
                 > closing.entity(creature).get("distance").getAsDouble());
         assertTrue("INV-FCS-13 closing, the hull must be handed over before the nearer creature at rest: "

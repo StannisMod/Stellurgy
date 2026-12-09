@@ -73,6 +73,14 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
     /** Client ticks of held descend after the climb — derived, not measured; see its use. */
     private static final int FLY_ABOARD_DESCEND_TICKS = 10;
 
+    /**
+     * The least number of resolved commits that carry a climb's direction: the direction is read
+     * between the first and the last of them ({@code climbFrom}/{@code climbTo}), so fewer than
+     * this leaves no climb to take a direction of — the count is the geometry of that read, not
+     * a tuned size.
+     */
+    private static final int COMMITS_THAT_CARRY_A_DIRECTION = 2;
+
     @Override
     protected String subsystem() {
         return "vs-crew-boarding";
@@ -833,7 +841,7 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
         // flying-aboard path; a capture released at the toggle leaves no such commit to read.
         assertTrue("starting flight on the deck must keep the capture: the held ascend must be resolved"
                 + " by the flying-aboard path at least twice, or there is no climb to take a direction of: "
-                + flightTicks, flying.size() >= 2);
+                + flightTicks, flying.size() >= COMMITS_THAT_CARRY_A_DIRECTION);
         String climbFrom = flying.get(0);
         String climbTo = flying.get(flying.size() - 1);
         double dySub = Events.number(climbTo, "heldY") - Events.number(climbFrom, "heldY");

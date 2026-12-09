@@ -53,6 +53,11 @@ public class CommandDelegationTest {
         }
         org.junit.Assert.assertEquals("Every ruled subsystem must receive the chunk packet", 8, visited);
     }
+    /** The sweep's coverage floor: 2048 uniform handovers leave every direction, the repeated
+     *  owner and every subsystem slot in the hundreds, so this bound exists only to catch a
+     *  writer that starves one of them. */
+    private static final int MIN_SWEEP_VISITS = 64;
+
     /** 2048 handovers visit both owners on each of the eight channels; all regions require 64 visits. */
     @Test
     @Pins("INV-DRV-03")
@@ -109,8 +114,9 @@ public class CommandDelegationTest {
             assertEquals("current writer's command missing at step=" + step, Integer.valueOf(command), retained.get(selected));
         }
         assertTrue("both directions, repeated owner and revoked writer must be visited",
-                toAutonomous >= 64 && toPlayer >= 64 && same >= 64 && revoked >= 64);
-        for (Subsystem slot : Subsystem.values()) assertTrue("unvisited subsystem " + slot, visits.get(slot) >= 64);
+                toAutonomous >= MIN_SWEEP_VISITS && toPlayer >= MIN_SWEEP_VISITS && same >= MIN_SWEEP_VISITS
+                        && revoked >= MIN_SWEEP_VISITS);
+        for (Subsystem slot : Subsystem.values()) assertTrue("unvisited subsystem " + slot, visits.get(slot) >= MIN_SWEEP_VISITS);
     }
 
     @Test

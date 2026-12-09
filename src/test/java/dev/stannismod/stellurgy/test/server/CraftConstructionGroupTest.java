@@ -367,6 +367,8 @@ public class CraftConstructionGroupTest extends AbstractSharedServerTest {
         Reply found = null;
         for (String row : reading.objectArray("equipment")) {
             Reply item = Reply.of(row);
+            // The producer always writes the block on every equipment row: the survey names each
+            // tile by its block's registry name first, before anything else about it.
             if (!block.equals(item.text("block"))) continue;
             ArrangementFailure.requireArranged("the named equipment must be unique: " + block, found == null);
             found = item;

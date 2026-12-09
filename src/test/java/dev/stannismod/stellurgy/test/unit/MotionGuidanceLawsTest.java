@@ -86,6 +86,20 @@ public class MotionGuidanceLawsTest {
     /** A constant: relative slack on a comparison of two doubles each built by a few products. */
     private static final double RELATIVE = 1.0e-9D;
 
+    /** The law's still command: a hull told to hold still is commanded exactly zero velocity —
+     *  the zero is the law's own value, not a tolerance. */
+    private static final double HOLD_STILL_SPEED = 0.0D;
+
+    /** Cosine of a zero angle: the commanded velocity dead along the way to the aim. */
+    private static final double ALIGNED_COSINE = 1.0D;
+
+    /** Authority's own zero: a hull that cannot push a way at all. */
+    private static final double NO_AUTHORITY = 0.0D;
+
+    /** The dot of the sent velocity with the way to the ship at exactly abreast: zero is abreast,
+     *  negative back toward the start. */
+    private static final double ABREAST_DOT = 0.0D;
+
     /** A constant: the world the targets of this class are in; an input. */
     private static final int PLANET_DIM = 0;
 
@@ -202,7 +216,7 @@ public class MotionGuidanceLawsTest {
                 noThrust++;
                 assertTrue("INV-GDN-04 no thrust: a hull with no translational authority was not told to hold still"
                         + " in the attitude it has: commanded " + Arrays.toString(v) + " at " + Arrays.toString(q)
-                        + " — " + input, speed == 0.0D
+                        + " — " + input, speed == HOLD_STILL_SPEED
                         && Arrays.equals(q, new double[]{attitude.w, attitude.x, attitude.y, attitude.z}));
                 continue;
             }
@@ -211,7 +225,7 @@ public class MotionGuidanceLawsTest {
             if (speed > 0.0D) {
                 double cos = (v[0] * u[0] + v[1] * u[1] + v[2] * u[2]) / speed;
                 assertTrue("INV-GDN-04 direction: the commanded velocity is " + Math.acos(Math.min(1.0D, cos))
-                        + " rad off the way to the aim — " + input, cos >= 1.0D - RELATIVE);
+                        + " rad off the way to the aim — " + input, cos >= ALIGNED_COSINE - RELATIVE);
             }
             FreeFlightPhysics.Quat commanded = new FreeFlightPhysics.Quat(q[0], q[1], q[2], q[3]).normalized();
             double mass = hull.declaredMass();
@@ -249,7 +263,7 @@ public class MotionGuidanceLawsTest {
             if (closes) {
                 closing++;
                 assertTrue("INV-GDN-04 flown: a hull that can push toward the aim and stop was commanded to"
-                        + " stand still while closing — " + input, speed > 0.0D);
+                        + " stand still while closing — " + input, speed > HOLD_STILL_SPEED);
             }
             if (live == noReverseLive) {
                 double forward = live.authority(ControlDirection.SURGE_POSITIVE, Endurance.SUSTAINED) / mass
@@ -1010,7 +1024,7 @@ public class MotionGuidanceLawsTest {
                 nearest >= clear * (1.0D - RELATIVE));
         double[] toShip = {ship[0] - from[0], ship[1] - from[1], ship[2] - from[2]};
         assertTrue("INV-GDN-23 around a shell: sent toward the ship's side, not back: " + Arrays.toString(v),
-                v[0] * toShip[0] + v[1] * toShip[1] + v[2] * toShip[2] > 0.0D);
+                v[0] * toShip[0] + v[1] * toShip[1] + v[2] * toShip[2] > ABREAST_DOT);
 
         // The same ship with the straight way clear of the shell.
         double[] high = {-2_000.0D, 1_500.0D, 0.0D};
@@ -1194,8 +1208,8 @@ public class MotionGuidanceLawsTest {
                 ShipMotionCases.symmetricHull()}) {
             ShipCapability live = solve(hull);
             requireArranged("the arrangement: the " + hull.name + " pushes both ways across the vertical",
-                    live.authority(ControlDirection.SWAY_POSITIVE, Endurance.SUSTAINED) > 0.0D
-                            && live.authority(ControlDirection.SWAY_NEGATIVE, Endurance.SUSTAINED) > 0.0D);
+                    live.authority(ControlDirection.SWAY_POSITIVE, Endurance.SUSTAINED) > NO_AUTHORITY
+                            && live.authority(ControlDirection.SWAY_NEGATIVE, Endurance.SUSTAINED) > NO_AUTHORITY);
             FlightCommand levelled = goToShip().fly(craft(live, start, still, FreeFlightPhysics.Quat.IDENTITY,
                     gravity, 40.0D), around).command();
             assertTrue("INV-GDN-12 level while it delivers: the " + hull.name + " was commanded "
@@ -1207,8 +1221,8 @@ public class MotionGuidanceLawsTest {
         ShipMotionCases.Hull heaveOnly = ShipMotionCases.heaveOnlyHull();
         ShipCapability live = solve(heaveOnly);
         requireArranged("the arrangement: the heave-only hull pushes along heave alone",
-                strongestAcross(live) == 0.0D
-                        && live.authority(ControlDirection.HEAVE_POSITIVE, Endurance.SUSTAINED) > 0.0D);
+                strongestAcross(live) == NO_AUTHORITY
+                        && live.authority(ControlDirection.HEAVE_POSITIVE, Endurance.SUSTAINED) > NO_AUTHORITY);
         double lift = live.authority(ControlDirection.HEAVE_POSITIVE, Endurance.SUSTAINED) / heaveOnly.declaredMass()
                 * PhysicsUnits.ACCELERATION;
         double steepest = Math.acos(PhysicsUnits.ENGINE_GRAVITY / lift);
@@ -1318,7 +1332,7 @@ public class MotionGuidanceLawsTest {
         double[] inRange = back(target, u, range / 2.0D);
         requireArranged("the arrangement: a measured hull's HOLD leaves a craft this far in where it is",
                 speedOf(holdShip(range).fly(atRestAt(live, inRange), new Fixed(target, HULL, Double.NaN))
-                        .command()) == 0.0D);
+                        .command()) == HOLD_STILL_SPEED);
         assertPointsAlong("INV-GDN-13 made for itself: a HOLD inside its range of a ship nobody measured",
                 holdShip(range).fly(atRestAt(live, inRange), noHull).command(), u);
 

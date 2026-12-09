@@ -105,6 +105,8 @@ public class FireControlSensorTest extends AbstractSharedServerTest {
                 .requireOk();
         Reply held = null;
         for (Reply candidate : after.elements("contacts")) {
+            // The producer always writes a subject on every contact row: the picture serialises
+            // each track's subject id unconditionally.
             if (subject.equals(candidate.text("subject"))) {
                 held = candidate;
             }
@@ -189,6 +191,8 @@ public class FireControlSensorTest extends AbstractSharedServerTest {
     private void assertRememberedRed(Reply picture, String subject, String verdict) {
         String classification = null;
         for (Reply contact : picture.elements("contacts")) {
+            // The producer always writes a subject on every contact row: the picture serialises
+            // each track's subject id unconditionally.
             if (subject.equals(contact.text("subject"))) {
                 classification = contact.text("classification");
             }

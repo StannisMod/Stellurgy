@@ -318,6 +318,8 @@ public final class ShipIdentity {
             }
         }
         for (String entered : Events.records(log.since(mark, "deck_entered"))) {
+            // The producer always writes the ship on every deck_entered record: the event exists to
+            // name whose deck was entered, which is the whole question this scan asks of it.
             if (!shipId.equals(Reply.of(entered).text("ship")) && Events.number(entered, "seq") > held) {
                 return true;
             }

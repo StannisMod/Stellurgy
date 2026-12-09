@@ -148,7 +148,8 @@ public class CraftArchetypeTest {
             population.releaseAsLoss(b, start);
             populationPartition(population, capacity, "first losses after full time " + period);
             // Two losses require two full intervals; the extra ticks exercise full-stock time again.
-            for (int tick = 0; tick <= 2 * period + 2; tick++) {
+            final int lossesTaken = 2;
+            for (int tick = 0; tick <= lossesTaken * period + 2; tick++) {
                 population.advance(start + tick);
                 partial += tick > 0 && tick < period ? 1 : 0;
                 boundary += tick == period ? 1 : 0;
@@ -156,7 +157,7 @@ public class CraftArchetypeTest {
                 assertEquals("Refill follows elapsed enabled loss time A period=" + period + " tick=" + tick,
                         Integer.valueOf(tick < period ? 1 : 2), population.freshStock().get("pack:a"));
                 assertEquals("Refill follows elapsed enabled loss time B period=" + period + " tick=" + tick,
-                        Integer.valueOf(tick < 2 * period ? 0 : 1), population.freshStock().get("pack:b"));
+                        Integer.valueOf(tick < lossesTaken * period ? 0 : 1), population.freshStock().get("pack:b"));
                 populationPartition(population, capacity, "refill " + period + "/" + tick);
             }
             long now = start + 3L * period;

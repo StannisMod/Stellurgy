@@ -189,8 +189,11 @@ public class DecisionProcessTest {
             replacedBy = "true", fails = "an observation gap cannot prove zero hits", on = "2026-12-07",
             verdict = "Incomplete observation history proves positive evidence but cannot prove absence")
     public void historyGapsAreUnknownRatherThanZero() {
-        DecisionPredicate zero = DecisionPredicate.hitsInWindow(DecisionPredicate.Comparison.EQUAL, 0, 20);
-        DecisionPredicate hit = DecisionPredicate.hitsInWindow(DecisionPredicate.Comparison.AT_LEAST, 1, 20);
+        // The window both predicates are built over: the assertion's bound below is that same
+        // window, not an independent number.
+        final int windowTicks = 20;
+        DecisionPredicate zero = DecisionPredicate.hitsInWindow(DecisionPredicate.Comparison.EQUAL, 0, windowTicks);
+        DecisionPredicate hit = DecisionPredicate.hitsInWindow(DecisionPredicate.Comparison.AT_LEAST, 1, windowTicks);
         for (long tick = 0; tick <= 40; tick++) {
             DecisionInput incomplete = new DecisionInput(tick, input(tick, Collections.emptyList(), Collections.emptyMap()).situation,
                     Vec3d.ZERO, Vec3d.ZERO, Collections.emptyList(), OptionalLong.of(tick));
@@ -198,7 +201,7 @@ public class DecisionProcessTest {
             DecisionInput knownHit = new DecisionInput(tick, incomplete.situation, Vec3d.ZERO, Vec3d.ZERO,
                     Collections.singletonList(tick), OptionalLong.empty());
             assertTrue("a known hit remains evidence across an observation gap", hit.read(knownHit, null).matched);
-            assertEquals("a continuous full window can prove absence", tick >= 20,
+            assertEquals("a continuous full window can prove absence", tick >= windowTicks,
                     zero.read(input(tick, Collections.emptyList(), Collections.emptyMap()), null).matched);
         }
     }

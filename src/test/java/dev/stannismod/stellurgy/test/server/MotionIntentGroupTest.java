@@ -94,6 +94,16 @@ public class MotionIntentGroupTest extends AbstractSharedServerTest {
      * away from it rather than sliding over it (192² + 56² = 200²).
      */
     private static final long ALONG_X = 192L;
+
+    /** Authority's own zero: a hull that cannot push a way at all. The arrangement asks whether
+     *  the hull can turn toward a lean either way, so the bound is the zero itself, not a size. */
+    private static final double NO_AUTHORITY = 0.0D;
+
+    /** The w of a unit quaternion at no rotation. */
+    private static final double IDENTITY_QUAT_W = 1.0D;
+
+    /** How far a normalized quaternion's doubles may sit from exact identity: float dust. */
+    private static final double QUAT_NORMALIZATION_SLACK = 1.0e-6D;
     private static final long UP = 56L;
 
     /** The arrival a player is promised: "within 2 blocks ... at below 0.2 blocks/s" (ruling 2026-10-21);
@@ -691,7 +701,7 @@ public class MotionIntentGroupTest extends AbstractSharedServerTest {
                 // lean. The flight's arrival/rest verdicts judge whether this hull's actual budget suffices.
                 requireArranged("the hull must be able to turn toward a lean either way: " + turn + " "
                         + live + "; model mass " + model.object("mass") + "; measured mass "
-                        + measuredModel.object("measuredMass"), live.number("burstAccel") > 0.0D);
+                        + measuredModel.object("measuredMass"), live.number("burstAccel") > NO_AUTHORITY);
             }
             Reply lift = Reply.of(Reply.of(directions.object("HEAVE_POSITIVE")).object("live"));
             double weight = Reply.of(model.object("mass")).number("totalKg") * model.number("gravity");
@@ -1170,6 +1180,8 @@ public class MotionIntentGroupTest extends AbstractSharedServerTest {
                 long loadMark = events.mark();
                 Reply load = arrange("stellurgytest vs load-ship " + toDim + " " + target.physicsId);
                 requireArranged("the ship must be registered in its world: " + load, load.ok() && load.bool("found"));
+                // The producer always writes requested on every load-ship reply: it answers whether
+                // a load was queued, false when the ship was already loaded.
                 if (load.bool("requested")) {
                     events.awaitRecordWithFields(loadMark, "ship_lifecycle", "the ship must be loaded to be read",
                             FLIGHT_LINK_TICKS, "durable", target.durable, "cause", "LOADED");
@@ -1541,6 +1553,8 @@ public class MotionIntentGroupTest extends AbstractSharedServerTest {
     private void forget(List<String> built) throws Exception {
         for (String durable : built) {
             Reply row = read("stellurgytest space ledger-get " + durable);
+            // The producer always writes found on every ledger-get reply: the ledger answers
+            // whether it holds the row, both ways.
             if (!row.bool("found")) {
                 continue;
             }
@@ -1831,7 +1845,7 @@ public class MotionIntentGroupTest extends AbstractSharedServerTest {
     private double hullReach(int dim, String shipId, String what) throws Exception {
         ShipInfo pose = ShipInfo.byId(c -> read(c).raw(), dim, shipId);
         requireArranged(what + " must be unrotated for its world box to be its own: " + pose,
-                Math.abs(pose.qw) > 1.0D - 1.0e-6D);
+                Math.abs(pose.qw) > IDENTITY_QUAT_W - QUAT_NORMALIZATION_SLACK);
         Reply box = bounds(dim, shipId);
         double reach = 0.0D;
         for (int corner = 0; corner < 8; corner++) {

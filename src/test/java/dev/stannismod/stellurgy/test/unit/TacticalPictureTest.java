@@ -23,6 +23,10 @@ import static org.junit.Assert.*;
  * This tier does not see the sensor, damage or Forge-bus wiring.
  */
 public class TacticalPictureTest {
+    /** A part at damage fraction 1.0 is completely gone: the single-part subsystem whose only
+     *  part is fully damaged is LOST, not DEGRADED. */
+    private static final double FULLY_DAMAGED = 1.0D;
+
     @Test
     @Pins("INV-FCS-18")
     @RedWitness(member = "TacticalPicture#publishRecorded", at = "sources.put(source,",
@@ -274,7 +278,7 @@ public class TacticalPictureTest {
                 for (double fraction : new double[]{Math.nextUp(0.0D), 0.5D, Math.nextDown(1.0D), 1.0D}) {
                     parts.set(damaged, fraction);
                     assertEquals("INV-FCS-23 damaged part=" + damaged + " fraction=" + fraction,
-                            count == 1 && fraction == 1.0D
+                            count == 1 && fraction == FULLY_DAMAGED
                                     ? dev.stannismod.stellurgy.api.event.ShipConditionEvent.Condition.LOST
                                     : dev.stannismod.stellurgy.api.event.ShipConditionEvent.Condition.DEGRADED,
                             dev.stannismod.stellurgy.sensor.SubsystemCondition.ofDamage(parts));

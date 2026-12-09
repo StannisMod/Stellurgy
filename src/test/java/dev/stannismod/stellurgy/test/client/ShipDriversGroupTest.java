@@ -647,10 +647,14 @@ public class ShipDriversGroupTest extends AbstractSharedClientTest {
                 "the console must receive its real server readout", 200);
         long picture = clientEvents().mark();
         Reply.of(bot().clickButtonAt(5).toString()).requireOk();
+        // Read once, before the wait: the subject is a property of the receipt already held, not of
+        // the records the wait polls, so a read inside the predicate would refuse on the instrument
+        // instead of waiting.
+        String subject = receipt.text("subject");
         String held = clientEvents().awaitMatching(picture, "tactical_display_received",
-                records -> receiptRow(records, receipt.text("subject")) >= 0, "the controlled receipt in the actual contact list",
+                records -> receiptRow(records, subject) >= 0, "the controlled receipt in the actual contact list",
                 "the player's picture must contain the held receipt before selection", 200);
-        int row = receiptRow(held, receipt.text("subject"));
+        int row = receiptRow(held, subject);
         Reply screen = Reply.of(bot().reportState().toString()).requireOk();
         int left = screen.integer("guiLeft"), top = screen.integer("guiTop");
         for (int page = 0; page < row / 4; page++) bot().clickScreenPoint(left + 164, top + 152, 0);

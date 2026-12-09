@@ -212,8 +212,12 @@ public class ASensorAboardAShipTest extends AbstractSharedServerTest {
         double[] beside = null;
         for (double dx = 0.0D; dx <= 12.0D; dx += 0.25D) {
             double[] spot = {sensor[0] + dx, sensor[1], sensor[2]};
-            if (!read("stellurgytest vs ship-contains " + DIM + " " + hull + " " + spot[0] + " " + spot[1] + " "
-                    + spot[2]).requireOk("ask whether the hull's box contains a spot").bool("contains")) {
+            Reply containment = read("stellurgytest vs ship-contains " + DIM + " " + hull + " " + spot[0] + " "
+                    + spot[1] + " " + spot[2]).requireOk("ask whether the hull's box contains a spot");
+            // The producer always writes contains on every ship-contains reply: the command answers
+            // one question and writes its answer unconditionally (a missing world errors, which
+            // requireOk already took).
+            if (!containment.bool("contains")) {
                 break;
             }
             beside = spot;
@@ -253,6 +257,8 @@ public class ASensorAboardAShipTest extends AbstractSharedServerTest {
         requireArranged("the sensor was not placed: " + placed, placed.bool("placed"));
         Reply owner = read("stellurgytest vs managed-by " + DIM + " " + at[0] + " " + at[1] + " " + at[2])
                 .requireOk("ask which hull manages the sensor block");
+        // Absence is the answer: managed-by answers shipId null exactly when no hull manages the
+        // block, and "not ours" is what this arrangement failure names.
         requireArranged("the sensor block is not a block of hull " + hull + ": " + owner,
                 hull.equals(owner.textOr("shipId", null)));
         return at;

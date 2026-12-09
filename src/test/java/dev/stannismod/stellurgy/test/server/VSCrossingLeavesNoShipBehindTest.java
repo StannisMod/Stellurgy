@@ -116,6 +116,8 @@ public class VSCrossingLeavesNoShipBehindTest extends AbstractSharedServerTest {
             assertEquals("Every other slot is held, so the destroyed hull's slot must be reused", dimension, reused.integer("slotDim"));
         } finally {
             if (vessel != null) {
+                // The producer always writes found on every ledger-get reply: the ledger answers
+                // whether it holds the row, both ways.
                 if (read("stellurgytest space ledger-get " + vessel).bool("found")) {
                     arrange("stellurgytest space ledger-forget " + vessel).requireOk("remove a failed scenario's ledger row");
                     held.add(home);
