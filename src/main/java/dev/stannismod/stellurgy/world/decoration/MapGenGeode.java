@@ -100,9 +100,11 @@ public class MapGenGeode extends MapGenBase {
 
                             //Generates ore hanging from the ceiling
                             if (x % 4 > 0 && z % 4 > 0) {
-                                IBlockState ore = ores.get(world.rand.nextInt(ores.size())).getBlockState();
-                                for (int i = 1; i < size; i++) {
-                                    chunkPrimerIn.setBlockState(x, avgY + count - i, z, ore);
+                                if (!ores.isEmpty()) {
+                                    IBlockState ore = ores.get(world.rand.nextInt(ores.size())).getBlockState();
+                                    for (int i = 1; i < size; i++) {
+                                        chunkPrimerIn.setBlockState(x, avgY + count - i, z, ore);
+                                    }
                                 }
                             } else {
                                 size -= 2;
@@ -112,7 +114,7 @@ public class MapGenGeode extends MapGenBase {
                             }
 
                             //Generates ore in the floor
-                            if ((x + 2) % 4 > 0 && (z + 2) % 4 > 0) {
+                            if ((x + 2) % 4 > 0 && (z + 2) % 4 > 0 && !ores.isEmpty()) {
                                 IBlockState ore = ores.get(world.rand.nextInt(ores.size())).getBlockState();
                                 for (int i = 1; i < size; i++) {
                                     chunkPrimerIn.setBlockState(x, avgY - count + i, z, ore);

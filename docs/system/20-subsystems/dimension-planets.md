@@ -284,16 +284,22 @@ offers a different list than the pad on the planet below. The shape is `SpaceSta
 ## Invariants
 
 - **INV-DIM-01** — retired.
-- **INV-DIM-02 [V][SYS]** Core identity (id, name, starId, gravity, dist, period, atmosphere) survives
-  the NBT round-trip (`DimensionProperties.java:1880-2090` reads what `:2258-2420` writes). No test
-  round-trips a populated `DimensionProperties`. FOR: save format: a dimension survives a world reload.
-- **INV-DIM-03 [V][SYS]** Weather config (start/prolongation lengths, markers, acidicRain) survives the
-  round-trip (`DimensionProperties.java:2151-2152` read, `:2473` write). FOR: save format: a dimension survives a world reload.
-- **INV-DIM-04 [V][SYS]** Generation flags + crater/volcano multipliers survive the round-trip
-  (`DimensionProperties.java:1880-2090` read, `:2258-2420` write). That `getGeodeMultiplier` returns the
-  geode (not volcano) field is `[V]` — `DimensionProperties.java:2781-2783`. FOR: save format: a dimension survives a world reload.
-- **INV-DIM-05 [V][SYS]** Ring angle/color and sky/fog/sunrise colors survive the round-trip
-  (`DimensionProperties.java:1891-1916,2111` read, `:2275-2298` write). FOR: save format: a dimension survives a world reload.
+- **INV-DIM-02 [T][SYS]** Core identity (id, name, starId, gravity, dist, period, atmosphere) survives
+  the NBT round-trip. Pinned by `PlanetPropertiesClientGroupTest#coreIdentitySurvivesTheActualNbtRoundTrip`:
+  the real server's input object and independent client reader across four authored planets and two stars.
+  FOR: save format: a dimension survives a world reload.
+- **INV-DIM-03 [T][SYS]** Weather config (start/prolongation lengths, markers, acidicRain) survives the
+  round-trip. Pinned by `PlanetPropertiesClientGroupTest#weatherConfigurationSurvivesTheActualNbtRoundTrip`,
+  including all valid markers and independent acidity/visibility channels. FOR: save format: a dimension survives a world reload.
+- **INV-DIM-04 [T][SYS]** Generation flags + crater/volcano multipliers survive the round-trip.
+  Pinned by `PlanetPropertiesClientGroupTest#generationConfigurationSurvivesTheActualNbtRoundTrip`.
+  `getGeodeMultiplier` returns the geode field, independently of the other feature frequencies:
+  `DimensionPropertiesTest#eachFeatureMultiplierReadsTheValueItsOwnSetterWasGiven`.
+  FOR: save format: a dimension survives a world reload.
+- **INV-DIM-05 [T][SYS]** Ring angle/color and sky/fog/sunrise colors survive the round-trip, including
+  configured ring properties while rings are hidden. Pinned by
+  `PlanetPropertiesClientGroupTest#palettesSurviveTheActualNbtRoundTrip` (non-default sunrise colors and
+  distinct component values). FOR: save format: a dimension survives a world reload.
 - **INV-DIM-06 [T][SYS]** `realizeAtmosphere(oxygenated, d)` derives an air whose density reads `d`
   (`DimensionProperties.java:1139-1143`). `DimensionPropertiesTest#realizingTheAtmosphereYieldsTheStatedDensity`. FOR: save format: a dimension survives a world reload.
 - **INV-DIM-07 [T][BEH]** Parent↔child links are bidirectional (`DimensionProperties.java:1333-1340`,
@@ -311,7 +317,7 @@ offers a different list than the pad on the planet below. The shape is `SpaceSta
   the mod's registry and not Forge's; a surface planet of the same file is in both).
 - **INV-DIM-10** — retired.
 - **INV-DIM-11** — retired.
-- **INV-DIM-12 [V][BEH]** A planet's biome lists persist as registry names only (`biomeNames`, `craterBiomeNames`); a name that no longer resolves is skipped, never carried as a null biome. The writer emits the name lists for native surface dims. `DimensionProperties.java:1944`, `:1978`, `:2271-2320`.
+- **INV-DIM-12 [T][BEH]** A planet's biome lists persist as registry names only (`biomeNames`, `craterBiomeNames`); a name that no longer resolves is skipped, never carried as a null biome. The writer emits the name lists for native surface dims. Pinned by `PlanetCatalogueRestartTest#savedBiomeNamesReachAnotherBootAndUnavailableReferencesNeverBecomeBiomes` and `PlanetCatalogueRestartTest#nativeSavesDoNotCarryNumericBiomeIdentityAlongsideTheirNames`: actual saved NBT, live palettes after restart, native binary-load results with mixed/all-unavailable names, and absence of legacy numeric identity fields. The binary-load observation is distinct from the live catalogue palette; one cannot substitute for the other.
 - **INV-DIM-13 [T][SYS]** A feature-frequency multiplier (crater, geode, volcano) is always greater than zero: it is floored at `0.01` on every set. World generation divides a base chance by it, `max(1, round(base / multiplier))` in `ChunkProviderPlanet#frequencyMultiplierToChance`, so zero divides by zero and a negative inverts the chance. A large multiplier needs no ceiling, because the chance already floors at one in every chunk; an upper cap on the multiplier is a defect. `DimensionProperties.java:103-113`, `ChunkProviderPlanet.java:203-205`. Pinned by
   `DimensionPlanetsLawsTest#aFeatureFrequencyIsKeptHoweverLargeAndNeverAtOrBelowZero`. FOR: MECH-DIM-14 (a
   planet's craters, geodes and volcanoes generate at the frequency it states).
@@ -319,10 +325,10 @@ offers a different list than the pad on the planet below. The shape is `SpaceSta
   `ATOMIC_MOVE` (fallback non-atomic). `DimensionManager.java:655`, `:687`. FOR: save format: a crash never loses the galaxy.
 - **INV-DIM-15 [T][SYS]** `saveDimensions` refuses to write when there are no stars or no dims (throws),
   guarding against clobbering a good file with an empty galaxy. `DimensionManager.java:788`. Pinned by `DimensionPlanetsLawsTest#anEmptyGalaxyIsNeverWrittenAndAFullOneIsNotRefused`. FOR: save format: a crash never loses the galaxy.
-- **INV-DIM-16 [A][BEH]** A registered planet uses `WorldProviderPlanet`:
-  `PlanetDimensionLoadTest#providerClassIsWorldProviderPlanet`. The "registered planets are preloaded / the overworld reports
-  loaded" half is `[A]` (no test pins it); the class also pins
-  `saveFolderResolvesToExpectedPath` (`:50`).
+- **INV-DIM-16 [T][BEH]** Activating a Forge-registered native surface planet
+  outside the overworld uses `WorldProviderPlanet`:
+  `PlanetDimensionLoadTest#providerClassIsWorldProviderPlanet`. Asteroids use their
+  separate provider; registration alone does not promise eager world loading.
 - **INV-DIM-18 [T][BEH]** An authored gravity always wins (`DimensionProperties.java:644-650`): with `gravityAuthored` set, `setBulk` may change
   `mass`/`radius` but never `gravitationalMultiplier`. This is the compatibility guarantee of MECH-DIM-19
   — no planet in an existing catalogue changes when bulk properties arrive. Pinned by
@@ -375,15 +381,17 @@ Config: see `C4-config-surface`. Galaxy regeneration is driven by the presence/`
 
 INV-DIM-06 → `test/integration/DimensionPropertiesTest.java`. INV-DIM-15, 19 → `test/unit/DimensionPlanetsLawsTest.java`
 (the refusal, and the writer's optional keys; the reader is not entered — it resolves the star through the
-side's galaxy). INV-DIM-02..05 and 08 are code-verified `[V]`: no test round-trips a populated `DimensionProperties`. INV-DIM-07, 09 and 18 →
+side's galaxy). INV-DIM-02..05 use the actual `PacketDimInfo` writer and independent client reader,
+observed by `PlanetPropertiesClientGroupTest`. This pins the populated format, not filesystem I/O;
+INV-DIM-08's empty-input defaults remain unpinned. INV-DIM-07, 09 and 18 →
 `test/server/PlanetDefsAuthoringTest.java` (read off an authored `planetDefs.xml`). INV-DIM-16 → `test/server/PlanetDimensionLoadTest.java` (provider
 class only). INV-DIM-17 → same (celestial angle, soft).
 Additional oracles: `XMLPlanetLoaderTest`, `PacketSerializationTest`, `PlanetaryTravelHelperTest`,
 `AsteroidDimensionContainsAsteroidsTest`, `TerraformerMultiblockTest`, `BeaconEnableCycleTest`.
-INV-DIM-10..14 are code-verified, not directly pinned by a unit test.
+The invariant tags and named methods above own current coverage; `checkTestBindings`
+checks the compiled pins against those clauses.
 
 ## Open questions
 
 - Does any live code still consume `prevBuild`/`prevVersion`? The upgrade path is commented out..
-- Should `craterBiomes` be migrated to registry-name storage like `biomeNames`?.
 - `getViableBiomes` non-determinism: intended flavor, or a reproducibility hazard for terraforming?

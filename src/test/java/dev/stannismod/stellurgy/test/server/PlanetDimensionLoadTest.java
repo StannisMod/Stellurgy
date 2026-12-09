@@ -36,16 +36,24 @@ public class PlanetDimensionLoadTest extends AbstractSharedServerTest {
 
     /** Pins INV-DIM-16 (A registered planet uses WorldProviderPlanet). */
     @Pins("INV-DIM-16")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "DimensionManager#registerDimNoUpdate",
+            at = "net.minecraftforge.common.DimensionManager.registerDimension(dimId, PlanetDimensionType);",
+            replacedBy = "net.minecraftforge.common.DimensionManager.registerDimension(dimId, AsteroidDimensionType);",
+            fails = "a registered native surface planet activates its planet provider", on = "2026-11-28")
     @Test
     public void providerClassIsWorldProviderPlanet() throws Exception {
-        // Stellurgy registers Earth as dim 0 but keeps its vanilla WorldProviderSurface,
-        // so this assertion targets the first NON-overworld Stellurgy planet — the
-        // ones that actually exercise Stellurgy's WorldProviderPlanet wiring.
-        int stellurgyDim = firstNonOverworldStellurgyDimOrSkip();
-        DimInfo info = loadAndInfo(stellurgyDim);
-        assertEquals(
-                "dim " + stellurgyDim + " providerClass should be " + AR_PROVIDER_FQN + ": " + info.raw(),
-                AR_PROVIDER_FQN, info.providerClass());
+        Reply registered = arrange("stellurgytest worldgen create-terrain-dim allocate 0 NATIVE").requireOk();
+        int stellurgyDim = registered.integer("dim");
+        dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("a fresh ordinary surface planet has a real Forge binding",
+                stellurgyDim != 0 && registered.bool("registered") && registered.bool("forgeRegistered"));
+        try {
+            Reply activated = act("stellurgytest worldgen load-and-hold-world " + stellurgyDim).requireOk();
+            dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("the ACT activates a newly registered, previously unloaded world", !activated.bool("loadedBefore"));
+            assertTrue("a registered native surface planet activates its planet provider: " + activated.raw(),
+                    AR_PROVIDER_FQN.equals(activated.text("providerClass")));
+        } finally {
+            arrange("stellurgytest dim unload " + stellurgyDim).requireOk();
+        }
     }
 
     @Test

@@ -159,20 +159,31 @@ what consumes the result.
   generator; no other value produces a distinct generator
   (`WorldProviderPlanet.java:78`). Pinned by
   `WorldgenDeterminismAndSamplingTest#onlyGeneratorTypeOneGivesAPlanetTheCaveGenerator`.
-- **INV-WGEN-02 [V][BEH]** Terraforming a chunk (biome-provider overload) never runs
+- **INV-WGEN-02 [T][BEH]** Terraforming a chunk (biome-provider overload) never runs
   crater or vanilla-structure generation (`ChunkProviderPlanet.java:319-337`,
-  `is_terraforming` guard).
-- **INV-WGEN-03 [V][BEH]** Which craters a planet gets is decided by its atmosphere density `d` (the
+  `is_terraforming` guard). Pinned by
+  `PlanetGenerationDispatchTest#heavyTerraformingRebuildsSurfaceWithoutCraterOrStructurePasses`:
+  actual heavy work reaches the helper's provider overload after normal generation demonstrates
+  every enabled crater/structure stage. Completion is observed independently of stage suppression.
+- **INV-WGEN-03 [T][BEH]** Which craters a planet gets is decided by its atmosphere density `d` (the
   planet's density / 100): small craters at `d ≤ 0.05`, regular craters at `d < 2` (the large variant below
   `0.05`), huge craters only at `d == 0`, and none at all from `d ≥ 2`. Every tier also needs `generateCraters`
-  and the planet's `canGenerateCraters` (`ChunkProviderPlanet.java:157-178`).
+  and the planet's `canGenerateCraters` (`ChunkProviderPlanet.java:157-178`). Pinned by
+  `PlanetGenerationDispatchTest#craterStagesFollowDensityAndBothSwitches`: fresh native chunks at
+  each boundary and neighbouring density, with both switches independently enabled/disabled.
+  The inclusive small-crater comparison uses a float literal so authored density5 centiatm is
+  included rather than lost when its float representation is promoted to double.
 - **INV-WGEN-04 [T][BEH]** An empty planet biome list yields all-ocean, never a crash
   (`GenLayerBiomePlanet.java:52-53`). Pinned by
   `WorldgenDeterminismAndSamplingTest#aPlanetWithNoAllowedBiomeGeneratesOcean`.
-- **INV-WGEN-05 [V][BEH]** GENERATING the same chunk of a dim twice gives the same top block and biome:
+- **INV-WGEN-05 [T][BEH]** GENERATING the same chunk of a dim twice gives the same top block and biome:
   chunk generation re-seeds its `Random` from the chunk coordinates before filling
   (`ChunkProviderPlanet.java:293`). The promise is about a second generation; reading an already generated
-  chunk a second time returns what was saved and says nothing about it. Distinct chunks are independently
+  chunk a second time returns what was saved and says nothing about it. Pinned by
+  `PlanetGenerationDispatchTest#regeneratingUnsavedChunksPreservesEverySurfaceColumnAndBiome`:
+  unsaved memory chunks are discarded, the same live native generator processes them in reverse
+  order, and every column's top block state and biome are compared at actual generator completion.
+  Distinct chunks are independently
   addressable: `WorldgenDeterminismAndSamplingTest#differentChunksReturnIndependentlyAddressableData:64-65`.
 - **INV-WGEN-22 [T][BEH]** A planet's published world type is its own, never the save's: a `NATIVE`
   planet answers `PlanetGen` and a `MOD_WORLDTYPE` planet answers the foreign type it runs, and the

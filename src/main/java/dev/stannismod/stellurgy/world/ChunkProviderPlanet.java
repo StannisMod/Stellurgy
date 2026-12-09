@@ -158,7 +158,7 @@ public class ChunkProviderPlanet implements IChunkGenerator {
         habitable = dimProps.getAtmosphere().isBreathable();
 
 
-        if (StellurgyConfiguration.getCurrentConfig().generateCraters && dimProps.canGenerateCraters() && atmDensity <= 0.05)
+        if (StellurgyConfiguration.getCurrentConfig().generateCraters && dimProps.canGenerateCraters() && atmDensity <= 0.05f)
             craterGeneratorSmall = new MapGenCraterSmall(
                     frequencyMultiplierToChance(16 + (8 * (1 - atmDensity)), dimProps.getCraterMultiplier()));
         else
