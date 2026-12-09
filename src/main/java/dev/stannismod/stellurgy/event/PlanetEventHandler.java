@@ -430,7 +430,7 @@ public class PlanetEventHandler {
             AtmosphereHandler.registerWorld(world);
             // Import a TEMPLATE planet's region files before its chunks are first generated (no-op otherwise).
             TemplateImporter.importIfNeeded(world, DimensionManager.getInstance().getDimensionProperties(dim));
-        } else if (StellurgyConfiguration.getCurrentConfig().skyOverride)
+        } else if (event.getWorld().provider.getDimension() == 0 && StellurgyConfiguration.getCurrentConfig().skyOverride)
             event.getWorld().provider.setSkyRenderer(new RenderPlanetarySky());
     }
 

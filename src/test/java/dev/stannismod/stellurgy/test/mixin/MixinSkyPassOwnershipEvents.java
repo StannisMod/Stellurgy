@@ -31,18 +31,31 @@ public abstract class MixinSkyPassOwnershipEvents {
     @Inject(method = "renderSky(FI)V", at = @At("HEAD"), require = 1)
     private void stellurgyTest$beginSkyPass(float partialTicks, int pass, CallbackInfo ci) {
         TestTrace.instrumentHere("sky_pass_ownership_events");
+        dev.stannismod.stellurgy.test.trace.HyperspaceSkyWindow.begin(world);
         stellurgyTest$passOwner = "no_custom_renderer";
+    }
+
+    @Redirect(method = "renderSky(FI)V", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/WorldProvider;getSkyRenderer()Lnet/minecraftforge/client/IRenderHandler;", remap = false), require = 1)
+    private IRenderHandler stellurgyTest$selected(net.minecraft.world.WorldProvider provider) {
+        IRenderHandler renderer = provider.getSkyRenderer();
+        dev.stannismod.stellurgy.test.trace.SkyOwnerWindow.selected(world, renderer);
+        return renderer;
     }
 
     @Redirect(method = "renderSky(FI)V", at = @At(value = "INVOKE",
             target = "Lnet/minecraftforge/client/IRenderHandler;render(FLnet/minecraft/client/multiplayer/WorldClient;Lnet/minecraft/client/Minecraft;)V"), require = 1)
     private void stellurgyTest$skyOwnerInvoked(IRenderHandler renderer, float partialTicks, WorldClient drawn, Minecraft mc) {
         renderer.render(partialTicks, drawn, mc);
+        dev.stannismod.stellurgy.test.trace.SkyOwnerWindow.drawn(drawn, renderer);
         stellurgyTest$passOwner = renderer.getClass().getSimpleName();
     }
 
     @Inject(method = "renderSky(FI)V", at = @At("RETURN"), require = 1)
     private void stellurgyTest$skyPassCompleted(float partialTicks, int pass, CallbackInfo ci) {
+        dev.stannismod.stellurgy.test.trace.HyperspaceSkyWindow.completed(world);
+        if ("no_custom_renderer".equals(stellurgyTest$passOwner))
+            dev.stannismod.stellurgy.test.trace.SkyOwnerWindow.drawn(world, null);
         int dimension = world.provider.getDimension();
         net.minecraft.entity.Entity camera = Minecraft.getMinecraft().getRenderViewEntity();
         float pitch = camera.rotationPitch, previousPitch = camera.prevRotationPitch;

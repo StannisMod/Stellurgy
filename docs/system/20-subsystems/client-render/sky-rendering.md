@@ -134,10 +134,11 @@ rotates a ring by the last planetary sky's angles.
 ## Invariants
 
 - **INV-CLR-13** — retired.
-- **INV-CLR-14 [T][BEH]** Sky rendering never assumes a created dimension: absent
+- **INV-CLR-14 [V][BEH]** Sky rendering never assumes a created dimension: absent
   `DimensionProperties` it falls back to the connection galaxy's `getOverworldProperties()`. `RenderPlanetarySky.java:622-630`.
-  Pinned by `SkyOwnershipClientGroupTest#anUnmappedWorldUsesTheConnectionEarthProperties`, observing
-  the properties consumed by the atmospheric draw, with a known planet as control.
+  This defensive branch has no native coverage: the normal overworld is present in the client's
+  catalogue, while Nether and End retain their own skies. A test needs an actual planetary draw with
+  absent properties, rather than assuming that a vanilla world is missing from the catalogue.
 - **INV-CLR-15 [T][BEH]** Warp visuals are gated on both `spaceDimId` **and** parent == `WARPDIMID`, so
   a normal space station does not render travel motion. `RenderPlanetarySky.java:568-574`.
   Pinned by `SkyOwnershipClientGroupTest#warpStreaksRequireBothClassicSpaceAndTheWarpParent`:
@@ -160,6 +161,16 @@ rotates a ring by the last planetary sky's angles.
 planetary draw; its empty-cell capture checks the backdrop. Body size and label rendering are
 covered by `BoundarySkyRendersInSlotCellTest`. The size laws are unit-pinned (MECH-CLR-33);
 geometry inputs are covered by dimension-planets tests.
+
+`SkyOwnershipClientGroupTest#theCorridorBelongsToTheReplicatedWorldEvenWhileCrouching` compares the
+server's hyperspace identity with the client's completed sky decision, actual ring draws and native
+framebuffer colour, across standing, crouching and vanilla riding. The ordinary cell backdrop is
+drawn only after the hyperspace branch returns: otherwise a jump would still paint the cell's
+starfield underneath its corridor. This test does not exercise ship/deck physics or jump entry.
+
+The clamp methods in `BoundarySkyRendersInSlotCellTest` observe the actual size-law handoff into
+submitted vertices and separately check minimum/marker visibility and a visible margin at maximum
+size. The zero-bearing bailout remains unimplemented pending the display rule in CON-C14-16.
 
 ## Open questions
 

@@ -22,6 +22,130 @@ import static org.junit.Assert.assertTrue;
  */
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)
 public class SkyOwnershipClientGroupTest extends AbstractSharedClientTest {
+    /** World identity, ring submissions and framebuffer colour across standing, crouching and vanilla riding. */
+    @Pins("CON-C14-18")
+    @RedWitness(member = "HyperspaceWorld#isHyperspace", at = "world.provider.getDimension() == hyper",
+            replacedBy = "world.provider.getDimension() == (world.isRemote ? 0 : hyper)",
+            fails = "the corridor follows the server's world identity in every sampled posture", on = "2026-12-08")
+    @RedWitness(member = "BoundarySky#render", at = "dev.stannismod.stellurgy.space.HyperspaceWorld.isHyperspace(world)",
+            replacedBy = "dev.stannismod.stellurgy.space.HyperspaceWorld.isHyperspace(world) && !mc.player.isSneaking()",
+            fails = "the corridor follows the server's world identity in every sampled posture", on = "2026-12-08")
+    @RedWitness(member = "HyperspaceTunnel#render", at = "Tessellator.getInstance().draw();",
+            replacedBy = "GlStateManager.colorMask(false, false, false, false); Tessellator.getInstance().draw(); GlStateManager.colorMask(true, true, true, true);",
+            fails = "the corridor follows the server's world identity in every sampled posture", on = "2026-12-08")
+    @RedWitness(member = "BoundarySky#render", at = "HyperspaceTunnel.render(partialTicks, world);",
+            replacedBy = "drawBackdrop(server.skyNebulae(world.provider.getDimension())); HyperspaceTunnel.render(partialTicks, world);",
+            fails = "the corridor follows the server's world identity in every sampled posture", on = "2026-12-08")
+    @RedWitness(member = "BoundarySky#render", at = "dev.stannismod.stellurgy.space.HyperspaceWorld.isHyperspace(world)",
+            replacedBy = "dev.stannismod.stellurgy.space.HyperspaceWorld.isHyperspace(world) && mc.player.getRidingEntity() != null",
+            fails = "the corridor follows the server's world identity in every sampled posture", on = "2026-12-08")
+    @dev.stannismod.stellurgy.test.contract.Wait(shape = dev.stannismod.stellurgy.test.contract.Wait.Shape.STIMULUS,
+            at = "for (int stage = 0; stage < dimensions.length; stage++) {",
+            why = "Each finite world/posture stimulus holds the changed sneak binding for one client input tick; no sky value ends the loop.")
+    @Test public void theCorridorBelongsToTheReplicatedWorldEvenWhileCrouching() throws Exception {
+        arrange("stellurgytest space entry-setup 2").requireOk();
+        long sector = Integer.MAX_VALUE; // Farthest positive sector the fixture's int-addressed occupy verb can name.
+        dev.stannismod.stellurgy.test.CellInfo empty = dev.stannismod.stellurgy.test.CellInfo.atSector(command -> read(command).raw(), sector, 0, 0);
+        requireArranged("the authored-only catalogue must leave the far fixture cell empty: " + empty,
+                empty.systemBodyCount == 0 && empty.bodiesAtCount == 0);
+        int normal = arrange("stellurgytest space occupy " + sector + " 0 0").requireOk().integer("slotDim");
+        int hyper = read("stellurgytest sky-fixture world-ids").requireOk().integer("hyperspaceDimId");
+        String recorder = "dev.stannismod.stellurgy.test.trace.HyperspaceSkyWindow";
+        int sneakKey = Integer.parseInt(bot().invokeStaticInt(recorder, "sneakKeyCode").get("returned").getAsString());
+        int oldDistance = bot().setRenderDistance(4).get("previous").getAsInt();
+        boolean oldHud = bot().setHudHidden(true).get("previous").getAsBoolean();
+        int x = plot().originX, z = plot().originZ;
+        int calibrationBlueExcess = 0;
+        JsonObject expected = new JsonObject(), actual = new JsonObject();
+        int[] dimensions = {normal, hyper, hyper, hyper};
+        int boat = -1;
+        try {
+            arrange("gamemode creative ForgeTestClient");
+            for (int stage = 0; stage < dimensions.length; stage++) {
+                int dimension = dimensions[stage];
+                boolean crouched = stage == 2;
+                if (bot().reportState().get("dimension").getAsInt() != dimension) {
+                    long transferred = clientEvents().mark();
+                    arrange("stellurgytest tp " + dimension + " ForgeTestClient").requireOk();
+                    ClientEvents.awaitDim(clientEvents(), transferred, dimension, "the actual sampled sky world", 200);
+                }
+                arrange("stellurgytest place " + dimension + " " + x + " 255 " + z + " minecraft:stone").requireOk();
+                long placed = clientEvents().mark();
+                arrange("tp ForgeTestClient " + (x + 0.5D) + " 256 " + (z + 0.5D) + " 0 0");
+                clientEvents().await(placed, "client_pos_look_applied", "the camera's native position/rotation packet", 200);
+                bot().setKey(sneakKey, crouched);
+                bot().waitWorldTicks(1);
+                if (stage == 3) {
+                    long spawned = clientEvents().mark();
+                    boat = arrange("stellurgytest entity spawn " + hyper + " " + (x + 0.5D) + " 256 "
+                            + (z + 0.5D) + " minecraft:boat").requireOk().integer("entityId");
+                    clientEvents().awaitRecordWithFields(spawned, "entity_joined_world", "the actual vanilla boat reaches the client", 200,
+                            "e", String.valueOf(boat));
+                    long mounted = clientEvents().mark();
+                    arrange("stellurgytest player mount-entity " + boat).requireOk();
+                    Reply passengers = Reply.of(clientEvents().awaitRecordWithFields(mounted, "client_riding_packet_applied",
+                            "vanilla applied the vehicle's passenger packet", 200, "vehicle", String.valueOf(boat)));
+                    requireArranged("the native passenger packet seated the local player: " + passengers.raw(), passengers.integer("riddenId") == boat);
+                }
+                long frameMark = clientEvents().mark();
+                int handle = Integer.parseInt(bot().invokeStaticInt(recorder, "open", dimension).get("returned").getAsString());
+                Reply frame;
+                try {
+                    frame = Reply.of(clientEvents().awaitRecordWithFields(frameMark, "hyperspace_sky_sample",
+                            "a complete native sky pass, even when no corridor is selected", 200, "handle", String.valueOf(handle)));
+                } finally { bot().invokeStaticInt(recorder, "close", handle); }
+                requireArranged("the actual local player has the requested posture: " + frame.raw(), frame.bool("sneaking") == crouched);
+                requireArranged("the sky pass observed the requested real mount: " + frame.raw(), frame.bool("riding") == (stage == 3));
+                com.google.gson.JsonObject shot = bot().screenshot("hyperspace_" + java.util.UUID.randomUUID());
+                requireArranged("the native framebuffer capture is available: " + shot,
+                        shot.get("exists").getAsBoolean() && shot.get("framebuffer").getAsBoolean());
+                java.nio.file.Path imagePath = com.github.stannismod.forge.testing.TestArtefacts.keepCopy(
+                        "hyperspace-world-sky", "stage_" + stage + ".png", java.nio.file.Paths.get(shot.get("path").getAsString()));
+                java.awt.image.BufferedImage image = javax.imageio.ImageIO.read(imagePath.toFile());
+                int bluePixels = 0, minBlue = 255, maxBlue = 0;
+                for (int py = 0; py < image.getHeight() / 2; py++) {
+                    for (int px = 0; px < image.getWidth(); px++) {
+                        int color = image.getRGB(px, py), red = (color >> 16) & 255, blue = color & 255;
+                        if (stage == 0) calibrationBlueExcess = Math.max(calibrationBlueExcess, blue - red);
+                        else if (blue - red > calibrationBlueExcess) bluePixels++;
+                        minBlue = Math.min(minBlue, blue); maxBlue = Math.max(maxBlue, blue);
+                    }
+                }
+                if (stage == 0) requireArranged("the normal sky capture contains the starfield rather than a uniform clear", maxBlue > minBlue);
+                JsonObject wanted = new JsonObject(), seen = new JsonObject();
+                wanted.addProperty("advertisedHyperDim", hyper);
+                wanted.addProperty("selection", dimension == hyper);
+                wanted.addProperty("corridorSubmitted", dimension == hyper);
+                wanted.addProperty("cellBackdrops", dimension == hyper ? 0 : 1);
+                wanted.addProperty("visibleBlueCorridor", dimension == hyper);
+                seen.addProperty("advertisedHyperDim", frame.integer("advertisedHyperDim"));
+                seen.add("selection", new com.google.gson.JsonParser().parse(frame.raw()).getAsJsonObject().get("selection"));
+                seen.addProperty("corridorSubmitted", frame.integer("rings") > 0);
+                seen.addProperty("cellBackdrops", frame.integer("cellBackdrops"));
+                seen.addProperty("visibleBlueCorridor", bluePixels > 0);
+                expected.add(String.valueOf(stage), wanted); actual.add(String.valueOf(stage), seen);
+                System.out.println("HYPER_SKY " + stage + " " + frame.raw() + " pixels=" + bluePixels
+                        + " noise=" + calibrationBlueExcess + " image=" + imagePath);
+            }
+            System.out.println("HYPER_SKY_VERDICT " + expected + " => " + actual);
+            assertEquals("the corridor follows the server's world identity in every sampled posture", expected, actual);
+        } finally {
+            bot().setKey(sneakKey, false);
+            if (boat != -1) {
+                arrange("stellurgytest player dismount").requireOk();
+                arrange("stellurgytest sky-fixture remove-boat " + hyper + " " + boat).requireOk();
+            }
+            arrange("stellurgytest place " + normal + " " + x + " 255 " + z + " minecraft:air").requireOk();
+            arrange("stellurgytest place " + hyper + " " + x + " 255 " + z + " minecraft:air").requireOk();
+            long left = clientEvents().mark();
+            arrange("stellurgytest tp 0 ForgeTestClient").requireOk();
+            ClientEvents.awaitDim(clientEvents(), left, 0, "leave fixture worlds before releasing them", 200);
+            arrange("stellurgytest space release " + sector + " 0 0").requireOk();
+            arrange("stellurgytest space entry-clear").requireOk();
+            bot().setHudHidden(oldHud); bot().setRenderDistance(oldDistance);
+        }
+    }
+
     private static final int PLANET = 9501;
     private static final int ASTEROID = 9502;
     private static final int STATION_WORLD = -2;
@@ -174,35 +298,6 @@ public class SkyOwnershipClientGroupTest extends AbstractSharedClientTest {
             if (occupied) arrange("stellurgytest space release " + emptySectorX + " 0 0").requireOk("release the test's cell hold");
             bot().setHudHidden(oldHud);
             bot().setRenderDistance(oldDistance);
-        }
-    }
-
-    @Pins("INV-CLR-14")
-    @RedWitness(member = "RenderPlanetarySky#render",
-            at = "properties = DimensionManager.getInstance().getOverworldProperties();",
-            replacedBy = "properties = DimensionManager.getInstance().getDefaultSpaceProperties();",
-            fails = "an unmapped world's sky must consume Earth's properties", on = "2026-11-04")
-    @Test public void anUnmappedWorldUsesTheConnectionEarthProperties() throws Exception {
-        int previous = bot().setRenderDistance(8).get("previous").getAsInt();
-        try {
-            arrange("gamemode spectator ForgeTestClient");
-            Events client = clientEvents();
-            long known = client.mark();
-            travel(PLANET);
-            String own = client.awaitRecordWithFields(known, "client_sky_properties", "the known planet's sky must run",
-                    LINK_TICKS, "dim", String.valueOf(PLANET));
-            requireArranged("the control must use its actual planet: " + own,
-                    String.valueOf(PLANET).equals(Events.text(own, "propertiesDim")));
-            long unknown = client.mark();
-            travel(-1);
-            String selected = client.awaitRecordWithFields(unknown, "client_sky_properties",
-                    "an unmapped world's sky must consume Earth's properties", LINK_TICKS, "dim", "-1");
-            assertEquals("an unmapped world's sky must consume Earth's properties: " + selected,
-                    "0", Events.text(selected, "propertiesDim"));
-            System.out.println("FIXTURE sky properties: known=" + own + "; unmapped=" + selected);
-        } finally {
-            travel(0);
-            bot().setRenderDistance(previous);
         }
     }
 

@@ -33,11 +33,14 @@ Layer-1 terms (**cell**, **slot dimension**) keep their C13 meanings and are not
 
 ## Clauses — the renderer
 
-- **CON-C14-01 (one owner)** `[V][SYS]` A world's sky is chosen by its client-side provider and by
+- **CON-C14-01 (one owner)** `[T][SYS]` A world's sky is chosen by its client-side provider and by
   nothing else. Two mechanisms feed that choice and they are NOT equivalent: a provider that
   overrides `getSkyRenderer()` answers from its own state; one that does not answers from the
   `skyRenderer` FIELD, which `setSkyRenderer` writes. `WorldProviderSpaceSlot.getSkyRenderer():30`
-  overrides and never reads the field; vanilla `WorldProviderSurface` (dim 0) has only the field. FOR: CON-C14-02.
+  overrides and never reads the field; vanilla `WorldProviderSurface` (dim 0) has only the field.
+  `WorldProviderPlanet#getSkyRenderer:103` uses the base field only after its own configuration gate.
+  Pinned by `SkyLabelsStartupGroupTest#overworldOverrideLeavesEveryOtherSkyWithItsProvider`, observing
+  the selector's return and the instance invoked in the native sky pass. FOR: CON-C14-02.
 - **CON-C14-02 (the cell sky is for cells)** `[T][BEH]` The cell sky is drawn **iff** the world is a slot
   world. Everything it draws is a claim about the player's situation — drawing it anywhere else
   states a falsehood. `BoundarySky` is constructed at exactly one site
@@ -48,26 +51,35 @@ Layer-1 terms (**cell**, **slot dimension**) keep their C13 meanings and are not
 - **CON-C14-03 (a planet is never a cell)** `[T][BEH]` A world with terrain — the overworld, a Stellurgy
   planet, an asteroid — never draws the cell sky, whatever the space subsystem's state. Pinned by
   `SkyOwnershipClientGroupTest#onlySlotWorldsInvokeAndPaintTheCellSky`, before and after a slot is bound.
-- **CON-C14-04 (no silent field write)** `[V][SYS]` `setSkyRenderer` on a provider that overrides
-  `getSkyRenderer()` is a NO-OP that looks like a change. `PlanetEventHandler.worldLoadEvent`
-  writes `RenderPlanetarySky` into every client world at load; for slot and planet providers that
-  write is discarded. A change to a world's sky must go through the owner (CON-C14-01), never
-  through a field write whose effect depends on the provider class. FOR: CON-C14-02.
-- **CON-C14-05 (the flag means what it says)** `[V][BEH]` **VIOLATED TODAY.** `overworldSkyOverride` is
-  documented "Use Stellurgy's custom skybox in the overworld" (`StellurgyConfiguration.java`) but its only
-  reader applies to EVERY client world load (`PlanetEventHandler.java`). A flag must scope to
-  what it names (C4 legend). Harmless in effect only because of CON-C14-04.
-- **CON-C14-18 (hyperspace's backdrop belongs to the WORLD, not to a chair)** `[A][BEH]` One slot world is
+- **CON-C14-04 (no silent field write)** `[T][SYS]` A change to a world's sky must go through its owner
+  (CON-C14-01). The world-load listener writes the base `skyRenderer` field only for the overworld;
+  it leaves other providers untouched (`PlanetEventHandler#worldLoadEvent:425`). In particular, a slot
+  provider ignores that field, while a planet provider uses it behind its own gate. Overriding
+  `getSkyRenderer()` alone does not imply that a base-field write has no effect. Pinned by
+  `SkyLabelsStartupGroupTest#overworldOverrideLeavesEveryOtherSkyWithItsProvider`, counting assignments
+  during the completed listener invocation. FOR: CON-C14-02.
+- **CON-C14-05 (the flag means what it says)** `[T][BEH]` `overworldSkyOverride` controls Stellurgy's
+  custom skybox only in the overworld (`StellurgyConfiguration.java:960`,
+  `PlanetEventHandler#worldLoadEvent:433`). With the flag off the overworld keeps its vanilla sky.
+  Other worlds retain the sky chosen by their providers, with either value of this flag. Pinned by
+  `SkyLabelsStartupGroupTest#overworldOverrideLeavesEveryOtherSkyWithItsProvider`, with fresh clients
+  seeded with opposite flag values and actual loads and sky passes across the provider families.
+- **CON-C14-18 (hyperspace's backdrop belongs to the WORLD, not to a chair)** `[T][BEH]` One slot world is
   the transit host, and it draws the CORRIDOR in place of everything CON-C14-02 draws — a cell's sky
   would be a false statement there (no cell is loaded, so no body is ever synced, and a starfield alone
   says "parked" to a ship that is in a jump). The branch is taken on the client's OWN dimension,
   compared against the hyperspace dim id the server names in `PacketSlotDimSync` (C2), so it holds for
   every occupant of that world in every posture. `BoundarySky.render` →
   `HyperspaceWorld.isHyperspace(World)`. Pinned by
-  `VSTransitCrewGroupTest.aStandingCrewMemberStillSeesTheHyperspaceCorridor`.
+  `SkyOwnershipClientGroupTest#theCorridorBelongsToTheReplicatedWorldEvenWhileCrouching`, comparing
+  the separately read server id with the client's selected sky, submitted rings and native pixels.
+  It samples an ordinary empty cell, then hyperspace standing, crouching and riding a vanilla boat;
+  hyperspace submits no ordinary cell backdrop. This is a sky-selection test, not a ship/deck or
+  jump-entry test.
   The branch must not read the jump phase published on the SEAT entity: that answers 0 for anybody
   riding nothing, so a crew member who stood up mid-flight would get an empty, motionless sky and
-  read his own jump as having stopped. The phase is derived posture-blind on the server. Pinned by `VSTransitCrewGroupTest#aStandingCrewMemberStillSeesTheHyperspaceCorridor`.
+  read his own jump as having stopped. Server world membership, replicated by `PacketSlotDimSync`,
+  is the posture-blind input to this branch (`HyperspaceWorld.java:159-164`).
 
 ## Clauses — the feed
 
@@ -123,9 +135,14 @@ player feels stays live"); the anchors are permanent.
   rewritten every tick by `updateOrbit():1147-1150`) would make `bodiesAt` (which filters
   `b.address().sameCell(cell)`, `UniverseRegistry.java`) drop a body out of the cell it was in.
   Pinned by `SystemContentTest#aBodysCellIsTheSameCellHalfAnOrbitLater`. FOR: ADDR-11.
-- **CON-C14-13 (what the sky shows is what the cell holds)** `[A][BEH]` A viewer parked in a cell sees a
+- **CON-C14-13 (what the sky shows is what the cell holds)** `[T][BEH]` A viewer parked in a cell sees a
   body appear or disappear only when something really changed about that body — never because time
-  passed while he sat still. This is the player-facing form of CON-C14-12 and C15 ADDR-13.
+  passed while he sat still. This is the player-facing form of CON-C14-12 and C15 ADDR-13. Pinned by
+  `SkyLabelsStartupGroupTest#aParkedViewerKeepsTheBodiesWhileTheirOrbitsAdvance`: a native viewer
+  remains in one cell while the owned server advances the actual orbit across a galactic cell face;
+  the submitted identities before and after remain the authored star and both planets. The frame
+  reader independently confirms physical motion, and each completed frame follows a fresh packet
+  fence, including an empty update.
 
 ## Clauses — what the sky SHOWS (maintainer-ratified 2026-08-01)
 
@@ -172,18 +189,29 @@ of CON-C14-09's vector.
   *Why the clamps are contract and not polish:* under CON-C14-14 the fed range runs from the nearest
   moon to the neighbourhood bound (10⁹ blocks and more), so an unclamped 1/d law draws the star at a
   fraction of a pixel; and at the near end `BoundarySky.drawBody` already bails at `|dir| < 1e-6`
-  (`:141-142`) `[V]`, i.e. a body vanishes exactly when it is closest. Without this clause
+  (`BoundarySky.java:381-382`) `[V]`, i.e. a body vanishes exactly when it is closest. Without this clause
   CON-C14-13 and C15 ADDR-13 have no rendering and "the planet crawls away" is unobservable. Pinned by `ApparentSizeTest#sizeFallsAsTheSameBodyRecedes`, `ApparentSizeTest#sizeIsClampedAtBothEnds`, `ApparentSizeTest#everyFedPairStaysInsideTheClamps`, and in pixels by `BoundarySkyRendersInSlotCellTest#aPilotInASlotCellSeesTheBodiesAndStars` (the falling half).
-- **CON-C14-17 (a body says what it is and how far)** `[V][BEH]` `BoundarySky` writes
-  the name + `ApparentSize.formatDistance` under each billboard, gated on
+  `BoundarySkyRendersInSlotCellTest#clampedSizesReachTheSubmittedBillboards` compares body inputs
+  against the actual law arguments and the law's returned half-size against submitted vertex extent.
+  `#clampedBodiesStayVisibleWithoutCoveringTheSkyEdges` separately checks a visible minimum/marker
+  and unchanged sky corners at maximum size. Both cover nonzero bearings. **The whole clause remains
+  owed:** exact coincidence with the body centre supplies no direction, and the renderer currently
+  paints no undirected indication; what that indication should be is unresolved.
+- **CON-C14-17 (a body says what it is and how far)** `[T][BEH]` `BoundarySky` writes
+  the name and range to the descent shell under each billboard (`BoundarySky.drawLabel`,
+  `ApparentSize.formatChartDistance` converts chart blocks to metres), gated on
   `client/render/planet/SkyLabels` = the `skyBodyLabels` CONFIG flag AND the navigation computer's
   own toggle (default ON, persisted, applied client-side off the console's existing state sync - so
-  nothing goes on the wire for it).
-  `BoundarySky.labelsDrawnLastFrame` is the client-observable counter, and
-  `BoundarySkyRendersInSlotCellTest` reads it to pin "one label per fed body, by default", with
-  the same counter sampled before any body exists as its control. **The TOGGLE-OFF leg is not
-  pinned** - driving it needs the navigation computer's GUI and the sky fixture has no ship in the
-  cell to put one on.
+  no separate channel is needed).
+  `SkyLabelsStartupGroupTest#labelsRespectBothStartupConfigurationsTheConsoleAndItsSavedChoice`
+  observes the actual submitted text and completed sky frames under both
+  startup flag values. Its console presses enter the native GUI, and its sync links compare the
+  owner's choice with the encoded tile packet and the flag that actually reached the client.
+  Native chunk save/reload and a console-free new client world distinguish persistence from the
+  world-local default. `BoundarySkyRendersInSlotCellTest` also checks the default label count beside
+  the actual bodies in its framebuffer fixture.
+  `ApparentSizeTest` checks printed ranges against their physical lengths by independently interpreting
+  the SI unit, within that unit's rounding interval; the expected value does not call the formatter.
   The sky labels a body at its centre with its NAME and its DISTANCE. The label is a toggle on the
   navigation computer, **default ON** — it is a diagnostic first (it is how a human confirms
   CON-C14-15/16 without a probe) and a player affordance second. The toggle must remove the label
@@ -200,7 +228,7 @@ of CON-C14-09's vector.
   The toggle is held by the CLIENT WORLD the console synced into (`WorldRuntime` part,
   `SkyLabels.enabled(World)` / `setConsoleEnabled(World, boolean)`) `[V]`, so it ends with that
   world — a disconnect, a dimension change or a new server starts from the default.
-- **CON-C14-19 (the sky shows the CLOUDS around the cell, as directions and nothing else)** `[V][BEH]`
+- **CON-C14-19 (the sky shows the CLOUDS around the cell, as directions and nothing else)** `[T][BEH]`
   A star cluster is invisible from outside it — it is
   identifiable only by counting stars — so the nebula wrapping it is the one landmark the universe
   layer has, and a cell's sky draws the ones within reach.
@@ -214,18 +242,26 @@ of CON-C14-09's vector.
   - The bearing is computed from the **CELL**, not from a ship inside it (unlike CON-C14-15's
     bodies), because at cloud range the two are the same answer.
   - A cell with no cloud gets a **present-and-EMPTY** list, exactly as CON-C14-08 requires of the
-    bodies: absent would leave a stale sky standing.
+    bodies: the packet explicitly describes that occupied cell's empty sky instead of omitting it.
   - A **DARK** cloud draws AFTER the starfield and the other two before it — a molecular cloud is
     visible because it blots out what is behind it, so drawn behind the stars one of the three
     appearances would silently render as nothing.
   - The feed **drops clouds too small to be a landmark and caps what is left, largest first**; the
     probe reports `seated` beside `drawn` so a working filter cannot be misread as a missing cloud.
-  Pinned by `SkyNebulaeProducerTest` (unit: bearing, apparent size, the inside-a-cloud limit, the
-  filter, the empty-generator case), `SystemBodiesFeedFollowsTheCellTest` (server: a real generated galaxy seats
-  clouds; an authored-only pack seats none) and
-  `BoundarySkyRendersInSlotCellTest.aPilotNearACloudSeesIt` (client: the renderer's own
-  `nebulaeDrawnLastFrame`, read beside `skyFramesDrawn`, and shown to fail against a renderer that
-  draws nothing).
+  `SkyNebulaeProducerTest` exercises the geometric laws, sub-float-quantum LOD boundary, cell-local
+  invariance and largest-first selection. `PacketSystemBodiesSyncTest` checks the declared wire shape
+  with an independent reader as well as the native decoder, including a present-empty entry and the
+  absence of a cloud address. Its darkness classification law requires no rendered world.
+  `BoundarySkyRendersInSlotCellTest#aPilotNearACloudSeesIt` compares the native occupied-cell producer
+  with the decoded packet, then the packet with the actual renderer input and emitted clouds. It also
+  transfers the same client to an occupied cloud-free cell and checks the actual server packet's
+  present-empty cloud entry beside the completed empty frame. A different cell key avoids treating a
+  generator swap as invalidation of the populated cell's legitimate cached sky. The
+  group's `BoundarySkyRendersInSlotCellTest#cloudAppearancesStraddleStarsAndEmptyUpdatesClearTheBackdrop`
+  records every appearance's native classification and its emitted
+  position around the starfield, then a populated/empty/populated sequence. That fixture owns a separate
+  real replicated-data component; it does not claim server delivery. The live-cloud scenario owns that
+  connection. Pixel appearance and text readability still require visual acceptance.
 
 ## The invariant the sky must keep
 

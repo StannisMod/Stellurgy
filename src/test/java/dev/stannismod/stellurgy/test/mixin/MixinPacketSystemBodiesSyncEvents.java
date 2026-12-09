@@ -85,6 +85,8 @@ public abstract class MixinPacketSystemBodiesSyncEvents {
         TestTrace.recordHere("system_bodies_received", "\"dims\":" + (byDim == null ? 0 : byDim.size())
                 + ",\"bodies\":" + bodies + ",\"nebulae\":" + nebulae
                 + ",\"slotDims\":\"" + slotDims + "\""
+                + ",\"bodyPayload\":" + new com.google.gson.Gson().toJson(byDim)
+                + ",\"nebulaPayload\":" + new com.google.gson.Gson().toJson(nebulaeByDim)
                 + ",\"stored\":\"" + TestTrace.json(byDim == null ? "{}" : byDim.toString()) + "\"");
     }
 }

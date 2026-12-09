@@ -107,10 +107,6 @@ public class BoundarySky extends IRenderHandler {
 
         GlStateManager.disableTexture2D();
 
-        // The backdrop: the clouds and the starfield, in the one order that is right for both. The
-        // billboards below are meant to sit in front of all of it.
-        drawBackdrop(server.skyNebulae(world.provider.getDimension()));
-
         // In hyperspace this same provider serves the transit lanes, and the two things below are
         // both wrong there: the ring marks a descent boundary in a world nothing descends to, and
         // no cell is loaded so no body is ever synced. The corridor replaces them, and it is the
@@ -126,6 +122,9 @@ public class BoundarySky extends IRenderHandler {
             restoreState();
             return;
         }
+
+        // The billboards and their atmosphere boundaries belong in front of the cell's background.
+        drawBackdrop(server.skyNebulae(world.provider.getDimension()));
 
         // The atmosphere boundaries FIRST, untextured, while the texture unit is still off: they
         // belong behind the bodies they surround, and drawing them here saves toggling the texture

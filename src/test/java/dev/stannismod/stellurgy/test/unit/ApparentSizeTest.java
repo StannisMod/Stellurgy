@@ -112,6 +112,50 @@ public class ApparentSizeTest {
         assertEquals(ApparentSize.MAX_HALF_SIZE, ApparentSize.halfSizeFor(EARTH_R, 0d), 1e-6);
     }
 
+    @dev.stannismod.stellurgy.test.contract.Pins("CON-C14-17")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ApparentSize#formatChartDistance",
+            at = "* AstronomicalBodyHelper.METRES_PER_CHART_BLOCK", replacedBy = "/ AstronomicalBodyHelper.METRES_PER_CHART_BLOCK",
+            fails = "displayed chart ranges preserve physical length within their printed unit's rounding", on = "2026-12-07")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ApparentSize#formatDistance",
+            at = "d / 1_000d", replacedBy = "d / 100d",
+            fails = "displayed chart ranges preserve physical length within their printed unit's rounding", on = "2026-12-07")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ApparentSize#formatDistance",
+            at = "d / 1_000_000d", replacedBy = "d / 100_000d",
+            fails = "displayed chart ranges preserve physical length within their printed unit's rounding", on = "2026-12-07")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ApparentSize#formatDistance",
+            at = "d / 1_000_000_000d", replacedBy = "d / 100_000_000d",
+            fails = "displayed chart ranges preserve physical length within their printed unit's rounding", on = "2026-12-07")
+    @Test
+    public void aDisplayedChartRangeKeepsItsPhysicalLengthWithoutSharingTheFormatterOracle() {
+        java.util.Map<String, Double> metresPerUnit = new java.util.LinkedHashMap<>();
+        metresPerUnit.put("m", 1D);
+        metresPerUnit.put("km", 1_000D);
+        metresPerUnit.put("Mm", 1_000_000D);
+        metresPerUnit.put("Gm", 1_000_000_000D);
+        java.util.List<Double> inputs = new java.util.ArrayList<>(java.util.Arrays.asList(-1D, 0D, 1.0E-6D,
+                0.5D / AstronomicalBodyHelper.METRES_PER_CHART_BLOCK, 1D, 1.0E18D));
+        java.util.Random random = new java.util.Random(629L);
+        for (int i = 0; i < 512; i++) inputs.add(Math.pow(10D, -6D + 24D * random.nextDouble()));
+        java.util.Set<String> seenUnits = new java.util.HashSet<>();
+        boolean correct = true;
+        for (double blocks : inputs) {
+            String[] printed = ApparentSize.formatChartDistance(blocks).split(" ");
+            if (printed.length != 2 || !metresPerUnit.containsKey(printed[1])) { correct = false; continue; }
+            seenUnits.add(printed[1]);
+            double unitMetres = metresPerUnit.get(printed[1]);
+            double expectedMetres = Math.max(0D, blocks) * AstronomicalBodyHelper.METRES_PER_CHART_BLOCK;
+            // Whole printed units have a half-unit rounding interval; ulps cover double arithmetic.
+            double toleranceMetres = unitMetres / 2D + 8D * Math.ulp(expectedMetres);
+            try {
+                double displayedMetres = Long.parseLong(printed[0]) * unitMetres;
+                correct &= Math.abs(displayedMetres - expectedMetres) <= toleranceMetres;
+            } catch (NumberFormatException invalidLength) { correct = false; }
+        }
+        System.out.println("SKY range units=" + seenUnits + " inputs=" + inputs.size());
+        assertTrue("displayed chart ranges preserve physical length within their printed unit's rounding",
+                correct && seenUnits.containsAll(metresPerUnit.keySet()));
+    }
+
     @Test
     public void aDistanceLabelIsLegibleAcrossTheWholeRange() {
         // The label has to read at a glance over six decades; "1183472901 m" does not.
