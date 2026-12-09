@@ -193,6 +193,12 @@ public class ReferenceFramesTest {
      */
     private static final double SAME_SPHERE = 1e-12d;
 
+    /** Floor on how many realised cases each of the four regions must contribute: a third of the
+     * ~120 a region receives when the draw lands where it aims, so a defect confined to one region
+     * cannot hide in a handful of cases. Count in realised frame-2 cases. Source: the arrangement
+     * note above (PAIRS * POSITIONS_PER_PAIR / 4 / 3). */
+    private static final int MIN_VISITS_PER_REGION = 40;
+
     /**
      * C19 FRAME-3 as a LAW over generated bodies: a sphere of influence is a function of the MASS RATIO
      * and the ORBITAL RADIUS, and of nothing else — never of the body's own radius, never of its surface
@@ -457,7 +463,7 @@ public class ReferenceFramesTest {
                 + skippedNearASibling);
         for (int r = 0; r < visits.length; r++) {
             requireArranged("region " + REGION_NAMES.charAt(r) + " (" + regionName(r) + ") visited only " + visits[r]
-                    + " times; skipped beside a sibling " + skippedNearASibling, visits[r] >= 40);
+                    + " times; skipped beside a sibling " + skippedNearASibling, visits[r] >= MIN_VISITS_PER_REGION);
         }
 
         assertTrue("C19 FRAME-2 broken in " + broken.size() + " cases:\n" + String.join("\n",

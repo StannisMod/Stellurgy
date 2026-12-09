@@ -698,6 +698,9 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
                     + at[1] + " " + at[2]).raw();
             boolean coal = false;
             for (Reply slot : Reply.of(inventory).elements("slots")) {
+                // the producer always writes item and count on every slot row the hatch read emits
+                // (an empty slot is omitted from the array, not written as a row), so a row without
+                // them is not one this producer makes
                 if ("minecraft:coal".equals(slot.text("item")) && slot.integer("count") == 1) coal = true;
             }
             assertTrue("the slot must accept coal even though the guidance inventory rejects it: "

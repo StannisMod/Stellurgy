@@ -41,6 +41,10 @@ import static org.junit.Assert.*;
 public class WarpControllerDepthTest extends AbstractSharedServerTest {
 
     private static final int SPACE_DIM = -2;
+
+    /** StationUpdate's discriminator on the wire, allocated by PacketRegistry#declared in
+     * registration order. Count in packet discriminators. Source: that declaration order. */
+    private static final int STATION_UPDATE_WIRE_DISCRIMINATOR = 8;
     /** The station's own id. The regex this replaces anchored on the NEXT field so as not to match
      *  some other {@code id} in the reply — reading by name needs no such anchor. */
     private static final String STATION_ID = "id";
@@ -291,8 +295,8 @@ public class WarpControllerDepthTest extends AbstractSharedServerTest {
                     Reply encoded = Reply.of(record);
                     io.netty.buffer.ByteBuf bytes = io.netty.buffer.Unpooled.wrappedBuffer(java.util.Base64.getDecoder().decode(encoded.text("wire")));
                     try {
-                        // PacketRegistry#declared: StationUpdate discriminator 8; Type declares DEST first.
-                        requireArranged("the recorded codec bytes belong to StationUpdate", bytes.readUnsignedByte() == 8);
+                        // PacketRegistry#declared allocates this discriminator by registration order; Type declares DEST first.
+                        requireArranged("the recorded codec bytes belong to StationUpdate", bytes.readUnsignedByte() == STATION_UPDATE_WIRE_DISCRIMINATOR);
                         int stationNumber = bytes.readInt();
                         int kind = bytes.readInt();
                         if (kind == 0) {

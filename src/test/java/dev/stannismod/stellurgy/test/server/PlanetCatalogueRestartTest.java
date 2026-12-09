@@ -84,7 +84,7 @@ public class PlanetCatalogueRestartTest extends com.github.stannismod.forge.test
                     for (int i = 0; i < names.tagCount(); i++) stored.add(names.getStringTagAt(i));
                     System.out.println("savedBiomeNames dim=" + key + " field=" + field + " stored=" + stored);
                     org.junit.Assert.assertTrue("native surface biome lists must be saved as their registry names: " + field + " " + stored,
-                            planet.hasKey(field, 9) && names.getTagType() == 8
+                            planet.hasKey(field, 9) && names.getTagType() == net.minecraftforge.common.util.Constants.NBT.TAG_STRING
                                     && stored.equals(java.util.Arrays.asList(entry.getValue().textArray(live))));
                 }
             }
@@ -158,6 +158,8 @@ public class PlanetCatalogueRestartTest extends com.github.stannismod.forge.test
         for (String raw : catalogue.objectArray("bodies")) {
             dev.stannismod.stellurgy.test.Reply body = dev.stannismod.stellurgy.test.Reply.of(raw);
             String name = body.text("name");
+            // the producer always writes dim on every body row of the catalogue read, so a row
+            // without one is not a body this producer makes
             if (ids.put(name, body.integer("dim")) != null)
                 throw new IllegalStateException("Ambiguous body identity in the authored catalogue: " + name);
         }

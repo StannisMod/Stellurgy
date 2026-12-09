@@ -60,6 +60,17 @@ public class TerraformerPoweredCycleOnStellurgyPlanetTest extends AbstractShared
     private static final int CX_NO_POWER = 600;
     private static final int CZ = 200;
 
+    /** How many of the four boundary regions run the increase direction: the two at or just under
+     * the density ceiling, before the two decrease regions. Count in regions. Source: the region
+     * tables of the stepping scenario (startingDensity/expectedDensity below). */
+    private static final int INCREASE_REGIONS = 2;
+
+    /** What the terraformer-mode read's selected field returns for each direction: the machine's own
+     * mode encoding. Count in mode indices. Source: TestProbeCommand's terraformer-mode verb, which
+     * writes 0 for increase and 1 for decrease into the tile's saved state. */
+    private static final int TERRAFORMER_MODE_INCREASE = 0;
+    private static final int TERRAFORMER_MODE_DECREASE = 1;
+
     /**
      * How many derived bodies the arrangement may draw before concluding the star yields no world
      * with a surface. The TEST's own bound: the derivation states a gas giant as one (it has no world
@@ -374,9 +385,9 @@ public class TerraformerPoweredCycleOnStellurgyPlanetTest extends AbstractShared
                 injectPower(fixture, 1000000);
                 String controller = newDim + " " + x + " " + CY + " " + CZ;
                 Reply mode = arrange("stellurgytest machine terraformer-mode " + controller
-                        + (region < 2 ? " increase" : " decrease"));
+                        + (region < INCREASE_REGIONS ? " increase" : " decrease"));
                 mode.requireOk();
-                requireArranged("the fixture must use the requested direction", mode.integer("selected") == (region < 2 ? 0 : 1));
+                requireArranged("the fixture must use the requested direction", mode.integer("selected") == (region < INCREASE_REGIONS ? TERRAFORMER_MODE_INCREASE : TERRAFORMER_MODE_DECREASE));
                 long mark = events.mark();
                 enableMachine(x);
                 Reply completed = Reply.of(events.awaitRecordWithFields(mark, "terraformer_cycle_completed",

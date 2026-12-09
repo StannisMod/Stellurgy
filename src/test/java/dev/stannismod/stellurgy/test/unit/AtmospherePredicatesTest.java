@@ -36,6 +36,19 @@ import static org.junit.Assert.*;
  */
 public class AtmospherePredicatesTest {
 
+    /** Floor on how many breathable rows the built-in table must hold, so the breathability law is
+     * judged on a real class of rows. Count in table rows. Source: the built-in Atmosphere constants
+     * this test reads (builtInAtmospheres below). */
+    private static final int MIN_BREATHABLE_BUILT_INS = 2;
+
+    /** Floor on how many hostile rows the same table must hold, for the same reason. Count in table
+     * rows. Source: the same built-in table. */
+    private static final int MIN_HOSTILE_BUILT_INS = 4;
+
+    /** Floor on how many no-oxygen rows the table must name, so the unbreathable verdicts rest on
+     * more than one row. Count in table rows. Source: the same built-in table. */
+    private static final int MIN_NO_OXYGEN_ROWS = 2;
+
     /** Parts per million of an atmosphere, which is the unit these numbers are quoted in. */
     private static long ppm(long partsPerMillion) {
         return partsPerMillion * AirState.PER_PPM;
@@ -311,8 +324,8 @@ public class AtmospherePredicatesTest {
             breathable += atmosphere.isBreathable() ? 1 : 0;
             hostile += atmosphere.isBreathable() ? 0 : 1;
         }
-        requireArranged("the table holds breathable rows, got " + breathable, breathable >= 2);
-        requireArranged("the table holds hostile rows, got " + hostile, hostile >= 4);
+        requireArranged("the table holds breathable rows, got " + breathable, breathable >= MIN_BREATHABLE_BUILT_INS);
+        requireArranged("the table holds hostile rows, got " + hostile, hostile >= MIN_HOSTILE_BUILT_INS);
 
         for (Map.Entry<String, Atmosphere> row : builtIns.entrySet()) {
             Atmosphere atmosphere = row.getValue();
@@ -343,7 +356,7 @@ public class AtmospherePredicatesTest {
         }
         requireArranged("the table has AIR, PRESSURIZEDAIR and VACUUM",
                 builtIns.containsKey("AIR") && builtIns.containsKey("PRESSURIZEDAIR") && builtIns.containsKey("VACUUM"));
-        requireArranged("the table has no-oxygen rows, got " + noOxygenRows, noOxygenRows >= 2);
+        requireArranged("the table has no-oxygen rows, got " + noOxygenRows, noOxygenRows >= MIN_NO_OXYGEN_ROWS);
 
         for (String name : new String[]{"AIR", "PRESSURIZEDAIR"}) {
             assertTrue("INV-ATM-04 breathable: " + name + " is not breathable", builtIns.get(name).isBreathable());

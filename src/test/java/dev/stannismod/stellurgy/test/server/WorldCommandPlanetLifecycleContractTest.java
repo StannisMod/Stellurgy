@@ -44,6 +44,11 @@ public class WorldCommandPlanetLifecycleContractTest extends AbstractSharedServe
         return ids;
     }
 
+    /** The smallest starting density whose half is still a nonzero air: the scaling verdict needs
+     * both the before and after airs to be real. Unit: the atmosphereDensity read's own scale
+     * (hundredths of an atmosphere). Source: this scenario's own halving (its target is density / 2). */
+    private static final int MIN_HALVABLE_DENSITY = 2;
+
     @Test
     public void planetGenerateAddsExactlyOneEntryToRegistry() throws Exception {
         Set<Integer> before = dimIds();
@@ -186,7 +191,7 @@ public class WorldCommandPlanetLifecycleContractTest extends AbstractSharedServe
         Reply gasesBefore = Reply.of("planet info 0 [gases]", before.object("gases"));
         String[] gases = before.objectKeys("gases");
         requireArranged("the overworld must hold air to scale (density " + density + ", gases "
-                + before.object("gases") + ")", density >= 2 && gases.length > 0);
+                + before.object("gases") + ")", density >= MIN_HALVABLE_DENSITY && gases.length > 0);
         int target = density / 2;
         try {
             arrange("ar planet set 0 atmosphereDensity " + target);

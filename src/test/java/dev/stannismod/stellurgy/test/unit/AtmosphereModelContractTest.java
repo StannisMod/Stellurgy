@@ -68,6 +68,19 @@ public class AtmosphereModelContractTest {
      */
     private static final double INDEX_REASSOCIATION = 1e-12;
 
+    /** How many body definitions the scenario's galaxy XML declares: Heavy, Weak and Authored.
+     * Count in bodies. Source: BodyAirDefinitions#galaxy, the XML this test writes. */
+    private static final int AUTHORED_BODY_DEFINITIONS = 3;
+
+    /** Floor on how many gas rows must declare a poison limit: the toxic-index verdicts need each
+     * role judged on more than one row. Count in gas rows. Source: the clause's own arrival note
+     * (each role the verdicts judge is carried by at least two rows). */
+    private static final int MIN_POISON_ROWS_WITH_LIMIT = 2;
+
+    /** Floor on how many gas rows must declare a corrosion limit: same reason as the poison floor.
+     * Count in gas rows. Source: the same arrival note. */
+    private static final int MIN_CORROSIVE_ROWS_WITH_LIMIT = 2;
+
     @Rule
     public final TemporaryFolder files = new TemporaryFolder();
 
@@ -127,7 +140,7 @@ public class AtmosphereModelContractTest {
         File definition = files.newFile("body-air.xml");
         Files.write(definition.toPath(), xml.getBytes(StandardCharsets.UTF_8));
         XMLPlanetLoader.DimensionPropertyCoupling loaded = new XMLPlanetLoader().loadPlanetsOrThrow(definition, new DimensionManager(4101));
-        requireArranged("all three definitions were accepted", loaded.dims.size() == 3);
+        requireArranged("all three definitions were accepted", loaded.dims.size() == AUTHORED_BODY_DEFINITIONS);
         java.util.Map<String, DimensionProperties> bodies = new java.util.HashMap<>();
         for (DimensionProperties body : loaded.dims) bodies.put(body.getName(), body);
         requireArranged("the loader preserved all declared identities", bodies.keySet().equals(
@@ -430,17 +443,17 @@ public class AtmosphereModelContractTest {
                         + " for " + role, expected, pure.roleTotal(role));
             }
             assertEquals("CON-C21-18 poison: an air of " + gas + " alone has toxic index " + pure.toxicIndex(),
-                    poison, pure.toxicIndex() > 0.0D);
+                    poison, pure.toxicIndex() > 0.0);
             assertEquals("CON-C21-18 corrosive: an air of " + gas + " alone has corrosion index "
-                    + pure.corrosionIndex(), corrosive, pure.corrosionIndex() > 0.0D);
+                    + pure.corrosionIndex(), corrosive, pure.corrosionIndex() > 0.0);
         }
 
         // Arrival: a predicate that named one gas instead of asking a role meets a second row of that
         // role, so each role the verdicts judge is carried by at least two rows.
         requireArranged("every row declares a role: " + rowsWithARole + " of " + GasRegistry.all().size(),
                 GasRegistry.all().size() == rowsWithARole);
-        requireArranged("at least two poison rows with a limit, got " + poisonRows, poisonRows >= 2);
-        requireArranged("at least two corrosive rows with a limit, got " + corrosiveRows, corrosiveRows >= 2);
+        requireArranged("at least two poison rows with a limit, got " + poisonRows, poisonRows >= MIN_POISON_ROWS_WITH_LIMIT);
+        requireArranged("at least two corrosive rows with a limit, got " + corrosiveRows, corrosiveRows >= MIN_CORROSIVE_ROWS_WITH_LIMIT);
     }
 
     // ------------------------------------------------------------------ CON-C21-11b

@@ -841,11 +841,19 @@ public class BoundarySkyRendersInSlotCellTest extends AbstractSharedClientTest {
                     dark.put(classification.integer("appearance"), classification.bool("dark"));
                 java.util.List<String> expected = new java.util.ArrayList<>();
                 Reply details = Reply.of(frame.object("details"));
-                for (Reply cloud : details.elements("cloudInputs"))
+                for (Reply cloud : details.elements("cloudInputs")) {
+                    // the producer always writes appearanceOrdinal on every cloud input (the frame
+                    // record serialises the renderer's own cloud rows field by field), so an element
+                    // without one is not an element this producer makes
                     if (!dark.get(cloud.integer("appearanceOrdinal"))) expected.add("cloud:" + cloud.integer("appearanceOrdinal"));
+                }
                 expected.add("stars");
-                for (Reply cloud : details.elements("cloudInputs"))
+                for (Reply cloud : details.elements("cloudInputs")) {
+                    // the producer always writes appearanceOrdinal on every cloud input (the frame
+                    // record serialises the renderer's own cloud rows field by field), so an element
+                    // without one is not an element this producer makes
                     if (dark.get(cloud.integer("appearanceOrdinal"))) expected.add("cloud:" + cloud.integer("appearanceOrdinal"));
+                }
                 ordered.add(new com.google.gson.Gson().toJsonTree(expected).equals(
                         new com.google.gson.JsonParser().parse(details.raw()).getAsJsonObject().getAsJsonArray("backdropOrder")));
             }

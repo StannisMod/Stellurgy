@@ -19,6 +19,11 @@ import static org.junit.Assert.*;
 public class ServiceStationStandaloneTransactionTest extends AbstractSharedServerTest {
     private final ScenarioRockets rockets = ScenarioRockets.of(commands(), evictionReports());
     private final List<String> heldChunks = new ArrayList<>();
+
+    /** The smallest ingredient count that makes a partial supply meaningful: one full slot and one
+     * short one, so the queued verdict below cannot pass on a single lucky row. Count in ingredient
+     * slots. Source: the partial-supply design of the transaction scenario. */
+    private static final int MIN_PARTIAL_SUPPLY_INGREDIENTS = 2;
     private boolean ownsLinkerUser;
 
     @After
@@ -100,7 +105,7 @@ public class ServiceStationStandaloneTransactionTest extends AbstractSharedServe
         List<Material> materials = materials(selected);
         int slots = read("stellurgytest infra service-repair-info " + at + " " + rocket).objectArray("slots").length;
         requireArranged("a partially supplied transaction needs at least two material ingredients",
-                materials.size() >= 2 && materials.size() <= slots);
+                materials.size() >= MIN_PARTIAL_SUPPLY_INGREDIENTS && materials.size() <= slots);
         List<String> partialInputs = new ArrayList<>();
         long partialMark = events.mark();
         for (int slot = 0; slot < materials.size(); slot++) {
@@ -174,6 +179,9 @@ public class ServiceStationStandaloneTransactionTest extends AbstractSharedServe
             boolean partSlot = false;
             for (com.google.gson.JsonElement variant : variants) {
                 Reply item = Reply.of(variant.toString());
+                // the producer always writes wornItem and wornMeta on the selected recipe and item,
+                // meta and count on every ingredient variant, so a row without them is not one this
+                // producer makes
                 if (item.text("item").equals(selected.text("wornItem")) && item.integer("meta") == selected.integer("wornMeta")) partSlot = true;
             }
             if (!partSlot && variants.size() > 0) {

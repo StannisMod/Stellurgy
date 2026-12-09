@@ -17,6 +17,19 @@ import static org.junit.Assert.assertTrue;
  */
 public class CommandsSmokeTest extends AbstractSharedServerTest {
 
+    /** The authored air's diluent share: three parts nitrogen to one part oxygen. Count in mix parts.
+     * Source: the density scenario's own authoring (its add-gas commands). */
+    private static final int MIX_DILUENT_PARTS = 3;
+
+    /** How many gas kinds the authored air holds: the diluent and the oxidiser. Count in gas kinds.
+     * Source: the same authoring (two add-gas commands). */
+    private static final int AUTHORED_GAS_KINDS = 2;
+
+    /** What the planet info's atmosphereDensity field reads for one full atmosphere of air: the field
+     * is in hundredths of an atmosphere, so a mix totalling AirState.ONE_ATM of gas reads back as
+     * this. Unit: centi-atm. Source: the read's own scale, pinned by the density scenario. */
+    private static final int FULL_AIR_CENTI_ATM = 100;
+
     @Pins("INV-CMD-04")
     @dev.stannismod.stellurgy.test.contract.RedWitness(member = "PlanetGetCommand#execute",
             at = "? props.hasOxygen() : props.getAtmosphereDensity();", replacedBy = "? props.hasOxygen() : 0;",
@@ -52,17 +65,18 @@ public class CommandsSmokeTest extends AbstractSharedServerTest {
             // 3:1 mix. ONE_ATM is the composition's native pressure unit, not the command's centi-atm.
             arrange("stellurgytest atmosphere set-density " + dim + " 0").requireOk("prepare an empty gas inventory independently of the command under test");
             long quarter = dev.stannismod.stellurgy.atmosphere.AirState.ONE_ATM / 4;
-            arrange("stellurgytest planet add-gas " + dim + " nitrogen " + (3 * quarter)).requireOk("author the diluent portion");
+            arrange("stellurgytest planet add-gas " + dim + " nitrogen " + (MIX_DILUENT_PARTS * quarter)).requireOk("author the diluent portion");
             arrange("stellurgytest planet add-gas " + dim + " oxygen " + quarter).requireOk("author the oxidiser portion");
             Reply original = read("stellurgytest planet info " + dim);
             dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("the arranged air is exactly the declared mixture",
-                    Reply.of(original.object("gases")).longInteger("nitrogen") == 3 * quarter
+                    Reply.of(original.object("gases")).longInteger("nitrogen") == MIX_DILUENT_PARTS * quarter
                             && Reply.of(original.object("gases")).longInteger("oxygen") == quarter
-                            && original.objectKeys("gases").length == 2 && original.integer("atmosphereDensity") == 100);
+                            && original.objectKeys("gases").length == AUTHORED_GAS_KINDS
+                            && original.integer("atmosphereDensity") == FULL_AIR_CENTI_ATM);
             Reply scaled = invokeAsLevelFour("ar planet set " + dim + " atmosphereDensity 40");
             Reply after = read("stellurgytest planet info " + dim);
             org.junit.Assert.assertEquals("the density command rescales the actual gas inventory",
-                    "1|[commands.stellurgy.planet.set.success]|40|" + (3 * quarter * 2 / 5) + "|" + (quarter * 2 / 5) + "|2",
+                    "1|[commands.stellurgy.planet.set.success]|40|" + (MIX_DILUENT_PARTS * quarter * 2 / 5) + "|" + (quarter * 2 / 5) + "|2",
                     commandOutcome(scaled) + "|" + after.integer("atmosphereDensity") + "|"
                             + Reply.of(after.object("gases")).longInteger("nitrogen") + "|"
                             + Reply.of(after.object("gases")).longInteger("oxygen") + "|" + after.objectKeys("gases").length);

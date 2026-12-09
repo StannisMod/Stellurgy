@@ -46,6 +46,20 @@ public class NavigationComputerTest extends AbstractSharedServerTest {
     /** @see #SOURCE_ADDRESSES */
     private static final int SHIP_ADDRESSES_AFTER_COPY = 5;
 
+    /** How many observation-detail profiles each detail-pair scenario runs: the watched body with
+     * equal detail and with the contrasting one. Count in profiles. Source: the scenarios' own loops,
+     * which all iterate {"TELESCOPE", "ORBIT"}. */
+    private static final int DETAIL_PROFILES = 2;
+
+    /** How many information tiers the earned-fields scenario checks. Count in tiers. Source: that
+     * scenario's own loop ({"TELESCOPE", "APPROACH", "ORBIT"}). */
+    private static final int INFORMATION_TIERS = 3;
+
+    /** The knowledge/proximity profile that parks the ship inside the target body's own cell: the
+     * fourth of the five this scenario seeds (far cells, then the same-cell one, then the orbit one).
+     * Count in profile indices. Source: the memories array that scenario builds. */
+    private static final int SAME_CELL_PROFILE = 3;
+
     @dev.stannismod.stellurgy.test.contract.Pins("INV-NVG-02")
     @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the ship keeps what it had", member = "CrystalMemory#copyFrom",
             at = "int changed = 0;", replacedBy = "int changed = 0; entries.clear();",
@@ -288,7 +302,7 @@ public class NavigationComputerTest extends AbstractSharedServerTest {
                     recordRows(memorySnapshot(at), "ship"));
             profiles++;
         }
-        dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("equal-detail and lower-detail body refresh profiles completed", profiles == 2);
+        dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("equal-detail and lower-detail body refresh profiles completed", profiles == DETAIL_PROFILES);
     }
 
     @dev.stannismod.stellurgy.test.contract.Pins({"INV-NVG-01", "INV-NVG-02"})
@@ -338,7 +352,7 @@ public class NavigationComputerTest extends AbstractSharedServerTest {
             assertEquals("copying old knowledge leaves the source crystal intact", sourceBefore, recordRows(after, "source"));
             profiles++;
         }
-        dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("equal-detail and greater-detail stale offers completed", profiles == 2);
+        dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("equal-detail and greater-detail stale offers completed", profiles == DETAIL_PROFILES);
     }
 
     @dev.stannismod.stellurgy.test.contract.Pins({"INV-NVG-01", "INV-NVG-02"})
@@ -382,7 +396,7 @@ public class NavigationComputerTest extends AbstractSharedServerTest {
             assertEquals("sharing fresh knowledge leaves its source intact", sourceBefore, recordRows(after, "source"));
             profiles++;
         }
-        dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("equal-detail and lower-detail fresh offers completed", profiles == 2);
+        dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("equal-detail and lower-detail fresh offers completed", profiles == DETAIL_PROFILES);
     }
 
     @dev.stannismod.stellurgy.test.contract.Pins("INV-NVG-02")
@@ -433,7 +447,7 @@ public class NavigationComputerTest extends AbstractSharedServerTest {
             }
             profiles++;
         }
-        dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("equal-detail and competing-detail sync profiles completed", profiles == 2);
+        dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("equal-detail and competing-detail sync profiles completed", profiles == DETAIL_PROFILES);
     }
 
     @dev.stannismod.stellurgy.test.contract.Pins("INV-NVG-06")
@@ -480,7 +494,7 @@ public class NavigationComputerTest extends AbstractSharedServerTest {
             assertEquals("the packet carries the crystal's earned tier without a ship position", tier, wire.get("tier").getAsString());
             profiles++;
         }
-        dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("all three information tiers were checked", profiles == 3);
+        dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("all three information tiers were checked", profiles == INFORMATION_TIERS);
     }
 
     @dev.stannismod.stellurgy.test.contract.Pins("INV-NVG-07")
@@ -532,8 +546,8 @@ public class NavigationComputerTest extends AbstractSharedServerTest {
                 Reply measured = read("stellurgytest nav body-view " + at + " 0").requireOk("actual ship-to-body geometry");
                 double distance = new com.google.gson.JsonParser().parse(measured.raw()).getAsJsonObject().get("distance").getAsDouble();
                 dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("the declared far, same-cell and orbit profiles are physically distinct",
-                        profile < 3 ? !measured.text("shipCell").equals(measured.text("cell")) && distance > orbitZone
-                                : profile == 3 ? measured.text("shipCell").equals(measured.text("cell")) && distance > orbitZone
+                        profile < SAME_CELL_PROFILE ? !measured.text("shipCell").equals(measured.text("cell")) && distance > orbitZone
+                                : profile == SAME_CELL_PROFILE ? measured.text("shipCell").equals(measured.text("cell")) && distance > orbitZone
                                 : distance < orbitZone / 2);
                 seedSelectedEarth(at, body, memories[profile]);
                 com.google.gson.JsonObject wire = selectAndReadBodyWire(where);

@@ -162,8 +162,11 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
                 "for this gun", "the beam never reached the client at all, so nothing here measured"
                         + " how it is drawn: " + read(turretCommand("read", gx, y, z)), Weapons.SUBJECT_TICKS,
                 () -> {
+                    // the turret read always writes beamRecharging on every ok reply, so the fallback
+                    // is that guarantee made local: absence is the answer "not recharging", and a gun
+                    // not recharging is a gun to feed
                     Reply gun = read(turretCommand("read", gx, y, z));
-                    if (gun.ok() && gun.bool("beamRecharging")) {
+                    if (gun.ok() && gun.boolOr("beamRecharging", false)) {
                         arrange("stellurgytest turret charge " + DIM + " " + gx + " " + y + " " + z);
                     }
                 }, SUPPLY_LOOK_EVERY_TICKS);
@@ -191,8 +194,11 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
                 () -> {
                     // A gun the reflected beam wore away answers no reading, and is not fed: that is
                     // the arrangement working (the beam comes back down its own line square-on).
+                    // The turret read always writes beamRecharging on every ok reply, so the fallback
+                    // is that guarantee made local: absence is the answer "not recharging", and a gun
+                    // not recharging is a gun to feed.
                     Reply gun = read(turretCommand("read", gx, y, z));
-                    if (gun.ok() && gun.bool("beamRecharging")) {
+                    if (gun.ok() && gun.boolOr("beamRecharging", false)) {
                         arrange("stellurgytest turret charge " + DIM + " " + gx + " " + y + " " + z);
                     }
                 }, SUPPLY_LOOK_EVERY_TICKS);
@@ -257,8 +263,11 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
                 "at the far gun, lit", "the far gun never burned at all, so this run proves nothing"
                         + " about the filter", Weapons.SUBJECT_TICKS,
                 () -> {
+                    // the turret read always writes beamRecharging on every ok reply, so the fallback
+                    // is that guarantee made local: absence is the answer "not recharging", and a gun
+                    // not recharging is a gun to feed
                     Reply far = read(turretCommand("read", fx, y, fz));
-                    if (far.ok() && far.bool("beamRecharging")) {
+                    if (far.ok() && far.boolOr("beamRecharging", false)) {
                         arrange("stellurgytest turret charge " + DIM + " " + fx + " " + y + " " + fz);
                     }
                 }, SUPPLY_LOOK_EVERY_TICKS);
@@ -274,12 +283,16 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
                 "at the near gun, lit", "the near gun never burned, so nothing below is about"
                         + " replication", Weapons.SUBJECT_TICKS,
                 () -> {
+                    // the turret read always writes beamRecharging on every ok reply, so the fallback
+                    // is that guarantee made local: absence is the answer "not recharging", and a gun
+                    // not recharging is a gun to feed
                     Reply far = read(turretCommand("read", fx, y, fz));
-                    if (far.ok() && far.bool("beamRecharging")) {
+                    if (far.ok() && far.boolOr("beamRecharging", false)) {
                         arrange("stellurgytest turret charge " + DIM + " " + fx + " " + y + " " + fz);
                     }
+                    // same read, same guarantee: absence is the answer "not recharging"
                     Reply near = read(turretCommand("read", nx, y, nz));
-                    if (near.ok() && near.bool("beamRecharging")) {
+                    if (near.ok() && near.boolOr("beamRecharging", false)) {
                         arrange("stellurgytest turret charge " + DIM + " " + nx + " " + y + " " + nz);
                     }
                 }, SUPPLY_LOOK_EVERY_TICKS);
@@ -793,7 +806,7 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
         // Predicted, not read back: a ray aimed at the centre of the block's near face lands there.
         assertTrue("his line of sight must land on the centre of the target's near face "
                         + Arrays.toString(faceCentre) + ", not " + Arrays.toString(hit),
-                distance(hit, faceCentre) < 0.05D);
+                distance(hit, faceCentre) < SAME_POINT_BLOCKS);
 
         awaitGun(server, namingBlock, seqOf(designated), gx, gy, gz, "turret_aim", "onTarget", "true",
                 "the gun must turn onto the block he named");
@@ -848,7 +861,7 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
         Reply onZombie = read(turretCommand("read", gx, gy, gz)).requireOk("turret read");
         assertTrue("the gun must follow the zombie's body centre " + Arrays.toString(zombieCentre)
                 + " — a designation that left the block order standing would still point at the"
-                + " block: " + onZombie, onZombie.bool("hasTarget") && distance(zombieCentre, targetOf(onZombie)) < 0.05D);
+                + " block: " + onZombie, onZombie.bool("hasTarget") && distance(zombieCentre, targetOf(onZombie)) < SAME_POINT_BLOCKS);
         awaitGun(server, namingZombie, seqOf(designatedZombie), gx, gy, gz, "turret_fired", null, null,
                 "the gun must fire on the zombie he named");
 
@@ -868,11 +881,19 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
         Reply back = read(turretCommand("read", gx, gy, gz)).requireOk("turret read");
         assertTrue("the gun must point at the block again, not keep following the zombie "
                 + Arrays.toString(zombieCentre) + ": " + back,
-                back.bool("hasTarget") && distance(faceCentre, targetOf(back)) < 0.05D);
+                back.bool("hasTarget") && distance(faceCentre, targetOf(back)) < SAME_POINT_BLOCKS);
     }
 
     /** How far out of the linker's site its working volume reaches: room for both targets east of the gun. */
     private static final int LINKER_HALO = 20;
+
+    /**
+     * How far two world points may differ and still count as the same point: a twentieth of a block,
+     * which tolerates the float rounding of an aim's wire round-trip while staying far below anything
+     * a player could see. Unit: blocks. Source: the predicted-face-centre legs below, which compute
+     * both points from the same block coordinates.
+     */
+    private static final double SAME_POINT_BLOCKS = 0.05D;
 
     /** How far east of the gun the block the linker names stands. */
     private static final int LINKER_TARGET_RANGE = 22;

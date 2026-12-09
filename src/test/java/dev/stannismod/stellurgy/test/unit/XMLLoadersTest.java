@@ -121,6 +121,19 @@ public class XMLLoadersTest {
         assertTrue("INV-XML-03: an <oreGen> stating only temp must be kept", tempKept);
     }
 
+    /** The law's lower bound on an ore entry's heights: [1, the world's build ceiling]. Unit: block
+     * heights. Source: INV-XML-04, the ore loader's own clamp. */
+    private static final int MIN_ORE_HEIGHT = 1;
+
+    /** Floor on how many rows of each malformed height class the scenario authors: enough that the
+     * clamp law below cannot pass on one lucky row. Count in ore entries. Source: this scenario's
+     * own authoring (the written array below). */
+    private static final int MIN_ROWS_PER_MALFORMED_CLASS = 2;
+
+    /** The wool metadata both stack forms author. Count in item metadata. Source: the two authoring
+     * strings of the asteroid scenario below. */
+    private static final int AUTHORED_WOOL_META = 3;
+
     /**
      * INV-XML-04: whatever heights a pack author writes on an {@code <ore>}, the entry the loader makes
      * has both inside the world's block range [1, 255] (y 0 is the bedrock floor, 255 the top block of a
@@ -163,20 +176,24 @@ public class XMLLoadersTest {
         int belowTheWorld = 0;
         int swapped = 0;
         for (int[] pair : written) {
-            aboveTheWorld += (pair[0] > 255 || pair[1] > 255) ? 1 : 0;
-            belowTheWorld += (pair[0] < 1 || pair[1] < 1) ? 1 : 0;
+            aboveTheWorld += (pair[0] > dev.stannismod.stellurgy.space.TerrainHeightFinder.MAX_BUILD_Y
+                    || pair[1] > dev.stannismod.stellurgy.space.TerrainHeightFinder.MAX_BUILD_Y) ? 1 : 0;
+            belowTheWorld += (pair[0] < MIN_ORE_HEIGHT || pair[1] < MIN_ORE_HEIGHT) ? 1 : 0;
             swapped += pair[0] > pair[1] ? 1 : 0;
         }
         requireArranged("pairs above the world, below it and swapped were all written: " + aboveTheWorld + ", "
-                + belowTheWorld + ", " + swapped, aboveTheWorld >= 2 && belowTheWorld >= 2 && swapped >= 2);
+                + belowTheWorld + ", " + swapped, aboveTheWorld >= MIN_ROWS_PER_MALFORMED_CLASS
+                && belowTheWorld >= MIN_ROWS_PER_MALFORMED_CLASS && swapped >= MIN_ROWS_PER_MALFORMED_CLASS);
 
         for (int i = 0; i < written.length; i++) {
             OreGenProperties.OreEntry entry = loaded.getOreEntries().get(i);
             String pair = "written " + written[i][0] + ".." + written[i][1] + ", loaded "
                     + entry.getMinHeight() + ".." + entry.getMaxHeight();
             assertTrue("INV-XML-04: an ore entry's heights must lie in [1, 255]: " + pair,
-                    entry.getMinHeight() >= 1 && entry.getMinHeight() <= 255
-                            && entry.getMaxHeight() >= 1 && entry.getMaxHeight() <= 255);
+                    entry.getMinHeight() >= MIN_ORE_HEIGHT
+                            && entry.getMinHeight() <= dev.stannismod.stellurgy.space.TerrainHeightFinder.MAX_BUILD_Y
+                            && entry.getMaxHeight() >= MIN_ORE_HEIGHT
+                            && entry.getMaxHeight() <= dev.stannismod.stellurgy.space.TerrainHeightFinder.MAX_BUILD_Y);
             assertTrue("INV-XML-04: an ore entry's minHeight must not exceed its maxHeight: " + pair,
                     entry.getMinHeight() <= entry.getMaxHeight());
         }
@@ -209,13 +226,13 @@ public class XMLLoadersTest {
     public void anAsteroidStackReadsTheSameInEitherForm() {
         Item wool = Item.getItemFromBlock(Blocks.WOOL);
 
-        ItemStack semicolon = XMLAsteroidLoader.getStack("minecraft:wool;3");
-        assertTrue("INV-XML-06: the semicolon form must give wool of meta 3, got " + semicolon,
-                semicolon.getItem() == wool && semicolon.getMetadata() == 3);
+        ItemStack semicolon = XMLAsteroidLoader.getStack("minecraft:wool;" + AUTHORED_WOOL_META);
+        assertTrue("INV-XML-06: the semicolon form must give wool of meta " + AUTHORED_WOOL_META + ", got " + semicolon,
+                semicolon.getItem() == wool && semicolon.getMetadata() == AUTHORED_WOOL_META);
 
-        ItemStack older = XMLAsteroidLoader.getStack("minecraft:wool 3");
-        assertTrue("INV-XML-06: the older form must give wool of meta 3, got " + older,
-                older.getItem() == wool && older.getMetadata() == 3);
+        ItemStack older = XMLAsteroidLoader.getStack("minecraft:wool " + AUTHORED_WOOL_META);
+        assertTrue("INV-XML-06: the older form must give wool of meta " + AUTHORED_WOOL_META + ", got " + older,
+                older.getItem() == wool && older.getMetadata() == AUTHORED_WOOL_META);
     }
 
     private File written(String xml) throws Exception {

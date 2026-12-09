@@ -24,6 +24,14 @@ public class RocketStatsTest {
     /** The compound the save format nests the stats under (rocket-stats MECH-API-09). */
     private static final String STATS_TAG = "rocketStats";
 
+    /** How many engine locations the populated block authors: the three addEngineLocation calls in
+     * populated() below. Count in engine locations. Source: that fixture's own authoring. */
+    private static final int AUTHORED_ENGINE_LOCATIONS = 3;
+
+    /** The stat tag value the populated block authors under "stale". Count in tag values. Source:
+     * the setStatTag call in populated() below. */
+    private static final int AUTHORED_STALE_TAG = 7;
+
     /**
      * INV-API-06: a stats block has a seat exactly when its seat's X is not the sentinel
      * {@code Integer.MIN_VALUE} — so a fresh block has none, and every other X is a seat: the origin
@@ -129,10 +137,10 @@ public class RocketStatsTest {
         stats.addEngineLocation(1.5F, 0.0F, 0.5F);
         stats.addEngineLocation(-0.5F, 0.0F, 0.5F);
         stats.setMass(12_345.0F);
-        stats.setStatTag("stale", 7);
+        stats.setStatTag("stale", AUTHORED_STALE_TAG);
         requireArranged("the stale block holds a seat, a passenger, three engines, a mass and a tag",
-                stats.hasSeat() && stats.getNumPassengerSeats() == 1 && stats.getEngineLocations().size() == 3
-                        && stats.getDryMass() > 0.0F && Integer.valueOf(7).equals(stats.getStatTag("stale")));
+                stats.hasSeat() && stats.getNumPassengerSeats() == 1 && stats.getEngineLocations().size() == AUTHORED_ENGINE_LOCATIONS
+                        && stats.getDryMass() > 0 && Integer.valueOf(AUTHORED_STALE_TAG).equals(stats.getStatTag("stale")));
         return stats;
     }
 }

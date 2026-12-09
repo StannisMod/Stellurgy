@@ -1287,6 +1287,8 @@ public class VacuumAndSuitClientGroupTest extends AbstractSharedClientTest {
                     for (String hazard : hazards) {
                         String source = sources.get(hazard).getAsString();
                         long applied = 0;
+                        // the producer always writes source on every atmosphere_damage_attempted record,
+                        // so an operation without one is not a record this producer makes
                         for (String operation : operations) if (Reply.of(operation).text("source").equals(source)) applied++;
                         scenario().asserting("each due hazard retains its own injury source");
                         assertEquals("every due damage source must be applied for mask " + mask,

@@ -1156,7 +1156,7 @@ public class ShipMotionLawsTest {
         List<Actuator> wheel = ReactionWheel.at(0, 0, 0);
         ShipReadout unit = ShipFlightModel.solve(1L, statCube(blockKg), wheel, wheel, ControlFrame.HELM).readout(0.0D);
         double unitYaw = unit.acceleration(ShipReadout.View.LIVE, ControlDirection.YAW_POSITIVE, Endurance.BURST);
-        requireArranged("the wheel turns the unit hull at all", unitYaw > 0.0D);
+        requireArranged("the wheel turns the unit hull at all", unitYaw > 0.0);
         for (double k : scales) {
             ShipReadout readout = ShipFlightModel.solve(1L, statCube(k * blockKg), wheel, wheel, ControlFrame.HELM)
                     .readout(0.0D);

@@ -41,6 +41,14 @@ public class RocketAssemblySmokeTest extends AbstractSharedServerTest {
     /** @see #FIXTURE_FOOTPRINT_BLOCKS */
     private static final int FIXTURE_HEIGHT_BLOCKS = 5;
 
+    /** How many engine blocks the fixture's craft authors: one motor at each of two columns. Count
+     * in engine blocks. Source: TestProbeCommand#handleFixture, the rocket variant's layout. */
+    private static final int FIXTURE_ENGINE_BLOCKS = 2;
+
+    /** How many columns one tank level of the fixture's craft spans: x+2 through x+4, so a full row
+     * is three tanks. Count in blocks. Source: the same fixture layout. */
+    private static final int FIXTURE_TANK_ROW_BLOCKS = 3;
+
     private static final String STATUS = "status";
 
     /** Pins INV-RASM-02 (a valid pad structure assembles to a spawned entity with a matching storage chunk). */
@@ -707,13 +715,13 @@ public class RocketAssemblySmokeTest extends AbstractSharedServerTest {
         requireArranged("the two engines become advanced bipropellant engines",
                 fill(dim, site.x + 2, engineY, row, site.x + 2, engineY, row, "stellurgy:advbipropellantRocketmotor")
                         + fill(dim, site.x + 4, engineY, row, site.x + 4, engineY, row,
-                        "stellurgy:advbipropellantRocketmotor") == 2);
+                        "stellurgy:advbipropellantRocketmotor") == FIXTURE_ENGINE_BLOCKS);
         requireArranged("the lower three tanks become bipropellant tanks",
                 fill(dim, site.x + 2, engineY + 1, row, site.x + 4, engineY + 1, row,
-                        "stellurgy:bipropellantfueltank") == 3);
+                        "stellurgy:bipropellantfueltank") == FIXTURE_TANK_ROW_BLOCKS);
         requireArranged("the upper three tanks become oxidizer tanks",
                 fill(dim, site.x + 2, engineY + 2, row, site.x + 4, engineY + 2, row,
-                        "stellurgy:oxidizerfueltank") == 3);
+                        "stellurgy:oxidizerfueltank") == FIXTURE_TANK_ROW_BLOCKS);
 
         Reply line = read("stellurgytest planet orbit-line " + dim);
         boolean lineWasStated = line.bool("stated");

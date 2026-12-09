@@ -51,9 +51,9 @@ public class PacketSystemBodiesSyncTest {
             decoded.readClient(bytes);
             PacketSystemBodiesSync.RenderNebula read = decoded.nebulaPayload().get(37).get(0);
             assertTrue("the cloud codec preserves the independently specified direction size appearance and thickness",
-                    expected.equals(actual) && read.dirX == 0.6F && read.dirY == 0F && read.dirZ == 0.8F
-                    && read.angularRadius == 0.25F && read.appearanceOrdinal == cloud.appearanceOrdinal && read.opacity == 0.75F
-                    && !bytes.isReadable());
+                    expected.equals(actual) && read.dirX == cloud.dirX && read.dirY == cloud.dirY && read.dirZ == cloud.dirZ
+                    && read.angularRadius == cloud.angularRadius && read.appearanceOrdinal == cloud.appearanceOrdinal
+                    && read.opacity == cloud.opacity && !bytes.isReadable());
         } finally { bytes.release(); }
     }
 

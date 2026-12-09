@@ -75,10 +75,15 @@ public class SkyOwnershipClientGroupTest extends AbstractSharedClientTest {
                 clientEvents().await(placed, "client_pos_look_applied", "the camera's native position/rotation packet", 200);
                 bot().setKey(sneakKey, crouched);
                 bot().waitWorldTicks(1);
-                if (stage == 3) {
+                if (stage == BOAT_MOUNTED_STAGE) {
                     long spawned = clientEvents().mark();
-                    boat = arrange("stellurgytest entity spawn " + hyper + " " + (x + 0.5D) + " 256 "
-                            + (z + 0.5D) + " minecraft:boat").requireOk().integer("entityId");
+                    Reply spawnedBoat = arrange("stellurgytest entity spawn " + hyper + " " + (x + 0.5D) + " 256 "
+                            + (z + 0.5D) + " minecraft:boat").requireOk();
+                    // the spawn producer always writes entityId on every ok reply; the claim below is
+                    // where a reply without one ends the run, naming the reply
+                    requireArranged("the spawn reply names the spawned boat: " + spawnedBoat.raw(),
+                            spawnedBoat.has("entityId"));
+                    boat = spawnedBoat.integer("entityId");
                     clientEvents().awaitRecordWithFields(spawned, "entity_joined_world", "the actual vanilla boat reaches the client", 200,
                             "e", String.valueOf(boat));
                     long mounted = clientEvents().mark();
@@ -95,7 +100,7 @@ public class SkyOwnershipClientGroupTest extends AbstractSharedClientTest {
                             "a complete native sky pass, even when no corridor is selected", 200, "handle", String.valueOf(handle)));
                 } finally { bot().invokeStaticInt(recorder, "close", handle); }
                 requireArranged("the actual local player has the requested posture: " + frame.raw(), frame.bool("sneaking") == crouched);
-                requireArranged("the sky pass observed the requested real mount: " + frame.raw(), frame.bool("riding") == (stage == 3));
+                requireArranged("the sky pass observed the requested real mount: " + frame.raw(), frame.bool("riding") == (stage == BOAT_MOUNTED_STAGE));
                 com.google.gson.JsonObject shot = bot().screenshot("hyperspace_" + java.util.UUID.randomUUID());
                 requireArranged("the native framebuffer capture is available: " + shot,
                         shot.get("exists").getAsBoolean() && shot.get("framebuffer").getAsBoolean());
@@ -118,6 +123,11 @@ public class SkyOwnershipClientGroupTest extends AbstractSharedClientTest {
                 wanted.addProperty("corridorSubmitted", dimension == hyper);
                 wanted.addProperty("cellBackdrops", dimension == hyper ? 0 : 1);
                 wanted.addProperty("visibleBlueCorridor", dimension == hyper);
+                // the producer (HyperspaceSkyWindow#completed) always writes advertisedHyperDim, rings
+                // and cellBackdrops on every completed sky pass, so recording them cannot end the run
+                // about the instrument; a wrong value fails the verdict below
+                requireArranged("the sky sample carries its recorder's whole shape: " + frame.raw(),
+                        frame.has("advertisedHyperDim") && frame.has("rings") && frame.has("cellBackdrops"));
                 seen.addProperty("advertisedHyperDim", frame.integer("advertisedHyperDim"));
                 seen.add("selection", new com.google.gson.JsonParser().parse(frame.raw()).getAsJsonObject().get("selection"));
                 seen.addProperty("corridorSubmitted", frame.integer("rings") > 0);
@@ -145,6 +155,10 @@ public class SkyOwnershipClientGroupTest extends AbstractSharedClientTest {
             bot().setHudHidden(oldHud); bot().setRenderDistance(oldDistance);
         }
     }
+
+    /** Which sampling stage mounts the player on the boat: the fourth pass, after the normal sky and
+     * two hyperspace postures (the dimensions array below). Count in stage indices. */
+    private static final int BOAT_MOUNTED_STAGE = 3;
 
     private static final int PLANET = 9501;
     private static final int ASTEROID = 9502;

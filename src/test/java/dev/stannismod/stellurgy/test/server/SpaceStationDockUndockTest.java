@@ -395,8 +395,9 @@ public class SpaceStationDockUndockTest extends AbstractSharedServerTest {
 
     private boolean holdsPort(int station, int x, int y, int z) throws Exception {
         Reply ports = read("stellurgytest station ports " + station).requireOk();
-        // TestProbeCommand#handleStation ("ports") always writes all three coordinates; absence is an instrument failure.
         for (Reply port : ports.elements("ports")) {
+            // the producer always writes all three coordinates on every port row
+            // (TestProbeCommand#handleStation, "ports"); absence is an instrument failure
             if (port.integer("x") == x && port.integer("y") == y && port.integer("z") == z) return true;
         }
         return false;

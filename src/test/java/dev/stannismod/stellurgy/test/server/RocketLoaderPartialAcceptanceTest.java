@@ -19,6 +19,10 @@ import static org.junit.Assert.*;
 
 public class RocketLoaderPartialAcceptanceTest extends AbstractSharedServerTest {
     private final ScenarioRockets rockets = ScenarioRockets.of(commands(), evictionReports());
+
+    /** The cargo stack the fixture authors into the loader's hatch: one full slot of cobblestone.
+     * Count in items. Source: the hatch fill below, whose amount the first update asserts back. */
+    private static final int AUTHORED_CARGO_STACK = 64;
     private final List<String> heldChunks = new ArrayList<>();
 
     @After
@@ -127,7 +131,7 @@ public class RocketLoaderPartialAcceptanceTest extends AbstractSharedServerTest 
             int y = site.y + 1;
             String at = site.dim + " " + x + " " + y + " " + site.z;
             arrange("stellurgytest place " + at + " stellurgy:loader 3").requireOk();
-            arrange("stellurgytest hatch fill " + at + " 0 minecraft:cobblestone 64 0").requireOk();
+            arrange("stellurgytest hatch fill " + at + " 0 minecraft:cobblestone " + AUTHORED_CARGO_STACK + " 0").requireOk();
             long mark = events.mark();
             Reply linked = arrange("stellurgytest infra link " + at + " " + rocket);
             requireArranged("the fresh loader must link to its owned receiver", linked.bool("linked"));
@@ -136,7 +140,7 @@ public class RocketLoaderPartialAcceptanceTest extends AbstractSharedServerTest 
                     "dim", Integer.toString(site.dim), "x", Integer.toString(x), "y", Integer.toString(y), "z", Integer.toString(site.z)));
             requireArranged("the first observed update must begin without a cooldown", completed.integer("cooldownBefore") == 0);
             requireArranged("the live source and exact owned rocket must frame this update",
-                    completed.bool("sourcePresent") && completed.integer("ownBefore") == 64 && completed.integer("rocket") == rocket);
+                    completed.bool("sourcePresent") && completed.integer("ownBefore") == AUTHORED_CARGO_STACK && completed.integer("rocket") == rocket);
             requireArranged("the observed receiver must hold the prepared cargo", completed.integer("rocketBefore") == capacity - freeItemSpaces);
             List<String> inserts = Events.recordsWhereAll(events.since(mark, "rocket_loader_insert"),
                     "dim", Integer.toString(site.dim), "x", Integer.toString(x), "y", Integer.toString(y),

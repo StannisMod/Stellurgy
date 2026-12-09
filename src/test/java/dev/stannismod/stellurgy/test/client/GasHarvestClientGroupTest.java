@@ -154,6 +154,11 @@ public class GasHarvestClientGroupTest extends AbstractSharedClientTest {
         } catch (Exception | AssertionError e) { failure = e; throw e; }
         finally { finishFixture(body, station, failure); }
     }
+    /** The number of independent infrastructure links the partial-with-infrastructure fixture
+     * authors for its native departure. Count in links. Source: the fixture's own authoring (its
+     * infrastructure array). */
+    private static final int AUTHORED_INFRASTRUCTURE_LINKS = 3;
+
     /** PENDING-MOVE: the world-free infrastructure codec is due to be extracted; this then retains the native packet joint. */
     @dev.stannismod.stellurgy.test.contract.Pins("INV-MSN-02")
     @dev.stannismod.stellurgy.test.contract.RedWitness(member = "MissionResourceCollection#writeToNBT",
@@ -189,7 +194,7 @@ public class GasHarvestClientGroupTest extends AbstractSharedClientTest {
             long validMark = clientEvents().mark();
             HarvestReading reading = observeDeparture(station, "hydrogen", "partial-with-infrastructure", 13);
             com.google.gson.JsonArray expected = reading.fixture.getAsJsonArray("infrastructure");
-            dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("the native departure has three independently authored links: " + reading.fixture, expected.size() == 3);
+            dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("the native departure has three independently authored links: " + reading.fixture, expected.size() == AUTHORED_INFRASTRUCTURE_LINKS);
             String mission = reading.frame.getAsJsonObject("mission").get("satellite").getAsString();
             com.google.gson.JsonObject valid = new com.google.gson.JsonParser().parse(clientEvents().awaitRecordWithFields(validMark,
                     "mission_infrastructure_decoded", "the native packet's factory result, even when its read failed", 200,
