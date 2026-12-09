@@ -19,6 +19,7 @@ import dev.stannismod.stellurgy.test.FixtureSite;
 import dev.stannismod.stellurgy.test.RocketFixture;
 import dev.stannismod.stellurgy.test.ShipIdentity;
 import dev.stannismod.stellurgy.test.ShipInfo;
+import dev.stannismod.stellurgy.test.ServerWindow;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
@@ -1233,7 +1234,11 @@ public class VSCrewCaptureContractTest extends AbstractSharedVsClientTest {
             + " deck frame's held update ({@code MixinDeckFrameTickShove}) from a body that walked, the bound"
             + " having judged it the tick before. Healthy the same day: {@code moved 6.00368, accepted:false,"
             + " opinion:true}, {@code ticksSinceLastJudged:1}.")
-    @Pins("DECKSYNC-7")
+    @Pins({"DECKSYNC-7", "HOLD-5"})
+    @RedWitness(member = "MixinNetHandlerDeckMovementBound#stellurgyDeckMovementBound",
+            at = "setPlayerLocation(stellurgyBoundFromX, stellurgyBoundFromY, stellurgyBoundFromZ,",
+            replacedBy = "DeckFrameTick.acceptClientOwner(subject, ((DeckMovementPacket) packet).stellurgy$deckOwnerShipId()); setPlayerLocation(stellurgyBoundFromX, stellurgyBoundFromY, stellurgyBoundFromZ,",
+            fails = "a rejected movement packet must not publish its different owner", on = "2026-11-27")
     @Test
     @Wait(shape = Wait.Shape.STIMULUS, at = "bot().holdKey(Keyboard.KEY_W);",
             why = "the walk key held from before the step until after it is taken.")
@@ -1260,6 +1265,9 @@ public class VSCrewCaptureContractTest extends AbstractSharedVsClientTest {
         ShipIdentity.awaitCaptureHeldBy(client, dismountMark, scenarioShipId,
                 "the body must be taken by THIS ship's deck before the"
                 + " server can be asked what it accepts FROM a deck", CAPTURE_LINK_BUDGET_TICKS);
+        ShipIdentity.awaitNextServerOwnerReceipt(serverEvents(), DeckCapture.read(c -> read(c).raw()).entityId,
+                scenarioShipId, "the server must receive deck ownership before the wild-step experiment",
+                CAPTURE_LINK_BUDGET_TICKS);
         // Read ONCE, and proved to be about THIS ship: the two execs this replaces
         // printed one sample and asserted a second, and neither said which craft
         // held the body.
@@ -1272,6 +1280,10 @@ public class VSCrewCaptureContractTest extends AbstractSharedVsClientTest {
         long shoveMark = client.mark();
         Events serverEvents = serverEvents();
         long boundMark = serverEvents.markInstrumented();
+        String exchangeClass = "dev.stannismod.stellurgy.test.trace.MovementExchangeWindow";
+        int exchange = Reply.of(read("stellurgytest invoke-static " + exchangeClass + " openServer 0 "
+                + deckCapture3.entityId).raw()).integer("returned");
+        try {
 
         // A step no input and no parked deck can produce, sized so that vanilla lets it through and
         // only the bound can refuse it (see WILD_STEP_BLOCKS).
@@ -1290,11 +1302,11 @@ public class VSCrewCaptureContractTest extends AbstractSharedVsClientTest {
         // ACCEPTED, moved 6.0. That is the bound working as written — its subject is a body moving
         // on a wrong carry, and a moving body reports every tick — so the stimulus has to be one.
         bot().holdKey(Keyboard.KEY_W);
-        ClientWindow shove;
+        int shove = -1;
         try {
             advanceServerAndClient(WALK_BEFORE_THE_STEP_TICKS);
-            shove = ClientWindow.open(bot(),
-                    "dev.stannismod.stellurgy.test.trace.ShoveArming", WILD_STEP_BLOCKS);
+            shove = bot().invokeStaticInt("dev.stannismod.stellurgy.test.trace.ShoveArming",
+                    "openWithWorldDeclaration", WILD_STEP_BLOCKS).get("returned").getAsInt();
             // The armed shove TAKING is a link, and the client's own commit records it: awaited from
             // the mark taken before the arming, so a red says "the travel commit never took the step".
             client.await(shoveMark, "ship_frame_travel_shove", "the client's own position commit must"
@@ -1302,8 +1314,10 @@ public class VSCrewCaptureContractTest extends AbstractSharedVsClientTest {
                     + " position", 200);
         } finally {
             bot().releaseKey(Keyboard.KEY_W);
+            if (shove >= 0) {
+                bot().invokeStaticInt("dev.stannismod.stellurgy.test.trace.ShoveArming", "close", shove);
+            }
         }
-        shove.close();
         // The step must be taken FROM THE DECK. A hold that ended between the arming and the step
         // means the body walked off the deck (or was let go some other way) first, and a step from
         // there is not this contract's subject: off a deck the bound has no opinion by design.
@@ -1371,6 +1385,19 @@ public class VSCrewCaptureContractTest extends AbstractSharedVsClientTest {
                         + " :: " + boundTrace,
                 refusedSteps > 0 && acceptedSteps == 0);
 
+        String sent = client.await(shoveMark, "shove_world_declaration_sent",
+                "the actual wild-step packet must advertise WORLD", CAPTURE_LINK_BUDGET_TICKS);
+        String wire = Events.text(Events.records(sent).get(0), "wire");
+        scenario().requireArranged("the wild step must actually advertise a different owner: " + sent,
+                wire.startsWith("null|"));
+        String received = serverEvents.awaitRecordWithFields(boundMark, "movement_exchange_received",
+                "the server must finish processing the exact WORLD-declaring wild-step packet",
+                CAPTURE_LINK_BUDGET_TICKS, "wire", wire);
+        Reply handled = Reply.of(received);
+        assertTrue("a rejected movement packet must not publish its different owner: " + handled,
+                handled.bool("ownerKnown") && scenarioShipId.equals(handled.textOr("declaredOwner", null))
+                        && scenarioShipId.equals(handled.textOr("aboard", null)));
+
         // "He still holds his deck after all of that" — HIS deck. A step that ended with the body
         // captured by a neighbouring hull is a failure this scenario exists to catch too, and
         // `alreadyTracked` reads the same for it.
@@ -1378,6 +1405,9 @@ public class VSCrewCaptureContractTest extends AbstractSharedVsClientTest {
                 "the body must still hold the deck of the ship it was shoved on");
         assertTrue("the body must still hold its deck after all of that: " + capture.raw(),
                 capture.alreadyTracked);
+        } finally {
+            read("stellurgytest invoke-static " + exchangeClass + " closeServer " + exchange);
+        }
     }
 
     // ---- #47 driver isolation LIVED HERE, and its subject is gone (2026-09-16) --------------
@@ -1659,6 +1689,9 @@ public class VSCrewCaptureContractTest extends AbstractSharedVsClientTest {
         ShipIdentity.awaitCaptureHeldBy(client, dismountMark, scenarioShipId,
                 "the ex-pilot must be taken by THIS ship's deck before"
                 + " any claim about a crosshair on that deck", CAPTURE_LINK_BUDGET_TICKS);
+        ShipIdentity.awaitNextServerOwnerReceipt(serverEvents(), DeckCapture.read(c -> read(c).raw()).entityId,
+                scenarioShipId, "the server must receive deck ownership before the crosshair experiment",
+                CAPTURE_LINK_BUDGET_TICKS);
         // Read ONCE, and proved to be about THIS ship: the two execs this replaces
         // printed one sample and asserted a second, and neither said which craft
         // held the body.
@@ -2133,6 +2166,9 @@ public class VSCrewCaptureContractTest extends AbstractSharedVsClientTest {
         ShipIdentity.awaitCaptureHeldBy(client, dismountMark, scenarioShipId,
                 "the ex-pilot must be taken by THIS ship's deck before"
                 + " any claim about looking or walking on it", CAPTURE_LINK_BUDGET_TICKS);
+        ShipIdentity.awaitNextServerOwnerReceipt(serverEvents(), DeckCapture.read(c -> read(c).raw()).entityId,
+                scenarioShipId, "the server must receive deck ownership before the aim experiment",
+                CAPTURE_LINK_BUDGET_TICKS);
         // Read ONCE, and proved to be about THIS ship: the two execs this replaces
         // printed one sample and asserted a second, and neither said which craft
         // held the body.
@@ -3027,6 +3063,112 @@ public class VSCrewCaptureContractTest extends AbstractSharedVsClientTest {
         return Math.toDegrees(Math.acos(clampUnit(dot(pa, pb) / (na * nb))));
     }
 
+    /** HOLD-5: removing adjacent world support transfers a grounded, motionless body to its deck. */
+    @Pins("HOLD-5")
+    @RedWitness(member = "MixinClientMovementOwnerReport#stellurgy$reportOwnerChange",
+            at = "positionUpdateTicks = vanillaUnchangedPositionReportIntervalTicks;", replacedBy = "",
+            fails = "a stationary ownership change must send in its first movement pass", on = "2026-11-27")
+    @Test
+    public void aStationaryDeckOwnerIsPublishedOnItsFirstMovementPass() throws Exception {
+        FixtureSite location = site();
+        buildShip(location);
+        Reply spot = Reply.of(read("stellurgytest vs deck-spot 0 id " + scenarioShipId).raw()).requireOk();
+        Reply edge = Reply.of(read("stellurgytest vs deck-spot 0 id " + scenarioShipId
+                + " at 0 " + spot.integer("offY") + " " + spot.integer("offZ")).raw()).requireOk();
+        scenario().requireArranged("the westmost deck column must have a loaded solid floor: " + edge,
+                edge.bool("cellLoaded") && edge.bool("floorSolid"));
+        int x = (int) Math.rint(edge.number("x") - 0.5);
+        int y = (int) Math.rint(edge.number("y"));
+        int z = (int) Math.floor(edge.number("z"));
+        int parkingX = location.x + 20;
+        int parkingZ = location.z + 20;
+        double gridTolerance = 4 * Math.ulp(edge.number("subX"));
+        scenario().requireArranged("adjacent world and craft floors must share their voxel face: " + edge,
+                Math.abs(edge.number("x") - 0.5 - x) <= gridTolerance
+                        && Math.abs(edge.number("y") - y) <= gridTolerance);
+        scenario().requireArranged("both world supports must stay inside this scenario's plot",
+                plot().containsBox(Math.min(x - 1, parkingX), Math.min(z, parkingZ),
+                        Math.max(x, parkingX), Math.max(z, parkingZ)));
+        String recorder = dev.stannismod.stellurgy.test.trace.MovementExchangeWindow.class.getName();
+        int clientRecording = -1;
+        int serverRecording = -1;
+        ServerWindow removal = null;
+        try {
+            arrange("setblock " + (x - 1) + " " + (y - 1) + " " + z + " minecraft:stone");
+            arrange("setblock " + parkingX + " " + (y - 1) + " " + parkingZ + " minecraft:stone");
+            Events client = clientEvents();
+            Events server = serverEvents();
+            long observed = client.mark();
+            clientRecording = bot().invokeStaticInt(recorder, "openClient").get("returned").getAsInt();
+            long placement = clientEvents().mark();
+            arrange("tp @a " + (parkingX + 0.5) + " " + y + " " + (parkingZ + 0.5) + " 0 0");
+            awaitClientPlacedNear(placement, parkingX + 0.5, parkingZ + 0.5,
+                    "the client must leave any old deck episode before reaching the shared floor edge");
+            client.awaitRecordWithFields(observed, "client_grounded_without_deck",
+                    "the parking floor must establish actual WORLD ownership",
+                    CAPTURE_LINK_BUDGET_TICKS, "x", String.valueOf(parkingX), "y", String.valueOf(y),
+                    "z", String.valueOf(parkingZ));
+            bot().invokeStaticInt(recorder, "closeClient", clientRecording);
+            clientRecording = -1;
+            observed = client.mark();
+            clientRecording = bot().invokeStaticInt(recorder, "openClient").get("returned").getAsInt();
+            long edgePlacement = client.mark();
+            arrange("tp @a " + (x + 0.125) + " " + y + " " + edge.number("z") + " 0 0");
+            awaitClientPlacedNear(edgePlacement, x + 0.125, edge.number("z"),
+                    "the body must straddle adjacent world and craft floors");
+            client.awaitRecordWithFields(observed, "client_grounded_without_deck",
+                    "the world-supported client must stand still before admission is allowed",
+                    CAPTURE_LINK_BUDGET_TICKS, "x", String.valueOf(x), "y", String.valueOf(y), "z", String.valueOf(z));
+            DeckCapture worldSupported = DeckCapture.read(c -> read(c).raw());
+            scenario().requireArranged("world terrain must actually retain the unheld body: " + worldSupported,
+                    !worldSupported.alreadyTracked && worldSupported.supportedByWorldTerrain);
+            int body = worldSupported.entityId;
+            serverRecording = Reply.of(read("stellurgytest invoke-static " + recorder
+                    + " openServer 0 " + body).raw()).integer("returned");
+            long armed = server.markInstrumented();
+            removal = ServerWindow.open(c -> read(c).raw(),
+                    dev.stannismod.stellurgy.test.trace.GroundedReportSupportRemoval.class.getName(), 0, body, x - 1, y - 1, z);
+            Reply removed = Reply.of(server.awaitRecordWithFields(armed, "grounded_report_support_removed",
+                    "the real world support must be removed after a grounded position packet",
+                    CAPTURE_LINK_BUDGET_TICKS, "e", String.valueOf(body)));
+            scenario().requireArranged("the timed block removal must succeed: " + removed, removed.bool("removed"));
+            Reply inputs = Reply.of(client.awaitRecordWithFields(observed, "owner_change_report_inputs",
+                    "the new deck owner's actual report inputs must be observed",
+                    CAPTURE_LINK_BUDGET_TICKS, "ship", scenarioShipId));
+            scenario().requireArranged("vanilla position, look, ground and report age must all be quiet: " + inputs,
+                    inputs.bool("quietWithoutOwner"));
+            Reply sent = Reply.of(client.awaitRecordWithFields(observed, "owner_change_movement_sent",
+                    "the newly eligible deck owner must actually send a movement report",
+                    CAPTURE_LINK_BUDGET_TICKS, "ship", scenarioShipId));
+            System.out.println("[crewcap] quiet ownership report :: " + inputs.raw() + " | " + sent.raw());
+            assertEquals("a stationary ownership change must send in its first movement pass: " + inputs + " | " + sent,
+                    0, sent.integer("reportPassDelta"));
+            String wire = sent.text("wire");
+            String received = server.awaitMatching(removed.longInteger("seq") + 1, "movement_exchange_received",
+                    history -> !Events.recordsWhereAll(history, "wire", wire).isEmpty(),
+                    "the first packet's actual owner and immutable movement metadata",
+                    "the server must process this stationary owner report", CAPTURE_LINK_BUDGET_TICKS);
+            Reply accepted = Reply.of(Events.recordsWhereAll(received, "wire", wire).get(0));
+            assertEquals("the first quiet owner report must establish the same server deck", scenarioShipId,
+                    accepted.text("aboard"));
+        } finally {
+            try {
+                if (removal != null) {
+                    removal.close();
+                }
+                if (clientRecording >= 0) {
+                    bot().invokeStaticInt(recorder, "closeClient", clientRecording);
+                }
+                if (serverRecording >= 0) {
+                    read("stellurgytest invoke-static " + recorder + " closeServer " + serverRecording);
+                }
+            } finally {
+                arrange("setblock " + (x - 1) + " " + (y - 1) + " " + z + " minecraft:air");
+                arrange("setblock " + parkingX + " " + (y - 1) + " " + parkingZ + " minecraft:air");
+            }
+        }
+    }
+
     /**
      * A teleport along the deck is where the deck holds him from then on.
      *
@@ -3055,7 +3197,7 @@ public class VSCrewCaptureContractTest extends AbstractSharedVsClientTest {
             + " derivation replaced, for a body already held, by the deck point the episode held before - \"the"
             + " point it holds him at is 1.0 from the new cell right after the teleport and 1.0 twenty ticks"
             + " later\".")
-    @Pins("ENT-4")
+    @Pins({"ENT-4", "HOLD-5"})
     @Test
     @Wait(shape = Wait.Shape.WINDOW, at = "advanceWorldAndClient(0, 20);",
             why = "the held point is read on both sides of this stretch and both reads are named in the verdict. A"
@@ -3088,8 +3230,9 @@ public class VSCrewCaptureContractTest extends AbstractSharedVsClientTest {
                 "the bot is put on the deck beside the seat", CAPTURE_LINK_BUDGET_TICKS, 40,
                 Reply.of(spot).number("x"), Reply.of(spot).number("y") + 0.25, Reply.of(spot).number("z"));
         closeDeckGateWindow();
-        DeckCapture before = deckCaptureOfThisShip(scenarioShipId,
-                "the deck must hold him on the first cell before he is moved off it");
+        DeckCapture before = DeckCapture.read(c -> read(c).raw());
+        assertTrue("a landed client deck owner must reach the server before the teleport stimulus: " + before.raw(),
+                before.anchoredOn(scenarioShipId));
         scenario().requireArranged("the server must hold him by the DECK FRAME, whose adoption is the"
                 + " subject: " + before.raw(), "deckFrame".equals(Reply.of(before.raw()).text("heldBy")));
 

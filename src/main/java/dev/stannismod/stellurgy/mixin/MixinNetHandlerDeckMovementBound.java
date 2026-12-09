@@ -1,6 +1,8 @@
 package dev.stannismod.stellurgy.mixin;
 
 import dev.stannismod.stellurgy.integration.vs.DeckMovementBound;
+import dev.stannismod.stellurgy.integration.vs.DeckFrameTick;
+import dev.stannismod.stellurgy.network.DeckMovementPacket;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.network.NetHandlerPlayServer;
 import net.minecraft.network.play.client.CPacketPlayer;
@@ -10,6 +12,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.objectweb.asm.Opcodes;
 
 /**
  * The server's own opinion about where a body standing on a deck can be.
@@ -44,6 +47,7 @@ public abstract class MixinNetHandlerDeckMovementBound {
      *  moves this reading too and so never looks like a client claim. */
     private double stellurgyBoundFromX, stellurgyBoundFromY, stellurgyBoundFromZ;
     private boolean stellurgyBoundHaveFrom;
+    private boolean stellurgyBoundVanillaAccepted;
 
     @Inject(method = "processPlayer", at = @At("HEAD"))
     private void stellurgyDeckMovementBoundBefore(CPacketPlayer packet, CallbackInfo ci) {
@@ -57,9 +61,17 @@ public abstract class MixinNetHandlerDeckMovementBound {
             return;
         }
         stellurgyBoundHaveFrom = true;
+        stellurgyBoundVanillaAccepted = false;
         stellurgyBoundFromX = subject.posX;
         stellurgyBoundFromY = subject.posY;
         stellurgyBoundFromZ = subject.posZ;
+    }
+
+    @Inject(method = "processPlayer", require = 1, expect = 1, allow = 1,
+            at = @At(value = "FIELD", target = "Lnet/minecraft/network/NetHandlerPlayServer;lastGoodX:D",
+                    opcode = Opcodes.PUTFIELD, shift = At.Shift.AFTER))
+    private void stellurgy$vanillaAcceptedMovement(CPacketPlayer packet, CallbackInfo ci) {
+        stellurgyBoundVanillaAccepted = true;
     }
 
     /**
@@ -78,7 +90,8 @@ public abstract class MixinNetHandlerDeckMovementBound {
     @Inject(method = "processPlayer", at = @At("TAIL"))
     private void stellurgyDeckMovementBound(CPacketPlayer packet, CallbackInfo ci) {
         final EntityPlayerMP subject = player;
-        if (!stellurgyBoundHaveFrom || subject == null || subject.world == null) {
+        if (!stellurgyBoundHaveFrom || !stellurgyBoundVanillaAccepted
+                || subject == null || subject.world == null) {
             return;
         }
         if (!dev.stannismod.stellurgy.Stellurgy.serverState().deckMovement.accepts(subject,stellurgyBoundFromX, stellurgyBoundFromY, stellurgyBoundFromZ,
@@ -87,6 +100,8 @@ public abstract class MixinNetHandlerDeckMovementBound {
             // a refused MOVEMENT says nothing about where he was looking.
             setPlayerLocation(stellurgyBoundFromX, stellurgyBoundFromY, stellurgyBoundFromZ,
                     subject.rotationYaw, subject.rotationPitch);
+            return;
         }
+        DeckFrameTick.acceptClientOwner(subject, ((DeckMovementPacket) packet).stellurgy$deckOwnerShipId());
     }
 }
