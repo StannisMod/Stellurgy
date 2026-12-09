@@ -436,8 +436,14 @@ public class PlanetEventHandler {
 
     @SubscribeEvent
     public void worldUnloadEvent(WorldEvent.Unload event) {
-        if (!event.getWorld().isRemote)
+        if (!event.getWorld().isRemote) {
+            for (net.minecraft.tileentity.TileEntity tile : event.getWorld().loadedTileEntityList) {
+                if (tile instanceof dev.stannismod.stellurgy.tile.multiblock.orbitallaserdrill.TileOrbitalLaserDrill) {
+                    tile.onChunkUnload();
+                }
+            }
             AtmosphereHandler.unregisterWorld(event.getWorld());
+        }
     }
 
     //Handle fog density and color

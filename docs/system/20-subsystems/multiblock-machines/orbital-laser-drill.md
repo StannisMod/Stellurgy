@@ -105,30 +105,32 @@ Config: see `C4-config-surface`. Full disable: `enableLaserDrill=false` removes 
   (`world.isRemote` early-return / `!world.isRemote` block). `TileOrbitalLaserDrill.java:417-420,697,483`. FOR: INV-MBM-04.
 - **INV-MBM-04** [T][BEH] Mining mode breaks the target block (→ air) and yields its drop with count
   > 0. `OrbitalLaserDrillModeDispatchTest.java:47-58`. Pinned by `OrbitalLaserDrillModeDispatchTest#miningModeBreaksTargetBlockAndYieldsItsDrop`.
-- **INV-MBM-05** [V][BEH] A drill ticket is released on every teardown path (deactivate/onDestroy/
-  onChunkUnload/invalidate); no ticket outlives the tile. `TileOrbitalLaserDrill.java:566-588,992-1002`.
-  The whole-world lifetime is currently contradicted by a known open bug — source-dimension
-  disposal still leaves a ticket in the orbited world. Passing callback and chunk-disposal tests
-  do not justify a full pin while that remains.
+- **INV-MBM-05** [T][BEH] A drill ticket is released on every teardown path (deactivate/onDestroy/
+  onChunkUnload/invalidate/world unload); no ticket outlives the tile. `TileOrbitalLaserDrill.java:566-588,992-1002`,
+  `PlanetEventHandler.java:440-445` (world unload walks the loaded tile list and unloads every drill
+  tile before the dimension leaves the register). Pinned by
+  `OrbitalDrillWorldTeardownTest#removingTheBlockOrUnloadingItsChunkReleasesBothStrategies`,
+  `OrbitalDrillWorldTeardownTest#unloadingTheSourceDimensionReleasesItsCrossWorldTickets` and
+  `OrbitalDrillWorldTeardownTest#unloadingTheSourceDimensionReleasesItsTerraformingTicket`.
 
 ## Test coverage
 
 `OrbitalLaserDrillMultiblockTest` (formation), `OrbitalLaserDrillModeDispatchTest` (INV-MBM-04),
 `RocketAssemblerMiningDrillStatTest` (drill stat integration).
 
-`OrbitalDrillTicketLifetimeTest` adds partial INV-MBM-05 coverage for the mining strategy:
+`OrbitalDrillTicketLifetimeTest` adds INV-MBM-05 coverage for the mining strategy:
 an activated controller with ordinary power ports and less than one operation's energy releases
 its actual Forge ticket after redstone-off checking and each explicitly invoked teardown callback.
 The observer retains the original ticket identity across the call and checks the allocation registry,
-not merely whether its chunks are still forced. Terraforming-strategy tickets and natural world
-unload/block-break routing are not covered by this test; INV-MBM-05 remains owed.
+not merely whether its chunks are still forced.
 
 `TerraformingDrillTicketLifetimeTest` exercises actual queued work across chunks before testing
-ticket replacement and controller callbacks. The block/chunk method of
-`OrbitalDrillWorldTeardownTest` exercises real disposal for both strategies; its two source-dimension
-methods retain correct-behaviour regressions for #921 and currently fail. The ticket observer follows
-the original allocation identity after its controller or source world has gone, so loss of the tile
-lookup cannot turn into an apparent release.
+ticket replacement and controller callbacks. `OrbitalDrillWorldTeardownTest` exercises real
+disposal for both strategies: its block/chunk method releases on direct block removal and chunk
+unload, and its two source-dimension methods pin the world-unload release for the mining and
+terraforming drills. The ticket observer follows the original allocation identity after its
+controller or source world has gone, so loss of the tile lookup cannot turn into an apparent
+release.
 
 ## Failure modes & edge cases
 
