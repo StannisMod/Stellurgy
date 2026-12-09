@@ -1207,6 +1207,17 @@ public class Stellurgy {
 
         // For all intents and purposes, they're the same -- Mekanism compat
         FluidUtils.addFluidMapping(StellurgyFluids.fluidOxygen, "liquidoxygen");
+        for (dev.stannismod.stellurgy.atmosphere.gas.Gas gas : dev.stannismod.stellurgy.atmosphere.gas.GasRegistry.all()) {
+            String resourceName = gas.fluidRegistryName();
+            if (resourceName == null) throw new IllegalStateException("No extraction resource key for " + gas.name());
+            if (FluidRegistry.getFluid(resourceName) == null) {
+                Fluid resource = new Fluid(resourceName, notFlowing, flowing).setUnlocalizedName(resourceName)
+                        .setGaseous(true).setDensity(-1000).setViscosity(1000);
+                if (!FluidRegistry.registerFluid(resource))
+                    throw new IllegalStateException("Could not register gas extraction resource " + resourceName);
+            }
+        }
+
         FluidUtils.addFluidMapping(StellurgyFluids.fluidOxygen, "oxynitrogenmix");
         FluidUtils.addFluidMapping(StellurgyFluids.fluidHydrogen, "liquidhydrogen");
 

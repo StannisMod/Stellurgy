@@ -91,12 +91,14 @@ public final class Gas {
         return boilingKelvin;
     }
 
+    public String fluidRegistryName() {
+        return fluidName;
+    }
+
     /**
      * The fluid this gas becomes when it is extracted, or null when nothing has registered one.
      * <p>
-     * A null is not an error: it means this substance can be measured and not yet bottled, which is a
-     * true statement about a pack that has not added the fluid. Resolved on every call rather than
-     * cached, because a fluid can be registered after this class loads.
+     * Resolved on every call rather than cached, because a fluid can be registered after this class loads.
      */
     public Fluid fluid() {
         return fluidName == null ? null : FluidRegistry.getFluid(fluidName);

@@ -67,9 +67,13 @@ coverage (P1) and not mechanically decomposed.
 - **INV-RKT-19 [V][BEH]** `EntityStationDeployedRocket` overrides `onUpdate` without
   calling `super.onUpdate()`, so none of the classic launch-countdown / orbit branches
   run for it `EntityStationDeployedRocket.java:168`.
-- **INV-RKT-20 [V][BEH]** Gas-harvest planned amount is capped by *simulated* free tank
+- **INV-RKT-20 [T][BEH]** Gas-harvest planned amount is capped by *simulated* free tank
   capacity (`fill(...,false)`) before the mission is created, so a full rocket does
-  not over-plan `EntityStationDeployedRocket.java:455`.
+  not over-plan (`EntityStationDeployedRocket.java:443-450`). Pinned by
+  `GasHarvestClientGroupTest#aDeparturePlansOnlyCompatibleFreeTankSpace` and its infinite-budget
+  startup profile, `GasHarvestInfiniteBudgetClientTest`: partial compatible space, full tanks,
+  incompatible gas and space beyond the finite budget. Contents are compared before and after
+  planning, so an actual fill cannot masquerade as a simulation.
 - **INV-RKT-21** — retired.
 - **INV-RKT-22 [A][BEH]** `EntityHoverCraft` persists only inventory; a save/reload during
   flight drops its velocity and burn timer to defaults. Inferred from `:438`; not
@@ -104,8 +108,13 @@ Config: see `C4-config-surface`. The capsule's transfer height is not config. Ho
 
 ## Test coverage
 
-Harvest timing law: `unit/GasHarvestTest` (3, red-witnessed). The offer:
+Harvest timing law: `unit/GasHarvestTest`. The offer:
 `server/MissionGasCompletionTest.aHarvesterIsOfferedExactlyTheGasesTheAirHolds` (reads the
-planet's answer through `planet info`'s `harvestable`). **Not pinned**: the wiring inside
-`onOrbitReached` from the selected gas to `GasHarvest` — no fixture builds a station
-orbiting a gas giant with a station-deployed rocket on it.
+planet's answer through `planet info`'s `harvestable`).
+`GasHarvestClientGroupTest#theChosenGasAndTimingLawReachTheActualMissionOnTheClient` observes a
+native departure from a real station over a gas giant. It compares the source hold and selected
+gas with the actual timing-law arguments, the law's seconds with the constructor's ticks, and the
+native packet's encoded values with the client's resolved mission. The inherited matrix in
+`GasHarvestInfiniteBudgetClientTest` uses the opposite startup budget setting in its own pair.
+The fixture uses stock registered resources; it does not supply missing gas fluids. These are
+planning/packet checks, not assembly, launch-menu input or mission-completion checks.

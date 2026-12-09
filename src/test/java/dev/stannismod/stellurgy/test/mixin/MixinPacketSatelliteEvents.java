@@ -43,6 +43,20 @@ public abstract class MixinPacketSatelliteEvents {
     @Shadow
     NBTTagCompound nbt;
 
+    @org.spongepowered.asm.mixin.injection.Redirect(method = "executeClient", at = @At(value = "INVOKE",
+            target = "Ldev/stannismod/stellurgy/api/SatelliteRegistry;createFromNBT(Lnet/minecraft/nbt/NBTTagCompound;)Ldev/stannismod/stellurgy/api/satellite/SatelliteBase;"), require = 1)
+    private dev.stannismod.stellurgy.api.satellite.SatelliteBase stellurgyTest$decoded(NBTTagCompound incoming) {
+        dev.stannismod.stellurgy.api.satellite.SatelliteBase decoded;
+        try {
+            decoded = dev.stannismod.stellurgy.api.SatelliteRegistry.createFromNBT(incoming);
+            dev.stannismod.stellurgy.test.trace.MissionPacketReading.decoded(incoming, decoded, null);
+            return decoded;
+        } catch (RuntimeException e) {
+            dev.stannismod.stellurgy.test.trace.MissionPacketReading.decoded(incoming, null, e);
+            throw e;
+        }
+    }
+
     @Inject(method = "executeClient", at = @At("HEAD"))
     private void stellurgytest$entered(EntityPlayer player, CallbackInfo ci) {
         TestTrace.instrument(player, INSTRUMENT);
@@ -67,5 +81,25 @@ public abstract class MixinPacketSatelliteEvents {
         }
         TestTrace.record(player, "client_satellite_packet_applied", "\"satellite\":\"" + id + "\""
                 + ",\"heldIn\":[" + heldIn + "]");
+        if ("gasMining".equals(nbt.getString("dataType"))) {
+            com.google.gson.JsonObject sample = new com.google.gson.JsonObject();
+            sample.addProperty("satellite", String.valueOf(id));
+            sample.addProperty("gasKeyPresent", nbt.hasKey("gas", net.minecraftforge.common.util.Constants.NBT.TAG_STRING));
+            sample.addProperty("encodedGas", nbt.getString("gas"));
+            sample.addProperty("encodedDurationTicks", nbt.getLong("duration"));
+            sample.addProperty("plannedKeyPresent", nbt.getCompoundTag("persist").hasKey("plannedHarvestMb", net.minecraftforge.common.util.Constants.NBT.TAG_LONG));
+            sample.addProperty("encodedPlannedMb", nbt.getCompoundTag("persist").getLong("plannedHarvestMb"));
+            dev.stannismod.stellurgy.mission.MissionGasCollection applied = null;
+            for (int dim : asked) {
+                dev.stannismod.stellurgy.api.satellite.SatelliteBase held = galaxy.getDimensionProperties(dim).getSatellite(id);
+                if (held instanceof dev.stannismod.stellurgy.mission.MissionGasCollection)
+                    applied = (dev.stannismod.stellurgy.mission.MissionGasCollection) held;
+            }
+            sample.addProperty("actualGas", applied == null || applied.getGasFluid() == null ? null : applied.getGasFluid().getName());
+            sample.addProperty("actualDurationTicks", applied == null ? null : ((MissionDurationAccess) applied).stellurgyTest$duration());
+            sample.addProperty("actualPlannedMb", applied == null ? null : applied.getPlannedHarvestMbOrDefault());
+            String payload = sample.toString();
+            TestTrace.record(player, "gas_mission_packet_applied", payload.substring(1, payload.length() - 1));
+        }
     }
 }
