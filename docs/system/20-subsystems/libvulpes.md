@@ -394,11 +394,17 @@ and vanilla `TileEntity.java:36-39` read; the resulting key was not printed in a
   structure the harness stands replaces a block that carries one.
 - **INV-LVP-09 [V][SYS]** A placeholder and a ghost block persist the replaced block by its **numeric registry id**, so those saves are tied
   to the id table of that session's mod set. `tile/multiblock/TilePlaceholder.java:72,88`, `tile/TileSchematic.java:74`. FOR: INV-LVP-08.
-- **INV-LVP-10 [V][BEH]** A recipe's inputs leave the hatches when the recipe **starts**; its outputs reach the hatches when it **completes**;
-  deconstruction in between discards the pending outputs. `TileMultiblockMachine.java:172,181,501`.
-  `MachineLibraryGroupTest#aRecipeTakesItsInputsAtTheStartAndDeliversToTheOutputHatchesAtTheEnd` and
-  `…#aMachineTornDownMidRecipeLosesTheBatchAndTakesTheNext` hold it for FLUID inputs and outputs (the reactor's
-  fluid-only recipe); ITEM outputs — delivered at completion, discarded at a teardown — are `[V]` only.
+- **INV-LVP-10 [T][BEH]** A recipe's inputs leave the hatches when the recipe **starts**; its outputs reach the hatches when it **completes**;
+  deconstruction in between discards the pending outputs. `TileMultiblockMachine.java:174-189,574-584`.
+  Pinned for items by `MachineItemRecipeLifetimeTest#itemInputsLeaveAtStartAndItemOutputsArriveOnlyAtCompletion`
+  and `MachineItemRecipeLifetimeTest#breakingAPowerPortMidRecipeDiscardsItemOutputsAndAllowsANewBatch`;
+  for fluids by `MachineLibraryGroupTest#aRecipeTakesItsInputsAtTheStartAndDeliversToTheOutputHatchesAtTheEnd`
+  and `MachineLibraryGroupTest#aMachineTornDownMidRecipeLosesTheBatchAndTakesTheNext`.
+  Actual recipes consume their inputs before powered work, deliver their registered outputs at
+  completion, and leave no aborted output after an integrated port is broken and rebuilt. The
+  same controller then consumes a fresh batch; the item case also verifies its exact delivered
+  item types, metadata and counts after rebuilding. Independent inversions cover early delivery,
+  lost progress, missing delivery, retained pending state and delivery of an aborted batch.
 - **INV-LVP-11 [A][BEH]** A powered, enabled, formed machine consumes at least one input and ends with the recipe's item or fluid output in an
   output hatch, for the nine recipe machines; cargo transits between linked railguns through the hatches. Pinned by
   `ArcFurnaceRecipeEndToEndTest#arcFurnaceRunsFirstRegisteredRecipe`, `CentrifugeRecipeEndToEndTest#centrifugeRunsFirstRegisteredRecipe`,
@@ -408,19 +414,29 @@ and vanilla `TileEntity.java:36-39` read; the resulting key was not printed in a
   `PrecisionLaserEtcherRecipeEndToEndTest#precisionLaserEtcherRunsFirstRegisteredRecipe`,
   `RollingMachineRecipeEndToEndTest#rollingMachineRunsFirstRegisteredRecipe`,
   `MachineGuiClientGroupTest#cargoTransitsBetweenLinkedRailgunsClientSide`.
-- **INV-LVP-12 [V][BEH]** Machine speed is the product of the multipliers of the cells replaced at formation, reset to 1 on deconstruction;
-  recipe time never drops below one tick. `TileMultiPowerConsumer.java:109-138,261-262`, `TileMultiblockMachine.java:503`.
-  `MachineLibraryGroupTest#aMachineRunsAtTheSpeedOfTheMotorItWasLastFormedWith` holds the product and its reset (two
-  motors, two formations of one controller); the one-tick floor is `[V]` only — it binds a recipe shorter than four
-  ticks under the fastest motor, and no machine the harness stands has one.
+- **INV-LVP-12 [T][BEH]** Machine speed is the product of the multipliers of the cells replaced at formation, reset to 1 on deconstruction;
+  recipe time never drops below one tick. `TileMultiPowerConsumer.java:109-138,274`, `TileMultiblockMachine.java:580`.
+  Pinned by `MachineLibraryGroupTest#aMachineRunsAtTheSpeedOfTheMotorItWasLastFormedWith`
+  (different motors across formations of one controller) and
+  `MachineRecipeSpeedFloorTest#acceleratingCellsMultiplyOncePerFormationAndRecipeTimeHasAOneTickFloor`:
+  several actual accelerating coils combine, re-forming them does not retain the old product,
+  and a short recipe loaded through the real startup XML path has one tick of work and delivers
+  its exact item output after that powered update. Independent inversions cover the product,
+  reset, missing floor and lost work progress.
 - **INV-LVP-13 [V][T]** `MultiBattery` conserves both ways: `acceptEnergy` passes the remainder on, `extractEnergy` asks each battery only
   for what is still owed. `util/MultiBattery.java:26-37,68-80`; `MachineEnergyBoundaryTest`. Pinned by
   `MachineEnergyBoundaryTest#aMachineWithTwoPowerPlugsPaysItsRequestOnceInTotal`.
 - **INV-LVP-14 [V][BEH]** A `PowerMultiplier` ≠ 1 scales what a multiblock consumer — recipe machines included — must hold to run AND what it
   spends, by the one figure `requiredPowerPerTick` / `usedPowerPerTick`. `TileMultiPowerConsumer.java:162,206-220`,
-  `TileMultiblockMachine.java:135`, `tile/TileEntityRFConsumer.java:119-120`. Unpinned: a pin needs the multiplier ≠ 1 before boot, a
-  `preInit` read of `libvulpes.cfg` the harness has no mechanism to seed (maintainer ruling 2026-10-07); at the shipped 1 the
-  behaviour is unchanged. `TileAtmosphereTerraformer` spends `usedPowerPerTick()` too, for the same unpinned reason.
+  `TileMultiblockMachine.java:135`, `tile/TileEntityRFConsumer.java:119-120`.
+  `GameDirSeed.libVulpesConfig` can now supply the actual integer `general/I:PowerMultiplier` in
+  `config/libvulpes.cfg` before preInit. `MultiblockStartupPowerMultiplierTest` exercises a real boot at 3:
+  a lathe, atmosphere terraformer and astrobody data processor must refuse underfunded work, then
+  advance their actual work counter and spend the scaled cost when funded. This is partial coverage:
+  actual railgun ticking currently delivers nothing despite a working direct-transfer control
+  (ledger #922), while a real recirculator spends the raw cost despite scaled admission (ledger #713).
+  Both violations await their production disposition.
+  The anchor stays V; the former inability-to-seed explanation is superseded by the startup-file test.
 - **INV-LVP-15 [T][BEH]** Window-property values are 16 bits on the wire; a module sending more must split. `SPacketWindowProperty.java:52`,
   `inventory/modules/ModulePower.java:66-104`.
   Pinned by `MachineGuiClientGroupTest#windowPropertiesReconstructEnergyAcrossBothWordBoundaries`:
@@ -436,8 +452,11 @@ and vanilla `TileEntity.java:36-39` read; the resulting key was not printed in a
 - **INV-LVP-18 [T][BEH]** Shift-click from the player inventory moves a stack into a machine's module slot and the move is server state.
   `inventory/ContainerModular.java:116-150`. Pinned by `MachineGuiClientGroupTest#shiftClickingChipMovesItIntoTheGuidanceComputer`.
 - **INV-LVP-19** — retired.
-- **INV-LVP-20 [V][BEH]** A pointer persists only its master's coordinates; the master tile is resolved lazily and re-fetched when the cached
+- **INV-LVP-20 [T][BEH]** A pointer persists only its master's coordinates; the master tile is resolved lazily and re-fetched when the cached
   one is invalid. `tile/TilePointer.java:116-121,147-165`.
+  Pinned by `PowerPortPointerPersistenceTest#coordinatesSurviveReloadWithoutSerializingOrEagerlyResolvingTheMaster`:
+  actual chunk reload preserves all coordinates, reading an update on a live tile leaves its cache
+  unresolved, a replaced master is re-fetched, and the pointer's save is independent of its master's payload.
 - **INV-LVP-21 [V][BEH]** A hatch is mastered by the last controller that integrated it; the earlier master is not notified.
   `TileMultiBlock.java:357-372,508-510`.
 - **INV-LVP-22 [T][BEH]** A linker bound to an `ILinkAimedTile` hands it the block or creature the player's line of sight lands on.
@@ -446,8 +465,11 @@ and vanilla `TileEntity.java:36-39` read; the resulting key was not printed in a
   `isOutputOnly`. `TileFluidHatch.java:98-103,135-143`, `TileMultiBlock.java:516-521`. Pinned by
   `MachineLibraryGroupTest#aRecipeTakesItsInputsAtTheStartAndDeliversToTheOutputHatchesAtTheEnd` (an outside fill through the
   Forge capability takes nothing; the machine's own fill lands the recipe's output there; a misclassed hatch stops the recipe).
-- **INV-LVP-24 [V][BEH]** Plug capacity is `10^tier × 10000 × energy_multiplier` at construction; a saved `maxEnergy` overrides it on load.
+- **INV-LVP-24 [T][BEH]** Plug capacity is `10^tier × 10000 × energy_multiplier` at construction; a saved `maxEnergy` overrides it on load.
   `TilePlugBase.java:47-49,100-104`.
+  Pinned by `PowerPortCapacityPersistenceTest#startupMultiplierScalesEachTierAndPersistedCapacityOverridesIt`:
+  a startup multiplier of 2.5 scales the constructed store and four tier cases; distinct saved
+  capacities survive actual chunk unload/reload rather than being replaced by the construction formula.
 - **INV-LVP-25 [T][BEH]** The world moves energy through a power plug only in the plug's direction: through Forge
   Energy nothing is drained out of an input plug and nothing is pushed into an output plug, while the plug's owner
   still moves energy through the store the other way (`cap/ForgePowerCapability.java:20-31`; MECH-LVP-09). Pinned by

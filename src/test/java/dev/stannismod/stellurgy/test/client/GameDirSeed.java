@@ -41,12 +41,19 @@ public final class GameDirSeed implements StartFiles {
 
     /** section -> (typed key -> value), preserving declaration order so the file reads sensibly. */
     private final Map<String, Map<String, String>> config = new LinkedHashMap<>();
+    private final Map<String, Map<String, java.util.List<String>>> stringListConfig = new LinkedHashMap<>();
     /** Which class asked for each key, so a clash can name both sides. */
     private final Map<String, String> declaredBy = new LinkedHashMap<>();
+    private final Map<String, Map<String, String>> libVulpesConfig = new LinkedHashMap<>();
+    private final Map<String, String> libVulpesDeclaredBy = new LinkedHashMap<>();
     private String planetDefs;
     private String planetDefsDeclaredBy;
     private String thermalTable;
     private String thermalTableDeclaredBy;
+    private String asteroidDefs;
+    private String asteroidDefsDeclaredBy;
+    private String electricArcFurnaceRecipes;
+    private String electricArcFurnaceRecipesDeclaredBy;
 
     /**
      * The seed every shared harness world starts from: fuel is not required to fly
@@ -70,6 +77,8 @@ public final class GameDirSeed implements StartFiles {
      * @param declarer who is asking — used only to describe a clash
      */
     public GameDirSeed config(String section, String typedKey, Object value, Class<?> declarer) {
+        if (stringListConfig.containsKey(section) && stringListConfig.get(section).containsKey(typedKey))
+            throw new IllegalStateException("a scalar and a string list both declare " + section + "/" + typedKey);
         String rendered = String.valueOf(value);
         String path = section + "/" + typedKey;
         Map<String, String> keys = config.get(section);
@@ -87,6 +96,46 @@ public final class GameDirSeed implements StartFiles {
                     + " wrong, or the key must be flipped per scenario at runtime (stellurgytest config"
                     + " set) instead of seeded.");
         }
+        return this;
+    }
+
+    /** Forge string-list syntax, including an explicitly empty list, written before bootstrap. */
+    public GameDirSeed configStringList(String section, String typedKey, java.util.List<String> values, Class<?> declarer) {
+        if (!typedKey.startsWith("S:") || typedKey.indexOf('\n') >= 0 || typedKey.indexOf('\r') >= 0)
+            throw new IllegalArgumentException("Expected one Forge S: key");
+        if (config.containsKey(section) && config.get(section).containsKey(typedKey))
+            throw new IllegalStateException("a string list and a scalar both declare " + section + "/" + typedKey);
+        java.util.List<String> copy = new java.util.ArrayList<>(values);
+        for (String value : copy) if (value == null || value.indexOf('\n') >= 0 || value.indexOf('\r') >= 0)
+            throw new IllegalArgumentException("A Forge string-list entry must occupy one line");
+        Map<String, java.util.List<String>> keys = stringListConfig.computeIfAbsent(section, key -> new LinkedHashMap<>());
+        java.util.List<String> previous = keys.get(typedKey);
+        if (previous != null && !previous.equals(copy))
+            throw new IllegalStateException("two declarations disagree about " + section + "/" + typedKey + ": "
+                    + declaredBy.get(section + "/" + typedKey) + " and " + declarer.getName());
+        keys.put(typedKey, copy);
+        config.computeIfAbsent(section, key -> new LinkedHashMap<>());
+        declaredBy.put(section + "/" + typedKey, declarer.getName());
+        return this;
+    }
+
+    /** The library reads its separate root config during preInit, before any world exists. */
+    public GameDirSeed libVulpesConfig(String section, String typedKey, Object value, Class<?> declarer) {
+        String rendered = String.valueOf(value);
+        String path = section + "/" + typedKey;
+        Map<String, String> keys = libVulpesConfig.get(section);
+        String previous = keys == null ? null : keys.get(typedKey);
+        if (previous != null && !previous.equals(rendered)) {
+            throw new IllegalStateException("two declarations disagree about libvulpes.cfg/" + path
+                    + ": " + libVulpesDeclaredBy.get(path) + " asked for " + previous + ", "
+                    + declarer.getName() + " asks for " + rendered);
+        }
+        if (keys == null) {
+            keys = new LinkedHashMap<>();
+            libVulpesConfig.put(section, keys);
+        }
+        keys.put(typedKey, rendered);
+        libVulpesDeclaredBy.put(path, declarer.getName());
         return this;
     }
 
@@ -123,14 +172,34 @@ public final class GameDirSeed implements StartFiles {
     }
 
     public boolean isEmpty() {
-        return config.isEmpty() && planetDefs == null && thermalTable == null;
+        return files().isEmpty();
+    }
+
+    /** The pack's startup recipe catalogue for the electric arc furnace. */
+    public GameDirSeed electricArcFurnaceRecipes(String xml, Class<?> declarer) {
+        if (electricArcFurnaceRecipes != null && !electricArcFurnaceRecipes.equals(xml)) {
+            throw new IllegalStateException("two declarations disagree about ElectricArcFurnace.xml: "
+                    + electricArcFurnaceRecipesDeclaredBy + " and " + declarer.getName());
+        }
+        electricArcFurnaceRecipes = xml;
+        electricArcFurnaceRecipesDeclaredBy = declarer.getName();
+        return this;
+    }
+
+    /** An asteroid catalogue is one pack input; conflicting whole catalogues cannot be merged silently. */
+    public GameDirSeed asteroidDefs(String xml, Class<?> declarer) {
+        if (asteroidDefs != null && !asteroidDefs.equals(xml)) {
+            throw new IllegalStateException("two declarations disagree about asteroidConfig.xml: "
+                    + asteroidDefsDeclaredBy + " and " + declarer.getName());
+        }
+        asteroidDefs = xml;
+        asteroidDefsDeclaredBy = declarer.getName();
+        return this;
     }
 
     /**
-     * What was declared, as the files the harness writes before the first boot
-     * ({@code ServerRoot#seed}): {@code config/advRocketry/stellurgy.cfg} for the keys,
-     * {@code config/advRocketry/planetDefs.xml} for the catalogue,
-     * {@code config/advRocketry/thermalMaterials.json} for the thermal table — each only when declared.
+     * The declared inputs under their actual file names, written before bootstrap by
+     * {@code ServerRoot#seed}. Configuration is composed from keys; each catalogue stays whole.
      */
     @Override
     public Map<String, String> files() {
@@ -138,10 +207,16 @@ public final class GameDirSeed implements StartFiles {
         if (!config.isEmpty()) {
             StringBuilder cfg = new StringBuilder("# seeded by the test harness\n");
             for (Map.Entry<String, Map<String, String>> section : config.entrySet()) {
-                cfg.append(section.getKey()).append(" {\n");
+                cfg.append(section.getKey().indexOf(' ') >= 0 ? "\"" + section.getKey() + "\"" : section.getKey()).append(" {\n");
                 for (Map.Entry<String, String> key : section.getValue().entrySet()) {
                     cfg.append("    ").append(key.getKey()).append('=').append(key.getValue())
                             .append('\n');
+                }
+                Map<String, java.util.List<String>> lists = stringListConfig.get(section.getKey());
+                if (lists != null) for (Map.Entry<String, java.util.List<String>> list : lists.entrySet()) {
+                    cfg.append("    ").append(list.getKey()).append(" <\n");
+                    for (String value : list.getValue()) cfg.append("        ").append(value).append('\n');
+                    cfg.append("    >\n");
                 }
                 cfg.append("}\n");
             }
@@ -150,9 +225,22 @@ public final class GameDirSeed implements StartFiles {
         if (planetDefs != null) {
             files.put(CONFIG_DIR + "planetDefs.xml", planetDefs);
         }
+        if (!libVulpesConfig.isEmpty()) {
+            StringBuilder cfg = new StringBuilder("# seeded by the test harness\n");
+            for (Map.Entry<String, Map<String, String>> section : libVulpesConfig.entrySet()) {
+                cfg.append(section.getKey()).append(" {\n");
+                for (Map.Entry<String, String> key : section.getValue().entrySet()) {
+                    cfg.append("    ").append(key.getKey()).append('=').append(key.getValue()).append('\n');
+                }
+                cfg.append("}\n");
+            }
+            files.put("config/libvulpes.cfg", cfg.toString());
+        }
         if (thermalTable != null) {
             files.put(CONFIG_DIR + "thermalMaterials.json", thermalTable);
         }
+        if (asteroidDefs != null) files.put(CONFIG_DIR + "asteroidConfig.xml", asteroidDefs);
+        if (electricArcFurnaceRecipes != null) files.put(CONFIG_DIR + "ElectricArcFurnace.xml", electricArcFurnaceRecipes);
         return files;
     }
 
@@ -160,6 +248,9 @@ public final class GameDirSeed implements StartFiles {
     @Override
     public String describe() {
         StringBuilder described = new StringBuilder();
+        for (Map.Entry<String, Map<String, java.util.List<String>>> section : stringListConfig.entrySet())
+            for (Map.Entry<String, java.util.List<String>> list : section.getValue().entrySet())
+                described.append(' ').append(section.getKey()).append('/').append(list.getKey()).append('=').append(list.getValue());
         for (Map.Entry<String, Map<String, String>> section : config.entrySet()) {
             for (Map.Entry<String, String> key : section.getValue().entrySet()) {
                 described.append(' ').append(section.getKey()).append('/').append(key.getKey())
@@ -169,9 +260,17 @@ public final class GameDirSeed implements StartFiles {
         if (planetDefs != null) {
             described.append(" planetDefs.xml(").append(planetDefsDeclaredBy).append(')');
         }
+        for (Map.Entry<String, Map<String, String>> section : libVulpesConfig.entrySet()) {
+            for (Map.Entry<String, String> key : section.getValue().entrySet()) {
+                described.append(" libvulpes.cfg/").append(section.getKey()).append('/').append(key.getKey())
+                        .append('=').append(key.getValue());
+            }
+        }
         if (thermalTable != null) {
             described.append(" thermalMaterials.json(").append(thermalTableDeclaredBy).append(')');
         }
+        if (asteroidDefs != null) described.append(" asteroidConfig.xml(").append(asteroidDefsDeclaredBy).append(')');
+        if (electricArcFurnaceRecipes != null) described.append(" ElectricArcFurnace.xml(").append(electricArcFurnaceRecipesDeclaredBy).append(')');
         return described.toString();
     }
 }
