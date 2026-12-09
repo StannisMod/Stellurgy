@@ -266,7 +266,14 @@ public class EmbeddedInventory extends ItemStackHandler implements ISidedInvento
 
 	@Override
 	public void clear() {
-
+		ArrayList<Integer> changed = new ArrayList<>();
+		for (int slot = 0; slot < this.stacks.size(); slot++) {
+			if (!this.stacks.get(slot).isEmpty()) {
+				this.stacks.set(slot, ItemStack.EMPTY);
+				changed.add(slot);
+			}
+		}
+		for (Integer slot : changed) onContentsChanged(slot);
 	}
 
 	@Override

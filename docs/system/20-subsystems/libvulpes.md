@@ -193,6 +193,21 @@ converts IC2/GT EU to FE; `PowerMultiplier` is read by the two gates above (MECH
 
 ### MECH-LVP-10 — hatches and embedded inventories
 
+- **INV-LV-01** [T][SYS] Clearing an embedded item inventory through `IInventory.clear` removes
+  every stored stack while retaining its slot capacity and per-slot insertion/extraction settings.
+  The update callback is notified once per changed slot, after all contents have been cleared;
+  callbacks never observe an intermediate partial clear. Clearing an already empty inventory is
+  idempotent and reports no fictitious changes. REGIONS: `empty`, `partial`, `full`, `bulk update`,
+  `retained configuration`, `repeated clear`.
+  FOR: the public `IInventory.clear` operation and
+  [INV-CRAFT-04](./ship-archetypes.md#physical-construction), whose failed construction must not
+  spill configured cargo when its unbuilt blocks are removed.
+  Law: `util/EmbeddedInventory.java:268-278`; pinned by
+  `EmbeddedInventoryTest#clearingContentsRetainsTheContainerAndPublishesACompleteChange`.
+  The physical cleanup handoff is pinned by
+  `CraftConstructionGroupTest#lateRefusalRemovesBlocksCrewAndConfiguredCargo`: both a vanilla chest
+  and an embedded item hatch must lose their configured cargo before their blocks are removed.
+
 `TileInventoryHatch`/`TileFluidHatch` keep their stacks in an `EmbeddedInventory`: an `ItemStackHandler` that also implements
 `ISidedInventory`, with per-slot `canInsert`/`canExtract` flags that are **persisted** (`slotInsert`/`slotExtract`) and enforced on the
 capability path (`insertItem`/`extractItem`) and in `canInsertItem`/`canExtractItem` [V] `util/EmbeddedInventory.java:206-231`. A

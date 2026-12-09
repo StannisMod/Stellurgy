@@ -138,8 +138,11 @@ public class CraftConstructionGroupTest extends AbstractSharedServerTest {
 
     /** A late refusal must undo actual construction, including configured cargo and a spawned pilot. */
     @Test
-    @Pins("INV-CRAFT-04")
+    @Pins({"INV-CRAFT-04", "INV-LV-01"})
     @Regions(of = "INV-CRAFT-04", value = {"refused construction"})
+    @Regions(of = "INV-LV-01", value = {"partial", "bulk update"})
+    @RedWitness(member = "EmbeddedInventory#clear", at = "this.stacks.set(slot, ItemStack.EMPTY);",
+            replacedBy = "", fails = "Refused construction must leave no generated bodies or cargo", on = "2026-12-08")
     @RedWitness(member = "CraftConstruction#build",
             at = "if (tile instanceof IInventory) ((IInventory) tile).clear();",
             replacedBy = "if (tile instanceof IInventory) { }",
@@ -172,8 +175,8 @@ public class CraftConstructionGroupTest extends AbstractSharedServerTest {
                 System.out.println("Before refusal observation: " + before.raw());
                 int shellBlocks = 9 * 5 * 7 - 7 * 3 * 5;
                 ArrangementFailure.requireArranged("the full configured hull must exist before refusal: " + before.raw(),
-                        before.bool("surveyAvailable") && before.integer("standingBlocks") == shellBlocks + 2 + (core ? 2 : 0)
-                                && before.integer("directInventoryItems") == 64);
+                        before.bool("surveyAvailable") && before.integer("standingBlocks") == shellBlocks + 3 + (core ? 2 : 0)
+                                && before.integer("directInventoryItems") == 128);
                 long initialCrew = java.util.Arrays.stream(before.objectArray("entities")).map(Reply::of)
                         .filter(body -> !body.bool("removed") && body.text("type").equals("dev.stannismod.stellurgy.entity.EntityCrewMember")).count();
                 long initialMounts = java.util.Arrays.stream(before.objectArray("entities")).map(Reply::of)
@@ -421,6 +424,10 @@ public class CraftConstructionGroupTest extends AbstractSharedServerTest {
         JsonObject cargo = part("harness:cargo", "stellurgy:block", 1, "minecraft:chest");
         cargo.addProperty("tileNbt", "{Items:[{Slot:0b,id:\"minecraft:diamond\",Count:64b,Damage:0s}]}");
         parts.add(cargo);
+        JsonObject hatch = part("harness:embedded-cargo", "stellurgy:block", 1, "libvulpes:hatch");
+        hatch.getAsJsonObject("state").getAsJsonObject("properties").addProperty("varient", "0");
+        hatch.addProperty("tileNbt", "{size:4,outputItems:[{Slot:0b,id:\"minecraft:diamond\",Count:64b,Damage:0s}]}");
+        parts.add(hatch);
         return json.toString();
     }
 

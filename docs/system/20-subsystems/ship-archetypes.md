@@ -66,7 +66,10 @@ file name and cause; no stock craft is silently substituted. The registry belong
   `CraftConstructionGroupTest#externalDescriptionsBecomeNamedHullsWithTheirPhysicalDrivers`,
   including live-body retention. `CraftConstructionGroupTest#lateRefusalRemovesBlocksCrewAndConfiguredCargo`
   exercises `refused construction` after core formation or crew seating, with configured cargo in
-  an ordinary chest. It does not cover cargo hidden inside a formed multiblock placeholder.
+  an ordinary chest and a libVulpes item hatch. The hatch reaches
+  [INV-LV-01](./libvulpes.md#mech-lvp-10--hatches-and-embedded-inventories) through its ordinary
+  inventory delegation before block removal. This does not cover cargo hidden inside a formed
+  multiblock placeholder.
   `exteriorHardwareRetainsItsFaceAndFiniteResourceLoad` and
   `generatedAndHandBuiltGunsSpendTheirFiniteSupplyIdentically` exercise `powered effector`: explicit
   roof mounts, a finite ordinary Forge output and a four-part gun, compared with separately placed
