@@ -1,5 +1,8 @@
 package dev.stannismod.stellurgy.mixin;
 
+import java.util.HashMap;
+import java.util.Map;
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.network.NetHandlerPlayClient;
 import net.minecraft.network.play.server.SPacketPlayerPosLook;
@@ -11,37 +14,46 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import dev.stannismod.stellurgy.integration.vs.DeckHeld;
+import dev.stannismod.stellurgy.Stellurgy;
+import dev.stannismod.stellurgy.network.TeleportOriginReceiver;
 
 /**
- * Counts every teleport the client applies that puts the player it plays somewhere new, on that
- * player.
+ * Counts new placement requests on the body that applies them, including an unchanged target.
  *
- * <p>Not counted: a position-look that puts him where the previous one did. The server sends those
- * as vanilla's re-send of an unconfirmed teleport and as its "moved too quickly" correction after a
- * long one — both aimed at the point the last teleport already gave him, while he may have moved a
- * hair since, which is why the comparison is with that point and not with where he stands. The
- * handler's first line re-queues it from the network thread onto the client thread by throwing, so
- * the TAIL is reached only by the pass that applied the position.</p>
+ * <p>The server's origin record precedes its vanilla packet on the same connection. Both handlers
+ * queue onto the game thread in arrival order; the record is consumed only when that position-look
+ * applies. Automatic movement responses are exempt because of their call path, never their target.
+ * A packet without an origin record cannot claim that exemption: it counts as a new request and
+ * reports the missing classification once per connection.</p>
  */
 @Mixin(NetHandlerPlayClient.class)
-public abstract class MixinNetHandlerClientTeleportCount {
+public abstract class MixinNetHandlerClientTeleportCount implements TeleportOriginReceiver {
 
-    /** Where the last applied position-look put the player; NaN before the first. */
     @Unique
-    private double stellurgy$lastX = Double.NaN, stellurgy$lastY = Double.NaN, stellurgy$lastZ = Double.NaN;
+    private final Map<Integer, Boolean> stellurgy$teleportOrigins = new HashMap<>();
 
-    @Inject(method = "handlePlayerPosLook", at = @At("TAIL"))
+    @Unique
+    private boolean stellurgy$missingOriginReported;
+
+    @Override
+    public void stellurgy$rememberTeleportOrigin(int teleportId, boolean automatic) {
+        stellurgy$teleportOrigins.put(teleportId, automatic);
+    }
+
+    @Inject(method = "handlePlayerPosLook", at = @At("TAIL"), require = 1)
     private void stellurgy$countTeleport(SPacketPlayerPosLook packet, CallbackInfo ci) {
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.player == null) {
             return;
         }
-        double x = mc.player.posX, y = mc.player.posY, z = mc.player.posZ;
-        if (x != stellurgy$lastX || y != stellurgy$lastY || z != stellurgy$lastZ) {
+        Boolean automatic = stellurgy$teleportOrigins.remove(packet.getTeleportId());
+        if (automatic == null && !stellurgy$missingOriginReported) {
+            stellurgy$missingOriginReported = true;
+            Stellurgy.logger.warn("No origin record for applied teleport {}; counting it as a new request. "
+                    + "Automatic retry/correction exemption is unavailable on this connection.", packet.getTeleportId());
+        }
+        if (automatic == null || !automatic) {
             ((DeckHeld) mc.player).stellurgy$countTeleport();
         }
-        stellurgy$lastX = x;
-        stellurgy$lastY = y;
-        stellurgy$lastZ = z;
     }
 }

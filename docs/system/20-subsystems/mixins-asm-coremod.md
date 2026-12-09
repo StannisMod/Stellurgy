@@ -4,7 +4,7 @@ owns: [mixin/, asm/]
 entrypoints: [StellurgyPlugin#getMixinConfigs, StellurgyMixinPlugin#shouldApplyMixin]
 depends-on: [dimension-planets, atmosphere-oxygen, world-gen, api-public, client-render, util-core]
 depended-by: [rocket-entity, atmosphere-oxygen, world-gen, space-stations]
-contracts: [C4, C6]
+contracts: [C4, C6, C31]
 confidence: high
 ---
 
@@ -64,10 +64,19 @@ per-dim weather/time (`world/weather/*`, `dimension/`), FF camera
 | `MixinPlayerList` | `@Redirect` the rain gate (`WorldServer.isRaining()`) + `@Inject(TAIL)` the stale-weather clear, in `updateTimeAndWeatherForPlayer`; both `require = 1`. **Never HEAD+cancel**: that form silently dropped vanilla's `SPacketSpawnPosition` and every client kept the placeholder spawn `(8,64,8)` after login and every dim transfer |
 | `MixinAcidRainRender` (client) | `@Redirect` `GlStateManager.color` in `renderRainSnow`, `require=0` → green acid tint |
 | `MixinNetHandlerFFCameraRepin` (client) | `@Inject(HEAD+RETURN)` `handlePlayerPosLook` → re-pin FF camera around the riding echo |
-| `MixinEntityDeckHeld` | adds, to `Entity`, `@Unique` slots for the deck episode that holds the body, its hold stamp and its teleport count behind the duck interface `DeckHeld`; `@Inject(HEAD)` `setPosition` tells the episode somebody wrote the body's position (`MixinEntityDeckHeld.java:18-67`) |
+| `MixinEntityDeckHeld` | Connects the body's lifecycle to its own `DeckHeld` state; [C6](../30-contracts/C6-mixin-asm-at.md) owns the exact injection sites and C31 the control/request lifecycle |
 | `MixinEntityShipLocalMove` | `@Inject(HEAD)` `move`, cancellable, `priority = 0` — runs before the physics mod's own callback; a body a deck holds is replayed against the deck's blocks in the deck frame, otherwise inert unless armed through `ShipLocalMoveControl` (`MixinEntityShipLocalMove.java:31-44`) |
 
 ## Mechanics
+
+The server teleport counter distinguishes a new placement from vanilla's automatic movement
+responses at their call sites (`MixinNetHandlerServerTeleportCount`, C31 HOLD-2). Its per-connection
+scope is restored in `finally`; equal coordinates do not excuse a new external request. C6 guards
+the complete automatic-call seam rather than silently counting an unmarked extra call.
+The server's `sendPacket` hook emits `PacketTeleportOrigin` before a vanilla position-look. The
+client's apply hook consumes its automatic flag by vanilla teleport id, so a second deliberate
+request naming the same point is still counted. A missing origin record is explicitly reported
+and cannot silently claim the automatic exemption; C2 owns the additional packet's wire shape.
 
 The environment seams implement C30 ENT-9 `[V][BEH]`. `DeckFrameTick#worldFactPoint` supplies the
 scope; `MixinWorldEnvironmentAtWorldPoint` redirects environmental reads on both sides while its

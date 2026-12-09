@@ -47,6 +47,7 @@ public abstract class MixinClientShipLoadDecisions {
     }
 
     private static void queued(UUID shipID, boolean load) {
+        dev.stannismod.stellurgy.test.trace.ShipReplicationTaskWindow.queued(shipID, load);
         TestTrace.instrumentHere(QUEUE_INSTRUMENT);
         // NO-READER-YET: read by VSDeckCaptureAndDismountTest's lagging-client reload scenario, written
         // in the same change as this recorder.
@@ -55,6 +56,7 @@ public abstract class MixinClientShipLoadDecisions {
 
     @Inject(method = "loadAndUnloadShips", at = @At("HEAD"), cancellable = true, remap = false, require = 1)
     private void stellurgyTest$holdDecisions(CallbackInfo ci) {
+        dev.stannismod.stellurgy.test.trace.ClientChunkArrivalHold.applyReleased();
         TestTrace.instrumentHere(DECISION_INSTRUMENT);
         if (ShipLoadDecisionHold.deferPass()) {
             ci.cancel();

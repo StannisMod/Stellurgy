@@ -15,6 +15,9 @@ import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
 public abstract class BasePacket implements IMessage {
+	/** A live-body packet belongs to its current play connection; login payloads precede a player. */
+	public interface RequiresCurrentClientConnection {}
+
 	/** Effectively final, process lifetime: built once at class initialisation. */
 	private static final BiMap<Integer,Class<? extends BasePacket>> idMap;
 
@@ -116,7 +119,13 @@ public abstract class BasePacket implements IMessage {
 		@Override
 		public IMessage onMessage(BasePacket message, MessageContext ctx) {
 			Minecraft mc = Minecraft.getMinecraft();
-			mc.addScheduledTask(() -> message.executeClient(mc.player));
+			boolean needsPlayConnection = message instanceof RequiresCurrentClientConnection;
+			net.minecraft.network.INetHandler connection = needsPlayConnection ? ctx.netHandler : null;
+			mc.addScheduledTask(() -> {
+				if (needsPlayConnection && (mc.getConnection() == null || mc.getConnection() != connection
+						|| !mc.getConnection().getNetworkManager().isChannelOpen())) return;
+				message.executeClient(mc.player);
+			});
 			return null;
 		}
 	}

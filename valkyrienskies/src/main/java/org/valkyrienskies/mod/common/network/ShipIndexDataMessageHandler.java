@@ -1,6 +1,7 @@
 package org.valkyrienskies.mod.common.network;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.network.NetHandlerPlayClient;
 import net.minecraft.util.IThreadListener;
 import net.minecraft.world.World;
 import net.minecraftforge.fml.common.network.simpleimpl.IMessage;
@@ -20,11 +21,17 @@ public class ShipIndexDataMessageHandler implements IMessageHandler<ShipIndexDat
     // Why do you not use a lambda? Because lambdas are compiled and this causes NoClassDefFound
     // errors. DON'T USE A LAMBDA
     public IMessage onMessage(ShipIndexDataMessage message, MessageContext ctx) {
+        NetHandlerPlayClient connection = ctx.getClientHandler();
         IThreadListener mainThread = Minecraft.getMinecraft();
         mainThread.addScheduledTask(new Runnable() {
             @Override
             public void run() {
+                // JoinGame/Respawn may already be queued ahead of this job, so its world is read here.
                 World world = Minecraft.getMinecraft().world;
+                if (world == null || world.provider.getDimension() != message.dimensionID
+                        || Minecraft.getMinecraft().getConnection() != connection) {
+                    return;
+                }
                 IPhysObjectWorld physObjectWorld = ValkyrienUtils.getPhysObjWorld(world);
                 QueryableShipData worldData = QueryableShipData.get(world);
                 for (ShipData shipData : message.indexedData) {

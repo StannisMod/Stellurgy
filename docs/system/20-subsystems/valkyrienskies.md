@@ -205,8 +205,8 @@ collider (physics thread) samples a cached `ChunkCache` of the world around the 
 ### MECH-VSK-14 — Pose broadcast: the game tick sends, the physics thread backstops
 Once per game tick, per world, each player gets ONE message carrying the pose, AABB and both velocities of the ships **that player watches** [V]
 `EventsCommon.java:180-228`. If no send has happened for 60 ms (the tick has stalled while physics runs) the physics thread sends itself [V] `:140-149`,
-`VSWorldPhysicsLoop.java:153-156`. The client drops a pose packet addressed to another dimension [V] `VS/mod/common/network/ShipTransformUpdateMessageHandler.java:36`,
-and stores the told velocities where its consumers look [V] `:57-70`. Watchers are recomputed each manager tick by distance
+`VSWorldPhysicsLoop.java:153-156`. The receiving-context and loaded-body motion-delivery rules are
+INV-VSK-22 and INV-VSK-23 below. Watchers are recomputed each manager tick by distance
 (`watchDistance` in, `unwatchDistance` out); new watchers are sent the ship's chunks and a load id, leavers an unload id [V]
 `WorldShipLoadingController.java:61-186`.
 
@@ -278,6 +278,37 @@ would register an unspawned ship [V] `ShipData.java:189-192`. A uuid may be re-u
   Pinned by `ShipCarryTransformTest#aMaterialPointIsCarriedWithoutShipyardAddressError` (equal poses,
   translation, rotation and changed centre, near/far shipyard and world positions).
 
+- **INV-VSK-22 [T][SYS]** A client ship-index message may update the registry and enqueue loads or
+  unloads only in its addressed dimension on the connection that received it. With no current world,
+  a different dimension, or a replacement connection, it has no world effect and does not throw.
+  A current message still applies all its index/load/unload entries. FOR: C18 JUMP-1/JUMP-3 keep the
+  crew with its ship through a crossing, and C31 HOLD-2 prevents outgoing-world work from affecting
+  a replacement presence. A ship UUID survives a crossing and is not a world address.
+  `network/ShipIndexDataMessageHandler.java:24-35` retains the receiving handler before scheduling
+  and validates it with the current world and wire dimension at execution. The world is not
+  captured at arrival: a valid JoinGame/Respawn may be ahead of this task on the main thread.
+  Pinned by `ShipReplicationConnectionIsolationTest#aCurrentIndexStillAppliesItsActualEntries`,
+  `ShipReplicationConnectionIsolationTest#anOldWorldIndexCannotWriteIntoAnotherDimension`,
+  `ShipReplicationConnectionIsolationTest#aPriorConnectionsIndexCannotWriteAfterReconnect`,
+  `ShipReplicationConnectionIsolationTest#anIndexRetiredWithItsWorldDoesNotThrow`.
+  REGIONS: `current delivery`,
+  `different dimension on the same connection`, `new connection in the same dimension`, `world absent`.
+
+- **INV-VSK-23 [T][SYS]** A pose task from an outgoing connection cannot deliver data to the replacement
+  connection's ship interpolator or change its declared linear/angular motion, even when it joins the same
+  dimension and loads the same ship UUID. For a loaded recipient, a current connection's task delivers the pose's actual
+  six world-axis velocity components in blocks/second and radians/second. FOR: C23 DECKSYNC-3 sends
+  motion with its pose for the current craft; C18 JUMP-9 restores the returning crew to that craft.
+  `network/ShipTransformUpdateMessageHandler.java:31-40` retains the receiving handler before
+  scheduling and validates it at execution. Interpolation's timestamp rejection alone is insufficient:
+  the following ShipPhysicsData writes are part of the same addressed delivery.
+  Pinned by `ShipReplicationConnectionIsolationTest#aCurrentPoseDeliversItsActualLinearMotion`,
+  `ShipReplicationConnectionIsolationTest#aCurrentPoseDeliversItsActualAngularMotion`,
+  `ShipReplicationConnectionIsolationTest#aPriorConnectionsPoseCannotOverwriteCurrentLinearMotion`,
+  `ShipReplicationConnectionIsolationTest#aPriorConnectionsPoseCannotOverwriteCurrentAngularMotion`.
+  REGIONS: `current linear motion`, `current angular motion`, `old connection linear motion`,
+  `old connection angular motion`.
+
 ## Failure modes & edge cases
 
 
@@ -295,7 +326,6 @@ would register an unspawned ship [V] `ShipData.java:189-192`. A uuid may be re-u
   (`EventsCommon.java:206`, `WorldShipLoadingController.java:70-71`); the pose send wraps its body in a catch that prints (`EventsCommon.java:225-227`).
 - **A ship destroyed this tick may still be in the physics thread's snapshot** until the tick's end publishes a new one (`WorldServerShipManager.java:108`, `:179`) while its chunk storage has
   been nulled (`ClaimedChunkCacheController.java:142-144`); per-ship exceptions in the step are caught (`VSWorldPhysicsLoop.java:177-179`) `[A]` that this window is reachable.
-- **The client index handler ignores the packet's dimension**, unlike the pose handler (`VS/mod/common/network/ShipIndexDataMessageHandler.java:22-36` vs `ShipTransformUpdateMessageHandler.java:36`); the dimension is set on send (`WorldShipLoadingController.java:135`).
 - **Non-vanilla world providers**: a world that never fired `WorldEvent.Load` throws on first manager access (`MixinWorld.java:481-486`); one without the capability throws (`ValkyrienUtils.java:124-133`).
 
 ## Integration seams
@@ -327,10 +357,11 @@ Tunable; values are not pinned here.
 | MECH-VSK-13 | `test/unit/StandingOnAHullCountsAsBeingAtItTest.java:47` |
 | MECH-VSK-15 | `test/server/SpaceSlotVsShipPersistTest.java:65` |
 | INV-VSK-13 | `test/server/VsVendorSmokeTest.java:42`, `test/server/VSShipMotionServerTest.java:94` |
+| INV-VSK-22 | `test/client/ShipReplicationConnectionIsolationTest` (real scheduled jobs through current delivery, transfer, reconnect and unload) |
+| INV-VSK-23 | `test/client/ShipReplicationConnectionIsolationTest` (current and retired-connection delivery to loaded recipients, with linear and angular inputs) |
 
-(All under `src/test/java/dev/stannismod/stellurgy/`.) **No test found** for: the pose-send watchdog, the claim allocator, a failed capability read, the client index handler, the deconstruct states, or the
-terrain collider — a grep of `src/test` and `testframework` for `poseSendIsOverdue`, `allocateNextChunkClaim`, `VSDefaultCapability`, `ShipIndexDataMessage`, `DeconstructState`,
-`WorldPhysicsCollider` returns no file (2026-10-06). A test-only mixin records each spawn's flood result, which is the only non-stderr trace of a refused assembly
+(All under `src/test/java/dev/stannismod/stellurgy/`.) `checkTestBindings` reports current anchor coverage
+from compiled tests; an observation alone is not a pin. A test-only mixin records each spawn's flood result, which is the only non-stderr trace of a refused assembly
 (`src/test/java/dev/stannismod/stellurgy/test/mixin/MixinWorldServerShipManagerDiag.java:97`); it asserts nothing.
 
 ## Open questions
