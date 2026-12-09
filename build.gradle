@@ -397,7 +397,9 @@ tasks.named('check') {
 tasks.register('replayFastWitnesses', JavaExec) {
     group = 'verification'
     description = 'Replays every replayable red witness of the unit and integration tiers, in process.'
-    classpath = sourceSets.test.runtimeClasspath
+    // In-process witness replay compiles the recorded members against this classpath; main's
+    // compile-only dependencies (the APIs main compiles against but does not ship) must be on it too.
+    classpath = sourceSets.test.runtimeClasspath + (sourceSets.main.compileClasspath - sourceSets.test.runtimeClasspath)
     mainClass = 'dev.stannismod.stellurgy.test.contract.WitnessReplay'
     javaLauncher.set(javaToolchains.launcherFor {
         languageVersion = JavaLanguageVersion.of(8)
@@ -410,7 +412,7 @@ tasks.register('replayFastWitnesses', JavaExec) {
 tasks.register('replayAllFastWitnesses', JavaExec) {
     group = 'verification'
     description = 'Replays every replayable red witness of the unit and integration tiers, in process.'
-    classpath = sourceSets.test.runtimeClasspath
+    classpath = sourceSets.test.runtimeClasspath + (sourceSets.main.compileClasspath - sourceSets.test.runtimeClasspath)
     mainClass = 'dev.stannismod.stellurgy.test.contract.WitnessReplay'
     javaLauncher.set(javaToolchains.launcherFor {
         languageVersion = JavaLanguageVersion.of(8)
