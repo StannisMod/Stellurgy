@@ -11,6 +11,8 @@ import dev.stannismod.stellurgy.test.contract.RedWitness;
 import org.junit.After;
 import org.junit.Test;
 
+import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -234,6 +236,80 @@ public class RocketInfrastructureSmokeTest extends AbstractSharedServerTest {
      * full transfer is left for future deepening once a chest-pre-populate
      * probe lands.</p>
      */
+    /**
+     * A rocket loader moves items into a rocket without making any up or losing any (INV-INFRA-15): what
+     * leaves the loader's inventory is exactly what arrives in the rocket's cargo.
+     *
+     * <p>The loader is linked to an assembled rocket whose cargo is a chest with room for everything the
+     * loader holds, and runs its own updates ({@code tile force-tick}). The loader is read before and
+     * after (its own inventory), the rocket likewise (its storage's inventories) — two subjects, each one
+     * read. The verdict is the sum, and a transfer must have happened at all for the sum to say anything.</p>
+     *
+     * <p>What this does not see: a rocket that accepts LESS than the loader offers (a cargo hold nearly
+     * full), the region where the clamp to what the rocket accepted and the put-back fallback decide; and a
+     * handler that misbehaves. Only the region where everything offered fits is visited.</p>
+     */
+    @Pins("INV-INFRA-15")
+    @RedWitness(verdict = "moves", member = "TileRocketLoader#update",
+            at = "int accepted = simulatedExtract.getCount() - simulatedRemainder.getCount();",
+            replacedBy = "int accepted = 0;",
+            fails = "the loader must move some of its items into the rocket", on = "2026-10-26")
+    @RedWitness(verdict = "conserved", member = "TileRocketLoader#update",
+            at = "ItemStack actuallyExtracted = ownHandler.extractItem(ownSlot, accepted, false);",
+            replacedBy = "ItemStack actuallyExtracted = ownHandler.extractItem(ownSlot, accepted, true);",
+            fails = "what the rocket gained must be exactly what the loader lost", on = "2026-10-26")
+    @Test
+    public void aRocketLoaderMovesItemsWithoutMakingAnyUpOrLosingAny() throws Exception {
+        FixtureSite site = site();
+        int rocketId = assembleFixture(site, "with-cargo");
+        int lx = site.x - 3, ly = site.y + 1, lz = site.z;
+        String at = " " + site.dim + " " + lx + " " + ly + " " + lz;
+        // Loader meta 3 is the item loader (TileRocketLoader).
+        Reply placed = arrange("stellurgytest place" + at + " stellurgy:loader 3");
+        requireArranged("the loader: " + placed, placed.bool("placed"));
+        // Stocked and both sides read BEFORE the link: unlinked, the loader has nowhere to move anything, so
+        // these two readings are the start of every transfer that follows — the world's own ticks included,
+        // since the loader runs on those as well as on the act below.
+        // Two full stacks (vanilla's cobblestone stack is 64): more than one operation moves, so a run of
+        // updates has stock left for the operation it holds whatever the world's own ticks took first.
+        int perSlot = 64;
+        int stock = 2 * perSlot;
+        arrange("stellurgytest hatch fill" + at + " 0 minecraft:cobblestone " + perSlot + " 0").requireOk("the loader's stock");
+        arrange("stellurgytest hatch fill" + at + " 1 minecraft:cobblestone " + perSlot + " 0").requireOk("the loader's stock");
+        int loaderBefore = countIn(read("stellurgytest hatch read" + at), "slots");
+        int rocketBefore = countIn(read("stellurgytest rocket storage-inventory " + rocketId), "items");
+        requireArranged("the loader must hold the two stacks it was given and the rocket none of them: loader="
+                + loaderBefore + " rocket=" + rocketBefore, loaderBefore == stock && rocketBefore == 0);
+        Reply link = arrange("stellurgytest infra link" + at + " " + rocketId);
+        requireArranged("the loader must be linked to the rocket: " + link, link.bool("linked"));
+        // A loader moves at most one stack per operation and then waits out its cooldown
+        // (TileRocketLoader.TRANSFER_INTERVAL_TICKS, 20); a run of 25 updates holds at least one operation
+        // whatever cooldown was standing.
+        act("stellurgytest tile force-tick" + at + " 25").requireOk("the loader's updates");
+        int loaderAfter = countIn(read("stellurgytest hatch read" + at), "slots");
+        int rocketAfter = countIn(read("stellurgytest rocket storage-inventory " + rocketId), "items");
+
+        assertTrue("the loader must move some of its items into the rocket (loader " + loaderBefore + " -> "
+                + loaderAfter + ", rocket " + rocketBefore + " -> " + rocketAfter + ")", rocketAfter > rocketBefore);
+        assertEquals("what the rocket gained must be exactly what the loader lost (loader " + loaderBefore + " -> "
+                + loaderAfter + ", rocket " + rocketBefore + " -> " + rocketAfter + ")",
+                loaderBefore - loaderAfter, rocketAfter - rocketBefore);
+    }
+
+    /** The cobblestone a reply's array of stacks holds, summed over its elements. */
+    private static int countIn(Reply reply, String array) {
+        int total = 0;
+        for (String element : reply.objectArray(array)) {
+            Reply stack = Reply.of(array + " element", element);
+            // Both producers (`hatch read`, `rocket storage-inventory`) write `item` and `count` on every
+            // element; an element without `item` is no cobblestone, and is printed with the reply on a red.
+            if (stack.has("item") && "minecraft:cobblestone".equals(stack.text("item"))) {
+                total += stack.integer("count");
+            }
+        }
+        return total;
+    }
+
     /**
      * Helper: build a rocket fixture, assemble it, return its entity id.
      *

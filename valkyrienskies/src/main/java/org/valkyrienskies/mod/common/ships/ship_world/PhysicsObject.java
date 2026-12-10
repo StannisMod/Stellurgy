@@ -32,8 +32,7 @@ import org.valkyrienskies.mod.common.ships.interpolation.ITransformInterpolator;
 import org.valkyrienskies.mod.common.ships.interpolation.SimpleEMATransformInterpolator;
 import org.valkyrienskies.mod.common.ships.ship_transform.ShipTransform;
 import org.valkyrienskies.mod.common.ships.ship_transform.ShipTransformationManager;
-import valkyrienwarfare.api.IPhysicsEntity;
-import valkyrienwarfare.api.TransformType;
+import org.valkyrienskies.api.TransformType;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -46,7 +45,7 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * The heart and soul of this mod, and now its broken lol.
  */
-public class PhysicsObject implements IPhysicsEntity {
+public class PhysicsObject {
     // The number of ticks we wait before enabling physics. I use 20 because I'm very paranoid of ships falling through the ground.
     private static final int DISABLE_PHYSICS_FOR_X_INITIAL_TICKS = 20;
     // Before we start dragging entities with the ship, Wait this number of ticks after a ship has been teleported using "/vs tp-ship-to" commands.
@@ -325,13 +324,11 @@ public class PhysicsObject implements IPhysicsEntity {
         return getShipData().getShipTransform().getCenterCoord();
     }
 
-    // region VS API Functions
-    @Override
+    // region Transform helpers
     public Vec3d rotateVector(Vec3d vector, TransformType transformType) {
         return this.getShipTransformationManager().getCurrentTickTransform().rotate(vector, transformType);
     }
 
-    @Override
     public Vec3d transformVector(Vec3d vector, TransformType transformType) {
         return this.getShipTransformationManager().getCurrentTickTransform().transform(vector, transformType);
     }

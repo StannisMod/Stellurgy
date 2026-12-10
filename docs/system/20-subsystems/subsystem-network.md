@@ -36,7 +36,7 @@ does not own persistence: a domain saves its own settings through whatever tile 
 | `ISubsystemCable` | `getThroughputPerTick` / `addTransferred`, plus an optional `onNetworkStats` readout. |
 | `ISubsystemNetworkController` | a console: reads and edits state, carries nothing. |
 | `SubsystemNetworkState` | the network's SSOT — members, root, and last tick's statistics. |
-| `SubsystemNetworkManager` | ONE PER RUNNING SERVER (INV-NET-07): holds that session's node registry and each world's solved topology; registry snapshot → components → solve. Reached by `of(world)` (server worlds only, loud otherwise); `getState` reads it for a world of either side. `nodesIn(domain, world, type)` answers "every loaded X" for a domain that would otherwise keep its own list (shields' INV-SHD-23). |
+| `SubsystemNetworkManager` | ONE PER RUNNING SERVER (INV-NET-07): holds that session's node registry and each world's solved topology; registry snapshot → components → solve. Reached by `of(world)` (server worlds only, loud otherwise); `getState` also refuses client worlds. `nodesIn(domain, world, type)` answers "every loaded X" for a domain that would otherwise keep its own list (shields' INV-SHD-23). |
 | `SubsystemNetworkRegistry` | package-private, one per manager: which nodes exist, per domain. |
 | `SubsystemNetworkEvents` | the `@Mod.EventBusSubscriber`: `WorldTickEvent` END → `tick(world)`, server `WorldEvent.Unload` → `releaseWorld(world)`, both on `of(world)`. |
 | `SubsystemNetworkStatus` | `DISCONNECTED/SOURCE_LIMITED/SINK_LIMITED/CABLE_LIMITED/BALANCED`. |
@@ -93,13 +93,21 @@ does not own persistence: a domain saves its own settings through whatever tile 
   against. `SubsystemNetworkRegistry.java:30-46`, `ISubsystemNetworkNode.java:23`. Pinned by `VentilationNetworkTest#aShieldCableIsNotADuctAndCarriesNoAir`. FOR: INV-SHD-02.
 - **INV-NET-02 [T][SYS]** Roles are not exclusive — a store registers as both source and sink and lands in
   both maps; a cable is only ever transport. `SubsystemNetworkManager.java:135-155`. Pinned by `ShieldAccumulatorTest#accumulatorBridgesGeneratorToEmitter`. FOR: INV-SHD-02.
-- **INV-NET-03 [V]** `extract`/`receive` are called with the solved flow only, once per tick per
+- **INV-NET-03 [T][SYS]** `extract`/`receive` are called with the solved flow only, once per tick per
   node, after the whole component is solved — never speculatively during the solve. `:394-410`.
+  Pinned by `SubsystemNetworkFairShareTest#componentCommitsOnlyFinalFlowsAfterItsInputsHaveBeenRead`
+  for final quantities, call counts and input readiness across cached solves through buffer exhaustion;
+  `ShieldConsoleReportsCollapseTest#dEveryWorldTickHandsTheComponentExactlyOneSolve` pins the scheduling
+  handoff by comparing actual world-time advancement with completed component solves. FOR: INV-SHD-04.
 - **INV-NET-04 [T][SYS]** A component with no source or no sink publishes `DISCONNECTED`, moves no
   commodity, and reports that to controllers AND cables alike — one publish path, both states.
   *A console pulls the state on its own tick, so the push to controllers changes nothing displayed.*
   `SubsystemNetworkManager.java:455-478`,
-  `test/server/ShieldConsoleReportsCollapseTest.java`. Pinned by `ShieldConsoleReportsCollapseTest#aConsoleStopsReportingANetworkThatLostItsLastSource`. FOR: INV-SHD-01.
+  Pinned by `SubsystemNetworkFairShareTest#missingEndpointsPublishDisconnectedToEveryDisplay`,
+  `SubsystemNetworkFairShareTest#absentEndpointsLeaveEveryBufferUntouched` and the registered-tile
+  wiring in `ShieldConsoleReportsCollapseTest#bMissingEndpointsStopFlowAndPublishTheCompletedSolve`.
+  `ShieldConsoleReportsCollapseTest#aConsoleStopsReportingANetworkThatLostItsLastSource` separately
+  holds the console's own pull/clear path. FOR: INV-SHD-01.
 
 ## Test coverage
 
@@ -134,17 +142,17 @@ does not own persistence: a domain saves its own settings through whatever tile 
   restored-exactly settings are `[V]` (`TileVentilationPort.java:294,301`,
   `TileEntityShieldConsole.java:448,476-477`).
 
-- **INV-NET-05 [V]** Server only — the writers (`register`, `unregister`, `markDirty`, the tick and
+- **INV-NET-05 [V][SYS]** Server only — the writers (`register`, `unregister`, `markDirty`, the tick and
   the unload) are reached through `SubsystemNetworkManager.of(world)`, which REFUSES a null world with
   `IllegalArgumentException` and a client world with `WrongSideException` (`util/WrongSideException`,
   ours: Forge 1.12.2 has none); every tile call site guards on `!world.isRemote` first. The
   static `getState` refuses a client world the same way (ruling: no cross-side read,
   so single-player and a dedicated server cannot answer differently); it still answers null for a
-  null argument or when no server session runs. `SubsystemNetworkManager.java:62-86`, `SubsystemNetworkEvents.java:21-39`.
-- **INV-NET-06 [V]** A world unload drops that world's state and its nodes.
+  null argument or when no server session runs. `SubsystemNetworkManager.java:62-86`, `SubsystemNetworkEvents.java:21-39`. FOR: INV-SHD-02.
+- **INV-NET-06 [V][SYS]** A world unload drops that world's state and its nodes.
   `SubsystemNetworkManager.java:136-144`, `SubsystemNetworkRegistry.java:60-72`.
-  `getState` throws `WrongSideException` for a client world (INV-NET-05), by ruling.
-- **INV-NET-07 [V]** Network state lives exactly as long as the server session that built it. The
+  `getState` throws `WrongSideException` for a client world (INV-NET-05), by ruling. FOR: design decision, maintainer ruling 2026-10-01: «все static поля в моде обязаны быть effective final, не важно, final они там в коде или нет» (every static field in the mod must be effectively final, whether or not it is declared final).
+- **INV-NET-07 [V][SYS]** Network state lives exactly as long as the server session that built it. The
   manager is a field of the server's `ServerState` (`subsystemNetworks`, final), built with it in
   `beginServerLifetime` from `serverAboutToStart`, before the first world loads and its tiles register
   (a second begin over a live server state is a loud `IllegalStateException`), and dropped with it in
@@ -154,10 +162,13 @@ does not own persistence: a domain saves its own settings through whatever tile 
   manager. **Why it matters only for an integrated server**: a dedicated server's restart is a new
   JVM, so the old JVM-wide maps could only ever leak across an integrated server reopened from the
   title screen — and there, only what the per-world unload missed (a node whose tile skipped
-  `invalidate`/`onChunkUnload`). `Stellurgy.java:316-331,1561-1565,1696`. **Not pinned by a test,
-  and cannot be with today's harness**: both tiers run a DEDICATED server (a restart is a new
-  process) and `ClientBot` has no verb that opens an integrated world, so no tier ever runs two
-  sessions in one JVM.
+  `invalidate`/`onChunkUnload`). Pinned by
+  `SpaceSubsystemClientSyncGroupTest#integratedWorldReopenBuildsANewNetworkSession`: two actual
+  integrated servers in one client, a real cable saved and reopened, distinct manager/server
+  identities and absence after each stop. Its remote-to-local transition also verifies withdrawal
+  of the previous connection's slot registrations before local startup.
+  The invalid second-begin refusal remains unwitnessed, so this is partial coverage rather than a
+  full pin. FOR: design decision, maintainer ruling 2026-10-01: «все static поля в моде обязаны быть effective final, не важно, final они там в коде или нет» (every static field in the mod must be effectively final, whether or not it is declared final).
 
 ## Failure modes & edge cases
 

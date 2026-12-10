@@ -100,12 +100,15 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
     public static final int WEATHER_START_LENGTH = 168000;
     public static final int WEATHER_PROLONGATION_LENGTH = 12000;
 
-    // Geode, Volcano, Crater clamps
+    /**
+     * The floor of a geode / volcano / crater frequency multiplier. World generation divides a base chance
+     * by it ({@code ChunkProviderPlanet#frequencyMultiplierToChance}), so it must stay above zero; a large
+     * one needs no ceiling, because that chance already floors at one in every chunk.
+     */
     private static final float MIN_FEATURE_FREQUENCY_MULTIPLIER = 0.01f;
-    private static final float MAX_FEATURE_FREQUENCY_MULTIPLIER = 10f;
 
     private static float clampFeatureFrequencyMultiplier(float multiplier) {
-        return MathHelper.clamp(multiplier, MIN_FEATURE_FREQUENCY_MULTIPLIER, MAX_FEATURE_FREQUENCY_MULTIPLIER);
+        return Math.max(multiplier, MIN_FEATURE_FREQUENCY_MULTIPLIER);
     }
     //True if dimension is managed and created by Stellurgy (false otherwise)
     public boolean isNativeDimension;
@@ -1937,11 +1940,7 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
             }
         }
 
-        // Load biomes
-        // New format: registry names, safe vs biome ID drift across modpack versions.
-        // Legacy format: integer biome IDs, kept only for old temp.dat compatibility.
-        //
-        // If biomeNames exists, it is authoritative. Do not also read legacy integer IDs.
+        // Biomes persist by registry NAME, so a modpack's biome-id table cannot re-point them.
         if (nbt.hasKey("biomeNames", NBT.TAG_LIST)) {
 
             NBTTagList biomeNames = nbt.getTagList("biomeNames", NBT.TAG_STRING);
@@ -1974,41 +1973,8 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
                 Stellurgy.logger.error("No valid biomeNames resolved for DIMID " + getId() + ". This planet has an empty allowed biome list.");
             }
         }
-        else if (nbt.hasKey("biomes", NBT.TAG_INT_ARRAY)) {
 
-            allowedBiomes.clear();
-
-            int[] biomeIds = nbt.getIntArray("biomes");
-            int[] biomeWeights = nbt.getIntArray("weights");
-
-            if (biomeWeights.length == 0) {
-                biomeWeights = new int[biomeIds.length];
-                Arrays.fill(biomeWeights, 30);
-            }
-
-            List<BiomeEntry> biomesList = new ArrayList<>();
-
-            for (int i = 0; i < biomeIds.length; i++) {
-                int weight = i < biomeWeights.length ? biomeWeights[i] : 30;
-                Biome biome = StellurgyBiomes.instance.getBiomeById(biomeIds[i]);
-
-                if (biome != null) {
-                    biomesList.add(new BiomeEntry(biome, weight));
-                } else {
-                    Stellurgy.logger.warn("Unknown legacy biome ID " + biomeIds[i] + " for DIMID " + getId() + ", skipping");
-                }
-            }
-
-            allowedBiomes.addAll(biomesList);
-        }
-
-        // Crater biomes mirror allowedBiomes: new format = registry names
-        // (craterBiomeNames), safe vs biome-ID drift across modpack versions;
-        // legacy format = integer biome IDs, kept only for old temp.dat.
-        //
-        // If craterBiomeNames exists, it is authoritative. The legacy integer
-        // path skips unresolvable IDs (so no null biome reaches MapGenCrater and
-        // NPEs at world-gen) and guards the weight index (findings C043/C044).
+        // Crater biomes persist by registry NAME, as the planet's biomes do.
         if (nbt.hasKey("craterBiomeNames", NBT.TAG_LIST)) {
 
             craterBiomeWeights.clear();
@@ -2031,24 +1997,6 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
                     }
                 } catch (RuntimeException e) {
                     Stellurgy.logger.warn("Invalid crater biome registry name '" + biomeNameString + "' for DIMID " + getId() + ", skipping");
-                }
-            }
-
-            craterBiomeWeights.addAll(biomesList);
-        }
-        else if (nbt.hasKey("craterBiomes", NBT.TAG_INT_ARRAY)) {
-
-            craterBiomeWeights.clear();
-            int[] biomeIds = nbt.getIntArray("craterBiomes");
-            int[] biomeWeights = nbt.getIntArray("craterWeights");
-            List<BiomeEntry> biomesList = new ArrayList<>();
-            for (int i = 0; i < biomeIds.length; i++) {
-                int weight = i < biomeWeights.length ? biomeWeights[i] : 30;
-                Biome biome = StellurgyBiomes.instance.getBiomeById(biomeIds[i]);
-                if (biome != null) {
-                    biomesList.add(new BiomeEntry(biome, weight));
-                } else {
-                    Stellurgy.logger.warn("Unknown legacy crater biome ID " + biomeIds[i] + " for DIMID " + getId() + ", skipping");
                 }
             }
 
@@ -2122,7 +2070,7 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
         rotationalPeriod = nbt.getInteger("rotationalPeriod");
         name = nbt.getString("name");
         customIcon = nbt.getString("icon");
-        isNativeDimension = !nbt.hasKey("isNative") || nbt.getBoolean("isNative"); //Prevent world breakages when loading from old version
+        isNativeDimension = nbt.getBoolean("isNative");
         isGasGiant = nbt.getBoolean("isGasGiant");
         climateChanges = nbt.getLong("climateChanges");
         hasRings = nbt.getBoolean("hasRings");
@@ -2307,14 +2255,12 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
         }
         nbt.setTag("fogColor", list);
 
-        if (hasRings) {
-            nbt.setInteger("ringAngle", ringAngle);
-            list = new NBTTagList();
-            for (float f : ringColor) {
-                list.appendTag(new NBTTagFloat(f));
-            }
-            nbt.setTag("ringColor", list);
+        nbt.setInteger("ringAngle", ringAngle);
+        list = new NBTTagList();
+        for (float f : ringColor) {
+            list.appendTag(new NBTTagFloat(f));
         }
+        nbt.setTag("ringColor", list);
 
 
         // Only save planet-generation biomes for Stellurgy-owned dimensions with real surfaces.

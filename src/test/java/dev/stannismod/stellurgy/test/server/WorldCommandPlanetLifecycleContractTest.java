@@ -1,12 +1,14 @@
 package dev.stannismod.stellurgy.test.server;
 
 import dev.stannismod.stellurgy.test.Reply;
-import dev.stannismod.stellurgy.test.contract.LegacyWitness;
+import dev.stannismod.stellurgy.test.contract.Pins;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import org.junit.Test;
 
 import java.util.HashSet;
 import java.util.Set;
 
+import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
 import static org.junit.Assert.*;
 
 /**
@@ -42,6 +44,11 @@ public class WorldCommandPlanetLifecycleContractTest extends AbstractSharedServe
         return ids;
     }
 
+    /** The smallest starting density whose half is still a nonzero air: the scaling verdict needs
+     * both the before and after airs to be real. Unit: the atmosphereDensity read's own scale
+     * (hundredths of an atmosphere). Source: this scenario's own halving (its target is density / 2). */
+    private static final int MIN_HALVABLE_DENSITY = 2;
+
     @Test
     public void planetGenerateAddsExactlyOneEntryToRegistry() throws Exception {
         Set<Integer> before = dimIds();
@@ -67,11 +74,10 @@ public class WorldCommandPlanetLifecycleContractTest extends AbstractSharedServe
      * method generates itself, so its bulk is the derivation's and not whatever another method of this
      * group left on a shared world; both are printed.</p>
      */
-    @LegacyWitness(prose = "2026-09-30, on the code as it stood before the fix — {@code PlanetGenerateCommand#execute}"
-            + " at {@code orbit = dev.stannismod.stellurgy.universe.ClusteredGalaxyGenerator.moonOrbitOf(seed, anchor,}"
-            + " written as the star-level {@code derivation.orbitalDistanceOf(…)} for a moon too: \"a generated moon"
-            + " at 2.7574061E7 units must orbit above its parent's surface (145.4505985111664) and inside the"
-            + " parent's sphere of influence (356579.08867974044)\".")
+    @RedWitness(member = "PlanetGenerateCommand#execute",
+            at = "orbit = dev.stannismod.stellurgy.universe.ClusteredGalaxyGenerator.moonOrbitOf(seed, anchor, moonIndex, parent.getRadius());",
+            replacedBy = "orbit = derivation.orbitalDistanceOf(seed, anchor, moonIndex, Math.max(1, moonIndex + 1), star);",
+            fails = "a generated moon at", on = "2026-10-18")
     @Test
     public void aGeneratedMoonOrbitsInsideItsParentsSphereOfInfluence() throws Exception {
         Set<Integer> before = dimIds();
@@ -153,6 +159,111 @@ public class WorldCommandPlanetLifecycleContractTest extends AbstractSharedServe
             // Restore to whatever the harness had before — defends against
             // a future test ordering that depends on the pre-test value.
             arrange("ar planet set 0 atmosphereDensity " + original).raw();
+        }
+    }
+
+    /**
+     * INV-CMD-04, the rescale half: an operator's {@code planet set <dim> atmosphereDensity N} gives the
+     * world N hundredths of an atmosphere by scaling every gas of its air alike — the total becomes N and
+     * each gas keeps its share of it.
+     *
+     * <p>N is half the overworld's own density, read first, so the act moves the air. A share is compared
+     * within one part in the new total per gas: each gas is rounded to a whole unit of partial pressure
+     * when it is scaled, and that is the only error the contract allows. The operator's command is the
+     * act; it is sent as an arrangement because that is the kind its role table gives an operator's write.
+     * What this does not see: the refusal on an airless world, which changes no data and answers only in
+     * the line it sends the operator.</p>
+     */
+    @Test
+    @Pins("INV-CMD-04")
+    @RedWitness(verdict = "the overworld's density must become the one the operator set",
+            member = "DimensionProperties#setAtmosphereDensity",
+            at = "Math.round(entry.getValue() * ((double) target / total))", replacedBy = "entry.getValue()",
+            fails = "the overworld's density must become the one the operator set", on = "2026-10-26")
+    @RedWitness(verdict = "every gas must keep its share of the air",
+            member = "DimensionProperties#setAtmosphereDensity",
+            at = "Math.round(entry.getValue() * ((double) target / total))",
+            replacedBy = "Math.round((double) target / air.composition().size())",
+            fails = "every gas must keep its share of the air", on = "2026-10-26")
+    public void settingADensityScalesEveryGasOfTheAirAlike() throws Exception {
+        Reply before = read("stellurgytest planet info 0");
+        int density = before.integer("atmosphereDensity");
+        Reply gasesBefore = Reply.of("planet info 0 [gases]", before.object("gases"));
+        String[] gases = before.objectKeys("gases");
+        requireArranged("the overworld must hold air to scale (density " + density + ", gases "
+                + before.object("gases") + ")", density >= MIN_HALVABLE_DENSITY && gases.length > 0);
+        int target = density / 2;
+        try {
+            arrange("ar planet set 0 atmosphereDensity " + target);
+            Reply after = read("stellurgytest planet info 0");
+            assertEquals("the overworld's density must become the one the operator set",
+                    target, after.integer("atmosphereDensity"));
+            Reply gasesAfter = Reply.of("planet info 0 [gases]", after.object("gases"));
+            double totalBefore = 0;
+            double totalAfter = 0;
+            for (String gas : gases) {
+                totalBefore += gasesBefore.longInteger(gas);
+                totalAfter += gasesAfter.longInteger(gas);
+            }
+            double tolerance = gases.length / totalAfter;
+            StringBuilder moved = new StringBuilder();
+            for (String gas : gases) {
+                double shareBefore = gasesBefore.longInteger(gas) / totalBefore;
+                double shareAfter = gasesAfter.longInteger(gas) / totalAfter;
+                if (Math.abs(shareAfter - shareBefore) > tolerance) {
+                    moved.append(gas).append(' ').append(shareBefore).append("->").append(shareAfter).append("; ");
+                }
+            }
+            assertEquals("every gas must keep its share of the air (" + before.object("gases") + " -> "
+                    + after.object("gases") + ")", "", moved.toString());
+        } finally {
+            arrange("ar planet set 0 atmosphereDensity " + density);
+        }
+    }
+
+    /**
+     * INV-CMD-08, the edit half: an operator's {@code planet set} aimed at a dimension id no planet is
+     * registered under is refused, and in particular writes nothing into the overworld — the planet a
+     * lenient lookup of an unknown id answers with.
+     *
+     * <p>The positive half first, on the same instrument: the same command aimed at Luna, a registered
+     * planet, does write. The value written differs from both worlds' own periods, so a write to either
+     * is visible. What this does not see: {@code planet get} and the star commands, whose refusals change no
+     * data and answer only in the line they send the operator; and whether a get or a set loads a world,
+     * which no code here decides.</p>
+     */
+    @Test
+    @Pins("INV-CMD-08")
+    @RedWitness(verdict = "an edit aimed at an unregistered dimension must leave the overworld alone",
+            member = "PlanetSetCommand#execute", at = "!DimensionManager.getInstance().isDimensionCreated(dimId)",
+            replacedBy = "Boolean.FALSE",
+            fails = "an edit aimed at an unregistered dimension must leave the overworld alone", on = "2026-10-26")
+    @RedWitness(verdict = "the same edit aimed at a registered planet must write it",
+            member = "PlanetSetCommand#execute", at = "propSetter.invoke(props, propValue);", replacedBy = "",
+            fails = "the same edit aimed at a registered planet must write it", on = "2026-10-26")
+    public void anEditAimedAtAnUnregisteredDimensionLeavesTheOverworldAlone() throws Exception {
+        Set<Integer> registered = dimIds();
+        int unknown = java.util.Collections.max(registered) + 101;
+        requireArranged("dimension " + unknown + " must be registered under no planet", !registered.contains(unknown));
+        int[] lunas = Reply.of("stellurgytest planet named Luna", read("stellurgytest planet named Luna").raw())
+                .intArray("dims");
+        requireArranged("exactly one planet must be named Luna (" + java.util.Arrays.toString(lunas) + ")",
+                lunas.length == 1);
+        int luna = lunas[0];
+        int overworldPeriod = planetIntField(0, "rotationalPeriod");
+        int lunaPeriod = planetIntField(luna, "rotationalPeriod");
+        int written = Math.max(overworldPeriod, lunaPeriod) + 1;
+        try {
+            arrange("ar planet set " + luna + " rotationalPeriod " + written);
+            assertEquals("the same edit aimed at a registered planet must write it",
+                    written, planetIntField(luna, "rotationalPeriod"));
+
+            arrange("ar planet set " + unknown + " rotationalPeriod " + written);
+            assertEquals("an edit aimed at an unregistered dimension must leave the overworld alone",
+                    overworldPeriod, planetIntField(0, "rotationalPeriod"));
+        } finally {
+            arrange("ar planet set " + luna + " rotationalPeriod " + lunaPeriod);
+            arrange("ar planet set 0 rotationalPeriod " + overworldPeriod);
         }
     }
 }

@@ -21,6 +21,122 @@ import static org.junit.Assert.*;
  */
 public class SkyNebulaeProducerTest {
 
+    @dev.stannismod.stellurgy.test.contract.Pins("CON-C14-19")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "SkyNebulaeProducer#renderOf",
+            at = "nx = dx / distance;", replacedBy = "nx = -dx / distance;",
+            fails = "cloud geometry preserves direction angular extent appearance and thickness", on = "2026-12-07")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "SkyNebulaeProducer#renderOf",
+            at = "Math.asin(nebula.radiusLy() / distance)", replacedBy = "Math.atan(nebula.radiusLy() / distance)",
+            fails = "cloud geometry preserves direction angular extent appearance and thickness", on = "2026-12-07")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "SkyNebulaeProducer#renderOf",
+            at = "angularRadius = Math.PI / 2d;", replacedBy = "angularRadius = Math.PI / 4d;",
+            fails = "cloud geometry preserves direction angular extent appearance and thickness", on = "2026-12-07")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "SkyNebulaeProducer#renderOf",
+            at = "angularRadius < MIN_ANGULAR_RADIUS", replacedBy = "angularRadius < MIN_ANGULAR_RADIUS / 2D",
+            fails = "cloud geometry preserves direction angular extent appearance and thickness", on = "2026-12-07")
+    @Test
+    public void cloudGeometryCoversEveryOctantTheLodBoundaryAndTheInsideLimit() {
+        Random random = new Random(629L);
+        boolean correct = true;
+        int octants = 0, inside = 0, filtered = 0, visible = 0;
+        double threshold = SkyNebulaeProducer.MIN_ANGULAR_RADIUS;
+        // Straddle LOD by less than one float quantum, the precision carried by RenderNebula.
+        double epsilon = Math.ulp((float) threshold) / 4D;
+        double[] angles = {threshold / 2D, threshold - epsilon, threshold + epsilon, threshold * 2D, Math.PI / 6D};
+        for (int i = 0; i < 256; i++) {
+            double dx = random.nextDouble() * 2D - 1D, dy = random.nextDouble() * 2D - 1D, dz = random.nextDouble() * 2D - 1D;
+            octants |= 1 << ((dx >= 0 ? 1 : 0) | (dy >= 0 ? 2 : 0) | (dz >= 0 ? 4 : 0));
+            double length = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            double distance = Math.max(100D, 1D / threshold);
+            dx *= distance / length; dy *= distance / length; dz *= distance / length;
+            distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            double radius = i % 7 == 5 ? distance : i % 7 == 6 ? distance * 2D
+                    : distance * Math.sin(angles[i % 7]);
+            Nebula.Appearance appearance = Nebula.Appearance.values()[i % Nebula.Appearance.values().length];
+            double density = random.nextDouble();
+            Nebula cloud = new Nebula(null, appearance, dx, dy, dz, radius, density, UniverseLawsV0.INSTANCE);
+            double angle = radius >= distance ? Math.PI / 2D : Math.asin(radius / distance);
+            RenderNebula actual = SkyNebulaeProducer.renderOf(cloud, 0D, 0D, 0D);
+            if (angle < threshold) {
+                filtered++;
+                correct &= actual == null;
+            } else {
+                visible++;
+                if (radius >= distance) inside++;
+                // Eight ulps cover the double-to-float projection and the normalized vector's rounding.
+                double tolerance = 8D * Math.ulp(1F);
+                correct &= actual != null && Math.abs(actual.dirX - dx / distance) < tolerance
+                        && Math.abs(actual.dirY - dy / distance) < tolerance && Math.abs(actual.dirZ - dz / distance) < tolerance
+                        && Math.abs(actual.angularRadius - angle) < 8D * Math.ulp((float) angle)
+                        && actual.appearanceOrdinal == appearance.ordinal() && actual.opacity == (float) density;
+            }
+        }
+        RenderNebula centre = SkyNebulaeProducer.renderOf(cloudAt(0D, 0D, 0D, 1D), 0D, 0D, 0D);
+        correct &= centre != null && Float.isFinite(centre.dirX) && Float.isFinite(centre.dirY) && Float.isFinite(centre.dirZ)
+                && Math.abs(centre.dirX * centre.dirX + centre.dirY * centre.dirY + centre.dirZ * centre.dirZ - 1F) < 8F * Math.ulp(1F)
+                && centre.angularRadius == (float) (Math.PI / 2D);
+        if (octants != 255 || inside == 0 || visible == 0 || filtered == 0)
+            throw new IllegalStateException("The geometry fixture did not reach its declared regions");
+        System.out.println("CLOUD geometry octants=" + octants + " inside=" + inside + " visible=" + visible + " filtered=" + filtered);
+        assertTrue("cloud geometry preserves direction angular extent appearance and thickness", correct);
+    }
+
+    @dev.stannismod.stellurgy.test.contract.Pins("CON-C14-19")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "SkyNebulaeProducer#around",
+            at = "Float.compare(b.angularRadius, a.angularRadius)", replacedBy = "Float.compare(a.angularRadius, b.angularRadius)",
+            fails = "the cap keeps the largest visible landmarks in descending order", on = "2026-12-07")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "SkyNebulaeProducer#around",
+            at = "return out.size() <= MAX_PER_CELL ? out : new ArrayList<>(out.subList(0, MAX_PER_CELL));",
+            replacedBy = "return out;", fails = "the cap keeps the largest visible landmarks in descending order", on = "2026-12-07")
+    @Test
+    public void theCapKeepsTheLargestCloudsIndependentOfGeneratorOrder() {
+        List<Nebula> clouds = new ArrayList<>();
+        List<Float> expected = new ArrayList<>();
+        for (int i = 1; i <= SkyNebulaeProducer.MAX_PER_CELL + 6; i++) {
+            double angle = SkyNebulaeProducer.MIN_ANGULAR_RADIUS
+                    + (Math.PI / 2D - SkyNebulaeProducer.MIN_ANGULAR_RADIUS) * i / (SkyNebulaeProducer.MAX_PER_CELL + 7D);
+            clouds.add(cloudAt(0D, 0D, 100D, 100D * Math.sin(angle)));
+            expected.add((float) angle);
+        }
+        Collections.sort(expected, Collections.reverseOrder());
+        expected = new ArrayList<>(expected.subList(0, SkyNebulaeProducer.MAX_PER_CELL));
+        boolean correct = true;
+        for (int seed = 0; seed < 16; seed++) {
+            Collections.shuffle(clouds, new Random(seed));
+            List<RenderNebula> actual = SkyNebulaeProducer.around(generatorOf(clouds), seed, GalacticCoord.ORIGIN);
+            correct &= actual.size() == expected.size();
+            for (int i = 0; i < Math.min(actual.size(), expected.size()); i++)
+                correct &= Math.abs(actual.get(i).angularRadius - expected.get(i)) <= 8F * Math.ulp(expected.get(i));
+        }
+        assertTrue("the cap keeps the largest visible landmarks in descending order", correct);
+    }
+
+    @dev.stannismod.stellurgy.test.contract.Pins("CON-C14-19")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "SkyNebulaeProducer#around",
+            at = "GalacticCoord c = cell.cellCentre();", replacedBy = "GalacticCoord c = GalacticCoord.ORIGIN;",
+            fails = "cloud bearings use the occupied cell and are invariant under motion within it", on = "2026-12-07")
+    @Test
+    public void cloudBearingsBelongToTheCellRatherThanTheShipsLocalPosition() {
+        long sx = UniverseScale.cellsAt(200D), sy = UniverseScale.cellsAt(-100D), sz = UniverseScale.cellsAt(300D);
+        IUniverseLaws laws = UniverseLawsV0.INSTANCE;
+        double length = Math.sqrt(100D * 100D + 200D * 200D + 300D * 300D);
+        Nebula cloud = cloudAt(laws.lightYearsForCells(sx) + 100D, laws.lightYearsForCells(sy) + 200D,
+                laws.lightYearsForCells(sz) - 300D, length * Math.sin((SkyNebulaeProducer.MIN_ANGULAR_RADIUS + Math.PI / 2D) / 2D));
+        boolean correct = true;
+        for (long local : new long[]{-GalacticCoord.HALF_CELL, -1L, 0L, 1L, GalacticCoord.HALF_CELL - 1L}) {
+            List<RenderNebula> actual = SkyNebulaeProducer.around(generatorOf(Collections.singletonList(cloud)), 629L,
+                    GalacticCoord.ofSectorLocal(sx, sy, sz, local, local, local));
+            correct &= actual.size() == 1;
+            if (!actual.isEmpty()) {
+                RenderNebula drawn = actual.get(0);
+                correct &= Math.abs(drawn.dirX - 100D / length) <= 8D * Math.ulp(1F)
+                        && Math.abs(drawn.dirY - 200D / length) <= 8D * Math.ulp(1F)
+                        && Math.abs(drawn.dirZ + 300D / length) <= 8D * Math.ulp(1F);
+            }
+        }
+        assertTrue("cloud bearings use the occupied cell and are invariant under motion within it", correct);
+    }
+
     /** A cloud seated at a stated point, with a stated size. The cluster behind it is not read here. */
     private static Nebula cloudAt(double xLy, double yLy, double zLy, double radiusLy) {
         return new Nebula(null, Nebula.Appearance.EMISSION, xLy, yLy, zLy, radiusLy, 0.8d, UniverseLawsV0.INSTANCE);
@@ -102,14 +218,20 @@ public class SkyNebulaeProducerTest {
                 SkyNebulaeProducer.renderOf(cloudAt(0d, 0d, 50d, 1d), 0d, 0d, 0d));
     }
 
+    @dev.stannismod.stellurgy.test.contract.Pins("CON-C14-19")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "SkyNebulaeProducer#around",
+            at = "if (found == null || found.isEmpty()) { return Collections.emptyList(); }",
+            replacedBy = "if (found == null || found.isEmpty()) { return Collections.singletonList(new RenderNebula(0F, 1F, 0F, 0.2F, 0, 0.5F)); }",
+            fails = "void must yield no clouds", on = "2026-12-07")
     @Test
     public void aGeneratorWithNoCloudsGivesAnEmptySkyAndNotAFabricatedOne() {
         // The negative case the whole feed has to keep: a universe with no clusters has no gas, and
         // an empty sky must stay empty rather than acquire a default cloud.
         assertTrue("void must yield no clouds",
-                SkyNebulaeProducer.around(generatorOf(Collections.<Nebula>emptyList()), 1L,
-                        GalacticCoord.ORIGIN).isEmpty());
-        assertTrue("and so must no generator at all",
+                SkyNebulaeProducer.around(generatorOf(Collections.singletonList(cloudAt(0D, 0D, 100D,
+                        100D * Math.sin(2D * SkyNebulaeProducer.MIN_ANGULAR_RADIUS)))), 1L, GalacticCoord.ORIGIN).size() == 1
+                && SkyNebulaeProducer.around(generatorOf(Collections.<Nebula>emptyList()), 1L,
+                        GalacticCoord.ORIGIN).isEmpty() &&
                 SkyNebulaeProducer.around(null, 1L, GalacticCoord.ORIGIN).isEmpty());
     }
 

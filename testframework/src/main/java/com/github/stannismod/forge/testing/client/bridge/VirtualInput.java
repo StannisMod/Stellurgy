@@ -65,29 +65,36 @@ final class VirtualInput {
         final int y;
         /** Keyboard: the typed character. */
         final int character;
+        final int wheel;
         long seq;
 
-        private Event(boolean mouse, int code, boolean down, int x, int y, int character) {
+        private Event(boolean mouse, int code, boolean down, int x, int y, int character, int wheel) {
             this.mouse = mouse;
             this.code = code;
             this.down = down;
             this.x = x;
             this.y = y;
             this.character = character;
+            this.wheel = wheel;
         }
 
         static Event mouse(int button, boolean down, int displayX, int displayY) {
-            return new Event(true, button, down, displayX, displayY, 0);
+            return new Event(true, button, down, displayX, displayY, 0, 0);
+        }
+
+        static Event wheel(int displayX, int displayY, int delta) {
+            return new Event(true, -1, false, displayX, displayY, 0, delta);
         }
 
         static Event key(int key, boolean down, int character) {
             if (key < 0 || key >= KEY_COUNT) {
                 throw new IllegalArgumentException("key code " + key + " is outside LWJGL's 0.." + (KEY_COUNT - 1));
             }
-            return new Event(false, key, down, 0, 0, character);
+            return new Event(false, key, down, 0, 0, character, 0);
         }
 
         String describe() {
+            if (mouse && wheel != 0) return "mouse wheel " + wheel + " at " + x + "," + y;
             return mouse
                     ? (code < 0 ? "cursor to " : "mouse button " + code + (down ? " down" : " up") + " at ")
                     + x + "," + y
@@ -266,7 +273,9 @@ final class VirtualInput {
             }
             coords.put(0, cursorX);
             coords.put(1, cursorY);
-            coords.put(2, 0);
+            int wheel = 0;
+            for (Event event : mouseBatch) wheel += event.wheel;
+            coords.put(2, wheel);
             for (int i = 0; i < buttons.remaining() && i < BUTTON_COUNT; i++) {
                 buttons.put(buttons.position() + i, (byte) (buttonsDown[i] ? 1 : 0));
             }
@@ -285,7 +294,7 @@ final class VirtualInput {
                 buffer.put((byte) (event.down ? 1 : 0));
                 buffer.putInt(event.x);
                 buffer.putInt(event.y);
-                buffer.putInt(0);
+                buffer.putInt(event.wheel);
                 buffer.putLong(System.nanoTime());
                 handedOver = Math.max(handedOver, event.seq);
             }

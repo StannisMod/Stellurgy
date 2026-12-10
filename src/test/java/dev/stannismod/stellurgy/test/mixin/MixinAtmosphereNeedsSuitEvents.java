@@ -42,7 +42,12 @@ import java.util.List;
  * <p><b>Seam and side.</b> RETURN of the static {@code isImmune}, server side. The instrument
  * reports itself on every call, player or not, edge or not.</p>
  *
- * <p><b>What it is silent about</b>: non-players (dropped here; players only, as the atmosphere-tick
+ * <p>{@code suit_immunity_sampled} records every server-player return, including unchanged answers.
+ * Its {@code worn} array names the actual occupied armour slots; the exposure requirements describe
+ * the question passed to the gate. It does not call protection again or report a reason inferred
+ * from the legacy edge event's flat grace field.</p>
+ *
+ * <p><b>What the edge record is silent about</b>: non-players (dropped here; players only, as the atmosphere-tick
  * consumers need); WHICH piece failed and the air it had (that is the suit's own
  * {@code suit_air_drained}); a decision that did not change; and the grace window's remaining
  * length.</p>
@@ -65,6 +70,22 @@ public abstract class MixinAtmosphereNeedsSuitEvents {
         EntityPlayer player = (EntityPlayer) body;
         boolean immune = cir.getReturnValueZ();
         String hazards = stellurgyTest$name(exposure);
+        if (!player.world.isRemote) {
+            com.google.gson.JsonObject sample = new com.google.gson.JsonObject();
+            sample.addProperty("who", player.getName());
+            sample.addProperty("hazards", hazards);
+            sample.addProperty("immune", immune);
+            sample.addProperty("needsFullSuit", exposure.needsFullSuit());
+            sample.addProperty("needsSuppliedOxygen", exposure.needsSuppliedOxygen());
+            com.google.gson.JsonArray worn = new com.google.gson.JsonArray();
+            for (net.minecraft.inventory.EntityEquipmentSlot slot : net.minecraft.inventory.EntityEquipmentSlot.values()) {
+                if (slot.getSlotType() == net.minecraft.inventory.EntityEquipmentSlot.Type.ARMOR
+                        && !player.getItemStackFromSlot(slot).isEmpty()) worn.add(slot.name());
+            }
+            sample.add("worn", worn);
+            String json = sample.toString();
+            TestTrace.record(player, "suit_immunity_sampled", json.substring(1, json.length() - 1));
+        }
         HashMap<String, Boolean> byAtmosphere = EntityTrace.memory(player,
                 EntityTrace.SuitDecisions.class, EntityTrace.SuitDecisions::new).byAtmosphere;
         Boolean last = byAtmosphere.get(hazards);

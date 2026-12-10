@@ -56,6 +56,93 @@ import static org.junit.Assert.assertTrue;
  */
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)
 public class VSJumpDriveFixtureBoardingTest extends AbstractSharedVsClientTest {
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-CLR-12")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "KeyBindings#driveHudLines",
+            at = "key(jumpTrigger), (int) Math.round(state.driveCharge * 100.0)",
+            replacedBy = "GameSettings.getKeyDisplayString(jumpTrigger.getKeyCodeDefault()), (int) Math.round(state.driveCharge * 100.0)",
+            fails = "drive legends must display the rebound jump key in every actionable phase", on = "2026-11-25")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "KeyBindings#driveHudLines",
+            at = "String.format(\"%.1f\", state.spoolTicks / 20.0), key(jumpTrigger)",
+            replacedBy = "String.format(\"%.1f\", state.spoolTicks / 20.0), GameSettings.getKeyDisplayString(jumpTrigger.getKeyCodeDefault())",
+            fails = "drive legends must display the rebound jump key in every actionable phase", on = "2026-11-25")
+    @Test
+    public void theJumpHintsFollowTheBoundKeyBeforeAndDuringTheWindUp() throws Exception {
+        int linkBudgetTicks = 200;
+        site = site();
+        long spawned = serverEvents().mark();
+        Reply.of(assembleFixture()).requireOk("assemble the jump-capable HUD subject");
+        scenarioShipId = awaitShipSpawned(serverEvents(), spawned, "the HUD subject must become a ship");
+        long approach = clientEvents().mark();
+        arrange("tp @a " + (site.x + 0.5) + " " + (site.y + 12) + " " + (site.z + 0.5));
+        awaitClientPlacedNear(approach, site.x + 0.5, site.z + 0.5, "the client must approach its own jump craft");
+        awaitShipUsable(serverEvents(), spawned, scenarioShipId, linkBudgetTicks);
+        PilotSeat seat = PilotSeat.byId(c -> read(c).raw(), 0, scenarioShipId).requireFound("the jump craft's helm");
+        scenario().requireArranged("the helm must resolve its own flight computer", seat.hasAfc);
+        long walked = clientEvents().mark();
+        arrange("tp @a " + seat.shipWorldX + " " + (seat.shipWorldY + 3) + " " + seat.shipWorldZ);
+        awaitClientPlacedNear(walked, seat.shipWorldX, seat.shipWorldZ, "the pilot must approach this helm");
+        long boarded = clientEvents().mark();
+        Reply dummy = arrange("stellurgytest vs seat-mount-at 0 " + seat.seatX + " " + seat.seatY + " " + seat.seatZ)
+                .requireOk("the helm's mount");
+        scenario().requireArranged("the pilot must take the helm's actual mount",
+                arrange("stellurgytest player mount-entity " + dummy.integer("dummyId")).bool("mounted"));
+        ClientEvents.awaitMounted(clientEvents(), boarded, "the client must take this helm", linkBudgetTicks);
+        int mount = bot().reportRidingEntity().get("entityId").getAsInt();
+        clientEvents().awaitMatching(boarded, "ff_hud", seen -> Events.records(seen).stream().anyMatch(record ->
+                        Integer.toString(mount).equals(Events.text(record, "mount"))
+                                && Events.text(record, "text").contains("Jump \u2014 not armed")),
+                "this mount's idle drive hint", "the connected drive must draw its idle state", linkBudgetTicks);
+        String afc = "0 " + seat.afcX + " " + seat.afcY + " " + seat.afcZ;
+        int[] nav = add(new int[]{seat.afcX, seat.afcY, seat.afcZ}, offNav);
+        String navigation = "0 " + nav[0] + " " + nav[1] + " " + nav[2];
+        int previous = bot().rebindKey("Commit jump (tier-2 ship)", Keyboard.KEY_F12).get("previousKeyCode").getAsInt();
+        try {
+            java.util.Map<String, Boolean> actual = new java.util.LinkedHashMap<>();
+            bot().screenshot("rebound-idle-jump-hint");
+            actual.put("idle", ClientEvents.lastHudForMount(clientEvents(), boarded, mount).contains("F12 Jump"));
+            arrange("stellurgytest nav target-body " + navigation + " 0").requireOk("aim the navigation computer");
+            arrange("stellurgytest drive charge " + afc + " full").requireOk("charge the fixture's drive");
+            long armed = clientEvents().mark();
+            scenario().requireArranged("the navigation computer must arm",
+                    act("stellurgytest drive arm " + afc).bool("armed"));
+            clientEvents().awaitMatching(armed, "ff_hud", seen -> Events.records(seen).stream().anyMatch(record ->
+                            Integer.toString(mount).equals(Events.text(record, "mount"))
+                                    && Events.text(record, "text").contains("Jump \u2014 ARMED")),
+                    "this mount's armed drive hint", "the pilot must see the armed state", linkBudgetTicks);
+            actual.put("armed", ClientEvents.lastHudForMount(clientEvents(), armed, mount).contains("F12 Jump"));
+            DriveInfo drive = DriveInfo.at(c -> arrange(c).raw(), afc);
+            scenario().requireArranged("the drive must be allowed and charged before the wind-up: " + drive,
+                    drive.allowed && drive.charge >= drive.burstCost);
+            if (drive.confirm) act("stellurgytest drive press " + afc).requireOk("acknowledge the calculated advisory");
+            long winding = clientEvents().mark();
+            scenario().requireArranged("the drive must begin its actual wind-up",
+                    act("stellurgytest drive press " + afc).bool("spooling"));
+            // Commit rechecks arming; disarming preserves the wind-up hint but prevents a late departure.
+            act("stellurgytest drive arm " + afc + " off").requireOk("prevent the fixture from departing");
+            String frames = clientEvents().awaitMatching(winding, "ff_hud", seen -> Events.records(seen).stream().anyMatch(record ->
+                            Integer.toString(mount).equals(Events.text(record, "mount"))
+                                    && Events.text(record, "text").contains("JUMPING in ")),
+                    "this mount's wind-up hint", "the pilot must see the wind-up state", linkBudgetTicks);
+            String windUp = null;
+            for (String record : Events.records(frames)) {
+                if (Integer.toString(mount).equals(Events.text(record, "mount"))
+                        && Events.text(record, "text").contains("JUMPING in ")) windUp = Events.text(record, "text");
+            }
+            actual.put("spooling", windUp != null && windUp.contains("press F12 again to abort"));
+            java.util.Map<String, Boolean> expected = new java.util.LinkedHashMap<>();
+            expected.put("idle", true);
+            expected.put("armed", true);
+            expected.put("spooling", true);
+            org.junit.Assert.assertEquals("drive legends must display the rebound jump key in every actionable phase", expected, actual);
+        } finally {
+            try {
+                act("stellurgytest drive arm " + afc + " off");
+                act("stellurgytest drive press " + afc);
+            } finally {
+                bot().rebindKey("Commit jump (tier-2 ship)", previous);
+            }
+        }
+    }
 
     /**
      * How far two readings of the SAME point may differ, in blocks, when one is mapped through the
@@ -130,21 +217,29 @@ public class VSJumpDriveFixtureBoardingTest extends AbstractSharedVsClientTest {
      */
     private static final int KEY_USE_ITEM = -99;
 
+    /** Client ticks the use key is held for: a mouse button's press. */
+    private static final int USE_PRESS_TICKS = 5;
+
+    /** The use key pressed, held across client ticks and let go — as the right mouse button is. */
+    @Wait(shape = Wait.Shape.STIMULUS, at = "bot().waitWorldTicks(USE_PRESS_TICKS);",
+            why = "the use key held down across client ticks, as a mouse button is; what the press did is the"
+                    + " caller's link, from a mark taken before it.")
+    private void pressTheUseKey() throws Exception {
+        bot().setKey(KEY_USE_ITEM, true);
+        bot().waitWorldTicks(USE_PRESS_TICKS);
+        bot().setKey(KEY_USE_ITEM, false);
+    }
+
     /**
      * A jump craft assembles whole, and both its consoles answer a real key press.
      */
-    @LegacyWitness(prose = "with the vendored {@code ShipBlockPosFinder#isValidExpansion} at"
-            + " {@code return !BlockPhysicsDetails.isNotPhysicsInfused(cache.getBlockState(mutablePos).getBlock())}"
-            + " (Valkyrien Skies) refusing the navigation computer's block: \"the"
-            + " navigation computer must have joined the ship: the flood fill out of the flight computer"
-            + " decides what comes along\", 2026-09-28. The other two waits the rewrite touched are arrangement"
-            + " links (the ship usable, the client standing at the console).")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ShipBlockPosFinder#isValidExpansion",
+            at = "return !BlockPhysicsDetails.isNotPhysicsInfused(cache.getBlockState(mutablePos).getBlock());",
+            replacedBy = "return !BlockPhysicsDetails.isNotPhysicsInfused(cache.getBlockState(mutablePos).getBlock())"
+                    + " && cache.getBlockState(mutablePos).getBlock()"
+                    + " != dev.stannismod.stellurgy.api.StellurgyBlocks.blockNavigationComputer;",
+            fails = "the navigation computer must have joined the ship", on = "2026-10-18")
     @Test
-    @Wait(shape = Wait.Shape.STIMULUS, at = "bot().waitWorldTicks(5); bot().setKey(KEY_USE_ITEM, false); events.assertChain(seatPressMark,",
-            why = "the use key held down across client ticks, as a mouse button is.")
-    @Wait(shape = Wait.Shape.STIMULUS, at = "bot().waitWorldTicks(5); bot().setKey(KEY_USE_ITEM, false);"
-            + " events.await(navMark, \"right_click_block\", \"the use press aimed at the NAVIGATION CONSOLE \"",
-            why = "the use key held down across client ticks, as a mouse button is.")
     public void aJumpCraftAssemblesWholeAndBothItsConsolesAnswerARealKeyPress() throws Exception {
 
         // THE MULTIPLIER STAYS. What it waits on is VS building the ship on its OWN thread, off the
@@ -305,9 +400,7 @@ public class VSJumpDriveFixtureBoardingTest extends AbstractSharedVsClientTest {
         // The CLIENT's own mark beside it: his client PERFORMS the mount when the server tells it
         // who is riding what, so the replication half below is a record on this log.
         long seatPressOnClient = clientEvents().mark();
-        bot().setKey(KEY_USE_ITEM, true);
-        bot().waitWorldTicks(5);
-        bot().setKey(KEY_USE_ITEM, false);
+        pressTheUseKey();
 
         // The two links a boarding IS, in the order the game commits them: Forge fires
         // RightClickBlock inside processRightClickBlock BEFORE the block's own activation runs, and
@@ -348,9 +441,7 @@ public class VSJumpDriveFixtureBoardingTest extends AbstractSharedVsClientTest {
         // already says the handler answered with a container, which is all this step needs.
         long navMark = events.markInstrumented();
         long navClientMark = clientEvents().mark();
-        bot().setKey(KEY_USE_ITEM, true);
-        bot().waitWorldTicks(5);
-        bot().setKey(KEY_USE_ITEM, false);
+        pressTheUseKey();
 
         events.await(navMark, "right_click_block", "the use press aimed at the NAVIGATION CONSOLE "
                         + "must reach the server at all - an aim this test has already proven, with "

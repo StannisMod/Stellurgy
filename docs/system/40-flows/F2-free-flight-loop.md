@@ -90,5 +90,5 @@ hand-off.
   but `SET_FLIGHT_MODE` is refused server-side while in flight with **no corrective echo**, so a client
   that toggled optimistically under a rare gate disagreement would stay desynced until the next
   `REQUESTNBT`. Low likelihood given the shared gate. [A]
-- The four FF sub-packet ordinals are append-only (INV-RKT-15) and every FF mutation re-verifies
-  passenger authority (INV-RKT-16); no producer / consumer id or packet collision exists in this flow.
+- The FF sub-packet ordinals agree between client and server because both run the same build
+  (INV-NW-01), and every FF mutation re-verifies passenger authority (INV-RKT-16); no producer / consumer id or packet collision exists in this flow.

@@ -58,6 +58,31 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(EntityRenderer.class)
 public abstract class MixinEntityRendererEyeProbe {
 
+    @Inject(method = "getMouseOver", at = @At("RETURN"), require = 1)
+    private void stellurgyTest$aimFrame(float partialTicks, CallbackInfo ci) {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc.player == null || mc.world == null) return;
+        com.google.gson.JsonObject sample = new com.google.gson.JsonObject();
+        net.minecraft.util.math.RayTraceResult hit = mc.objectMouseOver;
+        sample.addProperty("yaw", mc.player.rotationYaw); sample.addProperty("pitch", mc.player.rotationPitch);
+        sample.addProperty("entity", hit == null || hit.entityHit == null ? null : hit.entityHit.getEntityId());
+        sample.addProperty("hitType", hit == null ? null : hit.typeOfHit.name());
+        sample.addProperty("eyeY", mc.player.posY + mc.player.getEyeHeight());
+        com.google.gson.JsonArray rockets = new com.google.gson.JsonArray();
+        for (Entity entity : mc.world.loadedEntityList) {
+            if (!(entity instanceof dev.stannismod.stellurgy.entity.EntityStationDeployedRocket) || entity.getDistance(mc.player) > 16.0F) continue;
+            dev.stannismod.stellurgy.entity.EntityRocket rocket = (dev.stannismod.stellurgy.entity.EntityRocket) entity;
+            com.google.gson.JsonObject raw = new com.google.gson.JsonObject();
+            raw.addProperty("entity", entity.getEntityId()); raw.addProperty("x", entity.posX); raw.addProperty("y", entity.posY); raw.addProperty("z", entity.posZ);
+            raw.addProperty("bounds", entity.getEntityBoundingBox().toString());
+            raw.addProperty("storage", rocket.storage == null ? null : rocket.storage.getSizeX() + "," + rocket.storage.getSizeY() + "," + rocket.storage.getSizeZ());
+            rockets.add(raw);
+        }
+        sample.add("rockets", rockets);
+        String json = sample.toString();
+        TestTrace.record(mc.player, "native_aim_frame", json.substring(1, json.length() - 1));
+    }
+
     @Inject(method = "orientCamera", at = @At("RETURN"))
     private void stellurgyTest$aboardEye(float partialTicks, CallbackInfo ci) {
         double[] up = DeckCameraState.consumeFrameShipUp();

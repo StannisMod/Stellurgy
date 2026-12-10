@@ -32,10 +32,6 @@ public class ModuleContainerPanYOnlyWithScrollCache extends ModuleContainerPanYO
     private int lastSavedY = ScrollMemory.NONE;
     private boolean didRestore = false;
 
-    // Debounce to avoid micro-stutter under heavy input
-    private long lastSaveNs = 0L;
-    private static final long SAVE_INTERVAL_NS = 30_000_000L; // 30 ms
-
     /** The last wheel notch this list took, so a notch delivered twice in one tick scrolls once. */
     private int lastWheelTick = -1;
     private int lastWheelSign = 0; // -1/+1
@@ -70,7 +66,6 @@ public class ModuleContainerPanYOnlyWithScrollCache extends ModuleContainerPanYO
         return (y < min) ? min : y;
     }
 
-    // Debounced save after movement, skipping no-op writes
     private void saveScrollIfChanged() {
         final int y = clampScroll(super.getScrollY());
 
@@ -81,24 +76,14 @@ public class ModuleContainerPanYOnlyWithScrollCache extends ModuleContainerPanYO
             return;
         }
 
-        // Keep debounce to avoid bursts during fine-grained drags.
-        final long now = System.nanoTime();
-        if (now - lastSaveNs < SAVE_INTERVAL_NS) {
-            lastSavedY = y;    // remember the new y even if we didn't write it yet
-            return;
-        }
-
-        lastSaveNs = now;
         lastSavedY = y;
         memory.offset = y;
     }
 
-    // Force save (bypass debounce) on close or disable, still skipping no-op
     private void saveScrollIfChangedForce() {
         final int y = clampScroll(super.getScrollY());
         if (y == lastSavedY && memory.offset == y) return;
         lastSavedY = y;
-        lastSaveNs = System.nanoTime();
         memory.offset = y;
     }
 
@@ -125,6 +110,12 @@ public class ModuleContainerPanYOnlyWithScrollCache extends ModuleContainerPanYO
     protected void moveContainerInterior(int deltaY) {
         super.moveContainerInterior(deltaY);
         saveScrollIfChanged();
+    }
+
+    @Override
+    protected boolean readsWheelDuringRender() {
+        // WheelRouter owns wheel input for cached lists; the polled accumulator duplicates its events.
+        return false;
     }
 
     private boolean isMouseOverThis(int relX, int relY) {

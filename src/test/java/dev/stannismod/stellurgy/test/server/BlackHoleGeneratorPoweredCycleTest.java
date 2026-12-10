@@ -3,6 +3,8 @@ package dev.stannismod.stellurgy.test.server;
 import dev.stannismod.stellurgy.test.EnergyStore;
 import dev.stannismod.stellurgy.test.Reply;
 import dev.stannismod.stellurgy.test.StationInfo;
+import dev.stannismod.stellurgy.test.contract.Pins;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -41,6 +43,62 @@ import static org.junit.Assert.assertTrue;
  * amount.</p>
  */
 public class BlackHoleGeneratorPoweredCycleTest extends AbstractSharedServerTest {
+
+    /** Characterizes continued output after disabling a burning generator; no input-pipeline claim. */
+    @Pins("INV-MBM-10")
+    @RedWitness(member = "TileBlackHoleGenerator#update",
+            at = "energyReceived = last_usage > this.world.getTotalWorldTime() ? 500f : 0f;",
+            replacedBy = "energyReceived = enabled && last_usage > this.world.getTotalWorldTime() ? 500f : 0f;",
+            fails = "a disabled generator currently keeps producing from its burning item", on = "2026-11-26")
+    @Test
+    public void disablingABurningGeneratorCurrentlyLeavesItsOutputRunning() throws Exception {
+        flipSolBlackHole(true);
+        int[] origin = createStationAndQuerySpawn();
+        java.util.List<String> heldChunks = new java.util.ArrayList<>();
+        try {
+        for (int chunkX = (origin[0] - 1) >> 4; chunkX <= (origin[0] + 1) >> 4; chunkX++) {
+            for (int chunkZ = origin[2] >> 4; chunkZ <= (origin[2] + 2) >> 4; chunkZ++) {
+                String chunk = SPACE_DIM + " " + chunkX + " " + chunkZ;
+                arrange("stellurgytest chunk forceload " + chunk).requireOk("hold this generator's structure loaded");
+                heldChunks.add(chunk);
+            }
+        }
+        String fixture = buildFixture(SPACE_DIM, origin[0], origin[1], origin[2]);
+        int[] input = parseTriple(fixture, ITEM_IN_POS);
+        // Dirt has an explicit one-tick fuel duration; an unlisted item uses defaultBurnTime.
+        arrange("stellurgytest hatch fill " + SPACE_DIM + " " + input[0] + " " + input[1] + " "
+                + input[2] + " 0 minecraft:iron_ingot 64 0").requireOk("fuel a sustained burn");
+        enableMachine(SPACE_DIM, origin[0], origin[1], origin[2]);
+        int[] output = powerOutPosFrom(fixture);
+        dev.stannismod.stellurgy.test.Window<Long> working = dev.stannismod.stellurgy.test.Window.over(
+                () -> readEnergyStored(SPACE_DIM, output), client(),
+                dev.stannismod.stellurgy.test.GameTicks.world(SPACE_DIM),
+                ticks -> dev.stannismod.stellurgy.test.GameTicks.advanceWorld(client(), SPACE_DIM, ticks), 20);
+        dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged(
+                "the generator must actually be burning before it is disabled: " + working,
+                working.change(value -> value) > 0);
+        String controller = SPACE_DIM + " " + origin[0] + " " + origin[1] + " " + origin[2];
+        dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("the fueled generator must remain formed",
+                read("stellurgytest machine info " + controller).bool("isComplete"));
+        dev.stannismod.stellurgy.test.Events ticks = new dev.stannismod.stellurgy.test.Events(
+                command -> read(command).raw(), count -> dev.stannismod.stellurgy.test.GameTicks.advanceWorld(
+                        client(), SPACE_DIM, count), evictionReports());
+        long disabledMark = ticks.mark();
+        dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("the generator must be disabled",
+                !arrange("stellurgytest machine set-enabled " + controller + " false").bool("enabled"));
+        arrange("stellurgytest machine stored-energy " + SPACE_DIM + " " + output[0] + " " + output[1] + " "
+                + output[2] + " 0").requireOk("make room to observe continued output");
+        dev.stannismod.stellurgy.test.Window<Long> disabled = dev.stannismod.stellurgy.test.Window.over(
+                () -> readEnergyStored(SPACE_DIM, output), client(),
+                dev.stannismod.stellurgy.test.GameTicks.world(SPACE_DIM),
+                count -> dev.stannismod.stellurgy.test.GameTicks.advanceWorld(client(), SPACE_DIM, count), 20);
+        assertTrue("a disabled generator currently keeps producing from its burning item: " + disabled
+                        + "; ticks=" + ticks.since(disabledMark, "black_hole_generator_tick"),
+                disabled.change(value -> value) > 0);
+        } finally {
+            for (String chunk : heldChunks) arrange("stellurgytest chunk release " + chunk).requireOk();
+        }
+    }
 
     /** A full stack — what the hatch fill asks for, read back from its reply. Not a threshold. */
     private static final int FULL_STACK = 64;
@@ -99,6 +157,11 @@ public class BlackHoleGeneratorPoweredCycleTest extends AbstractSharedServerTest
     /** Happy path: station orbits a black-hole Sol, BHG is on the space
      *  dim, input hatch has an item, force-ticks ≥ defaultItemTimeBlackHole
      *  &rarr; output energy buffer accumulates a non-zero amount. */
+    @Pins("INV-MBM-10")
+    @RedWitness(member = "TileBlackHoleGenerator#isAroundBlackHole",
+            at = "return properties != null && (properties.isStar() && properties.getStarData().isBlackHole());",
+            replacedBy = "return false;",
+            fails = "BHG around black-hole produced no energy", on = "2026-10-26")
     @Test
     public void bhgOnStationAroundBlackHoleProducesEnergy() throws Exception {
         flipSolBlackHole(true);
@@ -119,6 +182,11 @@ public class BlackHoleGeneratorPoweredCycleTest extends AbstractSharedServerTest
 
     /** Counter-test: Sol not a black hole &rarr; isAroundBlackHole() false &rarr;
      *  attemptFire skips &rarr; producePower never called &rarr; no energy. */
+    @Pins("INV-MBM-10")
+    @RedWitness(member = "TileBlackHoleGenerator#isAroundBlackHole",
+            at = "return properties != null && (properties.isStar() && properties.getStarData().isBlackHole());",
+            replacedBy = "return properties != null && properties.isStar();",
+            fails = "BHG without black-hole star produced energy anyway", on = "2026-10-26")
     @Test
     public void bhgWithoutBlackHoleStarDoesNotProduce() throws Exception {
         flipSolBlackHole(false);
@@ -141,6 +209,9 @@ public class BlackHoleGeneratorPoweredCycleTest extends AbstractSharedServerTest
      *  isAroundBlackHole() short-circuits to false on the first guard
      *  ({@code world.provider.getDimension() == spaceDimId}). Pins the
      *  dim-gate even when a black-hole star exists. */
+    @Pins("INV-MBM-10")
+    @RedWitness(member = "TileBlackHoleGenerator#isAroundBlackHole", at = "return false;", replacedBy = "return true;",
+            fails = "BHG on overworld produced energy anyway", on = "2026-10-26")
     @Test
     public void bhgOnOverworldDoesNotProduceEvenWithBlackHoleStar() throws Exception {
         flipSolBlackHole(true);

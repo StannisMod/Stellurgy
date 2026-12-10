@@ -5,6 +5,7 @@ import dev.stannismod.stellurgy.space.BlockDelta;
 import dev.stannismod.stellurgy.space.CellFrames;
 import dev.stannismod.stellurgy.space.GalacticCoord;
 import dev.stannismod.stellurgy.test.contract.Pins;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import org.junit.Test;
 
 import static org.junit.Assert.*;
@@ -37,12 +38,21 @@ public class CellFramesTest {
 
     /** Pins ADDR-7 (a void cell's frame origin is sector times CELL at every tick). */
     @Pins("ADDR-7")
+    @RedWitness(verdict = "the origin is its sector times CELL", member = "CellFrames#STATIC",
+            at = "return AbsolutePos.ofCellName(name);", replacedBy = "return AbsolutePos.ORIGIN;",
+            fails = "ADDR-7: a void cell's frame origin is its sector times CELL", on = "2026-10-21")
+    @RedWitness(verdict = "still there a million ticks later", member = "CellFrames#STATIC",
+            at = "return AbsolutePos.ofCellName(name);",
+            replacedBy = "return AbsolutePos.ofCellName(name).plus(tick, 0L, 0L);",
+            fails = "ADDR-7: ...and it is still there a million ticks later", on = "2026-10-21")
     @Test
     public void aVoidCellSitsWhereItsNameSaysForever() {
         GalacticCoord name = cell(7L, 0L);
         AbsolutePos expected = AbsolutePos.of(7L * GalacticCoord.CELL, 0L, 0L);
-        assertEquals(expected, CellFrames.STATIC.originAt(name, 0L));
-        assertEquals(expected, CellFrames.STATIC.originAt(name, 1_000_000L));
+        assertEquals("ADDR-7: a void cell's frame origin is its sector times CELL",
+                expected, CellFrames.STATIC.originAt(name, 0L));
+        assertEquals("ADDR-7: ...and it is still there a million ticks later",
+                expected, CellFrames.STATIC.originAt(name, 1_000_000L));
     }
 
     @Test
@@ -67,6 +77,10 @@ public class CellFramesTest {
      * Pins ADDR-13 (the distance between two moving frames changes with time).
      */
     @Pins({"ADDR-9", "ADDR-13"})
+    @RedWitness(member = "CellFrames#distanceBetween",
+            at = "return absoluteOf(a, tick).distanceTo(absoluteOf(b, tick));",
+            replacedBy = "return a.staticFrameDistanceTo(b);",
+            fails = "a receding body gets further away", on = "2026-10-21")
     @Test
     public void aDistanceBetweenTwoCellsChangesWithTimeWhenOneOfThemMoves() {
         GalacticCoord here = cell(0L, 0L);
@@ -96,6 +110,9 @@ public class CellFramesTest {
 
     /** Pins ADDR-9 (cross-cell distance is evaluated through both frames at a tick and refuses two lattices). */
     @Pins("ADDR-9")
+    @RedWitness(member = "CellFrames#absoluteOf",
+            at = ".plus(coord.localX(), coord.localY(), coord.localZ())", replacedBy = "",
+            fails = "...and equals the plain in-cell delta", on = "2026-10-21")
     @Test
     public void twoCellsInOneMovingSystemKeepTheirDistanceIfBothRide() {
         // Both endpoints on the same frame: the frame's motion cancels, which is why the descent

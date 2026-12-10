@@ -107,10 +107,10 @@ public class RocketDescentLandingTest extends AbstractSharedServerTest {
         }
     }
 
-    @LegacyWitness(prose = "with the descent gate, {@code EntityRocket#onUpdate} at"
-            + " {@code if (this.ticksExisted > DESCENT_TIMER && isInOrbit() && !isInFlight())}, losing the"
-            + " {@code setInFlight(true)} it guards: \"no `rocket_flight_set` carrying e = … and inFlight = true was recorded within 100"
-            + " ticks\", 2026-09-28.")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "EntityRocket#onUpdate",
+            at = "if (this.ticksExisted > DESCENT_TIMER && isInOrbit() && !isInFlight()) setInFlight(true);",
+            replacedBy = "if (this.ticksExisted > DESCENT_TIMER && isInOrbit() && !isInFlight()) { }",
+            fails = "the descent gate must set this rocket in flight under real ticking", on = "2026-10-19")
     @Test
     public void descentTimerGateFlipsInFlightUnderRealTicks_realTick() throws Exception {
         // Production gate (EntityRocket.onUpdate line 1047):
@@ -144,13 +144,10 @@ public class RocketDescentLandingTest extends AbstractSharedServerTest {
                 info.inFlight);
     }
 
-    @LegacyWitness(prose = "with {@code EntityRocket#onUpdate} at"
-            + " {@code if (this.ticksExisted > DESCENT_TIMER && isInOrbit() && !isInFlight())} made to fire past"
-            + " tick 3 and to clear the flag again at once — early, and gone before any state read could see it —"
-            + " this fails with \"and nothing may have set it in flight before its counter passed the timer"
-            + " (DESCENT_TIMER=40): {… \"inFlight\":true,\"ticksExisted\":6 …}\" (2026-10-01). The verdict it replaced"
-            + " was red here only under full-tier load, when the timer had legitimately run out before the log"
-            + " was read. The two premises before it are arrangements and are not witnessed.")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "EntityRocket#onUpdate",
+            at = "if (this.ticksExisted > DESCENT_TIMER && isInOrbit() && !isInFlight()) setInFlight(true);",
+            replacedBy = "if (this.ticksExisted > 3 && isInOrbit() && !isInFlight()) { setInFlight(true); setInFlight(false); }",
+            fails = "and nothing may have set it in flight before its counter passed the timer", on = "2026-10-19")
     @Test
     @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advanceWorld(client(), 0, 5);",
             why = "ticksExisted is read on both sides of this stretch. The rocket's own counter advancing proves"
@@ -231,9 +228,9 @@ public class RocketDescentLandingTest extends AbstractSharedServerTest {
                 posYAfter < posYBefore);
     }
 
-    @LegacyWitness(prose = "with the landing branch's post, {@code EntityRocket#onUpdate} at"
-            + " {@code MinecraftForge.EVENT_BUS.post(new RocketEvent.RocketLandedEvent(this));}, removed: \"no `rocket_landed` carrying e = … was recorded within 100"
-            + " ticks\", 2026-09-28.")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "EntityRocket#onUpdate",
+            at = "MinecraftForge.EVENT_BUS.post(new RocketEvent.RocketLandedEvent(this));", replacedBy = "",
+            fails = "the rocket must touch down on the stone floor under real ticking", on = "2026-10-19")
     @Test
     public void landedEventFiresOnGroundCollisionUnderRealTicks_realTick() throws Exception {
         // Drive the line-1284 landed branch via REAL ticking with the

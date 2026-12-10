@@ -2,21 +2,21 @@ package dev.stannismod.stellurgy.test.server;
 
 
 import dev.stannismod.stellurgy.test.*;
-import dev.stannismod.stellurgy.test.contract.LegacyWitness;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import org.junit.Test;
 
 import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
 import static org.junit.Assert.assertTrue;
 
 /**
- * The assembler links a built navigation computer to the ship it is part of.
+ * A navigation computer built into a tier-2 ship ends up linked to that ship's flight computer.
  *
  * <p>The link is what makes the computer THIS ship's — the jump gate finds a ship's navigation through
  * its flight computer, so a computer welded into the hull but never linked would leave the finished
  * ship unable to jump for no reason the player can see.</p>
  *
- * <p>Needs the physics mod: the link is set on the tier-2 assembly path, which only runs when a real
- * ship is being made.</p>
+ * <p>Needs the physics mod: the link is only made on a real ship, and only the tier-2 assembly path
+ * makes one.</p>
  */
 public class VSNavComputerAssemblyTest extends AbstractSharedServerTest {
 
@@ -38,11 +38,20 @@ public class VSNavComputerAssemblyTest extends AbstractSharedServerTest {
     private static final FixtureSite SITE = FixtureSite.openAir(0, 7200, 7200);
 
     /**
-     * The assembler links the navigation computer it found in the build, read on the ship it built.
+     * A navigation computer built into the craft ends up linked to the ship that craft becomes, read
+     * on the ship itself.
      */
-    @LegacyWitness(prose = "{@code TileRocketAssemblingMachine#assembleRocket} at {@code ((TileNavigationComputer) navTe).linkToFlightComputer(shipAnchor);} (the navigation computer's"
-            + " {@code linkToFlightComputer}) skipped fails \"the assembler must link the navigation computer it"
-            + " found in the build\" with {@code \"linked\":false}, 2026-09-30.")
+    // Two hands can bind this pair, and the verdict cannot tell them apart: the assembler links the
+    // console it found in the build before the craft is relocated (so the offset rides the NBT into
+    // the ship's yard), and a console that arrives unlinked adopts its flight computer from its own
+    // update. Breaking either call alone leaves the verdict green - measured for the assembler's
+    // call 2026-10-18 (w2b-replay-9) and for the adoption call 2026-12-09 - so the verdict is
+    // witnessed on the one write both paths share: the offset assignment in linkToFlightComputer.
+    @RedWitness(member = "TileNavigationComputer#linkToFlightComputer",
+            at = "this.flightComputerOffset = flightComputerPos == null ? null : flightComputerPos.subtract(pos);",
+            replacedBy = "this.flightComputerOffset = null;",
+            fails = "the navigation computer the build carried must be linked to its ship's flight computer",
+            on = "2026-12-09")
     @Test
     public void aBuiltNavigationComputerIsLinkedToItsShipByTheAssembler() throws Exception {
 
@@ -79,8 +88,8 @@ public class VSNavComputerAssemblyTest extends AbstractSharedServerTest {
         Reply afc = Reply.of(model);
         NavStatus after = NavStatus.at(c -> read(c).raw(), 0, afc.integer("afcX"), afc.integer("afcY"),
                 afc.integer("afcZ") + 1);
-        assertTrue("the assembler must link the navigation computer it found in the build: " + after.raw()
-                        + " (pre-assembly state was " + before + ")",
+        assertTrue("the navigation computer the build carried must be linked to its ship's flight computer: "
+                        + after.raw() + " (pre-assembly state was " + before + ")",
                 after.linked);
     }
 

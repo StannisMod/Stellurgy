@@ -50,9 +50,12 @@ set. [V] `TileAtmosphereTerraformer.java:456-467,491-519`.
 
 ## State & persistence
 
-Base state (enabled/running/currentTime) is handled by libVulpes NBT. The terraformer-specific keys `selected` (radio-button option,
-0=increase, 1=decrease) and `oofluid` (out-of-fluid status; network only, disk reset to false) are network-only
-(`writeNetworkData`/`readNetworkData`, lines 572-592; `C1-nbt-persistence`). The mutated air itself (`air`, an `AirState`) lives on
+Base state (enabled/running/currentTime) is handled by libVulpes NBT. The terraformer-specific key
+`selected` (radio-button option, 0=increase, 1=decrease) survives a disk round-trip:
+`TileMultiBlock.writeToNBT/readFromNBT` dispatches the tile's `writeNetworkData/readNetworkData`.
+Those helpers also write/read `oofluid`, but `TileAtmosphereTerraformer.readFromNBT` resets it to
+false after the base read; a network update retains the transmitted value. See `C1-nbt-persistence`.
+The mutated air itself (`air`, an `AirState`) lives on
 `DimensionProperties` ([dimension-planets](../dimension-planets.md)).
 
 ## Integration seams
@@ -72,10 +75,14 @@ Config: see `C4-config-surface`. Full disable: `enableTerraforming=false` (isRun
 - **INV-MBM-06** [T][BEH] On a native Stellurgy planet, with power **and** fuel the density moves; without
   fuel or without power it does **not** move.
   `TerraformerPoweredCycleOnStellurgyPlanetTest.java:111-213`. Pinned by `TerraformerPoweredCycleOnStellurgyPlanetTest#nativePlanetTerraformerWithFuelAndPowerStepsDensity`, `TerraformerPoweredCycleOnStellurgyPlanetTest#nativePlanetTerraformerWithoutFuelDoesNotStep`, `TerraformerPoweredCycleOnStellurgyPlanetTest#nativePlanetTerraformerWithoutPowerDoesNotStep`.
-- **INV-MBM-07** [V][BEH] Density is bounded: increase never exceeds 1600, decrease never below 0, and
+- **INV-MBM-07** [T][BEH] Density is bounded: increase never exceeds 1600, decrease never below 0, and
   hitting the bound auto-disables the machine. `TileAtmosphereTerraformer.java:499-518`.
-- **INV-MBM-08** [V][BEH] `enableTerraforming=false` forces `currentTime=0` and blocks all accrual —
-  the flag gates the consequence, not just the display. `TileAtmosphereTerraformer.java:456-467`.
+  Pinned by `TerraformerPoweredCycleOnStellurgyPlanetTest#completedCyclesRespectBothDensityBoundsAndDisableOnArrival`:
+  natural powered completions reach each bound from inside and disable the machine; cycles
+  starting at either bound leave the density there.
+- **INV-MBM-08** [T][BEH] `enableTerraforming=false` forces `currentTime=0` and blocks all accrual —
+  the flag gates the consequence, not just the display. `TileAtmosphereTerraformer.java:465-475`. Pinned by
+  `TerraformerPoweredCycleOnOverworldTest#theTerraformingSwitchTakesAwayTheCycleAndStopsIt`.
 - **INV-MBM-25** [T][BEH] With `terraformRequiresFluid` off, a powered terraformer with no gas in its hatches still
   counts its cycle and never stands out of fluid: the setting skips the gas draw, not the work
   (`TileAtmosphereTerraformer.java:405-407`; MECH-MBM-10). Pinned by

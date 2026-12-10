@@ -122,12 +122,12 @@ new store never reads it again; the legacy source `WorldInfoSavedData` is read-o
   `rotationalPeriod`), moves strictly forward, and skips <1 full extra day;
   rp=24000 equals vanilla rounding; non-positive rp falls back to 24000 —
   `unit/SleepWakeTimeTest.java:28,38,47,55`. Pinned by `SleepWakeTimeTest#rp24000MatchesVanillaRounding`, `SleepWakeTimeTest#nonVanillaPeriodsLandOnDawn`, `SleepWakeTimeTest#alreadyAtDawnSkipsToNextDay`, `SleepWakeTimeTest#nonPositivePeriodFallsBackTo24000`.
-- **INV-WGEN-12 [V][SYS]** `PlanetWeatherState` NBT writes and reads all five weather fields,
+- **INV-WGEN-12 [T][SYS]** `PlanetWeatherState` NBT writes and reads all five weather fields,
   clean-weather time among them, under one key each — `PlanetWeatherState.java:127-149`;
-  the fresh-state-defaults-all-zero claim is `[A]` (no test pins it). FOR: save format: planet weather.
-- **INV-WGEN-13 [V][SYS]** `STORAGE_KEY` is the stable string
-  `stellurgy_planet_weather` — `[V]` `PlanetWeatherSavedData.java:25` (no test pins the string); `getOrCreate` is idempotent and isolates dimensions —
-  `[T]` `unit/PlanetWeatherSavedDataTest.java:26,38`. Pinned by `PlanetWeatherSavedDataTest#getOrCreateInsertsFreshStateAndIsIdempotent`, `PlanetWeatherSavedDataTest#getOrCreateIsolatesDimensions`. FOR: save format: planet weather.
+  the fresh-state-defaults-all-zero claim is `[A]` (no test pins it). Pinned by `PlanetWeatherSavedDataTest#everyWeatherFieldCrossesASaveUnderAKeyOfItsOwn`. FOR: save format: planet weather.
+- **INV-WGEN-13 [T][SYS]** `STORAGE_KEY` is the stable string
+  `stellurgy_planet_weather` — `PlanetWeatherSavedData.java:25`, read off the record its no-argument constructor builds; `getOrCreate` is idempotent and isolates dimensions —
+  `unit/PlanetWeatherSavedDataTest.java`. Pinned by `PlanetWeatherSavedDataTest#theWeatherRecordIsNamedWhatItsSavesAreFiledUnder`, `PlanetWeatherSavedDataTest#getOrCreateInsertsFreshStateAndIsIdempotent`, `PlanetWeatherSavedDataTest#getOrCreateIsolatesDimensions`. FOR: save format: planet weather.
 - **INV-WGEN-14 [T][BEH]** With `perDimWorldInfo` on, one dim's weather does not leak to
   another / to the overworld — `server/PerDimensionWeatherIsolationTest`,
   `server/PlanetDimensionLoadTest`; master-toggle off ⇒ fully vanilla —
@@ -136,11 +136,13 @@ new store never reads it again; the legacy source `WorldInfoSavedData` is read-o
   planets carrying rain/thunder markers — `server/WeatherCycleDisableTest`,
   `server/PlanetWeatherGateTest`; persistence across restart — `[V]` the per-dim states are
   written to and read from the overworld saved data, `PlanetWeatherSavedData.java:75-98`. Pinned by `WeatherCycleDisableTest#customWeatherCycleRunsOnlyWhenConfigEnabled`.
-- **INV-WGEN-16 [V][BEH]** `shouldWrap` never wraps dim 0 or the space dim, and
+- **INV-WGEN-16 [T][BEH]** `shouldWrap` never wraps dim 0 or the space dim, and
   `isWeatherManaged` is independent of `shouldWrap` so time-per-dim works with
-  vanilla weather (`PlanetWeatherManager.java:130-164`).
-- **INV-WGEN-17 [V][BEH]** Thunder can never be set without rain in the custom cycle
-  (`WorldProviderPlanet.java:243-246`).
+  vanilla weather (`PlanetWeatherManager.java:127-128`, `:153`). Pinned by
+  `ForcedWeatherWrapperGroupTest#theForcedWrapperLeavesTheOverworldAndTheSpaceDimensionUnwrapped` (under the
+  force flag) and `PerDimWorldInfoMasterToggleTest#weatherOffButMasterOnKeepsTheWrapperForPerDimTime`.
+- **INV-WGEN-17 [T][BEH]** Thunder can never be set without rain in the custom cycle
+  (`WorldProviderPlanet.java:281`). Pinned by `PlanetWeatherGateTest#atmosphereGatesRainAndThunderRequiresRain`.
 
 ## Failure modes & edge cases
 

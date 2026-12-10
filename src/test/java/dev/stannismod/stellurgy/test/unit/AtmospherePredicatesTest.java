@@ -1,16 +1,25 @@
 package dev.stannismod.stellurgy.test.unit;
 
+import dev.stannismod.stellurgy.api.atmosphere.Atmosphere;
 import dev.stannismod.stellurgy.atmosphere.AirState;
 import dev.stannismod.stellurgy.atmosphere.gas.Gas;
 import dev.stannismod.stellurgy.atmosphere.gas.GasRegistry;
 import dev.stannismod.stellurgy.atmosphere.gas.GasRole;
 import dev.stannismod.stellurgy.test.MinecraftBootstrap;
 import dev.stannismod.stellurgy.test.contract.LegacyWitness;
+import dev.stannismod.stellurgy.test.contract.NotYetRed;
 import dev.stannismod.stellurgy.test.contract.Pins;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import net.minecraft.nbt.NBTTagCompound;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
 import static org.junit.Assert.*;
 
 /**
@@ -26,6 +35,19 @@ import static org.junit.Assert.*;
  * which a unit test does not have.</p>
  */
 public class AtmospherePredicatesTest {
+
+    /** Floor on how many breathable rows the built-in table must hold, so the breathability law is
+     * judged on a real class of rows. Count in table rows. Source: the built-in Atmosphere constants
+     * this test reads (builtInAtmospheres below). */
+    private static final int MIN_BREATHABLE_BUILT_INS = 2;
+
+    /** Floor on how many hostile rows the same table must hold, for the same reason. Count in table
+     * rows. Source: the same built-in table. */
+    private static final int MIN_HOSTILE_BUILT_INS = 4;
+
+    /** Floor on how many no-oxygen rows the table must name, so the unbreathable verdicts rest on
+     * more than one row. Count in table rows. Source: the same built-in table. */
+    private static final int MIN_NO_OXYGEN_ROWS = 2;
 
     /** Parts per million of an atmosphere, which is the unit these numbers are quoted in. */
     private static long ppm(long partsPerMillion) {
@@ -45,11 +67,12 @@ public class AtmospherePredicatesTest {
     /**
      * Nothing burns in a vacuum, whatever the config says, because there is no oxidiser there.
      */
-    @LegacyWitness(prose = "one DOUBLE inversion per verdict, 2026-09-30 - each predicate has two defences"
-            + " here, the vacuum ceiling and the oxidiser threshold. NO BURNING - {@code AirState#allowsCombustion} at {@code if (getTotalPressure() <= VACUUM_CEILING)} no longer"
-            + " refusing a vacuum AND {@code AirState#allowsCombustion} at {@code return needed > 0 && roleTotal(GasRole.OXIDISER) >= needed;} accepting any oxidiser at all: \"an empty composition"
-            + " has no oxidiser to burn\". NO BREATHING - {@code AirState#isBreathableAir} at {@code if (getTotalPressure() <= VACUUM_CEILING)} no longer refusing a vacuum AND"
-            + " {@code AirState#isBreathableAir} at {@code || roleTotal(GasRole.OXIDISER) >= config.lifeSupportMinPartialO2;} accepting any oxidiser at all: \"and nothing to breathe\".")
+    @RedWitness(verdict = "no burning", member = "AirState#allowsCombustion",
+            at = "if (getTotalPressure() <= VACUUM_CEILING) { return false; }", replacedBy = "if (Boolean.TRUE) { return true; }",
+            fails = "an empty composition has no oxidiser to burn", on = "2026-10-19")
+    @RedWitness(verdict = "no breathing", member = "AirState#isBreathableAir",
+            at = "if (getTotalPressure() <= VACUUM_CEILING) { return false; }", replacedBy = "if (Boolean.TRUE) { return true; }",
+            fails = "and nothing to breathe", on = "2026-10-19")
     @Test
     public void aVacuumBurnsNothing() {
         assertFalse("an empty composition has no oxidiser to burn", AirState.vacuum().allowsCombustion());
@@ -63,12 +86,11 @@ public class AtmospherePredicatesTest {
      * Pins INV-ATM-22 (A strictly better atmosphere never reads as worse).
      */
     @Pins("INV-ATM-22")
-    @LegacyWitness(prose = "one inversion per verdict. POISON MAKES IT TOXIC - {@code AirState#isToxic} at"
-            + " {@code return toxicIndex() >= 1.0D;} calling air toxic only at three times its limit: \"and adding"
-            + " a poison must make it so\" (2026-10-04, when the predicate became a sum). REMOVING IT CLEARS IT -"
-            + " {@code AirState#draw} at {@code set(gas, partialPressure(gas) - taken);} removing half of what was"
-            + " drawn: \"and removing it must take the toxicity with it\" (2026-09-30). The clean-air premise is an"
-            + " arrangement and is not witnessed.")
+    @RedWitness(verdict = "a poison makes it toxic", member = "AirState#isToxic", at = "return toxicIndex() >= 1.0D;",
+            replacedBy = "return toxicIndex() >= 3.0D;", fails = "and adding a poison must make it so", on = "2026-10-17")
+    @RedWitness(verdict = "removing it clears it", member = "AirState#draw", at = "set(gas, partialPressure(gas) - taken);",
+            replacedBy = "set(gas, partialPressure(gas) - taken / 2);",
+            fails = "and removing it must take the toxicity with it", on = "2026-10-17")
     @Test
     public void aPoisonMakesAirToxicAndDrawingItOffClearsIt() {
         AirState clean = roomWithOxygen(ppm(210_000));
@@ -89,12 +111,13 @@ public class AtmospherePredicatesTest {
      * Pins INV-ATM-23 (A poison is judged against ITS OWN limit, so the same amount of two different gases is not the same hazard, and good air is no).
      */
     @Pins("INV-ATM-23")
-    @LegacyWitness(prose = "re-taken 2026-10-04, when the predicate became a sum. UNDER ITS OWN LIMIT -"
-            + " {@code AirState#isToxic} at {@code return toxicIndex() >= 1.0D;} halving the limit: \"under its own"
-            + " limit, a poison is not yet poisoning: ...\". STRICTER POISON IS OVER - {@code AirState#toxicIndex}"
-            + " at {@code index += (double) entry.getValue() / gas.hazardThreshold();} judging every poison"
-            + " against ammonia's limit: \"the SAME amount of a stricter poison is over ITS limit: ...\". The premise"
-            + " is an arrangement and is not witnessed.")
+    @RedWitness(verdict = "under its own limit", member = "AirState#isToxic", at = "return toxicIndex() >= 1.0D;",
+            replacedBy = "return toxicIndex() >= 0.5D;",
+            fails = "under its own limit, a poison is not yet poisoning:", on = "2026-10-17")
+    @RedWitness(verdict = "a stricter poison is over", member = "AirState#toxicIndex",
+            at = "index += (double) entry.getValue() / gas.hazardThreshold();",
+            replacedBy = "index += (double) entry.getValue() / GasRegistry.AMMONIA.hazardThreshold();",
+            fails = "the SAME amount of a stricter poison is over ITS limit:", on = "2026-10-17")
     @Test
     public void aPoisonIsJudgedAgainstItsOwnLimitAndNotAgainstTheAirAroundIt() {
         Gas ammonia = GasRegistry.AMMONIA;
@@ -117,11 +140,14 @@ public class AtmospherePredicatesTest {
      * Poisons ADD UP, each by its share of its own limit, and carbon dioxide is one of them past five
      * percent — before it has displaced enough oxygen to suffocate anybody.
      */
-    @LegacyWitness(prose = "MIXTURE - {@code AirState#toxicIndex} at {@code index += (double)"
-            + " entry.getValue() / gas.hazardThreshold();} made a maximum instead of a sum: \"two poisons at"
-            + " sixty percent of their limits are past it together\". CARBON DIOXIDE - {@code GasRegistry#CARBON_DIOXIDE}"
-            + " at {@code new Gas(\"carbondioxide\", \"carbon_dioxide\", 44.0D, 194.7D, 50_000, GasRole.WASTE, GasRole.TOXIC);}"
-            + " without the TOXIC role: \"six percent carbon dioxide is poisonous\".")
+    @RedWitness(verdict = "mixture", member = "AirState#toxicIndex",
+            at = "index += (double) entry.getValue() / gas.hazardThreshold();",
+            replacedBy = "index = Math.max(index, (double) entry.getValue() / gas.hazardThreshold());",
+            fails = "two poisons at sixty percent of their limits are past it together:", on = "2026-10-17")
+    @RedWitness(verdict = "carbon dioxide", member = "AirState#toxicIndex",
+            at = "if (gas.is(GasRole.TOXIC) && gas.hazardThreshold() > 0)",
+            replacedBy = "if (gas.is(GasRole.TOXIC) && gas != GasRegistry.CARBON_DIOXIDE && gas.hazardThreshold() > 0)",
+            fails = "six percent carbon dioxide is poisonous:", on = "2026-10-17")
     @Test
     public void poisonsAddUpAndCarbonDioxidePastFivePercentIsOne() {
         AirState mixture = roomWithOxygen(ppm(210_000));
@@ -142,12 +168,17 @@ public class AtmospherePredicatesTest {
      * Corrosion needs something corrosive, something to dissolve it into, and heat — and it reads all
      * three rather than switching on one.
      */
-    @LegacyWitness(prose = "one inversion per verdict, 2026-09-30. WET IS WORSE - {@code AirState#corrosionIndex} at {@code double wet = 1.0D + (double) roleTotal(GasRole.SOLVENT) / ONE_ATM;}"
-            + " ignoring the solvent: \"water makes it worse: dry=10.0 wet=10.0\". HOT IS WORSE -"
-            + " {@code AirState#corrosionIndex} at {@code double warm = Math.max(0.5D, getTemperatureKelvin() / Math.max(1, ambientKelvin()));} ignoring the temperature: \"and so does heat: dry=10.0 hot=10.0\". CLEAN AIR -"
-            + " {@code AirState#corrosionIndex} at {@code return 0.0D;} answering 0.1 when nothing attacks: \"clean air attacks nothing"
-            + " expected:&lt;0.0&gt; but was:&lt;0.1&gt;\". The premise is an arrangement and is not"
-            + " witnessed.")
+    @NotYetRed(prose = "WET IS WORSE, 2026-10-17: {@code AirState#corrosionIndex} at"
+            + " {@code double wet = 1.0D + (double) roleTotal(GasRole.SOLVENT) / ONE_ATM;} replaced by `double wet = 1.0D;`"
+            + " (the solvent ignored), and then"
+            + " by `double wet = 1.0D / (1.0D + (double) roleTotal(GasRole.SOLVENT) / ONE_ATM);` (water made it"
+            + " better): the verdict \"water makes it worse\" stayed GREEN under both. The prose record of 2026-09-30"
+            + " read dry=10.0 wet=10.0 under the first.")
+    @RedWitness(verdict = "hot is worse", member = "AirState#corrosionIndex",
+            at = "double warm = Math.max(0.5D, getTemperatureKelvin() / Math.max(1, ambientKelvin()));",
+            replacedBy = "double warm = 1.0D;", fails = "and so does heat: dry=10.0 hot=10.0", on = "2026-10-17")
+    @RedWitness(verdict = "clean air", member = "AirState#corrosionIndex", at = "return 0.0D;", replacedBy = "return 0.1D;",
+            fails = "clean air attacks nothing expected:<0.0> but was:<0.1>", on = "2026-10-17")
     @Test
     public void corrosionIsWorseWetAndWorseHot() {
         AirState dry = roomWithOxygen(ppm(210_000));
@@ -173,17 +204,19 @@ public class AtmospherePredicatesTest {
      * Every substance in the model has a job, and every hazard a predicate can raise has a substance
      * that raises it — the two halves of "no storage without a consumer".
      */
-    @LegacyWitness(prose = "one inversion per verdict, 2026-09-30. EVERY GAS HAS A ROLE - a DOUBLE"
+    @RedWitness(verdict = "findable by name", member = "GasRegistry#byName(List)", at = "index.put(gas.name(), gas);",
+            replacedBy = "index.put(gas.name().toUpperCase(java.util.Locale.ROOT), gas);",
+            fails = "a gas must be findable by the name its save data uses:", on = "2026-10-17")
+    @RedWitness(verdict = "every hazard has a gas", member = "GasRegistry#WATER", at = "GasRole.SOLVENT",
+            replacedBy = "GasRole.INERT", fails = "a predicate keys on SOLVENT and nothing in the registry can raise it",
+            on = "2026-10-19")
+    @RedWitness(verdict = "every poison has a limit", member = "GasRegistry#AMMONIA", at = "239.8D, 300,",
+            replacedBy = "239.8D, 0,", fails = "a poison with no limit can never poison anyone", on = "2026-10-19")
+    @LegacyWitness(prose = "2026-09-30. EVERY GAS HAS A ROLE - a DOUBLE"
             + " inversion, the {@code GasRegistry#HELIUM} at {@code new Gas(\"helium\", \"helium\", 4.0D, 4.2D, 0, GasRole.INERT)} row declared with no role AND {@code Gas#Gas} at"
             + " {@code if (roles.length == 0)} made never to hold: \"a gas with no role has no reason to be"
-            + " modelled: Gas[helium []]\". FINDABLE BY NAME - {@code GasRegistry#byName} at"
-            + " {@code index.put(gas.name(), gas);} keying by the upper-cased name: \"a gas must be findable by"
-            + " the name its save data uses: Gas[nitrogen [INERT]] … but was:&lt;null&gt;\". EVERY HAZARD HAS A"
-            + " GAS - the {@code GasRegistry#WATER} at {@code new Gas(\"water\", \"water\", 18.0D, 373.1D, 0, GasRole.SOLVENT)} row made inert: \"a predicate keys on SOLVENT and nothing in"
-            + " the registry can raise it\". EVERY POISON HAS A LIMIT - the {@code GasRegistry#AMMONIA} at {@code new Gas(\"ammonia\", \"ammonia\", 17.0D, 239.8D, 300, GasRole.TOXIC, GasRole.FUEL)} row given"
-            + " no limit: \"a poison with no limit can never poison anyone: Gas[ammonia [FUEL, TOXIC]]\". (The last"
-            + " two were taken while each row was still wrapped in {@code register(...)}; the rows' values are"
-            + " unchanged since.)")
+            + " modelled: Gas[helium []]\". Kept as prose: the verdict reddens only with both fragments broken"
+            + " in one run (the constructor refuses a role-less row).")
     @Test
     public void everyGasHasAJobAndEveryHazardHasAGas() {
         for (Gas gas : GasRegistry.all()) {
@@ -208,12 +241,15 @@ public class AtmospherePredicatesTest {
      * name its composition is written under. A declared gas missing from the list would be read back
      * from a save as unknown and dropped — the composition would lose it without a word.
      */
-    @LegacyWitness(prose = "one inversion per verdict, 2026-09-30, each in {@code GasRegistry}. LISTED —"
-            + " {@code HELIUM} left out of {@code ALL}: \"declared gas HELIUM is missing from the registry's"
-            + " list\". FOUND BY NAME — {@code GasRegistry#byName} at {@code index.put(gas.name(), gas);} keying"
-            + " by the upper-cased name: \"declared gas NITROGEN must be found by its saved name … but"
-            + " was:&lt;null&gt;\". NOTHING EXTRA — {@code NITROGEN} listed in {@code ALL} twice: \"and the list"
-            + " holds nothing the registry does not declare expected:&lt;11&gt; but was:&lt;12&gt;\".")
+    @RedWitness(verdict = "found by name", member = "GasRegistry#byName(List)", at = "index.put(gas.name(), gas);",
+            replacedBy = "index.put(gas.name().toUpperCase(java.util.Locale.ROOT), gas);",
+            fails = "declared gas NITROGEN must be found by its saved name", on = "2026-10-17")
+    @RedWitness(verdict = "listed", member = "GasRegistry#ALL", at = "HYDROGEN, HELIUM, METHANE",
+            replacedBy = "HYDROGEN, METHANE", fails = "declared gas HELIUM is missing from the registry's list",
+            on = "2026-10-19")
+    @RedWitness(verdict = "nothing extra", member = "GasRegistry#ALL", at = "NITROGEN, OXYGEN,",
+            replacedBy = "NITROGEN, NITROGEN, OXYGEN,",
+            fails = "and the list holds nothing the registry does not declare", on = "2026-10-19")
     @Test
     public void everyDeclaredGasIsOneASaveCanName() throws Exception {
         int declared = 0;
@@ -240,13 +276,14 @@ public class AtmospherePredicatesTest {
      * Pins INV-ATM-24 (A composition survives a save including a substance the three old keys could not name, and a substance this game no longer knows).
      */
     @Pins("INV-ATM-24")
-    @LegacyWitness(prose = "one inversion per verdict, 2026-09-30."
-            + " DROPPED - {@code AirState#readFromNBT} at {@code state.set(GasRegistry.byName(name), gases.getLong(name));} reading an unknown gas as nitrogen: \"a substance this game no"
-            + " longer knows is DROPPED, never guessed at expected:&lt;1000001234&gt; but"
-            + " was:&lt;1000006234&gt;\". NOT REACHABLE BY NAME -"
-            + " {@code GasRegistry#byName} at {@code return name == null ? null : BY_NAME.get(name);} answering helium for a name it does not know: \"a substance this game does"
-            + " not know is not reachable by name expected null, but was:&lt;Gas[helium [INERT]]&gt;\". The known-gas line is a premise"
-            + " and is not witnessed.")
+    @RedWitness(verdict = "dropped", member = "AirState#readFromNBT",
+            at = "state.set(GasRegistry.byName(name), gases.getLong(name));",
+            replacedBy = "Gas into = GasRegistry.byName(name) == null ? GasRegistry.NITROGEN : GasRegistry.byName(name);"
+                    + " state.set(into, state.partialPressure(into) + gases.getLong(name));",
+            fails = "a substance this game no longer knows is DROPPED, never guessed at", on = "2026-10-17")
+    @RedWitness(verdict = "not reachable by name", member = "GasRegistry#byName(String)", at = "BY_NAME.get(name)",
+            replacedBy = "(BY_NAME.containsKey(name) ? BY_NAME.get(name) : HELIUM)",
+            fails = "a substance this game does not know is not reachable by name", on = "2026-10-19")
     @Test
     public void aCompositionSurvivesASaveAndAnUnknownGasIsDropped() {
         AirState written = roomWithOxygen(ppm(210_000));
@@ -267,5 +304,81 @@ public class AtmospherePredicatesTest {
         AirState afterRemoval = AirState.readFromNBT(nbt);
         assertEquals("a substance this game no longer knows is DROPPED, never guessed at",
                 read.getTotalPressure(), afterRemoval.getTotalPressure());
+    }
+
+    /**
+     * INV-ATM-03: a built-in atmosphere runs a tick on the bodies in it exactly when it is hostile — the
+     * breathable ones do nothing to anybody, every other one acts. Stated as the relation over the whole
+     * built-in table (every public constant of {@link Atmosphere}), so a row added later is judged too.
+     */
+    @Pins("INV-ATM-03")
+    @RedWitness(member = "Atmosphere#AIR", at = "new Atmosphere(false, true, \"air\")",
+            replacedBy = "new Atmosphere(true, true, \"air\")",
+            fails = "INV-ATM-03:", on = "2026-10-21")
+    @Test
+    public void aBuiltInAtmosphereTicksExactlyWhenItIsHostile() throws IllegalAccessException {
+        Map<String, Atmosphere> builtIns = builtInAtmospheres();
+        int breathable = 0;
+        int hostile = 0;
+        for (Map.Entry<String, Atmosphere> row : builtIns.entrySet()) {
+            Atmosphere atmosphere = row.getValue();
+            breathable += atmosphere.isBreathable() ? 1 : 0;
+            hostile += atmosphere.isBreathable() ? 0 : 1;
+        }
+        requireArranged("the table holds breathable rows, got " + breathable, breathable >= MIN_BREATHABLE_BUILT_INS);
+        requireArranged("the table holds hostile rows, got " + hostile, hostile >= MIN_HOSTILE_BUILT_INS);
+
+        for (Map.Entry<String, Atmosphere> row : builtIns.entrySet()) {
+            Atmosphere atmosphere = row.getValue();
+            assertEquals("INV-ATM-03: " + row.getKey() + " (breathable=" + atmosphere.isBreathable()
+                    + ") ticks=" + atmosphere.canTick(), !atmosphere.isBreathable(), atmosphere.canTick());
+        }
+    }
+
+    /**
+     * INV-ATM-04: the two airs are breathable, and vacuum and every no-oxygen built-in are not.
+     * The rows are found by the constant names the clause states — {@code AIR}, {@code PRESSURIZEDAIR},
+     * {@code VACUUM} and every {@code *NOO2} — so a no-oxygen row added later is judged too. The clause's
+     * last half (the constructor keeps the name it is given) is storage read back, and is not a subject.
+     */
+    @Pins("INV-ATM-04")
+    @RedWitness(verdict = "breathable", member = "Atmosphere#AIR", at = "new Atmosphere(false, true, \"air\")",
+            replacedBy = "new Atmosphere(false, false, \"air\")",
+            fails = "INV-ATM-04 breathable:", on = "2026-10-21")
+    @RedWitness(verdict = "not breathable", member = "Atmosphere#NOO2", at = "new Atmosphere(true, false, false, \"NoO2\")",
+            replacedBy = "new Atmosphere(true, true, false, \"NoO2\")",
+            fails = "INV-ATM-04 not breathable:", on = "2026-10-21")
+    @Test
+    public void theAirsAreBreathableAndVacuumAndEveryNoOxygenRowAreNot() throws IllegalAccessException {
+        Map<String, Atmosphere> builtIns = builtInAtmospheres();
+        int noOxygenRows = 0;
+        for (String name : builtIns.keySet()) {
+            noOxygenRows += name.endsWith("NOO2") ? 1 : 0;
+        }
+        requireArranged("the table has AIR, PRESSURIZEDAIR and VACUUM",
+                builtIns.containsKey("AIR") && builtIns.containsKey("PRESSURIZEDAIR") && builtIns.containsKey("VACUUM"));
+        requireArranged("the table has no-oxygen rows, got " + noOxygenRows, noOxygenRows >= MIN_NO_OXYGEN_ROWS);
+
+        for (String name : new String[]{"AIR", "PRESSURIZEDAIR"}) {
+            assertTrue("INV-ATM-04 breathable: " + name + " is not breathable", builtIns.get(name).isBreathable());
+        }
+        for (Map.Entry<String, Atmosphere> row : builtIns.entrySet()) {
+            if (row.getKey().equals("VACUUM") || row.getKey().endsWith("NOO2")) {
+                assertFalse("INV-ATM-04 not breathable: " + row.getKey() + " is breathable",
+                        row.getValue().isBreathable());
+            }
+        }
+    }
+
+    /** Every public constant of {@link Atmosphere} that holds an atmosphere, by its constant name. */
+    private static Map<String, Atmosphere> builtInAtmospheres() throws IllegalAccessException {
+        Map<String, Atmosphere> table = new LinkedHashMap<>();
+        for (Field field : Atmosphere.class.getFields()) {
+            int modifiers = field.getModifiers();
+            if (Modifier.isStatic(modifiers) && Modifier.isFinal(modifiers) && field.getType() == Atmosphere.class) {
+                table.put(field.getName(), (Atmosphere) field.get(null));
+            }
+        }
+        return table;
     }
 }

@@ -47,7 +47,7 @@ reordering renumbers the tail.**
 | 15 | `PacketConfigSync` | S→C | whole `StellurgyConfiguration` via `writeConfigToNetwork` | C4; login push (MECH-NW-07) |
 | 16 | `PacketFluidParticle` | S→C | from→to + color + time → fluid trail FX | FX |
 | 17 | `PacketSatellitesUpdate` | S→C | all ticking satellites of a dim, keyed by id | MECH-NW-04 |
-| 18 | `PacketSyncKnownPlanets` | S→C | station id + known-planet id set | dual-sourced (CON-C2-08) |
+| 18 | `PacketSyncKnownPlanets` | S→C | station id + known-planet id set | dual-sourced |
 | 19 | `PacketBackToRocketGui` | **C→S** | 4 ints: dimId, x, y, z | the only real `executeServer` (MECH-NW-03) |
 | 20 | `PacketDeckCapture` | S→C | UTF8 `shipId` + `double subX,subY,subZ` (the deck point in ship SUBSPACE) + `boolean restore` | C8; the server re-sends it until the client seeds its own capture |
 | 21 | `PacketSlotDimSync` | S→C | `int typeId`, **`int hyperDim`**, `int count`, `count × int dimId` | registers the slot `DimensionType` + dims client-side BEFORE anything can move a player into one; see below |
@@ -72,10 +72,13 @@ the server is inert (INV-NW-02).
   dereferences the null `position` from the no-arg ctor → NPE if ever received
   (`PacketMoveRocketInSpace.java:30-34,51-52`). Pinned by `integration/PacketSerializationTest`. FOR: wire format: same build on both sides (INV-NW-01).
 
-- **CON-C2-02 [V][SYS] — read without matching write (buffer desync).** `PacketStationUpdate.FUEL_UPDATE`
-  writes the fuel int only `if (spaceObject instanceof SpaceStationObject)` but `readClient` reads it
-  **unconditionally** → wire desync when the `ISpaceObject` is a different subtype
-  (`PacketStationUpdate.java:52-54` vs `:94-96`). FOR: wire format: same build on both sides (INV-NW-01).
+- **CON-C2-02 [T][SYS] — a read consumes exactly what the write produced.** `PacketStationUpdate.FUEL_UPDATE`
+  carries one fuel int for every `ISpaceObject`, and `readClient` takes exactly that int: the writer puts
+  the station's fuel for a `SpaceStationObject` and `0` for any other subtype, so the reader neither runs
+  past the packet nor leaves bytes behind whatever the object is; only a station applies the value
+  (`PacketStationUpdate.java:51-55` vs `:94-96`, `:141-144`). Pinned by
+  `NetworkWireLawsTest#aFuelUpdateIsReadAsItWasWrittenForAnySpaceObject`, on a space object that is not a
+  station. FOR: wire format: same build on both sides (INV-NW-01).
 
 - **CON-C2-03 [V][SYS] — discriminator index instability across builds.** Wire id is pure registration order
   (INV-NW-01). Inserting, removing or reordering **any** entry in `declared()` — including libVulpes
@@ -83,33 +86,27 @@ the server is inert (INV-NW-02).
   (Reg#4) — shifts every subsequent packet's id. Client and server must be the **exact same build** or
   ids silently map to the wrong class. No version handshake exists in `src/main`. FOR: wire format: same build on both sides (INV-NW-01).
 
-- **CON-C2-04 [V][SYS] — `PacketStationUpdate.Type` ordinal is the wire value.** `writeInt(type.ordinal())` /
+- **CON-C2-04 [T][SYS] — `PacketStationUpdate.Type` ordinal is the wire value.** `writeInt(type.ordinal())` /
   `Type.values()[readInt()]`; reordering the enum is a breaking wire change. INV-NW-06. A hostile
-  out-of-range ordinal fails bounded (INV-NW-07, `[A]`: no test pins it). FOR: wire format: same build on both sides (INV-NW-01).
+  out-of-range ordinal fails bounded. Pinned by
+  `NetworkWireLawsTest#aStationUpdateCarriesItsTypeAsTheOrdinal` (the writer, at every type; the reader's
+  half is `[V]` — what it decodes is held in fields the packet does not expose, and only `executeClient`,
+  which needs a client world, acts on it). FOR: wire format: same build on both sides (INV-NW-01).
 
-- **CON-C2-05 [V] — client-trusted input surface.** The libVulpes C→S packets (`PacketMachine`,
+- **CON-C2-05 [V][SYS] — client-trusted input surface.** The libVulpes C→S packets (`PacketMachine`,
   `PacketEntity`, `PacketItemModifcation`, `PacketChangeKeyState`) are judged by one sender check —
   the sender's own world, container reach, click reach, tracked-to-him — before any world work
   ([libvulpes](../20-subsystems/libvulpes.md) INV-LVP-05). `PacketBackToRocketGui` (the sole C→S
   Stellurgy packet) is not under that check and needs not be: its client-supplied `dimId,x,y,z` are only
   MATCHED against the return context the server itself recorded
   (`RocketGuiNavigation.openRocketGuiFromReturnContext`, `ctx.matchesSourceTile`), never resolved.
-  Trust is delegated entirely to `RocketGuiNavigation`'s re-validation (INV-NW-03); if that validation
-  is incomplete, the coords are attacker-controlled.
+  Trust is delegated entirely to `RocketGuiNavigation`'s re-validation. FOR: INV-LVP-28.
 
-- **CON-C2-06 [V] — world mutation inside `write()`.** `PacketDimInfo` / `PacketStationUpdate` /
-  `PacketSpaceStationInfo` call `DimensionManager.deleteDimension(...)` from inside wire encode when NBT
-  serialization throws (`PacketDimInfo.java:66`, `PacketSpaceStationInfo.java:60`,
-  `PacketStationUpdate.java:76`).
+- **CON-C2-06** — retired.
 
-- **CON-C2-07 [V] — dead null-guard / SRG-name trap.** `PacketSpaceStationInfo.write` hardcodes
-  `boolean flag = false` so a null `spaceObject` NPEs in `writeToNbt` (`PacketSpaceStationInfo.java:40`);
-  `PacketStorageTileUpdate.write` reads a vanilla private field by SRG name `"field_148860_e"` — a
-  dev/prod obf trap (`PacketStorageTileUpdate.java:49`).
+- **CON-C2-07** — retired.
 
-- **CON-C2-08 [A] — dual-source known-planet state.** `PacketSyncKnownPlanets` is sent both by
-  Stellurgy's own sync path and per-station in the player-login handler (`Stellurgy.java:1889`) → two
-  producers for one client state.
+- **CON-C2-08** — retired.
 
 ## `PacketNavBodyInfo` — the redacted nav channel
 

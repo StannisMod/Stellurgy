@@ -9,6 +9,7 @@ import dev.stannismod.stellurgy.test.contract.Pins;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
 import org.junit.Test;
 
+import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
 import static org.junit.Assert.*;
 
 /**
@@ -231,6 +232,175 @@ public class SpaceStationDockUndockTest extends AbstractSharedServerTest {
         // dock-allocation.
         assertTrue("pad just added (not occupied) -> hasFreePad=true: "
                 + oneOccupied.raw(), oneOccupied.hasFreePad());
+    }
+
+    /**
+     * INV-STN-25: a landing pad belongs to the station it was BUILT on — station A never reports a pad
+     * that stands on station B.
+     *
+     * <p>Two stations, and a landing pad put down on each by a player (the block item placed through the
+     * server's own right-click entry, {@code block place}), each a few blocks from its station's spawn
+     * point, on a stone block laid there to stand it on. The pad registers itself with whatever station
+     * the server decides owns that block position; the verdict reads both stations' pad lists, one read
+     * each, and asks of each list both pads: its own present, the other absent.</p>
+     *
+     * <p>What this does not see: a pad at the edge of a station's cell (the block-to-station decode is
+     * exercised at one point per station); a pad added by anything other than a placed block; a client.</p>
+     */
+    @Pins("INV-STN-25")
+    @RedWitness(verdict = "each station must hold the pad built on it",
+            member = "TileLandingPad#registerTileWithStation",
+            at = "((SpaceStationObject) spaceObj).addLandingPad(pos, name);",
+            replacedBy = "",
+            fails = "each station must hold the pad built on it", on = "2026-10-26")
+    @Test
+    public void aPadBelongsToTheStationItWasBuiltOn() throws Exception {
+        int stationA = arrange("stellurgytest station create 0").requireOk().integer("id");
+        int stationB = arrange("stellurgytest station create 0").requireOk().integer("id");
+        int[] padA = putDownPadBeside(stationA);
+        int[] padB = putDownPadBeside(stationB);
+
+        StationPads padsOfA = StationPads.byId(c -> read(c).raw(), stationA);
+        StationPads padsOfB = StationPads.byId(c -> read(c).raw(), stationB);
+        assertEquals("each station must hold the pad built on it and never the other station's — A="
+                        + padsOfA.raw() + " B=" + padsOfB.raw(),
+                "A holds A's:true A holds B's:false | B holds A's:false B holds B's:true",
+                "A holds A's:" + padsOfA.has(padA[0], padA[2]) + " A holds B's:" + padsOfA.has(padB[0], padB[2])
+                        + " | B holds A's:" + padsOfB.has(padA[0], padA[2])
+                        + " B holds B's:" + padsOfB.has(padB[0], padB[2]));
+    }
+
+    /**
+     * A player puts a landing pad down three blocks east and south of {@code stationId}'s spawn point, on
+     * a stone block laid under it, and the pad's position is answered.
+     */
+    private int[] putDownPadBeside(int stationId) throws Exception {
+        StationInfo info = StationInfo.byId(c -> read(c).raw(), stationId);
+        requireArranged("the station must have a spawn point to build beside: " + info, info.hasSpawn());
+        int dim = Reply.of(info.raw()).integer("stationDim");
+        int x = info.spawnX() + 3;
+        int y = info.spawnY();
+        int z = info.spawnZ() + 3;
+        Reply floor = arrange("stellurgytest place " + dim + " " + x + " " + (y - 1) + " " + z
+                + " minecraft:stone");
+        requireArranged("a stone block must stand under the pad: " + floor, floor.bool("placed"));
+        Reply placed = act("stellurgytest block place " + dim + " " + x + " " + y + " " + z
+                + " stellurgy:landingPad 0 90");
+        requireArranged("the player's placement must leave a landing pad standing: " + placed,
+                "stellurgy:landingpad".equals(placed.text("block")));
+        return new int[]{x, y, z};
+    }
+
+    @Pins("INV-BLK-07")
+    @RedWitness(member = "BlockLandingPad#onBlockAdded",
+            at = "((TileLandingPad) tile).registerTileWithStation(worldIn, pos);", replacedBy = "",
+            fails = "placing the pad must register its physical position", on = "2026-12-07")
+    @RedWitness(member = "BlockLandingPad#breakBlock",
+            at = "((TileLandingPad) tile).unregisterTileWithStation(world, pos);", replacedBy = "",
+            fails = "breaking the pad must withdraw its physical position", on = "2026-12-07")
+    @RedWitness(member = "TileDockingPort#registerTileWithStation", at = "((SpaceStationObject) spaceObj).addDockingPosition(pos, myIdStr);", replacedBy = "",
+            fails = "placing the port must register its physical position", on = "2026-12-07")
+    @RedWitness(member = "TileDockingPort#invalidate", at = "unregisterTileWithStation(world, pos);", replacedBy = "",
+            fails = "breaking the port must withdraw its physical position", on = "2026-12-07")
+    @Test
+    public void stationPadAndPortRegistrationFollowActualBlockPlacementAndBreak() throws Exception {
+        int id = arrange("stellurgytest station create 0").requireOk().integer("id");
+        StationInfo info = StationInfo.byId(c -> read(c).raw(), id);
+        requireArranged("the station has a physical cell spawn", info.hasSpawn());
+        int dim = Reply.of(info.raw()).integer("stationDim");
+        int x = info.spawnX() + 3, y = info.spawnY(), z = info.spawnZ() + 3;
+        try {
+            requireArranged("the station begins with neither fixture pad nor port", pads(id).count() == 0
+                    && read("stellurgytest station ports " + id).requireOk().arrayLength("ports") == 0);
+            arrange("stellurgytest place " + dim + " " + x + " " + (y - 1) + " " + z + " minecraft:stone").requireOk();
+            Reply pad = act("stellurgytest block place " + dim + " " + x + " " + y + " " + z + " stellurgy:landingPad 0 90").requireOk();
+            requireArranged("the real pad block was placed", "stellurgy:landingpad".equals(pad.text("block")));
+            assertTrue("placing the pad must register its physical position", pads(id).has(x, z));
+            act("stellurgytest block break " + dim + " " + x + " " + y + " " + z).requireOk();
+            assertFalse("breaking the pad must withdraw its physical position", pads(id).has(x, z));
+            Reply port = act("stellurgytest block place " + dim + " " + x + " " + y + " " + z + " stellurgy:stationMarker 0 90").requireOk();
+            requireArranged("the real port block was placed", "stellurgy:stationmarker".equals(port.text("block")));
+            assertTrue("placing the port must register its physical position", holdsPort(id, x, y, z));
+            act("stellurgytest block break " + dim + " " + x + " " + y + " " + z).requireOk();
+            assertFalse("breaking the port must withdraw its physical position", holdsPort(id, x, y, z));
+        } finally {
+            arrange("stellurgytest fill " + dim + " " + x + " " + y + " " + z + " " + x + " " + y + " " + z + " minecraft:air").requireOk();
+            arrange("stellurgytest place " + dim + " " + x + " " + (y - 1) + " " + z + " minecraft:air").requireOk();
+            arrange("stellurgytest station forget " + id).requireOk();
+        }
+    }
+
+    @Pins("INV-STN-28")
+    @RedWitness(member = "SpaceStationObject#onModuleUnpack", at = "if (targetIds.contains(map.getValue())) {",
+            replacedBy = "if (false && targetIds.contains(map.getValue())) {",
+            fails = "a matching module must be joined to the station", on = "2026-12-07")
+    @RedWitness(member = "SpaceStationObject#onModuleUnpack",
+            at = "if (targetIds.contains(map.getValue())) { int loc = targetIds.indexOf(map.getValue());",
+            replacedBy = "if (!targetIds.isEmpty()) { int loc = 0;",
+            fails = "an unmatched module must leave the station unchanged", on = "2026-12-07")
+    @RedWitness(member = "SpaceStationObject#onModuleUnpack", at = "chunk.pasteInWorld(worldObj, xCoord, yCoord, zCoord);",
+            replacedBy = "", fails = "a matching module must be joined to the station", on = "2026-12-07")
+    @RedWitness(member = "SpaceStationObject#onModuleUnpack", at = "worldObj.setBlockToAir(destTile.getPos().offset(stationFacing));",
+            replacedBy = "", fails = "both mated docking ports must disappear", on = "2026-12-07")
+    @RedWitness(member = "SpaceStationObject#onModuleUnpack", at = "worldObj.setBlockToAir(destTile.getPos());",
+            replacedBy = "", fails = "both mated docking ports must disappear", on = "2026-12-07")
+    @Test
+    public void stationModulesMateOnlyMatchingPortIdsAndRemoveBothPorts() throws Exception {
+        dev.stannismod.stellurgy.test.FixtureSite site = site();
+        for (boolean matches : new boolean[]{false, true}) {
+            int id = arrange("stellurgytest station create 0").requireOk().integer("id");
+            StationInfo info = StationInfo.byId(c -> read(c).raw(), id);
+            requireArranged("this is module docking to an already launched station", info.hasSpawn()
+                    && Reply.of(info.raw()).integer("orbitingPlanetId") == 0);
+            int dim = Reply.of(info.raw()).integer("stationDim");
+            int x = info.spawnX() + 3, y = info.spawnY(), z = info.spawnZ() + 3;
+            int sx = site.x + (matches ? 8 : 0), sy = site.y, sz = site.z;
+            String stationPort = dim + " " + x + " " + y + " " + z;
+            String modulePort = site.dim + " " + sx + " " + sy + " " + sz;
+            String berth = "berth-" + id;
+            try {
+                arrange("stellurgytest fill " + dim + " " + x + " " + y + " " + z + " " + (x + 2) + " " + y + " " + z + " minecraft:air").requireOk();
+                arrange("stellurgytest place " + stationPort + " stellurgy:stationMarker " + net.minecraft.util.EnumFacing.EAST.getIndex()).requireOk();
+                act("stellurgytest docking-port set-id " + stationPort + " own " + berth).requireOk();
+                arrange("stellurgytest place " + modulePort + " stellurgy:stationMarker " + net.minecraft.util.EnumFacing.WEST.getIndex()).requireOk();
+                arrange("stellurgytest place " + site.dim + " " + (sx + 1) + " " + sy + " " + sz + " minecraft:gold_block").requireOk();
+                act("stellurgytest docking-port set-id " + modulePort + " target " + (matches ? berth : "other-" + id)).requireOk();
+                requireArranged("the ports face each other without a module rotation",
+                        "east".equals(Reply.of(read("stellurgytest block at " + stationPort).object("properties")).text("facing"))
+                        && "west".equals(Reply.of(read("stellurgytest block at " + modulePort).object("properties")).text("facing")));
+                Reply registered = read("stellurgytest station ports " + id).requireOk();
+                requireArranged("the station has exactly its own named port", registered.arrayLength("ports") == 1
+                        && berth.equals(registered.elements("ports")[0].text("portId")));
+                Reply unpacked = act("stellurgytest station unpack-copy " + id + " " + modulePort
+                        + " " + (sx + 1) + " " + sy + " " + sz);
+                unpacked.requireOk("the actual module callback returns");
+                Reply oldPort = read("stellurgytest block at " + stationPort);
+                Reply join = read("stellurgytest block at " + dim + " " + (x + 1) + " " + y + " " + z);
+                Reply marker = read("stellurgytest block at " + dim + " " + (x + 2) + " " + y + " " + z);
+                System.out.println("STATION module " + matches + " old=" + oldPort.raw() + " join=" + join.raw() + " marker=" + marker.raw());
+                if (matches) {
+                    assertEquals("a matching module must be joined to the station", "minecraft:gold_block", marker.text("block"));
+                    assertTrue("both mated docking ports must disappear", oldPort.bool("isAir") && join.bool("isAir"));
+                } else {
+                    assertTrue("an unmatched module must leave the station unchanged", "stellurgy:stationmarker".equals(oldPort.text("block"))
+                            && join.bool("isAir") && marker.bool("isAir"));
+                }
+            } finally {
+                arrange("stellurgytest fill " + dim + " " + x + " " + y + " " + z + " " + (x + 2) + " " + y + " " + z + " minecraft:air").requireOk();
+                arrange("stellurgytest fill " + site.dim + " " + sx + " " + sy + " " + sz + " " + (sx + 1) + " " + sy + " " + sz + " minecraft:air").requireOk();
+                arrange("stellurgytest station forget " + id).requireOk();
+            }
+        }
+    }
+
+    private boolean holdsPort(int station, int x, int y, int z) throws Exception {
+        Reply ports = read("stellurgytest station ports " + station).requireOk();
+        for (Reply port : ports.elements("ports")) {
+            // the producer always writes all three coordinates on every port row
+            // (TestProbeCommand#handleStation, "ports"); absence is an instrument failure
+            if (port.integer("x") == x && port.integer("y") == y && port.integer("z") == z) return true;
+        }
+        return false;
     }
 
     /** What the server says about one station. */

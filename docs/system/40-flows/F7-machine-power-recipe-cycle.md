@@ -25,8 +25,7 @@ coupling is the RF buffer + the conduit between them.
 **S2 — Energy generation (producer), MECH-MBM-12/13/14.** Each server tick the producer computes
 `powerMadeLastTick` from live inputs (solar: `min(4096, numPanels × 1.0005 × 2 × insolation) ×
 solarGeneratorMult`) and calls `producePower(n)`, which deposits RF into the tile's own libVulpes
-`MultiBattery` (the `batteries` group). [V] Power is recomputed each tick and never persisted
-(INV-MBM-12), so this side is stateless across a restart. Off a registered station in the space
+`MultiBattery` (the `batteries` group). [V] Power is recomputed each tick and never persisted, so this side is stateless across a restart. Off a registered station in the space
 dimension the solar array's insolation is 0.
 
 **S3 — Distribution (foreign seam).** `producePower` fills the producer's internal `MultiBattery`,

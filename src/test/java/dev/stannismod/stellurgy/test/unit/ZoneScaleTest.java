@@ -4,15 +4,19 @@ import dev.stannismod.stellurgy.api.Constants;
 import dev.stannismod.stellurgy.space.AbsolutePos;
 import dev.stannismod.stellurgy.space.DescentShell;
 import dev.stannismod.stellurgy.space.GalacticCoord;
+import dev.stannismod.stellurgy.space.ReferenceFrames;
 import dev.stannismod.stellurgy.space.ZoneScale;
 import dev.stannismod.stellurgy.test.contract.LegacyWitness;
+import dev.stannismod.stellurgy.test.contract.NotYetRed;
 import dev.stannismod.stellurgy.test.contract.Pins;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.universe.BodyEphemeris;
 import dev.stannismod.stellurgy.universe.CellFrame;
 import dev.stannismod.stellurgy.universe.SystemBody;
 import dev.stannismod.stellurgy.universe.SystemBodyKind;
 import org.junit.Test;
 
+import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
 import static org.junit.Assert.*;
 
 /**
@@ -65,9 +69,8 @@ public class ZoneScaleTest {
      * Pins ADDR-19 (a zone's cell size is a property of the zone: a moon gets a cell of its own and a cell contains the sphere of the body it names).
      */
     @Pins({"ADDR-17", "ADDR-19"})
-    @LegacyWitness(prose = "2026-09-29, with {@code ZoneScale#cellsAcrossZone} at {@code long needed = ceilDiv(span, 2L * tightestChildOffsetBlocks)} leaving a zone with children"
-            + " undivided (one cell), this fails with \"Mars's innermost moon orbits 9376 km out and shares its"
-            + " planet's cell: lattice cell = 4609334 blocks, index = 0 …\".")
+    @RedWitness(member = "ZoneScale#cellsAcrossZone", at = "long needed = ceilDiv(span, 2L * tightestChildOffsetBlocks);",
+            replacedBy = "long needed = 1L;", fails = "shares its planet's cell", on = "2026-10-17")
     @Test
     public void everyRealMoonGetsACellOfItsOwn() {
         for (Planet p : solarSystem) {
@@ -96,9 +99,8 @@ public class ZoneScaleTest {
      * Pins ADDR-19 (a zone's cell size is a property of the zone: a moon gets a cell of its own and a cell contains the sphere of the body it names).
      */
     @Pins("ADDR-19")
-    @LegacyWitness(prose = "2026-09-29, with {@code ZoneScale#cellsAcrossZone} at {@code long needed = ceilDiv(span, 2L * tightestChildOffsetBlocks)} put back to the flat 1024 it"
-            + " shipped as (for any zone with a child), this fails with \"Mars has a descent shell of 13786"
-            + " blocks against a zone cell of 4502 (half 2251) …\".")
+    @RedWitness(member = "ZoneScale#cellsAcrossZone", at = "long needed = ceilDiv(span, 2L * tightestChildOffsetBlocks);",
+            replacedBy = "long needed = 1024L;", fails = "has a descent shell of", on = "2026-10-17")
     @Test
     public void everyBodysOwnDescentShellFitsInsideItsOwnCell() {
         for (Planet p : solarSystem) {
@@ -134,9 +136,8 @@ public class ZoneScaleTest {
      * Pins ADDR-19 (a zone's cell size is a property of the zone: a moon gets a cell of its own and a cell contains the sphere of the body it names).
      */
     @Pins("ADDR-19")
-    @LegacyWitness(prose = "2026-09-29, with the same inversion as the descent-shell test —"
-            + " {@code ZoneScale#cellsAcrossZone} at {@code long needed = ceilDiv(span, 2L * tightestChildOffsetBlocks)} returning the flat 1024 — this fails with \"Mars's innermost moon"
-            + " has a sphere of influence 7843 blocks in radius against a cell of 4502 (half 2251) …\".")
+    @RedWitness(member = "ZoneScale#cellsAcrossZone", at = "long needed = ceilDiv(span, 2L * tightestChildOffsetBlocks);",
+            replacedBy = "long needed = 1024L;", fails = "has a sphere of influence", on = "2026-10-17")
     @Test
     public void everyCellContainsTheSphereOfTheBodyItNames() {
         boolean checkedAMoon = false;
@@ -171,12 +172,12 @@ public class ZoneScaleTest {
      * Pins ADDR-19 (a zone's cell size is a property of the zone: a moon gets a cell of its own and a cell contains the sphere of the body it names).
      */
     @Pins("ADDR-19")
-    @LegacyWitness(prose = "2026-09-29, twice. With {@code ZoneScale#cellsAcrossZone} at {@code return 1} answering 2 for a"
-            + " childless body, this fails with \"a childless body's zone is not divided expected:&lt;1&gt; but"
-            + " was:&lt;2&gt;\". With `ZoneScale.cellBlocks` sizing a one-cell zone from the realization cap"
-            + " instead of the sphere, it fails with \"...so its one cell spans exactly its sphere"
-            + " expected:&lt;529462.0&gt; but was:&lt;3.2E7&gt;\" — which it could NOT do before that day: its moon"
-            + " was built on a frame of its own, its sphere was the cap itself, and the two readings coincided.")
+    @RedWitness(verdict = "spans its sphere", member = "ZoneScale#cellBlocks",
+            at = "long radius = realizedRadiusBlocks(body, primary, tick);",
+            replacedBy = "long radius = GalacticCoord.HALF_CELL;",
+            fails = "...so its one cell spans exactly its sphere", on = "2026-10-19")
+    @RedWitness(verdict = "not divided", member = "ZoneScale#cellsAcrossZone", at = "return 1;", replacedBy = "return 2;",
+            fails = "a childless body's zone is not divided expected:<1> but was:<2>", on = "2026-10-17")
     @Test
     public void aBodyWithNoChildrenGetsOneCellSpanningItsWholeSphere() {
         // Luna NESTED in Earth's frame. Built on a frame of its own (`LUNA.body()`, as this test first
@@ -219,9 +220,8 @@ public class ZoneScaleTest {
      * Pins ADDR-19 (a zone's cell size is a property of the zone: a moon gets a cell of its own and a cell contains the sphere of the body it names).
      */
     @Pins("ADDR-19")
-    @LegacyWitness(prose = "2026-09-29, with {@code ZoneScale#cellsAcrossZone} at {@code int count = 1} returning the raw"
-            + " {@code needed} count instead of rounding it up to a power of two, this fails with \"Mars has a"
-            + " lattice of 62 cells, which is not a power of two\".")
+    @RedWitness(member = "ZoneScale#cellsAcrossZone", at = "int count = 1;", replacedBy = "if (Boolean.TRUE) return (int) needed; int count = 1;",
+            fails = "which is not a power of two", on = "2026-10-19")
     @Test
     public void theCountIsAPowerOfTwo() {
         for (Planet p : solarSystem) {
@@ -238,9 +238,8 @@ public class ZoneScaleTest {
      * cell handed back here would be indistinguishable from a real lattice at every call site — the
      * naming would succeed and produce an address for a zone nobody owns.</p>
      */
-    @LegacyWitness(prose = "2026-09-29, with {@code ZoneScale#cellBlocks} at {@code return 0L} answering 1 instead of 0 for a"
-            + " body with no zone, this fails with \"a body with no sphere of influence has no lattice"
-            + " expected:&lt;0&gt; but was:&lt;1&gt;\".")
+    @RedWitness(member = "ZoneScale#cellBlocks", at = "return 0L;", replacedBy = "return 1L;",
+            fails = "a body with no sphere of influence has no lattice expected:<0> but was:<1>", on = "2026-10-17")
     @Test
     public void noZoneMeansNoLatticeAndTheZeroIsTheAnswer() {
         assertEquals("a body with no sphere of influence has no lattice",
@@ -338,9 +337,9 @@ public class ZoneScaleTest {
      * cell centre at the instant it crossed a sphere — up to half a cell, which in Earth's zone is
      * 924 647 blocks of teleport nobody asked for. This is the assertion that separates the two.</p>
      */
-    @LegacyWitness(prose = "2026-09-29, with {@code ZoneScale#addressOnLattice} at {@code return GalacticCoord.inZone(zoneKey, cellBlocks, ix, iy, iz,} dropping the in-cell"
-            + " remainder (locals 0), this fails with \"the address must denote where the craft actually is"
-            + " expected:&lt;4315080&gt; but was:&lt;3698640&gt;\".")
+    @RedWitness(member = "ZoneScale#addressOnLattice",
+            at = "offset.dx() - ix * cellBlocks, offset.dy() - iy * cellBlocks, offset.dz() - iz * cellBlocks);",
+            replacedBy = "0L, 0L, 0L);", fails = "the address must denote where the craft actually is", on = "2026-10-17")
     @Test
     public void anAddressInsideAZoneKeepsTheOffsetAndDoesNotSnapToACellCentre() {
         SystemBody earth = EARTH.body();
@@ -388,10 +387,10 @@ public class ZoneScaleTest {
      * Pins ADDR-19 (a zone's cell size is a property of the zone: a moon gets a cell of its own and a cell contains the sphere of the body it names).
      */
     @Pins("ADDR-19")
-    @LegacyWitness(prose = "2026-09-29, with {@code ZoneScale#addressOnLattice} at {@code long ix = cellIndex(offset.dx(), cellBlocks)} made to ignore the width it"
-            + " is handed and use the undivided one (7 397 280), this fails with *\"a craft standing exactly"
-            + " where the moon stands is named by cell 0_0_0.0_0_0 while the moon itself is named by"
-            + " 0_0_0.1_0_0\"* — the defect verbatim.")
+    @NotYetRed(prose = "2026-10-17: {@code ZoneScale#addressOnLattice} at {@code long ix = cellIndex(offset.dx(), cellBlocks);}`"
+            + " replaced by `cellIndex(offset.dx(), 2 * cellBlocks)`, then by `cellIndex(offset.dx(), 7_397_280L)` (the"
+            + " undivided width the prose record of 2026-09-29 used): the verdict \"a craft standing exactly where the"
+            + " moon stands is named by cell …\" stayed GREEN under both.")
     @Test
     public void aCraftIsReAddressedOnTheLatticeItsZonesBodiesAreNamedIn() {
         SystemBody earth = EARTH.body();
@@ -425,5 +424,119 @@ public class ZoneScaleTest {
         return SystemBody.fixedAt(GalacticCoord.ORIGIN, SystemBodyKind.STAR,
                         Constants.INVALID_PLANET, 1)
                 .withBulk(SOL_MASS_EARTHS, 109.17d);
+    }
+
+    // ── ADDR-18: a zone's EXTENT is the body's sphere of influence; the cell only REALIZES it ─────
+
+    /**
+     * A constant: a primitive literal. An input of the experiment, not a fact read from production: the Sun's mass in Earth masses
+     * (1.989e30 kg / 5.972e24 kg), the primary every swept body orbits.
+     */
+    private static final double PRIMARY_MASS_EARTHS = 332_946d;
+    /**
+     * A constant: a primitive literal. How far a computed extent may sit from the law: the extent is a whole number of blocks, so a
+     * correct answer truncates by less than one.
+     */
+    private static final double ONE_BLOCK = 1d;
+    /**
+     * A constant: a primitive literal. Minimum cases on EACH side of the half-cell, of the 42 the sweep draws (6 masses x 7 distances):
+     * by the Laplace sphere, 10 cases lie above it and 32 below, so five on each side is reached with room
+     * (and still is under the wider Hill sphere C19 also admits), and a sweep that stopped reaching the
+     * side where a cap on the extent would differ fails as an arrangement.
+     */
+    private static final int MIN_PER_SIDE = 5;
+
+    /**
+     * Pins ADDR-18: a zone's extent is the body's sphere of influence, UNCAPPED — it may run many cells
+     * past the half-cell — while the radius the lattice realizes is that extent capped at the half-cell;
+     * a body with no primary extends to the half-cell, and a massless body has no zone.
+     *
+     * <p>Swept over six real body masses at seven distances from a Sun-massed primary standing at the
+     * origin. The sphere a zone's extent must equal is the one the frame law answers for the same body
+     * and primary ({@code ReferenceFrames.soiRadiusBlocks}, C19 FRAME-3, which admits either the Laplace or
+     * the Hill radius): the zone deferring to the frame law, rather than holding a sphere of its own, IS
+     * the decision ADDR-18 makes, so the sphere is not re-derived here. Regions visited and counted: extent above
+     * the half-cell (where a cap on the EXTENT, the reading the clause rules out, would differ), extent
+     * below it, no primary, no mass. NOT visited: a primary that moves, so the "live at a tick" half of
+     * the extent is this test's blind spot.</p>
+     */
+    @Pins("ADDR-18")
+    @RedWitness(verdict = "[below the half-cell] the extent is the sphere", member = "ZoneScale#extentRadiusBlocks",
+            at = "return soi > 0d ? (long) soi : GalacticCoord.HALF_CELL;",
+            replacedBy = "return soi > 0d ? Math.max((long) soi, GalacticCoord.HALF_CELL) : GalacticCoord.HALF_CELL;",
+            fails = "ADDR-18 [below the half-cell]: the extent is the uncapped sphere of influence",
+            on = "2026-10-21")
+    @RedWitness(verdict = "[below the half-cell] the realized radius is the sphere",
+            member = "ZoneScale#realizedRadiusBlocks",
+            at = "Math.min(extentRadiusBlocks(body, primary, tick), GalacticCoord.HALF_CELL)",
+            replacedBy = "Math.max(extentRadiusBlocks(body, primary, tick), GalacticCoord.HALF_CELL)",
+            fails = "ADDR-18 [below the half-cell]: the realized radius is the extent capped at the half-cell",
+            on = "2026-10-21")
+    @RedWitness(verdict = "[no primary] extends to the half-cell", member = "ZoneScale#extentRadiusBlocks",
+            at = ": GalacticCoord.HALF_CELL;", replacedBy = ": 0L;",
+            fails = "ADDR-18 [no primary]: a body with no primary extends to the half-cell", on = "2026-10-21")
+    @RedWitness(verdict = "[no mass] has no zone", member = "ZoneScale#extentRadiusBlocks",
+            at = "if (body == null || !(body.massEarths() > 0d)) {", replacedBy = "if (body == null) {",
+            fails = "ADDR-18 [no mass]: a massless body has no zone", on = "2026-10-21")
+    @RedWitness(verdict = "the extent is uncapped", member = "ZoneScale#extentRadiusBlocks",
+            at = "return soi > 0d ? (long) soi : GalacticCoord.HALF_CELL;",
+            replacedBy = "return soi > 0d ? Math.min((long) soi, GalacticCoord.HALF_CELL) : GalacticCoord.HALF_CELL;",
+            fails = "ADDR-18 [above the half-cell]: the extent is the uncapped sphere of influence",
+            on = "2026-10-21")
+    @RedWitness(verdict = "the realized radius is capped", member = "ZoneScale#realizedRadiusBlocks",
+            at = "Math.min(extentRadiusBlocks(body, primary, tick), GalacticCoord.HALF_CELL)",
+            replacedBy = "extentRadiusBlocks(body, primary, tick)",
+            fails = "ADDR-18 [above the half-cell]: the realized radius is the extent capped at the half-cell",
+            on = "2026-10-21")
+    @Test
+    public void aZoneExtendsToItsSphereOfInfluenceAndOnlyItsRealizationIsCapped() {
+        SystemBody primary = SystemBody.fixedAt(GalacticCoord.ORIGIN, SystemBodyKind.STAR,
+                Constants.INVALID_PLANET, 1).withBulk(PRIMARY_MASS_EARTHS, 109d);
+        double[] massesEarths = {0.0123d, 0.107d, 1d, 14.5d, 95.2d, 317.8d};
+        long[] distanceCells = {1L, 2L, 5L, 10L, 20L, 40L, 160L};
+
+        int above = 0;
+        int below = 0;
+        for (double m : massesEarths) {
+            for (long k : distanceCells) {
+                SystemBody body = SystemBody.fixedAt(GalacticCoord.ofSectorLocal(k, 0L, 0L, 0L, 0L, 0L),
+                        SystemBodyKind.PLANET, 3, 1).withBulk(m, 1d);
+                double sphere = ReferenceFrames.soiRadiusBlocks(body, primary, 0L);
+                boolean wide = sphere > GalacticCoord.HALF_CELL;
+                if (wide) {
+                    above++;
+                } else {
+                    below++;
+                }
+                assertZone(wide ? "above the half-cell" : "below the half-cell",
+                        "mass " + m + " at " + k + " cells", body, primary, sphere);
+            }
+        }
+
+        SystemBody rogue = SystemBody.fixedAt(GalacticCoord.ofSectorLocal(3L, 0L, 0L, 0L, 0L, 0L),
+                SystemBodyKind.PLANET, 3, 1).withBulk(5d, 1d);
+        assertEquals("ADDR-18 [no primary]: a body with no primary extends to the half-cell",
+                GalacticCoord.HALF_CELL, ZoneScale.extentRadiusBlocks(rogue, null, 0L));
+        SystemBody massless = SystemBody.fixedAt(GalacticCoord.ofSectorLocal(3L, 0L, 0L, 0L, 0L, 0L),
+                SystemBodyKind.PLANET, 3, 1);
+        assertEquals("ADDR-18 [no mass]: a massless body has no zone", 0L,
+                ZoneScale.extentRadiusBlocks(massless, primary, 0L));
+
+        requireArranged("cases with the sphere above the half-cell, " + above + " >= " + MIN_PER_SIDE,
+                above >= MIN_PER_SIDE);
+        requireArranged("cases with the sphere below the half-cell, " + below + " >= " + MIN_PER_SIDE,
+                below >= MIN_PER_SIDE);
+    }
+
+    /** The ADDR-18 verifier for one body: extent against the law, realization against the cap. */
+    private static void assertZone(String region, String which, SystemBody body, SystemBody primary,
+                                   double sphere) {
+        long extent = ZoneScale.extentRadiusBlocks(body, primary, 0L);
+        assertEquals("ADDR-18 [" + region + "]: the extent is the uncapped sphere of influence (" + which + ")",
+                sphere, extent, ONE_BLOCK);
+        assertEquals("ADDR-18 [" + region + "]: the realized radius is the extent capped at the half-cell ("
+                        + which + ")",
+                Math.min(sphere, GalacticCoord.HALF_CELL), ZoneScale.realizedRadiusBlocks(body, primary, 0L),
+                ONE_BLOCK);
     }
 }

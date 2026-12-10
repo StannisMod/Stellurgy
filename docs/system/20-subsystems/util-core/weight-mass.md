@@ -94,10 +94,12 @@ between two patterns that both match.
 
 ## Invariants
 
-- **INV-WGT-01 [V][BEH]** Empty stack or null registry name ⇒ weight `0`.
-  `WeightEngine.java:86-88`.
-- **INV-WGT-02 [V][SYS]** `individual` override survives a JSON save→load round-trip.
-  `WeightEngine.java:546` write, `:420` read. FOR: save format: weight config file.
+- **INV-WGT-01** — retired. It said an empty stack or an item with no registry name weighs `0`
+  (`WeightEngine.java:123-125`): an empty stack weighs `0` without the guard, since the unit weight is
+  multiplied by a count of 0, and an item with no registry name does not exist in a running game. The guard
+  decides nothing a player could see; it is listed under failure modes.
+- **INV-WGT-02 [T][V][SYS]** `individual` override survives a JSON save→load round-trip.
+  `WeightEngine.java:546` write, `:420` read. FOR: save format: weight config file. Pinned by `WeightEngineUnitTest#anIndividualOverrideSurvivesASaveAndALoad`.
 - **INV-WGT-03 [T][BEH]** Fluid weight is strictly positive and linear in amount, and scales
   with `fuelMassScale` — decided in `WeightEngine#getWeight(Fluid, float)`, the table's mass times the scale
   (`WeightEngine.java:315-317`). `test/unit/WeightEngineUnitTest.java:43,61`. (Every test builds its own engine
@@ -105,12 +107,8 @@ between two patterns that both match.
 - **INV-WGT-04 [T][BEH]** `seedDefaults` populates a non-empty material table.
   `test/unit/WeightEngineUnitTest.java:77`; server-side weight system pinned by
   `test/server/WeightSystemTest.java`. Pinned by `WeightEngineUnitTest#seedDefaultsPopulatesMaterialTable`.
-- **INV-WGT-05 [V]** Component masses (tank/motor/pressure/guidance/hatch) are `tunable`
-  constants. Values (1000 / 10 000 / 25 000 / 9000 / 25 000 kg) are balance numbers and are not
-  pinned here — but the motor mass and `BlockRocketMotor`'s thrust rating are **jointly**
-  calibrated (C10 STAT-6) — and no test pins that pairing.
-- **INV-WGT-06 [V]** Regex rules that fail `Pattern.compile` are silently skipped and do
-  not abort resolution. `WeightEngine.java:291-299` (no test).
+- **INV-WGT-05** — retired.
+- **INV-WGT-06** — retired.
 - **INV-WGT-07 [T][SYS]** Every column the file declares survives a save→load cycle carrying its
   value `[V]` (`WeightEngine.java:534-565`, `save()` writes the columns `read` loads), and every regex column comes back in the order it was written.
   `WeightEngineUnitTest#aRegexColumnKeepsThePackSOrderAcrossASave` (`:113`). Pinned by `WeightEngineUnitTest#aRegexColumnKeepsThePackSOrderAcrossASave`. FOR: save format: weight config file.
@@ -120,6 +118,8 @@ between two patterns that both match.
 
 ## Failure modes & edge cases
 
+- An empty stack, or an item whose registry name is null, returns `0` before the chain is consulted
+  (`WeightEngine.java:123-125`) — a guard against a broken foreign item, not a rule of the table.
 - A material with no entry in `MATERIAL_NAMES` maps to `"UNKNOWN"`, misses the `materials`
   table, and falls through to `fallback` (500 kg).
 - The chain is keyed only by registry name: two ItemStacks differing solely by NBT
@@ -145,4 +145,4 @@ tags above.
 
 ## Open questions
 
-- Regex-skip (INV-WGT-06) is untested; a malformed user regex degrades silently.
+- Regex-skip is untested; a malformed user regex degrades silently.

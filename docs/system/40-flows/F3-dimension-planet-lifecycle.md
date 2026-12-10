@@ -37,8 +37,7 @@ Owning subsystems: **dimension-planets** (MECH-DIM-*), **world-gen** (MECH-WGEN-
 
 5. **Biome persistence — the id↔name split (seam).** `writeToNBT` emits the surface biome list as
    **registry names** (`biomeNames` + `weights`, only for `isNativeDimension && hasSurface()` bodies) and
-   the crater biomes as `craterBiomeNames`; each reader treats the name list as authoritative and falls
-   back to the legacy integer-id list only when the names are absent, skipping an unresolvable id
+   the crater biomes as `craterBiomeNames`; each reader skips an unresolvable name
    rather than carrying a null biome (INV-DIM-12).
 
 6. **Load — state.** `loadDimensions` reads `temp.dat`: stars, `nextSatelliteId`, `stat`, then each dim
@@ -61,7 +60,7 @@ Owning subsystems: **dimension-planets** (MECH-DIM-*), **world-gen** (MECH-WGEN-
    `DimensionManager.getDimensionProperties(dim)` for gravity, atmosphere, celestial angle, sky / fog
    colour (MECH-WGEN-16) and installs the per-dim weather / time `WorldInfo` wrapper (MECH-WGEN-17/18;
    C6 `MixinWorldProvider`). `getDimensionProperties` never returns null — unknown ids fall to the
-   overworld's properties, space ids to the default space properties (INV-DIM-10).
+   overworld's properties, space ids to the default space properties.
 
 9. **Generator bootstrap — biome consumer.** `WorldProviderPlanet#createChunkGenerator` picks the
    generator by `genType` (MECH-WGEN-01); the biome provider is `ChunkManagerPlanet`, built from the

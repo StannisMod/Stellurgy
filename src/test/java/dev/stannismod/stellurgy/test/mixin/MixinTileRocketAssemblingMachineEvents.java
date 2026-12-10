@@ -109,7 +109,19 @@ public abstract class MixinTileRocketAssemblingMachineEvents {
         TestTrace.recordHere("rocket_assembled", "\"pos\":\"" + stellurgyTest$xyz(self)
                 + "\",\"status\":\"" + (status == null ? "null" : ((Enum<?>) status).name())
                 + "\",\"tier2\":" + tier2
+                + ",\"canScan\":" + self.canScan() + ",\"isScanning\":" + self.isScanning()
                 + ",\"remote\":" + (self.getWorld() != null && self.getWorld().isRemote));
+    }
+
+    @Inject(method = "useAcceptedNetworkData", at = @At("RETURN"), require = 1)
+    private void stellurgyTest$commandFinished(EntityPlayer player, Side side, byte id, NBTTagCompound nbt,
+                                               CallbackInfo ci) {
+        TestTrace.instrumentHere("assembler_command_return");
+        if (id != 0 && id != 1) return;
+        TileRocketAssemblingMachine self = (TileRocketAssemblingMachine) (Object) this;
+        TestTrace.recordHere("assembler_command_finished", "\"pos\":\"" + stellurgyTest$xyz(self)
+                + "\",\"id\":" + id + ",\"canScan\":" + self.canScan()
+                + ",\"isScanning\":" + self.isScanning());
     }
 
     @Inject(method = "useNetworkData", at = @At("HEAD"))
@@ -141,6 +153,25 @@ public abstract class MixinTileRocketAssemblingMachineEvents {
 
     /** Whether production is building (true) or only scanning (false) this pass; private upstream. */
     @Shadow private boolean building;
+
+    @Inject(method = "onLoad", at = @At("RETURN"), require = 1)
+    private void stellurgyTest$loaded(CallbackInfo ci) {
+        stellurgyTest$lifecycle("assembler_loaded");
+    }
+
+    @Inject(method = "onChunkUnload", at = @At("HEAD"), require = 1)
+    private void stellurgyTest$unloading(CallbackInfo ci) {
+        stellurgyTest$lifecycle("assembler_unloading");
+    }
+
+    @org.spongepowered.asm.mixin.Unique
+    private void stellurgyTest$lifecycle(String event) {
+        TestTrace.instrumentHere(event);
+        TileRocketAssemblingMachine self = (TileRocketAssemblingMachine) (Object) this;
+        TestTrace.recordHere(event, "\"pos\":\"" + stellurgyTest$xyz(self) + "\",\"dim\":"
+                + self.getWorld().provider.getDimension() + ",\"canScan\":" + self.canScan()
+                + ",\"isScanning\":" + self.isScanning() + ",\"building\":" + building);
+    }
 
     /** The pass state as {@code performFunction} was ENTERED — compared at its return for the edge. */
     private boolean stellurgyTest$scanningAtHead;

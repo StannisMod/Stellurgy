@@ -77,6 +77,13 @@ public class VSPilotStationDestructionTest extends AbstractSharedVsClientTest {
     // announces is the dismount, the dead thrust and the removed dummy, and those are asserted off
     // the game rather than off a sentence.
 
+    @dev.stannismod.stellurgy.test.contract.Pins({"SHIPCTL-10", "SHIPCTL-14"})
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the release chain",
+            member = "BlockPilotSeat#breakBlock", at = "afc.onControlStationLost();", replacedBy = "",
+            fails = "destroying the OCCUPIED pilot seat must tell the linked", on = "2026-10-26")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "holds",
+            member = "TileAdvancedFlightComputer#onControlStationLost", at = "pilotInput = null;", replacedBy = "",
+            fails = "after the seat is destroyed the ship must HOLD", on = "2026-10-26")
     @Test
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "advanceServerAndClient(40);",
             why = "the window opens forty ticks after the destruction — the brake's share of the experiment; a"
@@ -145,7 +152,8 @@ public class VSPilotStationDestructionTest extends AbstractSharedVsClientTest {
      * Destroying the flight computer throws its pilot out, removes his mount, and leaves a ship that
      * never climbs on the dead computer's last command.
      */
-    @LegacyWitness(prose = "the never-thrusts verdict. The line the wait rewrite touched is the break"
+    @LegacyWitness(prose = "(kept as prose: a double defence, two members broken in one run) the never-thrusts"
+            + " verdict. The line the wait rewrite touched is the break"
             + " probe's own reply, an arrangement check typed as an assertion; the contract after it needs"
             + " BOTH of production's two defences broken"
             + " — VS's {@code MixinChunk#post_removeTileEntity} at {@code physo.onRemoveTileEntity(pos)} no"
@@ -155,6 +163,7 @@ public class VSPilotStationDestructionTest extends AbstractSharedVsClientTest {
             + " green, each defence sufficing on its own — 2026-09-28 (witnessed on the three-field form,"
             + " {@code commandedVelocity = null}; the fragment renamed 2026-10-08 when the command became one"
             + " object, the same line of {@code invalidate}, not re-run).")
+    @dev.stannismod.stellurgy.test.contract.Pins("SHIPCTL-14")
     @Test
     @Wait(shape = Wait.Shape.WINDOW, at = "advanceServerAndClient(80);",
             why = "a climb that continues is a value, not an event; no record answers.")
@@ -235,6 +244,8 @@ public class VSPilotStationDestructionTest extends AbstractSharedVsClientTest {
      * (probe mount — the harness cannot right-click a subspace block), and fly it up a couple of
      * blocks on a REAL held key. Returns with the climb key still held.
      */
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "holdClimbKeyFor(0, PILOT_THRUST_DOSE_TICKS,",
+            why = PilotThrust.THRUST_DOSE_CLAIM)
     private FlyingShip assembleLoadAndFly(FixtureSite site) throws Exception {
         // The site owns the coordinates; these aliases keep the body below unchanged.
         final int bx = site.x, by = site.y, bz = site.z;

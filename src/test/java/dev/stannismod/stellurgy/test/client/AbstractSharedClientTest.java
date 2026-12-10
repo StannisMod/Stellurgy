@@ -226,6 +226,10 @@ public abstract class AbstractSharedClientTest implements ScopedTest<SharedClien
         // declared by subclasses that need one; empty is the common case
     }
 
+    /** Local configuration consumed before the client can receive any server packets. */
+    protected void seedClientGameDirectory(GameDirSeed seed) throws Exception {
+    }
+
     /**
      * Whether this class's client must be STARTED with the framebuffer object, because it measures
      * what the client drew.

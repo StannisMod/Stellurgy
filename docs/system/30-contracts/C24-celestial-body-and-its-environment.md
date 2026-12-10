@@ -30,66 +30,66 @@ layers **above** and **below** it are missing.
 
 ## The classification — a composition, not a type
 
-- **BODY-1** `[A]` A celestial object's identity is a **composition over independent axes**, never a single
+- **BODY-1** `[PLANNED]` A celestial object's identity is a **composition over independent axes**, never a single
   type. The axes are: physical family · spectral classification · luminosity class · evolutionary state ·
   peculiarities · compact-object state · system relation · variability. No axis is inferable from another.
-- **BODY-2** `[A]` **Exactly one axis is a closed enum: the physical family** — prestellar core, protostar,
+- **BODY-2** `[PLANNED]` **Exactly one axis is a closed enum: the physical family** — prestellar core, protostar,
   pre-main-sequence, hydrogen-burning, stripped-helium, brown dwarf, white dwarf, neutron star, black hole.
   Every other axis is open and data-declared.
-- **BODY-3** `[A]` **Peculiarities, compact-object state and variability are SETS.** Nature is not exclusive
+- **BODY-3** `[PLANNED]` **Peculiarities, compact-object state and variability are SETS.** Nature is not exclusive
   here, and the invariant that falsifies any enum-shaped regression is that **a pulsar may also be a
   magnetar**.
-- **BODY-4** `[A]` **A spectral class never determines a physical family.** `L` spans very-low-mass stars
+- **BODY-4** `[PLANNED]` **A spectral class never determines a physical family.** `L` spans very-low-mass stars
   and brown dwarfs; `M` overlaps hot brown dwarfs. Reading a family off a letter is a violation.
-- **BODY-5** `[A]` **System relation lives on the SYSTEM, not on a star.** Multiplicity, mass transfer,
+- **BODY-5** `[PLANNED]` **System relation lives on the SYSTEM, not on a star.** Multiplicity, mass transfer,
   Roche-lobe overflow, accretion discs and the interacting families (CV, nova, LMXB, HMXB, microquasar) are
   properties of a relation between bodies.
-- **BODY-6** `[A]` **A black hole is a compact object, not a star** — it sits in the family axis, and
+- **BODY-6** `[PLANNED]` **A black hole is a compact object, not a star** — it sits in the family axis, and
   nothing may read a boolean beside a star to find one.
-- **BODY-7** `[A][BEH]` **Speculative objects are not generated.** Black dwarf, quark/strange star, boson star,
+- **BODY-7** `[PLANNED][BEH]` **Speculative objects are not generated.** Black dwarf, quark/strange star, boson star,
   gravastar, wormhole, quasi-star may exist as addon extension points and never as normal generated classes.
 
 ## What classification is FOR — and what it is not
 
-- **BODY-8** `[A]` **No mechanic reads a classification axis.** Axes serve generation, catalogue, UI, lore,
+- **BODY-8** `[PLANNED]` **No mechanic reads a classification axis.** Axes serve generation, catalogue, UI, lore,
   render, discovery, data authoring, population constraints and default parameter distributions. Mechanics
   read **physical parameters** and **the local environment**.
-- **BODY-9** `[A]` **A kind carries its relations.** A family knows how to light its system; no derivation
+- **BODY-9** `[PLANNED]` **A kind carries its relations.** A family knows how to light its system; no derivation
   site may ask what kind it has. `isBlackHole`'s disappearance is structural, not a rename.
-- **BODY-10** `[A]` **Classification SEEDS parameters and is then not consulted again.** Generation draws
+- **BODY-10** `[PLANNED]` **Classification SEEDS parameters and is then not consulted again.** Generation draws
   from the axes; everything downstream reads the parameters the draw produced.
 
 ## The environment — a query, not a store
 
-- **BODY-11** `[A]` The local environment is a **query**: `sample(position, time)` returns **one bundle** —
+- **BODY-11** `[PLANNED]` The local environment is a **query**: `sample(position, time)` returns **one bundle** —
   gravity/tidal, magnetic field, plasma, radiation, rotation/accretion. Not one call per family.
-- **BODY-12** `[A]` **Nothing is voxelised.** Fields are analytic or parametric, transients are sparse
+- **BODY-12** `[PLANNED]` **Nothing is voxelised.** Fields are analytic or parametric, transients are sparse
   events, derived state is cached. No grid over space, no MHD solver, no per-tick integration of a field
   nobody is reading.
-- **BODY-13** `[A]` **The environment has ONE representation.** Nothing else may store a second answer to a
+- **BODY-13** `[PLANNED]` **The environment has ONE representation.** Nothing else may store a second answer to a
   question the sample can answer — the clause `C21`'s `CON-C21-01` exists for, applied one layer out.
   A stellar-geometry model (nested spheres around a star) is an **instance** of this query, never a
   parallel model.
 
 ## Descriptors and site predicates (§18)
 
-- **BODY-14** `[A]` **A descriptor is DERIVED** from the sample or from the body's own parameters, and is
+- **BODY-14** `[PLANNED]` **A descriptor is DERIVED** from the sample or from the body's own parameters, and is
   **never stored**. Time statistics — field variability, reconnection activity — are **parameters of the
   body's model**, not accumulated history.
-- **BODY-15** `[A]` **A site is a CONJUNCTION over descriptor ranges**, never a body type. A type test is a
+- **BODY-15** `[PLANNED]` **A site is a CONJUNCTION over descriptor ranges**, never a body type. A type test is a
   proxy for a conjunction nobody wrote down, and it fails the moment another object reproduces the
   conditions. The consequence is required, not incidental: **a predicate must be able to find a site nobody
   authored.**
-- **BODY-16** `[A]` **A predicate is evaluated against TRUTH for a mechanic and against KNOWLEDGE for a
+- **BODY-16** `[PLANNED]` **A predicate is evaluated against TRUTH for a mechanic and against KNOWLEDGE for a
   readout.** One predicate, two inputs; never two predicate sets. A UI may not read the true environment.
-- **BODY-17** `[A]` **A measured QUANTITY and a derived DESCRIPTOR are different vocabularies and never
+- **BODY-17** `[PLANNED]` **A measured QUANTITY and a derived DESCRIPTOR are different vocabularies and never
   merge.** A quantity is what an instrument reads and what a carrier holds (`DataStorage.DataType`, extended —
   one vocabulary, no second scanner); a descriptor is computed from the sample or from the
   body's parameters and is never stored (BODY-14). **Anything derivable from two quantities is a descriptor**
   — surface gravity, bulk density, and a thermal *excess*, which is a residual against a prediction and
   therefore an anomaly rather than a reading. The test: delete the instrument that would read it; if no
   information is lost, it was a descriptor wearing a quantity's name.
-- **BODY-18** `[A]` **The first descriptor set, ratified with units.** Twelve, from the original shield/field brief's
+- **BODY-18** `[PLANNED]` **The first descriptor set, ratified with units.** Twelve, from the original shield/field brief's
   §18. The set is **open** — unlike BODY-2's closed family axis, a later descriptor extends it, and a
   descriptor's absence from this list is not a claim that nature lacks it.
 

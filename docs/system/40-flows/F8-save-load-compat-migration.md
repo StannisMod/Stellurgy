@@ -22,11 +22,9 @@ in `planetDefs.xml`.
    `nextSatelliteId`, each `dimList` entry via `createFromNBT`, then `spaceObjects`. A missing file
    returns early; `EOFException` and empty `starSystems` yield a silent empty galaxy.
 3. **Per-body tolerant reads.** `DimensionProperties.readFromNBT` (MECH-DIM-01) applies:
-   - **`isNative` absent ⇒ true**, so a body written without the key keeps loading (INV-DIM-11);
-   - **biome lists:** `biomeNames` (registry names) and `craterBiomeNames` are authoritative when
-     present; the integer-id lists are read only when the names are absent, skipping an unresolvable id
-     (INV-DIM-12 / MECH-DIM-12);
-   - **frequency clamps** re-applied on load: crater / geode / volcano ∈ [0.01, 10] (INV-DIM-13); sea
+   - **biome lists:** `biomeNames` (registry names) and `craterBiomeNames` are the only persisted
+     form; an unresolvable name is skipped (INV-DIM-12);
+   - **frequency clamps** re-applied on load: crater / geode / volcano floored at 0.01 (INV-DIM-13); sea
      level clamped 0–255.
    The `backwardCompat/` package is only the OBJ mesh loader (backward-compat.md).
 4. **Space-object + satellite rehydrate.** `SpaceObjectManager.readFromNBT` consumes the `spaceObjects`

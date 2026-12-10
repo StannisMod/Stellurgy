@@ -260,10 +260,11 @@ blocks each session, so nothing about topology can rot in a save [V].
   grouping and priority untouched. `ShieldPriorityGroupControlTest` Pinned by `ShieldPriorityGroupControlTest#rotatingAccessCodeChangesCredentialButNotGrouping`.
 - **INV-SHD-12** [T][BEH] A single cable carries more than a single emitter can absorb, so plumbing is not the
   ordinary limiter. `ShieldLimiterBalanceTest` Pinned by `ShieldLimiterBalanceTest#cableCarriesMoreThanASingleEmitterAbsorbs`.
-- **INV-SHD-13** [V][SYS] With a single priority value the tiered solve is one augmentation pass, so the
+- **INV-SHD-13** [T][SYS] With a single priority value the tiered solve is one augmentation pass, so the
   default configuration behaves exactly as plain max-flow. `SubsystemNetworkManager.java:421-429` FOR: INV-SHD-04.
-- **INV-SHD-14** [A] The per-tick network solve cost stays acceptable on large hulls; the solve is run per
-  dimension every tick against cached topology, but no load test exists. (unconfirmed)
+  Pinned by `ShieldConditionTest#aSinglePriorityNetworkMovesExactlyItsMaxFlow` — the total moved, over
+  generated networks, against an independent min-cut; per-sink fairness is not this clause.
+- **INV-SHD-14** — retired.
 - **INV-SHD-15** [T][BEH] Two strikes identical but for a declared body diverge only in outcome, never in
   price: the one with a body is reflected, the one without is stopped, both billed the same.
   `ShieldStrikeAbsorptionTest` Pinned by `ShieldStrikeAbsorptionTest#aDeclaredBodyIsReflectedWhereAnIdenticalBodilessStrikeIsStopped`.
@@ -282,14 +283,14 @@ blocks each session, so nothing about topology can rot in a save [V].
   ordering. `ShieldDamageDegradesTest` Pinned by `ShieldDamageDegradesTest#aDamagedGeneratorCableAndAccumulatorEachDeliverLess`.
 - **INV-SHD-22** [T][BEH] An emitter that is still standing still projects something, and a mended one
   projects its whole declared field again. `ShieldConditionTest` Pinned by `ShieldConditionTest#aStandingEmitterAlwaysProjectsSomething`, `ShieldConditionTest#repairRestoresTheWholeFieldBecauseNothingIsAccumulated`.
-- **INV-SHD-23** [V] "Which emitters are loaded in this world" has one answer and it lives in the
+- **INV-SHD-23** [V][SYS] "Which emitters are loaded in this world" has one answer and it lives in the
   server's network registry: `TileEntityFieldGenerator.loadedIn(world)` reads
   `SubsystemNetworkManager.nodesIn`, which an emitter joins on load and leaves on break, chunk unload
   or world unload — so the list cannot fall out of step with the network and cannot outlive the
   server. Empty for a client world. Every shell query, strike, explosion, sync snapshot and domain
   command reads it. No JVM-wide static set duplicates it. `TileEntityFieldGenerator#loadedIn`, `SubsystemNetworkRegistry#nodesIn` [V]
   [T `ShieldTwoBlockFloorTest#aWorldAnswersForTheEmittersLoadedInItAndNoOthers`: one emitter per world
-  at the same coordinates, each world answering for its own; a chunk cycle leaves one, not two]
+  at the same coordinates, each world answering for its own; a chunk cycle leaves one, not two] FOR: design decision, maintainer ruling 2026-10-01: «все static поля в моде обязаны быть effective final, не важно, final они там в коде или нет» (every static field in the mod must be effectively final, whether or not it is declared final).
 - **INV-SHD-25** [T][BEH] A charged emitter in the shipyard that no ship claims projects no shell and spends
   nothing from its coil, beside a control at ordinary coordinates that does both (MECH-SHD-24;
   `ShieldTwoBlockFloorTest#anEmitterInTheShipyardThatNoShipClaimsProjectsNothing`, each half
@@ -365,7 +366,7 @@ the construction-derived design intent rather than a config gap.
 - The field **render** on a ship is correct-by-construction but never eyeballed: marching-cubes at
   fractional ship coordinates, per-frame rebuild cost, and render-pose vs game-transform jitter are all
   unverified. Needs a playtest.
-- Solve cost on a large multi-emitter hull is unmeasured (INV-SHD-14).
+- Solve cost on a large multi-emitter hull is unmeasured.
 - **No shield block is craftable, so none is repairable.** A repair is priced out of the block's own
   crafting recipe (`structural-damage` MECH-DMG-16) and no `affs:` block has one, so the welder answers
   `NO_RECIPE` for every block in this subsystem — a shield damaged in a fight stays damaged, and the

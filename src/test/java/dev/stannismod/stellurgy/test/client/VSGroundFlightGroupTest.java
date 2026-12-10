@@ -247,13 +247,9 @@ public class VSGroundFlightGroupTest extends AbstractSharedVsClientTest {
      * with the WRONG ship: without that leg "the id form was right" would be indistinguishable from
      * "any form would have been right here".</p>
      */
-    @LegacyWitness(prose = "with the teleport's transform write skipped ({@code VSBridge#teleportShip} at"
-            + " {@code ship.setPrevTickShipTransform(moved); ship.setShipTransform(moved)}), LEG 1"
-            + " fails at \"…and it must report where A IS now, not where it was built (posY=153.76)\", 2026-09-28."
-            + " The wave removed the advance before LEG 1's reads, and what that removal risks is a STALE read —"
-            + " the posY verdict's claim; the \"still answers\" verdict before it stayed green on that inversion,"
-            + " the ship being loaded either way. Refusing the adoption instead left the test green: the rigid"
-            + " teleport never re-assembles, so there is no adoption on this path.")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "VSBridge#teleportShip",
+            at = "ship.setPrevTickShipTransform(moved); ship.setShipTransform(moved);", replacedBy = "",
+            fails = "…and it must report where A IS now, not where it was built", on = "2026-10-18")
     @Test
     public void aShipQuestionKeyedOnIdNamesItsOwnShipAndTheNearestFormDoesNot() throws Exception {
 
@@ -374,42 +370,35 @@ public class VSGroundFlightGroupTest extends AbstractSharedVsClientTest {
      * was a positional nearest query about a ship this scenario had just built; each is now keyed on
      * the id this scenario's own assembly recorded. Nothing else changed.
      */
-    @LegacyWitness(prose = "one inversion per rung, 2026-09-28, each red at its own verdict with the rungs"
-            + " before it green. LIFT — {@code MixinTileAdvancedFlightComputer#onPhysicsTick} at"
-            + " {@code fx = a[0] * mass; fy = a[1] * mass; fz = a[2] * mass}, the linear force, multiplied by"
-            + " {@code 0.0}: \"maxClimb=0.0\". YAW — its raw-rate branch ({@code MixinTileAdvancedFlightComputer#onPhysicsTick}"
-            + " at {@code angAccel = new double[]}) leaving {@code angAccel} null: \"min |quat"
-            + " dot| over the window=1.0\". ATTITUDE HOLD — the attitude error passed to"
-            + " {@code attitudeHoldAngAccel} ({@code MixinTileAdvancedFlightComputer#onPhysicsTick} at"
-            + " {@code angAccel = FreeFlightPhysics.attitudeHoldAngAccel(aa.x, aa.y, aa.z, angle,}) as"
-            + " {@code 0.0}, a hold that only brakes: \"|dot to target|"
-            + " before=0.707… after 120 ticks=0.7986…\". FREE FLIGHT — {@code TileAdvancedFlightComputer#setPilotInput}"
-            + " at {@code this.pilotInput = input} discarding its input: \"max climb over the window=0.0, last=-92.2\". That last"
-            + " inversion first left the method GREEN: the rung accepted any displacement, and a hull with no"
-            + " throttle falls. It asserts a climb now.")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "lift", member = "TileAdvancedFlightComputer#onPhysicsTick",
+            at = "force.set(command.force()).mul(k);", replacedBy = "force.set(command.force()).mul(k * 0.0);",
+            fails = "commanded +Y velocity (via force) must lift the loaded ship", on = "2026-10-18")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "yaw", member = "TileAdvancedFlightComputer#onPhysicsTick",
+            at = "angAccel = new double[]{(wCmd[0] - w.x) / dt, (wCmd[1] - w.y) / dt, (wCmd[2] - w.z) / dt};",
+            replacedBy = "", fails = "commanded yaw (via torque) must rotate the loaded ship", on = "2026-10-18")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "attitude hold", member = "TileAdvancedFlightComputer#onPhysicsTick",
+            at = "angAccel = FreeFlightPhysics.attitudeHoldAngAccel(aa.x, aa.y, aa.z, angle,",
+            replacedBy = "angAccel = FreeFlightPhysics.attitudeHoldAngAccel(aa.x, aa.y, aa.z, 0.0,",
+            fails = "attitude-hold must converge the ship to the commanded orientation", on = "2026-10-18")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "free flight", member = "TileAdvancedFlightComputer#setPilotInput",
+            at = "this.pilotInput = input;", replacedBy = "this.pilotInput = FreeFlightInput.zero();",
+            fails = "a full-up Free Flight throttle must RAISE the ship", on = "2026-10-18")
     @Test
-    @Wait(shape = Wait.Shape.WINDOW, at = "for (int i = 0; i < FLIGHT_WINDOW_TICKS; i++) {"
-            + " advanceServerAndClient(1); ShipInfo info = ShipInfo.of(shipInfoById(shipId));",
+    @Wait(shape = Wait.Shape.WINDOW, at = "for (int liftTick = 0; liftTick < FLIGHT_WINDOW_TICKS; liftTick++) {",
             why = "the MAXIMUM climb over the window is the measurement, not the last sample — a quantity read at"
                     + " one instant can have come back, and the window's extremum cannot. The link would be a"
                     + " record of the hull's pose passing yBefore + 1, and none exists: VS integrates the"
                     + " motion on its physics tick and publishes no per-tick pose. What it cannot see: a climb"
                     + " that peaked and fell back between two 1-tick samples (it reads low, the strict"
                     + " direction).")
-    @Wait(shape = Wait.Shape.WINDOW, at = "for (int i = 0; i < FLIGHT_WINDOW_TICKS; i++) {"
-            + " advanceServerAndClient(1); double[] qNow = readQuat(shipInfoById(shipId));",
+    @Wait(shape = Wait.Shape.WINDOW, at = "for (int turnTick = 0; turnTick < FLIGHT_WINDOW_TICKS; turnTick++) {",
             why = "the MINIMUM |dot| over the window is the measurement, and here that is not a refinement — it is"
                     + " the only correct reading. A ship under a held 1 rad/s yaw command passes through every"
                     + " attitude, so |dot| FALLS and then RISES back toward 1.0 as it comes round; a"
                     + " last-sample read of a full turn says \"unmoved\", and no record carries the hull's"
                     + " attitude per physics tick. What it cannot see: an attitude passed through between two"
                     + " 1-tick samples.")
-    @Wait(shape = Wait.Shape.WINDOW, at = "advanceServerAndClient(ATTITUDE_WINDOW_TICKS);",
-            why = "the FINAL value is the measurement: the claim is that the controller CONVERGES and HOLDS, so a"
-                    + " maximum along the way would pass on a ship that swung through the target and carried"
-                    + " on. The hold never decides it has arrived, so there is no record to link on.")
-    @Wait(shape = Wait.Shape.WINDOW, at = "for (int i = 0; i < FLIGHT_WINDOW_TICKS; i++) {"
-            + " advanceServerAndClient(1); ffClimb = readVec(shipInfoById(shipId))[1] - pBefore[1];",
+    @Wait(shape = Wait.Shape.WINDOW, at = "for (int throttleTick = 0; throttleTick < FLIGHT_WINDOW_TICKS; throttleTick++) {",
             why = "the MAXIMUM CLIMB over the window is the measurement — a ship that rises and settles back reads"
                     + " zero at the end. No record carries the hull's pose per physics tick. What it cannot"
                     + " see: a peak between two 1-tick samples (it reads low, the strict way). CLIMB, not"
@@ -418,6 +407,10 @@ public class VSGroundFlightGroupTest extends AbstractSharedVsClientTest {
                     + " it stayed GREEN: released from the probe command, the hull simply FELL, and a fall is a"
                     + " displacement. Every rotation above is about world Y (the yaw command and the hold's 90°"
                     + " turn), so the hull's up is still world up and a full-up throttle must raise it.")
+    @Wait(shape = Wait.Shape.WINDOW, at = "advanceServerAndClient(ATTITUDE_WINDOW_TICKS);",
+            why = "the FINAL value is the measurement: the claim is that the controller CONVERGES and HOLDS, so a"
+                    + " maximum along the way would pass on a ship that swung through the target and carried"
+                    + " on. The hold never decides it has arrived, so there is no record to link on.")
     public void assembledShipLoadsWithClientPresentAndFliesAndRotatesUnderForce() throws Exception {
 
         final FixtureSite site = site();
@@ -479,7 +472,7 @@ public class VSGroundFlightGroupTest extends AbstractSharedVsClientTest {
         String upCmd = arrange("stellurgytest vs force-vel-by-id 0 " + shipId + " 0 8 0").raw();
         assertTrue("force-vel must reach THIS ship's own flight computer: " + upCmd,
                 Reply.of(upCmd).bool("commanded"));
-        for (int i = 0; i < FLIGHT_WINDOW_TICKS; i++) {
+        for (int liftTick = 0; liftTick < FLIGHT_WINDOW_TICKS; liftTick++) {
             advanceServerAndClient(1);
             ShipInfo info = ShipInfo.of(shipInfoById(shipId));
             yAfter = info.y;
@@ -504,7 +497,7 @@ public class VSGroundFlightGroupTest extends AbstractSharedVsClientTest {
         String turnCmd = arrange("stellurgytest vs force-rot-by-id 0 " + shipId + " 0 1.0 0").raw();
         assertTrue("force-rot must reach THIS ship's own flight computer: " + turnCmd,
                 Reply.of(turnCmd).bool("commanded"));
-        for (int i = 0; i < FLIGHT_WINDOW_TICKS; i++) {
+        for (int turnTick = 0; turnTick < FLIGHT_WINDOW_TICKS; turnTick++) {
             advanceServerAndClient(1);
             double[] qNow = readQuat(shipInfoById(shipId));
             // |dot| of two unit quaternions is cos(halfAngle); < 0.98 => rotated by more than ~23°.
@@ -577,7 +570,7 @@ public class VSGroundFlightGroupTest extends AbstractSharedVsClientTest {
             fail("the throttle must reach this ship's own flight computer: " + ffCmd
                     + " | ship now: " + shipInfoById(shipId));
         }
-        for (int i = 0; i < FLIGHT_WINDOW_TICKS; i++) {
+        for (int throttleTick = 0; throttleTick < FLIGHT_WINDOW_TICKS; throttleTick++) {
             advanceServerAndClient(1);
             ffClimb = readVec(shipInfoById(shipId))[1] - pBefore[1];
             maxFfClimb = Math.max(maxFfClimb, ffClimb);
@@ -642,9 +635,9 @@ public class VSGroundFlightGroupTest extends AbstractSharedVsClientTest {
      * Migrated from {@code VSShipSeatDriveE2ETest}: the server-side bisection of the seat &rarr; AFC
      * &rarr; force path. Body unchanged apart from the ship oracle.
      */
-    @LegacyWitness(prose = "with {@code TileAdvancedFlightComputer#setPilotInput} at"
-            + " {@code this.pilotInput = input} discarding its input, this fails at the climb with \"maxClimb=0.0\" (the seat still reports {@code afcResolved:true}, so"
-            + " the red names the computer's intake, not the seat's link) — 2026-09-28.")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "TileAdvancedFlightComputer#setPilotInput",
+            at = "this.pilotInput = input;", replacedBy = "this.pilotInput = FreeFlightInput.zero();",
+            fails = "a throttle driven through the pilot seat -> AFC -> force path must lift the ship", on = "2026-10-18")
     @Test
     @Wait(shape = Wait.Shape.WINDOW, at = "for (int i = 0; i < FLIGHT_WINDOW_TICKS; i++) {",
             why = "the MAXIMUM climb over the window is the measurement, so a ship that rises and settles back is"
@@ -725,20 +718,21 @@ public class VSGroundFlightGroupTest extends AbstractSharedVsClientTest {
      * world anchor", which is the guarantee the first {@code @Test} of this very class exists to
      * disprove. The identity-keyed form is {@code find-seat <dim> id <shipUuid>}.</p>
      */
-    @LegacyWitness(prose = "one inversion per verdict, 2026-09-28. THE RIDER CLIMBS — the client seat"
-            + " dummy no longer glued to its ship ({@code EntityDummy#onUpdate} at"
-            + " {@code setPosition(worldSeat[0], worldSeat[1], worldSeat[2])} made server-only): \"the"
-            + " CLIENT-rendered rider must climb with the ship … client=14.78 server=24.25\". THE CAMERA STAYS"
-            + " LOCKED — the ship camera-pin lines ({@code KeyBindings#handleShipPilotInput} at"
-            + " {@code player.rotationYaw = euler[0]} through {@code prevRotationPitch}) removed: \"camYawBefore=0.0"
-            + " camYawAfter=180.0\". The two waits before them are arrangement links (the spawn, the client"
-            + " standing at the build site).")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the rider climbs", member = "EntityDummy#onUpdate",
+            at = "if (worldSeat != null) {", replacedBy = "if (worldSeat != null && !world.isRemote) {",
+            fails = "the client must keep the seat and its pilot where the ship it shows carries them", on = "2026-10-18")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the camera stays locked", member = "KeyBindings#handleShipPilotInput",
+            at = "player.rotationYaw = euler[0]; player.prevRotationYaw = prevEuler[0];"
+                    + " player.rotationPitch = euler[1]; player.prevRotationPitch = prevEuler[1];",
+            replacedBy = "", fails = "a hard sideways mouse look must NOT free-look the camera", on = "2026-10-18")
     @Test
     @Wait(shape = Wait.Shape.STIMULUS, at = "advanceServerAndClient(60);",
             why = "vertical thrust — the climb clear of the terrain, then cut.")
     @Wait(shape = Wait.Shape.STIMULUS, at = "for (int i = 0; i < 6; i++) {",
             why = "the iterations ARE the input — six hard sideways looks, one a tick, each measured from where"
                     + " the last one left the view. Delete the loop and nothing is steered at all.")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "climbOnPilotKey(0, PILOT_THRUST_DOSE_TICKS,",
+            why = PilotThrust.THRUST_DOSE_CLAIM)
     public void seatedPilotFliesShipTravelsWithItAndCameraLocksToNose() throws Exception {
 
         final FixtureSite site = site();

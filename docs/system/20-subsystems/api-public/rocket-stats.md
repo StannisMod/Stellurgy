@@ -79,8 +79,9 @@ declarations are owned here (`RocketEvent.java`).
 
 ## Invariants
 
-- **INV-API-06 [V][SYS]** `INVALID_SEAT = Integer.MIN_VALUE`; `hasSeat()` ⇔ `pilotSeatPos.x != INVALID_SEAT`
+- **INV-API-06 [T][V][SYS]** `INVALID_SEAT = Integer.MIN_VALUE`; `hasSeat()` ⇔ `pilotSeatPos.x != INVALID_SEAT`
   (`StatsRocket:23,:583-585`). Seat NBT stores the pilot seat as `playerXPos/Y/Z` (`:694-696`). FOR: save format: rocket stats NBT.
+  Pinned by `RocketStatsTest#aSeatIsKnownByItsSentinelNotByItsCoordinates`, `RocketStatsTest#theSeatRidesTheStatsTagAsThreeCoordinates`.
 - **INV-API-07 [V][BEH]** Fuel rate/base-rate are forced to 0 when `rocketRequireFuel=false` — the only
   gate (`StatsRocket:359,:388`); amount/capacity are unaffected.
 - **INV-API-08 [V][BEH]`[T]`** `canLaunch(g)` returns true whenever `advancedWeightSystem` is disabled
@@ -88,17 +89,15 @@ declarations are owned here (`RocketEvent.java`).
   and judges the weight at the gravity it is handed
   (`RocketLaunchDepthTest#aCraftOnALowGravityMoonIsWeighedAtThatMoonsGravity`). The
   `gravityAffectsFuel`-off half (one gee everywhere) is `[V]` only: no test pins it. Pinned by `RocketLaunchDepthTest#turningTheWeightSystemOffLiftsTheWeightGate`, `RocketLaunchDepthTest#aCraftOnALowGravityMoonIsWeighedAtThatMoonsGravity`.
-- **INV-API-09 [V][SYS]** `readFromNBT` first `reset()`s, so a missing `rocketStats` tag yields a clean
-  zeroed stat rather than stale values (`:728-729`). FOR: save format: rocket stats NBT.
+- **INV-API-09 [T][V][SYS]** `readFromNBT` first `reset()`s, so a missing `rocketStats` tag yields a clean
+  zeroed stat rather than stale values (`:728-729`). FOR: save format: rocket stats NBT. Pinned by `RocketStatsTest#aReadStartsFromACleanStat`.
 - **INV-API-10 [T][SYS]** `writeToNBT` wraps in `rocketStats`; `readFromNBT` unwraps `rocketStats`. The
   round-trip pair used by all live callers passes the *outer* nbt (`EntityRocket:3004,:3109`;
   `TileRocketAssemblingMachine:816,:854`). The static API factory `createFromNBT` (`StatsRocket.java:94-103`)
   passes the outer nbt to `readFromNBT` too (unwrapping twice would return an empty stat) — pinned by
   `FreeFlightNbtRoundTripTest#statsReadThroughTheApiFactoryWriteWhatTheRocketWrote`. No live
   production caller uses it. FOR: save format: rocket stats NBT.
-- **INV-API-11 [V]** Engine `×2`/`÷2` packing assumes engine offsets are integer or half-integer;
-  a quarter-block offset would round. No test pins this; assumed from the assembler placing engines
-  on block/half-block grid. The packing is `(int)(vec.x*2)` at `StatsRocket.java:837-839` (a truncating cast, not a round), read back `/2` at `:927`; the scans place engines at `x + 0.5` (`TileRocketAssemblingMachine.java:578`) and `xCurr - sizeX/2 + 0.5` (`StorageChunk.java:278`).
+- **INV-API-11** — retired.
 
 ## State & persistence (C1)
 

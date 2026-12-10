@@ -173,11 +173,12 @@ public class PlanetBedSleepClientGroupTest extends AbstractSharedClientTest {
 
     // ── the shipped default: a bed does not bring a planet's morning ─────────────────────────────
 
-    @LegacyWitness(prose = "one inversion per verdict, 2026-09-28. THE POLICY — {@code TimeSkipPolicy#allows} at {@code return allowOnPlanets}"
-            + " allowing the skip on every planet: \"no `time_skip_decided` refusing the skip on dim 9502\". THE"
-            + " CLOCK — {@code MixinWorldServer#roundSleepWakeToRotationalPeriod} at {@code ar$tellSleepersWhenDawnIs(self); return}"
-            + " — the return after a refusal — dropped, so the refused"
-            + " skip happens anyway: \"The clock was at 20006 before the sleep and 30006 after it\".")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the policy", member = "TimeSkipPolicy#allows(boolean,boolean,boolean,boolean)",
+            at = "return allowOnPlanets;", replacedBy = "return true;",
+            fails = "no `time_skip_decided` refusing the skip on dim", on = "2026-10-18")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the clock", member = "MixinWorldServer#ar$roundSleepWakeToRotationalPeriod",
+            at = "ar$tellSleepersWhenDawnIs(self); return;", replacedBy = "ar$tellSleepersWhenDawnIs(self);",
+            fails = "The clock was at", on = "2026-10-18")
     @Test
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advanceWorld(serverClient(), DIM_LOCKED,"
             + " SKYLIGHT_WORLD_TICKS);",
@@ -261,11 +262,15 @@ public class PlanetBedSleepClientGroupTest extends AbstractSharedClientTest {
      * A completed sleep on a planet whose skip is allowed wakes it at the PLANET's dawn — the next
      * multiple of its rotational period — and leaves the overworld's clock alone.
      */
-    @LegacyWitness(prose = "with {@code MixinWorldServer#roundSleepWakeToRotationalPeriod} at"
-            + " {@code self.setWorldTime(StellurgyDimensionWorldInfo.computeSleepWakeTime(self.getWorldTime(), rotationalPeriod))}"
-            + " — the planetary rounding in the per-dim branch — replaced by vanilla's"
-            + " {@code setWorldTime(vanillaRounded)}, this fails with \"sleep skip must"
-            + " land at/after the next planetary dawn (30000), got 24007\" — 2026-09-28.")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "MixinWorldServer#ar$roundSleepWakeToRotationalPeriod",
+            at = "self.setWorldTime(StellurgyDimensionWorldInfo.computeSleepWakeTime(self.getWorldTime(), rotationalPeriod));",
+            replacedBy = "self.setWorldTime(vanillaRounded);",
+            fails = "sleep skip must land at/after the next planetary dawn", on = "2026-10-18")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "exact planetary dawn",
+            member = "MixinWorldServer#ar$roundSleepWakeToRotationalPeriod",
+            at = "self.setWorldTime(StellurgyDimensionWorldInfo.computeSleepWakeTime(self.getWorldTime(), rotationalPeriod));",
+            replacedBy = "self.setWorldTime(StellurgyDimensionWorldInfo.computeSleepWakeTime(self.getWorldTime(), rotationalPeriod) + 1L);",
+            fails = "sleep rounding must write the exact next planetary dawn", on = "2026-11-04")
     @Test
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advanceWorld(serverClient(), DIM_SKIP,"
             + " SKYLIGHT_WORLD_TICKS);",
@@ -273,6 +278,7 @@ public class PlanetBedSleepClientGroupTest extends AbstractSharedClientTest {
     @ServerOnly(at = "GameTicks.advanceWorld(serverClient(), DIM_SKIP, SKYLIGHT_WORLD_TICKS);",
             why = "the daytime gate is recomputed on the planet world's own pass; the read is the server's world"
                     + " time.")
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-MIX-07")
     public void sleepingOnPlanetSkipsToPlanetaryDawnOnly() throws Exception {
         setFlag(true);
 
@@ -357,9 +363,67 @@ public class PlanetBedSleepClientGroupTest extends AbstractSharedClientTest {
         assertTrue("overworld clock must be unaffected by the planet's sleep skip "
                         + "(expected ~20000 + elapsed, got " + overworldTime + ")",
                 overworldTime >= STAGED_NIGHT_TICKS && overworldTime < VANILLA_DAY_TICKS);
+        String written = events.awaitRecordWithFields(mark, "sleep_clock_written",
+                "sleep rounding must write the exact next planetary dawn", SLEEP_VERDICT_BUDGET_TICKS,
+                "dim", String.valueOf(DIM_SKIP));
+        org.junit.Assert.assertEquals("sleep rounding must write the exact next planetary dawn: " + written,
+                String.valueOf(ROTATIONAL_PERIOD), Events.text(written, "time"));
     }
 
     // ── arrangement, shared by both scenarios ────────────────────────────────────────────────────
+
+    /** Both excluded regions of the redirect: a master-off planet and a vanilla provider. */
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-MIX-07")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "vanilla rounding",
+            member = "MixinWorldServer#ar$roundSleepWakeToRotationalPeriod",
+            at = "self.setWorldTime(vanillaRounded);", replacedBy = "self.setWorldTime(vanillaRounded + 1L);",
+            fails = "sleep rounding must keep the vanilla argument in excluded regions", on = "2026-11-04")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "vanilla rounding",
+            member = "MixinWorldServer#ar$roundSleepWakeToRotationalPeriod",
+            at = "cfg != null && cfg.perDimWorldInfo && self.provider instanceof IPlanetaryProvider",
+            replacedBy = "cfg != null && self.provider instanceof IPlanetaryProvider",
+            fails = "sleep rounding must keep the vanilla argument in excluded regions", on = "2026-11-04")
+    @Test
+    public void vanillaDawnIsKeptOutsideTheEnabledPlanetaryClock() throws Exception {
+        boolean previousMaster = read("stellurgytest config get perDimWorldInfo").bool("value");
+        boolean previousOverworld = read("stellurgytest config get allowTimeSkipOnOverworld").bool("value");
+        try {
+            arrange("stellurgytest config set perDimWorldInfo true").requireOk("enable the per-dim clock before loading");
+            dimTimeJson(DIM_SKIP);
+            setFlag(true);
+            arrange("stellurgytest config set allowTimeSkipOnOverworld true").requireOk("allow the overworld sleep");
+            assertVanillaSleepRounding(DIM_SKIP, false);
+            assertVanillaSleepRounding(0, true);
+        } finally {
+            arrange("stellurgytest config set perDimWorldInfo " + previousMaster);
+            arrange("stellurgytest config set allowTimeSkipOnOverworld " + previousOverworld);
+            setFlag(false);
+        }
+    }
+
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advanceWorld(serverClient(), dim, SKYLIGHT_WORLD_TICKS);",
+            why = "two passes on this world's clock recompute vanilla's daylight cache after setting night")
+    @ServerOnly(at = "GameTicks.advanceWorld(serverClient(), dim, SKYLIGHT_WORLD_TICKS);",
+            why = "the daylight gate and the following premise are the server world's")
+    private void assertVanillaSleepRounding(int dim, boolean master) throws Exception {
+        arrange("stellurgytest config set perDimWorldInfo " + master).requireOk("select the master's side");
+        stageSleepingSite(dim);
+        arrange("time set " + STAGED_NIGHT);
+        GameTicks.advanceWorld(serverClient(), dim, SKYLIGHT_WORLD_TICKS);
+        JsonObject before = dimTimeJson(dim);
+        scenario().requireArranged("the bed must be at server night: " + before, !before.get("isDaytime").getAsBoolean());
+        Events server = serverEvents();
+        long mark = server.mark();
+        bot().interactBlock(BED_X, BED_Y, BED_FOOT_Z);
+        server.assertChain(mark, "the staged bed must actually be used and wake its sleeper", SLEEP_VERDICT_BUDGET_TICKS,
+                "right_click_block", "sleep_in_bed", "player_wake_up");
+        String written = server.awaitRecordWithFields(mark, "sleep_clock_written",
+                "sleep rounding must keep the vanilla argument in excluded regions", SLEEP_VERDICT_BUDGET_TICKS,
+                "dim", String.valueOf(dim));
+        org.junit.Assert.assertEquals("sleep rounding must keep the vanilla argument in excluded regions: " + written,
+                String.valueOf(VANILLA_DAY_TICKS), Events.text(written, "time"));
+        System.out.println("FIXTURE vanilla sleep: master=" + master + "; " + written);
+    }
 
     /**
      * Put the player on a stone platform beside a made bed, on {@code dim}, and prove every step of
@@ -404,40 +468,14 @@ public class PlanetBedSleepClientGroupTest extends AbstractSharedClientTest {
         // No Forge event reports that moment: the load event fires on an EMPTY chunk, before the data
         // is applied, so a recorder on it would confidently report a chunk that contains nothing.
         //
-        // He is teleported INSIDE the wait because chunks stream around where the player IS: waiting
-        // before putting him there waits for nothing, and once he is there he falls out of range of
-        // the very chunk he is waiting for.
-        // The adapter's mark makes the recorder check itself; it is caught and RE-TYPED here,
-        // because a recorder that is not running is this scenario's ARRANGEMENT failing and must not
-        // read as the contract under test breaking.
-        long chunkMark;
-        try {
-            chunkMark = clientEvents().mark();
-        } catch (AssertionError notArranged) {
-            scenario().arrangementFailed(notArranged.getMessage());
-            return; // unreachable: arrangementFailed always throws
-        }
-        // The re-sent teleport is the STIMULUS, not the wait: the chunk is sent because the player
-        // keeps arriving, so the loop's iterations are doing work rather than watching a clock.
-        // ONE record for the chunk at (0, 0) — two separate field tests are satisfied by a record
-        // for (0, 9) beside one for (7, 0).
-        try {
-            clientEvents().awaitMatching(chunkMark, "chunk_data_applied",
-                    reply -> Events.anyRecordHasAll(reply, "cx", "0", "cz", "0"),
-                    "for the chunk at (0, 0)",
-                    "the platform's chunk data never reached this client", 300,
-                    () -> arrange("tp " + PLAYER + " 8.5 " + BED_Y + " 7.5").raw());
-        } catch (AssertionError never) {
-            scenario().arrangementFailed("the client never applied the platform's chunk data, so it"
-                    + " keeps simulating a fall through blocks the server has: "
-                    + never.getMessage());
-        }
-
+        // The base's placement instrument pays for both facts: when the client does not yet hold the
+        // platform's column, the first teleport is what makes the server send it and the chunk's own
+        // record is awaited; then ONE placement onto it, linked on the client applying it. A failure
+        // there is this scenario's ARRANGEMENT, and is thrown as one.
+        //
         // Vanilla console /tp (same-dim) puts the player on the platform, a bed-reach-range step
         // north of the bed head (|Δz| = 2.5 ≤ 3).
-        long placedMark = clientEvents().mark();
-        arrange("tp " + PLAYER + " 8.5 " + BED_Y + " 7.5");
-        awaitClientPlacedNear(placedMark, 8.5, 7.5,
+        standOnFloorTheClientHolds(8.5, BED_Y, 7.5, 0.0F, 0.0F,
                 "the player's own client must stand him on the platform - his movement is his");
         bot().waitWorldTicks(20);
 

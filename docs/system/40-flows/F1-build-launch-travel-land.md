@@ -41,7 +41,7 @@ the guidance computer**, rejecting an unreachable one (INV-RKT-03).
 
 **S7 — Destination resolve. [RKT → DIM]** `TileGuidanceComputer` turns the inserted chip into a dim
 id and a landing location (MECH-RKT-08). *Seam:* the dim is validated against
-`DimensionManager.getDimensionProperties`, which never returns null (INV-DIM-10), for reachability, the
+`DimensionManager.getDimensionProperties`, which never returns null, for reachability, the
 transfer line and gravity.
 
 **S8 — Ascent burn. [RKT ← DIM]** Each server tick the burn drains fuel and accelerates the rocket

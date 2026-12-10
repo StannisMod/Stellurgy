@@ -149,7 +149,7 @@ public class VSShipIndexClientGroupTest extends AbstractSharedVsClientTest {
     @RedWitness(verdict = "the client must load the craft built on a claim given back",
             member = "ShipIndexDataMessageHandler#onMessage",
             at = "if (holder.isPresent() && !holder.get().getUuid().equals(shipData.getUuid()))",
-            replacedBy = "if (false)", fails = "the client must load the craft built on a claim given back",
+            replacedBy = "if (Boolean.FALSE)", fails = "the client must load the craft built on a claim given back",
             on = "2026-10-19")
     @Test
     public void aShipBuiltOnADestroyedShipsClaimCanBeFlownFromItsSeat() throws Exception {

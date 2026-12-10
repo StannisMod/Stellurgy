@@ -1,8 +1,12 @@
 package dev.stannismod.stellurgy.test.server;
 
+import dev.stannismod.stellurgy.test.Events;
 import dev.stannismod.stellurgy.test.FixtureSite;
+import dev.stannismod.stellurgy.test.GameTicks;
 import dev.stannismod.stellurgy.test.Reply;
+import dev.stannismod.stellurgy.test.SealedRoom;
 import dev.stannismod.stellurgy.test.contract.LegacyWitness;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.test.contract.Pins;
 import org.junit.Test;
 
@@ -42,6 +46,13 @@ public class RunningSilentTest extends AbstractSharedServerTest {
     /** `getStateFromMeta` maps this to a cell radiating UP. */
     private static final String RADIATOR_FACING_UP = "1";
 
+    /**
+     * Ticks the wait for a {@link SealedRoom}'s answered seal check is given — a deadline for the box, not a
+     * dose. Measured 2026-10-26: the answered record came 1 to 2 ticks after the vent's first check
+     * (read off the {@code zone_seal_checked} records' own tick stamps).
+     */
+    private static final int SEAL_CHECK_BUDGET_TICKS = 200;
+
     /** Accumulators first, then radiating cells: mass to hold the charge, surface to shed it. */
     private static final int ACCUMULATORS = 6;
     private static final int RADIATORS = 3;
@@ -66,26 +77,47 @@ public class RunningSilentTest extends AbstractSharedServerTest {
      * Pins HEAT-16 (silence is never invisibility: a shut ship still radiates its hull).
      */
     @Pins({"INV-HEAT-29", "HEAT-16"})
-    @LegacyWitness(prose = "one inversion per verdict, 2026-09-30. SILENCED — {@code ThermalBody#setSinksClosed} at {@code changed++;}"
-            + " stopping after the first cell it shuts: \"silencing failed: … \\\"changed\\\":1,\\\"silent\\\":false\"."
-            + " NOT WORKING SURFACE — {@code TileHeatRadiator#getExchangeCells} at {@code return !closed && getObstruction() == 0 ? 1 : 0;} ignoring the shut flag: \"a shut cell is not"
-            + " working surface: … expected:&lt;0&gt; but was:&lt;3&gt;\". MOST OF IT — {@code ThermalBody#signature} at {@code signature = signature.plus(ThermalSignature.surface(loop.getRadiatingCells(),}"
-            + " counting every radiator, shut or not, at the loop's temperature: \"shutting the sinks must take"
-            + " most of what the ship radiates away … lit=6504393 silent=6557149\". A FLOOR — {@code ThermalBody#signature} at {@code signature = signature.plus(ThermalSignature.surface(loop.getRadiatingCells(),} leaving a hundredth of a cell per shut radiator at the loop's temperature:"
-            + " \"with every sink shut, what a ship shows may not depend on how much heat it is carrying … hot=919598"
-            + " cold=863715\". RANGE FALLS — {@code ThermalSignature#detectionRangeBlocks} at {@code return sensorRangeAtReference * Math.sqrt(radiatedPower / reference);} answering the sensor's own range for"
-            + " any power: \"and the range must fall with it … lit=2000000 silent=2000000\". STILL FOUND — {@code ThermalBody#signature} at {@code ThermalSignature signature = ThermalSignature.surface(hullCells(), skinKelvin());} dropping the hull term: \"but the hull is still warmer than space, so a silent"
-            + " ship is found CLOSER and never not at all: … \\\"radiatedPowerMilli\\\":0\". SHEDS NOTHING — {@code HeatNetwork#rejectHeat} at {@code int cells = Math.max(0, ((IHeatExchanger) node).getExchangeCells());} and {@code HeatNetwork#rejectHeat} at {@code int cells = Math.max(0, exchanger.getExchangeCells());} rejecting through every exchanger, shut or not: \"a shut array"
-            + " may shed nothing: … expected:&lt;0&gt; but was:&lt;5598&gt;\". STILL ABOARD — {@code HeatNetwork#tickThermodynamics} at {@code stored = Math.max(0L, stored - rejected);} losing one unit a tick outside rejection: \"so the heat that used to leave is"
-            + " still on the ship: … expected:&lt;3030000&gt; but was:&lt;3029999&gt;\". COMES BACK — {@code TileHeatRadiator#setClosed} at {@code if (this.closed == closed)} refusing to open a shut cell: \"a ship that went dark must be able to come"
-            + " back: … \\\"rejected\\\":0 … \\\"silent\\\":true\"."
-            + " The three premises at its head are arrangements and are not witnessed.")
-    @LegacyWitness(prose = "the same run, continued. LOCKABLE — {@code ThermalSignature#plus} at"
-            + " {@code Math.max(peakKelvin, other.peakKelvin));} taking the added surface's peak instead of the"
-            + " hotter one, so the shut loop's zero wins over the hull: \"and a seeker still has a warm surface to"
-            + " lock on, the hull's: … \\\"radianceMilli\\\":0\". NOT SILENT ONCE OPENED —"
-            + " {@code ThermalBody#isRunningSilent} at {@code if (!radiator.isClosed())} removed, so any body"
-            + " with radiators reads silent: \"an opened array is not running silent: … \\\"silent\\\":true\".")
+    @RedWitness(verdict = "silenced", member = "ThermalBody#setSinksClosed",
+            at = "changed++;",
+            replacedBy = "changed++; break;",
+            fails = "silencing failed", on = "2026-10-17")
+    @RedWitness(verdict = "not working surface", member = "TileHeatRadiator#getExchangeCells",
+            at = "return !closed && getObstruction() == 0 ? 1 : 0;",
+            replacedBy = "return getObstruction() == 0 ? 1 : 0;",
+            fails = "a shut cell is not working surface", on = "2026-10-17")
+    @RedWitness(verdict = "most of it", member = "ThermalBody#signature",
+            at = "signature = signature.plus(ThermalSignature.surface(loop.getRadiatingCells(),",
+            replacedBy = "signature = signature.plus(ThermalSignature.surface(radiators().size(),",
+            fails = "shutting the sinks must take most of what the ship radiates away", on = "2026-10-17")
+    @RedWitness(verdict = "a floor", member = "ThermalBody#signature",
+            at = "signature = signature.plus(ThermalSignature.surface(loop.getRadiatingCells(),",
+            replacedBy = "signature = signature.plus(ThermalSignature.surface(loop.getRadiatingCells() + 0.01D * radiators().size(),",
+            fails = "with every sink shut, what a ship shows may not depend on how much heat it is carrying", on = "2026-10-17")
+    @RedWitness(verdict = "range falls", member = "ThermalSignature#detectionRangeBlocks",
+            at = "return sensorRangeAtReference * Math.sqrt(radiatedPower / reference);",
+            replacedBy = "return sensorRangeAtReference;",
+            fails = "and the range must fall with it", on = "2026-10-17")
+    @RedWitness(verdict = "still found", member = "ThermalBody#signature",
+            at = "ThermalSignature signature = ThermalSignature.surface(hullCells(), skinKelvin());",
+            replacedBy = "ThermalSignature signature = ThermalSignature.surface(0, skinKelvin());",
+            fails = "but the hull is still warmer than space, so a silent ship is found CLOSER and never not at all", on = "2026-10-17")
+    @RedWitness(verdict = "still aboard", member = "HeatNetwork#tickThermodynamics",
+            at = "stored = Math.max(0L, stored - rejected);",
+            replacedBy = "stored = Math.max(0L, stored - rejected - 1L);",
+            fails = "so the heat that used to leave is still on the ship", on = "2026-10-17")
+    @RedWitness(verdict = "comes back", member = "TileHeatRadiator#setClosed",
+            at = "if (this.closed == closed)",
+            replacedBy = "if (this.closed == closed || !closed)",
+            fails = "an opened array is not running silent", on = "2026-10-17")
+    @LegacyWitness(prose = "one inversion per verdict, 2026-09-30. SHEDS NOTHING — {@code HeatNetwork#rejectHeat} at {@code int cells = Math.max(0, ((IHeatExchanger) node).getExchangeCells());} and {@code HeatNetwork#rejectHeat} at {@code int cells = Math.max(0, exchanger.getExchangeCells());} rejecting through every exchanger, shut or not: \"a shut array may shed nothing: … expected:&lt;0&gt; but was:&lt;5598&gt;\".")
+    @RedWitness(verdict = "lockable", member = "ThermalSignature#plus",
+            at = "Math.max(peakKelvin, other.peakKelvin));",
+            replacedBy = "other.peakKelvin);",
+            fails = "and a seeker still has a warm surface to lock on, the hull's", on = "2026-10-17")
+    @RedWitness(verdict = "not silent once opened", member = "ThermalBody#isRunningSilent",
+            at = "if (!radiator.isClosed()) { return false; }",
+            replacedBy = "",
+            fails = "an opened array is not running silent", on = "2026-10-17")
     @Test
     public void aShipRunningSilentIsFoundCloserAndIsStillFound() throws Exception {
         buildLoop();
@@ -167,13 +199,18 @@ public class RunningSilentTest extends AbstractSharedServerTest {
      * Pins INV-HEAT-30 (A hotter cabin is a hotter skin and a brighter ship, and two loops threading one sealed room are ONE body).
      */
     @Pins("INV-HEAT-30")
-    @LegacyWitness(prose = "one inversion per verdict, 2026-09-30. ONE BODY — {@code ThermalBody#loopsOf} at {@code if (shipId == null && (hull == null || hull.isEmpty()))}"
-            + " never looking past the loop asked about: \"two loops in one sealed room are ONE body … expected:&lt;2&gt;"
-            + " but was:&lt;1&gt;\". HOTTER SKIN — {@code ThermalBody#skinKelvin} at {@code return environmentKelvin + skinFraction() * above;} holding the skin at the environment's"
-            + " temperature: \"a hotter cabin must show a hotter skin … cool=286000 hot=286000\". FOUND FURTHER"
-            + " — {@code ThermalBody#signature} at {@code ThermalSignature signature = ThermalSignature.surface(hullCells(), skinKelvin());} dropping the hull term: \"so a ship that cooks itself while hiding is"
-            + " found further away the longer it hides: cool=0 hot=0\". The three premises are arrangements and"
-            + " are not witnessed.")
+    @RedWitness(verdict = "one body", member = "ThermalBody#loopsOf",
+            at = "if (shipId == null && (hull == null || hull.isEmpty()))",
+            replacedBy = "if (Boolean.TRUE)",
+            fails = "two loops in one sealed room are ONE body", on = "2026-10-19")
+    @RedWitness(verdict = "hotter skin", member = "ThermalBody#skinKelvin",
+            at = "return environmentKelvin + skinFraction() * above;",
+            replacedBy = "return environmentKelvin;",
+            fails = "a hotter cabin must show a hotter skin", on = "2026-10-17")
+    @RedWitness(verdict = "found further", member = "ThermalBody#signature",
+            at = "ThermalSignature signature = ThermalSignature.surface(hullCells(), skinKelvin());",
+            replacedBy = "ThermalSignature signature = ThermalSignature.surface(0, skinKelvin());",
+            fails = "so a ship that cooks itself while hiding is found further away the longer it hides", on = "2026-10-17")
     @Test
     public void theHullGlowsWithTheAirItEncloses() throws Exception {
         buildSealedRoomWithTwoLoops();
@@ -284,6 +321,85 @@ public class RunningSilentTest extends AbstractSharedServerTest {
         Reply resp = arrange("stellurgytest place 0 " + x + " " + y + " " + z + " " + block
                 + (meta == null ? "" : " " + meta)).requireOk();
         assertTrue(block + " place failed at " + x + " " + y + " " + z + ": " + resp, resp.bool("placed"));
+    }
+
+    /**
+     * INV-HEAT-31: a configuration asking for a perfectly cold skin is refused — with the hull fraction
+     * set to zero, the cabin still shows through the skin, so no setting makes a hull as cold as the sky
+     * around it.
+     *
+     * <p>One heat pipe standing inside a {@link SealedRoom}, so the room is the compartment its body
+     * encloses. With {@code shipHeatHullSkinFraction} set to 0 the room's air is set to two temperatures
+     * in turn (its gases kept as they are), and the body's signature is read after each: cabin and skin
+     * from ONE reply each. The environment is a body's average temperature, which does not move between
+     * two reads, so the skin can only move between them by what of the cabin reaches it. Zero would mean
+     * the configuration was obeyed; the clause is that it is not.</p>
+     *
+     * <p>What this does not see: how much is let through (the floor's size is the production
+     * parameter's, not the contract's); a ship (the room stands on the world, where a body is the loops
+     * that share a compartment).</p>
+     */
+    @Pins("INV-HEAT-31")
+    @RedWitness(verdict = "the room must seal so its air is a compartment",
+            member = "SealedZone#tick", at = "checkSeal(handler, anchor);", replacedBy = "",
+            fails = "the room must seal so its air is a compartment", on = "2026-10-26")
+    @RedWitness(verdict = "a configuration asking for a perfectly cold skin is refused",
+            member = "ThermalBody#skinFraction",
+            at = "return Math.max(MIN_SKIN_FRACTION, Math.min(1.0D, asked));",
+            replacedBy = "return Math.min(1.0D, asked);",
+            fails = "a configuration asking for a perfectly cold skin is refused", on = "2026-10-26")
+    @Test
+    public void aConfigurationAskingForAPerfectlyColdSkinIsRefused() throws Exception {
+        FixtureSite site = clearedSite(4, 6, "a sealed room with one heat pipe in it");
+        SealedRoom room = SealedRoom.shell(c -> arrange(c).raw(), 0, site.x + 2, site.y + 2, site.z, 3, 2, 3);
+        int pipeX = room.maxX;
+        int pipeY = room.minY;
+        int pipeZ = room.maxZ;
+        Reply pipe = Reply.of(arrange("stellurgytest place 0 " + pipeX + " " + pipeY + " " + pipeZ
+                + " stellurgy:heatPipe").raw());
+        requireArranged("a heat pipe must stand inside the room: " + pipe, pipe.bool("placed"));
+
+        Events events = new Events(c -> read(c).raw(), ticks -> GameTicks.advanceWorld(client(), 0, ticks),
+                evictionReports());
+        long mark = events.mark();
+        room.placeVent(c -> arrange(c).raw());
+        // The sealed answer comes at least a world tick after the pipe registered, so the heat domain's
+        // rebuild, which runs on the tick after a node registers, has run by then.
+        String sealedRecord = events.awaitRecordWithFields(mark, "zone_seal_checked",
+                "the room must seal so its air is a compartment the pipe's body encloses", SEAL_CHECK_BUDGET_TICKS,
+                "pos", room.ventPos(), "answered", "true");
+        requireArranged("the room must seal: " + sealedRecord, "true".equals(Events.text(sealedRecord, "sealed")));
+
+        Reply set = arrange("stellurgytest config set shipHeatHullSkinFraction 0").requireOk();
+        try {
+            Reply warm = signatureWithCabinAt(room, pipeX, pipeY, pipeZ, 400_000L);
+            Reply hot = signatureWithCabinAt(room, pipeX, pipeY, pipeZ, 600_000L);
+            long cabinRise = hot.longInteger("cabinMilliK") - warm.longInteger("cabinMilliK");
+            requireArranged("the cabin the body encloses must be the room's air, so raising the air raises"
+                    + " the cabin: " + warm + " -> " + hot, cabinRise > 0);
+            long skinRise = hot.longInteger("skinMilliK") - warm.longInteger("skinMilliK");
+            assertTrue("a configuration asking for a perfectly cold skin is refused: with the fraction at 0"
+                    + " the skin must still follow the cabin (cabin +" + cabinRise + " mK, skin +" + skinRise
+                    + " mK): " + warm + " -> " + hot, skinRise > 0);
+        } finally {
+            arrange("stellurgytest config set shipHeatHullSkinFraction " + set.integer("oldValue")).requireOk();
+        }
+    }
+
+    /**
+     * Set the air of {@code room}'s zone to {@code milliK}, its gases kept as the zone holds them, and read
+     * the signature of the body the block at {@code (x, y, z)} belongs to.
+     */
+    private Reply signatureWithCabinAt(SealedRoom room, int x, int y, int z, long milliK) throws Exception {
+        Reply air = read("stellurgytest vent info 0 " + room.ventX() + " " + room.ventY() + " " + room.ventZ());
+        requireArranged("the room's zone must hold air to keep: " + air, air.bool("ventHasAir"));
+        Reply written = arrange("stellurgytest vent setair 0 " + room.ventX() + " " + room.ventY() + " "
+                + room.ventZ() + " " + air.longInteger("ventAirN2") + " " + air.longInteger("ventAirO2") + " "
+                + air.longInteger("ventAirCO2") + " " + milliK);
+        requireArranged("the room's air must take the temperature: " + written, written.bool("ok"));
+        Reply signature = read("stellurgytest heat signature 0 " + x + " " + y + " " + z);
+        requireArranged("the pipe must be a body: " + signature, signature.bool("isBody"));
+        return signature;
     }
 
     private void solve(int ticks) throws Exception {

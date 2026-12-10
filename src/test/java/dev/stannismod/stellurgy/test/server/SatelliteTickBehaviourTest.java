@@ -92,7 +92,7 @@ public class SatelliteTickBehaviourTest extends AbstractSharedServerTest {
      */
     @Pins("INV-SAT-01")
     @RedWitness(member = "UniversalBattery#acceptEnergy", at = "if(maxReceive > maxEnergy - energy) {",
-            replacedBy = "if(false) {",
+            replacedBy = "if(Boolean.FALSE) {",
             fails = "battery must cap at powerStorage=500", on = "2026-10-19")
     @Test
     public void baseSatelliteBatteryCapsAtPowerStorage() throws Exception {

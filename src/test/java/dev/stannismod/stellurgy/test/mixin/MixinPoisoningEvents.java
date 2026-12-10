@@ -29,15 +29,57 @@ import org.spongepowered.asm.mixin.injection.Redirect;
  * {@code isImmune} itself: that method answers for every hazard set, and the poison question cannot be
  * told from the vacuum's there. The instrument reports itself on every call, player or not.</p>
  *
- * <p><b>What it is silent about</b>: non-players; a second in which the air was below its limit (the
- * gate is not asked, and a dose then only clears); the damage the dose does (vanilla's hurt event
- * carries that, source {@code Poison}); and the dose AFTER the second's advance, which the next
- * record carries.</p>
+ * <p>The clock and completion records also include early returns and sub-limit air. Damage records
+ * describe actual native attack requests, including requests rejected by vanilla hurt resistance;
+ * they do not by themselves prove that health decreased. Non-player calls are forwarded unchanged.</p>
  */
 @Mixin(Poisoning.class)
 public abstract class MixinPoisoningEvents {
 
     private static final String INSTRUMENT = "poison_events";
+
+    @org.spongepowered.asm.mixin.injection.Inject(method = "tick", require = 1, at = @At("HEAD"))
+    private static void stellurgyTest$clock(EntityLivingBase body,
+            java.util.function.Supplier<dev.stannismod.stellurgy.atmosphere.AirState> breathed,
+            org.spongepowered.asm.mixin.injection.callback.CallbackInfo callback) {
+        if (!(body instanceof EntityPlayer) || body.world == null || body.world.isRemote) return;
+        int period;
+        try {
+            java.lang.reflect.Field field = Poisoning.class.getDeclaredField("TICKS_PER_SECOND");
+            field.setAccessible(true);
+            period = field.getInt(null);
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException("Cannot observe the native poison clock", failure);
+        }
+        TestTrace.instrument(body, INSTRUMENT);
+        TestTrace.record(body, "poison_clock_sampled", "\"who\":\"" + TestTrace.json(body.getName())
+                + "\",\"periodTicks\":" + period
+                + ",\"opportunity\":" + (body.world.getTotalWorldTime() % period == 0L)
+                + ",\"doseBeforeLimitSeconds\":" + Double.toString(body.getEntityData().getDouble(Poisoning.DOSE_KEY)));
+    }
+
+    @org.spongepowered.asm.mixin.injection.Inject(method = "tick", require = 1, at = @At("RETURN"))
+    private static void stellurgyTest$completed(EntityLivingBase body,
+            java.util.function.Supplier<dev.stannismod.stellurgy.atmosphere.AirState> breathed,
+            org.spongepowered.asm.mixin.injection.callback.CallbackInfo callback) {
+        if (!(body instanceof EntityPlayer) || body.world == null || body.world.isRemote) return;
+        TestTrace.record(body, "poison_tick_completed", "\"who\":\"" + TestTrace.json(body.getName())
+                + "\",\"doseAfterLimitSeconds\":" + Double.toString(body.getEntityData().getDouble(Poisoning.DOSE_KEY)));
+    }
+
+    @Redirect(method = "tick", require = 1,
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/entity/EntityLivingBase;attackEntityFrom(Lnet/minecraft/util/DamageSource;F)Z"))
+    private static boolean stellurgyTest$damage(EntityLivingBase body, net.minecraft.util.DamageSource source, float amount) {
+        float before = body.getHealth();
+        boolean accepted = body.attackEntityFrom(source, amount);
+        if (body instanceof EntityPlayer && body.world != null && !body.world.isRemote) {
+            TestTrace.record(body, "poison_damage_attempted", "\"who\":\"" + TestTrace.json(body.getName())
+                    + "\",\"source\":\"" + TestTrace.json(source.getDamageType())
+                    + "\",\"amountHealthPoints\":" + amount + ",\"accepted\":" + accepted
+                    + ",\"healthBeforePoints\":" + before + ",\"healthAfterPoints\":" + body.getHealth());
+        }
+        return accepted;
+    }
 
     @Redirect(method = "tick", require = 1,
             at = @At(value = "INVOKE", target = "Ldev/stannismod/stellurgy/atmosphere/hazard/AtmosphereHazards;"

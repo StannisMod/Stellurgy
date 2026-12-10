@@ -22,10 +22,12 @@ detectable emission a ship cannot avoid. **slug** = a chargeable, ejectable heat
 
 **Quantity and reservoirs**
 
-- **HEAT-1** `[A][BEH]` Heat is ENERGY, carried internally in the same unit as electrical energy (RF/FE), so
-  a machine's draw, the chiller's work and stored heat are one currency. **Every player-facing surface
-  labels it a heat unit and never RF/FE** — naming a familiar energy unit asserts the heat is
-  harvestable, which it is not.
+- **HEAT-1** `[A][SYS]` Heat is ENERGY, carried internally in the same unit as electrical energy (RF/FE), so
+  a machine's draw, the chiller's work and stored heat are one currency. **A player-facing surface that
+  shows a heat quantity labels it a heat unit and never RF/FE** — naming a familiar energy unit asserts the
+  heat is harvestable, which it is not. Today no surface shows one: the only player-facing heat text is the
+  jump refusal `msg.jumpgate.driveoverheated`, which carries no quantity `[V]`. FOR: HEAT-6 (the pump's
+  work and the heat it moves are added as one number).
 - **HEAT-2** `[A][BEH]` Temperature exists at exactly two places: a **network** and a **radiator**. There is
   no global ship temperature scalar. Introducing one is a violation.
 - **HEAT-3** `[T][SYS]` Three reservoir kinds only: **zone air**, **network**, **radiator**. A whole
@@ -40,12 +42,14 @@ detectable emission a ship cannot avoid. **slug** = a chargeable, ejectable heat
   > lets one place outside be hotter than another**; a single planetary reservoir at one `T` would
   > make a ship beside a lava lake and one on an ice cap read identically. This is the same property
   > C21 leaves unstated about an atmosphere's extent: an environmental medium is a FIELD, not a body.
-- **HEAT-4** `[A][BEH]` **Conservation.** Heat energy leaves a ship through exactly **four**
+- **HEAT-4** `[PLANNED][BEH]` **Conservation.** Heat energy leaves a ship through exactly **four**
   channels: a radiator's net rejection, an ejected slug, convection into an external atmosphere, **and
   the propellant feed of a burning engine (below)**. Energy that
   disappears by any other route — including being *dropped* because a container is full — is a
-  violation. Violated by the upstream cut, whose `addHeat` returns `false` and adds nothing on
-  overflow `[V]`.
+  violation. Two of the four are built (the radiator and the slug); convection and the propellant feed
+  are not. Nothing drops heat on a full container today: a loop has no ceiling, and heat conducted into
+  a cabin leaves the loop only as far as the air reports having taken it (`HeatNetwork.java:291-293,635`)
+  `[V]`.
   > **The FOURTH channel: the propellant feed of an engine that
   > is BURNING.** A heat exchanger on the feed carries loop heat into the reaction mass on its way out:
   > capacity `ṁ · c · (T_loop − T_propellant)` (plus latent heat for a cryogen), where `ṁ` is the mass
@@ -63,7 +67,10 @@ detectable emission a ship cannot avoid. **slug** = a chargeable, ejectable heat
 - **HEAT-5** `[A][BEH]` Generation is DERIVED, never an authored per-ship constant: machines through the
   tile-heat registry, blocks through the material table. The registry must actually be populated —
   the upstream `HeatHandler.heatHandlers` map has no registration path and therefore always answers
-  zero `[V]`.
+  zero `[V]`. Pinned by `HeatLoopTest#aMachineOnACoolantLoopWarmsIt` (a running machine's work heats its
+  loop), `EveryPoweredMachineOffersWasteHeatTest#anElectrolyserOffersItsWasteHeat`, `…#anArcFurnaceOffersItsWasteHeat`,
+  `…#anObservatoryOffersItsWasteHeat`, `…#aRailgunOffersItsWasteHeat`, `…#theLifeSupportPlantOffersItsWasteHeatToo`
+  and `…#aTileThatIsNotAMachineOffersNothing` (the machine half).
 - **HEAT-6** `[T][BEH]` The chiller is a **heat pump**: it consumes work `W` to move heat `Q` to a higher
   temperature, and the hot side receives `Q + W`. A chiller whose own work does not enter the loop is
   a violation. Pinned by `HeatChillerTest#theHotLoopReceivesTheHeatPlusTheWork`.
@@ -94,9 +101,11 @@ detectable emission a ship cannot avoid. **slug** = a chargeable, ejectable heat
   **hyperdrive refusal** (the network the drive is attached to) → **hull melting** (the maximum of
   zone air, network and incident flux, against the block's material melting point). Thresholds are
   `tunable`; the order and the subjects are the contract.
-- **HEAT-12** `[A][BEH]` Machine throttling is NOT a consequence of overheating. Block damage carries that
-  role.
-- **HEAT-13** `[A][BEH]` Fire requires an atmosphere: no heat-driven ignition in vacuum.
+- **HEAT-12** `[V][BEH]` Machine throttling is NOT a consequence of overheating. Block damage carries that
+  role. A loop's temperature is read by the jump refusal (`ShipDrive.java:226`), the chiller's price
+  (`HeatNetwork.java:427`) and the signature and cabin terms (`ThermalBody.java:94,254`), and by no machine's
+  work rate. An absence: there is no decision here for a test to witness.
+- **HEAT-13** `[PLANNED][BEH]` Fire requires an atmosphere: no heat-driven ignition in vacuum.
 - **HEAT-14** `[A][BEH]` Crew heat damage REUSES the existing hostile-atmosphere types and their suit
   immunity chain — the `VERYHOT` / `SUPERHEATED` rows of the hazard table and its one immunity question
   (`atmosphere/hazard/AtmosphereHazards`, C21) `[V]` — rather than introducing a parallel damage path. This
@@ -136,11 +145,11 @@ two rungs have no heat-driven trigger. Owning subsystem doc: `20-subsystems/ship
 
 | clause | state | pinned by |
 |---|---|---|
-| HEAT-1 heat is energy, labelled a heat unit | `[T]` built | `test/server/HeatLoopTest` (the probe reports heat units; no RF/FE reaches a player surface) |
+| HEAT-1 heat is energy, labelled a heat unit | `[A]` built for the currency; the labelling half has no surface to apply to | no player-facing surface shows a heat quantity; `test/server/HeatLoopTest` reads heat through the probe, which is not a player surface |
 | HEAT-2 temperature exists per loop, no ship scalar | `[V]` built | `HeatNetworkState` is the only carrier; there is no ship-wide field to violate it with |
 | HEAT-3 one `Q`, one `C`, one `T` per connected loop | `[T]` built | `HeatLoopTest.theSameHeatInALongerLoopIsALowerTemperature` — falsified by reverting the capacity term |
-| HEAT-4 conservation | `[T]` built for the reservoir | distribution loses nothing (the last member takes the remainder), and the reload round-trip is `[V]` (each block persists its own `heatStored`, `TileHeatLoopBlock.java:114,120`). The exits are pinned under HEAT-6/7/17 |
-| HEAT-5 generation derived, the registry actually populated | `[A]` built, unpinned | a Forge capability rather than a registry — a foreign tile can be GIVEN one. Every powered machine carries it through `WasteHeat` and the two `TileWasteHeat*` bases. A unit pin would need a loaded configuration (an unloaded one has `shipHeat` off and a waste fraction of 0); the pin belongs in a server group and is not written |
+| HEAT-4 conservation | `[PLANNED]` — two of four exits built; the reservoir itself is `[T]` | distribution loses nothing (the last member takes the remainder), and the reload round-trip is `[V]` (each block persists its own `heatStored`, `TileHeatLoopBlock.java:114,120`). The exits are pinned under HEAT-6/7/17 |
+| HEAT-5 generation derived, the registry actually populated | `[T]` built | a Forge capability rather than a registry — a foreign tile can be GIVEN one. Every powered machine carries it through `WasteHeat` and the two `TileWasteHeat*` bases. A unit pin would need a loaded configuration (an unloaded one has `shipHeat` off and a waste fraction of 0), so the machine half is pinned on the server tier (the clause names the methods) |
 | HEAT-6b **which** coefficient prices the pump | `[T]` built | The duty is COOLING, so the price is `W = Qc · (Th − Tc) / Tc` — the coefficient is `Tc / (Th − Tc)`, scaled by `shipHeatChillerCopFraction`. **A cooling coefficient below one is legal and must stay legal**: it says the work costs more than the heat it moves, which is the regime a wide gradient puts you in, and it is what makes "driving the hot side further costs more for less" true rather than decorative. Any floor at 1.0 removes the Carnot ceiling this mechanic is built on. HEAT-6 pins only `Qh = Qc + W`, an identity that holds for ANY coefficient, so this clause is what pins the coefficient. The ceiling on the curve is `shipHeatChillerMaxCop` |
 | HEAT-7 rejection is `k·A·(T_rad⁴ − T_amb⁴)`, in floating point | `[T]` built | `HeatRejectionTest` — area linear and temperature quartic, each falsified separately in production |
 | HEAT-9 one-way, N blocks clear, checked in the SHIP frame, blocked reported | `[T]` built | `HeatRejectionTest.anObstructedCellShedsNothingAndSaysWhereTheBlockIs`. The ship-frame half is ship-heat MECH-HEAT-10, and it is not exercised on a moving ship |
@@ -148,7 +157,7 @@ two rungs have no heat-driven trigger. Owning subsystem doc: `20-subsystems/ship
 | HEAT-8 a single incident-flux term accumulating every source | `[T]` built | `HeatEnvironmentTest.aWorldsWarmthAndAStarArriveThroughTheSameTerm` — a warm world and a real star in a live cell, one term, the loop's response tracking the difference between the two reported fluxes. Falsified by giving the star a pathway of its own, which showed up as a shield that could not stop it |
 | HEAT-10 a shield attenuates and never eliminates, hard-capped in code | `[T]` built | `HeatEnvironmentTest.aShieldThinsTheFluxAndNeverRemovesIt` — asked for 100 % and refused it. Falsified by trusting the config's own range: the shielded loop then took exactly zero |
 | HEAT-11 the ORDER and the SUBJECT of each rung | `[A]` **partial — three rungs of five** | the crew rung is fed by `AirState.addHeat` and `HeatNetwork.conductIntoCabins` — a loop warms the sealed rooms its blocks stand in (the warming half is unpinned). Crew damage (`HeatFailureLadderTest`, `client/VacuumAndSuitClientGroupTest.overheatedZoneAirHurtsAnUnsuitedCrewman`), the hyperdrive refusal (`HeatFailureLadderTest`) and hull melting (`HullMeltsPastItsMaterialTest`, `unit/HullMeltingTest`) are built and pinned per rung — the melting rung taking the MAXIMUM of zone air, the loop and the incident flux, against the block's own material. **The ORDER clause itself is NOT pinned**: the block-damage rung has no caller (the structural-damage engine exists and carries a thermal channel, but nothing in the heat subsystem spends through it) and the fire rung has no heat-driven ignition path (HEAT-13), so an order with two holes cannot be exercised end to end |
-| HEAT-12 throttling is not a consequence | `[V]` built by construction | nothing anywhere throttles a machine on temperature; the ladder's only machine-facing rung is a refusal to jump |
+| HEAT-12 throttling is not a consequence | `[V]` an absence | nothing anywhere throttles a machine on temperature; the ladder's only machine-facing rung is a refusal to jump. No test can witness an absence |
 | HEAT-13 fire requires an atmosphere | `[A]` unbuilt, and small | the clause's own subject is already satisfied by the type flags — `SUPERHEATED` allows combustion, `SUPERHEATEDNOO2` and `VACUUM` do not — and `onBlockChange` already carries the conversion table. What is unbuilt is the TRIGGER: `AtmosphereHandler.onBlockChange` (`AtmosphereHandler.java:172-213`) fires on a block CHANGE, never on the temperature moving, so a room that heats around its furniture ignites nothing; and its extinguish branch is COMMENTED OUT (`:214-233`), so fire outlives the air it needs |
 | HEAT-14 crew damage REUSES the hostile types and the suit chain | `[T]` built | the derivation answers with the existing `VERYHOT`/`SUPERHEATED` singletons, so no second damage path exists to violate it. Violated on the ship frame: a blob aboard an assembled ship is seeded in subspace while the entity lookup is world-frame |
 | HEAT-17 sustained slug throughput stays under the cheapest continuous radiator tier | `[T]` **VIOLATED at the defaults** | The cheapest tier is ONE cell — maintainer ruling 2026-09-29, *"одну ячейку"*, matching `TileHeatRadiator`'s "a cell, not a plate". At the defaults a dump sustains 40 000/s against one cell's 6 000/s. Pinned as it stands by `server/HeatDumpBuysSecondsTest.atTheShippedDefaultsOneDumpOutshedsOneRadiatingCell`, which reads both sides off the booted server; the balance fix is the maintainer's and flips the pin |

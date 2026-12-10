@@ -6,6 +6,7 @@ import dev.stannismod.stellurgy.test.DimList;
 import dev.stannismod.stellurgy.test.Reply;
 import dev.stannismod.stellurgy.test.client.GameDirSeed;
 import dev.stannismod.stellurgy.test.contract.LegacyWitness;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
@@ -71,23 +72,58 @@ public class PlanetXmlConfigIntegrationTest extends AbstractSharedServerTest {
                     "            <generateCaves>true</generateCaves>\n" +
                     "            <generateVolcanos>false</generateVolcanos>\n" +
                     "        </planet>\n" +
+                    new dev.stannismod.stellurgy.test.BodyAirDefinitions().planets() +
                     "    </star>\n" +
                     "</galaxy>\n";
             seed.planetDefs(xml, PlanetXmlConfigIntegrationTest.class);
         }
     }
 
+    @dev.stannismod.stellurgy.test.contract.Pins("CON-C21-11")
+    @RedWitness(member = "DimensionProperties#realizeAtmosphere",
+            at = "BodyAtmosphere.derive(mass, radius, getAverageTemp(), isGasGiant, oxygenated,",
+            replacedBy = "BodyAtmosphere.derive(1.0, 1.0, getAverageTemp(), isGasGiant, oxygenated,",
+            fails = "server-start derivation keeps the low-mass world airless", on = "2026-11-27")
+    @RedWitness(member = "XMLPlanetLoader#readPlanetFromNode",
+            at = "properties.realizeAtmosphere(oxygenated, statedDensity);", replacedBy = "properties.realizeAtmosphere(true, statedDensity);",
+            fails = "server-start derivation retains the heavy rocky gases instead of default oxygen", on = "2026-11-27")
+    @RedWitness(member = "XMLPlanetLoader#readPlanetFromNode",
+            at = "properties.authorAtmosphere(statedAir);", replacedBy = "properties.realizeAtmosphere(false, 100);",
+            fails = "server-start authoring preserves the hydrogen that derivation would lose", on = "2026-11-27")
+    @Test
+    public void serverStartInstallsDerivedAndAuthoredAirWithoutSubstitution() throws Exception {
+        java.util.Map<String, Reply> bodies = new java.util.HashMap<>();
+        for (String name : new String[]{"Heavy", "Weak", "Authored"}) {
+            int[] ids = read("stellurgytest planet named " + name).intArray("dims");
+            dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("the started catalogue contains one " + name, ids.length == 1);
+            dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("the stated body is registered rather than an Earth fallback",
+                    dev.stannismod.stellurgy.test.DimList.from(command -> read(command).raw()).holds(ids[0]));
+            bodies.put(name, read("stellurgytest planet info " + ids[0]));
+        }
+        Reply heavy = Reply.of(bodies.get("Heavy").object("gases"));
+        assertTrue("server-start derivation retains the heavy rocky gases instead of default oxygen",
+                heavy.has("carbondioxide") && heavy.has("nitrogen") && !heavy.has("oxygen"));
+        assertEquals("server-start derivation keeps the low-mass world airless", 0, bodies.get("Weak").objectKeys("gases").length);
+        Reply authored = bodies.get("Authored");
+        com.google.gson.JsonObject expectedAir = new com.google.gson.JsonObject();
+        expectedAir.addProperty("hydrogen", 250000L * dev.stannismod.stellurgy.atmosphere.AirState.PER_PPM);
+        assertEquals("server-start authoring preserves the hydrogen that derivation would lose",
+                expectedAir, new com.google.gson.JsonParser().parse(authored.object("gases")).getAsJsonObject());
+    }
+
     /**
      * The fixture's fields as the running server holds them, and — its last verdicts — that a file
      * stating no {@code <galaxyGen>} runs the shipped procedural galaxy.
      */
-    @LegacyWitness(prose = "the last two verdicts (the field reads above predate the record form): with"
-            + " {@code DimensionPropertyCoupling#galaxyGenConfig} at {@code GalaxyGenConfig.defaults()} replaced"
-            + " by {@code GalaxyGenConfig.nonProcedural()}, it fails"
-            + " with \"a planetDefs.xml with no <galaxyGen> must run the shipped procedural galaxy:"
-            + " {\"generator\":\"EmptyGalaxyGenerator\",\"config\":null}\"; with {@code UniverseSchemaV0#generator}'s"
-            + " {@code new ClusteredGalaxyGenerator(reports, config, …)} built at half the config's density, with"
-            + " \"built from the shipped configuration: … \"density\":0.175\", 2026-10-05.")
+    @RedWitness(verdict = "built from the shipped configuration", member = "UniverseSchemaV0#generator",
+            at = "new ClusteredGalaxyGenerator(reports, config, new BodyDerivationV0(types), laws())",
+            replacedBy = "new ClusteredGalaxyGenerator(reports, new GalaxyGenConfig(config.minSpacing, config.density / 2.0D,"
+                    + " config.galaxySpacing, config.galaxyDensity, config.starTypes, config.galaxyTypes,"
+                    + " config.reservedGalaxies), new BodyDerivationV0(types), laws())",
+            fails = "built from the shipped configuration", on = "2026-10-17")
+    @RedWitness(verdict = "the shipped procedural galaxy", member = "XMLPlanetLoader.DimensionPropertyCoupling#galaxyGenConfig",
+            at = "GalaxyGenConfig.defaults()", replacedBy = "GalaxyGenConfig.nonProcedural()",
+            fails = "a planetDefs.xml with no <galaxyGen> must run the shipped procedural galaxy", on = "2026-10-19")
     @Test
     public void fixtureXmlRoundTripsThroughServerStart() throws Exception {
 

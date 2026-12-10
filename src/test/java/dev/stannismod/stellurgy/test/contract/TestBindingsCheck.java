@@ -37,7 +37,9 @@ import java.util.stream.Stream;
  *       observation nor a behaviour, or both;</li>
  *   <li>a {@link Pins} or {@link Regions} anchor no doc defines, a {@link Regions} for an anchor its
  *       method does not pin;</li>
- *   <li>a {@link RedWitness} that lacks a part of the replayable form, or whose member is neither
+ *   <li>a {@link RedWitness} that lacks a part of the replayable form -- single-site, or {@code together}
+ *       with two or more sites ({@link #eitherFormProblem})
+ *       -- or whose member (any site's) is neither
  *       production code nor one of the test system's own judges; a {@link LegacyWitness} or a
  *       {@link NotYetRed} with nothing in it;</li>
  *   <li>A PROSE WITNESS NOT IN ITS DEBT LIST: a {@link LegacyWitness} on a method the committed list does
@@ -73,9 +75,13 @@ public final class TestBindingsCheck {
     /** A constant: a compiled {@link Pattern} is immutable (every matcher holds its own state). */
     private static final Pattern DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
     /** A constant: a compiled {@link Pattern} is immutable. */
-    private static final Pattern MEMBER = Pattern.compile(
-            "[A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*)*#[A-Za-z_$][\\w$]*(?:\\([\\w$.,\\[\\]\\s]*\\))?"
-                    + "|[\\w./-]+\\.(?:lang|json|cfg|xml|txt)#[\\w.:-]+");
+    private static final Pattern MEMBER = Pattern.compile("[A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*)*#[A-Za-z_$][\\w$]*"
+            + "(?:\\([\\w$.,\\[\\]\\s]*\\))?|[\\w./-]+\\.(?:lang|json|cfg|xml|txt|properties)#[\\w.:-]+");
+    /**
+     * A replacement whose condition is a compile-time constant. A constant: a compiled {@link Pattern} is
+     * immutable.
+     */
+    private static final Pattern CONSTANT_CONDITION = Pattern.compile("\\b(?:if|while)\\s*\\(\\s*!?\\s*(?:true|false)\\s*\\)");
     /** A constant: a compiled {@link Pattern} is immutable. */
     private static final Pattern ADDED_DEF = Pattern.compile("^\\+[ \\t]*-[ \\t]*\\*\\*(" + PinMap.ANCHOR + ")\\b");
     private static final String E2E_NAME = "E2ETest";
@@ -174,7 +180,7 @@ public final class TestBindingsCheck {
         System.out.println(checkLegacyWitnessDebt(root, corpus.legacyWitnessed, failures));
         for (String debtList : new String[]{UNPINNED_BASELINE, OWN_BOOT_DEBT, LEGACY_WITNESS_DEBT, WaitLoops.DEBT,
                 WaitLoops.SPANNING_DEBT, WaitLoops.STRAIGHT_DEBT, WaitLoops.STIMULUS_DEBT}) {
-            System.out.println(checkDebtGrowth(root, debtList, failures));
+            System.out.println(checkDebtGrowth(root, classesRoot(), debtList, failures));
         }
         checkWitnessMembers(root, corpus.witnessMembers, failures);
         System.out.println(String.format("records: %d witnesses (%d @RedWitness, %d @LegacyWitness), %d @NotYetRed;"
@@ -348,9 +354,17 @@ public final class TestBindingsCheck {
      * held against its own FIRST commit on the branch (the commit that seeded it), and one no commit holds
      * yet is its own base until its first commit. A {@code class#method N} line (the wait-loop debt) also
      * grows when its N rises. Git that cannot answer is a failure, never a skip -- without the base, growth
-     * cannot be told from the debt that was there. Answers the line it prints.
+     * cannot be told from the debt that was there.
+     *
+     * <p>A RENAMED CLASS carries its debt, it does not add any: a line {@code New#m} the base does not hold is
+     * the base's {@code Old#m} when {@code Old} no longer compiles and the base's {@code Old#m} is gone from
+     * the list, with an N no higher. The old name not compiling is what tells a rename from a new class that
+     * happens to share a method name with a deleted one; a line can be claimed by one old line only, and a
+     * line two gone classes could both have been stays growth. Answers the line it prints.</p>
+     *
+     * @param classes the compiled test classes, where an old name is looked for
      */
-    static String checkDebtGrowth(Path root, String debtList, List<String> failures) {
+    static String checkDebtGrowth(Path root, Path classes, String debtList, List<String> failures) {
         Path file = root.resolve(debtList);
         if (!Files.isRegularFile(file)) {
             return "debt growth " + debtList + ": the list is missing (its own check fails)";
@@ -385,9 +399,20 @@ public final class TestBindingsCheck {
             failures.add("the debt list " + debtList + " could not be read: " + e);
             return "debt growth " + debtList + ": NOT READ";
         }
+        Set<String> gone = new HashSet<>(was.keySet());
+        gone.removeAll(now.keySet());
         int grown = 0;
+        int renamed = 0;
         for (Map.Entry<String, Integer> line : now.entrySet()) {
             Integer before = was.get(line.getKey());
+            if (before == null) {
+                String old = renamedFrom(line.getKey(), line.getValue(), was, gone, classes);
+                if (old != null) {
+                    gone.remove(old);
+                    renamed++;
+                    continue;
+                }
+            }
             if (before == null || line.getValue() > before) {
                 grown++;
                 failures.add(debtList + " GREW: `" + line.getKey() + (line.getValue() > 0 ? " " + line.getValue() : "")
@@ -395,8 +420,35 @@ public final class TestBindingsCheck {
                         + baseName + " -- a debt list only shrinks; the new case meets the rule instead");
             }
         }
-        return String.format("debt growth %s: %d line(s) now, %d at %s, %d grown", debtList, now.size(), was.size(),
-                baseName, grown);
+        return String.format("debt growth %s: %d line(s) now, %d at %s, %d grown, %d carried by a class rename",
+                debtList, now.size(), was.size(), baseName, grown, renamed);
+    }
+
+    /**
+     * The base line {@code entry} is a rename of: the one gone line with the same member whose class no longer
+     * compiles and whose N is no lower -- or null when there is none, or more than one. A line that names a
+     * class alone has no member to match on, so any gone class would fit it: it is never a rename.
+     */
+    private static String renamedFrom(String entry, int n, Map<String, Integer> was, Set<String> gone,
+            Path classes) {
+        int hash = entry.indexOf('#');
+        if (hash < 0) {
+            return null;
+        }
+        String member = entry.substring(hash);
+        String found = null;
+        for (String old : gone) {
+            int oldHash = old.indexOf('#');
+            if (oldHash < 0 || !old.substring(oldHash).equals(member) || was.get(old) < n
+                    || Files.exists(classes.resolve(old.substring(0, oldHash).replace('.', '/') + ".class"))) {
+                continue;
+            }
+            if (found != null) {
+                return null;
+            }
+            found = old;
+        }
+        return found;
     }
 
     /** A debt list's entries: {@code entry -> N} for a {@code class#method N} line, {@code entry -> 0} else. */
@@ -490,9 +542,11 @@ public final class TestBindingsCheck {
         for (String[] record : records) {
             String member = record[1];
             String owner = member.substring(0, member.indexOf('#'));
+            Matcher lead = WitnessReplay.PACKAGE_LEAD.matcher(owner);
+            String type = lead.find() ? owner.substring(lead.end()) : owner;
             boolean isProduction = owner.contains("/")
                     ? Files.isRegularFile(root.resolve("src/main/resources").resolve(owner))
-                    : production.contains(owner.split("\\.")[0]);
+                    : production.contains(type.split("\\.")[0]);
             if (!isProduction && !isJudge(member)) {
                 failures.add(record[0] + ": @RedWitness names " + member
                         + ", which is no production code (src/main/java outside command/test,"
@@ -588,6 +642,21 @@ public final class TestBindingsCheck {
         return commits == 0 ? "git knows no commit touching docs/system (a shallow or foreign checkout)" : null;
     }
 
+    /**
+     * What the boot-declaration rule says of the mechanics class {@code k} (not an e2e): every failure it
+     * reports, and {@code "without a reason"} when the class takes a boot of its own and names none, which
+     * is the line the own-boot debt list would have to hold.
+     */
+    public static List<String> bootDeclarationVerdict(Class<?> k) {
+        List<String> failures = new ArrayList<>();
+        Set<String> withoutReason = new HashSet<>();
+        Corpus.checkBootDeclaration(k, false, withoutReason, failures);
+        if (withoutReason.contains(k.getName())) {
+            failures.add("without a reason");
+        }
+        return failures;
+    }
+
     /** What is wrong with a red-witness record's form, or null when it is the complete replayable form. */
     public static String recordProblem(String verdict, String member, String at, String replacedBy, String fails,
                                 String on) {
@@ -605,6 +674,11 @@ public final class TestBindingsCheck {
         }
         if (RedWitness.NOT_GIVEN.equals(replacedBy)) {
             missing.add("replacedBy (\"\" to drop the fragment)");
+        } else if (CONSTANT_CONDITION.matcher(replacedBy).find()) {
+            // javac drops the branch a constant rules out, and the code after a constant `if (true) return`: a
+            // test mixin aimed there then has no target, and the server refuses to boot instead of the verdict
+            // failing. Boolean.TRUE / Boolean.FALSE decide the same and leave the bytecode in place.
+            missing.add("a replacedBy whose condition is not a constant (Boolean.TRUE / Boolean.FALSE, not true / false)");
         }
         if (fails.trim().isEmpty()) {
             missing.add("fails");
@@ -613,6 +687,63 @@ public final class TestBindingsCheck {
             missing.add("on as yyyy-mm-dd");
         }
         return missing.isEmpty() ? null : "a replayable record without " + String.join(", ", missing);
+    }
+
+    /**
+     * What is wrong with a red-witness record that may name its replacements {@code together}, or null when
+     * it is a complete replayable record of either form. With no {@code together} sites it is the single-site
+     * form ({@link #recordProblem(String, String, String, String, String, String)}). With them, each site is
+     * {@code {member, at, replacedBy}} and is held to that form's rules for those three parts; there are at
+     * least two, no two name the same fragment of the same member, and the single-site parts are left unset
+     * -- a record does not say its sites twice.
+     */
+    public static String eitherFormProblem(String verdict, String member, String at, String replacedBy,
+                                           List<String[]> together, String fails, String on) {
+        if (together.isEmpty()) {
+            return recordProblem(verdict, member, at, replacedBy, fails, on);
+        }
+        List<String> missing = new ArrayList<>();
+        if (!member.isEmpty() || !at.isEmpty() || !RedWitness.NOT_GIVEN.equals(replacedBy)) {
+            missing.add("member, at and replacedBy unset (a together record names its replacements in its"
+                    + " sites alone)");
+        }
+        if (together.size() < 2) {
+            missing.add("a second site (one replacement is a single record: member, at, replacedBy)");
+        }
+        Set<String> seen = new HashSet<>();
+        for (int i = 0; i < together.size(); i++) {
+            String[] site = together.get(i);
+            String label = "site " + (i + 1) + "'s ";
+            if (!MEMBER.matcher(site[0]).matches()) {
+                missing.add(label + "member as Class#member or a resource path#key");
+            }
+            if (site[1].trim().isEmpty()) {
+                missing.add(label + "at");
+            } else if (!seen.add(site[0] + "#" + site[1].replaceAll("\\s+", ""))) {
+                missing.add(label + "own fragment (it names the same fragment of the same member as an"
+                        + " earlier site)");
+            }
+            if (CONSTANT_CONDITION.matcher(site[2]).find()) {
+                missing.add(label + "replacedBy whose condition is not a constant (Boolean.TRUE / Boolean.FALSE,"
+                        + " not true / false)");
+            }
+        }
+        if (fails.trim().isEmpty()) {
+            missing.add("fails");
+        }
+        if (!DATE.matcher(on).matches()) {
+            missing.add("on as yyyy-mm-dd");
+        }
+        return missing.isEmpty() ? null : "a together record without " + String.join(", ", missing);
+    }
+
+    /** {@link RedWitness#together()} as {@code {member, at, replacedBy}} rows, in the record's order. */
+    static List<String[]> sites(RedWitness w) {
+        List<String[]> out = new ArrayList<>();
+        for (RedWitness.Site s : w.together()) {
+            out.add(new String[]{s.member(), s.at(), s.replacedBy()});
+        }
+        return out;
     }
 
     /** What is wrong with a prose record, or null when it says something. */
@@ -825,17 +956,36 @@ public final class TestBindingsCheck {
 
         private void witness(Class<?> k, Method m, RedWitness w, List<String> failures) {
             witnesses++;
-            String problem = recordProblem(w.verdict(), w.member(), w.at(), w.replacedBy(), w.fails(), w.on());
+            List<String[]> together = sites(w);
+            String problem = eitherFormProblem(w.verdict(), w.member(), w.at(), w.replacedBy(), together, w.fails(),
+                    w.on());
             if (problem != null) {
                 failures.add(where(k, m) + ": @RedWitness: " + problem);
-            } else {
+            } else if (together.isEmpty()) {
                 witnessMembers.add(new String[]{where(k, m), w.member()});
+            } else {
+                for (String[] site : together) {
+                    witnessMembers.add(new String[]{where(k, m), site[0]});
+                }
             }
             Map<String, Object> row = base(k, m, "RedWitness");
             row.put("verdict", w.verdict());
-            row.put("member", w.member());
-            row.put("at", w.at());
-            row.put("replacedBy", RedWitness.NOT_GIVEN.equals(w.replacedBy()) ? null : w.replacedBy());
+            if (together.isEmpty()) {
+                row.put("member", w.member());
+                row.put("at", w.at());
+                row.put("replacedBy", RedWitness.NOT_GIVEN.equals(w.replacedBy()) ? null : w.replacedBy());
+            } else {
+                // Every site, in order: the replay applies them together and then one at a time.
+                List<Map<String, String>> rows = new ArrayList<>();
+                for (String[] site : together) {
+                    Map<String, String> s = new LinkedHashMap<>();
+                    s.put("member", site[0]);
+                    s.put("at", site[1]);
+                    s.put("replacedBy", site[2]);
+                    rows.add(s);
+                }
+                row.put("sites", rows);
+            }
             row.put("fails", w.fails());
             row.put("on", w.on());
             records.add(row);
@@ -922,6 +1072,13 @@ public final class TestBindingsCheck {
          * class cannot claim a boot it does not take. A class on a shared base declares nothing: sharing the
          * boot is the default, and why it is a new group rather than a method of an old one is a judgement
          * no annotation could check. Declared on the class itself: neither is inherited.
+         *
+         * <p>A class of an own-boot base that declares, on itself, {@code @RunWith(ClassScopeRunner.class)} and
+         * a {@code @ClassScope} shares ONE pair across its scenarios — the scope boots it once for the class
+         * run and closes it at the end — so it is a group, and is judged as a shared-base class: it declares
+         * nothing (maintainer ruling 2026-10-16, on a relog group whose arrangement lives on an own-boot base
+         * no shared base can inherit). Not seen: whether that scope really holds the pair rather than
+         * booting one per method; a reader's.</p>
          */
         static void checkBootDeclaration(Class<?> k, boolean e2e, Set<String> withoutReason, List<String> failures) {
             // The bases that boot a server (and a client) for a mechanics class alone.
@@ -933,6 +1090,11 @@ public final class TestBindingsCheck {
             for (Class<?> base : ownBootBases) {
                 ownBoot |= base.isAssignableFrom(k);
             }
+            org.junit.runner.RunWith runner = k.getDeclaredAnnotation(org.junit.runner.RunWith.class);
+            boolean classScopedGroup = runner != null
+                    && runner.value() == com.github.stannismod.forge.testing.junit.ClassScopeRunner.class
+                    && k.getDeclaredAnnotation(com.github.stannismod.forge.testing.junit.ClassScope.class) != null;
+            ownBoot &= !classScopedGroup;
             OwnBoot own = k.getAnnotation(OwnBoot.class);
             NewPath path = k.getAnnotation(NewPath.class);
             if (own != null && own.reason().length == 0) {
@@ -947,7 +1109,8 @@ public final class TestBindingsCheck {
                 }
             } else if (own != null) {
                 failures.add(k.getName() + " carries @OwnBoot but runs on "
-                        + (e2e ? "the e2e base" : "a shared base") + ", not on a boot of its own -- the declaration"
+                        + (e2e ? "the e2e base" : classScopedGroup ? "a pair its own class scope shares" : "a shared base")
+                        + ", not on a boot of its own -- the declaration"
                         + " belongs to the class that takes the boot");
             }
             if (e2e && path == null) {

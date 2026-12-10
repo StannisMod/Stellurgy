@@ -127,21 +127,14 @@ public class VSAssembledShipRealRightClickBoardingTest extends AbstractSharedVsC
     /**
      * A real use-key press at an assembled ship's seat boards the pilot.
      */
-    @LegacyWitness(prose = "with the vendored {@code MixinWorld#preRayTraceBlocks} at"
-            + " {@code callbackInfo.setReturnValue(rayTraceBlocksIgnoreShip(vec31, vec32, stopOnLiquid,} (Valkyrien"
-            + " Skies) no longer intercepting the ray, so it passes through the ship: \"HOP 1 (aim):"
-            + " the client's crosshair must resolve to a BLOCK\", 2026-09-28. The two waits before it are"
-            + " arrangement links (the ship usable, the client standing at the seat).")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "MixinWorld#preRayTraceBlocks",
+            at = "callbackInfo.setReturnValue(rayTraceBlocksIgnoreShip(vec31, vec32, stopOnLiquid,"
+                    + " ignoreBlockWithoutBoundingBox, returnLastUncollidableBlock, this.dontInterceptShip));",
+            replacedBy = "", fails = "HOP 1 (aim): the client's crosshair must resolve to a BLOCK", on = "2026-10-18")
     @Test
     @Wait(shape = Wait.Shape.STIMULUS, at = "for (int attempt = 0; attempt < budget; attempt++) {",
             why = "each pass stands and aims against the ship's live pose, and ends on the crosshair resting on"
                     + " the seat — the argument is above.")
-    @Wait(shape = Wait.Shape.STIMULUS, at = "bot().waitWorldTicks(5); aim = bot().reportMouseOver();",
-            why = "the controller's step. MEASURED that one tick is not enough (2026-09-23: deterministic red,"
-                    + " with the stand's own pos-look the only move applied, and still red with twenty ticks"
-                    + " after the stand); the mechanism is NOT established.")
-    @Wait(shape = Wait.Shape.STIMULUS, at = "bot().waitWorldTicks(5); bot().setKey(KEY_USE_ITEM, false);",
-            why = "the use key held down across client ticks, as a mouse button is.")
     public void aRealUseKeyPressOnAnAssembledShipsSeatBoardsThePilot() throws Exception {
 
         // THE MULTIPLIER STAYS. What it waits on is VS building the ship on its OWN thread, off the
@@ -257,6 +250,9 @@ public class VSAssembledShipRealRightClickBoardingTest extends AbstractSharedVsC
             float yaw = (float) (Math.toDegrees(Math.atan2(dz, dx)) - 90.0D);
             float pitch = (float) (-Math.toDegrees(Math.atan2(dy, horizontal)));
             bot().setLook(yaw, pitch);
+            // The controller's step, inside the pass the loop's claim names. MEASURED that one tick is
+            // not enough (2026-09-23: deterministic red, with the stand's own pos-look the only move
+            // applied, and still red with twenty ticks after the stand); the mechanism is NOT established.
             bot().waitWorldTicks(5);
 
             aim = bot().reportMouseOver();
@@ -312,9 +308,7 @@ public class VSAssembledShipRealRightClickBoardingTest extends AbstractSharedVsC
         // who is riding what, so the replication half below is a record on this log — and with the
         // mark taken here it cannot be missed however the two sides interleave.
         long pressOnClient = clientEvents().mark();
-        bot().setKey(KEY_USE_ITEM, true);
-        bot().waitWorldTicks(5);
-        bot().setKey(KEY_USE_ITEM, false);
+        pressTheUseKey();
 
         // The two links a boarding IS, in the order the game commits them: Forge fires
         // RightClickBlock inside processRightClickBlock BEFORE the block's own activation runs, and
@@ -451,12 +445,14 @@ public class VSAssembledShipRealRightClickBoardingTest extends AbstractSharedVsC
      * the interaction rather than a mining-speed budget. The block read back is the one the crosshair
      * itself named.</p>
      */
-    @LegacyWitness(prose = "one break per verdict — with {@code MixinCPacketPlayerDigging#getPacketParent} at {@code if (physicsObject.isPresent())}"
-            + " ({@code getPacketParent}, Valkyrien Skies, vendored) answering null, so the digging packet is"
-            + " served with the player left in the world frame, the wait fails — no {@code block_broken} at the"
-            + " aimed subspace position — 2026-09-29. With {@code MixinChunk:62} refusing to write AIR into a"
-            + " ship's chunk, the break event still stands and the read-back fails — \"the block must be gone"
-            + " now\" ({@code minecraft:iron_block}) — 2026-09-30.")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "broken on the server", member = "MixinCPacketPlayerDigging#getPacketParent",
+            at = "return physicsObject.get().getShipData();", replacedBy = "return null;",
+            fails = "a real attack-key press aimed at an ASSEMBLED ship's block must BREAK it on the server", on = "2026-10-18")
+    @LegacyWitness(prose = "(kept as prose: no member of MixinChunk can refuse the write — its setBlockState hook is"
+            + " not cancellable) With {@code MixinChunk#pre_setBlockState} at"
+            + " {@code ShipDataMethods.onSetBlockState(shipData, pos, oldState, state)} — the hook the 2026-09-30"
+            + " line patch sat in — refusing to write AIR into a ship's chunk, the break event still stands and the"
+            + " read-back fails — \"the block must be gone now\" ({@code minecraft:iron_block}) — 2026-09-30.")
     @Test
     @Wait(shape = Wait.Shape.STIMULUS, at = "bot().waitWorldTicks(10);",
             why = "the attack key held across client ticks, as a mouse button is.")
@@ -492,17 +488,19 @@ public class VSAssembledShipRealRightClickBoardingTest extends AbstractSharedVsC
      * A real use-key press with a block in hand, aimed at an assembled ship's deck, places that block
      * onto the ship — at the subspace position the crosshair's own side-hit names.
      */
-    @LegacyWitness(prose = "the placement passes the server's reach check by TWO routes, and only with"
-            + " both removed does the wait fail — no {@code block_placed} at the aimed position — 2026-09-30:"
-            + " the packet transform ({@code MixinCPacketPlayerTryUseItemOnBlock#getPacketParent} at {@code if (physicsObject.isPresent())}, {@code getPacketParent}"
-            + " answering null) and the ship-aware distance ({@code MixinEntity#getDistanceSq} at {@code if (vanilla < 64.0D)}, whose {@code @Overwrite}"
-            + " of {@code getDistanceSq} maps a subspace position to the world). The transform alone was broken"
-            + " on 2026-09-29 and the leg stayed GREEN, which is how the second route was found.")
+    // The two routes were found one at a time: the transform alone was broken on 2026-09-29 and the
+    // leg stayed GREEN, which is how the second route was found. Each route alone passes the
+    // placement; only both broken together refuse it.
+    @dev.stannismod.stellurgy.test.contract.RedWitness(together = {
+            @dev.stannismod.stellurgy.test.contract.RedWitness.Site(member = "org.valkyrienskies.mixin.network.play.client.MixinCPacketPlayerTryUseItemOnBlock#getPacketParent",
+                    at = "if (physicsObject.isPresent()) {", replacedBy = "if (Boolean.FALSE) {"),
+            @dev.stannismod.stellurgy.test.contract.RedWitness.Site(member = "org.valkyrienskies.mixin.entity.MixinEntity#getDistanceSq(double,double,double)",
+                    at = "if (vanilla < 64.0D) {", replacedBy = "if (Boolean.TRUE) {")},
+            fails = "a real use-key press with a block in hand, aimed at an ASSEMBLED ship's deck, must"
+                    + " place that block ON the ship", on = "2026-12-09")
     @Test
-    @Wait(shape = Wait.Shape.STIMULUS, at = "bot().waitWorldTicks(5); JsonObject aim = bot().reportMouseOver();",
+    @Wait(shape = Wait.Shape.STIMULUS, at = "bot().waitWorldTicks(5);",
             why = "the raytrace refreshes once per client tick, so the new rotation needs a tick.")
-    @Wait(shape = Wait.Shape.STIMULUS, at = "bot().waitWorldTicks(5); bot().setKey(KEY_USE_ITEM, false);",
-            why = "the use key held across client ticks, as a mouse button is.")
     public void aRealUseKeyPressPlacesABlockOnAnAssembledShip() throws Exception {
 
         Deck deck = standOnTheDeckAndAimAtIt();
@@ -538,9 +536,7 @@ public class VSAssembledShipRealRightClickBoardingTest extends AbstractSharedVsC
         Events events = serverEvents();
         long pressMark = events.markInstrumented();
         scenario().asserting("a real use-key press with stone in hand, and the server's verdict on it");
-        bot().setKey(KEY_USE_ITEM, true);
-        bot().waitWorldTicks(5);
-        bot().setKey(KEY_USE_ITEM, false);
+        pressTheUseKey();
 
         events.awaitRecordWithFields(pressMark, "block_placed",
                 "a real use-key press with a block in hand, aimed at an ASSEMBLED ship's deck, must"
@@ -623,6 +619,15 @@ public class VSAssembledShipRealRightClickBoardingTest extends AbstractSharedVsC
                 "the client must hold this ship AND every chunk it claims before its crosshair can strike"
                         + " the deck", LINK_BUDGET_TICKS, "ship", shipUuid));
 
+        // The CLIENT's copy of the ship, which is what his crosshair is traced against. The server
+        // sends a newly watched ship's claimed chunks first and its load after them, and his client
+        // builds the ship's physics object on that load -- so the client's own `ship_loaded` for THIS
+        // ship, from the mark taken before his arrival, is the instant a ship block can first be
+        // picked. Retrying the aim until a pick happened to land was a wait on this record.
+        ArrangementFailure.arranged(() -> clientEvents().awaitRecordWithFields(approachMark, "ship_loaded",
+                "his client must build its own copy of the ship before his crosshair can find it",
+                LINK_BUDGET_TICKS, "vsShip", shipUuid, "remote", "true"));
+
         PilotSeat seat = findSeat()
                 .requireFound("find-seat must resolve the assembled ship's subspace seat");
         int[] seatSub = {seat.seatX, seat.seatY, seat.seatZ};
@@ -672,6 +677,19 @@ public class VSAssembledShipRealRightClickBoardingTest extends AbstractSharedVsC
                 aim.has("sideHit") ? aim.get("sideHit").getAsString() : "",
                 0.0F, usedPitch, diag + " aim=" + aim);
     }
+
+    /** The use key pressed, held across client ticks and let go — as a mouse button is. */
+    @Wait(shape = Wait.Shape.STIMULUS, at = "bot().waitWorldTicks(USE_PRESS_TICKS);",
+            why = "the use key held across client ticks, as a mouse button is; what the press did is the"
+                    + " caller's link, from a mark taken before it.")
+    private void pressTheUseKey() throws Exception {
+        bot().setKey(KEY_USE_ITEM, true);
+        bot().waitWorldTicks(USE_PRESS_TICKS);
+        bot().setKey(KEY_USE_ITEM, false);
+    }
+
+    /** Client ticks the use key is held for, a mouse button's press. */
+    private static final int USE_PRESS_TICKS = 5;
 
     /** The SERVER's reading of a block at a SUBSPACE position. */
     private String blockAt(int x, int y, int z) throws Exception {

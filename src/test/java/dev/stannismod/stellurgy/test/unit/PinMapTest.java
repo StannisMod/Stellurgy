@@ -214,13 +214,13 @@ public class PinMapTest {
 
     @Test
     @RedWitness(verdict = "a pin that names it back", member = "PinMap#judgeUnpinned",
-            at = "if (f.runs && f.pins.contains(c.anchor)) {", replacedBy = "if (false) {", fails = "INV-A-21 is BROKEN",
-            on = "2026-10-09")
+            at = "if (f.runs && f.pins.contains(c.anchor)) {", replacedBy = "if (Boolean.FALSE) {", fails = "INV-A-21 is BROKEN",
+            on = "2026-10-19")
     @RedWitness(verdict = "a dated ruling", member = "PinMap#judgeUnpinned", at = "if (RULING.matcher(reason).find()) {",
-            replacedBy = "if (false) {", fails = "INV-A-22 is BROKEN", on = "2026-10-08")
+            replacedBy = "if (Boolean.FALSE) {", fails = "INV-A-22 is BROKEN", on = "2026-10-19")
     @RedWitness(verdict = "a pin that does not name it back", member = "PinMap#judgeUnpinned",
-            at = "if (f.runs && f.pins.contains(c.anchor)) {", replacedBy = "if (true) {", fails = "INV-A-24 is UNPINNED",
-            on = "2026-10-09")
+            at = "if (f.runs && f.pins.contains(c.anchor)) {", replacedBy = "if (Boolean.TRUE) {", fails = "INV-A-24 is UNPINNED",
+            on = "2026-10-19")
     @RedWitness(verdict = "a reason off the list", member = "PinMap#judgeUnpinned",
             at = "return new Verdict(State.BROKEN, c.doc, \"UNPINNED: without a dated ruling or a 'pinned by <ANCHOR>'\");",
             replacedBy = "return new Verdict(State.UNPINNED, c.doc, null);", fails = "INV-A-25 is UNPINNED",
@@ -247,8 +247,8 @@ public class PinMapTest {
     @RedWitness(verdict = "a title that wraps", member = "PinMap#parse", at = "!lines[j].trim().isEmpty()",
             replacedBy = "false", fails = "INV-A-30 is OWED", on = "2026-10-08")
     @RedWitness(verdict = "a planned clause", member = "PinMap#judgeOwn",
-            at = "if (tags.contains(\"PLANNED\") && !tags.contains(\"T\")) {", replacedBy = "if (false) {",
-            fails = "INV-A-31 is OWED", on = "2026-10-08")
+            at = "if (tags.contains(\"PLANNED\") && !tags.contains(\"T\")) {", replacedBy = "if (Boolean.FALSE) {",
+            fails = "INV-A-31 is OWED", on = "2026-10-19")
     public void aWrappedTitleIsOneClauseAndAPlannedOneOwesNothing() {
         Map<String, PinMap.MethodFacts> methods = new HashMap<>();
         methods.put("pinsIt", method(set("INV-A-30"), 1, NO_REGIONS));
@@ -261,8 +261,8 @@ public class PinMapTest {
     }
 
     @Test
-    @RedWitness(member = "PinMap#whyNotPinned", at = "if (!f.runs) {", replacedBy = "if (false) {",
-            fails = "INV-A-40 is PINNED", on = "2026-10-09")
+    @RedWitness(member = "PinMap#whyNotPinned", at = "if (!f.runs) {", replacedBy = "if (Boolean.FALSE) {",
+            fails = "INV-A-40 is PINNED", on = "2026-10-19")
     public void aPinOnAMethodNoTaskRunsPinsNothingAndSaysWhy() {
         Map<String, PinMap.MethodFacts> methods = new HashMap<>();
         // The anchor and the witness are there; the method is no test a task runs.
@@ -273,8 +273,8 @@ public class PinMapTest {
     }
 
     @Test
-    @RedWitness(member = "PinMap#oneClass", at = "if (named.size() > 1) {", replacedBy = "if (false) {",
-            fails = "INV-A-41 is PINNED", on = "2026-10-09")
+    @RedWitness(member = "PinMap#oneClass", at = "if (named.size() > 1) {", replacedBy = "if (Boolean.FALSE) {",
+            fails = "INV-A-41 is PINNED", on = "2026-10-19")
     public void aSimpleNameTwoClassesShareIsRefusedRatherThanMerged() {
         Map<String, PinMap.MethodFacts> methods = new HashMap<>();
         methods.put("pinsIt", method(set("INV-A-41"), 1, NO_REGIONS));
@@ -296,7 +296,7 @@ public class PinMapTest {
      */
     @Test
     @Pins("INV-TST-09")
-    @RedWitness(member = "PinMap#oneClass", at = "if (qualified.endsWith(suffix)) {", replacedBy = "if (true) {",
+    @RedWitness(member = "PinMap#oneClass", at = "if (qualified.endsWith(suffix)) {", replacedBy = "if (Boolean.TRUE) {",
             fails = "INV-A-42 is BROKEN", on = "2026-10-19")
     public void aSharedSimpleNameCitedUnderOneClasssDirectoryIsThatClass() {
         Map<String, PinMap.MethodFacts> methods = new HashMap<>();

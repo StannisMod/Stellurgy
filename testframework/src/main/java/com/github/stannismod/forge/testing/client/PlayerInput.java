@@ -114,6 +114,15 @@ public final class PlayerInput {
         return deliver(events);
     }
 
+    /** One wheel notch at a point on the open screen; LWJGL expresses a notch as 120 units. */
+    public JsonObject scrollOneNotch(int x, int y, boolean upwards) throws IOException {
+        JsonArray events = new JsonArray();
+        JsonObject event = at(mouse(NO_BUTTON, false), x, y);
+        event.addProperty("wheel", upwards ? 120 : -120);
+        events.add(event);
+        return deliver(events);
+    }
+
     /** A drag on the open screen: pressed at the start, carried in steps, released at the end. */
     public JsonObject drag(int startX, int startY, int endX, int endY, int button) throws IOException {
         JsonArray events = new JsonArray();
@@ -187,6 +196,21 @@ public final class PlayerInput {
         return deliver(events);
     }
 
+    /**
+     * Queue ordered key edges in one device poll, including the physical held states sampled while
+     * Minecraft opens a screen. A screen may drain the queued edges without clearing those physical states.
+     */
+    public JsonObject keyEdges(int[] keyCodes, boolean[] pressed) throws IOException {
+        if (keyCodes.length != pressed.length) {
+            throw new IllegalArgumentException("one pressed state is required per key edge");
+        }
+        JsonArray events = new JsonArray();
+        for (int i = 0; i < keyCodes.length; i++) {
+            events.add(key(keyCodes[i], pressed[i], 0));
+        }
+        return deliver(events);
+    }
+
     /** {@code text} typed, character by character, into whatever has the keyboard. */
     public JsonObject typeText(String text) throws IOException {
         JsonArray events = new JsonArray();
@@ -210,7 +234,9 @@ public final class PlayerInput {
      * The head turned to an absolute yaw and pitch (degrees; negative pitch is up), by the delta from where
      * it is, through {@code Entity.turn}. A pitch past straight up or down stops there; NaN or an infinity is
      * refused ({@code refusedKind} {@code ARGUMENTS}). The reply's {@code yaw} / {@code pitch} are where the
-     * head ended up. What the crosshair then picks is vanilla's trace — confirm it with
+     * head ended up. The head yaw is set with it (a look given at once is a look already held), so the very next
+     * pick — the next frame's, and the next tick's before its clicks — is along this direction; a raw
+     * {@link #turnLook} keeps vanilla's tick of head lag. What the crosshair then picks is vanilla's trace — confirm it with
      * {@link ClientReads#reportMouseOver()} before a press: a mouse button pressed after a look nobody
      * confirmed is refused ({@link #setKey}).
      */

@@ -36,7 +36,11 @@ public final class ClientInstruments {
         /** Feeds RAW input to the mod's own entry point the input handler calls — never the decision's outcome. */
         FEED_INPUT,
         /** Sends the mod's own packet from a forged client-side origin, to exercise the server's handling. */
-        FORGED_PACKET
+        FORGED_PACKET,
+        /** Constructs or changes a game object owned by a mechanics fixture, never a shared registry. */
+        ARRANGE,
+        /** Calls a native mechanic on an object owned by a mechanics fixture. */
+        TRIGGER
     }
 
     private ClientInstruments() {
@@ -79,7 +83,47 @@ public final class ClientInstruments {
         rows.add(new String[]{trace + "RespawnPacketArming", "close", Kind.ARMING.name()});
         rows.add(new String[]{trace + "ShoveArming", "open", Kind.ARMING.name()});
         rows.add(new String[]{trace + "ShoveArming", "close", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "LathePoseArming", "open", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "LathePoseArming", "close", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "RocketRenderArming", "open", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "RocketRenderArming", "close", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "MachineRenderArming", "open", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "MachineRenderArming", "close", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "RocketEngineSoundWindow", "openLiveAtPlayer", Kind.ARRANGE.name()});
+        rows.add(new String[]{trace + "RocketEngineSoundWindow", "openWithoutRocket", Kind.ARRANGE.name()});
+        rows.add(new String[]{trace + "RocketEngineSoundWindow", "killOwnedRocket", Kind.ARRANGE.name()});
+        rows.add(new String[]{trace + "RocketEngineSoundWindow", "sample", Kind.TRIGGER.name()});
+        rows.add(new String[]{trace + "RocketEngineSoundWindow", "close", Kind.RECORDER.name()});
+        rows.add(new String[]{trace + "OrbitalRegistryWriteWindow", "openSatellite", Kind.ARRANGE.name()});
+        rows.add(new String[]{trace + "OrbitalRegistryWriteWindow", "write", Kind.TRIGGER.name()});
+        rows.add(new String[]{trace + "OrbitalRegistryWriteWindow", "close", Kind.RECORDER.name()});
+        rows.add(new String[]{trace + "SkyFrameWindow", "open", Kind.RECORDER.name()});
+        rows.add(new String[]{trace + "SkyOwnerWindow", "open", Kind.RECORDER.name()});
+        rows.add(new String[]{trace + "SkyOwnerWindow", "close", Kind.RECORDER.name()});
+        rows.add(new String[]{trace + "HyperspaceSkyWindow", "open", Kind.RECORDER.name()});
+        rows.add(new String[]{trace + "HyperspaceSkyWindow", "close", Kind.RECORDER.name()});
+        rows.add(new String[]{trace + "HyperspaceSkyWindow", "sneakKeyCode", Kind.READ.name()});
+        rows.add(new String[]{trace + "IntegratedNetworkSessionWindow", "openAt", Kind.RECORDER.name()});
+        rows.add(new String[]{trace + "IntegratedNetworkSessionWindow", "close", Kind.RECORDER.name()});
+        rows.add(new String[]{trace + "PlanetNbtWireWindow", "open", Kind.RECORDER.name()});
+        rows.add(new String[]{trace + "PlanetNbtWireWindow", "close", Kind.RECORDER.name()});
+        rows.add(new String[]{trace + "PlanetNbtWireWindow", "includeDimension", Kind.RECORDER.name()});
+        rows.add(new String[]{trace + "SkyFrameWindow", "close", Kind.RECORDER.name()});
+        rows.add(new String[]{trace + "SkyCloudInputWindow", "open", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "SkyCloudInputWindow", "empty", Kind.ARRANGE.name()});
+        rows.add(new String[]{trace + "SkyCloudInputWindow", "populated", Kind.ARRANGE.name()});
+        rows.add(new String[]{trace + "SkyCloudInputWindow", "close", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "WarpSkyArming", "open", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "WarpSkyArming", "close", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "EngineHoldWindow", "open", Kind.RECORDER.name()});
+        rows.add(new String[]{trace + "EngineHoldWindow", "peek", Kind.RECORDER.name()});
+        rows.add(new String[]{trace + "EngineHoldWindow", "close", Kind.RECORDER.name()});
         rows.add(new String[]{client + "ClientDimensions", "forgeRegisteredOnClient", Kind.READ.name()});
+        rows.add(new String[]{client + "JeiRegistrationReading", "readOnClient", Kind.READ.name()});
+        rows.add(new String[]{client + "MachineGuiReading", "energyOnClient", Kind.READ.name()});
+        rows.add(new String[]{client + "MachineGuiReading", "scrollOnClient", Kind.READ.name()});
+        rows.add(new String[]{client + "MachineGuiReading", "originOnClient", Kind.READ.name()});
+        rows.add(new String[]{client + "ClientDimensions", "stationDimensionOnClient", Kind.READ.name()});
         rows.add(new String[]{client + "ClientDimensions", "stellurgyRegistryOnClient", Kind.READ.name()});
         rows.add(new String[]{client + "ClientShipRenderTiles", "inClaimOnClient", Kind.READ.name()});
         rows.add(new String[]{client + "ClientSpaceClock", "nowOnClient", Kind.READ.name()});

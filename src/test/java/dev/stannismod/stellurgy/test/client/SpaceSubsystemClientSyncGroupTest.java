@@ -46,6 +46,92 @@ import static org.junit.Assert.assertTrue;
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)
 public class SpaceSubsystemClientSyncGroupTest extends AbstractSharedClientTest {
 
+    @Pins("INV-NET-07")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "Stellurgy#endServerLifetime",
+            at = "server = null;", replacedBy = "",
+            fails = "network ownership follows the actual integrated server session", on = "2026-12-08")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "SubsystemNetworkManager#of",
+            at = "return current;", replacedBy = "return new SubsystemNetworkManager();",
+            fails = "network ownership follows the actual integrated server session", on = "2026-12-08")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "dev.stannismod.stellurgy.client.ClientProxy#release",
+            at = "view.releaseSlotDimensions();", replacedBy = "",
+            fails = "network ownership follows the actual integrated server session", on = "2026-12-08")
+    @Test public void integratedWorldReopenBuildsANewNetworkSession() throws Exception {
+        scenario().arranging("two local server sessions in the same client, reopening the saved cable");
+        Events events = clientConnectionEvents();
+        String windowClass = "dev.stannismod.stellurgy.test.trace.IntegratedNetworkSessionWindow";
+        int handle = bot().invokeStaticInt(windowClass, "openAt", 0, 80, 0).get("returned").getAsInt();
+        String folder = "network-session-" + java.util.UUID.randomUUID();
+        boolean localWorld = false;
+        Throwable primary = null;
+        try {
+            long disconnectMark = events.mark();
+            bot().disconnect();
+            events.awaitField(disconnectMark, "client_connection_closed", "worldAbsent", true,
+                    "the remote connection has actually returned to the main menu", 200);
+            assertIntegratedPhase(events, disconnectMark, handle, 0, "remoteReleased");
+            net.minecraft.world.WorldSettings settings = new net.minecraft.world.WorldSettings(
+                    629L, net.minecraft.world.GameType.CREATIVE, false, false, net.minecraft.world.WorldType.FLAT);
+            settings.enableCommands();
+            settings.setGeneratorOptions("3;minecraft:bedrock,2*minecraft:dirt,minecraft:grass;1;");
+            long mark = events.mark();
+            bot().createIntegratedWorld(folder, folder, settings);
+            bot().waitForWorld();
+            localWorld = true;
+            assertIntegratedPhase(events, mark, handle, 1, "began");
+            long chunkMark = events.mark();
+            bot().sendChat("/tp @p 0.5 81 0.5");
+            awaitChunkApplied(events, chunkMark, 0, 0, "the local cable's chunk has reached this client", 400);
+            bot().sendChat("/setblock 0 80 0 affs:shield_cable");
+            assertIntegratedPhase(events, mark, handle, 1, "registered");
+            bot().leaveIntegratedWorld();
+            localWorld = false;
+            assertIntegratedPhase(events, mark, handle, 1, "ended");
+
+            mark = events.mark();
+            bot().openIntegratedWorld(folder);
+            bot().waitForWorld();
+            localWorld = true;
+            assertIntegratedPhase(events, mark, handle, 2, "began");
+            assertIntegratedPhase(events, mark, handle, 2, "registered");
+            bot().leaveIntegratedWorld();
+            localWorld = false;
+            assertIntegratedPhase(events, mark, handle, 2, "ended");
+        } catch (Exception | Error failure) {
+            primary = failure;
+            throw failure;
+        } finally {
+            try {
+                try {
+                    if (localWorld) bot().leaveIntegratedWorld();
+                } finally {
+                    bot().invokeStaticInt(windowClass, "close", handle);
+                    bot().connect();
+                    bot().waitForWorld();
+                }
+            } catch (Exception | Error cleanup) {
+                if (primary == null) throw cleanup;
+                primary.addSuppressed(cleanup);
+            }
+        }
+    }
+
+    private void assertIntegratedPhase(Events events, long mark, int handle, int session, String phase) throws Exception {
+        String reply = events.awaitMatching(mark, "integrated_network_session",
+                seen -> Events.records(seen).stream().anyMatch(record ->
+                        Integer.toString(handle).equals(Events.text(record, "handle"))
+                                && Integer.toString(session).equals(Events.text(record, "session"))
+                                && phase.equals(Events.text(record, "phase"))),
+                "this window's session " + session + " " + phase, "local server lifecycle callback", 1200);
+        String record = Events.records(reply).stream().filter(row ->
+                Integer.toString(handle).equals(Events.text(row, "handle"))
+                        && Integer.toString(session).equals(Events.text(row, "session"))
+                        && phase.equals(Events.text(row, "phase"))).findFirst().get();
+        System.out.println("INTEGRATED_NETWORK " + record);
+        assertTrue("network ownership follows the actual integrated server session: " + record,
+                "true".equals(Events.text(record, "valid")));
+    }
+
     private static final String POOL_DIMS = "dims";
     /** The slot the settle actually bound the cell to — the one place that decides it. */
     private static final String BOUND_DIM = "slotDim";
@@ -180,7 +266,9 @@ public class SpaceSubsystemClientSyncGroupTest extends AbstractSharedClientTest 
      * through {@code PlayerList.transferPlayerToDimension} &rarr; the client's OWN world must be the
      * slot dim and keep rendering.</p>
      */
-    @LegacyWitness(prose = "both reads of the hold, 2026-09-28. THE COUNT — one transfer to the overworld"
+    @LegacyWitness(prose = "(kept as prose: both breaks need state the members have no place for — when in the hold"
+            + " the transfer lands, how long the body has been in the world; evicting at once reddens the arrival"
+            + " link) both reads of the hold, 2026-09-28. THE COUNT — one transfer to the overworld"
             + " about a second after the settle's health probe, i.e. inside the hold window: \"a client that"
             + " arrived in a slot dim must STAY there; a dimension change during the hold is it being thrown"
             + " out\". THE END STATE — the space-dim guard ({@code PlanetEventHandler#spaceDimensionGuard} at"
@@ -315,14 +403,15 @@ public class SpaceSubsystemClientSyncGroupTest extends AbstractSharedClientTest 
      * workaround — it is the arrangement a real pilot is in, and the control leg below is what says
      * so.</p>
      */
-    @LegacyWitness(prose = "the CONTROL and the arrival link, 2026-09-28 — the control is the verdict the"
-            + " wait rewrite touched; the contents pins after it are not witnessed and were not touched."
-            + " With {@code SystemBodiesProducer#broadcastTo} at"
-            + " {@code PacketHandler.sendToPlayer(PacketSystemBodiesSync.forDims(one, oneSky), player)} sending"
-            + " every cell's sky to every player — the old"
-            + " {@code sendToAll} — this fails at the control: \"a player who is not in the cell's world must not"
-            + " be sent its sky\". With it sending nothing: \"no `system_bodies_received` naming slot dim 3 was"
-            + " recorded within 400 ticks\".")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the control", member = "SystemBodiesProducer#broadcastTo",
+            at = "if (player == null) { return; }",
+            replacedBy = "if (player == null) { return; } PacketHandler.sendToPlayer(PacketSystemBodiesSync.forDims(byDim,"
+                    + " nebulaeByDim == null ? new LinkedHashMap<Integer, List<RenderNebula>>() : nebulaeByDim), player);"
+                    + " if (Boolean.TRUE) return;",
+            fails = "a player who is not in the cell's world must not be sent its sky", on = "2026-10-18")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the arrival link", member = "SystemBodiesProducer#broadcastTo",
+            at = "PacketHandler.sendToPlayer(PacketSystemBodiesSync.forDims(one, oneSky), player);", replacedBy = "",
+            fails = "no `system_bodies_received` naming slot dim 3", on = "2026-10-18")
     @Test
     @Wait(shape = Wait.Shape.WINDOW, at = "advanceServerAndClient(40);",
             why = "an absence of feeds over forty ticks of the SERVER's clock, which is the clock the feed is sent"
@@ -513,10 +602,9 @@ public class SpaceSubsystemClientSyncGroupTest extends AbstractSharedClientTest 
      * load again. {@code vs-assemble} registers a fresh slot on every call, so nothing another scenario
      * here built is in it.</p>
      */
-    @LegacyWitness(prose = "with {@code SpaceSlotPool#unload} at {@code world.saveAllChunks(true, null)} saving nothing"
-            + " before the slot goes: \"the ship must RE-LOAD live after the slot rebind — no `ship_usable`"
-            + " carrying dim = 14 was recorded within 300 ticks\", 2026-09-28. The two verdicts before it are"
-            + " the arrangement's: the ship spawned, and it is in the pool world's registry.")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "SpaceSlotPool#unload",
+            at = "world.saveAllChunks(true, null);", replacedBy = "",
+            fails = "the ship must RE-LOAD live after the slot rebind", on = "2026-10-18")
     @Test
     public void vsShipReloadsLiveAfterASlotRebind() throws Exception {
         final int dimLinkBudgetTicks = 200;

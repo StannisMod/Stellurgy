@@ -130,8 +130,8 @@ implementations (→ satellite); space-station objects (→ space-stations); the
   `allowNonStellurgyBiomesInTerraforming` gate, and a `maxBiomesPerPlanet` cap; may random-pick a single
   biome. `DimensionProperties.java:1176`. Biome lists are stored as Forge `BiomeEntry` weights
   (`allowedBiomes`, `craterBiomeWeights`). `DimensionProperties.java:1266`, `:1286`.
-- **MECH-DIM-14 — Feature-frequency clamps.** Crater/geode/volcano multipliers are clamped to
-  `[0.01, 10]` on every set and on NBT load. `DimensionProperties.java:81`, `:2228`, `:1673`.
+- **MECH-DIM-14 — Feature-frequency floor.** Crater/geode/volcano multipliers are floored at `0.01` on
+  every set (INV-DIM-13). `DimensionProperties.java:103-111`, `:2737`, `:2753`, `:2769`.
 - **MECH-DIM-15 — Custom weather.** Rain/thunder start+prolongation lengths and −1/0/1 markers
   plus `acidicRain`; `updateCustomWorldInfo` flags a body as non-default; markers clamped to
   `[-1,1]` and lengths sanity-clamped to defaults on load. `DimensionProperties.java:2316`, `:1680`.
@@ -276,61 +276,71 @@ offers a different list than the pad on the planet below. The shape is `SpaceSta
 - `air` is the planet's composition (`AirState.writeToNBT`: `gases` by substance name + `airK`); the density and the oxygen flag are readouts of it.
 - `avgTemperature`: what is persisted is what is read. The field is private, `getAverageTemp` is a pure read, and the recompute happens in `recalculateTemperature()` off `setAtmosphereDensity` — the one input that changes while a world is in play. It is never reassigned on an accessor call, so the restored value survives the first read after a load.
 - `orbitalDist` is a `long` (100 km units); `getLong` also reads an int tag. `originalAtmosphereDensity` is the total at realization, which the climate ore table and rivers read.
-- `isNative` defaults to **true** when absent. `ring*` colours are written only if `hasRings`. `peakInsolationMultiplier*` are persisted but recomputed on read.
+- `ring*` colours are written only if `hasRings`. `peakInsolationMultiplier*` are persisted but recomputed on read.
 - `mass` / `radius` (Earth units) are **written only when stated** — a planet that never declared one writes no key, so existing catalogues round-trip byte-identically. `gravityAuthored` is written only when true (the bit that keeps an XML-stated `gravitationalMultiplier` an OVERRIDE, MECH-DIM-19); `tidallyLocked` only when true (MECH-DIM-20); `metallicity` only when ≠ 1.0 (the star's metal content, scaling the metal fraction of this world's ore, MECH-DIM-21).
-- Biomes: `biomeNames` + `weights` (registry names) are the authoritative list; `biomes` + `weights` (integer ids) are a read-only legacy path; `craterBiomes` + `craterWeights` are still stored by integer id.
-- `sealevel` is clamped 0-255; the crater/geode/volcano frequency multipliers are clamped on load; the key is `canGenerateVolcanos` (no 'e'); `satallites` is the satellite bag (spelling is contractual); `target_sea_level` is dead (read and write both commented out); `beaconLocations` goes through `writeTechnicalNBT` and sets `knownPlanets` on read.
+- Biomes: `biomeNames` + `weights` and `craterBiomeNames` are the persisted lists, by registry name only (INV-DIM-12).
+- `sealevel` is clamped 0-255; the crater/geode/volcano frequency multipliers are floored at 0.01 on set; the key is `canGenerateVolcanos` (no 'e'); `satallites` is the satellite bag (spelling is contractual); `target_sea_level` is dead (read and write both commented out); `beaconLocations` goes through `writeTechnicalNBT` and sets `knownPlanets` on read.
 
 ## Invariants
 
-- **INV-DIM-01 [V][BEH]** Default props are stable: name `Temp`, gravity 1.0, seaLevel 63, Earth-like air
-  (`AirState.earthLike()`), isNative, no rings, not a gas giant, orbital distance one AU
-  (`DISTANCE_UNITS_PER_AU`) — `DimensionProperties.java:298-336,544-585`.
-- **INV-DIM-02 [V][SYS]** Core identity (id, name, starId, gravity, dist, period, atmosphere) survives
-  the NBT round-trip (`DimensionProperties.java:1880-2090` reads what `:2258-2420` writes). No test
-  round-trips a populated `DimensionProperties`. FOR: save format: a dimension survives a world reload.
-- **INV-DIM-03 [V][SYS]** Weather config (start/prolongation lengths, markers, acidicRain) survives the
-  round-trip (`DimensionProperties.java:2151-2152` read, `:2473` write). FOR: save format: a dimension survives a world reload.
-- **INV-DIM-04 [V][SYS]** Generation flags + crater/volcano multipliers survive the round-trip
-  (`DimensionProperties.java:1880-2090` read, `:2258-2420` write). That `getGeodeMultiplier` returns the
-  geode (not volcano) field is `[V]` — `DimensionProperties.java:2781-2783`. FOR: save format: a dimension survives a world reload.
-- **INV-DIM-05 [V][SYS]** Ring angle/color and sky/fog/sunrise colors survive the round-trip
-  (`DimensionProperties.java:1891-1916,2111` read, `:2275-2298` write). FOR: save format: a dimension survives a world reload.
+- **INV-DIM-01** — retired.
+- **INV-DIM-02 [T][SYS]** Core identity (id, name, starId, gravity, dist, period, atmosphere) survives
+  the NBT round-trip. Pinned by `PlanetPropertiesClientGroupTest#coreIdentitySurvivesTheActualNbtRoundTrip`:
+  the real server's input object and independent client reader across four authored planets and two stars.
+  FOR: save format: a dimension survives a world reload.
+- **INV-DIM-03 [T][SYS]** Weather config (start/prolongation lengths, markers, acidicRain) survives the
+  round-trip. Pinned by `PlanetPropertiesClientGroupTest#weatherConfigurationSurvivesTheActualNbtRoundTrip`,
+  including all valid markers and independent acidity/visibility channels. FOR: save format: a dimension survives a world reload.
+- **INV-DIM-04 [T][SYS]** Generation flags + crater/volcano multipliers survive the round-trip.
+  Pinned by `PlanetPropertiesClientGroupTest#generationConfigurationSurvivesTheActualNbtRoundTrip`.
+  `getGeodeMultiplier` returns the geode field, independently of the other feature frequencies:
+  `DimensionPropertiesTest#eachFeatureMultiplierReadsTheValueItsOwnSetterWasGiven`.
+  FOR: save format: a dimension survives a world reload.
+- **INV-DIM-05 [T][SYS]** Ring angle/color and sky/fog/sunrise colors survive the round-trip, including
+  configured ring properties while rings are hidden. Pinned by
+  `PlanetPropertiesClientGroupTest#palettesSurviveTheActualNbtRoundTrip` (non-default sunrise colors and
+  distinct component values). FOR: save format: a dimension survives a world reload.
 - **INV-DIM-06 [T][SYS]** `realizeAtmosphere(oxygenated, d)` derives an air whose density reads `d`
   (`DimensionProperties.java:1139-1143`). `DimensionPropertiesTest#realizingTheAtmosphereYieldsTheStatedDensity`. FOR: save format: a dimension survives a world reload.
-- **INV-DIM-07 [V][BEH]** Parent↔child links are bidirectional (`DimensionProperties.java:1313-1320`,
-  `addChildPlanet` sets both ends); a moon inherits its parent's solar distance (`:1034-1040`).
+- **INV-DIM-07 [T][BEH]** Parent↔child links are bidirectional (`DimensionProperties.java:1333-1340`,
+  `addChildPlanet` sets both ends); a moon inherits its parent's solar distance (`:1045-1053`). Pinned by
+  `PlanetDefsAuthoringTest#aNestedPlanetIsMadeAChildOfTheBodyItIsWrittenInside` (a moon written inside a
+  planet in `planetDefs.xml`: both ends of the link, and the moon's distance from the star read as the
+  parent's stated distance, not its own).
 - **INV-DIM-08 [V][SYS]** Empty-NBT round-trip yields post-constructor defaults (no NPE / partial state):
   `readFromNBT` guards every optional key with `hasKey` (`DimensionProperties.java:1880-2090`). FOR: save format: a dimension survives a world reload.
-- **INV-DIM-09 [V][BEH]** A dimension is registered with Forge **iff** `hasSurface()` (gas giants and
-  stars never get a Forge dim). `DimensionManager.java:431`, `:493`.
-- **INV-DIM-10 [V]** `getDimensionProperties` never returns null: unknown → this manager's
-  `getOverworldProperties()`, space dim / `Integer.MIN_VALUE` → its `getDefaultSpaceProperties()`.
-  `DimensionManager.java:550`.
-- **INV-DIM-11 [V]** `isNative` absent on load ⇒ treated as native (`true`), preventing breakage of
-  pre-`isNative` worlds. `DimensionProperties.java:1659`.
-- **INV-DIM-12 [V]** `biomeNames` is authoritative: if present, legacy `biomes` int-ids are ignored;
-  writer emits only `biomeNames` for native surface dims. `DimensionProperties.java:1524`, `:1929`.
-- **INV-DIM-13 [V]** Feature-frequency multipliers are always in `[0.01,10]` (clamped on set and on
-  load). `DimensionProperties.java:81`, `:1673`.
+- **INV-DIM-09 [T][BEH]** A dimension is registered with Forge **iff** `hasSurface()` (gas giants and
+  stars never get a Forge dim). `DimensionManager.java:446`. A star is never a body of the dimension list
+  at all — its id is answered with a proxy kept nowhere (`DimensionManager.java:645-651`) — so the gate
+  decides for gas giants and surface bodies. Pinned by
+  `PlanetDefsAuthoringTest#aGasGiantIsAWorldOfTheModButNeverAForgeDimension` (an authored gas giant is in
+  the mod's registry and not Forge's; a surface planet of the same file is in both).
+- **INV-DIM-10** — retired.
+- **INV-DIM-11** — retired.
+- **INV-DIM-12 [T][BEH]** A planet's biome lists persist as registry names only (`biomeNames`, `craterBiomeNames`); a name that no longer resolves is skipped, never carried as a null biome. The writer emits the name lists for native surface dims. Pinned by `PlanetCatalogueRestartTest#savedBiomeNamesReachAnotherBootAndUnavailableReferencesNeverBecomeBiomes` and `PlanetCatalogueRestartTest#nativeSavesDoNotCarryNumericBiomeIdentityAlongsideTheirNames`: actual saved NBT, live palettes after restart, native binary-load results with mixed/all-unavailable names, and absence of legacy numeric identity fields. The binary-load observation is distinct from the live catalogue palette; one cannot substitute for the other.
+- **INV-DIM-13 [T][SYS]** A feature-frequency multiplier (crater, geode, volcano) is always greater than zero: it is floored at `0.01` on every set. World generation divides a base chance by it, `max(1, round(base / multiplier))` in `ChunkProviderPlanet#frequencyMultiplierToChance`, so zero divides by zero and a negative inverts the chance. A large multiplier needs no ceiling, because the chance already floors at one in every chunk; an upper cap on the multiplier is a defect. `DimensionProperties.java:103-113`, `ChunkProviderPlanet.java:203-205`. Pinned by
+  `DimensionPlanetsLawsTest#aFeatureFrequencyIsKeptHoweverLargeAndNeverAtOrBelowZero`. FOR: MECH-DIM-14 (a
+  planet's craters, geodes and volcanoes generate at the frequency it states).
 - **INV-DIM-14 [V][SYS]** `temp.dat`/`planetDefs.xml` writes are crash-atomic: fsync'd tmp file then
   `ATOMIC_MOVE` (fallback non-atomic). `DimensionManager.java:655`, `:687`. FOR: save format: a crash never loses the galaxy.
-- **INV-DIM-15 [V][SYS]** `saveDimensions` refuses to write when there are no stars or no dims (throws),
-  guarding against clobbering a good file with an empty galaxy. `DimensionManager.java:592`. FOR: save format: a crash never loses the galaxy.
-- **INV-DIM-16 [A][BEH]** A registered planet uses `WorldProviderPlanet`:
-  `PlanetDimensionLoadTest#providerClassIsWorldProviderPlanet`. The "registered planets are preloaded / the overworld reports
-  loaded" half is `[A]` (no test pins it); the class also pins
-  `saveFolderResolvesToExpectedPath` (`:50`).
-- **INV-DIM-18 [V][BEH]** An authored gravity always wins (`DimensionProperties.java:633-639`): with `gravityAuthored` set, `setBulk` may change
+- **INV-DIM-15 [T][SYS]** `saveDimensions` refuses to write when there are no stars or no dims (throws),
+  guarding against clobbering a good file with an empty galaxy. `DimensionManager.java:788`. Pinned by `DimensionPlanetsLawsTest#anEmptyGalaxyIsNeverWrittenAndAFullOneIsNotRefused`. FOR: save format: a crash never loses the galaxy.
+- **INV-DIM-16 [T][BEH]** Activating a Forge-registered native surface planet
+  outside the overworld uses `WorldProviderPlanet`:
+  `PlanetDimensionLoadTest#providerClassIsWorldProviderPlanet`. Asteroids use their
+  separate provider; registration alone does not promise eager world loading.
+- **INV-DIM-18 [T][BEH]** An authored gravity always wins (`DimensionProperties.java:644-650`): with `gravityAuthored` set, `setBulk` may change
   `mass`/`radius` but never `gravitationalMultiplier`. This is the compatibility guarantee of MECH-DIM-19
-  — no planet in an existing catalogue changes when bulk properties arrive.
-- **INV-DIM-19 [V][SYS]** `mass`, `radius`, `gravityAuthored`, `tidallyLocked` and `metallicity` are written
+  — no planet in an existing catalogue changes when bulk properties arrive. Pinned by
+  `PlanetDefsAuthoringTest#aStatedGravityOutlivesTheMassAndRadiusStatedAfterIt` (a file stating a gravity
+  and then a mass and radius that derive another).
+- **INV-DIM-19 [T][SYS]** `mass`, `radius`, `gravityAuthored`, `tidallyLocked` and `metallicity` are written
   **only when non-default**, so a planet that states none of them produces byte-identical NBT to the
   one it produced before these keys existed (the `terrainSource` / `originalAtmosphereDensity` idiom;
-  `DimensionProperties.java:2402-2420`). FOR: maintainer ruling 2026-09-30 (0.1.0 clean break): no marker, byte-identical NBT when nothing is stated.
-- **INV-DIM-20 [V]** A per-planet ore table is never the shared climate object: `getOreGenProperties`
+  `DimensionProperties.java:2421-2438`). Pinned by `DimensionPlanetsLawsTest#aPlanetWritesTheOptionalKeysItStatesAndNoneItDoesNot`. FOR: maintainer ruling 2026-09-30 (0.1.0 clean break): no marker, byte-identical NBT when nothing is stated.
+- **INV-DIM-20 [V][SYS]** A per-planet ore table is never the shared climate object: `getOreGenProperties`
   returns either the planet's own `oreProperties`, the shared table unchanged (metallicity 1), or a
-  **copy** with metals scaled. Nothing mutates a table another world is reading.
+  **copy** with metals scaled. Nothing mutates a table another world is reading. FOR: INV-WGEN-07.
 - **INV-DIM-17 [V][BEH]** `orbitTheta` is deterministic for a fixed world time (celestial angle stable) —
   asserted at world level by `celestialAngleProgressesAcrossDifferentWorldTimes` (`PlanetDimensionLoadTest.java:58-75`, a soft assertion that three world times do not collapse to one angle — not a determinism check; no test pins stability across the same world time). `DimensionProperties.java:2622-2634`, `AstronomicalBodyHelper.java:388-395,416-425`: a pure function of the tick and the body's own fields.
 
@@ -369,14 +379,19 @@ Config: see `C4-config-surface`. Galaxy regeneration is driven by the presence/`
 
 ## Test coverage
 
-INV-DIM-06 → `test/integration/DimensionPropertiesTest.java`. INV-DIM-02..05, 07, 08 and 18, 19 are code-verified `[V]`: no test round-trips a populated `DimensionProperties`. INV-DIM-16 → `test/server/PlanetDimensionLoadTest.java` (provider
+INV-DIM-06 → `test/integration/DimensionPropertiesTest.java`. INV-DIM-15, 19 → `test/unit/DimensionPlanetsLawsTest.java`
+(the refusal, and the writer's optional keys; the reader is not entered — it resolves the star through the
+side's galaxy). INV-DIM-02..05 use the actual `PacketDimInfo` writer and independent client reader,
+observed by `PlanetPropertiesClientGroupTest`. This pins the populated format, not filesystem I/O;
+INV-DIM-08's empty-input defaults remain unpinned. INV-DIM-07, 09 and 18 →
+`test/server/PlanetDefsAuthoringTest.java` (read off an authored `planetDefs.xml`). INV-DIM-16 → `test/server/PlanetDimensionLoadTest.java` (provider
 class only). INV-DIM-17 → same (celestial angle, soft).
 Additional oracles: `XMLPlanetLoaderTest`, `PacketSerializationTest`, `PlanetaryTravelHelperTest`,
 `AsteroidDimensionContainsAsteroidsTest`, `TerraformerMultiblockTest`, `BeaconEnableCycleTest`.
-INV-DIM-09..15 are code-verified, not directly pinned by a unit test.
+The invariant tags and named methods above own current coverage; `checkTestBindings`
+checks the compiled pins against those clauses.
 
 ## Open questions
 
 - Does any live code still consume `prevBuild`/`prevVersion`? The upgrade path is commented out..
-- Should `craterBiomes` be migrated to registry-name storage like `biomeNames`?.
 - `getViableBiomes` non-determinism: intended flavor, or a reproducibility hazard for terraforming?

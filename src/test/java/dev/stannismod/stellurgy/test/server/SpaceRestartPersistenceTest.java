@@ -207,6 +207,10 @@ public class SpaceRestartPersistenceTest extends AbstractMechanicsTest {
      * forced save is load-bearing for is laying down a good snapshot BEFORE the bad state exists; if that
      * failed, this test goes red, never quietly green.</p>
      */
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-SPC-08")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "must survive", member = "ShipLedgerData#replaceAll",
+            at = "if (!dropped.isEmpty()) {", replacedBy = "if (Boolean.FALSE) {",
+            fails = "the ship must survive a save point that could not record it", on = "2026-10-26")
     @Test
     public void aSavePointThatCannotRecordAFlyingShipKeepsTheFleetItAlreadyPersisted() throws Exception {
         // --- boot 1 -------------------------------------------------------------------------------

@@ -26,8 +26,8 @@ tier-1 station object that exists today.
 3. **Emit item + chip stamped with the id.** The assembler writes the id onto both the packed
    `itemSpaceStation` and a fresh `itemSpaceStationChip` (slot 3), then `setStructure` stores the cut
    `StorageChunk` (MECH-STN-16). *Seam:* the station id is the sole link between the in-memory
-   `SpaceObjectManager` entry and the item the player carries away. INV-STN-05 states the fresh station holds
-   `orbitingPlanetId = INVALID_PLANET`, `fuel = 0`.
+   `SpaceObjectManager` entry and the item the player carries away. The fresh station holds no fuel (an
+   unset field, `SpaceStationObject.java:48`).
 4. **Deploy / unpack into the space world.** When the packed item is used, `onModuleUnpack(chunk)`
    pastes the structure into the space dimension. The first unpack (`!created`) centres it on the
    station's spawn and flips `created`; a later unpack is treated as a docking module and
@@ -53,7 +53,7 @@ tier-1 station object that exists today.
 9. **Compute travel cost.** `TileWarpController.getTravelCost` compares the station's parent-planet
    `DimensionProperties` (dimension-planets) with the destination's: `MAX_VALUE` if undefined, a flat
    cross-star constant, `1` for moon↔parent, else polar Euclidean distance (MECH-STN-12 / INV-STN-17).
-   The controller caches its station and drops the cache on unload / invalidate (INV-STN-20).
+   The controller caches its station and drops the cache on unload / invalidate.
 
 **Steps 10–13 are not reachable for any station today:** `SpaceStationObject.canTravel()` is a flat
 `false`, and the warp press refuses on it (the warp core does not exist). They are the described

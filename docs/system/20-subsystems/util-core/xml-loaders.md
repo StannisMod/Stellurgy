@@ -49,11 +49,11 @@ node, never abort the whole file).
   `(pressure, temp)` with `-1` meaning wildcard. Order MUST be preserved (LinkedList).
   `XMLOreLoader.java:247-327`.
 - **MECH-XML-05 — ore entry parse.** `loadOre` reads `block`(required)/`meta`/`minHeight`
-  /`maxHeight`/`clumpSize`/`chancePerChunk`; heights clamped (`minHeight≥1`, `maxHeight`
+  /`maxHeight`/`clumpSize`/`chancePerChunk`; heights clamped (`minHeight` into [1,255], `maxHeight`
   into [min,255], clump/chance into [1,255]); unknown block name ⇒ warn+skip; returns
   null if no valid entries. `XMLOreLoader.java:33-148`.
-- **MECH-XML-06 — asteroid harvest RNG.** `Asteroid.getHarvest(seed,uncertainty)` seeds a
-  shared static `Random` with `seed`, rolls mass (± `massVariability`), ore count
+- **MECH-XML-06 — asteroid harvest RNG.** `Asteroid.getHarvest(seed,uncertainty)` builds a
+  `Random` of its own from `seed` (`Asteroid.java:68`), rolls mass (± `massVariability`), ore count
   (`richness`± `richnessVariability`), then distributes `numOres` across `itemStacks` by
   normalised `stackProbabilities`; deterministic for a given seed. `Asteroid.java:61-132`.
 - **MECH-XML-07 — spawn-entry NBT overlay.** `SpawnListEntryNBT.newInstance` builds the
@@ -73,21 +73,30 @@ world NBT themselves. `OreGenProperties` keeps a process-wide static
 - **INV-XML-01 [T][BEH]** A malformed planet definition is skipped, not fatal; the rest of the
   galaxy still loads. `test/server/PlanetDefsFaultToleranceTest.java`,
   `test/integration/XMLPlanetLoaderTest.java`, `test/unit/XMLPlanetLoaderTest.java`. Pinned by `PlanetDefsFaultToleranceTest#serverBootsWithMalformedPlanetSkipped`.
-- **INV-XML-02 [V][SYS]** `readAllPlanets` throws if `<galaxy>` is absent.
+- **INV-XML-02 [T][SYS]** `readAllPlanets` throws if `<galaxy>` is absent.
   `XMLPlanetLoader.java:1139-1141`. FOR: public API: planetDefs.xml schema read by pack authors.
-- **INV-XML-03 [V][SYS]** Ore `<oreGen>` with neither `pressure` nor `temp` is skipped.
+  Pinned by `XMLLoadersTest#aPlanetFileWithoutAGalaxyIsRefusedByName` (the refusal names the element).
+- **INV-XML-03 [T][SYS]** Ore `<oreGen>` with neither `pressure` nor `temp` is skipped.
   `XMLOreLoader.java:303-307`. FOR: public API: planetDefs.xml schema read by pack authors.
-- **INV-XML-04 [V][SYS]** Ore heights are clamped into legal world range at parse time, so no
-  out-of-range `OreEntry` reaches world-gen. `XMLOreLoader.java:73,89,105,121`. FOR: public API: planetDefs.xml schema read by pack authors.
+  Pinned by `XMLLoadersTest#anOreGenStatingNeitherPressureNorTempIsSkipped`.
+- **INV-XML-04 [T][SYS]** Whatever heights an `<ore>` states, the `OreEntry` parsed from it has both
+  heights inside the world's block range [1, 255] and `minHeight ≤ maxHeight`, so no out-of-range or
+  inverted entry reaches world-gen; an entry stated in range and in order loads as written.
+  `XMLOreLoader.java:73,89`. Pinned by `XMLLoadersTest#anOreEntrysHeightsAreInsideTheWorldAndOrdered`.
+  FOR: public API: planetDefs.xml schema read by pack authors.
 - **INV-XML-05 [T][BEH]** An asteroid dimension's chunk generator lays its fill block, so the
   dimension actually contains asteroids (`ChunkProviderAsteroids.java:136`;
   `test/server/AsteroidDimensionContainsAsteroidsTest.java`, which creates the dimension through a
   probe — the XML load path is not exercised). Pinned by `AsteroidDimensionContainsAsteroidsTest#asteroidDimGeneratesFillBlocks`.
-- **INV-XML-06 [V][SYS]** `XMLAsteroidLoader.getStack` accepts both `;`-delimited (new) and
+- **INV-XML-06 [T][SYS]** `XMLAsteroidLoader.getStack` accepts both `;`-delimited (new) and
   space-delimited (legacy) `name;meta` forms. `XMLAsteroidLoader.java:31-56`. FOR: public API: asteroid definition forms read by pack authors.
-- **INV-XML-07 [A][BEH]** `Asteroid.getHarvest` output is deterministic for a fixed seed
-  (shared static RNG is reseeded each call). `Asteroid.java:64` (not directly unit-tested;
-  covered indirectly by mission tests).
+  Pinned by `XMLLoadersTest#anAsteroidStackReadsTheSameInEitherForm`.
+- **INV-XML-07 [V][SYS]** `Asteroid.getHarvest(seed, uncertainty)` returns the same mass, ore count and
+  ore split for the same seed, whatever else is rolling at the same time: its generator is local to the call
+  (`Asteroid.java:68`), so no other caller's draws can interleave, and `uncertainty` moves only the spread
+  around each entry, never the draws before it. The returned stone entry is the asteroid's own base stack,
+  not a copy (`Asteroid.java:74-75`), so a later call rewrites the count an earlier caller is still holding.
+  FOR: MECH-MBM-19 (the chip the observatory prints carries the seed its mission rolls).
 
 ## Failure modes & edge cases
 
@@ -114,10 +123,9 @@ these run unconditionally at boot.
 
 ## Test coverage
 
-`XMLPlanetLoaderTest` (unit+integration), `PlanetDefsFaultToleranceTest`,
+`XMLLoadersTest` (unit: INV-XML-02, -03, -04, -06), `XMLPlanetLoaderTest` (unit+integration), `PlanetDefsFaultToleranceTest`,
 `AsteroidDimensionContainsAsteroidsTest`, and mission tests exercising asteroid harvest.
 
 ## Open questions
 
-- Determinism of asteroid harvest under the shared static RNG (INV-XML-07) is assumed,
-  not pinned by a dedicated test.
+- Determinism of the asteroid harvest (INV-XML-07) is read from the source, not pinned by a dedicated test.

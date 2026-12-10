@@ -66,16 +66,12 @@ serialized — they are pure live views over item/tile state.
 
 ## Invariants
 
-- **INV-CAP-01 [V]** The attach handler is idempotent: it early-returns if `KEY` is already on the
-  stack, so re-fired events never double-register. `CapabilityProtectiveArmor.java:22-24`.
-- **INV-CAP-02 [V][SYS]** The capability key string is the contractual literal
-  `stellurgy:ProtectiveArmor`. `CapabilityProtectiveArmor.java:13`. FOR: public API / save format: the capability key is a promise to dependent mods (CLAUDE.md: preserve the public API dependent mods import).
-- **INV-CAP-03 [V]** The provider attached for a suit stack is the shared `Item` singleton (not a
-  per-stack object); it is safe only because `ItemSpaceArmor`'s cap resolution is stateless and
-  takes the `ItemStack` as a parameter (`IProtectiveArmor.protectsFromSubstance(atm, stack, …)`).
-  `CapabilityProtectiveArmor.java:26-27`, `IProtectiveArmor.java:15`.
-- **INV-CAP-04 [V]** `TankCapabilityItemStack` advertises exactly one capability,
-  `FLUID_HANDLER_ITEM_CAPABILITY`, and returns `null` for all others. `TankCapabilityItemStack.java:23-32`.
+- **INV-CAP-01** — retired.
+- **INV-CAP-02 [T][SYS]** The capability key string is the contractual literal
+  `stellurgy:ProtectiveArmor`. `CapabilityProtectiveArmor.java:14`. Pinned by
+  `CapabilityLawsTest#suitProviderIsAttachedUnderTheContractualKey`. FOR: public API / save format: the capability key is a promise to dependent mods (CLAUDE.md: preserve the public API dependent mods import).
+- **INV-CAP-03** — retired.
+- **INV-CAP-04** — retired.
 - **INV-CAP-05 [V][BEH]** `DimensionCompat.getDefaultSpawnDimension` returns `0` on every failure path
   (JED class absent; override disabled; reflection or the cast throws). `DimensionCompat.java:15-32`.
 - **INV-CAP-06 [V][BEH]** JED binding is best-effort and no longer a load-time step: nothing is bound at
@@ -83,12 +79,11 @@ serialized — they are pure live views over item/tile state.
   DEGRADATION that announces itself — a `warn` on every respawn naming that JED is installed but
   unreadable and that the overworld is used instead — while JED ABSENT is silent, because that is not
   a failure. `DimensionCompat.java:19-21,27-30`.
-- **INV-CAP-07 [V][BEH]** All four suit pieces resolve the `IProtectiveArmor` capability at runtime —
-  asserted by `MachineDomainSmokeSuite#suitItemsAndEnchantAreWiredUp` (`MachineDomainSmokeSuite.java:388-399`),
-  a class whose name does not end in `Test`, so the pin checker cannot count it.
-- **INV-CAP-08 [V]** The `IProtectiveArmor`/`IPartWear` caps are never persisted, so removing this
+- **INV-CAP-07 [T][BEH]** All four suit pieces resolve the `IProtectiveArmor` capability at runtime.
+  `CapabilityProtectiveArmor.java:20-29`. Pinned by `MachineDomainSmokeTest#suitItemsAndEnchantAreWiredUp`.
+- **INV-CAP-08 [V][SYS]** The `IProtectiveArmor`/`IPartWear` caps are never persisted, so removing this
   mod's items from a save cannot leave dangling capability NBT (follows from the no-op `IStorage`;
-  not exercised by a round-trip test). Both `IStorage`s are no-ops: `CapabilitySpaceArmor.java:19-31`, `CapabilityWear.java:36-45`.
+  not exercised by a round-trip test). Both `IStorage`s are no-ops: `CapabilitySpaceArmor.java:19-31`, `CapabilityWear.java:36-45`. FOR: INV-BLK-03.
 
 ## Failure modes & edge cases
 
@@ -99,8 +94,7 @@ serialized — they are pure live views over item/tile state.
   `enableInitialSpawnDimensionOverride`; a JED rename degrades to spawn-dimension `0` but no longer
   silently: the `NoSuchFieldException` is caught and warned on each respawn
   (`DimensionCompat.java:23-24,27-30`).
-- **Shared-provider aliasing.** Every stack of a given suit piece shares one provider instance
-  (INV-CAP-03); any future per-stack state on the provider would be a cross-stack leak.
+- **Shared-provider aliasing.** Every stack of a given suit piece shares one provider instance; any future per-stack state on the provider would be a cross-stack leak.
 
 ## Integration seams
 
@@ -121,9 +115,9 @@ is no `StellurgyConfiguration` flag in these files.
 
 ## Test coverage
 
-- INV-CAP-07 → `src/test/java/dev/stannismod/stellurgy/test/server/MachineDomainSmokeSuite.java:388-399`
-  (also referenced by `OxygenSuitClientStateE2ETest.java:24`).
-- INV-CAP-01..06, 08 — no dedicated unit test; verified by code read.
+- INV-CAP-07 → `MachineDomainSmokeTest#suitItemsAndEnchantAreWiredUp`.
+- INV-CAP-02 → `CapabilityLawsTest#suitProviderIsAttachedUnderTheContractualKey`.
+- INV-CAP-05, 06, 08 — no dedicated unit test; verified by code read.
 
 ## Open questions
 

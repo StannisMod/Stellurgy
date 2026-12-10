@@ -2,6 +2,7 @@ package dev.stannismod.stellurgy.test.unit;
 
 import dev.stannismod.stellurgy.api.dimension.solar.StellarBody;
 import dev.stannismod.stellurgy.test.contract.LegacyWitness;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.universe.StellarMagnitude;
 import org.junit.Test;
 
@@ -48,12 +49,15 @@ public class StellarMagnitudeTest {
      * <p>Fails if {@code StellarMagnitude#luminositySuns} stops deciding brightness by
      * {@code R^2 (T/T_sun)^4}.</p>
      */
-    @LegacyWitness(prose = "with {@code StellarMagnitude#luminositySuns} at"
-            + " {@code return r * r * t * t * t * t;} doubled, this fails with \"the Sun is one Sun expected:<1.0>"
-            + " but was:<2.0>\"; with it reading {@code r * t * t * t * t}, \"twice the size is four times the"
-            + " light expected:<4.0> but was:<2.0>\"; with it reading {@code r * r * t * t * t}, \"twice the"
-            + " temperature is sixteen times the light expected:<16.0> but was:<8.0>\" — one inversion per run,"
-            + " 2026-10-02.")
+    @RedWitness(verdict = "one Sun", member = "StellarMagnitude#luminositySuns(double,double)", at = "return r * r * t * t * t * t;",
+            replacedBy = "return 2 * r * r * t * t * t * t;", fails = "the Sun is one Sun expected:<1.0> but was:<2.0>",
+            on = "2026-10-17")
+    @RedWitness(verdict = "the square of the size", member = "StellarMagnitude#luminositySuns(double,double)",
+            at = "return r * r * t * t * t * t;", replacedBy = "return r * t * t * t * t;",
+            fails = "twice the size is four times the light expected:<4.0> but was:<2.0>", on = "2026-10-17")
+    @RedWitness(verdict = "the fourth power of the temperature", member = "StellarMagnitude#luminositySuns(double,double)",
+            at = "return r * r * t * t * t * t;", replacedBy = "return r * r * t * t * t;",
+            fails = "twice the temperature is sixteen times the light expected:<16.0> but was:<8.0>", on = "2026-10-17")
     @Test
     public void aStarsLightIsTheSquareOfItsSizeTimesTheFourthPowerOfItsTemperature() {
         double sun = StellarMagnitude.SOLAR_TEMPERATURE_UNITS;
@@ -73,13 +77,16 @@ public class StellarMagnitudeTest {
      * {@code StellarMagnitude#apparentMagnitude} stops dimming a star by five magnitudes per factor of
      * ten in distance.</p>
      */
-    @LegacyWitness(prose = "with {@code StellarMagnitude#detectionRangeLightYears} at"
-            + " {@code (limitMagnitude - absolute) / 5d + 1d} reading {@code / 2.5d}, this fails with \"five"
-            + " magnitudes of aperture is ten times the reach expected:<10.0> but was:<100.0>\"; reading"
-            + " {@code + 0d}, with \"… sees it out to ten parsecs expected:<32.6156> but was:<3.26156>\"; with"
-            + " {@code StellarMagnitude#apparentMagnitude} at {@code 5d * Math.log10(parsecs / 10d)} reading"
-            + " {@code 2.5d}, with \"and the same star ten times farther away looks five magnitudes fainter"
-            + " expected:<5.0> but was:<2.5>\" — one inversion per run, 2026-10-02.")
+    @RedWitness(verdict = "ten times the reach", member = "StellarMagnitude#detectionRangeLightYears",
+            at = "(limitMagnitude - absolute) / 5d + 1d", replacedBy = "(limitMagnitude - absolute) / 2.5d + 1d",
+            fails = "five magnitudes of aperture is ten times the reach expected:<10.0> but was:<100.0>", on = "2026-10-17")
+    @RedWitness(verdict = "ten parsecs", member = "StellarMagnitude#detectionRangeLightYears",
+            at = "(limitMagnitude - absolute) / 5d + 1d", replacedBy = "(limitMagnitude - absolute) / 5d + 0d",
+            fails = "sees it out to ten parsecs expected:<32.6156> but was:<3.26156>", on = "2026-10-17")
+    @RedWitness(verdict = "five magnitudes fainter", member = "StellarMagnitude#apparentMagnitude",
+            at = "5d * Math.log10(parsecs / 10d)", replacedBy = "2.5d * Math.log10(parsecs / 10d)",
+            fails = "and the same star ten times farther away looks five magnitudes fainter expected:<5.0> but was:<2.5>",
+            on = "2026-10-17")
     @Test
     public void fiveMagnitudesOfApertureReachTenTimesFarther() {
         double sunLight = StellarMagnitude.luminositySuns(1d, StellarMagnitude.SOLAR_TEMPERATURE_UNITS);
@@ -108,13 +115,16 @@ public class StellarMagnitudeTest {
      * <p>Fails if {@code StellarMagnitude#apparentMagnitude} stops deciding that extinction adds to
      * the apparent magnitude, or lets a negative extinction brighten a star.</p>
      */
-    @LegacyWitness(prose = "with {@code StellarMagnitude#apparentMagnitude} at"
-            + " {@code return absolute + modulus + Math.max(0d, extinctionMagnitudes);} dropping the extinction"
-            + " term, this fails with \"two and a half magnitudes of dust dim the star by two and a half"
-            + " magnitudes expected:<2.5> but was:<0.0>\"; with its {@code 5d * Math.log10(parsecs / 10d)} reading"
-            + " {@code 2.5d}, with \"five magnitudes of dust look exactly like ten times the distance\"; with the"
-            + " {@code Math.max(0d, …)} removed, with \"a negative column brightens nothing expected:<5.757…> but"
-            + " was:<2.757…>\" — one inversion per run, 2026-10-02.")
+    @RedWitness(verdict = "dust dims", member = "StellarMagnitude#apparentMagnitude",
+            at = "return absolute + modulus + Math.max(0d, extinctionMagnitudes);", replacedBy = "return absolute + modulus;",
+            fails = "two and a half magnitudes of dust dim the star by two and a half magnitudes expected:<2.5> but was:<0.0>",
+            on = "2026-10-17")
+    @RedWitness(verdict = "the same currency", member = "StellarMagnitude#apparentMagnitude",
+            at = "5d * Math.log10(parsecs / 10d)", replacedBy = "2.5d * Math.log10(parsecs / 10d)",
+            fails = "five magnitudes of dust look exactly like ten times the distance", on = "2026-10-17")
+    @RedWitness(verdict = "a negative column", member = "StellarMagnitude#apparentMagnitude",
+            at = "Math.max(0d, extinctionMagnitudes)", replacedBy = "extinctionMagnitudes",
+            fails = "a negative column brightens nothing", on = "2026-10-17")
     @Test
     public void dustDimsAStarInTheSameCurrencyAsDistance() {
         double absolute = StellarMagnitude.SOLAR_ABSOLUTE_MAGNITUDE;
@@ -136,11 +146,12 @@ public class StellarMagnitudeTest {
      * unstated (zero) temperature means the Sun's — the decision that keeps a pack's size-only star
      * from being written as an invisible one.</p>
      */
-    @LegacyWitness(prose = "with {@code StellarMagnitude#luminositySuns} at"
-            + " {@code temperature > 0 ? temperature : SOLAR_TEMPERATURE_UNITS} reading {@code temperature}, this"
-            + " fails with \"a star of two Suns' size and no stated temperature shines like … expected:<4.0> but"
-            + " was:<0.0>\"; reading {@code SOLAR_TEMPERATURE_UNITS}, with \"and a stated temperature is the one"
-            + " used … expected:<0.0625> but was:<1.0>\" — one inversion per run, 2026-10-02.")
+    @RedWitness(verdict = "unstated is the Sun's", member = "StellarMagnitude#luminositySuns(StellarBody)",
+            at = "temperature > 0 ? temperature : SOLAR_TEMPERATURE_UNITS", replacedBy = "temperature",
+            fails = "a star of two Suns' size and no stated temperature shines like", on = "2026-10-19")
+    @RedWitness(verdict = "stated is used", member = "StellarMagnitude#luminositySuns(StellarBody)",
+            at = "temperature > 0 ? temperature : SOLAR_TEMPERATURE_UNITS", replacedBy = "SOLAR_TEMPERATURE_UNITS",
+            fails = "and a stated temperature is the one used", on = "2026-10-19")
     @Test
     public void aStarDescribedOnlyByItsSizeShinesAtTheSunsTemperature() {
         double sun = StellarMagnitude.SOLAR_TEMPERATURE_UNITS;
@@ -159,11 +170,12 @@ public class StellarMagnitudeTest {
      * hole is dark, or {@code StellarMagnitude#absoluteMagnitude} stops answering infinity for a
      * star that emits nothing.</p>
      */
-    @LegacyWitness(prose = "with {@code StellarMagnitude#luminositySuns} at {@code if (star.isBlackHole())}"
-            + " reading {@code if (false)}, this fails with \"a black hole is dark expected:<0.0> but was:<1.0>\";"
-            + " with {@code StellarMagnitude#absoluteMagnitude} at {@code return Double.POSITIVE_INFINITY;}"
-            + " answering {@code 99d}, with \"so it looks infinitely faint even from a tenth of a light year\" — one"
-            + " inversion per run, 2026-10-02.")
+    @RedWitness(verdict = "a black hole is dark", member = "StellarMagnitude#luminositySuns(StellarBody)",
+            at = "if (star.isBlackHole())", replacedBy = "if (Boolean.FALSE)", fails = "a black hole is dark",
+            on = "2026-10-19")
+    @RedWitness(verdict = "infinitely faint", member = "StellarMagnitude#absoluteMagnitude",
+            at = "return Double.POSITIVE_INFINITY;", replacedBy = "return 99d;",
+            fails = "so it looks infinitely faint even from a tenth of a light year", on = "2026-10-17")
     @Test
     public void aBlackHoleIsDarkAtAnyDistance() {
         StellarBody hole = star(1f, (int) StellarMagnitude.SOLAR_TEMPERATURE_UNITS);
@@ -184,12 +196,13 @@ public class StellarMagnitudeTest {
      * star is dark (the detection stage hands it the empty answer of {@code starAt} for a starless
      * system).</p>
      */
-    @LegacyWitness(prose = "with {@code StellarMagnitude#luminositySuns} at {@code if (star == null)}"
-            + " returning {@code 1d}, this fails with \"a world with no star looks infinitely faint at any"
-            + " distance\"; with {@code StellarMagnitude#detectionRangeLightYears} at"
-            + " {@code if (Double.isInfinite(absolute))} returning {@code Double.MAX_VALUE}, with \"and no"
-            + " aperture, however good, reaches anything that emits nothing expected:<0.0> but"
-            + " was:<1.7976931348623157E308>\" — one inversion per run, 2026-10-02.")
+    @RedWitness(verdict = "no star is infinitely faint", member = "StellarMagnitude#luminositySuns(StellarBody)",
+            at = "if (star == null) { return 0d; }", replacedBy = "if (star == null) { return 1d; }",
+            fails = "a world with no star looks infinitely faint at any distance", on = "2026-10-19")
+    @RedWitness(verdict = "no aperture reaches it", member = "StellarMagnitude#detectionRangeLightYears",
+            at = "if (Double.isInfinite(absolute)) { return 0d; }",
+            replacedBy = "if (Double.isInfinite(absolute)) { return Double.MAX_VALUE; }",
+            fails = "and no aperture, however good, reaches anything that emits nothing", on = "2026-10-17")
     @Test
     public void aWorldWithNoStarIsDarkAtAnyDistance() {
         assertTrue("a world with no star looks infinitely faint at any distance",

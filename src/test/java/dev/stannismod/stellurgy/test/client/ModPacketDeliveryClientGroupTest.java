@@ -34,9 +34,38 @@ public class ModPacketDeliveryClientGroupTest extends AbstractSharedClientTest {
      */
     private static final int LINK_TICKS = 100;
 
+    /** A supported power-of-two radius distinct from the client's shipped 1024-block radius. */
+    private static final int SERVER_STATION_RADIUS_BLOCKS = 2048;
+    private static final int SERVER_STATION_DIMENSION = -12;
+
+    @Override
+    protected void seedGameDirectory(GameDirSeed seed) {
+        seed.config("Station Configuration", "I:SpaceStationBuildRadius", SERVER_STATION_RADIUS_BLOCKS,
+                getClass());
+        seed.config("Station Configuration", "I:spaceStationId", SERVER_STATION_DIMENSION, getClass());
+    }
+
     @Override
     protected String subsystem() {
         return "mod-network";
+    }
+
+    /** Characterizes the remote classic-space registration defect; it does not declare the missing registration correct. */
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-API-03")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ServerView#adoptServerConfig",
+            at = "serverConfig = config;",
+            replacedBy = "serverConfig = config; if (remote() && !net.minecraftforge.common.DimensionManager.isDimensionRegistered(config.spaceDimId))"
+                    + " net.minecraftforge.common.DimensionManager.registerDimension(config.spaceDimId, dev.stannismod.stellurgy.dimension.DimensionManager.spaceDimensionType);",
+            fails = "the nondefault station registration characterization changed", on = "2026-11-04")
+    @Test public void aNondefaultStationIdIsAdoptedButRemainsAbsentFromClientForge() throws Exception {
+        int adopted = bot().invokeStaticInt(ClientDimensions.class.getName(), "stationDimensionOnClient").get("returned").getAsInt();
+        assertEquals("the client must adopt the server's nondefault id before its registration can be judged",
+                SERVER_STATION_DIMENSION, adopted);
+        boolean registered = ClientDimensions.forgeRegistered(bot(), adopted);
+        org.junit.Assert.assertFalse("the nondefault station registration characterization changed", registered);
+        requireArranged("the local startup registration must still exist; this is a remote-id mismatch, not an empty Forge registry",
+                ClientDimensions.forgeRegistered(bot(), -2));
+        System.out.println("FIXTURE nondefault station: adopted=" + adopted + "; registered=" + registered);
     }
 
     /**
@@ -57,7 +86,9 @@ public class ModPacketDeliveryClientGroupTest extends AbstractSharedClientTest {
      * not sent), and the server's handler, which is the same shape on the other side and needs a
      * server-side respawn to exercise.</p>
      */
-    @LegacyWitness(prose = "with {@code BasePacketHandlerClient#onMessage} at"
+    @LegacyWitness(prose = "(kept as prose: BasePacketHandlerClient is nested in BasePacket.java, whose first"
+            + " onMessage is the server handler's, so the replay cannot address this one) with"
+            + " {@code BasePacketHandlerClient#onMessage} at"
             + " {@code mc.addScheduledTask(() -> message.executeClient(mc.player));} put back to the shape it had"
             + " — the player read into a local on arrival and that local handed to the task — this fails at \"a"
             + " mod packet queued behind a respawn ran for the player the client had when it ARRIVED, in the"
@@ -92,5 +123,129 @@ public class ModPacketDeliveryClientGroupTest extends AbstractSharedClientTest {
         JsonObject closed = bot().invokeStaticInt(ARMING, "close", handle);
         requireArranged("the arming was never spent, so the packet above was handed in by something"
                 + " else: " + closed, "1".equals(closed.get("returned").getAsString()));
+    }
+
+    /**
+     * A fresh connection replaces the client's local station radius with the radius received from the
+     * server. The non-default server seed makes retaining the local configuration observable. This sees
+     * the packet-to-connection handoff, not the appearance of a station monitor or an existing save.
+     */
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-API-04")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "PacketConfigSync#executeClient",
+            at = "dev.stannismod.stellurgy.Stellurgy.proxy.adoptServerConfig(config);", replacedBy = ";",
+            fails = "the connection did not adopt the station radius received from the server", on = "2026-11-04")
+    @Test
+    public void aServerStationRadiusReplacesTheLocalRadiusOnConnection() throws Exception {
+        Events connection = clientConnectionEvents();
+        long joining = connection.mark();
+        bot().reconnect();
+
+        String before = connection.await(joining, "client_config_before_adoption",
+                "the fresh login never delivered its server configuration", LINK_TICKS);
+        requireArranged("the client must start with its local 1024-block radius: " + before,
+                "1024".equals(Events.text(Events.lastRecord(before), "stationRadius")));
+
+        String adopted = connection.await(joining, "client_config_adopted",
+                "the received configuration never finished executing on the client", LINK_TICKS);
+        String record = Events.lastRecord(adopted);
+        requireArranged("the server must send its seeded station radius: " + record,
+                String.valueOf(SERVER_STATION_RADIUS_BLOCKS).equals(Events.text(record, "receivedStationRadius")));
+        System.out.println("FIXTURE config sync: before=" + Events.lastRecord(before) + "; after=" + record);
+        assertEquals("the connection did not adopt the station radius received from the server: " + record,
+                Events.text(record, "receivedStationRadius"), Events.text(record, "appliedStationRadius"));
+        bot().waitForWorld();
+    }
+
+    /**
+     * The real client's completed login updates put each prerequisite before its consumers. A station
+     * is arranged on the server so the station phase cannot pass vacuously. An overworld update AFTER
+     * that station closes the window: Earth also occurs in the regular dimension batch, so its first
+     * update cannot close it. Asteroid and known-planet updates are outside this ordering clause.
+     * The station keeps its allocated slot for this group's server lifetime; no method assumes an empty
+     * station registry. This observes execution order, not the appearance of the resulting sky or GUI.
+     */
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-EVT-03")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "login order",
+            member = "PlanetEventHandler#playerLoggedInEvent",
+            at = "if (!event.isLocal()) PacketHandler.sendToDispatcher(new PacketConfigSync(), event.getManager());"
+                    + " //Make sure stars are sent next\n"
+                    + " for (int i : DimensionManager.getInstance().getStarIds()) {"
+                    + " PacketHandler.sendToDispatcher(new PacketStellarInfo(i, DimensionManager.getInstance().getStar(i)),"
+                    + " event.getManager()); }",
+            replacedBy = "for (int i : DimensionManager.getInstance().getStarIds()) {"
+                    + " PacketHandler.sendToDispatcher(new PacketStellarInfo(i, DimensionManager.getInstance().getStar(i)),"
+                    + " event.getManager()); } if (!event.isLocal())"
+                    + " PacketHandler.sendToDispatcher(new PacketConfigSync(), event.getManager());",
+            fails = "login updates must execute in prerequisite order", on = "2026-11-04")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "login order",
+            member = "PlanetEventHandler#playerLoggedInEvent",
+            at = "PacketHandler.sendToDispatcher(new PacketDimInfo(0, DimensionManager.getInstance().getDimensionProperties(0)),"
+                    + " event.getManager());", replacedBy = ";",
+            fails = "login updates must execute in prerequisite order", on = "2026-11-04")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "dimensions ready before stations",
+            member = "PlanetEventHandler#playerLoggedInEvent",
+            at = "PacketHandler.sendToDispatcher(new PacketDimInfo(i, DimensionManager.getInstance().getDimensionProperties(i)),"
+                    + " event.getManager());",
+            replacedBy = "if (i != 0) PacketHandler.sendToDispatcher(new PacketDimInfo(i,"
+                    + " DimensionManager.getInstance().getDimensionProperties(i)), event.getManager());",
+            fails = "station update arrived before every server dimension", on = "2026-11-04")
+    @Test
+    public void loginUpdatesExecuteInPrerequisiteOrderOnTheClient() throws Exception {
+        Reply station = arrange("stellurgytest station create 0").requireOk("a station for the login to announce");
+        int stationId = station.integer("id");
+        java.util.Set<Integer> expectedDimensions = new java.util.TreeSet<>();
+        for (int dim : read("stellurgytest dim list").intArray("stellurgyDimensions")) {
+            expectedDimensions.add(dim);
+        }
+        requireArranged("the fixture's Earth must belong to the regular dimension batch", expectedDimensions.contains(0));
+        Events connection = clientConnectionEvents();
+        long leaving = connection.mark();
+        bot().disconnect();
+        connection.await(leaving, "client_dimensions_unregistered",
+                "the old connection must release its dimension registry before the new login", LINK_TICKS);
+
+        long joining = connection.mark();
+        bot().connect();
+        String announced = connection.awaitRecordWithFields(joining, "client_login_packet",
+                "login updates must execute in prerequisite order: this station's update never completed",
+                LINK_TICKS, "packet", "stations", "id", String.valueOf(stationId));
+        long stationSequence = Long.parseLong(Events.text(announced, "seq"));
+        connection.awaitRecordWithFields(stationSequence + 1, "client_login_packet",
+                "login updates must execute in prerequisite order: the final overworld update never completed",
+                LINK_TICKS, "packet", "dimensions", "id", "0");
+        String received = connection.since(joining);
+        java.util.List<String> phases = new java.util.ArrayList<>();
+        java.util.Set<Integer> dimensionsBeforeStation = new java.util.TreeSet<>();
+        for (String record : Events.records(received)) {
+            String phase;
+            if ("client_config_adopted".equals(Events.text(record, "type"))) {
+                phase = "configuration";
+            } else if ("client_login_packet".equals(Events.text(record, "type"))) {
+                phase = Events.text(record, "packet");
+                if ("dimensions".equals(phase)) {
+                    long sequence = Long.parseLong(Events.text(record, "seq"));
+                    if (sequence < stationSequence) {
+                        dimensionsBeforeStation.add(Integer.parseInt(Events.text(record, "id")));
+                    } else if ("0".equals(Events.text(record, "id"))) {
+                        phase = "overworld";
+                    }
+                }
+                if ("stations".equals(phase) && !String.valueOf(stationId).equals(Events.text(record, "id"))) {
+                    continue;
+                }
+            } else {
+                continue;
+            }
+            if (phases.isEmpty() || !phase.equals(phases.get(phases.size() - 1))) {
+                phases.add(phase);
+            }
+        }
+        System.out.println("FIXTURE login station=" + stationId + "; client phases=" + phases
+                + "; server dimensions=" + expectedDimensions + "; dimensions before station=" + dimensionsBeforeStation);
+        assertEquals("login updates must execute in prerequisite order: " + received,
+                java.util.Arrays.asList("configuration", "stars", "dimensions", "stations", "overworld"), phases);
+        assertEquals("station update arrived before every server dimension: " + received,
+                expectedDimensions, dimensionsBeforeStation);
+        bot().waitForWorld();
     }
 }

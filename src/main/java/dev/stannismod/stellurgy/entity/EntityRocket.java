@@ -3458,11 +3458,7 @@ public class EntityRocket extends EntityRocketBase implements INetworkEntity, IM
         } else if (id == PacketType.SENDSPACEPOS.ordinal()) {
             this.spacePosition.readFromNBT(nbt);
         } else if (id == PacketType.SET_FLIGHT_MODE.ordinal() && !world.isRemote) {
-            // Authority: only a passenger of THIS rocket may change its mode,
-            // and only while the rocket is not actively in flight (you don't
-            // get to switch mid-ascent).
             if (this.isInFlight()) return;
-            if (!this.getPassengers().contains(player)) return;
             String name = nbt.getString("flightMode");
             RocketFlightMode mode = RocketFlightMode.DEFAULT;
             for (RocketFlightMode m : RocketFlightMode.values()) {

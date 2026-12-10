@@ -7,6 +7,7 @@ import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.util.AstronomicalBodyHelper;
 import org.junit.Test;
 
+import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
@@ -22,6 +23,15 @@ import static org.junit.Assert.assertTrue;
  * {@code MinecraftBootstrap} has prepared the registry state.
  */
 public class AstronomicalBodyHelperTest {
+
+    /**
+     * The configuration in force is read on the way (with no proxy it is the process's own defaults), and
+     * reading it loads the mod class, whose static initializer reaches vanilla's registries.
+     */
+    @org.junit.BeforeClass
+    public static void bootstrapVanilla() {
+        dev.stannismod.stellurgy.test.MinecraftBootstrap.ensure();
+    }
 
     /**
      * What a close companion does to the light, as a FACTOR of the lone star's.
@@ -47,6 +57,13 @@ public class AstronomicalBodyHelperTest {
      */
     private static final int AU = AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU;
 
+    /** The red witnesses' fragment: the planet's orbit converted to AU at the current distance unit. */
+    private static final String OLD_DISTANCE_UNIT_AT =
+            "float planetaryOrbitalRadius = orbitalDistance / (float) DISTANCE_UNITS_PER_AU;";
+
+    /** Its replacement: the old unit, when a distance unit meant a hundredth of an AU. */
+    private static final String OLD_DISTANCE_UNIT = "float planetaryOrbitalRadius = orbitalDistance / (float) 100;";
+
     private static StellarBody sunLikeStar() {
         StellarBody star = new StellarBody();
         // Defaults: size=1.0, blackHole=false, subStars=[]. Set temperature to a Sol-like value.
@@ -57,9 +74,9 @@ public class AstronomicalBodyHelperTest {
     /**
      * A body's apparent size falls inversely with its distance, in AU.
      */
-    @LegacyWitness(prose = "2026-09-29, with {@code AstronomicalBodyHelper#getBodySizeMultiplier} at {@code return (float) DISTANCE_UNITS_PER_AU / orbitalDistance} back on the"
-            + " old distance unit ({@code 100 / d}, \"1 AU = 100\"), this fails at its first sample with"
-            + " \"expected:&lt;1.0&gt; but was:&lt;6.684585969196633E-5&gt;\".")
+    @RedWitness(member = "AstronomicalBodyHelper#getBodySizeMultiplier",
+            at = "return (float) DISTANCE_UNITS_PER_AU / orbitalDistance", replacedBy = "return 100f / orbitalDistance",
+            fails = "expected:<1.0> but was:<6.684585969196633E-5>", on = "2026-10-17")
     @Test
     public void bodySizeMultiplierIsInverselyProportionalToDistance() {
         // At 100 distance (1 AU equivalent) the multiplier is 1.
@@ -81,11 +98,10 @@ public class AstronomicalBodyHelperTest {
      * float rounding (1e-6). Through the planet law it reads 389; through the law as it stood before
      * Luna's distance was corrected, 100 / 7 688.</p>
      */
-    @LegacyWitness(prose = "2026-09-30, with {@code AstronomicalBodyHelper#getMoonSizeMultiplier} at"
-            + " {@code return MOON_VIEW_UNITS_AT_BASE_SKY_SIZE / (float) moonViewUnits(moonOrbitalDistance)}"
-            + " replaced by {@code getBodySizeMultiplier(moonOrbitalDistance)} (the planet law the sky used),"
-            + " this fails with \"a moon at Luna's distance must draw at 100/150"
-            + " expected:&lt;0.6666666865348816&gt; but was:&lt;389.1724853515625&gt;\".")
+    @RedWitness(member = "AstronomicalBodyHelper#getMoonSizeMultiplier",
+            at = "return MOON_VIEW_UNITS_AT_BASE_SKY_SIZE / (float) moonViewUnits(moonOrbitalDistance)",
+            replacedBy = "return getBodySizeMultiplier(moonOrbitalDistance)",
+            fails = "a moon at Luna's distance must draw at 100/150", on = "2026-10-17")
     @Test
     public void theSkyDrawsLunaAtTheSizeItDrewHerWhenSheStoodAt150() {
         assertEquals("a moon at Luna's distance must draw at 100/150", 100f / 150f,
@@ -101,14 +117,16 @@ public class AstronomicalBodyHelperTest {
      * exact) reads 4/3 within 1e-6. A law that ignored the distance and drew every moon as Luna would
      * read 2/3.</p>
      */
-    @LegacyWitness(prose = "2026-09-30, with {@code AstronomicalBodyHelper#moonViewUnits} at"
-            + " {@code return MOON_VIEW_UNITS_AT_LUNA * (orbitalDistance / (double) MOON_REFERENCE_UNITS)}"
-            + " replaced by {@code return MOON_VIEW_UNITS_AT_LUNA} (every moon read as Luna), this fails with"
-            + " \"a moon at half Luna's distance must draw at 100/75 expected:&lt;1.3333333730697632&gt; but"
-            + " was:&lt;0.6666666865348816&gt;\"; and with {@code AstronomicalBodyHelper#getMoonSizeMultiplier}"
-            + " at {@code return MOON_VIEW_UNITS_AT_BASE_SKY_SIZE / (float) moonViewUnits(moonOrbitalDistance)}"
-            + " replaced by {@code getBodySizeMultiplier(moonOrbitalDistance)}, with \"expected:&lt;1.3333333730697632&gt;"
-            + " but was:&lt;778.344970703125&gt;\".")
+    @RedWitness(verdict = "the moon's own distance", member = "AstronomicalBodyHelper#moonViewUnits",
+            at = "return MOON_VIEW_UNITS_AT_LUNA * (orbitalDistance / (double) MOON_REFERENCE_UNITS)",
+            replacedBy = "return MOON_VIEW_UNITS_AT_LUNA",
+            fails = "a moon at half Luna's distance must draw at 100/75 expected:<1.3333333730697632> but was:<0.6666666865348816>",
+            on = "2026-10-17")
+    @RedWitness(verdict = "the moon law", member = "AstronomicalBodyHelper#getMoonSizeMultiplier",
+            at = "return MOON_VIEW_UNITS_AT_BASE_SKY_SIZE / (float) moonViewUnits(moonOrbitalDistance)",
+            replacedBy = "return getBodySizeMultiplier(moonOrbitalDistance)",
+            fails = "a moon at half Luna's distance must draw at 100/75 expected:<1.3333333730697632> but was:<778.344970703125>",
+            on = "2026-10-17")
     @Test
     public void aMoonAtHalfLunasDistanceDrawsTwiceHerSize() {
         assertEquals("a moon at half Luna's distance must draw at 100/75", 100f / 75f,
@@ -122,9 +140,9 @@ public class AstronomicalBodyHelperTest {
      * Pins INV-NAV-03 (orbital period grows with distance and brightness is monotone, one at Earth, reduced for black holes).
      */
     @Pins("INV-NAV-03")
-    @LegacyWitness(prose = "2026-09-29, with {@code AstronomicalBodyHelper#getOrbitalPeriod} at {@code * Math.pow(Math.pow(orbitalDistance / (double) DISTANCE_UNITS_PER_AU, 3) / starMassSolar, 0.5d)} back on the old"
-            + " distance unit ({@code a / 100}), this fails with \"expected:&lt;48.0&gt; but"
-            + " was:&lt;8.782729013584356E7&gt;\".")
+    @RedWitness(member = "AstronomicalBodyHelper#getOrbitalPeriod",
+            at = "orbitalDistance / (double) DISTANCE_UNITS_PER_AU, 3)", replacedBy = "orbitalDistance / 100d, 3)",
+            fails = "expected:<48.0> but was:<8.782729013584356E7>", on = "2026-10-17")
     @Test
     public void orbitalPeriodAtEarthDistanceIsBaseline() {
         // At 100 distance and solarSize=1.0, the formula reduces to 48 days (one MC year).
@@ -135,9 +153,10 @@ public class AstronomicalBodyHelperTest {
      * Pins INV-NAV-03 (orbital period grows with distance and brightness is monotone, one at Earth, reduced for black holes).
      */
     @Pins("INV-NAV-03")
-    @LegacyWitness(prose = "2026-09-30, with {@code AstronomicalBodyHelper#getOrbitalPeriod} at {@code * Math.pow(Math.pow(orbitalDistance / (double) DISTANCE_UNITS_PER_AU, 3) / starMassSolar, 0.5d)} raising the"
-            + " distance to the power -3 instead of 3, this fails with \"inner planet must orbit faster than"
-            + " Earth\". (A distance-unit inversion leaves it green: it asserts an order.)")
+    @RedWitness(member = "AstronomicalBodyHelper#getOrbitalPeriod",
+            at = "orbitalDistance / (double) DISTANCE_UNITS_PER_AU, 3)",
+            replacedBy = "orbitalDistance / (double) DISTANCE_UNITS_PER_AU, -3)",
+            fails = "inner planet must orbit faster than Earth", on = "2026-10-17")
     @Test
     public void orbitalPeriodGrowsWithDistance() {
         double inner = AstronomicalBodyHelper.getOrbitalPeriod(AU * 50 / 100, 1.0f);
@@ -166,8 +185,9 @@ public class AstronomicalBodyHelperTest {
      * Pins INV-NAV-03 (orbital period grows with distance and brightness is monotone, one at Earth, reduced for black holes).
      */
     @Pins("INV-NAV-03")
-    @LegacyWitness(prose = "2026-09-30, with {@code AstronomicalBodyHelper#fluxOf} at {@code return luminosity / Math.pow(orbitalRadiusAu, 2)} dividing by the distance"
-            + " to the power -2 instead of 2, this fails with \"brightness must drop with distance\".")
+    @RedWitness(member = "AstronomicalBodyHelper#fluxOf", at = "return luminosity / Math.pow(orbitalRadiusAu, 2)",
+            replacedBy = "return luminosity / Math.pow(orbitalRadiusAu, -2)",
+            fails = "brightness must drop with distance", on = "2026-10-17")
     @Test
     public void stellarBrightnessMonotonicWithDistance() {
         StellarBody star = sunLikeStar();
@@ -185,9 +205,10 @@ public class AstronomicalBodyHelperTest {
      * Pins INV-NAV-03 (orbital period grows with distance and brightness is monotone, one at Earth, reduced for black holes).
      */
     @Pins("INV-NAV-03")
-    @LegacyWitness(prose = "2026-09-29, with {@code AstronomicalBodyHelper#getStellarBrightness} at {@code float planetaryOrbitalRadius = orbitalDistance / (float) DISTANCE_UNITS_PER_AU} back on the"
-            + " old distance unit ({@code d / 100}), this fails with \"expected:&lt;1.0&gt; but"
-            + " was:&lt;4.468368725849103E-9&gt;\".")
+    @RedWitness(member = "AstronomicalBodyHelper#getStellarBrightness",
+            at = "float planetaryOrbitalRadius = orbitalDistance / (float) DISTANCE_UNITS_PER_AU",
+            replacedBy = "float planetaryOrbitalRadius = orbitalDistance / 100f",
+            fails = "expected:<1.0> but was:<4.468368725849103E-9>", on = "2026-10-17")
     @Test
     public void stellarBrightnessAtEarthBaselineEqualsOne() {
         // sunLike: size=1.0, temperature=100 -> normalized=1.0, distance=100 -> AU=1.
@@ -199,8 +220,8 @@ public class AstronomicalBodyHelperTest {
      * Pins INV-NAV-03 (orbital period grows with distance and brightness is monotone, one at Earth, reduced for black holes).
      */
     @Pins("INV-NAV-03")
-    @LegacyWitness(prose = "2026-09-30, with {@code AstronomicalBodyHelper#fluxOf} at {@code luminosity *= 0.25d} multiplying a black hole's"
-            + " luminosity by 1 instead of 0.25, this fails with \"expected:&lt;0.25&gt; but was:&lt;1.0&gt;\".")
+    @RedWitness(member = "AstronomicalBodyHelper#fluxOf", at = "luminosity *= 0.25d", replacedBy = "luminosity *= 1d",
+            fails = "expected:<0.25> but was:<1.0>", on = "2026-10-17")
     @Test
     public void blackHoleStarReducesBrightness() {
         StellarBody star = sunLikeStar();
@@ -221,10 +242,10 @@ public class AstronomicalBodyHelperTest {
      * Pins INV-NAV-07 (every star lights the world and a black hole is never treated as though it had stopped being one).
      */
     @Pins("INV-NAV-07")
-    @LegacyWitness(prose = "2026-09-29, with {@code AstronomicalBodyHelper#getStellarBrightness} at {@code for (StellarBody member : systemOf(star))} summing only"
-            + " the star the planet is bound to instead of its whole system, this fails with \"two identical"
-            + " stars in the same place light a world twice as brightly expected:&lt;2.0&gt; but"
-            + " was:&lt;1.0&gt;\". (A distance-unit inversion leaves it green: it asserts a ratio.)")
+    @RedWitness(member = "AstronomicalBodyHelper#getStellarBrightness", at = "for (StellarBody member : systemOf(star))",
+            replacedBy = "for (StellarBody member : java.util.Collections.singletonList(star))",
+            fails = "two identical stars in the same place light a world twice as brightly expected:<2.0> but was:<1.0>",
+            on = "2026-10-17")
     @Test
     public void everyStarInASystemContributesItsOwnLight() {
         double alone = AstronomicalBodyHelper.getStellarBrightness(sunLikeStar(), AU);
@@ -244,12 +265,13 @@ public class AstronomicalBodyHelperTest {
      * hundredths of an AU, the unit {@code StellarBody.offsetFromSystemAu} also still divided by, so
      * fixture and reader agreed and the test pinned a reader 14 960× wrong.</p>
      */
-    @LegacyWitness(prose = "2026-09-30, with {@code AstronomicalBodyHelper#fluxOf} at {@code return luminosity / Math.pow(orbitalRadiusAu, 2)} dividing by the distance"
-            + " to the power -2 instead of 2, this fails with \"a distant one adds only a little\".")
-    @LegacyWitness(prose = "with {@code StellarBody#offsetFromSystemAu} at"
-            + " {@code / (double) dev.stannismod.stellurgy.util.AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU} back"
-            + " on {@code / 100d}: \"a close"
-            + " companion nearly doubles the light\", 2026-09-30.")
+    @RedWitness(verdict = "a distant one adds only a little", member = "AstronomicalBodyHelper#fluxOf",
+            at = "return luminosity / Math.pow(orbitalRadiusAu, 2)",
+            replacedBy = "return luminosity / Math.pow(orbitalRadiusAu, -2)",
+            fails = "a distant one adds only a little", on = "2026-10-17")
+    @RedWitness(verdict = "a close companion nearly doubles the light", member = "StellarBody#offsetFromSystemAu",
+            at = "/ (double) dev.stannismod.stellurgy.util.AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU",
+            replacedBy = "/ 100d", fails = "a close companion nearly doubles the light", on = "2026-10-17")
     @Test
     public void aCompanionsContributionFallsOffWithItsOwnDistance() {
         // The defect: every companion used to be fed the PRIMARY's distance, so a companion twenty AU
@@ -279,9 +301,9 @@ public class AstronomicalBodyHelperTest {
     /**
      * A world of the companion is lit by the primary too.
      */
-    @LegacyWitness(prose = "2026-09-29, with {@code AstronomicalBodyHelper#getStellarBrightness} at {@code for (StellarBody member : systemOf(star))} summing only"
-            + " the star the planet is bound to, this fails with \"a world of the companion sees both stars"
-            + " expected:&lt;2.0&gt; but was:&lt;1.0&gt;\".")
+    @RedWitness(member = "AstronomicalBodyHelper#getStellarBrightness", at = "for (StellarBody member : systemOf(star))",
+            replacedBy = "for (StellarBody member : java.util.Collections.singletonList(star))",
+            fails = "a world of the companion sees both stars expected:<2.0> but was:<1.0>", on = "2026-10-17")
     @Test
     public void aWorldOfTheCompanionIsLitByThePrimaryToo() {
         // An S-type planet is a planet in a binary, not a planet with one sun that happens to have a
@@ -309,9 +331,8 @@ public class AstronomicalBodyHelperTest {
      * Pins INV-NAV-07 (every star lights the world and a black hole is never treated as though it had stopped being one).
      */
     @Pins("INV-NAV-07")
-    @LegacyWitness(prose = "2026-09-30, with {@code AstronomicalBodyHelper#fluxOf} at {@code luminosity *= 0.25d} multiplying a black hole's"
-            + " luminosity by 1 instead of 0.25, this fails with \"the hole stays dimmed: the pair is never as"
-            + " bright as two ordinary stars\".")
+    @RedWitness(member = "AstronomicalBodyHelper#fluxOf", at = "luminosity *= 0.25d", replacedBy = "luminosity *= 1d",
+            fails = "the hole stays dimmed: the pair is never as bright as two ordinary stars", on = "2026-10-17")
     @Test
     public void aCompanionDoesNotTurnABlackHoleBackIntoAStar() {
         double sunAlone = AstronomicalBodyHelper.getStellarBrightness(sunLikeStar(), AU);
@@ -350,9 +371,10 @@ public class AstronomicalBodyHelperTest {
         assertEquals(1.0 / 1.5, halfFlux, 1e-9);
     }
 
-    @LegacyWitness(prose = "2026-09-30, with {@code AstronomicalBodyHelper#getAverageTemperature} at {@code return (int) (averageWithoutAtmosphere} dropping"
-            + " the atmosphere multiplier, this fails with \"thicker atmosphere must imply higher surface"
-            + " temperature\".")
+    @RedWitness(member = "AstronomicalBodyHelper#getAverageTemperature(StellarBody,long,int,double)",
+            at = "averageWithoutAtmosphere * Math.max(1, 1.125d * Math.pow(atmospheres, 0.25))",
+            replacedBy = "averageWithoutAtmosphere",
+            fails = "thicker atmosphere must imply higher surface temperature", on = "2026-10-19")
     @Test
     public void averageTemperatureIsThicknessSensitive() {
         StellarBody star = sunLikeStar();
@@ -364,8 +386,9 @@ public class AstronomicalBodyHelperTest {
                 thickAtmosphereTemp > thinAtmosphereTemp);
     }
 
-    @LegacyWitness(prose = "2026-09-30, with {@code AstronomicalBodyHelper#fluxOf} at {@code return luminosity / Math.pow(orbitalRadiusAu, 2)} dividing by the distance"
-            + " to the power -2 instead of 2, this fails with \"planet farther from the star must be cooler\".")
+    @RedWitness(member = "AstronomicalBodyHelper#fluxOf", at = "return luminosity / Math.pow(orbitalRadiusAu, 2)",
+            replacedBy = "return luminosity / Math.pow(orbitalRadiusAu, -2)",
+            fails = "planet farther from the star must be cooler", on = "2026-10-19")
     @Test
     public void averageTemperatureIsDistanceSensitive() {
         StellarBody star = sunLikeStar();
@@ -375,9 +398,9 @@ public class AstronomicalBodyHelperTest {
         assertTrue("planet farther from the star must be cooler", outerPlanet < innerPlanet);
     }
 
-    @LegacyWitness(prose = "2026-09-30, with {@code AstronomicalBodyHelper#fluxOf} at {@code return luminosity / Math.pow(orbitalRadiusAu, 2)} dividing by the distance"
-            + " to the power -2 instead of 2, this fails with \"PLM at d=747989 was 0.44444410352775, expected"
-            + " within [2.2, 2.3]\".")
+    @RedWitness(member = "AstronomicalBodyHelper#fluxOf", at = "return luminosity / Math.pow(orbitalRadiusAu, 2)",
+            replacedBy = "return luminosity / Math.pow(orbitalRadiusAu, -2)",
+            fails = "PLM at d=747989 was 0.44444410352775, expected within [2.2, 2.3]", on = "2026-10-17")
     @Test
     public void planetaryLightMultiplierWithinExpectedBounds() {
         // for a sun-like baseline, sweep across astronomical
@@ -422,9 +445,9 @@ public class AstronomicalBodyHelperTest {
      * Pins INV-NAV-10 (A darker world runs hotter and a more reflective one colder, and the albedo-less call still means Earth's albedo).
      */
     @Pins("INV-NAV-10")
-    @LegacyWitness(prose = "2026-09-29, with {@code AstronomicalBodyHelper#getStellarBrightness} at {@code float planetaryOrbitalRadius = orbitalDistance / (float) DISTANCE_UNITS_PER_AU} back on the"
-            + " old distance unit, this fails with \"a darker surface absorbs more and runs hotter\" — every"
-            + " temperature collapses to a couple of kelvin and the albedo stops making a difference.")
+    @RedWitness(verdict = "a darker surface runs hotter", member = "AstronomicalBodyHelper#getStellarBrightness",
+            at = OLD_DISTANCE_UNIT_AT, replacedBy = OLD_DISTANCE_UNIT,
+            fails = "a darker surface absorbs more and runs hotter", on = "2026-10-19")
     @Test
     public void albedoCoolsAWorldAndTheDefaultIsEarths() {
         StellarBody star = sunLikeStar();
@@ -441,9 +464,9 @@ public class AstronomicalBodyHelperTest {
     /**
      * Kepler's third law, exactly: {@code P ∝ a^1.5 / sqrt(M)}.
      */
-    @LegacyWitness(prose = "2026-09-29, with {@code AstronomicalBodyHelper#getOrbitalPeriod} at {@code * Math.pow(Math.pow(orbitalDistance / (double) DISTANCE_UNITS_PER_AU, 3) / starMassSolar, 0.5d)} back on the old"
-            + " distance unit ({@code a / 100}), this fails with \"expected:&lt;384.0&gt; but"
-            + " was:&lt;7.026183210867485E8&gt;\".")
+    @RedWitness(member = "AstronomicalBodyHelper#getOrbitalPeriod",
+            at = "orbitalDistance / (double) DISTANCE_UNITS_PER_AU, 3)", replacedBy = "orbitalDistance / 100d, 3)",
+            fails = "expected:<384.0> but was:<7.026183210867485E8>", on = "2026-10-17")
     @Test
     public void orbitalPeriodFollowsTheThreeHalvesPowerLawExactly() {
         // Four times the distance is eight times the period.
@@ -464,8 +487,9 @@ public class AstronomicalBodyHelperTest {
      * Pins INV-NAV-09 (A planet's year follows its star's mass).
      */
     @Pins("INV-NAV-09")
-    @LegacyWitness(prose = "2026-09-29, with {@code AstronomicalBodyHelper#getOrbitalPeriod} at {@code * Math.pow(Math.pow(orbitalDistance / (double) DISTANCE_UNITS_PER_AU, 3) / starMassSolar, 0.5d)} back on the old"
-            + " distance unit, this fails with \"expected:&lt;48.0&gt; but was:&lt;8.782729013584356E7&gt;\".")
+    @RedWitness(member = "AstronomicalBodyHelper#getOrbitalPeriod",
+            at = "orbitalDistance / (double) DISTANCE_UNITS_PER_AU, 3)", replacedBy = "orbitalDistance / 100d, 3)",
+            fails = "expected:<48.0> but was:<8.782729013584356E7>", on = "2026-10-17")
     @Test
     public void aYearIsKeyedOnStellarMassAndAStarWithoutOneDerivesItFromItsRadius() {
         StellarBody sol = sunLikeStar(); // size 1.0
@@ -512,8 +536,8 @@ public class AstronomicalBodyHelperTest {
     /**
      * One AU under one atmosphere is 287 K.
      */
-    @LegacyWitness(prose = "2026-09-29, with {@code AstronomicalBodyHelper#getStellarBrightness} at {@code float planetaryOrbitalRadius = orbitalDistance / (float) DISTANCE_UNITS_PER_AU} back on the"
-            + " old distance unit, this fails with \"expected:&lt;287&gt; but was:&lt;2&gt;\".")
+    @RedWitness(member = "AstronomicalBodyHelper#getStellarBrightness", at = OLD_DISTANCE_UNIT_AT,
+            replacedBy = OLD_DISTANCE_UNIT, fails = "expected:<287>", on = "2026-10-19")
     @Test
     public void temperatureAtOneAuUnderOneAtmosphereIsPinned() {
         // 1 AU, one atmosphere: the radiative balance times the greenhouse term.
@@ -523,8 +547,8 @@ public class AstronomicalBodyHelperTest {
     /**
      * A vacuum world at one AU gets the bare radiative balance, 255 K.
      */
-    @LegacyWitness(prose = "2026-09-29, with {@code AstronomicalBodyHelper#getStellarBrightness} at {@code float planetaryOrbitalRadius = orbitalDistance / (float) DISTANCE_UNITS_PER_AU} back on the"
-            + " old distance unit, this fails with \"expected:&lt;255&gt; but was:&lt;2&gt;\".")
+    @RedWitness(member = "AstronomicalBodyHelper#getStellarBrightness", at = OLD_DISTANCE_UNIT_AT,
+            replacedBy = OLD_DISTANCE_UNIT, fails = "expected:<255>", on = "2026-10-19")
     @Test
     public void aVacuumWorldGetsTheBareRadiativeBalance() {
         // atmPressure 0 falls to the max(1, ...) floor — no greenhouse lift at all.
@@ -534,8 +558,8 @@ public class AstronomicalBodyHelperTest {
     /**
      * Four AU under one atmosphere is 143 K.
      */
-    @LegacyWitness(prose = "2026-09-29, with {@code AstronomicalBodyHelper#getStellarBrightness} at {@code float planetaryOrbitalRadius = orbitalDistance / (float) DISTANCE_UNITS_PER_AU} back on the"
-            + " old distance unit, this fails with \"expected:&lt;143&gt; but was:&lt;1&gt;\".")
+    @RedWitness(member = "AstronomicalBodyHelper#getStellarBrightness", at = OLD_DISTANCE_UNIT_AT,
+            replacedBy = OLD_DISTANCE_UNIT, fails = "expected:<143>", on = "2026-10-19")
     @Test
     public void temperatureAtFourAuIsPinned() {
         assertEquals(143, AstronomicalBodyHelper.getAverageTemperature(sunLikeStar(), AU * 4, 100));
@@ -544,8 +568,10 @@ public class AstronomicalBodyHelperTest {
     /**
      * Brightness falls with the square of distance, exactly.
      */
-    @LegacyWitness(prose = "2026-09-29, with {@code AstronomicalBodyHelper#getStellarBrightness} at {@code float planetaryOrbitalRadius = orbitalDistance / (float) DISTANCE_UNITS_PER_AU} back on the"
-            + " old distance unit, this fails with \"expected:&lt;0.25&gt; but was:&lt;1.1170921814622757E-9&gt;\".")
+    @RedWitness(member = "AstronomicalBodyHelper#getStellarBrightness",
+            at = "float planetaryOrbitalRadius = orbitalDistance / (float) DISTANCE_UNITS_PER_AU",
+            replacedBy = "float planetaryOrbitalRadius = orbitalDistance / 100f",
+            fails = "expected:<0.25> but was:<1.1170921814622757E-9>", on = "2026-10-17")
     @Test
     public void brightnessFallsWithTheSquareOfDistanceExactly() {
         assertEquals(0.25, AstronomicalBodyHelper.getStellarBrightness(sunLikeStar(), AU * 2), 1e-9);
@@ -558,9 +584,9 @@ public class AstronomicalBodyHelperTest {
     /**
      * The orbital angle wraps once per period.
      */
-    @LegacyWitness(prose = "2026-09-29, with {@code AstronomicalBodyHelper#getOrbitalPeriod} at {@code * Math.pow(Math.pow(orbitalDistance / (double) DISTANCE_UNITS_PER_AU, 3) / starMassSolar, 0.5d)} back on the old"
-            + " distance unit, this fails with \"expected:&lt;1.5707963267948966&gt; but"
-            + " was:&lt;8.584828652863555E-7&gt;\".")
+    @RedWitness(member = "AstronomicalBodyHelper#getOrbitalPeriod",
+            at = "orbitalDistance / (double) DISTANCE_UNITS_PER_AU, 3)", replacedBy = "orbitalDistance / 100d, 3)",
+            fails = "expected:<1.5707963267948966> but was:<8.584828652863555E-7>", on = "2026-10-17")
     @Test
     public void orbitalThetaWrapsOncePerPeriod() {
         long periodTicks = (long) (48.0 * 24000.0);
@@ -579,13 +605,13 @@ public class AstronomicalBodyHelperTest {
      * it: {@code tick % Infinity / Infinity} is already 0 (measured 2026-09-29: with the moon guard
      * removed, that leg stayed green).</p>
      */
-    @LegacyWitness(prose = "2026-09-29, twice. With the guard in"
-            + " {@code AstronomicalBodyHelper#getMoonOrbitalThetaAt} at {@code * getMoonOrbitalPeriod(orbitalDistance, parentMassEarths)} removed, this fails with \"a moon at zero"
-            + " distance has a zero period, and must not answer NaN expected:&lt;0.0&gt; but"
-            + " was:&lt;NaN&gt;\". With {@code AstronomicalBodyHelper#getMoonOrbitalPeriod} at {@code * Math.pow(Math.pow((orbitalDistance / (double) MOON_REFERENCE_UNITS), 3) / planetaryMass, 0.5d)} flooring the parent's"
-            + " mass at 0.05, it fails at the massless leg with \"expected:&lt;0.0&gt; but"
-            + " was:&lt;3.4454888921967097E-6&gt;\" — a finite period, predicted before the run at about"
-            + " 3.5e-6.")
+    @RedWitness(verdict = "a zero period is not NaN", member = "AstronomicalBodyHelper#getMoonOrbitalThetaAt",
+            at = "if (!(periodTicks > 0d) || Double.isInfinite(periodTicks))", replacedBy = "if (Boolean.FALSE)",
+            fails = "a moon at zero distance has a zero period, and must not answer NaN expected:<0.0> but was:<NaN>",
+            on = "2026-10-19")
+    @RedWitness(verdict = "a massless parent holds its moon still", member = "AstronomicalBodyHelper#getMoonOrbitalPeriod",
+            at = "/ planetaryMass, 0.5d)", replacedBy = "/ Math.max(planetaryMass, 0.05f), 0.5d)",
+            fails = "expected:<0.0> but was:<3.4454888921967097E-6>", on = "2026-10-17")
     @Test
     public void aDegenerateOrbitStaysAddressableRatherThanNaN() {
         assertEquals(0.0, AstronomicalBodyHelper.getOrbitalThetaAt(0, 1.0f, 12345L), 1e-9);
@@ -607,11 +633,9 @@ public class AstronomicalBodyHelperTest {
      * <p>What this does not see: that the renderers call this law. They are client GL code and no
      * tier here reads a drawn size.</p>
      */
-    @LegacyWitness(prose = "2026-09-30, with {@code AstronomicalBodyHelper#getSizeMultiplierAtHeight} at {@code return REFERENCE_VIEW_HEIGHT / height}"
-            + " returning {@code getBodySizeMultiplier(height)} — the form the views used before this change:"
-            + " \"size at heights 100, 190, 200: [14959.79, 7873.5737, 7479.895]: arrays first differed at"
-            + " element [0]; expected:&lt;1.0&gt; but was:&lt;14959.79&gt;\" — all three samples wrong, one"
-            + " verdict.")
+    @RedWitness(member = "AstronomicalBodyHelper#getSizeMultiplierAtHeight", at = "return REFERENCE_VIEW_HEIGHT / height",
+            replacedBy = "return getBodySizeMultiplier(height)",
+            fails = "size at heights 100, 190, 200: [14959.79, 7873.5737, 7479.895]", on = "2026-10-17")
     @Test
     public void aLowOrbitViewSizesABodyByHeightNotByTheDistanceUnit() {
         // One verdict over the three samples. The slack is ZERO: the law is one float division,
@@ -623,6 +647,152 @@ public class AstronomicalBodyHelperTest {
                 AstronomicalBodyHelper.getSizeMultiplierAtHeight(200f)};
         org.junit.Assert.assertArrayEquals("size at heights 100, 190, 200: "
                 + java.util.Arrays.toString(actual), expected, actual, 0f);
+    }
+
+    /**
+     * The floor the insolation law guarantees, from INV-NAV-04: never zero, never NaN, never infinite,
+     * never below {@code 1e-9}. The figure is the clause's own; it is the bound every consumer that
+     * takes a logarithm of the answer (the eye's light level) or divides by it rests on.
+     */
+    private static final double BRIGHTNESS_FLOOR = 1.0e-9d;
+
+    /** INV-NAV-04's law, one verifier: the answer is a finite number at or above the floor. */
+    private static void assertBrightnessIsUsable(String kase, double brightness) {
+        assertTrue("INV-NAV-04: getStellarBrightness answered " + brightness + " for " + kase
+                        + " -- it must be finite and at least " + BRIGHTNESS_FLOOR,
+                Double.isFinite(brightness) && brightness >= BRIGHTNESS_FLOOR);
+    }
+
+    /**
+     * INV-NAV-04, the safety half: whatever the star and the orbit, the insolation is a usable number.
+     *
+     * <p>Generated over the whole input domain, the absurd included, by class: no star at all; an orbit
+     * at or below zero; a dark star (zero size, or zero temperature) whose physical flux is exactly 0; a
+     * star whose size is NaN; a star whose size is infinite (whose flux is infinite, or NaN where the
+     * temperature is 0); a real star so far out that its flux falls below the floor; and an ordinary
+     * star at an ordinary orbit, the case that keeps the sweep honest about the floor not being the
+     * only answer. Each class is counted at the call and must be visited at least
+     * {@link #MIN_VISITS_PER_CLASS} times. Black holes and their ordinary twins are both drawn.</p>
+     *
+     * <p>What this does not see: the liveness half (the floor never swallows a real answer) is
+     * {@link #anOrdinaryStarsLightIsTheInverseSquareOfItsDistanceAndTheFloorDoesNotTouchIt}.</p>
+     */
+    @Pins("INV-NAV-04")
+    @RedWitness(verdict = "not a number", member = "AstronomicalBodyHelper#getStellarBrightness",
+            at = "!Double.isFinite(brightness) ||", replacedBy = "",
+            fails = "INV-NAV-04: getStellarBrightness answered NaN", on = "2026-10-21")
+    @RedWitness(verdict = "zero", member = "AstronomicalBodyHelper#getStellarBrightness",
+            at = "|| brightness < MIN_BRIGHTNESS", replacedBy = "",
+            fails = "INV-NAV-04: getStellarBrightness answered 0.0", on = "2026-10-21")
+    @Test
+    public void noStarAndNoOrbitCanMakeTheInsolationZeroOrNotANumber() {
+        int au = AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU;
+        float[] sizes = {0f, 1e-30f, 1f, 40f, Float.MAX_VALUE, Float.NaN, Float.POSITIVE_INFINITY};
+        int[] temperatures = {0, 1, AstronomicalBodyHelper.TEMPERATURE_UNITS_PER_SOL, 1_000, Integer.MAX_VALUE, -50};
+        long[] distances = {Long.MIN_VALUE, -1L, 0L, 1L, au, 30L * au, 1_000_000L * au, Long.MAX_VALUE};
+
+        int noStar = 0;
+        int noOrbit = 0;
+        int dark = 0;
+        int nanSize = 0;
+        int infiniteSize = 0;
+        int ordinary = 0;
+        for (long distance : distances) {
+            assertBrightnessIsUsable("no star at distance " + distance,
+                    AstronomicalBodyHelper.getStellarBrightness(null, distance));
+            noStar++;
+            for (float size : sizes) {
+                for (int temperature : temperatures) {
+                    for (boolean blackHole : new boolean[]{false, true}) {
+                        StellarBody star = new StellarBody();
+                        star.setSize(size);
+                        star.setTemperature(temperature);
+                        star.setBlackHole(blackHole);
+                        String kase = "size " + size + ", temperature " + temperature + ", black hole "
+                                + blackHole + ", distance " + distance;
+
+                        double brightness = AstronomicalBodyHelper.getStellarBrightness(star, distance);
+
+                        assertBrightnessIsUsable(kase, brightness);
+                        if (distance <= 0) {
+                            noOrbit++;
+                        } else if (Float.isNaN(size)) {
+                            nanSize++;
+                        } else if (Float.isInfinite(size)) {
+                            infiniteSize++;
+                        } else if (size == 0f || temperature == 0) {
+                            dark++;
+                        } else {
+                            ordinary++;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Arrival: the sweep reached every class the law is about.
+        requireArranged("visits: no star " + noStar, noStar >= MIN_VISITS_PER_CLASS);
+        requireArranged("visits: no orbit " + noOrbit, noOrbit >= MIN_VISITS_PER_CLASS);
+        requireArranged("visits: dark star " + dark, dark >= MIN_VISITS_PER_CLASS);
+        requireArranged("visits: NaN size " + nanSize, nanSize >= MIN_VISITS_PER_CLASS);
+        requireArranged("visits: infinite size " + infiniteSize, infiniteSize >= MIN_VISITS_PER_CLASS);
+        requireArranged("visits: ordinary " + ordinary, ordinary >= MIN_VISITS_PER_CLASS);
+    }
+
+    /**
+     * The least number of calls each input class of the floor sweep must receive. Derived from the
+     * sweep's size: the smallest class, "no star", gets one call per drawn distance (8), so 8 is what
+     * the grid delivers when nothing is skipped; any class below it means a branch of the generator
+     * stopped reaching the subject.
+     */
+    private static final int MIN_VISITS_PER_CLASS = 8;
+
+    /**
+     * INV-NAV-04, the liveness half: the floor is a guard, not an answer. For a star with exactly Sol's
+     * size and temperature (no companions, no black hole) the light at {@code d} AU is {@code 1 / d^2}
+     * of the light at one AU -- the inverse-square law, with INV-NAV-03's "1 at Earth baseline" as its
+     * unit -- and that is what comes back, including just above the floor, where a guard that clamped
+     * too eagerly would answer the floor instead.
+     *
+     * <p>The oracle is the physics, not the subject: the expected value is {@code 1 / d^2} computed here
+     * from the declared distance. The tolerance is the precision the code claims for the orbit: it
+     * converts the distance to AU in {@code float} (a relative error of at most 2^-24 per rounding,
+     * squared into the answer), so {@code 1e-6} relative is two orders above what the conversion can
+     * cost and below anything a wrong exponent or a clamp could produce.</p>
+     */
+    @Pins("INV-NAV-04")
+    @RedWitness(member = "AstronomicalBodyHelper#getStellarBrightness", at = "return brightness;",
+            replacedBy = "return MIN_BRIGHTNESS;", fails = "INV-NAV-04 liveness: a Sol at 0.5 AU", on = "2026-10-21")
+    @Test
+    public void anOrdinaryStarsLightIsTheInverseSquareOfItsDistanceAndTheFloorDoesNotTouchIt() {
+        double relativeTolerance = 1e-6d;
+        // The last two sit just either side of the floor: 1/d^2 = 2e-9 and 0.5e-9.
+        double[] distancesAu = {0.5d, 1d, 2d, 10d, 1_000d, Math.sqrt(1d / 2e-9d), Math.sqrt(1d / 0.5e-9d)};
+        StellarBody sol = new StellarBody();
+        sol.setSize(1f);
+        sol.setTemperature(AstronomicalBodyHelper.TEMPERATURE_UNITS_PER_SOL);
+
+        int aboveTheFloor = 0;
+        for (double au : distancesAu) {
+            // An orbit is a whole number of distance units, so the orbit actually placed is the rounded
+            // one, and the expected light is computed from THAT orbit (in AU, by the unit's definition)
+            // -- rounding to the unit is the experiment's quantisation, not the subject's error.
+            long distance = Math.round(au * AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU);
+            double placedAu = distance / (double) AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU;
+            double physical = 1d / (placedAu * placedAu);
+            double expected = Math.max(physical, BRIGHTNESS_FLOOR);
+
+            double brightness = AstronomicalBodyHelper.getStellarBrightness(sol, distance);
+
+            assertEquals("INV-NAV-04 liveness: a Sol at " + au + " AU must deliver 1/d^2 = " + physical
+                            + " (or the floor where that is below it), got " + brightness,
+                    expected, brightness, expected * relativeTolerance);
+            if (physical > BRIGHTNESS_FLOOR) {
+                aboveTheFloor++;
+            }
+        }
+        requireArranged("every distance but the last is above the floor: " + aboveTheFloor + " of "
+                + distancesAu.length, distancesAu.length - 1 == aboveTheFloor);
     }
 
 }

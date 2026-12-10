@@ -4,7 +4,9 @@ import org.junit.After;
 import org.junit.Test;
 import org.valkyrienskies.mod.common.ships.block_relocation.SpatialDetector;
 
+import dev.stannismod.stellurgy.test.ArrangementFailure;
 import dev.stannismod.stellurgy.test.Disposal;
+import dev.stannismod.stellurgy.test.FixtureSite;
 import dev.stannismod.stellurgy.test.Events;
 import dev.stannismod.stellurgy.test.GameTicks;
 import dev.stannismod.stellurgy.test.Reply;
@@ -76,12 +78,13 @@ public class VSShipAssemblyExtentTest extends AbstractSharedServerTest {
      * <p>Contract: this fails if {@code WorldServerShipManager#shipyardOffset} stops fitting a hull
      * into the world's height when it reaches more than half of it above its anchor.</p>
      *
-     * <p>red-witnessed: with {@code WorldServerShipManager#shipyardOffset} at {@code if (minY <= maxY)}
-     * made never to apply, the server's world tick threw {@code IllegalArgumentException: Cannot store
-     * block position at <19200000,268,51200>} from {@code spawnNewShips}, the server crashed and the wait
-     * failed with "Server bridge exchange failed" (2026-10-06).</p>
+     * <p>Without the fit the copy writes past the world's top: the server's world tick throws
+     * {@code IllegalArgumentException: Cannot store block position} from {@code spawnNewShips} and the
+     * server goes down, which is why the witness's failure is the bridge's and not an assertion's.</p>
      */
     @Pins("INV-VSK-14")
+    @RedWitness(member = "WorldServerShipManager#shipyardOffset", at = "if (minY <= maxY) {",
+            replacedBy = "if (Boolean.FALSE) {", fails = "Server bridge exchange failed", on = "2026-10-26")
     @Test
     public void aHullStandingFarAboveItsComputerIsAssembledWhole() throws Exception {
         int dim = emptyWorld();
@@ -104,12 +107,12 @@ public class VSShipAssemblyExtentTest extends AbstractSharedServerTest {
      * <p>Contract: this fails if the claim {@code WorldServerShipManager#spawnNewShips} fills stops
      * covering everything {@code SpatialDetector} can find, i.e. if {@code VSChunkClaim#RADIUS} and
      * {@code SpatialDetector#MAX_REACH} come apart.</p>
-     *
-     * <p>red-witnessed: with {@code VSChunkClaim#RADIUS} at {@code (org.valkyrienskies.mod.common.ships.block_relocation.SpatialDetector.MAX_REACH + 15) / 16;}
-     * lowered by one (back to the old 7), this fails with "expected:&lt;257&gt; but was:&lt;240&gt;" — the
-     * 16 blocks at x = -128..-113 and the one at x = 128 copied outside the claim (2026-10-06).</p>
      */
     @Pins("INV-VSK-08")
+    @RedWitness(member = "VSChunkClaim#RADIUS",
+            at = "(org.valkyrienskies.mod.common.ships.block_relocation.SpatialDetector.MAX_REACH + 15) / 16;",
+            replacedBy = "(org.valkyrienskies.mod.common.ships.block_relocation.SpatialDetector.MAX_REACH + 15) / 16 - 1;",
+            fails = "every block of the hull must stand in the ship's shipyard after assembly", on = "2026-10-26")
     @Test
     public void aHullReachingTheFullDetectionReachKeepsEveryBlock() throws Exception {
         int dim = emptyWorld();
@@ -134,14 +137,14 @@ public class VSShipAssemblyExtentTest extends AbstractSharedServerTest {
      *
      * <p>Contract: this fails if {@code WorldServerShipManager#refusalOf} stops refusing a structure
      * whose detection reported {@code SpatialDetector#reachExceeded}.</p>
-     *
-     * <p>red-witnessed on the pre-merge form, when the decision was {@code spawnRefusal} at
-     * {@code if (detector.reachExceeded)}: made never to refuse, this failed with "must be REFUSED by the
-     * substrate" and the outcome was a {@code ship_spawned} record for the craft (2026-10-06). The code
-     * now stands as {@code WorldServerShipManager#refusalOf} at
-     * {@code return detector.reachExceeded ? SpawnRefusal.REACH_EXCEEDED : null;}.</p>
      */
     @Pins("INV-VSK-14")
+    @RedWitness(verdict = "refused", member = "WorldServerShipManager#refusalOf",
+            at = "return detector.reachExceeded ? SpawnRefusal.REACH_EXCEEDED : null;", replacedBy = "return null;",
+            fails = "must be REFUSED by the substrate", on = "2026-10-26")
+    @RedWitness(verdict = "not also registered", member = "WorldServerShipManager#spawnNewShips",
+            at = "continue; // Skip ship construction", replacedBy = "",
+            fails = "a refused hull must not ALSO be registered as a ship", on = "2026-10-26")
     @Test
     public void aHullContinuingPastTheReachIsRefusedAndLeftStanding() throws Exception {
         int dim = emptyWorld();
@@ -184,7 +187,7 @@ public class VSShipAssemblyExtentTest extends AbstractSharedServerTest {
      * resolves to the first overload, which only delegates.</p>
      */
     @Pins("INV-VSI-18")
-    @RedWitness(member = "VSBridge#assemblyRefusal", at = "if (refusal == null) {", replacedBy = "if (true) {",
+    @RedWitness(member = "VSBridge#assemblyRefusal", at = "if (refusal == null) {", replacedBy = "if (Boolean.TRUE) {",
             fails = "must not cross", on = "2026-10-19")
     @Test
     public void aShipThatGrewPastTheReachIsNotCutByACrossing() throws Exception {
@@ -384,6 +387,59 @@ public class VSShipAssemblyExtentTest extends AbstractSharedServerTest {
         Reply yard = read("stellurgytest space yard-blocks " + dim + " " + ship);
         assertTrue("the registry must know the ship it just announced: " + yard, yard.bool("known"));
         return yard.integer("yardBlocks");
+    }
+
+    /**
+     * Pins INV-VSK-06's second half: a ship declared finished leaves nothing in its shipyard — the chunks
+     * its hull stood in are emptied with it. The flight computer's place in the shipyard is read while the
+     * ship lives, and read again once the substrate has announced the ship destroyed.
+     *
+     * <p>What it does NOT pin: the clause's first half, that a dead ship's blocks are never copied back into
+     * the world. A ship nobody is deconstructing copies nothing back whatever its dead flag says
+     * ({@code DeconstructState.NOT_DECONSTRUCTING} carries no copy), so the dead guard in
+     * {@code PhysicsObject#destroyShip} only decides for a ship an operator is deconstructing at the moment
+     * it is discarded, and no instrument here can stage those two in one tick.</p>
+     */
+    @Pins("INV-VSK-06")
+    @RedWitness(member = "PhysicsObject#destroyShip", at = "getClaimedChunkCache().deleteShipChunksFromWorld();",
+            replacedBy = "", fails = "a discarded ship's shipyard must be emptied", on = "2026-10-27")
+    @Test
+    public void aDiscardedShipLeavesNothingInItsShipyard() throws Exception {
+        FixtureSite site = clearedSite(2, 3, "the hull and its flight computer");
+        int dim = site.dim;
+        arrange("stellurgytest fill " + dim + " " + (site.x - 1) + " " + site.y + " " + (site.z - 1) + " "
+                + (site.x + 1) + " " + site.y + " " + (site.z + 1) + " minecraft:iron_block")
+                .requireOk("the hull's floor must stand");
+        arrange("stellurgytest place " + dim + " " + site.x + " " + (site.y + 1) + " " + site.z
+                + " stellurgy:advancedflightcomputer").requireOk("the flight computer must stand");
+
+        Events events = new Events(c -> read(c).raw(),
+                ticks -> GameTicks.advance(client(), GameTicks.world(dim), ticks), evictionReports());
+        long mark = events.mark();
+        Reply handed = arrange("stellurgytest space assemble-box " + dim + " " + (site.x - 1) + " " + site.y + " "
+                + (site.z - 1) + " " + (site.x + 1) + " " + (site.y + 1) + " " + (site.z + 1))
+                .requireOk("the hull must be handed to the assembly");
+        // Absence is the answer: the verb writes `ship` as JSON null when production refused the hull,
+        // which is the refusal the premise below names.
+        String ship = handed.textOr("ship", null);
+        ArrangementFailure.requireArranged("the assembly must take a hull with a flight computer: " + handed,
+                ship != null);
+        events.awaitRecordWithFields(mark, "ship_lifecycle", "the assembly of ship " + ship, SPAWN_BUDGET_TICKS,
+                "ship", ship, "cause", "ASSEMBLED");
+
+        Reply afc = read("stellurgytest space yard-afc " + dim + " " + ship);
+        ArrangementFailure.requireArranged("the living ship's flight computer must stand in its shipyard: " + afc,
+                afc.bool("found"));
+        String at = dim + " " + afc.integer("x") + " " + afc.integer("y") + " " + afc.integer("z");
+        Reply before = read("stellurgytest block at " + at);
+        ArrangementFailure.requireArranged("the shipyard must hold the hull before the ship is discarded: " + before,
+                "stellurgy:advancedflightcomputer".equals(before.text("block")));
+
+        Disposal.ship(c -> arrange(c).raw(), events, dim, ship);
+
+        Reply after = read("stellurgytest block at " + at);
+        assertTrue("a discarded ship's shipyard must be emptied with it; the flight computer's place reads "
+                + after, after.bool("isAir"));
     }
 
     /** A fresh, empty space-pool world of this scenario's own. */

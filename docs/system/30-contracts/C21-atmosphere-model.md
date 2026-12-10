@@ -41,9 +41,10 @@ Ruled by the maintainer on 2026-08-19. The clause numbers here are permanent ide
 - **CON-C21-03** `[A][SYS]` A gas is in the model only when a mechanic READS it: every registry row
   declares its roles, and every declared role is read by at least one predicate. Storage without a
   consumer is what keeps a model from growing to chemistry's size. FOR: INV-ATM-18.
-- **CON-C21-04** `[A][SYS]` Resolution and range are stated, and the FLOOR is honest: what falls below the
+- **CON-C21-04** `[T][SYS]` Resolution and range are stated, and the FLOOR is honest: what falls below the
   smallest representable partial pressure is zero, never secretly retained. A model that rounds a
-  trace to zero must answer "there is none" consistently everywhere. FOR: INV-ATM-18.
+  trace to zero must answer "there is none" consistently everywhere. FOR: INV-ATM-18. Pinned by
+  `AtmosphereModelContractTest#whatIsGoneIsAbsentEverywhereAndTheSmallestTraceIsPresentEverywhere`.
 
 ## Derivation — everything else is a predicate
 
@@ -51,13 +52,18 @@ Ruled by the maintainer on 2026-08-19. The clause numbers here are permanent ide
   set of active hazards are **predicates over composition and temperature**. No flag, field or
   registry row may assert any of them independently of the state. FOR: INV-ATM-18.
 - **CON-C21-06** `[A][BEH]` **Monotonicity.** A strictly better atmosphere never reads as more hazardous:
-  adding oxygen never makes a room less breathable, removing a toxin never makes it more toxic, and
-  the same holds in reverse. This is the clause that survives every rebalance, and it is the one a
+  adding oxygen never makes a room less breathable **while the oxidiser stays at or below
+  `lifeSupportMaxPartialO2`**, removing a toxin never makes it more toxic, and the same holds in reverse.
+  Above that ceiling more oxygen is WORSE by design — the oxygen-rich hazard (atmosphere-oxygen
+  MECH-ATM-19), which is why the life-support governor stops exactly at the ceiling; "better" is bounded
+  by the band, not by the amount. This is the clause that survives every rebalance, and it is the one a
   property test can falsify without naming a number.
-- **CON-C21-07** `[A][BEH]` Combustion is decided by the **oxidiser**, never by breathability. The two
-  bands are independent facts about the same gas and may not be collapsed into one.
-- **CON-C21-08** `[A][BEH]` Immunity is a property of an ENTITY against a HAZARD, never of an atmosphere.
-  What a suit protects against is a statement about the suit.
+- **CON-C21-07** `[T][BEH]` Combustion is decided by the **oxidiser**, never by breathability. The two
+  bands are independent facts about the same gas and may not be collapsed into one. Pinned by
+  `CombustionFollowsTheOxidiserTest#aRoomTooThinToBurnRefusesFireWhileItsLabelStillSaysOtherwise`.
+- **CON-C21-08** `[T][BEH]` Immunity is a property of an ENTITY against a HAZARD, never of an atmosphere.
+  What a suit protects against is a statement about the suit. Pinned by
+  `VacuumAndSuitClientGroupTest#aHelmetAndTankWithoutTheRestOfTheSuitDoNotKeepPoisonedAirOut`.
 - **CON-C21-09** `[A][SYS]` The NAME of an atmosphere is DERIVED — the ordered set of assertions that are
   true of it — and nothing may key behaviour on a name. A name is what a player reads, never what the
   game branches on. FOR: INV-ATM-18.
@@ -67,33 +73,52 @@ Ruled by the maintainer on 2026-08-19. The clause numbers here are permanent ide
 - **CON-C21-10** `[A][SYS]` A planet's atmosphere is the **same object** as a compartment's. There is one
   atmosphere model in the mod, and the boundary between indoors and outdoors is a boundary between two
   instances of it, not between two vocabularies. FOR: INV-ATM-18.
-- **CON-C21-11** `[A][BEH]` Where a composition is not authored it is **derived**, from the body's own
+- **CON-C21-11** `[T][BEH]` Where a composition is not authored it is **derived**, from the body's own
   properties (gravity and temperature — thermal escape), by the same rule everywhere. Authoring
-  overrides derivation; derivation never overrides authoring.
-- **CON-C21-11b** `[A][SYS]` Authoring happens ONCE, at creation, and the body's own saved state is the
+  overrides derivation; derivation never overrides authoring. Pinned by
+  `AtmosphereModelContractTest#bodyRealizationUsesItsOwnTemperatureAndRadius` and
+  `…#planetFileDerivesFromEachBodyAndKeepsAnExplicitComposition` (thermal-escape regions and loader
+  selection), with `PlanetXmlConfigIntegrationTest#serverStartInstallsDerivedAndAuthoredAirWithoutSubstitution`
+  observing the registered bodies after actual server startup. The shared definition instrument is
+  `BodyAirDefinitions`; `BodyAtmosphereTest` exercises the underlying rocky/giant gas law.
+- **CON-C21-11b** `[T][SYS]` Authoring happens ONCE, at creation, and the body's own saved state is the
   authority ever after. An authored body either states a composition or **names another body of the
   same definition file**, which is resolved by COPY — never by alias, so nothing that changes the
   exemplar later reaches through the reference. A cycle, a dangling name and an ambiguous name are
   load errors, never a silent default. There is no partial override: a composition is stated whole,
   because a total pressure is the SUM of its parts and "change one gas" has no single meaning. FOR: INV-ATM-18.
+  Pinned by `AtmosphereModelContractTest#aSavedWorldsAirOutlivesTheFileItIsReReadFrom`,
+  `…#aBodyNamingAnotherTakesItsWholeComposition`, `…#copiesThatRunInACircleRefuseTheLoad`,
+  `…#aCopyNamingNoBodyRefusesTheLoad`, `…#aCopyNamingTwoBodiesRefusesTheLoad`,
+  `…#aCopyThatAlsoStatesGasesIsNotLoaded`. The never-by-alias half has no pin: the exemplar's air is
+  copied twice on the way (once when it is read out, once when it is authored), so no single break of
+  either makes the copier alias it.
 
 ## The client
 
 - **CON-C21-12** `[A][SYS]` The client **decides nothing** about an atmosphere. Every threshold, damage,
   consumption and gate is resolved server-side; what crosses to the client exists to be displayed, and
   its staleness may never change an outcome. FOR: INV-ATM-18.
-- **CON-C21-13** `[A][SYS]` Because of CON-C21-12 the routine sync is **cheap and per-player phased** — no
+- **CON-C21-13** `[T][SYS]` Because of CON-C21-12 the routine sync is **cheap and per-player phased** — no
   shared clock may stack every player's update onto one tick — and the full composition crosses only
-  when something that displays numbers asks for it. FOR: INV-ATM-18.
+  when something that displays numbers asks for it. FOR: INV-ATM-18. Pinned (the decision of when a
+  player of a given age is told) by `AtmosphereModelContractTest#everyPlayerIsToldOnceASecondNeverMoreAndNeverLess`,
+  `…#playersWhoJoinedAtDifferentMomentsAreNeverToldOnOneTick`; that the server asks it with the
+  player's own age, and the on-request half, need a booted pair and have no pin.
 
 ## Hazards
 
-- **CON-C21-14** `[A][BEH]` A toxic gas harms by its OWN limit, independently of total pressure and of
-  oxygen. "Enough air to breathe" is not a defence against a poison in it.
-- **CON-C21-15** `[A][BEH]` Corrosion acts on EXPOSED blocks and is spent through the block-damage budget,
+- **CON-C21-14** `[T][BEH]` A toxic gas harms by its OWN limit, independently of total pressure and of
+  oxygen. "Enough air to breathe" is not a defence against a poison in it. Pinned by
+  `PoisonedAirTest#aLivingThingBreathingPoisonedAirIsHurtByTheDoseAndNotInCleanAir` for actual injury in
+  breathable planetary air, and `VacuumAndSuitClientGroupTest#everyToxicGasUsesItsOwnLimitAcrossPressureAndOxygen`
+  for every registered toxin absent, just below, at and above its own limit, in two carrier pressures
+  with and without breathable oxygen. The latter observes native dose changes and injury requests;
+  vanilla acceptance of those requests is distinct from issuing them.
+- **CON-C21-15** `[PLANNED][BEH]` Corrosion acts on EXPOSED blocks and is spent through the block-damage budget,
   never as ad-hoc block replacement. A raised shield removes the EXPOSURE; it does not acquire a
   corrosion mechanic of its own.
-- **CON-C21-16** `[A][BEH]` The ground inherits the world's chemistry. Burial escapes weather and radiation
+- **CON-C21-16** `[PLANNED][BEH]` The ground inherits the world's chemistry. Burial escapes weather and radiation
   and never contamination, so the counter to a poisonous world is decontamination at the boundary
   rather than depth.
 
@@ -102,8 +127,13 @@ Ruled by the maintainer on 2026-08-19. The clause numbers here are permanent ide
 - **CON-C21-17** `[A][BEH]` Thresholds are config; the RELATIONS are not. **No configuration may make an
   atmosphere lie about its composition** — a zone with no oxygen may not be configured breathable, and
   a vacuum may not be configured combustible.
-- **CON-C21-18** `[A][SYS]` Adding a gas is a **registry row plus thresholds** — never a class, never a
-  per-type lang key, never a name on the wire. The cost of a new substance is data. FOR: INV-ATM-18.
+- **CON-C21-18** `[T][SYS]` Adding a gas is a **registry row plus thresholds** — never a class, never a
+  model-specific per-type lang key, never a name on the wire. Standard Forge `fluid.*` display names
+  for extraction resources are permitted (maintainer, 2026-12-08: "Исправить сейчас, ключи fluid.* разрешаю").
+  The cost of a new substance is data. FOR: INV-ATM-18.
+  Pinned (every row is judged by the roles and limit it declares) by
+  `AtmosphereModelContractTest#eachGasIsJudgedByTheRolesAndLimitItsRowDeclares`; the lang-key and wire
+  halves have no pin.
 
 ## Zones — where a compartment's air comes from
 
@@ -205,12 +235,12 @@ half-built: the state answers, and the types still carry their own flags.
 | clause | state | evidence |
 |---|---|---|
 | 01 one representation | **half-built** | the composition is a sparse map over the gas registry and every derived question is answered from it (`AirState.deriveAtmosphere`). The hazard-type singletons are a table; what survives is one concrete `Atmosphere` carrying `isBreathable`/`allowsCombustion` as hand-assigned `final` fields, unchangeable after construction. A second answer still exists — immutable and in one place — until the flags become derivations of a composition |
-| 02 presence is availability | **BUILT `[T]` over a gas giant only, except depletion. VIOLATED for every other body**: the only harvest mechanic, `EntityStationDeployedRocket`, is gated to giants twice (`offeredGases`, and the in-orbit check), so a gas in a rocky world's air is present and unextractable. Maintainer ruled 2026-10-05 to close it with a new mechanic, not by narrowing this clause | the offer is `DimensionProperties.getHarvestableGases` (`DimensionProperties.java:694`): every gas present in the world's air with a registered fluid, and nothing else — pinned by `server/MissionGasCompletionTest.aHarvesterIsOfferedExactlyTheGasesTheAirHolds` (a one-nano-atm trace is offered; empty air offers nothing). The yield follows the partial pressure: `GasHarvest.missionSeconds` draws at intake × pp, pinned by `unit/GasHarvestTest`. There is no second list of harvestable or spawnable gases, no `AtmosphereRegister`, no planet NBT `fluids` key and no planet-level XML `<gas>`; a file carrying `<gas>` outside `<atmosphere>` is refused for that body (`integration/PlanetFileStatesItsAirTest`). **Open**: the harvest does not deplete the air (a planet has no amounts yet; maintainer 2026-10-04); there is no depth axis, the pp is the body's reference level (maintainer 2026-10-04); the `onOrbitReached` → `GasHarvest` wiring is unpinned |
+| 02 presence is availability | **PARTLY BUILT.** Giant collection works for present gases with registered fluid resources. Stock registration does not cover every model gas: helium is in the giant mixture (`BodyAtmosphere.java:60-63`) and names a fluid (`GasRegistry.java:44`), but `Stellurgy.java:1184-1206` does not register it. A gas can therefore be present and unavailable even on a giant. Rocky-world extraction is also absent: `EntityStationDeployedRocket.launch` and `onOrbitReached` require a giant parent. Maintainer ruled 2026-10-05 to supply a new mechanic, not narrow the clause | `DimensionProperties.getHarvestableGases:705-712` offers present gases whose fluid resolves; `MissionGasCompletionTest#aHarvesterIsOfferedExactlyTheGasesTheAirHolds` checks that answer. The pressure law is pinned by `GasHarvestTest`; its native planning/packet joint by `GasHarvestClientGroupTest` and its infinite-budget profile, using stock hydrogen and nitrogen. **Open**: missing stock fluid registrations; extraction on other bodies; no depletion or depth axis (maintainer 2026-10-04). The partial pressure is the body's reference level. The whole clause remains owed |
 | 03 a gas earns its slot | **built `[T]`** | `GasRegistry` — eleven substances, each declaring at least one role, enforced at registration and pinned by `unit/AtmospherePredicatesTest.everyGasHasAJobAndEveryHazardHasAGas`, which also refuses a hazard role no substance can raise |
 | 04 floor is honest | **BUILT, both halves `[T]`** | SUBSTANCE: an unknown gas is dropped rather than stored under a null key (which would count silently toward the pressure). UNITS: nano-atmospheres in a `long`, so the resolution and range are STATED and a Martian trace survives being stored (`[V]` `AirState.java:75,102`, amounts kept as `long`, unrounded) — the range is pinned by `unit/AirStateTest.oneCompositionHoldsAGasGiantAndATraceAtTheSameTime` (falsified by summing through an int). What is gone is absent from the composition, the pressure and every predicate alike (`.whatIsGoneIsAbsentEverywhereRatherThanKeptAsAZero`) |
 | 05 predicates, not flags | **half-built** | every ignition path asks `AtmosphereHandler.allowsCombustionAt`, which reads the air; no consumer branches on the type's combustion FLAG (the chest decides whether to spend its tank by asking about the hazard). The two flags survive as final fields of each `Atmosphere` value and still pick the blob default |
 | 06 monotonicity | **half pinned `[T]`** | the poison half: `unit/AtmospherePredicatesTest.aPoisonMakesAirToxicAndDrawingItOffClearsIt` (adding and removing a poison). The oxidiser half — the sweep across the configured bands — needs a loaded configuration and is **unpinned** |
-| 07 oxidiser, not breathability | **BUILT and pinned `[T]`** | `AirState.allowsCombustion()` reads the OXIDISER role against its own config band. Pinned on the production path by `server/CombustionFollowsTheOxidiserTest`; the gap BETWEEN the two bands needs a loaded configuration and is unpinned. Falsified both ways: tying the band back to breathing, and making the handler obey the label again |
+| 07 oxidiser, not breathability | **BUILT and pinned `[T]`** | `AirState.allowsCombustion()` reads the OXIDISER role against its own config band. Pinned on the production path by `server/CombustionFollowsTheOxidiserTest`, the band BETWEEN the two thresholds included: a room just under the breathing floor burns and cannot be breathed. Falsified both ways: tying the band back to breathing, and making the handler obey the label again |
 | 08 immunity is the entity's | **BUILT `[T]`** | the entity is asked — suit, creative, riding, grace, android — and what the SUIT is asked is a HAZARD rather than a named atmosphere (`api/armor/IProtectiveArmor.protectsFrom`). The piece requirement is the strictest active hazard, which reproduces all fourteen hand-written answers with no exception needed. Pinned by `unit/AtmosphereHazardTableTest` and the two armour contract tests, which sweep the hazard enum rather than a written-out list. **One half deliberately not taken**: immunity is all-or-nothing per zone rather than per hazard, because per-hazard protection changes what a partially suited player suffers |
 | 09 the name is derived | **BUILT `[T]`** | nothing branches on a name and nothing looks one up. The detector watches an `AtmosphereAssertion` and persists that (pinned by `server/AtmosphereDetectorWatchesAStatementTest` — a poisonous room, a condition no named atmosphere could express — falsified by making the statement never hold); the wire carries a readout; there is no name-to-atmosphere map. What a player sees as the atmosphere's name is literally the ordered set of statements true of it |
 | 10 one model, planets too | **BUILT for the outdoor air `[T]`** | a planet holds an `AirState` (`DimensionProperties.air`); pressure and `hasOxygen()` are readouts of it, and below the planet's own heat/pressure rungs its label comes from `AirState.oxygenRung` — the band a zone is judged by. Outdoor combustion asks the planet's air too (`AtmosphereHandler.allowsCombustionAt`). Pinned by `server/ATraceOfOxygenOutdoorsReadsAsTooLittleTest` (a trace reads `lowO2`, not `NoO2`) only; the `highO2` side (an oxygen world past the ceiling) is unpinned (setting the band needs a loaded configuration). The zone↔outdoors exchange (a breach venting a room into the planet's air) is row 29's |

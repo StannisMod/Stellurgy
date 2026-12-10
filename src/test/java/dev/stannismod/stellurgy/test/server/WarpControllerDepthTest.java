@@ -4,7 +4,7 @@ import dev.stannismod.stellurgy.test.DimList;
 import dev.stannismod.stellurgy.test.MachineInfo;
 import dev.stannismod.stellurgy.test.Reply;
 import dev.stannismod.stellurgy.test.StationInfo;
-import dev.stannismod.stellurgy.test.contract.LegacyWitness;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.test.contract.Pins;
 import dev.stannismod.stellurgy.util.AstronomicalBodyHelper;
 import org.junit.Test;
@@ -31,8 +31,7 @@ import static org.junit.Assert.*;
  *   <li>Controller placed in spaceDim at station coords correctly
  *       resolves the station.</li>
  *   <li>Warp trigger without fuel does NOT move the station.</li>
- *   <li>Warp trigger with a fueled, configured station DOES move the
- *       station to the destination dim.</li>
+ *   <li>A fueled, configured station still holds its orbit because station FTL is retired.</li>
  *   <li>Warp trigger on an anchored station is refused.</li>
  *   <li>Travel cost is computed coherently (≥ 0).</li>
  *   <li>Controller force-tick outside any station context does not
@@ -42,6 +41,10 @@ import static org.junit.Assert.*;
 public class WarpControllerDepthTest extends AbstractSharedServerTest {
 
     private static final int SPACE_DIM = -2;
+
+    /** StationUpdate's discriminator on the wire, allocated by PacketRegistry#declared in
+     * registration order. Count in packet discriminators. Source: that declaration order. */
+    private static final int STATION_UPDATE_WIRE_DISCRIMINATOR = 8;
     /** The station's own id. The regex this replaces anchored on the NEXT field so as not to match
      *  some other {@code id} in the reply — reading by name needs no such anchor. */
     private static final String STATION_ID = "id";
@@ -182,6 +185,11 @@ public class WarpControllerDepthTest extends AbstractSharedServerTest {
     }
 
     @Test
+    @Pins("INV-STN-16")
+    @RedWitness(member = "SpaceStationObject#canTravel", at = "return false;", replacedBy = "return true;",
+            verdict = "stations have no independent FTL", fails = "the station reports that it cannot travel", on = "2026-11-27")
+    @RedWitness(member = "TileWarpController#useNetworkData", at = "station.canTravel()", replacedBy = "true",
+            verdict = "the actual warp button respects retirement", fails = "a station holds its orbit until stations themselves become craft", on = "2026-11-27")
     public void aFullyFuelledStationStillDoesNotDepart() throws Exception {
         // Station FTL is retired. There is one faster-than-light mechanic in this game now - the
         // hyperdrive a CRAFT carries - and the station-only warp core that used to feed on dropped
@@ -194,8 +202,12 @@ public class WarpControllerDepthTest extends AbstractSharedServerTest {
         int stationId = createStationOrbiting(0);
         int[] xz = stationSpawnCoords(stationId);
 
-        ok(client().arrange("stellurgytest station fuel " + stationId + " set 999999"));
-        ok(client().arrange("stellurgytest station set-dest " + stationId + " 1"));
+        int[] moon = read("stellurgytest planet named Luna").intArray("dims");
+        requireArranged("the destination is a real registered Luna distinct from the parent Earth", moon.length == 1 && moon[0] != 0);
+        int fullFuel = read("stellurgytest station info " + stationId).integer("fuelMax");
+        arrange("stellurgytest station fuel " + stationId + " set " + fullFuel).requireOk("the station's actual fuel capacity");
+        arrange("stellurgytest station set-dest " + stationId + " " + moon[0]).requireOk("the registered destination");
+        arrange("stellurgytest station set-anchor " + stationId + " false").requireOk("an unanchored station");
         ok(client().arrange("stellurgytest station set-parent " + stationId + " 0"));
 
         placeAndReadWarpState(SPACE_DIM, xz[0], 128, xz[1]);
@@ -206,8 +218,12 @@ public class WarpControllerDepthTest extends AbstractSharedServerTest {
                 "stellurgytest tile warp-trigger-debug " + SPACE_DIM + " " + xz[0] + " 128 " + xz[1]));
         assertTrue("the station reports that it cannot travel: " + debug,
                 (!Reply.of(debug).bool("canTravel")));
-        assertTrue("and that is the ONLY gate standing in the way - fuel, destination and anchor "
-                + "are all satisfied: " + debug, (!Reply.of(debug).bool("allGatesGreen")));
+        Reply gates = Reply.of(debug);
+        requireArranged("fuel, artifacts, destination and anchor independently allow departure: " + debug,
+                gates.bool("hasStation") && !gates.bool("isAnchored") && !gates.bool("destPropsNull")
+                        && gates.bool("meetsArtifactReq") && gates.integer("destOrbitingBody") == moon[0]
+                        && gates.integer("travelCost") > 0 && gates.integer("travelCost") <= gates.integer("fuelAmount")
+                        && gates.integer("wouldUseFuelReturn") == gates.integer("travelCost"));
 
         ok(client().act(
                 "stellurgytest tile warp-trigger " + SPACE_DIM + " " + xz[0] + " 128 " + xz[1]));
@@ -215,6 +231,94 @@ public class WarpControllerDepthTest extends AbstractSharedServerTest {
         int orbAfter = station(stationId).orbitingPlanetId;
         assertEquals("a station holds its orbit until stations themselves become craft",
                 orbBefore, orbAfter);
+    }
+
+    @Pins("INV-STN-19")
+    @RedWitness(member = "TileHolographicPlanetSelector#selectSystem", at = "station.setDestOrbitingBody(id);", replacedBy = "",
+            verdict = "the clicked hologram reaches the station destination setter", fails = "the station holds the body the pilot selected", on = "2026-11-27")
+    @RedWitness(member = "SpaceStationObject#setDestOrbitingBody",
+            at = "PacketHandler.sendToAll(new PacketStationUpdate(this, PacketStationUpdate.Type.DEST_ORBIT_UPDATE));", replacedBy = "",
+            verdict = "destination changes broadcast their update", fails = "one broadcast encodes this station and its selected destination", on = "2026-11-27")
+    @RedWitness(member = "SpaceStationObject#setDestOrbitingBody", at = "PacketStationUpdate.Type.DEST_ORBIT_UPDATE",
+            replacedBy = "PacketStationUpdate.Type.ORBIT_UPDATE", verdict = "the preview receives a destination update, not an orbit update",
+            fails = "one broadcast encodes this station and its selected destination", on = "2026-11-27")
+    @RedWitness(member = "PacketStationUpdate#write", at = "out.writeInt(spaceObject.getDestOrbitingBody());",
+            replacedBy = "out.writeInt(spaceObject.getOrbitingPlanetId());", verdict = "the selected destination survives encoding",
+            fails = "one broadcast encodes this station and its selected destination", on = "2026-11-27")
+    @RedWitness(member = "PacketStationUpdate#write", at = "out.writeInt(stationNumber);",
+            replacedBy = "out.writeInt(stationNumber + 1);", verdict = "the broadcast names the selecting station",
+            fails = "one broadcast encodes this station and its selected destination", on = "2026-11-27")
+    @Test
+    public void clickingAHologramBroadcastsTheSelectedBodyForItsOwnStation() throws Exception {
+        dev.stannismod.stellurgy.test.Events events = new dev.stannismod.stellurgy.test.Events(
+                command -> read(command).raw(), ticks -> { throw new UnsupportedOperationException("codec observation is synchronous"); }, evictionReports());
+        long control = events.markInstrumented();
+        int id = arrange("stellurgytest station create 0").requireOk("a station allocated by the real manager").integer("id");
+        java.util.List<Integer> holograms = new java.util.ArrayList<>();
+        String at = null;
+        try {
+            Reply station = read("stellurgytest station info " + id);
+            int dimension = station.integer("stationDim");
+            Reply loaded = arrange("stellurgytest dim load " + dimension);
+            requireArranged("the station's actual dimension is loaded", loaded.integer("dim") == dimension && loaded.bool("loaded"));
+            at = dimension + " " + station.integer("spawnX") + " " + dev.stannismod.stellurgy.test.FixtureSite.OPEN_AIR_Y + " " + station.integer("spawnZ");
+            Reply located = read("stellurgytest station at " + station.integer("spawnX") + " "
+                    + dev.stannismod.stellurgy.test.FixtureSite.OPEN_AIR_Y + " " + station.integer("spawnZ"))
+                    .requireOk("the manager's actual station claim at the controller cell");
+            requireArranged("the hologram controller stands in its own allocated station", located.integer("stationAtPos") == id);
+            // Fuel uses another StationUpdate branch, so it proves the same codec observes a real
+            // station packet even when the destination broadcast under examination is removed.
+            arrange("stellurgytest station fuel " + id + " add 1").requireOk("a control station packet");
+            String controlReply = events.since(control, "station_packet_encoded");
+            dev.stannismod.stellurgy.test.Events.assertInstrumentRan(controlReply, "station_packet_encoded", "the station broadcast writer");
+            requireArranged("the codec observed the independent fuel packet", !dev.stannismod.stellurgy.test.Events.records(controlReply).isEmpty());
+            int[] moons = read("stellurgytest planet named Luna").intArray("dims");
+            requireArranged("the pack names exactly one registered Luna distinct from Earth", moons.length == 1 && moons[0] != 0);
+            arrange("stellurgytest station set-dest " + id + " " + moons[0]).requireOk("a different initial destination");
+            int completed = 0;
+            for (int destination : new int[]{0, moons[0]}) {
+                Reply fixture = arrange("stellurgytest selector hologram-place " + at + " " + destination)
+                        .requireOk("a real selector and interactable body hologram in the fresh station's empty cell");
+                int entity = fixture.integer("entityId");
+                holograms.add(entity);
+                requireArranged("the hologram names the requested registered body", fixture.integer("body") == destination);
+                int before = read("stellurgytest station info " + id).integer("destOrbitingBody");
+                requireArranged("the click must change the preview destination", before != destination);
+                long mark = events.markInstrumented();
+                act("stellurgytest entity interact " + dimension + " " + entity).requireOk("the actual hologram right-click callback");
+                int selected = read("stellurgytest station info " + id).integer("destOrbitingBody");
+                assertEquals("the station holds the body the pilot selected", destination, selected);
+                String observed = events.since(mark, "station_packet_encoded");
+                requireArranged("the complete synchronous codec observation was retained", dev.stannismod.stellurgy.test.Events.droppedOf(observed, "station_packet_encoded") == 0);
+                java.util.List<String> updates = new java.util.ArrayList<>();
+                for (String record : dev.stannismod.stellurgy.test.Events.records(observed)) {
+                    Reply encoded = Reply.of(record);
+                    io.netty.buffer.ByteBuf bytes = io.netty.buffer.Unpooled.wrappedBuffer(java.util.Base64.getDecoder().decode(encoded.text("wire")));
+                    try {
+                        // PacketRegistry#declared allocates this discriminator by registration order; Type declares DEST first.
+                        requireArranged("the recorded codec bytes belong to StationUpdate", bytes.readUnsignedByte() == STATION_UPDATE_WIRE_DISCRIMINATOR);
+                        int stationNumber = bytes.readInt();
+                        int kind = bytes.readInt();
+                        if (kind == 0) {
+                            int destinationOnWire = bytes.readInt();
+                            requireArranged("destination updates carry exactly their declared payload", bytes.readableBytes() == 0);
+                            updates.add(encoded.text("target") + "|" + stationNumber + "|" + destinationOnWire);
+                        }
+                    } finally {
+                        bytes.release();
+                    }
+                }
+                assertEquals("one broadcast encodes this station and its selected destination",
+                        java.util.Collections.singletonList("ALL|" + id + "|" + selected), updates);
+                completed++;
+            }
+            requireArranged("both distinct selections were exercised", completed == 2);
+        } finally {
+            if (at != null) for (int entity : holograms) {
+                arrange("stellurgytest selector hologram-clear " + at + " " + entity).requireOk("release each fixture hologram and its controller");
+            }
+            arrange("stellurgytest station forget " + id).requireOk("release the station allocated by this scenario");
+        }
     }
 
     @Test
@@ -270,11 +374,10 @@ public class WarpControllerDepthTest extends AbstractSharedServerTest {
      * Pins INV-STN-17 (a same-star warp is priced by the in-plane separation in AU).
      */
     @Pins("INV-STN-17")
-    @LegacyWitness(prose = "2026-09-30, with {@code TileWarpController#intraSystemCost} at {@code double auPerUnit = 1d / AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU} converting by"
-            + " the old hundredth of an AU ({@code 1d / 100d}), i.e. pricing the raw separation in units: \"a warp"
-            + " from WarpPriceOrigin (11.998453186842863 AU) to WarpPriceTarget (18.432117696839327 AU), priced"
-            + " 643.3664509998781 .. 643.3664510005907 at 100 fuel per AU, slack 1.4125960214058866: … expected:"
-            + " &lt;643.3664510002344&gt; but was:&lt;9624626.0&gt;\".")
+    @RedWitness(member = "TileWarpController#intraSystemCost",
+            at = "double auPerUnit = 1d / AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU",
+            replacedBy = "double auPerUnit = 1d / 100d",
+            fails = "a warp from WarpPriceOrigin", on = "2026-10-18")
     @Test
     public void aWarpBetweenTwoPlanetsIsPricedByTheirSeparationInAu() throws Exception {
         DimList.Probe probe = command -> ok(client().read(command));
@@ -397,5 +500,74 @@ public class WarpControllerDepthTest extends AbstractSharedServerTest {
                         + "loop processed EVERY station (the buggy loop aborted / dropped after the "
                         + "first): arrived=" + arrived + " count=" + count + " in " + r,
                 count == warpedStations && arrived == count);
+    }
+
+    /**
+     * INV-STN-18: a planet search starts only with at least 100 of each of the three data types, and a
+     * finished search spends exactly 100 of each.
+     *
+     * <p>A warp controller stands on a fresh station. Data goes in through the controller's own
+     * {@code addData} (as a data bus hands it over): 150 composition, 150 distance and 99 mass. The search
+     * button is pressed — the packet the controller's screen sends, into its own {@code useNetworkData} —
+     * and the search does not start. One more mass makes it 150 of each; the button starts it. The
+     * controller is then ticked for as long as a search runs ({@code MAX_PROGRESS}, 1000 of its own
+     * updates), and it has finished and taken 100 of each, leaving 50.</p>
+     *
+     * <p>What this does not see: which planet a finished search discovers (a chance roll, and an empty
+     * chip slot here); a shortfall in composition or distance (mass is the type held short); a client.</p>
+     */
+    @Pins("INV-STN-18")
+    @RedWitness(verdict = "a search with less than 100 of a data type must not start",
+            member = "TileWarpController#useNetworkData", at = "data.getDataAmount(DataType.MASS) >= 100",
+            replacedBy = "Boolean.TRUE",
+            fails = "a search with less than 100 of a data type must not start", on = "2026-10-26")
+    @RedWitness(verdict = "a search with 100 of every data type must start",
+            member = "TileWarpController#useNetworkData", at = "progress = 0;", replacedBy = "progress = -1;",
+            fails = "a search with 100 of every data type must start", on = "2026-10-26")
+    @RedWitness(verdict = "a finished search spends exactly 100 of each data type",
+            member = "TileWarpController#update",
+            at = "data.extractData(100, DataType.MASS, EnumFacing.UP, true);", replacedBy = "",
+            fails = "a finished search spends exactly 100 of each data type", on = "2026-10-26")
+    @Test
+    public void aPlanetSearchNeedsAHundredOfEachDataTypeAndSpendsExactlyAHundred() throws Exception {
+        int stationId = arrange("stellurgytest station create 0").requireOk().integer("id");
+        StationInfo info = StationInfo.byId(c -> read(c).raw(), stationId);
+        requireArranged("the station must have a spawn point to build on: " + info, info.hasSpawn());
+        String at = Reply.of(info.raw()).integer("stationDim") + " " + info.spawnX() + " " + info.spawnY() + " "
+                + info.spawnZ();
+        requireArranged("a warp controller must stand on the station",
+                arrange("stellurgytest place " + at + " stellurgy:warpMonitor").bool("placed"));
+        addData(at, "COMPOSITION", 150);
+        addData(at, "DISTANCE", 150);
+        addData(at, "MASS", 99);
+        Reply shortOfMass = read("stellurgytest tile warp-state " + at);
+        requireArranged("the controller must hold 150/150/99 and run no search: " + shortOfMass,
+                shortOfMass.integer("dataComposition") == 150 && shortOfMass.integer("dataDistance") == 150
+                        && shortOfMass.integer("dataMass") == 99 && shortOfMass.integer("searchProgress") == -1);
+
+        act("stellurgytest tile warp-search " + at).requireOk();
+        Reply refused = read("stellurgytest tile warp-state " + at);
+        assertEquals("a search with less than 100 of a data type must not start: " + refused,
+                -1, refused.integer("searchProgress"));
+
+        addData(at, "MASS", 51);
+        act("stellurgytest tile warp-search " + at).requireOk();
+        Reply started = read("stellurgytest tile warp-state " + at);
+        assertTrue("a search with 100 of every data type must start: " + started,
+                started.integer("searchProgress") >= 0);
+
+        requireArranged("the controller must run a whole search's worth of its own updates",
+                act("stellurgytest tile force-tick " + at + " 1000").ok());
+        Reply finished = read("stellurgytest tile warp-state " + at);
+        assertEquals("a finished search spends exactly 100 of each data type, and the search is over: " + finished,
+                "composition:50 distance:50 mass:50 progress:-1",
+                "composition:" + finished.integer("dataComposition") + " distance:" + finished.integer("dataDistance")
+                        + " mass:" + finished.integer("dataMass") + " progress:" + finished.integer("searchProgress"));
+    }
+
+    private void addData(String at, String type, int amount) throws Exception {
+        Reply added = arrange("stellurgytest tile data-add " + at + " " + type + " " + amount);
+        requireArranged("the controller must take " + amount + " " + type + ": " + added,
+                added.ok() && added.integer("added") == amount);
     }
 }

@@ -46,7 +46,7 @@ public class SpaceStationDepthTest extends AbstractSharedServerTest {
      */
     @Pins({"INV-STN-02", "INV-STN-22"})
     @RedWitness(member = "SpaceObjectManager#getNextStationId", at = "if (!stationLocations.containsKey(i))",
-            replacedBy = "if (true)", fails = "station ids must be unique within the same orbit", on = "2026-10-19")
+            replacedBy = "if (Boolean.TRUE)", fails = "station ids must be unique within the same orbit", on = "2026-10-19")
     @Test
     public void multipleStationsCoexistWithDistinctIds() throws Exception {
         int a = createStation(0);
@@ -89,7 +89,7 @@ public class SpaceStationDepthTest extends AbstractSharedServerTest {
 
     /** Pins INV-STN-03 (useFuel consumes nothing when the stock is short and drains exactly otherwise). */
     @Pins("INV-STN-03")
-    @RedWitness(member = "SpaceStationObject#useFuel", at = "if (amt > getFuelAmount())", replacedBy = "if (false)",
+    @RedWitness(member = "SpaceStationObject#useFuel", at = "if (amt > getFuelAmount())", replacedBy = "if (Boolean.FALSE)",
             fails = "useFuel on insufficient stock must not consume anything", on = "2026-10-19")
     @Test
     public void fuelUseAllOrNothingWhenInsufficient() throws Exception {

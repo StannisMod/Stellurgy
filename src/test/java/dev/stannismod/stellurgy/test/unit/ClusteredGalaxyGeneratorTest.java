@@ -525,9 +525,10 @@ public class ClusteredGalaxyGeneratorTest {
         assertTrue(checkedAny);
     }
 
-    @LegacyWitness(prose = "2026-09-30, with {@code ClusteredGalaxyGenerator#claimSeat} at {@code phiDegrees, false, periodTicks, AstronomicalBodyHelper.BLOCKS_PER_DISTANCE_UNIT)} placing orbits at"
-            + " twice the blocks per distance unit, this fails with \"body at orbit 104997 of system … must"
-            + " stand that far from its star expected:&lt;4.19988E7&gt; but was:&lt;8.399759966695575E7&gt;\".")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ClusteredGalaxyGenerator#claimSeat",
+            at = "phiDegrees, false, periodTicks, AstronomicalBodyHelper.BLOCKS_PER_DISTANCE_UNIT)",
+            replacedBy = "phiDegrees, false, periodTicks, 2 * AstronomicalBodyHelper.BLOCKS_PER_DISTANCE_UNIT)",
+            fails = "body at orbit", on = "2026-10-19")
     @Test
     public void aBodyStandsExactlyWhereItsOrbitalDistanceSaysItDoes() {
         // The acceptance the whole scale rework exists for: ONE law, ONE constant. A body at orbital
@@ -1057,10 +1058,9 @@ public class ClusteredGalaxyGeneratorTest {
      * <p>Regenerate deliberately, never to make a red test green:
      * {@code ./gradlew testUnit -Dstellurgy.universe.corpus.write=true}</p>
      */
-    @LegacyWitness(prose = "2026-09-29, against the fixture regenerated for moon zones: with"
-            + " {@code ZoneScale#cellsAcrossZone} at {@code long needed = ceilDiv(span, 2L * tightestChildOffsetBlocks)} back to the flat 1024-cell lattice it shipped with, this fails"
-            + " with \"THE WORLD MODEL HAS MOVED. line 14: fixture: body … .1_0_0 kind=MOON … now: body …"
-            + " .9_0_-2 kind=MOON\" — a moon renamed by a lattice regression.")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ZoneScale#cellsAcrossZone",
+            at = "long needed = ceilDiv(span, 2L * tightestChildOffsetBlocks);", replacedBy = "long needed = 1024L;",
+            fails = "THE WORLD MODEL HAS MOVED.", on = "2026-10-19")
     @Test
     public void theGoldenCorpusIsByteIdentical() throws Exception {
         byte[] rendered = UniverseCorpus.render().getBytes(StandardCharsets.UTF_8);

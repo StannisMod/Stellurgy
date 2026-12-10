@@ -73,7 +73,7 @@ public abstract class MixinClientDeckPoseTickTrace {
                 self.getShipData().getShipTransform();
         final double shownY = shown.getPosY();
         final org.joml.Quaterniondc shownQ =
-                shown.rotationQuaternion(valkyrienwarfare.api.TransformType.SUBSPACE_TO_GLOBAL);
+                shown.rotationQuaternion(org.valkyrienskies.api.TransformType.SUBSPACE_TO_GLOBAL);
         final double[] prev = stellurgyTest$prevShown;
         stellurgyTest$prevShown = new double[]{shownY, shownQ.w(), shownQ.x(), shownQ.y(), shownQ.z()};
         final double stepY = prev == null ? 0.0 : shownY - prev[0];

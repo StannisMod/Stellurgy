@@ -89,23 +89,31 @@ Config: see `C4-config-surface`.
 
 ## Invariants
 
-- **INV-STN-16 [V][BEH]** A warp is refused unless station is unanchored **and** has a usable warp core
-  **and** artifacts are met **and** fuel ≥ travel cost; the fuel is spent atomically before the
-  move (`TileWarpController.java:496-497`).
+- **INV-STN-16 [T][BEH]** A station warp is refused today whatever its fuel, anchor and destination:
+  `SpaceStationObject#canTravel()` is a flat false since the warp core was removed (object-model
+  MECH-STN-05), so the gate's other conditions — unanchored, the destination's artifacts, fuel ≥ travel
+  cost spent atomically before the move — describe code no station reaches. Exercised with every other
+  gate independently measured by `WarpControllerDepthTest#aFullyFuelledStationStillDoesNotDepart`:
+  a real registered Luna destination, actual maximum fuel, no anchor, satisfied artifact requirements
+  and an affordable positive cost. Enabling station FTL or bypassing the actual button's travel check
+  breaks its verdicts. A general "not all gates green" is not the premise used by this test.
 - **INV-STN-17 [T][BEH]** Same-star travel cost is the in-plane separation in AU × 100 (floored at 1),
   independent of the unit orbits are stored in; a cross-star hop is a flat constant, and an
   unreachable/default parent is `Integer.MAX_VALUE` (`:96-176`).
   `test/server/WarpControllerDepthTest.java` (`aWarpBetweenTwoPlanetsIsPricedByTheirSeparationInAu`). Pinned by `WarpControllerDepthTest#aWarpBetweenTwoPlanetsIsPricedByTheirSeparationInAu`.
-- **INV-STN-18 [V][BEH]** A data-search discovery run cannot start unless all three data types are
-  ≥ 100, and completing one consumes exactly 100 of each (`:521-525,954-956`).
-- **INV-STN-19 [V][BEH]** Destination selection routes through `ISpaceObject.setDestOrbitingBody`,
+- **INV-STN-18 [T][BEH]** A data-search discovery run cannot start unless all three data types are
+  ≥ 100, and completing one consumes exactly 100 of each (`TileWarpController.java:537-540,990-992`).
+  Pinned by `WarpControllerDepthTest#aPlanetSearchNeedsAHundredOfEachDataTypeAndSpendsExactlyAHundred`.
+- **INV-STN-19 [T][BEH]** Destination selection routes through `ISpaceObject.setDestOrbitingBody`,
   which broadcasts `DEST_ORBIT_UPDATE` server-side, keeping clients' warp preview consistent
-  (`TileHolographicPlanetSelector.java:189`; `SpaceStationObject.java:613-619`).
-- **INV-STN-20 [V]** The warp controller drops its cached station on chunk unload / invalidate,
-  so a moved or reloaded station is not served stale (`:992-1003`).
-- **INV-STN-21 [V]** `getData(id)` returns the destination body for `id==0` and the current orbit
-  for `id==1`; the naming of the two `setData` slots (`srcPlanet`/`dstPlanet`) is confusing but the
-  observed GUI values are correct (`TileWarpController.java:680-711`) — unverified against a test.
+  (`TileHolographicPlanetSelector#selectSystem`; `SpaceStationObject#setDestOrbitingBody`).
+  `WarpControllerDepthTest#clickingAHologramBroadcastsTheSelectedBodyForItsOwnStation` selects Earth
+  and Luna by the actual hologram interaction, compares the chosen station state to the actual codec
+  bytes and checks the ALL target, station identity and destination update type. An independent fuel
+  packet proves the codec observer is live before the destination stimulus. This pins server broadcast
+  encoding, not receipt or rendering on a real client.
+- **INV-STN-20** — retired.
+- **INV-STN-21** — retired.
 
 ## Failure modes & edge cases
 

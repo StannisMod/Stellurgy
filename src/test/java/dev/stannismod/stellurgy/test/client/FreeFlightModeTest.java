@@ -566,44 +566,20 @@ public class FreeFlightModeTest extends AbstractSharedClientTest {
         // rather than an invisible flip.
         awaitFlightSet(events, launchMark, rocketId, true,
                 "start-free-flight must put THIS rocket in flight");
-        // The v1 takeoff is a decaying kick + grace window; on a slow/contended
-        // harness the bot round-trips can outlast it and the rocket re-lands
-        // before the test's input arrives, failing on "never moved" instead of
-        // the contract under test. Confirm we're STILL airborne, retrying the start —
-        // same pattern as the assemble retry above. (The
-        // engine-start hover removes the kick and this crutch with it.)
-        // The re-issued start is the STIMULUS and `rocket_flight_set` is the link this class uses
-        // everywhere else: the flag's own write, carrying the rocket it was made on. The poll of
-        // `rocket info` this replaced could only sample the state that record announces, and its
-        // "not in flight" was equally produced by a kick that had decayed and by one that had not
-        // landed yet. The start is re-sent every 2 ticks, as the loop did, because a kick that
-        // decayed is not recoverable by reading longer.
-        if (rocketInfo(rocketId).inFlight) {
-            return rocketId;
-        }
-        long restartMark = events.markInstrumented();
-        try {
-            events.awaitMatching(restartMark, "rocket_flight_set",
-                    reply -> !Events.recordsWhereAll(reply, "e", String.valueOf(rocketId),
-                            "inFlight", "true").isEmpty(),
-                    "putting THIS rocket back in flight",
-                    "the takeoff kick must leave the rocket airborne long enough to be flown", 6,
-                    () -> arrange("stellurgytest rocket start-free-flight " + rocketId).raw(), 2);
-            return rocketId;
-        } catch (AssertionError neverLit) {
-            // Fall through to the diagnosis below, which prints what the rocket itself says.
-        }
+        // The v1 takeoff is a decaying kick + grace window, and the rocket can re-land before the
+        // test's input arrives. Whether it is STILL airborne is read once, here, and not bought by
+        // re-issuing the start until it is: a start repeated until the flag holds is a dose with a
+        // poll behind it, and a scenario whose rocket re-landed has not disproved anything about
+        // flight controls -- it is an arrangement that did not hold.
         RocketInfo lastInfo = rocketInfo(rocketId);
-        String last = lastInfo.raw();
         if (lastInfo.inFlight) {
             return rocketId;
         }
-        // ARRANGEMENT, and typed as one: a scenario whose rocket re-landed before it began has not
-        // disproved anything about flight controls. The log says which of the two happened — a
-        // launch that never committed, or one that committed and was undone by the touchdown
-        // detector — where the state read alone could not.
-        scenario().arrangementFailed("this rocket must be in flight after start-free-flight (retried"
-                + " 3 times, last state " + last + "). What the in-flight flag DID do since the"
+        // ARRANGEMENT, and typed as one. The log says which of the two happened — a launch that
+        // never committed, or one that committed and was undone by the touchdown detector — where
+        // the state read alone could not.
+        scenario().arrangementFailed("this rocket must be in flight after start-free-flight (state "
+                + lastInfo.raw() + "). What the in-flight flag DID do since the"
                 + " launch: " + events.since(launchMark, "rocket_flight_set"));
         return rocketId; // unreachable: arrangementFailed always throws
     }
@@ -750,7 +726,8 @@ public class FreeFlightModeTest extends AbstractSharedClientTest {
         arrange("stellurgytest player dismount");
     }
 
-    @LegacyWitness(prose = "with the client FF branch of {@code EntityRocket#onUpdate} at"
+    @LegacyWitness(prose = "(kept as prose: the replay's locator takes the comment \"… in onUpdate(). A gameplay …\""
+            + " in EntityRocket for the member's declaration) with the client FF branch of {@code EntityRocket#onUpdate} at"
             + " {@code this.setPosition(px, py, pz)} no longer called: \"moved 0/8\", 2026-09-28. And what it does NOT"
             + " catch, measured the same day: a SNAP-ONLY client (no dead reckoning, the raw server position"
             + " each tick) stays green, and stays green with the tracker's {@code updateFrequency} put back to"
@@ -817,9 +794,10 @@ public class FreeFlightModeTest extends AbstractSharedClientTest {
     private static final String FLIGHT_CAMERA =
             "dev.stannismod.stellurgy.test.trace.FlightCameraState";
 
-    @LegacyWitness(prose = "with {@code assets/stellurgy/lang/en_US.lang#msg.ff.hud.active} losing its \"FREE \":"
-            + " \"FF HUD must show the active-mode indicator: FLIGHT    Flight Assist: ON …\", 2026-09-28. The"
-            + " await before it is the in-flight link (ENGINES ON), which that inversion leaves green.")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "KeyBindings#freeFlightHudLines",
+            at = "lines.add(I18n.format(\"msg.ff.hud.active\", I18n.format(state.flightAssistOn ? \"msg.ff.hud.fa.on\""
+                    + " : \"msg.ff.hud.fa.off\")) + \" \" + I18n.format(\"msg.ff.hud.tier\", state.tier));",
+            replacedBy = "", fails = "FF HUD must show the active-mode indicator", on = "2026-10-18")
     @Test
     public void freeFlightHudInFlightShowsIndicatorAndControlLegend() throws Exception {
         // Riding a FF rocket in flight: the HUD must render the mode indicator,
@@ -847,6 +825,69 @@ public class FreeFlightModeTest extends AbstractSharedClientTest {
 
         act("stellurgytest rocket free-flight-input " + rocketId + " 0 0 0 0 0");
         arrange("stellurgytest player dismount");
+    }
+
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-CLR-12")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "KeyBindings#freeFlightHudLines",
+            at = "key(gs.keyBindForward), key(gs.keyBindBack)",
+            replacedBy = "\"W\", key(gs.keyBindBack)",
+            fails = "the rendered movement legend must use the new forward binding", on = "2026-11-25")
+    @Test public void rebindingForwardUpdatesTheRenderedFlightLegend() throws Exception {
+        long mark = clientEvents().mark();
+        int rocketId = mountFreshFreeFlightRocket();
+        awaitHudLine(mark, line -> line.contains("ENGINES ON") || line.contains("Engines started"),
+                "the in-flight engine line", "the live rocket must draw the in-flight HUD");
+        long edited = clientEvents().mark();
+        int old = bot().rebindKey("key.forward", Keyboard.KEY_UP).get("previousKeyCode").getAsInt();
+        try {
+            dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("the new binding must differ from the previous binding",
+                    old != Keyboard.KEY_UP);
+            bot().screenshot("rebound-flight-legend");
+            String drawn = clientEvents().since(edited, "ff_hud");
+            assertTrue("the rendered movement legend must use the new forward binding: " + drawn,
+                    Events.records(drawn).stream().anyMatch(record -> Events.text(record, "text").contains("UP")));
+        } finally {
+            bot().rebindKey("key.forward", old);
+            act("stellurgytest rocket free-flight-input " + rocketId + " 0 0 0 0 0");
+            arrange("stellurgytest player dismount");
+        }
+    }
+
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-CLR-12")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "KeyBindings#freeFlightHudLines",
+            at = "key(gs.keyBindJump)", replacedBy = "GameSettings.getKeyDisplayString(gs.keyBindJump.getKeyCodeDefault())",
+            fails = "prelaunch hints must display both rebound controls", on = "2026-11-25")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "KeyBindings#freeFlightHudLines",
+            at = "key(toggleFlightMode)", replacedBy = "GameSettings.getKeyDisplayString(toggleFlightMode.getKeyCodeDefault())",
+            fails = "prelaunch hints must display both rebound controls", on = "2026-11-25")
+    @Test
+    public void allPreLaunchControlHintsUseTheirCurrentBindings() throws Exception {
+        tpNearBuildSite();
+        int rocketId = buildAndAssemble();
+        tpOntoPad();
+        long boarded = clientEvents().mark();
+        arrange("stellurgytest rocket set-flight-mode " + rocketId + " FREE_FLIGHT");
+        arrange("stellurgytest player mount-entity " + rocketId);
+        clientEvents().awaitMatching(boarded, "ff_hud", seen -> Events.records(seen).stream().anyMatch(record ->
+                        Integer.toString(rocketId).equals(Events.text(record, "mount"))
+                                && Events.text(record, "text").contains("ENGINES OFF")),
+                "this rocket's prelaunch HUD", "the pilot must see the prelaunch state", CLIENT_SHOWS_BUDGET_TICKS);
+        java.util.Map<String, Integer> old = new java.util.LinkedHashMap<>();
+        try {
+            old.put("key.jump", bot().rebindKey("key.jump", Keyboard.KEY_F1).get("previousKeyCode").getAsInt());
+            old.put("Toggle Flight Mode", bot().rebindKey("Toggle Flight Mode", Keyboard.KEY_F2).get("previousKeyCode").getAsInt());
+            bot().screenshot("rebound-prelaunch-controls");
+            java.util.Set<String> actual = new java.util.HashSet<>();
+            for (String line : ClientEvents.lastHudForMount(clientEvents(), boarded, rocketId).split(" \\| ")) {
+                if (line.startsWith("ENGINES OFF") || line.endsWith(" Classic mode")) actual.add(line);
+            }
+            java.util.Set<String> expected = new java.util.HashSet<>(java.util.Arrays.asList(
+                    "ENGINES OFF \u2014 hold F1 to start", "F2 Classic mode"));
+            assertEquals("prelaunch hints must display both rebound controls", expected, actual);
+        } finally {
+            for (java.util.Map.Entry<String, Integer> entry : old.entrySet()) bot().rebindKey(entry.getKey(), entry.getValue());
+            arrange("stellurgytest player dismount");
+        }
     }
 
     @Test
@@ -927,10 +968,10 @@ public class FreeFlightModeTest extends AbstractSharedClientTest {
         return bot().reportState().get("screen").getAsString();
     }
 
-    @LegacyWitness(prose = "with {@code KeyBindings#scopeSteeringKeysToCockpit} at"
-            + " {@code gs.keyBindInventory.setKeyConflictContext(StellurgyKeyConflictContext.NOT_PILOTING)} giving"
-            + " the inventory key the PILOTING context instead of NOT_PILOTING: \"pressing the inventory key on foot must open a screen — no"
-            + " `client_gui_opened` opening a screen was recorded within 200 ticks\", 2026-09-28.")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "KeyBindings#scopeSteeringKeysToCockpit",
+            at = "gs.keyBindInventory.setKeyConflictContext(StellurgyKeyConflictContext.NOT_PILOTING);",
+            replacedBy = "gs.keyBindInventory.setKeyConflictContext(StellurgyKeyConflictContext.PILOTING);",
+            fails = "pressing the inventory key on foot must open a screen", on = "2026-10-18")
     @Test
     public void inventoryKeyOpensInventoryWhenNotPiloting() throws Exception {
         // On foot (not piloting any Stellurgy craft), pressing the inventory key must
@@ -1068,10 +1109,14 @@ public class FreeFlightModeTest extends AbstractSharedClientTest {
         arrange("stellurgytest player dismount");
     }
 
-    @LegacyWitness(prose = "one inversion per verdict in {@code FreeFlightPhysics#rampSetpoint} at"
-            + " {@code double u = sane(spUp)    + input.throttleVertical * SETPOINT_RAMP}, 2026-09-28. CLIMB — a positive vertical input ignored:"
-            + " \"R must climb (y0=151.5999964 y1=151.5999964)\". DESCENT — a negative one ignored: \"F must reduce"
-            + " vertical velocity vs the climb (myUp=1.3499 myDown=1.3999)\".")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "R climbs", member = "FreeFlightPhysics#rampSetpoint",
+            at = "double u = sane(spUp)    + input.throttleVertical * SETPOINT_RAMP;",
+            replacedBy = "double u = sane(spUp) + Math.min(0f, input.throttleVertical) * SETPOINT_RAMP;",
+            fails = "R must climb", on = "2026-10-18")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "F descends", member = "FreeFlightPhysics#rampSetpoint",
+            at = "double u = sane(spUp)    + input.throttleVertical * SETPOINT_RAMP;",
+            replacedBy = "double u = sane(spUp) + Math.max(0f, input.throttleVertical) * SETPOINT_RAMP;",
+            fails = "F must reduce vertical velocity vs the climb", on = "2026-10-18")
     @Test
     @Wait(shape = Wait.Shape.WINDOW, at = "advanceServerAndClient(20);",
             why = "a climb is a value, not an event; no record answers.")
@@ -1109,18 +1154,21 @@ public class FreeFlightModeTest extends AbstractSharedClientTest {
         arrange("stellurgytest player dismount");
     }
 
-    @LegacyWitness(prose = "with {@code FreeFlightPhysics#rampSetpoint} at {@code if (input.cutActive)} no longer zeroing"
-            + " the setpoint on a cut:"
-            + " \"when the cut arrived 1.4499, twelve ticks later 2.0498\", 2026-09-28. The precondition at its"
-            + " head is an arrangement and is not witnessed.")
+    /** The climb dose before the cut, ticks of both clocks from R's arrival; the messages below say "twelve". */
+    private static final int CUT_CLIMB_DOSE_TICKS = 12;
+
+    /** The window the cut is judged over, ticks of both clocks from X's arrival; the message says "twelve". */
+    private static final int CUT_WINDOW_TICKS = 12;
+
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "FreeFlightPhysics#rampSetpoint",
+            at = "if (input.cutActive) return new double[] {0, 0, 0};", replacedBy = "",
+            fails = "throttle-cut must stop upward acceleration", on = "2026-10-18")
     @Test
-    @Wait(shape = Wait.Shape.EXPERIMENT, at = "advanceServerAndClient(12); double myClimb ="
-            + " rocketInfo(rocketId).motionY;",
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "advanceServerAndClient(CUT_CLIMB_DOSE_TICKS);",
             why = "twelve ticks of R from its arrival is the dose, and the precondition is what they did — upward"
                     + " motion. Not a difference from the moment R arrived: the liftoff hover may still be"
                     + " rising then, and the pilot's setpoint takes over from zero.")
-    @Wait(shape = Wait.Shape.WINDOW, at = "advanceServerAndClient(12); double myCut ="
-            + " rocketInfo(rocketId).motionY;",
+    @Wait(shape = Wait.Shape.WINDOW, at = "advanceServerAndClient(CUT_WINDOW_TICKS);",
             why = "a change of velocity is a value, not an event; no record answers.")
     public void throttleCutKeyNeutralisesThrust() throws Exception {
         // X (cut) with FA on zeroes the velocity setpoint even while R is held:
@@ -1131,7 +1179,7 @@ public class FreeFlightModeTest extends AbstractSharedClientTest {
         // the time a packet takes to cross is not charged against what is measured.
         holdKeyUntilApplied(rocketId, Keyboard.KEY_R, "vert=1",
                 "holding R must deliver a climb input to this rocket");
-        advanceServerAndClient(12);
+        advanceServerAndClient(CUT_CLIMB_DOSE_TICKS);
         double myClimb = rocketInfo(rocketId).motionY;
         assertTrue("precondition: R must be producing upward motion twelve ticks after it"
                         + " arrived, got " + myClimb,
@@ -1142,7 +1190,7 @@ public class FreeFlightModeTest extends AbstractSharedClientTest {
         holdKeyUntilApplied(rocketId, Keyboard.KEY_X, "cut=true",
                 "holding X must deliver a throttle cut to this rocket");
         double myAtCut = rocketInfo(rocketId).motionY;
-        advanceServerAndClient(12);
+        advanceServerAndClient(CUT_WINDOW_TICKS);
         double myCut = rocketInfo(rocketId).motionY;
         bot().releaseKey(Keyboard.KEY_X);
         bot().releaseKey(Keyboard.KEY_R);
@@ -1155,9 +1203,9 @@ public class FreeFlightModeTest extends AbstractSharedClientTest {
         arrange("stellurgytest player dismount");
     }
 
-    @LegacyWitness(prose = "with {@code FreeFlightPhysics#rampSetpoint} at {@code if (input.cutActive)} no longer zeroing"
-            + " the setpoint on a cut:"
-            + " \"cut must brake the climb into a hover (was 1.0999…, now 1.0999…)\", 2026-09-28.")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "FreeFlightPhysics#rampSetpoint",
+            at = "if (input.cutActive) return new double[] {0, 0, 0};", replacedBy = "",
+            fails = "cut must brake the climb into a hover", on = "2026-10-18")
     @Test
     @Wait(shape = Wait.Shape.STIMULUS, at = "advanceServerAndClient(15);",
             why = "the climb the cut is then asked to brake; the check below says whether it did.")
@@ -1239,14 +1287,20 @@ public class FreeFlightModeTest extends AbstractSharedClientTest {
         return rocketId;
     }
 
-    @LegacyWitness(prose = "one inversion per verdict, 2026-09-28. STILL LIT — the engines of a"
-            + " Space-started flight cut by {@code tickFreeFlight} twenty ticks in (a flag set beside"
-            + " {@code EntityRocket#useNetworkData} at {@code ffTrace(\"ENGINE_START accepted\"); startFreeFlight()}):"
-            + " \"3 s Space hold must start the engines"
-            + " (isInFlight=true): … isInFlight:false\", with the start link before it green. HUD — the"
-            + " in-flight engine line ({@code KeyBindings#freeFlightHudLines} at"
-            + " {@code I18n.format(\"msg.ff.hud.engines.on\")}) replaced by the ENGINES OFF text: \"HUD must"
-            + " show the engines running: FREE FLIGHT … ENGINES OFF — hold SPACE to start\".")
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-CLR-11")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the hold lights them", member = "KeyBindings#onClientTick",
+            at = "if (pilot.engineStartHoldTicks >= ENGINE_START_HOLD_TICKS && !pilot.engineStartSent) {",
+            replacedBy = "if (pilot.engineStartHoldTicks >= ENGINE_START_HOLD_TICKS + 1 && !pilot.engineStartSent) {",
+            fails = "a 3 s hold of the real Space key must start THIS rocket's engines", on = "2026-10-26")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "still lit", member = "EntityRocket#useAcceptedNetworkData",
+            at = "ffTrace(\"ENGINE_START accepted\"); startFreeFlight();",
+            replacedBy = "ffTrace(\"ENGINE_START accepted\"); startFreeFlight(); setInFlight(false);",
+            fails = "3 s Space hold must start the engines (isInFlight=true)", on = "2026-10-18")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "HUD", member = "KeyBindings#freeFlightHudLines",
+            at = "lines.add(engineFlashTicks > 0 && engineFlashStarted ? I18n.format(\"msg.ff.engines.started\")"
+                    + " : I18n.format(\"msg.ff.hud.engines.on\"));",
+            replacedBy = "lines.add(I18n.format(\"msg.ff.hud.engines.off\", key(gs.keyBindJump)));",
+            fails = "HUD must show the engines running", on = "2026-10-18")
     @Test
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(serverClient(), GameTicks.server(), 40);",
             why = "forty SERVER ticks after the engines lit is the moment the claim is about — the start ritual's"
@@ -1305,13 +1359,23 @@ public class FreeFlightModeTest extends AbstractSharedClientTest {
         arrange("stellurgytest player dismount");
     }
 
-    @LegacyWitness(prose = "one inversion per verdict, 2026-09-28. PROGRESS — the progress branch of"
-            + " {@code KeyBindings#freeFlightHudLines} at {@code if (engineStartHoldTicks > 0)} dropped: \"HUD must"
-            + " show engine-start progress while holding - on screen"
-            + " now: … ENGINES OFF\". PRE-LAUNCH HUD BACK — the release branch ({@code KeyBindings#onClientTick} at"
-            + " {@code kbTrace(\"engine-start hold released at \" + pilot.engineStartHoldTicks)}) sending"
-            + " ENGINE_START: \"releasing Space early must put the pre-launch HUD back\". NEVER LIT — the same"
-            + " release start, with {@code EntityRocket#useNetworkData} at {@code ffTrace(\"ENGINE_START accepted\")}"
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-CLR-11")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "an early release never lit them", member = "KeyBindings#onClientTick",
+            at = "if (pilot.engineStartHoldTicks >= ENGINE_START_HOLD_TICKS && !pilot.engineStartSent) {",
+            replacedBy = "if (pilot.engineStartHoldTicks >= ENGINE_START_HOLD_TICKS / 6 && !pilot.engineStartSent) {",
+            fails = "HUD must show engine-start progress while holding", on = "2026-10-26")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "progress", member = "KeyBindings#freeFlightHudLines",
+            at = "if (engineStartHoldTicks > 0) {", replacedBy = "if (Boolean.FALSE) {",
+            fails = "HUD must show engine-start progress while holding", on = "2026-10-19")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "pre-launch HUD back", member = "KeyBindings#onClientTick",
+            at = "if (pilot.engineStartHoldTicks > 0) kbTrace(\"engine-start hold released at \" + pilot.engineStartHoldTicks);",
+            replacedBy = "if (pilot.engineStartHoldTicks > 0 && !pilot.engineStartSent) PacketHandler.sendToServer("
+                    + "new PacketEntity(rocket, (byte) EntityRocket.PacketType.ENGINE_START.ordinal()));",
+            fails = "releasing Space early must put the pre-launch HUD back", on = "2026-10-18")
+    @LegacyWitness(prose = "(kept as prose: two members broken in one run) NEVER LIT — the"
+            + " release sending ENGINE_START ({@code KeyBindings#onClientTick} at"
+            + " {@code kbTrace(\"engine-start hold released at \" + pilot.engineStartHoldTicks)}), with"
+            + " {@code EntityRocket#useAcceptedNetworkData} at {@code ffTrace(\"ENGINE_START accepted\")}"
             + " then clearing the client's in-flight"
             + " flag so the HUD stays pre-launch while the server flies: \"early release must cancel the start"
             + " … isInFlight:true\". A start that also reaches the client fails the HUD verdict first; the"
@@ -1378,15 +1442,14 @@ public class FreeFlightModeTest extends AbstractSharedClientTest {
         arrange("stellurgytest player dismount");
     }
 
-    @LegacyWitness(prose = "one inversion per verdict, 2026-09-28. SHUTDOWN — the touchdown in"
-            + " {@code EntityRocket#tickFreeFlight} at {@code this.setInFlight(false); // touchdown = engines off}"
-            + " not writing the in-flight flag false: \"no"
-            + " `rocket_flight_set` carrying e = … and inFlight = false was recorded within 240 ticks\". HUD —"
-            + " the pre-launch engine lines ({@code KeyBindings#freeFlightHudLines} at"
-            + " {@code lines.add(I18n.format(\"msg.ff.engines.stopped\"))} and the {@code msg.ff.hud.engines.off}"
-            + " line after it) not drawn: \"HUD must reflect the"
-            + " shutdown (stopped flash or ENGINES OFF): Free Flight Mode | M Classic mode\". The arming wait at"
-            + " its head is an arrangement link.")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "shutdown", member = "EntityRocket#tickFreeFlight",
+            at = "this.setInFlight(false); // touchdown = engines off", replacedBy = "",
+            fails = "descending into the ground must shut THIS rocket's engines off", on = "2026-10-18")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "HUD", member = "KeyBindings#freeFlightHudLines",
+            at = "lines.add(I18n.format(\"msg.ff.engines.stopped\")); } else {"
+                    + " lines.add(I18n.format(\"msg.ff.hud.engines.off\", key(gs.keyBindJump))); }",
+            replacedBy = "} else { }",
+            fails = "HUD must reflect the shutdown (stopped flash or ENGINES OFF)", on = "2026-10-18")
     @Test
     public void descendKeyLandsAndShutsEnginesOff() throws Exception {
         // Full cycle through real keys: start via probe (covered above), then
@@ -1459,11 +1522,12 @@ public class FreeFlightModeTest extends AbstractSharedClientTest {
     private static final Pattern HUD_VRT =
             Pattern.compile("VRT ([+-][0-9.]+)/([+-][0-9.]+)");
 
-    @LegacyWitness(prose = "one inversion per verdict, 2026-09-28. PAIR — {@code KeyBindings#freeFlightHudLines}"
-            + " at {@code if (state.flightAssistOn)} drawing the Flight-Assist-off form (actual only) with assist"
-            + " on: \"HUD must render the VRT setpoint/actual pair\". CUT — {@code FreeFlightPhysics#rampSetpoint}"
-            + " at {@code if (input.cutActive)} no longer zeroing the setpoint: \"no"
-            + " `ff_hud` drawing a VRT setpoint of zero was recorded within 200 ticks\".")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "pair", member = "KeyBindings#freeFlightHudLines",
+            at = "if (state.flightAssistOn) {", replacedBy = "if (Boolean.FALSE) {",
+            fails = "HUD must render the VRT setpoint/actual pair", on = "2026-10-19")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "cut", member = "FreeFlightPhysics#rampSetpoint",
+            at = "if (input.cutActive) return new double[] {0, 0, 0};", replacedBy = "",
+            fails = "the cut must zero the VRT setpoint the pilot's HUD shows", on = "2026-10-18")
     @Test
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "advanceServerAndClient(windowTicks(5, 5));",
             why = "twenty-five ticks of R from its arrival is the dose, and the assertions are what it did to the"
@@ -1511,13 +1575,18 @@ public class FreeFlightModeTest extends AbstractSharedClientTest {
         arrange("stellurgytest player dismount");
     }
 
-    @LegacyWitness(prose = "one inversion per verdict, 2026-09-28. OFF REACHES THE HUD —"
-            + " {@code KeyBindings#freeFlightHudLines} at"
-            + " {@code state.flightAssistOn ? \"msg.ff.hud.fa.on\" : \"msg.ff.hud.fa.off\"} always naming the ON state: \"no `ff_hud` drawing Flight Assist OFF\"."
-            + " OFF IS LABELLED — {@code en_US.lang:743} reading just \"OFF\": \"HUD must label the Newtonian mode"
-            + " when FA is off\". ON REACHES THE HUD — the same line always naming OFF: \"no `ff_hud` drawing"
-            + " Flight Assist ON\". ON DROPS THE LABEL — {@code en_US.lang:742} reading \"ON — Newtonian\": \"HUD"
-            + " must drop the Newtonian label when FA is back on\".")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "off reaches the HUD", member = "KeyBindings#freeFlightHudLines",
+            at = "state.flightAssistOn ? \"msg.ff.hud.fa.on\" : \"msg.ff.hud.fa.off\"", replacedBy = "\"msg.ff.hud.fa.on\"",
+            fails = "switching Flight Assist off must reach the pilot's HUD", on = "2026-10-18")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "on reaches the HUD", member = "KeyBindings#freeFlightHudLines",
+            at = "state.flightAssistOn ? \"msg.ff.hud.fa.on\" : \"msg.ff.hud.fa.off\"", replacedBy = "\"msg.ff.hud.fa.off\"",
+            fails = "switching Flight Assist back on must reach the pilot's HUD", on = "2026-10-18")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "off is labelled",
+            member = "assets/stellurgy/lang/en_US.lang#msg.ff.hud.fa.off", at = "OFF — Newtonian", replacedBy = "OFF",
+            fails = "HUD must label the Newtonian mode when FA is off", on = "2026-10-19")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "on drops the label",
+            member = "assets/stellurgy/lang/en_US.lang#msg.ff.hud.fa.on", at = "ON", replacedBy = "ON — Newtonian",
+            fails = "HUD must drop the Newtonian label when FA is back on", on = "2026-10-19")
     @Test
     public void hudShowsNewtonianLabelWhenFlightAssistIsOff() throws Exception {
         // FA state is part of the perception contract: with FA off the HUD
@@ -1560,11 +1629,10 @@ public class FreeFlightModeTest extends AbstractSharedClientTest {
         return Math.abs(((a - b + 540) % 360) - 180);
     }
 
-    @LegacyWitness(prose = "with the four camera-pin lines of {@code KeyBindings#onClientTick} at"
-            + " {@code player.rotationYaw       = rocket.rotationYaw} (through {@code prevRotationPitch}) removed: \"camera"
-            + " must never detach from the craft on any rendered frame (worst frame divergence 61.46°)\","
-            + " 2026-09-28. That is the verdict whose wait the tick-wait rewrite changed; the at-rest and"
-            + " convergence verdicts after it were outside that rewrite and are not witnessed here.")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "KeyBindings#onClientTick",
+            at = "player.rotationYaw       = rocket.rotationYaw; player.prevRotationYaw   = rocket.prevRotationYaw;"
+                    + " player.rotationPitch     = rocket.rotationPitch; player.prevRotationPitch = rocket.prevRotationPitch;",
+            replacedBy = "", fails = "camera must never detach from the craft on any rendered frame", on = "2026-10-18")
     @Test
     @Wait(shape = Wait.Shape.STIMULUS, at = "for (int i = 0; i < 8; i++) {",
             why = "the iterations ARE the manoeuvre — eight swipes, one a tick, each from where the last left the"
@@ -1784,10 +1852,10 @@ public class FreeFlightModeTest extends AbstractSharedClientTest {
      * can never do that (forward.z ≳ cos 85° ≈ 0.09). Also proves the client
      * survives rendering an inverted / looping craft.
      */
-    @LegacyWitness(prose = "with the ±{@code PITCH_MAX} clamp put back into"
-            + " {@code FreeFlightPhysics#integrateBodyRates} at {@code return q.mul(dq).normalized()}, which the client's"
-            + " prediction shares with the server: \"client min forward.z must go negative (was 0.1429)\","
-            + " 2026-09-28.")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "FreeFlightPhysics#integrateBodyRates",
+            at = "return q.mul(dq).normalized();",
+            replacedBy = "Quat next = q.mul(dq).normalized(); return Math.abs(eulerFromQuat(next)[1]) > PITCH_MAX ? q : next;",
+            fails = "the nose must loop PAST vertical — client min forward.z must go negative", on = "2026-10-18")
     @Test
     @Wait(shape = Wait.Shape.STIMULUS, at = "advanceServerAndClient(30);",
             why = "the climb sets the altitude the loop is flown at.")
@@ -1935,9 +2003,10 @@ public class FreeFlightModeTest extends AbstractSharedClientTest {
      * crashing. Pins the roll channel end-to-end; camera-bank direction/feel is
      * a manual-playtest perception check.
      */
-    @LegacyWitness(prose = "with the roll rate in {@code EntityRocket#tickFreeFlight} at"
-            + " {@code double rollRate  = in.rollInput  * FreeFlightPhysics.MAX_ROLL_RATE} multiplied by zero: \"commanded roll must integrate server-side (roll0=0.0 roll1=0.0)\","
-            + " 2026-09-28.")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "EntityRocket#tickFreeFlight",
+            at = "double rollRate  = in.rollInput  * FreeFlightPhysics.MAX_ROLL_RATE;",
+            replacedBy = "double rollRate  = in.rollInput  * FreeFlightPhysics.MAX_ROLL_RATE * 0.0;",
+            fails = "commanded roll must integrate server-side", on = "2026-10-18")
     @Test
     @Wait(shape = Wait.Shape.WINDOW, at = "advanceServerAndClient(10);",
             why = "a roll is a value, not an event; no record answers.")

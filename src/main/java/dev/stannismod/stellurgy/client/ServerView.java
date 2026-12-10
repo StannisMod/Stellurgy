@@ -34,6 +34,8 @@ public final class ServerView {
     public final DimensionManager dimensions;
     public final SpaceObjectManager spaceObjects;
     private final SpaceClockSync clock = new SpaceClockSync();
+    /** Forge registrations made by this connection's slot sync, released with the connection. */
+    private final java.util.Set<Integer> slotDimensionRegistrations = new java.util.HashSet<>();
 
     /** The configuration the server sent, or {@code null}: a local server sends none. */
     private volatile StellurgyConfiguration serverConfig;
@@ -49,6 +51,21 @@ public final class ServerView {
         this.connection = connection;
         this.dimensions = new DimensionManager(StellurgyConfiguration.getCurrentConfig().minDimension);
         this.spaceObjects = new SpaceObjectManager();
+    }
+
+    public void rememberSlotDimensionRegistration(int dimension) {
+        if (remote()) slotDimensionRegistrations.add(dimension);
+    }
+
+    void releaseSlotDimensions() {
+        for (int dimension : slotDimensionRegistrations) {
+            if (net.minecraftforge.common.DimensionManager.isDimensionRegistered(dimension)
+                    && net.minecraftforge.common.DimensionManager.getProviderType(dimension)
+                    == dev.stannismod.stellurgy.space.SpaceSlotPool.slotType) {
+                net.minecraftforge.common.DimensionManager.unregisterDimension(dimension);
+            }
+        }
+        slotDimensionRegistrations.clear();
     }
 
     /**

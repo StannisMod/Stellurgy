@@ -235,6 +235,10 @@ public class VSPreAssemblyBoardingPilotControlTest extends AbstractSharedVsClien
      * Pins SHIPCTL-8 (a player who boards before assembly stays seated and controls the ship immediately after assembly).
      */
     @Pins("SHIPCTL-8")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "CrewTransfer#rebindAcrossAssembly",
+            at = "player.startRiding(dummy, true);", replacedBy = "",
+            fails = "a player who sat in the pilot seat before assembling his ship must STILL be seated",
+            on = "2026-10-26")
     @Test
     public void aPilotWhoRightClickedTheSeatBeforeAssemblyCanFlyTheShip() throws Exception {
         runPreAssemblyBoardingScenario(site(), Boarding.RIGHT_CLICK);
@@ -247,6 +251,10 @@ public class VSPreAssemblyBoardingPilotControlTest extends AbstractSharedVsClien
      * Pins SHIPCTL-8 (a player who boards before assembly stays seated and controls the ship immediately after assembly).
      */
     @Pins("SHIPCTL-8")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "CrewTransfer#rebindAcrossAssembly",
+            at = "player.startRiding(dummy, true);", replacedBy = "",
+            fails = "a player who sat in the pilot seat before assembling his ship must STILL be seated",
+            on = "2026-10-26")
     @Test
     public void aPilotBoardedByProbeBeforeAssemblyCanFlyTheShip() throws Exception {
         // ITS OWN PLOT, and it is the allocator that says so rather than a second coordinate typed

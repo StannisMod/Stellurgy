@@ -60,6 +60,17 @@ public class TerraformerPoweredCycleOnStellurgyPlanetTest extends AbstractShared
     private static final int CX_NO_POWER = 600;
     private static final int CZ = 200;
 
+    /** How many of the four boundary regions run the increase direction: the two at or just under
+     * the density ceiling, before the two decrease regions. Count in regions. Source: the region
+     * tables of the stepping scenario (startingDensity/expectedDensity below). */
+    private static final int INCREASE_REGIONS = 2;
+
+    /** What the terraformer-mode read's selected field returns for each direction: the machine's own
+     * mode encoding. Count in mode indices. Source: TestProbeCommand's terraformer-mode verb, which
+     * writes 0 for increase and 1 for decrease into the tile's saved state. */
+    private static final int TERRAFORMER_MODE_INCREASE = 0;
+    private static final int TERRAFORMER_MODE_DECREASE = 1;
+
     /**
      * How many derived bodies the arrangement may draw before concluding the star yields no world
      * with a surface. The TEST's own bound: the derivation states a gas giant as one (it has no world
@@ -317,6 +328,88 @@ public class TerraformerPoweredCycleOnStellurgyPlanetTest extends AbstractShared
     }
 
     // ─── helpers ───────────────────────────────────────────────────────
+
+    @Pins("INV-MBM-07")
+    @RedWitness(member = "TileAtmosphereTerraformer#processComplete",
+            at = "if (buttonIncrease.getState() && properties.getAtmosphereDensity() < 1600)",
+            replacedBy = "if (buttonIncrease.getState())",
+            fails = "a completed cycle must respect the density bound", on = "2026-11-27")
+    @RedWitness(member = "TileAtmosphereTerraformer#processComplete",
+            at = "properties.setAtmosphereDensity(properties.getAtmosphereDensity() - 1);",
+            replacedBy = "properties.setAtmosphereDensity(properties.getAtmosphereDensity() + 1);",
+            fails = "a completed cycle must respect the density bound", on = "2026-11-27")
+    @RedWitness(member = "TileAtmosphereTerraformer#processComplete",
+            at = "if (buttonIncrease.getState() && properties.getAtmosphereDensity() >= 1600) { this.setMachineEnabled(false);",
+            replacedBy = "if (buttonIncrease.getState() && properties.getAtmosphereDensity() >= 1600) {",
+            fails = "reaching the density bound must disable the machine", on = "2026-11-27")
+    @RedWitness(member = "TileAtmosphereTerraformer#processComplete",
+            at = "if (buttonDecrease.getState() && properties.getAtmosphereDensity() <= 0) { this.setMachineEnabled(false);",
+            replacedBy = "if (buttonDecrease.getState() && properties.getAtmosphereDensity() <= 0) {",
+            fails = "reaching the density bound must disable the machine", on = "2026-11-27")
+    @dev.stannismod.stellurgy.test.contract.Wait(
+            shape = dev.stannismod.stellurgy.test.contract.Wait.Shape.STIMULUS,
+            at = "for (int region = 0; region < startingDensity.length; region++)",
+            why = "Each region runs a new machine cycle with its own direction and starting density; the iterations supply distinct stimuli.")
+    @Test
+    public void completedCyclesRespectBothDensityBoundsAndDisableOnArrival() throws Exception {
+        assertDimIsNativeStellurgyPlanet();
+        String oldSpeed = read("stellurgytest config get terraformSpeed").text("value");
+        String oldFluid = read("stellurgytest config get terraformRequiresFluid").text("value");
+        String oldEnabled = read("stellurgytest config get enableTerraforming").text("value");
+        java.util.List<String> held = new java.util.ArrayList<>();
+        dev.stannismod.stellurgy.test.Events events = new dev.stannismod.stellurgy.test.Events(
+                command -> read(command).raw(), ticks -> dev.stannismod.stellurgy.test.GameTicks.advanceWorld(
+                        client(), newDim, ticks), evictionReports());
+        int[] startingDensity = {1599, 1600, 1, 0};
+        int[] expectedDensity = {1600, 1600, 0, 0};
+        try {
+            arrange("stellurgytest config set terraformSpeed 0.001").requireOk();
+            arrange("stellurgytest config set terraformRequiresFluid false").requireOk();
+            arrange("stellurgytest config set enableTerraforming true").requireOk();
+            for (int region = 0; region < startingDensity.length; region++) {
+                int x = 960 + region * 48;
+                for (int chunkX = (x - 17) >> 4; chunkX <= (x + 17) >> 4; chunkX++) {
+                    for (int chunkZ = (CZ - 17) >> 4; chunkZ <= (CZ + 17) >> 4; chunkZ++) {
+                        String chunk = newDim + " " + chunkX + " " + chunkZ;
+                        if (!held.contains(chunk)) {
+                            arrange("stellurgytest chunk forceload " + chunk).requireOk();
+                            held.add(chunk);
+                        }
+                    }
+                }
+                // Thicken before the zero-density region destroys the last gas in this owned world.
+                arrange("ar planet set " + newDim + " atmosphereDensity " + startingDensity[region]);
+                requireArranged("the owned planet must start at the requested boundary input",
+                        readDensity() == startingDensity[region]);
+                String fixture = buildAndCompleteFixture(x);
+                injectPower(fixture, 1000000);
+                String controller = newDim + " " + x + " " + CY + " " + CZ;
+                Reply mode = arrange("stellurgytest machine terraformer-mode " + controller
+                        + (region < INCREASE_REGIONS ? " increase" : " decrease"));
+                mode.requireOk();
+                requireArranged("the fixture must use the requested direction", mode.integer("selected") == (region < INCREASE_REGIONS ? TERRAFORMER_MODE_INCREASE : TERRAFORMER_MODE_DECREASE));
+                long mark = events.mark();
+                enableMachine(x);
+                Reply completed = Reply.of(events.awaitRecordWithFields(mark, "terraformer_cycle_completed",
+                        "this terraformer must finish its natural powered cycle", 200,
+                        "dim", Integer.toString(newDim), "x", Integer.toString(x), "y", Integer.toString(CY), "z", Integer.toString(CZ)));
+                requireArranged("the completed cycle must have the arranged density input",
+                        completed.integer("before") == startingDensity[region]);
+                assertEquals("a completed cycle must respect the density bound: " + completed,
+                        expectedDensity[region], completed.integer("after"));
+                if (region == 0 || region == 2) {
+                    assertFalse("reaching the density bound must disable the machine: " + completed,
+                            completed.bool("enabled"));
+                }
+                arrange("stellurgytest machine set-enabled " + controller + " false").requireOk();
+            }
+        } finally {
+            arrange("stellurgytest config set terraformSpeed " + oldSpeed).requireOk();
+            arrange("stellurgytest config set terraformRequiresFluid " + oldFluid).requireOk();
+            arrange("stellurgytest config set enableTerraforming " + oldEnabled).requireOk();
+            for (String chunk : held) arrange("stellurgytest chunk release " + chunk).requireOk();
+        }
+    }
 
     private String buildAndCompleteFixture(int cx) throws Exception {
         String fixture = arrange("stellurgytest fixture multiblock terraformer "

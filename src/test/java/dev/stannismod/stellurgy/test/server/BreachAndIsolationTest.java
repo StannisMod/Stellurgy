@@ -3,7 +3,6 @@ package dev.stannismod.stellurgy.test.server;
 import dev.stannismod.stellurgy.test.FixtureSite;
 import dev.stannismod.stellurgy.test.PlanetAir;
 import dev.stannismod.stellurgy.test.Reply;
-import dev.stannismod.stellurgy.test.contract.LegacyWitness;
 import dev.stannismod.stellurgy.test.contract.Pins;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
 import org.junit.Test;
@@ -123,14 +122,20 @@ public class BreachAndIsolationTest extends AbstractSharedServerTest {
      * "requests nothing" is only a reading about the breached zone once {@code inNetwork} says the
      * port is still a node — without it, a breach that tore the network apart would pass here.</p>
      */
-    @LegacyWitness(prose = "one inversion per verdict, 2026-09-30, both read at the zone's sink, which was"
-            + " then the oxygen vent; re-aimed 2026-10-05 at the code that now makes each decision. STILL A NODE —"
-            + " {@code SealedZone#tick} at {@code breached = true;} also leaving the ventilation network when it marks itself breached:"
-            + " \"the vent must still be a node on the network after the breach: … \\\"inNetwork\\\":false\". STOPS"
-            + " ASKING — {@code TileVentilationPort#zoneAirForNetwork} at {@code if (world == null || world.isRemote || !zone.isSealed()} no longer withholding the zone's air from the network once"
-            + " the zone stops being sealed: \"a breached zone must stop asking the plant for air …"
-            + " \\\"sinkRequested\\\":124105\". The two premises at its head are arrangements and are not"
-            + " witnessed.")
+    @RedWitness(verdict = "still a node", member = "SealedZone#tick", at = "breached = true;",
+            replacedBy = "breached = true; if (owner instanceof net.minecraft.tileentity.TileEntity && owner instanceof"
+                    + " dev.stannismod.stellurgy.subsystem.network.ISubsystemNetworkNode) {"
+                    + " dev.stannismod.stellurgy.subsystem.network.SubsystemNetworkManager.of(((net.minecraft.tileentity"
+                    + ".TileEntity) owner).getWorld()).unregister((dev.stannismod.stellurgy.subsystem.network"
+                    + ".ISubsystemNetworkNode) owner); dev.stannismod.stellurgy.subsystem.network.SubsystemNetworkManager"
+                    + ".of(((net.minecraft.tileentity.TileEntity) owner).getWorld()).markDirty("
+                    + "dev.stannismod.stellurgy.atmosphere.LifeSupportNetwork.DOMAIN, ((net.minecraft.tileentity.TileEntity)"
+                    + " owner).getWorld()); }",
+            fails = "the port must still be a node on the network after the breach", on = "2026-10-17")
+    @RedWitness(verdict = "stops asking", member = "TileVentilationPort#zoneAirForNetwork",
+            at = "if (world == null || world.isRemote || !zone.isSealed())",
+            replacedBy = "if (world == null || world.isRemote)",
+            fails = "a breached zone must stop asking the plant for air", on = "2026-10-17")
     @Test
     public void aBreachedZoneStopsDrawingFromThePlant() throws Exception {
         int cx = stand("a sealed room on a ventilation network, about to be breached");
@@ -178,11 +183,8 @@ public class BreachAndIsolationTest extends AbstractSharedServerTest {
      * into separately-maintained volumes. Pinned because the whole isolation story rests on it, and
      * nothing said so.
      */
-    @LegacyWitness(prose = "with {@code SealableBlockHandler#isBlockSealed} at {@code boolean doorIsSealed = checkDoorIsSealed(world, pos, state, doors);} answering an airlock door as never"
-            + " sealed: \"a closed bulkhead must divide the hall … (51 → 51)\", 2026-09-30 — taken on the form"
-            + " before the call gained its {@code doors} argument; the code named is the call as it now stands. The two readings"
-            + " before it (the open hall, the hall through the doorway) are arrangements and are not"
-            + " witnessed.")
+    @RedWitness(member = "SealableBlockHandler#checkDoorIsSealed", at = "return sealed;", replacedBy = "return false;",
+            fails = "a closed bulkhead must divide the hall", on = "2026-10-17")
     @Test
     public void aClosedBulkheadDividesTheHullIntoTwoZones() throws Exception {
         int west = stand("one long hall about to be divided by a bulkhead");

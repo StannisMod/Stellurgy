@@ -43,7 +43,7 @@ stands the ship off from where the target was, by the difference between the two
   tick its arrival is priced at come from the same source, so the only difference between them is the
   flight's own predicted duration. **Falsifiable:** drive a non-space clock away from the space clock
   and the aim must not move. **Player form:** a jump aimed at a body arrives beside that body. Pinned by `AimAndArrivalShareOneClockTest#theAimMovesWithTheSpaceClockAndWithNoOtherClock`.
-- **CLOCK-3 (side-agnostic)** `[A][SYS]` The space clock is readable on both logical sides and answers the
+- **CLOCK-3 (side-agnostic)** `[T][SYS]` The space clock is readable on both logical sides and answers the
   same value on each, to within the sync period. No caller needs to know which side it is on. On the
   server it is the subsystem's own counter; on a client it is
   a synced baseline advanced locally (`SpaceClockSync.java`), one copy per connection, owned by the
@@ -55,7 +55,7 @@ stands the ship off from where the target was, by the difference between the two
   and dimension time in Stellurgy is per-dimension **by design** (`perDimWorldInfo`, working beds), so
   "universal" describes nothing about it. Its other consumers (mission timers, satellite gates,
   station transitions) are outside this contract. Planet orbital theta reads the space clock. FOR: CLOCK-2.
-- **CLOCK-5 (the subsystem owns the counter)** `[A][SYS]` The space clock is the subsystem's own state,
+- **CLOCK-5 (the subsystem owns the counter)** `[T][SYS]` The space clock is the subsystem's own state,
   not a reading of anything else. Four consequences, each separately falsifiable:
   1. **It advances by itself**, once per server tick, whether or not the controller was built — it is
      never derived from an object that can be absent, so it cannot answer **tick zero** because a
@@ -73,7 +73,7 @@ stands the ship off from where the target was, by the difference between the two
      own writer (`ShipLedgerData.setClock`), **outside** `replaceAll`'s all-or-nothing fleet write, and
      the write-out happens in a `finally` so a fleet step that refuses or fails cannot take the clock
      with it.
-  **Player form:** restarting the server does not age the fleet, and a jump's ETA survives it. Pinned by `AimAndArrivalShareOneClockTest#theClockAdvancesWithoutBeingTold`, `SpaceClockIsTheSubsystemsOwnTest#neitherClockMovesTheOther`. FOR: CLOCK-2.
+  **Player form:** restarting the server does not age the fleet, and a jump's ETA survives it. Pinned by `AimAndArrivalShareOneClockTest#theClockAdvancesWithoutBeingTold`, `SpaceClockIsTheSubsystemsOwnTest#neitherClockMovesTheOther`, `SpaceClockSyncTest#theSpaceClockCrossesASaveUnderItsOwnKey` (consequence 4's store: the counter written and read back under `spaceClock`). FOR: CLOCK-2.
 
 ## Witnesses
 
@@ -85,7 +85,7 @@ stands the ship off from where the target was, by the difference between the two
 | CLOCK-5.1 | `theClockAdvancesWithoutBeingTold` (it moves at all). **The ADVANCE-SITE half is UNWITNESSED**: moving the increment below the null return would go green everywhere, because no server can be booted without the controller. Recovering it needs a SEAM, not a flag — `advanceClock()` and `onServerStarted(live)` both already take the subsystem as a parameter, so a unit test passing `null` would pin the order |
 | CLOCK-5.2 | the RATE leg of `theClockAdvancesWithoutBeingTold` — the two clocks' DELTAS over one window must match (a rate comparison, not a value one, so it does not couple them). **Red at `space=198 world=99`** with a second writer added to the other server-tick handler |
 | CLOCK-5.3 | `neitherClockMovesTheOther` — both directions, each with its own arrangement assertion that the clock it drove really jumped. The class owns its server: one leg hammers the overworld's counter by 20 M ticks, which is exactly the collateral this clause removes from shared servers. **Red at "the overworld jumped 20 000 000 and the space clock moved 20 000 001"** with `spaceClock()` re-pointed at the overworld |
-| CLOCK-5.4 | no restart witness: the durability half is `[V]` only — staged on save at `SpaceSubsystemEvents.java:164-169`, written and read under `spaceClock` at `ShipLedgerData.java:248,276`, restored on start at `SpaceSubsystem.java:302-303`. The unit tier pins the decisions around it: `ShipLedgerDataTest.aSaveWithNoClockInItReadsBackAsTickZero` and `.aRefusedFleetWriteDoesNotRollTheClockBack` |
+| CLOCK-5.4 | no restart witness: the durability half is `[V]` only — staged on save at `SpaceSubsystemEvents.java:164-169`, written and read under `spaceClock` at `ShipLedgerData.java:248,276`, restored on start at `SpaceSubsystem.java:302-303`. The unit tier pins the decisions around it: `ShipLedgerDataTest.aSaveWithNoClockInItReadsBackAsTickZero` and `.aRefusedFleetWriteDoesNotRollTheClockBack`, and the store's own writer and reader of the counter, `SpaceClockSyncTest.theSpaceClockCrossesASaveUnderItsOwnKey` |
 
 ## Scope, stated so it is not over-claimed
 

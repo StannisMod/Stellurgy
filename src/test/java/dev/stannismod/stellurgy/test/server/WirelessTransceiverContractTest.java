@@ -1,38 +1,34 @@
 package dev.stannismod.stellurgy.test.server;
 
+import dev.stannismod.stellurgy.test.Events;
 import dev.stannismod.stellurgy.test.FixtureSite;
+import dev.stannismod.stellurgy.test.GameTicks;
 import dev.stannismod.stellurgy.test.Reply;
+import dev.stannismod.stellurgy.test.contract.Pins;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import org.junit.Test;
 
+import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 /**
- * wireless transceiver contracts (server-tier).
+ * The wireless transceiver in a running server: its frozen save identifiers, how a linker puts
+ * transceivers on networks, the role its mode gives it, and which endpoints a network moves data
+ * between.
  *
- * <p>Pins the player-visible contracts of {@code TileWirelessTransciever} —
- * the live replacement for the upstream-deprecated pipe blocks
- * (commit {@code 48610953}). The transceiver is the only data-network
- * endpoint a player can place today.</p>
+ * <p>The acts are a player's where the mechanic is the act: a linker binding is two sneaking clicks
+ * entered where a click packet is handled ({@code vulpes link}), and a mode, priority or on/off change
+ * is the packet the transceiver's screen sends, delivered for the probe's headless player standing on
+ * the site ({@code client machine}). Data reaches a source's buffer through the transceiver's own
+ * {@code addData}, as a wired neighbour puts it ({@code pipe wireless-load}); a buffer is read off the
+ * buffer itself ({@code pipe wireless-info}'s {@code data}). A transfer is waited for on the network's
+ * own tick ({@code wireless_network_ticked}, a test mixin at {@code DataNetwork#tick}).</p>
  *
- * <p>Covered contracts:</p>
- * <ol>
- *   <li>Pairing branch — both unpaired: fresh id assigned + network exists.</li>
- *   <li>Pairing branch — only A paired: B inherits A's id.</li>
- *   <li>Pairing branch — only B paired: A inherits B's id.</li>
- *   <li>Pairing branch — both paired, different: ids merge to one.</li>
- *   <li>Pairing branch — both paired, same: re-pair is a no-op.</li>
- *   <li>Mode toggle: extract &rarr; tile is source on network.</li>
- *   <li>Mode toggle: inject &rarr; tile is sink on network.</li>
- *   <li>Enabled toggle round-trip surfaces via wireless-info.</li>
- *   <li>Mode flip swaps source &harr; sink registration on the live network.</li>
- * </ol>
- *
- * <p>Out of scope here: NBT round-trip across server
- * restart + onLoad role re-registration — those live in
- * {@code WirelessTransceiverRestartTest} which manages its own
- * harness lifecycle. Adjacent-tile {@code IDataHandler} data flow is
- * deferred to a future follow-up.</p>
+ * <p>What this does not see: the wired hop to a neighbouring data block, the screen itself (its
+ * buttons are not clicked, their packets are sent), and a restart — that is
+ * {@code WirelessTransceiverRestartTest}'s, on a boot of its own.</p>
  */
 public class WirelessTransceiverContractTest extends AbstractSharedServerTest {
 
@@ -89,6 +85,459 @@ public class WirelessTransceiverContractTest extends AbstractSharedServerTest {
                 getClass().getResource("/assets/stellurgy/models/block/wirelesstransciever.json"));
         assertNotNull("item model JSON missing for the frozen registry name",
                 getClass().getResource("/assets/stellurgy/models/item/wirelesstransciever.json"));
+    }
+
+    // --- linking, roles and transfer on a scenario's own site ---------------------------------
+
+    /** A transceiver's position on this scenario's site, by its index in the site's two-by-two grid. */
+    private static int[] slot(FixtureSite site, int index) {
+        return new int[]{site.x + 1 + 2 * (index % 2), site.y + 1, site.z + 1 + 2 * (index / 2)};
+    }
+
+    private static String at(FixtureSite site, int[] pos) {
+        return site.dim + " " + pos[0] + " " + pos[1] + " " + pos[2];
+    }
+
+    /**
+     * Stands {@code count} transceivers on a cleared site, two blocks apart so none has another at its
+     * back face (the wired hop ignores a transceiver there, but a scenario should not lean on that).
+     */
+    private int[][] standTransceivers(FixtureSite site, int count) throws Exception {
+        int[][] placed = new int[count][];
+        for (int i = 0; i < count; i++) {
+            placed[i] = slot(site, i);
+            arrange("stellurgytest place " + at(site, placed[i]) + " stellurgy:wirelesstransciever").requireOk();
+            requireArranged("a transceiver must stand at " + at(site, placed[i]) + ": " + infoAt(site, placed[i]),
+                    infoAt(site, placed[i]).ok());
+        }
+        return placed;
+    }
+
+    private Reply infoAt(FixtureSite site, int[] pos) throws Exception {
+        return read("stellurgytest pipe wireless-info " + at(site, pos));
+    }
+
+    private Reply roleAt(FixtureSite site, int[] pos) throws Exception {
+        return read("stellurgytest pipe wireless-role-on-network " + at(site, pos));
+    }
+
+    /** A player binds {@code first} to {@code second} with a linker: two sneaking clicks, in that order. */
+    private Reply link(FixtureSite site, int[] first, int[] second) throws Exception {
+        Reply linked = act("stellurgytest vulpes link " + at(site, first) + " "
+                + second[0] + " " + second[1] + " " + second[2]);
+        requireArranged("the linker must take the first click as its start and be spent by the second: " + linked,
+                linked.bool("boundAfterFirst") && !linked.bool("boundAfterSecond"));
+        return linked;
+    }
+
+    /**
+     * The player whose screen packets reach the transceivers — the probe's headless player, stood in the
+     * middle of the site so every transceiver is within the reach a machine packet is judged by.
+     */
+    private void standTheOperator(FixtureSite site) throws Exception {
+        act("stellurgytest player ensure-fake " + site.dim + " " + (site.x + 2.5) + " " + (site.y + 1) + " "
+                + (site.z + 2.5)).requireOk();
+    }
+
+    /** The transceiver's screen packet ids ({@code TileWirelessTransceiver}: PACKET_MODE, _ENABLED, _PRIORITY). */
+    private static final int PACKET_MODE = 0;
+    private static final int PACKET_ENABLED = 1;
+    private static final int PACKET_PRIORITY = 2;
+
+    /** The operator presses a toggle on the transceiver's screen: the packet its button sends. */
+    private void press(FixtureSite site, int[] pos, int packetId, boolean state) throws Exception {
+        act("stellurgytest client machine " + at(site, pos) + " " + packetId + " bool:" + state).requireOk();
+    }
+
+    /** The operator types a priority into the transceiver's screen. */
+    private void setPriority(FixtureSite site, int[] pos, int priority) throws Exception {
+        act("stellurgytest client machine " + at(site, pos) + " " + PACKET_PRIORITY + " int:" + priority).requireOk();
+        requireArranged("the transceiver must take priority " + priority + ": " + infoAt(site, pos),
+                infoAt(site, pos).integer("priority") == priority);
+    }
+
+    /** Switches a transceiver on or off from its screen, and checks it took. */
+    private void setEnabled(FixtureSite site, int[] pos, boolean enabled) throws Exception {
+        press(site, pos, PACKET_ENABLED, enabled);
+        requireArranged("the transceiver must be " + (enabled ? "on" : "off") + ": " + infoAt(site, pos),
+                infoAt(site, pos).bool("enabled") == enabled);
+    }
+
+    /** The data kind every transfer scenario moves: one a transceiver's buffer holds. */
+    private static final String DATA = "DISTANCE";
+
+    /** Data put in a transceiver's buffer the way a wired neighbour puts it; checks all of it went in. */
+    private void load(FixtureSite site, int[] pos, int amount) throws Exception {
+        Reply loaded = arrange("stellurgytest pipe wireless-load " + at(site, pos) + " " + DATA + " " + amount);
+        requireArranged("the transceiver must take all " + amount + " " + DATA + ": " + loaded,
+                loaded.integer("added") == amount);
+    }
+
+    private int held(FixtureSite site, int[] pos) throws Exception {
+        return Reply.of("the buffer of " + at(site, pos), infoAt(site, pos).object("data")).integer(DATA);
+    }
+
+    /** Events read with the server's clock, the clock the wireless scheduler counts. */
+    private Events events() {
+        return new Events(c -> read(c).raw(), ticks -> GameTicks.advance(client(), GameTicks.server(), ticks),
+                evictionReports());
+    }
+
+    /** One read step of {@link Events}' waits, in ticks. */
+    private static final int READ_STEP_TICKS = 5;
+
+    /**
+     * The longest the scheduler leaves a two-sided network between two of its ticks: the COLD interval
+     * of {@code HandlerDataNetwork} (100 ticks), plus two read steps for the wait to notice the record.
+     * A deadline for a link, never a verdict.
+     */
+    private static final int NETWORK_TICK_BUDGET = 100 + 2 * READ_STEP_TICKS;
+
+    /**
+     * Waits for a tick of network {@code id} at or after {@code mark}, whatever that tick moved, and
+     * answers its record. The mark is taken after the act that gives the network its source, so the
+     * tick read is one the network decided with every endpoint in place; it may not be the first such
+     * tick (one can fall between the act and the mark), and the scenarios' verdicts hold at every one.
+     */
+    private String networkTickAfter(Events events, long mark, int id) throws Exception {
+        return events.awaitRecordWithFields(mark, "wireless_network_ticked",
+                "network " + id + " must tick once it has a source and a sink", NETWORK_TICK_BUDGET,
+                "network", String.valueOf(id));
+    }
+
+    /**
+     * A freshly linked pair shares one network and both join it.
+     *
+     * <p>Contract: fails if {@code TileWirelessTransceiver#onLinkComplete} stops deciding that two
+     * unlinked transceivers bound by a linker get ONE new id between them, and that both register on
+     * the network of that id. The binding is a player's: two sneaking clicks with a linker.</p>
+     */
+    @Pins("INV-WDT-02")
+    @RedWitness(verdict = "a freshly linked pair must share one network id",
+            member = "TileWirelessTransceiver#onLinkComplete",
+            at = "int newId = manager.getNewNetworkID(); setWirelessNetworkId(newId);",
+            replacedBy = "int newId = manager.getNewNetworkID(); setWirelessNetworkId(manager.getNewNetworkID());",
+            fails = "a freshly linked pair must share one network id", on = "2026-10-26")
+    @RedWitness(verdict = "both transceivers of a freshly linked pair must be registered on its network",
+            member = "TileWirelessTransceiver#onLinkComplete", at = "other.joinNetwork();", replacedBy = "",
+            fails = "both transceivers of a freshly linked pair must be registered on its network", on = "2026-10-26")
+    @Test
+    public void aFreshlyLinkedPairSharesOneNetworkAndBothJoinIt() throws Exception {
+        FixtureSite site = clearedSite(0, 1, "the transceivers");
+        int[][] t = standTransceivers(site, 2);
+        requireArranged("both transceivers must start unlinked",
+                infoAt(site, t[0]).integer("networkID") == -1 && infoAt(site, t[1]).integer("networkID") == -1);
+
+        link(site, t[0], t[1]);
+
+        int first = infoAt(site, t[0]).integer("networkID");
+        int second = infoAt(site, t[1]).integer("networkID");
+        assertTrue("a freshly linked pair must share one network id, and not the unlinked -1 — first " + first
+                        + ", second " + second,
+                first == second && first != -1);
+        Reply firstRole = roleAt(site, t[0]);
+        Reply secondRole = roleAt(site, t[1]);
+        assertTrue("both transceivers of a freshly linked pair must be registered on its network — first "
+                        + firstRole + ", second " + secondRole,
+                registeredOn(firstRole, first) && registeredOn(secondRole, first));
+    }
+
+    /** Whether a role reply puts its transceiver on network {@code id}, in either role. */
+    private static boolean registeredOn(Reply role, int id) {
+        return role.integer("networkID") == id && role.bool("networkExists")
+                && (role.bool("isSource") || role.bool("isSink"));
+    }
+
+    /**
+     * Linking two transceivers of two different networks puts them on one.
+     *
+     * <p>Contract: fails if {@code TileWirelessTransceiver#onLinkComplete} stops deciding that a linker
+     * binding two transceivers that are BOTH already on networks, different ones, leaves them sharing
+     * one id. Each network is made by a player's linking of a fresh pair first.</p>
+     */
+    @Pins("INV-WDT-03")
+    @RedWitness(member = "TileWirelessTransceiver#onLinkComplete", at = "else if (networkID != other.networkID)",
+            replacedBy = "else if (Boolean.FALSE)",
+            fails = "linking transceivers of two networks must leave them on one", on = "2026-10-26")
+    @Test
+    public void linkingTransceiversOfTwoNetworksLeavesThemOnOne() throws Exception {
+        FixtureSite site = clearedSite(0, 1, "the transceivers");
+        int[][] t = standTransceivers(site, 4);
+        link(site, t[0], t[1]);
+        link(site, t[2], t[3]);
+        int firstNetwork = infoAt(site, t[0]).integer("networkID");
+        int secondNetwork = infoAt(site, t[2]).integer("networkID");
+        requireArranged("the two pairs must stand on two different networks — " + firstNetwork + " and "
+                + secondNetwork, firstNetwork != -1 && secondNetwork != -1 && firstNetwork != secondNetwork);
+
+        link(site, t[0], t[2]);
+
+        int a = infoAt(site, t[0]).integer("networkID");
+        int c = infoAt(site, t[2]).integer("networkID");
+        assertTrue("linking transceivers of two networks must leave them on one — " + a + " and " + c,
+                a == c && a != -1);
+    }
+
+    /**
+     * A transceiver's mode decides its role on its network, and flipping the mode swaps the role.
+     *
+     * <p>Contract: fails if {@code TileWirelessTransceiver#joinNetwork} stops deciding that an inject
+     * transceiver is a sink and only a sink, an extract one a source and only a source — clearing the
+     * role it held before. The flip is the operator's press of the mode toggle on the screen.</p>
+     */
+    @Pins("INV-WDT-04")
+    @RedWitness(verdict = "an inject transceiver must be a sink and nothing else",
+            member = "TileWirelessTransceiver#joinNetwork", at = "if (extractMode)", replacedBy = "if (Boolean.TRUE)",
+            fails = "an inject transceiver must be a sink and nothing else", on = "2026-10-26")
+    @RedWitness(verdict = "flipped to extract, the transceiver must be a source and no longer a sink",
+            member = "TileWirelessTransceiver#joinNetwork", at = "network.removeFromAll(this);", replacedBy = "",
+            fails = "flipped to extract, the transceiver must be a source and no longer a sink", on = "2026-10-26")
+    @RedWitness(verdict = "flipped back to inject, the transceiver must be a sink and no longer a source",
+            member = "TileWirelessTransceiver#joinNetwork", at = "network.removeFromAll(this);",
+            replacedBy = "if (extractMode) network.removeFromAll(this);",
+            fails = "flipped back to inject, the transceiver must be a sink and no longer a source", on = "2026-10-26")
+    @Test
+    public void aTransceiversModeDecidesItsRoleAndAFlipSwapsIt() throws Exception {
+        FixtureSite site = clearedSite(0, 1, "the transceivers");
+        int[][] t = standTransceivers(site, 2);
+        link(site, t[0], t[1]);
+        standTheOperator(site);
+        requireArranged("a fresh transceiver must be in inject mode: " + infoAt(site, t[0]),
+                "inject".equals(infoAt(site, t[0]).text("mode")));
+
+        Reply injecting = roleAt(site, t[0]);
+        assertTrue("an inject transceiver must be a sink and nothing else: " + injecting,
+                injecting.bool("isSink") && !injecting.bool("isSource"));
+
+        press(site, t[0], PACKET_MODE, true);
+        requireArranged("the mode toggle must have switched the transceiver to extract: " + infoAt(site, t[0]),
+                "extract".equals(infoAt(site, t[0]).text("mode")));
+
+        Reply extracting = roleAt(site, t[0]);
+        assertTrue("flipped to extract, the transceiver must be a source and no longer a sink: " + extracting,
+                extracting.bool("isSource") && !extracting.bool("isSink"));
+
+        press(site, t[0], PACKET_MODE, false);
+        requireArranged("the mode toggle must have switched the transceiver back to inject: " + infoAt(site, t[0]),
+                "inject".equals(infoAt(site, t[0]).text("mode")));
+
+        Reply injectingAgain = roleAt(site, t[0]);
+        assertTrue("flipped back to inject, the transceiver must be a sink and no longer a source: "
+                        + injectingAgain,
+                injectingAgain.bool("isSink") && !injectingAgain.bool("isSource"));
+    }
+
+    /**
+     * Stands a source and two sinks of priority 1 and 0 on one network, everything switched on, the
+     * source still in inject mode (so nothing moves yet) and holding {@code loaded} of {@link #DATA}.
+     * Answers {source, high sink, low sink}.
+     */
+    private int[][] oneSourceTwoBands(FixtureSite site, int loaded) throws Exception {
+        int[][] t = standTransceivers(site, 3);
+        link(site, t[0], t[1]);
+        link(site, t[2], t[1]);
+        standTheOperator(site);
+        for (int[] each : t) {
+            setEnabled(site, each, true);
+        }
+        setPriority(site, t[1], 1);
+        setPriority(site, t[2], 0);
+        load(site, t[0], loaded);
+        return t;
+    }
+
+    /** What the source is loaded with in the transfer scenarios: less than one sink's room (100). */
+    private static final int LOADED = 30;
+
+    /** What the high source is loaded with when it must outlast the read: its buffer's whole room. */
+    private static final int HIGH_SOURCE_LOAD = 100;
+
+    /**
+     * Only the highest sink band with room receives, and what it receives the source gives up.
+     *
+     * <p>Contract: fails if {@code DataNetwork#tick} stops deciding that the transfer goes to the single
+     * highest-priority band with room and to no lower band, or stops debiting the source by exactly what
+     * the sinks were credited. Read after a tick of the network with the source in place. The high
+     * sink's room (its buffer's 100) is more than the source holds, so the low band has no claim at any
+     * tick, and the sum is the same after one tick as after several.</p>
+     *
+     * <p>Not seen here: INV-WDT-07's re-trim. It acts only when an endpoint commits less than its dry
+     * run offered, which a transceiver never does, so in a world of transceivers the conservation it
+     * protects holds without it. The verdict pins conservation in the region a world can stage.</p>
+     */
+    @Pins({"INV-WDT-09", "INV-WDT-07"})
+    @RedWitness(verdict = "only the high sink band may receive",
+            member = "DataNetwork#getHighestPriorityBandWithCapacity",
+            at = "new TreeMap<>(Collections.reverseOrder())", replacedBy = "new TreeMap<>()",
+            fails = "only the high sink band may receive", on = "2026-10-26")
+    @RedWitness(verdict = "what the sinks received the source must have given up",
+            member = "DataNetwork#tick", at = "int actuallyExtracted = commitSourceAllocs(sourceOffers, plannedSourceAllocs, type);",
+            replacedBy = "int actuallyExtracted = actuallyInserted;",
+            fails = "what the sinks received the source must have given up", on = "2026-10-26")
+    @Test
+    public void onlyTheHighestSinkBandWithRoomReceives() throws Exception {
+        FixtureSite site = clearedSite(0, 1, "the transceivers");
+        int[][] t = oneSourceTwoBands(site, LOADED);
+        int network = infoAt(site, t[0]).integer("networkID");
+        Events events = events();
+        press(site, t[0], PACKET_MODE, true);
+        long mark = events.markInstrumented();
+        networkTickAfter(events, mark, network);
+
+        int source = held(site, t[0]);
+        int high = held(site, t[1]);
+        int low = held(site, t[2]);
+        assertTrue("only the high sink band may receive while it has room — high " + high + ", low " + low,
+                high > 0 && low == 0);
+        assertEquals("what the sinks received the source must have given up — source " + source + ", high "
+                        + high + ", low " + low + ", loaded " + LOADED,
+                LOADED, source + high + low);
+    }
+
+    /**
+     * Only the highest source band with data gives.
+     *
+     * <p>Contract: fails if {@code DataNetwork#tick} stops deciding that the transfer is taken from the
+     * single highest-priority band of sources that has data, and from no lower band. Two loaded sources
+     * of priority 1 and 0 feed one sink. The high source is loaded to its buffer's room (100), and a
+     * pass moves at most its interval's budget (10 on an active network, {@code HandlerDataNetwork}),
+     * so it still has data for ten passes — a hundred ticks — after it turns source; the low source turns
+     * source after it, and the network is read on its next pass. A low source giving then is the wrong
+     * band, not a high band that ran dry.</p>
+     */
+    @Pins("INV-WDT-09")
+    @RedWitness(member = "DataNetwork#getHighestPriorityBandWithCapacity",
+            at = "new TreeMap<>(Collections.reverseOrder())", replacedBy = "new TreeMap<>()",
+            fails = "only the high source band may give", on = "2026-10-26")
+    @Test
+    public void onlyTheHighestSourceBandWithDataGives() throws Exception {
+        FixtureSite site = clearedSite(0, 1, "the transceivers");
+        int[][] t = standTransceivers(site, 3);
+        int[] high = t[0];
+        int[] low = t[1];
+        int[] sink = t[2];
+        link(site, high, sink);
+        link(site, low, sink);
+        standTheOperator(site);
+        for (int[] each : t) {
+            setEnabled(site, each, true);
+        }
+        setPriority(site, high, 1);
+        setPriority(site, low, 0);
+        load(site, high, HIGH_SOURCE_LOAD);
+        load(site, low, LOADED);
+        int network = infoAt(site, sink).integer("networkID");
+        Events events = events();
+
+        press(site, high, PACKET_MODE, true);
+        press(site, low, PACKET_MODE, true);
+        long mark = events.markInstrumented();
+        networkTickAfter(events, mark, network);
+
+        int highGave = HIGH_SOURCE_LOAD - held(site, high);
+        int lowGave = LOADED - held(site, low);
+        assertTrue("only the high source band may give while it has data — high gave " + highGave + ", low gave "
+                        + lowGave + ", the sink holds " + held(site, sink),
+                highGave > 0 && lowGave == 0);
+    }
+
+    /**
+     * When the high sink band has no room, the transfer goes to the next band.
+     *
+     * <p>Contract: fails if {@code DataNetwork#tick} stops passing over a band whose sinks have no room
+     * — a full sink claiming a share it cannot take leaves the data where it is. The high sink is filled
+     * to its buffer's room first.</p>
+     */
+    @Pins("INV-WDT-09")
+    @RedWitness(member = "DataNetwork#collectSinkOffers",
+            at = "int amount = handler.addData(transferBudget, type, entry.side, false);",
+            replacedBy = "int amount = Math.max(1, handler.addData(transferBudget, type, entry.side, false));",
+            fails = "a full high band must leave the transfer to the low band", on = "2026-10-26")
+    @Test
+    public void aFullHighBandLeavesTheTransferToTheNextBand() throws Exception {
+        FixtureSite site = clearedSite(0, 1, "the transceivers");
+        int[][] t = oneSourceTwoBands(site, LOADED);
+        Reply room = arrange("stellurgytest pipe wireless-load " + at(site, t[1]) + " " + DATA + " 1000");
+        requireArranged("the high sink must be filled to its room: " + room, room.integer("added") > 0
+                && arrange("stellurgytest pipe wireless-load " + at(site, t[1]) + " " + DATA + " 1").integer("added") == 0);
+        int highFull = held(site, t[1]);
+        int network = infoAt(site, t[0]).integer("networkID");
+        Events events = events();
+        press(site, t[0], PACKET_MODE, true);
+        long mark = events.markInstrumented();
+        networkTickAfter(events, mark, network);
+
+        int high = held(site, t[1]);
+        int low = held(site, t[2]);
+        assertTrue("a full high band must leave the transfer to the low band — high " + high + " (full at "
+                        + highFull + "), low " + low,
+                low > 0 && high == highFull);
+    }
+
+    /**
+     * A switched-off transceiver stays on its network and moves nothing, in either role.
+     *
+     * <p>Contract: fails if {@code TileWirelessTransceiver#addData} or {@code #extractData} stop answering
+     * nothing for a switched-off transceiver, or if switching one off takes it off its network. The
+     * switched-off sink and source are given the HIGHER priority, so a switched-off one that still
+     * offered would be the one the network chose. The switching is the operator's press on the screen.</p>
+     */
+    @Pins("INV-WDT-10")
+    @RedWitness(verdict = "the switched-off transceivers must stay registered on the network",
+            member = "TileWirelessTransceiver#useNetworkData", at = "enabled = state;",
+            replacedBy = "enabled = state; if (!state) leaveNetwork();",
+            fails = "the switched-off transceivers must stay registered on the network", on = "2026-10-26")
+    @RedWitness(verdict = "a switched-off sink must receive nothing",
+            member = "TileWirelessTransceiver#addData", at = "if (!enabled) return 0;", replacedBy = "",
+            fails = "a switched-off sink must receive nothing", on = "2026-10-26")
+    @RedWitness(verdict = "a switched-off source must give nothing",
+            member = "TileWirelessTransceiver#extractData", at = "if (!enabled) return 0;", replacedBy = "",
+            fails = "a switched-off source must give nothing", on = "2026-10-26")
+    @Test
+    public void aSwitchedOffTransceiverStaysOnItsNetworkAndMovesNothing() throws Exception {
+        FixtureSite site = clearedSite(0, 1, "the transceivers");
+        int[][] t = standTransceivers(site, 4);
+        int[] source = t[0];
+        int[] offSource = t[1];
+        int[] sink = t[2];
+        int[] offSink = t[3];
+        link(site, source, sink);
+        link(site, offSource, sink);
+        link(site, offSink, sink);
+        standTheOperator(site);
+        for (int[] each : t) {
+            setEnabled(site, each, true);
+        }
+        setPriority(site, offSource, 1);
+        setPriority(site, offSink, 1);
+        load(site, source, LOADED);
+        load(site, offSource, LOADED);
+        setEnabled(site, offSource, false);
+        setEnabled(site, offSink, false);
+        press(site, offSource, PACKET_MODE, true);
+        int network = infoAt(site, sink).integer("networkID");
+        Events events = events();
+
+        press(site, source, PACKET_MODE, true);
+        long mark = events.markInstrumented();
+        networkTickAfter(events, mark, network);
+
+        Reply offSinkRole = roleAt(site, offSink);
+        Reply offSourceRole = roleAt(site, offSource);
+        assertTrue("the switched-off transceivers must stay registered on the network — sink " + offSinkRole
+                        + ", source " + offSourceRole,
+                offSinkRole.bool("isSink") && offSourceRole.bool("isSource")
+                        && offSinkRole.integer("networkID") == network && offSourceRole.integer("networkID") == network);
+        int received = held(site, sink);
+        int receivedOff = held(site, offSink);
+        assertTrue("a switched-off sink must receive nothing, while the switched-on one does — on " + received
+                        + ", off " + receivedOff,
+                received > 0 && receivedOff == 0);
+        int gave = LOADED - held(site, source);
+        int gaveOff = LOADED - held(site, offSource);
+        assertTrue("a switched-off source must give nothing, while the switched-on one does — on gave " + gave
+                        + ", off gave " + gaveOff,
+                gave > 0 && gaveOff == 0);
     }
 
     // --- helpers -----------------------------------------------------------

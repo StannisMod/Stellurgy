@@ -4,7 +4,6 @@ import dev.stannismod.stellurgy.dimension.DimensionProperties;
 import dev.stannismod.stellurgy.dimension.DimensionProperties.AtmosphereTypes;
 import dev.stannismod.stellurgy.dimension.TerrainSource;
 import dev.stannismod.stellurgy.test.MinecraftBootstrap;
-import dev.stannismod.stellurgy.test.contract.LegacyWitness;
 import dev.stannismod.stellurgy.test.contract.Pins;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
 import net.minecraft.nbt.NBTTagCompound;
@@ -22,6 +21,29 @@ import static org.junit.Assert.*;
  * require the Stellurgy registry pipeline. Those branches are exercised in scenario tests.
  */
 public class DimensionPropertiesTest {
+
+    @Pins("INV-DIM-04")
+    @RedWitness(member = "DimensionProperties#getGeodeMultiplier", at = "return geodeFrequencyMultiplier;",
+            replacedBy = "return volcanoFrequencyMultiplier;", fails = "each feature reads its own multiplier",
+            on = "2026-12-08")
+    @RedWitness(member = "DimensionProperties#getCraterMultiplier", at = "return craterFrequencyMultiplier;",
+            replacedBy = "return volcanoFrequencyMultiplier;", fails = "each feature reads its own multiplier",
+            on = "2026-12-08")
+    @RedWitness(member = "DimensionProperties#getVolcanoMultiplier", at = "return volcanoFrequencyMultiplier;",
+            replacedBy = "return geodeFrequencyMultiplier;", fails = "each feature reads its own multiplier",
+            on = "2026-12-08")
+    @Test public void eachFeatureMultiplierReadsTheValueItsOwnSetterWasGiven() {
+        DimensionProperties properties = new DimensionProperties(9921);
+        float[] values = {0.01f, 0.5f, 1.5f, 4f};
+        for (float crater : values) for (float geode : values) for (float volcano : values) {
+            properties.setCraterMultiplier(crater);
+            properties.setGeodeMultiplier(geode);
+            properties.setVolcanoMultiplier(volcano);
+            assertArrayEquals("each feature reads its own multiplier",
+                    new float[]{crater, geode, volcano}, new float[]{properties.getCraterMultiplier(),
+                            properties.getGeodeMultiplier(), properties.getVolcanoMultiplier()}, 0f);
+        }
+    }
 
     @BeforeClass
     public static void bootstrap() {
@@ -133,10 +155,9 @@ public class DimensionPropertiesTest {
      * <p>What this does not see: a MOON's placement, which has a law of its own — see
      * {@link #theFreeFlightMapLaysAMoonOutAsItDidWhenLunaStoodAt150}.</p>
      */
-    @LegacyWitness(prose = "2026-09-30, with {@code DimensionProperties#getSpacePosition} at {@code : orbitalDist / (double) AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU} — the planet"
-            + " radius — back on {@code 100f * orbitalDist}: \"(x, z) at angle 0, then at a quarter turn:"
-            + " [2.99195808E8, 0.0, 1.8320459429275304E-8, 2.99195808E8]: arrays first differed at element [0];"
-            + " expected:&lt;20000.0&gt; but was:&lt;2.99195808E8&gt;\" — both placements wrong, one verdict.")
+    @RedWitness(member = "DimensionProperties#getSpacePosition",
+            at = "orbitalDist / (double) AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU * AstronomicalBodyHelper.SPACE_MAP_UNITS_PER_AU",
+            replacedBy = "100f * orbitalDist", fails = "(x, z) at angle 0, then at a quarter turn:", on = "2026-10-17")
     @Test
     public void theFreeFlightMapLaysAPlanetOutTenThousandUnitsPerAu() {
         DimensionProperties planet = new DimensionProperties(9002, "TwoAuOut");

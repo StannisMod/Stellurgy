@@ -71,6 +71,18 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(EntityRocket.class)
 public abstract class MixinEntityRocketEvents {
+    @Inject(method = "useAcceptedNetworkData", at = @At("RETURN"), require = 1, remap = false)
+    private void stellurgyTest$storageApplied(net.minecraft.entity.player.EntityPlayer player,
+            net.minecraftforge.fml.relauncher.Side side, byte id, net.minecraft.nbt.NBTTagCompound nbt, CallbackInfo ci) {
+        EntityRocket rocket = (EntityRocket) (Object) this;
+        if (!rocket.world.isRemote || id != EntityRocket.PacketType.RECIEVENBT.ordinal()) return;
+        com.google.gson.JsonObject sample = new com.google.gson.JsonObject();
+        sample.addProperty("entity", rocket.getEntityId());
+        sample.addProperty("storagePresent", rocket.storage != null);
+        sample.addProperty("bounds", rocket.getEntityBoundingBox().toString());
+        String json = sample.toString();
+        TestTrace.record(rocket, "rocket_storage_packet_applied", json.substring(1, json.length() - 1));
+    }
 
     private static final String INSTRUMENT = "rocket_events";
 

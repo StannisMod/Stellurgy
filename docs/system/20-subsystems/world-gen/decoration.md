@@ -125,18 +125,25 @@ None. All decoration is deterministic from world seed + chunk coords +
 
 ## Invariants
 
-- **INV-WGEN-07 [V][BEH]** Crater/volcano/geode ore selection is read from
-  `DimensionProperties` + Ore Dictionary at generate time, so a planet with an
-  empty `craterOres`/`geodeOres` list still generates the landform, just without
-  ore inlays (`MapGenCrater.java:62-67,163-169`; `MapGenGeode.java:53-60`).
-- **INV-WGEN-08 [V][BEH]** `MapGenGeode` never generates over ocean/river/beach biomes
-  (`MapGenGeode.java:44-46,62`).
-- **INV-WGEN-09 [V][BEH]** `MapGenLander` fires for exactly one column on exactly the
-  dimension literally named `"Luna"` (`MapGenLander.java:20`).
-- **INV-WGEN-10 [V]** `MapGenCraterHuge` bounds-checks every Y write via
-  `isValidPrimerY` (`MapGenCraterHuge.java:57-62`) — the small/medium crater
-  classes rely on their own `y<255` inline checks and do **not** share that
-  helper (`MapGenCrater.java:129,148`).
+- **INV-WGEN-07 [T][BEH]** Small, regular and huge craters use their planet's
+  `craterOres`; geodes use the effective pool of global `standardGeodeOres` plus
+  the planet's `geodeOres`, resolved through the Ore Dictionary. An empty effective
+  pool preserves the landform and supplies no invented ore. In particular, an empty
+  local geode list does not disable globally configured ores. Volcanoes have fixed
+  basalt/lava materials and do not consume either ore list. Pinned by
+  `FeatureOrePoolGenerationTest#geodesStillGenerateWhenBothOrePoolsAreEmpty` and
+  `FeatureOrePoolGenerationTest#everyCraterUsesOnlyItsPlanetOrePoolAndStillBuildsWithoutOres`:
+  all four global/local geode-pool combinations and actual writes from all three
+  crater families with empty and populated local pools.
+- **INV-WGEN-08 [T][BEH]** `MapGenGeode` never generates over ocean/river/beach biomes
+  (`MapGenGeode.java:44-46,62`). Pinned by
+  `PlanetGenerationDispatchTest#geodeBiomeGuardExcludesEveryShoreCategoryAndStillCarvesLand`:
+  native biome decisions carry actual dictionary tags; land also admits generation and gains
+  geode blocks during the actual pass. This does not claim empty-ore-pool coverage (INV-WGEN-07).
+- **INV-WGEN-09 [T][BEH]** `MapGenLander` fires for exactly one column on exactly the
+  dimension literally named `"Luna"` (`MapGenLander.java:20`). Pinned by
+  `WorldgenDeterminismAndSamplingTest#theLanderStandsInOneColumnOfLunaAndNowhereElse`.
+- **INV-WGEN-10** — retired.
 
 ## Failure modes & edge cases
 

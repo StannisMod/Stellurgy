@@ -300,6 +300,12 @@ fluid.oxygen=Oxygen
 fluid.hydrogen=Hydrogen
 fluid.nitrogen=Nitrogen
 fluid.carbon_dioxide=Carbon Dioxide
+fluid.helium=Helium
+fluid.methane=Methane
+fluid.ammonia=Ammonia
+fluid.hydrogen_sulfide=Hydrogen Sulfide
+fluid.sulfur_dioxide=Sulfur Dioxide
+fluid.carbon_monoxide=Carbon Monoxide
 fluid.rocketFuel=Rocket Fuel
 fluid.enrichedLava=Enriched Lava
 

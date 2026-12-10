@@ -113,6 +113,35 @@ public final class ClientBot implements Closeable, ClientReads {
         channel.call(command("connect"));
     }
 
+    /** Arranges a local world through Minecraft's launcher, bypassing the create-world menu. */
+    public void createIntegratedWorld(String folder, String displayName,
+                                      net.minecraft.world.WorldSettings settings) throws IOException {
+        JsonObject request = command("create_integrated_world");
+        request.addProperty("folder", folder);
+        request.addProperty("displayName", displayName);
+        request.addProperty("seed", settings.getSeed());
+        request.addProperty("gameType", settings.getGameType().getName());
+        request.addProperty("worldType", settings.getTerrainType().getName());
+        request.addProperty("mapFeatures", settings.isMapFeaturesEnabled());
+        request.addProperty("hardcore", settings.getHardcoreEnabled());
+        request.addProperty("commands", settings.areCommandsAllowed());
+        request.addProperty("bonusChest", settings.isBonusChestEnabled());
+        request.addProperty("generatorOptions", settings.getGeneratorOptions());
+        channel.call(request);
+    }
+
+    /** Reopens an existing save; its saved settings remain authoritative. */
+    public void openIntegratedWorld(String folder) throws IOException {
+        JsonObject request = command("open_integrated_world");
+        request.addProperty("folder", folder);
+        channel.call(request);
+    }
+
+    /** Stops the local server through the same world-unload path as the pause menu. */
+    public void leaveIntegratedWorld() throws IOException {
+        channel.call(command("leave_integrated_world"));
+    }
+
     @Override
     public void waitTicks(int ticks) throws IOException {
         reads.waitTicks(ticks);
@@ -488,6 +517,19 @@ public final class ClientBot implements Closeable, ClientReads {
     public JsonObject setHudHidden(boolean hidden) throws IOException {
         JsonObject command = command("set_hud_hidden");
         command.addProperty("hidden", hidden);
+        return channel.call(command);
+    }
+
+    /** Registered binding identities, key codes and conflict contexts; does not evaluate their predicates. */
+    public JsonObject reportKeyBindings() throws IOException {
+        return channel.call(command("report_key_bindings"));
+    }
+
+    /** Arrange a controls-menu rebind; the reply includes the previous code for restoration. */
+    public JsonObject rebindKey(String description, int keyCode) throws IOException {
+        JsonObject command = command("rebind_key");
+        command.addProperty("description", description);
+        command.addProperty("keyCode", keyCode);
         return channel.call(command);
     }
 

@@ -919,6 +919,16 @@ public final class ForgeTestClientBootstrap {
                         float dYaw = net.minecraft.util.math.MathHelper.wrapDegrees(askedYaw - mc.player.rotationYaw);
                         float dPitch = pitch - mc.player.rotationPitch;
                         mc.player.turn((float) (dYaw / TURN_SCALE), (float) (-dPitch / TURN_SCALE));
+                        // The crosshair is picked along the HEAD yaw (EntityLivingBase#getLook): at the start of
+                        // every tick, before that tick's clicks, and every frame between, interpolated from the
+                        // head's previous value. The head takes rotationYaw only in the player's own tick, after
+                        // the clicks, and its previous value one tick later — so for two ticks a turned look picks
+                        // with the old or a part-way yaw and the new pitch, and a click in the first lands there.
+                        // A look given at once is a look already held: the head is put where the player's tick
+                        // puts it (EntityPlayer#updateEntityActionState: rotationYawHead = rotationYaw), its previous
+                        // value with it.
+                        mc.player.rotationYawHead = mc.player.rotationYaw;
+                        mc.player.prevRotationYawHead = mc.player.rotationYaw;
                         response.addProperty("applied", true);
                         response.addProperty("yaw", mc.player.rotationYaw);
                         response.addProperty("pitch", mc.player.rotationPitch);
@@ -1009,11 +1019,61 @@ public final class ForgeTestClientBootstrap {
                         m.loadWorld((net.minecraft.client.multiplayer.WorldClient) null);
                         m.displayGuiScreen(new net.minecraft.client.gui.GuiMainMenu());
                         System.out.println("[forge-test] disconnect: at main menu");
+                        publishWorldLiveness();
+                        noteInstrumentEntered("client_connection_closed");
+                        recordEvent("client_connection_closed", "\"worldAbsent\":" + (m.world == null));
                     });
                     response.addProperty("applied", true);
                     response.addProperty("host", lastServerHost);
                     response.addProperty("port", lastServerPort);
                     return response;
+                });
+            case "create_integrated_world":
+            case "open_integrated_world":
+                return runOnClientThread(() -> {
+                    Minecraft mc = Minecraft.getMinecraft();
+                    if (mc.world != null || mc.getIntegratedServer() != null) {
+                        return error("A local world can only be opened from the main menu");
+                    }
+                    String folder = request.get("folder").getAsString();
+                    if (!folder.matches("[A-Za-z0-9_-]+")) return error("Invalid local save folder: " + folder);
+                    net.minecraft.world.storage.WorldInfo saved = mc.getSaveLoader().getWorldInfo(folder);
+                    boolean create = "create_integrated_world".equals(request.get("command").getAsString());
+                    if (create && new java.io.File(new java.io.File(mc.mcDataDir, "saves"), folder).exists())
+                        return error("The local save folder already exists");
+                    if (!create && saved == null) return error("The local save is missing or unreadable");
+                    net.minecraft.world.WorldSettings settings = null;
+                    String displayName;
+                    if (create) {
+                        String gameName = request.get("gameType").getAsString();
+                        net.minecraft.world.GameType gameType = net.minecraft.world.GameType.getByName(gameName);
+                        net.minecraft.world.WorldType worldType = net.minecraft.world.WorldType.parseWorldType(
+                                request.get("worldType").getAsString());
+                        if (!gameType.getName().equals(gameName) || worldType == null) return error("Unknown world settings");
+                        settings = new net.minecraft.world.WorldSettings(request.get("seed").getAsLong(), gameType,
+                                request.get("mapFeatures").getAsBoolean(), request.get("hardcore").getAsBoolean(), worldType);
+                        settings.setGeneratorOptions(request.get("generatorOptions").getAsString());
+                        if (request.get("commands").getAsBoolean()) settings.enableCommands();
+                        if (request.get("bonusChest").getAsBoolean()) settings.enableBonusChest();
+                        displayName = request.get("displayName").getAsString();
+                    } else {
+                        displayName = saved.getWorldName();
+                    }
+                    net.minecraft.world.WorldSettings launchSettings = settings;
+                    pendingConnectionAction.set(() -> mc.launchIntegratedServer(folder, displayName, launchSettings));
+                    return ok();
+                });
+            case "leave_integrated_world":
+                return runOnClientThread(() -> {
+                    Minecraft mc = Minecraft.getMinecraft();
+                    if (!mc.isIntegratedServerRunning() || mc.world == null) return error("No local world is running");
+                    pendingConnectionAction.set(() -> {
+                        mc.world.sendQuittingDisconnectingPacket();
+                        mc.loadWorld((net.minecraft.client.multiplayer.WorldClient) null);
+                        mc.displayGuiScreen(new net.minecraft.client.gui.GuiMainMenu());
+                        publishWorldLiveness();
+                    });
+                    return ok();
                 });
             case "connect":
                 return runOnClientThread(() -> {
@@ -1070,6 +1130,45 @@ public final class ForgeTestClientBootstrap {
                     return response;
                 });
             }
+            case "report_key_bindings":
+                return runOnClientThread(() -> {
+                    JsonObject response = ok();
+                    JsonArray bindings = new JsonArray();
+                    for (net.minecraft.client.settings.KeyBinding binding : Minecraft.getMinecraft().gameSettings.keyBindings) {
+                        JsonObject row = new JsonObject();
+                        row.addProperty("description", binding.getKeyDescription());
+                        row.addProperty("keyCode", binding.getKeyCode());
+                        row.addProperty("context", binding.getKeyConflictContext().toString());
+                        bindings.add(row);
+                    }
+                    response.add("bindings", bindings);
+                    return response;
+                });
+            case "rebind_key":
+                return runOnClientThread(() -> {
+                    Minecraft mc = Minecraft.getMinecraft();
+                    String description = requireString(request, "description");
+                    int keyCode = requireInt(request, "keyCode");
+                    net.minecraft.client.settings.KeyBinding found = null;
+                    for (net.minecraft.client.settings.KeyBinding binding : mc.gameSettings.keyBindings) {
+                        if (description.equals(binding.getKeyDescription())) {
+                            if (found != null) {
+                                throw new IllegalArgumentException("ambiguous key binding: " + description);
+                            }
+                            found = binding;
+                        }
+                    }
+                    if (found == null) {
+                        throw new IllegalArgumentException("no key binding: " + description);
+                    }
+                    int previous = found.getKeyCode();
+                    mc.gameSettings.setOptionKeyBinding(found, keyCode);
+                    net.minecraft.client.settings.KeyBinding.resetKeyBindingArrayAndHash();
+                    JsonObject response = ok();
+                    response.addProperty("previousKeyCode", previous);
+                    response.addProperty("keyCode", found.getKeyCode());
+                    return response;
+                });
             case "set_key":
                 return runOnClientThread(() -> {
                     int keyCode = requireInt(request, "keyCode");
@@ -2021,7 +2120,12 @@ public final class ForgeTestClientBootstrap {
                         cursor = displayPixel(screen, requireInt(event, "x"), requireInt(event, "y"));
                     }
                     boolean down = button >= 0 && event.has("down") && event.get("down").getAsBoolean();
-                    out.add(VirtualInput.Event.mouse(button, down, cursor[0], cursor[1]));
+                    if (event.has("wheel")) {
+                        if (button != -1 || down) throw new IllegalArgumentException("a wheel event has no button edge");
+                        out.add(VirtualInput.Event.wheel(cursor[0], cursor[1], requireInt(event, "wheel")));
+                    } else {
+                        out.add(VirtualInput.Event.mouse(button, down, cursor[0], cursor[1]));
+                    }
                 } else if ("key".equals(device)) {
                     out.add(VirtualInput.Event.key(requireInt(event, "key"),
                             event.has("down") && event.get("down").getAsBoolean(),

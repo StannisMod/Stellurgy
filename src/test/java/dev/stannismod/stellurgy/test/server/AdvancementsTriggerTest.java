@@ -4,9 +4,12 @@ import dev.stannismod.stellurgy.test.Events;
 import dev.stannismod.stellurgy.test.GameTicks;
 import dev.stannismod.stellurgy.test.Reply;
 import dev.stannismod.stellurgy.test.client.GameDirSeed;
+import dev.stannismod.stellurgy.test.contract.Pins;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.test.contract.Wait;
 import org.junit.Test;
 
+import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
@@ -121,8 +124,20 @@ public class AdvancementsTriggerTest extends AbstractSharedServerTest {
     }
 
     /** Standing on Luna within the distance gate grants WENT_TO_THE_MOON
-     *  within 1–2 %20-tick trigger windows. Baseline asserted first. */
+     *  within 1–2 %20-tick trigger windows. Baseline asserted first.
+     *
+     *  <p>Pins INV-ADV-03's first half: a fired trigger grants its criterion whatever the advancement
+     *  asks of it — the grant awaited here is what a criterion instance that judged the fire would
+     *  withhold. The clause's second half, that the advancement file's conditions are never read, is not
+     *  asserted here.</p> */
     @Test
+    @Pins("INV-ADV-03")
+    @RedWitness(verdict = "standing near (2347,80,67) on Luna must grant WENT_TO_THE_MOON",
+            member = "CustomTrigger.Instance#test", at = "return true;", replacedBy = "return Boolean.FALSE;",
+            fails = "standing near (2347,80,67) on Luna must grant WENT_TO_THE_MOON", on = "2026-10-26")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "stationAndTick(DIM_LUNA, 2347, 95, 67, 0);",
+            why = "the baseline's dose: stationing with no living update, and the verdict is that it granted"
+                    + " nothing yet -- an absence over a dose, which no grant record can answer.")
     public void standingNearLanderOnLunaFiresWentToTheMoon() throws Exception {
         // Station only, with NO living update: this spot is already inside the distance gate, so a
         // single update that happened to land on a %20 window granted the very advancement the
@@ -146,8 +161,39 @@ public class AdvancementsTriggerTest extends AbstractSharedServerTest {
                         + " agree", true, isDone(read("stellurgytest player advancement " + ADV_WENT).raw()));
     }
 
+    /**
+     * INV-ADV-01: every one of the mod's triggers is registered, so every advancement whose criterion
+     * names one of them loads. Vanilla refuses to load an advancement whose criterion names a trigger it
+     * does not know ({@code Criterion.criterionFromJson}: "Invalid criterion trigger"), so an advancement
+     * that is missing is a trigger that was never registered.
+     *
+     * <p>The eight trigger ids are the subsystem doc's table of triggers and their ids, and each binds
+     * the advancement {@code stellurgy:normal/<id>} (MECH-ADV-05). The fake player is stationed only
+     * because the reading asks about a player's progress; whether he holds any of them is not read.</p>
+     */
+    @Test
+    @Pins("INV-ADV-01")
+    @RedWitness(member = "StellurgyAdvancements#TRIGGER_ARRAY", at = "DEATH_STAR", replacedBy = "",
+            fails = "every advancement bound to a mod trigger must be loaded", on = "2026-10-26")
+    public void everyAdvancementBoundToAModTriggerIsLoaded() throws Exception {
+        requireArranged("a player to read advancement progress of",
+                act("stellurgytest player ensure-fake " + DIM_OTHER + " 0 100 0").ok());
+        java.util.List<String> missing = new java.util.ArrayList<>();
+        for (String trigger : new String[]{"moonlanding", "onesmallstep", "beer", "wenttothemoon",
+                "givingitallshesgot", "flightofpheonix", "pressurize", "deathstar"}) {
+            Reply progress = read("stellurgytest player advancement stellurgy:normal/" + trigger);
+            if (progress.refused()) {
+                missing.add(trigger + " (" + progress.error() + ")");
+            }
+        }
+        assertEquals("every advancement bound to a mod trigger must be loaded", "[]", missing.toString());
+    }
+
     /** Name gate: a Stellurgy dim NOT named "Luna" never fires, same coords. */
     @Test
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "stationAndTick(DIM_OTHER, 2347, 95, 67, 50);",
+            why = "the dose is fifty living updates (stationAndTick claims its own stretch), and the verdict is"
+                    + " that none of them granted it: an absence over a dose, which no grant record can answer.")
     public void nonLunaStellurgyDimDoesNotFireWentToTheMoon() throws Exception {
         stationAndTick(DIM_OTHER, 2347, 95, 67, 50);
         assertEquals("non-Luna Stellurgy dim must NOT fire WENT_TO_THE_MOON at the magic coords",
@@ -156,6 +202,9 @@ public class AdvancementsTriggerTest extends AbstractSharedServerTest {
 
     /** Distance gate: Luna but distSq ≥ 512 (100 blocks off in z) never fires. */
     @Test
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "stationAndTick(DIM_LUNA, 2347, 95, 167, 50);",
+            why = "the dose is fifty living updates (stationAndTick claims its own stretch), and the verdict is"
+                    + " that none of them granted it: an absence over a dose, which no grant record can answer.")
     public void farFromLanderCoordsOnLunaDoesNotFire() throws Exception {
         stationAndTick(DIM_LUNA, 2347, 95, 167, 50);
         assertEquals("far from lander coords on Luna must NOT grant WENT_TO_THE_MOON",

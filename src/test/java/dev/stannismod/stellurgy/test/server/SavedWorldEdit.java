@@ -44,6 +44,33 @@ public final class SavedWorldEdit implements BetweenBootsEdit {
         return new SavedWorldEdit(PLANET_DEFS, edit);
     }
 
+    /** A partial catalogue restored from backup, with the body's binary state deliberately untouched. */
+    public static SavedWorldEdit withoutBody(String name) {
+        return planetDefs(saved -> {
+            try {
+                org.w3c.dom.Document document = javax.xml.parsers.DocumentBuilderFactory.newInstance()
+                        .newDocumentBuilder().parse(new org.xml.sax.InputSource(new java.io.StringReader(saved)));
+                org.w3c.dom.NodeList planets = document.getElementsByTagName("planet");
+                org.w3c.dom.Node target = null;
+                for (int i = 0; i < planets.getLength(); i++) {
+                    org.w3c.dom.Element planet = (org.w3c.dom.Element) planets.item(i);
+                    if (name.equals(planet.getAttribute("name"))) {
+                        if (target != null) throw new IllegalArgumentException("Ambiguous saved body " + name);
+                        target = planet;
+                    }
+                }
+                if (target == null) throw new IllegalArgumentException("No saved body " + name);
+                target.getParentNode().removeChild(target);
+                java.io.StringWriter rendered = new java.io.StringWriter();
+                javax.xml.transform.TransformerFactory.newInstance().newTransformer().transform(
+                        new javax.xml.transform.dom.DOMSource(document), new javax.xml.transform.stream.StreamResult(rendered));
+                return rendered.toString();
+            } catch (Exception failure) {
+                throw new IllegalArgumentException("Cannot remove saved body " + name, failure);
+            }
+        });
+    }
+
     /** {@code edit} applied to the thermal table ({@link #THERMAL_TABLE}), as the last boot wrote it back. */
     public static SavedWorldEdit thermalTable(UnaryOperator<String> edit) {
         return new SavedWorldEdit(THERMAL_TABLE, edit);

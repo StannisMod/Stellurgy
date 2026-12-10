@@ -70,15 +70,20 @@ static weak-ref/weak-map bypass state; `RocketGuiNavigation` holds a static
   No unit test drives these; the suit client scenarios reach only the drained case of `decrementAir`.
 - **INV-HLP-02 [A][BEH]** A bypass player skips `canInteractWith` regardless of distance. A
   non-bypass player delegates to the container, and bypass is scoped to the specific player
-  instance and restored on removal `[V]` (`RocketInventoryHelper.java:22,50-53,65-70`); no test
-  drives the delegation or the removal. Pinned by `MachineGuiClientGroupTest#mixinRedirectKeepsContainerOpenAcrossDistance`.
-- **INV-HLP-03 [V]** `rememberIfRocketGuiReturnTile` is a no-op on the client / null world
-  (`world.isRemote` guarded). `RocketGuiNavigation.java:48`.
-- **INV-HLP-04 [V][BEH]** Air-container validity requires the space-protection enchant, not just
-  the item type. `ItemAirUtils.java:117-131`.
-- **INV-HLP-05 [A][BEH]** Suit-armor protective ticks are pinned by
-  `test/client/ItemSpaceArmorUseFluidE2ETest.java` / `ItemSpaceChestSubInventoryDrainE2ETest.java`
-  (chest-slot air spend). Assumed to match MECH-HLP-02.
+  instance and restored on removal `[V]` (`RocketInventoryHelper.java:21,48-53,59-70`). Pinned by
+  `MachineGuiClientGroupTest#mixinRedirectKeepsContainerOpenAcrossDistance`.
+- **INV-HLP-03** — retired.
+- **INV-HLP-04 [T][BEH]** Air-container validity requires the space-protection enchant, not just
+  the item type. `ItemAirUtils.java:117-131`. Pinned through the actual gas-pad consumer by
+  `VacuumAndSuitClientGroupTest#thePadChargesOrdinaryArmourOnlyWithTheSpaceProtectionEnchant`:
+  the same ordinary chest armour refuses O2 when bare or carrying only vanilla Protection, and
+  receives it with space protection alone or alongside Protection in either tag order. The real
+  native pad tick and the client's synchronised scalar air are observed, with configured headroom
+  measured and unrelated atmosphere consumption excluded. The direct predicate probe in
+  `AtmosphereOxygenSmokeTest#spaceBreathingEnchantBypassesVacuumDamage` remains a compatibility check.
+- **INV-HLP-05 [T][BEH]** Suit-armor protective ticks spend chest-slot air (MECH-HLP-02): an enchanted
+  chest asked to protect pays a unit of air per protective tick. Pinned by
+  `VacuumAndSuitClientGroupTest#suitedPlayerInVacuumLosesChestAirOverTime`.
 
 ## Failure modes & edge cases
 
@@ -111,8 +116,8 @@ Config: see `C4-config-surface`.
 
 ## Test coverage
 
-`ItemAirUtilsTest`, `RocketInventoryHelperRedirectTest` (+E2E), several
-`ItemSpace*E2ETest` for suit air. `AudioRegistry`, `RecipeHandler`, `InventoryUtil`,
+No test class is named for a helper here; the pins live in the gameplay tests that reach each helper,
+found by grepping `@Pins("INV-HLP-`. `AudioRegistry`, `RecipeHandler`, `InventoryUtil`,
 `GraphicsHelper` are untested.
 
 ## Open questions

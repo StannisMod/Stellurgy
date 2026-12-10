@@ -10,6 +10,7 @@ import net.minecraft.init.Blocks;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
+import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -103,5 +104,65 @@ public class SealableBlockHandlerTest {
                 .count();
         // assertEquals(long, long) is unambiguous, so explicit cast.
         org.junit.Assert.assertEquals(1L, count);
+    }
+
+    /**
+     * INV-SEAL-02: the allow list and the ban list never both hold a block — adding a block to one takes
+     * it off the other, so the last word about a block is the one in force.
+     *
+     * <p>Swept over every sequence of one to four calls on two blocks (each call an allow or a ban of
+     * either), on a fresh handler per sequence; after each call the block it named is judged. Regions
+     * counted at the call: an allow of a block that was banned, and a ban of a block that was allowed —
+     * the two cases where the other list holds the block when the call arrives.</p>
+     */
+    @Pins("INV-SEAL-02")
+    @RedWitness(verdict = "allow lifts the ban", member = "SealableBlockHandler#addSealableBlock",
+            at = "blockBanList.remove(block);", replacedBy = "",
+            fails = "INV-SEAL-02 allow lifts the ban:", on = "2026-10-21")
+    @RedWitness(verdict = "ban lifts the allow", member = "SealableBlockHandler#addUnsealableBlock",
+            at = "blockAllowList.remove(block);", replacedBy = "",
+            fails = "INV-SEAL-02 ban lifts the allow:", on = "2026-10-21")
+    @Test
+    public void aBlockIsNeverOnTheAllowAndTheBanListAtOnce() {
+        Block[] blocks = {Blocks.STONE, Blocks.GLASS};
+        int allowsOfABannedBlock = 0;
+        int bansOfAnAllowedBlock = 0;
+        int sequences = 0;
+
+        for (int length = 1; length <= 4; length++) {
+            int count = 1 << (2 * length);
+            for (int code = 0; code < count; code++) {
+                SealableBlockHandler fresh = new SealableBlockHandler();
+                StringBuilder history = new StringBuilder();
+                int rest = code;
+                for (int call = 0; call < length; call++) {
+                    Block block = blocks[rest & 1];
+                    boolean allow = (rest & 2) != 0;
+                    rest >>= 2;
+                    boolean wasBanned = fresh.isBlockBanned(block);
+                    boolean wasAllowed = fresh.getOverriddenSealableBlocks().contains(block);
+                    history.append(allow ? " allow " : " ban ").append(block.getRegistryName());
+                    if (allow) {
+                        allowsOfABannedBlock += wasBanned ? 1 : 0;
+                        fresh.addSealableBlock(block);
+                        requireArranged("the allow took, after" + history,
+                                fresh.getOverriddenSealableBlocks().contains(block));
+                        assertFalse("INV-SEAL-02 allow lifts the ban: still banned after" + history,
+                                fresh.isBlockBanned(block));
+                    } else {
+                        bansOfAnAllowedBlock += wasAllowed ? 1 : 0;
+                        fresh.addUnsealableBlock(block);
+                        requireArranged("the ban took, after" + history, fresh.isBlockBanned(block));
+                        assertFalse("INV-SEAL-02 ban lifts the allow: still allowed after" + history,
+                                fresh.getOverriddenSealableBlocks().contains(block));
+                    }
+                }
+                sequences++;
+            }
+        }
+
+        requireArranged("sequences were played, got " + sequences, sequences > 0);
+        requireArranged("an allow met a banned block, got " + allowsOfABannedBlock, allowsOfABannedBlock > 0);
+        requireArranged("a ban met an allowed block, got " + bansOfAnAllowedBlock, bansOfAnAllowedBlock > 0);
     }
 }

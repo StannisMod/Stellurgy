@@ -5,6 +5,7 @@ import dev.stannismod.stellurgy.atmosphere.AirState;
 import dev.stannismod.stellurgy.atmosphere.BodyAtmosphere;
 import dev.stannismod.stellurgy.dimension.TerrainSource;
 import dev.stannismod.stellurgy.space.GalacticCoord;
+import dev.stannismod.stellurgy.universe.*;
 import dev.stannismod.stellurgy.test.contract.LegacyWitness;
 import dev.stannismod.stellurgy.test.contract.Pins;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
@@ -284,7 +285,7 @@ public class PlanetDerivationTest {
      * same triple in the same zone, which must draw the same world.</p>
      */
     @Pins("INV-UNI-16")
-    @RedWitness(member = "CellHash#seedIn", at = "if (zone == null)", replacedBy = "if (true)",
+    @RedWitness(member = "CellHash#seedIn", at = "if (zone == null)", replacedBy = "if (Boolean.TRUE)",
             fails = "must not be the same world because their zone-local cells match", on = "2026-10-19")
     @Test
     public void theSameZoneCellOfTwoPlanetsNamesTwoDifferentMoons() {
@@ -511,10 +512,8 @@ public class PlanetDerivationTest {
     /**
      * A very close orbit is tidally locked and one a thousand AU out is not.
      */
-    @LegacyWitness(prose = "2026-09-29, with {@code PlanetDerivation#tidallyLockedAt} at {@code return orbitalDistance <= lockDistance} answering locked for"
-            + " every orbit, this fails with \"a distant orbit must not be locked\". That is what the distant leg"
-            + " can see and all it can see: a unit slip in the lock radius (blocks for distance units, or the"
-            + " old \"1 AU = 100\") leaves it green, because 1 000 AU is outside the radius either way.")
+    @RedWitness(member = "PlanetDerivation#tidallyLockedAt", at = "return orbitalDistance <= lockDistance",
+            replacedBy = "return true", fails = "a distant orbit must not be locked", on = "2026-10-17")
     @Test
     public void aCloseOrbitIsLockedAndADistantOneIsNot() {
         StellarBody s = sol();
@@ -700,9 +699,9 @@ public class PlanetDerivationTest {
      * every gas escapes or freezes out would scan as an atmosphere and land as a vacuum — and keep the
      * warmth of a greenhouse it does not have.
      */
-    @LegacyWitness(prose = "with {@code PlanetDerivation#derive} at {@code if (pressure > 0 && BodyAtmosphere.derive(}"
-            + " made {@code if (false && …}, this fails listing ice worlds reported at {@code p=1} to {@code p=38}"
-            + " at 53-59 K (2026-10-01).")
+    @RedWitness(member = "PlanetDerivation#derive", at = "if (pressure > 0 && BodyAtmosphere.derive(",
+            replacedBy = "if (Boolean.FALSE && BodyAtmosphere.derive(",
+            fails = "a world the scan reports with air must keep some", on = "2026-10-19")
     @Test
     public void aPressureTheScanReportsIsAirTheWorldKeeps() {
         int withAir = 0;

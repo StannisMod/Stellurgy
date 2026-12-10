@@ -73,15 +73,25 @@ public final class RocketFixture {
      */
     public static int[] placeAt(FixtureSite site, Events.Probe probe, String variant,
                                 int halo, int height, String what) throws Exception {
+        return placedAt(site, probe, variant, halo, height, what).blockPos(BUILDER_POS);
+    }
+
+    /**
+     * {@link #placeAt}, answering the fixture's whole reply rather than its builder position alone: for a
+     * scenario that needs an address the variant reports beside it ({@code cargoPos}, a chest a press
+     * captures). The reply is refused unless it names a builder.
+     */
+    public static Reply placedAt(FixtureSite site, Events.Probe probe, String variant,
+                                 int halo, int height, String what) throws Exception {
         site.makeRoom(probe, halo, height, what);
         String fixture = probe.exec("stellurgytest fixture rocket " + site.dim
                 + " " + site.x + " " + site.y + " " + site.z + " " + variant);
         ArrangementFailure.requireArranged("fixture (" + variant + ") failed at " + site + ": "
                 + fixture, fixture != null && Reply.of(fixture).ok());
-        int[] builder = Reply.of(fixture).blockPos(BUILDER_POS);
+        Reply reply = Reply.of(fixture);
         ArrangementFailure.requireArranged("fixture (" + variant + ") laid nothing to assemble —"
-                + " no " + BUILDER_POS + " in: " + fixture, builder != null);
-        return builder;
+                + " no " + BUILDER_POS + " in: " + fixture, reply.blockPos(BUILDER_POS) != null);
+        return reply;
     }
 
     /** The SECOND half: assemble what {@link #placeAt} laid, at the builder position it answered. */

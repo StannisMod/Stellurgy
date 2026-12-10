@@ -2,7 +2,6 @@ package dev.stannismod.stellurgy.test.unit;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
-import dev.stannismod.stellurgy.test.contract.LegacyWitness;
 import dev.stannismod.stellurgy.test.contract.Pins;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.util.WeightEngine;
@@ -51,10 +50,15 @@ public class WeightEngineUnitTest {
         assertTrue("default material table must be populated", we.materialCount() > MIN_MATERIALS);
     }
 
-    @LegacyWitness(prose = "one break per verdict, 2026-09-30 — {@code WeightEngine#read} at {@code if (root == null || !root.has(\"formatVersion\")} checking no schema"
-            + " version fails \"must NOT be read\" (0.1); {@code WeightEngine#retireIncompatibleFile} at {@code if (!current.renameTo(retired))} deleting the file instead of setting it aside"
-            + " fails \"must be kept beside the new one\"; {@code WeightEngine#retireIncompatibleFile} at {@code save();}'s save skipped fails \"must write a fresh table\";"
-            + " {@code WeightEngine#save} at {@code json.addProperty(\"formatVersion\", FORMAT_VERSION);} not stamping the version fails \"retired again\".")
+    @RedWitness(verdict = "not read", member = "WeightEngine#read",
+            at = "if (root == null || !root.has(\"formatVersion\") || root.get(\"formatVersion\").getAsInt() != FORMAT_VERSION)",
+            replacedBy = "if (root == null)", fails = "must NOT be read", on = "2026-10-17")
+    @RedWitness(verdict = "kept beside", member = "WeightEngine#retireIncompatibleFile", at = "if (!current.renameTo(retired))",
+            replacedBy = "if (!current.delete())", fails = "must be kept beside the new one", on = "2026-10-17")
+    @RedWitness(verdict = "a fresh table", member = "WeightEngine#retireIncompatibleFile", at = "seedDefaults(); save();",
+            replacedBy = "seedDefaults();", fails = "must write a fresh table", on = "2026-10-17")
+    @RedWitness(verdict = "stamped", member = "WeightEngine#save", at = "json.addProperty(\"formatVersion\", FORMAT_VERSION);",
+            replacedBy = "", fails = "retired again", on = "2026-10-17")
     @Test
     public void aTableFromAnotherSchemaIsSetAsideRatherThanRead() throws Exception {
         // The numbers in weights.json changed meaning when the tables were denominated in
@@ -172,6 +176,49 @@ public class WeightEngineUnitTest {
         }
         assertTrue("the fallback must leave no column carrying the broken file's rows, and these "
                 + "still do: " + survivors, survivors.isEmpty());
+    }
+
+    /**
+     * INV-WGT-02: a pack's per-item override is still there after the engine has saved the file and a
+     * new engine has loaded it. The file the second engine reads is the one the first engine's
+     * {@code save()} wrote — the pack's own file is deleted in between — so the round trip runs
+     * through the production writer and reader, and the written file is checked against the format
+     * (an {@code individual} object keyed by registry name, kilograms as the value).
+     *
+     * <p>One verdict over the whole trip — the pack as the first engine read it, the file it wrote, the
+     * figures the second engine read — because a break on either side of the format empties every leg
+     * after it.</p>
+     */
+    @Pins("INV-WGT-02")
+    @RedWitness(verdict = "written", member = "WeightEngine#save",
+            at = "json.add(\"individual\", gson.toJsonTree(individual));",
+            replacedBy = "", fails = "an override survives the save and the load", on = "2026-10-21")
+    @RedWitness(verdict = "read", member = "WeightEngine#read",
+            at = "individual = readMap(gson, root, \"individual\", mapType);",
+            replacedBy = "", fails = "an override survives the save and the load", on = "2026-10-21")
+    @Test
+    public void anIndividualOverrideSurvivesASaveAndALoad() throws IOException {
+        File config = tempFolder.newFile("weights-individual.json");
+        String pack = "{\"formatVersion\":" + WeightEngine.FORMAT_VERSION
+                + ",\"individual\":{\"minecraft:stone\":1234.5,\"stellurgy:loader\":0.25}}";
+        Files.write(config.toPath(), pack.getBytes(StandardCharsets.UTF_8));
+        WeightEngine first = new WeightEngine(config.getPath());
+
+        Files.delete(config.toPath());
+        first.save();
+        requireArranged("the first engine's save wrote the file back", config.isFile());
+        JsonObject saved = new Gson().fromJson(
+                new String(Files.readAllBytes(config.toPath()), StandardCharsets.UTF_8), JsonObject.class);
+        JsonObject column = saved.has("individual") ? saved.getAsJsonObject("individual") : new JsonObject();
+        WeightEngine second = new WeightEngine(config.getPath());
+
+        assertEquals("an override survives the save and the load: [read by the first engine x2, written to the"
+                        + " file's individual column x2, read by the second engine x2]",
+                Arrays.asList(1234.5D, 0.25D, 1234.5D, 0.25D, 1234.5D, 0.25D),
+                Arrays.asList(first.rawIndividual("minecraft:stone"), first.rawIndividual("stellurgy:loader"),
+                        column.has("minecraft:stone") ? column.get("minecraft:stone").getAsDouble() : null,
+                        column.has("stellurgy:loader") ? column.get("stellurgy:loader").getAsDouble() : null,
+                        second.rawIndividual("minecraft:stone"), second.rawIndividual("stellurgy:loader")));
     }
 
     private static void writeConfig(File config, String json) throws IOException {

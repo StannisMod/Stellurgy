@@ -3,6 +3,7 @@ package dev.stannismod.stellurgy.test.server;
 import dev.stannismod.stellurgy.test.FixtureSite;
 import dev.stannismod.stellurgy.test.Reply;
 import dev.stannismod.stellurgy.test.contract.LegacyWitness;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.test.contract.Pins;
 import org.junit.Test;
 
@@ -41,17 +42,31 @@ public class CombustionFollowsTheOxidiserTest extends AbstractSharedServerTest {
      * The same room twice: too thin to burn, then ordinary air. The label says "combustible" in both,
      * and the game must follow the air.
      *
-     * Pins INV-ATM-21 (fire and lungs are two different questions about the same gas).
+     * Pins INV-ATM-21 (fire and lungs are two different questions about the same gas) and CON-C21-07
+     * (combustion is decided by the oxidiser, never by breathability): a third room, just under the
+     * breathing floor, burns and cannot be breathed.
      */
-    @Pins("INV-ATM-21")
-    @LegacyWitness(prose = "one inversion per verdict, 2026-09-30. THIN REFUSES — {@code AtmosphereHandler#allowsCombustionAt} at {@code return air.allowsCombustion();} answering the label's flag instead of the air's: \"nothing may light in"
-            + " air this thin … \\\"combustible\\\":true\". LABEL — the {@code Atmosphere#LOWOXYGEN} at {@code new Atmosphere(true, false, true, \"lowO2\")} constant building {@code lowO2}"
-            + " non-combustible: \"the label's own flag is unchanged, and it is WRONG … \\\"labelCombustible\\\":false\"."
-            + " ORDINARY BURNS — {@code AirState#allowsCombustion} at {@code return needed > 0 && roleTotal(GasRole.OXIDISER) >= needed;} refusing combustion everywhere: \"ordinary air burns: …"
-            + " \\\"combustible\\\":false\". BREATHABLE — {@code AirState#isBreathableAir} at {@code || roleTotal(GasRole.OXIDISER) >= config.lifeSupportMinPartialO2;} refusing breathability everywhere:"
-            + " \"and is breathable: … \\\"breathableAir\\\":false\". The premises (the composition arrived, it is"
-            + " not breathable, the label is {@code lowO2}, the room was refilled) are arrangements and are"
-            + " not witnessed.")
+    @Pins({"INV-ATM-21", "CON-C21-07"})
+    @RedWitness(verdict = "between burns", member = "AirState#allowsCombustion",
+            at = "return needed > 0 && roleTotal(GasRole.OXIDISER) >= needed;", replacedBy = "return isBreathableAir();",
+            fails = "and it still burns", on = "2026-10-26")
+    @RedWitness(verdict = "between not breathable", member = "AirState#isBreathableAir",
+            at = "|| roleTotal(GasRole.OXIDISER) >= config.lifeSupportMinPartialO2;", replacedBy = "|| allowsCombustion();",
+            fails = "air just under the breathing floor is not breathable", on = "2026-10-26")
+    @RedWitness(verdict = "thin refuses", member = "AtmosphereHandler#allowsCombustionAt",
+            at = "return air != null && air.allowsCombustion();",
+            replacedBy = "return getAtmosphereType(pos).allowsCombustion();",
+            fails = "nothing may light in air this thin", on = "2026-10-17")
+    @RedWitness(verdict = "ordinary burns", member = "AirState#allowsCombustion",
+            at = "return needed > 0 && roleTotal(GasRole.OXIDISER) >= needed;", replacedBy = "return false;",
+            fails = "ordinary air burns", on = "2026-10-17")
+    @RedWitness(verdict = "breathable", member = "AirState#isBreathableAir",
+            at = "return config.lifeSupportMaxPartialO2 <= config.lifeSupportMinPartialO2"
+                    + " || roleTotal(GasRole.OXIDISER) >= config.lifeSupportMinPartialO2;",
+            replacedBy = "return false;", fails = "and is breathable", on = "2026-10-17")
+    @RedWitness(verdict = "label", member = "Atmosphere#LOWOXYGEN", at = "new Atmosphere(true, false, true, \"lowO2\")",
+            replacedBy = "new Atmosphere(true, false, false, \"lowO2\")",
+            fails = "the label's own flag is unchanged, and it is WRONG", on = "2026-10-19")
     @Test
     public void aRoomTooThinToBurnRefusesFireWhileItsLabelStillSaysOtherwise() throws Exception {
         buildRoomWithVent();
@@ -80,7 +95,32 @@ public class CombustionFollowsTheOxidiserTest extends AbstractSharedServerTest {
                 ppm(NORMAL_OXYGEN), oxygenOf(normal));
         assertTrue("ordinary air burns: " + normal, normal.bool("combustible"));
         assertTrue("and is breathable: " + normal, normal.bool("breathableAir"));
+
+        // The band BETWEEN the two thresholds is the only air in which the two answers differ, so it
+        // is the only room in which "fire follows the oxidiser" can be told apart from "fire follows
+        // breathability". Both of the rooms above give the two questions the same answer.
+        long breathingFloor = read("stellurgytest config get lifeSupportMinPartialO2").requireOk()
+                .longInteger("value");
+        long between = breathingFloor - ppm(BELOW_THE_BREATHING_FLOOR);
+        setOxygen(between);
+        Reply thinButBurning = atmosphere();
+        long betweenOxygen = oxygenOf(thinButBurning);
+        assertTrue("premise: the room must hold oxygen just under the breathing floor (" + between
+                        + " up to, not including, " + breathingFloor + "): " + thinButBurning,
+                betweenOxygen >= between && betweenOxygen < breathingFloor);
+        assertFalse("air just under the breathing floor is not breathable: " + thinButBurning,
+                thinButBurning.bool("breathableAir"));
+        assertTrue("and it still burns - fire asks the oxidiser, not the lungs: " + thinButBurning,
+                thinButBurning.bool("combustible"));
     }
+
+    /**
+     * How far under the configured breathing floor the third room is set, in parts per million: half
+     * the gap between the shipped breathing floor (160 000) and the shipped combustion floor
+     * (150 000), {@code StellurgyConfiguration#loadPreInit}. The combustion floor is not a key the
+     * probe will read, so the room is placed by the one it will and the gap it ships with.
+     */
+    private static final long BELOW_THE_BREATHING_FLOOR = 5_000;
 
     // ─── the rig ───────────────────────────────────────────────────────
 
@@ -90,6 +130,12 @@ public class CombustionFollowsTheOxidiserTest extends AbstractSharedServerTest {
         int oxygen = mix == AirMix.THIN ? THIN_OXYGEN : NORMAL_OXYGEN;
         arrange("stellurgytest vent setair 0 " + roomX + " " + roomY + " " + roomZ
                 + " " + ppm(1_000_000 - oxygen) + " " + ppm(oxygen) + " 0").requireOk();
+    }
+
+    /** The room's oxygen set to {@code oxygen}, in the composition's own unit; nitrogen makes up the rest. */
+    private void setOxygen(long oxygen) throws Exception {
+        arrange("stellurgytest vent setair 0 " + roomX + " " + roomY + " " + roomZ
+                + " " + (ppm(1_000_000) - oxygen) + " " + oxygen + " 0").requireOk();
     }
 
     /** What a person standing in the room breathes, and what the air itself says about burning. */

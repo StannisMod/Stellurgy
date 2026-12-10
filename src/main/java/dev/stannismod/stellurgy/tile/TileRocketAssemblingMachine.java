@@ -197,6 +197,7 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
 
         // Recompute pad bounds and relink infra to any rockets already on the pad
         bbCache = getRocketPadBounds(world, pos);
+        cancelWorkWithoutPad();
         if (bbCache != null) {
             final AxisAlignedBB box = bbCache.grow(1.0E-4, 1.0E-4, 1.0E-4);
             List<EntityRocketBase> rockets = world.getEntitiesWithinAABB(EntityRocketBase.class, box);
@@ -398,6 +399,7 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
     public void performFunction() {
 
         if (!isScanning()) return; 
+        if (cancelWorkWithoutPad()) return;
         if (progress >= (totalProgress * MAXSCANDELAY)) {
             if (!world.isRemote) {
                 if (building)
@@ -440,6 +442,17 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
 
     public boolean isScanning() {
         return totalProgress > 0;
+    }
+
+    private boolean cancelWorkWithoutPad() {
+        if (canScan()) return false;
+        totalProgress = -1;
+        progress = 0;
+        prevProgress = 0;
+        building = false;
+        markDirty();
+        world.notifyBlockUpdate(pos, world.getBlockState(pos), world.getBlockState(pos), 3);
+        return true;
     }
 
     public AxisAlignedBB scanRocket(World world, BlockPos pos2, AxisAlignedBB bb) {
@@ -721,11 +734,6 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
             } else if (getThrust() <= 0 || !canLaunchFullFromHere()) {
                 status = ErrorCodes.NOENGINES;
 
-            } else if (StellurgyConfiguration.getCurrentConfig().rocketRequireFuel && thrustBipropellant > 0
-                    && (fuelCapacityBipropellant <= 0 || fuelCapacityOxidizer <= 0)) {
-                // Biprop engines require BOTH bipropellant AND oxidizer capacity
-                status = ErrorCodes.NOFUEL;
-
             } else if (scannedFlightComputerPos == null
                     && (((thrustBipropellant > 0)      && !hasEnoughFuel(FuelType.LIQUID_BIPROPELLANT))
                     || ((thrustMonopropellant > 0)    && !hasEnoughFuel(FuelType.LIQUID_MONOPROPELLANT))
@@ -809,7 +817,8 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
 
     public void assembleRocket() {
         // server only + need a pad cache
-        if (world.isRemote || bbCache == null) return;
+        if (world.isRemote) return;
+        if (cancelWorkWithoutPad()) return;
 
         // Re-scan to get a tight non-air AABB and fresh stats/status
         final AxisAlignedBB scanBB = scanRocket(world, pos, bbCache);
@@ -1277,26 +1286,18 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
         if ((id == 0 || id == 1) && player != null) {
             scanRequester = player.getUniqueID();
         }
-        if (id == 0) {
-
+        if (id == 0 || id == 1) {
+            if (id == 1 && isScanning()) return;
             bbCache = getRocketPadBounds(world, pos);
-            if (!canScan())
-                return;
-
+            if (cancelWorkWithoutPad()) return;
+        }
+        if (id == 0) {
             totalProgress = (int) (StellurgyConfiguration.getCurrentConfig().buildSpeedMultiplier * this.getVolume(world, bbCache) / 10);
             this.markDirty();
             world.notifyBlockUpdate(pos, world.getBlockState(pos), world.getBlockState(pos), 3);
         } else if (id == 1) {
 
-            if (isScanning())
-                return;
-
             building = true;
-
-            bbCache = getRocketPadBounds(world, pos);
-            if (!canScan())
-                return;
-
             totalProgress = (int) (StellurgyConfiguration.getCurrentConfig().buildSpeedMultiplier * this.getVolume(world, bbCache) / 10);
             this.markDirty();
             world.notifyBlockUpdate(pos, world.getBlockState(pos), world.getBlockState(pos), 3);

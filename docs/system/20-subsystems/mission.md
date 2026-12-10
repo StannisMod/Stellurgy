@@ -92,14 +92,22 @@ budget cap, MECH-MSN-06) and, for ore missions, `asteroidType` / `asteroidUUID` 
 
 ## Invariants
 
-- **INV-MSN-01 [V][SYS]** The gas save key is the literal `"gas"` carrying the fluid registry
-  name and the read resolves the fluid by it. `MissionGasCollection.java:127,138`. FOR: save format: mission survives restart (INV-MSN-03).
+- **INV-MSN-01 [T][SYS]** The gas save key is the literal `"gas"` carrying the fluid registry
+  name and the read resolves the fluid by it. `MissionGasCollection.java:127,138`. Pinned through the
+  real mission writer and packet reader by
+  `GasHarvestClientGroupTest#theChosenGasAndTimingLawReachTheActualMissionOnTheClient`, including
+  its infinite-budget startup profile. The native record distinguishes the encoded key/name from
+  the actual resolved fluid, including null resolution. FOR: save format: mission survives restart (INV-MSN-03).
 - **INV-MSN-02 [V][SYS]** `infrastructure` is a tag list of compounds each holding a 3-int
   `loc` array; read repopulates `infrastructureCoords` with matching coords, guard
   `coords.length >= 3`. `MissionResourceCollection.java:212-218,239-245`. (Was `[T]`, same
   deletion.) FOR: save format: mission survives restart (INV-MSN-03).
-- **INV-MSN-03 [V][BEH]** A gas/ore mission survives a full server restart with its type and
+- **INV-MSN-03 [T][BEH]** A gas/ore mission survives a full server restart with its type and
   `duration` intact and not dead. `MissionResourceCollection.java:206-207` write, `:234-235` read.
+  Pinned by `MissionSurvivesARestartTest#aGasMissionComesBackFromARestartAsTheMissionItWas`
+  and `…#anOreMissionComesBackFromARestartAndReturnsItsRocket`: both read the same mission id
+  after a full stop/start, then ordinary satellite ticks return the appropriate rocket. Saved
+  type, duration, disappearance, ticking registration and the returned craft have negative witnesses.
 - **INV-MSN-04 [T][BEH]** `getProgress` is linear in world time and unbounded above 1.0;
   completion fires exactly at progress ≥ 1. `MissionLifecyclePyramidTest.java:91-134`;
   code `MissionResourceCollection.java:85-86,144-147`. Pinned by `MissionLifecyclePyramidTest#progressAdvancesLinearlyWithWorldTime`, `MissionLifecyclePyramidTest#progressIsUnboundedAboveOne`, `MissionLifecyclePyramidTest#completionFiresAtProgressOne`.
@@ -114,19 +122,17 @@ budget cap, MECH-MSN-06) and, for ore missions, `asteroidType` / `asteroidUUID` 
 - **INV-MSN-08 [T][BEH]** Completion unlinks all infrastructure from the mission and links it
   to the respawned rocket. `MissionInfrastructureLifecycleTest.java:113-171`; code
   `MissionOreMining.java:183-189`, `MissionGasCollection.java:114-120`. Pinned by `MissionInfrastructureLifecycleTest#completionUnlinksInfrastructureFromMission`, `MissionInfrastructureLifecycleTest#completionLinksInfrastructureToRespawnedRocket`.
-- **INV-MSN-09 [V][BEH]** `failureChance` is 0, `canTick` is true, `performAction` false,
-  `getInfo` null — the base is a passive countdown with no player interaction.
-  `MissionResourceCollection.java:104-117,94-97`; no test pins it.
+- **INV-MSN-09** — retired.
 - **INV-MSN-10 [V][SYS]** `duration` is clamped to ≥ 1 tick at construction, so
   `getProgress` never divides by zero for live missions.
   `MissionResourceCollection.java:57-60`. FOR: INV-MSN-04.
-- **INV-MSN-11 [V]** Completion only ever runs server-side and only when the launch world
+- **INV-MSN-11 [V][SYS]** Completion only ever runs server-side and only when the launch world
   is loaded — `tickEntity` returns early on remote/null overworld and null launch world.
-  `MissionResourceCollection.java:134-142`.
-- **INV-MSN-12 [V]** `missionPersistantNBT` is the SSOT for rocket-authored data
+  `MissionResourceCollection.java:134-142`. FOR: INV-MSN-08.
+- **INV-MSN-12 [V][SYS]** `missionPersistantNBT` is the SSOT for rocket-authored data
   (`plannedHarvestMb`, `intakePower`-adjacent stats, `asteroidType/UUID`); the mission
   never mutates it after construction except the ore ctor stamping asteroid metadata.
-  Inferred from the read-only accessors; not test-pinned. Writers: `MissionResourceCollection.java:52`, `MissionOreMining.java:50-52`; replaced wholesale on load, `MissionResourceCollection.java:224`; the rocket's `readMissionPersistentNBT` is empty, `EntityRocket.java:3227-3229`.
+  Inferred from the read-only accessors; not test-pinned. Writers: `MissionResourceCollection.java:52`, `MissionOreMining.java:50-52`; replaced wholesale on load, `MissionResourceCollection.java:224`; the rocket's `readMissionPersistentNBT` is empty, `EntityRocket.java:3227-3229`. FOR: INV-MSN-03.
 
 ## Failure modes & edge cases
 
@@ -161,9 +167,10 @@ harvests nothing (`MissionOreMining.java:118-120`). The `64000` mB gas base and 
 
 ## Test coverage
 
-INV-MSN-01/02/03 → none (all `[V]`); INV-MSN-04 → `MissionLifecyclePyramidTest`;
+INV-MSN-01/02 → not pinned; INV-MSN-03 → `MissionSurvivesARestartTest`, methods named at the clause;
+INV-MSN-04 → `MissionLifecyclePyramidTest`;
 INV-MSN-05/06 → `MissionOreCompletionTest`; INV-MSN-07 → `MissionGasCompletionTest`;
-INV-MSN-08 → `MissionInfrastructureLifecycleTest`; INV-MSN-09 → none (`[V]`).
+INV-MSN-08 → `MissionInfrastructureLifecycleTest`.
 
 ## Open questions
 

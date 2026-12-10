@@ -14,6 +14,48 @@ confidence: high
 
 ## Purpose
 
+Client mechanics instruments are admitted by exact class and member in
+`ClientInstruments#mechanicsRows`. Fixture arrangement and direct mechanic triggers are classified
+there separately from readers and recorders. Player-path tests use `ClientInstruments#rows`, which
+does not admit those fixture operations. `RocketEngineSoundWindow` owns an unspawned rocket and its
+real engine sound; its update trigger reads the actual client world, including a native disconnect
+and reconnect. It does not register a substitute sound implementation or simulate the audio mixer.
+`OrbitalRegistryWriteWindow` owns a real, unplaced client registry tile and public inventory input.
+Its raw persisted selection names a satellite delivered by the native server packet. It feeds the
+public WRITE handler and captures both slots before and after in the same client call. This checks
+client-side admission; the server registry matrix exercises native scan, selection and write packets.
+Neither instrument claims to test the GUI input path.
+
+`SkyFrameWindow` samples one completed native sky frame, including an unchanged frame, by its window
+handle rather than by waiting for desired contents. `MixinBoundarySkyEvents` records submitted label
+text, actual backdrop inputs and emitted cloud/star order; its classification observations leave the
+native decision unchanged. The mechanics-only `SkyCloudInputWindow` owns a separate real `ServerView`
+fed through `PacketSystemBodiesSync`'s writer and decoder. Its constructor invoker and renderer-input
+redirect are classified as behaviour mixins and are excluded from player-path boots. An unarmed
+renderer still reads the ordinary connection. This fixture isolates pass ordering and empty updates;
+`BoundarySkyRendersInSlotCellTest` separately links a real generated cell's producer, received packet
+and completed frame. `SkyLabelsStartupGroupTest` owns its boot because opposite startup flags require
+fresh clients; its console packet, encoded NBT and client application are observed at native returns.
+
+The parked-viewer method advances the owned server's orbital clock, observes a changed body frame,
+then compares submitted body identities across native frames after separate packet fences. The
+clamp methods compare received body inputs with the actual size-law arguments and submitted vertex
+extent; independent framebuffer comparisons check the minimum marker and maximum sky margin.
+These checks cover nonzero bearings. Exact coincidence with a body's centre still needs an explicit
+display rule and remains owed in CON-C14-16.
+
+`HyperspaceSkyWindow` connects replicated world selection to real corridor submissions and pixels.
+The sky-owner group arranges standing, crouching and vanilla-boat riding; this is a sky-selection
+mechanics test; it does not exercise ship/deck physics or jump entry.
+
+`GasHarvestClientGroupTest` observes a native station-rocket departure and the resulting mission
+packet with real fluid hatches. Its inherited matrix also runs in `GasHarvestInfiniteBudgetClientTest`:
+opposite startup budget flags need separate server/client pairs. The source hold distinguishes
+compatible free space, full tanks, an incompatible gas and space beyond the finite budget. Planning
+must leave those contents untouched. The timing-law input/output is compared with the constructor
+and decoded client mission; the pure pressure curve remains in `GasHarvestTest`. This covers the
+planning and packet joints, not rocket assembly, launch-menu input or mission completion.
+
 Maps the 235-file / 39 607-LOC `src/test/java` tree — the second, independent
 oracle for the mod's contracts (methodology §8). Every gameplay subsystem doc's
 `Test coverage` section should point back here. This doc is a *coverage map*: it
@@ -47,16 +89,28 @@ Does NOT own: the `/stellurgytest` verb *catalogue* (that is `stellurgytest-prob
 
 ## Tier taxonomy
 
-| tier (dir) | classes | harness | boots | side | typical role |
-|------------|--------:|---------|-------|------|--------------|
-| `unit/` | 137 | none / `MinecraftBootstrap` | JVM only | common | pure math, NBT round-trip, contract pins, no world |
-| `integration/` | 15 | `MinecraftBootstrap` | static registries | common | packet wire round-trip, XML loader, atmosphere/dim logic |
-| `server/` | 242 | `AbstractSharedServerTest` (186) / `AbstractHeadlessServerTest` (26) | real dedicated server | server | probe-driven world scenarios, recipe E2E, persistence-restart |
-| `client/` | 68 | `AbstractSharedClientTest` (12) / `AbstractOwnBootClientTest` (25) + helpers | server + client bot | both | cross-side replication, GUI, item right-click, keybind→packet |
-| root | 2 | — | — | — | `MinecraftBootstrap`, `StellurgyTestConstants` |
+Client control scenarios drive device input through `PlayerInput`; `keyEdges` puts an ordered batch
+in one keyboard poll, including the physical held state sampled while Escape opens a screen and
+drains the queued edges (`PlayerInput.java:194`) [V]. `ClientBot.rebindKey` is a mechanics arrangement through the
+controls setter and returns the previous code for restoration. `reportKeyBindings` reads registered
+codes and context identities without evaluating their predicates. The bridge command kinds remain
+owned by `BridgeCommand`, which refuses a rebind in an e2e child (`ClientBot.java:495-506`,
+`BridgeCommand.java:42-43`) [V].
 
-Class counts are a scan (`grep -l '@Test' <dir>/*.java`: the classes that contain a `@Test`) and drift; they are a lower bound,
-not a measurement. Recount against the product tree before citing one.
+HUD observations record the result of the renderer's actual `freeFlightHudLines` call, returning it
+unchanged; they do not compose another answer beside it. The `ff_hud` record carries the mount entity
+id, and equal text on a different mount is a new observation (`MixinRocketEventHandlerViewState.java:68-72`,
+`FlightCameraState.java:165-183`) [V].
+
+| tier (dir) | harness | boots | side | typical role |
+|------------|---------|-------|------|--------------|
+| `unit/` | none / `MinecraftBootstrap` | JVM only | common | pure math, NBT round-trip, contract pins, no world |
+| `integration/` | `MinecraftBootstrap` | static registries | common | packet wire round-trip, XML loader, atmosphere/dim logic |
+| `server/` | `AbstractSharedServerTest` / `AbstractHeadlessServerTest` | real dedicated server | server | probe-driven world scenarios, persistence-restart |
+| `client/` | `AbstractSharedClientTest` / `AbstractOwnBootClientTest` + helpers | server + client bot | both | cross-side replication, GUI, item right-click, keybind→packet |
+
+The compiled bindings report is the source for current test methods and their contract associations;
+the source directories determine the tier. This table describes their roles rather than their size.
 
 Gating (tests `Assume.assumeTrue`, skip when off): server harness needs
 `-D<AbstractHeadlessServerTest.PROP_HARNESS_ENABLED>=true`; client E2E additionally
@@ -72,9 +126,11 @@ commands need `stellurgy.tests`. Headless CI skips server+client tiers.
   server in `@BeforeClass`, shared by all methods; subclass contract = position-isolated,
   id-fresh, no cross-method state leak, probe-only mutations. One method crash fails the
   whole class. `test/server/AbstractSharedServerTest.java:67`.
-- **MECH-TST-03 — real-client E2E bot.** `AbstractOwnBootClientTest` boots server + a real MC
-  client that connects, mounts entities, presses keys; asserts cross-side replication via
-  `/stellurgytest * info` polling. `test/client/FreeFlightModeTest.java:17`.
+- **MECH-TST-03 — real-client harness.** Shared client groups reuse a dedicated server/client pair;
+  `AbstractOwnBootClientTest` reserves its own pair for scenarios requiring isolation. Tests observe
+  the receiving side through its event log. For local server lifetimes within the same client,
+  use the lifecycle operations and classifications described in
+  [the probe catalog](stellurgytest-probe-catalog.md#integrated-server-lifecycle-observations).
 - **MECH-TST-04 — pure-unit bootstrap.** `MinecraftBootstrap.ensure()` wires just enough
   static state (proxies, Sol) for common-side NBT/packet round-trips without a server;
   idempotent double-checked lock. `test/MinecraftBootstrap.java:39`.
@@ -94,6 +150,24 @@ commands need `stellurgy.tests`. Headless CI skips server+client tiers.
   so a registry-wide breakage can't make the bug test pass vacuously. The satellite registry's
   pair has no such control — an unregistered-everything registry would pass both `null` assertions
   (`test/unit/SatelliteRegistryFallbackTest.java:40-58`).
+- **MECH-TST-09 — a mechanics class takes its boot from a group, or says why it takes its own.** The
+  build (`TestBindingsCheck#checkBootDeclaration`) classes a concrete class of an own-boot base
+  (`AbstractMechanicsTest`, `AbstractOwnBootClientTest`, `AbstractHeadlessServerTest`) as taking a boot
+  of its own, owed an `@OwnBoot` reason; a class on a shared base declares nothing. A class of an
+  own-boot base that declares `@RunWith(ClassScopeRunner.class)` and its own `@ClassScope` shares one
+  pair across its scenarios and is judged as a group (maintainer ruling 2026-10-16) [V]
+  [T `BootDeclarationTest#aClassThatSharesItsOwnPairIsAGroupAndOneThatDoesNotOwesAReason`].
+- **MECH-TST-10 — what a red-witness record may name beyond a Java member, and what it may not
+  replace with.** How a record addresses a Java member is INV-TST-11…14. Beyond that, `path#key` names
+  a resource under `src/main/resources`: in a `.lang`/`.cfg`/`.properties` file the value of that key's
+  line and no other line, in any other file the whole file, which must contain the key
+  (`test/contract/WitnessReplay.java`, `resourceSpan`). A type whose file name more than one file bears
+  is named led by its package (`dev.x.ClientProxy#m`), which keeps only the file in that package
+  (`test/contract/WitnessReplay.java`, `typeFile`). A replacement whose condition is the constant
+  `true`/`false` is refused: javac drops the code it rules out, and a test mixin aimed there leaves the
+  server unable to boot (`TestBindingsCheck#recordProblem`) [V]
+  [T `RedWitnessRecordFormTest#aLangKeyIsItsOwnLinesValue`, `#aPackageLedTypeNamesTheOneInItsPackage`,
+  `#aConstantConditionIsRefusedAndTheSameDecisionThroughBooleanTrueIsNot`].
 
 ## Subsystem → test coverage map
 
@@ -114,10 +188,10 @@ tier-2 oracles are C8-C22 and `stellurgytest-probe-catalog`.
 | rocket-entity / free-flight | u:FreeFlight{Assists,Attitude,Input,Physics}, RocketFlightModeNbt, RocketInventoryHelperRedirect, RocketLoaderRedstonePolarity, StatsRocket, GravityHandlerApi, PlanetaryTravelHelper · s:FreeFlight{AssistsE2E,Cycle,LaunchGate,NbtRoundTrip}, Rocket{DescentLanding,DimensionTransition,EventPayloadContract,FlightCycleDepth,FlightCycleIntegration,FlightFailureModes,LaunchDepth,PreLaunchEventCancellation,RequireFuelDisableAssembles,StationCauseEffect}, LowGravFallDamage, ElevatorCapsuleStateAndNbt, HovercraftEntitySmoke · c:FreeFlightMode, HovercraftRide, ItemHovercraftSpawn, GuidanceComputerGui, RocketBuilderGui, ElevatorCapsuleRide |
 | rocket-assembly | s:RocketAssemblySmoke, RocketAssemblerMiningDrillStat, NuclearEngineRocketAssembly, UvAssembler{DivergesFromRocketAssembler,OutputEntityClass}, SatelliteBuilderPressBuildContract |
 | rocket-infrastructure (fueling/service/monitoring/railgun/loaders) | s:FuelingStationFuelsAdjacentRocket, RocketInfrastructure{LinkPersistence,Smoke}, RocketItemUnloaderActiveTransfer, RocketServiceStationLinkAndState, RocketMonitoringStationLaunchTrigger, MonitoringStationComparatorOverride, ServiceStation{AssemblerScan,BrokenPartScanContract,FullRepairCycle,UnlinkedPerformFunction}, FluidLoaderActiveTransfer, Railgun{CargoReceiveContract,FiringContract,Multiblock} · c:RailgunCargoTransit |
-| multiblock-machines | s:{ArcFurnace,Centrifuge,ChemicalReactor,Crystallizer,Electrolyser,Lathe,PlatePress,PrecisionAssembler,PrecisionLaserEtcher,RollingMachine}RecipeEndToEnd, MachineRecipe{EndToEndKit,Integration}, MachineDomainSmokeSuite, AreaGravityController{Multiblock,FallDistanceReset}, Beacon{Multiblock,EnableCycle,LocationProbeSmoke}, BlackHoleGenerator{Multiblock,PoweredCycle}, MicrowaveReceiverMultiblock, Observatory Multiblock, OrbitalLaserDrill{ModeDispatch,Multiblock}, PlanetAnalyser{Multiblock,ResearchContract}, Solar{ArrayMultiblock,PanelInsolation}, WarpControllerDepth, MultiblockControllerPreAssembly, TileMachineDepth{,Round2}, Terraformer{MultiBlockCycle,Multiblock,PoweredCycleOnStellurgyPlanet,PoweredCycleOnOverworld}, Terraforming{Smoke,TerminalChipRecognition,TerminalSmoke} |
+| multiblock-machines | s:{ArcFurnace,Centrifuge,ChemicalReactor,Crystallizer,Electrolyser,Lathe,PlatePress,PrecisionAssembler,PrecisionLaserEtcher,RollingMachine}RecipeEndToEnd, MachineRecipe{EndToEndKit,Integration}, MachineDomainSmokeTest, AreaGravityController{Multiblock,FallDistanceReset}, Beacon{Multiblock,EnableCycle,LocationProbeSmoke}, BlackHoleGenerator{Multiblock,PoweredCycle}, MicrowaveReceiverMultiblock, Observatory Multiblock, OrbitalLaserDrill{ModeDispatch,Multiblock}, PlanetAnalyser{Multiblock,ResearchContract}, Solar{ArrayMultiblock,PanelInsolation}, WarpControllerDepth, MultiblockControllerPreAssembly, TileMachineDepth{,Round2}, Terraformer{MultiBlockCycle,Multiblock,PoweredCycleOnStellurgyPlanet,PoweredCycleOnOverworld}, Terraforming{Smoke,TerminalChipRecognition,TerminalSmoke} |
 | infrastructure-tiles | s:FluidTank{NBTRoundTripsAcrossRestart,StackedFill}, ForceField{ProjectionSmoke,ProjectorProjectsAndRetracts}, TilePumpFillsFromAdjacentWaterSource, PipeNetwork{MultiBlock,Smoke}, CO2ScrubberComparatorOutput, OxygenVent{BoundedByBlobCap,RequiresFuelAndPower}, SpaceElevatorMultiblock, MicrowaveReceiverMultiblock · c:GasChargePadFillsPressureTank |
 | space-stations | s:SpaceStation{Depth,DockUndock,LifecycleSmoke,PadPersistence}, StationControllers{Smoke,TickContract}, DockingPortNbtAndPacket, NonStellurgyDimensionIsolation · u:StationLandingLocation · c:SpaceDimGuard |
-| atmosphere-oxygen | u:ArmorComponentContract, ItemAirUtils, SpaceArmor{Contract,ProtectionContract}, SpaceBreathingEnchantmentContract, SpecialPurposeItemContract, AirState · i:SealableBlockHandler · s:AtmosphereOxygenSmoke, AtmospherePlayerEvent, OxygenVent{BoundedByBlobCap,RequiresFuelAndPower}, VacuumGuards, CO2ScrubberComparatorOutput, SealDetectorDispatch, SuitWorkStationAssemblesSuit, LifeSupportZone, VentilationNetwork, BreachAndIsolation, SubsystemNetworkRestart, ShieldConsoleReportsCollapse · c:ItemAtmosphereAnalzerReadout, ItemSealDetectorPlayerMessages, ItemSpaceArmorUseFluid, OxygenSuitClientState, ItemSpaceChestSubInventoryDrain |
+| atmosphere-oxygen | u:ArmorComponentContract, SpaceArmor{Contract,ProtectionContract}, SpaceBreathingEnchantmentContract, SpecialPurposeItemContract, AirState · i:SealableBlockHandler · s:AtmosphereOxygenSmoke, AtmospherePlayerEvent, OxygenVent{BoundedByBlobCap,RequiresFuelAndPower}, VacuumGuards, CO2ScrubberComparatorOutput, SealDetectorDispatch, SealCheckGroup, SuitWorkStationAssemblesSuit, LifeSupportZone, VentilationNetwork, BreachAndIsolation, SubsystemNetworkRestart, ShieldConsoleReportsCollapse · c:ItemAtmosphereAnalzerReadout, ItemSealDetectorPlayerMessages, ItemSpaceArmorUseFluid, OxygenSuitClientState, ItemSpaceChestSubInventoryDrain |
 | ship-heat | the per-invariant scenario table lives in `ship-heat` (Test coverage) |
 | ↳ *the pair worth knowing about*: `u:AirState` pins the gas arithmetic with no world at all; `s:LifeSupportZone` places the machines in one. Production defects in this subsystem are found by the second and invisible to the first — the arithmetic was never the part that was wrong. |
 | dimension-planets | i:DimensionProperties, StellurgyDimensionWorldInfo, AstronomicalBodyHelperOrbitalTheta · u:AstronomicalBodyHelper, OreGenProperties · s:PlanetDimensionLoad, PlanetDefsFaultTolerance, PlanetXmlConfigIntegration, PerDimWorldInfoMasterToggle · c:PlanetBedSleepClientGroup, PlanetSelectorGui |
@@ -129,7 +203,8 @@ tier-2 oracles are C8-C22 and `stellurgytest-probe-catalog`.
 | network-wire | i:PacketSerialization, DockingPortNbtAndPacket, ItemPackedStructureNbt · u:PacketSerialization, ItemPackedStructureNbtRoundTrip |
 | commands-gameplay / world-cmd | s:CommandsSmoke, WorldCommand{GuardContract,PlanetLifecycleContract,PlanetSetGetContract,StarMiscContract}, SelectorServerSmoke · c:WorldCommand{Fetch,FetchModerator,PlayerEquipped} |
 | event-handlers / advancements | s:EventHandlerWiring, PlayerEventHandlerWiring, AdvancementsTrigger · u:(via mixin) |
-| mixins-asm-coremod | u:StellurgyMixinPlugin, StellurgyKeyConflictContext · c:InventoryBypassRedirect |
+| mixins-asm-coremod | u:StellurgyMixinPlugin, StellurgyKeyConflictContext · c:InventoryBypassRedirect, PlanetBedSleepClientGroup (INV-MIX-07) |
+| client drawing | Client-tier scope and test methods live in `client-render/sky-rendering.md`, `client-render/entity-armour-renderers.md` and `client-render/tile-renderers.md`; those owning docs distinguish complete clauses from partial pins |
 | api-public / config | u:StellurgyConfiguration, FuelRegistry · s:PersistenceRestartSmoke |
 | items | u:JackHammerContract, ItemUpgradeSlotEligibility(s) · c:Item*RightClick/Use E2E (see atmosphere/satellite rows) |
 | projectile-substrate | u:SweptSegment · s:ShotSubstrateE2E, ShotHitsShipHullE2E, DiagonalBoreE2E (shared with structural-damage: the traversal is) — the swept-traversal properties are pinned as GEOMETRY at the unit tier (nothing skipped, steps face-adjacent, parameters ordered); the server tier pins what only a running world can show: a flight that loads no chunks, a stated end reason, a fast round stopped by a one-block wall, and per-world isolation. The e2e asserts position against the shot's OWN age rather than a tick count — the harness server really ticks, so how many steps a shot has taken is not something a test gets to decide. `ShotHitsShipHullE2E` is the ship-frame leg and is the one test here that has been FALSIFIED rather than merely observed green: with the mapping-back-out disabled it goes red at the end-point assertion alone, with every earlier assertion still passing |
@@ -138,11 +213,21 @@ tier-2 oracles are C8-C22 and `stellurgytest-probe-catalog`.
 
 ## State & persistence (contract-oracle role)
 
+Binary save inspection and edits go through `ServerRoot#readBytesWhileDown` and
+`#editBinaryWhileDown`: the server must be stopped, an edit requires an existing
+file from a previous boot, and a confined relative path never becomes a writable
+path in the test. `BetweenBootsBinaryEdit` implementations are restricted by
+`E2EConfinement#gameDirectoryTypeRefusal`; the galaxy-biome fixture changes native
+compressed NBT references, not the loader's answer. Native shutdown/startup is the
+save/load stimulus. The compressed NBT format reader can inspect what shutdown
+actually wrote without invoking the mod's property writer again.
+
 Tests independently exercise the same seams the contract docs own:
 - **C1 NBT round-trip**: every `*NbtRoundTrip`/`*NBTRoundTrip`/`*Persistence`/`*Restart`
   test writes→reads→asserts equality (e.g. `unit/RocketFlightModeNbtTest`,
-  `unit/ChipNBTRoundTripTest`). Restart tests use per-method
-  `AbstractHeadlessServerTest` to force a real save/load cycle across two boots.
+  `unit/ChipNBTRoundTripTest`). Restart scenarios retain one `ServerRoot` through
+  native shutdown and subsequent startup, rather than reconstructing a new world
+  or calling the property writer and reader directly in the test.
 - **C2 packets**: `integration/PacketSerializationTest` + `unit/PacketSerializationTest`
   round-trip all wire packets and pin negative-input safety.
 - **C3 registry**: `unit/FuelRegistryTest`, `unit/SatelliteRegistryFallbackTest`
@@ -181,29 +266,14 @@ nothing about whether it triggers.
 
 ## Invariants
 
-- **INV-TST-01 [V]** Server + client tiers `Assume.assumeTrue` on the harness-enabled system
-  property and *skip* (not fail) when unset; headless CI runs only unit+integration.
-  `test/server/AbstractSharedServerTest.java:73`, and the shared CLIENT base's own lazy boot
-  (`client/AbstractSharedClientTest.java`, `ensureHarnessBooted`) — the guards live there, not in
-  `@BeforeClass`, so the boot can ask the subclass what to seed.
-- **INV-TST-02 [V]** `MinecraftBootstrap.ensure()` is idempotent under concurrency
-  (double-checked `volatile done` + `synchronized`). `test/MinecraftBootstrap.java:39-88`.
-- **INV-TST-03 [V]** Shared-harness subclasses must not leak cross-method state; the base
-  class documents this as a hard contract and lists opt-outs (persistence/global-mutation
-  tests stay per-method). `test/server/AbstractSharedServerTest.java:25-58`.
-- **INV-TST-04 [V]** World mutations in server/client tiers go only through `/stellurgytest`
-  (`client().execute`), never reflected Forge APIs. `test/server/AbstractSharedServerTest.java:71-72`.
-- **INV-TST-05 [V]** The recipe kit hardcodes no item/fluid identity — it reads the first
-  registered recipe and hatch positions from probe JSON, so it stays valid as recipes change.
-  `test/server/MachineRecipeEndToEndKit.java:31-38`.
-- **INV-TST-06 [V]** Known-bug tests pin current behaviour and are written to fail on fix
-  (documented flip instruction), keeping the violation visible.
-  `integration/PacketSerializationTest.java:134-150` (the satellite-registry pair does not pin a bug: see MECH-TST-07).
-- **INV-TST-07 [A]** Each `*DisableTest`/`*GateTest` pins that a config flag disables both
-  accrual *and* consequence (per §10). Assumed uniform across the ~5 pairs; only sampled
-  (`WearAccrualDisableTest`, `WeatherCycleDisableTest`).
-- **INV-TST-08 [V]** Test dim-ids (9001-9004) and world seed are fixed constants so
-  worldgen/round-trip snapshots stay deterministic. `test/StellurgyTestConstants.java:16-22`.
+- **INV-TST-01** — retired.
+- **INV-TST-02** — retired.
+- **INV-TST-03** — retired.
+- **INV-TST-04** — retired.
+- **INV-TST-05** — retired.
+- **INV-TST-06** — retired.
+- **INV-TST-07** — retired.
+- **INV-TST-08** — retired.
 - **INV-TST-09 [T][SYS]** A clause names a test class by its simple name; where two compiled test
   classes share that name, the directory the clause cites it under (`integration/X`) picks the one
   whose package ends in that path, and a citation that picks none or both pins nothing
@@ -239,6 +309,22 @@ nothing about whether it triggers.
   `WitnessReplayTest#aFieldIsItsDeclarationThroughItsSemicolon`. FOR: maintainer ruling 2026-09-30, *"Да,
   добавь форму для полей в правило и резолвер"* (gloss: "Yes, add the form for fields to the rule and to
   the resolver").
+- **INV-TST-15 [T][SYS]** A red-witness record may name its replacements `together` — two or more
+  sites, each a member, a fragment and its replacement under the single form's rules — and then names
+  none at the top; a together record of one site, one that also names a site at the top, one that names
+  the same fragment of the same member twice, and one whose sites overlap in a file are refused, the
+  locator naming the site that does not locate (`test/contract/TestBindingsCheck.java`,
+  `eitherFormProblem`; `test/contract/WitnessReplay.java`, `locateSites`). Pinned by
+  `TogetherWitnessTest#aTogetherRecordHasTwoOrMoreWellFormedSitesSaidOnce` and
+  `TogetherWitnessTest#overlappingSitesAreRefusedAndAMissingSiteIsNamed`. FOR: maintainer ruling
+  2026-10-26, *"Многоподменная запись"* (gloss: "a multi-replacement record" — for a contract held by two
+  independent defences with different jobs, one witness record may replace several sites at once).
+- **INV-TST-16 [T][SYS]** A together record REPRODUCES only when its sites applied together fail the
+  method with the record's quote AND each site applied alone leaves the method green; a site that reddens
+  the method alone refuses the record, because one replacement is enough and that is a single record
+  (`test/contract/WitnessReplay.java`, `judge`, `replay`). Pinned by
+  `TogetherWitnessTest#aTogetherRecordReproducesOnlyRedTogetherAndGreenAlone`. FOR: the same ruling,
+  2026-10-26 — the second condition is what keeps the form from being an easier way to write a witness.
 
 ## Failure modes & edge cases
 
@@ -271,7 +357,7 @@ Harness system properties (not `StellurgyConfiguration`): `stellurgy.tests` (pro
   gate lives in the external `com.github.stannismod.forge.testing` lib (not in-repo) —
   referenced but not readable here.
 - Whether every one of the ~5 `*DisableTest`/`*GateTest` pairs asserts consequence-disable
-  (not just accrual-disable) is sampled, not exhaustively verified → INV-TST-07 is `[A]`.
+  (not just accrual-disable) is sampled, not exhaustively verified.
 - `SpecialPurposeItemContractTest`, `ItemUpgradeSlotEligibilityTest` subsystem assignment
   (items vs upgrades) inferred from name, not read.
 
@@ -283,17 +369,18 @@ Harness system properties (not `StellurgyConfiguration`): `stellurgy.tests` (pro
 | `unit/TurretMechanismTest` (8) | unit | the declared traverse rate is never exceeded; an out-of-arc command saturates VISIBLY instead of clamping silently; a jammed drive holds its bearing and still fires; a dead one does neither; the bearing survives a save |
 | `server/TurretStandaloneTest` (7) | server | a gun with NO network fires at what it was pointed at; the round it fires is the one its build describes; a bare controller is not a gun; a dead drive stops it; a gun with its own hull in front of the barrel HOLDS (with the wall removed as a control); a gun aboard an unnamed ship does NOTHING — it does not even count its own build, because a ship's chunks load before its ship object exists and every coordinate it holds until then is a shipyard address. The last two were falsified against the unguarded build before being believed — both go red on their own assertions with the guards disabled |
 | `server/TurretOnAShipTest` (1) | server | a gun in the SHIPYARD fires into the world: the round is located afterwards and must not be at a shipyard address. Falsified by skipping the muzzle conversion — the round then appears at x=5 120 293, exactly where the defect predicts |
-| `client/TurretFriendOrFoeTest` (1) | client | a gun holds fire on a player carrying its access code and fires on one carrying somebody else's. Only reachable on a client: the credential is carried by a PLAYER, and a dedicated-server suite has none |
+| `client/WeaponClientGroupTest#aGunHoldsFireOnAPlayerCarryingItsCodeAndFiresOnOneWhoIsNot` (1) | client | a gun holds fire on a player carrying its access code and fires on one carrying somebody else's. Only reachable on a client: the credential is carried by a PLAYER, and a dedicated-server suite has none |
 | `server/WeaponConsoleTest` (3) | server | one console points a whole battery; hold-fire stops the shooting and KEEPS the target (and releasing it resumes); losing the last console clears the target rather than leaving a battery firing at a point nobody can retract. Falsified twice: disabling the console-loss clear reddens only the third, and making guns ignore the network target reddens all three while leaving all six standalone tests green — which is the sharpest statement that the network is convenience and not capability |
-| `client/TurretAimReachesClientTest` (1) | client | the bearing the server COMMANDS reaches the client and the client's own mount converges on it — the only honest observable for "a player can see where the gun points", since a renderer's output cannot be read from a test. Falsified against a build with the sync disabled |
+| `client/WeaponClientGroupTest#theBearingTheServerCommandsArrivesAtTheClient` (1) | client | the bearing the server COMMANDS reaches the client and the client's own mount converges on it — the only honest observable for "a player can see where the gun points", since a renderer's output cannot be read from a test. Falsified against a build with the sync disabled |
 | `unit/SignatureModelTest` (6) | unit | detection range and lock quality are two terms with two inputs: two targets shedding the SAME watts are noticed at the same distance and held sixteen-to-one differently; quality falls with the square of range; a cold target unresolvable by listening is held by illuminating; nothing is invisible. No constant is pinned — the SHAPE of each law is |
 | `unit/TurretInterceptTest` (4) | unit | the lead's contract is a ARRIVAL, not a formula: the round and the target reach the aim point together, a still target is aimed at exactly, a receding one is led further out and an approaching one nearer, and a gun with no muzzle speed leads nothing instead of dividing by zero |
 | `server/FireControlSensorTest` (2) | server | a battery nobody told anything engages a hostile its own sensor found — with acquisition DISABLED as the control in the same run, same battery, same zombie; and a cool target too far to hold by listening is tracked without being shot at until the sensor illuminates it. Falsified twice: forcing the lock gate open reddens only the second (six rounds into a contact held at 0.038), and disabling the sensor's publish reddens both |
-| `client/SensorFriendIsNeverAcquiredTest` (1) | client | an ally never enters the target LIST — the probe is asked whether THIS player is a contact rather than whether the list is empty, and the control flips only the code carried. Falsified: with the screen removed the code-carrying player is acquired at quality 0.30 |
-| `server/ShieldConsoleReportsCollapseTest` (1) | server | a console stops reporting a network that lost its last source, and does NOT wipe the setting it owns while doing so. Cherry-picked with the shield network move; it is the reason the console keeps its resistance bias across a world load |
+| `client/WeaponClientGroupTest#aPlayerCarryingTheCodeNeverBecomesAContactAndOneWhoIsNotDoes` (1) | client | an ally never enters the target LIST — the probe is asked whether THIS player is a contact rather than whether the list is empty, and the control flips only the code carried. Falsified: with the screen removed the code-carrying player is acquired at quality 0.30 |
+| `server/ShieldConsoleReportsCollapseTest` | server | native network collapse, endpoint absence and Forge world release. A cable's independent cached report exposes the publication handoff that a console's periodic pull can mask; energy is compared inside the same solve, excluding tile self-consumption |
+| `unit/SubsystemNetworkWorldLifecycleTest` | unit | server authority and world release on owned managers and actual World constructors. Client lifecycle callbacks must stay outside the server's tables; domain-by-domain release preserves the other world |
 | `server/TurretDamageDegradesTest` (1) | server | a gun shot through the damage engine's own entry point turns slowly, then seizes, and still fires down the bearing it stopped at — each rung asserted against the one before it. Falsified: with the condition read removed only this test reddens and all seven standalone gun tests stay green |
 | `unit/TurretConditionTest` (5) · `unit/GunPartConditionTest` (5) | unit | the ladder goes one way and never improves; an explicit state outranks condition in both directions; a damaged part gives less of what it gives, negative contributions included |
-| `client/ShotReachesClientTest` (1) | client | a round fired 40 blocks from the player is drawn by the real client, and one fired four kilometres away is NOT — the second half is what makes the first mean anything |
+| `client/WeaponClientGroupTest` (1) | client | a round fired 40 blocks from the player is drawn by the real client, and one fired four kilometres away is NOT — the second half is what makes the first mean anything |
 
 The turret e2e polls rather than counting ticks (the harness server really runs), and its dead-drive
 case waits for the gun to be assembled BEFORE killing the drive — an un-assembled gun is silent too,

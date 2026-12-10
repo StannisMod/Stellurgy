@@ -38,12 +38,31 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
      * backing set nothing else references.
      */
     public static final Set<String> OBSERVATION =Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+            "MixinGasPadDecisionEvents",
+            "MixinAtmosphereReadoutEvents", "MixinSuitProtectionDecisionEvents",
+            "MixinAtmosphereTickCompletionEvents", "MixinAtmosphereDamageApplicationEvents",
+            "MixinAtmosphereNonDamageApplicationEvents",
+            "MixinNativeChunkGenerationEvents", "MixinPlanetCraterStageEvents", "MixinGeodeBiomeDecisionEvents",
+            "MixinPlanetPrimerCompletionEvents", "MixinPlanetStructureStageEvents",
+            "MixinRegularCraterMaterialEvents", "MixinSmallCraterMaterialEvents", "MixinHugeCraterMaterialEvents",
+            "MixinPrimerMaterialWrites",
+            "MixinSavedGalaxyBiomeLoad",
+            "MixinBlackHoleGeneratorTickEvents",
+            "MixinCrystallizerAccrualEvents",
+            "MixinTerraformerCompletionEvents",
+            "MixinRocketLoaderTransferEvents",
+            "MixinServiceStationWorkEvents",
+            "MixinStationBroadcastEncodingEvents",
+            "MixinSatelliteTerminalPacketEvents", "MixinSatelliteTerminalStatusEvents",
+            "MixinSatelliteTerminalAutoEvents",
             "MixinChunkLoadCount", "MixinWorldEntityRemoval", "MixinWorldFlightComputerTickCensus",
             "MixinEntityPositionWriters", "MixinEntityShipTouchEvents", "MixinAboardBodiesEvents",
             "MixinSpaceSubsystemSaveFaultEvents", "MixinPlanetWeatherCycleEvents", "MixinEntityVelocityWriters",
             "MixinShipTransformEntityWrites", "MixinHullSweepInputs", "MixinShipVelocityAtPoint",
             "MixinDeckMovementBoundInputs", "MixinFlightComputerMotionSample",
             "MixinPhysicsCalculationsMotionSample", "MixinPlayerPacketRubberBand", "MixinShipTransformUpdateDiag",
+            "MixinJeiRegistrationReading", "MixinJeiRegistryAccess",
+            "MixinWindowPropertyEvents",
             "MixinTilePilotSeatDiag", "MixinWorldServerShipManagerDiag", "MixinShipTransitManagerEvents",
             "MixinVSShipCrosserEvents", "MixinLoginRestoreEvents", "MixinShipFrameTravelEvents",
             "MixinShipAboardTagEvents", "MixinShipEntryControllerEvents", "MixinDescentControllerEvents",
@@ -57,22 +76,33 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
             "MixinCrewTransferEvents", "MixinAssemblyCrewRebindEvents", "MixinDeckHoldEvents",
             "MixinGuiHandlerEvents", "MixinTileRocketAssemblingMachineEvents", "MixinTileObservatoryEvents",
             "MixinTilePlanetSelectorEvents", "MixinTileNavigationComputerEvents", "MixinTileTurretEvents",
+            "MixinNavigationConsoleLoadEvents",
+            "MixinTileUpdatePacketData",
             "MixinBeamReplicationEvents", "MixinWeaponOrdersSeedEvents", "MixinLinkerDesignationEvents",
             "MixinServerPlayerPoseEvents", "MixinShotEvents", "MixinShotRegistryEvents", "MixinDamageStateEvents",
             "MixinTileFireControlSensorEvents", "MixinSubsystemNetworkRebuildEvents",
+            "MixinSubsystemSolveEvents", "MixinNetworkWorldStateAccess", "MixinNetworkWorldUnloadEvents",
+            "MixinIntegratedNetworkLifetimeEvents", "MixinIntegratedNetworkRegistrationEvents",
+            "MixinRemoteSlotReleaseEvents",
+            "MixinPlanetNbtWriteEvents", "MixinPlanetNbtReadEvents",
+            "WorldProviderSkyAccess", "MixinSkyAssignmentEvents", "MixinSkyWorldLoadEvents",
             "MixinSubsystemNodeReleaseEvents", "MixinTurretMuzzleEvents", "MixinShipDesignationEvents",
             "MixinContactResolverEvents", "MixinContactResolverImpactEvents", "MixinShotSubstrateCrossingEvents",
             "StructureHitAccessor", "MixinDamageInvalidationHandlerEvents", "MixinItemStationChipEvents",
             "MixinRocketInventoryHelperEvents", "MixinPlanetEventHandlerEvents", "MixinServerDisconnectEvents",
             "MixinSatelliteBiomeChangerEvents", "MixinSatelliteRegistryEvents", "MixinVSBridgeEvents",
             "MixinBasicTeleporterEvents", "MixinEntityRocketEvents", "MixinEntityRocketLaunchGate",
+            "MixinEntityRocketLaunchCalls",
             "MixinRocketBirthEvents", "MixinShipBackgroundLoadEvents",
+            "MixinStationHarvestEvents", "MixinGasMissionConstructEvents", "MissionDurationAccess",
+            "MissionInfrastructureAccess", "MixinSatelliteMissionEncoding",
+            "MixinMissionReadCount",
             "MixinItemAtmosphereAnalzerEvents", "MixinAtmosphereNeedsSuitEvents", "MixinPoisoningEvents",
             "MixinAtmosphereChangeEvents", "MixinItemSpaceChestEvents", "MixinItemAirUtilsEvents",
             "MixinDelayedActionBarEvents", "MixinEntityPlayerMPEvents", "MixinTileEntityFieldGeneratorEvents",
             "MixinTileEntityFieldGeneratorMembraneEvents", "MixinForceFieldExplosionHandlerEvents",
             "MixinTilePilotSeatEvents", "MixinBlockPilotSeatEvents", "MixinMinecraftServerSideTrace",
-            "MixinEntityTraceMemory", "MixinClientCursorActs", "MixinClientBlockOutline",
+            "MixinEntityTraceMemory", "MixinClientCursorActs", "MixinClientBlockOutline", "MixinClientBlockChangeEvents",
             "MixinShipFrameTravelWrites", "MixinClientDeckPoseTrace", "MixinClientDeckPoseTickTrace",
             "MixinEntityDummyCarryEvents", "MixinBoundarySkyDiag", "MixinHyperspaceTunnelDiag",
             "MixinKeyBindingsMotionSample", "MixinKeyBindingsSeatGate", "MixinKeyBindingsFlightCursor",
@@ -85,9 +115,16 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
             "MixinClientShotTrackerEvents", "MixinTileWeaponConsoleReadoutEvents",
             "MixinPacketThreadUtilRespawnWindow", "MixinTestClientMuteEvents", "MixinMinecraftSideTrace",
             "MixinEntityRocketClientGateEvents", "MixinPacketSenderReachEvents",
-            "MixinTileMultiBlockFormationEvents", "MixinTileOxygenVentScrubEvents",
+            "MixinTileMultiBlockFormationEvents", "MixinTileMultiblockMachineRecipeEvents",
+            "MixinDataNetworkTickEvents", "MixinTileOxygenVentScrubEvents", "MixinAcidRainHandlerEvents",
             "MixinWorldClientShipManagerPickable", "MixinNetHandlerChunkDataPickable",
-            "MixinPacketSatelliteEvents")));
+            "MixinPacketSatelliteEvents", "MixinSealedZoneSealCheckEvents", "MixinPacketConfigSyncEvents",
+            "MixinPacketStellarInfoEvents", "MixinPacketDimInfoEvents", "MixinPacketSpaceStationInfoEvents",
+            "MixinKeyBindingSelectionEvents", "MixinSkyPassOwnershipEvents", "MixinPlanetSkyPropertiesEvents",
+            "MixinBodyBillboardEvents",
+            "MixinHyperspaceSelectionEvents", "MixinHyperspaceRingEvents",
+            "MixinRidingPacketEvents",
+            "MixinSleepClockWriteEvents", "MixinEngineHoldAccess", "MixinEnginePacketAccess", "MixinEngineHoldEvents")));
 
     /**
      * Mixins that change what the game does — the declared ENVIRONMENT of a mechanics child, each with the
@@ -99,6 +136,15 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
 
     private static Map<String, String> behaviourRows() {
         Map<String, String> rows = new HashMap<>();
+        rows.put("MixinBoundarySkyInput", "supplies a window-owned real ServerView through the native sky codec to isolate explicit cloud inputs from periodic broadcasts");
+        rows.put("MixinSkyViewFactory", "constructs the fixture-owned ServerView used only by the armed sky input window");
+        rows.put("MixinWarpSkySnapshots", "supplies one explicit parent-id snapshot to the actual sky decision, without changing the world/provider or draw calls");
+        rows.put("MixinMachineRenderAccess", "allows a one-render readiness snapshot with restoration by its arming window");
+        rows.put("MixinMachineModelDraws", "applies one render-readiness snapshot to an already formed machine and restores it after the actual TESR");
+        rows.put("MixinRocketRenderAccess", "allows one-render attitude snapshots; the window restores the original quaternions");
+        rows.put("MixinRocketRenderSnapshots", "applies explicit streaming, flight and attitude snapshots for one actual client draw, then restores them");
+        rows.put("MixinLathePoseEvents", "applies one armed work-progress snapshot through the tile's client setters"
+                + " for its actual render, then restores that tile's original progress and outputs");
         rows.put("MixinWorldServerAlwaysTicks", "a headless server has no player near the worlds a mechanics test"
                 + " arranges in, and vanilla's idle rule would stop them ticking; this keeps them ticking");
         rows.put("MixinMinecraftServerShipLoadHold", "the test server's hold on every ship's loading: a shared"
@@ -107,6 +153,9 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
                 + " permaload verb");
         rows.put("MixinShipFrameTravelShove", "moves a body when a test arms it: the disturbance a frame-travel"
                 + " scenario needs and no player input produces on a headless server");
+        rows.put("MixinPhysicsObjectReleasedTouch", "accesses an unloading ship's chunks when a test arms it: the"
+                + " access that withdraws a queued unload, which a crowded server makes by chance and a scenario"
+                + " needs on purpose");
         rows.put("MixinArrivalSpawnMountRefusal", "refuses a seat mount's spawn while a test arms it: the refusal a"
                 + " world can give a mount and a test server never gives on its own, which the rebind and the"
                 + " arrival must answer");

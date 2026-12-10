@@ -207,9 +207,10 @@ public final class AtmosphereHazards {
         if (exposure.isEmpty()) {
             return true;
         }
-        // The KEY, not a copy of it: the window is written by RocketTransferGrace and read here, and
-        // a literal on one side of that pair is a rename away from a gate that never opens.
-        if (entity.getEntityData().getLong(RocketTransferGrace.KEY) > entity.world.getTotalWorldTime()) {
+        // The owner's reader, not one store of it: a player's window lives in his bindings capability
+        // and every other entity's in the flat key, so reading the key here left a player's arrival
+        // window unseen -- the gap the arrival test was @Ignore'd on until 2026-12-09.
+        if (RocketTransferGrace.isActive(entity, entity.world.getTotalWorldTime())) {
             return true;
         }
         if (Loader.isModLoaded("matteroverdrive")

@@ -36,7 +36,7 @@ deliberately absent from this matrix: find a flag's readers with a grep for its 
 
 ## Rockets (`ROCKET`; owned by rocket-entity MECH-RKT-*, rocket-assembly MECH-RASM-*)
 
-> **There is no `weightMaterialScale` flag** (C10 STAT-13). A multiplier applied by one consumer and
+> **There is no `weightMaterialScale` flag** (C10 STAT-6). A multiplier applied by one consumer and
 > not the other means two answers to "what does this block weigh", and the block-weight table is
 > already player-editable (`config/advRocketry/weights.json`), so such a knob would duplicate it.
 
@@ -304,7 +304,7 @@ would silently redefine what every magnitude-stated threshold means.
 |---|---|---|---|---|---|
 | stationSkyOverride | boolean† | StationSkyOverride | Stellurgy skybox on stations | `false` = vanilla sky | |
 | planetSkyOverride | boolean | PlanetSkyOverride | Stellurgy skybox on planets | `false` = vanilla sky | |
-| skyOverride | boolean | overworldSkyOverride | Stellurgy skybox in overworld | `false` = vanilla sky | |
+| skyOverride | boolean | overworldSkyOverride | Stellurgy skybox only in overworld | `false` = vanilla overworld sky; other providers choose independently | |
 | advancedVFX | boolean | advancedVFX | advanced visual effects | `false` = basic | |
 
 ## Internal / non-flag surface fields (not player toggles)

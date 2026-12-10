@@ -47,7 +47,7 @@ The handler classes (`PlanetEventHandler`, `RocketEventHandler`, `EntityEventHan
 - **MECH-EVT-09** server tick (END): `tickDimensions()`, increment the tick count of `ServerState.planetEvents`, and drain that part's delayed-transition list — each due `TransitionEntity` (due when its entity's world clock reaches `time`) is cross-dim `changeDimension`ed, stamped with `stellurgyRocketTransferGrace`, and re-mounted on its rocket — `:344,348`.
 - **MECH-EVT-10** client tick (END): `view.dimensions.tickDimensionsClient()` on the current `ServerView`, in `ClientProxy.tickServerView` (not in this package any more) — `ClientProxy.java:387`.
 - **MECH-EVT-11** login sync: on `ServerConnectionFromClientEvent`, dispatch (non-local only) `PacketConfigSync`, then `PacketStellarInfo` per star, `PacketDimInfo` per dimension, `PacketSpaceStationInfo` per station, then `PacketDimInfo(0)` — `:387`. (Also sent, local client included: `PacketAsteroidInfo` per asteroid type and `PacketKnownPlanets`, between the stations and `PacketDimInfo(0)` — `:408-410`.)
-- **MECH-EVT-12** world load/unload: server-side `AtmosphereHandler.registerWorld`/`unregisterWorld` — the handler is a per-world part (`WorldRuntime`) of the world it was registered on, so registration is that world's own state and `unregisterWorld` releases it — plus `TemplateImporter.importIfNeeded` on load; client-side, if `skyOverride`, install `RenderPlanetarySky` — `:417,429`.
+- **MECH-EVT-12** world load/unload: server-side `AtmosphereHandler.registerWorld`/`unregisterWorld` — the handler is a per-world part (`WorldRuntime`) of the world it was registered on, so registration is that world's own state and `unregisterWorld` releases it — plus `TemplateImporter.importIfNeeded` on load; client-side, install `RenderPlanetarySky` only for dimension 0 when `skyOverride` is enabled — `PlanetEventHandler#worldLoadEvent:425`.
 - **MECH-EVT-13** world save: on dim-0 `WorldEvent.Save`, persist all dimensions to `DimensionManager.workingPath` — `:600`.
 - **MECH-EVT-14** chunk load: enqueue the chunk into the dimension's terraforming list (no-op unless a terraform helper exists for that dim) — `:531`.
 - **MECH-EVT-15** fog override (client): `FogColors` sets planet fog color (black at zero atmosphere) and animates a warp burst — the burst is a `WorldRuntime` part of the client world it was started in, stamped with that world's clock (`runBurst`); `RenderFogEvent` sets linear fog range from atmosphere density, the helmet module and the pressure reported for that world (`ClientAtmosphere.of(world)`) — `:437,547`.
@@ -77,13 +77,18 @@ hold are NOT static: they are the client world's `HudState` part (`WorldRuntime`
 stamped with that world's clock and dropped with it.
 
 ## Invariants
-- **INV-EVT-01** [V] `getDimensionProperties(int)` never returns null — it falls back to the manager's `getOverworldProperties()`/`getDefaultSpaceProperties()` (`DimensionManager.java:550-567`), so the many unguarded `getDimensionProperties(...).X` calls here cannot NPE on dim id alone.
-- **INV-EVT-02** [V] all mutating handlers are server-guarded (`!world.isRemote`) or intrinsically server-side (`ServerTickEvent`, `WorldEvent.Save`); render/fog handlers carry `@SideOnly(Side.CLIENT)` — `PlanetEventHandler.java:418,430,436,546`, `AcidRainHandler.java:37`.
-- **INV-EVT-03** [V] login sync ordering is config → stars → dims → stations → dim-0, so the client has config and star data before dimension/station packets resolve against it — `:387-413`.
-- **INV-EVT-04** [V][BEH] acid-rain damage requires ALL FOUR armor slots to carry `PROTECTIVEARMOR`; creative/spectator are exempt — `AcidRainHandler.java:71-84`.
-- **INV-EVT-05** [V] weather-resync and acid-rain handlers null-check `player.connection` / world side before sending, tolerating FakePlayers — `EntityEventHandler.java:21,45`.
+- **INV-EVT-01** — retired.
+- **INV-EVT-02** — retired.
+- **INV-EVT-03** [T][BEH] A remote login applies config → stars → registered dimensions → stations → a final
+  dim-0 refresh, so dimension/station packets run after their prerequisites. Every registered dimension
+  arrives before station updates; if dim 0 is registered, its regular update does not replace the final
+  refresh after stations. This is the relative order of those updates; asteroid and known-planet data
+  also travel between stations and the final refresh (`PlanetEventHandler.java:396-422`). Pinned by
+  `ModPacketDeliveryClientGroupTest#loginUpdatesExecuteInPrerequisiteOrderOnTheClient`.
+- **INV-EVT-04** [T][BEH] acid-rain damage requires ALL FOUR armor slots to carry `PROTECTIVEARMOR`; creative/spectator are exempt — `AcidRainHandler.java:71-84`. Pinned by `AtmospherePlayerEventTest#acidRainHurtsOnlyAPlayerWithoutAProtectivePieceInEverySlot` (bare and three-slot players hurt, a full suit and bare creative/spectator players spared, on a raining acidic planet; the handler's decision to hurt is read, the hurt landing is not).
+- **INV-EVT-05** — retired.
 - **INV-EVT-07** [T][BEH] a server-side teleport of a PLAYER is never made from a handler that runs inside `NetHandlerPlayServer.update` — `LivingUpdateEvent` and `PlayerTickEvent` both do, via `player.onUpdateEntity()` (`:185`), and the very next statement (`:186`) writes the pre-tick position back, so the server keeps the old position until the client confirms and the handler re-fires every tick until then. The world tick runs before the network tick (`MinecraftServer.updateTimeLightAndEntities`: `onPostWorldTick` precedes `networkTick()`), so a teleport at `WorldTickEvent` END holds. MECH-EVT-04 obeys it; pinned by `SpaceDimGuardTest#registeredStationTeleportTargetsStationSpawn` ("ONCE per position", red-witnessed). **Not yet obeyed**: `SpaceObjectManager.onPlayerTick:270` (fell-out-of-the-world rescue) and its station-boundary `setPosition` bounce `:279-300` run from `PlayerTickEvent` — same shape, not measured.
-- **INV-EVT-06** [V] the delayed-transition list is drained monotonically (each entity removed once its `time` elapses) and is a field of the per-server part, so it cannot outlive its server, nor grow unbounded under normal warp use — `PlanetEventHandler.java:94,360-390` (no test pins the drain).
+- **INV-EVT-06** — retired.
 
 ## Failure modes & edge cases
 - `WorldEvents.ticketsLoaded` is empty: forced-chunk tickets are not re-activated on load (see Open questions).
@@ -104,8 +109,10 @@ Config: see `C4-config-surface`.
 ## Test coverage
 No dedicated `event/` unit tests found; behaviour is exercised indirectly by the `/stellurgytest` harness
 (free-flight HUD/camera fields `lastFreeFlightHud`, `maxCameraLockErrorDeg`, `ffClient*` are read
-reflectively by client e2e — `RocketEventHandler.java:57-82`). INV-EVT-01..06 are code-verified/assumed,
-none test-pinned.
+reflectively by client e2e — `RocketEventHandler.java:57-82`). INV-EVT-03 is pinned on the real receiving
+client by `ModPacketDeliveryClientGroupTest#loginUpdatesExecuteInPrerequisiteOrderOnTheClient`, including
+the dimension prerequisites and the separate post-station dim-0 refresh. INV-EVT-04 → `test/server/AtmospherePlayerEventTest.java` (the handler's own decisions, read off
+test-mixin records; the hurt landing is not seen).
 
 ## Open questions
 - `WorldEvents.ticketsLoaded` empty (`:12`): are Stellurgy forced chunks meant to survive reload, or is ticket-less loading intentional?

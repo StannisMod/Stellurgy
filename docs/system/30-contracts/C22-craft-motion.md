@@ -107,7 +107,7 @@ this contract. MOTION-1 already covers the outcome: a craft that is not holding 
 | MOTION-4 | C9 SHIPCTL-18 (FA as a retained setting) `[T]`; `VSShipUnmannedCruise` | half-held — the angular channel is not a setting |
 | MOTION-5 | — | uncovered |
 | MOTION-6 | — | uncovered; a launch from a pad that tips the craft demonstrates that it fails |
-| MOTION-7 | `unit/FreeFlightPhysicsTest.vacuumTakesNoMomentumAtAll`, `.aFullAtmosphereRetainsExactlyWhatTheSubstrateAlwaysDid`, `.thickerAirNeverTakesLessMomentum`, `.twoHalfStepsTakeTheSameAsOneWholeStep`, `.anAbsurdDensityIsClampedNotObeyed` `[T]` | **HELD** at the law level. The CRAFT-level half is still uncovered: nothing measures a real coast in vacuum at the e2e tier |
+| MOTION-7 | `unit/FreeFlightPhysicsTest.vacuumTakesNoMomentumAtAll`, `.aFullAtmosphereRetainsExactlyWhatTheSubstrateAlwaysDid`, `.thickerAirNeverTakesLessMomentum`, `.twoHalfStepsTakeTheSameAsOneWholeStep`, `.anAbsurdDensityIsClampedNotObeyed` `[T]` | **HELD** at the law level. At the craft level the LINEAR vacuum half is pinned by `TierTwoCraftFlightModelGroupTest#aCraftLetGoInVacuumKeepsItsMomentum` (a released craft in an airless overworld keeps its sideways velocity exactly over a two-read window; red-witnessed with the drag taken at one atmosphere whatever the medium, which read 3.9204 of a commanded 4.0 already at the first read). Still uncovered at the craft level: the ANGULAR half (the attitude law drives ω to zero whatever the medium) and the density scaling between vacuum and one atmosphere |
 
 **Six e2e arrangements silently assume the hold is the default** and will need to ENGAGE it once it
 is not: `VSShipFlightTelemetry.aStationKeepingShipHoldsAltitudeInsteadOfSinking`,

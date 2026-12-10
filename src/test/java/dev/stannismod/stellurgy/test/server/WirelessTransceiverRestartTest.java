@@ -69,7 +69,7 @@ public class WirelessTransceiverRestartTest extends AbstractMechanicsTest {
     /** Pins INV-WDT-05 (mode, enabled and networkID survive an NBT round-trip and the tile re-registers its role). */
     @Pins("INV-WDT-05")
     @RedWitness(member = "TileWirelessTransceiver#onLoad", at = "if (networkID != UNLINKED_NETWORK_ID) {",
-            replacedBy = "if (false) {", fails = "onLoad must re-register extract-mode tile as source", on = "2026-10-19")
+            replacedBy = "if (Boolean.FALSE) {", fails = "onLoad must re-register extract-mode tile as source", on = "2026-10-19")
     @Test
     public void modeEnabledAndNetworkIdSurviveRestartWithRoleReRegistration() throws Exception {
         firstBoot = RealDedicatedServerHarness.startWith(harnessBoot(), workDir, /*cleanupOnClose=*/false);

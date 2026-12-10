@@ -13,6 +13,7 @@ import net.minecraft.nbt.NBTTagCompound;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
+import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
 import static org.junit.Assert.*;
 
 /**
@@ -125,6 +126,100 @@ public class ChipNBTRoundTripTest {
         chip.erase(s);
         assertNull("erase must clear UUID", chip.getUUID(s));
         assertNull("erase must clear type", chip.getType(s));
+    }
+
+    /**
+     * The asteroid chip's two persisted fields: what a setter writes, the getter reads back, and
+     * neither setter loses the field the other one wrote. The second half is the decision this test
+     * can tell from its absence: each setter must ADD to the compound the stack already carries
+     * rather than start a new one.
+     *
+     * <p>What it does not see: the clause's "survives {@code ItemStack.copy()} without aliasing" is
+     * vanilla's deep copy, not a decision of ours, so it is not asserted here; and the planet chip's
+     * half of the clause ({@code setDimensionId} with a valid id) reads the galaxy, which only a
+     * booted server holds.</p>
+     *
+     * <p>Inputs are the experiment's own: the UUID values cover zero, both signs and both ends of
+     * {@code long}; the type strings cover the empty string and an ordinary name.</p>
+     */
+    @Pins("INV-ITM-02")
+    @RedWitness(verdict = "round trip", member = "ItemAsteroidChip#getUUID",
+            at = "return stack.getTagCompound().getLong(uuidIdentifier);", replacedBy = "return 0L;",
+            fails = "INV-ITM-02 round trip", on = "2026-10-21")
+    @RedWitness(verdict = "setUUID keeps the type", member = "ItemAsteroidChip#setUUID",
+            at = "nbt = stack.getTagCompound();", replacedBy = "nbt = new NBTTagCompound();",
+            fails = "INV-ITM-02 setUUID lost the type", on = "2026-10-21")
+    @RedWitness(verdict = "setType keeps the UUID", member = "ItemAsteroidChip#setType",
+            at = "nbt = stack.getTagCompound();", replacedBy = "nbt = new NBTTagCompound();",
+            fails = "INV-ITM-02 setType lost the UUID", on = "2026-10-21")
+    @Test
+    public void asteroidChipSettersRoundTripAndKeepEachOthersField() {
+        ItemAsteroidChip chip = new ItemAsteroidChip();
+        long[] uuids = {0L, 1L, -1L, Long.MIN_VALUE, Long.MAX_VALUE, 0x5DEECE66DL};
+        String[] types = {"", "carbonaceous"};
+
+        int cases = 0;
+        for (long uuid : uuids) {
+            for (String type : types) {
+                // type first, then UUID: setUUID meets a compound that already holds the type
+                ItemStack typeFirst = new ItemStack(chip);
+                chip.setType(typeFirst, type);
+                chip.setUUID(typeFirst, uuid);
+                assertEquals("INV-ITM-02 round trip: uuid=" + uuid + " type=" + type,
+                        Long.valueOf(uuid), chip.getUUID(typeFirst));
+                assertEquals("INV-ITM-02 setUUID lost the type: uuid=" + uuid + " type=" + type,
+                        type, chip.getType(typeFirst));
+
+                // UUID first, then type: setType meets a compound that already holds the UUID
+                ItemStack uuidFirst = new ItemStack(chip);
+                chip.setUUID(uuidFirst, uuid);
+                chip.setType(uuidFirst, type);
+                assertEquals("INV-ITM-02 setType lost the UUID: uuid=" + uuid + " type=" + type,
+                        Long.valueOf(uuid), chip.getUUID(uuidFirst));
+                assertEquals("INV-ITM-02 round trip: type after UUID, uuid=" + uuid + " type=" + type,
+                        type, chip.getType(uuidFirst));
+                cases++;
+            }
+        }
+        requireArranged("every (uuid, type) pair was visited in both orders: " + cases, uuids.length * types.length == cases);
+    }
+
+    // ───────────────────── ItemPlanetIdentificationChip, sentinel ──────────
+
+    /**
+     * Programming a planet chip with {@link Constants#INVALID_PLANET} WRITES the sentinel: the stack
+     * leaves with a compound and that compound holds the sentinel, rather than staying tagless. A
+     * tagless chip reads as INVALID_PLANET too, so the reader alone cannot tell the two apart; the
+     * verdict therefore looks at the compound itself, for an int tag equal to the sentinel under any
+     * key (the key's name is not part of this clause).
+     */
+    @Pins("INV-ITM-04")
+    @RedWitness(verdict = "tag attached", member = "ItemPlanetIdentificationChip#setDimensionId",
+            at = "stack.setTagCompound(nbt);\n            return;", replacedBy = "return;",
+            fails = "INV-ITM-04 no tag attached", on = "2026-10-21")
+    @RedWitness(verdict = "sentinel carried", member = "ItemPlanetIdentificationChip#setDimensionId",
+            at = "nbt.setInteger(dimensionIdIdentifier, dimensionId);\n            // Attach",
+            replacedBy = "// Attach", fails = "INV-ITM-04 the attached tag carries no sentinel", on = "2026-10-21")
+    @Test
+    public void planetChipInvalidPlanetIsWrittenAsATag() {
+        ItemPlanetIdentificationChip chip = new ItemPlanetIdentificationChip();
+        ItemStack s = new ItemStack(chip);
+        requireArranged("a fresh chip carries no tag", !s.hasTagCompound());
+
+        chip.setDimensionId(s, Constants.INVALID_PLANET);
+
+        assertTrue("INV-ITM-04 no tag attached after setDimensionId(INVALID_PLANET)", s.hasTagCompound());
+        NBTTagCompound tag = s.getTagCompound();
+        boolean carried = false;
+        for (String key : tag.getKeySet()) {
+            if (tag.getTag(key) instanceof net.minecraft.nbt.NBTTagInt
+                    && tag.getInteger(key) == Constants.INVALID_PLANET) {
+                carried = true;
+            }
+        }
+        assertTrue("INV-ITM-04 the attached tag carries no sentinel: " + tag, carried);
+        assertEquals("the production reader reads the written sentinel back",
+                Constants.INVALID_PLANET, chip.getDimensionId(s));
     }
 
     // ─────────────────── ItemSatelliteIdentificationChip ────────────────

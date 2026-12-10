@@ -61,13 +61,15 @@ unchanged); `masterX/Y/Z` only if `hasMaster()` (the `masterY>-1` gate); `abortR
 - **INV-INFRA-02 [T][BEH]** `monitor-info` exposes `wasPowered`/`equivalentPower`, and a
   redstone rising edge on a linked monitor triggers a launch attempt.
   [T RocketMonitoringStationLaunchTriggerTest.java:115-123] Pinned by `RocketMonitoringStationLaunchTriggerTest#risingRedstoneEdgeFiresPrepareLaunchExactlyOnce_andSustainedDoesNotRefire`, `RocketMonitoringStationLaunchTriggerTest#fallingRedstoneEdgeResetsTheGate_andSecondRisingEdgeRefires`.
-- **INV-INFRA-03 [V]** The tile only touches the Forge event bus while a rocket is
-  linked; no linked rocket ⇒ no subscription. [V TileRocketMonitoringStation.java:220-224]
-- **INV-INFRA-04 [V][BEH]** `linkRocket` never accepts a foreign rocket while the monitor is
+- **INV-INFRA-03** — retired.
+- **INV-INFRA-04 [T][BEH]** `linkRocket` never accepts a foreign rocket while the monitor is
   owned by an assembler without a fresh claim or prior ownership.
-  [V TileRocketMonitoringStation.java:335-364]
-- **INV-INFRA-05 [V]** `snapVel` and `snapHeight` are ints; no float reaches persisted
-  physics here. (No `setFloat` in this file.) [V TileRocketMonitoringStation.java:94,491-492,1158-1159]
+  [V TileRocketMonitoringStation.java:337-383]
+  Pinned by `MonitoringStationOwnershipAdmissionTest#masterClaimsMatchIdentityAndExpiryWhilePreviousOwnershipSurvives`
+  and `MonitoringStationOwnershipAdmissionTest#anUnownedMonitorDoesNotRequireAnAssemblerClaim`:
+  actual callbacks distinguish unclaimed, mismatched, fresh, expired and renewed claims, retain a
+  previous owner, and leave ownership unchanged on refusal; a free monitor needs no assembler claim.
+- **INV-INFRA-05** — retired.
 
 ## Failure modes & edge cases
 

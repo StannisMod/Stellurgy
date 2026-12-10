@@ -23,7 +23,7 @@ import org.valkyrienskies.mod.common.ships.ship_transform.ShipTransform;
 import org.valkyrienskies.mod.common.ships.ship_world.PhysicsObject;
 import org.valkyrienskies.mod.common.ships.ship_world.WorldServerShipManager;
 import org.valkyrienskies.mod.common.util.ValkyrienUtils;
-import valkyrienwarfare.api.TransformType;
+import org.valkyrienskies.api.TransformType;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -37,7 +37,7 @@ import java.util.UUID;
  *
  * <p><b>This class no longer promises what it used to, and the promise is removed rather than
  * quietly left standing.</b> It said the JVM loads it only when
- * {@link VSIntegration#isAvailable()} is true, "so its VS imports never need to resolve on a Stellurgy
+ * {@code VSIntegration.isAvailable()} is true, "so its VS imports never need to resolve on a Stellurgy
  * install without VS". There is no such install — the substrate is compiled into this jar — and as
  * of 2026-09-22 no caller gates on that method at all, so the sentence described a discipline
  * nobody was keeping. The split survives because it is a clean seam and a unit test pins it: Stellurgy's
@@ -252,6 +252,32 @@ final class VSBridge {
      */
     static ShipData shipDataByUuid(World world, UUID uuid) {
         return world == null ? null : shipByUuid(world, uuid);
+    }
+
+    /**
+     * Whether {@code world}'s ship registry holds the ship {@code uuid}, loaded or not. Answers a boolean
+     * so the facade can expose it without naming the physics record type.
+     */
+    static boolean isShipRegistered(World world, UUID uuid) {
+        return world != null && uuid != null && shipByUuid(world, uuid) != null;
+    }
+
+    /**
+     * Sends {@code to} the substrate's ship-index message naming {@code ship} as loaded (or, with
+     * {@code load} false, unloaded) in {@code dimension} — the message the substrate's server sends when a
+     * ship enters or leaves a player's view.
+     */
+    static void sendShipIndexEntry(net.minecraft.entity.player.EntityPlayerMP to, int dimension, UUID ship,
+                                   boolean load) {
+        org.valkyrienskies.mod.common.network.ShipIndexDataMessage index =
+                new org.valkyrienskies.mod.common.network.ShipIndexDataMessage();
+        index.setDimensionID(dimension);
+        if (load) {
+            index.addLoadUUID(ship);
+        } else {
+            index.addUnloadUUID(ship);
+        }
+        dev.stannismod.stellurgy.Stellurgy.instance.valkyrienSkies.physWrapperNetwork.sendTo(index, to);
     }
 
     /**

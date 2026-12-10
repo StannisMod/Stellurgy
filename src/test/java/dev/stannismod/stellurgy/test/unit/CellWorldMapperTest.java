@@ -110,6 +110,9 @@ public class CellWorldMapperTest {
      * Pins ADDR-8 (a reported pose may not rename the cell).
      */
     @Pins("ADDR-8")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "CellWorldMapper#coordOfPoseWithin",
+            at = "plusLocalSaturating(", replacedBy = "plusLocal(",
+            fails = "a reported pose may not rename the cell", on = "2026-10-21")
     @Test
     public void aReportedPosePastTheCellEdgeStaysInItsOwnCell() {
         GalacticCoord cell = at(0, 0, 0, 0, 0, 0);

@@ -26,6 +26,13 @@ messages. This cluster also holds the small client helpers it leans on.
 
 ## Mechanics
 
+**Connection-owned dimensions.** `PacketSlotDimSync#executeClient` records the slot dimension
+registrations it creates in the current `ServerView`. `ClientProxy#release` withdraws those
+registrations when leaving a remote server, as well as that view's planet registrations. It leaves
+integrated-server registrations to their server owner. Dropping only the view would leave Forge
+able to instantiate the remote server's slot providers during the next local world's startup,
+before that world's space subsystem exists.
+
 **MECH-CLR-01 — TESR & entity-renderer registration.** `registerRenderers()` (called from
 `preinit`) binds ~25 `TileEntitySpecialRenderer`s via `ClientRegistry.bindTileEntitySpecialRenderer`
 and 8 entity renderers via `RenderingRegistry.registerEntityRenderingHandler`. Trigger: FML
@@ -81,13 +88,16 @@ panels are placed by `client/HudLayout`, a pure function of the screen size each
 
 ## Invariants
 
-- **INV-CLR-03 [V]** All renderer/model registration is confined to `ClientProxy` overrides, so
-  common code never touches a client-only class. `ClientProxy.java:105-165,267-312`.
-- **INV-CLR-04 [V]** Proxy accessors that read replicated client state swallow `NullPointerException`
-  and return a neutral value (angle 0 / time 0) while packets are still arriving — never crash the
-  render thread. `ClientProxy.java:446-467`.
-- **INV-CLR-05 [V][BEH]** `SoundRocketEngine` stops itself when its rocket dies or changes world, so a
-  dead entity cannot leak a looping sound. `SoundRocketEngine.java:23-31`.
+- **INV-CLR-03** — retired.
+- **INV-CLR-04** — retired.
+- **INV-CLR-05 [T][BEH]** `SoundRocketEngine` stops itself when its rocket dies or belongs to a world
+  other than the client's current one. A missing rocket or client world also finishes the sound and
+  makes its effective volume zero; a live rocket in the current world keeps its sound active.
+  `SoundRocketEngine#update`. Pinned by
+  `RocketPresentationClientGroupTest#aRocketEngineSoundStopsWhenItsRocketIsGone` and
+  `#aRocketEngineSoundCannotSurviveLeavingItsClientWorld`, including a real disconnect and reconnect.
+  These mechanics tests observe the sound's public completion and volume after its native update;
+  they do not judge audibility or the audio mixer's output.
 - **INV-CLR-06** — retired.
 
 ## Failure modes & edge cases

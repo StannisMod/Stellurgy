@@ -4,6 +4,7 @@ import dev.stannismod.stellurgy.test.DimWeather;
 import dev.stannismod.stellurgy.test.Reply;
 import dev.stannismod.stellurgy.test.client.GameDirSeed;
 import dev.stannismod.stellurgy.test.contract.Pins;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import org.junit.Test;
 
 import static org.junit.Assert.assertFalse;
@@ -141,6 +142,17 @@ public class PerDimWorldInfoMasterToggleTest extends AbstractSharedServerTest {
         }
     }
 
+    /**
+     * Pins INV-WGEN-16's second half: whether a world is wrapped does not depend on whether its weather is
+     * managed, so per-dimension time survives custom weather being off. The record breaks exactly that
+     * independence, by making the wrap decision consult the weather flag.
+     */
+    @Pins("INV-WGEN-16")
+    @RedWitness(verdict = "perDimWorldInfo ON + weather OFF must STILL wrap the planet",
+            member = "PlanetWeatherManager#shouldWrap",
+            at = "if (cfg == null || !cfg.perDimWorldInfo) return false;",
+            replacedBy = "if (cfg == null || !cfg.perDimWorldInfo || !cfg.enableCustomPlanetWeather) return false;",
+            fails = "perDimWorldInfo ON + weather OFF must STILL wrap the planet", on = "2026-10-26")
     @Test
     public void weatherOffButMasterOnKeepsTheWrapperForPerDimTime() throws Exception {
         assertDimRegistered(WEATHER_OFF_DIM);

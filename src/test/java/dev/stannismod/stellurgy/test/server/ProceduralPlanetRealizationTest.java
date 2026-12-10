@@ -6,6 +6,7 @@ import dev.stannismod.stellurgy.test.CellInfo;
 import dev.stannismod.stellurgy.test.RealizedBody;
 import dev.stannismod.stellurgy.test.Reply;
 import dev.stannismod.stellurgy.test.contract.LegacyWitness;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.test.contract.OwnBoot;
 import dev.stannismod.stellurgy.test.contract.Pins;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
@@ -69,6 +70,10 @@ public class ProceduralPlanetRealizationTest extends AbstractHeadlessServerTest 
         }
     }
 
+    @Pins("INV-UNI-07")
+    @RedWitness(verdict = "reuses the world", member = "PlanetRealizer#realize",
+            at = "if (existing.isPresent()) {", replacedBy = "if (Boolean.FALSE) {",
+            fails = "a second descent must REUSE the world, not mint another", on = "2026-10-26")
     @Test
     public void aProceduralBodyBecomesTheWorldTheScanDescribed() throws Exception {
         String installed = arrange(GEN_INSTALL).raw();
@@ -139,9 +144,15 @@ public class ProceduralPlanetRealizationTest extends AbstractHeadlessServerTest 
                 realized.starId < 0);
 
         // Idempotency: the trigger is a per-tick proximity check, so asking again is the normal case.
-        RealizedBody again = RealizedBody.at(c -> act(c).raw(), cell);
-        assertEquals("a second descent must REUSE the world, not mint another: " + again.raw(),
-                dim, again.dim);
+        // Read as the verdict it is, not through the reader that treats "realized nothing" as a
+        // broken arrangement: a second ask that finds nothing to reuse is this contract failing.
+        // absence is the answer: a refusal carries neither `ok:true` nor a `dim`, and either missing
+        // is the reuse not happening, so both read as the verdict below rather than refusing.
+        String askedAgain = "stellurgytest space realize " + cell;
+        Reply again = Reply.of(askedAgain, act(askedAgain).raw());
+        assertTrue("a second descent must REUSE the world, not mint another or find none (first: " + dim
+                        + "): " + again,
+                again.boolOr("ok", false) && again.integerOr("dim", Integer.MIN_VALUE) == dim);
 
         // And the world is a world: it loads, and it has ground rather than a column of air.
         String loaded = arrange("stellurgytest dim time " + dim).raw();
@@ -232,10 +243,9 @@ public class ProceduralPlanetRealizationTest extends AbstractHeadlessServerTest 
      * <p>Positive half on the same read: the moon's parent IS listed, so an empty or unread list cannot
      * pass the verdict.</p>
      */
-    @LegacyWitness(prose = "2026-10-01, on the code as it stood before the fix — {@code PlanetRealizer#materialize}"
-            + " at {@code props.setStar(star)} called before the parent was set, plus a second"
-            + " {@code star.addPlanet(props)} after registration: \"moon 15 must be listed under its planet 14,"
-            + " not among its star's planets [14, 15]\".")
+    @RedWitness(member = "PlanetRealizer#materialize", at = "props.setStar(star);",
+            replacedBy = "star.addPlanet(props); props.setStar(star);",
+            fails = "moon 15 must be listed under its planet 14", on = "2026-10-17")
     @Test
     public void aRealizedMoonIsNotListedAmongItsStarsPlanets() throws Exception {
         String installed = arrange(GEN_INSTALL).raw();

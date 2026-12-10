@@ -30,6 +30,15 @@ import static org.junit.Assert.*;
  */
 public class UniverseRegistryTest {
 
+    /**
+     * The configuration in force is read on the way (with no proxy it is the process's own defaults), and
+     * reading it loads the mod class, whose static initializer reaches vanilla's registries.
+     */
+    @org.junit.BeforeClass
+    public static void bootstrapVanilla() {
+        dev.stannismod.stellurgy.test.MinecraftBootstrap.ensure();
+    }
+
     /** The universe this test arranges; one per test, so nothing reaches the next. */
     private final dev.stannismod.stellurgy.test.TestUniverse testUniverse = new dev.stannismod.stellurgy.test.TestUniverse();
 
@@ -94,9 +103,10 @@ public class UniverseRegistryTest {
      * Pins ADDR-2 (a cell name is derived from the layout and a recorded name beats a later derivation).
      */
     @Pins("ADDR-2")
-    @LegacyWitness(prose = "2026-09-30, with {@code UniverseRegistry#durableName} at {@code return recorded.name} no longer returning the"
-            + " recorded name, this fails with \"a recorded name must survive the save and win over a fresh"
-            + " derivation expected:&lt;…(21,0,9)…&gt; but was:&lt;…(-22,0,5)…&gt;\". And the fixture's distance,"
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "UniverseRegistry#durableName",
+            at = "return recorded.name;", replacedBy = "",
+            fails = "a recorded name must survive the save and win over a fresh derivation", on = "2026-10-19")
+    @LegacyWitness(prose = "2026-09-30, kept: a control on the FIXTURE, not a break of production. The fixture's distance,"
             + " measured: with the orbit put back to the literal {@code 120} (12 000 km in today's unit) and"
             + " production untouched, it fails with \"a fresh registry must derive the CHANGED orbit's name, or"
             + " this test proves nothing\" — the degenerate fixture the comment in the body describes.")
@@ -532,8 +542,9 @@ public class UniverseRegistryTest {
     /**
      * Deleting a dimension drops its recorded name outright — the direct half of the same defect.
      */
-    @LegacyWitness(prose = "2026-09-30, with {@code UniverseRegistry#forgetName} at {@code if (namesByDim.remove(dimId) == null)} reading the name instead"
-            + " of removing it, this fails with \"...and the name is gone\".")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "UniverseRegistry#forgetName",
+            at = "if (namesByDim.remove(dimId) == null)", replacedBy = "if (namesByDim.get(dimId) == null)",
+            fails = "...and the name is gone", on = "2026-10-19")
     @Test
     public void forgettingADimensionDropsItsRecordedName() {
         StellarBody sol = star(6003);
@@ -558,8 +569,10 @@ public class UniverseRegistryTest {
      * Pins ADDR-3 (every body's name lies inside its own system's box).
      */
     @Pins("ADDR-3")
-    @LegacyWitness(prose = "2026-09-30, with {@code UniverseRegistry#durableName} at {@code else if (!SystemContent.withinBoxOf(recorded.name, anchor, minSpacingCells))} (the box check) answering"
-            + " {@code false}, this fails with \"a name outside its own system's box may not be served\".")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "UniverseRegistry#durableName",
+            at = "else if (!SystemContent.withinBoxOf(recorded.name, anchor, minSpacingCells))",
+            replacedBy = "else if (Boolean.FALSE)",
+            fails = "a name outside its own system's box may not be served", on = "2026-10-19")
     @Test
     public void aRecordedNameThatLeftItsSystemsBoxIsReDerivedRatherThanServed() {
         StellarBody host = star(6004);
@@ -593,10 +606,9 @@ public class UniverseRegistryTest {
     /**
      * A name that is still inside its box is served unchanged — the control for the clause above.
      */
-    @LegacyWitness(prose = "2026-09-30, with {@code UniverseRegistry#durableName} at {@code return recorded.name} no longer returning the"
-            + " recorded name, this fails with \"a name that still names a cell of its own system is not"
-            + " disturbed expected:&lt;…(27,0,8)…&gt; but was:&lt;…(28,0,8)…&gt;\" — a re-derivation after the"
-            + " one-cell move answers a different cell, so the control is sensitive.")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "UniverseRegistry#durableName",
+            at = "return recorded.name;", replacedBy = "",
+            fails = "a name that still names a cell of its own system is not disturbed", on = "2026-10-19")
     @Test
     public void aRecordedNameInsideItsBoxSurvivesASmallAnchorMove() {
         StellarBody host = star(6005);
@@ -626,10 +638,13 @@ public class UniverseRegistryTest {
      * Pins ADDR-6 (the cell of a primary rides its body while a void cell stands still).
      */
     @Pins("ADDR-6")
-    @LegacyWitness(prose = "2026-09-30, with {@code UniverseRegistry#originAt} at {@code if (b.definesFrame())} never taking a body's frame,"
-            + " this fails with \"a cell with a primary in it moves with that primary\". And the fixture's"
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "UniverseRegistry#originAt",
+            at = "if (b.definesFrame())", replacedBy = "if (Boolean.FALSE)",
+            fails = "a cell with a primary in it moves with that primary", on = "2026-10-19")
+    @LegacyWitness(prose = "2026-09-30, kept: a control on the FIXTURE, not a break of production. The fixture's"
             + " distance, measured: with the orbit put back to the literal {@code 150} (15 000 km in today's"
-            + " unit) and production untouched, it fails with that same message — the quarter orbit rounds to"
+            + " unit) and production untouched, it fails with \"a cell with a primary in it moves with that"
+            + " primary\" — the quarter orbit rounds to"
             + " nothing, so the frame is compared with itself.")
     @Test
     public void aBodyCellRidesItsPrimaryWhileAVoidCellStandsStill() {
@@ -664,8 +679,10 @@ public class UniverseRegistryTest {
      * Pins CON-C14-14 (the sky shows the whole system unioned with the observer's own cell, and interstellar void is fed nothing).
      */
     @Pins("CON-C14-14")
-    @LegacyWitness(prose = "2026-09-30, with {@code UniverseRegistry#skyBodiesAt} at {@code for (SystemBody here : bodiesAt(cell))} iterating nothing instead"
-            + " of the observer's own cell, this fails with \"...and whatever is keyed at your own cell\".")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "UniverseRegistry#skyBodiesAt",
+            at = "for (SystemBody here : bodiesAt(cell))",
+            replacedBy = "for (SystemBody here : new java.util.ArrayList<SystemBody>())",
+            fails = "...and whatever is keyed at your own cell", on = "2026-10-19")
     @Test
     public void theSkyFeedUnionsTheSystemWithTheObserversOwnCell() {
         StellarBody host = star(6007);

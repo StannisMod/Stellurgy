@@ -20,8 +20,8 @@ unaudited, not non-existent.
   `StellurgyPlugin implements IEarlyMixinLoader.getMixinConfigs()` (`asm/StellurgyPlugin.java:31-38`),
   which queues it together with `mixins.valkyrienskies.json` — the vendored physics engine's own config,
   queued at the early coremod point so its interface-injection mixins apply before any world class is
-  loaded → **MECH-MIX-01**. The coremod deliberately holds no `org.spongepowered.asm.*` reference →
-  **INV-MIX-02 [V]**: referencing it from the AppClassLoader re-initiates `GlobalProperties$Keys` on a
+  loaded → **MECH-MIX-01**. The coremod deliberately holds no `org.spongepowered.asm.*` reference:
+  referencing it from the AppClassLoader re-initiates `GlobalProperties$Keys` on a
   second classloader and ends in a `LinkageError` / "No mixin host service is available".
 - The jar manifest carries **`FMLCorePlugin`** (from `coremod_plugin_class_name`) and **`FMLAT`**
   (`build.gradle:234-247`) and **no `MixinConfigs` attribute**, so MixinBooter's `IEarlyMixinLoader`
@@ -69,7 +69,7 @@ explicitly; `cfg` = no explicit `require`, so the config default 0 applies and a
 | MixinEntityDeckLookTurn | Entity | `@Inject turn` HEAD, cancellable — raw mouse-look in the DECK frame for the local player resolved aboard | **client** | — | cfg |
 
 Client/server split (`mixins.stellurgy.json`): `client` = the client mixins above (never woven on a
-dedicated server → **INV-MIX-06 [V]**); `server: []`; the rest are in the common `mixins` array.
+dedicated server); `server: []`; the rest are in the common `mixins` array.
 
 **No `@Accessor` / `@Invoker` anywhere** in the mixin package. Field widening is done via AT instead —
 deliberate: an AT applies at classload independent of refmap state, whereas an `@Accessor` depends on the
@@ -121,7 +121,7 @@ refmap and can silently no-op in dev.
 ## Collisions & risks
 
 - **`required: true` governs APPLICATION failure, not injector misses.** A mixin that fails to apply
-  crashes the load and takes every Stellurgy mixin with it (INV-MIX-03 `[V]`); an injector that finds no
+  crashes the load and takes every Stellurgy mixin with it; an injector that finds no
   target is silently dropped unless it carries `require = 1` (the config has no `injectors` block, so the
   default is 0). The injectors with `require = 1` are `MixinWorldSetBlockState`,
   `MixinEntityTrackerRiderSeesVehicle` and both of `MixinPlayerList`; the render mixins carry
@@ -140,9 +140,9 @@ refmap and can silently no-op in dev.
 - **AT / wrapper coupling.** The AT-widened `World.worldInfo` and the `MixinWorldServerMulti` wrapper
   install (MECH-MIX-06) are two owners of the same field on planet worlds; correctness depends on the SRG
   name `field_72986_A` staying pinned.
-- **A whole-method replacement re-issues packets by hand.** `MixinPlayerList` does not issue the
-  world-border packet: it redirects the single call it disagrees with and vanilla sends its own (INV-MIX-08,
-  retired). Replacing the whole method would require re-issuing every packet the method sends, including
+- **A whole-method replacement re-issues packets by hand.** `MixinPlayerList` issues none of
+  `updateTimeAndWeatherForPlayer`'s own packets: it redirects the single call it disagrees with and vanilla
+  sends the rest, the world border's included. Replacing the whole method would require re-issuing every packet the method sends, including
   `SPacketSpawnPosition`.
 - **Two mixins claim `Entity.move`.** The vendored physics mod injects at the same point, cancellably;
   `MixinEntityShipLocalMove` declares `priority = 1500` so its callback runs first, because Mixin emits an
@@ -153,7 +153,7 @@ refmap and can silently no-op in dev.
 F1 — `required:true` with `defaultRequire` 0: a default-guard injector whose target a third-party mod
 reshapes is silently dropped, and a mixin that fails to apply takes the whole config down. Three
 injectors fail loud by `require = 1` and the render ones are deliberately soft; the rest rely on the
-default. Documented as INV-MIX-03. severity med · confidence likely.
+default. severity med · confidence likely.
 
 F2 — `-Dmixin.env.disableRefMap=true` is absent from the committed dev run config
 (`build.gradle:94-97`; `gradle.properties:44`). In a plain `runClient` / `runServer` the remapped mixins

@@ -92,14 +92,20 @@ the tile (progress/enabled) or wall-clock; no client-side persistence.
 
 ## Invariants
 
-- **INV-CLR-17 [V][BEH]** No machine model renders unless `canRender()` is true (multiblock formed &
+- **INV-CLR-17 [T][BEH]** No machine model renders unless `canRender()` is true (multiblock formed &
   ready) — the universal first guard. `RendererLathe.java:37-38`, `RenderBeacon.java:34-35`.
-- **INV-CLR-18 [V][BEH]** Progress animation is normalised `getProgress(0)/getTotalProgress(0)`, so it is
-  independent of the (tunable) recipe duration. `RendererLathe.java:52`.
-- **INV-CLR-19 [V]** `RendererLathe` defends against a null `getOutputs()` (open within the first
-  tick) before reading the material colour. `RendererLathe.java:74-78`.
-- **INV-CLR-20 [V][BEH]** Real-time (`System.currentTimeMillis()`) animations keep spinning while the
-  game is paused and are not tick-synced — assumed cosmetic-only. `RenderBeacon.java:52`.
+  Pinned by `LatheAnimationClientGroupTest#latheAndBeaconModelsRequireClientRenderReadiness`, which
+  observes both cited renderers with readiness off/on and restores their model output.
+  `#everyOtherRegisteredMachineModelRequiresClientRenderReadiness` exercises the other registered
+  machine models through actual client renderer calls, including the receiver's submitted panel
+  geometry. Each model has a ready control, an unready window and a restored ready window.
+  Each renderer's readiness refusal is independently witnessed; model submissions are observed
+  at their native OBJ or Tessellator calls rather than inferred from tile state.
+- **INV-CLR-18 [T][BEH]** Progress animation is normalised `getProgress(0)/getTotalProgress(0)`, so it is
+  independent of the (tunable) recipe duration. `RendererLathe.java:52`. Pinned by
+  `LatheAnimationClientGroupTest#theDrawnPoseUsesTheWorkFractionAcrossDurationsAndTheReturnStroke`.
+- **INV-CLR-19** — retired.
+- **INV-CLR-20** — retired.
 
 ## Failure modes & edge cases
 
@@ -114,4 +120,7 @@ the tile (progress/enabled) or wall-clock; no client-side persistence.
 
 ## Test coverage
 
-None — TESR GL output is not exercised in the headless harness.
+`LatheAnimationClientGroupTest` compares the real TESR's tool translation and shaft/rod rotations
+at equal work fractions across two durations, including the return stroke, and requires motion
+as work advances. One-render progress snapshots are restored afterwards. Colour and final pixels
+are outside this verdict.

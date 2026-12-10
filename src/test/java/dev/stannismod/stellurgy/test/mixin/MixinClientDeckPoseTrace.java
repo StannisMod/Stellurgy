@@ -60,7 +60,7 @@ public abstract class MixinClientDeckPoseTrace implements PoseArrival {
         // Keyed on THIS interpolator: one message carries every craft a player watches, so a flag
         // shared between them would let one craft's pose answer for another's silence.
         final org.joml.Quaterniondc q = newTransform.rotationQuaternion(
-                valkyrienwarfare.api.TransformType.SUBSPACE_TO_GLOBAL);
+                org.valkyrienskies.api.TransformType.SUBSPACE_TO_GLOBAL);
         final double omega = Math.sqrt(angularX * angularX + angularY * angularY + angularZ * angularZ);
         stellurgyTest$arrival = new double[]{1d, newTransform.getPosY(), linearY,
                 q.w(), q.x(), q.y(), q.z(), omega};

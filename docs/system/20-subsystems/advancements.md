@@ -77,20 +77,18 @@ persisted by this subsystem. Advancement completion itself is persisted by vanil
 
 ## Invariants
 
-- **INV-ADV-01 [V]** All 8 trigger singletons are present in `TRIGGER_ARRAY`, hence all get
+- **INV-ADV-01 [T][BEH]** Every trigger singleton is present in `TRIGGER_ARRAY`, hence all get
   registered (`StellurgyAdvancements.java:21-30`). No trigger is fired without being registered.
-- **INV-ADV-02 [V]** Trigger ids are constructed with `new ResourceLocation(string)` with no
+  Pinned by `AdvancementsTriggerTest#everyAdvancementBoundToAModTriggerIsLoaded`.
+- **INV-ADV-02 [V][SYS]** Trigger ids are constructed with `new ResourceLocation(string)` with no
   explicit namespace, so they resolve into the **`minecraft:`** namespace, not
   `stellurgy:` (`CustomTrigger.java:23`). The advancement JSON uses the same bare form
-  (`moonlanding.json:16`), so both sides agree.
-- **INV-ADV-03 [V]** `Instance.test()` is unconditionally true (`CustomTrigger.java:121-123`);
+  (`moonlanding.json:16`), so both sides agree. FOR: INV-ADV-01.
+- **INV-ADV-03 [V][BEH]** `Instance.test()` is unconditionally true (`CustomTrigger.java:121-123`);
   combined with MECH-ADV-04 this means firing a trigger always grants the criterion — advancement
   JSON conditions on these triggers are inert.
-- **INV-ADV-04 [V]** `trigger()` requires an `EntityPlayerMP`; all fire sites cast the player to
-  `EntityPlayerMP` (server-only type). Firing from a client entity would `ClassCastException`.
-- **INV-ADV-05 [A]** Registration is idempotent-once: `register()` is called exactly once at
-  init; a second call would re-register duplicates into vanilla `CriteriaTriggers`. Inferred from
-  the single call site (`Stellurgy.java:985`); not guarded in code.
+- **INV-ADV-04** — retired.
+- **INV-ADV-05** — retired.
 
 ## Failure modes & edge cases
 
@@ -127,4 +125,4 @@ All invariants are `[V]` (code-read) or `[A]`.
 
 - Is a `world.isRemote` / server-side guard guaranteed at each fire site (esp.
   `EntityRocket.java:2478`, which runs on both sides)? Guarding lives in caller subsystems
-  (rocket-entity, blocks, space-stations), so INV-ADV-04's crash risk is unverified here. → candidate finding, owner rocket-entity.
+  (rocket-entity, blocks, space-stations), so the crash risk of a client-side firing is unverified here. → candidate finding, owner rocket-entity.

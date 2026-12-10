@@ -54,7 +54,7 @@ angular). *Carry* is the part of a body's velocity that comes from the deck rath
   numbers per craft a cost every client paid for craft it cannot see). No new machinery: the watcher
   set is the one the ship INDEX packet maintains from the watch/unwatch distance. FOR: DECKSYNC-5.
 
-- **DECKSYNC-3** *(what crosses, and in what units)* `[A][SYS]` Periodically — every N — the craft sends its
+- **DECKSYNC-3** `[T][SYS]` *(what crosses, and in what units)* Periodically — every N — the craft sends its
   **deck motion in 6DOF** together with the **current transform**. The two travel together because a
   velocity without the pose it belongs to cannot be applied to a point.
   **Built** `[V]`: `ShipTransformUpdateMessage` carries six doubles per craft beside
@@ -64,7 +64,10 @@ angular). *Carry* is the part of a body's velocity that comes from the deck rath
   **`N = 1`**: the sender is the game tick (`EventsCommon.sendShipTransformUpdates`).
   The ship INDEX packet updates transform, inertia and the physics flag and skips `ShipPhysicsData`,
   so a client copy of a craft's velocity that only that packet fed would sit at the zero it was
-  constructed with — which is why the client would otherwise reconstruct a rate at all. FOR: DECKSYNC-5.
+  constructed with — which is why the client would otherwise reconstruct a rate at all. The wire half —
+  every craft's six numbers arrive unchanged, in their roles, beside its own pose — is pinned through the
+  message's own writer and reader by `DeckMotionAcrossTheWireTest#everyCraftsSixNumbersArriveWithItsOwnPose`;
+  the cadence and the producer's units are the sender's `[V]`. FOR: DECKSYNC-5.
 
 - **DECKSYNC-4** *(what the client does between packets)* `[A][BEH]` Until the next packet the client
   APPLIES the motion it was given and interpolates from it; on arrival the client's state and the
@@ -196,7 +199,7 @@ an assertion to fail against; read the rows for what they are.
 |---|---|---|
 | DECKSYNC-1 | unpinned `[A]` | The measurement is real (at the fastest sample of a driven climb the craft declared `1.5333` blocks/tick and the client applied `1.4700`, one number in two places) but no live test re-establishes it. A replacement needs a driven climb that reads the craft's declared velocity against the client's applied carry (`deck_carry` carries the second) |
 | DECKSYNC-2 | — | unpinned. Built (per-watcher send); what a pin would have to show is a client NOT receiving poses for a craft outside its watch distance, which needs a second client or a probe on the send |
-| DECKSYNC-3 | same as DECKSYNC-1 — unpinned `[A]` | the cross-side agreement above is only possible if the motion crossed; it inherits DECKSYNC-1's missing pin |
+| DECKSYNC-3 | `unit/DeckMotionAcrossTheWireTest.everyCraftsSixNumbersArriveWithItsOwnPose` `[T]` | the wire half: six numbers per craft, in their roles, beside the craft's own pose, through the message's writer and reader. The cadence and the units the producer fills in are not seen |
 | DECKSYNC-4 | unpinned `[A]` | nothing is derived, and the carry is the pose's own step, so a body does not slide; the client APPLIES the declared motion between packets (measurement above). Neither reading has a live pin |
 | DECKSYNC-5 | unpinned `[A]` | The per-tick trace windows (`test/trace/DeckPoseTraceWindow`) exist: per tick, whether a pose arrived, what it said, what was shown, the step, how far behind, and what the capture guard measured. First reading: gaps are **one tick in five to eight**, not the 4% a counter suggested; on a gap the shown pose holds and the tick after takes a **double step** (0.100 → 0.200). Still needs a drive in the FAST regime (churn lived at 3–5 blocks/tick) and a client e2e that can SEE a jerk — a per-tick position trace across a packet boundary, never a settled reading — and a second that changes the craft's acceleration mid-interval, the only case the chosen mechanism does not handle by construction |
 | DECKSYNC-6 | `client/VSCrewCaptureContractTest.aHullTopEncounterNeverEntersTheShipFrame` `[T]` | the body it asserts is still at the hull when the window ends (a kilometre up under a wrong divisor) |

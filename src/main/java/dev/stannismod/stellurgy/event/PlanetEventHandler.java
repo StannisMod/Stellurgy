@@ -430,14 +430,20 @@ public class PlanetEventHandler {
             AtmosphereHandler.registerWorld(world);
             // Import a TEMPLATE planet's region files before its chunks are first generated (no-op otherwise).
             TemplateImporter.importIfNeeded(world, DimensionManager.getInstance().getDimensionProperties(dim));
-        } else if (StellurgyConfiguration.getCurrentConfig().skyOverride)
+        } else if (event.getWorld().provider.getDimension() == 0 && StellurgyConfiguration.getCurrentConfig().skyOverride)
             event.getWorld().provider.setSkyRenderer(new RenderPlanetarySky());
     }
 
     @SubscribeEvent
     public void worldUnloadEvent(WorldEvent.Unload event) {
-        if (!event.getWorld().isRemote)
+        if (!event.getWorld().isRemote) {
+            for (net.minecraft.tileentity.TileEntity tile : event.getWorld().loadedTileEntityList) {
+                if (tile instanceof dev.stannismod.stellurgy.tile.multiblock.orbitallaserdrill.TileOrbitalLaserDrill) {
+                    tile.onChunkUnload();
+                }
+            }
             AtmosphereHandler.unregisterWorld(event.getWorld());
+        }
     }
 
     //Handle fog density and color

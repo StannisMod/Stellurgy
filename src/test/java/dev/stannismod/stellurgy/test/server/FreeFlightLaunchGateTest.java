@@ -50,7 +50,7 @@ public class FreeFlightLaunchGateTest extends AbstractSharedServerTest {
     /** Pins INV-RKT-09 (a fuelless free-flight rocket stays grounded after prepareLaunch). */
     @Pins("INV-RKT-09")
     @RedWitness(member = "EntityRocket#canStartFreeFlight", at = "if (!hasFreeFlightThrustFuel()) {",
-            replacedBy = "if (false) {",
+            replacedBy = "if (Boolean.FALSE) {",
             fails = "fuel-less FF rocket must stay grounded after prepareLaunch", on = "2026-10-19")
     @Test
     public void fuellessFreeFlightRocketStaysGroundedOnPrepareLaunch() throws Exception {

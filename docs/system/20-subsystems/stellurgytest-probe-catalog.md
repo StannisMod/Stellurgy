@@ -18,6 +18,120 @@ protocol. Registered only when the JVM carries `-Dstellurgy.tests=true`, `-Dforg
 its registration is what is gated (`TestProbeCommandRegistration#isTestMode`).
 
 ## Responsibility boundary
+
+`assembler build-attempt <dim> <x> <y> <z>` is a TRIGGER of the tile's native
+`assembleRocket` callback. It neither discovers nor writes pad bounds, so a test can exercise
+the callback's refusal after an actual command has invalidated the cached pad.
+The rocket fixture's bipropellant tank arrangements are defined by
+`TestProbeCommand#handleFixture`; the propellant and oxidizer rows can be omitted independently.
+Their actual capacities are read through `assembler state`, not inferred from variant names.
+`fixture multiblock biome-scanner <dim> <x> <y> <z>` (ARRANGE) builds the registered scanner's
+own declared structure through `TestProbeCommand#handleFixtureGenericFromStructure`.
+
+Native surface-generation fixtures are authored before their world loads:
+`worldgen create-terrain-dim allocate <templateDim> NATIVE` (ARRANGE) chooses an unused representable
+planet id and returns it; `worldgen configure-surface <dim> key=value...` (ARRANGE) changes only the
+named inputs and refuses an already loaded or non-native-surface world. Its accepted keys are owned
+by `TestProbeCommand#handleWorldgen`, not duplicated here. `worldgen load-chunk <dim> <chunkX> <chunkZ>`
+(ACT) enters through the loaded world's vanilla chunk provider. Observation mixins separately record
+actual generator invocations, crater passes, geode biome decisions and before/after geode-stage block
+changes. A cached or disk-loaded chunk produces no native-generation completion; the action reply's
+`generatedBefore` is fixture evidence, not a regeneration verdict. These instruments neither select
+crater tiers nor answer the biome guard on behalf of production.
+
+`worldgen load-and-hold-world <dim>` (ACT) activates a registered dimension through
+Forge and explicitly holds it loaded until fixture cleanup. The reply reports the
+runtime provider class obtained from the resulting world; the probe supplies no
+provider or replacement instance. Crater material observations record actual native
+primer writes separately from selected materials, so a choice never written cannot
+prove an ore inlay. Geode observations expose raw before/after block histograms and
+report a native generation exception before rethrowing it unchanged.
+
+`dim catalogue` (READ) captures every registered body in one server-thread reply,
+including metadata and gas giants that have no Forge world. Names, ids, native
+flags, giant flags and parents are raw property inputs; this is not a filtered
+list of loaded dimensions. `dim biome-lists <dim>` (READ) refuses an unregistered id and reports the live
+property object's actual palette names, weights and null-entry count, without
+loading a world. `dim saved-biome-loads` (READ) requires the harness observation
+on the server-owned dimension manager. It reports raw property palettes returned
+by the last native `loadDimensions` call at startup. These are separate subjects:
+the saved catalogue determines live palettes, while the binary galaxy file is
+first read into temporary properties. A live palette cannot prove that binary
+reader skipped an unavailable biome. The startup observation retains its results
+on that manager because this load precedes command/event-log registration.
+
+`worldgen saving <dim> <true|false>` (ARRANGE) explicitly controls the fixture world's native saving
+flag. `worldgen forget-unsaved-chunk <dim> <chunkX> <chunkZ>` (ARRANGE) discards only a loaded memory
+chunk after refusing saved region data, player presence or a forced target chunk. It requires saving
+disabled and never deletes a region file. The next native load must actually invoke its generator:
+an independent completion observation prevents dormant-cache or disk reads from proving regeneration.
+For explicitly unsaved worlds that observation includes all surface columns, with null for an absent
+top rather than a substituted air block. `terraforming heavy-column <dim> <x> <z>` (ACT) enters
+`BiomeHandler.terraform` in the explicitly named heavy mode using the actual helper's biome provider;
+the helper itself requests its native primer. It does not invoke a generator in the probe.
+
+Surface fixtures may author nitrogen, oxygen and carbon-dioxide quantities through the world's
+native atmosphere-authoring API. All three must be stated together and cannot accompany a separate
+density input: an inherited total pressure cannot establish that the air is breathable. Primer
+completion exposes the actual construction gates so a disabled feature cannot impersonate a
+successful terraforming exclusion.
+
+Drill teardown observations retain the actual pre-call ticket identity through the callback and
+read Forge's allocation registry afterwards; an empty forced-chunk set alone cannot establish that
+the ticket quota was released. Reflection failure is reported explicitly rather than as absence.
+Power-port pointer observations in `PowerPointerProbe` inspect the raw cache without resolving it:
+resolution is a separate trigger, so reading a lazy pointer cannot satisfy the behavior under test.
+The typed verb authority remains `ProbeVerbKind`; helpers arrange through the real port and pointer
+APIs, while persistence tests use actual chunk unload/reload rather than editing NBT into a tile.
+
+Natural drill-disposal mechanics use the world's actual block removal, chunk-provider unload or
+Forge dimension-unload route. Chunk removal is followed by the world's real entity-update phase:
+`Chunk.onUnload` queues tile removal, while `World.updateEntities` dispatches the tile callbacks.
+Only the probe's own source-world fixture holds are released; the observed drill ticket belongs
+to the orbited world and remains an independent verdict. Explicit strategy operations exercise
+real terraforming work while a below-operation RF supply prevents automatic controller operations;
+these are ticket-lifetime tests, not coverage of the controller's energy gate or the client wire path.
+
+For partial cargo and standalone-repair arrangements, the typed verbs expose actual inventories:
+`rocket storage-item-remove <rocketId> <item> <count>` (ARRANGE) removes up to the requested count
+through the cargo inventories and reports `removed`; guidance and satellite hatches are excluded.
+`infra service-repair-fill <dim> <x> <y> <z> <slot> <item> <count> <meta>` (ARRANGE) fills one repair
+material slot, refusing stacks beyond its actual capacity. `infra service-repair-info <dim> <x> <y>
+<z> <rocketId|none>` (READ) reports actual `slots`, redstone `powered`, and the explicitly named craft's
+worn `parts` by storage position and stage; `none` explicitly requests no craft inspection.
+`infra service-start-link <dim> <x> <y> <z>` (TRIGGER) invokes the station's real linker-start callback
+with the headless player already ensured in that world, releasing its previous rocket and queue.
+These verbs neither perform nor predict the transfer or material-consumption decision.
+
+`infra monitor-owner-info <dim> <x> <y> <z>` reads the actual assembler association, linked rocket,
+claim identity, claim expiry and world tick; unavailable fields are errors. `monitor-owner-master`
+takes an additional `<mx> <my> <mz>` (ARRANGE), requiring a live rocket assembler, and
+`monitor-owner-claim` takes `<rocketId>` (ARRANGE) through `markRocketFromAssembler`.
+`monitor-owner-link` takes `<rocketId>` (TRIGGER) through the actual `linkRocket` callback, reporting
+its acceptance and resulting ownership in one reply; `monitor-owner-unlink` (TRIGGER) calls the
+actual unlink callback. These callback probes do not claim the player's complete linker workflow.
+
+`rocket receive-flight-mode <rocketId> <CLASSIC_LAUNCH|FREE_FLIGHT>` (TRIGGER) supplies the connected
+headless sender and named mode to the existing `EntityRocket.useNetworkData` entry. The entity's
+passenger policy decides; this mechanics entry does not exercise PacketEntity's separate visibility
+gate or byte decoding. `rocket legacy-rcs-input <rocketId> <true|false>` (ARRANGE) supplies only the
+named `rcs_mode` save input through the native entity writer/loader before the scenario's act. It
+neither exercises `toggleRCS` nor claims a world-restart persistence check.
+
+`machine chemical-recipe-state` (READ) reports the chemical reactor's current recipe multiset:
+ingredient alternatives, declared item outputs with their chances, fluids, time and power.
+It reads declared chance outputs rather than sampling `getOutput`; an unsupported recipe type is
+an explicit error. `machine chemical-special-reload` (TRIGGER) invokes `reloadRecipesSpecial`.
+
+`infra elevator-link <dim> <x> <y> <z> <otherDim> <ox> <oy> <oz>` (TRIGGER) supplies an explicitly
+programmed linker to the actual completion callback; it requires the connected headless player
+already in the source world. `elevator-summon <dim> <x> <y> <z>` (TRIGGER) invokes the actual summon.
+`elevator-line-info` takes both endpoint addresses (READ) and reports live capsules whose stored
+source is either named endpoint, across loaded worlds, independently of the elevator's cached capsule
+or spatial search box. `elevator-orbit <stationId> <orbitalDistance>` (ARRANGE) requests that distance
+through the station's public setter and reports the actual resulting value, which can remain unchanged
+for an anchored station.
+
 Owns: the `stellurgytest` verb dispatch (`getName`→`"stellurgytest"`, permission level 4), the JSON envelope helpers, the
 per-command (so per-server) `RocketEventRecorder`/`FakePlayerTicker`/chunk-ticket test fixtures, and the in-world structure
 builders (`fixture …`). Does NOT own: any gameplay NBT key, packet, registry name, or config flag — every verb
@@ -68,17 +182,17 @@ Balance/timing numbers in bodies are `tunable`, not pinned.
 
 | verb | sub-verbs | args (after sub) | drives / observes |
 |------|-----------|------------------|-------------------|
-| `registry` | summary | — | counts of Forge BLOCKS/ITEMS/ENTITIES/BIOMES/ENCHANTMENTS/RECIPES + fluids `:233` |
+| `registry` | summary, has | — ; `has block\|item <id>` / `has tile <className>` | counts of Forge BLOCKS/ITEMS/ENTITIES/BIOMES/ENCHANTMENTS/RECIPES + fluids `:233`; `has` (READ) answers `registered` for one name in the live block or item registry, or for one tile-entity class (with the `key` it is registered under, `null` when it is not) |
 | `dim` | list, time, info, celestial-angle, load | `<dim>` | Stellurgy vs Forge dim id sets; day-time; `DimensionProperties` fields; forces `initDimension` `:255` |
-| `planet` | info, set-temp, moon-generate-catch | `<dim> …` | `DimensionProperties` planet fields (gravity, atmosphere density, parent star, `orbitalDistance` and the live `orbitTheta` in radians; `starIsRegistered` — whether the star OBJECT the body holds is the one registered under its `starId`, which the id alone cannot say; `gases` — the outdoor composition by gas name; `harvestable` — the gas names a harvester here is offered, the planet's own `getHarvestableGases` answer, not one rebuilt from `gases`); `set-temp <dim> <K>` AUTHORS the average temperature that picks a body's atmosphere band, which the generator will not roll on demand. **All three resolve through the LENIENT lookup**, which answers an unregistered id with EARTH's properties — so an id naming no body silently describes, or REWRITES, the overworld. The shipped `/ar planet set <dim> <field> <value>` does not share the hole (it gates on `isDimensionCreated`) and is the right way for a test to set an ordinary planet field: **check it before adding a probe that mutates one** `:5544` |
+| `planet` | info, set-temp, moon-generate-catch | `<dim> …` | `DimensionProperties` planet fields (gravity, atmosphere density, parent star, `isMoon` — whether the id is the galaxy's one Moon id — and `isNative` — whether the body is the mod's own world, the two facts the atmosphere handler's registration asks besides a surface, `orbitalDistance` and the live `orbitTheta` in radians; `starIsRegistered` — whether the star OBJECT the body holds is the one registered under its `starId`, which the id alone cannot say; `gases` — the outdoor composition by gas name; `harvestable` — the gas names a harvester here is offered, the planet's own `getHarvestableGases` answer, not one rebuilt from `gases`); `set-temp <dim> <K>` AUTHORS the average temperature that picks a body's atmosphere band, which the generator will not roll on demand. **All three resolve through the LENIENT lookup**, which answers an unregistered id with EARTH's properties — so an id naming no body silently describes, or REWRITES, the overworld. The shipped `/ar planet set <dim> <field> <value>` does not share the hole (it gates on `isDimensionCreated`) and is the right way for a test to set an ordinary planet field: **check it before adding a probe that mutates one** `:5544` |
 | `weather` | get, set, clear, rain, thunder, set-marker, tick-provider | `<dim> …` | world weather state + Stellurgy `IWeatherProvider`; set rain/thunder markers `:437` |
 | `crafts` | census | — | every registered ship of every loaded world (loaded or not) and every live rocket entity: the shared test bases' check after each scenario that it left no craft behind, and nobody else's — a build check refuses a test source that sends it (`CraftCensusConfinement`). Silent about unloaded worlds and unloaded chunks |
 | `rocket` | remove `<entityId>` (a scenario's disposal of its own rocket: riders removed first, then the entity marked dead on the call), info, assemble (its reply names no rocket: the id of the rocket a press made is the assembler's own `rocket_born` record, `MixinRocketBirthEvents`), launch, launch, fuel/fill-fuel/drain-fuel, set-destination/force-dest-dim, force-orbit-reached, dismantle, explode, tick, set-state, orbit, flight, storage-inventory/-fluid/-item-fill/-fluid-fill, find-by-uuid, override-landing, toggle-rcs, set-flight-mode, free-flight-input/-tick/start-free-flight/ff-prepare-launch/set-flight-assist, event-counts/-full, event-payloads, arm/disarm/prelaunch-cancel-counts, ticksExisted/posY/motionY | `<entityId> …` | `EntityRocket` lifecycle + Free-Flight physics; reads `RocketEventRecorder` counters; `set-state k=v…` reflective mutation `:563` |
 | `vs` | permaload, ship-info `id <uuid>`, to-world `id`, ship-repack `id`, teleport-ship-by-id, park/unpark-by-id, load-ship `<dim> <uuid>`, destroy-ship `<dim> <uuid>`, fa-by-id … (the second `vs` row lists the rest) | varies | the tier-2 ship family. **`fa-by-id <dim> <shipUuid> <bool>`** sets Flight Assist on the flight computer of the ship NAMED by that uuid and reports `afcResolved` — FA is the unmanned mode switch (on = hold, off = released and falls), so a test that drives it must address the craft by identity. **Not verbs:** the motion flight recorder is `test/trace/MotionTrace`, an instance of each side's `SideTrace`, read by the test through the harness, and ship lifecycle and mass questions are event-log records — `ship_lifecycle` (`ServerEventRecorder`, off production's own `ShipLifecycleEvent`: `ship`, `durable`, `cause`, `edge`, `dim`), `ship_mass_measured` (`MixinShipMassTriggerEvents`: `ship`, `path` event/round, `cause`) and `ship_mass_compared` (`MixinShipInertiaWriterEvents`: `ship`, `agrees`, `drift`). `handleVs` starts at `TestProbeCommand#handleVs` |
-| `assembler` | max-y, pad-bounds | `<dim> <x> <y> <z>` | `TileRocketAssemblingMachine` scan bounds `:1717` |
+| `assembler` | max-y, pad-bounds, state | `<dim> <x> <y> <z>` | `TileRocketAssemblingMachine` scan bounds `:1717`. `max-y` also answers the pad-bounds rule's floors, `rocketAssemblerMinXZ` and `rocketAssemblerMinY` (`Integer.MIN_VALUE` when the field cannot be read). **`state`** (READ) reads an assembler (rocket or unmanned) off its getters, calling nothing that decides: `status` by name, `canScan` (it holds a pad box), `isScanning` (a pass is running), and the stats its screen shows — `thrust`, `mass`, `drillingPower`, `seats`, `engines`, and per fuel type `fuel.<TYPE>.capacity` / `baseRate` — every field in every state, so a stat no scan set reads 0. `pad-bounds` CALLS `getRocketPadBounds`, so it answers what the bounds rule says now, never what the machine holds |
 | `drive` | build, info, charge, arm, press, hull | `<dim> <afcX> <afcY> <afcZ> …` | hyperdrive family: `build` stands a generator+coils / capacitor+cells+sinks / emitters / dampeners beside a flight computer and LINKS each one the way the assembler does; `info` reports production's own answers (scan stats, `CapacitorCharge`, coverage, speed, ETA, the `JumpGate` verdict); `press` calls the SAME `onJumpKey` the pilot seat calls. `info` also carries `driveCoolantMilliK` — what the thermal refusal actually READ off the loop bolted to the generator, in thousandths of a kelvin, reported beside the verdict because `allowed:false` alone cannot tell a drive that is too hot from a drive whose coolant the ship never found, and those are opposite bugs; `0` means nothing measured it |
-| `station` | create, list, info, fuel, set-dest/-anchor/-parent, add-pad/remove-pad/pads, dock/undock, set-autoland, controller-set-target | varies | `SpaceObjectManager`/`SpaceStationObject` orbital registry + docking `:1937` |
-| `satellite` | create, types, list, info, tick/can-tick/force-tick-dim, battery/force-charge, data, markers, imprint-terminal/terminal-info, biome-add-pos/-set/-list-size/-null, weather-add-pos/-mode/-discard-test/-list-size, poslist-size, ticking-list, set-dead, create-spy-telescope | varies | `SatelliteBase` + `SatelliteRegistry`; biome/weather changer sats; ticking list `:2311` |
+| `station` | create, list, info, fuel, set-dest/-anchor/-parent, add-pad/remove-pad/pads, dock/undock, set-autoland, controller-set-target | varies | `SpaceObjectManager`/`SpaceStationObject` orbital registry + docking `:1937`. `info` carries `stationDim` — the space dimension the config names, the world its `spawnX/Y/Z` are block positions in |
+| `satellite` | See `TestProbeCommand.handleSatellite` for the verb list | varies | `SatelliteBase` + `SatelliteRegistry`; biome/weather changer satellites. `queue-biome-batch <dim> <id> <x> <y> <z> <count>` (ARRANGE) repeats the real queue insertion at one position; it does not write the queue cap. `perform-action <dim> <id> <x> <y> <z>` (TRIGGER) calls the addressed biome changer's public action in the loaded world and reports its return; other satellite types are refused. `data-store <dim> <id> <amount> <DataType>` (ARRANGE) fills an owned data satellite through its `DataStorage.setData`, reporting acceptance and the stored amount. `terminal-info` reads the actual terminal buffer through `terminalData`, `terminalDataType` and `terminalEnergy`. `TestProbeCommand.java:11990-12041,12314-12316` |
 | `telescope` | system, place, crystal, scan, abort, passive, info, handover | `<dim> <x> <y> <z> …`; `system <sx> <sy> <sz>`; `scan … <dx> <dy> <dz> <steps>` | `TileObservatory`'s survey: seat a findable system, stand an observatory with a blank crystal, aim it (depth in STEPS of one star's territory), read the sweep. `info` reports the horizon in BOTH forms (`reachLy`/`reachSteps`) plus `stepCells`, the APERTURE the horizon is derived from (`limitMagnitude`, `halfAngleDeg`) and what a detection is followed up with (`wholeSystem`), and a live scan's `min`/`max`/`cells`/`cellsDone`/`distanceLy`/`stride`/`pointing`/`shells` — so a survey that resolves nothing can say whether it is aimed at the wrong SCALE, is too dim to register anything, or is the wrong SHAPE. `handover` physically moves the crystal to a navigation computer `:2480` |
 | `vs` | **permaload**, ship-info, push-ship-by-id, spin-ship-by-id, force-vel-by-id, force-rot-by-id, point-by-id, force-clear-by-id, ff-cruise-at, **ff-cruise-read-by-id**, force-vel-at, point-at, phys-diag, **seat-input-by-id**, seat-mount `id`, seat-occupy, **arrival-trace**, player-ship-data, shipframe-stats, would-take-over, deck-capture, subspace-census | varies; the `-by-id` forms take `<dim> <shipId> …`, the `-at` forms `<dim> <x> <y> <z> …` | the ship family. **No verb finds, lists or counts crafts.** A `-by-id` form names the craft; an `-at` form names ONE tile by its block address. The positional and "first loaded" forms that resolved whatever craft was nearest are gone, as are the counts and lists of a world's ships and rockets: a scenario holds the ids of the crafts it built, from the records of their assembly, and reads how many an act made off those records (`ship_lifecycle` cause `ASSEMBLED`, `rocket_born`). `seat-input-by-id` drives the ship through the SEAT→AFC path server-side (bisecting the pilot's keybind path from the force pipeline): the computer is resolved from the ship, then the seat LINKED to that computer, so the seat→AFC hop the verb exists to exercise is still under test. Both report `seatX/Y/Z` and `afcX/Y/Z` so a caller can tell a delivered command from a misdelivered one `:1282,:1296`. **`ff-cruise-read-by-id <dim> <shipId>` is the READ-ONLY twin of `ff-cruise-by-id`**: without it the only way to see a craft's cruise would be to SET it and read the reply — an observation that destroys its subject. **`velY` off `ship-info` is not a substitute**: that is the hull's actual velocity, it lags the setpoint, and it reads zero for a whole moment after a crossing rebuilds the body while the setpoint is alive (measured at a cell seam: `velY 0.0` at arrival, `0.667` shortly after). **Absence is emitted as `null`, never 0** — a zero cruise is the commonest REAL answer (it means hover), so a zero standing in for "no computer resolved" would be indistinguishable from the mechanic working; a consumer parsing a number gets NaN, one reading `afcResolved` gets the truth. **`push-ship-by-id` and `spin-ship-by-id` WRITE a setpoint; they do not DRIVE.** The substrate recomputes velocity from forces every physics step and overwrites the write, measured 2026-08-22: 25 linear setpoints of 10 b/s a tick apart moved a craft −0.6 blocks, and a re-applied 0.5 rad/s spin read back `omega=0.000` on all ten ticks because the flight computer drives it to zero. Anything that must MOVE goes through `force-vel-by-id` / `force-rot-by-id`, which the craft's own computer realizes as force once per physics tick and HOLDS. The setpoint forms keep their use as the control leg that tells a working drive from a broken one `[T, VSShipMotionServerTest]`. **`point-by-id` COMMANDS a target attitude held by torque — it is the attitude-hold interface, not a pose write**, so the craft SLEWS there (half a turn takes ~31 ticks at the observed 2 rad/s) and the command must stand while it does; commanded once and read 20 ticks later, a craft was still side-on at up.y=+0.038 with omega=2.0. Measured 2026-08-22 against the two alternatives on the same craft: `point-by-id` reaches inversion and HOLDS it after release (reached -0.928, held -0.893), `force-rot-by-id` reaches it and loses it (-0.902 -> +0.353, the unmanned auto-level rights the craft), and `spin-ship-by-id` never gets near (best +0.490) because the write is opposed as fast as it lands. **To arrange an inverted craft, command the attitude until it converges, then `force-clear-by-id`** `[T, VSDeckCaptureAndDismount.enteringAndLeavingTheSeatOnAnInvertedShipWorks]` |
 | `space nebulae` / `space nebula-find` / `space extinction` | *(sub-verbs of `space`)* | `nebulae <sx> <sy> <sz>`; `nebula-find <steps> <stride>`; `extinction <sx> <sy> <sz> <sx2> <sy2> <sz2>` | the CLOUD half of a cell's sky as the server would send it — `seated` (how many are in reach) beside `drawn` (how many survive the level-of-detail filter), then each cloud's bearing, half-angle, appearance and thickness. `nebula-find` walks out from the origin for a cell that HAS one and reports the largest cloud's CENTRE and radius, because a cloud's position is a fact about the seed and a hard-coded cell would fail as an accusation against the renderer the first time the seed moved. `extinction` measures a sight line: the raw `column` (a fact about the generator) beside the `magnitudes` (a fact about the calibration), so a test can tell a world that seats no clouds from a calibration that reads them as transparent `:3204` |
@@ -102,24 +216,28 @@ Balance/timing numbers in bodies are `tunable`, not pinned.
 | `vs arrival-trace` | *(sub-verb of `vs`)* | — | the crosser's own census of the LAST arrival, read-only and with no waits: `{"ok":true, reseatBlock, arrivalCut, departLane}` — why the re-seat stopped short of seating everyone (`""` after a full success, a real answer), what the arrival cut was about to take, and what already sat in the lane the last departure used. **It carries ONLY those three fields**: the position-writer timeline (`pos_jump`/`mount`/`dismount`, each naming the writer) is not here — it is in the server's ordered event log, read through `ServerEventLog` (see the `events` row). It answers `{"error":"production ledger not live"}` when there is no live space stack. `TestProbeCommand.java:1690-1716` |
 | `satellite-builder` | press-build, build | `<dim> <x> <y> <z>` | satellite assembler tile build cycle `:3131` |
 | `satellite-terminal` | info, load-chip, press-erase | `<dim> <x> <y> <z>` | satellite ID-chip terminal read/erase `:3383` |
-| `pipe` | wireless-pair, wireless-info, wireless-set-mode, wireless-set-enabled, wireless-role-on-network | `<dim> <x> <y> <z> …` | `wirelessdata` transceiver pairing/role `:3645` |
-| `atmosphere` | get, set-density, detector-output, detector-force-sample/-set-mode, for-player, extinguish-at, torch-block-add/-clear | `<dim> …` | `AtmosphereHandler` density + atmosphere detector tile `:3895` |
+| `pipe` | wireless-pair, wireless-info, wireless-load, wireless-set-mode, wireless-set-enabled, wireless-role-on-network | `<dim> <x> <y> <z> …` | `wirelessdata` transceiver pairing/role `:3645`. **`wireless-pair` and `wireless-set-mode` re-implement production's link and mode flip** (they choose the id and register the role themselves); a test whose subject is either links with `vulpes link` and flips through `client machine`. `wireless-info` carries `priority` and `data` — the buffer per data type, read off the buffer, because the tile's own `extractData` answers 0 for a disabled transceiver; `wireless-load <type> <amount>` (ARRANGE) puts data in through the tile's own `addData`, as a wired neighbour does, and answers `added` |
+| `atmosphere` | get, set-density, detector-output, detector-force-sample/-set-mode, for-player, extinguish-at, torch-block-add/-clear | `<dim> …` | `AtmosphereHandler` density + atmosphere detector tile `:3895`. `get` carries `worldLoaded`, asked without loading the world: an unloaded world has no handler either, and `source:"dimension-default"` alone cannot tell the two apart |
 | `oxygen` | player | `<name>` | per-player breathable-air / suit-oxygen state `:4186` |
-| `machine` | tick-until, info, controller-state, clear-batteries, set-enabled, try-complete, recipe-info/-block, recipes-summary | `<dim> <x> <y> <z> …` | multiblock machine controller: power, recipe progress, forced completion `:4217` |
-| `config` | get, set | `<flag> [value]` | reflective read/write of `StellurgyConfiguration` fields (C4) — get returns value, set mutates `:4867`. WHITELISTED keys only; the failure ladder's three thresholds (`shipHeatCrewVeryHotKelvin`, `shipHeatCrewSuperheatedKelvin`, `shipHeatDriveRefusalKelvin`) are on it so a rung test arranges its room or its loop on the far side of a threshold it READ, instead of restating a tuned number |
+| `nav` | See `TestProbeCommand#handleNav` for the verb list | `<verb> <dim> <x> <y> <z> …` | `lookup` reads `ShipNavigation#findNavComputer` for an actual flight-computer block without evaluating the jump gate or creating an id. It reports `found` and, when found, the chosen console's actual `linkedTo` coordinates. `status` addresses a console and also reports its actual `flightComputer` link, or null when unlinked. Neither reader substitutes a nearby console or synthesizes a matching link. |
+| `sky-fixture` | See `SkyFixtureProbe#handle` for the verb list and arguments | Read or arrange the named sky fixture | Readers report the console's actual label choice/native NBT flag or the live server's registered hyperspace dimension, refusing missing state. Cleanup releases only the named cell's authored POIs or the named vanilla boat; it refuses a different entity type. |
+| `gas-harvest-fixture` | See `GasHarvestFixtureProbe#handle` for operations and arguments | Read the station site or author/dispose the named fixture | Uses registered gas resources, real copied fluid hatches and an actual station rocket. Arming sets departure inputs; the world tick performs planning. Cleanup withdraws the authored body and station from both sides and removes only its named rocket. |
+| `machine` | See `TestProbeCommand.handleMachine` for the verb list | `<dim> <x> <y> <z> …` | Multiblock/controller state and recipe execution. `stored-energy <dim> <x> <y> <z> <energy>` changes the addressed consumer through `IUniversalEnergy.setEnergyStored`, without sending a tile update: use it to isolate window-property transport from whole-tile NBT synchronization. It returns the stored value and refuses a missing/non-energy tile. `consumer-info` reads a multiblock consumer's raw base FE cost, startup multiplier, base work counters and formed/enabled state. `consumer-update-with-energy <dim> <x> <y> <z> <initialStoredFe>` charges its actual battery ports, dispatches one virtual `update`, and reports before/after FE and work ticks; an astrobody processor also reports its separate composition-research ticks. This trigger does not resolve a scaled expected cost for the test. `recirculator-cycle-with-energy <dim> <x> <y> <z> <initialStoredFe> <updateCount>` dispatches exactly the requested local updates and reports actual stored FE and served-zone CO2/O2 in native `AirState` partial-pressure units; it refuses an absent zone instead of supplying stand-in gases. |
+| `config` | get, set | `<flag> [value]` | reflective read/write of `StellurgyConfiguration` fields (C4) — get returns value, set mutates `:4867`. WHITELISTED keys only; the failure ladder's three thresholds (`shipHeatCrewVeryHotKelvin`, `shipHeatCrewSuperheatedKelvin`, `shipHeatDriveRefusalKelvin`) are on it so a rung test arranges its room or its loop on the far side of a threshold it READ, instead of restating a tuned number. `overrideGCAir` is on it because the atmosphere handler's registration reads it when a world LOADS: turned off before a world first loads, that world is registered by the rule's other legs alone |
 | `star` | get, set-blackhole | `<starId> …` | `DimensionManager` star / black-hole flag `:4971`. **`get` answers a system's COMPOSITION, and the three counts are deliberately separate**: `planets` is what is attached to the star object (what `SystemContent.bodiesOf` walks, hence what the cell sky and the navigation crystal see), `dimsNamingThisStar` is how many registered dimensions carry that starId, and `maxRetinue` is how many bodies the procedural retinue may derive. They answer different failures — attached-but-unnamed, named-but-unattached, and a system that is simply empty — and only reading them side by side tells those apart. A saved `maxRetinue` of 0 shows as a seven-star galaxy with three bodies, and nothing else says why. `planetDims` lists the attached ids. `planetBodies[{dim,name}]` names WHICH body the star holds under each id, so a registry and a star that disagree about one id can be told apart from one that agree |
 | `terraforming` | info, set-density, terminal-info, terminal-load-chip | `<dim> …` | terraformer atmosphere-density ramp + terminal chip `:5009` |
-| `worldgen` | create-asteroid-dim, sample, ore-stats | varies | asteroid dim creation; block/ore sampling of generated chunks `:5163` |
+| `worldgen` | create-asteroid-dim, sample, ore-stats, column, clear-biomes | varies | asteroid dim creation; block/ore sampling of generated chunks `:5163`. **`column <dim> <x> <z> <blockId>`** (READ) generates and populates the column's chunk (its positive neighbours are loaded, which is what makes vanilla populate it) and answers `ys`, every height at which that one block stands in that one column, beside `populated` and `top` — for a structure a decorator lays at a fixed column, which `sample` (the top of a chunk's centre column) cannot see; an empty `ys` from a chunk that was never populated is told apart by `populated:false`. **`clear-biomes <dim>`** (ARRANGE) empties a registered planet's allowed-biome list through its own setter before its world is built — the state a planet file whose biome names all fail to resolve leaves — and refuses a world already loaded, whose biome layers are built; answers `biomeCount` read back |
 | `hatch` | fill, read | `<dim> <x> <y> <z> …` | rocket hatch fluid/item fill + read-back `:5345` |
 | `selector` | info, simulate-click | `<dim> <x> <y> <z> …` | `TilePlanetSelector` selection (+ `distanceGauge`, the tile's own distance-bar total for it) + synthetic GUI click `:5451` |
-| `tile` | force-tick, force-tick-clock, init-modules, warp-state, multiblock-state, warp-trigger, warp-trigger-debug | `<dim> <x> <y> <z> …` | generic tile: force `ITickable.update`, module init, warp-controller state/trigger `:5537` |
+| `tile` | force-tick, force-tick-clock, init-modules, warp-state, multiblock-state, warp-trigger, warp-search, warp-trigger-debug, data-add | `<dim> <x> <y> <z> …`; `data-add … <TYPE> <amount>` | generic tile: force `ITickable.update`, module init, warp-controller state/trigger `:5537`. `warp-state` (READ) also answers the planet search's inputs in every state — `dataComposition`, `dataDistance`, `dataMass`, each asked of the controller's own `extractData` without committing — and `searchProgress` (-1 when no search runs). **`warp-search`** (TRIGGER) is the planet-search button as the server receives it: packet SEARCH into the controller's `useNetworkData` from an operator holding its screen open; whether a search starts is the controller's decision. **`data-add`** (ARRANGE) hands data to any tile that takes it through the tile's own `addData`, as a wired neighbour does, and answers `added` |
 | `commands` | list | — | dumps the server command registry (wiring smoke) `:5873` |
-| `energy` | stored, inject | `<dim> <x> <y> <z> [amt]` | `IEnergyStorage` read + creative inject `:5896` |
-| `infra` | service-state, laserdrill-mine, info, link/unlink/service-relink, monitor-info, inject-broken-part, service-perform-function/-scan-assemblers, forcefield-tick, comparator-override, item-armor-slot, unloader-debug, railgun-receive-cargo/-fire, astrobody-set-research/-load-chip/-chip-data, databus-set-data | varies | `tile/infrastructure` + station service tiles: drills, monitors, railgun, forcefield, astrobody analyser, databus `:5992` |
+| `energy` | See `TestProbeCommand.handleEnergy` for the verb list | `<dim> <x> <y> <z> …` | Energy readback and arrangement. `capabilities <dim> <x> <y> <z>` (READ) reports whether each energy API is registered, then the tile's actual `hasCapability` and non-null `getCapability` answers, atomically, for the unsided query followed by `EnumFacing.values()` order. An absent API is reported separately from a registered API the tile hides. `TestProbeCommand.java:17201-17234` |
+| `infra` | See `TestProbeCommand.handleInfra` for the verb list | varies | Infrastructure and station service tiles. `railgun-prepare-cargo <srcDim> <sx> <sy> <sz> <destDim> <dx> <dy> <dz> <itemId> [count]` programs the actual linker and loads the source's integrated input without firing; ordinary powered ticking can then be tested independently of the direct `railgun-fire` transfer control. |
 | `invoke-static` | *(direct)* | `<class> <method> [arg...]` | calls a static method whose parameters are `int`, `long` or `String` on the SERVER thread and replies `{"ok":true,"returned":"…"}`; the server twin of the client harness's `invoke_static_int`. The method is found by name and argument COUNT and each argument converted to its declared parameter type; the all-`int` signature is tried first (the only form the verb took until the event log needed a `long` sequence and a `String` type), and **two candidates that both accept the arguments are refused as ambiguous** (an error reply naming both), never one picked. A parameter of any other type is refused (`invoke-static carries int, long and String only`); no such class/method, or a method that threw, is an error reply, never an empty `ok`. Names no test class itself — the caller does. Exists so a test can open, read and release a server-side trace WINDOW (`SeatDeliveryWindow`, `SideTrace.discardServerWindows`) and read the ordered event log (`ServerEventLog markReply` / `sinceReply`); replaced `diag reset` and the `vs seat-delivery` read (2026-09-23). `TestProbeCommand.java:15200-15284` |
 | `place` | *(direct)* | `<dim> <x> <y> <z> <block-id> [meta]` | `world.setBlockState` one block; force-loads chunk first `:7083` |
 | `fill` | *(direct)* | `<dim> <x1 y1 z1 x2 y2 z2> <block-id> [meta]` | volume fill (≤ 32768 cap), pre-loads all spanned chunks `:7117` |
-| `fixture` | rocket, machine `<type>`, multiblock `<type>`, uv-rocket | `<dim> <x> <y> <z> [variant]` | builds a whole rocket/multiblock structure in one call; returns builder coords + scan result `:7192` |
+| `galacticraft` | suffocate | — | (TRIGGER) GalactiCraft's `GCCoreOxygenSuffocationEvent.Pre` posted on the Forge bus for the headless player (`ensure-fake` first), as GalactiCraft's oxygen tick posts it; answers `cancelled` — whoever subscribed decided. Reached only when `galacticraftcore` is loaded (`command/test/GalacticraftProbe.java` holds every GalactiCraft type), else an ERROR with `loaded:false`; GalactiCraft is on the classpath of `testServerGalacticraft` alone |
+| `fixture` | See `TestProbeCommand.handleFixture` for the verb list | `<dim> <x> <y> <z> [variant]` | Builds runtime structures and reports their actual coordinates. Generic machine fixtures include `oreCells[{ore,pos}]` for the resolved string-valued structure cells, so a test can select real material variants without guessing coordinates or metadata. `machine first-ore-block <oreName>` reads the first registered placeable block for that ore and refuses a missing entry without registering one. `rocket … with-cargo` also answers `cargoPos`, where its chest stands (`null` for every other variant). |
 | `item` | check | `<item-id> [capability]` | registry presence, unlocalized name, capability probe on a fresh stack `:9696` |
 | `weight` | reset, item, fluid, set, set-regex, fuel-scale, content-scale, te `<dim> <x> <y> <z>` (`content` = held mass, `total` = block + content) | varies | the weight/mass engine, ISOLATED: the verbs run on the PROBE's own `WeightEngine` — built from the shipped defaults plus what `set` / `set-regex` added (`probeWeightOverrides` / `probeWeightRegex`, rebuilt after every addition, stamped with the engine's `FORMAT_VERSION` so it is not refused as another schema) — never on the game's engine (`Stellurgy.weights()`), whose file is written back at server stop. `fuel-scale` / `content-scale` DO write the running config (`fuelMassScale`, `contentMassScale`) but park its prior value on first change, and `reset` puts both back and drops the probe engine, so a scenario leaves neither tables nor scales behind. There is no `material-scale`: the material table is kilograms and nothing scales it. `TestProbeCommand#handleWeight` |
 | `wear` | *(direct)* | `<name> <slot> <item-id>` | equips an armor piece on a player and reports the worn stack `:9821` |
@@ -127,11 +245,11 @@ Balance/timing numbers in bodies are `tunable`, not pinned.
 | `scrubber` | consume | `<dim> <x> <y> <z> …` | CO₂ scrubber cartridge consumption `:10014` |
 | `gascharge` | fill-suit | `<name> …` | charges a wearable suit's gas tank `:10061` |
 | `fluid` | stored, inject | `<dim> <x> <y> <z> …` | `IFluidHandler` read + creative inject `:10160` |
-| `vent` | reseal, info, setair | `<dim> <x> <y> <z>` (+ `<n2> <o2> <co2>` for setair) | atmosphere vent reseal + state `:10285`. `info` also reports the zone's gas partial pressures (`airN2`/`airO2`/`airCO2`, **billionths** of an atm — the composition's own unit, which is also what `setair` takes; a config file is written in millionths, and the two differ by 1000) and `airPressure` (hundredths); **-1 on all four means the position is in no zone**, while `airSource` names WHERE the answer came from — `zone` (a live zone at that position), `vent` (the graph is empty but the vent still holds gases: a breached room in the act of losing them, zeros included once it is empty), `none`, which is how a test tells "unmaintained" from "stale". `setair` overwrites those contents and re-derives the zone's atmosphere — nothing in production can put a chosen amount of CO2 in a room short of parking crew there for minutes |
+| `vent` | See `TestProbeCommand#handleVent` for the verb list | `<dim> <x> <y> <z>` (+ explicit gas inputs for composition writes) | atmosphere vent reseal + state. `info` also reports the zone's gas partial pressures (`airN2`/`airO2`/`airCO2`, **billionths** of an atm — the composition's own unit; a config file is written in millionths, and the two differ by 1000) and `airPressure` (hundredths); **-1 on all four means the position is in no zone**, while `airSource` names WHERE the answer came from — `zone` (a live zone at that position), `vent` (the graph is empty but the vent still holds gases: a breached room in the act of losing them, zeros included once it is empty), `none`, which is how a test tells "unmaintained" from "stale". Composition writes are described below; they distinguish supplying a derived state from supplying only the inputs to a native update |
 | `beacon` | list | `<dim>` | landing-beacon registry for a dim `:10491` |
-| `entity` | spawn, info, near, **interact** (`<dim> <entityId>`: a right-click with an empty main hand by a Forge fake player through `Entity#processInitialInteract` — for ARRANGING what an entity's click leads to, e.g. centring a hologram; replies `consumed`), tick, set-fall-distance, set-no-gravity, set-pos, scan-items, capsule-state/-set-motion/-set-dst/-set-src/-nbt-roundtrip, rocket-nbt-roundtrip | `<entityId|type> …` | generic entity + `EntityElevatorCapsule` NBT round-trip (C1) `:10536`. `info` carries `ticksExisted`: the only way to tell an entity that SURVIVED its updates from one whose world never updated it |
-| `player` | ensure-fake, tick-living, inv-bypass, add/remove/status, open-chest/-container, health/set-health, held-air/-component-route, set/get-fall-distance, try-fall/-sleep/-ignite/-seal-detect/-orescanner-rclick/-biomechanger-rclick/-hovercraft/-atm-analyze, equip-orescanner/-biomechanger/-airsuit/give-suit-chest/equip-space-chest/give-held/clear-armor, advancement/-trigger-direct, last-chat/chat-clear, mount-entity/dismount/riding-entity/drive-ridden-entity/set-move-forward, exec-as-player/-named, position-of, op-named/op-self/deop-self, inventory-contains | varies | headless fake-player driver: equip, interact, mount, advancements, run sub-commands as the player `:11092` |
-| `block` | at, biome-at, activate | `<dim> <x> <y> <z>` (+ `[sneak]` for activate) | block-state + biome at a position `:12483`. `activate` drives the block's own `onBlockActivated` — the dispatch that decides whether a click OPENS a machine or acts on it, which calling a tile method directly skips entirely. With no client connected the clicker is Forge's own `FakePlayer` (it no-ops `sendStatusMessage`/`openGui`; the bare `player ensure-fake` one would NPE the tick loop on the first status message), reported as `fakePlayer:true` |
+| `entity` | spawn, info, near, **interact** (`<dim> <entityId>`: a right-click with an empty main hand by a Forge fake player through `Entity#processInitialInteract` — for ARRANGING what an entity's click leads to, e.g. centring a hologram; replies `consumed`), tick, set-fall-distance, set-no-gravity, set-pos, scan-items, capsule-state/-set-motion/-set-dst/-set-src/-nbt-roundtrip, rocket-nbt-roundtrip | `<entityId|type> …` | generic entity + `EntityElevatorCapsule` NBT round-trip (C1) `:10536`. `info` carries `ticksExisted`: the only way to tell an entity that SURVIVED its updates from one whose world never updated it; `uuid` names that exact live entity for identity-based disposal. `scan-items` reports per item its `item`, `count`, `meta` and `tagged` — whether the stack carries an NBT compound at all, which is what decides whether it stacks with a fresh one |
+| `player` | ensure-fake, tick-living, inv-bypass, add/remove/status, open-chest/-container, health/set-health, held-air/-component-route, set/get-fall-distance, try-fall/-sleep/-ignite/-seal-detect/-orescanner-rclick/-biomechanger-rclick/-hovercraft/-atm-analyze, equip-orescanner/-biomechanger/-airsuit/give-suit-chest/equip-space-chest/give-held/clear-armor, advancement/-trigger-direct, last-chat/chat-clear, mount-entity/dismount/riding-entity/drive-ridden-entity/set-move-forward, exec-as-player/-named, position-of, op-named/op-self/deop-self, inventory-contains, equip-slot, fake-gamemode | varies | headless fake-player driver: equip, interact, mount, advancements, run sub-commands as the player `:11092`. **`equip-slot <head|chest|legs|feet> <itemId|empty>`** (ARRANGE) puts a fresh, untagged stack of one item in ONE armour slot, so a protection predicate can be shown exactly the slots a case names. **`fake-gamemode <mode>`** (ARRANGE) sets the headless test player's game mode through his own interaction manager — the half of `EntityPlayerMP#setGameType` that writes to no connection — and re-applies his invulnerability, so what changes is the mode's flags (`creative`, `spectator`, both reported) and never whether a hurt lands. **`dismount`** lends the headless player a connection that goes nowhere for the one call when he has none — vanilla's dismount ends in `setPositionAndUpdate`, which writes to it — and takes it away again; it reports `wasRidingId` and `ridingEntityIdNow`. **`ensure-fake <dim> <x> <y> <z> connected`** (opt-in) gives the headless player a RECORDING connection for as long as he keeps it (`SentPacketRecorder`): a real play handler over a network manager whose channel is a Netty `EmbeddedChannel`, FML's server dispatcher on it, and at its head a sink that counts every outbound packet by kind and delivers none — so code that writes to his connection (a chat line, a dismount's position update, a mod's `sendTo`) runs instead of NPE-ing, and what it sent is data. Every `ensure-fake` without the word takes such a connection away again, so a scenario never inherits one; the reply carries `connected`. **`sent [clear]`** (READ) answers `total` and `byKind` (a vanilla packet by its class, a mod's as `fml:<channel>#<discriminator>`) since he was connected or last cleared, and is an ERROR with `connected:false` when he has no recording connection — never zero counts. `last-chat` reads the same channel. Not a client: nothing is decoded or answered, he is not in the player list (a broadcast does not reach him), and a disconnect is no logout |
+| `block` | at, biome-at, activate, place, break | `<dim> <x> <y> <z>` (+ `[sneak]` for activate; + `<itemId> <yaw> <pitch>` for place) | block-state + biome at a position `:12483`. `at` reports the state's `properties` by name beside its `meta`: the meta is what is saved, and two states that save to one meta can only be told apart there. **`place` and `break` (TRIGGER) are a player's own entries**: Forge's fake player of that world, entered at `PlayerInteractionManager#processRightClickBlock` (place: sneaking, holding one of the item, looking along `yaw`/`pitch`, clicking the top face of the block under the target, so the item's placement and the block's `onBlockPlacedBy` run) and at `PlayerInteractionManager#tryHarvestBlock` (break: in survival, holding a fresh diamond pickaxe, so `removedByPlayer` and `harvestBlock` run). Hand, look and sneak are put back. `place` reports the click's `result` and the `block` now standing; `break` reports `harvested` and the `block` now standing, and REFUSES a block with no tile entity, because Forge then sends the breaker a packet and this one has no connection. Neither reports what the block decided — read the world (`at`, `entity scan-items`). Not seen: the packets and the reach check that admit them. `activate` drives the block's own `onBlockActivated` — the dispatch that decides whether a click OPENS a machine or acts on it, which calling a tile method directly skips entirely. With no client connected the clicker is Forge's own `FakePlayer` (it no-ops `sendStatusMessage`/`openGui`; the bare `player ensure-fake` one would NPE the tick loop on the first status message), reported as `fakePlayer:true` |
 | `atmosphere` / `entity` | `atmosphere get` (where a handler exists) reports `statements`: every `AtmosphereAssertion` production holds at the position, asked of `AtmosphereAssertions.holdsAt` — indoors or out, so it sees a poisonous PLANET. `entity info` on a living entity adds `health` and `lastDamageType` (vanilla's `getLastDamageSource`, which forgets a hit after 40 ticks — `none` means no hit in two seconds, not none ever) | `<dim> …` | `TestProbeCommand#livingFields` |
 | `atmosphere` (fire) | `get` reports BOTH answers about fire: `labelCombustible` (the atmosphere type's own hand-assigned flag) and `combustible` (what the AIR says, which is what every ignition path obeys). They disagree until the types are deleted, and a test about which one a mechanic follows can only be written if it can see both. Beside them, where a zone exists: `breathableAir`, `toxic`, `corrosionMilli` and `gases` — the composition as a nested object, substance name to partial pressure. |
 | `heat` | set, read, cycle, material, item, dump, signature, silent | `set|read <dim> <x> <y> <z> [amount]` | the energy written down on ONE block of a coolant loop, where `subnet info heat` answers per LOOP. That split is the design: a loop is the thing with a temperature, a block is the thing with a name and therefore the thing that gets saved, so a persistence test has to address the side that persists. `set` goes through the tile's own `setStoredHeat` — the same call the per-tick physics makes. `isLoopBlock:false` with zeros beside it is a value, not a dropped key. The loop readout reports both ends of a chiller from the COLD loop's own tick (`pumpedOut`, `delivered`, `work`), because a heat pump's defect is that the second is not larger than the first by the third — and reading one loop's tick against the other's would measure the solver's visit order as much as the physics. `pumpedIn` on the receiving loop is a per-tick inbox drain and is therefore only meaningful INSIDE the same probe call: a test that reads it with a second command legitimately sees zero, and must witness the arrival by the hot loop's stored energy instead. **`cycle <dim> <x> <y> <z> <charge> [ticks]` charges a whole loop and advances it in ONE call**, and it has to be one: a probe holds the server thread while it runs, but BETWEEN calls the world ticks normally and the heat domain ticks with it, so charging in one command and measuring in the next measures whatever survived some natural ticks. Two loops with different radiating area lose different amounts in that gap — which corrupts precisely the ratio an area test exists to measure, and reads exactly like a broken area law (measured 2026-08-17). Both readouts carry `incidentFluxMilli` — what the outside delivers to ONE cell per tick, in thousandths, BEFORE any shield. Per cell so it compares directly against what a cell radiates, and unshielded so a shielded ship and a ship parked somewhere cold stay distinguishable. `rejected` is SIGNED: negative is a surface running backwards, which is what a radiator under a star does. Both readouts also carry `airTaken` — heat pulled out of compartment AIR this tick, the third figure a conservation check across the air/coolant boundary needs beside `delivered` and `work`. **`heat cycle` zeroes BOLTED machines as well as members**: a chiller is part of a loop's thermal mass without being in its graph, so a members-only sweep left it holding whatever the ticks between two probe calls had given it, and the loop then started at `charge` plus that (measured 2026-08-17: 10700 where 0 was asked). **`heat material <dim> <x> <y> <z>`** answers what the block at a position IS thermally: which substance the table resolved, how much of it stands there (`volumeMilliLitres`, summed from the block's own COLLISION boxes, so a slab is half a cubic metre and a staircase three quarters), and the capacity those two give. Volume and capacity are separate fields on purpose — a block whose substance nobody described still has a size, and one number could not tell "nothing there" from "unknown metal". **`heat item <item-id> [meta]`** asks the same of an ITEM, which is the path with no collision boxes to read: it falls back to the shape of the block the item would place, so a stone slab in the hand reports the same half cubic metre as one on the ground. **`heat signature <dim> <x> <y> <z> [sensorRange]`** answers what a passive sensor sees of the whole SHIP that block belongs to, and reports the two terms separately because that is the clause: `radiatedPowerMilli` drives the range a ship is detected from, `radianceMilli` drives how well a seeker can lock it, and a probe that reported one number could not tell a compact hot array from a large cool one. `sensorRange` is the range at which the ASKING sensor would find the reference ship (default 2000) - it is an argument because sensor quality belongs to the sensor, not to the thermal model, and `referencePowerMilli` is reported beside it so a test can see what the range is quoted against. `skinMilliK` and `cabinMilliK` are reported as a pair: the hull's floor is the enclosed air seen through insulation, and one number could not tell a cold ship from a well-insulated one. `isBody:false` with zeros means the block is in no coolant loop at all, which is a different answer from a signature of zero. **`heat silent <dim> <x> <y> <z> <on|off>`** shuts every sink on that ship in ONE call, or opens them again, and reports how many cells changed hands. It is ship-wide because that is what the control IS - a pilot decides to go dark, not to shut cell 34 - and it exists because the station that will carry that control is unbuilt while the mechanic is: a test may not wait on a GUI to pin what closing the sinks does. `vent info` additionally carries `airTempMilliK` and `airHeatCapacity` — the zone air read as a heat reservoir — and `vent setair` takes an optional trailing temperature in thousandths of a kelvin, because no production path sets a compartment's temperature directly and a mixing test has to arrange two sides that genuinely differ |
@@ -157,7 +275,7 @@ Balance/timing numbers in bodies are `tunable`, not pinned.
 | `shield` | tick, read, explode, zone, emitters, charge, priority, strike, group, rotate-code, console-info, console-bias | varies | the vendored AFFS shield network: emitter/coil state, per-zone throughput, priority groups, access-code rotation, and the cooperative strike seam. `strike <dim> <ox oy oz> <dx dy dz> <maxDist> <impactEnergy> <kind> [bvx bvy bvz]` — the optional trailing triple DECLARES a travelling body, and the reply's `reflected` + `newV*` report whether the shell mirrored it (MECH-SHD-20). `read` separates the three numbers a damaged emitter pulls apart — `radius` (projected), `declaredRadius` (the setting) and `cycleCost` (billed against the setting) — and reports `conversionPerTick` / `throughput` / `shieldMaxEffective` for the scalar nodes; `zone` answers ownership and COVERAGE side by side (`covered` from the emitter's own predicate, `hullDistance` signed: negative inside the field), which is the pair that comes apart when a field shrinks `:270` |
 | `vs destroy-ship` | *(sub-verb of `vs`)* | `destroy-ship <dim> <shipUuid>` | marks ONE registered ship finished by its substrate id, so the substrate collects it on its next tick — record removed and shipyard claim given back on the one path that writes `ship_removed`. `marked:false` when no live ship has that id. The per-ship twin of `destroy-ships`, which takes every ship of the world |
 | `space nav-body-view` | *(sub-verb of `space`)* | `nav-body-view <dimId>` | read-only: the navigation readout `NavBodyView.of` builds, UNREDACTED, for the body that IS that dimension — every `PlanetInfoField` it fills, with absence left absent. Lets a test read what a crystal entry WOULD show without standing an observatory `:5076` |
-| `vulpes` | chunk-drop, recipe-claim | `chunk-drop <dim> <cx> <cz>`; `recipe-claim <dim> <x> <y> <z> <itemId> <perIngredient> <ingredients> <consume>` | the vendored machine library at the methods that decide. `chunk-drop` queues ONE chunk for unload and drains it through the provider's own unload (saved, tiles marked for removal) and leaves it out — unlike `chunk cycle`, which reloads at once; it refuses a chunk a ticket holds, and `dropped:false` means it was still in memory after the drain. **The tiles' `onChunkUnload` runs on the world's NEXT tick (`World#updateEntities`), not inside the verb** — measured 2026-10-07: a check made in the same breath read a controller still complete; wait for the record the unload produces. `recipe-claim` hands the recipe machine at that controller a recipe built on the spot (identical item ingredients, no output, no fluid; registered nowhere — no shipped recipe repeats an item) and reports `canProcess`, then with `consume` true starts it through `consumeItems`: the verb sees how ingredients are matched to slots, not the machine's recipe list `:26446` |
+| `vulpes` | chunk-drop, recipe-claim, link | `chunk-drop <dim> <cx> <cz>`; `recipe-claim <dim> <x> <y> <z> <itemId> <perIngredient> <ingredients> <consume>`; `link <dim> <x1> <y1> <z1> <x2> <y2> <z2>` | the vendored machine library at the methods that decide. `link` (TRIGGER) is a player binding the first block to the second with a fresh linker: two sneaking right-clicks by Forge's fake player of that world, each entered at `PlayerInteractionManager#processRightClickBlock`; it reports each click's result and whether the linker held a binding between them, never what the blocks decided. `chunk-drop` queues ONE chunk for unload and drains it through the provider's own unload (saved, tiles marked for removal) and leaves it out — unlike `chunk cycle`, which reloads at once; it refuses a chunk a ticket holds, and `dropped:false` means it was still in memory after the drain. It replies only once the file IO thread has written every pending save: that thread takes a chunk off the pending map before writing it, and a load in between reads the region file's older state (measured 2026-10-26: a controller read back at once was gone). **The tiles' `onChunkUnload` runs on the world's NEXT tick (`World#updateEntities`), not inside the verb** — measured 2026-10-07: a check made in the same breath read a controller still complete; wait for the record the unload produces. `recipe-claim` hands the recipe machine at that controller a recipe built on the spot (identical item ingredients, no output, no fluid; registered nowhere — no shipped recipe repeats an item) and reports `canProcess`, then with `consume` true starts it through `consumeItems`: the verb sees how ingredients are matched to slots, not the machine's recipe list `:26446` |
 | `packet` | sender, machine, entity, item, hold, held, sees, ghosts | `machine <dim> <x> <y> <z> <packetId> [int …]`; `entity <dim> <entityId> <packetId> [bool:<k>=<v> …]`; `item <packetId> [dim=<n>] [int …]`; `hold <itemId>`; `held <intKey>`; `sees <entityId>`; `ghosts <dim> <box>` | hands the server a packet of the mod's channel AS the sending player's client would — the connected player, else the headless test player — through the packet class's own decoder and `executeServer`, on the server thread. **It does not cover Netty framing or FML's dispatch by discriminator.** The bytes a client chooses (a machine address and payload, a held-item header) are written by the verb; an entity packet is encoded by the entity's own writer when the entity exists. `sees` reports the tracker's raw facts (`tracked`, `riding`), not the channel's verdict; `ghosts` counts holo-projector phantom blocks in a box `:26559` |
 
 **`vs permaload <bool>` is the precondition of the entire server tier — and it is ON BY DEFAULT and the TEST's, not the shipped game's.** A headless server has nobody standing near a freshly assembled craft, so without a hold it UNLOADS between probe calls: the craft stays registered while it is not loaded, and every later question about it is asked of something that is not resident. `load-ship` is a one-shot REQUEST for one craft and does not hold it. The hold is a boolean field of the `MinecraftServer` object (`ShipLoadHold`, added by the test mixin `MixinMinecraftServerShipLoadHold`, default `true`), read at the substrate's load decision by the test mixin `MixinShipLoadingHold` OR-ed with the player's own `permanentlyLoaded` setting — so it is created with the server and dies with it, a second server in one JVM starts from the default again, **the VS config is never written**, and a released jar carries no switch. The verb reaches `ShipLoadHold.set` by name (`TestProbeCommand.java:685-697`) and answers `{"ok":false,"reason":"no test-side ship load hold: …"}` when the test classes are absent; `permaload false` is for a scenario whose SUBJECT is an unloaded ship, which turns it off for itself; the shared VS client base does not reset it between scenarios (`AbstractSharedVsClientTest.java:38-47`). A VS ship does become loaded on a headless server once the hold is on `[V, 2026-08-22]`.
@@ -204,7 +322,9 @@ again, the answer is `permaload false` plus a poll.
   loop keeps driving entity/tile updates in a player-less harness. `:13742`,`:13561`
 - **MECH-ART-09 — Headless fake player.** `player ensure-fake` builds a bare `EntityPlayerMP` (deliberately not
   a Forge `FakePlayer`, so advancement grants pass); `FakePlayerTicker` posts one `LivingUpdateEvent`/tick while
-  `tick-living` budget remains. `:13804`,`:13811`
+  `tick-living` budget remains. `:13804`,`:13811`. With `connected` he carries a recording connection
+  (`command/test/SentPacketRecorder.java`) that counts what is sent to him (`player sent`); without it he has
+  none, as before.
 - **MECH-ART-10 — In-world fixture builder.** `fixture …` assembles a full rocket/multiblock/machine structure
   from registry blocks in one command (chunk-preloaded), returning coordinates + scan outcome, replacing 40+
   `place` calls. `:7192`
@@ -213,25 +333,16 @@ again, the answer is `permaload false` plus a poll.
   server-side. (`event transitions` reads `planetEvents.pendingTransitions()` instead.) `TestProbeCommand.java:22439`
 
 ## Invariants
-- **INV-ART-01 [V]** Command is installed only under the two system-property flags; unset ⇒ never registered,
-  never visible in gameplay. `TestProbeCommandRegistration.java:34`
-- **INV-ART-02 [V]** `getRequiredPermissionLevel()==4` — op/server-console only. `TestProbeCommand.java:69`
-- **INV-ART-03 [V]** Every code path replies with exactly one line that is either `{"ok":true,…}`/a `jsonMap`
-  object or `{"error":…}`; an uncaught `RuntimeException` is converted to an `{"error":…}` line, not a crash. `:226`
-- **INV-ART-04 [V]** `escapeJson` escapes only `\ " \n \r`; a value containing a control char other than
-  `\n`/`\r` (e.g. a tab) yields technically-invalid JSON — parseability relies on inputs being tame. `:9683`
-- **INV-ART-05 [V]** Round-trip verbs use the production `writeToNBT`/`writeDataToNetwork`, so a break in the
-  real C1/C2 serializer shows up in the probe output (oracle property). `:13966`,`:13993`
-- **INV-ART-06 [V]** Invalid/absent dim id is the sentinel `Integer.MIN_VALUE`; handlers reject it before
-  touching a world. `:255`,`:13376`
-- **INV-ART-07 [V]** `RocketEventRecorder` counters are **monotonic for the life of their server** (they
-  are fields of that server's command instance, not process-global — a second server in the JVM
-  starts at zero) — there is no reset verb; only the prelaunch-cancel pair is zeroed on `arm`.
-  Cross-scenario tests on one shared server must still snapshot deltas. `TestProbeCommand.java:23124,7645-7648`
-- **INV-ART-08 [V]** `server wait` is bounded: `ticks∈(0,6000]` and a wall-clock budget (≤30 s) breaks the
-  loop so a stalled server cannot hang the harness. `:13746`,`:13762`
-- **INV-ART-09 [A]** No verb writes Stellurgy gameplay NBT/registry/config of its own; persistence effects are always
-  routed through the owning subsystem's production code. (Inferred from full handler read; not test-pinned.)
+- **INV-ART-01 [V][SYS]** Command is installed only under the two system-property flags; unset ⇒ never registered,
+  never visible in gameplay. `TestProbeCommandRegistration.java:34` FOR: INV-CMD-01.
+- **INV-ART-02 [V][SYS]** `getRequiredPermissionLevel()==4` — op/server-console only. `TestProbeCommand.java:69` FOR: INV-CMD-01.
+- **INV-ART-03** — retired.
+- **INV-ART-04** — retired.
+- **INV-ART-05** — retired.
+- **INV-ART-06** — retired.
+- **INV-ART-07** — retired.
+- **INV-ART-08** — retired.
+- **INV-ART-09** — retired.
 - **INV-ART-10 [T]** Every harness child is launched in a MODE (`-Dforge.test.mode=e2e|mechanics`), and a
   harness server child with none does not start (`E2EModeGate#launchedMode`). Every probe verb has a kind in
   `ProbeVerbKind` — READ, BUILD, ARRANGE, TRIGGER (calls the production entry a player, a tick or a packet
@@ -294,12 +405,289 @@ INSTANCE — memory of one server, gone with it — and is not static (`TestProb
 
 ## Config surface
 `config get <flag>` / `config set <flag> <value>` reflectively read/write `StellurgyConfiguration` fields (C4), for
-keys in `CONFIG_WHITELIST` only. The verb itself is gated by MECH-ART-01, so the whole probe surface is fully
-disabled outside test mode; no gameplay config flag gates it. `:4867`
+keys in `TestProbeCommand.configWhitelist` only. The verb itself is gated by MECH-ART-01, so the whole probe surface is fully
+disabled outside test mode; no gameplay config flag gates it (`TestProbeCommand.handleConfig`).
 
 A whitelisted key is also how a test states a tuned threshold WITHOUT restating it: the life-support e2e reads
 `lifeSupportMaxPartialO2` to assert that oxygen stops exactly there, so retuning the band moves the test's
 expectation with it instead of turning the test red.
+
+`crystalliserMaximumGravity` is read live by the crystallizer's powered tick. A test may set it on
+either side of the dimension's actual gravity, or to zero to disable that gate; it restores the
+original value after observing progress. Changing this setting does not supply a recipe or power.
+
+`terraformSpeed` is sampled when a terraformer is constructed, enabled or completes a cycle. A
+short test cycle still reaches `processComplete` through natural powered ticks. The arrangement
+verb `machine terraformer-mode <dim> <x> <y> <z> increase|decrease` states the tile's saved `selected`
+radio option through its own NBT round-trip; use it before enabling the fixture, since the normal
+disk-read reset of the out-of-fluid flag applies. It does not finish a cycle or change the
+atmosphere. Tests restore the speed and other changed configuration values.
+
+`dataBusBigMultiplier` is sampled by a big data bus on construction and each NBT load, bounded to
+1..20. Tests can change it between saving and loading a chunk to distinguish a fresh capacity
+calculation from retaining the saved maximum; the original setting must be restored.
+
+## Administrative command observations
+
+For administrative commands, READ `commands inspect` exposes the live dispatcher's registration
+keys (aliases included), body/star registry ids and the currently loaded world ids. TRIGGER
+`commands invoke <permissionLevel> <ar|stellurgy|advrocketry> ...` enters the real server command
+manager with a call-owned, non-player sender. The rank is explicit input to vanilla permission
+checking; this does not impersonate a connected player. Only those roots are accepted, and e2e mode
+refuses this trigger. Replies include the manager's `result`, raw serialized `ITextComponent`
+`messages`, the requested permission levels and `loadedBefore`/`loadedAfter` from the same synchronous
+dispatch. It does not parse messages into success/refusal verdicts or initialize worlds while reading
+the sets. A normal console-shaped command failure remains `result:0` with its actual messages;
+`ok:true` means the instrument ran, not that the inner command succeeded.
+
+ARRANGE `dim unload <dim>` releases a loaded target's keep-loaded hold and requests Forge's normal
+unload queue. It reports whether a world was loaded, whether a hold was released and the configured
+queue delay in server ticks. A refused queue is an error with its player/ticket/spawn conditions,
+and restores a hold it released. The caller observes `world_unloaded` through the existing bus
+recorder, rather than invoking the server's sweep or polling; a released pre-existing hold is restored
+by the caller. No world is initialized to read or queue this arrangement.
+
+## Subsystem network observations
+
+The server mechanics instruments in `MechanicsInstrument` route network recordings to the test-only
+`SubsystemSolveWindow` and `NetworkWorldUnloadWindow`. Their factories open scenario-owned windows;
+they do not create a manager, load a world, call the solver or perform a release.
+
+A solve window selects a shield cable by dimension and position and records the next completed native
+component solve, including a disconnected return. Its before/after samples read actual generator and
+emitter shield buffers and the cable's separately cached report. `unknownEndpoints` announces an
+endpoint the energy reader cannot interpret; a fixture must reject that sample. It cannot see energy
+changes outside the solve, client rendering or player placement input. Entry and return instruments
+have separate names, so silence is distinguishable from an unapplied observation point.
+
+An unload window holds an already loaded world and the current session's manager. It snapshots stored
+dimension keys and that world's nodes before the stimulus and after `SubsystemNetworkEvents` returns
+from the actual Forge unload callback. It records the event's dimension even when the release handoff
+was dropped. Reading stored keys creates no replacement state. The window does not measure save-file
+persistence or a later server session; use the restart fixture for those questions.
+
+`SubsystemTickWindow` records a caller-sized span of complete server frames. It holds an already
+registered cable by identity and captures actual world-time advancement and completed component solves
+inside each frame. A frame with no component handoff is still recorded with zero completions. This is
+the scheduling joint, distinct from energy accounting inside a solve. The server trace's entry/return
+hooks only observe; they do not advance a clock or call the network. The recorded frame span is the
+experiment, not a wait for a desired flow or status.
+
+## Planet NBT wire observations
+
+`PlanetNbtWireWindow` records the actual source properties at `PacketDimInfo#write` entry and the
+independently decoded object at `executeClient` return. Its subject selection belongs to the window,
+not a shared accumulator; the named recorder operations are declared by the side's instrument table.
+Neither observation calls NBT serialization or deserialization. A mechanics scenario arranges authored
+properties, disconnects to clear prior messages, opens its client window, and reconnects to trigger
+production login synchronization. The producer and receiver records are read from different logs.
+Connection clocks keep waits meaningful while no client world exists. These observations cover the
+populated-format requirements in `dimension-planets.md`; they do not measure disk saves or rendering.
+
+## Integrated-server lifecycle observations
+
+`ClientBot` can create, reopen and leave an integrated world in the same client process. These
+operations use Minecraft's native launcher and unload path, bypassing the menus: their classification
+is BYPASS in `BridgeCommand`, so an e2e cannot use them to change its server. Creation carries the
+caller's complete `WorldSettings`; opening uses the save's settings and refuses an unreadable save.
+The remote address remembered by disconnect remains available for the scenario's final reconnect.
+
+`IntegratedNetworkSessionWindow` belongs to `SideTrace.client()`, so it survives the local server
+whose lifetime it observes. It records the actual module identities at begin, selected real node
+registration, and end; no world is loaded and no network is solved by those callbacks. A separate
+release observation reads whether this connection's supplied slot ids remain registered with Forge.
+Use connection events and client ticks for these transitions: there is deliberately no world at the
+main menu. `ClientInstruments` owns the callable operations and their classification; those calls
+only open and close the recorder. A probe must never invoke the decision it is supposed to observe.
+
+## Gas-pad wearable observations
+
+`player pad-chest <mode> <airAmount> <moduleFluid|none> <moduleAmount>`
+is ARRANGE for a connected player. Mode spellings and validation are owned by
+`TestProbeCommand#handlePlayer`'s `pad-chest` branch. Ordinary presets state the enchantments and
+their order explicitly; for example, `space-protection 0 none 0` equips an empty reserve protected
+by the space enchant. Ordinary air is in native scalar reserve units. These presets require `none 0` for the absent
+component. Modular mode uses the real space chest and pressure-tank components: oxygen in slot 0,
+the explicitly named fluid in externally fillable slot 2, with declared amounts in mB. Both tanks
+must accept their whole declared load; zero leaves a real empty tank without a fluid identity.
+The verb neither calls the pad nor decides container validity. Its ordinary
+armour capacity readout is the configured wrapper capacity, not the modular chest's capacity.
+
+`MixinGasPadDecisionEvents` records `gas_pad_evaluated` after a native `canPerformFunction` call
+that passed the production throttle. Before/after pad contents and worn scalar air, enchantments
+and component tank properties belong to that one call. Player intersection with the pad's work
+box is measured; an explicit two-block observation halo includes a player who stepped off without
+recording unrelated distant plots. An evaluated refusal is a record, not an absent fill event.
+Client scenarios read the actual synchronised armour NBT and compare the settled copy after the
+player leaves the work box; several fill ticks can precede the client's copy.
+`gascharge fill-suit` resolves and refills equipment inside the probe; it does not invoke
+`TileGasChargePad#canPerformFunction` and cannot witness the pad's native dispatch.
+
+## Atmosphere readout and chest-protection observations
+
+`player clear-poison-dose` is ARRANGE: it removes the native `Poisoning.DOSE_KEY` from the addressed
+test player and reports the before/after dose in limit-seconds. It resets a fixture input when the subject is suit
+immunity, not dose accumulation, so a shared player does not carry poison into the next scenario.
+It does not ask the suit gate or change the room's gases.
+
+`player set-poison-dose <limitSeconds>` is ARRANGE: it writes an explicitly supplied finite dose
+to the addressed player's native dose key. It does not run poisoning or grant protection.
+`atmosphere poison-model` is READ: it reflects the native dose threshold and period, reporting
+an error if either cannot be resolved. It supplies no duplicate threshold or fallback period.
+`vent info` adds `airGasPartialPressureUnits`, the actual zone's registered gas quantities in
+nano-atmospheres. An empty map with `airSource:none` is absence of a zone, not clean air.
+
+`MixinPoisoningEvents` records `poison_clock_sampled` before each server-player tick invocation
+and `poison_tick_completed` at every return, including early returns. The former reads the native
+period independently of the tick guard and includes the carried dose; the latter records the
+resulting dose. `poison_damage_attempted` forwards each actual attack once and records source,
+amount, acceptance and health before/after. A completed native opportunity permits a zero-request
+verdict. Requests do not by themselves prove a health decrease; vanilla may reject them.
+
+`MixinAtmosphereNeedsSuitEvents` records `suit_immunity_sampled` at every server-player return of
+`AtmosphereHazards#isImmune`, including repeated answers. The record contains the actual result,
+exposure requirements and occupied armour slots. It does not ask protection a second time.
+The separate `suit_immunity_decided` event records only changed answers and cannot establish a
+decision that kept its previous value.
+
+`MixinAtmosphereTickCompletionEvents` records every return from a server player's native
+`Atmosphere#onTick`, including early returns without effects. Its due-row description comes from
+the input rows' clocks; it does not depend on the aggregate firing gate or on applying damage.
+`MixinAtmosphereDamageApplicationEvents` records and forwards each actual damage request in
+`HazardExposure#applyTo` once, including requests vanilla rejects through hurt resistance.
+Requests within a completed tick can therefore be counted even when the answer is zero.
+
+`MixinAtmosphereNonDamageApplicationEvents` forwards actual potion and ignition operations once,
+recording their arguments and the body's state after the call. These are new applications, not an
+inventory of effects that may still be active from earlier ticks. The tick-completion record's
+`rows` describes raw native inputs and eligibility, independently of applying them or aggregating
+potions. `MixinAtmosphereTickCompletionEvents` also observes oxygen packets at the real packet
+handler call, after the disconnected-player guard; this proves dispatch, not client rendering.
+
+The existing `config get|set` fixture surface admits `enableNausea` for runtime setting changes.
+`player clear-effects` is ARRANGE cleanup: it removes active potions and extinguishes the addressed
+test player, reporting counts and burning state before/after. Clearing effects does not exercise
+atmosphere immunity or prove that an atmosphere stopped applying them.
+The completion's source descriptions are inputs, not evidence that any injury was applied.
+These observations do not report potion, ignition or oxygen-state announcement operations.
+
+`vent setair-input <dim> <x> <y> <z> <n2> <o2> <co2> [milliK]` is ARRANGE: it stores only the
+native zone's input gas state through `AtmosphereHandler#setAirState`. It does not refresh the
+published atmosphere. `vent setair` takes the same inputs and refreshes that label immediately,
+which is suitable when the atmosphere is a fixture for another subject, but supplies the answer
+when the subject is classification itself. Temperature is in milli-kelvin; omission uses the
+native ambient temperature. A fixed-temperature scenario passes its measured temperature explicitly.
+
+The native player tick reclassifies a managed zone before its periodic readout when oxygen-dependent
+breathing is enabled. Holding the respiration rate at zero preserves exact gas boundaries without
+disabling that update. A vent without gas and a room without scrubbers have no independent supplier
+or scrubber refresh to mask a missing tick update.
+
+`MixinAtmosphereReadoutEvents` publishes `client_atmosphere_accepted` after `PacketAtmSync#executeClient`:
+the pressure, breathing flag, warning and assertion names are read from the actual `ClientAtmosphere`
+copy, with its player's name and dimension. It does not derive a second atmosphere client-side.
+When a scenario needs a fresh packet independently of its verdict, distinct declared input pressures
+can identify its phases; matching the expected breathing answer would hide a classification failure.
+Before marking the next readout, `AbstractSharedClientTest#armChatObservation` fences prior native
+packets by TCP order and clears chat. The fence is independent of oxygen verdicts, including when
+two regions have the same displayed pressure.
+
+`MixinSuitProtectionDecisionEvents` observes the chest invocation already made by
+`AtmosphereHazards#immune`. That invocation is forwarded once with the same arguments and return
+value. `suit_chest_evaluated` carries the living entity's name/dimension, item, commit flag, the exposure's oxygen
+requirement and hazards, actual protection result, and the native wearable reserve before and after.
+A wearable without `IFillableArmor` reports null reserves rather than a synthetic zero. The record
+includes refusals and free protection opportunities, which a drain-only instrument cannot show.
+
+`config get lifeSupportCombustionMinPartialO2` exposes the loaded ignition boundary in the same
+internal pressure unit as the oxygen-band config readouts. A scenario between ignition and breathing
+uses the two measured boundaries instead of assuming their defaults. Exact room-boundary scenarios
+must also account for native respiration and vent supply, either measuring their changes or holding
+those independent inputs fixed for the classification being tested.
+
+## Station navigation observations
+
+Station navigation also has a test-only `station_packet_encoded` observation at
+`PacketHandler$Codec#encodeInto` RETURN. It copies the actual completed StationUpdate bytes and the
+FML outbound target; it never calls a packet writer itself. An independent fuel packet can establish
+that this observation runs before examining a destination broadcast. It proves server encoding and
+the requested recipient class, not delivery to a receiving client.
+
+`selector hologram-place <dim> <x> <y> <z> <bodyDim>` is ARRANGE: at an empty controller cell (or
+an existing holographic selector), place the real tile and an actual `EntityUIPlanet` for a registered
+body, returning `entityId` and its `body`. It does not select a destination. Existing TRIGGER
+`entity interact` enters the hologram's actual right-click callback. ARRANGE `selector hologram-clear`
+takes the same position and an entity id, releases that entity and the tile. ARRANGE
+`station forget <id>` removes a fixture station through `SpaceObjectManager#forgetSpaceObject`;
+it does not exercise the obsolete station-deletion broadcast path.
+
+## Station module and registry mechanics inputs
+
+`station ports <id>` is READ: actual `(x,y,z,portId)` tuples from the station's NBT writer.
+TRIGGER `docking-port set-id <dim> <x> <y> <z> <own|target> <text>` feeds the native text packet
+handler. TRIGGER `station unpack-copy <id> <sourceDim> <x1> <y1> <z1> <x2> <y2> <z2>` copies the
+inclusive source box through `StorageChunk.copyWorldBB` and calls `onModuleUnpack`; it does not
+choose a matching port or compute an expected paste position.
+
+`OrbitalRegistryProbe` owns the `orbital-registry` namespace. READ `state <dim> <x> <y> <z>` reports
+real inventory slots, selected ids and caches from the native NBT writer; it also names the available
+headless actor. ARRANGE `slot <dim> <x> <y> <z> <slot> <item> <count>` uses the public inventory setter.
+ARRANGE `create-pending <body>` registers a real station without unpacking it; `forget-satellite
+<body> <id>` removes a fixture satellite from its real host. TRIGGER `packet <dim> <x> <y> <z>
+<actor> <operation> [value]` feeds native `useNetworkData`; operations and packet constants are
+resolved by the helper. The returned `callReturned` and `failure` distinguish a normal refusal from
+an exception; successful observation alone does not establish a successful mechanic.
+
+## Navigation crystal observations
+
+`nav body-view <dim> <x> <y> <z> <bodyDim>` is READ: the registered body's current address,
+durable cell, full `NavBodyView`, actual observer cell and frame-aware distance at one space-clock
+tick. A missing body/address is an explicit error. This reader does not compute an earned tier or
+redacted expectation. `nav flight-computer` is ARRANGE: its trailing three coordinates place and
+name an actual flight computer and link the console to it; `shipId` names the fixture ledger row.
+The caller owns ledger settlement, forgetting and cell release.
+
+`player sent` additionally reports `lastPayloadByKind`: the last raw FML payload of each observed
+kind, Base64 encoded, discriminator included. Counts and payload snapshots are taken under the
+same recorder lock and reset together on `clear`; an absent recording connection remains an error.
+Bytes are copied at the outbound connection without invoking a packet's reader. This can observe
+server encoding, not receipt or execution on a real client.
+
+`nav crystal-records <dim> <x> <y> <z> <slot> <JSON array>` arranges a fresh registered memory
+crystal through its production writer and the console's inventory setter. `TestProbeCommand#handleNav`
+owns the record schema: identity is explicitly body or point, a body names a registered dimension,
+the coordinate carries three sector indices and three local block offsets, and the caller supplies
+the observation tick, label, kind and detail. The records describe observations, not a lookup of where
+a body is now. The fixture marks the new crystal already seeded so starter addresses do not alter
+the declared observations; it does not edit the galaxy or any content registry.
+
+`nav memories <dim> <x> <y> <z>` reads both actual item stacks in one command. Its source/ship arrays
+carry the stored record quantities, while `sourceCrystal` and `shipCrystal` distinguish an absent
+crystal from an empty one. The reader neither computes an identity key for the assertion nor predicts
+the result of a merge. Copy and channel-sync actions can enter through `packet machine` (see its row):
+the real decoder and server executor reach the console callback; GUI input and Netty/FML dispatch
+remain outside that instrument.
+
+## Data-bus and guidance-hatch instruments
+
+`hatch data-info <dim> <x> <y> <z>` reads the actual bus data, capacity and type, plus each inventory
+slot's presence, item count and data storage. Its slots are JSON objects. `hatch insert-data-chip
+<dim> <x> <y> <z> <slot> <item> <amount> <type> <meta>` is a TRIGGER: it prepares the explicitly named
+data item, then calls the bus's normal slot setter, including its automatic load/store decision.
+The reply states the chip's actual supplied data and capacity before insertion; use `data-info`
+afterwards to observe both endpoints. It refuses an occupied or missing target slot.
+
+The `infra guidance-*` verbs are implemented in `TestProbeCommand.handleGuidanceHatch`.
+`guidance-info <dim> <x> <y> <z> <rocketId> <item>` reads the proxy slot, the named rocket's independent
+computer slot, and both admission predicates for the offered item. `guidance-write` and
+`guidance-take` enter the hatch's actual inventory methods; they do not write the rocket's slot
+directly. Their arguments after the coordinates are an item, or `decrement|remove|clear` respectively.
+`guidance-rocket-chip <rocketId> <item>` is the separate ARRANGE setter for that computer's input.
+`guidance-settings <dim> <x> <y> <z> <mask>` states the saved toggle mask before linking.
+`guidance-start-link <dim> <x> <y> <z>` enters the hatch's real linker-start callback, which disconnects
+both sides and resets the ejection lifetime; it requires the explicitly supplied headless player
+in that world. The general `infra unlink` verb only removes the rocket's list entry and is not
+a substitute for this two-sided lifecycle action.
 
 ## Planet generation verbs
 
@@ -318,12 +706,14 @@ on the seed, and what that body IS depends on a derivation nobody has run yet.
 | `planet knowledge` | `<standingDim> <targetDim>` | what a TIER-1 pad standing on one world may be aimed at, asked of the production gate: a real rocket in the standing world answers `IPlanetDefiner.isPlanetKnown`. Reports `known` beside its two halves, `global` (the pack's authored floor) and `local` (what this body has learned), so a red test says WHICH source moved |
 | `telescope crystal` | `<dim> <x> <y> <z> [namedDim]` | (existing verb, extended) puts a blank crystal in the machine, or - with `namedDim` - one holding exactly one address that NAMES that world. The extension exists because a survey teaches the world it is made from as it goes, so a crystal filled by sweeping here holds only what this world already knows: a test of the deposit needs an address no survey could have taught |
 | `telescope starter` | `<dim>` | what a brand-new crystal knows, through production's own `ItemMemoryCrystal.ensureSeeded` (the navigation computer's insert path) on a fresh stack in that world; answers `addresses` and `crystalDims`. Needs no observatory - it is the baseline a survey is compared against |
+| `telescope observable-distance` | `<dim> <x> <y> <z>` | READ: the reach the observatory's screen shows (`observableDistance`, `TileObservatory#getMaxDistance`) beside `complete`, whether the machine is formed — one reply |
 | `telescope info` | `<dim> <x> <y> <z>` | (existing verb, extended) now also reports `crystalDims` - WHICH worlds the crystal in the machine names, read without touching anything. A test that had to call `deposit` to learn them would have performed the very act it was trying to observe |
 | `telescope deposit` | `<dim> <x> <y> <z>` | presses the Deposit path on that observatory: the crystal in the machine is read into the KNOWN-SET OF THAT WORLD. Reports `landed`, `total` and the `dims` themselves - a test that could only read a count would have to guess which worlds a pad there may now aim at |
 | `find-moon` | `<radius> [giant]` | the first cell in a box whose family holds a MOON, reported by `moonVariant` + `parentVariant` — the identity `realize` takes, so a test can mint a chosen member of a family instead of whatever the cell offers first. With the literal `giant` only a GAS GIANT parent is accepted: that kind is never a descent target, so "the parent has no world yet" is permanent for its moons rather than an ordering accident |
 | `find-giant` | `<radius> [unrealized]` | the first GAS GIANT in a box of `radius` minimum spacings each way: `cellKey`, `variant`, `dim` (`INVALID_PLANET` while it is not a place) and `family`. With the literal `unrealized` a giant that already holds a dim is passed over — on a shared server an earlier scenario may have made the first one a place |
 | `ledger-settle` | `<shipUuid> <galacticCellKey>` | materializes the cell and records the ship SETTLED at its centre through `ShipLedger#settle` — the call every way into a cell ends in, so production's settle observer (a giant becomes a place, MECH-UNI-13) runs as for a flown craft. A ZONED key is refused (`not a galactic cell key`): a key carries no lattice width. Given back by `ledger-forget` + `release <key>`; `CraftInZone` (test package) does all three |
 | `client screen` / `close-screen` | `<guiId> <dim> x y z` / — | builds the server half of a GUI through production's GUI handler and makes it the sender's open container, or closes it — the state `PacketSenderCheck#hasScreenOpen` reads. A probe-opened screen, not a click |
+| `client cursor` / `click` / `slots` | `<itemId> <count> [meta]` / `<slot> <button> <ClickType>` / — | the sender's open screen, slot by slot: `cursor` (ARRANGE) puts a fresh stack on his cursor (`minecraft:air` empties it); `click` (TRIGGER) hands one click to the open container's own `slotClick`, the call `NetHandlerPlayServer#processClickWindow` makes, so the slots' admission and stack limits decide what moves; `slots` (READ) answers the cursor (`cursorItem`, `cursorCount`) and every slot (`slot` number, `index` in its own inventory, the `inventory` class, `stackItem`, `stackCount`) in one reply. Not seen: the click packet's window id and transaction checks |
 | `client machine` / `entity` / `slider` | `<dim> x y z <id> [typed payload]` / `<dim> <eid> <id> [words]` / `<dim> x y z <id>` | a machine or entity packet, or a slider value, delivered to the server AS FROM the sender, with a typed payload (`byte:`/`short:`/`int:`/`bool:`/`double:`) |
 | `client tile-byte` / `entity-state` / `machine-state` / `space-dim` | — | read-only: a tile's NBT key through `writeToNBT`; an entity's / machine's own writer read back by its own reader; the space dimension id |
 | `client vs-index` | `<dim> load\|unload <uuid>` | a VS ship-index message to the client for that world |
@@ -356,7 +746,7 @@ GUI click does. Names are code symbols in `TestProbeCommand`; no line numbers (t
 | `config set telescopeResolveMarginMagnitudes` | `<value>` | whitelist entry added. Read at every detection; a test states the shipped margin instead of inheriting an earlier scenario's, and can take it to zero |
 | `space gen-config` | — | the generator the save's `UniverseRegistry` has in force (simple class name) and, for a procedural one, the `GalaxyGenConfig` it was BUILT from — scalars, `starTypes`, `galaxyTypes`, `reservedGalaxies` — read off the generator, past `populate`, not off the pack's staging field. `config:null` for a generator that carries none (authored-only), as a value |
 | `space anchor` | `<starId>` | the galactic anchor the registry holds as DECLARED for a star: `declared`, `galaxy` (`home` or `gx,gy,gz`), `local`. `declared:false` for a star that declared none — it then has a fallback coordinate, not a declaration. Both forms carry `cell`: the absolute cell the registry PLACED the star at (`coordForSystem`), declared or fallback, `null` with no placement — what `space cell-info` is then asked about |
-| `planet authored` | `<dim>` | STRICT lookup (an unknown id answers `found:false`, unlike `planet info`, which describes the overworld): the fields the XML loader DECIDES — `parent` and `children` (both halves of the link), clamped atmosphere and gravity, `terrainSource`, `terrainWorldType`, `usesCustomWorldInfo`, `laserDrillOres[{item,meta,count}]` as resolved stacks |
+| `planet authored` | `<dim>` | STRICT lookup (an unknown id answers `found:false`, unlike `planet info`, which describes the overworld): the fields the XML loader DECIDES — `parent` and `children` (both halves of the link), clamped atmosphere and gravity beside `mass` and `radius` (one read, so a stated gravity can be compared with the bulk stated after it), `gasGiant`, `orbitalDistance` (as stated, from what the body orbits) beside `solarOrbitalDistance` (what production answers as its distance from the STAR — a moon's parent's), `terrainSource`, `terrainWorldType`, `usesCustomWorldInfo`, `laserDrillOres[{item,meta,count}]` as resolved stacks |
 | `planet named` | `<name>` | every REGISTERED dim whose body carries exactly this name — a list, never "the first" — so a body whose id the allocator chose can be found by what the pack stated |
 | `planet orbit-line` | `<dim>` | READS a world's atmosphere↔orbit line as production reads it (`DimensionManager.orbitLineOf`, STRICT lookup): `line` (world Y; `null` for a world with no radius and no stated line), `stated` (whether the planet file's `<orbitHeight>` is set), `radius`, `loaded`, and `entryCeiling` — the line capped below the physics clamp, the number a ship's takeoff actually fires above (`null` when there is no line or the world is not loaded). A second argument is refused: stating is the verb below |
 | `planet state-orbit-line` | `<dim> <blocks>\|unset` | STATES the planet file's `<orbitHeight>` for that world (`unset` clears it), then answers as `planet orbit-line` — the arrangement a mechanics test uses for a low line, since the config key that did that is gone. A setter: a shared-server scenario that states one clears it. A separate verb so a read and a write differ by name |
@@ -369,6 +759,31 @@ GUI click does. Names are code symbols in `TestProbeCommand`; no line numbers (t
 | `telescope sees` | `<dim> <x> <y> <z> <sx> <sy> <sz>` | production's photometry (`TelescopeScan.detect` asked with no aperture) for every system that look holds, FROM this observatory: `anchor`, `apparentMagnitude` (dust included; non-finite ⇒ `null`), `distanceLy`, `extinction`; beside them the configured `limit`, `resolveLimit` and `obscuredAt`. It does NOT say what registers — that comparison is the survey's decision, and a caller wanting it runs the survey |
 
 ## Test coverage
+`SkyOwnerWindow` is a client-owned recorder opened through `ClientInstruments#mechanicsRows`.
+It observes the real world-load listener's base-field assignments and the renderer selected and
+invoked by the native sky pass. Its base-field accessor does not call the provider's lazy selector.
+Every completed listener invocation is reported, including zero assignments; a completed vanilla
+sky pass reports an explicit absent custom renderer. Closing the window releases its world references.
+
+`HyperspaceSkyWindow` observes one completed native sky pass, including a false selection and zero
+corridor submissions. Its world identity comes from the replicated client state; the server dimension
+is read separately through `sky-fixture`. Actual ring draws and ordinary cell backdrop calls are
+counted within that pass, alongside the local player's posture. Its key-code reader reads the current
+sneak binding. The vanilla passenger-packet observer reports the applied result even if the client
+could not resolve the vehicle; waiting for that packet does not wait for successful mounting.
+
+`SkyFrameWindow`'s billboard observations distinguish attempted bodies from submitted quads: the
+size-law redirect delegates the original call unchanged and captures its inputs/output, vertex
+observers delegate native buffer writes, and the draw return records the actual submitted quad.
+Projection is read from the active GL matrices without changing GL state. Frame completion includes
+an explicit empty billboard array, so missing geometry remains observable.
+
+`GasHarvestWindow` records one completed native flight update for its selected rocket, including
+absence of a timing call or mission. The law redirect calls the original once on unchanged inputs;
+the constructor observer reads the real mission and its input duration. Native packet application
+reports the literal encoded gas key and the actual resolved fluid, including null resolution, so a
+missing gas remains a verdict input. It does not manufacture a mission or force the orbit handler.
+
 This file **is** the test-support layer; it is exercised transitively by `src/test/` scenario suites
 (subsystem `test-suite-map`) rather than by unit tests of its own. Round-trip verbs (MECH-ART-04/05) act as
 in-harness assertions of the C1/C2 contracts.
@@ -377,7 +792,7 @@ in-harness assertions of the C1/C2 contracts.
 - Reflective coupling to private field names (`destinationDimId`, `myIdStr`,
   `targetIdStr`, `set-state` keys) — a rename in the owning class silently degrades the probe
   to `Integer.MIN_VALUE` / an `{"error":…}` blob instead of failing loudly. `:9621`,`:13924`
-- `RocketEventRecorder` counters are never reset within a server (INV-ART-07); a test that
+- `RocketEventRecorder` counters are never reset within a server; a test that
   reads absolute `event-counts` (rather than a delta) on a shared server can see counts leaked from a prior scenario
   (they do not leak across SERVERS). `TestProbeCommand.java:23124`
 - `escapeJson` is not a complete JSON string escaper (no `\t`/`\b`/`\f`/`\u00xx`);
@@ -391,5 +806,5 @@ in-harness assertions of the C1/C2 contracts.
 - Exact success-field schema of the largest handlers (`rocket`, `player`, `infra`, `satellite`) was mapped at
   the sub-verb level, not field-by-field for every branch; individual response keys beyond those cited were not
   each read.
-- Whether any scenario relies on absolute (not delta) `event-counts` — would turn the INV-ART-07 hazard from a
+- Whether any scenario relies on absolute (not delta) `event-counts` — would turn the never-reset-counter hazard from a
   latent one into a real cross-test flake; not verified against `src/test/`.

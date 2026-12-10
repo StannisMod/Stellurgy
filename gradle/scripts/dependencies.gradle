@@ -92,6 +92,7 @@ dependencies {
 
     compileOnly rfg.deobf("mezz.jei:jei_1.12.2:${jeiVersion}:api")
     runtimeOnly rfg.deobf("mezz.jei:jei_1.12.2:${jeiVersion}")
+    testCompileOnly rfg.deobf("mezz.jei:jei_1.12.2:${jeiVersion}")
 
     // libVulpes lives in the main tree (dev.stannismod.stellurgy.libvulpes). These are its OPTIONAL
     // integrations, compile-time only: every call site is gated on the mod being present
@@ -99,6 +100,7 @@ dependencies {
     // @CapabilityInject for Tesla), so none of them is needed at runtime.
     compileOnly rfg.deobf('curse.maven:industrial-craft-242638:2746892')
     compileOnly 'net.darkhax.tesla:Tesla-1.12.2:1.0.63'
+    testRuntimeOnly 'net.darkhax.tesla:Tesla-1.12.2:1.0.63'
     compileOnly 'blusunrize:ImmersiveEngineering:0.12-92-559'
     // (GregTech, which libVulpes' GT power plug also compiles against, is declared once below.)
 
@@ -113,6 +115,10 @@ dependencies {
     }
 
     compileOnly rfg.deobf('curse.maven:galacticraft-legacy-564236:4671122')
+    // The same artifact on ONE test task's runtime (testServerGalacticraft), so the GalactiCraft branches of
+    // the mod can run in a harness server; every other run, test or not, stays without it.
+    galacticraftTestRuntime rfg.deobf('curse.maven:galacticraft-legacy-564236:4671122')
+    galacticraftPublished 'curse.maven:galacticraft-legacy-564236:4671122'
     compileOnly rfg.deobf('curse.maven:matter-overdrive-557428:6439254')
 
     // GregTech CE Unofficial 2.8.10-beta (2024-07-10) — the last build of the 1.12.2 line and
@@ -140,9 +146,6 @@ dependencies {
     implementation fileTree(dir: "${rootDir}/libs/vs-deps", include: '*.jar')
     implementation 'javax.inject:javax.inject:1'
     implementation 'info.picocli:picocli:4.0.1'
-    // VS's small legacy API module (package valkyrienwarfare.api); pure interfaces
-    // with no MC references, so a plain committed jar (no deobf needed).
-    implementation files("${rootDir}/libs/valkyrienskies-api-1.0.0.9.jar")
     // Optional Mouse Tweaks API annotations, e.g. @MouseTweaksIgnore
     compileOnly(rfg.deobf("curse.maven:mouse-tweaks-unofficial-461660:5876158")) {
         transitive = false

@@ -46,21 +46,28 @@ the rising-edge detector for assembler rescan (shared key name with the monitori
 
 ## Invariants
 
-- **INV-INFRA-06 [V][BEH]** `performFunction` on an unlinked, powered service station is a
-  safe no-op: repair queue stays empty, no crash. Guarded three times over — the outer
-  `linkedRocket instanceof EntityRocket` [V TileRocketServiceStation.java:273], the inner
-  `linkedRocket != null` [V :280], and `tryStandaloneRepair` returning on an empty queue [V :352].
-- **INV-INFRA-07 [V][BEH]** An unlinked service station holds no linked rocket and an empty
-  repair queue: the queue starts empty [V TileRocketServiceStation.java:71] and is filled only by
-  the scan behind the link guard [V :273].
+- **INV-INFRA-06 [T][BEH]** `performFunction` on an unlinked, powered service station is a
+  safe no-op: repair queue stays empty, no crash. Work requires a linked rocket; standalone repair
+  also returns on an empty queue. [V TileRocketServiceStation.java:273-280, 351-353]
+  Pinned by `ServiceStationStandaloneTransactionTest#unlinkedWorkIsSafeAndDisconnectReleasesAnExistingRepairQueue`:
+  explicit work calls are safe both before linking and after releasing a worn craft; ordinary idle
+  scheduling need not invoke the work callback.
+- **INV-INFRA-07 [T][BEH]** An unlinked service station holds no linked rocket and an empty
+  repair queue. The queue starts empty; disconnecting an already linked station clears both its
+  rocket reference and repair statistics, including a queue populated from a worn craft.
+  [V TileRocketServiceStation.java:71, 466-500]
+  Pinned by `ServiceStationStandaloneTransactionTest#unlinkedWorkIsSafeAndDisconnectReleasesAnExistingRepairQueue`:
+  the actual linker-start callback releases the previous rocket and its populated repair queue.
 - **INV-INFRA-08 [T][BEH]** The broken-part scan collects exactly the worn parts of the linked
   rocket. [T ServiceStationBrokenPartScanContractTest.java] Pinned by `ServiceStationBrokenPartScanContractTest#injectedBrokenPartAppearsInPartsToRepairAfterLink`, `ServiceStationBrokenPartScanContractTest#multipleInjectionsAreAllScanned`.
-- **INV-INFRA-09 [V][BEH]** Standalone repair simulates material consumption before committing;
+- **INV-INFRA-09 [T][BEH]** Standalone repair simulates material consumption before committing;
   insufficient materials leave the part queued and consume nothing.
   [V TileRocketServiceStation.java:376-379]
-- **INV-INFRA-10 [V]** A part whose block is not `IBrokenPartBlock` is logged and dropped
-  from the queue rather than crashing the loop.
-  [V TileRocketServiceStation.java:214-219, 361-365]
+  Pinned by `ServiceStationStandaloneTransactionTest#insufficientMaterialsStayUntouchedAndOnlyACompletePaymentRepairsThePart`:
+  natural powered work with an actual registered worn-part recipe preserves every supplied material
+  under partial payment, keeps the worn part queued, and consumes the full payment only when the part
+  is actually repaired and removed from the queue.
+- **INV-INFRA-10** — retired.
 
 ## Failure modes & edge cases
 
@@ -84,5 +91,6 @@ Config: see `C4-config-surface`. Disabling assemblers falls back to standalone r
 
 ## Test coverage
 
-INV-INFRA-06/07 → none (`[V]`: no single break of either can redden a test) · INV-INFRA-08 →
-ServiceStationBrokenPartScanContractTest.
+The invariant entries name the dedicated tests. Unlinked callback safety and release of a populated
+queue are distinct from the naturally scheduled standalone material transaction; the latter uses no
+nearby assembler or fabricated assembler output.

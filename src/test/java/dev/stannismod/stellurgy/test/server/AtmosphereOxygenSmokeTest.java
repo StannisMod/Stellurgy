@@ -4,8 +4,11 @@ import dev.stannismod.stellurgy.test.FixtureSite;
 import dev.stannismod.stellurgy.test.PlanetAir;
 import dev.stannismod.stellurgy.test.Reply;
 import dev.stannismod.stellurgy.test.contract.LegacyWitness;
+import dev.stannismod.stellurgy.test.contract.Pins;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import org.junit.Test;
 
+import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
 import static org.junit.Assert.*;
 
 /**
@@ -57,13 +60,16 @@ public class AtmosphereOxygenSmokeTest extends AbstractSharedServerTest {
      * sample powers the block; re-targeted to "vacuum", the next forced sample unpowers it. Both
      * samples go through the handler branch — the detector's no-handler branch is not reached here.
      */
-    @LegacyWitness(prose = "one inversion per verdict, 2026-09-30, for the three verdicts this branch"
-            + " rewrote. DEFAULT — {@code TileAtmosphereDetector#TileAtmosphereDetector} at {@code assertionToDetect = AtmosphereAssertion.BREATHABLE;} starting on {@code VACUUM}: \"detector"
-            + " should default to watching for breathable air: … expected:&lt;[BREATHABLE]&gt; but"
-            + " was:&lt;[VACUUM]&gt;\". BREATHABLE — {@code AtmosphereAssertions#holdsAt} at {@code return breathable(air, published);} never holding: \"overworld"
-            + " air must satisfy \\\"breathable\\\": … \\\"detected\\\":false\". NOT VACUUM — {@code AtmosphereAssertions#holdsAt} at {@code return air != null ? air.getTotalPressure() <= 0L : published == Atmosphere.VACUUM;} calling any air without a zone vacuum: \"overworld air must not satisfy"
-            + " \\\"vacuum\\\": … \\\"detected\\\":true\". Both of the last two reds came through the handler branch:"
-            + " the overworld has an atmosphere handler.")
+    @RedWitness(verdict = "default", member = "TileAtmosphereDetector#TileAtmosphereDetector",
+            at = "assertionToDetect = AtmosphereAssertion.BREATHABLE;",
+            replacedBy = "assertionToDetect = AtmosphereAssertion.VACUUM;",
+            fails = "detector should default to watching for breathable air", on = "2026-10-17")
+    @RedWitness(verdict = "breathable", member = "AtmosphereAssertions#holdsAt", at = "return breathable(air, published);",
+            replacedBy = "return false;", fails = "overworld air must satisfy", on = "2026-10-17")
+    @RedWitness(verdict = "not vacuum", member = "AtmosphereAssertions#holdsAt",
+            at = "return air != null ? air.getTotalPressure() <= 0L : published == Atmosphere.VACUUM;",
+            replacedBy = "return air != null ? air.getTotalPressure() <= 0L : true;",
+            fails = "overworld air must not satisfy", on = "2026-10-17")
     @Test
     public void atmosphereDetectorReportsCurrentAtmosphereOnRedstone() throws Exception {
         FixtureSite s = site();
@@ -235,7 +241,20 @@ public class AtmosphereOxygenSmokeTest extends AbstractSharedServerTest {
      * the enchant applied is accepted. That is the bypass branch that lets
      * {@link dev.stannismod.stellurgy.atmosphere.hazard.AtmosphereHazards#isImmune}
      * skip vacuum damage for the wearer.
+     *
+     * <p>Pins the LAW of INV-HLP-04 — the predicate production asks, answered for the two stacks — and
+     * not its wiring: the probe builds the stack and asks the predicate itself, so no consumer of the
+     * answer (the suit check, the gas charge pad) is exercised here.</p>
      */
+    @Pins("INV-HLP-04")
+    @RedWitness(verdict = "vanilla diamond chestplate must NOT be an air container",
+            member = "ItemAirUtils#isStackValidAirContainer", at = "return isEnchanted;",
+            replacedBy = "return Boolean.TRUE;",
+            fails = "vanilla diamond chestplate must NOT be an air container", on = "2026-10-26")
+    @RedWitness(verdict = "spacebreathing-enchanted armor must register as air container",
+            member = "ItemAirUtils#isStackValidAirContainer", at = "return isEnchanted;",
+            replacedBy = "return Boolean.FALSE;",
+            fails = "spacebreathing-enchanted armor must register as air container", on = "2026-10-26")
     @Test
     public void spaceBreathingEnchantBypassesVacuumDamage() throws Exception {
         // Baseline: vanilla armor must NOT register as an air container.
@@ -350,5 +369,43 @@ public class AtmosphereOxygenSmokeTest extends AbstractSharedServerTest {
 
     private static int extractInt(String haystack, String field) {
         return Reply.of(haystack).integer(field);
+    }
+
+    /**
+     * INV-ATM-01, the native-Moon leg: with the mod NOT overriding another mod's Moon air, the galaxy's
+     * Moon still gets an atmosphere handler when it loads, because it is the mod's own world.
+     *
+     * <p>The override is turned off before Luna first loads — the handler is decided when a world loads —
+     * and put back afterwards. The premise that Luna IS the galaxy's Moon and the mod's own world is read,
+     * not assumed. What this does not visit: a Moon that is NOT the mod's own (it exists only with
+     * Galacticraft installed, which no harness classpath carries) — the one world the rule refuses a
+     * handler; a world without a surface, which never loads at all; and the override turned on, under
+     * which every surface world qualifies.</p>
+     */
+    @Test
+    @Pins("INV-ATM-01")
+    @RedWitness(member = "AtmosphereHandler#registerWorld", at = "dimProp.isNativeDimension", replacedBy = "Boolean.FALSE",
+            fails = "the galaxy's own Moon must get an atmosphere handler when it loads", on = "2026-10-26")
+    public void theGalaxysOwnMoonGetsAnAtmosphereHandlerWithTheOverrideOff() throws Exception {
+        int[] lunas = Reply.of("stellurgytest planet named Luna", read("stellurgytest planet named Luna").raw())
+                .intArray("dims");
+        requireArranged("exactly one planet must be named Luna (" + java.util.Arrays.toString(lunas) + ")",
+                lunas.length == 1);
+        int luna = lunas[0];
+        Reply planet = read("stellurgytest planet info " + luna);
+        requireArranged("Luna must be the galaxy's Moon and the mod's own world: " + planet.raw(),
+                planet.bool("isMoon") && planet.bool("isNative"));
+        requireArranged("Luna must not have loaded yet, or its handler was decided already",
+                !read("stellurgytest atmosphere get " + luna + " 0 64 0").bool("worldLoaded"));
+        Reply override = arrange("stellurgytest config set overrideGCAir false").requireOk("the override turned off");
+        try {
+            requireArranged("Luna must load", arrange("stellurgytest dim load " + luna).bool("loaded"));
+            Reply air = read("stellurgytest atmosphere get " + luna + " 0 64 0");
+            requireArranged("the reading must be of a loaded Luna: " + air.raw(), air.bool("worldLoaded"));
+            assertEquals("the galaxy's own Moon must get an atmosphere handler when it loads",
+                    "block-handler", air.text("source"));
+        } finally {
+            arrange("stellurgytest config set overrideGCAir " + override.text("oldValue")).requireOk();
+        }
     }
 }

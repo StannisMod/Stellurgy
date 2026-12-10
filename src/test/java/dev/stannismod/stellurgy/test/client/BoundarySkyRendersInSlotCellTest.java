@@ -309,6 +309,11 @@ public class BoundarySkyRendersInSlotCellTest extends AbstractSharedClientTest {
         return TestArtefacts.where(SCREENSHOTS, name);
     }
 
+    @dev.stannismod.stellurgy.test.contract.Pins("CON-C14-16")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "drawn LARGER", member = "BoundarySky#drawBody",
+            at = "float half = ApparentSize.halfSizeFor(body.radiusBlocks, len);",
+            replacedBy = "float half = ApparentSize.MAX_HALF_SIZE;",
+            fails = "the nearer body must be drawn LARGER than the far one", on = "2026-10-26")
     @Test
     public void aPilotInASlotCellSeesTheBodiesAndStars() throws Exception {
         // Command feedback must not reach the player's chat overlay: a chat line appearing between two
@@ -655,6 +660,22 @@ public class BoundarySkyRendersInSlotCellTest extends AbstractSharedClientTest {
      * fail as an accusation against the renderer the first time the seed moved. The probe is asked where
      * to stand.</p>
      */
+    @dev.stannismod.stellurgy.test.contract.Pins("CON-C14-19")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "SystemBodiesProducer#broadcastTo",
+            at = "oneSky.put(dim, clouds == null ? Collections.<RenderNebula>emptyList() : clouds);",
+            replacedBy = "oneSky.put(dim, Collections.<RenderNebula>emptyList());",
+            fails = "the occupied cell's native cloud feed reaches the decoded packet unchanged", on = "2026-12-07")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "PacketSystemBodiesSync#executeClient",
+            at = "acceptSky(byDim, nebulaeByDim)", replacedBy = "acceptSky(byDim, java.util.Collections.emptyMap())",
+            fails = "the decoded cloud payload reaches the actual renderer unchanged", on = "2026-12-07")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "BoundarySky#drawNebula",
+            at = "len < 1.0E-6D || cloud.angularRadius <= 0.0F || cloud.opacity <= 0.0F",
+            replacedBy = "len < 1.0E-6D || cloud.angularRadius <= 0.0F || cloud.opacity <= 0.0F || cloud.opacity <= 1.0F",
+            fails = "every live cloud received from the occupied cell is emitted", on = "2026-12-07")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "SystemBodiesProducer#broadcastTo",
+            at = "oneSky.put(dim, clouds == null ? Collections.<RenderNebula>emptyList() : clouds);",
+            replacedBy = "if (clouds != null && !clouds.isEmpty()) oneSky.put(dim, clouds);",
+            fails = "an empty occupied cell is sent an explicit empty cloud entry", on = "2026-12-07")
     @Test
     public void aPilotNearACloudSeesIt() throws Exception {
         JsonObject rd = bot().setRenderDistance(SKY_RENDER_DISTANCE);
@@ -663,7 +684,7 @@ public class BoundarySkyRendersInSlotCellTest extends AbstractSharedClientTest {
                 rd.get("skyPassEnabled").getAsBoolean());
         botName = PlayerState.botName(c -> read(c).raw());
         try {
-            String setup = arrange("stellurgytest space entry-setup 1").raw();
+            String setup = arrange("stellurgytest space entry-setup 2").raw();
             assertTrue("entry-setup must install the stack: " + setup, Reply.of(setup).ok());
 
             // A universe with clusters in it. Without <galaxyGen> a world has no galaxies, hence no
@@ -697,38 +718,48 @@ public class BoundarySkyRendersInSlotCellTest extends AbstractSharedClientTest {
                     "no frame can be about the cell the finder chose until he is IN that world",
                     DIM_CHANGE_BUDGET_TICKS);
 
-            // Link 1, and this scenario never had it: the cell's sky REACHED this client. Without it
-            // the single loop below folded "the broadcast never came" into "the renderer drew
-            // nothing" — the very conflation the comment it replaces said it wanted to avoid.
-            String arrival = awaitClientLog(cloudMark, "system_bodies_received",
-                    reply -> anyRecord(reply, "nebulae", 1),
-                    "the server has " + serverClouds + " cloud(s) in this cell's sky, and the client"
-                            + " must be SENT them before a frame can be blamed for not drawing them",
-                    FEED_BUDGET_TICKS);
-            Events.assertInstrumentRan(arrival, "system_bodies_sync_events",
-                    "the cell's clouds reached this client");
-
-            // CONTROL, and now a per-scenario one: a sky frame drawn in THIS cell since the mark. The
-            // counter it replaces (a cumulative frame total, never reset) was already non-zero from
-            // the scenario before on this shared client, so it could not come back "no" — which is
-            // not a control at all.
-            String frames = awaitClientLog(cloudMark, "sky_frame_drawn",
-                    reply -> anyRecord(reply, null, 0, dimNeedle(slotDim)),
-                    "CONTROL: the sky renderer never drew a frame in the cell this scenario settled"
-                            + " in (dim " + slotDim + "), so nothing below could mean anything",
-                    SKY_FRAME_BUDGET_TICKS);
-            Events.assertInstrumentRan(frames, "sky_frame_events",
-                    "the sky renderer ran in this cell");
-
-            // THE CONTRACT: a landmark that reaches the feed and not the frame is a landmark nobody
-            // can navigate by. Counted, not photographed — see the class note — and read off the
-            // renderer's own record of the frame rather than off a last-frame static, so the number
-            // belongs to a frame drawn in this cell after the clouds arrived.
-            awaitClientLog(cloudMark, "sky_frame_drawn",
-                    reply -> anyRecord(reply, "nebulae", 1, dimNeedle(slotDim)),
-                    "the server had " + serverClouds + " cloud(s) in this cell's sky and no frame the"
-                            + " client drew in dim " + slotDim + " emitted one",
-                    SKY_FRAME_BUDGET_TICKS);
+            Reply received = Reply.of(clientEvents().awaitRecordWithFields(cloudMark, "system_bodies_received",
+                    "the packet for the actual occupied slot, independent of its cloud contents", FEED_BUDGET_TICKS,
+                    "slotDims", String.valueOf(slotDim)));
+            Reply[] payload = Reply.of(received.object("nebulaPayload")).elements(String.valueOf(slotDim));
+            SkyNebulae.Cloud[] produced = feed.clouds();
+            boolean agrees = payload.length == produced.length;
+            for (int i = 0; i < Math.min(payload.length, produced.length); i++) {
+                SkyNebulae.Cloud source = produced[i];
+                Reply target = payload[i];
+                agrees &= (float) source.dirX == (float) target.number("dirX")
+                        && (float) source.dirY == (float) target.number("dirY")
+                        && (float) source.dirZ == (float) target.number("dirZ")
+                        && (float) source.angularRadius == (float) target.number("angularRadius")
+                        && source.appearance == target.integer("appearanceOrdinal")
+                        && (float) source.opacity == (float) target.number("opacity");
+            }
+            assertTrue("the occupied cell's native cloud feed reaches the decoded packet unchanged", agrees);
+            Reply frame = sampledCloudFrame(slotDim);
+            com.google.gson.JsonObject packetJson = new com.google.gson.JsonParser().parse(received.object("nebulaPayload")).getAsJsonObject();
+            com.google.gson.JsonObject frameJson = new com.google.gson.JsonParser().parse(frame.object("details")).getAsJsonObject();
+            assertEquals("the decoded cloud payload reaches the actual renderer unchanged",
+                    packetJson.getAsJsonArray(String.valueOf(slotDim)), frameJson.getAsJsonArray("cloudInputs"));
+            assertEquals("every live cloud received from the occupied cell is emitted", payload.length, frame.integer("nebulae"));
+            arrange("stellurgytest space gen-empty").requireOk();
+            String emptyCell = findEmptyCell();
+            SkyNebulae emptySource = SkyNebulae.of(read("stellurgytest space nebulae " + emptyCell).raw());
+            ArrangementFailure.requireArranged("the authored-only fixture cell has no clouds: " + emptySource.raw(),
+                    emptySource.seated == 0 && emptySource.drawn == 0);
+            // A fresh cell key avoids reusing the populated cell's valid seed/cell cache entry.
+            Reply emptySlot = arrange("stellurgytest space ledger-settle " + emptyCell + " 0").requireOk();
+            int emptyDim = emptySlot.integer("slotDim");
+            long emptyMark = clientMark();
+            seat(emptyDim, CELL_CAPTURE_Y);
+            ClientEvents.awaitDim(clientEvents(), emptyMark, emptyDim, "the actual occupied cloud-free slot", DIM_CHANGE_BUDGET_TICKS);
+            Reply emptyReceived = Reply.of(clientEvents().awaitRecordWithFields(emptyMark, "system_bodies_received",
+                    "the native packet for the actual cloud-free slot", FEED_BUDGET_TICKS, "slotDims", String.valueOf(emptyDim)));
+            Reply emptyPayload = Reply.of(emptyReceived.object("nebulaPayload"));
+            Reply emptyFrame = sampledCloudFrame(emptyDim);
+            System.out.println("SKY live empty packet " + emptyReceived.raw());
+            assertTrue("an empty occupied cell is sent an explicit empty cloud entry",
+                    emptyPayload.has(String.valueOf(emptyDim)) && emptyPayload.arrayLength(String.valueOf(emptyDim)) == 0
+                    && emptyFrame.integer("nebulae") == 0 && Reply.of(emptyFrame.object("details")).arrayLength("cloudInputs") == 0);
         } finally {
             try {
                 arrange("stellurgytest space gen-reset");
@@ -736,6 +767,284 @@ public class BoundarySkyRendersInSlotCellTest extends AbstractSharedClientTest {
                 // the generator is a JVM global: a shared client run must not inherit this one
             }
             bot().setRenderDistance(previousRenderDistance);
+        }
+    }
+
+    /**
+     * Native GL pass partitioning over explicit raw sky inputs. The window owns its replicated-data
+     * component; it does not replace the connection's store. This method does not test delivery from
+     * a server: aPilotNearACloudSeesIt pins that producer/packet/store/render chain separately.
+     */
+    @dev.stannismod.stellurgy.test.contract.Pins("CON-C14-19")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "BoundarySky#drawNebula",
+            at = "len < 1.0E-6D || cloud.angularRadius <= 0.0F || cloud.opacity <= 0.0F",
+            replacedBy = "len < 1.0E-6D || cloud.angularRadius <= 0.0F || cloud.opacity <= 0.0F || cloud.appearanceOrdinal == Nebula.Appearance.DARK.ordinal()",
+            fails = "every appearance is emitted before and after a present-empty update", on = "2026-12-07")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "BoundarySky#drawNebula",
+            at = "len < 1.0E-6D || cloud.angularRadius <= 0.0F || cloud.opacity <= 0.0F",
+            replacedBy = "len < 1.0E-6D || cloud.angularRadius <= 0.0F || cloud.opacity <= 0.0F || cloud.appearanceOrdinal == Nebula.Appearance.EMISSION.ordinal()",
+            fails = "every appearance is emitted before and after a present-empty update", on = "2026-12-07")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "BoundarySky#drawNebula",
+            at = "len < 1.0E-6D || cloud.angularRadius <= 0.0F || cloud.opacity <= 0.0F",
+            replacedBy = "len < 1.0E-6D || cloud.angularRadius <= 0.0F || cloud.opacity <= 0.0F || cloud.appearanceOrdinal == Nebula.Appearance.REFLECTION.ordinal()",
+            fails = "every appearance is emitted before and after a present-empty update", on = "2026-12-07")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ServerView#acceptSky",
+            at = "skyNebulae = Collections.unmodifiableMap(nebulae);",
+            replacedBy = "if (nebulae.values().stream().anyMatch(v -> !v.isEmpty())) skyNebulae = Collections.unmodifiableMap(nebulae);",
+            fails = "a present-empty sky update removes the previous clouds from the actual backdrop", on = "2026-12-07")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ServerView#acceptSky",
+            at = "skyNebulae = Collections.unmodifiableMap(nebulae);",
+            replacedBy = "if (skyNebulae.isEmpty() || skyNebulae.values().stream().anyMatch(v -> !v.isEmpty())) skyNebulae = Collections.unmodifiableMap(nebulae);",
+            fails = "every appearance is emitted before and after a present-empty update", on = "2026-12-07")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "BoundarySky#drawBackdrop",
+            at = "if (!isDark(cloud)) { drawn += drawNebula(buffer, cloud) ? 1 : 0; } } GlStateManager.enableCull(); }"
+                    + " GlStateManager.color(1.0F, 1.0F, 1.0F, STAR_ALPHA); GL11.glCallList(this.glStarList);"
+                    + " if (clouds != null && !clouds.isEmpty()) { GlStateManager.disableCull();"
+                    + " for (PacketSystemBodiesSync.RenderNebula cloud : clouds) { if (isDark(cloud))",
+            replacedBy = "if (isDark(cloud)) { drawn += drawNebula(buffer, cloud) ? 1 : 0; } } GlStateManager.enableCull(); }"
+                    + " GlStateManager.color(1.0F, 1.0F, 1.0F, STAR_ALPHA); GL11.glCallList(this.glStarList);"
+                    + " if (clouds != null && !clouds.isEmpty()) { GlStateManager.disableCull();"
+                    + " for (PacketSystemBodiesSync.RenderNebula cloud : clouds) { if (!isDark(cloud))",
+            fails = "the native darkness classification decides each cloud's side of the starfield", on = "2026-12-07")
+    @org.junit.Test
+    public void cloudAppearancesStraddleStarsAndEmptyUpdatesClearTheBackdrop() throws Exception {
+        int previousDistance = bot().setRenderDistance(8).get("previous").getAsInt();
+        String window = dev.stannismod.stellurgy.test.trace.SkyCloudInputWindow.class.getName();
+        Integer handle = null;
+        String ship = null;
+        Throwable primaryFailure = null;
+        try {
+            arrange("stellurgytest space entry-setup 2").requireOk();
+            // The class's cell finder is the fixture instrument: both native body sources must be empty.
+            Reply settled = arrange("stellurgytest space ledger-settle " + findEmptyCell() + " 0").requireOk();
+            ship = settled.text("shipId");
+            int dim = settled.integer("slotDim");
+            String player = PlayerState.botName(c -> read(c).raw());
+            arrange("gamemode spectator " + player);
+            long mark = clientEvents().mark();
+            arrange("stellurgytest space enter " + player + " " + dim + " 0.5 80 0.5").requireOk();
+            ClientEvents.awaitDim(clientEvents(), mark, dim, "the cloud fixture's actual client world", 200);
+            handle = Integer.parseInt(bot().invokeStaticInt(window, "open", dim).get("returned").getAsString());
+            Reply first = sampledCloudFrame(dim);
+            bot().invokeStaticInt(window, "empty", handle);
+            Reply empty = sampledCloudFrame(dim);
+            bot().invokeStaticInt(window, "populated", handle);
+            Reply restored = sampledCloudFrame(dim);
+            int appearances = dev.stannismod.stellurgy.universe.Nebula.Appearance.values().length;
+            assertEquals("every appearance is emitted before and after a present-empty update",
+                    java.util.Arrays.asList(appearances, appearances),
+                    java.util.Arrays.asList(first.integer("nebulae"), restored.integer("nebulae")));
+            java.util.List<Boolean> ordered = new java.util.ArrayList<>();
+            for (Reply frame : java.util.Arrays.asList(first, restored)) {
+                java.util.Map<Integer, Boolean> dark = new java.util.LinkedHashMap<>();
+                for (Reply classification : frame.elements("classifications"))
+                    dark.put(classification.integer("appearance"), classification.bool("dark"));
+                java.util.List<String> expected = new java.util.ArrayList<>();
+                Reply details = Reply.of(frame.object("details"));
+                for (Reply cloud : details.elements("cloudInputs")) {
+                    // the producer always writes appearanceOrdinal on every cloud input (the frame
+                    // record serialises the renderer's own cloud rows field by field), so an element
+                    // without one is not an element this producer makes
+                    if (!dark.get(cloud.integer("appearanceOrdinal"))) expected.add("cloud:" + cloud.integer("appearanceOrdinal"));
+                }
+                expected.add("stars");
+                for (Reply cloud : details.elements("cloudInputs")) {
+                    // the producer always writes appearanceOrdinal on every cloud input (the frame
+                    // record serialises the renderer's own cloud rows field by field), so an element
+                    // without one is not an element this producer makes
+                    if (dark.get(cloud.integer("appearanceOrdinal"))) expected.add("cloud:" + cloud.integer("appearanceOrdinal"));
+                }
+                ordered.add(new com.google.gson.Gson().toJsonTree(expected).equals(
+                        new com.google.gson.JsonParser().parse(details.raw()).getAsJsonObject().getAsJsonArray("backdropOrder")));
+            }
+            assertEquals("the native darkness classification decides each cloud's side of the starfield",
+                    java.util.Arrays.asList(true, true), ordered);
+            Reply cleared = Reply.of(empty.object("details"));
+            assertTrue("a present-empty sky update removes the previous clouds from the actual backdrop",
+                    empty.integer("nebulae") == 0 && cleared.arrayLength("cloudInputs") == 0
+                    && new com.google.gson.JsonParser().parse(cleared.raw()).getAsJsonObject().getAsJsonArray("backdropOrder")
+                    .equals(new com.google.gson.JsonParser().parse("[\"stars\"]")));
+        } catch (Exception | Error failure) {
+            primaryFailure = failure;
+            throw failure;
+        } finally {
+            try {
+                if (handle != null) bot().invokeStaticInt(window, "close", handle);
+                if (ship != null) arrange("stellurgytest space ledger-forget " + ship).requireOk();
+                bot().setRenderDistance(previousDistance);
+            } catch (Exception | Error cleanupFailure) {
+                if (primaryFailure != null) primaryFailure.addSuppressed(cleanupFailure);
+                else throw cleanupFailure;
+            }
+        }
+    }
+
+    /** Class instrument: the next completed native frame, without a predicate on its contents. */
+    private Reply sampledCloudFrame(int dimension) throws Exception {
+        String window = dev.stannismod.stellurgy.test.trace.SkyFrameWindow.class.getName();
+        long mark = clientEvents().mark();
+        int handle = Integer.parseInt(bot().invokeStaticInt(window, "open", dimension).get("returned").getAsString());
+        try {
+            Reply frame = Reply.of(clientEvents().awaitRecordWithFields(mark, "sky_frame_sample",
+                    "the next completed frame, irrespective of its cloud contents", 400, "handle", String.valueOf(handle)));
+            System.out.println("SKY cloud frame " + frame.raw());
+            return frame;
+        } finally { bot().invokeStaticInt(window, "close", handle); }
+    }
+
+    @dev.stannismod.stellurgy.test.contract.Pins("CON-C14-16")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "BoundarySky#drawBody",
+            at = "ApparentSize.halfSizeFor(body.radiusBlocks, len)",
+            replacedBy = "ApparentSize.halfSizeFor(body.radiusBlocks * 2.0D, len)",
+            fails = "body inputs and clamped sizes reach the submitted billboards", on = "2026-12-08")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "BoundarySky#drawBody",
+            at = "ApparentSize.halfSizeFor(body.radiusBlocks, len)",
+            replacedBy = "ApparentSize.halfSizeFor(body.radiusBlocks, len * 2.0D)",
+            fails = "body inputs and clamped sizes reach the submitted billboards", on = "2026-12-08")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "BoundarySky#drawBody",
+            at = "float half = ApparentSize.halfSizeFor(body.radiusBlocks, len);",
+            replacedBy = "float half = ApparentSize.halfSizeFor(body.radiusBlocks, len) * 2.0F;",
+            fails = "body inputs and clamped sizes reach the submitted billboards", on = "2026-12-08")
+    @Test public void clampedSizesReachTheSubmittedBillboards() throws Exception {
+        ClampSkyReadings readings = observeClampedBillboards();
+        assertEquals("body inputs and clamped sizes reach the submitted billboards", readings.expectedGeometry, readings.actualGeometry);
+    }
+
+    @dev.stannismod.stellurgy.test.contract.Pins("CON-C14-16")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "BoundarySky#drawBody",
+            at = "Tessellator.getInstance().draw();",
+            replacedBy = "GlStateManager.colorMask(false, false, false, false); Tessellator.getInstance().draw(); GlStateManager.colorMask(true, true, true, true);",
+            fails = "clamped bodies stay visible and leave the sky edges alone", on = "2026-12-08")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "BoundarySky#drawBody",
+            at = "float half = ApparentSize.halfSizeFor(body.radiusBlocks, len);",
+            replacedBy = "float half = ApparentSize.halfSizeFor(body.radiusBlocks, len) * 100.0F;",
+            fails = "clamped bodies stay visible and leave the sky edges alone", on = "2026-12-08")
+    @Test public void clampedBodiesStayVisibleWithoutCoveringTheSkyEdges() throws Exception {
+        ClampSkyReadings readings = observeClampedBillboards();
+        assertEquals("clamped bodies stay visible and leave the sky edges alone", readings.expectedPixels, readings.actualPixels);
+    }
+
+    private static final class ClampSkyReadings {
+        private final JsonObject expectedGeometry = new JsonObject();
+        private final JsonObject actualGeometry = new JsonObject();
+        private final JsonObject expectedPixels = new JsonObject();
+        private final JsonObject actualPixels = new JsonObject();
+    }
+
+    /**
+     * Class instrument: real POIs in an otherwise empty cell, native feed, raw law/vertex readings and PNGs.
+     * Upper-frame pixels exclude the labels placed below the billboard. No verdict about size is made here.
+     * Positive-distance clamp regions and a radius-free marker; the zero-bearing case is separate.
+     */
+    private ClampSkyReadings observeClampedBillboards() throws Exception {
+        ClampSkyReadings readings = new ClampSkyReadings();
+        String artifactPrefix = "clamp_" + java.util.UUID.randomUUID();
+        botName = PlayerState.botName(c -> read(c).raw());
+        arrange("gamemode spectator " + botName);
+        arrange("stellurgytest space entry-setup 2").requireOk();
+        String fixtureCell = findEmptyCell();
+        int dimension = arrange("stellurgytest space occupy " + fixtureCell).requireOk().integer("slotDim");
+        boolean previousHud = bot().setHudHidden(true).get("previous").getAsBoolean();
+        int previousDistance = bot().setRenderDistance(SKY_RENDER_DISTANCE).get("previous").getAsInt();
+        scenario().requireArranged("the framebuffer was enabled before this client booted",
+                bot().setFramebuffer(true).get("previous").getAsBoolean());
+        try {
+            BufferedImage empty = capture(dimension, CELL_CAPTURE_Y, 0F, 0F, artifactPrefix + "_empty");
+            int w = empty.getWidth(), h = empty.getHeight();
+            int[] edgeX = {0, w - 1, 0, w - 1};
+            int[] edgeY = {0, 0, h / 2 - 1, h / 2 - 1};
+            com.google.gson.JsonArray expectedEdges = new com.google.gson.JsonArray();
+            boolean nonWhiteEdge = false;
+            for (int i = 0; i < edgeX.length; i++) {
+                int color = empty.getRGB(edgeX[i], edgeY[i]);
+                expectedEdges.add(color);
+                nonWhiteEdge |= color != 0xFFFFFFFF;
+            }
+            scenario().requireArranged("the empty sky is observable rather than an opaque-white FBO clear", nonWhiteEdge);
+            long distanceChartBlocks = dev.stannismod.stellurgy.space.GalacticCoord.CELL / 8;
+            double[] radiusChartBlocks = {distanceChartBlocks * ApparentSize.NEAR_RATIO * 2D,
+                    distanceChartBlocks * ApparentSize.FAR_RATIO / 2D, 0D};
+            String[] regions = {"maximum", "minimum", "marker"};
+            for (int i = 0; i < regions.length; i++) {
+                String region = regions[i];
+                arrange("stellurgytest sky-fixture clear-pois " + fixtureCell).requireOk();
+                double radiusEarths = radiusChartBlocks[i] / dev.stannismod.stellurgy.util.AstronomicalBodyHelper.EARTH_RADIUS_BLOCKS;
+                long encodedRadius = Math.round(radiusEarths * dev.stannismod.stellurgy.util.AstronomicalBodyHelper.EARTH_RADIUS_BLOCKS);
+                String kind = i == 2 ? "STATION_SLOT" : "GAS_GIANT";
+                long mark = clientEvents().mark();
+                arrange("stellurgytest space add-poi " + fixtureCell + " 0 0 " + distanceChartBlocks
+                        + " " + kind + " -1 0 " + radiusEarths).requireOk();
+                clientEvents().awaitMatching(mark, "system_bodies_received", reply -> {
+                    for (String event : Events.records(reply)) {
+                        JsonObject payload = new com.google.gson.JsonParser().parse(Reply.of(event).object("bodyPayload")).getAsJsonObject();
+                        if (!payload.has(String.valueOf(dimension))) continue;
+                        com.google.gson.JsonArray bodies = payload.getAsJsonArray(String.valueOf(dimension));
+                        if (bodies.size() == 1) {
+                            JsonObject body = bodies.get(0).getAsJsonObject();
+                            if (body.get("radiusBlocks").getAsLong() == encodedRadius
+                                    && body.get("localZ").getAsLong() == distanceChartBlocks) return true;
+                        }
+                    }
+                    return false;
+                }, "the arranged radius and direction", "the new fixture radius reaches the native client's body store", FEED_BUDGET_TICKS);
+                Reply frame = sampledCloudFrame(dimension);
+                String[] bodies = frame.objectArray("billboards");
+                JsonObject expected = new JsonObject(), actual = new JsonObject();
+                expected.addProperty("drawnCount", 1);
+                expected.addProperty("radiusChartBlocks", encodedRadius);
+                expected.addProperty("distanceChartBlocks", distanceChartBlocks);
+                actual.addProperty("drawnCount", bodies.length);
+                if (bodies.length == 1) {
+                    JsonObject body = new com.google.gson.JsonParser().parse(bodies[0]).getAsJsonObject();
+                    expected.add("halfWidthSkyUnits", body.get("lawHalfSizeSkyUnits"));
+                    expected.add("halfHeightSkyUnits", body.get("lawHalfSizeSkyUnits"));
+                    actual.add("radiusChartBlocks", body.get("lawRadiusChartBlocks"));
+                    actual.add("distanceChartBlocks", body.get("lawDistanceChartBlocks"));
+                    double minX = Double.POSITIVE_INFINITY, maxX = Double.NEGATIVE_INFINITY;
+                    double minY = Double.POSITIVE_INFINITY, maxY = Double.NEGATIVE_INFINITY;
+                    for (com.google.gson.JsonElement vertex : body.getAsJsonArray("vertices")) {
+                        double x = vertex.getAsJsonArray().get(0).getAsDouble(), y = vertex.getAsJsonArray().get(1).getAsDouble();
+                        minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+                        minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+                    }
+                    if (minX <= maxX && minY <= maxY) {
+                        actual.addProperty("halfWidthSkyUnits", (maxX - minX) / 2D);
+                        actual.addProperty("halfHeightSkyUnits", (maxY - minY) / 2D);
+                    }
+                }
+                readings.expectedGeometry.add(region, expected);
+                readings.actualGeometry.add(region, actual);
+                BufferedImage image = capture(dimension, CELL_CAPTURE_Y, 0F, 0F, artifactPrefix + "_" + region);
+                if (i == 0) {
+                    com.google.gson.JsonArray actualEdges = new com.google.gson.JsonArray();
+                    for (int point = 0; point < edgeX.length; point++) actualEdges.add(image.getRGB(edgeX[point], edgeY[point]));
+                    readings.expectedPixels.add("maximumEdges", expectedEdges);
+                    readings.actualPixels.add("maximumEdges", actualEdges);
+                } else {
+                    readings.expectedPixels.addProperty(region + "Visible", true);
+                    boolean visible = false;
+                    if (bodies.length == 1) {
+                        JsonObject body = new com.google.gson.JsonParser().parse(bodies[0]).getAsJsonObject();
+                        scenario().requireArranged("the native billboard centre has a readable projection: " + body,
+                                body.get("projectionResolved").getAsBoolean());
+                        int upper = (int) Math.floor(body.get("centrePixelY").getAsDouble());
+                        scenario().requireArranged("the aimed billboard centre lies inside the screenshot: " + body,
+                                upper > 0 && upper < h);
+                        visible = diffCount(empty, image, 0, w, 0, upper) > 0;
+                    }
+                    readings.actualPixels.addProperty(region + "Visible", visible);
+                }
+                System.out.println("SKY_CLAMP " + region + " " + frame.raw());
+            }
+            System.out.println("SKY_CLAMP_GEOMETRY " + readings.expectedGeometry + " => " + readings.actualGeometry);
+            System.out.println("SKY_CLAMP_PIXELS " + readings.expectedPixels + " => " + readings.actualPixels);
+            return readings;
+        } finally {
+            arrange("stellurgytest sky-fixture clear-pois " + fixtureCell).requireOk();
+            arrange("stellurgytest tp 0 " + botName).requireOk();
+            arrange("stellurgytest space release " + fixtureCell).requireOk();
+            bot().setHudHidden(previousHud);
+            bot().setRenderDistance(previousDistance);
         }
     }
 

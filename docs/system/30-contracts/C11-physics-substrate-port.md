@@ -28,24 +28,33 @@ tiles, events, GUI, commands). **ship id** = the substrate's ship identity as a 
 
 **Containment — who may name substrate types**
 
-- **PORT-1** `[A][SYS]` Only four roles may import `org.valkyrienskies` in `src/main`: the port package
-  (`integration/vs/`), the mixins that weave into substrate internals (`mixin/`), the mod entry
-  point that gates/registers the integration (`Stellurgy.java`), and the ONE tile the engine calls back
-  into (`tile/TileAdvancedFlightComputer`, the force-controller callback). Pinned by
-  `test/unit/VSBoundaryContainmentTest.java`, which asserts by ROLE (not a file list) and carries an
-  instrument-fire control so a broken scan cannot read as a pass. (The test source set names engine types
-  freely; the rule is about business logic.) Pinned by `VSBoundaryContainmentTest#physicsEngineTypesStayConfinedToThePortAndMixins`. FOR: design decision: VS is a swappable substrate behind a Stellurgy-owned port.
+- **PORT-1** `[T][SYS]` Only four roles REFERENCE a substrate type (`org.valkyrienskies.*`) in the
+  Stellurgy main classes: the port package (`integration/vs/`), the
+  mixins that weave into substrate internals (`mixin/`), the mod entry point that registers the
+  integration (`Stellurgy.java`), and the ONE tile the engine calls back into
+  (`tile/TileAdvancedFlightComputer`, the force-controller callback). A reference is anything that puts
+  the type in a class's constant pool — an import, a fully qualified name, or a field or method signature
+  that carries it — so a test probe reaches the substrate through a port method too
+  (`VSIntegration#sendShipIndexEntry`). A name in a string literal handed to a class loader is outside
+  the rule. Pinned by `VSBoundaryContainmentTest#physicsEngineTypesStayConfinedToThePortAndMixins`, which
+  reads every compiled Stellurgy main class, asserts by ROLE (not a file list) and carries an
+  instrument-fire control (the bridge must be seen referencing substrate types). (The test source set
+  names engine types freely; the rule is about the mod.) FOR: design decision: VS is a swappable substrate behind a Stellurgy-owned port.
 - **PORT-2** `[V][SYS]` The bridge is **package-private** — `final class VSBridge`
   (`integration/vs/VSBridge.java`), referenced only from classes of its own package (the facade
   `VSIntegration` and the port's hull / mass classes). Business logic therefore *cannot* call it even by
   accident; PORT-1 is enforced by the compiler, not only by review. FOR: design decision: VS is a swappable substrate behind a Stellurgy-owned port.
-- **PORT-3** `[V][SYS]` The facade carries no substrate types: `VSIntegration` imports `org.valkyrienskies`
-  **zero** times. The rule is stated in the bridge's own javadoc
-  (`VSBridge.java`): *"Every reference to an `org.valkyrienskies.*` type lives in this package's
-  bridge classes, never in `VSIntegration`."* FOR: design decision: VS is a swappable substrate behind a Stellurgy-owned port.
-- **PORT-4** `[V][SYS]` The bridge class is loaded only when `VSIntegration.isAvailable()` is true
-  (`VSBridge.java`), so substrate imports never need to resolve on aStellurgy install without the
-  substrate. Absence of the engine is a class-loading concern, never a business-logic branch. FOR: design decision: VS is a swappable substrate behind a Stellurgy-owned port.
+- **PORT-3** `[T][SYS]` The facade carries no substrate types: `VSIntegration`'s compiled classes
+  reference none — not by import, not by a fully qualified name, and not through the return or parameter
+  type of a bridge member it calls, so a bridge member the facade calls answers in Stellurgy or JDK types
+  (`VSBridge#isShipRegistered` answers the boolean the facade exposes). The rule is stated in the
+  bridge's own javadoc (`VSBridge.java`): *"Every reference to an `org.valkyrienskies.*` type lives in
+  this package's bridge classes, never in `VSIntegration`."* Pinned by
+  `VSBoundaryContainmentTest#theFacadeReferencesNoSubstrateType`. FOR: design decision: VS is a swappable substrate behind a Stellurgy-owned port.
+- **PORT-4** `[V][SYS]` The substrate is compiled into the Stellurgy jar (vendored under `valkyrienskies/`,
+  `build.gradle:175`); it is not an optional dependency, and the facade offers no presence query
+  (`VSIntegration.java:40-48`). A build without it fails at class load, where the cause is legible; no
+  business logic branches on its presence. FOR: design decision: VS is a swappable substrate behind a Stellurgy-owned port.
 
 **Operation inventory — the migration map**
 
@@ -75,13 +84,14 @@ tiles, events, GUI, commands). **ship id** = the substrate's ship identity as a 
 - **PORT-7** `[V][SYS]` Read/convert operations expose an **id-keyed** variant (the `…For` family).
   Positional resolution is the MINTING event at first contact only; per-tick consumers resolve by id.
   Rationale: positional first-match is non-deterministic under overlapping ship AABBs. FOR: PORT-13.
-- **PORT-8** `[V][SYS]` The **command and state-read** family is id-keyed — `pushShipById`, `spinShipById`,
+- **PORT-8** `[T][SYS]` The **command and state-read** family is id-keyed — `pushShipById`, `spinShipById`,
   `shipStateById`, `shipAngularVelocityById`, `enableShipPhysicsById` — and **every caller is
   `command/test/TestProbeCommand`**: zero production callers. It is a **probe surface**, not a
   production hazard. The one positional lookup left, `VSBridge.shipUuidNear`, answers only for a PARKED
   ship (a parked ship does not move, and hyperspace lanes are 2048 blocks apart, so a radius well under
   half that spacing admits no neighbour). A PRODUCTION command path must be id-keyed (PORT-7); adding
-  a production caller of the probe family is a violation of this clause. FOR: PORT-13.
+  a production caller of the probe family is a violation of this clause. Pinned on the compiled classes,
+  facade and bridge both, by `VSBoundaryContainmentTest#theProbeFamilyHasNoProductionCaller`. FOR: PORT-13.
 
 **Wrapping substrate operations**
 
@@ -90,12 +100,14 @@ tiles, events, GUI, commands). **ship id** = the substrate's ship identity as a 
   by the physics loop in the same tick — the working recipe needs the force-transform guard flags,
   copied from the substrate's own `MainCommand.teleportShipToPosition` (`teleportShipToByUuid`,
   `VSBridge.java`). Disassemble the upstream recipe before wrapping. FOR: design decision: VS is a swappable substrate behind a Stellurgy-owned port.
-- **PORT-10** `[V][SYS]` Substrate physics runs **off the main thread**, and the substrate updates ship mass /
+- **PORT-10** `[T][SYS]` Substrate physics runs **off the main thread**, and the substrate updates ship mass /
   centre-of-mass / MOI **incrementally on every block change** (`MixinChunk.java` →
   `ShipDataMethods.onSetBlockState` → `BasicCenterOfMassProvider`). Stellurgy keeps no second mass
   accumulator beside it: its own mass frame reaches the physics record only through the one boundary writer
   `ShipInertiaWriter` as the authority over the engine's deltas (C10 STAT-20), and C10's stat vector is a
-  Stellurgy-facing VIEW, not a physics input. FOR: design decision: VS is a swappable substrate behind a Stellurgy-owned port.
+  Stellurgy-facing VIEW, not a physics input. The one-writer half is pinned on the compiled classes by
+  `VSBoundaryContainmentTest#onlyTheBoundaryWriterSetsThePhysicsInertiaRecord`; the threading and the
+  incremental update are the substrate's `[V]`. FOR: design decision: VS is a swappable substrate behind a Stellurgy-owned port.
 
 **Version-agnosticism & optional capabilities**
 
@@ -118,6 +130,10 @@ tiles, events, GUI, commands). **ship id** = the substrate's ship identity as a 
   second place for the snapshot's own layout to be wrong (an anchor on a deck block would return two ids
   for one ship — maintainer ruling 2026-09-11). A name that must cross a world boundary crosses IN THE
   BLOCKS, including the restored-transit paste, which therefore mints no fresh identity.
+  The identity half is pinned by `TierTwoCraftFlightModelGroupTest#anAssembledCraftIsKnownToThePhysicsByTheNameItsFlightComputerCarries`
+  (the naming announcement's substrate id against the name read off the computer aboard). The REFUSAL
+  of a footprint with no flight computer is not: no production path reaches it — the assembler sends a
+  build with no computer to the rocket tier, and a crossing pastes the computer it carries.
 - **PORT-14** `[V][BEH]` **A SHIP IS THE BLOCKS THAT WERE PASTED.** The same footprint PORT-13 scans for the
   flight computer BOUNDS the substrate's block search: `assembleInFootprint` builds it from the
   snapshot's own extent (`VSIntegration.java`), the bridge queues it with the spawn
@@ -127,8 +143,10 @@ tiles, events, GUI, commands). **ship id** = the substrate's ship identity as a 
   unbounded player-assembly path. The search is 26-connected
   (`WorldServerShipManager.java`, `checkCorners = true`), which is why the footprint bound is
   needed: a diagonal neighbour (snow on a pad's rim, foliage) would otherwise take the pad, tower,
-  builder and plug with the ship. Pinned by `TierTwoCraftFlightModelGroupTest#aShipAssembledOnASnowedOnPadLeavesTheLaunchSiteBehind`
-  `[T]`, red-witnessed with the bound disabled.
+  builder and plug with the ship. The "neither joins" half is pinned by
+  `TierTwoCraftFlightModelGroupTest#aShipAssembledOnASnowedOnPadLeavesTheLaunchSiteBehind`, red-witnessed
+  with the bound disabled; the size-cap half (a neighbour larger than the cap does not refuse the craft
+  beside it) has no test.
   **There is no assembly lift, no cut and no snapshot copy:** the
   assembler hands its scanned region to `VSIntegration.assembleBuiltTier2Ship`, which FITS it to the
   non-air blocks itself (`fittedToBlocks`) and leaves the world as built for the substrate to relocate,
@@ -156,7 +174,16 @@ tiles, events, GUI, commands). **ship id** = the substrate's ship identity as a 
   by `WorldServerShipManager.getHeldShipChunks` — the claims of the loaded ships and of the ships
   loading in the background — out of the provider's unload set at the head of each tick; a ship that
   unloads queues its claim (`PhysicsObject.unload`) and leaves `loadedShips` in the same pass
-  (`WorldServerShipManager.java`), so the next tick no longer holds it. **Why the hook is needed at
+  (`WorldServerShipManager.java`), so the next tick no longer holds it. **And an unloaded ship's chunks
+  LEAVE.** One queueing does not unload a chunk: the provider unloads at most a hundred a tick, any
+  access in between clears the chunk's mark, and a visited entry without its mark is dropped from the
+  queue still loaded — so a ship released together with many others (their claims are 225 chunks
+  apiece) kept the chunks the first hundred did not reach, its tiles ticking in them unsaved, while it was
+  reported unloaded. The manager therefore remembers the claim of every ship it unloads and, in the same
+  hook, after the hold, queues again each of those chunks still in the world, until it has left, a ship
+  holds it again, or the provider refuses to drop it (`WorldServerShipManager.requeueReleasedChunks`)
+  [T `HyperdriveTest#anUnloadedShipsChunksLeaveEvenWhenReachedBeforeTheSweep`].
+  **Why the hook is needed at
   all**: nothing else holds these chunks, and the default config only hides it — the substrate loads a
   ship only with a player near it in the same world, and a player's presence stops vanilla's mass unload.
   Without one, a world whose provider forbids respawning queues EVERY loaded chunk for unload on every
@@ -164,7 +191,7 @@ tiles, events, GUI, commands). **ship id** = the substrate's ship identity as a 
   (`VSConfig.SHIP_LOADING_SETTINGS.permanentlyLoaded`, the probe's `vs permaload`) and nobody in it.
   A hook that held only the background claims would let such a ship keep its tiles only where
   something happened to touch their chunk every tick: measured on a settled 25-block craft, 691 chunks of
-  its slot dropped at 100 a tick, the AFC's chunk alone surviving. UNPINNED: maintainer ruling
+  its slot dropped at 100 a tick, the AFC's chunk alone surviving. The HOLD is UNPINNED: maintainer ruling
   2026-10-07, *"не user-facing поломка, а херовый контракт"* (not a user-facing breakage but a bad
   contract) — fixed without a red test.
 

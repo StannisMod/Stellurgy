@@ -5,6 +5,8 @@ import dev.stannismod.stellurgy.test.DimWeather;
 import dev.stannismod.stellurgy.test.Events;
 import dev.stannismod.stellurgy.test.GameTicks;
 import dev.stannismod.stellurgy.test.client.GameDirSeed;
+import dev.stannismod.stellurgy.test.contract.Pins;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import org.junit.Test;
 
 import static org.junit.Assert.assertFalse;
@@ -94,6 +96,17 @@ public class PlanetWeatherGateTest extends AbstractSharedServerTest {
                 + "        </planet>\n";
     }
 
+    /**
+     * Pins INV-WGEN-17 (thunder is never set without rain in the custom cycle) through its dry planet: its
+     * thunder marker forces thunder ON every tick while its rain marker forces rain OFF, so the only thing
+     * between that planet and a dry storm is the cycle's own rain-before-thunder coupling. The rain verdicts
+     * of this method are its other contracts and carry no record here.
+     */
+    @Pins("INV-WGEN-17")
+    @RedWitness(verdict = "thunderMarker=1 with no rain must NOT thunder",
+            member = "WorldProviderPlanet#updateWeather",
+            at = "if (!world.getWorldInfo().isRaining()) {", replacedBy = "if (Boolean.FALSE) {",
+            fails = "thunderMarker=1 with no rain must NOT thunder", on = "2026-10-26")
     @Test
     public void atmosphereGatesRainAndThunderRequiresRain() throws Exception {
 

@@ -2,6 +2,9 @@ package dev.stannismod.stellurgy.test.server;
 
 import dev.stannismod.stellurgy.test.FixtureSite;
 import dev.stannismod.stellurgy.test.Reply;
+import dev.stannismod.stellurgy.test.contract.Pins;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
+import dev.stannismod.stellurgy.test.contract.Wait;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -59,6 +62,107 @@ public class TerraformerPoweredCycleOnOverworldTest extends AbstractSharedServer
         // method completes the round-trip cleanly.
         arrange("stellurgytest config set allowTerraformNonStellurgy " + originalAllowNonStellurgy).raw();
         arrange("stellurgytest terraforming set-density " + DIM + " " + originalDensity);
+    }
+
+    /**
+     * The scenarios above stand at fixed coordinates; one that asks for its site gets plots in a lane of
+     * its own, clear of them.
+     */
+    @Override
+    protected dev.stannismod.stellurgy.test.Plot.Lane lane() {
+        return new dev.stannismod.stellurgy.test.Plot.Lane(CX_POSITIVE, CZ + 8 * dev.stannismod.stellurgy.test.Plot.SIZE,
+                dev.stannismod.stellurgy.test.Plot.SIZE);
+    }
+
+    /**
+     * The terraforming switch stops a formed, powered, switched-on terraformer in its tracks: turned off, the
+     * cycle it had counted is gone and it counts no further — INV-MBM-08, "the flag gates the consequence, not
+     * just the display".
+     *
+     * <p>The machine is the fixture's blocks, formed by a right-click on its controller ({@code block
+     * activate}), fed by a creative inject into its power plug, switched on as its screen's toggle does
+     * ({@code machine set-enabled}) and with the gas requirement off ({@code terraformRequiresFluid}), so the
+     * only thing between it and its cycle is the switch. Its chunks are held loaded so it ticks with nobody
+     * near. The cycle is read as its screen's progress bar shows it ({@code machine info}'s {@code progress},
+     * the controller's {@code getProgress}).</p>
+     *
+     * <p>First, with the switch on, the cycle must be seen to count — the premise, over a window. Then the
+     * switch is turned off and the world runs 40 ticks: a count that was merely frozen would read what it
+     * had, one reset once and then counting would read about 40, one reset every tick but still counting
+     * would read 1; the contract reads 0. Not seen: the density, which no cycle short of its full length
+     * (18 000 ticks by default) can move, and a terraformer on a native planet.</p>
+     */
+    @Pins("INV-MBM-08")
+    @RedWitness(member = "TileAtmosphereTerraformer#isRunning",
+            at = "currentTime = 0;", replacedBy = ";",
+            fails = "with the terraforming switch off, the terraformer's cycle is gone and stays gone",
+            on = "2026-10-26")
+    @RedWitness(member = "TileAtmosphereTerraformer#isRunning",
+            at = "if (!bool) currentTime = 0; return bool;", replacedBy = "return getMachineEnabled();",
+            fails = "with the terraforming switch off, the terraformer's cycle is gone and stays gone",
+            on = "2026-10-26")
+    @Wait(shape = Wait.Shape.EXPERIMENT,
+            at = "GameTicks.advanceWorld(client(), DIM, SWITCHED_OFF_TICKS);",
+            why = "the dose is the switch being off for SWITCHED_OFF_TICKS world ticks; the count read after it"
+                    + " must be zero whatever the dose, so the number sizes the experiment, not a wait")
+    @Test
+    public void theTerraformingSwitchTakesAwayTheCycleAndStopsIt() throws Exception {
+        boolean switchBefore = readBoolConfig("enableTerraforming");
+        boolean fluidBefore = readBoolConfig("terraformRequiresFluid");
+        FixtureSite site = clearedSite(9, 12, "the terraformer");
+        Reply fixture = arrange("stellurgytest fixture multiblock terraformer " + site.dim + " " + site.x + " "
+                + site.y + " " + site.z).requireOk("the terraformer's blocks");
+        int[] box = fixture.intArray("boundingBox");
+        java.util.List<String> held = new java.util.ArrayList<>();
+        try {
+            for (int cx = box[0] >> 4; cx <= box[3] >> 4; cx++) {
+                for (int cz = box[2] >> 4; cz <= box[5] >> 4; cz++) {
+                    arrange("stellurgytest chunk forceload " + DIM + " " + cx + " " + cz).requireOk("a chunk held");
+                    held.add(cx + " " + cz);
+                }
+            }
+            arrange("stellurgytest config set terraformRequiresFluid false").requireOk("the gas requirement off");
+            arrange("stellurgytest config set enableTerraforming true").requireOk("the switch on");
+            String at = site.dim + " " + site.x + " " + site.y + " " + site.z;
+            act("stellurgytest block activate " + at).requireOk("the controller right-clicked");
+            int[] plug = fixture.intArray(POWER_POS);
+            arrange("stellurgytest energy inject " + DIM + " " + plug[0] + " " + plug[1] + " " + plug[2] + " 2000000")
+                    .requireOk("the power plug charged");
+            arrange("stellurgytest machine set-enabled " + at + " true").requireOk("the machine switched on");
+
+            dev.stannismod.stellurgy.test.Window<Reply> counting = dev.stannismod.stellurgy.test.Window.over(
+                    () -> cycle(at), client(), dev.stannismod.stellurgy.test.GameTicks.world(DIM),
+                    n -> dev.stannismod.stellurgy.test.GameTicks.advanceWorld(client(), DIM, n), 20);
+            dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged(
+                    "with the switch on, the formed, powered terraformer must count its cycle: " + counting,
+                    counting.change(r -> r.number("progress")) > 0);
+
+            arrange("stellurgytest config set enableTerraforming false").requireOk("the switch off");
+            dev.stannismod.stellurgy.test.GameTicks.advanceWorld(client(), DIM, SWITCHED_OFF_TICKS);
+            Reply off = cycle(at);
+            assertEquals("with the terraforming switch off, the terraformer's cycle is gone and stays gone: "
+                    + off.raw(), 0, off.integer("progress"));
+        } finally {
+            arrange("stellurgytest config set enableTerraforming " + switchBefore);
+            arrange("stellurgytest config set terraformRequiresFluid " + fluidBefore);
+            for (String chunk : held) {
+                arrange("stellurgytest chunk release " + DIM + " " + chunk);
+            }
+            arrange("stellurgytest fill " + DIM + " " + box[0] + " " + box[1] + " " + box[2] + " " + box[3] + " "
+                    + box[4] + " " + box[5] + " minecraft:air");
+        }
+    }
+
+    /** How long the switch stays off before the cycle is read: an experiment's dose (see the test). */
+    private static final int SWITCHED_OFF_TICKS = 40;
+
+    /** The terraformer's controller as {@code machine info} reads it, with its cycle count. */
+    private Reply cycle(String at) throws Exception {
+        Reply info = read("stellurgytest machine info " + at);
+        dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged(
+                "the controller must be a formed terraformer reporting its cycle count: " + info.raw(),
+                info.has("progress") && info.has("isComplete") && info.bool("isComplete"));
+        return info;
     }
 
     /** With the config flipped, an overworld-placed terraformer with fuel +

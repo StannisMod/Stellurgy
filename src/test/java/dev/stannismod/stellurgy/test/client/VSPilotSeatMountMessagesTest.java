@@ -87,6 +87,17 @@ public class VSPilotSeatMountMessagesTest extends AbstractSharedVsClientTest {
      */
     private static final int SILENCE_WINDOW_TICKS = 60;
 
+    @dev.stannismod.stellurgy.test.contract.Pins("SHIPCTL-15")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "self-click silent",
+            member = "BlockPilotSeat#onBlockActivated", at = "if (occupant != player) {",
+            replacedBy = "if (Boolean.TRUE) {", fails = "...and nothing may be sent to him either", on = "2026-10-26")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "occupied refusal",
+            member = "BlockPilotSeat#onBlockActivated", at = "if (occupant != player) {",
+            replacedBy = "if (Boolean.FALSE) {", fails = "a right-click on an OCCUPIED pilot seat must reach the",
+            on = "2026-10-26")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "self-click queues nothing",
+            member = "BlockPilotSeat#onBlockActivated", at = "return true; // someone is already piloting from this seat",
+            replacedBy = "", fails = "clicking one's OWN occupied seat must be a silent no-op", on = "2026-10-26")
     @Test
     @Wait(shape = Wait.Shape.WINDOW, at = "advanceServerAndClient(SILENCE_WINDOW_TICKS);",
             why = "an absence of notices; nothing records one that was not sent.")

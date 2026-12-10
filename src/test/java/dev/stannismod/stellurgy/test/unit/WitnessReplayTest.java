@@ -54,7 +54,7 @@ public class WitnessReplayTest {
     /** Pins INV-TST-11 (an overloaded name with no parameter list is refused, listing the overloads). */
     @Pins("INV-TST-11")
     @RedWitness(verdict = "refused", member = "MemberAddress#resolve", at = "if (methods.size() > 1) {",
-            replacedBy = "if (false) {",
+            replacedBy = "if (Boolean.FALSE) {",
             fails = "a record naming an overloaded method by its bare name was not refused", on = "2026-10-20")
     @RedWitness(verdict = "names each overload", member = "MemberAddress#resolve",
             at = "\" is overloaded: \" + signatures(methods)", replacedBy = "\" is overloaded: \"",
@@ -79,7 +79,7 @@ public class WitnessReplayTest {
     /** Pins INV-TST-12 (a parameter list names exactly the overload it matches, and its fragment is looked for there alone). */
     @Pins("INV-TST-12")
     @RedWitness(verdict = "the named overload", member = "MemberAddress#resolve",
-            at = "if (m.params.equals(params)) {", replacedBy = "if (true) {",
+            at = "if (m.params.equals(params)) {", replacedBy = "if (Boolean.TRUE) {",
             fails = "the record naming step(double,boolean) did not locate in that overload", on = "2026-10-20")
     @RedWitness(verdict = "that overload alone", member = "MemberAddress.Method#address",
             at = "new MemberAddress(bodyOpen + 1, bodyClose, null)", replacedBy = "new MemberAddress(0, bodyClose, null)",

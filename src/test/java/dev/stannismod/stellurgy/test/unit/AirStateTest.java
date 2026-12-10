@@ -3,8 +3,8 @@ package dev.stannismod.stellurgy.test.unit;
 import dev.stannismod.stellurgy.api.atmosphere.Atmosphere;
 import dev.stannismod.stellurgy.atmosphere.AirState;
 import dev.stannismod.stellurgy.test.MinecraftBootstrap;
-import dev.stannismod.stellurgy.test.contract.LegacyWitness;
 import dev.stannismod.stellurgy.test.contract.Pins;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
@@ -36,9 +36,8 @@ public class AirStateTest {
     /**
      * A vacuum is not a reservoir: there is no body there to warm.
      */
-    @LegacyWitness(prose = "{@code AirState#addHeat} at {@code if (amount <= 0L || capacity <= 0L)} no"
-            + " longer refusing air with no heat capacity: \"nothing to warm expected:&lt;0&gt; but"
-            + " was:&lt;1000000&gt;\", 2026-09-30.")
+    @RedWitness(member = "AirState#addHeat", at = "if (amount <= 0L || capacity <= 0L)", replacedBy = "if (amount <= 0L)",
+            fails = "nothing to warm expected:<0> but was:<1000000>", on = "2026-10-17")
     @Test
     public void aVacuumCannotBeWarmed() {
         assertEquals("nothing to warm", 0L, AirState.vacuum().addHeat(1_000_000L, VOLUME));
@@ -48,8 +47,8 @@ public class AirStateTest {
      * Pins INV-ATM-17 (an untouched zone reports 100 centi-atmospheres).
      */
     @Pins("INV-ATM-17")
-    @LegacyWitness(prose = "with {@code AirState#getPressureCentiAtm} at {@code return (int) Math.min(Integer.MAX_VALUE, getTotalPressure() / (ONE_ATM / 100L));} dividing by a fiftieth of an atmosphere:"
-            + " \"expected:&lt;100&gt; but was:&lt;50&gt;\", 2026-09-30.")
+    @RedWitness(member = "AirState#getPressureCentiAtm", at = "(ONE_ATM / 100L)", replacedBy = "(ONE_ATM / 50L)",
+            fails = "expected:<100> but was:<50>", on = "2026-10-17")
     @Test
     public void breathableAirReadsAsOneAtmosphere() {
         // The pressure a sealed zone reports is what the analyser turns into "1.00 atm"; it read
@@ -61,13 +60,18 @@ public class AirStateTest {
      * Pins INV-ATM-16 (breathing converts oxygen into carbon dioxide at constant pressure and never below zero).
      */
     @Pins("INV-ATM-16")
-    @LegacyWitness(prose = "one inversion per verdict, 2026-09-30. OXYGEN FALLS - {@code AirState#draw} at {@code set(gas, partialPressure(gas) - taken);}"
-            + " removing half of what was drawn: \"oxygen must fall by exactly what was breathed"
-            + " expected:&lt;200000000&gt; but was:&lt;205000000&gt;\". SAME AMOUNT AS CO2 -"
-            + " {@code AirState#respire} at {@code set(GasRegistry.CARBON_DIOXIDE, getCarbonDioxide() + converted);} adding twice the carbon dioxide: \"the same amount must appear as CO2"
-            + " expected:&lt;10000000&gt; but was:&lt;20000000&gt;\". PRESSURE UNCHANGED - {@code AirState#respire} at {@code set(GasRegistry.CARBON_DIOXIDE, getCarbonDioxide() + converted);}"
-            + " followed by taking the converted amount out of the nitrogen too: \"respiration rearranges air, it"
-            + " does not consume it expected:&lt;1000000000&gt; but was:&lt;990000000&gt;\".")
+    @RedWitness(verdict = "oxygen falls", member = "AirState#draw", at = "set(gas, partialPressure(gas) - taken);",
+            replacedBy = "set(gas, partialPressure(gas) - taken / 2);",
+            fails = "oxygen must fall by exactly what was breathed", on = "2026-10-17")
+    @RedWitness(verdict = "as CO2", member = "AirState#respire",
+            at = "set(GasRegistry.CARBON_DIOXIDE, getCarbonDioxide() + converted);",
+            replacedBy = "set(GasRegistry.CARBON_DIOXIDE, getCarbonDioxide() + 2 * converted);",
+            fails = "the same amount must appear as CO2", on = "2026-10-17")
+    @RedWitness(verdict = "pressure unchanged", member = "AirState#respire",
+            at = "set(GasRegistry.CARBON_DIOXIDE, getCarbonDioxide() + converted);",
+            replacedBy = "set(GasRegistry.CARBON_DIOXIDE, getCarbonDioxide() + converted);"
+                    + " set(GasRegistry.NITROGEN, getNitrogen() - converted);",
+            fails = "respiration rearranges air, it does not consume it", on = "2026-10-17")
     @Test
     public void breathingConvertsOxygenIntoCarbonDioxideWithoutChangingPressure() {
         AirState air = AirState.earthLike();
@@ -84,12 +88,17 @@ public class AirStateTest {
      * Pins INV-ATM-16 (breathing converts oxygen into carbon dioxide at constant pressure and never below zero).
      */
     @Pins("INV-ATM-16")
-    @LegacyWitness(prose = "one inversion per verdict, 2026-09-30. ONLY WHAT IS PRESENT -"
-            + " {@code AirState#draw} at {@code long taken = Math.min(Math.max(0L, amount), partialPressure(gas));} no longer clamping a draw to what is there: \"only the oxygen present may be"
-            + " converted expected:&lt;5000000&gt; but was:&lt;50000000&gt;\". NONE LEFT - {@code AirState#draw} at {@code set(gas, partialPressure(gas) - taken);}"
-            + " removing half of what was drawn: \"expected:&lt;0&gt; but was:&lt;2500000&gt;\". AS CO2 -"
-            + " {@code AirState#respire} at {@code set(GasRegistry.CARBON_DIOXIDE, getCarbonDioxide() + converted);} adding twice the carbon dioxide: \"expected:&lt;5000000&gt; but"
-            + " was:&lt;10000000&gt;\".")
+    @RedWitness(verdict = "only what is present", member = "AirState#draw",
+            at = "long taken = Math.min(Math.max(0L, amount), partialPressure(gas));",
+            replacedBy = "long taken = Math.max(0L, amount);",
+            fails = "only the oxygen present may be converted", on = "2026-10-17")
+    @RedWitness(verdict = "none left", member = "AirState#draw", at = "set(gas, partialPressure(gas) - taken);",
+            replacedBy = "set(gas, partialPressure(gas) - taken / 2);",
+            fails = "expected:<0> but was:<2500000>", on = "2026-10-17")
+    @RedWitness(verdict = "as CO2", member = "AirState#respire",
+            at = "set(GasRegistry.CARBON_DIOXIDE, getCarbonDioxide() + converted);",
+            replacedBy = "set(GasRegistry.CARBON_DIOXIDE, getCarbonDioxide() + 2 * converted);",
+            fails = "expected:<5000000> but was:<10000000>", on = "2026-10-17")
     @Test
     public void breathingCannotTakeOxygenThatIsNotThere() {
         AirState air = new AirState(ppm(790_000), ppm(5_000), 0L);
@@ -105,15 +114,21 @@ public class AirStateTest {
      * Pins INV-ATM-20 (regeneration is respiration run backwards and cannot process absent carbon dioxide).
      */
     @Pins("INV-ATM-20")
-    @LegacyWitness(prose = "one inversion per verdict, 2026-09-30. ALL BACK AS OXYGEN -"
-            + " {@code AirState#regenerate} at {@code set(GasRegistry.OXYGEN, getOxygen() + converted);} returning half of it: \"all of it must come back as oxygen"
-            + " expected:&lt;210000000&gt; but was:&lt;195000000&gt;\". NO CO2 LEFT - {@code AirState#respire} at {@code set(GasRegistry.CARBON_DIOXIDE, getCarbonDioxide() + converted);}"
-            + " making twice the carbon dioxide while breathing, so regeneration leaves half behind:"
-            + " \"expected:&lt;0&gt; but was:&lt;30000000&gt;\". THE CARBON - {@code AirState#regenerate} at {@code return converted;} reporting half"
-            + " of what was converted: \"the carbon that left the air is what the machine must now handle"
-            + " expected:&lt;30000000&gt; but was:&lt;15000000&gt;\". PRESSURE UNCHANGED - {@code AirState#regenerate} at {@code set(GasRegistry.OXYGEN, getOxygen() + converted);}"
-            + " followed by taking the converted amount out of the nitrogen too: \"pressure is unchanged: the"
-            + " solid carbon never held any expected:&lt;1000000000&gt; but was:&lt;970000000&gt;\".")
+    @RedWitness(verdict = "all back as oxygen", member = "AirState#regenerate",
+            at = "set(GasRegistry.OXYGEN, getOxygen() + converted);",
+            replacedBy = "set(GasRegistry.OXYGEN, getOxygen() + converted / 2);",
+            fails = "all of it must come back as oxygen", on = "2026-10-17")
+    @RedWitness(verdict = "no CO2 left", member = "AirState#respire",
+            at = "set(GasRegistry.CARBON_DIOXIDE, getCarbonDioxide() + converted);",
+            replacedBy = "set(GasRegistry.CARBON_DIOXIDE, getCarbonDioxide() + 2 * converted);",
+            fails = "expected:<0> but was:<30000000>", on = "2026-10-17")
+    @RedWitness(verdict = "the carbon", member = "AirState#regenerate", at = "return converted;",
+            replacedBy = "return converted / 2;",
+            fails = "the carbon that left the air is what the machine must now handle", on = "2026-10-17")
+    @RedWitness(verdict = "pressure unchanged", member = "AirState#regenerate",
+            at = "set(GasRegistry.OXYGEN, getOxygen() + converted);",
+            replacedBy = "set(GasRegistry.OXYGEN, getOxygen() + converted); set(GasRegistry.NITROGEN, getNitrogen() - converted);",
+            fails = "pressure is unchanged: the solid carbon never held any", on = "2026-10-17")
     @Test
     public void regenerationIsBreathingRunBackwards() {
         AirState air = AirState.earthLike();
@@ -132,12 +147,17 @@ public class AirStateTest {
      * Pins INV-ATM-20 (regeneration is respiration run backwards and cannot process absent carbon dioxide).
      */
     @Pins("INV-ATM-20")
-    @LegacyWitness(prose = "one inversion per verdict, 2026-09-30. ONLY WHAT IS PRESENT -"
-            + " {@code AirState#draw} at {@code long taken = Math.min(Math.max(0L, amount), partialPressure(gas));} no longer clamping a draw to what is there: \"only the CO2 present may be"
-            + " processed expected:&lt;10000000&gt; but was:&lt;50000000&gt;\". NONE LEFT - {@code AirState#draw} at {@code set(gas, partialPressure(gas) - taken);}"
-            + " removing half of what was drawn: \"expected:&lt;0&gt; but was:&lt;5000000&gt;\". AS OXYGEN -"
-            + " {@code AirState#regenerate} at {@code set(GasRegistry.OXYGEN, getOxygen() + converted);} returning half of it: \"expected:&lt;210000000&gt; but"
-            + " was:&lt;205000000&gt;\".")
+    @RedWitness(verdict = "only what is present", member = "AirState#draw",
+            at = "long taken = Math.min(Math.max(0L, amount), partialPressure(gas));",
+            replacedBy = "long taken = Math.max(0L, amount);",
+            fails = "only the CO2 present may be processed", on = "2026-10-17")
+    @RedWitness(verdict = "none left", member = "AirState#draw", at = "set(gas, partialPressure(gas) - taken);",
+            replacedBy = "set(gas, partialPressure(gas) - taken / 2);",
+            fails = "expected:<0> but was:<5000000>", on = "2026-10-17")
+    @RedWitness(verdict = "as oxygen", member = "AirState#regenerate",
+            at = "set(GasRegistry.OXYGEN, getOxygen() + converted);",
+            replacedBy = "set(GasRegistry.OXYGEN, getOxygen() + converted / 2);",
+            fails = "expected:<210000000> but was:<205000000>", on = "2026-10-17")
     @Test
     public void regenerationCannotInventCarbonDioxide() {
         AirState air = new AirState(ppm(790_000), ppm(200_000), ppm(10_000));
@@ -149,21 +169,30 @@ public class AirStateTest {
         assertEquals(ppm(210_000), air.getOxygen());
     }
 
-    @LegacyWitness(prose = "with {@code AirState#deriveAtmosphere} at {@code if (getTotalPressure() <= VACUUM_CEILING)} no longer calling an empty zone a vacuum: \"expected"
-            + " same:&lt;Atmosphere@...&gt; was not:&lt;Atmosphere@...&gt;\", 2026-09-30.")
+    @RedWitness(member = "AirState#deriveAtmosphere", at = "if (getTotalPressure() <= VACUUM_CEILING)",
+            replacedBy = "if (Boolean.FALSE)", fails = "expected same:", on = "2026-10-19")
     @Test
     public void aZoneWithNoGasInItIsVacuumWhateverItsComposition() {
         assertSame(Atmosphere.VACUUM, AirState.vacuum().deriveAtmosphere());
     }
 
-    @LegacyWitness(prose = "one inversion per verdict, 2026-09-30. CO2 TAKEN - {@code AirState#drawCarbonDioxide} at {@code long taken = draw(GasRegistry.CARBON_DIOXIDE, amount);} drawing"
-            + " half of what was asked: \"expected:&lt;50000000&gt; but was:&lt;25000000&gt;\". N2 TAKEN -"
-            + " {@code AirState#drawNitrogen} at {@code long taken = draw(GasRegistry.NITROGEN, amount);} drawing half of what was asked: \"expected:&lt;40000000&gt; but"
-            + " was:&lt;20000000&gt;\". OXYGEN UNTOUCHED - {@code AirState#drawNitrogen} at {@code long taken = draw(GasRegistry.NITROGEN, amount);} drawing the same amount of oxygen"
-            + " too: \"splitting must not touch the oxygen the crew are breathing expected:&lt;210000000&gt; but"
-            + " was:&lt;170000000&gt;\". CO2 LEFT - {@code AirState#draw} at {@code set(gas, partialPressure(gas) - taken);} removing half of what was drawn:"
-            + " \"expected:&lt;40000000&gt; but was:&lt;65000000&gt;\". N2 LEFT - {@code AirState#drawNitrogen} at {@code long taken = draw(GasRegistry.NITROGEN, amount);} drawing half"
-            + " and reporting twice that: \"expected:&lt;750000000&gt; but was:&lt;770000000&gt;\".")
+    @RedWitness(verdict = "CO2 taken", member = "AirState#drawCarbonDioxide",
+            at = "long taken = draw(GasRegistry.CARBON_DIOXIDE, amount);",
+            replacedBy = "long taken = draw(GasRegistry.CARBON_DIOXIDE, amount / 2);",
+            fails = "expected:<50000000> but was:<25000000>", on = "2026-10-17")
+    @RedWitness(verdict = "N2 taken", member = "AirState#drawNitrogen", at = "long taken = draw(GasRegistry.NITROGEN, amount);",
+            replacedBy = "long taken = draw(GasRegistry.NITROGEN, amount / 2);",
+            fails = "expected:<40000000> but was:<20000000>", on = "2026-10-17")
+    @RedWitness(verdict = "oxygen untouched", member = "AirState#drawNitrogen",
+            at = "long taken = draw(GasRegistry.NITROGEN, amount);",
+            replacedBy = "long taken = draw(GasRegistry.NITROGEN, amount); draw(GasRegistry.OXYGEN, amount);",
+            fails = "splitting must not touch the oxygen the crew are breathing", on = "2026-10-17")
+    @RedWitness(verdict = "CO2 left", member = "AirState#draw", at = "set(gas, partialPressure(gas) - taken);",
+            replacedBy = "set(gas, partialPressure(gas) - taken / 2);",
+            fails = "expected:<40000000> but was:<65000000>", on = "2026-10-17")
+    @RedWitness(verdict = "N2 left", member = "AirState#drawNitrogen", at = "long taken = draw(GasRegistry.NITROGEN, amount);",
+            replacedBy = "long taken = draw(GasRegistry.NITROGEN, amount / 2) * 2;",
+            fails = "expected:<750000000> but was:<770000000>", on = "2026-10-17")
     @Test
     public void aSeparatorTakesTheStaleGasAndLeavesTheBreathableOne() {
         AirState air = new AirState(ppm(790_000), ppm(210_000), ppm(90_000));
@@ -184,10 +213,11 @@ public class AirStateTest {
     // the model stores those with is an implementation choice, and these say what that choice has to
     // be good enough FOR — the two ends of the solar system at once, and an honest zero underneath.
 
-    @LegacyWitness(prose = "one inversion per verdict, 2026-09-30. 21% - {@code AirState#earthLike} at {@code return new AirState(790_000 * PER_PPM, 210_000 * PER_PPM, 0L);} making"
-            + " sea-level air 20% oxygen: \"sea-level air is 21% oxygen expected:&lt;0.21&gt; but"
-            + " was:&lt;0.20202020202020202&gt;\". ONE ATMOSPHERE - {@code AirState#getPressureCentiAtm} at {@code return (int) Math.min(Integer.MAX_VALUE, getTotalPressure() / (ONE_ATM / 100L));} dividing by a fiftieth of"
-            + " an atmosphere: \"and one whole atmosphere of it expected:&lt;100&gt; but was:&lt;50&gt;\".")
+    @RedWitness(verdict = "21%", member = "AirState#earthLike", at = "210_000 * PER_PPM", replacedBy = "200_000 * PER_PPM",
+            fails = "sea-level air is 21% oxygen", on = "2026-10-17")
+    @RedWitness(verdict = "one atmosphere", member = "AirState#getPressureCentiAtm", at = "(ONE_ATM / 100L)",
+            replacedBy = "(ONE_ATM / 50L)", fails = "and one whole atmosphere of it expected:<100> but was:<50>",
+            on = "2026-10-17")
     @Test
     public void aRoomIsItsFractionsAndNotTheNumbersUnderneathThem() {
         AirState air = AirState.earthLike();
@@ -200,8 +230,9 @@ public class AirStateTest {
         assertEquals("and one whole atmosphere of it", 100, air.getPressureCentiAtm());
     }
 
-    @LegacyWitness(prose = "2026-09-30. THE TOTAL - {@code AirState#getTotalPressure} at {@code total += amount;}"
-            + " summing through an int: \"expected:&lt;5000000000003&gt; but was:&lt;658067459&gt;\".")
+    @RedWitness(verdict = "the total", member = "AirState#getTotalPressure", at = "total += amount;",
+            replacedBy = "total = (int) (total + amount);", fails = "expected:<5000000000003> but was:<658067459>",
+            on = "2026-10-17")
     @Test
     public void oneCompositionHoldsAGasGiantAndATraceAtTheSameTime() {
         // The two ends the model has to span at once: a giant's depths in one gas and a few parts per
@@ -219,10 +250,10 @@ public class AirStateTest {
      * sum of the entries' amounts, so once "nothing is left of it" holds a gone gas adds nothing - the
      * check could not fail without the first one failing first.</p>
      */
-    @LegacyWitness(prose = "one inversion per verdict, 2026-09-30. NOTHING LEFT -"
-            + " {@code AirState#draw} at {@code set(gas, partialPressure(gas) - taken);} removing half of what was drawn: \"nothing is left of it expected:&lt;0&gt;"
-            + " but was:&lt;500&gt;\". NOT IN THE COMPOSITION - {@code AirState#set} at {@code if (clamped == 0L)} keeping an entry that reached"
-            + " zero: \"and it is not in the composition either: {... carbondioxide [WASTE]]=0}\".")
+    @RedWitness(verdict = "nothing left", member = "AirState#draw", at = "set(gas, partialPressure(gas) - taken);",
+            replacedBy = "set(gas, partialPressure(gas) - taken / 2);", fails = "nothing is left of it", on = "2026-10-17")
+    @RedWitness(verdict = "not in the composition", member = "AirState#set", at = "if (clamped == 0L)",
+            replacedBy = "if (Boolean.FALSE)", fails = "and it is not in the composition either", on = "2026-10-19")
     @Test
     public void whatIsGoneIsAbsentEverywhereRatherThanKeptAsAZero() {
         AirState air = new AirState(ppm(790_000), ppm(210_000), ppm(1));

@@ -133,15 +133,19 @@ rotates a ring by the last planetary sky's angles.
 
 ## Invariants
 
-- **INV-CLR-13 [V]** The starfield and sky quads are compiled to GL display lists once in the
-  constructor and reused — not rebuilt per frame. `RenderPlanetarySky.java:53-83`.
+- **INV-CLR-13** — retired.
 - **INV-CLR-14 [V][BEH]** Sky rendering never assumes a created dimension: absent
-  `DimensionProperties` it falls back to the connection galaxy's `getOverworldProperties()`. `RenderPlanetarySky.java:608-616`.
-- **INV-CLR-15 [V][BEH]** Warp visuals are gated on both `spaceDimId` **and** parent == `WARPDIMID`, so
-  a normal space station does not render travel motion. `RenderPlanetarySky.java:554-560`.
-- **INV-CLR-16 [V]** `RenderSpaceSky`/`RenderSpaceTravelSky` are chosen by identity in
-  `WorldProviderSpace.getSkyRenderer` (`instanceof` swap); this subsystem assumes that provider
-  logic keeps them mutually exclusive per world state. `world/provider/WorldProviderSpace.java:64-72`. `WorldProviderSpace.java:55-75` returns exactly one renderer per call.
+  `DimensionProperties` it falls back to the connection galaxy's `getOverworldProperties()`. `RenderPlanetarySky.java:622-630`.
+  This defensive branch has no native coverage: the normal overworld is present in the client's
+  catalogue, while Nether and End retain their own skies. A test needs an actual planetary draw with
+  absent properties, rather than assuming that a vanilla world is missing from the catalogue.
+- **INV-CLR-15 [T][BEH]** Warp visuals are gated on both `spaceDimId` **and** parent == `WARPDIMID`, so
+  a normal space station does not render travel motion. `RenderPlanetarySky.java:568-574`.
+  Pinned by `SkyOwnershipClientGroupTest#warpStreaksRequireBothClassicSpaceAndTheWarpParent`:
+  all combinations of classic-space/terrain world and warp/ordinary parent, observing actual star
+  streak draws and the ordinary celestial rotation call. This is a renderer gate, not the remote
+  client's registration of a differently configured station dimension (api-public MECH-API-04).
+- **INV-CLR-16** — retired.
 
 ## Failure modes & edge cases
 
@@ -153,9 +157,20 @@ rotates a ring by the last planetary sky's angles.
 
 ## Test coverage
 
-No automated coverage of the drawing — GL sky rendering is not unit-testable in the headless
-harness. The size LAWS it applies are unit-pinned (MECH-CLR-33); geometry inputs are covered by
-dimension-planets tests.
+`SkyOwnershipClientGroupTest` observes actual sky dispatch and the properties consumed by the
+planetary draw; its empty-cell capture checks the backdrop. Body size and label rendering are
+covered by `BoundarySkyRendersInSlotCellTest`. The size laws are unit-pinned (MECH-CLR-33);
+geometry inputs are covered by dimension-planets tests.
+
+`SkyOwnershipClientGroupTest#theCorridorBelongsToTheReplicatedWorldEvenWhileCrouching` compares the
+server's hyperspace identity with the client's completed sky decision, actual ring draws and native
+framebuffer colour, across standing, crouching and vanilla riding. The ordinary cell backdrop is
+drawn only after the hyperspace branch returns: otherwise a jump would still paint the cell's
+starfield underneath its corridor. This test does not exercise ship/deck physics or jump entry.
+
+The clamp methods in `BoundarySkyRendersInSlotCellTest` observe the actual size-law handoff into
+submitted vertices and separately check minimum/marker visibility and a visible margin at maximum
+size. The zero-bearing bailout remains unimplemented pending the display rule in CON-C14-16.
 
 ## Open questions
 

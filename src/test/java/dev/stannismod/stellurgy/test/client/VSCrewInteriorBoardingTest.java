@@ -192,14 +192,15 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
      * A pilot dismounted inside an inverted ship and moved about inside it stays held by that ship
      * with deck semantics, at his deck spot, with the ship camera engaged.
      */
-    @LegacyWitness(prose = "2026-09-28. THE INVERSION IS ACCEPTED — {@code VSIntegration#flightComputerOf}"
-            + " at {@code return flightComputerInYard(world, shipyardBoundsOf(world, shipUuid))} answering null: \"attitude hold must accept the inversion\". THE"
-            + " CONTRACT — the dismount seed installing the hull-stand mode with no hand-over to the deck: \"the"
-            + " client camera must engage for the re-seated interior body (shipCamActive=false)\". The other"
-            + " verdicts the wait rewrite touched are the arrangement's: the ABOARD commit after the dismount"
-            + " (server-committed; the seed inversion left it green), the client applying the in-hull teleport"
-            + " and taking a census after it, and the region check that the teleport did not carry him out"
-            + " through the doorway.")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the inversion is accepted", member = "VSIntegration#flightComputerOf",
+            at = "return VSBridge.flightComputerOfLoadedShip(world, shipUuid);", replacedBy = "return null;",
+            fails = "attitude hold must accept the inversion", on = "2026-10-18")
+    @dev.stannismod.stellurgy.test.contract.NotYetRed(prose = "the contract verdict (\"the client camera must engage for"
+            + " the re-seated interior body\"): {@code ShipFrameTravel#applySeedCapture} at"
+            + " {@code installed.seedAnchored = true;} -> `installed.seedAnchored = true; installed.hullStand = true;`,"
+            + " then at {@code captureState(entity, shipId, subX, subY, subZ, 0.0, 0.0, 0.0);} dropped — green under both"
+            + " (logs/fix-tests/w3-replay-9.log, -11.log), 2026-10-19: the re-seat reaches the deck by another path"
+            + " than the seed's capture.")
     @Test
     @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advanceWorld(serverClient(), 0, INVERSION_SLEW_TICKS);",
             why = "the same slew window the roofed-deck scenario below argues.")
@@ -425,10 +426,9 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
     /**
      * A body unsupported mid-cavity of an enclosed, inverted cockpit is claimed by the deck below it.
      */
-    @LegacyWitness(prose = "with {@code VSIntegration#flightComputerOf} at"
-            + " {@code return flightComputerInYard(world, shipyardBoundsOf(world, shipUuid))}"
-            + " answering null: \"attitude hold must accept the inversion\", 2026-09-28 — the one verdict the wait"
-            + " rewrite touched here. The interior gate's own claim after it is not witnessed.")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "VSIntegration#flightComputerOf",
+            at = "return VSBridge.flightComputerOfLoadedShip(world, shipUuid);", replacedBy = "return null;",
+            fails = "attitude hold must accept the inversion", on = "2026-10-18")
     @Test
     @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advanceWorld(serverClient(), 0, INVERSION_SLEW_TICKS);",
             why = "then the attitude READ — the pair that replaces a fixed 200 CLIENT ticks and the re-stepping"
@@ -654,20 +654,23 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
      * A crew member who starts creative flight on the deck stays captured, flies along the deck's
      * normal, and is put back on the deck when he turns flight off.
      */
-    @LegacyWitness(prose = "one inversion per verdict, 2026-09-28. THE LANDING — the walking path's deck"
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the roll is accepted", member = "VSIntegration#flightComputerOf",
+            at = "return VSBridge.flightComputerOfLoadedShip(world, shipUuid);", replacedBy = "return null;",
+            fails = "attitude hold must accept the roll", on = "2026-10-18")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the capture is kept", member = "ShipFrameTravel#excludedStateOf",
+            at = "if (entity.hasNoGravity() || entity.isRiding() || entity.isElytraFlying()) {",
+            replacedBy = "if (entity.hasNoGravity() || entity.isRiding() || entity.isElytraFlying()"
+                    + " || (entity instanceof EntityPlayer && ((EntityPlayer) entity).capabilities.isFlying)) {",
+            fails = "starting flight on the deck must NOT release the capture", on = "2026-10-18")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the descent", member = "ShipFrameTravel#flyingAboardTravel",
+            at = "motion[1] += flyImpulse * fly;", replacedBy = "motion[1] += Math.max(0.0, flyImpulse * fly);",
+            fails = "holding descend must sink along the DECK NORMAL", on = "2026-10-18")
+    @LegacyWitness(prose = "(kept as prose: the replay's locator takes the comment \"… gate on travel(): …\" in"
+            + " ShipFrameTravel#handles for the member's declaration) 2026-09-28. THE LANDING — the walking path's deck"
             + " gravity ({@code ShipFrameTravel#travel} at {@code motion[1] -= LIVING_GRAVITY}) withheld from any"
             + " body that has flown aboard: \"turning"
             + " flight off must hand the body to deck gravity and put it in CONTACT with the ship's geometry …"
-            + " no `deck_contact` carrying ship = … was recorded within 240 ticks\". THE ROLL IS ACCEPTED —"
-            + " {@code VSIntegration#flightComputerOf} answering null:"
-            + " \"attitude hold must accept the roll\". THE CAPTURE IS KEPT — {@code ShipFrameTravel#excludedStateOf}"
-            + " at {@code if (entity.hasNoGravity() || entity.isRiding() || entity.isElytraFlying())} treating a"
-            + " creative flyer as excluded even when aboard: \"starting"
-            + " flight on the deck must NOT release the capture\". THE DESCENT — the aboard fly impulse"
-            + " ({@code ShipFrameTravel#flyingAboardTravel} at {@code motion[1] += flyImpulse * fly}) dropped for"
-            + " descend: \"holding descend must sink along the DECK"
-            + " NORMAL (subspace -Y): 131.0 -&gt; 132.0\". The ABOARD commit after the dismount is the"
-            + " arrangement's link (server-committed).")
+            + " no `deck_contact` carrying ship = … was recorded within 240 ticks\".")
     @Test
     @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advanceWorld(serverClient(), 0, ROLL_SLEW_TICKS);",
             why = "the gate's angle is not a choice: the ascent bounds below (ASCENT_ALONG_NORMAL_BLOCKS 1.2 along"
@@ -677,18 +680,6 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
                     + " inside the commanded 60.")
     @ServerOnly(at = "GameTicks.advanceWorld(serverClient(), 0, ROLL_SLEW_TICKS);",
             why = "the slew is a server command to the flight computer; the read is the server's ship report.")
-    @Wait(shape = Wait.Shape.STIMULUS, at = "bot().waitWorldTicks(2);"
-            + " bot().releaseKey(org.lwjgl.input.Keyboard.KEY_SPACE); bot().waitWorldTicks(2);"
-            + " bot().holdKey(org.lwjgl.input.Keyboard.KEY_SPACE); bot().waitWorldTicks(2);"
-            + " bot().releaseKey(org.lwjgl.input.Keyboard.KEY_SPACE); bot().waitWorldTicks(4);",
-            why = "the first tap's press")
-    @Wait(shape = Wait.Shape.STIMULUS, at = "bot().waitWorldTicks(2);"
-            + " bot().holdKey(org.lwjgl.input.Keyboard.KEY_SPACE); bot().waitWorldTicks(2);"
-            + " bot().releaseKey(org.lwjgl.input.Keyboard.KEY_SPACE); bot().waitWorldTicks(4);",
-            why = "the gap between taps, inside vanilla's toggle window")
-    @Wait(shape = Wait.Shape.STIMULUS, at = "bot().waitWorldTicks(2);"
-            + " bot().releaseKey(org.lwjgl.input.Keyboard.KEY_SPACE); bot().waitWorldTicks(4);",
-            why = "the second tap's press, the one that toggles flight")
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "bot().waitWorldTicks(4);",
             why = "the held-ascend phase is defined to begin four client ticks after the second tap's release. A"
                     + " player's own motion is simulated by his client, one step per client tick, so this is"
@@ -701,18 +692,6 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
                     + " about 1.0 block in four ticks of sneak (0.15/tick added, 0.6 kept), which a floored"
                     + " census can fail to register, and about 3.2 in ten. The deck below stops a longer fall;"
                     + " the old poll's ceiling was fourteen. The sink it bought is printed in the assertion.")
-    @Wait(shape = Wait.Shape.STIMULUS, at = "bot().waitWorldTicks(2);"
-            + " bot().releaseKey(org.lwjgl.input.Keyboard.KEY_SPACE); bot().waitWorldTicks(2);"
-            + " bot().holdKey(org.lwjgl.input.Keyboard.KEY_SPACE); bot().waitWorldTicks(2);"
-            + " bot().releaseKey(org.lwjgl.input.Keyboard.KEY_SPACE); String landing =",
-            why = "the first press of the double-tap that toggles flight off")
-    @Wait(shape = Wait.Shape.STIMULUS, at = "bot().waitWorldTicks(2);"
-            + " bot().holdKey(org.lwjgl.input.Keyboard.KEY_SPACE); bot().waitWorldTicks(2);"
-            + " bot().releaseKey(org.lwjgl.input.Keyboard.KEY_SPACE); String landing =",
-            why = "the gap, inside vanilla's toggle window")
-    @Wait(shape = Wait.Shape.STIMULUS, at = "bot().waitWorldTicks(2);"
-            + " bot().releaseKey(org.lwjgl.input.Keyboard.KEY_SPACE); String landing =",
-            why = "the second press")
     @Wait(shape = Wait.Shape.WINDOW, at = "advanceServerAndClient(10);",
             why = "a body that touched and then slid or bounced away is what the far end is for, and overshoot"
                     + " only gives it longer to do so.")
@@ -760,13 +739,7 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
         // window opened before the stimulus.
         Events clientEvents = clientEvents();
         long flightMark = clientEvents.mark();
-        bot().holdKey(org.lwjgl.input.Keyboard.KEY_SPACE);
-        bot().waitWorldTicks(2);
-        bot().releaseKey(org.lwjgl.input.Keyboard.KEY_SPACE);
-        bot().waitWorldTicks(2);
-        bot().holdKey(org.lwjgl.input.Keyboard.KEY_SPACE);
-        bot().waitWorldTicks(2);
-        bot().releaseKey(org.lwjgl.input.Keyboard.KEY_SPACE);
+        doubleTapJump();
         bot().waitWorldTicks(4);
 
         // The double-tap itself climbs a few blocks (a deck jump + held-space flight ticks), so
@@ -865,13 +838,7 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
         DeckCapture capEnd = null;
         double[] subSeated = subEnd;
         long flightOffMark = clientEvents.mark();
-        bot().holdKey(org.lwjgl.input.Keyboard.KEY_SPACE);
-        bot().waitWorldTicks(2);
-        bot().releaseKey(org.lwjgl.input.Keyboard.KEY_SPACE);
-        bot().waitWorldTicks(2);
-        bot().holdKey(org.lwjgl.input.Keyboard.KEY_SPACE);
-        bot().waitWorldTicks(2);
-        bot().releaseKey(org.lwjgl.input.Keyboard.KEY_SPACE);
+        doubleTapJump();
         // THE LANDING IS A LINK, and it was already being asserted twenty lines below as one —
         // `deck_contact`, the tick the deck resolver put the body on a surface it was not on before.
         // So it is waited for HERE, off the mark taken before the flight toggle, and the geometry
@@ -1145,5 +1112,33 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
     private static double distance(double[] a, double[] b) {
         double dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
         return Math.sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    /**
+     * The double-tap of the jump key that toggles creative flight, in client ticks: press, gap, press.
+     * Vanilla toggles flight when the second press lands within seven client ticks of the first
+     * ({@code EntityPlayerSP.flyToggleTimer}), so the three parts must sum to less than that.
+     */
+    private static final int TAP_FIRST_PRESS_TICKS = 2;
+    /** The gap between the two presses of the double-tap, client ticks. */
+    private static final int TAP_GAP_TICKS = 2;
+    /** The second press of the double-tap, the one that toggles flight, client ticks. */
+    private static final int TAP_SECOND_PRESS_TICKS = 2;
+
+    /** Double-tap the jump key, as a player toggles creative flight on or off. */
+    @Wait(shape = Wait.Shape.STIMULUS, at = "bot().waitWorldTicks(TAP_FIRST_PRESS_TICKS);",
+            why = "the first tap's press")
+    @Wait(shape = Wait.Shape.STIMULUS, at = "bot().waitWorldTicks(TAP_GAP_TICKS);",
+            why = "the gap between taps, inside vanilla's toggle window")
+    @Wait(shape = Wait.Shape.STIMULUS, at = "bot().waitWorldTicks(TAP_SECOND_PRESS_TICKS);",
+            why = "the second tap's press, the one that toggles flight")
+    private void doubleTapJump() throws Exception {
+        bot().holdKey(org.lwjgl.input.Keyboard.KEY_SPACE);
+        bot().waitWorldTicks(TAP_FIRST_PRESS_TICKS);
+        bot().releaseKey(org.lwjgl.input.Keyboard.KEY_SPACE);
+        bot().waitWorldTicks(TAP_GAP_TICKS);
+        bot().holdKey(org.lwjgl.input.Keyboard.KEY_SPACE);
+        bot().waitWorldTicks(TAP_SECOND_PRESS_TICKS);
+        bot().releaseKey(org.lwjgl.input.Keyboard.KEY_SPACE);
     }
 }

@@ -46,7 +46,7 @@ One row per clause; `[T]` pinned by a test · `[V]` verified against code · `[A
 | JUMP-11 | every body aboard is carried by its ship-relative point | `[T]` crew and loose bodies alike |
 | JUMP-12 | a cut leaves nothing bound to what it removed | `[T]` the match; the sweep itself `[V]` |
 | JUMP-13 | a jump acts on the ship it NAMES, at every step | `[V]` |
-| JUMP-14 | one lane, one ship | `[V]` |
+| JUMP-14 | one lane, one ship | `[T]` the allocator; a craft parked per lane `[V]` |
 | JUMP-15 | an arrival has NO failure path | `[A]` |
 
 ## Clauses
@@ -127,7 +127,8 @@ One row per clause; `[T]` pinned by a test · `[V]` verified against code · `[A
   **HOLDS for the SHIP `[T]`; the CREW half is `[A]`.** A real
   two-boot restart puts one ship into hyperspace and gets one back, with a different dimension id on
   each boot, and the restored jump is carrying its HULL rather than its snapshot
-  (`HyperspaceSurvivesARestartTest`, asserting `transitsParked >= 1` before the ship count).
+  (`HyperspaceSurvivesARestartTest`, asserting `transitsParked >= 1` before the ship count). The ship half is
+  pinned by `HyperspaceSurvivesARestartTest#aShipParkedInHyperspaceIsStillThereAfterTheServerRestarts`.
   Nothing is wiped: the chunk folder is named after the world, and the physics mod's per-world ship
   registry lives inside it and round-trips (`hyperspace/data/capabilities.dat` ≈ 1.3 KB holding a
   ship). Two things make this work, and neither is the registry: the boot restore LOADS hyperspace
@@ -150,7 +151,7 @@ One row per clause; `[T]` pinned by a test · `[V]` verified against code · `[A
   lane and how far along its flight is — while the physics mod's per-world data supplies the BODY; a
   disagreement resolves in favour of the record. The block snapshot stays the repair path for a
   record whose ship did not come back, not the normal way a jump resumes.
-- **JUMP-10 (nothing is left in hyperspace unaccounted for)** `[A][BEH]` At boot every ship in hyperspace
+- **JUMP-10 (nothing is left in hyperspace unaccounted for)** `[T][BEH]` At boot every ship in hyperspace
   is matched against the restored records: matched ships resume their flight, an unmatched one is
   disposed of rather than left an untracked, keep-loaded ghost. This is the obligation JUMP-9 takes
   on: a durable hyperspace reconciles instead of wiping.
@@ -159,7 +160,9 @@ One row per clause; `[T]` pinned by a test · `[V]` verified against code · `[A
   An unclaimed hull is debris by definition, so a durability test must give production the claim.
   Deregistering a ship whose chunks are still queued must not throw out of the world tick in the
   physics chunk provider: "nothing loaded" is one question — `WorldServerShipManager.isShipInUse` —
-  covering loaded, queued and streaming. Pinned by `ShipTransitManagerTest#bootDisposesOfEveryParkedShipNoRecordClaims`, `ShipTransitManagerTest#anOrphanIsFoundInALaneNoSurvivingRecordCameNear`.
+  covering loaded, queued and streaming. Pinned by `ShipTransitManagerTest#bootDisposesOfEveryParkedShipNoRecordClaims`, `ShipTransitManagerTest#anOrphanIsFoundInALaneNoSurvivingRecordCameNear`
+  (the disposal, unit tier) and `HyperspaceSurvivesARestartTest#aShipParkedInHyperspaceIsStillThereAfterTheServerRestarts`
+  (a matched ship is kept, across a real restart).
 - **JUMP-11 (a body aboard is carried by its ship-relative point, at rest)** `[A][BEH]` A crossing carries
   every body aboard the ship — not only its crew, and not only what sits on a seat: each one's
   position is taken as an offset from the ship's flight computer before the cut and re-established
@@ -179,6 +182,7 @@ One row per clause; `[T]` pinned by a test · `[V]` verified against code · `[A
   is the anchor. The hold is server-authoritative and may cost the client a couple of ticks of its own
   movement, and it must HOLD rather than suppress input: the far side is retried for up to 200 ticks,
   and a rare slow case would otherwise read as a hang. Pinned by `VSTransitCrewGroupTest#aWalkingCrewMemberTravelsWithHisShipThroughHyperspace`, `VSJumpCarriesLooseBodiesTest#aJumpCarriesTheBodiesLyingOnItsDeck`.
+  The loose-body half holds on the second; the crew half's class is held under `@Ignore`, so that half is not run.
 - **JUMP-12 (a cut leaves nothing bound to what it removed)** `[V][BEH]` A crossing that cuts a ship's
   blocks also removes the entities bound to those blocks — the seat dummies above all. A rider left
   mounted on a chair whose ship no longer exists is an inconsistent state, and it needs no
@@ -200,7 +204,7 @@ One row per clause; `[T]` pinned by a test · `[V]` verified against code · `[A
   by REFUSING a positively-wrong hull.) Measured: `byDurableId=<uuid> cutting=<same uuid>` with the
   computer's tick counter still at zero. **Its precondition is JUMP-14**: a position is a valid handle
   on a ship only where the position is unambiguous.
-- **JUMP-14 (one lane, one ship)** `[V][SYS]` A hyperspace parking lane holds at most one registered
+- **JUMP-14 (one lane, one ship)** `[T][SYS]` A hyperspace parking lane holds at most one registered
   craft. The lane allocator is therefore a property of the hyperspace WORLD
   (`HyperspaceWorld#lanes()` on the server's one `HyperspaceWorld`, held by its `ServerState`)
   rather than of a transit manager: an allocator can only
@@ -209,6 +213,9 @@ One row per clause; `[T]` pinned by a test · `[V]` verified against code · `[A
   position, with the durable id of a third jump on the computer standing there).
   **A violation is silent** — nothing throws, and the next position-keyed lookup
   simply answers about the wrong hull. FOR: JUMP-13.
+  Pinned by `LivingThroughAJumpTest#aLaneIsNeverHandedOutWhileItIsHeld` — the allocator half: no position
+  is handed out while held, every draw asking the world afresh; that one craft is then parked per lane
+  stays `[V]`.
 - **JUMP-15 (an arrival has NO failure path)** `[A][BEH]` A crossing that has departed ARRIVES. There is no
   outcome in which it does not — no budget after which it stops trying, and nothing the crew is told
   about an arrival that never happened. An arrival that does not complete is a DEFECT to be found,
@@ -294,6 +301,9 @@ client harness cannot span a server restart at all.
   JUMP-9 is uncovered — the parked ship is unmanned.
   `VSShipTransitPersistTest` pins the snapshot path JUMP-9 demotes to repair.
 - **JUMP-6** — `ShipTransitManagerTest.anAbortedDepartureIsANoOpForTheCrew`.
+- **JUMP-14** — `LivingThroughAJumpTest.aLaneIsNeverHandedOutWhileItIsHeld` (unit): a seeded sweep of
+  draws, give-backs, retirements and restored lanes against one hyperspace world, the law checked at
+  every draw; red-witnessed on a world that answers each asker with an allocator of its own.
 - **JUMP-16** — `VSCrossingLeavesNoShipBehindTest.aShipFinishedWhileABackgroundLoadHoldsItIsCollected`
   (server tier): the craft let unload, the load hold put back, its background request linked on its own
   record, then declared finished; links on its `DESTROYED`.

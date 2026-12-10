@@ -1,7 +1,7 @@
 ---
 id: C29
 covers: what a dimension id MEANS — one id names one body everywhere it is held, a pack's stated id is honoured, an allocated id never takes a stated one, a refused registration is loud and leaves nothing behind, and an id outlives the server
-confidence: DIMID-1..4 pinned on the planetDefs.xml load path; DIMID-5 read at source, not pinned
+confidence: see the clause tags and named methods below
 owner-subsystem: dimension-planets (registration, MECH-DIM-06) with util-core/xml-loaders (allocation, MECH-XML-03)
 see-also: [C3 (registry NAMES — not ids), C1 (NBT keys, incl. temp.dat's dimList), C15 (cell address — what a body's durable NAME is)]
 ---
@@ -45,9 +45,13 @@ restores. The failure modes known to violate it are listed under **Failure modes
   The world goes on loading. **Ruling 2026-10-02:** two equal stated `DIMID`s — the earlier in the
   file holds the id, the later is refused under this clause; failing the whole load was rejected
   (an unreasonable file stays loadable: what is merely absurd stays possible and costs what it costs). Pinned by `PlanetDefsAuthoringTest#aSecondBodyStatingAHeldIdIsRefusedAndNotBoundToItsStar`. FOR: DIMID-5.
-- **DIMID-5 (an id outlives the server)** `[V][BEH]` Once a world has been saved, every body it holds keeps its id
+- **DIMID-5 (an id outlives the server)** `[T][BEH]` Once a world has been saved, every body it holds keeps its id
   across a restart. **Ruling 2026-10-02:** no promise is made about the id of a body that states none
   when the PACK's file is edited before the world's first save; the promise starts at the save.
+  Pinned by `PlanetCatalogueRestartTest#savedAllocatedStatedMoonGiantAndMetadataIdsOutliveTheirServer`:
+  one registry snapshot includes allocated and stated surface bodies, an allocated moon, a gas giant
+  and external metadata; after native shutdown/startup their ids agree, including a body recovered
+  from binary state when its saved XML node is absent.
 
 ## Status at a glance
 
@@ -57,18 +61,19 @@ restores. The failure modes known to violate it are listed under **Failure modes
 | DIMID-2 | `[T]` | `#aPlanetThatStatesNoDimensionIsGivenAFreeOne` (`StatesTheFirstFreeId.dims=[2]`) |
 | DIMID-3 | `[T]` | the same method (`itsIdTakenByAnother=false`); `XMLPlanetLoader#claimStatedDims` + `#allocateUnstatedDim` |
 | DIMID-4 | `[T]` for the star binding and the load continuing; the WARN is `[V]` only (a log line is never a test's source) | `#aSecondBodyStatingAHeldIdIsRefusedAndNotBoundToItsStar`; `DimensionManager#createAndLoadDimensions` refusal branch |
-| DIMID-5 | `[V]`, not pinned — no restart test reads an allocated id back | see below |
+| DIMID-5 | see the clause tag above | native restart, including binary-only recovery; see below |
 
-**DIMID-5, what already holds it** `[V]`: the world's own planetDefs.xml is written on every save with a
+**DIMID-5 persistence path:** the world's own planetDefs.xml is written on every save with a
 `DIMID` attribute on EVERY body a star lists, moons included (`XMLPlanetLoader#writePlanet`,
 `nodePlanet.setAttribute(ATTR_DIMID, Integer.toString(properties.getId()))`), and on load that
 world-local copy is read in preference to the pack's config (`DimensionManager#createAndLoadDimensions`,
 `if (!file.exists() || resetFromXml)`); `temp.dat` keys every body's NBT by its id
 (`DimensionManager#saveDimensions`, `dimListnbt.setTag(dimSet.getKey().toString(), dimNbt)`). So after the
-first save an allocated id is pinned by the file itself. **What it does NOT cover**: a world that never
-saved (a crash before the first save re-parses the pack's file — deterministic for an unchanged file),
-`resetFromXml`, and a body no star lists (the writer walks `star.getPlanets()`, so such a body is not
-written back at all).
+first save an allocated id is pinned by the file itself. The binary-store reconciliation in
+`DimensionManager#createAndLoadDimensions` also registers saved bodies absent from the XML and
+binds them back to their saved star; the XML writer's star traversal alone does not describe the
+whole recovery path. A world that never saved has no persisted id promise: a crash before its
+first save re-parses the pack's file, deterministically for an unchanged file.
 
 ## Failure modes (a fix names its clause)
 
@@ -81,7 +86,6 @@ written back at all).
 
 ## Coverage gaps
 
-- DIMID-5 has no restart test that reads an allocated id back on the second boot.
 - DIMID-1 outside the load path: `PlanetGenerateCommand` (`getNextFreeDim(2)`), `PlanetRealizer`
   (`getNextFreeDim(getDimOffset())`) and `SpaceSlotPool#nextFreeDimensionId` each allocate on their own;
   nothing pins that they cannot collide with each other or with a body realized later.

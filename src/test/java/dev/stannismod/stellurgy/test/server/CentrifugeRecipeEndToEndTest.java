@@ -1,5 +1,6 @@
 package dev.stannismod.stellurgy.test.server;
 
+import dev.stannismod.stellurgy.test.Reply;
 import dev.stannismod.stellurgy.test.contract.Pins;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
 import org.junit.Test;
@@ -30,7 +31,7 @@ public class CentrifugeRecipeEndToEndTest extends AbstractSharedServerTest {
     private static final String TILE_SHORT  = "TileCentrifuge";
 
     /** Pins INV-MBM-13 (a centrifuge and a crystallizer run a full recipe end to end). */
-    @Pins("INV-MBM-13")
+    @Pins({"INV-MBM-13", "INV-LVP-11"})
     @RedWitness(member = "TileCentrifuge#processComplete", at = "super.processComplete();",
             replacedBy = "",
             fails = "centrifuge output hatch must contain at least one item", on = "2026-10-19")
@@ -42,9 +43,9 @@ public class CentrifugeRecipeEndToEndTest extends AbstractSharedServerTest {
         String result = MachineRecipeEndToEndKit.runFirstRecipeEndToEndPermissive(
                 client(), FIXTURE_KEY, TILE_SHORT, 500, 70, 400);
         // Permissive helper returns the final hatch read; assert any item
-        // is present (not just `"slots":[]`).
+        // is present. Read as data: the hatch lists only slots that hold something.
         assertTrue("centrifuge output hatch must contain at least one item "
                         + "after recipe drive (F3-loose contract): " + result,
-                result.contains("\"item\":\""));
+                Reply.of("stellurgytest hatch read", result).objectArray("slots").length > 0);
     }
 }

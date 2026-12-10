@@ -502,7 +502,7 @@ public class TileOrbitalRegistry extends TileWasteHeatPowerConsumer
         }
 
         // No input: avoid negative phrasing
-        if (in.isEmpty() || in.getCount() != 1) {
+        if (in.getCount() != 1) {
             return WriteCheck.fail("msg.orbitalregistry.writechip.hint.insert");
         }
 
@@ -514,22 +514,13 @@ public class TileOrbitalRegistry extends TileWasteHeatPowerConsumer
             //     return WriteCheck.fail("msg.orbitalregistry.writechip.hint.scan");
             // }
 
-            if (selectedSatId < 0L) {
-                return WriteCheck.fail("msg.orbitalregistry.writechip.hint.select");
-            }
-
-            SatelliteBase sat = DimensionManager.getInstance().getSatellite(selectedSatId);
+            SatelliteBase sat = selectedSatId < 0L ? null : DimensionManager.getInstance().getSatellite(selectedSatId);
             if (sat == null) {
-                // Optional: could be hint.scan instead of select
                 return WriteCheck.fail("msg.orbitalregistry.writechip.hint.select");
             }
 
             boolean isIdChip     = in.getItem() instanceof ItemSatelliteIdentificationChip;
             boolean isOreScanner = in.getItem() instanceof ItemOreScanner;
-
-            if (!isIdChip && !isOreScanner) {
-                return WriteCheck.fail("msg.orbitalregistry.writechip.hint.sat.or.idchip");
-            }
 
             if (isOreScanner) {
                 if (!(sat instanceof dev.stannismod.stellurgy.satellite.SatelliteOreMapping)) {
@@ -539,8 +530,9 @@ public class TileOrbitalRegistry extends TileWasteHeatPowerConsumer
             }
 
             // ID-chip path
-            if (!sat.isAcceptableControllerItemStack(in)) {
-                return WriteCheck.fail("msg.orbitalregistry.writechip.hint.sat.badcontroller");
+            if (!isIdChip || !sat.isAcceptableControllerItemStack(in)) {
+                return WriteCheck.fail(isIdChip ? "msg.orbitalregistry.writechip.hint.sat.badcontroller"
+                        : "msg.orbitalregistry.writechip.hint.sat.or.idchip");
             }
 
             return WriteCheck.ok("msg.orbitalregistry.writechip.ok");
@@ -557,23 +549,23 @@ public class TileOrbitalRegistry extends TileWasteHeatPowerConsumer
             return WriteCheck.fail("msg.orbitalregistry.writechip.hint.sat.or.stationchip");
         }
 
-        if (selectedStationId < 0) {
-            return WriteCheck.fail("msg.orbitalregistry.writechip.hint.select");
-        }
-
         StationEntry selected = null;
-        for (StationEntry e : stationCache) {
-            if (e.id == selectedStationId) {
-                selected = e;
-                break;
+        if (selectedStationId >= 0) {
+            for (StationEntry e : stationCache) {
+                if (e.id == selectedStationId) {
+                    selected = e;
+                    break;
+                }
             }
         }
 
-        if (selected == null) {
+        ISpaceObject currentStation = selected == null ? null
+                : SpaceObjectManager.getSpaceManager().getSpaceStation(selectedStationId);
+        if (currentStation == null) {
             return WriteCheck.fail("msg.orbitalregistry.writechip.hint.select");
         }
 
-        if (selected.orbitingBodyId == dev.stannismod.stellurgy.api.Constants.INVALID_PLANET) {
+        if (currentStation.getOrbitingPlanetId() == dev.stannismod.stellurgy.api.Constants.INVALID_PLANET) {
             return WriteCheck.fail("msg.orbitalregistry.writechip.hint.station.unlaunched");
         }
 
@@ -587,21 +579,12 @@ public class TileOrbitalRegistry extends TileWasteHeatPowerConsumer
 
 
     private void writeSatelliteChipFromSelection() {
-        if (world == null || world.isRemote) return;
-
         SatelliteBase sat = DimensionManager.getInstance().getSatellite(selectedSatId);
-        if (sat == null) return;
 
         ItemStack source = decrStackSize(SLOT_CHIP_IN, 1);
-        if (source.isEmpty()) return;
 
         if (source.getItem() instanceof ItemOreScanner) {
             ItemOreScanner scanner = (ItemOreScanner) source.getItem();
-
-            if (!(sat instanceof dev.stannismod.stellurgy.satellite.SatelliteOreMapping)) {
-                setInventorySlotContents(SLOT_CHIP_IN, source);
-                return;
-            }
 
             scanner.setSatelliteID(source, selectedSatId);
             stampChipPlanetInfo(source, sat);
@@ -631,6 +614,7 @@ public class TileOrbitalRegistry extends TileWasteHeatPowerConsumer
     }
 
     private void writeChipForCurrentTab() {
+        if (world == null || world.isRemote) return;
         if (!checkWrite().ok) return;
 
         if (tabModule.getTab() == TAB_SATELLITES) {
@@ -644,12 +628,7 @@ public class TileOrbitalRegistry extends TileWasteHeatPowerConsumer
      * Writes a station chip for the selected space station.
      */
     private void writeStationChipFromSelection() {
-        if (world == null || world.isRemote) return;
-
         ItemStack sourceChip = decrStackSize(SLOT_CHIP_IN, 1);
-        if (sourceChip.isEmpty() || !(sourceChip.getItem() instanceof ItemStationChip)) {
-            return;
-        }
 
         ItemStationChip chipItem = (ItemStationChip) sourceChip.getItem();
         chipItem.setUUID(sourceChip, selectedStationId);
@@ -1259,6 +1238,14 @@ public class TileOrbitalRegistry extends TileWasteHeatPowerConsumer
     public void useNetworkData(EntityPlayer player, Side side, byte id, NBTTagCompound nbt) {
         super.useNetworkData(player, side, id, nbt);
 
+        if (id == NET_BUTTON_WRITE_CHIP) {
+            writeChipForCurrentTab();
+            if (!world.isRemote) {
+                player.openGui(Stellurgy.instance, GuiHandler.guiId.MODULARNOINV.ordinal(),
+                        getWorld(), pos.getX(), pos.getY(), pos.getZ());
+            }
+            return;
+        }
         if (!world.isRemote) {
             if (id == NET_TAB_SWITCH) {
                 tabModule.setTab(nbt.getShort("tab"));
@@ -1278,11 +1265,6 @@ public class TileOrbitalRegistry extends TileWasteHeatPowerConsumer
                 handleStationSelectionFromButton(btn);
                 markDirty();
                 world.notifyBlockUpdate(pos, world.getBlockState(pos), world.getBlockState(pos), 2);
-                player.openGui(Stellurgy.instance, GuiHandler.guiId.MODULARNOINV.ordinal(),
-                        getWorld(), pos.getX(), pos.getY(), pos.getZ());
-
-            } else if (id == NET_BUTTON_WRITE_CHIP) {
-                writeChipForCurrentTab();
                 player.openGui(Stellurgy.instance, GuiHandler.guiId.MODULARNOINV.ordinal(),
                         getWorld(), pos.getX(), pos.getY(), pos.getZ());
 

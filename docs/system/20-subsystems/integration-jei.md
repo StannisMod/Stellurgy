@@ -135,26 +135,23 @@ seam-registry, seam-packets, seam-mixin.
 
 ## Invariants
 
-- **INV-JEI-01 [V][BEH]** Each `RecipeHandler.getRecipeCategoryUid` returns the same
+- **INV-JEI-01 [T][BEH]** Each `RecipeHandler.getRecipeCategoryUid` returns the same
   `StellurgyJeiPlugin.*UUID` constant used to register that category's recipes; mismatch = empty
-  tab. [LatheRecipeHandler.java:16, StellurgyJeiPlugin.java:251]
-- **INV-JEI-02 [V][BEH]** Gas-giant UID is defined once (`GasGiantCategory.UID`) and reused
-  via `StellurgyJeiPlugin.gasGiantsUUID`; runtime add/remove must use that same UID. [GasGiantCategory.java:22, StellurgyJeiPlugin.java:101,135,144]
-- **INV-JEI-03 [V]** All wrappers copy incoming `ItemStack`/`FluidStack` and detach
-  `subList` views before storing, so JEI cannot mutate source recipe/config data.
-  [GasGiantWrapper.java:40-45, AsteroidWrapper.java:43]
-- **INV-JEI-04 [V][BEH]** Paged wrappers page-size is contract-fixed per tab: asteroids 12
-  (6×2), laser drill 36 (6×6). [AsteroidWrapper.java:18-20, OrbitalLaserDrillWrapper.java:21-22]
-- **INV-JEI-05 [V]** The plugin is a leaf: no Stellurgy class outside `integration/jei` depends
-  on it except `ClientProxy` (registers the tick handler under an `isModLoaded("jei")`
-  guard). `PacketDimInfo` does not name it: it marks the client's `ServerView` stale and the JEI
-  tick handler reads the mark. [ClientProxy.java:477, PacketDimInfo.java:147]
-- **INV-JEI-06 [V][BEH]** Laser-drill tab visibility is decided solely by
+  tab. [LatheRecipeHandler.java:16, StellurgyJeiPlugin.java:247,261,144]
+  Pinned by `JeiVoidDrillClientTest#everyRecipeHandlerRoutesTheRegisteredRecipesToTheirOwnCategory`:
+  every registered handler is exercised with actual registered recipes, including configured
+  asteroids and the live runtime gas recipes after a refresh has seen the connected galaxy.
+- **INV-JEI-02** — retired.
+- **INV-JEI-03** — retired.
+- **INV-JEI-04** — retired.
+- **INV-JEI-05** — retired.
+- **INV-JEI-06 [T][BEH]** Laser-drill tab visibility is decided solely by
   `enableLaserDrill && !laserDrillPlanet`; the same predicate gates category, handler,
-  recipes and catalyst. [StellurgyJeiPlugin.java:159-162,191-194,308-313]
-- **INV-JEI-07 [A]** `MachineCategoryTemplate.setRecipe` assumes ≤10 inputs and ≤10
-  outputs; recipes exceeding that silently drop slots (no test pins the bound).
-  [MachineCategoryTemplate.java:56-66]
+  recipes and catalyst. [StellurgyJeiPlugin.java:156-159,188-190,304-308]
+  Pinned by `JeiVoidDrillClientTest#voidDrillRegistrationFollowsBothStartupFlags` and the other
+  startup truth-table variants of `AbstractJeiClientTest`: registration is read before JEI discards
+  orphan entries, then checked against the live category, visibility, recipes and catalyst.
+- **INV-JEI-07** — retired.
 
 ## Failure modes & edge cases
 
@@ -195,8 +192,9 @@ Machine titles reuse existing `tile.*.name` keys. Verified present in en_US.lang
 
 ## Test coverage
 
-No dedicated tests in `src/test` reference `integration/jei` (client-render code).
-INV-JEI-01..07 are all `[V]`/`[A]`; none pinned by test.
+INV-JEI-01 is pinned by the registration-routing test named above; the reader retains startup
+registration before JEI discards orphan entries and observes dynamic gas recipes in JEI's runtime.
+INV-JEI-06 is pinned by the real-client startup matrix.
 
 ## Open questions
 

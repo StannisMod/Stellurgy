@@ -92,15 +92,10 @@ but that logic lives in util-core, not here.)
 - **INV-RCP-01 [V][BEH]** Each `Recipe*.getMachine()` returns exactly its matching `Tile*` class and
   never null — one literal per class (`recipe/RecipeCentrifuge.java:9`, `RecipeLathe.java:9`, …, ten
   files). No test catches a wrong-tile typo.
-- **INV-RCP-02 [V]** Every `Recipe*` remains a direct subclass of `RecipeMachineFactory`, so the
-  loader's `instanceof` check keeps matching — the `extends` clause of each (`recipe/RecipeCentrifuge.java:6`, …),
-  against the abstract `getMachine` at `libvulpes/recipe/RecipeMachineFactory.java:92`. (Was `[T]`, same
-  deletion.)
-- **INV-RCP-03 [V]** Only factory ids present in `_factories.json` are loadable; the class set (10)
-  is a strict superset of the registered set (8). `_factories.json:2-11`.
-- **INV-RCP-04 [V]** A recipe JSON with a `type` id absent from `_factories.json` fails to load
-  (Forge cannot find a factory). Inferred from Forge's `IRecipeFactory` dispatch; not exercised by
-  a repo test. Forge's `CraftingHelper.getRecipe` throws `JsonSyntaxException("Unknown recipe type")` for a missing factory (Forge 1.12.2-14.23.5.2860 sources, `net/minecraftforge/common/crafting/CraftingHelper.java:414`) and the loader logs it and refuses that recipe (`:726-728`).
+- **INV-RCP-02** — retired.
+- **INV-RCP-03 [V][SYS]** Only factory ids present in `_factories.json` are loadable; the class set
+  is a strict superset of the registered set. `_factories.json:2-11`. FOR: INV-RCP-01.
+- **INV-RCP-04** — retired.
 
 ## Failure modes & edge cases
 
@@ -113,12 +108,12 @@ but that logic lives in util-core, not here.)
 
 ## Test coverage
 
-- INV-RCP-01, INV-RCP-02 → none: both invariants are `[V]` above. The per-machine recipe e2e classes still exercise the
+- INV-RCP-01 → none: the invariant is `[V]` above. The per-machine recipe e2e classes still exercise the
   routing end to end for the machines they build.
 
 ## Open questions
 
 - Are `RecipeCentrifuge`/`RecipeLathe` intended future JSON support, or leftover dead code? The
   test pins them but the asset never wires them.
-- Confirm (INV-RCP-04) Forge's exact behaviour for an unregistered recipe `type` id (hard error vs
+- Confirm Forge's exact behaviour for an unregistered recipe `type` id (hard error vs
   skipped) in this MC/Forge version — not reproduced in-repo.

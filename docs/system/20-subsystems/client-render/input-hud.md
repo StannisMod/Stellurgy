@@ -25,7 +25,7 @@ Free Flight HUD text. Also inject the shift/alt tooltip blocks on Stellurgy (and
 
 **MECH-CLR-08 — Keybind registration & cockpit scoping.** `init()` registers the mod's keybinds (the
 list is `init()` itself; an inventory here had gone stale by four) then
-`scopeSteeringKeysToCockpit()` assigns `StellurgyKeyConflictContext`. `KeyBindings.java:180-236`. C7 lang
+`scopeSteeringKeysToCockpit()` assigns `StellurgyKeyConflictContext`. `KeyBindings.java:229-296`. C7 lang
 `key.*` / `key.controls.stellurgy`.
 
 **MECH-CLR-09 — Mutually-exclusive key-conflict contexts.** Steering keys get `PILOTING`; the
@@ -33,9 +33,13 @@ vanilla/Stellurgy keys they share a default with (`keyBindInventory` E, `keyBind
 `keyBindRight` D, `keyBindSwapHands` F, `keyBindChat` T — the helm's ship designation,
 `weapons` MECH-GUN-40 — plus `toggleJetpack` X, `toggleRCS` R) get the complement
 `NOT_PILOTING`. `PILOTING.isActive()` ⇔ the player rides an `EntityRocketBase`/`EntityHoverCraft`, or
-sits in the pilot seat of a named tier-2 ship (`TilePilotSeat#forShipPilot`). Exactly one binding per
-shared key is active, so no runtime double-fire and no Controls-screen conflict.
-`StellurgyKeyConflictContext.java:40-80`, `KeyBindings#scopeSteeringKeysToCockpit` [V]
+sits in the pilot seat of a named tier-2 ship (`TilePilotSeat#forShipPilot`). Those paired contexts are
+complementary; this does not scope away a THIRD binding on the same key. In particular, vanilla's
+load-toolbar binding retains `IN_GAME` on X and receives its press before the jetpack toggle.
+`StellurgyKeyConflictContext.java:40-88`, `KeyBindings.java:258-296`, `GameSettings.java:149` [V].
+The registration pairs and the working Q/E/R/F/T dispatch are pinned by
+`HelmControlsClientGroupTest#sharedKeysChooseTheirFootBindingAndThenTheirCockpitBinding`; the X collision
+is characterised by `…#theDefaultJetpackKeyIsTakenByTheVanillaToolbarBinding`.
 
 **MECH-CLR-34 — From the helm the cursor acts on NOTHING (ruling 2026-10-05).** Maintainer, verbatim:
 *"давай кстати сразу уберём любое взаимодействие курсора игрока с чем-либо в контекте PILOTING …
@@ -110,21 +114,45 @@ Config read: `oxygenVentSize` (C4). Constants: `ENGINE_START_HOLD_TICKS=60` (con
 
 ## Invariants
 
-- **INV-CLR-07 [V][BEH]** Steering input is suppressed whenever `mc.currentScreen != null` (both the
-  edge and per-tick paths). `KeyBindings.java:327,477`.
+- **INV-CLR-07 [T][BEH]** With `mc.currentScreen != null`, the client suppresses new steering snapshots
+  and key-edge control packets from both input paths (`KeyBindings.java:461,774`). Opening the screen
+  must not publish vanilla's cleared binding state as a new pilot snapshot, nor forward the physical
+  Space change sampled on that opening's keyboard poll. Pinned by
+  `HelmControlsClientGroupTest#aMenuBlocksBothHeldSteeringAndCommandEdges`.
 - **INV-CLR-08 [T][BEH]** `PILOTING`/`NOT_PILOTING` conflict only with themselves and never with vanilla
   `KeyConflictContext.IN_GAME`/`GUI`. `StellurgyKeyConflictContextTest.java:27-46`. Pinned by `StellurgyKeyConflictContextTest#eachContextConflictsWithItself`, `StellurgyKeyConflictContextTest#pilotingAndNotPilotingNeverConflict`, `StellurgyKeyConflictContextTest#doesNotClaimConflictWithForgeBuiltInContexts`.
-- **INV-CLR-09 [V]** A `FREE_FLIGHT_INPUT` packet is sent only when the sampled input differs from
-  the last sent one (bandwidth guard). `KeyBindings.java:451-457`.
+- **INV-CLR-09 [V][SYS]** A `FREE_FLIGHT_INPUT` packet is sent only when the sampled input differs from
+  the last sent one (bandwidth guard). `KeyBindings.java:451-457`. FOR: INV-CLR-07.
 - **INV-CLR-10 [V][BEH]** Exactly one binding is active per shared key: each steering key and its
-  overridden partner carry complementary contexts. `KeyBindings.java:206-235`.
-- **INV-CLR-11 [V][BEH]** `ENGINE_START_HOLD_TICKS` (60) is the sole gate for the one-shot engine-start
-  send (`engineStartSent` guards the single dispatch). `KeyBindings.java:100,367-372`.
-- **INV-CLR-12 [V][BEH]** HUD lines read the player's live bound keys, so a rebind reflows the legend.
-  `KeyBindings.java:242-243,280-287`.
+  overridden partner carry complementary contexts. `KeyBindings.java:258-296`.
+  **Violated by the default X mapping:** vanilla's load-toolbar binding remains active beside the
+  jetpack toggle and wins its press (`GameSettings.java:149`, `KeyBinding.java:30-39`). Partial pins:
+  `HelmControlsClientGroupTest#sharedKeysChooseTheirFootBindingAndThenTheirCockpitBinding` holds the
+  assigned context pairs and Q/E/R/F/T dispatch; `…#theDefaultJetpackKeyIsTakenByTheVanillaToolbarBinding`
+  records the current collision, not satisfaction of this promise. The whole clause remains owed.
+- **INV-CLR-11 [T][BEH]** `ENGINE_START_HOLD_TICKS` (60) is the sole gate for the one-shot engine-start
+  send (`engineStartSent` guards the single dispatch). `KeyBindings.java:127,499-516`. Pinned by
+  `RocketPresentationClientGroupTest#aFullUnbrokenHoldSendsOnceAndReleaseRearmsIt` observes the actual
+  send at the exact hold boundary, a continued full hold without repetition, and release/re-arm.
+  `FreeFlightModeTest#realSpaceHoldStartsEnginesAndHoversOneBlock` and
+  `…#spaceEarlyReleaseCancelsEngineStart` cover successful start and cancellation.
+- **INV-CLR-12 [T][BEH]** HUD lines read the player's live bound keys, so a rebind reflows the legend.
+  `KeyBindings.java:302-304,341-360,399-419`.
+  Pinned on actual rendered output by `FreeFlightModeTest#allPreLaunchControlHintsUseTheirCurrentBindings`
+  (engine-start and mode keys), `HelmControlsClientGroupTest#everyFlightControlHintUsesItsCurrentBinding`
+  (all displayed flight controls), and
+  `VSJumpDriveFixtureBoardingTest#theJumpHintsFollowTheBoundKeyBeforeAndDuringTheWindUp`
+  (idle, armed and spooling drive hints). `FreeFlightModeTest#rebindingForwardUpdatesTheRenderedFlightLegend`
+  also observes the rocket's rebound forward hint in flight.
 
 ## Failure modes & edge cases
 
+- On a fresh client's default X map, the jetpack binding does not receive its press counter: Forge
+  chooses vanilla's earlier active load-toolbar binding, while `KeyBindings.java:879` waits for the jetpack's
+  `isPressed()`. A held key and a press counter are different channels: `KeyBinding.setKeyBindState`
+  updates every binding on the code, whereas `onTick` gives the edge to only `lookupActive`'s winner
+  (`KeyBinding.java:30-54`). Selecting a legacy VS yaw binding for an A/D edge therefore does not, by
+  itself, prove held yaw steering failed.
 - On the first FF-active tick after takeoff/remount the stale look-offset is discarded (else a
   phantom swipe would kick the nose). `KeyBindings.java:411-420`.
 - `captureMouseBeforeTeleport`/`repin` early-return off the MC thread (netty) and when not in a
@@ -134,6 +162,9 @@ Config read: `oxygenVentSize` (C4). Constants: `ENGINE_START_HOLD_TICKS=60` (con
 ## Test coverage
 
 - INV-CLR-08 ← `test/unit/StellurgyKeyConflictContextTest.java:23-46`.
+- INV-CLR-07 ← `HelmControlsClientGroupTest#aMenuBlocksBothHeldSteeringAndCommandEdges` (both dispatch
+  guards, a held-key control and the physical Space transition on the menu-opening poll).
+- INV-CLR-10 has the partial pins described in its clause and stays owed.
 - FF input / engine-start / HUD readback ← `test/client/FreeFlightModeTest.java` (client e2e,
   reads the published `KeyBindings` statics and HUD lines).
 

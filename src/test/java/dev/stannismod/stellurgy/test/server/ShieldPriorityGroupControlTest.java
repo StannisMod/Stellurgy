@@ -109,7 +109,7 @@ public class ShieldPriorityGroupControlTest extends AbstractSharedServerTest {
     }
 
     /** Pins INV-SHD-11 (rotating the access code changes the credential and leaves grouping and priority untouched). */
-    @Pins("INV-SHD-11")
+    @Pins({"INV-SHD-11", "WALL-13"})
     @RedWitness(member = "ShieldControl#rotateAccessCode", at = "emitter.applyAccessCode(newCode);", replacedBy = "",
             fails = "the new credential was not written to the emitter", on = "2026-10-19")
     @Test

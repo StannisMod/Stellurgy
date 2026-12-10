@@ -9,16 +9,16 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 /**
- * Soft-dependency gate for Valkyrien Skies.
+ * The Stellurgy-facing side of the Valkyrien Skies port.
  *
- * <p>Stellurgy depends on VS <em>optionally</em>: we compile against the VS API
- * ({@code compileOnly}) but never bundle or require it. The whole true-spaceship
- * feature lights up only when the user also installs VS; without VS, Stellurgy must boot
- * and behave exactly as before.</p>
+ * <p>The substrate is compiled into this jar (vendored under {@code valkyrienskies/}); it is not an
+ * optional dependency, and no caller branches on its presence.</p>
  *
- * <p><b>Boundary rule — do not break:</b> this class MUST NOT import or reference
- * any {@code org.valkyrienskies.*} type, so it is always safe for the JVM to
- * load. Every VS-touching call goes through {@link VSBridge}. No test pins this rule.</p>
+ * <p><b>Boundary rule — do not break:</b> this class MUST NOT reference any
+ * {@code org.valkyrienskies.*} type — not by import, not by a fully qualified name, not through the
+ * signature of a bridge member it calls. Every VS-touching call goes through {@link VSBridge}, and a
+ * bridge member the facade calls answers in Stellurgy or JDK types. A unit test reads this class's
+ * compiled constant pool and fails on any substrate type in it.</p>
  *
  * <p><b>What that rule no longer buys, said plainly.</b> It used to end "…so a VS-importing class
  * is never loaded on a Stellurgy install without VS", and the bridge was reached only behind an
@@ -1643,7 +1643,17 @@ public final class VSIntegration {
      * identity: it says nothing about any other ship the registry holds.
      */
     public static boolean isShipRegistered(World world, java.util.UUID shipUuid) {
-        return world != null && shipUuid != null && VSBridge.shipDataByUuid(world, shipUuid) != null;
+        return VSBridge.isShipRegistered(world, shipUuid);
+    }
+
+    /**
+     * TEST-ONLY: send {@code to} the substrate's ship-index message naming {@code ship} as loaded (or, with
+     * {@code load} false, unloaded) in {@code dimension}, outside the substrate's own schedule — so a probe
+     * can deliver an index entry the server would not have sent at that moment.
+     */
+    public static void sendShipIndexEntry(net.minecraft.entity.player.EntityPlayerMP to, int dimension,
+                                          java.util.UUID ship, boolean load) {
+        VSBridge.sendShipIndexEntry(to, dimension, ship, load);
     }
 
     /**

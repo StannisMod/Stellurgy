@@ -93,11 +93,10 @@ sit in the raw `stellurgy.cfg`, not in world NBT.
 
 ## Invariants
 
-- **INV-MISC-01 [V]** All object construction + `setRegistryName` happens inside Forge
-  `RegistryEvent` handlers; blocks/items are built in `registerBlocks`/`registerItems` before
-  being named `Stellurgy.java:640,509`.
-- **INV-MISC-02 [V][BEH]** With `ResetOnlyOnce=true`, `resetPlanetsFromXML` is forced back to
-  false on the boot that consumes it `Stellurgy.java:322-324`.
+- **INV-MISC-01** — retired.
+- **INV-MISC-02 [T][BEH]** With `ResetOnlyOnce=true`, `resetPlanetsFromXML` is forced back to
+  false on the boot that consumes it `Stellurgy.java:609-610`. Pinned by
+  `PlanetResetFromXmlOnceTest#aReloadAskedForOnceIsSpentByTheStartThatHonoursIt`.
 - **INV-MISC-03 [V][BEH]** `serverStopped` clears wirelessdata `NetworkRegistry`, `AtmosphereHandler`,
   the pipe-seal map, saves `WeightEngine`, and last RELEASES the server's `DimensionManager` and
   `SpaceObjectManager` (`endServerLifetime`) `Stellurgy.java:1634`.
@@ -108,8 +107,7 @@ sit in the raw `stellurgy.cfg`, not in world NBT.
 - **INV-MISC-06 [V][BEH]** `EnchantmentSpaceBreathing`: max level 1, `canApplyAtEnchantingTable`
   false, `isAllowedOnBooks` false, applies only to `ItemArmor`
   `EnchantmentSpaceBreathing.java:19-36`.
-- **INV-MISC-07 [V]** Every `markDirty` on a `TileEntitySyncable` triggers a full-NBT block
-  update packet `TileEntitySyncable.java:11-24`.
+- **INV-MISC-07** — retired.
 - **INV-MISC-08 [V][BEH]** A rocket built on-pad, fueled and launched reaches a space station and
   returns to its takeoff `BlockPos`: the in-game harness `unit/BuildRocketTest.java:78-104` asserts it
   in Phase3/Phase4. It lives in `src/main`, is run by hand and is not a JUnit test.

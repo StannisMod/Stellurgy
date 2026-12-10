@@ -305,7 +305,7 @@ public class RocketPacketSenderClientGroupTest extends AbstractSharedClientTest 
     @RedWitness(verdict = "a climb key from a player who is not driving the hovercraft reached it",
             member = "EntityHoverCraft#useNetworkData",
             at = "if (!world.isRemote && (player == null || getControllingPassenger() != player))",
-            replacedBy = "if (false)",
+            replacedBy = "if (Boolean.FALSE)",
             fails = "a climb key from a player who is not driving the hovercraft reached it", on = "2026-10-07")
     @RedWitness(verdict = "a climb key from the hovercraft's driver must be taken",
             member = "EntityHoverCraft#useNetworkData",

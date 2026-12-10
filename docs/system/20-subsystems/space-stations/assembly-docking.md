@@ -32,8 +32,9 @@ mating port blocks so the modules merge. This is the only non-trivial geometry i
 
 ### MECH-STN-18 — Docking-port id pairing
 `TileDockingPort` holds two strings: `myId` (this port's name) and `targetId` (the port it wants
-to mate with). On `onLoad` it registers its `(pos → myId)` with the station via
-`addDockingPosition`; on `invalidate` it unregisters (`TileDockingPort.java:130-165`). Both strings
+to mate with). Placement calls registration through `BlockStationModuleDockingPort#onBlockPlacedBy`,
+and tile `onLoad` also registers `(pos → myId)` through the same `addDockingPosition` writer;
+`invalidate` unregisters (`BlockStationModuleDockingPort.java:56-62`, `TileDockingPort.java:130-165`). Both strings
 are editable in-GUI (`ModuleTextBox`), synced with `PacketMachine` ids 0/1, and persisted as NBT
 `myId`/`targetId` (omitted when empty). MECH-STN-17 consumes these ids to align modules.
 
@@ -55,9 +56,13 @@ scrollable list, a detail pane, and a chip in/out slot pair. **Scan** (network `
 rebuilds a server-authoritative cache: satellites from the effective dim's `DimensionProperties`
 (blacklisting `asteroidMiner`/`gasMining`, `:243-339`), stations from `SpaceObjectManager.getSpaceObjects()`
 (`:350-417`); it bumps `scanNonce` so the client knows the cache changed and can reopen the GUI
-(`:1281-1326`). **Write** (`NET_BUTTON_WRITE_CHIP=12`) validates via `checkWrite()` then, on the sat
+(`TileOrbitalRegistry.java:1271-1288,1303-1316`). **Write** (`NET_BUTTON_WRITE_CHIP=12`) enters `writeChipForCurrentTab`, which owns
+both server-side admission and `checkWrite()` validation. A refusal returns without changing either
+inventory slot. Station validation resolves the selected cached id against the current manager and
+reads that station's current orbiting body: a scan is not authority for a deleted or unlaunched target
+(`TileOrbitalRegistry.java:493-573,616-625`). On the satellite
 tab, programs an ID chip / ore-scanner for the selected satellite and stamps planet info; on the
-station tab, stamps the selected station's id onto an `ItemStationChip` (`:583-655`). Selection is
+station tab, stamps the selected station's id onto an `ItemStationChip` (`:581-643`). Selection is
 click-driven with offsets `SAT_LIST_OFFSET=100` / `STATION_LIST_OFFSET=200`.
 
 ## State & persistence (NBT / wire — C1/C2)
@@ -88,17 +93,24 @@ Config: see `C4-config-surface`.
 - **INV-STN-24 [T][BEH]** Dock claims the pad returned by `getNextLandingPad` and marks it occupied; a
   second dock with no other free auto-land pad fails; undock frees the pad and it can be reclaimed
   (SpaceStationDockUndockTest:110-159; SpaceStationPadPersistenceTest:116-124). Pinned by `SpaceStationDockUndockTest#dockClaimsAutoLandPadAndMarksOccupied`, `SpaceStationDockUndockTest#undockReturnsPadToFreePool`.
-- **INV-STN-25 [V][BEH]** Pad ownership is per-station: station A never reports station B's pad —
-  each station owns its own `spawnLocations` list (`SpaceStationObject.java:50,68`).
+- **INV-STN-25 [T][BEH]** Pad ownership is per-station: station A never reports station B's pad —
+  each station owns its own `spawnLocations` list (`SpaceStationObject.java:50,68`); a placed pad
+  registers with the station whose cell holds it (`TileLandingPad.java:253-258`). Pinned by
+  `SpaceStationDockUndockTest#aPadBelongsToTheStationItWasBuiltOn`.
 - **INV-STN-26 [V][BEH]** Assembly refuses unless loader block + station chip present and outputs empty;
   a `NegativeArraySizeException` on cut sets `FAIL_CUT` rather than crashing
   (`TileStationAssembler.java:40-60,118-125`).
-- **INV-STN-27 [V][BEH]** `TileOrbitalRegistry` chip writes only execute server-side and only when
-  `checkWrite()` passes (output empty, exactly one input chip, valid selection, and — for stations
-  — the station is launched) (`:583-655,487-575`).
-- **INV-STN-28 [V][BEH]** Module docking (`onModuleUnpack`, not first unpack) mates two ports only when
+- **INV-STN-27 [T][BEH]** `TileOrbitalRegistry` chip writes only execute server-side and only when
+  `checkWrite()` passes: output empty, exactly one compatible input chip, a currently existing selected
+  target, and — for stations — a launched target. Refused writes return normally and preserve both
+  slots. Accepted writes consume one chip and place a chip bound to the selected target in the output
+  (`TileOrbitalRegistry.java:493-647`).
+  Pinned by `OrbitalRegistryWriteGroupTest#eachRegistryWriteRequiresOneCompatibleChipAnEmptyOutputAndAValidTarget`
+  and `MachineGuiClientGroupTest#aClientRegistryCannotProgramEvenACompatibleSelectedChip`.
+- **INV-STN-28 [T][BEH]** Module docking (`onModuleUnpack`, not first unpack) mates two ports only when
   a station port's stored id equals a module port's `targetId`, then clears both port blocks
   (`SpaceStationObject.java:646-696`).
+  Pinned by `SpaceStationDockUndockTest#stationModulesMateOnlyMatchingPortIdsAndRemoveBothPorts`.
 
 ## Failure modes & edge cases
 
@@ -111,6 +123,6 @@ Config: see `C4-config-surface`.
 
 ## Test coverage (this cluster)
 
-`SpaceStationDockUndockTest`, `SpaceStationPadPersistenceTest`, `SpaceStationDepthTest`,
-`SpaceStationDepthTest`, `StationLandingLocationTest` (unit), plus the stellurgytest station probe verbs
-used by the above.
+The clauses above name their exact verdict owners. Related persistence and landing-location tests
+are routed through [the suite map](../test-suite-map.md); probe inputs are documented in
+[the probe catalog](../stellurgytest-probe-catalog.md#station-module-and-registry-mechanics-inputs).

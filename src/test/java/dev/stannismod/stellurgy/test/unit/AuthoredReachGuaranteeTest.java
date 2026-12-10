@@ -39,7 +39,7 @@ public class AuthoredReachGuaranteeTest {
      */
     @Pins("INV-UNI-18")
     @RedWitness(member = "GalaxyField#guaranteedAuthoredReachLy", at = "if (hostsAuthoredContent())",
-            replacedBy = "if (true)", fails = "a table of dwarfs is promised", on = "2026-10-19")
+            replacedBy = "if (Boolean.TRUE)", fails = "a table of dwarfs is promised", on = "2026-10-19")
     @Test
     public void aTableOfDwarfsIsPromisedNoMoreThanItsSmallestDwarfHolds() {
         List<GalaxyGenConfig.GalaxyType> dwarfs = new ArrayList<>();

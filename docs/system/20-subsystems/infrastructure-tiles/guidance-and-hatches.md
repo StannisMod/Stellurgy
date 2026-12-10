@@ -54,17 +54,29 @@ is the same mask over the network (wire only, `readDataFromNetwork`); `TileDataB
 - **INV-INFRA-17 [V][BEH]** The guidance hatch owns no chip storage: all slot access proxies
   the rocket's guidance computer, returning `EMPTY`/false when unlinked.
   [V TileGuidanceComputerAccessHatch.java:106-170]
-- **INV-INFRA-18 [V][BEH]** Auto-eject fires at most once per link (`chipEjected` latch) and
+  `GuidanceHatchProxyAndEjectionTest#everySlotOperationUsesTheLinkedComputerAndAnUnlinkedHatchStoresNothing`
+  exercises linked and unlinked reads, writes, decrement/removal and admission. The wider inventory
+  `clear` path remains defective: it reaches `TileInventoryHatch.clear`, but the underlying
+  `EmbeddedInventory.clear` is empty, so the rocket's chip remains present. This is characterized,
+  not counted as satisfaction of an emptying promise.
+- **INV-INFRA-18 [T][BEH]** Auto-eject fires at most once per link (`chipEjected` latch) and
   only for chip types whose per-type toggle is enabled.
   [V TileGuidanceComputerAccessHatch.java:236-247]
-- **INV-INFRA-19 [V][BEH]** Data transfer moves exactly the accepted amount — chip and bus stay
+  Pinned by `GuidanceHatchProxyAndEjectionTest#chipTypeSwitchesAndTheLinkLifetimeLimitAutomaticEjection`:
+  each type's toggle and the master switch gate the actual chip transfer into an adjacent inventory;
+  repeated linking does not eject again, while disconnecting through the linker permits a new ejection.
+- **INV-INFRA-19 [T][BEH]** Data transfer moves exactly the accepted amount — chip and bus stay
   conserved (`addData(...,true)` returns moved, then `removeData(moved)`).
   [V TileDataBus.java:55-64]
-- **INV-INFRA-20 [V][BEH]** Big-bus capacity is re-enforced after every load, clamping
+  Pinned by `DataBusTransferAndReloadTest#automaticTransfersConserveBothEndsForFullPartialAndRefusedAcceptance`:
+  both transfer directions conserve the accepted quantities for full, partial and refused input;
+  the spent chip reaches the output without being retained or duplicated in the input.
+- **INV-INFRA-20 [T][BEH]** Big-bus capacity is re-enforced after every load, clamping
   overfull stored data. [V TileDataBusBig.java:44-46, 55-57]
-- **INV-INFRA-21 [V]** Persisted mask key `statuses` and wire key `status` intentionally
-  differ; both encode the same 4 toggles. (Naming split, not a data mismatch.)
-  [V TileGuidanceComputerAccessHatch.java:391,405 wire; 425,435 persisted]
+  Pinned by `DataBusTransferAndReloadTest#everyDiskLoadReappliesCapacityAndClampsTheStoredData`:
+  real chunk unload/reload applies the current bounded multiplier, clamps excess data and retains
+  its type under shrinking and growing limits.
+- **INV-INFRA-21** — retired.
 
 ## Failure modes & edge cases
 
@@ -86,10 +98,6 @@ Config: see `C4-config-surface`. No other config gates these tiles.
 
 ## Test coverage
 
-Data/guidance hatches are exercised indirectly via loader tests (guidance/satellite tiles
-are skipped by loader transfer loops) and `RocketInfrastructureSmokeTest`; no dedicated
-unit test — see Open questions.
-
-## Open questions
-
-- No direct test pins chip auto-eject (MECH-INFRA-19) or big-bus clamp (MECH-INFRA-21).
+The invariant entries above name their dedicated tests. Loader tests and
+`RocketInfrastructureSmokeTest` also exercise infrastructure links; guidance/satellite tiles
+are skipped by the loader transfer loops.

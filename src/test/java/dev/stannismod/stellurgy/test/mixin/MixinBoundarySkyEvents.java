@@ -92,6 +92,14 @@ public abstract class MixinBoundarySkyEvents {
     private int stellurgyTest$boundariesThisFrame;
     @Unique
     private int stellurgyTest$labelsThisFrame;
+    @Unique
+    private final List<String> stellurgyTest$labelTexts = new java.util.ArrayList<>();
+    @Unique
+    private final List<String> stellurgyTest$backdropOrder = new java.util.ArrayList<>();
+    @Unique
+    private String stellurgyTest$lastDetails;
+    @Unique
+    private com.google.gson.JsonElement stellurgyTest$cloudInputs;
 
     // The last tuple that was recorded, so a steady sky records nothing.
     @Unique
@@ -119,11 +127,47 @@ public abstract class MixinBoundarySkyEvents {
         stellurgyTest$nebulaeThisFrame = 0;
         stellurgyTest$boundariesThisFrame = 0;
         stellurgyTest$labelsThisFrame = 0;
+        stellurgyTest$labelTexts.clear();
+        stellurgyTest$backdropOrder.clear();
+        stellurgyTest$cloudInputs = com.google.gson.JsonNull.INSTANCE;
+    }
+
+    @Inject(method = "drawBackdrop", at = @At("HEAD"))
+    private void stellurgyTest$cloudInputs(List<PacketSystemBodiesSync.RenderNebula> clouds,
+                                          CallbackInfoReturnable<Integer> cir) {
+        stellurgyTest$cloudInputs = new com.google.gson.Gson().toJsonTree(clouds);
+    }
+
+    @Inject(method = "isDark", at = @At("RETURN"))
+    private static void stellurgyTest$classified(PacketSystemBodiesSync.RenderNebula cloud,
+                                                 CallbackInfoReturnable<Boolean> cir) {
+        dev.stannismod.stellurgy.test.trace.SkyFrameWindow.classified(cloud.appearanceOrdinal, cir.getReturnValue());
+    }
+
+    @org.spongepowered.asm.mixin.injection.ModifyArg(method = "drawLabel", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/gui/FontRenderer;drawString(Ljava/lang/String;FFIZ)I"), index = 0)
+    private String stellurgyTest$labelSubmitted(String text) {
+        stellurgyTest$labelTexts.add(text);
+        return text;
+    }
+
+    @Inject(method = "drawBackdrop", at = @At(value = "INVOKE",
+            target = "Lorg/lwjgl/opengl/GL11;glCallList(I)V"))
+    private void stellurgyTest$starsSubmitted(List<PacketSystemBodiesSync.RenderNebula> clouds,
+                                             CallbackInfoReturnable<Integer> cir) {
+        stellurgyTest$backdropOrder.add("stars");
+    }
+
+    @Inject(method = "drawNebula", at = @At("RETURN"))
+    private void stellurgyTest$cloudSubmitted(BufferBuilder buffer, PacketSystemBodiesSync.RenderNebula cloud,
+                                             CallbackInfoReturnable<Boolean> cir) {
+        if (cir.getReturnValue()) stellurgyTest$backdropOrder.add("cloud:" + cloud.appearanceOrdinal);
     }
 
     @Inject(method = "drawBackdrop", at = @At("RETURN"))
     private void stellurgyTest$backdropDrawn(List<PacketSystemBodiesSync.RenderNebula> clouds,
                                       CallbackInfoReturnable<Integer> cir) {
+        dev.stannismod.stellurgy.test.trace.HyperspaceSkyWindow.cellBackdrop();
         stellurgyTest$nebulaeThisFrame = cir.getReturnValue();
     }
 
@@ -160,6 +204,13 @@ public abstract class MixinBoundarySkyEvents {
         }
         int dim = world.provider.getDimension();
         long now = world.getTotalWorldTime();
+        com.google.gson.JsonObject details = new com.google.gson.JsonObject();
+        details.add("labelTexts", new com.google.gson.Gson().toJsonTree(stellurgyTest$labelTexts));
+        details.add("backdropOrder", new com.google.gson.Gson().toJsonTree(stellurgyTest$backdropOrder));
+        details.add("cloudInputs", stellurgyTest$cloudInputs);
+        String detailsJson = details.toString();
+        dev.stannismod.stellurgy.test.trace.SkyFrameWindow.completed(dim, stellurgyTest$bodiesThisFrame,
+                stellurgyTest$nebulaeThisFrame, stellurgyTest$labelsThisFrame, details);
 
         boolean resumed = !stellurgyTest$everRecorded
                 || now - stellurgyTest$lastFrameTime > RESUME_GAP_TICKS
@@ -170,7 +221,8 @@ public abstract class MixinBoundarySkyEvents {
                 || stellurgyTest$bodiesThisFrame != stellurgyTest$lastBodies
                 || stellurgyTest$nebulaeThisFrame != stellurgyTest$lastNebulae
                 || stellurgyTest$boundariesThisFrame != stellurgyTest$lastBoundaries
-                || stellurgyTest$labelsThisFrame != stellurgyTest$lastLabels;
+                || stellurgyTest$labelsThisFrame != stellurgyTest$lastLabels
+                || !detailsJson.equals(stellurgyTest$lastDetails);
         if (!changed && !resumed) {
             return;
         }
@@ -181,12 +233,14 @@ public abstract class MixinBoundarySkyEvents {
         stellurgyTest$lastNebulae = stellurgyTest$nebulaeThisFrame;
         stellurgyTest$lastBoundaries = stellurgyTest$boundariesThisFrame;
         stellurgyTest$lastLabels = stellurgyTest$labelsThisFrame;
+        stellurgyTest$lastDetails = detailsJson;
 
         TestTrace.recordHere("sky_frame_drawn", "\"dim\":" + dim
                 + ",\"bodies\":" + stellurgyTest$bodiesThisFrame
                 + ",\"nebulae\":" + stellurgyTest$nebulaeThisFrame
                 + ",\"boundaries\":" + stellurgyTest$boundariesThisFrame
                 + ",\"labels\":" + stellurgyTest$labelsThisFrame
+                + "," + detailsJson.substring(1, detailsJson.length() - 1)
                 + ",\"edge\":\"" + (changed ? "changed" : "resumed") + "\"");
     }
 }

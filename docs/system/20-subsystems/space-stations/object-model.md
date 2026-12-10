@@ -83,18 +83,17 @@ dropped in 0.1.0 with the warp core; it is neither written nor read.)
 
 ## Invariants
 
-- **INV-STN-01 [V][SYS]** Placement (`registerSpaceObject`, `:163-183`) and lookup
+- **INV-STN-01 [T][SYS]** Placement (`registerSpaceObject`, `:163-183`) and lookup
   (`getSpaceStationFromBlockCoords`, `:119-138`) are inverse encodings of the same square spiral
   over `2*stationSize` cells; a divergence corrupts every tile→station resolution. FOR: INV-STN-02.
+  Pinned by `StationObjectModelTest#aStationIsFoundWherePlacementPutIt` (rings 1-3, at each spawn point).
 - **INV-STN-02 [T][BEH]** Distinct stations registered in the same orbit get distinct ids
   (SpaceStationDepthTest:51-63). Pinned by `SpaceStationDepthTest#multipleStationsCoexistWithDistinctIds`.
 - **INV-STN-03 [T][BEH]** `useFuel(amt)` consumes nothing and returns 0 when `amt > stock`; a partial
   drain leaves `stock-amt` and returns `amt` (SpaceStationDepthTest:95-131). Pinned by `SpaceStationDepthTest#fuelUseAllOrNothingWhenInsufficient`, `SpaceStationDepthTest#fuelUseExactAmountDrains`.
 - **INV-STN-04 [T][BEH]** `addFuel` clamps at `MAX_FUEL` and returns only the amount actually added
   (SpaceStationDepthTest:70-88). Pinned by `SpaceStationDepthTest#fuelAddRespectsMaxCapacity`.
-- **INV-STN-05 [V][BEH]** A freshly created station holds `fuelAmount = 0` (an unset field,
-  `SpaceStationObject.java:48`) and reports the planet it was created to orbit
-  (`setOrbitingBody`, `:603`).
+- **INV-STN-05** — retired.
 - **INV-STN-06 [V][SYS]** Pads survive a save/reload round-trip with their `occupied`, `name` and
   `allowAutoLand` fields intact; `autoLand` is read from its own key, not tied to `occupied`
   (written `SpaceStationObject.java:748-754`, read `:813-823`, and an absent `autoLand` key reads
@@ -102,10 +101,10 @@ dropped in 0.1.0 with the warp core; it is neither written nor read.)
 - **INV-STN-07 [T][BEH]** `getNextLandingPad` only returns pads that are free **and** auto-land-enabled;
   a pad must opt into auto-land before a dock can claim it
   (SpaceStationDockUndockTest:87-133; StationLandingLocationTest). Pinned by `SpaceStationDockUndockTest#dockRejectsPadWithoutAutoLandOptIn`, `SpaceStationDockUndockTest#dockClaimsAutoLandPadAndMarksOccupied`.
-- **INV-STN-08 [V][BEH]** Rotation and altitude setters are no-ops while `isAnchored`
-  (`SpaceStationObject.java:280-288,868-871`).
-- **INV-STN-09 [V]** `nextId` (persisted as `nextInt`) is never consulted for allocation —
-  `getNextStationId` always linear-scans — so it is effectively a dead field (no read path found). `SpaceObjectManager.java:35,77-82,464,470`.
+- **INV-STN-08 [T][BEH]** Rotation and altitude setters are no-ops while `isAnchored`
+  (`SpaceStationObject.java:286-294,853-857`). Pinned by
+  `StationControllersTickContractTest#anAnchoredStationIsNotMovedByItsControllers`.
+- **INV-STN-09** — retired.
 
 ## Failure modes & edge cases
 

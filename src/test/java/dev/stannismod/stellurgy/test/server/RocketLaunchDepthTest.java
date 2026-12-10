@@ -5,8 +5,10 @@ package dev.stannismod.stellurgy.test.server;
 import dev.stannismod.stellurgy.api.Constants;
 import dev.stannismod.stellurgy.test.*;
 import dev.stannismod.stellurgy.test.contract.LegacyWitness;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.test.contract.NotYetRed;
 import dev.stannismod.stellurgy.test.contract.Pins;
+import dev.stannismod.stellurgy.test.contract.Wait;
 import org.junit.After;
 import org.junit.Assume;
 import org.junit.Test;
@@ -131,63 +133,133 @@ public class RocketLaunchDepthTest extends AbstractSharedServerTest {
                 info.hasError());
     }
 
+    @Pins("INV-RKT-03")
+    @RedWitness(verdict = "the error", member = "EntityRocket#launch",
+            at = "setError(\"error.rocket.cannotGetThere\"); return;", replacedBy = "return;",
+            fails = "rocket must report a cannot-get-there error message", on = "2026-11-28")
+    @RedWitness(verdict = "grounded", member = "EntityRocket#launch",
+            at = "setError(\"error.rocket.cannotGetThere\"); return;",
+            replacedBy = "setInFlight(true); setError(\"error.rocket.cannotGetThere\"); return;",
+            fails = "an unreachable destination must leave the rocket grounded", on = "2026-11-28")
     @Test
     public void launchWithoutDestinationReportsCannotGetThereError() throws Exception {
         // No set-destination call -> guidance computer slot 0 is empty ->
         // getDestinationDimId returns Constants.INVALID_PLANET -> launch
         // bails with "error.rocket.cannotGetThere".
-        int id = buildAndAssemble(FixtureSite.openAir(0, 1100, 500));
+        int id = buildAndAssemble(site());
+        Events log = serverLog();
+        long mark = log.mark();
 
         String launch = ok(client().act(
                 "stellurgytest rocket launch " + id + " true instant"));
-        assertTrue("launch probe must succeed (wiring is fine): " + launch,
+        requireArranged("launch probe must succeed (wiring is fine): " + launch,
                 Reply.of(launch).ok());
 
-        RocketInfo info = rocketInfo(id);
-        // Production: the cannotGetThere branch calls setError(...) AND
-        // returns BEFORE setInFlight. Pin both observations.
-        assertFalse("launch without destination must NOT flip isInFlight: " + info.raw(),
-                info.inFlight);
-        // The error message is a localised string; in dev we get either
-        // the raw key OR the localised form. Match the substring that's
-        // common to both: "cannotGetThere". This is a substring of ONE field's
-        // value, not of the reply.
-        assertTrue("rocket must report a cannot-get-there error message: " + info.raw(),
-                info.errorMessage.contains("cannotGetThere"));
+        Reply state = controlState(log.since(mark), id, "launch", "return");
+        System.out.println("unreachable-return " + state.raw());
+        assertFalse("an unreachable destination must leave the rocket grounded", state.bool("inFlight"));
+        assertEquals("rocket must report a cannot-get-there error message",
+                new com.google.gson.JsonPrimitive("error.rocket.cannotGetThere"),
+                new com.google.gson.JsonParser().parse(state.raw()).getAsJsonObject().get("error"));
     }
 
+    /** Native method boundaries avoid comparing positions or clocks from different server ticks. */
+    private Reply controlState(String window, int rocket, String operation, String phase) {
+        List<String> frames = Events.recordsWhereAll(window, "type", "rocket_control_state", "e",
+                String.valueOf(rocket), "operation", operation, "phase", phase);
+        requireArranged("one native control boundary must be recorded: " + window, frames.size() == 1);
+        return Reply.of(Reply.of(frames.get(0)).object("state"));
+    }
+
+    /** INV-RKT-01: live flight state must prevent both a new launch decision and state changes. */
+    @Pins("INV-RKT-01")
+    @RedWitness(member = "EntityRocket#launch", at = "if (isInFlight()) return;", replacedBy = "",
+            fails = "a repeated launch must not emit another decision", on = "2026-11-28")
+    @RedWitness(member = "EntityRocket#launch", at = "if (isInFlight()) return;",
+            replacedBy = "if (isInFlight()) { setInFlight(false); return; }",
+            fails = "a repeated launch must preserve the native control state", on = "2026-11-28")
     @Test
     public void launchOnAlreadyInFlightRocketIsNoOp() throws Exception {
-        // Production guard at top of launch(): if (isInFlight()) return;
-        // A second launch on an already-flying rocket must NOT re-fire
-        // any events and must NOT mutate state. Verify by force-launching
-        // (cheap, deterministic), then calling instant launch — the
-        // second call must complete cleanly with isInFlight still true.
-        int id = buildAndAssemble(FixtureSite.openAir(0, 1200, 500));
-        ok(client().arrange("stellurgytest rocket launch " + id + " false force"));
+        Plot area = plot();
+        for (boolean validDestination : new boolean[]{false, true}) {
+            FixtureSite site = area.siteAt(validDestination ? 3 * area.size / 4 : area.size / 4, area.size / 4);
+            int id = buildAndAssemble(site);
+            Events log = serverLog();
+            if (validDestination) {
+                int[] moons = read("stellurgytest planet authored " + site.dim).intArray("children");
+                requireArranged("the launch world's authored moon must exist", moons.length > 0);
+                arrange("stellurgytest rocket set-destination " + id + " " + moons[0]).requireOk();
+            }
+            long calibration = log.mark();
+            act("stellurgytest rocket launch " + id + " true instant").requireOk();
+            String first = log.since(calibration);
+            System.out.println("repeat-calibration " + first);
+            requireArranged("the native decision listener must have seen the first launch",
+                    Events.recordsWhereAll(first, "type", validDestination ? "rocket_launched" : "rocket_aborted",
+                            "e", String.valueOf(id)).size() == 1);
+            if (!validDestination) arrange("stellurgytest rocket launch " + id + " false force").requireOk();
+            long mark = log.mark();
+            act("stellurgytest rocket launch " + id + " false instant").requireOk();
+            String window = log.since(mark);
+            System.out.println("repeat-window " + window);
+            Reply before = controlState(window, id, "launch", "enter");
+            Reply after = controlState(window, id, "launch", "return");
+            requireArranged("the repeated call must enter with a flying rocket", before.bool("inFlight"));
+            assertTrue("a repeated launch must not emit another decision: " + window,
+                    Events.recordsWhereAll(window, "type", "rocket_launched", "e", String.valueOf(id)).isEmpty()
+                    && Events.recordsWhereAll(window, "type", "rocket_aborted", "e", String.valueOf(id)).isEmpty());
+            assertEquals("a repeated launch must preserve the native control state",
+                    new com.google.gson.JsonParser().parse(before.raw()), new com.google.gson.JsonParser().parse(after.raw()));
+        }
+    }
 
-        // Now invoke production launch() on the already-flying rocket.
-        // The early-return at line 1761-1762 must prevent any state
-        // mutation. The launch response should still report ok=true (probe
-        // wiring), isInFlight should remain true, and the destinationDim
-        // (which is INVALID_PLANET since we never programmed) must NOT
-        // suddenly become anything else because the destination-lookup
-        // branch is skipped by the early return.
-        String secondLaunch = ok(client().act(
-                "stellurgytest rocket launch " + id + " true instant"));
-        assertTrue("second launch on in-flight rocket must still be probe-ok: "
-                        + secondLaunch, Reply.of(secondLaunch).ok());
-
-        RocketInfo postInfo = rocketInfo(id);
-        // destinationDim must NOT have been updated by the re-launch — the
-        // early-return guard skipped the destinationDimId assignment branch.
-        // For force-launched rocket without a chip, destinationDim starts
-        // at whatever default the rocket was constructed with. We pin
-        // "no error message added by the re-launch" as the testable
-        // observation: a regression that removed the early-return would
-        // run the destination-lookup branch and call setError().
-        assertFalse("no-op re-launch must not add a new error message: " + postInfo.raw(),
-                postInfo.hasError());
+    /**
+     * INV-RKT-05: the deprecated packet is a notice, including during a running countdown.
+     * The server owns data watchers, the countdown and the message send; no client display is claimed.
+     * A typed fixture supplies the legacy true save input through the native entity loader.
+     */
+    @Pins("INV-RKT-05")
+    @RedWitness(member = "EntityRocket#toggleRCS", at = "messagePilot(\"msg.entity.rocket.rcsDeprecated\");",
+            replacedBy = "", fails = "the deprecated packet must send its notice to the passenger", on = "2026-11-28")
+    @RedWitness(member = "EntityRocket#toggleRCS", at = "messagePilot(\"msg.entity.rocket.rcsDeprecated\");",
+            replacedBy = "setRCS(!getRCS()); messagePilot(\"msg.entity.rocket.rcsDeprecated\");",
+            fails = "the deprecated packet must preserve RCS and launch state", on = "2026-11-28")
+    @RedWitness(member = "EntityRocket#toggleRCS", at = "messagePilot(\"msg.entity.rocket.rcsDeprecated\");",
+            replacedBy = "messagePilot(\"msg.entity.rocket.rcsDeprecated\"); setError(\"error.rocket.cannotGetThere\");",
+            fails = "the deprecated packet must preserve RCS and launch state", on = "2026-11-28")
+    @Test
+    public void deprecatedRcsPacketOnlyNotifiesDuringCountdown() throws Exception {
+        Plot area = plot();
+        for (boolean legacyRcs : new boolean[]{false, true}) {
+            FixtureSite site = area.siteAt(legacyRcs ? 3 * area.size / 4 : area.size / 4, area.size / 4);
+            int id = buildAndAssemble(site);
+            if (legacyRcs) arrange("stellurgytest rocket legacy-rcs-input " + id + " true").requireOk();
+            Reply at = read("stellurgytest rocket info " + id);
+            act("stellurgytest player ensure-fake " + site.dim + " " + at.number("posX") + " "
+                    + at.number("posY") + " " + at.number("posZ") + " connected").requireOk();
+            try {
+                Reply seated = arrange("stellurgytest player mount-entity " + id).requireOk();
+                requireArranged("the notice recipient must be aboard", seated.integer("ridingEntityId") == id);
+                act("stellurgytest rocket launch " + id + " false prepare").requireOk();
+                Events log = serverLog();
+                long mark = log.mark();
+                act("stellurgytest client entity " + site.dim + " " + id + " "
+                        + dev.stannismod.stellurgy.entity.EntityRocket.PacketType.TOGGLE_RCS.ordinal()).requireOk();
+                String window = log.since(mark);
+                System.out.println("deprecated-rcs-window " + window);
+                Reply before = controlState(window, id, "deprecated_rcs", "enter");
+                Reply after = controlState(window, id, "deprecated_rcs", "return");
+                requireArranged("the packet enters during the countdown with the selected legacy RCS input",
+                        before.integer("counter") > 0 && before.bool("rcs") == legacyRcs);
+                assertEquals("the deprecated packet must send its notice to the passenger", 1,
+                        Events.recordsWhereAll(window, "type", "rocket_pilot_message_sent", "e", String.valueOf(id),
+                                "key", "msg.entity.rocket.rcsDeprecated").size());
+                assertEquals("the deprecated packet must preserve RCS and launch state",
+                        new com.google.gson.JsonParser().parse(before.raw()), new com.google.gson.JsonParser().parse(after.raw()));
+            } finally {
+                arrange("stellurgytest player dismount").requireOk();
+            }
+        }
     }
 
     @Test
@@ -251,6 +323,99 @@ public class RocketLaunchDepthTest extends AbstractSharedServerTest {
     private static final String OUTSIDE_PLANETARY_SYSTEM = "error.rocket.outsidePlanetarySystem";
     /** Production's key for a craft the weight gate refuses. */
     private static final String TOO_HEAVY = "error.rocket.tooHeavy";
+
+    /**
+     * A LINK deadline for the countdown to reach launch, in server ticks — not a verdict. The countdown
+     * {@code EntityRocket#prepareLaunch} starts is counted down once per rocket update.
+     */
+    private static final int COUNTDOWN_DEADLINE_TICKS = 1200;
+    /**
+     * How long the launch is watched for a second call after the first, in server ticks. The countdown
+     * runs once per rocket update, so a countdown that failed to move on past zero calls again on the
+     * very next update; twenty updates is that plus slack for an update that a slow tick skipped.
+     */
+    private static final int REPEAT_WINDOW_TICKS = 20;
+
+    /**
+     * INV-RKT-01: a countdown launch calls {@code launch()} exactly once, at the moment the countdown
+     * reads zero.
+     *
+     * <p>Arranged: an assembled rocket with a destination its chip can reach (the home world's moon, the
+     * one body inside the home world's planetary system) and full tanks, and its countdown started the
+     * way a pilot's launch key or a monitoring station starts it ({@code prepareLaunch}). From there the
+     * countdown is production's own: the rocket's updates count it down and call {@code launch()}. The
+     * launch must SUCCEED for "once" to be a property of the countdown — a refused launch resets the
+     * countdown itself — so its acceptance is a premise.</p>
+     *
+     * <p>Read: every entry into {@code launch()} for this rocket ({@code rocket_launch_called}, recorded
+     * before the method's own re-guard), in a window that runs from before the countdown starts to
+     * {@value #REPEAT_WINDOW_TICKS} ticks after the first entry. The re-guard itself
+     * ({@code if (isInFlight()) return}) is {@code launchOnAlreadyInFlightRocketIsNoOp}'s subject.</p>
+     */
+    @Pins("INV-RKT-01")
+    @RedWitness(verdict = "exactly once", member = "EntityRocket#onUpdate", at = "launchCount--;",
+            replacedBy = "if (launchCount > 0) launchCount--;",
+            fails = "the countdown must call launch() exactly once", on = "2026-10-26")
+    @RedWitness(verdict = "at zero", member = "EntityRocket#onUpdate", at = "if (launchCount == 0)",
+            replacedBy = "if (launchCount == 1)", fails = "and it must call it as the countdown reads zero",
+            on = "2026-10-26")
+    @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advance(client(), GameTicks.server(), REPEAT_WINDOW_TICKS);",
+            why = "the verdict is that NOTHING further happens after the first call, and an absence has no"
+                    + " record to link on: the second read is taken a fixed span of updates after the first"
+                    + " record, and the assertion names both reads")
+    @Test
+    public void theCountdownCallsLaunchOnceAtZero() throws Exception {
+        FixtureSite site = site();
+        // A headless server has nobody near the pad, so the chunk the rocket will stand in is held
+        // loaded from before it is built until the countdown is over: an unloaded chunk takes the
+        // rocket with it, and a reloaded one brings back a different entity with no countdown. The
+        // fixture centres its craft three blocks into the pad from the site, on both axes.
+        int cx = (site.x + 3) >> 4;
+        int cz = (site.z + 3) >> 4;
+        arrange("stellurgytest chunk forceload " + site.dim + " " + cx + " " + cz).requireOk();
+        Events log = new Events(c -> read(c).raw(), t -> GameTicks.advance(client(), GameTicks.server(), t),
+                evictionReports());
+        int rocket;
+        String first;
+        String window;
+        long mark;
+        try {
+            rocket = rockets.assembleAt(site, c -> act(c).raw(), "simple", 2, 10,
+                    "the rocket this scenario counts down and launches stands in this volume");
+            Reply standing = read("stellurgytest rocket info " + rocket);
+            ArrangementFailure.requireArranged("the rocket must stand in the held chunk: " + standing,
+                    standing.has("entityId") && standing.integer("entityId") == rocket
+                            && ((int) Math.floor(standing.number("posX"))) >> 4 == cx
+                            && ((int) Math.floor(standing.number("posZ"))) >> 4 == cz);
+            Reply home = read("stellurgytest planet authored " + site.dim);
+            ArrangementFailure.requireArranged("the home world must be authored: " + home, home.bool("found"));
+            int[] moons = home.intArray("children");
+            ArrangementFailure.requireArranged("the home world must have a moon to aim the chip at: " + home,
+                    moons.length > 0);
+            arrange("stellurgytest rocket set-destination " + rocket + " " + moons[0]).requireOk();
+
+            mark = log.markInstrumented();
+            act("stellurgytest rocket launch " + rocket + " true prepare").requireOk();
+            log.awaitRecordWithField(mark, "rocket_launch_called", "e", rocket,
+                    "the countdown reaches launch", COUNTDOWN_DEADLINE_TICKS);
+            first = log.since(mark, "rocket_launch_called");
+            GameTicks.advance(client(), GameTicks.server(), REPEAT_WINDOW_TICKS);
+            window = log.since(mark);
+        } finally {
+            arrange("stellurgytest chunk release " + site.dim + " " + cx + " " + cz).requireOk();
+        }
+        Events.assertInstrumentRan(window, "rocket_launch_calls", "every entry into launch() is counted");
+        ArrangementFailure.requireArranged("the countdown's launch must be ACCEPTED (a refused one resets the"
+                + " countdown itself, and \"once\" would then be the refusal's doing): " + window,
+                Events.recordsWhere(log.since(mark, "rocket_launched"), "e", String.valueOf(rocket)).size() == 1);
+
+        java.util.List<String> calls = Events.recordsWhere(log.since(mark, "rocket_launch_called"), "e",
+                String.valueOf(rocket));
+        assertEquals("the countdown must call launch() exactly once — first read: " + first
+                + " | read " + REPEAT_WINDOW_TICKS + " ticks later: " + calls, 1, calls.size());
+        assertEquals("and it must call it as the countdown reads zero: " + calls.get(0), 0,
+                (int) Events.number(calls.get(0), "counter"));
+    }
 
     /**
      * Every craft these scenarios launch climbs out of its plot and keeps moving, so each scenario
@@ -434,18 +599,18 @@ public class RocketLaunchDepthTest extends AbstractSharedServerTest {
      * Pins INV-NAV-05 (a planet and its own moon are within-system, another planet and its moon are not).
      */
     @Pins("INV-NAV-05")
-    @LegacyWitness(prose = "with {@code PlanetaryTravelHelper#isTravelBetweenBodiesWithinPlanetarySystem} at"
-            + " {@code return isPlanetMoonSystem} made to answer true, this fails at the far-planet verdict"
-            + " with \"expected:<error.rocket.outsidePlanetarySystem> but was:<null>\" (2026-10-02).")
-    @LegacyWitness(prose = "with {@code PlanetaryTravelHelper#isTravelBetweenBodiesWithinPlanetarySystem} at"
-            + " {@code for (int moonDimID : launchworldProperties.getParentProperties().getChildPlanets())} —"
-            + " the moon branch's sibling loop — made to match every moon, this fails at the far-moon verdict with"
-            + " \"expected:<error.rocket.outsidePlanetarySystem> but was:<null>\" while the far planet is still"
-            + " refused (2026-10-02).")
-    @LegacyWitness(prose = "with {@code PlanetaryTravelHelper#isTravelBetweenBodiesWithinPlanetarySystem} at"
-            + " {@code isPlanetMoonSystem = (destinationDimensionID == launchworldProperties.getParentPlanet())}"
-            + " made false, this fails at the own-moon verdict, the launch refused with"
-            + " error.rocket.outsidePlanetarySystem (2026-10-02).")
+    @RedWitness(verdict = "far planet", member = "PlanetaryTravelHelper#isTravelBetweenBodiesWithinPlanetarySystem",
+            at = "return isPlanetMoonSystem;",
+            replacedBy = "return true;",
+            fails = "another planet of the same star lies outside this world's planetary system", on = "2026-10-17")
+    @RedWitness(verdict = "far moon", member = "PlanetaryTravelHelper#isTravelBetweenBodiesWithinPlanetarySystem",
+            at = "for (int moonDimID : launchworldProperties.getParentProperties().getChildPlanets()) { if (destinationDimensionID == moonDimID) {",
+            replacedBy = "for (int moonDimID : launchworldProperties.getParentProperties().getChildPlanets()) { if (Boolean.TRUE) {",
+            fails = "the moon of another planet lies outside this world's planetary system", on = "2026-10-19")
+    @RedWitness(verdict = "own moon", member = "PlanetaryTravelHelper#isTravelBetweenBodiesWithinPlanetarySystem",
+            at = "isPlanetMoonSystem = (destinationDimensionID == launchworldProperties.getParentPlanet());",
+            replacedBy = "isPlanetMoonSystem = false;",
+            fails = "the same craft must be accepted for this world's own moon", on = "2026-10-17")
     @Test
     public void aRocketOnAPlanetMayGoToItsOwnMoonButNotToAnotherPlanetOrItsMoon() throws Exception {
         int luna = theOverworldsMoon();
@@ -502,17 +667,18 @@ public class RocketLaunchDepthTest extends AbstractSharedServerTest {
      * ({@code Plot#inDimension}); they are removed from it when the scenario ends, as are the far
      * planet and the sibling moon minted for it.</p>
      */
-    @LegacyWitness(prose = "with {@code PlanetaryTravelHelper#isTravelBetweenBodiesWithinPlanetarySystem} at"
-            + " {@code return isPlanetMoonSystem} made to answer true, this fails at the far-planet verdict, the"
-            + " launch accepted where error.rocket.outsidePlanetarySystem was expected (2026-10-02).")
-    @LegacyWitness(prose = "with {@code PlanetaryTravelHelper#isTravelBetweenBodiesWithinPlanetarySystem} at"
-            + " {@code for (int moonDimID : launchworldProperties.getChildPlanets())} — the planet branch — made"
-            + " to match none, this fails at the parent-planet verdict, the launch refused with"
-            + " error.rocket.outsidePlanetarySystem (2026-10-02).")
-    @LegacyWitness(prose = "with {@code PlanetaryTravelHelper#isTravelBetweenBodiesWithinPlanetarySystem} at"
-            + " {@code for (int moonDimID : launchworldProperties.getParentProperties().getChildPlanets())} —"
-            + " the moon branch's sibling loop — made to match none, this fails at the sibling-moon verdict,"
-            + " the launch refused with error.rocket.outsidePlanetarySystem (2026-10-02).")
+    @RedWitness(verdict = "far planet", member = "PlanetaryTravelHelper#isTravelBetweenBodiesWithinPlanetarySystem",
+            at = "return isPlanetMoonSystem;",
+            replacedBy = "return true;",
+            fails = "another planet lies outside the moon's planetary system", on = "2026-10-17")
+    @RedWitness(verdict = "its planet", member = "PlanetaryTravelHelper#isTravelBetweenBodiesWithinPlanetarySystem",
+            at = "for (int moonDimID : launchworldProperties.getChildPlanets()) { if (destinationDimensionID == moonDimID) {",
+            replacedBy = "for (int moonDimID : launchworldProperties.getChildPlanets()) { if (Boolean.FALSE) {",
+            fails = "a craft on a moon must be accepted for the planet that moon orbits", on = "2026-10-19")
+    @RedWitness(verdict = "sibling moon", member = "PlanetaryTravelHelper#isTravelBetweenBodiesWithinPlanetarySystem",
+            at = "for (int moonDimID : launchworldProperties.getParentProperties().getChildPlanets()) { if (destinationDimensionID == moonDimID) {",
+            replacedBy = "for (int moonDimID : launchworldProperties.getParentProperties().getChildPlanets()) { if (Boolean.FALSE) {",
+            fails = "a craft on a moon must be accepted for another moon of the same planet", on = "2026-10-19")
     @Test
     public void aRocketOnAMoonMayGoToItsPlanetAndASiblingMoonButNotToAnotherPlanet()
             throws Exception {
@@ -576,15 +742,14 @@ public class RocketLaunchDepthTest extends AbstractSharedServerTest {
      * of the placement, not a verdict: a ratio that moved between calls means the threshold was set
      * against a number the gate no longer reads, and the scenario says so as an arrangement failure.</p>
      */
-    @LegacyWitness(prose = "with {@code StatsRocket#canLaunch} at"
-            + " {@code return getThrustToWeightRatio(gravitationalMultiplier) >= StellurgyConfiguration.getCurrentConfig().minLaunchTWR}"
-            + " given a tolerance (compared against {@code minLaunchTWR - 1e-3}), this fails at the"
-            + " just-above verdict, \"a threshold one ulp above the craft's ratio must refuse it as too heavy\""
-            + " (re-taken 2026-10-03 on the gravity-taking gate; first taken 2026-10-02).")
-    @LegacyWitness(prose = "with {@code StatsRocket#canLaunch} at"
-            + " {@code return getThrustToWeightRatio(gravitationalMultiplier) >= StellurgyConfiguration.getCurrentConfig().minLaunchTWR}"
-            + " made strict ({@code >} for {@code >=}), this fails at the at-the-threshold verdict, \"a ratio"
-            + " EQUAL to minLaunchTWR must be let go\" (re-taken 2026-10-03).")
+    @RedWitness(verdict = "just above", member = "StatsRocket#canLaunch",
+            at = "return getThrustToWeightRatio(gravitationalMultiplier) >= StellurgyConfiguration.getCurrentConfig().minLaunchTWR;",
+            replacedBy = "return getThrustToWeightRatio(gravitationalMultiplier) >= StellurgyConfiguration.getCurrentConfig().minLaunchTWR - 1e-3;",
+            fails = "a threshold one ulp above the craft's ratio must refuse it as too heavy", on = "2026-10-17")
+    @RedWitness(verdict = "exactly at", member = "StatsRocket#canLaunch",
+            at = "return getThrustToWeightRatio(gravitationalMultiplier) >= StellurgyConfiguration.getCurrentConfig().minLaunchTWR;",
+            replacedBy = "return getThrustToWeightRatio(gravitationalMultiplier) > StellurgyConfiguration.getCurrentConfig().minLaunchTWR;",
+            fails = "a ratio EQUAL to minLaunchTWR must be let go", on = "2026-10-17")
     @Test
     public void theWeightGateLetsACraftGoAtExactlyMinLaunchTwrAndRefusesItJustAbove()
             throws Exception {
@@ -641,14 +806,14 @@ public class RocketLaunchDepthTest extends AbstractSharedServerTest {
      * Pins INV-API-08 (canLaunch is true whenever the weight system is off and judges weight at the gravity it is handed).
      */
     @Pins("INV-API-08")
-    @LegacyWitness(prose = "with {@code StatsRocket#canLaunch} at"
-            + " {@code return getThrustToWeightRatio(gravitationalMultiplier) >= StellurgyConfiguration.getCurrentConfig().minLaunchTWR}"
-            + " made to answer true, this fails at the system-on verdict, \"with the weight system on, a"
-            + " threshold no finite ratio reaches must refuse the craft as too heavy\" (re-taken 2026-10-03).")
-    @LegacyWitness(prose = "with {@code StatsRocket#canLaunch} at"
-            + " {@code if (!StellurgyConfiguration.getCurrentConfig().advancedWeightSystem)} never taken, this"
-            + " fails at the system-off verdict, \"with the weight system off the same craft, under the same"
-            + " threshold, must be let go\" (re-taken 2026-10-03).")
+    @RedWitness(verdict = "system on", member = "StatsRocket#canLaunch",
+            at = "return getThrustToWeightRatio(gravitationalMultiplier) >= StellurgyConfiguration.getCurrentConfig().minLaunchTWR;",
+            replacedBy = "return true;",
+            fails = "with the weight system on, a threshold no finite ratio reaches must refuse", on = "2026-10-17")
+    @RedWitness(verdict = "system off", member = "StatsRocket#canLaunch",
+            at = "if (!StellurgyConfiguration.getCurrentConfig().advancedWeightSystem)",
+            replacedBy = "if (Boolean.FALSE)",
+            fails = "with the weight system off the same craft, under the same threshold, must", on = "2026-10-19")
     @Test
     public void turningTheWeightSystemOffLiftsTheWeightGate() throws Exception {
         String weightSystemWas = configValue("advancedWeightSystem");
@@ -686,15 +851,14 @@ public class RocketLaunchDepthTest extends AbstractSharedServerTest {
      * used because {@code (int) (thrust * 2.0)} is exact for any engine thrust, so the doubled thrust
      * is a prediction and not a tolerance.</p>
      */
-    @LegacyWitness(prose = "with {@code StatsRocket#getThrust} at"
-            + " {@code (int) (thrust * StellurgyConfiguration.getCurrentConfig().rocketThrustMultiplier)} made"
-            + " {@code thrust}, this fails at the doubled-thrust verdict with the gate reading the multiplier-1"
-            + " thrust again (re-taken 2026-10-03).")
-    @LegacyWitness(prose = "with {@code StatsRocket#getThrustToWeightRatio} at"
-            + " {@code return getThrust() / localWeight} reading the raw {@code thrust} field instead, the"
-            + " doubled-thrust verdict holds and this fails at the let-go verdict, \"with the thrust doubled the"
-            + " craft clears a threshold of 1.5x its multiplier-1 ratio and must be let go\" (re-taken"
-            + " 2026-10-03).")
+    @RedWitness(verdict = "scaled", member = "StatsRocket#getThrust",
+            at = "(long) (thrust * StellurgyConfiguration.getCurrentConfig().rocketThrustMultiplier)",
+            replacedBy = "(long) thrust",
+            fails = "the thrust the gate compares must be the engines' thrust times the", on = "2026-10-17")
+    @RedWitness(verdict = "let go", member = "StatsRocket#getThrustToWeightRatio",
+            at = "return getThrust() / localWeight;",
+            replacedBy = "return thrust / localWeight;",
+            fails = "with the thrust doubled the craft clears a threshold of 1.5x its", on = "2026-10-17")
     @Test
     public void theThrustTheWeightGateComparesIsScaledByTheThrustMultiplier() throws Exception {
         String weightSystemWas = configValue("advancedWeightSystem");
@@ -763,16 +927,15 @@ public class RocketLaunchDepthTest extends AbstractSharedServerTest {
      * Pins INV-API-08 (canLaunch is true whenever the weight system is off and judges weight at the gravity it is handed).
      */
     @Pins("INV-API-08")
-    @LegacyWitness(prose = "with {@code StatsRocket#getThrustToWeightRatio} at"
-            + " {@code float localWeight = getWeightNewtons(gravitationalMultiplier);} weighing at one gee instead,"
-            + " this fails at the verdict, the craft refused at one gee (2026-10-03,"
-            + " {@code logs/bugs-a-601-red1.log}) — taken on the pre-merge form of that line, which multiplied"
-            + " the craft's weight by the effective gravity itself; it now asks the SI weight of the mass, which"
-            + " applies the same multiplier.")
-    @LegacyWitness(prose = "with {@code EntityRocket#launch} at"
-            + " {@code this.stats.canLaunch(DimensionManager.getInstance()} handed {@code 1f} instead of the"
-            + " world's gravity, this fails at the verdict the same way (2026-10-03,"
-            + " {@code logs/bugs-a-601-red2.log}).")
+    @RedWitness(verdict = "the ratio's weight", member = "StatsRocket#getThrustToWeightRatio",
+            at = "float localWeight = getWeightNewtons(gravitationalMultiplier);",
+            replacedBy = "float localWeight = getWeightNewtons(1f);",
+            fails = "a craft whose ratio at the moon's gravity (", on = "2026-10-17")
+    @RedWitness(verdict = "the gate's gravity", member = "EntityRocket#launch",
+            at = "this.stats.canLaunch(DimensionManager.getInstance()"
+                    + " .getDimensionProperties(this.world.provider.getDimension()) .getGravitationalMultiplier())",
+            replacedBy = "this.stats.canLaunch(1f)",
+            fails = "a craft whose ratio at the moon's gravity (", on = "2026-10-19")
     @Test
     public void aCraftOnALowGravityMoonIsWeighedAtThatMoonsGravity() throws Exception {
         String weightSystemWas = configValue("advancedWeightSystem");
@@ -843,11 +1006,10 @@ public class RocketLaunchDepthTest extends AbstractSharedServerTest {
      * <p>What this does NOT see: the flight model's half of the flag ({@code StatsRocket#getAcceleration}
      * at one gee) — a craft that is let go is gone, and nothing on this tier reads its climb.</p>
      */
-    @LegacyWitness(prose = "with {@code StatsRocket#effectiveGravityMultiplier} at"
-            + " {@code return StellurgyConfiguration.getCurrentConfig().gravityAffectsFuel ? gravitationalMultiplier : 1f;}"
-            + " answering the multiplier whatever the flag says, this fails at the verdict — the craft let go"
-            + " with a one-gee ratio of 13.99 under a threshold of 49.12 (local ratio 84.25, g 0.166),"
-            + " 2026-10-04.")
+    @RedWitness(member = "StatsRocket#effectiveGravityMultiplier",
+            at = "return StellurgyConfiguration.getCurrentConfig().gravityAffectsFuel ? gravitationalMultiplier : 1f;",
+            replacedBy = "return gravitationalMultiplier;",
+            fails = "with gravityAffectsFuel off the gate must judge the craft at one gee wherever", on = "2026-10-17")
     @Test
     public void turningGravityOffTheLaunchJudgesACraftOnTheMoonAtOneGee() throws Exception {
         String weightSystemWas = configValue("advancedWeightSystem");
@@ -923,11 +1085,10 @@ public class RocketLaunchDepthTest extends AbstractSharedServerTest {
      * the gate refusing it as too heavy (2026-10-02, {@code logs/bugs-a-repro-final.log}: dry ratio
      * 13.986 (weight 7.15), wet ratio 7.605 (weight 13.15), threshold at their midpoint 10.795).</p>
      */
-    @LegacyWitness(prose = "with {@code TileRocketAssemblingMachine#canLaunchFullFromHere} at"
-            + " {@code return stats.withTanksFull().canLaunch(getGravityMultiplier())} asking the scanned"
-            + " stats as they are (tanks empty) instead, this fails at the refusal verdict,"
-            + " \"expected:<[NOENGINES]> but was:<[ALREADY_ASSEMBLED]>\" (2026-10-03,"
-            + " {@code logs/bugs-a-601-red4.log}).")
+    @RedWitness(member = "TileRocketAssemblingMachine#canLaunchFullFromHere",
+            at = "return stats.withTanksFull().canLaunch(getGravityMultiplier());",
+            replacedBy = "return stats.canLaunch(getGravityMultiplier());",
+            fails = "a craft that cannot launch with its tanks full from the world it is", on = "2026-10-17")
     @NotYetRed(prose = "NOT YET for the agreement verdict on the fixed form — once the refusal verdict"
             + " above holds, it can only go red by a launch-side break the measured ratios do not see, and the"
             + " one attempted, {@code EntityRocket#launch} at {@code this.stats.canLaunch(DimensionManager.getInstance()}"

@@ -9,6 +9,7 @@ import dev.stannismod.stellurgy.test.CleanCommandLaw;
 import dev.stannismod.stellurgy.test.ShipMotionCases;
 import dev.stannismod.stellurgy.test.contract.LegacyWitness;
 import dev.stannismod.stellurgy.test.contract.Pins;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.test.contract.Regions;
 import org.joml.Vector3d;
 import org.junit.Test;
@@ -93,10 +94,11 @@ public class ShipMotionLawsTest {
      * Pins INV-SFM-02 (a sign is not a symmetry: two aft and one fore engine give surge 2T to T).
      */
     @Pins("INV-SFM-02")
-    @LegacyWitness(prose = "one break per verdict, 2026-09-30 — {@code ShipCapability#solveOne} at {@code java.util.Arrays.fill(upper, 1.0D);} with every"
-            + " throttle bounded at 0.5 fails \"forward is twice\" with 100000 against 200000;"
-            + " {@code ShipCapability#solveOne} at {@code if (!direction.isPositive())} with the direction's sign dropped (both senses solve the positive"
-            + " one) fails \"braking is the one forward engine\" with 200000 against 100000.")
+    @RedWitness(verdict = "forward", member = "ShipCapability#solveOne", at = "java.util.Arrays.fill(upper, 1.0D);",
+            replacedBy = "java.util.Arrays.fill(upper, 0.5D);", fails = "forward is twice the one braking engine",
+            on = "2026-10-17")
+    @RedWitness(verdict = "braking", member = "ShipCapability#solveOne", at = "if (!direction.isPositive())",
+            replacedBy = "if (Boolean.FALSE)", fails = "braking is the one forward engine", on = "2026-10-19")
     @Test
     public void aSignIsNotASymmetry() {
         List<Actuator> hull = new ArrayList<>();
@@ -118,9 +120,9 @@ public class ShipMotionLawsTest {
      * Pins INV-SFM-03 (a bad build is weak, never spinny).
      */
     @Pins("INV-SFM-03")
-    @LegacyWitness(prose = "2026-09-30 — {@code ShipCapability#solveOne} at {@code a[k][j] = w[k] / (k < 3 ? forceScale : torqueScale);} with the torque rows zeroed in the"
-            + " tableau and {@code ShipCapability#solveOne} at {@code if (forceResidual > AllocationTolerances.FORCE_RESIDUAL * forceScale}'s residual check skipped fails with 200000 against 100000 — the"
-            + " off-centre engine counted as if it pushed straight.")
+    @RedWitness(member = "Actuator#wrenchAbout", at = "Vector3d torque = arm.cross(maxForce, new Vector3d()).add(maxTorque);",
+            replacedBy = "Vector3d torque = new Vector3d(maxTorque);",
+            fails = "only the centred engine delivers clean forward thrust", on = "2026-10-17")
     @Test
     public void anOffCentreEngineIsNotCleanThrust() {
         List<Actuator> hull = new ArrayList<>();
@@ -136,10 +138,10 @@ public class ShipMotionLawsTest {
      * right side and the centre of mass moves toward it, the left engine's lever arm grows, and clean
      * forward thrust falls to the pair's new balance: {@code u_L · 1.5 = u_R · 0.5}, so 4/3 T.
      */
-    @LegacyWitness(prose = "one break per verdict, 2026-09-30 — {@code ShipCapability#solveOne} at {@code java.util.Arrays.fill(upper, 1.0D);} with every"
-            + " throttle bounded at 0.5 fails \"centred, both engines push fully\" with 100000 against 200000;"
-            + " {@code Actuator#wrenchAbout} at {@code Vector3d arm = new Vector3d(position).sub(centre);} taking the lever arm about the origin instead of the centre of mass fails"
-            + " \"loaded right\" with 200000 against 133333.")
+    @RedWitness(verdict = "centred", member = "ShipCapability#solveOne", at = "java.util.Arrays.fill(upper, 1.0D);",
+            replacedBy = "java.util.Arrays.fill(upper, 0.5D);", fails = "centred, both engines push fully", on = "2026-10-17")
+    @RedWitness(verdict = "loaded right", member = "Actuator#wrenchAbout", at = "Vector3d arm = new Vector3d(position).sub(centre);",
+            replacedBy = "Vector3d arm = new Vector3d(position);", fails = "loaded right, the balance is", on = "2026-10-17")
     @Test
     public void loadingOneSideMovesTheBalance() {
         List<Actuator> hull = new ArrayList<>();
@@ -165,12 +167,21 @@ public class ShipMotionLawsTest {
      * Pins INV-SFM-04 (a wheel turns and never pushes, and a full wheel turns no more).
      */
     @Pins("INV-SFM-04")
-    @LegacyWitness(prose = "one break per verdict, 2026-09-30 — {@code Actuator#wrenchAbout} at {@code Vector3d torque = arm.cross(maxForce, new Vector3d()).add(maxTorque);} turning a wheel's"
-            + " torque into a force at its position fails \"a wheel pushes nowhere\" on SURGE_POSITIVE with"
-            + " 5000; {@code Actuator#isSustained} at {@code return Double.isInfinite(momentumCapacity);} marking every device sustained fails \"a wheel alone holds nothing"
-            + " forever\" on ROLL_POSITIVE with 0.18; {@code ShipCapability#solve} at {@code : solveOne(fixed, mass, frame, d, false);} solving the burst figure over"
-            + " sustained devices only fails \"but it turns the hull\" on ROLL_POSITIVE; {@code ShipCapability#solveOne} at {@code double rate = Math.abs(throttles[i]) * act.maxTorque().length();}"
-            + " taking the endurance from the throttle alone fails the seconds with 20000 against 4.")
+    @RedWitness(verdict = "pushes nowhere", member = "Actuator#wrenchAbout",
+            at = "Vector3d torque = arm.cross(maxForce, new Vector3d()).add(maxTorque);"
+                    + " return new double[] {maxForce.x(), maxForce.y(), maxForce.z(),",
+            replacedBy = "Vector3d torque = arm.cross(maxTorque, new Vector3d());"
+                    + " return new double[] {maxTorque.x(), maxTorque.y(), maxTorque.z(),",
+            fails = "a wheel pushes nowhere", on = "2026-10-17")
+    @RedWitness(verdict = "nothing forever", member = "Actuator#isSustained", at = "return Double.isInfinite(momentumCapacity);",
+            replacedBy = "return true;", fails = "a wheel alone holds nothing forever", on = "2026-10-17")
+    @RedWitness(verdict = "turns for a while", member = "ShipCapability#solve", at = ": solveOne(fixed, mass, frame, d, false);",
+            replacedBy = ": solveOne(fixed, mass, frame, d, true);", fails = "but it turns the hull for a while",
+            on = "2026-10-17")
+    @RedWitness(verdict = "endurance", member = "ShipCapability#solveOne",
+            at = "double rate = Math.abs(throttles[i]) * act.maxTorque().length();",
+            replacedBy = "double rate = Math.abs(throttles[i]);", fails = "yaw endurance is capacity / torque",
+            on = "2026-10-17")
     @Test
     public void aWheelTurnsButDoesNotPush() {
         double torque = 5_000.0D;
@@ -196,11 +207,15 @@ public class ShipMotionLawsTest {
      * The wheel's one job in translation: an off-centre engine plus a wheel to null its torque gives
      * clean forward thrust — for the seconds the wheel can absorb the moment, and not in general.
      */
-    @LegacyWitness(prose = "one break per verdict, 2026-09-30 — {@code ShipCapability#solve} at {@code : solveOne(fixed, mass, frame, d, true);} solving the"
-            + " sustained figure over every device fails \"none of it is sustained\" with 100000;"
-            + " {@code ShipCapability#solve} at {@code : solveOne(fixed, mass, frame, d, false);} solving the burst figure over sustained devices only fails \"a wheel"
-            + " buys the full engine\" with 0.0; {@code ShipCapability#solveOne} at {@code double rate = Math.abs(throttles[i]) * act.maxTorque().length();} taking the endurance from the"
-            + " throttle alone fails the seconds with 2000000 against 5.")
+    @RedWitness(verdict = "not sustained", member = "ShipCapability#solve", at = ": solveOne(fixed, mass, frame, d, true);",
+            replacedBy = ": solveOne(fixed, mass, frame, d, false);", fails = "none of it is sustained", on = "2026-10-17")
+    @RedWitness(verdict = "the full engine", member = "ShipCapability#solve", at = ": solveOne(fixed, mass, frame, d, false);",
+            replacedBy = ": solveOne(fixed, mass, frame, d, true);", fails = "a wheel buys the full engine for a while",
+            on = "2026-10-17")
+    @RedWitness(verdict = "for a while", member = "ShipCapability#solveOne",
+            at = "double rate = Math.abs(throttles[i]) * act.maxTorque().length();",
+            replacedBy = "double rate = Math.abs(throttles[i]);", fails = "for capacity over the moment it nulls",
+            on = "2026-10-17")
     @Test
     public void aWheelBuysCleanThrustForAWhile() {
         List<Actuator> hull = new ArrayList<>();
@@ -219,10 +234,12 @@ public class ShipMotionLawsTest {
      * Rotation is an acceleration on THIS hull: the same devices turn a hull with twice the inertia
      * half as fast, while the torque behind it is the same.
      */
-    @LegacyWitness(prose = "one break per verdict, 2026-09-30 — {@code ShipCapability#solveOne} at {@code Vector3d t = mass.getInertia().transform(new Vector3d(axis));} using the bare"
-            + " axis instead of {@code I · axis} fails \"half as fast\" with 5000 against 2500;"
-            + " {@code ShipCapability#torque} at {@code return authority(direction, endurance) * inertiaAlong(frame.axis(direction.axis())).length();} reporting the torque without the inertia fails \"the same torque\""
-            + " with 0.46 against 0.92.")
+    @RedWitness(verdict = "half as fast", member = "ShipCapability#solveOne",
+            at = "Vector3d t = mass.getInertia().transform(new Vector3d(axis));", replacedBy = "Vector3d t = new Vector3d(axis);",
+            fails = "twice the inertia turns half as fast", on = "2026-10-17")
+    @RedWitness(verdict = "the same torque", member = "ShipCapability#torque",
+            at = "return authority(direction, endurance) * inertiaAlong(frame.axis(direction.axis())).length();",
+            replacedBy = "return authority(direction, endurance);", fails = "behind the same torque", on = "2026-10-17")
     @Test
     public void rotationIsAnAccelerationOnThisHull() {
         List<Actuator> wheels = wheel(0, 0, 0, 5_000.0D, 1.0e9D);
@@ -260,6 +277,13 @@ public class ShipMotionLawsTest {
             + " flag not raised fails \"reports saturation\"; {@code CleanAxisScheme#allocate} at {@code if (lambda < 1.0D)} with the global factor"
             + " skipped (the live range then clips) fails \"the proportions asked for\" with 3.2 against 2.0, and"
             + " so does {@code CleanAxisScheme#allocate} at {@code u[i] *= lambda;} clipping each over-full device instead of scaling the command.")
+    @RedWitness(verdict = "reports saturation", member = "CleanAxisScheme#allocate",
+            at = "if (lambda < 1.0D) { saturated = true;", replacedBy = "if (lambda < 1.0D) {",
+            fails = "the command was more than the hull had, so it reports saturation", on = "2026-10-17")
+    @RedWitness(verdict = "the proportions, scaled", member = "CleanAxisScheme#allocate", at = "if (lambda < 1.0D)",
+            replacedBy = "if (Boolean.FALSE)", fails = "the proportions asked for", on = "2026-10-19")
+    @RedWitness(verdict = "the proportions, not clipped", member = "CleanAxisScheme#allocate", at = "u[i] *= lambda;",
+            replacedBy = "u[i] = Math.min(u[i], 1.0D);", fails = "the proportions asked for", on = "2026-10-17")
     @Test
     public void aCombinedCommandIsScaledNotClipped() {
         List<Actuator> hull = new ArrayList<>();
@@ -297,12 +321,18 @@ public class ShipMotionLawsTest {
      * Pins INV-SFM-04 (a wheel turns and never pushes, and a full wheel turns no more).
      */
     @Pins("INV-SFM-04")
-    @LegacyWitness(prose = "one break per verdict, 2026-09-30 — {@code MomentumStore#liveRange} at {@code range[i][1] = Math.max(0.0D, Math.min(1.0D, (cap - now) / rate));} closing the"
-            + " positive sense outright fails \"fresh, the wheel gives its full torque\" with 0.0;"
-            + " {@code MomentumStore#liveRange} at {@code double now = given(a.id());} ignoring the booked momentum fails \"a full wheel turns nothing more\""
-            + " with 5000; {@code CleanAxisScheme#allocate} at {@code if (u[i] > live[i][1])} not raising saturation on the live clip fails \"says it"
-            + " delivered less\"; {@code MomentumStore#liveRange} at {@code range[i][0] = Math.min(0.0D, Math.max(a.minThrottle(), (-cap - now) / rate));} closing the negative sense fails \"but it can unwind\""
-            + " with 0.0.")
+    @RedWitness(verdict = "fresh", member = "MomentumStore#liveRange",
+            at = "range[i][1] = Math.max(0.0D, Math.min(1.0D, (cap - now) / rate));", replacedBy = "range[i][1] = 0.0D;",
+            fails = "fresh, the wheel gives its full torque", on = "2026-10-17")
+    @RedWitness(verdict = "full", member = "MomentumStore#liveRange", at = "double now = given(a.id());",
+            replacedBy = "double now = 0.0D;", fails = "a full wheel turns nothing more", on = "2026-10-17")
+    @RedWitness(verdict = "says so", member = "CleanAxisScheme#allocate",
+            at = "if (!(recipe.authority > 0.0D)) { saturated = true; continue; }",
+            replacedBy = "if (!(recipe.authority > 0.0D)) { continue; }", fails = "and says it delivered less than asked",
+            on = "2026-10-17")
+    @RedWitness(verdict = "unwinds", member = "MomentumStore#liveRange",
+            at = "range[i][0] = Math.min(0.0D, Math.max(a.minThrottle(), (-cap - now) / rate));",
+            replacedBy = "range[i][0] = 0.0D;", fails = "but it can unwind", on = "2026-10-17")
     @Test
     public void aFullWheelTurnsNothingMore() {
         double torque = 5_000.0D;
@@ -329,8 +359,8 @@ public class ShipMotionLawsTest {
      * Pins INV-SFM-05 (recipes are bit-identical under any listing order).
      */
     @Pins("INV-SFM-05")
-    @LegacyWitness(prose = "2026-09-30 — {@code ShipCapability#solve} at {@code sorted.sort((a, b) -> a.id().compareTo(b.id()));} with the sort removed fails on the"
-            + " first shuffle, SURGE_POSITIVE BURST, with a different set of throttles.")
+    @RedWitness(member = "ShipCapability#solve", at = "sorted.sort((a, b) -> a.id().compareTo(b.id()));", replacedBy = "",
+            fails = "after shuffle 0", on = "2026-10-17")
     @Test
     public void theAnswerDoesNotDependOnListingOrder() {
         Random rng = new Random(7);
@@ -372,6 +402,12 @@ public class ShipMotionLawsTest {
             + " treating every hull as massless (zero authority everywhere, so every check above is skipped)"
             + " fails \"must not be an empty sample\" with 0 of 6000. Healthy, measured 2026-09-30: 3470 recipes"
             + " checked.")
+    @RedWitness(verdict = "never negative", member = "ShipCapability#solveOne", at = "return new Recipe(throttles, s, seconds);",
+            replacedBy = "return new Recipe(throttles, -s, seconds);", fails = "never negative", on = "2026-10-17")
+    @RedWitness(verdict = "not an empty sample", member = "ShipCapability#solve",
+            at = "boolean massless = !(mass.getTotalMass() > AllocationTolerances.MASS_EPSILON);",
+            replacedBy = "boolean massless = true;", fails = "the recipes checked must not be an empty sample",
+            on = "2026-10-17")
     @Test
     public void everyRecipeStaysInRangeAndDoesOnlyWhatItNames() {
         Random rng = new Random(20260930L);
@@ -482,11 +518,15 @@ public class ShipMotionLawsTest {
      * <p>Found 2026-09-30 by the e2e pass: a laden craft commanded forward past its sustained figure
      * tumbled (ω to 1.7 rad/s) once its wheel had been spent.</p>
      */
-    @LegacyWitness(prose = "one break per verdict, 2026-09-30 — {@code CleanAxisScheme#allocate} at {@code recipe = burstIfItCanDeliver(capability, direction, recipe, amount, u, live);} (taken on the form that passed {@code momentum, dt}, before the share check of 2026-10-07) taking the burst"
-            + " recipe unconditionally (the form before the fix) fails \"a spent wheel leaves the push clean\" with"
-            + " a torque of 2e5; {@code CleanAxisScheme#burstIfItCanDeliver} at {@code return sustained;} falling back to no recipe at all fails \"delivers the"
-            + " sustained figure\"; {@code CleanAxisScheme#allocate} at {@code fraction = 1.0D; saturated = true;} not raising saturation on the per-axis clip fails"
-            + " \"says it delivered less\".")
+    @RedWitness(verdict = "clean", member = "CleanAxisScheme#allocate",
+            at = "recipe = burstIfItCanDeliver(capability, direction, recipe, amount, u, live);",
+            replacedBy = "recipe = capability.recipe(direction, Endurance.BURST);",
+            fails = "a spent wheel leaves the push clean", on = "2026-10-17")
+    @RedWitness(verdict = "the sustained figure", member = "CleanAxisScheme#burstIfItCanDeliver", at = "return sustained;",
+            replacedBy = "return Recipe.none(burst.throttles.length);", fails = "and delivers the sustained figure",
+            on = "2026-10-17")
+    @RedWitness(verdict = "says so", member = "CleanAxisScheme#allocate", at = "fraction = 1.0D; saturated = true;",
+            replacedBy = "fraction = 1.0D;", fails = "and says it delivered less than asked", on = "2026-10-17")
     @Test
     public void aSpentWheelFallsBackToTheCleanRecipe() {
         List<Actuator> hull = new ArrayList<>();
@@ -554,16 +594,15 @@ public class ShipMotionLawsTest {
      * Pins INV-SFM-11 (a wheel the command leaves idle is given back its momentum).
      */
     @Pins("INV-SFM-11")
-    @LegacyWitness(prose = "one break per verdict, 2026-10-05, after a healthy run of the class —"
-            + " {@code CleanAxisScheme#allocate} at {@code desaturate(capability, u, momentum, dt);} removed fails"
-            + " \"step 0: every step brings it nearer empty: 505999.99999999994 -> 505999.99999999994\";"
-            + " {@code CleanAxisScheme#desaturate} at {@code delta[k] += holding[k];} dropped (the wheel unwinds"
-            + " with nothing cancelling it) fails \"step 0: and turned about nothing\" with 200000;"
-            + " {@code CleanAxisScheme#desaturate} at {@code Math.min(1.0D, -held / rate))} unwinding at full"
-            + " torque whatever is left fails \"step 50: the wheel never unloads past empty: -4000\";"
-            + " {@code CleanAxisScheme#desaturate} at {@code if (holding == null)} unloading with nothing to"
-            + " cancel it fails \"a wheel nothing can hold the hull against keeps what it holds\" with 495999.99"
-            + " against 505999.99.")
+    @RedWitness(verdict = "emptied", member = "CleanAxisScheme#allocate", at = "desaturate(capability, u, momentum, dt);",
+            replacedBy = "", fails = "every step brings it nearer empty", on = "2026-10-17")
+    @RedWitness(verdict = "turned about nothing", member = "CleanAxisScheme#desaturate", at = "delta[k] += holding[k];",
+            replacedBy = "", fails = "and turned about nothing", on = "2026-10-17")
+    @RedWitness(verdict = "never past empty", member = "CleanAxisScheme#desaturate", at = "Math.min(1.0D, -held / rate))",
+            replacedBy = "Math.min(1.0D, Math.signum(-held)))", fails = "the wheel never unloads past empty", on = "2026-10-17")
+    @RedWitness(verdict = "keeps what it holds", member = "CleanAxisScheme#desaturate", at = "if (holding == null) {",
+            replacedBy = "if (holding == null) { holding = new double[n]; } if (Boolean.FALSE) {",
+            fails = "a wheel nothing can hold the hull against keeps what it holds", on = "2026-10-19")
     @Test
     public void anIdleWheelIsGivenBackByTheThrustersWithoutTurningTheHull() {
         double torque = 2.0D * T; // inside the couple's 4T, so the thrusters can cancel all of it
@@ -616,11 +655,11 @@ public class ShipMotionLawsTest {
      * Pins INV-SFM-11 (a wheel the command uses is not unloaded).
      */
     @Pins("INV-SFM-11")
-    @LegacyWitness(prose = "2026-10-05 — {@code CleanAxisScheme#desaturate} at"
-            + " {@code if (wheel.isSustained() || u[i] != 0.0D)} unloading a wheel the command uses fails \"device"
-            + " #1 gets the same throttle whatever the wheel already holds\" with 1.0 against 0.9; with"
-            + " {@code CleanAxisScheme#allocate} at {@code desaturate(capability, u, momentum, dt);} removed the"
-            + " positive half fails \"with nothing commanded the same wheel is unloaded: 500000.0\".")
+    @RedWitness(verdict = "not unloaded in use", member = "CleanAxisScheme#desaturate",
+            at = "if (wheel.isSustained() || u[i] != 0.0D)", replacedBy = "if (wheel.isSustained())",
+            fails = "gets the same throttle whatever the wheel already holds", on = "2026-10-17")
+    @RedWitness(verdict = "unloaded idle", member = "CleanAxisScheme#allocate", at = "desaturate(capability, u, momentum, dt);",
+            replacedBy = "", fails = "with nothing commanded the same wheel is unloaded", on = "2026-10-17")
     @Test
     public void aWheelInUseIsNotUnloadedUnderTheCommand() {
         double torque = 2.0D * T;
@@ -663,8 +702,8 @@ public class ShipMotionLawsTest {
      * answering massless for every hull, the scenario stops at "the same engine on a hull with mass
      * must have authority" — the verdict alone would have stayed green — 2026-10-04.</p>
      */
-    @LegacyWitness(prose = "2026-09-30 — {@code ShipCapability#solve} at {@code boolean massless = !(mass.getTotalMass() > AllocationTolerances.MASS_EPSILON);} with the massless guard removed fails"
-            + " \"no mass, no authority\".")
+    @RedWitness(member = "ShipCapability#solve", at = "boolean massless = !(mass.getTotalMass() > AllocationTolerances.MASS_EPSILON);",
+            replacedBy = "boolean massless = false;", fails = "no mass, no authority", on = "2026-10-17")
     @Test
     public void aMasslessHullHasNoAuthority() {
         List<Actuator> hull = new ArrayList<>();
@@ -710,14 +749,13 @@ public class ShipMotionLawsTest {
      */
     @Pins("INV-SFM-12")
     @Regions(of = "INV-SFM-12", value = {"delivered whole", "saturated", "an empty wheel", "a full wheel", "a wheel inside its last step", "two axes sharing a wheel"})
-    @LegacyWitness(prose = "2026-10-07, on the form before the share check — {@code"
-            + " CleanAxisScheme#burstIfItCanDeliver} refusing a burst only for a wheel with NO room — fails"
-            + " \"generated hull #1, command 0 (SURGE_NEGATIVE×4.0 SWAY_POSITIVE×0.3 YAW_NEGATIVE×1.5), step 1:"
-            + " ROLL was not asked for and moved anyway … 0.0823\" (the wheel had 5.5e-4 of a step left).")
-    @LegacyWitness(prose = "2026-10-07 — {@code CleanAxisScheme#burstIfItCanDeliver} at {@code double next"
-            + " = committed[i] + t;} reading {@code t} alone (each axis checked against the wheel as if no other"
-            + " axis had taken from it) fails \"generated hull #3, command 3 (YAW_NEGATIVE×1.0 PITCH_NEGATIVE×1.5"
-            + " HEAVE_POSITIVE×1.0), step 14: PITCH delivered the wrong way — asked -7.935, got 0.0095\".")
+    @RedWitness(verdict = "this step's share", member = "CleanAxisScheme#burstIfItCanDeliver",
+            at = "if (next > live[i][1] || next < live[i][0])",
+            replacedBy = "if (t > 0.0D ? !(live[i][1] > 0.0D) : !(live[i][0] < 0.0D))",
+            fails = "was not asked for and moved anyway", on = "2026-10-17")
+    @RedWitness(verdict = "on top of the other axes", member = "CleanAxisScheme#burstIfItCanDeliver",
+            at = "double next = committed[i] + t;", replacedBy = "double next = t;",
+            fails = "delivered the wrong way", on = "2026-10-17")
     @Test
     public void everyCommandIsDeliveredCleanlyOrLessAndSaidSo() {
         Random rng = new Random(0x5EED609L);
@@ -828,11 +866,8 @@ public class ShipMotionLawsTest {
      * Pins INV-SFM-12 (a command the hull can hold is delivered exactly from any wheel state).
      */
     @Pins("INV-SFM-12")
-    @LegacyWitness(prose = "2026-10-07 — {@code CleanAxisScheme#allocate} at {@code if (!(recipe.authority >"
-            + " 0.0D))} taken for every axis (each treated as one the hull cannot deliver: nothing is pushed, and"
-            + " every call says so, so the safety law alone stays satisfied) fails \"symmetric hull, SURGE_POSITIVE at"
-            + " 0.25 of the geometric 4905000.0 N, command 0, step 0: a command the hull can hold was flagged"
-            + " saturated — force (0, 0, 0)\".")
+    @RedWitness(member = "CleanAxisScheme#allocate", at = "if (!(recipe.authority > 0.0D))", replacedBy = "if (Boolean.TRUE)",
+            fails = "a command the hull can hold was flagged saturated", on = "2026-10-19")
     @Test
     public void whatTheHullCanHoldIsDeliveredExactlyFromAnyWheelState() {
         ShipMotionCases.Hull hull = ShipMotionCases.symmetricHull();
@@ -883,10 +918,9 @@ public class ShipMotionLawsTest {
      * promises, delivers less than the sustained figure once it is spent, fails to give an idle wheel
      * back, or does not offer the burst again once it has.</p>
      */
-    @LegacyWitness(prose = "2026-10-07, on the form before the share check — {@code"
-            + " CleanAxisScheme#burstIfItCanDeliver} refusing a burst only for a wheel with NO room — fails"
-            + " \"burst hull, the first burst, step 53: YAW was not asked for and moved anyway … -1.152\", the step"
-            + " the wheel fills in.")
+    @RedWitness(member = "CleanAxisScheme#burstIfItCanDeliver", at = "if (next > live[i][1] || next < live[i][0])",
+            replacedBy = "if (t > 0.0D ? !(live[i][1] > 0.0D) : !(live[i][0] < 0.0D))",
+            fails = "YAW was not asked for and moved anyway", on = "2026-10-17")
     @Test
     public void aBurstLastsItsReadoutSecondsThenTheSustainedFigureHoldsAndAnIdleWheelBuysItBack() {
         ShipMotionCases.Hull hull = ShipMotionCases.burstHull();
@@ -1018,8 +1052,10 @@ public class ShipMotionLawsTest {
      * controller — which no fast test can reach.</p>
      */
     @Pins("INV-SFM-15")
-    @LegacyWitness(prose = "with {@code FlightCommand#copy} at {@code return part.clone();} replaced by {@code return part;}, fails: \"INV-SFM-15: the velocity a step flies is the one published\" (2026-10-08; element [0] expected 1.0, was 99.0).")
-    @LegacyWitness(prose = "with {@code FlightCommand#velocity} at {@code velocity.clone()} replaced by {@code velocity}, fails: \"INV-SFM-15: the velocity a step flies is the one published\" (2026-10-08; element [1] expected -2.0, was 77.0).")
+    @RedWitness(verdict = "the copy in", member = "FlightCommand#copy", at = "return part.clone();", replacedBy = "return part;",
+            fails = "INV-SFM-15: the velocity a step flies is the one published", on = "2026-10-17")
+    @RedWitness(verdict = "the copy out", member = "FlightCommand#velocity()", at = "velocity.clone()", replacedBy = "velocity",
+            fails = "INV-SFM-15: the velocity a step flies is the one published", on = "2026-10-17")
     @Test
     public void aPublishedCommandCannotChangeUnderItsReader() {
         double[] velocity = {1.0D, -2.0D, 3.0D};
@@ -1040,5 +1076,243 @@ public class ShipMotionLawsTest {
                 new double[]{0.25D, 0.0D, -0.5D}, published.angularVelocity(), 0.0D);
         assertArrayEquals("INV-SFM-15: the attitude a step flies is the one published",
                 new double[]{0.5D, 0.5D, -0.5D, 0.5D}, published.attitude(), 0.0D);
+    }
+
+    // ── C10 ship stats: the stat-surface laws (STAT-1, STAT-7, STAT-7b) ───────────────────────────
+    //
+    // These methods build their hulls through production's own factories — ChemicalMotor.at,
+    // ReactionWheel.at, the mass frame builder fed blocks at their cell centres as the hull walk feeds
+    // them — and solve in production's helm frame (ControlFrame.HELM: forward +Z, right +X, up +Y).
+    // Every expected value is computed from the declared inputs: block masses, block positions and the
+    // thrust each motor is built with.
+
+    /**
+     * Relative precision a clean recipe claims for itself: the allocation's residual bound, 1e-6 of
+     * the largest actuator figure (AllocationTolerances.FORCE_RESIDUAL). Adequate here: the figures
+     * compared are single-step authorities, and an error of 1e-6 of a motor is far below the
+     * difference any verdict below separates (a whole motor, or a factor of a hull's mass).
+     */
+    private static final double STAT_RESIDUAL = 1.0e-6D;
+
+    /**
+     * A 3x3x3 cube of equal blocks around block (0, 0, 0), each priced {@code blockKg}, entered at its
+     * cell centre: centre of mass (0.5, 0.5, 0.5), and an inertia the same about every axis through it.
+     */
+    private static ShipMassFrame statCube(double blockKg) {
+        ShipMassFrameBuilder b = new ShipMassFrameBuilder();
+        for (int x = -1; x <= 1; x++) {
+            for (int y = -1; y <= 1; y++) {
+                for (int z = -1; z <= 1; z++) {
+                    b.add(MassContributor.ofBlock(x + 0.5D, y + 0.5D, z + 0.5D, blockKg, Kind.STRUCTURAL));
+                }
+            }
+        }
+        return b.build();
+    }
+
+    /**
+     * STAT-1: a hull's flight figures are derived from THAT hull. The same motors on a hull k times as
+     * heavy accelerate it k times less, and twice the motors twice as much — the acceleration is the
+     * motors' force over the declared mass, never a figure every craft shares; the same wheel turns a
+     * hull of k times the inertia k times more slowly, behind the same torque.
+     */
+    @Pins("STAT-1")
+    @RedWitness(verdict = "linear", member = "ShipReadout#acceleration", at = "return m > 0.0D ? f / m : 0.0D;",
+            replacedBy = "return f;", fails = "STAT-1: surge is the motors' force over this hull's mass",
+            on = "2026-10-21")
+    @RedWitness(verdict = "angular", member = "ShipCapability#solveOne",
+            at = "Vector3d t = mass.getInertia().transform(new Vector3d(axis));", replacedBy = "Vector3d t = new Vector3d(axis);",
+            fails = "STAT-1: yaw on a hull of k times the inertia is k times slower", on = "2026-10-21")
+    @RedWitness(verdict = "torque", member = "ShipCapability#torque",
+            at = "return authority(direction, endurance) * inertiaAlong(frame.axis(direction.axis())).length();",
+            replacedBy = "return authority(direction, endurance);",
+            fails = "STAT-1: behind the wheel's own torque, whatever the hull", on = "2026-10-21")
+    @Test
+    public void aHullsFiguresAreItsOwnNeverAConstant() {
+        double thrust = 490_500.0D; // input: a basic motor's rating (C10 STAT-6's thrust table)
+        double blockKg = 1_000.0D;  // input: one block's price in the experiment's hull
+        int blocks = 27;
+        double[] scales = {0.5D, 1.0D, 2.0D, 3.0D, 7.5D};
+
+        List<Actuator> two = new ArrayList<>();
+        two.add(ChemicalMotor.at(-1, 0, -3, 0, 0, -1, thrust));
+        two.add(ChemicalMotor.at(1, 0, -3, 0, 0, -1, thrust));
+        List<Actuator> four = new ArrayList<>(two);
+        four.add(ChemicalMotor.at(0, -1, -3, 0, 0, -1, thrust));
+        four.add(ChemicalMotor.at(0, 1, -3, 0, 0, -1, thrust));
+        for (double k : scales) {
+            ShipMassFrame hull = statCube(k * blockKg);
+            double mass = k * blockKg * blocks;
+            for (List<Actuator> motors : java.util.Arrays.asList(two, four)) {
+                ShipReadout readout = ShipFlightModel.solve(1L, hull, motors, motors, ControlFrame.HELM).readout(0.0D);
+                double expected = motors.size() * thrust / mass;
+                assertEquals("STAT-1: surge is the motors' force over this hull's mass (" + motors.size()
+                                + " motors, scale " + k + ")",
+                        expected, readout.acceleration(ShipReadout.View.LIVE, ControlDirection.SURGE_POSITIVE,
+                                Endurance.SUSTAINED), expected * STAT_RESIDUAL);
+            }
+        }
+
+        List<Actuator> wheel = ReactionWheel.at(0, 0, 0);
+        ShipReadout unit = ShipFlightModel.solve(1L, statCube(blockKg), wheel, wheel, ControlFrame.HELM).readout(0.0D);
+        double unitYaw = unit.acceleration(ShipReadout.View.LIVE, ControlDirection.YAW_POSITIVE, Endurance.BURST);
+        requireArranged("the wheel turns the unit hull at all", unitYaw > 0.0);
+        for (double k : scales) {
+            ShipReadout readout = ShipFlightModel.solve(1L, statCube(k * blockKg), wheel, wheel, ControlFrame.HELM)
+                    .readout(0.0D);
+            assertEquals("STAT-1: yaw on a hull of k times the inertia is k times slower (k=" + k + ")",
+                    unitYaw / k, readout.acceleration(ShipReadout.View.LIVE, ControlDirection.YAW_POSITIVE,
+                            Endurance.BURST), unitYaw / k * STAT_RESIDUAL);
+            assertEquals("STAT-1: behind the wheel's own torque, whatever the hull (k=" + k + ")",
+                    ReactionWheel.TORQUE, readout.torque(ShipReadout.View.LIVE, ControlDirection.YAW_POSITIVE,
+                            Endurance.BURST), ReactionWheel.TORQUE * STAT_RESIDUAL);
+        }
+    }
+
+    /**
+     * STAT-7: rotation is BUILT from where the motors stand. Two motors pushing opposite ways a lever
+     * {@code d} either side of the centre of mass turn the hull with exactly {@code 2·d·T} — the torque
+     * of their thrust applied at their own points — and nothing else aboard grants it.
+     */
+    @Pins("STAT-7")
+    @RedWitness(member = "Actuator#wrenchAbout", at = "Vector3d torque = arm.cross(maxForce, new Vector3d()).add(maxTorque);",
+            replacedBy = "Vector3d torque = new Vector3d(maxTorque);",
+            fails = "STAT-7: a couple of lever", on = "2026-10-21")
+    @Test
+    public void aCoupleTurnsTheHullByItsLeverArm() {
+        double thrust = 490_500.0D; // input: a basic motor's rating (C10 STAT-6's thrust table)
+        ShipMassFrame hull = statCube(1_000.0D);
+        for (int d = 1; d <= 8; d++) {
+            List<Actuator> couple = new ArrayList<>();
+            // +Z thrust at +d along X and -Z thrust at -d: (d,0,0) x (0,0,T) + (-d,0,0) x (0,0,-T) = (0,-2dT,0)
+            couple.add(ChemicalMotor.at(d, 0, 0, 0, 0, -1, thrust));
+            couple.add(ChemicalMotor.at(-d, 0, 0, 0, 0, 1, thrust));
+            ShipReadout readout = ShipFlightModel.solve(1L, hull, couple, couple, ControlFrame.HELM).readout(0.0D);
+            double expected = 2.0D * d * thrust;
+            assertEquals("STAT-7: a couple of lever " + d + " turns the hull about -up with 2·d·T",
+                    expected, readout.torque(ShipReadout.View.LIVE, ControlDirection.YAW_NEGATIVE, Endurance.SUSTAINED),
+                    expected * STAT_RESIDUAL);
+        }
+    }
+
+    /** Hulls the true-centre-of-mass sweep draws: enough for each of its two regions to be met often. */
+    private static final int BALANCE_CASES = 400;
+
+    /**
+     * A region is visited at least this often: a quarter of a uniform share of the two regions, so a
+     * generator that stopped reaching one would show long before the region fell silent.
+     */
+    private static final int BALANCE_MIN_PER_REGION = BALANCE_CASES / 8;
+
+    /**
+     * STAT-7, about the TRUE centre of mass: two forward motors balance about wherever the hull's mass
+     * actually is. With a row of blocks and a cargo block drawn anywhere, the centre of mass lies at a
+     * distance {@code a} behind one motor's line and {@code b} before the other's; clean forward thrust
+     * is then {@code T·(1 + min(a,b)/max(a,b))} while the centre lies between them, and none once it
+     * lies outside — computed from the declared masses and positions, never from the frame the solver
+     * was handed.
+     *
+     * <p>Visits: the centre between the motors, and the centre beyond either one, each counted.</p>
+     */
+    @Pins("STAT-7")
+    @RedWitness(member = "Actuator#wrenchAbout", at = "Vector3d arm = new Vector3d(position).sub(centre);",
+            replacedBy = "Vector3d arm = new Vector3d(position);",
+            fails = "STAT-7: clean surge balances about the true centre of mass", on = "2026-10-21")
+    @Test
+    public void forwardThrustBalancesAboutTheTrueCentreOfMass() {
+        double thrust = 490_500.0D; // input: a basic motor's rating (C10 STAT-6's thrust table)
+        Random rng = new Random(0x57A77L);
+        int between = 0;
+        int beyond = 0;
+        for (int c = 0; c < BALANCE_CASES; c++) {
+            int left = -6 + rng.nextInt(6);            // -6..-1
+            int right = left + 1 + rng.nextInt(7);     // left+1..left+7
+            int cargoAt = -9 + rng.nextInt(19);        // -9..9
+            double cargoKg = 50.0D + rng.nextDouble() * 8_000.0D;
+
+            ShipMassFrameBuilder b = new ShipMassFrameBuilder();
+            double moment = 0.0D;
+            double total = 0.0D;
+            for (int x = -3; x <= 3; x++) {
+                b.add(MassContributor.ofBlock(x + 0.5D, 0.5D, 0.5D, 500.0D, Kind.STRUCTURAL));
+                moment += 500.0D * (x + 0.5D);
+                total += 500.0D;
+            }
+            b.add(MassContributor.ofBlock(cargoAt + 0.5D, 0.5D, 0.5D, cargoKg, Kind.CONTENT));
+            moment += cargoKg * (cargoAt + 0.5D);
+            total += cargoKg;
+            double centreX = moment / total;
+
+            List<Actuator> motors = new ArrayList<>();
+            motors.add(ChemicalMotor.at(left, 0, -3, 0, 0, -1, thrust));
+            motors.add(ChemicalMotor.at(right, 0, -3, 0, 0, -1, thrust));
+            double a = centreX - (left + 0.5D);
+            double bArm = (right + 0.5D) - centreX;
+            double expected;
+            if (a >= 0.0D && bArm >= 0.0D) {
+                between++;
+                expected = thrust * (1.0D + Math.min(a, bArm) / Math.max(a, bArm));
+            } else {
+                beyond++;
+                expected = 0.0D;
+            }
+            ShipReadout readout = ShipFlightModel.solve(1L, b.build(), motors, motors, ControlFrame.HELM)
+                    .readout(0.0D);
+            assertEquals("STAT-7: clean surge balances about the true centre of mass (case " + c + ": motors at "
+                            + left + " and " + right + ", cargo " + cargoKg + " kg at " + cargoAt
+                            + ", centre x " + centreX + ")",
+                    expected, readout.authority(ShipReadout.View.LIVE, ControlDirection.SURGE_POSITIVE,
+                            Endurance.SUSTAINED), thrust * STAT_RESIDUAL);
+        }
+        requireArranged("arrival: the centre fell between the motors " + between + " times, at least "
+                + BALANCE_MIN_PER_REGION, between >= BALANCE_MIN_PER_REGION);
+        requireArranged("arrival: the centre fell beyond a motor " + beyond + " times, at least "
+                + BALANCE_MIN_PER_REGION, beyond >= BALANCE_MIN_PER_REGION);
+    }
+
+    /**
+     * STAT-7b: a command is a share of the SIGNED axis's own authority. On a hull with two motors aft
+     * and one forward, a forward command for a fraction f of what pushing forward can give is
+     * delivered as {@code f·2T}, and a backward one as {@code f·T} — each sign's share of its own
+     * figure, and a share the hull holds is not reported as less.
+     *
+     * <p>Fractions stop short of one by more than the residual, so a figure divided and multiplied back
+     * cannot land an ulp past the authority and read as saturated. That the command acts on no axis it
+     * does not name is INV-SFM-12's law, pinned beside it.</p>
+     */
+    @Pins("STAT-7b")
+    @RedWitness(verdict = "share", member = "CleanAxisScheme#allocate",
+            at = "ControlDirection direction = ControlDirection.of(axis, want > 0.0D);",
+            replacedBy = "ControlDirection direction = ControlDirection.of(axis, Boolean.TRUE);",
+            fails = "STAT-7b: a backward command is its share of the backward authority", on = "2026-10-21")
+    @RedWitness(verdict = "not saturated", member = "CleanAxisScheme#allocate", at = "if (fraction > 1.0D)",
+            replacedBy = "if (Boolean.TRUE)", fails = "STAT-7b: a share the hull holds is not flagged saturated",
+            on = "2026-10-21")
+    @Test
+    public void eachSignDeliversItsShareOfItsOwnAuthority() {
+        double thrust = 490_500.0D; // input: a basic motor's rating (C10 STAT-6's thrust table)
+        double mass = 27 * 1_000.0D;
+        List<Actuator> hull = new ArrayList<>();
+        hull.add(ChemicalMotor.at(-1, 0, -3, 0, 0, -1, thrust));
+        hull.add(ChemicalMotor.at(1, 0, -3, 0, 0, -1, thrust));
+        hull.add(ChemicalMotor.at(0, 0, 3, 0, 0, 1, thrust));
+        ShipCapability live = ShipFlightModel.solve(1L, statCube(1_000.0D), hull, hull, ControlFrame.HELM).live();
+        Vector3d forward = new Vector3d(ControlFrame.HELM.axis(ControlAxis.SURGE));
+        double[] fractions = {0.01D, 0.25D, 0.5D, 0.75D, 0.999D};
+        double dt = 0.05D; // input: one game tick's hold; no stored-momentum device aboard depends on it
+
+        for (double f : fractions) {
+            for (int sign : new int[] {1, -1}) {
+                double authority = sign > 0 ? 2.0D * thrust : thrust;
+                double force = sign * f * authority;
+                ActuatorCommand command = ControlScheme.cleanAxes().allocate(live,
+                        new Vector3d(forward).mul(force / mass), new Vector3d(), new MomentumStore(), dt);
+                String what = (sign > 0 ? "a forward" : "a backward") + " command is its share of the "
+                        + (sign > 0 ? "forward" : "backward") + " authority (f=" + f + ")";
+                assertFalse("STAT-7b: a share the hull holds is not flagged saturated (f=" + f + ", sign "
+                        + sign + ")", command.isSaturated());
+                assertEquals("STAT-7b: " + what, force, command.force().dot(forward), thrust * STAT_RESIDUAL);
+            }
+        }
     }
 }

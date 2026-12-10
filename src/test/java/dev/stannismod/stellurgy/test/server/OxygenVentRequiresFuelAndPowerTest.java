@@ -1,115 +1,25 @@
 package dev.stannismod.stellurgy.test.server;
 
 import dev.stannismod.stellurgy.test.Reply;
-import dev.stannismod.stellurgy.test.contract.Pins;
 import org.junit.Test;
 
 import static org.junit.Assert.*;
 
 /**
- * Counter-test side of the
- * {@code TileOxygenVent} functional cycle.
+ * The {@code TileOxygenVent} power draw while it holds a sealed room.
  *
- * <p>{@link dev.stannismod.stellurgy.test.server.MachineDomainSmokeSuite#sealedRoomBecomesBreathableThenLeaks}
- * already pins the happy path: vent + oxygen + energy + sealed room &rarr;
- * blob populates, atmosphere becomes pressurised. This test covers
- * the <b>counter-branches</b> — what happens when one of the two
- * required inputs is missing.</p>
- *
- * <p>Production gate at {@code TileOxygenVent.update}:{@code 286-294}:</p>
- *
- * <pre>{@code
- *   if (canPerformFunction()) {
- *       if (hasEnoughEnergy(getPowerPerOperation())) {
- *           performFunction();
- *           if (!world.isRemote && isSealed) energy.extractEnergy(...);
- *       } else notEnoughEnergyForFunction();
- *   }
- * }</pre>
- *
- * <p>Plus the fluid drain at {@code performFunction:255-273}: if the
- * tank can't yield the requested O2 amount, the vent un-seals and the
- * atmosphere reverts to the dim's baseline. Pins three contracts:</p>
- *
- * <ul>
- *   <li>energy-required: no power &rarr; no seal regardless of fluid.</li>
- *   <li>fluid-required: no oxygen &rarr; no seal regardless of power.</li>
- *   <li>active-cycle drain: with both inputs and sealed state, energy
- *       buffer decreases over ticks (the {@code extractEnergy} call
- *       isn't a no-op).</li>
- * </ul>
+ * <p>That a vent without power holds no zone, and that a dry tank leaves the zone alone, are
+ * {@link LifeSupportZoneTest#anUnpoweredRoomHasNoZoneForLifeSupportToTouch} and
+ * {@link LifeSupportZoneTest#aRoomWhoseVentHasNoOxygenIsStillBreathedDown}.</p>
  */
 public class OxygenVentRequiresFuelAndPowerTest extends AbstractSharedServerTest {
 
     private static final String VENT_SEALED = "isSealed";
-    private static final String VENT_BLOB_SIZE = "blobSize";
     private static final String VENT_ENERGY = "energyStored";
 
     private static final int CY_BASE = 64;
     private static final int CZ_BASE = 2000;
-    /** Three test patches, X-spread far enough to avoid any blob-blob
-     *  interaction across the shared harness. */
-    private static final int CX_NO_FLUID  = 2000;
-    private static final int CX_NO_POWER  = 2200;
     private static final int CX_DRAIN     = 2400;
-
-    /** Vent + energy, NO oxygen &rarr; fluid drain at {@code performFunction:258}
-     *  fails the "drainedFluid != null && >= amtToDrain" guard &rarr; vent's
-     *  {@code hasFluid} flag flips false AND the atmosphere type reverts
-     *  from {@code PRESSURIZEDAIR} to the dim baseline.
-     *
-     *  <p>Note: {@code isSealed} CAN remain {@code true} in this branch —
-     *  production keeps the blob registered while flipping the
-     *  atmosphere type to the dim's default. The player-visible
-     *  outcome is "the room reverts to outside air, vent shows red
-     *  status" not "the vent disconnects". Pin the observable
-     *  effects, not the {@code isSealed} flag.</p>
-     * Pins INV-ATM-07 (a vent seals only with both oxygen and power).
-     * Pins INV-ATM-09 (a dry tank changes nothing about the zone: the room keeps the air it has).
-     */
-    @Pins({"INV-ATM-07", "INV-ATM-09"})
-    @Test
-    public void ventWithoutOxygenLosesHasFluidAndRevertsAtmosphere() throws Exception {
-        buildSealableRoom(CX_NO_FLUID);
-        placeVent(CX_NO_FLUID);
-        injectEnergy(CX_NO_FLUID, 1_000_000);
-        // Deliberately skip oxygen inject.
-        forceTickAndReseal(CX_NO_FLUID);
-        // Extra ticks past first-run + reseal so the drain-fail branch
-        // has a chance to fire (it gates on getBlobSize > 0 to compute
-        // amtToDrain, and the blob registers on tick 1).
-        act("stellurgytest tile force-tick 0 " + CX_NO_FLUID + " " + CY_BASE + " " + CZ_BASE + " 20").raw();
-
-        String info = ventInfo(CX_NO_FLUID);
-        assertTrue("vent without oxygen must report hasFluid:false after the "
-                        + "drain-fail branch fires: " + info,
-                (!Reply.of(info).bool("hasFluid")));
-        assertFalse("vent without oxygen must NOT report PRESSURIZEDAIR — the "
-                        + "atmosphere should have reverted to the dim baseline: "
-                        + info,
-                "PRESSURIZEDAIR".equals(Reply.of(info).text("blobAtmosphere")));
-    }
-
-    /** Vent + oxygen, NO energy &rarr; {@code hasEnoughEnergy} guard fails at
-     *  {@code update:288} &rarr; {@code performFunction} never invoked &rarr;
-     *  vent never seals.
-     * Pins INV-ATM-07 (a vent seals only with both oxygen and power).
-     */
-    @Pins("INV-ATM-07")
-    @Test
-    public void ventWithoutPowerDoesNotSealEvenWhenFueled() throws Exception {
-        buildSealableRoom(CX_NO_POWER);
-        placeVent(CX_NO_POWER);
-        injectOxygen(CX_NO_POWER, 16000);
-        // Deliberately skip energy inject.
-        forceTickAndReseal(CX_NO_POWER);
-
-        String info = ventInfo(CX_NO_POWER);
-        assertEquals("vent without energy must NOT report sealed: " + info,
-                "false", matchOrFail(VENT_SEALED, info));
-        assertEquals("vent without energy must have zero blob size: " + info,
-                0, extract(info, VENT_BLOB_SIZE));
-    }
 
     /** Vent + oxygen + energy + sealed &rarr; active cycle drains the energy
      *  buffer per tick. The drain is the observable side-effect that
@@ -185,7 +95,7 @@ public class OxygenVentRequiresFuelAndPowerTest extends AbstractSharedServerTest
     /** Wakes the vent from "first run" state into its operating loop and
      *  forces an attempt to seal — mirrors the pattern from the existing
      *  {@code sealedRoomBecomesBreathableThenLeaks} test in
-     *  {@link MachineDomainSmokeSuite}. */
+     *  {@link MachineDomainSmokeTest}. */
     private void forceTickAndReseal(int cx) throws Exception {
         act("stellurgytest tile force-tick 0 " + cx + " " + CY_BASE + " " + CZ_BASE + " 1");
         arrange("stellurgytest vent reseal 0 " + cx + " " + CY_BASE + " " + CZ_BASE);

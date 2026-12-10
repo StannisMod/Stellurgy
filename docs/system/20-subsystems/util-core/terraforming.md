@@ -66,15 +66,18 @@ protecting blocks, under the keys `fullyGeneratedChunks`, `fullyBiomeChangedChun
 - **INV-TERRA-01 [V][BEH]** A `PROTECTED` chunk is never re-added to the terraform queue;
   `add_position_to_queue` on a protected chunk instead marks the position generated.
   `TerraformingHelper.java:262-270`.
-- **INV-TERRA-02 [V]** A chunk becomes decoration-eligible only when it and its three
-  positive-diagonal neighbours are terrain-complete. `TerraformingHelper.java:95-109`.
-- **INV-TERRA-03 [V]** Target-terrain `blockStates` are freed (set null) the moment a
-  chunk is fully generated. `chunkdata.java:75`, `TerraformingHelper.java:173`.
+- **INV-TERRA-02 [V][SYS]** A chunk becomes decoration-eligible only when it and its three
+  positive-diagonal neighbours are terrain-complete. `TerraformingHelper.java:95-109`. FOR: INV-TERRA-01.
+- **INV-TERRA-03** — retired.
 - **INV-TERRA-04 [V][BEH]** Terraforming a position broadcasts `PacketBiomeIDChange` to
   clients within 1024 blocks. `BiomeHandler.java:295, 310` (C2).
-- **INV-TERRA-05 [A][BEH]** The generate→decorate→biome-change cascade eventually marks every
-  in-range chunk fully generated (progress monotone per position). No terraform
-  integration test found — behavioural, unverified.
+- **INV-TERRA-05 [V][BEH]** A column of an `ALLOWED` chunk moves toward its target height on every heavy
+  step and never away from it: a step fills at most three blocks up from the surface when the target is
+  higher, or clears at most three down from the top when it is lower, and the step that lands on the target
+  height marks the position fully generated instead of re-queueing it (`BiomeHandler.java:110-155`,
+  MECH-TERRA-03). The three-block budget is counted from `world.getHeight`, the top of any block, while
+  completion compares the topmost OPAQUE block (`get_height_blocks_only`, `BiomeHandler.java:59-63`); the two
+  differ under water or leaves. How often a queued position is stepped is the queue's business; nothing bounds how long it waits there.
 
 ## Failure modes & edge cases
 
@@ -105,5 +108,5 @@ exercises the driving terminal, not the block morph. INV-TERRA-05 is the weakest
 
 ## Open questions
 
-- No test pins terraform convergence or queue-bound behaviour (INV-TERRA-05); the
+- No test pins a column's convergence (INV-TERRA-05) or any queue bound; the
   in-tick chunk load and unbounded queues are the highest-risk items here.

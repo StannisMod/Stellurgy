@@ -288,15 +288,15 @@ Generator`, `ARjumpFieldEmitter`, `ARjumpCapacitor`, `ARgravityDampener`.
   charge. `HyperdriveTest#aRefusedJumpNeverSpendsTheCharge`.
 - **INV-HYP-02 [V][BEH]** The capacitor burst is the FIRST and ONLY thing spent: every check that can
   refuse a jump sits above the commit line (`JumpTrigger.java:207`). A departure the transit manager
-  refuses after the burst is a paid refusal, answered `FAILED` and logged (`:208-222`).
+  refuses after the burst is a paid refusal, answered `FAILED` and logged (`:208-222`). Pinned by
+  `HyperdriveTest#aRefusedJumpNeverSpendsTheCharge` (a refusal above the line is free).
 - **INV-HYP-03** — retired: the bank holds real energy fed by the ship, so time away is not time
   charging (see INV-HYP-07).
 - **INV-HYP-04 [T][BEH]** A machine belongs to exactly one ship; a neighbour can never lend one.
   `HyperdriveTest#anotherShipsMachinesAreNotYours`.
 - **INV-HYP-05 [T][BEH]** Re-aiming disarms: a ship is never armed at a destination the pilot has already
   changed his mind about. `HyperdriveTest#clearingTheTargetDisarmsTheJump`.
-- **INV-HYP-06 [V]** No balance number in this subsystem is pinned by any test; all of them live in
-  `DriveTuning`.
+- **INV-HYP-06** — retired.
 - **INV-HYP-07 [T]** The jump bank charges only from energy the ship pushes into it: a bank with
   nothing feeding it never fills however long anybody waits, it accepts no faster than its
   throughput allows, and it is not the ship's battery. Pinned by `CapacitorChargeTest#aBankWithNoInflowNeverGetsThere`, `CapacitorChargeTest#aBankAcceptsNoFasterThanItsThroughputAllows`, `CapacitorChargeTest#theJumpBankIsNOTtheShipsBattery`, `HyperdriveTest#aFRESHBANKSTAYSEMPTYWHILETIMEPASSES`.

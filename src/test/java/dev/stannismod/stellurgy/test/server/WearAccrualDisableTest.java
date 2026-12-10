@@ -57,7 +57,7 @@ public class WearAccrualDisableTest extends AbstractSharedServerTest {
     /** Pins INV-RASM-07 (Wear accrual is single-gated by partsWearSystem). */
     @Pins("INV-RASM-07")
     @RedWitness(member = "StorageChunk#damageParts", at = "if (!StellurgyConfiguration.getCurrentConfig().partsWearSystem) {",
-            replacedBy = "if (false) {",
+            replacedBy = "if (Boolean.FALSE) {",
             fails = "with the wear system OFF, damageParts must not advance any wear", on = "2026-10-19")
     @Test
     public void wearAccruesOnlyWhenSystemEnabled() throws Exception {

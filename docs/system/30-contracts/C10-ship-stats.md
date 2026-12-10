@@ -25,10 +25,10 @@ whose `ShipData.getUuid()` Stellurgy owns; **foreign ship** = any other physo.
 ## Clauses
 
 **Derivation & recompute**
-- **STAT-1** `[A][SYS]` Every tier-2 flight characteristic (linear authority per axis, angular authority,
+- **STAT-1** `[T][SYS]` Every tier-2 flight characteristic (linear authority per axis, angular authority,
   mass, drivePower, shield capacity-per-direction, energy gen/draw) is DERIVED from the built hull,
   never a compile-time constant; a force that cancels mass exactly (`force = accel·mass`) would make
-  every craft fly identically. FOR: INV-SFM-10.
+  every craft fly identically. FOR: INV-SFM-10. Pinned by `ShipMotionLawsTest#aHullsFiguresAreItsOwnNeverAConstant`.
 - **STAT-2** `[A][SYS]` The vector is a live-recomputed VIEW — it re-derives on hull change (build, damage,
   repair) with no re-assembly. No derived stat is persisted (persisting it re-introduces the
   staleness this design exists to avoid). FOR: INV-SFM-10.
@@ -39,7 +39,7 @@ whose `ShipData.getUuid()` Stellurgy owns; **foreign ship** = any other physo.
 **Identity & split**
 - **STAT-4** `[A][SYS]` Exactly one stat vector per ship, keyed on the AFC `shipId` (single ship marker).
   A hull with no AFC has no vector. FOR: INV-SFM-10.
-- **STAT-5** `[A][BEH]` On a craft split, the AFC-bearing fragment keeps its `shipId` and live-recomputes
+- **STAT-5** `[PLANNED][BEH]` On a craft split, the AFC-bearing fragment keeps its `shipId` and live-recomputes
   its now-reduced vector; an AFC-less fragment is inert debris (no vector, no jump, no controllable
   flight). Installing an AFC into a debris fragment mints a fresh `shipId`
   (`getOrCreateShipId`) `[V]` and recomputes a vector from its blocks — the ordinary marker path, no
@@ -90,7 +90,7 @@ whose `ShipData.getUuid()` Stellurgy owns; **foreign ship** = any other physo.
     separate quantity and is not scaled with the mass table: `weight-mass` MECH-WGT-07.
 
 **Authority (couples C9)**
-- **STAT-7** `[A][SYS]` Linear translation + braking authority is GEOMETRIC — thrust applied at each
+- **STAT-7** `[T][SYS]` Linear translation + braking authority is GEOMETRIC — thrust applied at each
   engine's own point (`PhysicsCalculations.addForceAtPoint`, public) so torque about the true centre
   of mass is produced for free; it must be BUILT, not granted. Attitude ADDITIONALLY admits
   an ADDITIVE, placement-independent, TORQUE-ONLY reaction wheel: count-additive,
@@ -98,10 +98,21 @@ whose `ShipData.getUuid()` Stellurgy owns; **foreign ship** = any other physo.
   combines geometric-thruster torque + additive wheel torque against pilot intent. **AMENDS C9
   SHIPCTL-2** ("motion corresponding to the input in axis and sign"): a hull is weak on an axis it
   cannot cleanly deliver and never forced to yaw when the pilot presses forward (STAT-7b). FOR: INV-SFM-10.
+  Pinned by `ShipMotionLawsTest#aCoupleTurnsTheHullByItsLeverArm`, `ShipMotionLawsTest#forwardThrustBalancesAboutTheTrueCentreOfMass`.
 - **STAT-7a** `[A][SYS]` A stat-derived authority must never exceed Stellurgy's own solver-stability speed guard
-  (a force-level ceiling bounding an OUTCOME, not merely a setpoint). In the built flight model the
-  bound is the velocity SETPOINT cap (`SHIP_MAX_SPEED`), not authority. FOR: INV-SFM-10.
-- **STAT-7b** `[A][SYS]` Realising pilot intent is a **PER-AXIS AUTHORITY** model, signed, inertia-aware and
+  (a force-level ceiling bounding an OUTCOME, not merely a setpoint). That bound is technical and belongs
+  to the solver and the environment, not to the game: the substrate freezes a ship whose linear or
+  angular velocity squared exceeds 50 000 (about 223 blocks/s,
+  `valkyrienskies/.../physics/PhysicsCalculations.java:135-141`, acted on at `:104-112`) `[V]`, and
+  collision is resolved per physics step, so a ship travelling many blocks per step can step through
+  geometry (`TileAdvancedFlightComputer.java:213-214`) `[A]`. `SHIP_MAX_SPEED`
+  (`TileAdvancedFlightComputer.java:216`) is NOT that bound: it is a game-tuning number, chosen for how
+  long a climb to orbit takes (its javadoc, `:205-208`). By design the game sets no speed limit — maintainer,
+  2026-10-21: *"Я писал, что скорость не ограничивается игрой. Граница устойчивости решателя - это
+  технический ньюанс"* (I wrote that speed is not limited by the game; the solver's stability bound is a
+  technical nuance) — so where the built flight model still caps a commanded velocity at `SHIP_MAX_SPEED`,
+  that cap is a tuning stopgap, not the bound this clause names. FOR: INV-SFM-10.
+- **STAT-7b** `[T][SYS]` Realising pilot intent is a **PER-AXIS AUTHORITY** model, signed, inertia-aware and
   solved under constraints (STAT-15..18), not a coupled wrench solve: for each of 6 axes the hull
   exposes a max CLEAN force/torque from geometry + the LIVE working-thruster state (fuel/power this
   tick); input is a signed % per axis; the system delivers that % of the axis authority. A degenerate
@@ -111,7 +122,7 @@ whose `ShipData.getUuid()` Stellurgy owns; **foreign ship** = any other physo.
   one; STAT-7a still binds whatever regime is live. The intent→per-thruster mapping is a swappable
   `ControlScheme` seam: the clean per-axis force above is the DEFAULT implementation; alternative
   schemes plug into the same seam over the same substrate, and the player selects the active one via
-  a synced setting (allocation stays server-side). FOR: INV-SFM-10.
+  a synced setting (allocation stays server-side). FOR: INV-SFM-10. Pinned by `ShipMotionLawsTest#eachSignDeliversItsShareOfItsOwnAuthority`.
 
 **System-projected readouts (the vector is assembled, not authored)**
 - **STAT-8** `[A][SYS]` Shield capacity enters the vector as a capacity-per-direction READOUT — a
@@ -143,11 +154,7 @@ whose `ShipData.getUuid()` Stellurgy owns; **foreign ship** = any other physo.
   inertia by the same hook the mass model rides — so a low-TWR ship is one you finish, not one you
   lose. A rocket has no mid-flight building and no control authority, so an under-thrusted one is
   unrecoverable. The confirmation needs STAT-14's field to be meaningful (TWR against WHICH gravity).
-- **STAT-13** `[A]` All balance magnitudes (thrust-per-block, angular rates, drivePower curve, shield
-  regen, re-sample cadence, the reflection restitution, the wheel momentum budget (STAT-15), the gimbal
-  cone (STAT-16), the reconciliation period (STAT-20), the residual tolerances (STAT-16)) are
-  `tunable`, never pinned. There is no `weightMaterialScale` and no mass-scale calibration factor
-  (STAT-6; C4).
+- **STAT-13** — retired.
 
 ## Clauses — gravity, authority shape, allocation, mass seam, channel
 
@@ -463,7 +470,7 @@ refused at the assembler instead of on the pad.
 | STAT-10 registration seam | `[V]` the event on the bus (an extension point) | C5 |
 | STAT-11 survives crossing/relog | `[A]` derived state rebuilds on the new tile; no e2e pins this yet | — |
 | STAT-12 pre-flight readout, tier-2 warns | `[V]` AFC console (DESIGN\|LIVE) + assembler Scan; TWR < 1 warns, second press builds | MECH-SFM-09/10 |
-| STAT-13 tunables | `SURVEY_MIN_TICKS`, `READOUT_PUSH_TICKS`, wheel `TORQUE`/`MOMENTUM_CAPACITY`, `AllocationTolerances` | — |
+| tunables | `SURVEY_MIN_TICKS`, `READOUT_PUSH_TICKS`, wheel `TORQUE`/`MOMENTUM_CAPACITY`, `AllocationTolerances` | — |
 | STAT-14 per-world gravity | `[V][T]` | — |
 | STAT-15 twelve signed, sustained/burst | `[T]` | INV-SFM-02/04 |
 | STAT-15 burst wheels, desaturated | `[T][V]` an idle wheel is unloaded by the sustained devices with no net wrench | INV-SFM-11 |

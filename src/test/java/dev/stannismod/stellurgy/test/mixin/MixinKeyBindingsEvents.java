@@ -66,6 +66,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * weaves HERE, and in what order these records fall against the seat's own, is a fact of a run.</p>
  *
  * <h2>Side</h2>
+
+ * <p>The key-edge records observe entry and dispatch, not a key code: Forge's event carries none,
+ * and opening a screen can drain LWJGL's queue before this callback runs. The physical Space/R
+ * states are sampled explicitly; they do not claim which queued key caused this callback.
+ * A sent command carries its mount id, or -1 for an on-foot control such as the jetpack.</p>
  *
  * <p>{@code KeyBindings} exists only on the client; both records are routed by the player's world
  * and land in the client log. This mixin belongs in the {@code client} list.</p>
@@ -82,6 +87,31 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  */
 @Mixin(KeyBindings.class)
 public abstract class MixinKeyBindingsEvents {
+
+    @Inject(method = "onKeyInput", at = @At("HEAD"), require = 1)
+    private void stellurgyTest$keyEdgeEntered(net.minecraftforge.fml.common.gameevent.InputEvent.KeyInputEvent event,
+            org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+        TestTrace.instrumentHere("key_edge_events");
+        Minecraft mc = Minecraft.getMinecraft();
+        net.minecraft.entity.Entity mount = mc.player == null ? null : mc.player.getRidingEntity();
+        TestTrace.recordHere("client_key_edge", "\"physicalSpaceHeld\":"
+                + org.lwjgl.input.Keyboard.isKeyDown(org.lwjgl.input.Keyboard.KEY_SPACE)
+                + ",\"physicalRHeld\":" + org.lwjgl.input.Keyboard.isKeyDown(org.lwjgl.input.Keyboard.KEY_R)
+                + ",\"mount\":" + (mount == null ? -1 : mount.getEntityId())
+                + ",\"screen\":\"" + TestTrace.json(mc.currentScreen == null ? "" : mc.currentScreen.getClass().getSimpleName())
+                + "\"");
+    }
+
+    @Inject(method = "onKeyInput", at = @At(value = "INVOKE",
+            target = "Ldev/stannismod/stellurgy/libvulpes/network/PacketHandler;sendToServer(Ldev/stannismod/stellurgy/libvulpes/network/BasePacket;)V"), require = 1)
+    private void stellurgyTest$keyEdgeSent(net.minecraftforge.fml.common.gameevent.InputEvent.KeyInputEvent event,
+            org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+        TestTrace.instrumentHere("key_edge_send_events");
+        Minecraft mc = Minecraft.getMinecraft();
+        net.minecraft.entity.Entity mount = mc.player.getRidingEntity();
+        TestTrace.recordHere("client_edge_command_sent", "\"mount\":" + (mount == null ? -1 : mount.getEntityId())
+                + ",\"physicalSpaceHeld\":" + org.lwjgl.input.Keyboard.isKeyDown(org.lwjgl.input.Keyboard.KEY_SPACE));
+    }
 
     private static final String INSTRUMENT_SENT = "pilot_input_sent_events";
     private static final String INSTRUMENT_GATE = "ship_pilot_gate_events";

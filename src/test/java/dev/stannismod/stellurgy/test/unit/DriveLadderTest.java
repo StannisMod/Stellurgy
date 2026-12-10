@@ -6,9 +6,11 @@ import dev.stannismod.stellurgy.hyperdrive.JumpSpeed;
 import dev.stannismod.stellurgy.space.CellFrames;
 import dev.stannismod.stellurgy.space.GalacticCoord;
 import dev.stannismod.stellurgy.test.contract.Pins;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.universe.ClusteredGalaxyGenerator;
 import dev.stannismod.stellurgy.universe.GalaxyGenConfig;
 import dev.stannismod.stellurgy.universe.PlanetarySystem;
+import dev.stannismod.stellurgy.universe.UniverseScale;
 import dev.stannismod.stellurgy.util.AstronomicalBodyHelper;
 import org.junit.Test;
 
@@ -17,6 +19,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
+import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
@@ -134,6 +137,64 @@ public class DriveLadderTest {
         long speed = JumpSpeed.blocksPerTick(drivePower, DriveTuning.BASELINE_SHIP_MASS, tier);
         long ticks = JumpSpeed.transitTicks(distance, speed);
         return ticks * drivePower * DriveTuning.IN_FLIGHT_DRAW_PER_POWER;
+    }
+
+    /**
+     * Pins HYPER-7 (a generation's efficiency IS the ratio of the bands it spans, derived, never picked).
+     *
+     * <p>The law, for every pair of consecutive generations: the later one's efficiency over the earlier
+     * one's equals the later one's band over the earlier one's. The bands are the universe layer's own
+     * declared lengths, named here per generation from the contract — the interstellar band is the mean
+     * distance between neighbouring stars, the galactic band is a galaxy's diameter — and never read
+     * back through {@code DriveTier#bandLightYears}, which would let one wrong band agree with itself.</p>
+     *
+     * <p>A generation added to the enum without a band named here fails the sweep: HYPER-7 says the
+     * third one's efficiency falls out of ITS band ratio the same way, so the test cannot pass it
+     * without being told what that band is.</p>
+     *
+     * <p>THIS DOES NOT SEE a literal written in place of the derivation whose value happens to equal
+     * today's ratio: the constants are compile-time, so no test can retune one and watch the efficiency
+     * follow. The derivation's FORM is the reviewer's to read; this pins its value against the bands.</p>
+     */
+    @Pins("HYPER-7")
+    @RedWitness(member = "DriveTier#GALACTIC",
+            at = "2d * UniverseScale.REFERENCE_GALAXY_RADIUS_LY",
+            replacedBy = "UniverseScale.REFERENCE_GALAXY_RADIUS_LY",
+            fails = "HYPER-7: a generation's efficiency must be the ratio of the bands it spans",
+            on = "2026-10-21")
+    @Test
+    public void aGenerationsEfficiencyIsTheRatioOfTheBandsItSpans() {
+        DriveTier[] ladder = DriveTier.values();
+        requireArranged("the arrangement needs at least two generations for a band ratio to exist; found "
+                + ladder.length, ladder.length >= 2);
+        for (int i = 1; i < ladder.length; i++) {
+            DriveTier earlier = ladder[i - 1];
+            DriveTier later = ladder[i];
+            double expected = declaredBandLightYears(later) / declaredBandLightYears(earlier);
+            double actual = later.efficiency() / earlier.efficiency();
+            // Exact by the contract; the tolerance is floating point alone — each side is two or
+            // three IEEE roundings of the same declared lengths, so a few ulps of the result.
+            assertEquals("HYPER-7: a generation's efficiency must be the ratio of the bands it spans ("
+                            + earlier + " -> " + later + ": efficiency ratio " + actual + ", band ratio "
+                            + expected + ")",
+                    expected, actual, 4d * Math.ulp(expected));
+        }
+    }
+
+    /**
+     * The band each generation owns, as the universe layer declares the length — the expected side of
+     * HYPER-7, written from the contract and not from {@code DriveTier}.
+     */
+    private static double declaredBandLightYears(DriveTier tier) {
+        switch (tier) {
+            case INTERSTELLAR:
+                return UniverseScale.MEAN_STAR_SEPARATION_LY;
+            case GALACTIC:
+                return 2d * UniverseScale.REFERENCE_GALAXY_RADIUS_LY;
+            default:
+                throw new AssertionError("HYPER-7: the generation " + tier + " has no band named in this"
+                        + " test; name the band it spans before its efficiency can be judged");
+        }
     }
 
     @Test

@@ -1243,16 +1243,17 @@ final class E2EConfinement {
 
     /**
      * Why the test-source class {@code at} may not implement {@code implemented}, or {@code null}. The harness
-     * writes a game directory only from a {@code StartFiles} (before the first boot) or a {@code BetweenBootsEdit}
-     * (between two), and what it writes is whatever the implementation renders -- so only the TYPED
+     * writes a game directory only from a typed start or between-boots edit, and what it writes is whatever
+     * the implementation renders -- so only the TYPED
      * implementations, which render the mod's own vocabulary (config keys, a planet catalogue, the world's saved
      * catalogue), may exist. A new kind of start or edit is a new typed class added here, never a test's own
-     * rendering of a file. (Neither interface can be a lambda: each has two abstract methods.)
+     * rendering of a file. (These interfaces cannot be lambdas: each has two abstract methods.)
      */
     private static String gameDirectoryTypeRefusal(String at, String implemented) {
         boolean start = "com/github/stannismod/forge/testing/server/StartFiles".equals(implemented);
         boolean edit = "com/github/stannismod/forge/testing/server/BetweenBootsEdit".equals(implemented);
-        if (!start && !edit) {
+        boolean binaryEdit = "com/github/stannismod/forge/testing/server/BetweenBootsBinaryEdit".equals(implemented);
+        if (!start && !edit && !binaryEdit) {
             return null;
         }
         if (start && "dev/stannismod/stellurgy/test/client/GameDirSeed".equals(at)) {
@@ -1261,9 +1262,12 @@ final class E2EConfinement {
         if (edit && "dev/stannismod/stellurgy/test/server/SavedWorldEdit".equals(at)) {
             return null;
         }
+        if (binaryEdit && "dev/stannismod/stellurgy/test/server/SavedGalaxyBiomeEdit".equals(at)) {
+            return null;
+        }
         return "confinement: " + at.replace('/', '.') + " implements " + implemented.replace('/', '.')
-                + " -- a game directory's start and its between-boots edits are TYPED: GameDirSeed and"
-                + " SavedWorldEdit are the implementations; a test states values through them, never a file";
+                + " -- a game directory's start and between-boots edits require an approved typed implementation;"
+                + " a test states values through it, never a file";
     }
 
     /**

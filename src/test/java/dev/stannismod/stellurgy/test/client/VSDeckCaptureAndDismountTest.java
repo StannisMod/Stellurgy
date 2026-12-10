@@ -68,6 +68,13 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
     private static final int DECK_LINK_BUDGET_TICKS = 240;
 
     /**
+     * How far east of the site the player arrives while a ship is built, in blocks: past the fixture's pad
+     * ({@link FixtureSite#PAD}) and whatever stands on it, so no deck is under him, and well inside the
+     * distance at which his client is sent the ship.
+     */
+    private static final int APPROACH_OFFSET = 12;
+
+    /**
      * Attitude-slew windows, in ticks of the hull's WORLD clock — the same numbers these slews were
      * given in client ticks before, moved onto the clock the hull's world advances on. Nothing
      * publishes "the attitude has arrived" (the hold never decides it has), so each slew is a
@@ -711,16 +718,14 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
     // ---- Bug: flying into a ship's airspace hijacks a walking player's camera ------------------
 
     @Test
-    @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advanceWorld(serverClient(), 0, SLEW_WINDOW_TICKS); ShipInfo"
-            + " info = shipInfo();",
+    @Wait(shape = Wait.Shape.WINDOW, at = "long rolledOver = GameTicks.advanceWorld(serverClient(), 0, SLEW_WINDOW_TICKS);",
             why = "a deck that has not tilted is not \"the airspace you cross flying up to a ship\" this leg"
                     + " describes.")
-    @ServerOnly(at = "GameTicks.advanceWorld(serverClient(), 0, SLEW_WINDOW_TICKS); ShipInfo info = shipInfo();",
+    @ServerOnly(at = "long rolledOver = GameTicks.advanceWorld(serverClient(), 0, SLEW_WINDOW_TICKS);",
             why = "the slew is a server command to the flight computer; the read is the server's ship report.")
-    @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advanceWorld(serverClient(), 0, SLEW_WINDOW_TICKS); ShipInfo"
-            + " lvl = shipInfo();",
+    @Wait(shape = Wait.Shape.WINDOW, at = "long levelledOver = GameTicks.advanceWorld(serverClient(), 0, SLEW_WINDOW_TICKS);",
             why = "the levelling slew; an attitude converges and nothing declares it reached.")
-    @ServerOnly(at = "GameTicks.advanceWorld(serverClient(), 0, SLEW_WINDOW_TICKS); ShipInfo lvl = shipInfo();",
+    @ServerOnly(at = "long levelledOver = GameTicks.advanceWorld(serverClient(), 0, SLEW_WINDOW_TICKS);",
             why = "the slew is a server command to the flight computer; the read is the server's ship report.")
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "bot().waitWorldTicks(DECK_LANDING_TICKS);",
             why = "the reading is DEFINED forty client ticks after the put-down reached the client. He is dropped"
@@ -741,10 +746,10 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
         assertTrue("attitude hold must accept the roll",
                 Reply.of(arrange("stellurgytest vs point-by-id 0 " + scenarioShipId + " "
                         + Math.cos(h) + " 0.0 0.0 " + Math.sin(h)).raw()).bool("commanded"));
-        GameTicks.advanceWorld(serverClient(), 0, SLEW_WINDOW_TICKS);
+        long rolledOver = GameTicks.advanceWorld(serverClient(), 0, SLEW_WINDOW_TICKS);
         ShipInfo info = shipInfo();
         scenario().requireArranged("the ship must be rolled before the fly-in: upY " + upBeforeRoll
-                        + " -> " + info.upY() + " over " + SLEW_WINDOW_TICKS + " server ticks",
+                        + " -> " + info.upY() + " over " + rolledOver + " server ticks",
                 info.upY() < Math.cos(Math.toRadians(30.0)));
         double sx = info.x, sy = info.y, sz = info.z;
 
@@ -878,11 +883,11 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
         assertTrue("attitude hold must accept levelling",
                 Reply.of(arrange("stellurgytest vs point-by-id 0 " + scenarioShipId + " 1.0 0.0 0.0 0.0").raw()
                         ).bool("commanded"));
-        GameTicks.advanceWorld(serverClient(), 0, SLEW_WINDOW_TICKS);
+        long levelledOver = GameTicks.advanceWorld(serverClient(), 0, SLEW_WINDOW_TICKS);
         ShipInfo lvl = shipInfo();
         scenario().requireArranged("the ship must be level again before the positive control lands"
                         + " him on its deck: upY " + upBeforeLevel + " -> " + lvl.upY() + " over "
-                        + SLEW_WINDOW_TICKS + " server ticks",
+                        + levelledOver + " server ticks",
                 lvl.upY() > Math.cos(Math.toRadians(15.0)));
         // The control is the camera's STATE, and it may NOT be its engage edge — a fact about the
         // recorder, not a preference. `deck_camera_changed` is written at
@@ -1298,6 +1303,11 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
     @Wait(shape = Wait.Shape.WINDOW, at = "java.util.List<Double> turnRates = new java.util.ArrayList<Double>();",
             why = "the hull's rate over 20 readings two ticks of its world apart — the stretch the poll it"
                     + " replaced could spend — and the verdict below is on the LARGEST of them.")
+    @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.observe(worldAndClient(0), 20, TURN_WINDOW_GAP_TICKS,",
+            why = "the hull's angular rate sampled across the turn, and the window's EXTREMUM is the measurement:"
+                    + " a hull commanded round passes through every attitude, so a last sample reads as unmoved."
+                    + " Nothing decides that a hull turned -- the attitude law integrates a torque every tick --"
+                    + " so no record answers.")
     public void enteringAndLeavingTheSeatOnAnInvertedShipWorks() throws Exception {
         final FixtureSite site = site();
         final int bx = site.x, by = site.y, bz = site.z;
@@ -1427,6 +1437,11 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
     @Wait(shape = Wait.Shape.WINDOW, at = "java.util.List<Double> turnRates = new java.util.ArrayList<Double>();",
             why = "30 readings two ticks of the hull's world apart, the stretch the poll it replaced could spend;"
                     + " the verdict below is on the LARGEST.")
+    @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.observe(worldAndClient(0), 30, TURN_WINDOW_GAP_TICKS,",
+            why = "the hull's angular rate sampled across the turn, and the window's EXTREMUM is the measurement:"
+                    + " a hull commanded round passes through every attitude, so a last sample reads as unmoved."
+                    + " Nothing decides that a hull turned -- the attitude law integrates a torque every tick --"
+                    + " so no record answers.")
     public void aSeatedPilotCanStillTurnTheShipWhenItIsInverted() throws Exception {
         final FixtureSite site = site();
         final int bx = site.x, by = site.y, bz = site.z;
@@ -1803,11 +1818,13 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
      * A body standing on a ship stands on the surface the renderer draws: parked (the control), and
      * hull-standing on a hovering, inverted ship (the subject).
      */
-    @LegacyWitness(prose = "with the hull-stand sweep's box ({@code ShipFrameTravel#hullStandTravel} at"
-            + " {@code feet[0] - half, feet[1], feet[2] - half}) centred on the SHIP's up rather than the world's — the subspace-aligned phantom: \"the largest"
-            + " gap between the swept solid and the body's own box was 1.77 over 95 sweeps (… upY=-0.93)\","
-            + " 2026-09-28. The two lines the wait rewrite touched are arrangements (the drop point is air, the"
-            + " body starts falling).")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ShipFrameTravel#hullStandTravel",
+            at = "double[] box = {feet[0] - half, feet[1], feet[2] - half,"
+                    + " feet[0] + half, feet[1] + entity.height, feet[2] + half};",
+            replacedBy = "double hh = entity.height / 2.0; double[] box = new double[6]; for (int i = 0; i < 3; i++) {"
+                    + " double c = feet[i] + axes[1][i] * hh; double e = Math.abs(axes[0][i]) * half"
+                    + " + Math.abs(axes[1][i]) * hh + Math.abs(axes[2][i]) * half; box[i] = c - e; box[i + 3] = c + e; }",
+            fails = "the largest gap between the swept solid and the", on = "2026-10-18")
     @Test
     @Wait(shape = Wait.Shape.WINDOW, at = "for (int i = 0; i < 5; i++) {",
             why = "the MAXIMUM cross-side delta at rest — a difference between two rendered sides, which no record"
@@ -2112,9 +2129,15 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
         scenarioShipId = awaitShipSpawned(events, spawnMark,
                 "assembly must create a NEW VS ship in the queryable registry (async spawn)");
 
-        long approachMark = clientEvents().mark();
-        arrange("tp @a " + (bx + 0.5) + " " + (by + 6) + " " + (bz + 0.5) + " 0 0");
-        awaitClientPlacedNear(approachMark, bx + 0.5, bz + 0.5,
+        // He arrives BESIDE the ship, on a floor of his own, never over its deck: dropped over the deck
+        // he was taken by it here, before any scenario's own teleport onto it — which then opened no
+        // episode, and every scenario that waits for its capture EDGE waited for one that had already
+        // happened (seen: a parked deck holding him from the first record after the scenario's mark,
+        // no entry and no release in the window). Close enough to pull the ship's chunks.
+        Reply.of(arrange("stellurgytest fill 0 " + (bx + APPROACH_OFFSET - 1) + " " + by + " " + (bz - 1) + " "
+                + (bx + APPROACH_OFFSET + 1) + " " + by + " " + (bz + 1) + " minecraft:stone").raw())
+                .requireOk("a floor beside the ship to arrive on");
+        standOnFloorTheClientHolds(bx + APPROACH_OFFSET + 0.5, by + 1, bz + 0.5, 0.0F, 0.0F,
                 "the client's ARRIVAL is what pulls the ship's chunks, so what is asked of the"
                         + " ship below is only answerable because a client got here");
 

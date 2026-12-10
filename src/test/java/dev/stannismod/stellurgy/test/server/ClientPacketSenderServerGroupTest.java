@@ -154,7 +154,7 @@ public class ClientPacketSenderServerGroupTest extends AbstractSharedServerTest 
      */
     @Pins("INV-LVP-05")
     @RedWitness(member = "PacketMachine#executeServer",
-            at = "if (!PacketSenderCheck.withinContainerReach(player, pos))", replacedBy = "if (false)",
+            at = "if (!PacketSenderCheck.withinContainerReach(player, pos))", replacedBy = "if (Boolean.FALSE)",
             fails = "a priority packet from a sender 20 blocks away", on = "2026-10-19")
     @Test
     public void aMachinePacketFromBeyondReachIsNotApplied() throws Exception {

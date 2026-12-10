@@ -126,8 +126,8 @@ keys). `GravityHandler` keeps an INSTANCE `WeakHashMap<Entity,Double>` of custom
   distance; brightness is monotone in distance, equals 1 at Earth baseline, and is reduced
   for black holes. `test/unit/AstronomicalBodyHelperTest.java:41,47,63,74,81`; orbital
   theta pinned by `test/integration/AstronomicalBodyHelperOrbitalThetaTest.java`. Pinned by `AstronomicalBodyHelperTest#orbitalPeriodGrowsWithDistance`, `AstronomicalBodyHelperTest#orbitalPeriodAtEarthDistanceIsBaseline`, `AstronomicalBodyHelperTest#stellarBrightnessMonotonicWithDistance`, `AstronomicalBodyHelperTest#stellarBrightnessAtEarthBaselineEqualsOne`, `AstronomicalBodyHelperTest#blackHoleStarReducesBrightness`.
-- **INV-NAV-04 [V][SYS]** `getStellarBrightness` never returns 0, NaN or ∞ (floored to `1e-9`).
-  `AstronomicalBodyHelper.java:120,149-153`. FOR: INV-NAV-03.
+- **INV-NAV-04 [T][SYS]** `getStellarBrightness` never returns 0, NaN or ∞ (floored to `1e-9`).
+  `AstronomicalBodyHelper.java:511-547`. Pinned by `AstronomicalBodyHelperTest#noStarAndNoOrbitCanMakeTheInsolationZeroOrNotANumber`, `AstronomicalBodyHelperTest#anOrdinaryStarsLightIsTheInverseSquareOfItsDistanceAndTheFloorDoesNotTouchIt`. FOR: INV-NAV-03.
 - **INV-NAV-07 [T][BEH]** Every star lights the world: two identical stars give exactly twice one star's
   brightness, and a black hole with an ordinary companion is lit by both on their own terms
   (`0.25·L_hole + L_companion`) — never as though the hole had stopped being one.
@@ -154,12 +154,15 @@ keys). `GravityHandler` keeps an INSTANCE `WeakHashMap<Entity,Double>` of custom
   system, is the bound). Pinned by `RocketLaunchDepthTest#aRocketOnAPlanetMayGoToItsOwnMoonButNotToAnotherPlanetOrItsMoon`.
   Moon↔parent and moon↔sibling are within-system, same-dim is within-orbit, and the "anywhere" form
   is the union of the two `[V]` (`PlanetaryTravelHelper.java:14-35,98-109`); no test starts from a moon.
-- **INV-NAV-06 [V][BEH]** Injection burn is positive for intra-system travel and falls back to
-  the warp multiplier for cross-system (`PlanetaryTravelHelper.java:47-52`).
-- **INV-NAV-12 [V]** The mod installs one `GravityHandler` as the `StellurgyAPI.gravityManager`
-  service (`Stellurgy.java:1440`); each handler's overrides are its own — **[T]**
-  `test/unit/GravityHandlerApiTest.java:44` (`twoHandlersDoNotShareTheirOverrides`). The set/clear
-  round-trip is not separately pinned.
+- **INV-NAV-06 [V][BEH]** The classic rocket's trans-body-injection burn — the extra blocks it must burn
+  after reaching orbit on a flight to another body (`TileGuidanceComputer.java:290,304`) — is
+  `transBodyInjection` scaled by the square root of the body-distance multiplier when the flight stays
+  inside one planetary system (the INV-NAV-05 predicate), and `warpTBIBurnMult × transBodyInjection` when it
+  leaves it; a flight that stays in its own orbit burns 0 unless it is an asteroid mission
+  (`PlanetaryTravelHelper.java:47-52`). The shipped `transBodyInjection` is 0, so by default no flight burns
+  anything. The `(int)` cast binds to the multiplier, not the product, so a fractional `warpTBIBurnMult` is
+  truncated.
+- **INV-NAV-12** — retired.
 
 ## Failure modes & edge cases
 
