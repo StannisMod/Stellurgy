@@ -389,6 +389,16 @@ hopped, rocked at 0.1–0.3 rad/s and walked 0.04–0.1 blocks in two seconds (m
   client unloads and drops that other record, so a ship built on the claim of a destroyed ship is loaded by the client
   rather than refused for a claim with two holders (`ShipIndexDataMessageHandler.java:42-54`). Pinned by
   `VSShipIndexClientGroupTest#aShipBuiltOnADestroyedShipsClaimCanBeFlownFromItsSeat`.
+- **INV-VSK-50 [T][SYS]** An entity's squared distance to a point or a block keeps vanilla's meaning — the SQUARE of
+  the distance from its feet to the point, or to a block's minimum corner — and a point 8 blocks or more off by its
+  own address that a loaded ship manages is measured as well where that ship has it this tick (a block at its centre),
+  the nearer of the two counting. So the answer is never above vanilla's, and past 8 blocks never above the
+  ship-placed one. FOR: vanilla's own contract for these two methods
+  (`build/rfg/minecraft-src/java/net/minecraft/entity/Entity.java:1602`, `:1610`), which every vanilla caller
+  compares against a squared bound, and MECH-VSK-10 (a ship block's address is subspace). [V]
+  `VS/mod/common/util/ShipAwareDistance.java:36-59`, called by both overwrites `VS/mixin/entity/MixinEntity.java:128-146`.
+  Pinned by `ShipAwareDistanceTest#aDistanceToAPointIsVanillasOrTheNearerOneAShipGivesIt` and
+  `ShipAwareDistanceTest#aDistanceToABlockIsVanillasOrTheNearerOneAShipGivesIt`.
 
 - **INV-VSK-45** [T][SYS] The between-pose world transform is independent of a shared shift of the
   shipyard coordinates: it maps a point at the old pose to that same material point at the new pose.
@@ -695,6 +705,7 @@ nothing meets (MECH-VSK-17, INV-VSK-29, -30); terrain collision is not optional.
 | INV-VSK-35 | `test/server/TierTwoCraftFlightModelGroupTest.java` (`aCraftDroppedOntoTheGroundStopsAtItAndBounces`) |
 | INV-VSK-29, -30 | `test/server/TierTwoCraftFlightModelGroupTest.java` (`aCraftLetDownOnAnotherShipsDeckRestsThere`) |
 | INV-VSK-49 | `test/server/VSShipMotionServerTest#aSlowRotationTurnsTheHull` |
+| INV-VSK-50 | `test/unit/ShipAwareDistanceTest.java` |
 
 (All under `src/test/java/dev/stannismod/stellurgy/`.) `checkTestBindings` reports current anchor coverage
 from compiled tests; an observation alone is not a pin. **No test found** for: the pose-send watchdog —

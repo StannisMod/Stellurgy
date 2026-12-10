@@ -637,6 +637,7 @@ public class Stellurgy {
         SatelliteRegistry.registerSatellite("oreScanner", SatelliteOreMapping.class);
         SatelliteRegistry.registerSatellite("biomeChanger", SatelliteBiomeChanger.class);
         SatelliteRegistry.registerSatellite("weatherController", SatelliteWeatherController.class);
+        SatelliteRegistry.registerSatellite("dosimeter", SatelliteDosimeter.class);
 
 
         //Entity Registration ---------------------------------------------------------------------------------------------
@@ -663,10 +664,13 @@ public class Stellurgy {
         EntityNetworkIds.register(new ResourceLocation(Constants.modId, "StellurgyStarUIButton"), EntityUIStar.class, "StellurgyStarUIButton", this, 64, 20, false);
         EntityNetworkIds.register(new ResourceLocation(Constants.modId, "StellurgySpaceElevatorCapsule"), EntityElevatorCapsule.class, "StellurgySpaceElevatorCapsule", this, 64, 20, true);
         EntityNetworkIds.register(new ResourceLocation(Constants.modId, "StellurgyHoverCraft"), EntityHoverCraft.class, "hovercraft", this, 64, 1, true);
+        // A satellite never moves in its cell, so it sends no velocity; 20 is the cadence its attitude is recomputed at.
+        EntityNetworkIds.register(new ResourceLocation(Constants.modId, "satellite"), dev.stannismod.stellurgy.entity.EntitySatellite.class, "satellite", this, 256, 20, false);
 
         //TileEntity Registration ---------------------------------------------------------------------------------------------
         GameRegistry.registerTileEntity(TileBrokenPart.class, "ARbrokenPart");
         GameRegistry.registerTileEntity(dev.stannismod.stellurgy.tile.TileNuclearCore.class, "ARnuclearCore");
+        GameRegistry.registerTileEntity(dev.stannismod.stellurgy.probe.TileProbeWreck.class, "ARprobeWreck");
         GameRegistry.registerTileEntity(dev.stannismod.stellurgy.tile.TileWearable.class, "ARwearablePart");
         GameRegistry.registerTileEntity(dev.stannismod.stellurgy.tile.TileFuelTank.class, "ARfuelTank");
         GameRegistry.registerTileEntity(TileRocketServiceStation.class, "ARserviceStation");
@@ -850,7 +854,8 @@ public class Stellurgy {
         StellurgyItems.itemCarbonDust = new Item().setUnlocalizedName("carbonDust").setCreativeTab(tabAdvRocketry);
         StellurgyItems.itemLens = new ItemIngredient(1).setUnlocalizedName("stellurgy:lens").setCreativeTab(tabAdvRocketry);
         StellurgyItems.itemSatellitePowerSource = new ItemIngredient(2).setUnlocalizedName("stellurgy:satellitePowerSource").setCreativeTab(tabAdvRocketry);
-        StellurgyItems.itemSatellitePrimaryFunction = new ItemIngredient(7).setUnlocalizedName("stellurgy:satellitePrimaryFunction").setCreativeTab(tabAdvRocketry);
+        StellurgyItems.itemSatellitePrimaryFunction = new ItemIngredient(8).setUnlocalizedName("stellurgy:satellitePrimaryFunction").setCreativeTab(tabAdvRocketry);
+        StellurgyItems.itemSatelliteShield = new ItemIngredient(1).setUnlocalizedName("stellurgy:satelliteShield").setCreativeTab(tabAdvRocketry);
         StellurgyItems.itemThermite = new ItemThermite().setUnlocalizedName("thermite").setCreativeTab(tabAdvRocketry);
 
         //TODO: move registration in the case we have more than one chip type
@@ -863,6 +868,8 @@ public class Stellurgy {
         StellurgyItems.itemSatelliteIdChip = new ItemSatelliteIdentificationChip().setUnlocalizedName("satelliteIdChip").setCreativeTab(tabAdvRocketry);
         StellurgyItems.itemNuclearFuelElement = new dev.stannismod.stellurgy.item.ItemNuclearFuelElement(false).setUnlocalizedName("nuclearFuelElement").setCreativeTab(tabAdvRocketry);
         StellurgyItems.itemSpentNuclearFuel = new dev.stannismod.stellurgy.item.ItemNuclearFuelElement(true).setUnlocalizedName("spentNuclearFuel").setCreativeTab(tabAdvRocketry);
+        StellurgyItems.itemFlightRecorder = new dev.stannismod.stellurgy.probe.ItemFlightRecorder().setUnlocalizedName("flightRecorder").setCreativeTab(tabAdvRocketry);
+        StellurgyItems.itemRadio = new dev.stannismod.stellurgy.probe.ItemRadio().setUnlocalizedName("radio").setCreativeTab(tabAdvRocketry);
         StellurgyItems.itemPlanetIdChip = new ItemPlanetIdentificationChip().setUnlocalizedName("planetIdChip").setCreativeTab(tabAdvRocketry);
         StellurgyItems.itemBiomeChanger = new ItemBiomeChanger().setUnlocalizedName("biomeChanger").setCreativeTab(tabAdvRocketry);
         StellurgyItems.itemWeatherController = new ItemWeatherController().setUnlocalizedName("weatherController").setCreativeTab(tabAdvRocketry);
@@ -896,6 +903,8 @@ public class Stellurgy {
         SatelliteRegistry.registerSatelliteProperty(new ItemStack(StellurgyItems.itemSatellitePrimaryFunction, 1, 4), new SatelliteProperties().setSatelliteType(SatelliteRegistry.getKey(SatelliteOreMapping.class)));
         SatelliteRegistry.registerSatelliteProperty(new ItemStack(StellurgyItems.itemSatellitePrimaryFunction, 1, 5), new SatelliteProperties().setSatelliteType(SatelliteRegistry.getKey(SatelliteBiomeChanger.class)));
         SatelliteRegistry.registerSatelliteProperty(new ItemStack(StellurgyItems.itemSatellitePrimaryFunction, 1, 6), new SatelliteProperties().setSatelliteType(SatelliteRegistry.getKey(SatelliteWeatherController.class)));
+        SatelliteRegistry.registerSatelliteProperty(new ItemStack(StellurgyItems.itemSatellitePrimaryFunction, 1, 7), new SatelliteProperties().setSatelliteType(SatelliteRegistry.getKey(SatelliteDosimeter.class)));
+        SatelliteRegistry.registerSatelliteProperty(new ItemStack(StellurgyItems.itemSatelliteShield, 1, 0), new SatelliteProperties().setShield(true));
         SatelliteRegistry.registerSatelliteProperty(new ItemStack(StellurgyItems.itemSatellitePowerSource, 1, 0), new SatelliteProperties().setPowerGeneration(4));
         SatelliteRegistry.registerSatelliteProperty(new ItemStack(StellurgyItems.itemSatellitePowerSource, 1, 1), new SatelliteProperties().setPowerGeneration(40));
         SatelliteRegistry.registerSatelliteProperty(new ItemStack(LibVulpesItems.itemBattery, 1, 0), new SatelliteProperties().setPowerStorage(10000));
@@ -912,6 +921,8 @@ public class Stellurgy {
         LibVulpesBlocks.registerItem(StellurgyItems.itemSatelliteIdChip.setRegistryName("satelliteIdChip"));
         LibVulpesBlocks.registerItem(StellurgyItems.itemNuclearFuelElement.setRegistryName("nuclearFuelElement"));
         LibVulpesBlocks.registerItem(StellurgyItems.itemSpentNuclearFuel.setRegistryName("spentNuclearFuel"));
+        LibVulpesBlocks.registerItem(StellurgyItems.itemFlightRecorder.setRegistryName("flightRecorder"));
+        LibVulpesBlocks.registerItem(StellurgyItems.itemRadio.setRegistryName("radio"));
         LibVulpesBlocks.registerItem(StellurgyItems.itemPlanetIdChip.setRegistryName("planetIdChip"));
         LibVulpesBlocks.registerItem(StellurgyItems.itemAsteroidChip.setRegistryName("asteroidChip"));
         LibVulpesBlocks.registerItem(StellurgyItems.itemSpaceElevatorChip.setRegistryName("elevatorChip"));
@@ -923,6 +934,7 @@ public class Stellurgy {
         LibVulpesBlocks.registerItem(StellurgyItems.itemSatellite.setRegistryName("satellite"));
         LibVulpesBlocks.registerItem(StellurgyItems.itemSatellitePowerSource.setRegistryName("satellitePowerSource"));
         LibVulpesBlocks.registerItem(StellurgyItems.itemSatellitePrimaryFunction.setRegistryName("satellitePrimaryFunction"));
+        LibVulpesBlocks.registerItem(StellurgyItems.itemSatelliteShield.setRegistryName("satelliteShield"));
         //Spacesuit
         LibVulpesBlocks.registerItem(StellurgyItems.itemSpaceSuit_Helmet.setRegistryName("spaceHelmet"));
         LibVulpesBlocks.registerItem(StellurgyItems.itemSpaceSuit_Chest.setRegistryName("spaceChestplate"));
@@ -1127,10 +1139,12 @@ public class Stellurgy {
         StellurgyBlocks.blockJumpCapacitorCell = new Block(Material.IRON).setUnlocalizedName("jumpCapacitorCell").setCreativeTab(tabAdvRocketry).setHardness(3f);
         StellurgyBlocks.blockJumpHeatSink = new Block(Material.IRON).setUnlocalizedName("jumpHeatSink").setCreativeTab(tabAdvRocketry).setHardness(3f);
         StellurgyBlocks.blockReactionWheel = new dev.stannismod.stellurgy.block.BlockReactionWheel(Material.IRON).setUnlocalizedName("reactionWheel").setCreativeTab(tabAdvRocketry).setHardness(3f);
+        StellurgyBlocks.blockOmniThruster = new dev.stannismod.stellurgy.block.BlockOmniThruster(Material.IRON).setUnlocalizedName("omniThruster").setCreativeTab(tabAdvRocketry).setHardness(3f);
         StellurgyBlocks.blockGravityDampener = new dev.stannismod.stellurgy.block.BlockShipMachine(dev.stannismod.stellurgy.tile.hyperdrive.TileGravityDampener.class).setUnlocalizedName("gravityDampener").setCreativeTab(tabAdvRocketry).setHardness(3f);
         StellurgyBlocks.blockIntake = new BlockIntake(Material.IRON).setUnlocalizedName("gasIntake").setCreativeTab(tabAdvRocketry).setHardness(3f);
         StellurgyBlocks.blockDrill = new BlockMiningDrill().setUnlocalizedName("drill").setCreativeTab(tabAdvRocketry).setHardness(3f);
         StellurgyBlocks.blockLandingFloat = new Block(Material.IRON).setUnlocalizedName("landingfloat").setCreativeTab(tabAdvRocketry).setHardness(1).setResistance(1f);
+        StellurgyBlocks.blockProbeWreck = new dev.stannismod.stellurgy.probe.BlockProbeWreck().setUnlocalizedName("probeWreck").setHardness(3f);
         StellurgyBlocks.blockServiceMonitor = new RotatableBlock(Material.IRON).setUnlocalizedName("servicemonitor").setCreativeTab(tabAdvRocketry).setHardness(1).setResistance(1f);
         StellurgyBlocks.blockInvHatch = new BlockInvHatch(Material.IRON).setUnlocalizedName("invhatch").setCreativeTab(tabAdvRocketry).setHardness(1).setResistance(1f);
         //Assembly machines
@@ -1366,9 +1380,11 @@ public class Stellurgy {
         LibVulpesBlocks.registerBlock(StellurgyBlocks.blockJumpCapacitorCell.setRegistryName("jumpCapacitorCell"));
         LibVulpesBlocks.registerBlock(StellurgyBlocks.blockJumpHeatSink.setRegistryName("jumpHeatSink"));
         LibVulpesBlocks.registerBlock(StellurgyBlocks.blockReactionWheel.setRegistryName("reactionWheel"));
+        LibVulpesBlocks.registerBlock(StellurgyBlocks.blockOmniThruster.setRegistryName("omniThruster"));
         LibVulpesBlocks.registerBlock(StellurgyBlocks.blockGravityDampener.setRegistryName("gravityDampener"));
         LibVulpesBlocks.registerBlock(StellurgyBlocks.blockIntake.setRegistryName("intake"));
         LibVulpesBlocks.registerBlock(StellurgyBlocks.blockDrill.setRegistryName("drill"));
+        LibVulpesBlocks.registerBlock(StellurgyBlocks.blockProbeWreck.setRegistryName("probeWreck"));
         LibVulpesBlocks.registerBlock(StellurgyBlocks.blockLandingFloat.setRegistryName("landingfloat"));
         LibVulpesBlocks.registerBlock(StellurgyBlocks.blockServiceMonitor.setRegistryName("servicemonitor"));
         LibVulpesBlocks.registerBlock(StellurgyBlocks.blockInvHatch.setRegistryName("invhatch"));
@@ -1695,6 +1711,10 @@ public class Stellurgy {
         MinecraftForge.EVENT_BUS.register(new dev.stannismod.stellurgy.world.TimeCommandGuard());
         // Movable-ship space subsystem GC ticker (idle unless a server-start builds the controller).
         MinecraftForge.EVENT_BUS.register(new dev.stannismod.stellurgy.space.SpaceSubsystemEvents());
+        // Satellites stand up in a live cell's chunks as they load; stateless, idle while no cell is live.
+        MinecraftForge.EVENT_BUS.register(dev.stannismod.stellurgy.satellite.SatelliteMaterializer.class);
+        // The first probe's one fall: idle once it is down and laid.
+        MinecraftForge.EVENT_BUS.register(dev.stannismod.stellurgy.probe.ProbeFallDriver.class);
         // Login restore (a returning player goes back to his ship, not to a stale pool slot) and the
         // cell-divergence hook. Independent of the controller so it stays quiet while it is down.
         // The two binding owners are KEPT, not just registered: returning a player to the plain

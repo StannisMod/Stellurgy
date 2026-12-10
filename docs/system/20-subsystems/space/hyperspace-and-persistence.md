@@ -1,7 +1,7 @@
 ---
 id: space/hyperspace-and-persistence
 parent: space/00-overview.md
-covers: MECH-SPC-09, 10, 15..19 · INV-SPC-03, 05, 07, 08, 09, 11, 12, 13, 14, 18, 22, 23
+covers: MECH-SPC-09, 10, 15..19 · INV-SPC-03, 05, 07, 08, 09, 11, 12, 13, 14, 18, 21..27
 ---
 
 # space — hyperspace, the ledger, the crew and a restart
@@ -81,8 +81,8 @@ jump's only price ([hyperdrive](../hyperdrive.md) MECH-HYP-12) — and it lands 
 (`ShipTransitManager#tickTransits`) [T]
 `ShipTransitManagerTest#anArrivalIntoAFullPoolWaitsInItsLaneAndLandsOnceASlotFrees`. The jump gate warns of it before the burst (ADVISORY `msg.jumpgate.destinationfull`). On arrival:
 materialize the target **once**, paste **once**, resolve the arrival
-coordinate **once** (`SpaceSubsystem.arrivalStandoff`, a ring off every body of the cell; a cell with no body is
-left untouched, `SpaceSubsystem.java:398-426`), settle the pose, and *stay in the map* until `crewIsAboard`
+coordinate **once** (`SpaceSubsystem.arrivalStandoff`, the ring of the body the target names; a target naming no body is
+left untouched — INV-SPC-15), settle the pose, and *stay in the map* until `crewIsAboard`
 (`ShipTransitManager.java:627-703`) [V][T] `ShipTransitManagerTest.java:1057,679`. Finish: free the lane,
 `ledgerSettle` the **placed** coordinate, mark dirty, announce (`ShipTransitManager.java:704-730`) [T]
 `ShipTransitManagerTest.java:275,461`. Lanes: square spiral, 2048 blocks apart at Y 128
@@ -145,6 +145,12 @@ standing on deck. Other riding bodies remain their vehicle's responsibility
 Contract: C18 JUMP-3/4/11/12.
 
 ### MECH-SPC-19 — The aboard record has one deriver; login restore is a pure, total decision
+
+The selected dimension is synchronized on the pre-spawn connection event through
+`PacketSlotDimSync.forLogin` (`SpaceEventHandler.java:130-135`). Its client handler applies that
+selection to Forge's connection dispatcher before JoinGame constructs the world. This replaces the
+earlier ServerHello dimension read from raw saved NBT, which predates LoadFromFile restoration;
+the client provider therefore agrees with the world chosen for the server player (INV-SPC-26).
 `AboardRecord.reconcile` derives the record from state (seated on a seat dummy bound to a seat linked to a computer →
 seat offset; standing → deck offset), stamps it when it changed, and **clears only on positive evidence** (his ship is
 loaded here and he is not on it) (`AboardRecord.java:82-201`) [V]; it runs every 20 ticks and at logout
@@ -177,6 +183,19 @@ returner is re-seated by a retry of up to 200 ticks (`SpaceEventHandler.java:384
 
 Pre-0.1.0: no migration anywhere in this root; a changed format changes in place (project rule).
 
+Optional LOD ownership uses a UUID in the overworld's `stellurgy_lod_identity` saved data and a UUID
+in each chunk store's per-world `stellurgy_lod_store_identity` saved data. `LodSaveIdentity` owns their
+NBT round-trip. The store UUID survives unload/reload and disappears with a deleted store, so a
+regenerated cell cannot inherit stale terrain from a client cache. `LodWorldIdentity` captures a
+bounded hash of save, incarnation and relative chunk-store path in the actual World's `WorldRuntime`.
+This does not turn cache files into evidence of player-built region data.
+
+`PacketSlotDimSync` supplies logical ownership and, when DH is on the server, its exact native cache
+key before client world construction. `ServerView` replaces the identity map atomically, and the
+client World captures the pair once. DH's ordinary and server-keyed client wrappers read that same
+captured cache key: the latter cannot briefly use another cell's cached key while a native DH message
+is in flight. DH's configured namespace is preserved; the external DH jar is unchanged.
+
 ## Invariants
 
 - **INV-SPC-22** [T][SYS] A terminal destruction of a settled vessel removes its ledger entry,
@@ -195,30 +214,68 @@ Pre-0.1.0: no migration anywhere in this root; a changed format changes in place
   `VSCrossingLeavesNoShipBehindTest#aDestroyedSettledHullReturnsItsOnlyPoolSlot`: the substrate's
   actual DESTROYED identity must disappear from the ledger, and its slot must admit another cell.
 
-- **INV-SPC-03 [V][SYS]**  The transit map and the ledger never disagree: in the map ⇔ `IN_TRANSIT`
-  (`ShipTransitManagerTest.java:670`). Every put into the map is followed by the ledger's `beginTransit` and every removal by `settle`: `ShipTransitManager.java:535-536,699-705,769-770,1210-1211`. FOR: INV-SPC-09.
-- **INV-SPC-05** [V][SYS] The ledger holds a coordinate, never a slot dimension; the dimension is derived
-  (`ShipLedger.java:11-16`; `SpaceManager.java:284-290`; `ShipLedgerDataTest.java:116`). FOR: INV-SPC-14.
-- **INV-SPC-07** [V][BEH] The space clock advances exactly once per server tick, is monotonic across saves and is not
-  rolled back by a declined fleet write (`SpaceSubsystemEvents.java:110-118,199-214`; `ShipLedgerDataTest.java:235`).
-  Pinned by `AimAndArrivalShareOneClockTest#theClockAdvancesWithoutBeingTold` (it advances, once per tick).
-- **INV-SPC-08** [V][BEH] The fleet write is all-or-nothing and a save-point failure never reaches the server
-  (`ShipLedgerData.java:123-169`; `SpaceSubsystemEvents.java:208-220`; `ShipLedgerDataTest.java:170`;
-  `SpaceRestartPersistenceTest.java:215`). Pinned by
-  `SpaceRestartPersistenceTest#aSavePointThatCannotRecordAFlyingShipKeepsTheFleetItAlreadyPersisted` (a write
-  that would lose a ship writes nothing).
-- **INV-SPC-09** [V][BEH] A transit whose crew is not aboard stays open; it never reports an arrival around a stranded
-  player (`ShipTransitManager.java:690-703`; `ShipTransitManagerTest.java:1050`).
-- **INV-SPC-11** [V][BEH] A hyperspace lane holds at most one ship: the allocator belongs to the world and a reclaimed
-  lane is never re-issued (`HyperspaceWorld.java:52-59`; `ShipTransitManagerTest.java:1127`).
-- **INV-SPC-12** [V][SYS] The aboard record has one *deriver*; a clear needs the ship present and the player demonstrably
-  not on it (`AboardRecord.java:100-110`). FOR: INV-SPC-13.
-- **INV-SPC-13 [V][BEH]**  `LoginRestore.resolve` is total — no null, no throw, a loggable `Reason` for every fallback
-  (`LoginRestore.java:159-234`; `LoginRestoreTest.java:265`).
-- **INV-SPC-14** [T][BEH] Hyperspace's saved content is named after the world, never after the per-boot dimension id
-  (`SpaceSlotPool.java:402-404`; `HyperspaceSurvivesARestartTest.java:210`). Pinned by
-  `HyperspaceSurvivesARestartTest#aShipParkedInHyperspaceIsStillThereAfterTheServerRestarts`.
-- **INV-SPC-18** [V][SYS] Statics here are effectively final and written once by the mod in pre-init (`SpaceSlotPool.java:68`,
+- **INV-SPC-24 [T][BEH]** GC returns only successfully deleted stores and retains the last-visit
+  record of a failed deletion for retry. Failure of one store does not prevent other candidates
+  from being collected. AGE, COUNT and BOTH obey the same rule. GC also reaches cache-only leftovers
+  after partial deletion; those do not imply region data that must survive clean-cell eviction.
+  `SpaceManagerTest#failedDeletionKeepsItsVisitAndDoesNotClaimSuccess`.
+
+- **INV-SPC-25 [T][BEH]** A DH wrapper captures the logical world's persistent identity when
+  constructed. A reused physical slot must give different cells different client cache identities;
+  returning to the first cell reuses its identity. Old wrappers retain their captured identity.
+  A store incarnation lives in that store's per-world saved data: deleting/regenerating the store
+  changes its identity, while unload/reload preserves it. The logical key component is bounded to
+  64 characters; DH's configured native namespace remains separate and is preserved.
+  Slot metadata precedes client world construction; no guessed identity replaces missing metadata.
+  `LodWorldIdentityTest#differentSavesAndLogicalStoresNeverShareAKey` and
+  `LodWorldIdentityTest#theSaveIdentityRoundTripsWithoutChanging` pin key separation and persistence;
+  `LodWorldIdentityTest#nativeNamespaceIsPreservedAndClientOnlyModeIsExplicit` pins native namespaces
+  and the explicit client-only mode;
+  `PlanetWorldOnTheClientGroupTest#lodCacheIdentityFollowsTheCellAcrossAReusedSlot` pins the real
+  client handoff, the retained old-world identity and, with DH present, its actual keys/database paths.
+
+- **INV-SPC-27 [T][BEH]** With optional Distant Horizons, retiring a level completes its queued or
+  running cache migration before closing the updater it uses, and releases the migration's repository
+  exactly once. A completed or failed migration releases that repository too; a failed migration is
+  reported as failure. Other live levels keep their own resources. The external DH jar is unchanged.
+  Retirement law: `OwnedMigrationTest#queuedAndCompletedWorkRetireExactlyOnce` and
+  `OwnedMigrationTest#failedWorkReleasesItsResourceAndReportsFailure`; real slot reuse and GC:
+  `SpaceManagerRoundTripTest.java`
+  with DH explicitly present in the harness runtime.
+
+- **INV-SPC-26 [T][BEH]** After login restoration selects a world, the client's world provider and
+  the server's player world use that selected dimension. An earlier saved slot id must not leave
+  the client in a space world when the server restored an unbound player to ordinary spawn.
+  The pre-spawn sync is sent after player data restoration and before JoinGame
+  (`SpaceEventHandler.java:130`, `network/PacketSlotDimSync.java`). Pinned by
+  `PlanetWorldOnTheClientGroupTest#anUnboundSpaceLoginBuildsTheWorldTheServerRestored`.
+
+- **INV-SPC-03 [V]**  The transit map and the ledger never disagree: in the map ⇔ `IN_TRANSIT`
+  (`ShipTransitManagerTest.java:679`). Every put into the map is followed by the ledger's `beginTransit` and every removal by `settle`: `ShipTransitManager.java:535-536,699-705,769-770,1210-1211`.
+- **INV-SPC-05** [V] The ledger holds a coordinate, never a slot dimension; the dimension is derived
+  (`ShipLedger.java:11-16`; `SpaceManager.java:284-290`; `ShipLedgerDataTest.java:80`).
+- **INV-SPC-07** [V] The space clock advances exactly once per server tick, is monotonic across saves and is not
+  rolled back by a declined fleet write (`SpaceSubsystemEvents.java:76,166-176`; `ShipLedgerDataTest.java:199`).
+- **INV-SPC-08** [V] The fleet write is all-or-nothing and a save-point failure never reaches the server
+  (`ShipLedgerData.java:127-169`; `SpaceSubsystemEvents.java:208-220`; `ShipLedgerDataTest.java:134`;
+  `SpaceRestartPersistenceTest.java:303`).
+- **INV-SPC-09** [V] A transit whose crew is not aboard stays open; it never reports an arrival around a stranded
+  player (`ShipTransitManager.java:690-703`; `ShipTransitManagerTest.java:1057`).
+- **INV-SPC-11** [V] A hyperspace lane holds at most one ship: the allocator belongs to the world and a reclaimed
+  lane is never re-issued (`HyperspaceWorld.java:52-59`; `ShipTransitManagerTest.java:1134`).
+- **INV-SPC-12** [V] The aboard record has one *deriver*; a clear needs the ship present and the player demonstrably
+  not on it (`AboardRecord.java:100-110`).
+- **INV-SPC-13 [V]**  `LoginRestore.resolve` is total — no null, no throw, a loggable `Reason` for every fallback
+  (`LoginRestore.java:159-234`; `LoginRestoreTest.java:270`).
+- **INV-SPC-14** [V] Hyperspace's saved content is named after the world, never after the per-boot dimension id
+  (`SpaceSlotPool.java:403-405`; `HyperspaceSurvivesARestartTest.java:201`).
+- **INV-SPC-21 [T][SYS]** A time skip of Δ ticks carries a flight exactly as Δ ticks of the per-tick advance
+  would — the blocks flown grow by speed·Δ, never past the priced distance — under the offline-progress gate as it
+  reads at the skip; a flight the skip completes arrives on the next tick through the ordinary arrival
+  (`ShipTransit.java:97-112`, `ShipTransitManager.java:794-806`, called from `TimeSkip#skip`) [T]
+  `ShipTransitTest#aSkipFliesWhatItsTicksWouldFly`, `ShipTransitManagerTest#aSkipCarriesEveryFlightItsGateLetsAdvance`.
+  FOR: C16 CLOCK-7 (a ship in transit is carried through the skipped span).
+- **INV-SPC-18** [V] Statics here are effectively final and written once by the mod in pre-init (`SpaceSlotPool.java:69`,
   `HyperspaceWorld.java:35`); every other per-server fact lives in `SpaceSubsystem` / `ServerState` and dies with the
   server (`SlotBindings.java:17`; `SpaceSubsystemOwnershipTest.java:51,64,79`). FOR: design decision, maintainer ruling 2026-10-01: «все static поля в моде обязаны быть effective final, не важно, final они там в коде или нет» (every static field in the mod must be effectively final, whether or not it is declared final).
 - **INV-SPC-23** `[T][SYS]` The hull radius the ledger holds for a ship is the last one the ship measured: a

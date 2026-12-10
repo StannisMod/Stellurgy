@@ -897,35 +897,10 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
 
         }
 
-        AtmosphereTypes atmType = AtmosphereTypes.getAtmosphereTypeFromValue(getAtmosphereDensity());
-        Temps tempType = Temps.getTempFromValue(getAverageTemp());
-
         if (isStar() && getStarData().isBlackHole())
             return TextureResources.locationBlackHole_icon;
 
-        if (isGasGiant())
-            return PlanetIcons.GASGIANTBLUE.resource;
-
-        if (isAsteroid())
-            return PlanetIcons.ASTEROID.resource;
-
-        if (tempType == Temps.TOOHOT)
-            return PlanetIcons.MARSLIKE.resource;
-        if (atmType != AtmosphereTypes.NONE && VulpineMath.isBetween(tempType.ordinal(), Temps.COLD.ordinal(), Temps.TOOHOT.ordinal()))
-            return PlanetIcons.EARTHLIKE.resource;//TODO: humidity
-        else if (tempType.compareTo(Temps.COLD) > 0)
-            if (atmType.compareTo(AtmosphereTypes.LOW) > 0)
-                return PlanetIcons.MOON.resource;
-            else
-                return PlanetIcons.ICEWORLD.resource;
-        else if (atmType.compareTo(AtmosphereTypes.LOW) > 0) {
-
-            if (tempType.compareTo(Temps.COLD) < 0)
-                return PlanetIcons.MARSLIKE.resource;
-            else
-                return PlanetIcons.MOON.resource;
-        } else
-            return PlanetIcons.LAVA.resource;
+        return PlanetIcons.forClimate(isGasGiant(), isAsteroid(), getAtmosphereDensity(), getAverageTemp()).resource;
     }
 
     /**
@@ -2582,6 +2557,33 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
      * now. This is what lets a navigation computer aim at where a body WILL BE when the ship leaves
      * hyperspace rather than where it was when the pilot pressed the button.
      */
+    /**
+     * This body's day: its {@code rotationalPeriod} as the solar day, against the orbit that carries it round
+     * its star — its own for a planet, its planet's for a moon. A body with no star to go round has a solar
+     * day equal to its sidereal turn.
+     */
+    public dev.stannismod.stellurgy.environment.SolarDay solarDay() {
+        DimensionProperties carrier = this;
+        while (carrier.isMoon() && carrier.getParentProperties() != null) {
+            carrier = carrier.getParentProperties();
+        }
+        StellarBody host = carrier.getStar();
+        double starOrbitTicks = host == null ? Double.POSITIVE_INFINITY
+                : AstronomicalBodyHelper.TICKS_PER_DAY * AstronomicalBodyHelper.getOrbitalPeriod(carrier.orbitalDist,
+                        host.getMass());
+        return dev.stannismod.stellurgy.environment.SolarDay.of(rotationalPeriod, tidallyLocked, starOrbitTicks,
+                carrier.isRetrograde, carrier.orbitThetaAt(0L));
+    }
+
+    /**
+     * The length of this body's turn against the stars, ticks, whichever way it turns — what its
+     * {@link #solarDay()} implies; {@link Integer#MAX_VALUE} for a body that does not turn at all.
+     */
+    public int siderealPeriodTicks() {
+        double sidereal = Math.abs(solarDay().rotation().siderealTicks());
+        return sidereal >= Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) Math.round(sidereal);
+    }
+
     public double orbitThetaAt(long worldTick) {
         double theta = 0d;
         if (isMoon() && getParentProperties() != null) {
@@ -3060,6 +3062,40 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
 
         private final ResourceLocation resource;
         private final ResourceLocation resourceLEO;
+
+        /**
+         * The picture of a world from its kind and climate — the one rule for it, asked of a realized world's
+         * properties and of a procedural body's derived profile alike, so a world nobody has landed on looks
+         * in the sky as it will once somebody has.
+         *
+         * @param atmosphereDensity the air's total pressure, in the units {@link #getAtmosphereDensity} reads
+         * @param averageTemp       the average temperature, in the units {@link #getAverageTemp} reads
+         */
+        public static PlanetIcons forClimate(boolean gasGiant, boolean asteroid, int atmosphereDensity,
+                                             int averageTemp) {
+            if (gasGiant)
+                return GASGIANTBLUE;
+            if (asteroid)
+                return ASTEROID;
+            AtmosphereTypes atmType = AtmosphereTypes.getAtmosphereTypeFromValue(atmosphereDensity);
+            Temps tempType = Temps.getTempFromValue(averageTemp);
+            if (tempType == Temps.TOOHOT)
+                return MARSLIKE;
+            if (atmType != AtmosphereTypes.NONE && VulpineMath.isBetween(tempType.ordinal(), Temps.COLD.ordinal(), Temps.TOOHOT.ordinal()))
+                return EARTHLIKE;//TODO: humidity
+            else if (tempType.compareTo(Temps.COLD) > 0)
+                if (atmType.compareTo(AtmosphereTypes.LOW) > 0)
+                    return MOON;
+                else
+                    return ICEWORLD;
+            else if (atmType.compareTo(AtmosphereTypes.LOW) > 0) {
+                if (tempType.compareTo(Temps.COLD) < 0)
+                    return MARSLIKE;
+                else
+                    return MOON;
+            } else
+                return LAVA;
+        }
 
         PlanetIcons(ResourceLocation resource) {
             this.resource = resource;

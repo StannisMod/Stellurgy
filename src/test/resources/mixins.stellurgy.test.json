@@ -60,6 +60,9 @@
     "MixinChunkLoadCount",
     "MixinWorldEntityRemoval",
     "MixinGroundedReportSupportRemoval",
+    "MixinWorldMassEntityLoad",
+    "MixinAtmosphereDetectorGateEvents",
+    "MixinServiceStationGateEvents",
     "MixinWorldFlightComputerTickCensus",
     "MixinWorldServerAlwaysTicks",
     "MixinDriverPortFixtureWorld",
@@ -215,7 +218,10 @@
     "MixinEntityDummyDismountWindow",
     "MixinDismountWindowInput",
     "MixinEntityIgnitedEvents",
-    "MixinLivingHurtEvents"
+    "MixinLivingHurtEvents",
+    "MixinTileSatelliteTerminalEvents",
+    "MixinProbeFallEvents",
+    "MixinProbeImpactEvents"
   ],
   "client": [
     "MixinRemoteSlotReleaseEvents",
@@ -276,6 +282,7 @@
     "MixinKeyBindingsEvents",
     "MixinClientProxyEvents",
     "MixinPacketShipReadoutEvents",
+    "MixinTileSatelliteTerminalCopyEvents",
     "MixinClientBeamTrackerEvents",
     "MixinClientShotTrackerEvents",
     "MixinTileWeaponConsoleReadoutEvents",
@@ -295,7 +302,6 @@
     "MixinPacketSpaceStationInfoEvents",
     "MixinKeyBindingSelectionEvents",
     "MixinSkyPassOwnershipEvents",
-    "MixinBodyBillboardEvents",
     "MixinHyperspaceSelectionEvents",
     "MixinHyperspaceRingEvents",
     "MixinRidingPacketEvents",

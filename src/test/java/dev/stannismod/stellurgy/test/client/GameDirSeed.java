@@ -58,6 +58,12 @@ public final class GameDirSeed implements StartFiles {
     private final Map<String, String> craftArchetypesDeclaredBy = new LinkedHashMap<>();
     private String craftLairRule;
     private String craftLairRuleDeclaredBy;
+    private String probePack;
+    private String probePackDeclaredBy;
+    private String operator;
+
+    /** The first-probe pack file's name, the one the probe driver reads. */
+    private static final String PROBE_PACK = dev.stannismod.stellurgy.probe.ProbePack.FILE;
 
     /**
      * The seed every shared harness world starts from: fuel is not required to fly
@@ -180,6 +186,31 @@ public final class GameDirSeed implements StartFiles {
         return this;
     }
 
+    /**
+     * The harness client's player as the server's operator ({@code ops.json}), so the commands vanilla keeps for
+     * an operator reach the {@code CommandEvent} at all: {@code CommandHandler#executeCommand} checks the
+     * permission BEFORE it posts the event. For a class whose subject is what a judge on that event decides about
+     * a player's own command.
+     */
+    /**
+     * The whole first-probe pack file a pack ships ({@code firstProbe.json} in the mod's config folder), read
+     * when the probe enters. Its text is written as given, so a test can also seed one that does not parse.
+     */
+    public GameDirSeed probePack(String json, Class<?> declarer) {
+        if (probePack != null && !probePack.equals(json)) {
+            throw new IllegalStateException("two declarations disagree about " + PROBE_PACK + ": "
+                    + probePackDeclaredBy + " and " + declarer.getName() + " each state a whole pack");
+        }
+        probePack = json;
+        probePackDeclaredBy = declarer.getName();
+        return this;
+    }
+
+    public GameDirSeed theClientAsOperator() {
+        operator = com.github.stannismod.forge.testing.client.RealClientHarness.CLIENT_USERNAME;
+        return this;
+    }
+
     public boolean isEmpty() {
         return files().isEmpty();
     }
@@ -231,6 +262,11 @@ public final class GameDirSeed implements StartFiles {
     /**
      * The declared inputs under their actual file names, written before bootstrap by
      * {@code ServerRoot#seed}. Configuration is composed from keys; each catalogue stays whole.
+     * What was declared, as the files the harness writes before the first boot
+     * ({@code ServerRoot#seed}): {@code config/advRocketry/stellurgy.cfg} for the keys,
+     * {@code config/advRocketry/planetDefs.xml} for the catalogue,
+     * {@code config/advRocketry/thermalMaterials.json} for the thermal table, {@code firstProbe.json} beside
+     * them for a probe pack — each only when declared.
      */
     @Override
     public Map<String, String> files() {
@@ -274,6 +310,12 @@ public final class GameDirSeed implements StartFiles {
         if (electricArcFurnaceRecipes != null) files.put(CONFIG_DIR + "ElectricArcFurnace.xml", electricArcFurnaceRecipes);
         craftArchetypes.forEach((name, json) -> files.put(CONFIG_DIR + "craft-archetypes/" + name, json));
         if (craftLairRule != null) files.put(CONFIG_DIR + "craft-lairs.json", craftLairRule);
+        if (probePack != null) {
+            files.put(CONFIG_DIR + PROBE_PACK, probePack);
+        }
+        if (operator != null) {
+            files.put("ops.json", com.github.stannismod.forge.testing.junit.PlayerStart.opsFileFor(operator));
+        }
         return files;
     }
 
@@ -307,6 +349,12 @@ public final class GameDirSeed implements StartFiles {
         craftArchetypesDeclaredBy.forEach((name, who) -> described.append(" craft-archetypes/")
                 .append(name).append('(').append(who).append(')'));
         if (craftLairRule != null) described.append(" craft-lairs.json(").append(craftLairRuleDeclaredBy).append(')');
+        if (probePack != null) {
+            described.append(' ').append(PROBE_PACK).append('(').append(probePackDeclaredBy).append(')');
+        }
+        if (operator != null) {
+            described.append(" ops.json(").append(operator).append(')');
+        }
         return described.toString();
     }
 }

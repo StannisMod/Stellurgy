@@ -26,6 +26,7 @@ import dev.stannismod.stellurgy.libvulpes.util.IconResource;
 import dev.stannismod.stellurgy.libvulpes.util.ZUtils;
 import dev.stannismod.stellurgy.libvulpes.util.MachineReach;
 import dev.stannismod.stellurgy.network.PacketInvalidLocationNotify;
+import dev.stannismod.stellurgy.ship.ShipAssembly;
 import dev.stannismod.stellurgy.tile.hatch.TileSatelliteHatch;
 import dev.stannismod.stellurgy.util.RocketEngineTally;
 import dev.stannismod.stellurgy.util.StorageChunk;
@@ -86,6 +87,7 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
      * one tick): its presence makes the build a tier-2 ship instead of a rocket.
      */
     private BlockPos scannedFlightComputerPos;
+
     /**
      * World position of a pilot seat found in the most recent scan, or {@code null} if none.
      * On a tier-2 build it is linked to {@link #scannedFlightComputerPos} at assembly so the
@@ -474,9 +476,6 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
 
         stats = new StatsRocket(); // reset stats
         scannedFlightComputerPos = null; // reset tier-2 routing state each scan
-        scannedPilotSeatPos = null;
-        scannedNavComputerPos = null;
-        scannedShipMachines.clear();
         tier2Readout = null;
 
         //if already a rocket exists, output their stats
@@ -552,6 +551,7 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
         // computer ticks and fights the linked one for the ship, a second seat is silently dead).
         int flightComputerCount = 0;
         int pilotSeatCount = 0;
+        ShipAssembly.Refusal craftRefusal;
         float mass = 0;
 
         if (verifyScan(bb, world)) {
@@ -696,17 +696,11 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
                     || engines.rolesWithThrust() > 1)) {
                 status = ErrorCodes.COMBINEDTHRUST;
 
-            } else if (flightComputerCount > 1) {
-                // One craft — one command authority. A second Advanced Flight Computer would tick
-                // and steer against the linked one (both are physics force controllers), so a
-                // multi-computer build is rejected at the scan, before anything can assemble.
-                status = ErrorCodes.MULTIPLEFLIGHTCOMPUTERS;
-
-            } else if (scannedFlightComputerPos != null && pilotSeatCount > 1) {
-                // One craft — one command seat. Only the last-scanned pilot seat would be linked;
-                // a pilot in any other seat would have silently dead controls. Passenger seats
-                // (the plain seat block) are unrestricted — this counts only pilot seats.
-                status = ErrorCodes.MULTIPLEPILOTSEATS;
+            } else if (scannedFlightComputerPos != null
+                    && (craftRefusal = ShipAssembly.componentRefusal(world, bb)) != null) {
+                // The craft's own rule, asked here so the Scan shows it before anything can assemble.
+                status = craftRefusal == ShipAssembly.Refusal.MULTIPLE_PILOT_SEATS
+                        ? ErrorCodes.MULTIPLEPILOTSEATS : ErrorCodes.MULTIPLEFLIGHTCOMPUTERS;
 
             } else if (scannedFlightComputerPos != null) {
                 // A SHIP is not gated by a rocket's thrust and fuel checks. Whether it can lift itself
@@ -824,7 +818,6 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
         return new AxisAlignedBB(minX, minY, minZ, maxX, maxY, maxZ);
     }
 
-
     public void assembleRocket() {
         // server only + need a pad cache
         if (world.isRemote) return;
@@ -874,15 +867,18 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
             // pasted a block higher, because that air gap was then the only separation from the pad; the
             // round trip killed every item lying near the pad and rebuilt every tile from NBT.
             //
-            // Asked BEFORE the craft is handed over, because after that the substrate decides a tick
-            // later and, refusing, drops it silently: the press read "finished" and there was no ship.
-            // Nothing has been moved, so a refusal leaves the world exactly as it was.
-            VSIntegration.AssemblyRefusal refusal = VSIntegration.builtTier2ShipRefusal(world, rocketBB);
-            if (refusal != null) {
-                switch (refusal) {
+            ShipAssembly.Result assembled = ShipAssembly.assemble(world, rocketBB);
+            if (assembled.refusal() != null) {
+                switch (assembled.refusal()) {
                     case TOO_LARGE:
                     case REACH_EXCEEDED:
                         status = ErrorCodes.SHIP_TOO_LARGE;
+                        break;
+                    case MULTIPLE_FLIGHT_COMPUTERS:
+                        status = ErrorCodes.MULTIPLEFLIGHTCOMPUTERS;
+                        break;
+                    case MULTIPLE_PILOT_SEATS:
+                        status = ErrorCodes.MULTIPLEPILOTSEATS;
                         break;
                     case NO_FLIGHT_COMPUTER:
                         // Not a player's situation: this branch runs only after the scan above found the
@@ -892,7 +888,7 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
                         throw new IllegalStateException("the scan found a flight computer at "
                                 + scannedFlightComputerPos + " but the assembly found none in " + rocketBB);
                     default:
-                        throw new IllegalStateException("an assembly refusal with no status: " + refusal);
+                        throw new IllegalStateException("an assembly refusal with no status: " + assembled.refusal());
                 }
                 return;
             }

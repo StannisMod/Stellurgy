@@ -83,7 +83,11 @@ implementations (→ satellite); space-station objects (→ space-stations); the
 - **MECH-DIM-07 — Effective-dim resolution.** `getEffectiveDimId(world/id, pos)` maps the space
   dim id to the station's parent body (via `SpaceObjectManager`) or the default-space props,
   else the normal props. Star ids (`≥STAR_ID_OFFSET`) yield a throwaway props naming the star.
-  `DimensionManager.java:116`, `:527`.
+  `DimensionManager.java:116`, `:527`. A world that is no registered body (the Nether) resolves to the
+  OVERWORLD's props on this path; `getEffectiveBodyOrNull(world, pos)` resolves it the same way except
+  that such a world answers `null` — the reader for a check that must say "this place is in no planetary
+  system" (the satellite terminal's range gate, `satellite` INV-SAT-39). `DimensionManager.java`,
+  `getEffectiveBodyOrNull`. [T]
 - **MECH-DIM-08 — Planet hierarchy.** `setParentPlanet`/`addChildPlanet`/`removeChild` maintain
   a bidirectional parent↔`childPlanets` graph and inherit the star; `isMoon` = has a valid
   non-warp parent; moons recurse to a parent's solar distance/theta. `DimensionProperties.java:756`,
@@ -168,8 +172,8 @@ implementations (→ satellite); space-station objects (→ space-stations); the
   BUILT (`DimensionManager`), with their gravity marked authored: Earth `(1.0, 1.0)` by definition, Luna
   `(0.0123, 0.2727)` measured. A body left at `BULK_UNSET = 0` would make `DescentShell.radiusAround`
   take its no-radius branch (the flat 512-block proximity sphere meant for belts, 1/50 of an Earth) and
-  put `radiusBlocks = 0` on the render channel, which pins a planet at `ApparentSize.MIN_HALF_SIZE` —
-  1.9° of sky at any range. Their orbits are stated: Earth at one AU (`DimensionManager.java:142-143`), Luna at the Moon's real distance (`:1083-1087`).
+  put `radiusBlocks = 0` on the render channel, and the cell sky draws no sphere for a world with no
+  radius — only its label (C14 CON-C14-16). Their orbits are stated: Earth at one AU (`DimensionManager.java:142-143`), Luna at the Moon's real distance (`:1083-1087`).
   **There is no teardown of Earth's state:**
   each server lifetime builds a new manager, seeded by `seedEarthDefaults` in the constructor
   (`DimensionManager.java:99`). `[T]` `ServerLifetimeStartsFreshTest`.
@@ -197,6 +201,12 @@ implementations (→ satellite); space-station objects (→ space-stations); the
   star with neither bodies nor a count holds its star alone (not even the outer belt), and the stock
   counts above stay. `[T]` `PlanetDefsAuthoringTest.anAuthoredStarHoldsWhatItsPackDeclaresAndNothingElse`
   (a count of 3 derives 2 planets, 1 giant, 2 moons, 2 belts in that file's world).
+- **MECH-DIM-23 — `rotationalPeriod` is the solar day.** The length of a body's day as its sky shows it; the
+  turn against the stars is derived from it and the orbit that carries the body round its star
+  (`DimensionProperties#solarDay`, `environment` MECH-ENV-07). Luna, which keeps one face to Earth, is given
+  the solar day its orbit and Earth's year make — the model's synodic month, about 63 days with the model's
+  48-day year (`DimensionManager`, the default galaxy) — so its derived turn equals its orbit and Earth stands
+  still in its sky. FOR: C16 CLOCK-6; maintainer 2026-10-24, *"ок"* to the solar day. `[V]`
 - **MECH-DIM-20 — Tidal locking is an explicit flag, not a rotational period.**
   `isTidallyLocked()`/`setTidallyLocked`. `WorldProviderPlanet.calculateCelestialAngle` returns a
   constant for a locked world, so it has **no day/night cycle at all** rather than a long day.

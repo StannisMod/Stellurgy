@@ -23,7 +23,8 @@ says which provider may answer with which sky.
 
 Layer-1 terms (**cell**, **slot dimension**) keep their C13 meanings and are not redefined.
 
-- **cell sky** — `BoundarySky`: a starfield and one billboard per fed body. It replaces the ENTIRE
+- **cell sky** — `BoundarySky`: a starfield and every fed body drawn as what it is — a sphere, a belt's
+  ring, a station's label (CON-C14-16). "Billboard" below means that drawn body. It replaces the ENTIRE
   sky `[V]`, so nothing it omits is drawn.
 - **slot world** — a world whose CLIENT-side provider is `WorldProviderSpaceSlot`.
 - **sky owner** — the `WorldProvider` instance the CLIENT holds for a dimension. Forge consults
@@ -173,33 +174,26 @@ of CON-C14-09's vector.
   (C15 ADDR-9), so its magnitude is the true distance at that moment. The wire needs no change: the
   payload is three `long`s per body (`PacketSystemBodiesSync`, C2) `[V]`.
   CON-C14-09's vector is therefore never computed over the static grid. Pinned by `SystemBodiesProducerTest#aBodyInAMovingCellIsFedFromWhereItIsNotFromWhereItsNameSays`, `SystemBodiesProducerTest#aBodyInTheObserversOwnMovingCellDoesNotDriftAwayFromHim`. FOR: CON-C14-14.
-- **CON-C14-16 (apparent size falls with distance, clamped both ends)** `[A][BEH]` Built as
-  `client/render/planet/ApparentSize` - a pure, GL-free function, so the RULE is checkable without a
-  client; pinned by `ApparentSizeTest` (falls, clamped both ends, and nothing in the fed range
-  leaves the clamps) and, in PIXELS off the real client, by
-  `BoundarySkyRendersInSlotCellTest`'s size leg - which compares two bodies of the SAME kind,
-  because a textured billboard and an untextured quad differ in FILL and an area comparison across
-  those two reports the size relation backwards. The curve and its four numbers are `tunable` and
-  deliberately unpinned. A
-  body is drawn at an apparent size that is a **strictly decreasing** function of distance and is
-  **clamped to a minimum and a maximum**, so that no fed body becomes invisible and none fills the
-  sky. (A fixed screen distance and half-size — `BoundarySky.java`: `BODY_DISTANCE=90`,
-  `BODY_HALF_SIZE=6`, `TARGET_HALF_SIZE=10` — would make a moon at 3 000 blocks and one at 59 000
-  indistinguishable.)
-  *Why the clamps are contract and not polish:* under CON-C14-14 the fed range runs from the nearest
-  moon to the neighbourhood bound (10⁹ blocks and more), so an unclamped 1/d law draws the star at a
-  fraction of a pixel; and at the near end `BoundarySky.drawBody` already bails at `|dir| < 1e-6`
-  (`BoundarySky.java:381-382`) `[V]`, i.e. a body vanishes exactly when it is closest. Without this clause
-  CON-C14-13 and C15 ADDR-13 have no rendering and "the planet crawls away" is unobservable. Pinned by `ApparentSizeTest#sizeFallsAsTheSameBodyRecedes`, `ApparentSizeTest#sizeIsClampedAtBothEnds`, `ApparentSizeTest#everyFedPairStaysInsideTheClamps`, and in pixels by `BoundarySkyRendersInSlotCellTest#aPilotInASlotCellSeesTheBodiesAndStars` (the falling half).
-  `BoundarySkyRendersInSlotCellTest#clampedSizesReachTheSubmittedBillboards` compares body inputs
-  against the actual law arguments and the law's returned half-size against submitted vertex extent.
-  `#clampedBodiesStayVisibleWithoutCoveringTheSkyEdges` separately checks a visible minimum/marker
-  and unchanged sky corners at maximum size. Both cover nonzero bearings. **The whole clause remains
-  owed:** exact coincidence with the body centre supplies no direction, and the renderer currently
-  paints no undirected indication; what that indication should be is unresolved.
-- **CON-C14-17 (a body says what it is and how far)** `[T][BEH]` `BoundarySky` writes
-  the name and range to the descent shell under each billboard (`BoundarySky.drawLabel`,
-  `ApparentSize.formatChartDistance` converts chart blocks to metres), gated on
+- **CON-C14-16 (a world is a sphere at the angle it truly subtends)** `[V][BEH]` A body with a radius
+  is drawn as a SPHERE whose silhouette subtends `asin(r / d)` — the true angle, with no ceiling below
+  the truth: a world a ship orbits fills half its sky, because it does. The one departure is a FLOOR of
+  `ApparentSize.MARKER_DIAMETER_PIXELS` (2) screen pixels, computed each frame from the player's vertical
+  field of view over the frame's height, so a real body too far to resolve is still a visible marker
+  while anything a few pixels wide — the Sun seen from Earth is about ten — is drawn at its truth;
+  and the representation stops at 89°, where the sphere degenerates — a ship never gets there, the
+  descent fires at the shell. No body is drawn as a flat quad: a BELT is drawn as its ring round the
+  star it rings (the feed's `parentIndex` names that star), a STATION as its label alone, and a sphere
+  that arrived WITHOUT its radius as its label alone plus a client log line — never as a marker that
+  would pass for a distant world (`ApparentSize#halfAngleFor` refuses a non-positive radius). The rule
+  lives in `client/render/planet/ApparentSize`, a pure GL-free function; `BoundarySky.drawBody` draws
+  the camera-facing hemisphere with the body's picture projected onto it, and a STAR also carries short
+  rays in its own colour, alternately long and short and at least six pixels long, which is what tells it
+  from a planet at any size. Pinned by `ApparentSizeTest#theSunSeenFromEarthIsADiscAtItsTrueAngleNotAMarker`,
+  `ApparentSizeTest#aBodyNearEnoughToShowItsSizeIsDrawnAtItsTrueAngle`,
+  `ApparentSizeTest#aBodyTooFarToSeeIsStillDrawnAtTheFloor` and, in PIXELS off the real client, by
+  `BoundarySkyRendersInSlotCellTest`'s size leg, which compares two bodies of the SAME kind.
+- **CON-C14-17 (a body says what it is and how far)** `[V][BEH]` `BoundarySky` writes
+  the name + `ApparentSize.formatDistance` under each billboard, gated on
   `client/render/planet/SkyLabels` = the `skyBodyLabels` CONFIG flag AND the navigation computer's
   own toggle (default ON, persisted, applied client-side off the console's existing state sync - so
   no separate channel is needed).
@@ -276,6 +270,21 @@ of CON-C14-09's vector.
   falsifiable: a billboard exists iff a body was fed, a boundary is drawn iff that body is a descend
   target. A clause whose example is a decoration (a camera-fixed band) cannot be enforced, and reads
   as coverage anyway.
+- **CON-C14-21 (a nearer body is drawn over a farther one)** `[V][BEH]` The cell sky has no depth, so
+  the billboards are drawn farthest first by their distance from the ship (`BoundarySky.render`): a body
+  that overlaps another on the screen covers it exactly when it is nearer. In the feed's own order a
+  moon behind its planet was painted over it. Unpinned: the order is visible only on screen, and no
+  client record carries it.
+- **CON-C14-22 (every body is drawn as what it is)** `[V][BEH]` The server chooses each fed body's
+  picture and tint (`space/BodyAppearance#of`, carried as `RenderBody.texture` / `tint`), because it alone
+  knows every body: a star is the sun picture in its own colour (`StellarBody#getColor`), a black hole its
+  own picture; a realized world its properties' icon (`DimensionProperties#getPlanetIcon`); a belt the
+  asteroid picture; and a world nobody has landed on the icon of the profile a descent would materialize
+  (`UniverseRegistry#profileOf`), by the same rule (`PlanetIcons#forClimate`), so it looks in the sky as it
+  will once somebody has. A body its system cannot place is drawn with the unknown-world picture and the
+  server log says which. The client draws what it is sent; it no longer looks a picture up through a
+  dimension, which found none for a star or an unvisited world and drew a bare quad for almost every body.
+  Unpinned: no test reads the pictures the feed carries.
 
 ## Open — do not read as settled
 

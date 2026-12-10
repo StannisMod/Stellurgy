@@ -175,7 +175,12 @@ public class DataStorage {
         TEMPERATURE(3),
         COMPOSITION(4),
         ATMOSPHEREDENSITY(5),
-        MASS(6);
+        MASS(6),
+        /**
+         * The absorbed dose rate at a point, Gy/s in silicon behind the reference shield — what a dosimeter
+         * reads. A place may have none of it (a body with no field), which a reading records as absent.
+         */
+        RADIATION_DOSE_RATE(7);
 
         /** Effectively final, process lifetime: set once when the object is built. */
         public final int id;
@@ -186,6 +191,27 @@ public class DataStorage {
 
         public static DataType getById(int id) {
             return DataType.values()[id];
+        }
+
+        /**
+         * What this quantity is measured on: distance is read off other bodies across space; every other
+         * quantity is a property of the body being surveyed. {@code UNDEFINED} measures nothing and has none.
+         */
+        public java.util.Optional<dev.stannismod.stellurgy.api.satellite.InstrumentSubject> subject() {
+            switch (this) {
+                case UNDEFINED:
+                    return java.util.Optional.empty();
+                case DISTANCE:
+                    return java.util.Optional.of(dev.stannismod.stellurgy.api.satellite.InstrumentSubject.SPACE);
+                case HUMIDITY:
+                case TEMPERATURE:
+                case COMPOSITION:
+                case ATMOSPHEREDENSITY:
+                case MASS:
+                case RADIATION_DOSE_RATE:
+                    return java.util.Optional.of(dev.stannismod.stellurgy.api.satellite.InstrumentSubject.BODY);
+            }
+            throw new AssertionError("no subject decided for " + this);
         }
 
         public String toString() {

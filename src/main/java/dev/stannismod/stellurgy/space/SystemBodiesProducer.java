@@ -58,6 +58,9 @@ public final class SystemBodiesProducer {
     public interface BodyLookup {
         /** What the sky of {@code cell} shows: the system's bodies unioned with that cell's own. */
         List<SystemBody> skyBodiesAt(GalacticCoord cell);
+
+        /** What {@code body} looks like there ({@link BodyAppearance#of} in production). */
+        BodyAppearance appearanceOf(SystemBody body);
     }
 
     /**
@@ -138,9 +141,10 @@ public final class SystemBodiesProducer {
                     // belt, a station slot) sends zero, which is what says "not a sphere".
                     long radiusBlocks = Math.round(b.radiusEarths()
                             * AstronomicalBodyHelper.EARTH_RADIUS_BLOCKS);
+                    BodyAppearance looks = lookup.appearanceOf(b);
                     bodies.add(new RenderBody(b.kind().ordinal(), dir.dx(), dir.dy(), dir.dz(),
                             renderDimIdOf(b), descendable, shell, radiusBlocks,
-                            RenderBody.NO_PARENT));
+                            RenderBody.NO_PARENT, looks.texture().toString(), looks.tint()));
                 }
             }
             byDim.put(slotDim, linkMoonsToTheirParents(found, bodies));
@@ -200,8 +204,19 @@ public final class SystemBodiesProducer {
         if (reg == null || stack == null) {
             return new LinkedHashMap<>();
         }
-        return buildByDim(stack.manager.loadedCells(), stack.ledger.snapshot(),
-                reg::skyBodiesAt, reg, SpaceSubsystem.spaceClock());
+        BodyLookup lookup = new BodyLookup() {
+            @Override
+            public List<SystemBody> skyBodiesAt(GalacticCoord cell) {
+                return reg.skyBodiesAt(cell);
+            }
+
+            @Override
+            public BodyAppearance appearanceOf(SystemBody body) {
+                return BodyAppearance.of(body, reg);
+            }
+        };
+        return buildByDim(stack.manager.loadedCells(), stack.ledger.snapshot(), lookup, reg,
+                SpaceSubsystem.spaceClock());
     }
 
     /** Build the live packet from the production cell bindings + universe registry, or an empty packet. */
@@ -284,7 +299,8 @@ public final class SystemBodiesProducer {
     }
 
     /**
-     * Re-emit {@code bodies} with each MOON pointing at the body it belongs to.
+     * Re-emit {@code bodies} with each MOON pointing at the body it belongs to, and each BELT at the star
+     * it rings.
      *
      * <p>Resolved from the moon's NAME: a moon is named in its parent's zone, and the zone's key IS
      * the parent's cell key, so the parent is the non-moon body whose cell that key names. A moon of a
@@ -299,21 +315,27 @@ public final class SystemBodiesProducer {
             return bodies;
         }
         Map<String, Integer> primaryByCell = new LinkedHashMap<>();
+        Map<Integer, Integer> starById = new LinkedHashMap<>();
         for (int i = 0; i < source.size(); i++) {
             SystemBody b = source.get(i);
             if (b.kind() != SystemBodyKind.MOON) {
                 primaryByCell.put(b.name().cellKey(), i);
+            }
+            if (b.kind() == SystemBodyKind.STAR) {
+                starById.putIfAbsent(b.starId(), i);
             }
         }
         List<RenderBody> linked = new ArrayList<>(bodies.size());
         for (int i = 0; i < bodies.size(); i++) {
             SystemBody b = source.get(i);
             RenderBody r = bodies.get(i);
+            // A belt rings its star: the client draws it as that ring, centred on the star it names here.
             Integer parent = b.kind() == SystemBodyKind.MOON
-                    ? primaryByCell.get(parentCellKeyOf(b.name())) : null;
+                    ? primaryByCell.get(parentCellKeyOf(b.name()))
+                    : b.kind() == SystemBodyKind.ASTEROID_BELT ? starById.get(b.starId()) : null;
             linked.add(parent == null ? r
                     : new RenderBody(r.kindOrdinal, r.localX, r.localY, r.localZ, r.dimId,
-                            r.descendTarget, r.boundaryRadius, r.radiusBlocks, parent));
+                            r.descendTarget, r.boundaryRadius, r.radiusBlocks, parent, r.texture, r.tint));
         }
         return linked;
     }

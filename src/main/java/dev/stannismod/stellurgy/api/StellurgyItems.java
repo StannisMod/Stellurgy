@@ -27,6 +27,8 @@ public class StellurgyItems {
     /** Effectively final, process lifetime: written only by Stellurgy.registerItems. */
     public static Item itemSatellitePrimaryFunction;
     /** Effectively final, process lifetime: written only by Stellurgy.registerItems. */
+    public static Item itemSatelliteShield;
+    /** Effectively final, process lifetime: written only by Stellurgy.registerItems. */
     public static Item itemOreScanner;
     /** Effectively final, process lifetime: written only by Stellurgy.registerItems. */
     public static Item itemQuartzCrucible;
@@ -40,6 +42,10 @@ public class StellurgyItems {
     public static Item itemSatellite;
     /** Effectively final, process lifetime: written only by Stellurgy.registerItems. */
     public static Item itemSatelliteIdChip;
+    /** Effectively final, process lifetime: written only by Stellurgy.registerItems. The first probe's record, out of its wreck. */
+    public static Item itemFlightRecorder;
+    /** Effectively final, process lifetime: written only by Stellurgy.registerItems. Takes a bearing on a transmitter. */
+    public static Item itemRadio;
     /** Effectively final, process lifetime: written only by Stellurgy.registerItems. */
     public static Item itemNuclearFuelElement;
     /** Effectively final, process lifetime: written only by Stellurgy.registerItems. */

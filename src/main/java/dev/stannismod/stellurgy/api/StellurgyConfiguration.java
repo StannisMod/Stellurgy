@@ -52,6 +52,7 @@ public class StellurgyConfiguration {
     private final static String PERFORMANCE = "Performance";
     private final static String CLIENT = "Client";
     private final static String COMPAT = "Compatibility";
+    private final static String SATELLITE = "Satellites";
     /** OWNER: the LOADER — log4j hands out one object per name for the launch, and this class asks
      *  for it by name like every other class here does. Nothing releases it because nothing may.
      *  Not to be confused with the configuration below, which is the SERVER's while one is joined.
@@ -236,6 +237,15 @@ public class StellurgyConfiguration {
     public boolean terraformRequiresFluid;
     @ConfigProperty
     public float microwaveRecieverMulitplier;
+    /** Whether the trapped-particle dose wears a satellite's parts and destroys its buffered data. */
+    @ConfigProperty
+    public boolean satelliteRadiationWear;
+    /** How much faster than the physical rate the dose wears a satellite's parts; 1 is the physical rate. */
+    @ConfigProperty
+    public double satelliteRadiationWearScale;
+    /** Ticks after the save's first login before the first probe may fall, on the first night past them. */
+    @ConfigProperty
+    public int firstProbeDelayTicks;
     @ConfigProperty
     public boolean blackListAllVanillaBiomes;
     @ConfigProperty
@@ -249,9 +259,11 @@ public class StellurgyConfiguration {
     @ConfigProperty
     public boolean enableCustomPlanetWeather = true;
     @ConfigProperty
-    public boolean allowTimeSkipOnPlanets = false;
+    public boolean allowTimeSkipOnPlanets = true;
     @ConfigProperty
     public boolean allowTimeSkipOnOverworld = true;
+    @ConfigProperty
+    public boolean sleepSkipNeedsEveryPlayer = true;
     @ConfigProperty
     public boolean logPlanetWeatherWrapping = true;
     @ConfigProperty
@@ -963,7 +975,10 @@ public class StellurgyConfiguration {
         stellurgyConfig.shipHeatDumpTriggerKelvin = config.get(HEAT, "shipHeatDumpTriggerKelvin", 700, "How hot the loop must be before an emergency dump will run at all, in kelvin. Below this it does nothing and costs nothing - a ship that is coping does not throw its cargo overboard. 700 K is far past anything a working ship sits at and short of the temperature at which the drive refuses to fire.", 1, 5000).getInt();
         stellurgyConfig.solarGeneratorMult = config.get(ENERGY, "solarGeneratorMultiplier", 1, "Power produced per tick by the solar generator.").getInt();
         stellurgyConfig.microwaveRecieverMulitplier = (float) config.get(ENERGY, "MicrowaveRecieverMultiplier", 1f, "Multiplier for microwave receiver power output.").getDouble();
-        stellurgyConfig.defaultItemTimeBlackHole = config.get(ENERGY, "defaultBurnTime", 500, "Burn time in ticks for items not listed in blackHoleTimings.").getInt();
+        stellurgyConfig.satelliteRadiationWear = config.get(SATELLITE, "satelliteRadiationWear", true, "A satellite on its orbit takes the dose of the radiation belts it passes through: its electronics stop past their budget, its solar panels give less power, and memory upsets destroy buffered data points, each recorded in its failure journal. Off: no part wears, no data is lost and nothing of the kind is journalled. THIS ALSO REMOVES PART OF THE GAMEPLAY: a satellite that loses data in one part of its orbit, the failures that reveal the region, and the shield part, the detour and the expedition that answer it all exist only with this on. Power, eclipses and a dosimeter's readings are unaffected.").getBoolean();
+        stellurgyConfig.satelliteRadiationWearScale = config.get(SATELLITE, "satelliteRadiationWearScale", 1d, "How much faster than the physical rate the dose acts on a satellite's parts and data. 1 is the measured rate: on a low orbit nothing dies and only data is lost, in the part of the orbit where the inner belt dips lowest; in the belts unscreened electronics stop within hours of play. Has no effect while satelliteRadiationWear is off.", 0d, 1e6d).getDouble();
+        stellurgyConfig.firstProbeDelayTicks = config.get(SATELLITE, "firstProbeDelayTicks", 24000, "How long after the first player first logs into a world the first probe may fall, in ticks; it falls on the first night after that, around a player standing on a planet. The probe itself cannot be switched off: it is the start of the game's story.", 0, Integer.MAX_VALUE).getInt();
+        stellurgyConfig.defaultItemTimeBlackHole =config.get(ENERGY, "defaultBurnTime", 500, "Burn time in ticks for items not listed in blackHoleTimings.").getInt();
         stellurgyConfig.blackHolePowerMultiplier = config.get(ENERGY, "blackHoleGeneratorMultiplier", 1, "Multiplier for black hole generator power output.").getInt();
         blackHoleGeneratorTiming = config.get(ENERGY, "blackHoleTimings", new String[]{"minecraft:stone;1", "minecraft:dirt;1", "minecraft:netherrack;1", "minecraft:cobblestone;1"}, "List of blocks and burn times for the black hole generator. Format: modid:block:meta;ticks where meta is optional").getStringList();
 
@@ -984,8 +999,9 @@ public class StellurgyConfiguration {
         stellurgyConfig.forcePlayerRespawnInSpace = config.get(PLANET, "forcePlanetRespawn", false, "Allow bed respawn on planets even without breathable air. Requires 'allowPlanetRespawn=true'.").getBoolean();
         stellurgyConfig.perDimWorldInfo = config.get(PLANET, Constants.CONFIG_KEY_PER_DIM_WORLD_INFO, true, "Master switch for Stellurgy's per-dimension WorldInfo overrides on planets: per-planet weather AND per-planet time-of-day / working beds. When false, planets use the vanilla shared-overworld WorldInfo and NONE of the weather/time mixins are woven — fully classic behaviour. The sub-toggles below (enableCustomPlanetWeather) only take effect when this is true.").getBoolean();
         stellurgyConfig.enableCustomPlanetWeather = config.get(PLANET, "enableCustomPlanetWeather", true, "Sub-toggle of perDimWorldInfo (no effect when that is false): if true, each Stellurgy planet has its own weather state (rain, thunder, /weather, isRaining); if false, weather delegates to the overworld while per-dimension time-of-day still applies.").getBoolean();
-        stellurgyConfig.allowTimeSkipOnPlanets = config.get(PLANET, "allowTimeSkipOnPlanets", false, "Whether a bed or /time may SKIP a planet's time of day forward. Off by default: a planet's day is the turning of a body in an orbit, so its night is lived through rather than slept away. This does NOT stop the day cycle - a planet still turns at its own rotational period - and a bed still sets your spawn point. Turn it on to keep the classic Minecraft conveniences everywhere. Space stations and asteroid fields are governed by neither this nor allowTimeSkipOnOverworld.").getBoolean();
-        stellurgyConfig.allowTimeSkipOnOverworld = config.get(PLANET, "allowTimeSkipOnOverworld", true, "The same, for the overworld, where it is ON by default: a player who has not left home yet is still playing Minecraft, and beds and /time work the way he expects. Turn it off to hold the overworld to the same rule as the planets.").getBoolean();
+        stellurgyConfig.allowTimeSkipOnPlanets = config.get(PLANET, "allowTimeSkipOnPlanets", true, "Whether a sleep on a planet may end the night. A night that ends moves the whole universe forward - every world's time of day, every orbit, every ship in flight - so a sleep is a decision the whole server takes together (see sleepSkipNeedsEveryPlayer). Off: a bed on a planet still sets your spawn point and wakes you, the night is lived through, and in the server-wide mode a sleeper there keeps the night for everybody. Space stations and asteroid fields are governed by neither this nor allowTimeSkipOnOverworld.").getBoolean();
+        stellurgyConfig.allowTimeSkipOnOverworld = config.get(PLANET, "allowTimeSkipOnOverworld", true, "The same, for the overworld.").getBoolean();
+        stellurgyConfig.sleepSkipNeedsEveryPlayer = config.get(PLANET, "sleepSkipNeedsEveryPlayer", true, "Whether ending a night needs every player on the server asleep, in whatever world each one is (on), or only every player of one world (off). Either way the night ends for the whole universe: every world's time of day is its planet's turn, so no world can skip alone. /time is an operator's skip and is not governed by this.").getBoolean();
         stellurgyConfig.logPlanetWeatherWrapping = config.get(PLANET, "logPlanetWeatherWrapping", true, "Log an info line every time a Stellurgy planet's WorldInfo is wrapped for per-dimension weather. Useful for diagnosing weather-wrapping issues; safe to disable in production.").getBoolean();
         stellurgyConfig.forcePlanetWeatherWorldInfoWrapper = config.get(PLANET, "forcePlanetWeatherWorldInfoWrapper", false, "Force per-dimension weather wrapping on every secondary (non-overworld) dimension, including non-Stellurgy dims of other mods. Compatibility/debug flag — do NOT enable unless you know exactly what you are doing.").getBoolean();
         stellurgyConfig.minAtmosphereDensityForRain = (float) config.get(PLANET, "minAtmosphereDensityForRain", 75d, "Minimum atmosphere density (0-100 scale, same as planet atmosphereDensity) required for rain/snow and thunder on a planet. Below this, rain is suppressed regardless of the planet's weather markers, and thunder cannot occur. Thin/airless worlds stay clear.", 0d, 200d).getDouble();

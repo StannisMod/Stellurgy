@@ -41,7 +41,8 @@ public interface SlotBinder {
 
     /**
      * Delete {@code cellKey}'s content from the on-disk cell store (garbage collection). The cell
-     * must not be currently loaded.
+     * must not be currently loaded. Throws {@link CellStoreDeletionException} if the store remains;
+     * callers must retain its metadata and must not return it as successfully deleted.
      */
     void deleteStore(String cellKey);
 
@@ -59,9 +60,9 @@ public interface SlotBinder {
     }
 
     /**
-     * Every cell key with persisted content in the store, including cells not yet visited in this
-     * session. Lets GC reach an earlier session's leftovers instead of only what has been touched
-     * since startup. Defaults to empty for the same reason as {@link #hasStored}.
+     * Every cell store with reclaimable files, including addon caches without region data and cells
+     * not visited in this session. This is GC's inventory; {@link #hasStored} separately answers
+     * whether built content must survive eviction. Defaults to empty for a fake with no store.
      */
     default java.util.List<String> storedCells() {
         return java.util.Collections.emptyList();

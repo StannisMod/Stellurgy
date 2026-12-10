@@ -109,7 +109,11 @@ Right-clicking with a Linker bound to an `IInfrastructure` within range links it
 `EntityRocket.java:1291`, `:1792`. Right-clicking with a fluid item, when
 `canBeFueledByHand`, fills the matching fuel type `:1333`. Sneak (or a seatless,
 non-linking click) opens the modular GUI; a plain click on a seated rocket mounts
-the pilot `:1355`.
+the pilot `:1355`. Opening a stored tile's screen binds that exact container to the rocket and tile
+(`EntityRocket.java:3577-3581`). Storage access requires the same live tile in this rocket's current
+storage and the player in its world, either aboard or within the existing rocket-screen range
+(`EntityRocket.java:3648-3653`). This storage-local reach exception does not follow the player to
+another container (util-core INV-HLP-02).
 
 ## State & persistence
 
@@ -137,6 +141,14 @@ persists `destDimId`, `landingx/y/z`, `stationMapping` (list of `pos` int[3] + `
   `error.rocket.cannotGetThere` before flight begins. Pinned by
   `RocketLaunchDepthTest#launchWithoutDestinationReportsCannotGetThereError`, reading the native
   return's error key and flight state together; separate witnesses cover the error and staying grounded.
+- **INV-RKT-26 [T][BEH]** A satellite flight with no destination — a rocket with a satellite hatch and a
+  guidance computer naming no planet, which the destination gate admits — flies: crewed, its destination is
+  the world it left, so it climbs to the orbit line, releases its satellites there and holds over that world
+  for its pilot as any crewed arrival does; uncrewed, it flies the unmanned way. Before this, a crewed one
+  counted down and then did nothing, with no error (`EntityRocket#launch`). Pinned by
+  `E1SatelliteFailureOnTheTerminalExpeditionE2ETest#aSatelliteInTheBeltLosesDataAndThenFallsSilentOnHisTerminal` (a survival
+  player's own launch). FOR: maintainer 2026-10-26,
+  *"Чинить второй шлюз"* — the satellite release a player flies himself.
 - **INV-RKT-04 [T][SYS]** `RocketFlightMode.DEFAULT == CLASSIC_LAUNCH`, so a legacy
   save with no `flightMode` key loads onto this path `RocketFlightMode.java:20`;
   pinned by `RocketFlightModeNbtTest` (missing-key → DEFAULT)

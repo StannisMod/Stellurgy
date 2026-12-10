@@ -249,10 +249,5 @@ public class ApiPublicLawsTest {
         public boolean performAction(EntityPlayer player, World world, BlockPos pos) {
             return false;
         }
-
-        @Override
-        public double failureChance() {
-            return 0;
-        }
     }
 }

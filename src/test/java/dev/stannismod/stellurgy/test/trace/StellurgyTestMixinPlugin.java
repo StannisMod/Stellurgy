@@ -68,7 +68,7 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
             "MixinLivingDespawnEvents",
             "MixinEnvironmentSkyEvents", "MixinMobSpawnLightEvents",
             "MixinCraftAccelerationEvents",
-            "MixinChunkLoadCount", "MixinWorldEntityRemoval", "MixinWorldFlightComputerTickCensus",
+            "MixinChunkLoadCount", "MixinWorldEntityRemoval", "MixinWorldMassEntityLoad", "MixinWorldFlightComputerTickCensus",
             "MixinEntityIgnitedEvents", "MixinLivingHurtEvents",
             "MixinEntityPositionWriters", "MixinEntityShipTouchEvents", "MixinSubstrateCarryEvents", "MixinAboardBodiesEvents",
             "MixinConsoleShipOrderEvents",
@@ -143,7 +143,6 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
             "MixinPacketSatelliteEvents", "MixinSealedZoneSealCheckEvents", "MixinPacketConfigSyncEvents",
             "MixinPacketStellarInfoEvents", "MixinPacketDimInfoEvents", "MixinPacketSpaceStationInfoEvents",
             "MixinKeyBindingSelectionEvents", "MixinSkyPassOwnershipEvents", "MixinPlanetSkyPropertiesEvents",
-            "MixinBodyBillboardEvents",
             "MixinHyperspaceSelectionEvents", "MixinHyperspaceRingEvents",
             "MixinRidingPacketEvents",
             "MixinSleepClockWriteEvents", "MixinEngineHoldAccess", "MixinEnginePacketAccess", "MixinEngineHoldEvents",
@@ -153,6 +152,9 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
             "MixinEntityDummyDismountWindow", "MixinEntityDummyGlueTrace", "MixinRiderMoveTrace", "MixinRiderGravityTrace", "MixinSeatRiderShownTrace", "MixinSeatRiderPlacedTrace","MixinGuiGameOverReady",
             "MixinPacketDeckCaptureEvents", "DeckHostPacketView", "MixinPlayHostPacketEvents", "MixinAreaGravityControllerEvents", "MixinPigSteeringEvents",
             "MixinVehicleMovementEvents", "MixinMountHandoffEvents", "MixinVehicleCorrectionEvents",
+            "MixinTileSatelliteTerminalEvents", "MixinTileSatelliteTerminalCopyEvents", "MixinAtmosphereDetectorGateEvents",
+            "MixinServiceStationGateEvents", "MixinProbeFallEvents",
+            "MixinProbeImpactEvents",
             "MixinTacticalPictureDisplayEvents", "MixinModuleTextBoxReadAccess")));
 
     /**

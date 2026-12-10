@@ -100,19 +100,14 @@ whose `ShipData.getUuid()` Stellurgy owns; **foreign ship** = any other physo.
   SHIPCTL-2** ("motion corresponding to the input in axis and sign"): a hull is weak on an axis it
   cannot cleanly deliver and never forced to yaw when the pilot presses forward (STAT-7b). FOR: INV-SFM-10.
   Pinned by `ShipMotionLawsTest#aCoupleTurnsTheHullByItsLeverArm`, `ShipMotionLawsTest#forwardThrustBalancesAboutTheTrueCentreOfMass`.
-- **STAT-7a** `[A][SYS]` A stat-derived authority must never exceed Stellurgy's own solver-stability speed guard
-  (a force-level ceiling bounding an OUTCOME, not merely a setpoint). That bound is technical and belongs
-  to the solver and the environment, not to the game: the substrate freezes a ship whose linear or
-  angular velocity squared exceeds 50 000 (about 223 blocks/s,
-  `valkyrienskies/.../physics/PhysicsCalculations.java:135-141`, acted on at `:104-112`) `[V]`, and
-  collision is resolved per physics step, so a ship travelling many blocks per step can step through
-  geometry (`TileAdvancedFlightComputer.java:213-214`) `[A]`. `SHIP_MAX_SPEED`
-  (`TileAdvancedFlightComputer.java:216`) is NOT that bound: it is a game-tuning number, chosen for how
-  long a climb to orbit takes (its javadoc, `:205-208`). By design the game sets no speed limit — maintainer,
-  2026-10-21: *"Я писал, что скорость не ограничивается игрой. Граница устойчивости решателя - это
-  технический ньюанс"* (I wrote that speed is not limited by the game; the solver's stability bound is a
-  technical nuance) — so where the built flight model still caps a commanded velocity at `SHIP_MAX_SPEED`,
-  that cap is a tuning stopgap, not the bound this clause names. FOR: INV-SFM-10.
+- **STAT-7a** `[T][SYS]` No speed bounds a craft's flight but the Flight-Assist velocity SETPOINT cap
+  (`SHIP_MAX_SPEED`, `TileAdvancedFlightComputer.java`), which bounds only what the assist may be asked
+  to hold: with the assist off a craft accelerates by its authority for as long as it is commanded
+  (ship-flight-model INV-SFM-19), and the physics substrate's own guard refuses only a non-finite motion
+  or an angular speed past 223.6 rad/s — never a linear speed (`PhysicsCalculations#isPhysicsBroken`).
+  FOR: INV-SFM-10; maintainer 2026-08-15, *"полет без flight assist должен не иметь предела абсолютной
+  скорости"*. Pinned by
+  `TierTwoCraftFlightModelGroupTest#withTheAssistOffAHeldThrottleAcceleratesAtItsAuthorityPastEveryFormerSpeedBound`.
 - **STAT-7b** `[T][SYS]` Realising pilot intent is a **PER-AXIS AUTHORITY** model, signed, inertia-aware and
   solved under constraints (STAT-15..18), not a coupled wrench solve: for each of 6 axes the hull
   exposes a max CLEAN force/torque from geometry + the LIVE working-thruster state (fuel/power this
@@ -736,7 +731,7 @@ the pressure the climb meets, step by step, never a vacuum figure.
 | STAT-5 split | the substrate has no ship split | — |
 | STAT-6 mass | `[V][T]` | MECH-SFM-01/02 |
 | STAT-7 / 7b geometric, per-axis, clean | `[T]` LP per signed direction, weak-not-spinny | MECH-SFM-05, INV-SFM-01..03 |
-| STAT-7a stability guard | `[V]` bounded by the velocity SETPOINT cap (`SHIP_MAX_SPEED`), not by authority | — |
+| STAT-7a no speed bound but the assist's setpoint | `[T]` the setpoint cap bounds Flight Assist only; FA off asks for authority (INV-SFM-19, `[T]`); the substrate refuses a non-finite motion or a spin past 223.6 rad/s, never a linear speed | INV-SFM-19, `PhysicsCalculations#isPhysicsBroken` |
 | STAT-8 / 9 shield, drive readouts | seam only: `FlightModelChangedEvent` carries the readout; no system contributes yet | C5 |
 | STAT-10 registration seam | `[V]` the event on the bus (an extension point) | C5 |
 | STAT-11 survives crossing/relog | `[A]` derived state rebuilds on the new tile; no e2e pins this yet | — |

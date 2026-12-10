@@ -275,7 +275,8 @@ and C2. `BasePacket.idMap` is an empty map that nothing fills (the one put is co
 **Every decoder reads bytes only and touches no world**; everything a packet does happens on the game thread, and a C→S packet is first
 judged by ONE sender check, `PacketSenderCheck`: the address must be in the **sender's own world** (a client-sent
 dimension that is not his is refused, never looked up), a machine within **container reach** of him (distance² ≤ 64 to the block centre;
-VS-aware, because the physics mod overrides `getDistanceSq` for a player aboard a ship), an item action within his **click reach** of what
+VS-aware, because the physics mod overrides `getDistanceSq` for a player aboard a ship, and measured as well where
+the ship held the block the tick before, so the ship's own motion never takes it out of reach — INV-LVP-36), an item action within his **click reach** of what
 it touches, an entity one the server's tracker is **showing** him. A refusal is dropped and logged once per packet, never thrown
 [V][T] `network/PacketSenderCheck.java:26-110`, `ClientPacketSenderServerGroupTest` (beyond reach, another world, an undecodable payload,
 a packet naming no world). **`PacketMachine`** addresses an `INetworkMachine` tile by `(dimension, x, y, z, byte id)` plus a payload that
@@ -302,8 +303,10 @@ target is addressed as `y > -1` → tile at `(x,y,z)`; else `x == -1` → the **
 `ContainerModular` (server) / `GuiModular` (client); the player-inventory/hotbar flags per id are the same on both sides
 [V] `inventory/GuiHandler.java:13-80`. Registration is the host's (`H:Stellurgy.java:1459`, one handler chain).
 **Container.** Every module contributes its slots; the 27 inventory slots are added for id 0 and the hotbar for ids 0 and 1
-[V] `inventory/ContainerModular.java:24-49`. `canInteractWith` is the target's `canInteractWithContainer` (a multiblock: `isComplete()`)
-[V] `inventory/ContainerModular.java:144-146`, `TileMultiPowerConsumer.java:397-400`. Shift-click moves between the module slots and
+[V] `inventory/ContainerModular.java:24-49`. Tile screens first require live identity and reach in the player's world;
+rocket-storage tiles resolve their owner instead of measuring local coordinates. The target's
+`canInteractWithContainer` remains an additional condition (a multiblock: `isComplete()`)
+[V] `inventory/ContainerModular.java:159-180`, `TileMultiPowerConsumer.java:397-400`. Shift-click moves between the module slots and
 the player slots with vanilla `mergeItemStack` [V] `inventory/ContainerModular.java:107-141`.
 **Sync.** A module exposes `numberOfChangesToSend()` variables; the container numbers them consecutively across modules and sends each
 as a **window property** (`sendInitialChanges` when a listener attaches, `isUpdateRequired` each tick); the client routes property `n`
@@ -546,13 +549,31 @@ and vanilla `TileEntity.java:36-39` read; the resulting key was not printed in a
   `FORMATION_RETRY_PERIOD_TICKS` of world time, so one whose part's chunk unloaded and came back forms again without a
   click (`tile/multiblock/TileMultiblockMachine.java:127`, `tile/multiblock/TileMultiPowerConsumer.java:191-197`;
   MECH-LVP-06). Pinned by `MachineLibraryGroupTest#aRecipeMachineWhosePartCameBackFormsAgainOnItsOwn`.
-- **INV-LVP-36 [T][SYS]** A SIMULATED extraction from an energy consumer changes nothing: it answers what
+- **INV-LVP-38 [T][SYS]** A SIMULATED extraction from an energy consumer changes nothing: it answers what
   a real one would take and leaves the stored energy where it was (`TileEntityRFConsumer#extractEnergy`
   passes `simulate` through). Pinned by `EnergyConsumerSimulateTest#aSimulatedExtractionLeavesTheEnergyWhereItWas`.
   FOR: design decision: Forge Energy is the one energy interface, with no interface of our own — so its
   contract, simulate included, is the one every machine honours.
+- **INV-LVP-36 [T][BEH]** A ship's own motion never takes a block aboard it out of a sender's reach: a seated
+  pilot's input reaches his seat however fast his ship flies. The physics mod moves a ship at the END of a world
+  tick, after the entities aboard it were placed by its previous pose (`EventsCommon.java:247`,
+  `entity/EntityDummy.java:443`), so a packet judged at the start of the next tick finds the block one tick of
+  travel away from where its sender was put; the sender is therefore judged against the block where the ship
+  held it when he was placed as well as where it holds it now, and the nearer counts
+  (`network/PacketSenderCheck.java`; MECH-LVP-12). Pinned by
+  `VSGroundFlightGroupTest#aSeatedPilotIsHeardAtAnySpeedOfHisShip`.
 
 Assumptions: one of 24 (`[A]` on the tile-id domain above) — within the 10 % bound of the methodology's P3.
+
+- **INV-LVP-37 [T][BEH]** A modular screen of a world tile remains usable only while the same live tile
+  occupies its address in the player's world and is within the machine-packet reach (including ship
+  motion), in addition to the target's own conditions. A tile inside a rocket is instead checked against
+  its owning live rocket and current storage membership: passengers or players within the rocket's
+  existing screen range may use it. Item and entity screens retain their own rules. A previously opened
+  rocket screen grants no access to a different container. `inventory/ContainerModular.java:159-180`.
+  Pinned by `MachineContainerAccessTest#aWorldMachineNeedsReachAndItsOriginalTile` and
+  `MachineContainerAccessTest#aRocketTileUsesTheRocketRangeInsteadOfItsLocalAddress`, and the client
+  close by `MachineGuiClientGroupTest#aMachineScreenClosesWhenItsPlayerLeavesReach`.
 
 ## Failure modes & edge cases
 
@@ -600,7 +621,7 @@ The file is libVulpes' own (`<REGISTRY_DOMAIN>.cfg`, not the host's) and is read
 | INV-LVP-07 | `MultiblockControllerPreAssemblyTest#observatoryPreAssemblyContract` (`:135`); the four `ObservatoryMultiblockTest` formation methods (`:102,127,156,185`) (server) |
 | INV-LVP-11 | `MachineRecipeEndToEndKit.java:293,311,337` via `ArcFurnace/Centrifuge/ChemicalReactor/Crystallizer/Electrolyser/Lathe/PrecisionAssembler/PrecisionLaserEtcher/RollingMachine` `RecipeEndToEndTest`; `MachineGuiClientGroupTest#cargoTransitsBetweenLinkedRailgunsClientSide` (`:527`) (client) |
 | INV-LVP-18 | `MachineGuiClientGroupTest#shiftClickingChipMovesItIntoTheGuidanceComputer` (`:611`) (client) |
-| INV-LVP-36 | `EnergyConsumerSimulateTest#aSimulatedExtractionLeavesTheEnergyWhereItWas` (`:62`) (unit) |
+| INV-LVP-38 | `EnergyConsumerSimulateTest#aSimulatedExtractionLeavesTheEnergyWhereItWas` (`:62`) (unit) |
 | INV-LVP-22 | `WeaponClientGroupTest#aPlayerNamesTheBatteryItsTargetByLookingAtItThroughALinker` (client) |
 | teardown does not throw | `SpaceElevatorUnlinkedDeconstructTest.java:71` (a machine whose master was never linked) |
 | INV-LVP-30 … INV-LVP-35 (formation, teardown, re-form, claims, fluid draw) | `MachineLibraryGroupTest` (server) |
@@ -608,6 +629,8 @@ The file is libVulpes' own (`<REGISTRY_DOMAIN>.cfg`, not the host's) and is read
 | INV-LVP-13, INV-LVP-25, INV-LVP-26, MECH-LVP-09 | `MachineEnergyBoundaryTest` (unit) |
 | INV-LVP-05, INV-LVP-28, INV-LVP-29, MECH-LVP-12, MECH-LVP-16 (projector) | `ClientPacketSenderServerGroupTest` (server); `RocketPacketSenderClientGroupTest` (client) |
 | INV-LVP-27, MECH-LVP-16 (linker reset) | `LinkerBindingTest` (unit) |
+| INV-LVP-36 (reach aboard a moving ship) | `VSGroundFlightGroupTest#aSeatedPilotIsHeardAtAnySpeedOfHisShip` (client) |
+| INV-LVP-37 (screen identity and reach) | `MachineContainerAccessTest` (server); `MachineGuiClientGroupTest#aMachineScreenClosesWhenItsPlayerLeavesReach` (client) |
 
 No test located for: the restoration of a replaced block's tile, `ModuleBase` sync cadence, the material registry, the linker's unbound/other-dimension
 replies, a `PowerMultiplier` ≠ 1 (INV-LVP-14). (Searched `src/test/**` for

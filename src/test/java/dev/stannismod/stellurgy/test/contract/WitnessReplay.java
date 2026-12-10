@@ -92,15 +92,28 @@ public final class WitnessReplay {
     private String onlyTest;
 
     private WitnessReplay(Path root, List<String> tiers, boolean throughGradle) {
-        this(root, tiers, throughGradle, false, new int[]{0, 1});
+        this(root, tiers, throughGradle, false, new int[]{0, 1}, null);
+    }
+
+    private WitnessReplay(Path root, List<String> tiers, boolean throughGradle, List<String> methods) {
+        this(root, tiers, throughGradle, false, new int[]{0, 1}, methods);
     }
 
     private WitnessReplay(Path root, List<String> tiers, boolean throughGradle, boolean changedOnly, int[] slice) {
+        this(root, tiers, throughGradle, changedOnly, slice, null);
+    }
+
+    /** {@code TestClass#method} of the records to replay, or null for every record of the tiers. */
+    private final List<String> methods;
+
+    private WitnessReplay(Path root, List<String> tiers, boolean throughGradle, boolean changedOnly, int[] slice,
+                          List<String> methods) {
         this.root = root;
         this.tiers = tiers;
         this.throughGradle = throughGradle;
         this.changedOnly = changedOnly;
         this.slice = slice;
+        this.methods = methods;
     }
 
     /**
@@ -117,6 +130,7 @@ public final class WitnessReplay {
         boolean changed = false;
         int[] slice = null;
         String only = null;
+        List<String> methods = null;
         for (int i = 0; i < args.length; i++) {
             if ("--tiers".equals(args[i])) {
                 tiers.addAll(Arrays.asList(args[++i].split(",")));
@@ -131,13 +145,18 @@ public final class WitnessReplay {
                 slice = new int[]{Integer.parseInt(kn[0]), Integer.parseInt(kn[1])};
             } else if ("--test".equals(args[i])) {
                 only = args[++i];
+            } else if ("--methods".equals(args[i])) {
+                methods = Arrays.asList(args[++i].split(","));
             } else {
                 throw new IllegalArgumentException("unknown argument `" + args[i] + "`: --tiers, --gradle, --root,"
-                        + " --changed, --slice, --test");
+                        + " --changed, --slice, --test, --methods");
             }
         }
         if (tiers.isEmpty()) {
             throw new IllegalArgumentException("--tiers unit,integration|server,client,milestone is required");
+        }
+        if (methods != null) {
+            System.exit(new WitnessReplay(root, tiers, gradle, methods).run() ? 0 : 1);
         }
         if (slice != null) {
             WitnessReplay mine = new WitnessReplay(root, tiers, gradle, changed, slice);
@@ -201,7 +220,7 @@ public final class WitnessReplay {
      */
     static String locateAll(Path root, List<String> failures) throws IOException {
         WitnessReplay all = new WitnessReplay(root,
-                Arrays.asList("unit", "integration", "server", "client", "milestone"), false);
+                Arrays.asList("unit", "integration", "server", "client", "milestone"), false, null);
         List<Record> records = all.records();
         int stale = 0;
         for (Record r : records) {
@@ -224,7 +243,7 @@ public final class WitnessReplay {
      * no parameter list, a type name declared in several places).
      */
     public static String locate(Path root, String member, String at) throws IOException {
-        return new WitnessReplay(root, new ArrayList<>(), false).find(member, at).problem;
+        return new WitnessReplay(root, new ArrayList<>(), false, null).find(member, at).problem;
     }
 
     /**
@@ -572,7 +591,9 @@ public final class WitnessReplay {
                 r.sites.add(new String[]{field(row, "member"), field(row, "at"), field(row, "replacedBy")});
             }
             r.fails = field(row, "fails");
-            out.add(r);
+            if (methods == null || methods.contains(r.testClass + "#" + r.method)) {
+                out.add(r);
+            }
         }
         return out;
     }

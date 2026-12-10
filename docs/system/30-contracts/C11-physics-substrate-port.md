@@ -154,7 +154,8 @@ may be loaded and ticking (PORT-16).
   with the bound disabled; the size-cap half (a neighbour larger than the cap does not refuse the craft
   beside it) has no test.
   **There is no assembly lift, no cut and no snapshot copy:** the
-  assembler hands its scanned region to `VSIntegration.assembleBuiltTier2Ship`, which FITS it to the
+  assembly (`ShipAssembly#assemble`, which the assembler calls with its scanned region) hands that region
+  to `VSIntegration.assembleBuiltTier2Ship`, which FITS it to the
   non-air blocks itself (`fittedToBlocks`) and leaves the world as built for the substrate to relocate,
   so the caller does no extent arithmetic and nothing is copied. The snapshot entry
   (`assembleTier2Ship`/`pasteTier2Ship`, footprint from the snapshot's size) stays for crossings and

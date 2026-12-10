@@ -224,11 +224,23 @@ through any other wrapper, is invisible to it.
 
 `en_US` only.
 
+## First probe
+
+| lang keys | where |
+|---|---|
+| `tile.probeWreck.name` | the first probe's wreck block |
+| `item.flightRecorder.name`, `item.flightRecorder.readings`, `item.flightRecorder.empty` | the flight recorder and its tooltip (`probe/ItemFlightRecorder`) `[V]` |
+| `item.radio.name`, `msg.radio.signal`, `msg.radio.silent` | the direction-finding radio and the strength it reports on use (`probe/ItemRadio`) `[V]` |
+| `msg.satctrlcenter.row.probe` | the mark on a probe row in a satellite terminal's journal (`ModuleSatelliteReadout`) `[V]` |
+
+`en_US` and `ru_RU`.
+
 ## Ship flight model
 
 | lang keys | where |
 |---|---|
 | `tile.reactionWheel.name` | the reaction wheel block |
+| `tile.omniThruster.name` | the omnidirectional manoeuvring thruster block |
 | `msg.ship.readout.*`, `msg.ship.dir.*` (twelve), `msg.ship.warn.{no_authority,burst_only,cannot_hover}` | the flight computer's console (`client/ShipReadoutText#console`) `[V]` |
 | `msg.ship.bill.dv`, `msg.ship.bill.dv.{none,unmetered}`, `msg.ship.bill.nobody.<reason>`, `msg.ship.bill.<leg>.<outcome>` (leg `ascent`, `landing`, `back`; outcome the lower-case `FlightBill.Outcome` each leg can end in), `msg.ship.warn.no_way_back` | the bill on the console (`ShipReadoutText#console`, C10 STAT-25) `[V]` |
 | `msg.ship.hud.{mass,accel,saturated,wheel}` | the pilot's HUD flight slice (`ShipReadoutText#hud`, appended in `KeyBindings.freeFlightHudLines`) `[V]` |

@@ -239,6 +239,7 @@ enum ProbeVerbKind {
             case "block at":
             case "block biome-at":
             case "block light-at":
+            case "block biomes-around":
             case "chunk list":
             case "chunk loaded":
             case "client entity-state":
@@ -285,6 +286,7 @@ enum ProbeVerbKind {
             case "event handlers":
             case "event tick-counter":
             case "event transitions":
+            case "first-probe fall":
             case "fluid stored":
             case "gamerule get":
             case "hatch read":
@@ -392,7 +394,12 @@ enum ProbeVerbKind {
             case "satellite info":
             case "satellite list":
             case "satellite markers":
+            case "satellite env-dose":
+            case "satellite leftovers":
+            case "satellite life":
+            case "satellite place":
             case "satellite poslist-size":
+            case "satellite rocket-hatches":
             case "satellite terminal-info":
             case "satellite ticking-list":
             case "satellite types":
@@ -448,6 +455,7 @@ enum ProbeVerbKind {
             case "craft-lair-find":
             case "space subsystem-status":
             case "space transit-export":
+            case "space transit-progress":
             case "space yard-afc":
             case "space yard-blocks":
             case "space zone-membership":
@@ -552,7 +560,9 @@ enum ProbeVerbKind {
             case "arrange coded-item":
             case "arrange core-burnup":
             case "arrange gravity-field":
+            case "arrange flight-recorder":
             case "arrange held-target":
+            case "arrange tidal-lock":
             case "arrange wheel-momentum":
             case "atmosphere detector-set-mode":
             case "atmosphere set-density":
@@ -569,6 +579,7 @@ enum ProbeVerbKind {
             // A stack put on the sender's cursor, which no player picks up from nowhere.
             case "client cursor":
             case "client screen":
+            case "client rocket-tile-screen":
             case "client vs-index":
             case "config set":
             case "damage clear-impacts":
@@ -734,6 +745,8 @@ enum ProbeVerbKind {
             case "satellite data-store":
             case "satellite create-spy-telescope":
             case "satellite force-charge":
+            case "satellite prime-tnt":
+            case "satellite rocket-with":
             case "satellite imprint-terminal":
             case "satellite set-dead":
             case "satellite weather-add-pos":
@@ -778,6 +791,8 @@ enum ProbeVerbKind {
             case "space entry-setup":
             case "space forget-name":
             case "space gen-empty":
+            case "space delete-store":
+            case "space ensure-chunk":
             case "space gen-install":
             case "space gen-reset":
             case "space ledger-forget":
@@ -913,6 +928,8 @@ enum ProbeVerbKind {
             case "orbital-registry packet":
             case "docking-port set-id":
             case "client machine":
+            case "client check-screen":
+            case "vs mass-with-chunk-reload":
             case "damage impact":
             case "damage weld":
             case "drive arm":
@@ -992,6 +1009,10 @@ enum ProbeVerbKind {
             case "rocket receive-flight-mode":
             case "assembler build-attempt":
             case "satellite announce-unknown":
+            case "satellite accrue":
+            case "satellite blow":
+            case "satellite deploy":
+            case "satellite repair":
             case "satellite deploy-unresolved":
             case "satellite force-tick-dim":
             case "satellite tick":

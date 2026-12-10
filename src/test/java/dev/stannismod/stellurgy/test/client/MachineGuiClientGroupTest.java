@@ -10,6 +10,7 @@ import dev.stannismod.stellurgy.test.contract.LegacyWitness;
 import dev.stannismod.stellurgy.test.contract.NotYetRed;
 import dev.stannismod.stellurgy.test.contract.Pins;
 import dev.stannismod.stellurgy.entity.EntityRocket;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.EnumHand;
 import org.junit.FixMethodOrder;
@@ -1780,23 +1781,41 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
                 res.get("threw").getAsBoolean());
     }
 
+    /** INV-LVP-37: the machine's reach refusal closes the screen the client actually displayed. */
+    @Pins("INV-LVP-37")
+    @RedWitness(member = "ContainerModular#canInteractWith",
+            at = "if (modularInventory instanceof TileEntity) {", replacedBy = "if (false) {",
+            fails = "INV-LVP-37", on = "2026-11-04")
+    @Test
+    public void aMachineScreenClosesWhenItsPlayerLeavesReach() throws Exception {
+        int[] machine = placeMachineAndStandOnIt("libvulpes:coalGenerator");
+        assertTrue("INV-LVP-37: the client must display the machine before it can close it",
+                openMachineGui(machine).startsWith(GUI_MODULAR));
+        scenario().asserting("leaving machine reach closes its displayed inventory");
+        long serverMark = serverEvents().markInstrumented();
+        long clientMark = clientEvents().mark();
+        arrange("tp @a " + (machine[0] + 20) + " " + (machine[1] + 1)
+                + " " + (machine[2] + 0.5D) + " 0 0");
+        serverEvents().assertChain(serverMark, "INV-LVP-37: the machine's refusal closes its container",
+                GUI_LINK_BUDGET_TICKS, "container_interact_checked", "container_closed");
+        assertTrue("INV-LVP-37: the container must refuse access after the move",
+                Events.anyRecordHas(serverEvents().since(serverMark, "container_interact_checked"),
+                        "allowed", "false"));
+        awaitClientRecords(clientMark, "client_gui_opened", "gui", "none", GUI_LINK_BUDGET_TICKS);
+        assertEquals("INV-LVP-37: the machine screen must close on the client", "",
+                screenOf(bot().reportState()));
+    }
+
     /**
-     * From {@code InventoryBypassRedirectE2ETest}. Live end-to-end pin for the
-     * {@code MixinEntityPlayer(MP)InventoryAccess} {@code @Redirect}.
-     *
-     * <p>The unit-level pin ({@code testUnit.RocketInventoryHelperRedirectTest}) covers the
-     * boolean-logic surface of {@code RocketInventoryHelper.shouldAllowContainerInteract}, but it
-     * cannot prove the mixin's {@code @Redirect} actually intercepts vanilla's
-     * {@code Container.canInteractWith} call inside {@code EntityPlayerMP.onUpdate}. That needs a
-     * live {@code EntityPlayer} with an open container GUI, ticked by the dedicated server's normal
-     * loop.</p>
-     *
-     * <p>Two phases: bypass ON — teleport far past vanilla's 8-block reach, GUI must stay open;
-     * bypass OFF — the GUI must close on the next tick. A vanilla chest is the container so the
-     * redirect target is the exact vanilla signature the mixin pins.</p>
-     * Pins INV-HLP-02 (a bypass player keeps a container open regardless of distance).
+     * INV-HLP-02: a request for unscoped rocket access grants nothing to a vanilla chest. Its GUI
+     * remains open during a nearby move and closes when the player leaves reach. This needs a client
+     * to see the tick redirect refuse access and the close reach the displayed screen; the server
+     * mechanics tests cover the actual rocket-storage owner checks separately.
      */
     @Pins("INV-HLP-02")
+    @RedWitness(member = "RocketInventoryHelper#shouldAllowContainerInteract",
+            at = "return container.canInteractWith(player);", replacedBy = "return true;",
+            fails = "INV-HLP-02", on = "2026-11-04")
     @Test
     public void mixinRedirectKeepsContainerOpenAcrossDistance() throws Exception {
         int dim = plot().dim;
@@ -1835,24 +1854,18 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
                 + " arrangement failure, not a verdict on the redirect. openResp=" + open
                 + " screensDisplayed=" + displayed, Events.anyRecordHas(displayed, "gui", "GuiChest"));
 
-        scenario().asserting("with the bypass on, the GUI survives a 200-block teleport");
+        scenario().asserting("an unscoped rocket access request leaves the nearby chest usable");
         String addResp = arrange("stellurgytest player inv-bypass add").raw();
-        scenario().requireArranged("inv-bypass add must report inBypass:true: " + addResp,
+        assertFalse("INV-HLP-02: no rocket tile screen was identified: " + addResp,
                 Reply.of(addResp).bool("inBypass"));
 
         long farMark = events.markInstrumented();
         long farClientMark = clientEvents().mark();
-        arrange("tp @a " + (x + 200) + " " + (Y + 1) + " " + (z + 200) + " 0 0");
-        // The claim is that the GUI SURVIVES this teleport, so the teleport has to have reached the
-        // client before its screen is read — forty ticks were a bet on that, and on a loaded box the
-        // bet decides the verdict.
-        awaitClientPlacedNear(farClientMark, x + 200, z + 200,
-                "the 200-block teleport must have reached the client before its screen is read");
+        arrange("tp @a " + (x + 2) + " " + (Y + 1) + " " + (z + 2) + " 0 0");
+        awaitClientPlacedNear(farClientMark, x + 2, z + 2,
+                "the nearby move reaches the client before its screen is read");
 
         JsonObject afterTpWithBypass = bot().reportState();
-        // Diagnostic: re-check bypass status post-teleport so a failure can distinguish "bypass
-        // dropped from the set" from "the mixin redirect didn't fire". The bypass map uses
-        // WeakReferences.
         String statusAfterTp = read("stellurgytest player inv-bypass status").raw();
         // This half is an ABSENCE — "the server did not close it" — so the instrument has to prove
         // it was listening, or the silence says nothing. The redirect's observation point runs on
@@ -1862,30 +1875,25 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
         // so there is deliberately no record to count here — only the absence of a close.)
         String sinceFar = events.since(farMark);
         Events.assertInstrumentRan(sinceFar, "container_interact_events",
-                "vanilla's reach check was consulted at all while the player stood 200 blocks away");
-        assertEquals("with inv-bypass active the server must not CLOSE the container: a close here"
-                        + " is the redirect having failed to answer true. events since the teleport: "
+                "the container check runs while the player stands near the chest");
+        assertEquals("INV-HLP-02: a nearby chest must remain usable. Events since the move: "
                         + sinceFar, 0,
                 Events.countRecords(events.since(farMark, "container_closed"),
                         "type", "container_closed"));
-        assertEquals("with inv-bypass active, the chest GUI must remain open across a 200-block "
-                + "teleport (the mixin redirect should force canInteractWith -> true on every "
-                + "EntityPlayerMP.onUpdate tick); reportState=" + afterTpWithBypass
+        assertEquals("INV-HLP-02: the nearby move keeps the chest GUI open; reportState=" + afterTpWithBypass
                 + " bypassStatus=" + statusAfterTp,
                 GUI_CHEST, screenOf(afterTpWithBypass));
 
-        scenario().asserting("with the bypass off, vanilla's distance check closes it");
+        scenario().asserting("leaving reach closes the unrelated chest despite the earlier access request");
         long closeMark = events.markInstrumented();
         long closeOnClient = clientEvents().mark();
-        String removeResp = arrange("stellurgytest player inv-bypass remove").raw();
-        scenario().requireArranged("inv-bypass remove must report inBypass:false: " + removeResp,
-                (!Reply.of(removeResp).bool("inBypass")));
+        arrange("tp @a " + (x + 200) + " " + (Y + 1) + " " + (z + 200) + " 0 0");
 
         // The close is a chain, and its ORDER is one server call stack: the redirect answers, and
         // vanilla's own `if` closes the screen on that answer. Asserting it as a chain is what
         // distinguishes "the redirect said no and the close followed" from "something else closed
         // the chest", which an empty screen cannot.
-        events.assertChain(closeMark, "removing the bypass must let vanilla's reach check REFUSE the"
+        events.assertChain(closeMark, "INV-HLP-02: leaving reach must let the container check REFUSE the"
                         + " interaction, and that refusal must be what closes the container", 200,
                 "container_interact_checked", "container_closed");
         String checks = events.since(closeMark, "container_interact_checked");
@@ -1896,7 +1904,7 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
         // is what the `assertTrue` below it used to print after re-checking the wait's own exit
         // condition.
         awaitClientRecords(closeOnClient, "client_gui_opened", "gui", "none", 200);
-        assertEquals("after removing inv-bypass, vanilla's distance check must close the chest "
+        assertEquals("INV-HLP-02: leaving reach must close the unrelated chest "
                 + "GUI; final screen=" + screenOf(bot().reportState()), "",
                 screenOf(bot().reportState()));
     }

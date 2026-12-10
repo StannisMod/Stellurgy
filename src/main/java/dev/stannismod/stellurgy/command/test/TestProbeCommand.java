@@ -153,6 +153,9 @@ public class TestProbeCommand extends CommandBase {
                 case "planet":
                     handlePlanet(sender, tail(args));
                     break;
+                case "first-probe":
+                    handleFirstProbe(server, sender, tail(args));
+                    break;
                 case "weather":
                     handleWeather(server, sender, tail(args));
                     break;
@@ -1976,6 +1979,26 @@ public class TestProbeCommand extends CommandBase {
      * condition that could never be false; they went with it on 2026-09-22.</p>
      */
     private void handleVs(ICommandSender sender, String[] args) {
+        if (args.length >= 7 && "mass-with-chunk-reload".equalsIgnoreCase(args[0])) {
+            if (!"true".equalsIgnoreCase(args[6]) && !"false".equalsIgnoreCase(args[6])) {
+                send(sender, "{\"error\":\"drop must be true or false\"}");
+                return;
+            }
+            net.minecraft.world.WorldServer world = sender.getServer().getWorld(Integer.parseInt(args[1]));
+            if (world == null) {
+                send(sender, "{\"error\":\"world not loaded\"}");
+                return;
+            }
+            try {
+                send(sender, MassReloadProbe.sample(world, java.util.UUID.fromString(args[2]),
+                        Integer.parseInt(args[3]), Integer.parseInt(args[4]), Double.parseDouble(args[5]),
+                        Boolean.parseBoolean(args[6])));
+            } catch (Exception failure) {
+                send(sender, "{\"error\":\"could not prepare mass reload\",\"why\":\""
+                        + escapeJson(failure.toString()) + "\"}");
+            }
+            return;
+        }
         // `mass-drift` and `lifecycle` ARE GONE. Both read counters that production kept for a test —
         // the mass trigger's recompute/drift tallies and a lifecycle recorder registered even outside
         // test mode. Their questions are records in the event log now: `ship_lifecycle` off the bus,
@@ -7208,14 +7231,14 @@ public class TestProbeCommand extends CommandBase {
             // cell. An empty cell has nothing to stand off from, so an arrival there cannot tell a
             // standoff from its absence; this is the target that can.
             if (args.length >= 8 && "body".equalsIgnoreCase(args[6])) {
-                dev.stannismod.stellurgy.space.GalacticCoord bodyAddress =
-                        dev.stannismod.stellurgy.space.SpaceSubsystem.launchBodyAddress(
+                dev.stannismod.stellurgy.universe.SystemBody body =
+                        dev.stannismod.stellurgy.space.SpaceSubsystem.launchBody(
                                 parseIntOr(args[7], Integer.MIN_VALUE));
-                if (bodyAddress == null) {
-                    send(sender, "{\"error\":\"no launch address for dim " + args[7] + "\"}");
+                if (body == null) {
+                    send(sender, "{\"error\":\"no launch body for dim " + args[7] + "\"}");
                     return;
                 }
-                transitTarget = bodyAddress;
+                transitTarget = body.addressAt(dev.stannismod.stellurgy.space.SpaceSubsystem.spaceClock());
             }
             // Depart under the fixture's own DURABLE id, so the crossing resolves the ship it was told
             // about instead of whatever craft is nearest an anchor every scenario here reuses. The
@@ -7260,6 +7283,23 @@ public class TestProbeCommand extends CommandBase {
                 return;
             }
             sendTransitReport(sender);
+            return;
+        }
+        // transit-progress <durableShipId>: one LIVE flight's progress and the space clock, in one answer —
+        // whether the server's own transit manager holds the ship in flight, the blocks it has left, and the
+        // clock the flight is priced on. Read-only. The two are read together because a skip moves both at
+        // once, and a comparison of them is only about one instant if they come from one read.
+        if (args.length >= 2 && "transit-progress".equalsIgnoreCase(args[0])) {
+            dev.stannismod.stellurgy.space.SpaceSubsystem progressStack = liveStack();
+            if (progressStack == null) {
+                send(sender, "{\"error\":\"space subsystem not registered\"}");
+                return;
+            }
+            dev.stannismod.stellurgy.space.ShipTransitManager progressTm = progressStack.transit;
+            send(sender, "{\"ok\":true,\"shipId\":\"" + escapeJson(args[1]) + "\""
+                    + ",\"inTransit\":" + progressTm.isInTransit(args[1])
+                    + ",\"remaining\":" + progressTm.remainingDistance(args[1])
+                    + ",\"spaceClock\":" + dev.stannismod.stellurgy.space.SpaceSubsystem.spaceClock() + "}");
             return;
         }
         // transit-tick: advance the transit, then report exactly what `transit-status` reports.
@@ -7913,9 +7953,10 @@ public class TestProbeCommand extends CommandBase {
         // zone-body refinement), so a test asserts the entry landed in the SAME cell the resolver
         // answers — gen-agnostic, no pinned coordinates.
         if (args.length >= 2 && "launch-cell".equalsIgnoreCase(args[0])) {
-            dev.stannismod.stellurgy.space.GalacticCoord c =
-                    dev.stannismod.stellurgy.space.SpaceSubsystem.launchBodyAddress(
-                            parseIntOr(args[1], 0));
+            dev.stannismod.stellurgy.universe.SystemBody launch =
+                    dev.stannismod.stellurgy.space.SpaceSubsystem.launchBody(parseIntOr(args[1], 0));
+            dev.stannismod.stellurgy.space.GalacticCoord c = launch == null ? null
+                    : launch.addressAt(dev.stannismod.stellurgy.space.SpaceSubsystem.spaceClock());
             if (c == null) {
                 send(sender, "{\"ok\":true,\"cellKey\":null}");
             } else {
@@ -9745,9 +9786,19 @@ public class TestProbeCommand extends CommandBase {
         if (args.length >= 3 && "load".equalsIgnoreCase(args[0])) {
             int dim = parseIntOr(args[1], Integer.MIN_VALUE);
             net.minecraft.world.WorldServer w =
-                    dev.stannismod.stellurgy.space.SpaceSlotPool.loadScratch(dim, args[2]);
+                    args.length >= 5 ? dev.stannismod.stellurgy.space.SpaceSlotPool.load(dim,
+                            dev.stannismod.stellurgy.space.GalacticCoord.ofSectorLocal(
+                                    Long.parseLong(args[2]), Long.parseLong(args[3]), Long.parseLong(args[4]), 0L, 0L, 0L))
+                            : dev.stannismod.stellurgy.space.SpaceSlotPool.loadScratch(dim, args[2]);
             send(sender, "{\"ok\":true,\"present\":" + (w != null) + ",\"folder\":\""
-                    + (w != null ? w.provider.getSaveFolder() : "") + "\"}");
+                    + (w != null ? w.provider.getSaveFolder() : "") + "\",\"lodIdentity\":\""
+                    + (w != null ? dev.stannismod.stellurgy.integration.dh.LodWorldIdentity.server(w) : "")
+                    + "\",\"cellKey\":\"" + dev.stannismod.stellurgy.space.SpaceSlotPool.cellKeyFor(dim) + "\"}");
+            return;
+        }
+        if (args.length == 2 && "delete-store".equalsIgnoreCase(args[0])) {
+            dev.stannismod.stellurgy.space.SpaceSlotPool.deleteStore(args[1]);
+            send(sender, "{\"ok\":true}");
             return;
         }
         if (args.length >= 2 && "unload".equalsIgnoreCase(args[0])) {
@@ -9765,6 +9816,17 @@ public class TestProbeCommand extends CommandBase {
             net.minecraft.util.math.BlockPos pos = new net.minecraft.util.math.BlockPos(
                     parseIntOr(args[2], 0), parseIntOr(args[3], 64), parseIntOr(args[4], 0));
             w.setBlockState(pos, net.minecraft.init.Blocks.STONE.getDefaultState());
+            send(sender, "{\"ok\":true}");
+            return;
+        }
+        if (args.length == 4 && "ensure-chunk".equalsIgnoreCase(args[0])) {
+            net.minecraft.world.WorldServer world = net.minecraftforge.common.DimensionManager.getWorld(
+                    Integer.parseInt(args[1]));
+            if (world == null) {
+                send(sender, "{\"error\":\"world not loaded\"}");
+                return;
+            }
+            world.getChunkFromChunkCoords(Integer.parseInt(args[2]), Integer.parseInt(args[3]));
             send(sender, "{\"ok\":true}");
             return;
         }
@@ -10077,8 +10139,13 @@ public class TestProbeCommand extends CommandBase {
             Map<String, Object> map = new LinkedHashMap<>();
             map.put("dim", dim);
             map.put("worldInfoClass", world.getWorldInfo().getClass().getName());
-            map.put("worldTime", world.getWorldInfo().getWorldTime());
+            // The time of day the world READS — a body's turn at the space clock, through the provider — and the
+            // space clock and the world's age read at the same instant, so a test can tell a skip (the clock
+            // moves against the age) from ticks going by (both move together).
+            map.put("worldTime", world.getWorldTime());
+            map.put("storedWorldTime", world.getWorldInfo().getWorldTime());
             map.put("totalTime", world.getWorldInfo().getWorldTotalTime());
+            map.put("spaceClock", dev.stannismod.stellurgy.space.SpaceSubsystem.spaceClock());
             map.put("rotationalPeriod",
                     world.provider instanceof dev.stannismod.stellurgy.api.IPlanetaryProvider
                             ? ((dev.stannismod.stellurgy.api.IPlanetaryProvider) world.provider)
@@ -10282,6 +10349,60 @@ public class TestProbeCommand extends CommandBase {
             return;
         }
         send(sender, "{\"error\":\"unknown dim subcommand\"}");
+    }
+
+    /**
+     * {@code first-probe fall} — the save's one fall as its global storage holds it: {@code phase}, the
+     * overworld time of the first login ({@code firstLoginTick}, negative while nobody has logged in), whether
+     * the crater is {@code laid}, and from the entry on the {@code fall}'s world, entry tick, landing block,
+     * player, length in ticks and the {@code record} it carries, counted: whether it has its {@code orbit},
+     * its {@code readings} and {@code journal} entries, and the {@code packReadings} and {@code packNotes} a
+     * pack added. Read through the storage's own load, never {@code ProbeFall.get}, which
+     * creates the data when it is absent; a save with none answers {@code stored:false}.
+     */
+    private void handleFirstProbe(MinecraftServer server, ICommandSender sender, String[] args) {
+        if (args.length < 1 || !"fall".equalsIgnoreCase(args[0])) {
+            send(sender, jsonError("usage: /stellurgytest first-probe fall"));
+            return;
+        }
+        net.minecraft.world.WorldServer overworld = server.getWorld(0);
+        dev.stannismod.stellurgy.probe.ProbeFall data = overworld == null ? null
+                : (dev.stannismod.stellurgy.probe.ProbeFall) overworld.getMapStorage().getOrLoadData(
+                        dev.stannismod.stellurgy.probe.ProbeFall.class, dev.stannismod.stellurgy.probe.ProbeFall.DATA_NAME);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ok", true);
+        out.put("stored", data != null);
+        if (data != null) {
+            out.put("phase", data.phase().name());
+            out.put("firstLoginTick", data.firstLoginTick());
+            out.put("laid", data.laid());
+            if (data.fall().isPresent()) {
+                dev.stannismod.stellurgy.probe.ProbeFall.Fall fall = data.fall().get();
+                Map<String, Object> f = new LinkedHashMap<>();
+                f.put("dim", fall.dimension);
+                f.put("entryTick", fall.entryTick);
+                f.put("x", fall.landing.getX());
+                f.put("y", fall.landing.getY());
+                f.put("z", fall.landing.getZ());
+                f.put("player", fall.player);
+                f.put("ticks", fall.placement().ticks());
+                net.minecraft.nbt.NBTTagCompound nbt = fall.record();
+                dev.stannismod.stellurgy.probe.ProbeRecord record = dev.stannismod.stellurgy.probe.ProbeRecord.readFromNBT(nbt);
+                Map<String, Object> r = new LinkedHashMap<>();
+                r.put("orbit", record.orbit().isPresent());
+                r.put("readings", record.readings().readings().size());
+                r.put("journal", record.journal().entries().size());
+                dev.stannismod.stellurgy.probe.ProbePack pack = nbt.hasKey(dev.stannismod.stellurgy.probe.ProbeRecord.PACK_KEY)
+                        ? dev.stannismod.stellurgy.probe.ProbePack.readFromNBT(
+                                nbt.getCompoundTag(dev.stannismod.stellurgy.probe.ProbeRecord.PACK_KEY))
+                        : dev.stannismod.stellurgy.probe.ProbePack.NONE;
+                r.put("packReadings", pack.readings().size());
+                r.put("packNotes", pack.notes().size());
+                f.put("record", r);
+                out.put("fall", f);
+            }
+        }
+        send(sender, jsonMap(out));
     }
 
     // Planet/weather probes ----------------------------------------------
@@ -13331,6 +13452,151 @@ public class TestProbeCommand extends CommandBase {
                     + ",\"player\":\"" + escapeJson(player.getName()) + "\"}");
             return;
         }
+        if (args.length >= 8 && "rocket-with".equalsIgnoreCase(args[0])) {
+            handleSatelliteRocketWith(server, sender, args);
+            return;
+        }
+        if (args.length >= 2 && "deploy".equalsIgnoreCase(args[0])) {
+            // satellite deploy <rocketEntityId>: every hatch of that rocket deployed through the production
+            // per-hatch entry the rocket's orbit reach runs (EntityRocket#deploySatelliteFromHatch).
+            EntityRocket rocket = rocketById(server, parseIntOr(args[1], Integer.MIN_VALUE));
+            if (rocket == null || rocket.storage == null) {
+                send(sender, "{\"error\":\"no rocket with storage of that entity id\"}");
+                return;
+            }
+            int hatches = 0;
+            for (dev.stannismod.stellurgy.tile.hatch.TileSatelliteHatch hatch : rocket.storage.getSatelliteHatches()) {
+                rocket.deploySatelliteFromHatch(hatch);
+                hatches++;
+            }
+            send(sender, "{\"ok\":true,\"hatches\":" + hatches + "}");
+            return;
+        }
+        if (args.length >= 2 && "rocket-hatches".equalsIgnoreCase(args[0])) {
+            // satellite rocket-hatches <rocketEntityId>: what each satellite hatch of that rocket holds now.
+            EntityRocket rocket = rocketById(server, parseIntOr(args[1], Integer.MIN_VALUE));
+            if (rocket == null || rocket.storage == null) {
+                send(sender, "{\"error\":\"no rocket with storage of that entity id\"}");
+                return;
+            }
+            StringBuilder held = new StringBuilder();
+            for (dev.stannismod.stellurgy.tile.hatch.TileSatelliteHatch hatch : rocket.storage.getSatelliteHatches()) {
+                net.minecraft.item.ItemStack stack = hatch.getStackInSlot(0);
+                dev.stannismod.stellurgy.api.satellite.SatelliteProperties props = stack.isEmpty() ? null
+                        : dev.stannismod.stellurgy.api.SatelliteRegistry.getSatelliteProperties(stack);
+                if (held.length() > 0) {
+                    held.append(',');
+                }
+                held.append("{\"occupied\":").append(!stack.isEmpty())
+                        .append(",\"satId\":").append(props == null ? -1L : props.getId()).append('}');
+            }
+            send(sender, "{\"ok\":true,\"hatches\":[" + held + "]}");
+            return;
+        }
+        if (args.length >= 2 && "place".equalsIgnoreCase(args[0])) {
+            handleSatellitePlace(server, sender, parseLongOr(args[1], Long.MIN_VALUE));
+            return;
+        }
+        if (args.length >= 2 && "life".equalsIgnoreCase(args[0])) {
+            handleSatelliteLife(sender, parseLongOr(args[1], Long.MIN_VALUE));
+            return;
+        }
+        if (args.length >= 3 && ("accrue".equalsIgnoreCase(args[0]) || "env-dose".equalsIgnoreCase(args[0]))) {
+            // satellite accrue <satId> <ticksAfterEpoch>: TRIGGERS production's catch-up of that satellite to its
+            // orbit's epoch plus that many ticks (SatelliteLife#bringUpTo) — the space clock is not moved, so
+            // the satellite alone is taken into its future. satellite env-dose <satId> <ticksAfterEpoch>: READS
+            // the dose the environment production derives for its body gives along its orbit from the epoch to
+            // that tick (PlanetEnvironment#accruedDose), and whether there is an environment at all.
+            SatelliteBase sat = DimensionManager.getInstance().getSatellite(parseLongOr(args[1], Long.MIN_VALUE));
+            if (sat == null || !sat.getOrbit().isPresent()) {
+                send(sender, "{\"error\":\"no satellite on an orbit with that id\"}");
+                return;
+            }
+            dev.stannismod.stellurgy.api.satellite.SatelliteOrbit orbit = sat.getOrbit().get();
+            long to = orbit.epochTick() + parseLongOr(args[2], 0L);
+            if ("accrue".equalsIgnoreCase(args[0])) {
+                dev.stannismod.stellurgy.satellite.SatelliteLife.bringUpTo(sat, to);
+                send(sender, "{\"ok\":true,\"segments\":" + sat.lifeProgress().segmentsDone()
+                        + ",\"segmentTicks\":" + dev.stannismod.stellurgy.satellite.SatelliteAccrual.segmentTicks(orbit) + "}");
+                return;
+            }
+            java.util.Optional<dev.stannismod.stellurgy.environment.PlanetEnvironment> env =
+                    dev.stannismod.stellurgy.satellite.SatelliteLife.environmentAbout(sat);
+            send(sender, "{\"ok\":true,\"environment\":" + env.isPresent() + ",\"dose\":"
+                    + (env.isPresent() ? String.valueOf(env.get().accruedDose(orbit, orbit.epochTick(), to)) : "null") + "}");
+            return;
+        }
+        if (args.length >= 4 && "repair".equalsIgnoreCase(args[0])) {
+            // satellite repair <satId> <slot> <part|empty>: TRIGGERS a repair in orbit through the panel's own
+            // inventory (OrbitalPartsInventory, server side): the part is put into the slot, or the slot is
+            // emptied. Answers what the slot holds afterwards.
+            SatelliteBase sat = DimensionManager.getInstance().getSatellite(parseLongOr(args[1], Long.MIN_VALUE));
+            if (sat == null) {
+                send(sender, "{\"error\":\"no satellite with that id\"}");
+                return;
+            }
+            int slot = parseIntOr(args[2], -1);
+            dev.stannismod.stellurgy.satellite.OrbitalPartsInventory panel =
+                    new dev.stannismod.stellurgy.satellite.OrbitalPartsInventory(sat, true);
+            if ("empty".equalsIgnoreCase(args[3])) {
+                panel.removeStackFromSlot(slot);
+            } else {
+                net.minecraft.item.ItemStack part = satellitePart(args[3]);
+                if (part.isEmpty()) {
+                    send(sender, "{\"error\":\"unknown part\",\"part\":\"" + escapeJson(args[3]) + "\"}");
+                    return;
+                }
+                panel.setInventorySlotContents(slot, part);
+            }
+            net.minecraft.item.ItemStack now = panel.getStackInSlot(slot);
+            send(sender, "{\"ok\":true,\"slot\":" + slot + ",\"item\":"
+                    + (now.isEmpty() ? "null" : "\"" + escapeJson(String.valueOf(now.getItem().getRegistryName())) + "\"")
+                    + ",\"meta\":" + now.getMetadata() + "}");
+            return;
+        }
+        if (args.length >= 5 && "leftovers".equalsIgnoreCase(args[0])) {
+            // satellite leftovers <dim> <x> <y> <z>: what stands or lies within four blocks of that place —
+            // satellite entities of any id, and loose items. A world that is not loaded answers an error.
+            net.minecraft.world.WorldServer world = server.getWorld(parseIntOr(args[1], Integer.MIN_VALUE));
+            if (world == null) {
+                send(sender, "{\"error\":\"world not loaded\"}");
+                return;
+            }
+            net.minecraft.util.math.AxisAlignedBB around = new net.minecraft.util.math.AxisAlignedBB(new BlockPos(
+                    parseIntOr(args[2], 0), parseIntOr(args[3], 0), parseIntOr(args[4], 0))).grow(4d);
+            int satellites = 0;
+            for (dev.stannismod.stellurgy.entity.EntitySatellite e : world.getEntitiesWithinAABB(
+                    dev.stannismod.stellurgy.entity.EntitySatellite.class, around)) {
+                if (!e.isDead) {
+                    satellites++;
+                }
+            }
+            int items = world.getEntitiesWithinAABB(net.minecraft.entity.item.EntityItem.class, around).size();
+            send(sender, "{\"ok\":true,\"satellites\":" + satellites + ",\"items\":" + items + "}");
+            return;
+        }
+        if (args.length >= 3 && "blow".equalsIgnoreCase(args[0])) {
+            handleSatelliteBlow(server, sender, parseIntOr(args[1], Integer.MIN_VALUE), parseIntOr(args[2], 0));
+            return;
+        }
+        if (args.length >= 5 && "prime-tnt".equalsIgnoreCase(args[0])) {
+            // satellite prime-tnt <dim> <x> <y> <z>: a primed TNT entity there, on vanilla's fuse.
+            net.minecraft.world.WorldServer world = server.getWorld(parseIntOr(args[1], Integer.MIN_VALUE));
+            if (world == null) {
+                send(sender, "{\"error\":\"world not loaded\"}");
+                return;
+            }
+            net.minecraft.entity.item.EntityTNTPrimed tnt = new net.minecraft.entity.item.EntityTNTPrimed(world,
+                    Double.parseDouble(args[2]), Double.parseDouble(args[3]), Double.parseDouble(args[4]), null);
+            // Held where it was put: in a cell's void a falling charge would burn out far below its target.
+            tnt.setNoGravity(true);
+            tnt.motionX = 0d;
+            tnt.motionY = 0d;
+            tnt.motionZ = 0d;
+            boolean spawned = world.spawnEntity(tnt);
+            send(sender, "{\"ok\":" + spawned + ",\"e\":" + tnt.getEntityId() + ",\"fuse\":" + tnt.getFuse() + "}");
+            return;
+        }
         if (args.length >= 3 && "create".equalsIgnoreCase(args[0])) {
             // satellite create <dim> <typeId> [powerGen] [powerStorage] [maxData] [weight]
             int dim = parseIntOr(args[1], Integer.MIN_VALUE);
@@ -13398,25 +13664,35 @@ public class TestProbeCommand extends CommandBase {
                 dev.stannismod.stellurgy.satellite.SatelliteData sd =
                         (dev.stannismod.stellurgy.satellite.SatelliteData) sat;
                 sd.data.setMaxData(maxData);
-                // SatelliteData's constructor pre-computes powerConsumption +
-                // collectionTime off the empty satelliteProperties (powerGen=0
-                // -> collectionTime = 200/sqrt(0) = Integer.MAX_VALUE on int
-                // cast). Mirror what setProperties(ItemStack) does so the
-                // worldTime % collectionTime data gate fires within a
-                // reasonable tick budget.
+            }
+            // A satellite is built on a chassis that holds its primary function, as the builder makes it: the
+            // primary function is what decides whether it works. A type with no registered primary function
+            // (a mission, the spy telescope) gets no chassis, as nothing can build one.
+            net.minecraft.item.ItemStack primaryPart = net.minecraft.item.ItemStack.EMPTY;
+            for (int meta = 0; meta < 16 && primaryPart.isEmpty(); meta++) {
+                net.minecraft.item.ItemStack candidate = new net.minecraft.item.ItemStack(
+                        dev.stannismod.stellurgy.api.StellurgyItems.itemSatellitePrimaryFunction, 1, meta);
+                dev.stannismod.stellurgy.api.satellite.SatelliteProperties p =
+                        dev.stannismod.stellurgy.api.SatelliteRegistry.getSatelliteProperty(candidate);
+                if (p != null && typeId.equals(p.getSatelliteType())) {
+                    primaryPart = candidate;
+                }
+            }
+            if (!primaryPart.isEmpty()) {
+                net.minecraft.item.ItemStack chassis = new net.minecraft.item.ItemStack(
+                        dev.stannismod.stellurgy.api.StellurgyItems.itemSatellite);
+                dev.stannismod.stellurgy.item.ItemSatellite chassisItem =
+                        (dev.stannismod.stellurgy.item.ItemSatellite) chassis.getItem();
+                dev.stannismod.stellurgy.libvulpes.util.EmbeddedInventory inv = chassisItem.readInvFromNBT(chassis);
+                inv.setInventorySlotContents(0, primaryPart);
+                chassisItem.writeInvToNBT(chassis, inv);
+                chassisItem.setSatellite(chassis, sp);
                 try {
-                    java.lang.reflect.Field pcf = dev.stannismod.stellurgy.satellite.SatelliteData
-                            .class.getDeclaredField("powerConsumption");
-                    pcf.setAccessible(true);
-                    pcf.setInt(sd, powerGen);
-                    java.lang.reflect.Field ctf = dev.stannismod.stellurgy.satellite.SatelliteData
-                            .class.getDeclaredField("collectionTime");
-                    ctf.setAccessible(true);
-                    int collectionTime = (int) (200.0 / Math.sqrt(0.1 * powerGen));
-                    if (collectionTime <= 0) collectionTime = 200;
-                    ctf.setInt(sd, collectionTime);
+                    java.lang.reflect.Field cf = SatelliteBase.class.getDeclaredField("satellite");
+                    cf.setAccessible(true);
+                    cf.set(sat, chassis);
                 } catch (ReflectiveOperationException e) {
-                    send(sender, "{\"error\":\"failed to init SatelliteData fields\",\"msg\":\""
+                    send(sender, "{\"error\":\"failed to put the satellite on its chassis\",\"msg\":\""
                             + escapeJson(e.getMessage()) + "\"}");
                     return;
                 }
@@ -14333,11 +14609,6 @@ public class TestProbeCommand extends CommandBase {
                 }
 
                 @Override
-                public double failureChance() {
-                    return 0d;
-                }
-
-                @Override
                 public void writeToNBT(net.minecraft.nbt.NBTTagCompound out) {
                     out.setString("dataType", bogusType);
                 }
@@ -14429,6 +14700,315 @@ public class TestProbeCommand extends CommandBase {
      * satellite in the dim — bypassing the multiblock-validation requirement
      * that headless harness can't satisfy.</p>
      */
+    /** The rocket entity of that id in whichever server world holds it, or {@code null}. */
+    private static EntityRocket rocketById(MinecraftServer server, int entityId) {
+        for (net.minecraft.world.WorldServer world : server.worlds) {
+            net.minecraft.entity.Entity e = world.getEntityByID(entityId);
+            if (e instanceof EntityRocket) {
+                return (EntityRocket) e;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * satellite rocket-with &lt;dim&gt; &lt;x&gt; &lt;y&gt; &lt;z&gt; &lt;altitudeKm|line&gt; &lt;inclinationDeg&gt;
+     * &lt;primaryMeta&gt; [powerMeta]: ARRANGES a rocket at that spot holding a guidance computer and one
+     * satellite hatch, as an assembled rocket holds them. The guidance computer carries a planet chip naming
+     * {@code dim} and the release orbit set through its own setters (the ones its screen calls) — {@code line}
+     * leaves the altitude unset. The hatch holds a chassis whose parts are a primary function and a power
+     * source of the given metadata, summed into properties by the builder's own sum, with an id minted as the
+     * builder mints one. The two blocks are laid, copied into the rocket's storage and removed again.
+     */
+    private void handleSatelliteRocketWith(MinecraftServer server, ICommandSender sender, String[] args) {
+        int dim = parseIntOr(args[1], Integer.MIN_VALUE);
+        net.minecraft.world.WorldServer world = server.getWorld(dim);
+        if (world == null) {
+            send(sender, "{\"error\":\"world not loaded\",\"dim\":" + dim + "}");
+            return;
+        }
+        int x = parseIntOr(args[2], 0);
+        int y = parseIntOr(args[3], 0);
+        int z = parseIntOr(args[4], 0);
+        BlockPos computerPos = new BlockPos(x, y, z);
+        BlockPos hatchPos = computerPos.up();
+        world.setBlockState(computerPos, dev.stannismod.stellurgy.api.StellurgyBlocks.blockGuidanceComputer.getDefaultState());
+        world.setBlockState(hatchPos, dev.stannismod.stellurgy.api.StellurgyBlocks.blockLoader.getStateFromMeta(1));
+        dev.stannismod.stellurgy.util.StorageChunk storage = dev.stannismod.stellurgy.util.StorageChunk.copyWorldBB(world,
+                new net.minecraft.util.math.AxisAlignedBB(computerPos, hatchPos));
+        world.setBlockToAir(hatchPos);
+        world.setBlockToAir(computerPos);
+
+        dev.stannismod.stellurgy.tile.TileGuidanceComputer computer = storage.getGuidanceComputer();
+        java.util.List<dev.stannismod.stellurgy.tile.hatch.TileSatelliteHatch> hatches = storage.getSatelliteHatches();
+        if (computer == null || hatches.size() != 1) {
+            send(sender, "{\"error\":\"the copied storage did not hold one guidance computer and one hatch\""
+                    + ",\"computer\":" + (computer != null) + ",\"hatches\":" + hatches.size() + "}");
+            return;
+        }
+        net.minecraft.item.ItemStack chip = new net.minecraft.item.ItemStack(
+                dev.stannismod.stellurgy.api.StellurgyItems.itemPlanetIdChip);
+        ((dev.stannismod.stellurgy.item.ItemPlanetIdentificationChip) chip.getItem()).setDimensionId(chip, dim);
+        computer.setInventorySlotContents(0, chip);
+        computer.setReleaseAltitudeM("line".equalsIgnoreCase(args[5]) ? java.util.OptionalDouble.empty()
+                : java.util.OptionalDouble.of(Double.parseDouble(args[5]) * 1000d));
+        computer.setReleaseInclinationDeg(Double.parseDouble(args[6]));
+
+        net.minecraft.item.ItemStack chassis = new net.minecraft.item.ItemStack(
+                dev.stannismod.stellurgy.api.StellurgyItems.itemSatellite);
+        dev.stannismod.stellurgy.item.ItemSatellite item = (dev.stannismod.stellurgy.item.ItemSatellite) chassis.getItem();
+        dev.stannismod.stellurgy.libvulpes.util.EmbeddedInventory parts = item.readInvFromNBT(chassis);
+        net.minecraft.item.ItemStack primary = new net.minecraft.item.ItemStack(
+                dev.stannismod.stellurgy.api.StellurgyItems.itemSatellitePrimaryFunction, 1, parseIntOr(args[7], 0));
+        parts.setInventorySlotContents(0, primary);
+        if (args.length >= 9) {
+            parts.setInventorySlotContents(1, new net.minecraft.item.ItemStack(
+                    dev.stannismod.stellurgy.api.StellurgyItems.itemSatellitePowerSource, 1, parseIntOr(args[8], 0)));
+        }
+        // Further parts, each into the next free slot from 2: `shield`, `data`, `battery`.
+        for (int i = 9, slot = 2; i < args.length; i++, slot++) {
+            net.minecraft.item.ItemStack part = satellitePart(args[i]);
+            if (part.isEmpty()) {
+                send(sender, "{\"error\":\"unknown part\",\"part\":\"" + escapeJson(args[i]) + "\"}");
+                return;
+            }
+            parts.setInventorySlotContents(slot, part);
+        }
+        item.writeInvToNBT(chassis, parts);
+        dev.stannismod.stellurgy.api.satellite.SatelliteProperties primaryProps =
+                dev.stannismod.stellurgy.api.SatelliteRegistry.getSatelliteProperty(primary);
+        if (primaryProps == null) {
+            send(sender, "{\"error\":\"no primary function registered at that metadata\"}");
+            return;
+        }
+        dev.stannismod.stellurgy.api.satellite.SatelliteProperties props =
+                dev.stannismod.stellurgy.satellite.SatelliteAssembly.propertiesOf(parts, primaryProps.getSatelliteType());
+        props.setId(DimensionManager.getInstance().getNextSatelliteId());
+        item.setSatellite(chassis, props);
+        hatches.get(0).setInventorySlotContents(0, chassis);
+
+        EntityRocket rocket = new EntityRocket(world, storage, new dev.stannismod.stellurgy.api.StatsRocket(),
+                x + 0.5d, y, z + 0.5d);
+        boolean spawned = world.spawnEntity(rocket);
+        send(sender, "{\"ok\":" + spawned + ",\"rocketId\":" + rocket.getEntityId() + ",\"satId\":" + props.getId()
+                + ",\"powerGeneration\":" + props.getPowerGeneration() + "}");
+    }
+
+    /**
+     * A satellite part named by a word a scenario can write: {@code shield}, {@code data} (a data unit),
+     * {@code battery}, {@code primary:<meta>}, {@code power:<meta>}; empty for any other word.
+     */
+    private static net.minecraft.item.ItemStack satellitePart(String token) {
+        if ("shield".equalsIgnoreCase(token)) {
+            return new net.minecraft.item.ItemStack(dev.stannismod.stellurgy.api.StellurgyItems.itemSatelliteShield);
+        }
+        if ("data".equalsIgnoreCase(token)) {
+            return new net.minecraft.item.ItemStack(dev.stannismod.stellurgy.api.StellurgyItems.itemDataUnit);
+        }
+        if ("battery".equalsIgnoreCase(token)) {
+            return new net.minecraft.item.ItemStack(dev.stannismod.stellurgy.libvulpes.api.LibVulpesItems.itemBattery);
+        }
+        if (token.startsWith("primary:")) {
+            return new net.minecraft.item.ItemStack(dev.stannismod.stellurgy.api.StellurgyItems.itemSatellitePrimaryFunction,
+                    1, parseIntOr(token.substring(8), 0));
+        }
+        if (token.startsWith("power:")) {
+            return new net.minecraft.item.ItemStack(dev.stannismod.stellurgy.api.StellurgyItems.itemSatellitePowerSource,
+                    1, parseIntOr(token.substring(6), 0));
+        }
+        return net.minecraft.item.ItemStack.EMPTY;
+    }
+
+    /**
+     * satellite life &lt;satId&gt;: READS a satellite's life as production keeps it, without bringing it up
+     * to date: how far its grid has been taken, its energy and data, its generation now against what it
+     * was built for, whether it works, its mass, each part in its chassis with the dose it carries and
+     * whether it still works, its journal, and a dosimeter's readings. No record is a value.
+     */
+    private void handleSatelliteLife(ICommandSender sender, long satId) {
+        SatelliteBase sat = DimensionManager.getInstance().getSatellite(satId);
+        if (sat == null) {
+            send(sender, "{\"ok\":true,\"present\":false}");
+            return;
+        }
+        StringBuilder out = new StringBuilder("{\"ok\":true,\"present\":true")
+                .append(",\"segments\":").append(sat.lifeProgress().segmentsDone())
+                .append(",\"segmentTicks\":").append(sat.getOrbit().isPresent()
+                        ? String.valueOf(dev.stannismod.stellurgy.satellite.SatelliteAccrual.segmentTicks(sat.getOrbit().get())) : "null")
+                .append(",\"energy\":").append(sat.storedEnergy())
+                .append(",\"data\":").append(sat.bufferedData())
+                .append(",\"maxData\":").append(sat.getProperties().getMaxDataStorage())
+                .append(",\"builtPower\":").append(sat.getPowerPerTick())
+                .append(",\"currentPower\":").append(sat.currentPowerPerTick())
+                .append(",\"functioning\":").append(dev.stannismod.stellurgy.satellite.SatelliteLife.functioning(sat))
+                .append(",\"weight\":").append(sat.getProperties().getWeight());
+        net.minecraft.item.ItemStack chassis = sat.getItemStackFromSatellite();
+        out.append(",\"parts\":[");
+        if (chassis.getItem() instanceof dev.stannismod.stellurgy.item.ItemSatellite) {
+            dev.stannismod.stellurgy.libvulpes.util.EmbeddedInventory inv =
+                    ((dev.stannismod.stellurgy.item.ItemSatellite) chassis.getItem()).readInvFromNBT(chassis);
+            boolean first = true;
+            for (int slot = 0; slot < inv.getSizeInventory(); slot++) {
+                net.minecraft.item.ItemStack part = inv.getStackInSlot(slot);
+                if (part.isEmpty()) {
+                    continue;
+                }
+                out.append(first ? "" : ",").append("{\"slot\":").append(slot)
+                        .append(",\"item\":\"").append(escapeJson(String.valueOf(part.getItem().getRegistryName())))
+                        .append("\",\"meta\":").append(part.getMetadata())
+                        .append(",\"dose\":").append(dev.stannismod.stellurgy.satellite.SatelliteLife.doseOf(part))
+                        .append(",\"works\":").append(dev.stannismod.stellurgy.satellite.SatelliteLife.works(part)).append('}');
+                first = false;
+            }
+        }
+        out.append("],\"journal\":[");
+        dev.stannismod.stellurgy.satellite.FailureJournal journal = sat.lifeProgress().journal();
+        boolean first = true;
+        for (dev.stannismod.stellurgy.satellite.FailureJournal.Entry e : journal.entries()) {
+            out.append(first ? "" : ",").append("{\"tick\":").append(e.tick).append(",\"phase\":").append(e.phaseRad)
+                    .append(",\"kind\":\"").append(e.kind.name()).append("\",\"count\":").append(e.count)
+                    .append(",\"slot\":").append(e.slot).append('}');
+            first = false;
+        }
+        out.append("],\"journalDropped\":").append(journal.dropped());
+        dev.stannismod.stellurgy.satellite.DoseReadings readings = sat.doseReadings();
+        if (readings != null) {
+            out.append(",\"readings\":[");
+            first = true;
+            for (dev.stannismod.stellurgy.satellite.DoseReadings.Reading r : readings.readings()) {
+                out.append(first ? "" : ",").append("{\"tick\":").append(r.tick).append(",\"phase\":").append(r.phaseRad)
+                        .append(",\"rate\":").append(r.gyPerS().isPresent() ? String.valueOf(r.gyPerS().getAsDouble()) : "null")
+                        .append('}');
+                first = false;
+            }
+            out.append(']');
+        }
+        send(sender, out.append('}').toString());
+    }
+
+    /**
+     * satellite place &lt;satId&gt;: READS where a satellite is as production keeps it — its record, its
+     * orbit, the point production says it stands at now and whether that point is live — and what stands
+     * there: the satellite entities naming it within a block and a half, the attitude the first one
+     * carries, and the loose items within four blocks. Absences are values: no record, no orbit, no point,
+     * no live slot.
+     */
+    private void handleSatellitePlace(MinecraftServer server, ICommandSender sender, long satId) {
+        SatelliteBase sat = DimensionManager.getInstance().getSatellite(satId);
+        if (sat == null) {
+            send(sender, "{\"ok\":true,\"present\":false}");
+            return;
+        }
+        StringBuilder out = new StringBuilder("{\"ok\":true,\"present\":true,\"dim\":" + sat.getDimensionId()
+                + ",\"powerGeneration\":" + sat.getProperties().getPowerGeneration());
+        java.util.Optional<dev.stannismod.stellurgy.api.satellite.SatelliteOrbit> orbit = sat.getOrbit();
+        out.append(",\"hasOrbit\":").append(orbit.isPresent());
+        if (orbit.isPresent()) {
+            out.append(",\"radiusM\":").append(orbit.get().radiusM())
+                    .append(",\"inclinationRad\":").append(orbit.get().inclinationRad())
+                    .append(",\"epoch\":").append(orbit.get().epochTick());
+        }
+        java.util.Optional<dev.stannismod.stellurgy.universe.SystemBody> body =
+                dev.stannismod.stellurgy.satellite.SatellitePlacement.bodyOf(
+                        dev.stannismod.stellurgy.universe.UniverseRegistry.get(server), sat.getDimensionId());
+        if (body.isPresent()) {
+            out.append(",\"bodyRadiusEarths\":").append(body.get().radiusEarths())
+                    .append(",\"bodyMassEarths\":").append(body.get().massEarths());
+        } else {
+            out.append(",\"bodyRadiusEarths\":null,\"bodyMassEarths\":null");
+        }
+        // The body's turn against the stars, as the model turns it: signed (positive with its orbits),
+        // a fact of the world for a test's geometry the way the radius is.
+        dev.stannismod.stellurgy.dimension.DimensionProperties satWorld =
+                DimensionManager.getInstance().getDimensionPropertiesOrNull(sat.getDimensionId());
+        double sidereal = satWorld != null && satWorld.rotationalPeriod > 0
+                ? dev.stannismod.stellurgy.satellite.SatellitePlacement.rotationOf(satWorld).siderealTicks()
+                : Double.NaN;
+        if (!Double.isNaN(sidereal) && !Double.isInfinite(sidereal)) {
+            out.append(",\"bodySiderealTicks\":").append(sidereal);
+        } else {
+            out.append(",\"bodySiderealTicks\":null");
+        }
+        java.util.Optional<dev.stannismod.stellurgy.space.GalacticCoord> point =
+                dev.stannismod.stellurgy.satellite.SatellitePlacement.standingPoint(
+                        dev.stannismod.stellurgy.universe.UniverseRegistry.get(server),
+                        sat, dev.stannismod.stellurgy.space.SpaceSubsystem.spaceClock());
+        if (!point.isPresent()) {
+            send(sender, out.append(",\"point\":null,\"slotDim\":null}").toString());
+            return;
+        }
+        dev.stannismod.stellurgy.space.GalacticCoord p = point.get();
+        out.append(",\"point\":{\"cell\":\"").append(escapeJson(p.cellKey())).append('"')
+                .append(",\"sx\":").append(p.sectorX()).append(",\"sy\":").append(p.sectorY())
+                .append(",\"sz\":").append(p.sectorZ())
+                .append(",\"x\":").append(p.localX()).append(",\"y\":").append(p.localY())
+                .append(",\"z\":").append(p.localZ()).append('}');
+        dev.stannismod.stellurgy.space.SpaceSubsystem stack = liveStack();
+        int slotDim = stack == null ? dev.stannismod.stellurgy.space.SpaceManager.UNBOUND_SLOT
+                : stack.manager.slotDimOf(p);
+        net.minecraft.world.WorldServer slot = slotDim == dev.stannismod.stellurgy.space.SpaceManager.UNBOUND_SLOT
+                ? null : net.minecraftforge.common.DimensionManager.getWorld(slotDim);
+        if (slot == null) {
+            send(sender, out.append(",\"slotDim\":null}").toString());
+            return;
+        }
+        BlockPos at = new BlockPos(p.localX(), p.localY(), p.localZ());
+        out.append(",\"slotDim\":").append(slotDim).append(",\"chunkLoaded\":")
+                .append(slot.getChunkProvider().getLoadedChunk(at.getX() >> 4, at.getZ() >> 4) != null);
+        net.minecraft.util.math.AxisAlignedBB near = new net.minecraft.util.math.AxisAlignedBB(at).grow(1.5d);
+        java.util.List<dev.stannismod.stellurgy.entity.EntitySatellite> standing = new java.util.ArrayList<>();
+        for (dev.stannismod.stellurgy.entity.EntitySatellite e : slot.getEntitiesWithinAABB(
+                dev.stannismod.stellurgy.entity.EntitySatellite.class, near)) {
+            if (e.getSatelliteId() == satId && !e.isDead) {
+                standing.add(e);
+            }
+        }
+        out.append(",\"entities\":").append(standing.size());
+        if (!standing.isEmpty()) {
+            dev.stannismod.stellurgy.entity.EntitySatellite e = standing.get(0);
+            out.append(",\"entityId\":").append(e.getEntityId())
+                    .append(",\"toStar\":[").append(e.toStar().x()).append(',').append(e.toStar().y()).append(',')
+                    .append(e.toStar().z()).append(']')
+                    .append(",\"toBody\":[").append(e.toBody().x()).append(',').append(e.toBody().y()).append(',')
+                    .append(e.toBody().z()).append(']');
+        }
+        int items = slot.getEntitiesWithinAABB(net.minecraft.entity.item.EntityItem.class,
+                new net.minecraft.util.math.AxisAlignedBB(at).grow(4d)).size();
+        send(sender, out.append(",\"itemsNear\":").append(items).append('}').toString());
+    }
+
+    /**
+     * satellite blow &lt;entityId&gt; &lt;count&gt;: the headless test player ({@code player ensure-fake}) strikes
+     * that entity {@code count} times in this one call, each blow a vanilla attack packet handed to the
+     * server's own handler ({@code NetHandlerPlayServer#processUseEntity}), as a client's attack reaches it.
+     * The player must stand where the handler's reach check admits him. A player with no connection is given
+     * a throwaway one for the call.
+     */
+    private void handleSatelliteBlow(MinecraftServer server, ICommandSender sender, int entityId, int count) {
+        if (fakePlayer == null) {
+            send(sender, "{\"error\":\"no headless test player (player ensure-fake)\"}");
+            return;
+        }
+        net.minecraft.entity.Entity target = fakePlayer.world.getEntityByID(entityId);
+        if (target == null) {
+            send(sender, "{\"error\":\"no entity of that id in the player's world\"}");
+            return;
+        }
+        net.minecraft.network.NetHandlerPlayServer had = fakePlayer.connection;
+        try {
+            net.minecraft.network.NetHandlerPlayServer handler = had != null ? had
+                    : new net.minecraft.network.NetHandlerPlayServer(server,
+                            new net.minecraft.network.NetworkManager(net.minecraft.network.EnumPacketDirection.SERVERBOUND),
+                            fakePlayer);
+            for (int i = 0; i < count; i++) {
+                handler.processUseEntity(new net.minecraft.network.play.client.CPacketUseEntity(target));
+            }
+        } finally {
+            fakePlayer.connection = had;
+        }
+        send(sender, "{\"ok\":true,\"blows\":" + count + "}");
+    }
+
     private void handleSatelliteBuilder(MinecraftServer server, ICommandSender sender, String[] args) {
         if (args.length >= 5 && "press-build-unregistered".equalsIgnoreCase(args[0])) {
             // /stellurgytest satellite-builder press-build-unregistered <dim> <x> <y> <z> [type]
@@ -14796,23 +15376,9 @@ public class TestProbeCommand extends CommandBase {
     /**
      * TileSatelliteTerminal probe.
      *
-     * <p>The Satellite Control Center reads the chip in slot 0 + the local
-     * energy buffer and surfaces a 4-tier status to the GUI on the client
-     * via {@code writeDataToNetwork(packetId 22)}:
-     * <ul>
-     *   <li>{@code status=0} — no link (slot empty or chip's satellite not
-     *       a {@link dev.stannismod.stellurgy.satellite.SatelliteData}).</li>
-     *   <li>{@code status=1} — no power (energy buffer below
-     *       {@code getPowerPerOperation() = 1 RF}).</li>
-     *   <li>{@code status=2} — out of range (chip's satellite dim is NOT in
-     *       the terminal's planetary system per {@link
-     *       dev.stannismod.stellurgy.util.PlanetaryTravelHelper}).</li>
-     *   <li>{@code status=3} — connected. Surfaces
-     *       {@code powerPerTick}, {@code data}, {@code maxData}.</li>
-     * </ul>
-     *
-     * <p>This probe mirrors the server-side branch logic 1:1 so tests can
-     * pin each branch without needing a real client + GUI round-trip.</p>
+     * <p>{@code info} READS what the terminal itself published: the outcome of its last try
+     * ({@code TileSatelliteTerminal.Outcome}, by name), what its last contact brought and the
+     * rows it has downloaded. It computes no status of its own.</p>
      *
      * <p>Subcommands:
      * <ul>
@@ -14859,44 +15425,36 @@ public class TestProbeCommand extends CommandBase {
                     ? tile.getCapability(net.minecraftforge.energy.CapabilityEnergy.ENERGY, null)
                     : null;
             int energy = es != null ? es.getEnergyStored() : -1;
-            int powerPerOp = terminal.getPowerPerOperation();
-            int status;
-            int powerPerTick = -1, data = -1, maxData = -1;
-            String satName = "";
-            String satClass = "";
-            if (sat == null
-                    || !(sat instanceof dev.stannismod.stellurgy.satellite.SatelliteData)) {
-                status = 0;
-            } else {
-                satClass = sat.getClass().getName();
-                satName = sat.getName();
-                if (energy < powerPerOp) {
-                    status = 1;
-                } else if (!dev.stannismod.stellurgy.util.PlanetaryTravelHelper
-                        .isTravelAnywhereInPlanetarySystem(sat.getDimensionId(),
-                                dev.stannismod.stellurgy.dimension.DimensionManager
-                                        .getEffectiveDimId(world, new BlockPos(x, y, z)).getId())) {
-                    status = 2;
-                } else {
-                    status = 3;
-                    dev.stannismod.stellurgy.satellite.SatelliteData sd =
-                            (dev.stannismod.stellurgy.satellite.SatelliteData) sat;
-                    powerPerTick = sd.getPowerPerTick();
-                    data = sd.data.getData();
-                    maxData = sd.data.getMaxData();
-                }
+            dev.stannismod.stellurgy.tile.satellite.TerminalReadout readout = terminal.readout();
+            dev.stannismod.stellurgy.tile.satellite.TerminalReadout.Contact last = readout.last();
+            List<Map<String, Object>> rows = new ArrayList<>();
+            for (dev.stannismod.stellurgy.tile.satellite.TerminalReadout.Row row : readout.rows()) {
+                Map<String, Object> r = new LinkedHashMap<>();
+                r.put("tick", row.tick);
+                r.put("phase", row.phaseRad);
+                r.put("kind", row.kind.name());
+                r.put("count", row.count);
+                r.put("slot", row.slot);
+                r.put("rate", row.gyPerS().isPresent() ? (Object) row.gyPerS().getAsDouble() : null);
+                rows.add(r);
             }
             Map<String, Object> info = new LinkedHashMap<>();
             info.put("ok", true);
-            info.put("status", status);
+            info.put("outcome", terminal.outcome().name());
             info.put("slotSatId", slotSatId);
+            info.put("satClass", sat == null ? "" : sat.getClass().getName());
             info.put("energy", energy);
-            info.put("powerPerOperation", powerPerOp);
-            info.put("satClass", satClass);
-            info.put("satName", satName);
-            info.put("powerPerTick", powerPerTick);
-            info.put("data", data);
-            info.put("maxData", maxData);
+            info.put("terminalData", terminal.getDataObject().getData());
+            info.put("received", last.received);
+            info.put("lostAboard", last.lostAboard);
+            info.put("partsFailed", last.partsFailed);
+            info.put("readings", last.readings);
+            info.put("missed", last.missed);
+            info.put("powerPerTick", last.powerPerTick);
+            info.put("aboard", last.aboard);
+            info.put("capacity", last.capacity);
+            info.put("rows", rows);
+            info.put("rowsDropped", readout.droppedRows());
             send(sender, jsonMap(info));
             return;
         }
@@ -15576,8 +16134,8 @@ public class TestProbeCommand extends CommandBase {
         }
         if (args.length >= 5 && "detector-force-sample".equalsIgnoreCase(args[0])) {
             // Bypasses TileAtmosphereDetector.update()'s
-            // world.getWorldTime() % 10 == 0 gate so headless tests don't
-            // depend on the server's world-time being a multiple of 10 at the
+            // world.getTotalWorldTime() % 10 == 0 gate so headless tests don't
+            // depend on the server's total time being a multiple of 10 at the
             // moment the command runs. Runs the same sample loop + setState
             // call as production.
             int dim = parseIntOr(args[1], Integer.MIN_VALUE);
@@ -16883,6 +17441,13 @@ public class TestProbeCommand extends CommandBase {
                     "generateGeodes",
                     "generateVolcanos",
                     "generateVanillaStructures",
+                    // The dose's wear on a satellite's parts: a test turns it off to pin that nothing of
+                    // it remains, and puts back what it found.
+                    "satelliteRadiationWear",
+                    "satelliteRadiationWearScale",
+                    // How long after the save's first login the first probe may fall. A test sets it to
+                    // zero so the first night decides alone, on a server that runs no day of play.
+                    "firstProbeDelayTicks",
                     // Disableability-contract tests: toggle each opt-in
                     // mechanic and its tuning knobs from the test JVM.
                     "advancedWeightSystem",
@@ -17137,6 +17702,12 @@ public class TestProbeCommand extends CommandBase {
      *   <li>{@code core-burnup <rocketId> <x> <y> <z> <joules>} — the burn-up of the fresh fuel element in the
      *       nuclear core at that STORAGE address of a built rocket, through {@code ItemNuclearFuelElement#setBurnup}
      *       (the energy an element that has already flown carries); refused for an empty or spent slot.</li>
+     *   <li>{@code tidal-lock <dim> <true|false>} — the body of {@code dim} locked to its star or released,
+     *       through {@code DimensionProperties#setTidallyLocked}, so its time of day stands still (a mechanics
+     *       test's way to a world whose time of day does not move; restore it after).</li>
+     *   <li>{@code flight-recorder <player>} — a flight recorder holding the save's first-probe record, the one
+     *       its wreck holds, through {@code ItemFlightRecorder#holding}, into the player's inventory: the item
+     *       the wreck drops when broken, without the breaking.</li>
      * </ul>
      */
     /**
@@ -17310,8 +17881,37 @@ public class TestProbeCommand extends CommandBase {
                             + ",\"fresh\":" + dev.stannismod.stellurgy.item.ItemNuclearFuelElement.hasBurnupLeft(element) + "}");
                     return;
                 }
+                case "flight-recorder": {
+                    EntityPlayerMP player = server.getPlayerList().getPlayerByUsername(args[1]);
+                    WorldServer overworld = server.getWorld(0);
+                    dev.stannismod.stellurgy.probe.ProbeFall data = overworld == null ? null
+                            : (dev.stannismod.stellurgy.probe.ProbeFall) overworld.getMapStorage().getOrLoadData(
+                                    dev.stannismod.stellurgy.probe.ProbeFall.class,
+                                    dev.stannismod.stellurgy.probe.ProbeFall.DATA_NAME);
+                    if (player == null || data == null || !data.fall().isPresent()) {
+                        send(sender, "{\"error\":\"no player " + escapeJson(args[1]) + " or no fall in this save\"}");
+                        return;
+                    }
+                    net.minecraft.item.ItemStack stack =
+                            ((dev.stannismod.stellurgy.probe.ItemFlightRecorder) dev.stannismod.stellurgy.api.StellurgyItems.itemFlightRecorder)
+                                    .holding(data.fall().get().record());
+                    handOver(sender, player, stack, "\"item\":\"" + stack.getItem().getRegistryName() + "\"");
+                    return;
+                }
+                case "tidal-lock": {
+                    int dim = Integer.parseInt(args[1]);
+                    dev.stannismod.stellurgy.dimension.DimensionProperties props =
+                            DimensionManager.getInstance().getDimensionPropertiesOrNull(dim);
+                    if (props == null) {
+                        send(sender, "{\"error\":\"no body properties for dim " + dim + "\"}");
+                        return;
+                    }
+                    props.setTidallyLocked(Boolean.parseBoolean(args[2]));
+                    send(sender, "{\"ok\":true,\"dim\":" + dim + ",\"locked\":" + props.isTidallyLocked() + "}");
+                    return;
+                }
                 default:
-                    send(sender, "{\"error\":\"usage: arrange wheel-momentum|coded-item|charged-item|held-target|core-burnup …\"}");
+                    send(sender, "{\"error\":\"usage: arrange wheel-momentum|coded-item|charged-item|held-target|core-burnup|tidal-lock …\"}");
             }
         } catch (NumberFormatException | ArrayIndexOutOfBoundsException badArguments) {
             send(sender, "{\"error\":\"arrange " + escapeJson(sub) + ": bad arguments (" + escapeJson(String.valueOf(badArguments)) + ")\"}");
@@ -27624,7 +28224,8 @@ public class TestProbeCommand extends CommandBase {
                     Stellurgy.serverState().rocketInventory.addPlayerToInventoryBypass(player);
                     send(sender, "{\"ok\":true,\"action\":\"add\",\"player\":\""
                             + escapeJson(player.getName()) + "\""
-                            + ",\"inBypass\":true}");
+                            + ",\"inBypass\":"
+                            + dev.stannismod.stellurgy.util.RocketInventoryHelper.canPlayerBypassInvChecks(player) + "}");
                     return;
                 case "remove":
                     Stellurgy.serverState().rocketInventory.removePlayerFromInventoryBypass(player);
@@ -29613,6 +30214,49 @@ public class TestProbeCommand extends CommandBase {
             tile.markDirty();
             send(sender, "{\"ok\":true,\"difficulty\":\"" + world.getDifficulty().name()
                     + "\",\"players\":" + world.playerEntities.size() + "}");
+            return;
+        }
+        // /stellurgytest block biomes-around <dim> <x> <z> <inner> <outer> <rings> <perRing> — the biome
+        // dictionary types at points spread over the band between two radii about a column: `rings` circles
+        // at the middles of equal steps of radius, `perRing` points evenly round each. Read through the
+        // world's biome lookup, which for a chunk nobody generated asks the biome provider and generates
+        // nothing, so a test can look for a coast across thousands of blocks without loading them.
+        if (args.length >= 8 && "biomes-around".equalsIgnoreCase(args[0])) {
+            net.minecraft.world.WorldServer world = server.getWorld(parseIntOr(args[1], 0));
+            if (world == null) {
+                send(sender, "{\"error\":\"world not loaded\",\"dim\":" + args[1] + "}");
+                return;
+            }
+            double cx = parseDoubleOr(args[2], 0);
+            double cz = parseDoubleOr(args[3], 0);
+            double inner = parseDoubleOr(args[4], 0);
+            double outer = parseDoubleOr(args[5], 0);
+            int rings = Math.max(1, parseIntOr(args[6], 1));
+            int perRing = Math.max(1, parseIntOr(args[7], 1));
+            java.util.List<Object> points = new java.util.ArrayList<>();
+            for (int ring = 0; ring < rings; ring++) {
+                double r = inner + (outer - inner) * (ring + 0.5d) / rings;
+                for (int i = 0; i < perRing; i++) {
+                    double angle = 2d * Math.PI * i / perRing;
+                    BlockPos column = new BlockPos(cx + r * Math.cos(angle), 0, cz + r * Math.sin(angle));
+                    net.minecraft.world.biome.Biome biome = world.getBiome(column);
+                    java.util.List<Object> types = new java.util.ArrayList<>();
+                    for (net.minecraftforge.common.BiomeDictionary.Type type
+                            : net.minecraftforge.common.BiomeDictionary.getTypes(biome)) {
+                        types.add(type.getName());
+                    }
+                    Map<String, Object> point = new LinkedHashMap<>();
+                    point.put("x", column.getX());
+                    point.put("z", column.getZ());
+                    point.put("biome", String.valueOf(biome.getRegistryName()));
+                    point.put("types", types);
+                    points.add(point);
+                }
+            }
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("ok", true);
+            out.put("points", points);
+            send(sender, jsonMap(out));
             return;
         }
         // /stellurgytest block activate <dim> <x> <y> <z> [sneak] — drive the block's own
@@ -32133,6 +32777,48 @@ public class TestProbeCommand extends CommandBase {
                     + " player (player ensure-fake)\"}");
             return;
         }
+        if ("rocket-tile-screen".equals(sub) && args.length >= 5) {
+            WorldServer world = server.getWorld(Integer.parseInt(args[1]));
+            BlockPos source = new BlockPos(Integer.parseInt(args[2]), Integer.parseInt(args[3]),
+                    Integer.parseInt(args[4]));
+            if (world == null || world.getTileEntity(source) == null) {
+                send(sender, "{\"error\":\"no source tile\"}");
+                return;
+            }
+            dev.stannismod.stellurgy.util.StorageChunk storage =
+                    dev.stannismod.stellurgy.util.StorageChunk.copyWorldBB(world,
+                            new net.minecraft.util.math.AxisAlignedBB(source, source));
+            dev.stannismod.stellurgy.entity.EntityRocket rocket =
+                    new dev.stannismod.stellurgy.entity.EntityRocket(world, storage,
+                            new dev.stannismod.stellurgy.api.StatsRocket(),
+                            source.getX() + 0.5D, source.getY(), source.getZ() + 0.5D);
+            if (!world.spawnEntity(rocket)) {
+                send(sender, "{\"error\":\"rocket spawn refused\"}");
+                return;
+            }
+            TileEntity tile = storage.getTileEntity(BlockPos.ORIGIN);
+            if (!(tile instanceof dev.stannismod.stellurgy.libvulpes.inventory.modules.IModularInventory)
+                    && !(tile instanceof net.minecraft.inventory.IInventory)) {
+                rocket.setDead();
+                send(sender, "{\"error\":\"source has no inventory screen\"}");
+                return;
+            }
+            net.minecraft.inventory.Container screen = tile instanceof dev.stannismod.stellurgy.libvulpes.inventory.modules.IModularInventory
+                    ? net.minecraftforge.fml.common.network.NetworkRegistry.INSTANCE
+                    .getRemoteGuiContainer(net.minecraftforge.fml.common.FMLCommonHandler.instance()
+                            .findContainerFor(Stellurgy.instance), from, 0, storage.world, 0, 0, 0)
+                    : new net.minecraft.inventory.ContainerChest(from.inventory,
+                            (net.minecraft.inventory.IInventory) tile, from);
+            if (screen == null) {
+                rocket.setDead();
+                send(sender, "{\"error\":\"no storage screen\"}");
+                return;
+            }
+            from.openContainer = screen;
+            Stellurgy.serverState().rocketInventory.rememberTileScreen(from, rocket, tile);
+            send(sender, "{\"ok\":true,\"rocket\":" + rocket.getEntityId() + "}");
+            return;
+        }
         if ("screen".equals(sub) && args.length >= 6) {
             int guiId = parseIntOr(args[1], Integer.MIN_VALUE);
             WorldServer world = server.getWorld(parseIntOr(args[2], Integer.MIN_VALUE));
@@ -32150,6 +32836,12 @@ public class TestProbeCommand extends CommandBase {
             }
             from.openContainer = screen;
             send(sender, "{\"ok\":true,\"container\":\"" + screen.getClass().getSimpleName() + "\"}");
+            return;
+        }
+        if ("check-screen".equals(sub)) {
+            boolean allowed = dev.stannismod.stellurgy.util.RocketInventoryHelper
+                    .shouldAllowContainerInteract(from.openContainer, from);
+            send(sender, "{\"ok\":true,\"allowed\":" + allowed + "}");
             return;
         }
         if ("close-screen".equals(sub)) {

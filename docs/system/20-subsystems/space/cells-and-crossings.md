@@ -128,20 +128,20 @@ are (`VSShipCrossingOps.java:162-194`) [V]. Contract: [C18](../../30-contracts/C
 
 ### MECH-SPC-12 — Entry (ascent): an orbit line crossed from a planet-side world
 `shouldTriggerEntry` = not a slot world and pose Y above the line; the line is `min(orbit height, physics clamp −
-16)` (`ShipEntryController.java:184-212`) [V][T] `ShipEntryControllerTest.java:387,402`, driven from the flight
-computer (`TileAdvancedFlightComputer.java:746-747`) [V]. `requestEntry` returns one `Decision`
-(`ShipEntryController.java:106-123`); a full pool **refuses, reads the crew without dismounting, messages them and
-arms a 100-tick cooldown** (`ShipEntryController.java:220-259`) [V][T] `ShipEntryControllerTest.java:234`; a failed
-cut hands the cell back and re-seats the captured crew (`ShipEntryController.java:305-316`) [T]
-`ShipEntryControllerTest.java:266`. The entry coordinate is in the cell the launch body's address names, on that
-body's own ring `max(2·512, 2·shell)` about where the body **is** at this tick in that cell's frame
-(`CellFrames.positionInCell`, the same placement `WorldSurroundings#orbit` gives a `GO_TO` an orbit), the body
-matched on the launch dimension, the ring in the cell's plane through the body and saturating inside the cell
-(`ShipEntryController#entryPoint`; `StandoffRing.java:38-43,90-100`) [V][T]
-`ShipEntryControllerTest#anEntryIsPutOnItsLaunchBodysOwnRingInTheCellItEnters` (INV-SPC-19). With no system at the
-address, or a system the launch body is not in, it is the flat `2·512` off the name, the second case logged. On settle
-the ledger takes the entry coordinate (`ShipEntryController.java:272`). After a descent the entry latch holds until the ship has been below the line
-(`DescentController.java:229`) [T] `DescentControllerTest.java:339,360`. Contract: C15 ADDR-16.
+16)` (`ShipEntryController.java:202-229`) [V][T] `ShipEntryControllerTest.java:365,380`, driven from the flight
+computer (`TileAdvancedFlightComputer.java:675-691`) [V]. `requestEntry` returns one `Decision`
+(`ShipEntryController.java:124-141`); a full pool **refuses, reads the crew without dismounting, messages them and
+arms a 100-tick cooldown** (`ShipEntryController.java:238-277`) [V][T] `ShipEntryControllerTest.java:212`; a failed
+cut hands the cell back and re-seats the captured crew (`ShipEntryController.java:323-333`) [T]
+`ShipEntryControllerTest.java:244`. The entry coordinate is a ring around where the launch body **is** at this tick,
+named in the body's OWN cell — the ring is drawn around `addressAt(tick)` of the ONE body the resolver hands over,
+the body's named cell at the offset it stands at inside that cell's frame, never its absolute position re-read on
+the static grid, which names a cell no zone body stands in once the body has drifted past its static face
+(`ShipEntryController.java:326-347`) [V][T] (INV-SPC-19) — just outside that body's shell (INV-SPC-15), saturating
+inside the cell (`ShipEntryController.java:60-70`; `StandoffRing.java:38-43,90-100`) [V][T]
+`ShipEntryControllerTest.java:500`. On settle the ledger takes the entry coordinate
+(`ShipEntryController.java:290`). After a descent the entry latch holds until the ship has been below the line
+(`DescentController.java:230`) [T] `DescentControllerTest.java:358`. Contract: C15 ADDR-16.
 
 ### MECH-SPC-13 — Descent: the nearest body whose own atmosphere shell has been crossed
 Each flight-computer tick a SETTLED ship's ledger coordinate becomes an absolute position at the space clock;
@@ -203,11 +203,21 @@ the climb itself is a vertical `GO_TO` an orbit flown by ship-guidance (MECH-GDN
 - **INV-SPC-10** [V][BEH] A jump and a crossing act on the ship they **name**, or refuse (`VSShipCrosser.java:196-235`;
   `VSShipCrossingOps.java:131-140`; `ShipTransitManagerTest.java:534`).
 - **INV-SPC-15** [V][T] The entry ring is strictly outside the body's descent shell, so an entering ship never spawns
-  inside the descent trigger. The ring is decided by `ShipEntryController#entryRingAround(GalacticCoord)` — the
-  widest ring of the bodies at the address, never narrower than the flat `ENTRY_RING_BLOCKS`, which is twice
-  `DESCENT_RADIUS_BLOCKS` (`ShipEntryController.java:59-85`). Pinned by
-  `ShipEntryControllerTest#entryCrossesSettlesInLedgerOutsideTheDescentRadius`.
-- **INV-SPC-16** [V][BEH] Settle order is pose → re-seat → unpark; a rider is never mounted onto a mount about to move
+  inside the descent trigger. The ring is decided in `ShipEntryController#resolveEntryCoord` — the
+  ring of the ONE body the ship left (`entryRingAround(body)`: its shell plus `max(ENTRY_MARGIN_BLOCKS` = 64,
+  10 % of the atmosphere's depth`)` — just outside the air, never a planet's radius out; the margin outruns
+  any hull and any drift in the ticks a crossing settles), the body the launch resolver hands over; with no
+  body, the flat `ENTRY_RING_BLOCKS` around the home anchor, twice `DESCENT_RADIUS_BLOCKS`
+  (`ShipEntryController.java:59-70,326-347`). It is never a widest-of-a-list: sized as the widest body of the
+  launch body's system, a ship leaving Earth spawned on the Sun's ring, 5 657 554 chart blocks (1.41 M km) away.
+  A JUMP arriving at a body lands on the same ring of that one body — the body the target names, whose address at
+  the tick is the target — and a target that names no body is arrived at exactly
+  (`SpaceSubsystem#arrivalAround`). Pinned by `ShipEntryControllerTest#theEntryRingIsTheRingOfTheBodyTheShipLeft`,
+  `ShipEntryControllerTest#anEntryFromAWorldThatIsNoBodyLandsOnTheFlatRingOutsideTheDescentRadius`,
+  `DescentShellTest#anEntryStandsJustOutsideTheShellNotAPlanetsRadiusOut`,
+  `DescentShellTest#aStatedAtmosphereLineSetsTheShell` (a world's stated `<orbitHeight>` IS its shell's
+  depth) and `ArrivalAroundTest`.
+- **INV-SPC-16** [V] Settle order is pose → re-seat → unpark; a rider is never mounted onto a mount about to move
   (`ShipCrossingService.java:259-280`).
 - **INV-SPC-17** [V][SYS] "Stored" is derived from region data on disk, never remembered in memory — an in-memory flag is
   empty after a restart and would let eviction delete built-in cells (`SpaceSlotPool.java:341-352`;

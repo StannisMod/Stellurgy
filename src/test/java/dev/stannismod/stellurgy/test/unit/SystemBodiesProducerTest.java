@@ -3,6 +3,7 @@ package dev.stannismod.stellurgy.test.unit;
 import dev.stannismod.stellurgy.api.Constants;
 import dev.stannismod.stellurgy.network.PacketSystemBodiesSync.RenderBody;
 import dev.stannismod.stellurgy.space.*;
+import dev.stannismod.stellurgy.space.BodyAppearance;
 import dev.stannismod.stellurgy.space.SystemBodiesProducer.BodyLookup;
 import dev.stannismod.stellurgy.test.contract.Pins;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
@@ -44,6 +45,11 @@ public class SystemBodiesProducerTest {
             public List<SystemBody> skyBodiesAt(GalacticCoord asked) {
                 return asked != null && asked.sameCell(cell)
                         ? Arrays.asList(bodies) : Collections.<SystemBody>emptyList();
+            }
+
+            @Override
+            public BodyAppearance appearanceOf(SystemBody body) {
+                return BodyAppearance.unknownWorld();
             }
         };
     }
@@ -169,6 +175,11 @@ public class SystemBodiesProducerTest {
             public List<SystemBody> skyBodiesAt(GalacticCoord cell) {
                 return Collections.singletonList(body);
             }
+
+            @Override
+            public BodyAppearance appearanceOf(SystemBody body) {
+                return BodyAppearance.unknownWorld();
+            }
         };
 
         Map<Integer, List<RenderBody>> byDim = SystemBodiesProducer.buildByDim(
@@ -227,6 +238,11 @@ public class SystemBodiesProducerTest {
             public List<SystemBody> skyBodiesAt(GalacticCoord cell) {
                 return new ArrayList<>();
             }
+
+            @Override
+            public BodyAppearance appearanceOf(SystemBody body) {
+                return BodyAppearance.unknownWorld();
+            }
         };
 
         Map<Integer, List<RenderBody>> byDim = SystemBodiesProducer.buildByDim(
@@ -257,6 +273,11 @@ public class SystemBodiesProducerTest {
                 }
                 return cell.sameCell(planetB.name())
                         ? Collections.singletonList(planetB) : Collections.<SystemBody>emptyList();
+            }
+
+            @Override
+            public BodyAppearance appearanceOf(SystemBody body) {
+                return BodyAppearance.unknownWorld();
             }
         };
 
@@ -497,8 +518,18 @@ public class SystemBodiesProducerTest {
         GalacticCoord silent = GalacticCoord.ofSectorLocal(0L, -6L, 1L, 0L, 0L, 0L);
         final SystemBody planet = SystemBody.fixedAt(
                 GalacticCoord.ofSectorLocal(-3L, 2L, 9L, 4_000L, 0L, 0L), SystemBodyKind.PLANET, 3, 7);
-        BodyLookup lookup = asked -> asked.sameCell(occupied) ? Collections.singletonList(planet)
-                : asked.sameCell(bare) ? Collections.<SystemBody>emptyList() : null;
+        BodyLookup lookup = new BodyLookup() {
+            @Override
+            public List<SystemBody> skyBodiesAt(GalacticCoord asked) {
+                return asked.sameCell(occupied) ? Collections.singletonList(planet)
+                        : asked.sameCell(bare) ? Collections.<SystemBody>emptyList() : null;
+            }
+
+            @Override
+            public BodyAppearance appearanceOf(SystemBody body) {
+                return BodyAppearance.unknownWorld();
+            }
+        };
 
         Map<GalacticCoord, Integer> bound = new LinkedHashMap<>();
         bound.put(occupied, 21);
@@ -566,8 +597,18 @@ public class SystemBodiesProducerTest {
                 inCellAt[0], inCellAt[1], inCellAt[2]), SystemBodyKind.PLANET, 3, 7);
         final SystemBody inOther = SystemBody.fixedAt(GalacticCoord.ofSectorLocal(6L, -1L, 2L,
                 inOtherAt[0], inOtherAt[1], inOtherAt[2]), SystemBodyKind.PLANET, 4, 7);
-        BodyLookup lookup = asked -> asked.sameCell(cell) ? Collections.singletonList(inCell)
-                : asked.sameCell(other) ? Collections.singletonList(inOther) : null;
+        BodyLookup lookup = new BodyLookup() {
+            @Override
+            public List<SystemBody> skyBodiesAt(GalacticCoord asked) {
+                return asked.sameCell(cell) ? Collections.singletonList(inCell)
+                        : asked.sameCell(other) ? Collections.singletonList(inOther) : null;
+            }
+
+            @Override
+            public BodyAppearance appearanceOf(SystemBody body) {
+                return BodyAppearance.unknownWorld();
+            }
+        };
         GalacticCoord transitAt = GalacticCoord.ofSectorLocal(5L, -1L, 2L, -700L, 40L, 12L);
         GalacticCoord settledAt = GalacticCoord.ofSectorLocal(5L, -1L, 2L, 250L, -9L, 600L);
         GalacticCoord otherSettledAt = GalacticCoord.ofSectorLocal(6L, -1L, 2L, 80L, 80L, -80L);

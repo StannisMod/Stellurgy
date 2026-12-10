@@ -191,7 +191,6 @@ public final class GasHarvestFixtureProbe {
                 @Override public String getInfo(net.minecraft.world.World world) { return "fixture wire input"; }
                 @Override public String getName() { return "fixture wire input"; }
                 @Override public boolean performAction(net.minecraft.entity.player.EntityPlayer player, net.minecraft.world.World world, net.minecraft.util.math.BlockPos pos) { return false; }
-                @Override public double failureChance() { return 0D; }
                 @Override public void writeToNBT(net.minecraft.nbt.NBTTagCompound out) { out.merge(incoming.copy()); }
             };
             // Only the transport is invoked: the receiving client's normal factory calls the subject reader.

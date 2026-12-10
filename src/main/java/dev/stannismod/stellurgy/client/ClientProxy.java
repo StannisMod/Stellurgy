@@ -122,6 +122,8 @@ public class ClientProxy extends CommonProxy {
         RenderingRegistry.registerEntityRenderingHandler(EntityUIStar.class, (IRenderFactory<EntityUIStar>) new RenderStarUIEntity(null));
         RenderingRegistry.registerEntityRenderingHandler(EntityElevatorCapsule.class, (IRenderFactory<EntityElevatorCapsule>) new RenderElevatorCapsule(null));
         RenderingRegistry.registerEntityRenderingHandler(EntityHoverCraft.class, (IRenderFactory<EntityHoverCraft>) new RenderHoverCraft(null));
+        RenderingRegistry.registerEntityRenderingHandler(dev.stannismod.stellurgy.entity.EntitySatellite.class,
+                (IRenderFactory<dev.stannismod.stellurgy.entity.EntitySatellite>) new dev.stannismod.stellurgy.client.render.entity.RenderSatellite(null));
     }
 
     @Override
@@ -179,6 +181,8 @@ public class ClientProxy extends CommonProxy {
         ModelLoader.setCustomModelResourceLocation(StellurgyItems.itemSatellitePrimaryFunction, 4, new ModelResourceLocation("stellurgy:oreMapper", "inventory"));
         ModelLoader.setCustomModelResourceLocation(StellurgyItems.itemSatellitePrimaryFunction, 5, new ModelResourceLocation("stellurgy:biomeChangerSat", "inventory"));
         ModelLoader.setCustomModelResourceLocation(StellurgyItems.itemSatellitePrimaryFunction, 6, new ModelResourceLocation("stellurgy:weatherControllerSat", "inventory"));
+        ModelLoader.setCustomModelResourceLocation(StellurgyItems.itemSatellitePrimaryFunction, 7, new ModelResourceLocation("stellurgy:dosimeter", "inventory"));
+        ModelLoader.setCustomModelResourceLocation(StellurgyItems.itemSatelliteShield, 0, new ModelResourceLocation("stellurgy:satelliteShield", "inventory"));
 
         ModelLoader.setCustomModelResourceLocation(StellurgyItems.itemIC, 0, new ModelResourceLocation("stellurgy:basicCircuit", "inventory"));
         ModelLoader.setCustomModelResourceLocation(StellurgyItems.itemIC, 1, new ModelResourceLocation("stellurgy:trackingCircuit", "inventory"));
@@ -360,6 +364,15 @@ public class ClientProxy extends CommonProxy {
         }
     }
 
+    @SubscribeEvent(priority = net.minecraftforge.fml.common.eventhandler.EventPriority.LOWEST)
+    public static void captureLodWorld(net.minecraftforge.event.world.WorldEvent.Load event) {
+        if (event.getWorld().isRemote && event.getWorld().provider
+                instanceof dev.stannismod.stellurgy.world.provider.WorldProviderPlanet) {
+            dev.stannismod.stellurgy.integration.dh.LodWorldIdentity.captureClient(event.getWorld(),
+                    () -> ServerView.current().lodCacheIdentity(event.getWorld().provider.getDimension()));
+        }
+    }
+
     /**
      * Drops {@code view}. What its galaxy left behind outside itself is the Forge dimension
      * registrations its planets made on this client — withdrawn here for a remote server only: in
@@ -425,6 +438,7 @@ public class ClientProxy extends CommonProxy {
         MinecraftForge.EVENT_BUS.register(new DelayedParticleRenderingEventHandler());
         ClientWorldDrawings.register();
         MinecraftForge.EVENT_BUS.register(new dev.stannismod.stellurgy.client.render.RenderShots());
+        MinecraftForge.EVENT_BUS.register(new dev.stannismod.stellurgy.probe.client.RenderProbeFall());
         MinecraftForge.EVENT_BUS.register(new dev.stannismod.stellurgy.client.render.RenderBeams());
         MinecraftForge.EVENT_BUS.register(ModuleContainerPan.class);
         MinecraftForge.EVENT_BUS.register(new ModuleContainerPanYOnlyWithScrollCache.WheelRouter());

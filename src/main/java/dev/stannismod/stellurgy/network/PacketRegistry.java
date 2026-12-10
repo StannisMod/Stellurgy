@@ -69,6 +69,8 @@ public final class PacketRegistry {
             PacketShipReadout.class,
             PacketTeleportOrigin.class,
             PacketDeckHost.class,
+            PacketProbeFall.class,
+            PacketTransmitters.class,
         };
     }
 

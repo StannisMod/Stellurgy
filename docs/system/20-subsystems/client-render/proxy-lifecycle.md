@@ -9,6 +9,11 @@ confidence: high
 
 ## Purpose
 
+`ServerView.adoptLoginDimension` applies the server's post-restoration login world to the Forge
+dispatcher of that view's connection, before a client player exists (`client/ServerView.java:86-96`).
+The pre-spawn slot sync carries the selection; no client-global or cross-connection dimension cache
+is introduced. See space INV-SPC-26 and C2's PacketSlotDimSync wire contract.
+
 `ClientProxy` is the client-side implementation of `CommonProxy`: it is the single place
 that binds every TESR / entity renderer, registers item & fluid models, wires colorizers,
 and services the proxy verbs the common code calls to spawn particles, sounds, and status

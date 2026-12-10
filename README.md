@@ -189,6 +189,11 @@ Gradle runs on JDK 25 while the mod compiles against Java 8; `./gradlew runClien
 dev environment with the ship physics already present. Build details, the test layout and the branch map are
 in [`CONTRIBUTING.md`](./CONTRIBUTING.md).
 
+`runClient` also loads Distant Horizons 3.3.3 for distant terrain. Disable it for a comparison run with
+`./gradlew runClient -Prun_distant_horizons=false`. Stellurgy's optional compatibility mixins retire
+DH 3.3.3's migration repositories when worlds unload; the external DH jar is not modified or bundled.
+The dedicated server and baseline test harness do not load DH automatically.
+
 > [!CAUTION]
 > **This line will not load worlds created by the 2.x Advanced Rocketry fork.** The save format changed with
 > no migration path. Procedural-universe parameters are a milder story: they are inputs to a derived

@@ -41,6 +41,7 @@ they only *drive* other subsystems' seams.
 | `GoToDimensionCommand` / `GoToStationCommand` / `FetchCommand` | teleport self to dim/station / pull a player to you |
 | `WeatherCommand` (redirect) | overrides vanilla `/ar weather` for `WorldProviderPlanet` with revert-aware refusal |
 | `AddSealantCommand` / `AddTorchCommand` / `SetGravityCommand` / `FillDataCommand` / `ReloadRecipesCommand` | config/item/recipe operator verbs |
+| `FixtureCommand` | builds and assembles a fully equipped creative-powered ship in front of the operator |
 | `UniverseCommand` | intermediate group node — the world model a save was generated under |
 | `UniverseStatusCommand` / `UniverseUpgradeCommand` | report the schema + configuration stamp / freeze what has been seen and move the world on |
 | `CraftCommand` | `/stellurgy craft assemble <archetype> <dimension> <x> <y> <z>` builds an installed external archetype through ordinary assembly; destination must already be loaded |
@@ -102,6 +103,22 @@ they only *drive* other subsystems' seams.
   persisted whitelist; `setGravity` drives `gravityManager`; `fillData` writes item
   `DataStorage`; `reloadRecipes` refreshes machine + XML recipes (NOT auto-genned — frozen
   registry). `AddSealantCommand.java:33-46`, `SetGravityCommand.java:31-49`, `FillDataCommand.java:46-100`, `ReloadRecipesCommand.java:34-60`. [V]
+- **MECH-CMD-12 ship fixture.** `/stellurgy fixture ship-1` clears a box ahead of the operator and lays
+  Ship 1 in the air in it, its flight computer told to hold where it stands (Flight Assist on, a zero
+  cruise, `TileAdvancedFlightComputer#commandCruise`: an unmanned craft never flown holds nothing and
+  falls) — lift and aft motors,
+  omnidirectional thrusters at every deck corner, a reaction wheel, a glazed cockpit with pilot seat,
+  flight and navigation computers, two beam guns joined by a weapon console, a shield generator with two
+  emitters and its console, and a jump drive with its bank, sinks and hull emitter, every consumer fed by
+  a creative source — then makes it a craft where it stands through `ShipAssembly#assemble` (rocket-assembly
+  MECH-RASM-16: no pad, no assembler), and puts the operator on the cockpit floor. Both shield emitters are
+  laid with access code `1` and the operator is handed a code device holding it (a shield with no code
+  admits nobody, and the emitters' shells cut through the cabin). An assembly the function refuses is
+  reported as a `CommandException`, never as success. `FixtureCommand#execute`, `Ship1#region` [V]
+  An operator's tool: it destroys whatever stood in the box. What it
+  promises is INV-CMD-09..11; where its parts stand, relative to its flight computer, it publishes itself
+  (`FixtureCommand.Ship1#partsFromComputer`), so a reader of the assembled ship asks the fixture rather
+  than re-deriving its layout.
 
 ## State & persistence
 
@@ -154,6 +171,25 @@ No NBT owned. Command-driven persistence is delegated:
   values to avoid persistent property edits; field-value correctness is a different contract.
   `PlanetSetCommand#execute`, `PlanetGetCommand#execute`, `StarSetCommand#execute`,
   `StarGetCommand#execute`; `GoToDimensionCommand#execute` initializes its destination.
+
+The three clauses below are what Ship 1 promises, from the maintainer's request, 2026-10-26: *"хороший
+корабль с творческими источниками энергии, способный на все передвижения, включая гиперпространственные.
+С щитами и оружием. И с хорошей кабиной"* (a good ship with creative energy sources, capable of every
+motion, hyperspace included; with shields and weapons; and with a good cockpit). Each is read on the ship
+the command built, located by the point it put its operator at.
+
+- **INV-CMD-09 [T][BEH]** `/stellurgy fixture ship-1`, typed by a player, leaves him aboard an assembled
+  ship: a ship is named after the command whose box holds the point the command put him at. Pinned by
+  `WorldCommandClientGroupTest#shipOneIsBuiltAroundItsOperatorAndCanMakeEveryMove`.
+- **INV-CMD-10 [T][BEH]** Ship 1 can make every move: its live flight model has burst authority in each of
+  the twelve directions and can hover in the world it was built in; and its jump drive can open a window:
+  a bank and a hull emitter aboard, no block of the hull outside the window, and a bank its own source
+  fills — drained, its charge rises across a window of ticks. Pinned by
+  `WorldCommandClientGroupTest#shipOneIsBuiltAroundItsOperatorAndCanMakeEveryMove`.
+- **INV-CMD-11 [T][BEH]** Ship 1 is armed and shielded: each of its guns is operable and the weapon
+  console commands both; each shield emitter is fed from the ship's own generator and source — drained,
+  its stored shield rises across a window of ticks. Pinned by
+  `WorldCommandClientGroupTest#shipOneIsArmedAndShielded`.
 
 ## Failure modes & edge cases
 

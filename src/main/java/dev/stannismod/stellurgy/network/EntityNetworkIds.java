@@ -62,6 +62,8 @@ public final class EntityNetworkIds {
             "valkyrienskies:entity_mountable",
             "valkyrienskies:entity_mountable_chair",
             "stellurgy:crewMember",
+            // this mod, continued
+            "stellurgy:satellite",
     };
 
     private static final Map<String, Integer> IDS = index(SPACE);

@@ -78,6 +78,48 @@ import static org.junit.Assert.assertTrue;
  */
 public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
 
+    /**
+     * INV-SFM-20: a mass read must finish when its crew-state query loads a saved entity chunk.
+     * This system law reads real chunks and entities and cannot run in a pure tier. The control
+     * keeps the chunk loaded. The stimulus uses normal chunk save/unload/load, not an injected
+     * entity-list mutation. It calls the mass source directly, so the trigger's catch cannot hide
+     * an exception; it does not exercise client presentation or the trigger's physics write.
+     */
+    @Pins("INV-SFM-20")
+    @RedWitness(member = "ShipHullMass#addCrew",
+            at = "new java.util.ArrayList<>(world.loadedEntityList)", replacedBy = "world.loadedEntityList",
+            fails = "INV-SFM-20", on = "2026-11-04")
+    @Test
+    public void aCrewMassReadSurvivesAnEntityChunkLoadingDuringTheRead() throws Exception {
+        FixtureSite site = site();
+        AssembledCraft craft = assemble(site, "with-pilot-deck", "a hull whose full mass can be read");
+        int cx = (site.x >> 4) + 1;
+        int cz = site.z >> 4;
+        String sample = "stellurgytest vs mass-with-chunk-reload " + site.dim + " " + craft.physicsId
+                + " " + cx + " " + cz + " " + (site.y + 20);
+        Reply control = act(sample + " false").requireOk();
+        System.out.println("mass reload control: " + control.raw());
+        requireArranged("the control chunk must already be loaded: " + control,
+                control.bool("loadedBefore") && !control.bool("markerReloaded"));
+        assertTrue("INV-SFM-20: a full mass read with the chunk already loaded must return its frame: " + control,
+                control.bool("completed") && control.bool("hasFrame") && control.number("massKg") > 0.0D);
+
+        long mark = events.mark();
+        Reply reloaded = act(sample + " true").requireOk();
+        System.out.println("mass reload stimulus: " + reloaded.raw());
+        requireArranged("the saved entity chunk must load DURING the mass read: " + reloaded,
+                !reloaded.bool("loadedBefore") && reloaded.bool("loadedAfter")
+                        && reloaded.bool("markerReloaded") && reloaded.integer("after") > reloaded.integer("before"));
+        assertTrue("INV-SFM-20: loading an entity chunk during the crew pass must not abort the mass frame: "
+                        + reloaded,
+                reloaded.bool("completed") && reloaded.bool("hasFrame") && reloaded.number("massKg") > 0.0D);
+        String additions = events.since(mark, "crew_mass_entity_loaded");
+        System.out.println("mass reload caller: " + additions);
+        assertTrue("INV-SFM-20: the saved marker must be added by the lava query's real chunk-load path: " + additions,
+                Events.anyRecordHasAll(additions, "entity", reloaded.text("marker"),
+                        "viaLava", "true", "chunkLoad", "true"));
+    }
+
     private static final int DIM = 0;
 
     /** How far past the launchpad's footprint the working volume reaches, in blocks. */
@@ -126,6 +168,43 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      * not trusted to this number: the window's contact count says whether the hull touched anything.
      */
     private static final int FREE_FALL_DOSE_TICKS = 10;
+
+    /**
+     * EXPERIMENT dose of the contact counter's control: enough game ticks for several physics steps
+     * of a hull resting on its pad (the drive refuses a window of fewer than two).
+     */
+    private static final int PAD_CONTACT_TICKS = 5;
+
+    /**
+     * STIMULUS: game ticks a pilot's throttle is held before the window on it opens. The computer
+     * publishes the push on its next server tick and the physics thread flies it from its next step, so
+     * by the time the window opens the push is the command it flies. The solver need not have stepped
+     * in those ticks — measured 2026-10-28 under load: the first sample read 0 and the window's
+     * acceleration was still the readout's — so the craft's speed at the first sample says nothing about
+     * whether the push had begun, and is not read as a premise.
+     */
+    private static final int FA_OFF_PUSH_TICKS = 5;
+
+    /**
+     * EXPERIMENT dose of a held throttle with the assist off, in game ticks. Sized against
+     * {@link #FORMER_FREEZE_SPEED}: the decked craft's live sustained heave is 34.6 m/s² (9.72 MN on
+     * 281 250 kg, the fixture's measured readout), 112.7 blocks per engine second² in the solver's units,
+     * so the craft passes that speed from rest after 1.98 engine seconds. The solver steps at 60 Hz
+     * against the wall clock and the server ticks at most 20 times a second, so these ticks give at
+     * least 4 engine seconds whenever the solver keeps its rate — twice what is needed. A run that falls
+     * short reports its engine seconds beside its speed.
+     */
+    private static final int FA_OFF_DOSE_TICKS = 80;
+
+    /**
+     * A constant: a {@code final} double, computed once from a literal.
+     *
+     * <p>The speed at which the physics substrate used to freeze a craft and zero its velocity, in blocks
+     * per engine second: its sanity guard tested {@code |v|² > 50000} on the linear velocity as it still
+     * does on the angular one. A craft with the assist off must pass it, so a regression of that guard
+     * is seen here.</p>
+     */
+    private static final double FORMER_FREEZE_SPEED = Math.sqrt(50000.0);
 
     /** STIMULUS: ticks of a zero-velocity command after a drive, so the next drive starts near rest. */
     private static final int BRAKE_TICKS = 40;
@@ -407,6 +486,118 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
                         + " live surge figure (" + predictedSi + " m/s²); it accelerated at "
                         + measuredSi + " m/s². Window: " + window,
                 1.0, measuredSi / predictedSi, ACCELERATION_BAND);
+    }
+
+    /**
+     * With Flight Assist off, a pilot's held throttle pushes the craft at its authority for as long as
+     * it is held, through speeds that used to stop it: the assist's cruise ceiling and the physics
+     * substrate's former freeze on linear speed.
+     *
+     * <p>The pilot holds full heave through the seat, so the throttle enters on the pilot's own
+     * channel and reaches the controller as a push. The craft stands in vacuum at zero gravity: the
+     * push is then the only thing acting on it, the prediction is the readout's live sustained heave
+     * acceleration alone — what INV-SFM-19 says a held throttle asks for — and climbing keeps it in its
+     * own chunk column, out of reach of terrain. The throttle is held for {@link #FA_OFF_PUSH_TICKS}
+     * before the window opens, so every step inside it is a step of the push.</p>
+     *
+     * <p>One verdict, over the physics clock's own span: the mean acceleration across the window is the
+     * readout's figure. A speed bound anywhere inside the window flattens it — a cap stops the push, and
+     * the substrate's former freeze zeroed the velocity while the steps went on (measured 2026-10-27,
+     * the freeze witness: it reddened this verdict). So the window is required, as a premise, to span
+     * those speeds: from its first sample, the readout's acceleration over its engine seconds must carry
+     * an unbounded craft past {@link #FORMER_FREEZE_SPEED}, the speed the substrate used to freeze a craft
+     * at. The dose is sized for that with room to spare: {@link #FA_OFF_DOSE_TICKS}.</p>
+     *
+     * <p>Not visited: a craft with gravity or air acting on it, a throttle partly deflected, a held
+     * direction other than heave, and the client's key reaching the seat (the seat's input is set on
+     * the server here).</p>
+     *
+     * <p>Contract: this fails if production breaks the contract that with Flight Assist off no speed
+     * bounds a craft, and a held throttle accelerates it at its sustained authority for as long as it
+     * is held.</p>
+     */
+    @Pins({"INV-SFM-19", "STAT-7a"})
+    @RedWitness(member = "TileAdvancedFlightComputer#onPhysicsTick",
+            at = "double[] thrustCmd = flying.thrust();",
+            replacedBy = "double[] thrustCmd = calc.getLinearVelocity().length() < SHIP_MAX_SPEED ? flying.thrust() : null;",
+            fails = "with the assist off, a held throttle must accelerate the craft", on = "2026-10-27")
+    @RedWitness(member = "PhysicsCalculations#isPhysicsBroken",
+            at = "if (getAngularVelocity().lengthSquared() > 50000 ||",
+            replacedBy = "if (getLinearVelocity().lengthSquared() > 50000 || getAngularVelocity().lengthSquared() > 50000 ||",
+            fails = "with the assist off, a held throttle must accelerate the craft", on = "2026-10-27")
+    @Test
+    @Wait(shape = Wait.Shape.STIMULUS, at = "GameTicks.advance(client(), GameTicks.server(), FA_OFF_PUSH_TICKS);",
+            why = "how long the throttle is held before the window opens, so the window holds only pushing steps.")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.server(), FA_OFF_DOSE_TICKS);",
+            why = "the push is the dose; the verdicts read a rate over the steps it produced and the speed they reached.")
+    public void withTheAssistOffAHeldThrottleAcceleratesAtItsAuthorityPastEveryFormerSpeedBound()
+            throws Exception {
+        standInVacuum();
+        arrange("ar planet set " + DIM + " gravitationalMultiplier 0");
+        Reply planet = Reply.of(read("stellurgytest planet info " + DIM).raw());
+        requireArranged("the overworld must be weightless, so the push is all that acts on the craft: "
+                + planet, planet.number("gravity") == 0.0);
+        FixtureSite site = site();
+        AssembledCraft craft = assemble(site, "with-pilot-deck", "a decked craft flown with the assist off");
+        removePad(site, "a craft pushed in free air");
+
+        Reply heave = live(readout(craft, "the prediction"), "HEAVE_POSITIVE");
+        double predictedSi = heave.number("sustainedAccel");
+        requireArranged("the hull must have sustained authority upward: " + heave, predictedSi > 0.0);
+        double predicted = predictedSi * PhysicsUnits.ACCELERATION;
+
+        Reply assist = Reply.of(arrange("stellurgytest vs fa-by-id " + DIM + " " + craft.physicsId + " false")
+                .raw());
+        requireArranged("Flight Assist must be off on this craft's computer: " + assist,
+                assist.boolOr("afcResolved", false) && !assist.boolOr("flightAssist", true));
+        Reply seat = Reply.of(arrange("stellurgytest vs seat-input-by-id " + DIM + " " + craft.physicsId
+                + " 0 1 0 0 0 0").raw());
+        requireArranged("full heave must reach this craft's computer through its seat: " + seat,
+                seat.boolOr("seatFound", false) && seat.boolOr("afcResolved", false)
+                        && seat.integer("afcX") == craft.afcX && seat.integer("afcY") == craft.afcY
+                        && seat.integer("afcZ") == craft.afcZ);
+        GameTicks.advance(client(), GameTicks.server(), FA_OFF_PUSH_TICKS);
+
+        ServerWindow window = ServerWindow.open(c -> read(c).raw(),
+                "dev.stannismod.stellurgy.test.trace.PhysicsStepWindow", DIM,
+                craft.afcX, craft.afcY, craft.afcZ);
+        GameTicks.advance(client(), GameTicks.server(), FA_OFF_DOSE_TICKS);
+        long closeMark = events.mark();
+        window.close();
+        String reply = events.since(closeMark, "physics_step_window");
+        List<String> records = Events.records(reply);
+        requireArranged("closing the window must write exactly its one record: " + reply, records.size() == 1);
+        Events.assertInstrumentRan(reply, "server_flight_controller_physics_step",
+                "the controller's own steps are what the window reads");
+        String record = records.get(0);
+        double seconds = Events.number(record, "engineSeconds");
+        requireArranged("the solver must have stepped this craft's controller while the window was open: "
+                + record, Events.number(record, "steps") > 1 && seconds > 0.0);
+        double[] first = {Events.number(record, "v0X"), Events.number(record, "v0Y"), Events.number(record, "v0Z")};
+        double[] last = {Events.number(record, "v1X"), Events.number(record, "v1Y"), Events.number(record, "v1Z")};
+        requireArranged("nothing may touch the craft inside the window: " + record,
+                Events.number(record, "contacts") == 0);
+
+        double measured = Math.sqrt(sq(last[0] - first[0]) + sq(last[1] - first[1]) + sq(last[2] - first[2]))
+                / seconds;
+        double reached = Math.sqrt(sq(last[0]) + sq(last[1]) + sq(last[2]));
+        double spanned = first[1] + predicted * seconds;
+        requireArranged("the window must span the speeds the contract is about: an unbounded craft pushed for"
+                + " its " + seconds + " engine seconds from " + first[1] + " reaches " + spanned
+                + ", which must be past " + FORMER_FREEZE_SPEED + ": " + record, spanned > FORMER_FREEZE_SPEED);
+        measured("fa-off push", "predicted=" + predicted, "measured=" + measured,
+                "ratio=" + (measured / predicted), "reached=" + reached, "spanned=" + spanned, record);
+        assertEquals("with the assist off, a held throttle must accelerate the craft at its live sustained"
+                        + " heave figure (" + predicted + " blocks per engine second²) across a window from "
+                        + first[1] + " to past " + FORMER_FREEZE_SPEED + " blocks per engine second, the"
+                        + " assist's " + TileAdvancedFlightComputer.SHIP_MAX_SPEED + " and the substrate's former"
+                        + " freeze between; it accelerated at " + measured + " and reached " + reached
+                        + ". Window: " + record,
+                1.0, measured / predicted, ACCELERATION_BAND);
+    }
+
+    private static double sq(double v) {
+        return v * v;
     }
 
     // ---- 2. cargo lowers acceleration, not force --------------------------------------------------
@@ -3846,6 +4037,66 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
     /** The craft's own Y, by identity — never "whichever ship is nearest", which a fall would outrun. */
     private double altitudeOf(Released craft) throws Exception {
         return ShipInfo.byId(c -> read(c).raw(), craft.dim, craft.id).y;
+    }
+
+    /**
+     * A covered nozzle puts no force into the craft, and a free one puts its rated push (ship-flight-model
+     * INV-SFM-18) — the world's half of the thruster, whose kernel law INV-SFM-17 is pinned in the unit tier.
+     *
+     * <p>The hull is {@code wheel-only-hull}: its only device is the reaction wheel, so before the thruster
+     * it has no force on any axis, and in the BURST endurance the wheel cancels the torque of one off-centre
+     * force — which makes the burst authority of each translation exactly the push of the one nozzle that
+     * pushes that way, if it is free. One thruster is placed against the stern-side end tank of the fixture's
+     * tank row (mounted on its WEST face, the tank's east face), and one iron block against its SOUTH nozzle,
+     * both before the press. Expected, from the clause and the helm frame alone (surge +Z, sway +X, heave
+     * +Y; a nozzle pushes against its own direction): the free nozzles NORTH, EAST, UP, DOWN give
+     * {@code SURGE_POSITIVE}, {@code SWAY_NEGATIVE}, {@code HEAVE_NEGATIVE}, {@code HEAVE_POSITIVE} the rated
+     * push each; the covered SOUTH nozzle leaves {@code SURGE_NEGATIVE} at zero. The free verdicts come
+     * first, and they are also the positive the zero is read against: they say the thruster is aboard and
+     * surveyed.</p>
+     *
+     * <p>Tolerance: the clean solve's own residual bound, {@code AllocationTolerances} — 1e-6 of the largest
+     * column, here the nozzle's push.</p>
+     *
+     * <p>What it does not see: the mounting face (the unit tier's), a nozzle covered by a block that is not
+     * part of the craft, and a cover added after assembly.</p>
+     */
+    @Test
+    @Pins("INV-SFM-18")
+    @RedWitness(verdict = "covered", member = "BlockOmniThruster#addActuators",
+            at = "world.isAirBlock(pos.offset(nozzle))", replacedBy = "true",
+            fails = "INV-SFM-18: the covered nozzle", on = "2026-10-27")
+    @RedWitness(verdict = "free", member = "BlockOmniThruster#addActuators", at = "free.add(nozzle);",
+            replacedBy = "", fails = "INV-SFM-18: a free nozzle", on = "2026-10-27")
+    public void aCoveredNozzlePutsNoForceIntoTheCraft() throws Exception {
+        String what = "a wheel-only hull with one omnidirectional thruster, one nozzle covered";
+        FixtureSite site = site();
+        Reply fixture = lay(site, "wheel-only-hull", what);
+        // The fixture's tank row runs along x at the craft's centre line, two courses up from the pad;
+        // its east end is site.x + 4, so the thruster stands just past it.
+        int x = site.x + 5;
+        int y = site.y + 2;
+        int z = site.z + 3;
+        Reply thruster = arrange("stellurgytest place " + DIM + " " + x + " " + y + " " + z
+                + " stellurgy:omniThruster " + net.minecraft.util.EnumFacing.WEST.getIndex());
+        requireArranged(what + " — the thruster must be placed: " + thruster,
+                thruster.ok() && thruster.bool("placed"));
+        Reply cover = arrange("stellurgytest place " + DIM + " " + x + " " + y + " " + (z + 1)
+                + " minecraft:iron_block");
+        requireArranged(what + " — the block covering its south nozzle must be placed: " + cover,
+                cover.ok() && cover.bool("placed"));
+
+        AssembledCraft craft = assembleLaid(site, fixture, what);
+        Reply model = readout(craft, what);
+
+        double push = dev.stannismod.stellurgy.ship.control.OmniThruster.THRUST_PER_NOZZLE_N;
+        double tolerance = 1e-6 * push;
+        for (String free : new String[]{"SURGE_POSITIVE", "SWAY_NEGATIVE", "HEAVE_POSITIVE", "HEAVE_NEGATIVE"}) {
+            assertEquals("INV-SFM-18: a free nozzle puts its rated push into the craft — " + free + " "
+                    + live(model, free), push, live(model, free).number("burst"), tolerance);
+        }
+        assertEquals("INV-SFM-18: the covered nozzle puts no force into the craft — SURGE_NEGATIVE "
+                + live(model, "SURGE_NEGATIVE"), 0.0D, live(model, "SURGE_NEGATIVE").number("burst"), tolerance);
     }
 
     /** A craft the gravity family holds and releases: its world and its identity, nothing nearer. */

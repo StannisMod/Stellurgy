@@ -59,7 +59,7 @@ per-dim weather/time (`world/weather/*`, `dimension/`), FF camera
 | `MixinEntityPlayerInventoryAccess` | `@Redirect` `canInteractWith` in `EntityPlayer.onUpdate` → keep rocket GUI open |
 | `MixinEntityPlayerMPInventoryAccess` | server twin of the above (`EntityPlayerMP.onUpdate` re-checks independently) |
 | `MixinWorldSetBlockState` | `@Inject(RETURN)` `setBlockState(BlockPos,IBlockState,int)Z` → `AtmosphereHandler.onBlockChange` |
-| `MixinWorldProvider` | `@Inject(HEAD)` `setWorld` → install `StellurgyPlanetWorldInfo` before the provider caches world type / generator options. NOT gated by `perDimWorldInfo` |
+| `MixinWorldProvider` | `@Inject(HEAD)` `setWorld` → install `StellurgyPlanetWorldInfo` before the provider caches world type / generator options; `@Inject(HEAD, cancellable)` Forge's `getWorldTime` → a body world's time of day from `TimeOfDay` (C16 CLOCK-6), both sides. NOT gated by `perDimWorldInfo` |
 | `MixinWorldServerMulti` | `@Inject(RETURN)` `<init>` → swap `DerivedWorldInfo` for `StellurgyDimensionWorldInfo` |
 | `MixinWorldServer` | `@Redirect` `setWorldTime` ordinal 0 in `tick()` → round sleep-wake to `rotationalPeriod` |
 | `MixinPlayerList` | `@Redirect` the rain gate (`WorldServer.isRaining()`) + `@Inject(TAIL)` the stale-weather clear, in `updateTimeAndWeatherForPlayer`; both `require = 1`. **Never HEAD+cancel**: that form silently dropped vanilla's `SPacketSpawnPosition` and every client kept the placeholder spawn `(8,64,8)` after login and every dim transfer |
@@ -100,10 +100,11 @@ already includes ship roofs; the server's raw world rain query does not (C30 ENT
 - **MECH-MIX-03 — per-dim gravity.** `onUpdate` HEAD-inject on `Entity` plus
   `EntityFallingBlock`/`EntityMinecart`/`EntityTNTPrimed` (they override `onUpdate`
   without `super`), delegating to `GravityHandler.applyGravity`. `mixin/MixinEntityGravity.java:26-32`
-- **MECH-MIX-04 — rocket GUI bypass.** Redirect of `Container.canInteractWith` inside both
+- **MECH-MIX-04 — rocket tile-screen reach.** Redirect of `Container.canInteractWith` inside both
   `EntityPlayer.onUpdate` and `EntityPlayerMP.onUpdate` to
-  `RocketInventoryHelper.shouldAllowContainerInteract`, so a moving rocket's GUI is not
-  auto-closed at the 64-block range. `mixin/MixinEntityPlayerInventoryAccess.java:36-42`,
+  `RocketInventoryHelper.shouldAllowContainerInteract`, so storage-local tile coordinates are
+  checked against their owning rocket. Other containers retain their own reach checks.
+  `mixin/MixinEntityPlayerInventoryAccess.java:16-22`,
   `mixin/MixinEntityPlayerMPInventoryAccess.java:23-29`
 - **MECH-MIX-05 — atmosphere recompute.** RETURN-inject on `World.setBlockState(...I)Z`
   → `AtmosphereHandler.onBlockChange`; the handler self-guards on `!world.isRemote` and

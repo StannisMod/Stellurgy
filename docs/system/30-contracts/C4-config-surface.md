@@ -144,6 +144,9 @@ deliberately absent from this matrix: find a flag's readers with a grep for its 
 | forcePlayerRespawnInSpace | boolean† | forcePlanetRespawn | bed respawn even without air | `false` = no (needs allowPlanetRespawn) | |
 | perDimWorldInfo | boolean | perDimWorldInfo | **master** for per-dim WorldInfo (weather+time mixins). `false` = mixins not woven (classic) | `false` = full un-weave; see Rule 4 / mixins-asm-coremod | |
 | enableCustomPlanetWeather | boolean | enableCustomPlanetWeather | per-planet weather; sub-toggle of perDimWorldInfo; also gates mixin weave (StellurgyMixinPlugin) + PlanetWeatherManager | `false` = weather delegates to overworld | |
+| allowTimeSkipOnPlanets | boolean | allowTimeSkipOnPlanets | whether a sleep on a planet may end the night (C16 CLOCK-7); default `true` | `false` = the night is lived through there, and in the server-wide mode a sleeper there keeps it for everybody | |
+| allowTimeSkipOnOverworld | boolean | allowTimeSkipOnOverworld | the same for the overworld; default `true` | `false` = the same | |
+| sleepSkipNeedsEveryPlayer | boolean | sleepSkipNeedsEveryPlayer | a night ends when every player on the server sleeps (default `true`) or every player of one world (`false`); the universe moves either way (C16 CLOCK-7, world-gen MECH-WGEN-32) | `false` = per-world sleep | |
 | logPlanetWeatherWrapping | boolean | logPlanetWeatherWrapping | diagnostic logging | `false` = quiet | |
 | forcePlanetWeatherWorldInfoWrapper | boolean | forcePlanetWeatherWorldInfoWrapper | force wrap on every secondary dim (PlanetWeatherManager) | `false` = normal | |
 | minAtmosphereDensityForRain | float† | minAtmosphereDensityForRain | rain/thunder density threshold | tunable | |
@@ -261,6 +264,14 @@ would silently redefine what every magnitude-stated threshold means.
 | blackHolePowerMultiplier | int | blackHoleGeneratorMultiplier | black-hole generator output | identity `1`; tunable | |
 | blackHoleGeneratorBlocks | Map<ItemStack,Integer> | blackHoleTimings | per-item burn times (postInit) | map content | |
 | electricPlantsSpawnLightning | boolean | electricPlantsSpawnLightning (CLIENT) | electric-mushroom lightning | `false` = no lightning | |
+
+## Satellites (`SATELLITE`; owned by satellite MECH-SAT-25..30)
+
+| Flag | Type | Disk key | Gates | Disable path | FLAG |
+|---|---|---|---|---|---|
+| satelliteRadiationWear | boolean | satelliteRadiationWear | the dose's wear on a satellite's parts, its memory upsets and their journal entries (MECH-SAT-30) | `false` ⇒ no part takes dose, no point is lost, nothing of the kind is journalled; power, eclipses and dosimeter readings unaffected. Its description says this also removes part of the gameplay | |
+| satelliteRadiationWearScale | double | satelliteRadiationWearScale | multiplier on the dose a satellite's parts and memory take | identity `1.0` (the measured rate); tunable `0`–`1e6` | |
+| firstProbeDelayTicks | int | firstProbeDelayTicks | how long after the save's first login the first probe may fall, on the first night after it (first-probe MECH-PRB-03) | tunable `0`–`Integer.MAX_VALUE`; NOT a disable path — the probe is not switchable (maintainer 2026-10-26) | |
 
 ## Missions (`MISSION`; owned by mission MECH-MSN-*)
 

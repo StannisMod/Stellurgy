@@ -223,11 +223,24 @@ mass for may not be undone by a chunk reload).
 `TileGasSeparator`: `combining` (direction of the mode toggle), `opTicks`. `TileAtmosphereDetector`: `assertion` (the STATEMENT about the air it watches, by enum name so that inserting one in the middle cannot re-point every detector already placed; an unknown one reads as "is it breathable", the harmless default a fresh detector starts on); a statement rather than an atmosphere name, so a player's wiring is not a function of the mod's vocabulary. `ItemSpaceArmor`/`ItemSpaceChest`
 (stack, **shared-stack-tag**): `display`, `color`, `air` (dead).
 
-**satellite** — `SatelliteData`: `data`, `maxData`, `collectionMultiplier`(dead), `lastActionTime`.
+**satellite** — `SatelliteData`: `data`, `maxData`, `lastActionTime`.
 `SatelliteBiomeChanger`: `biomeId`, `biomeList`, `posList`. `SatelliteWeatherController`/
 `ItemWeatherController` (**shared-stack-tag** stack): `floodlevel`, `mode_id`, `last_mode_id`.
 `SatelliteMicrowaveEnergy`: `teir`. `TileTerraformingTerminal`: `blockpertick`, `powergen`,
-`sat_power_per_tick`, `randomblocks_per_tick`, `was_enabled_last_tick`.
+`sat_power_per_tick`, `randomblocks_per_tick`, `was_enabled_last_tick`. `TileSatelliteTerminal`: `data`,
+`outcome` (byte, the ordinal of its last try's outcome), `readout` {`satellite`, `journalNext`,
+`readingsNext`, `dropped`, `rows` [{`tick`, `phase`, `kind`, `count`, `slot`, `rate` — absent for a failure
+or "absent here", `north`, `east` — radians, the place under the satellite at `tick` (satellite INV-SAT-41)}], `probeRows` [the
+same row shape, the first probe's record from a flight recorder in the data slot], `last` {`received`, `lost`,
+`parts`, `readings`, `missed`, `power`, `aboard`, `capacity`}}; the same tag is its update packet.
+
+**first-probe** — the record (`ProbeRecord`): `orbit` {the satellite orbit's keys}, `sidereal`,
+`turnAtZero`, `journal`, `readings` (the satellite journal's and readings' keys), `diedAt` (absent while the
+probe outlived its record), and beside it `pack` {`notes` [string], `readings` [{`tick`, `rate`}]}. Held as
+`record` by `TileProbeWreck` and by a flight recorder's stack. `ProbeFall` (global storage, name
+`stellurgyFirstProbe`): `firstLogin`, `phase` (byte ordinal), `laid`, `fall` {`dim`, `entry`, `landing`
+(packed `BlockPos`), `heading`, `radius`, `gravity`, `atmosphere`, `line`, `player`, `record`}.
+`TransmitterRegistry` (per world, `stellurgyTransmitters`): `transmitters` [long, packed `BlockPos`].
 
 **api-public** — `StatsRocket` (`rocketStats` sub-tag): `thrust` (newtons, a LONG — one nuclear core rates
 4.9e7 N, so an int saturated at a few dozen cores), `mass` (kg), `drillingPower`,
@@ -237,7 +250,12 @@ mass for may not be undone by a chunk reload).
 `TileNuclearCore`: `fuel` (an item-handler compound). `ItemNuclearFuelElement` (stack): `burnupJoules`. `SatelliteProperties`/`SatelliteRegistry`: `satId`, `dataType`,
 `maxData`, `weight`, `powerGeneration`, `powerStorage`, `satelliteId`, `satelliteName`.
 `DataStorage`: `Data`, `maxData`, `DataType`, `locked`. `SatelliteBase`: `dataType`, `item`,
-`properties`, `dimId`. `StellarBody`: `id`, `name`, `posX`/`Y`/`Z`, `size`, `temperature`,
+`properties`, `dimId`, and `orbit` once released — `radius` (m), `inclination` (rad), `node` (rad), `mu`
+(m³/s²), `epoch` (tick); absent means no orbit; and `life` — `segments`, `energyCarry`, `collectionCarry`,
+`journal` {`entries` [{`tick`, `phase`, `kind`, `count`, `slot`}], `dropped`}. `SatelliteDosimeter`:
+`readings` {`readings` [{`tick`, `phase`, `rate` — absent for "absent here"}], `dropped`}. A satellite part's
+item: `radiationDose` (Gy), once it has taken any. `TileGuidanceComputer`: `releaseAltitude` (m, only when
+set) and `releaseInclination` (degrees). `EntitySatellite` is never saved. `StellarBody`: `id`, `name`, `posX`/`Y`/`Z`, `size`, `temperature`,
 `seperation`, `diskAngle`, `isBlackHole`, `subStars`.
 
 **items** — `ItemStationChip` (stack): `name`, `dimid`, `x`/`y`/`z` (float).
@@ -313,7 +331,6 @@ collides with a `DimensionProperties` key (`orbitalDistance`≠`orbitalDist`, `r
 | `target_sea_level` | `DimensionProperties` | both read and write fully commented — a dead key |
 | `seatShip` | `EntityDummy` | UUID of the ship a pilot-seat dummy was bound under; read back as saved, never re-derived — an orphan loaded with its old chunk must not claim the ship given that claim since |
 | `plannedHarvestMb` | `EntityStationDeployedRocket` | `readMissionPersistentNBT` never reads it (harmless — entity `setDead()`s) |
-| `collectionMultiplier` | `SatelliteData` | read value immediately overwritten by recompute |
 | `pitch`/`roll` | `SpacePosition` | `readFromNBT` writes them back into the tag it is reading (dead writes) |
 | `air` | `ItemSpaceChest` | all `air` int logic commented out; a test still pins an `air` key production never writes |
 
@@ -458,6 +475,7 @@ same writer and reader, which is how a transponder put in before assembly is abo
 | `graceUntil` | inside the capability's compound | a PLAYER's rocket-transfer suit grace deadline (`PlayerBindings.java:35`); written only when non-zero `[V]`. `stellurgyRocketTransferGrace` (the rocket-entity row above) survives only on NON-player entities' ForgeData (`RocketTransferGrace.java:39`) `[V]`. |
 | `zone`, `cw` | `galacticCoord` sub-tag | the zone a coordinate is counted in and that zone's cell width in blocks; written only for a zoned coordinate (a moon's cell), so a galactic coordinate's tag is byte-identical to before; absent `cw` reads back as `WIDTH_UNKNOWN` (`space/GalacticCoord.java`) `[V]`. |
 | `massEarths` | `SystemBody` sub-tag (pinned-system store) | the body's mass in Earth masses; written only when known, absent reads as `MASS_UNKNOWN` (`universe/SystemBody.java:354-373`) `[V]`. Every zone in a system is sized against its primary's mass. |
+| `atmosphereLineY` | `SystemBody` sub-tag (pinned-system store) | the atmosphere line the body's world file states (`<orbitHeight>`, world Y); written only when stated, absent reads as `ATMOSPHERE_LINE_UNSTATED`, and it sets the body's descent shell (`universe/SystemBody.java`, `space/DescentShell.java`) `[V]`. |
 
 ## Ship flight model keys
 

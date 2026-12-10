@@ -41,7 +41,7 @@ public class ShipEntryControllerTest {
         FakeOps operations = new FakeOps();
         operations.teleportFailCount = Integer.MAX_VALUE;
         ShipEntryController controller = new ShipEntryController(manager, ledger, operations,
-                dimension -> body(5L), clock::get);
+                dimension -> launchBodyAt(body(5L)), clock::get);
         assertTrue("the entry begins before its pose placement fails", controller.requestEntry(LAUNCH_DIM, AFC, SHIP));
         // This drives a synchronous state machine; it does not wait for another thread or a world tick.
         while (controller.isEntering(SHIP)) {
@@ -66,6 +66,27 @@ public class ShipEntryControllerTest {
 
     private static GalacticCoord body(long sector) {
         return GalacticCoord.ofSectorLocal(sector, 0L, 0L, 0L, 0L, 0L);
+    }
+
+    /** The launch world's body: a sizeless planet of {@link #LAUNCH_DIM}, standing still at {@code name}. */
+    private static SystemBody launchBodyAt(GalacticCoord name) {
+        return SystemBody.fixedAt(name, SystemBodyKind.PLANET, LAUNCH_DIM, 0);
+    }
+
+    /** Run one whole entry of {@link #SHIP} from {@code launch} at {@code tick}; the coordinate it settled at. */
+    private static GalacticCoord settledEntryFrom(SystemBody launch, long tick) {
+        AtomicLong clock = new AtomicLong(tick);
+        SpaceManager space = new SpaceManager(new FakeBinder(10, 11), clock::get, never());
+        ShipLedger ledger = new ShipLedger((shipId, coord) -> { });
+        ShipEntryController ctl = new ShipEntryController(space, ledger, new FakeOps(), dim -> launch,
+                clock::get);
+        assertTrue("arrangement: the entry must start", ctl.requestEntry(LAUNCH_DIM, AFC, SHIP));
+        ctl.tick();
+        ctl.tick();
+        ctl.tick();
+        ShipLedger.Entry entry = ledger.get(SHIP);
+        assertNotNull("arrangement: the entry must settle the ship in the ledger", entry);
+        return entry.coord;
     }
 
     /** Recording binder (mirrors SpaceManagerTest) so the entry tests drive a real SpaceManager. */
@@ -180,16 +201,61 @@ public class ShipEntryControllerTest {
         return new SpaceManager.Config(SpaceManager.GcPolicy.NEVER, 0, 0);
     }
 
-    /** Pins INV-SPC-15 (the entry ring lies strictly outside the descent radius of a body with no size). */
+    /**
+     * This test fails if {@code ShipEntryController#resolveEntryCoord} stops deciding that the ring an
+     * entering ship spawns on is the ring of the ONE body it left, sized by that body.
+     */
+    @Pins("INV-SPC-15")
+    @RedWitness(member = "ShipEntryController#resolveEntryCoord",
+            at = "entryRingAround(launch),", replacedBy = "ENTRY_RING_BLOCKS,",
+            fails = "is the ring of the body it left", on = "2026-10-28")
+    @Test
+    public void theEntryRingIsTheRingOfTheBodyTheShipLeft() {
+        SystemBody earth = launchBodyAt(GalacticCoord.ofSectorLocal(19, 0, 0, 0, 0, 0)).withRadius(1d);
+        long ring = ShipEntryController.entryRingAround(earth);
+        assertTrue("arrangement: a sized body's ring must differ from the flat one, or the two could not be "
+                + "told apart", ring > ShipEntryController.ENTRY_RING_BLOCKS);
+
+        double distance = settledEntryFrom(earth, 0L).staticFrameDistanceTo(earth.name());
+        // StandoffRing rounds each component down, never out: the point is at most the ring away and
+        // short of it by under one block per axis.
+        assertEquals("the ring a ship leaving the planet spawns on is the ring of the body it left",
+                ring, distance, 2.0);
+    }
+
+    /**
+     * Pins INV-SPC-15 for a launch from a world that is no body of the universe: the ship is placed on
+     * the flat ring around the home anchor, strictly outside the descent radius.
+     */
     @Pins("INV-SPC-15")
     @RedWitness(verdict = "the entry ring lies outside the descent radius",
-            member = "ShipEntryController#entryRingAround(GalacticCoord)", at = "long widest = ENTRY_RING_BLOCKS;",
-            replacedBy = "long widest = DESCENT_RADIUS_BLOCKS / 2L;",
-            fails = "the entry ring must lie outside the descent radius", on = "2026-10-20")
+            member = "ShipEntryController#resolveEntryCoord",
+            at = "StandoffRing.pointAround(homeAnchor(), ENTRY_RING_BLOCKS, shipId.hashCode())",
+            replacedBy = "StandoffRing.pointAround(homeAnchor(), DESCENT_RADIUS_BLOCKS / 2L, shipId.hashCode())",
+            fails = "the entry ring must lie outside the descent radius", on = "2026-10-28")
     @RedWitness(verdict = "the entry ring lies outside the descent radius",
             member = "ShipEntryController#ENTRY_RING_BLOCKS", at = "DESCENT_RADIUS_BLOCKS * 2L",
             replacedBy = "DESCENT_RADIUS_BLOCKS / 2L",
-            fails = "the entry ring must lie outside the descent radius", on = "2026-10-20")
+            fails = "the entry ring must lie outside the descent radius", on = "2026-10-28")
+    @Test
+    public void anEntryFromAWorldThatIsNoBodyLandsOnTheFlatRingOutsideTheDescentRadius() {
+        // The configuration's class initializer touches vanilla's block registry, which throws without
+        // the vanilla bootstrap -- and the home anchor is read from that configuration.
+        dev.stannismod.stellurgy.test.MinecraftBootstrap.ensure();
+        // Arrangement: where the home anchor is, read as production reads it. The verdict is about the
+        // ring around it, not about which anchor the configuration names.
+        dev.stannismod.stellurgy.api.StellurgyConfiguration cfg =
+                dev.stannismod.stellurgy.api.StellurgyConfiguration.getCurrentConfig();
+        GalacticCoord parsed = cfg == null ? null
+                : dev.stannismod.stellurgy.universe.UniverseRegistry.parseAnchor(cfg.spaceHomeSystemCoord);
+        GalacticCoord anchor = parsed == null ? GalacticCoord.ORIGIN : parsed;
+
+        double distance = settledEntryFrom(null, 0L).staticFrameDistanceTo(anchor);
+        assertTrue("the entry ring must lie outside the descent radius: ring distance " + distance,
+                distance > ShipEntryController.DESCENT_RADIUS_BLOCKS);
+    }
+
+    @Pins("INV-SPC-15")
     @Test
     public void entryCrossesSettlesInLedgerOutsideTheDescentRadius() {
         AtomicLong clock = new AtomicLong();
@@ -197,7 +263,7 @@ public class ShipEntryControllerTest {
         ShipLedger ledger = new ShipLedger((shipId, coord) -> { });
         FakeOps ops = new FakeOps();
         ShipEntryController ctl = new ShipEntryController(space, ledger, ops,
-                dim -> body(5), clock::get);
+                dim -> launchBodyAt(body(5)), clock::get);
 
         assertTrue(ctl.requestEntry(LAUNCH_DIM, AFC, SHIP));
         assertTrue(ctl.isEntering(SHIP));
@@ -239,7 +305,7 @@ public class ShipEntryControllerTest {
         ShipLedger ledger = new ShipLedger((shipId, coord) -> { });
         FakeOps ops = new FakeOps();
         ShipEntryController ctl = new ShipEntryController(space, ledger, ops,
-                dim -> body(5), clock::get);
+                dim -> launchBodyAt(body(5)), clock::get);
 
         assertFalse("entry is refused", ctl.requestEntry(LAUNCH_DIM, AFC, SHIP));
         assertFalse(ctl.isEntering(SHIP));
@@ -270,7 +336,7 @@ public class ShipEntryControllerTest {
         FakeOps ops = new FakeOps();
         ops.failCross = true;
         ShipEntryController ctl = new ShipEntryController(space, ledger, ops,
-                dim -> body(5), clock::get);
+                dim -> launchBodyAt(body(5)), clock::get);
 
         assertFalse(ctl.requestEntry(LAUNCH_DIM, AFC, SHIP));
         assertFalse(ctl.isEntering(SHIP));
@@ -298,7 +364,7 @@ public class ShipEntryControllerTest {
         ops.teleportFailCount = 2; // re-assembly queryable on the third tick
         ops.reseatFailCount = 1;   // seats resolve one tick after that
         ShipEntryController ctl = new ShipEntryController(space, ledger, ops,
-                dim -> body(5), clock::get);
+                dim -> launchBodyAt(body(5)), clock::get);
 
         assertTrue(ctl.requestEntry(LAUNCH_DIM, AFC, SHIP));
         for (int i = 0; i < 4; i++) {
@@ -333,7 +399,7 @@ public class ShipEntryControllerTest {
         ShipLedger ledger = new ShipLedger((shipId, coord) -> { });
         FakeOps ops = new FakeOps();
         ShipEntryController ctl = new ShipEntryController(space, ledger, ops,
-                dim -> body(5), clock::get);
+                dim -> launchBodyAt(body(5)), clock::get);
 
         assertTrue(ctl.requestEntry(LAUNCH_DIM, AFC, SHIP));
         ctl.tick(); // pose
@@ -357,7 +423,7 @@ public class ShipEntryControllerTest {
         ShipLedger ledger = new ShipLedger((shipId, coord) -> { });
         FakeOps ops = new FakeOps();
         ShipEntryController ctl = new ShipEntryController(space, ledger, ops,
-                dim -> body(5), clock::get);
+                dim -> launchBodyAt(body(5)), clock::get);
 
         assertTrue(ctl.requestEntry(LAUNCH_DIM, AFC, SHIP));
         assertFalse("an in-flight entry is not restarted", ctl.requestEntry(LAUNCH_DIM, AFC, SHIP));
@@ -417,159 +483,72 @@ public class ShipEntryControllerTest {
     }
 
     /**
-     * How far an entry was put from where its body stands, in blocks, at {@code tick} — read through the
-     * same frames the placement was given, so the verdict is about WHICH POINT was chosen in the cell.
+     * How far {@code coord} lies from {@code where} at {@code tick}, in blocks, once it is established
+     * that {@code coord} names {@code rider}'s cell. Measured rather than compared field by field: what
+     * this test is about is WHICH POINT was chosen.
      */
-    private static double entryToBody(GalacticCoord entry, SystemBody body, CellFrames frames, long tick) {
-        return frames.absoluteOf(entry, tick).distanceTo(body.absoluteAt(tick));
-    }
-
-    /** The galactic cell every placement below is about, and the name its bodies share. An input. */
-    private static final long CELL_SECTOR = 19L;
-
-    /** A dimension that is no body's surface: a star's, and a stranger's launch. An input. */
-    private static final int NO_SURFACE = -1;
-
-    /**
-     * The star's radius, Earth radii: the Sun's, 109 — so its own ring is millions of blocks, as at the
-     * address a launch planet shares with its star. An input.
-     */
-    private static final double STAR_RADIUS_EARTHS = 109.0D;
-
-    /** The launch planet's radius, Earth radii: Earth's. An input. */
-    private static final double PLANET_RADIUS_EARTHS = 1.0D;
-
-    /**
-     * How far, blocks, an entry may lie off its ring and still be ON it: the arrival radius of a
-     * {@code GO_TO}, the maintainer's acceptance of 2026-10-21 ("ends within 2 blocks of it") — an entry
-     * is on its body's orbit when a craft put there has arrived at that orbit.
-     */
-    private static final double ON_THE_RING = 2.0D;
-
-    /**
-     * An orbit's distance unit, blocks, and the two orbits drawn in it: the ridden planet 4 million blocks
-     * from its cell's name — the order the overworld was measured to stand from its own (2026-10-23) — and
-     * the offset planet one million from its still cell's centre, at a base angle and inclined, so it lies
-     * off the cell's plane. Inputs.
-     */
-    private static final long ORBIT_UNIT_BLOCKS = 1_000_000L;
-    private static final double RIDDEN_ORBIT_UNITS = 4.0D;
-    private static final double OFFSET_ORBIT_UNITS = 1.0D;
-    private static final double OFFSET_BASE_ANGLE = 0.3D;
-    private static final double OFFSET_INCLINATION_DEGREES = 10.0D;
-
-    /**
-     * How many of the planet's rings apart counts as FAR, for the arrangement's two premises — the planet
-     * from its cell's name, the star's ring against the planet's: an order of magnitude, so a placement that
-     * took the wrong point or the wrong ring cannot land within {@link #ON_THE_RING} of the right one.
-     */
-    private static final long FAR = 10L;
-
-    /** How many bearings a ring seed can select: one per value of its low byte. An input domain, swept whole. */
-    private static final int BEARINGS = 256;
-
-    /** An orbit's period, ticks, and a quarter of it: a tick at which an orbiting body stands elsewhere
-     *  than at the epoch, and not back where it began. Inputs. */
-    private static final double PERIOD_TICKS = 1000D;
-    private static final long A_QUARTER_ON = 250L;
-
-    /** The star at {@code name}: still, and with a ring far wider than any planet's. */
-    private static SystemBody star(GalacticCoord name) {
-        return new SystemBody(name, CellFrame.staticAt(name), BodyEphemeris.STATIC, SystemBodyKind.STAR,
-                NO_SURFACE, 0, SystemBody.ORBIT_UNKNOWN, STAR_RADIUS_EARTHS);
-    }
-
-    /** A planet named at {@code name} on {@code frame}, standing {@code inCell} off that frame's origin. */
-    private static SystemBody planet(GalacticCoord name, CellFrame frame, BodyEphemeris inCell, int dimId) {
-        return new SystemBody(name, frame, inCell, SystemBodyKind.PLANET, dimId, 0, SystemBody.ORBIT_UNKNOWN,
-                PLANET_RADIUS_EARTHS);
+    private static double gapTo(GalacticCoord coord, SystemBody rider, long tick, AbsolutePos where) {
+        assertTrue("the aim " + coord + " must name the cell of " + rider.name()
+                + ", whose frame is the only one it can be read through", coord.sameCell(rider.name()));
+        return placeThrough(rider, coord, tick).distanceTo(where);
     }
 
     /**
-
-     * This test fails if production breaks the contract that an entering ship is put in the cell its launch
-     * body's address names, on that body's OWN entry ring about where the body stands in that cell's frame
-     * (cells-and-crossings INV-SPC-19). It visits: a cell that rides the launch planet while the planet's
-     * absolute position is millions of blocks from its cell's name; a still cell in which the planet stands
-     * at an inclined in-cell offset; both at the epoch and a quarter-period on, at every one of the 256
-     * bearings a ship id can select, with a star in the address's system whose ring is far wider; and an
-     * address with no system, or a system the launch body is not in. What it does not see: that
-     * production hands it the registry's bodies and frames at the space clock's tick — that wiring is seen
-     * where a taken-off craft arrives at its orbit (ship-guidance INV-GDN-17).
+     * Where {@code coord} IS at {@code tick}, read as production reads a coordinate in a cell a body
+     * stands in: the frame that body defines, displaced by the coordinate's in-cell offset. Never the
+     * sector triple on the static grid — a cell rides its body, and the static grid is where the cell
+     * would be if nothing moved.
      */
-    @dev.stannismod.stellurgy.test.contract.Pins("INV-SPC-19")
-    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "in its cell",
-            member = "ShipEntryController#entryPoint", at = "GalacticCoord cell = address.cellCentre();",
-            replacedBy = "GalacticCoord cell = address.cellCentre().plusLocal(GalacticCoord.CELL, 0L, 0L).cellCentre();",
-            fails = "an entry is put in the cell its launch body's address names", on = "2026-10-23")
-    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "about the body in the cell's frame",
-            member = "ShipEntryController#entryPoint", at = "frames.positionInCell(cell, b.absoluteAt(tick), tick)",
-            replacedBy = "CellFrames.STATIC.positionInCell(cell, b.absoluteAt(tick), tick)",
-            fails = "an entry is put on its launch body's own ring", on = "2026-10-23")
-    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "at the body's own ring",
-            member = "ShipEntryController#entryPoint", at = "entryRingAround(b), seed);",
-            replacedBy = "entryRingAround(java.util.Collections.max(systemBodies,"
-                    + " java.util.Comparator.comparingLong(ShipEntryController::entryRingAround))), seed);",
-            fails = "an entry is put on its launch body's own ring", on = "2026-10-23")
-    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "off the name, with no body",
-            member = "ShipEntryController#entryPoint",
-            at = "return StandoffRing.pointAround(address, ENTRY_RING_BLOCKS, seed);", replacedBy = "return address;",
-            fails = "with no launch body at the address, an entry is put the flat ring off the name", on = "2026-10-23")
+    private static AbsolutePos placeThrough(SystemBody rider, GalacticCoord coord, long tick) {
+        return rider.frame().originAt(tick).plus(coord.localX(), coord.localY(), coord.localZ());
+    }
+
+    /** An orbiting body: named at its own cell, riding a frame that carries it around its star. */
+    private static SystemBody orbiting(GalacticCoord name, int dimId) {
+        return new SystemBody(name,
+                CellFrame.of(AbsolutePos.ofCellName(name),
+                        BodyEphemeris.orbit(100d, 0.0, 0.0, false, 1000d, 1_000_000L)),
+                BodyEphemeris.STATIC, SystemBodyKind.PLANET, dimId, 0);
+    }
+
+    /**
+     * This test fails if {@code ShipEntryController#resolveEntryCoord} stops deciding that an entering
+     * ship is placed in its launch body's OWN named cell, on the ring around the point that — read
+     * through the frame that cell rides — is where the body stands at that tick, however far the body
+     * has carried its cell from the static cube its name occupies.
+     */
+    @Pins("INV-SPC-19")
+    @RedWitness(member = "ShipEntryController#resolveEntryCoord", at = "launch.addressAt(clock.getAsLong())",
+            replacedBy = "GalacticCoord.ofSectorLocal(launch.absoluteAt(clock.getAsLong()).sectorX(),"
+                    + " launch.absoluteAt(clock.getAsLong()).sectorY(), launch.absoluteAt(clock.getAsLong()).sectorZ(),"
+                    + " launch.absoluteAt(clock.getAsLong()).localX(), launch.absoluteAt(clock.getAsLong()).localY(),"
+                    + " launch.absoluteAt(clock.getAsLong()).localZ())",
+            fails = "must name the cell of", on = "2026-10-19")
     @Test
-    public void anEntryIsPutOnItsLaunchBodysOwnRingInTheCellItEnters() {
-        GalacticCoord name = GalacticCoord.ofSectorLocal(CELL_SECTOR, 0L, 0L, 0L, 0L, 0L);
-        SystemBody star = star(name);
+    public void anEntryIsAimedIntoTheLaunchBodysOwnCellWhereverItsOrbitHasCarriedIt() {
+        GalacticCoord name = GalacticCoord.ofSectorLocal(19, 0, 0, 0, 0, 0);
+        SystemBody planet = orbiting(name, LAUNCH_DIM);
+        long ring = ShipEntryController.entryRingAround(planet);
 
-        // A cell that RIDES its launch planet: the planet orbits millions of blocks from the cell's name, and
-        // the cell's frame origin goes with it.
-        SystemBody ridden = planet(name, CellFrame.of(AbsolutePos.ofCellName(name),
-                BodyEphemeris.orbit(RIDDEN_ORBIT_UNITS, 0.0D, 0.0D, false, PERIOD_TICKS, ORBIT_UNIT_BLOCKS)),
-                BodyEphemeris.STATIC, LAUNCH_DIM);
-        CellFrames ridesThePlanet = (cell, tick) -> cell.sameCell(name)
-                ? ridden.frame().originAt(tick) : AbsolutePos.ofCellName(cell);
-        // A STILL cell in which the launch planet stands at an inclined offset from the centre.
-        SystemBody offset = planet(name, CellFrame.staticAt(name),
-                BodyEphemeris.orbit(OFFSET_ORBIT_UNITS, OFFSET_BASE_ANGLE, OFFSET_INCLINATION_DEGREES, false,
-                        PERIOD_TICKS, ORBIT_UNIT_BLOCKS), LAUNCH_DIM);
-
-        for (long tick : new long[]{0L, A_QUARTER_ON}) {
-            for (Object[] arm : new Object[][]{{ridden, ridesThePlanet}, {offset, CellFrames.STATIC}}) {
-                SystemBody planet = (SystemBody) arm[0];
-                CellFrames frames = (CellFrames) arm[1];
-                List<SystemBody> systemBodies = new ArrayList<>();
-                systemBodies.add(star);
-                systemBodies.add(planet);
-                long ring = ShipEntryController.entryRingAround(planet);
-                dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged(
-                        "the planet must stand far from its cell's name, and the star of its system must ring far "
-                                + "wider than it (ring " + ring + ", tick " + tick + "): " + planet,
-                        planet.absoluteAt(tick).distanceTo(AbsolutePos.ofCellName(name)) > FAR * ring
-                                && ShipEntryController.entryRingAround(star) > FAR * ring);
-                for (int seed = 0; seed < BEARINGS; seed++) {
-                    GalacticCoord entry = ShipEntryController.entryPoint(systemBodies, LAUNCH_DIM, tick,
-                            planet.addressAt(tick), frames, seed);
-                    String which = planet + " tick " + tick + " seed " + seed + " -> " + entry;
-                    assertTrue("an entry is put in the cell its launch body's address names: " + which,
-                            entry.sameCell(name));
-                    double distance = entryToBody(entry, planet, frames, tick);
-                    assertTrue("an entry is put on its launch body's own ring, " + ring + " blocks (within "
-                                    + ON_THE_RING + "), not " + distance + ": " + which,
-                            Math.abs(distance - ring) <= ON_THE_RING);
-                }
-            }
+        // The arrangement must put the body outside the static cube its name occupies, or a static
+        // reading of its position and its own cell would agree and the decision could not be seen.
+        // The orbit above is 100 units of 1 000 000 blocks: a hundred million blocks, three cells.
+        long later = 250L; // a quarter of the 1000-tick period: the body is somewhere else than at 0
+        for (long tick : new long[] {0L, later}) {
+            AbsolutePos at = planet.absoluteAt(tick);
+            assertFalse("arrangement: at tick " + tick + " the body must stand outside the static "
+                            + "cube of its name " + name.cellKey() + " (it is at " + at + ")",
+                    GalacticCoord.ofSectorLocal(at.sectorX(), at.sectorY(), at.sectorZ(),
+                            at.localX(), at.localY(), at.localZ()).sameCell(name));
         }
+        assertTrue("arrangement: the body must have moved between the two ticks",
+                planet.absoluteAt(0L).distanceTo(planet.absoluteAt(later)) > 0d);
 
-        // No system at the address — an unplaced launch, the config home anchor — or a system the launch body
-        // is not in: the name is the only place there is, and the ship is put the flat ring off it.
-        List<SystemBody> strangers = new ArrayList<>();
-        strangers.add(star);
-        for (List<SystemBody> nobody : java.util.Arrays.asList(new ArrayList<SystemBody>(), strangers)) {
-            GalacticCoord entry = ShipEntryController.entryPoint(nobody, LAUNCH_DIM, A_QUARTER_ON, name,
-                    CellFrames.STATIC, 0);
-            double distance = entry.staticFrameDistanceTo(name);
-            assertTrue("with no launch body at the address, an entry is put the flat ring off the name, "
-                            + ShipEntryController.ENTRY_RING_BLOCKS + " blocks, not " + distance + " (" + nobody + ")",
-                    Math.abs(distance - ShipEntryController.ENTRY_RING_BLOCKS) <= ON_THE_RING);
-        }
+        // The entry stands on the ring around the body, so the ship is the ring away from where the body
+        // is — under one block short of it per axis, as StandoffRing rounds down.
+        assertEquals("the entry lies in the body's own cell, on the ring around the body, at tick 0",
+                ring, gapTo(settledEntryFrom(planet, 0L), planet, 0L, planet.absoluteAt(0L)), 2.0);
+        assertEquals("and at a later tick, around where the body has gone", ring,
+                gapTo(settledEntryFrom(planet, later), planet, later, planet.absoluteAt(later)), 2.0);
     }
 }

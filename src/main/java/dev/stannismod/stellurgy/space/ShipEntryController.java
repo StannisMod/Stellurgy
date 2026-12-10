@@ -64,9 +64,24 @@ public final class ShipEntryController {
      * to fly towards.
      */
     public static long entryRingAround(dev.stannismod.stellurgy.universe.SystemBody body) {
-        long shell = dev.stannismod.stellurgy.space.DescentShell.radiusAround(body);
-        return Math.max(ENTRY_RING_BLOCKS, shell * 2L);
+        long shell = DescentShell.radiusAround(body);
+        long margin = Math.max(ENTRY_MARGIN_BLOCKS,
+                Math.round(DescentShell.depthAround(body) * ENTRY_MARGIN_FRACTION));
+        return Math.max(ENTRY_RING_BLOCKS, shell + margin);
     }
+
+    /**
+     * The least an entry stands above a body's shell, in chart blocks — 16 km. Far past any hull, and at
+     * the Flight-Assist ceiling of 3 blocks a tick a craft needs 21 ticks to cover it, so a ship that has
+     * just entered cannot drift back across the shell in the ticks its crossing settles in. {@code tunable}.
+     */
+    public static final long ENTRY_MARGIN_BLOCKS = 64L;
+
+    /**
+     * How far above its shell an entry stands, as a fraction of the atmosphere's depth — 10 km over
+     * Earth's 100. Just outside the air, not a planet's radius out. {@code tunable}.
+     */
+    public static final double ENTRY_MARGIN_FRACTION = 0.1D;
 
     /** Ticks a ship waits after a refused/failed entry before the ceiling check may re-trigger. */
     private static final int RETRY_COOLDOWN_TICKS = 100;
@@ -78,12 +93,12 @@ public final class ShipEntryController {
     private static final int ENTRY_LANE_STRIDE = 64;
     private static final int ENTRY_LANE_COUNT = 8;
 
-    /** Resolves a launch dimension id to the launch BODY's full galactic address (cell + local
-     *  offset), or {@code null} for "no placement" (the config home anchor is used). Production
-     *  wires the universe registry's {@code coordForPlanet} + zone-body match. */
+    /** Resolves a launch dimension id to the ONE body a ship leaving it leaves, or {@code null} when
+     *  that world is no body of the universe (the config home anchor is used). Production wires the
+     *  universe registry's {@code coordForPlanet} + body match. */
     @FunctionalInterface
     public interface LaunchCoordResolver {
-        GalacticCoord launchBodyAddress(int dimId);
+        dev.stannismod.stellurgy.universe.SystemBody launchBody(int dimId);
     }
 
     private final SpaceManager space;
@@ -321,66 +336,29 @@ public final class ShipEntryController {
         return decided(Decision.STARTED, shipId, now);
     }
 
-    /** {@link #entryPoint} for this launch, against the live registry and the space clock. The ring
-     *  bearing is derived from the ship id, so simultaneous entries at one body spread out. */
+    /** The launch body's position + spawn ring, or the config home anchor when unplaced. The ring
+     *  direction is derived from the ship id, so simultaneous entries at one body spread out. */
     private GalacticCoord resolveEntryCoord(int launchDimId, UUID shipId) {
-        GalacticCoord address = coordResolver.launchBodyAddress(launchDimId);
-        if (address == null) {
-            address = GalacticCoord.ORIGIN;
+        dev.stannismod.stellurgy.universe.SystemBody launch = coordResolver.launchBody(launchDimId);
+        if (launch == null) {
+            return StandoffRing.pointAround(homeAnchor(), ENTRY_RING_BLOCKS, shipId.hashCode());
         }
-        return entryPoint(dev.stannismod.stellurgy.universe.UniverseRegistry.bodiesAtOnServer(address),
-                launchDimId, clock.getAsLong(), address, SpaceSubsystem.frames(), shipId.hashCode());
+        // The ring is the ring of the body the ship left and of nothing else: a widest-of-a-list sized
+        // it by the system's star once, and put a ship leaving Earth 1.41 million km out. It is drawn
+        // around the body's IN-FRAME address — its name plus where it stands in that cell — never its
+        // absolute position re-read on the static grid, which names whichever static cube the body is
+        // over and stops naming its own cell, whose frame the ship must ride, once it drifts out.
+        return StandoffRing.pointAround(launch.addressAt(clock.getAsLong()), entryRingAround(launch),
+                shipId.hashCode());
     }
 
-    /**
-     * Where an entering ship is put: in the cell its launch body's address names, on that body's OWN
-     * entry ring ({@link #entryRingAround(dev.stannismod.stellurgy.universe.SystemBody)}), drawn about
-     * where the body stands at {@code tick} in that cell's frame — the same point a {@code GO_TO} its orbit
-     * makes the sphere about, so a ship that has just entered is on its body's orbit.
-     *
-     * <p><b>The address is a name, not a place.</b> Where the body stands comes from its own frame and
-     * ephemeris, and it is placed in the cell through the cell's frame ({@link CellFrames#positionInCell}).
-     * A cell rides its primary, so a planet that is its cell's primary stands at the cell's centre
-     * whatever its orbit has carried it to; its absolute position is not a cell name plus an offset.</p>
-     *
-     * <p><b>{@code systemBodies} is the whole SYSTEM the address belongs to</b> — its star, every planet,
-     * every moon ({@code UniverseRegistry#systemBodiesAt}) — and the ring is the launch body's, never the
-     * widest among them: that is the star's, millions of blocks across. Every other body stands elsewhere,
-     * so a ring drawn about the launch body clears their shells by the distance between them, not by its
-     * own width.</p>
-     *
-     * <p><b>Matched on the launch DIMENSION.</b> The one a ship is leaving is the body whose dimension it
-     * launched from.</p>
-     *
-     * <p><b>With no system at the address</b> — an unplaced launch, the config home anchor — there is no
-     * position better than the name, and the ship is put the flat {@link #ENTRY_RING_BLOCKS} off it.
-     * <b>With a system there and the launch body not in it</b> the universe is broken, not configured:
-     * the ship is put the same way, and that is REPORTED, because a ship ringed about a name reads as a
-     * working arrival until the pilot looks out of a window.</p>
-     *
-     * <p>The ring lies in the plane of the cell through the body, as every standoff does
-     * ({@link StandoffRing}).</p>
-     */
-    public static GalacticCoord entryPoint(
-            java.util.List<dev.stannismod.stellurgy.universe.SystemBody> systemBodies,
-            int launchDimId, long tick, GalacticCoord address, CellFrames frames, int seed) {
-        for (dev.stannismod.stellurgy.universe.SystemBody b : systemBodies) {
-            if (b.dimId() != launchDimId) {
-                continue;
-            }
-            GalacticCoord cell = address.cellCentre();
-            BlockDelta there = frames.positionInCell(cell, b.absoluteAt(tick), tick);
-            return StandoffRing.pointAround(cell.plusLocalSaturating(there.dx(), there.dy(), there.dz()),
-                    entryRingAround(b), seed);
-        }
-        if (!systemBodies.isEmpty()) {
-            LOGGER.warn("[SPACE] launch dimension {} is not a body of the system at its own address {} — {} "
-                    + "body(ies) are in that system and none of them is it. Putting the entry {} blocks off the NAME, which is "
-                    + "where this body would be only if it never moved; if it orbits, the ship is being put "
-                    + "beside a place the planet has left.",
-                    launchDimId, address.cellKey(), systemBodies.size(), ENTRY_RING_BLOCKS);
-        }
-        return StandoffRing.pointAround(address, ENTRY_RING_BLOCKS, seed);
+    /** The configured home-system anchor, or the galactic origin when no configuration names one. */
+    private static GalacticCoord homeAnchor() {
+        dev.stannismod.stellurgy.api.StellurgyConfiguration cfg =
+                dev.stannismod.stellurgy.api.StellurgyConfiguration.getCurrentConfig();
+        GalacticCoord anchor = cfg == null ? null
+                : dev.stannismod.stellurgy.universe.UniverseRegistry.parseAnchor(cfg.spaceHomeSystemCoord);
+        return anchor == null ? GalacticCoord.ORIGIN : anchor;
     }
 
     /** Advance every in-flight entry one tick (the shared crossing settle loop). */

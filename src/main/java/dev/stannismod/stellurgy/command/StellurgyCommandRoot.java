@@ -41,6 +41,7 @@ public class StellurgyCommandRoot extends CommandTreeBase {
         addSubcommand(new UniverseCommand());
         addSubcommand(new CraftCommand());
         addSubcommand(new DevCommand());
+        addSubcommand(new FixtureCommand());
 
         addSubcommand(new CommandTreeHelp(this));
     }

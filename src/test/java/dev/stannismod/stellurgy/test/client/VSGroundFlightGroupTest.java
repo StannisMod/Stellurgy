@@ -4,6 +4,8 @@ import com.google.gson.JsonObject;
 import dev.stannismod.stellurgy.api.FreeFlightPhysics;
 import dev.stannismod.stellurgy.test.*;
 import dev.stannismod.stellurgy.test.contract.LegacyWitness;
+import dev.stannismod.stellurgy.test.contract.Pins;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.test.contract.Wait;
 import org.junit.FixMethodOrder;
 import org.junit.Test;
@@ -700,6 +702,142 @@ public class VSGroundFlightGroupTest extends AbstractSharedVsClientTest {
                         + "(yBefore=" + yBefore + " yAfter=" + yAfter + " maxClimb=" + maxSeatClimb
                         + ", lastSeat=" + lastSeat + ")",
                 maxSeatClimb > 1.0);
+    }
+
+    /**
+     * What the craft is commanded to fly at while its pilot speaks, in the physics engine's blocks per
+     * wall second, along world +X.
+     *
+     * <p>The TEST'S OWN, chosen to put the craft past {@link #OVERRUN_BLOCKS_PER_TICK} at a tick of
+     * 20 tps (12 blocks a tick) while staying a fraction of a second's flight under the seat craft's
+     * surge authority — 6.29 MN on 176 250 kg, about 116 of these units per second, so the command
+     * converges inside {@link #SURGE_DOSE_TICKS}.</p>
+     */
+    private static final double SURGE_COMMAND = 240.0;
+
+    /** How long the surge command is applied before the pilot speaks, in ticks: about twice the
+     *  time the seat craft's authority needs to reach {@link #SURGE_COMMAND} at 20 tps. */
+    private static final int SURGE_DOSE_TICKS = 60;
+
+    /**
+     * The least travel per world tick the craft must show over the window in which its pilot speaks,
+     * in blocks.
+     *
+     * <p>The TEST'S OWN, and the one number this scenario rests on: the server takes a machine packet
+     * from a sender within eight blocks of the block, and a seated pilot sits within a block or two of
+     * his seat. Ten blocks a tick is travel no tolerance of that size absorbs, so a check that measured
+     * a pilot placed by one pose against his seat at the next would refuse him.</p>
+     */
+    private static final double OVERRUN_BLOCKS_PER_TICK = 10.0;
+
+    /** How many ticks the pilot speaks for, one change of his controls each — one packet each. */
+    private static final int SPEAKING_TICKS = 10;
+
+    /** The server's verdict on a sender's reach, one record per machine packet judged. */
+    private static final String REACH_JUDGED = "container_reach_judged";
+
+    /**
+     * A seated pilot is heard by his seat however fast his ship flies (libvulpes INV-LVP-36).
+     *
+     * <p>The pilot is the real client, his controls are real key changes, and each change is a packet
+     * his client puts on the wire at once; the verdict is the server's own, recorded where the sender
+     * check returns it. The craft's speed is the ARRANGEMENT and is measured, not assumed: its travel
+     * per world tick over the very window in which he speaks.</p>
+     */
+    @RedWitness(member = "PacketSenderCheck#withinContainerReach",
+            at = "double[] placedBy = VSIntegration.getBlockCentreAtPrevTick(sender.world, pos);",
+            replacedBy = "double[] placedBy = null;",
+            fails = "a seated pilot must be heard by his seat however fast his ship flies",
+            on = "2026-10-29")
+    @Pins("INV-LVP-36")
+    @Test
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "liftClearOfThePad(shipId, PAD_CLEARANCE_BLOCKS);",
+            why = "the lift's stretches are its own and claimed where it is declared; it requires the arrival and"
+                    + " the upright attitude itself before returning, so nothing here is read off a settle.")
+    @Wait(shape = Wait.Shape.STIMULUS, at = "advanceServerAndClient(SURGE_DOSE_TICKS);",
+            why = "how long the surge command is applied before the window opens; the window itself measures"
+                    + " what it reached.")
+    @Wait(shape = Wait.Shape.WINDOW, at = "Window<ShipInfo> speaking = Window.over(",
+            why = "the craft's travel per world tick IS the arrangement, read as the change of its position"
+                    + " between two reads over the ticks that passed. Inside it, the iterations are the"
+                    + " input: one change of the pilot's controls a tick, so one packet a tick.")
+    @Wait(shape = Wait.Shape.STIMULUS, at = "for (int i = 0; i < ticks; i++) {",
+            why = "the iterations ARE the input — the cut key pressed or released once a tick, each a change his"
+                    + " client sends at once. Delete the loop and the pilot says nothing.")
+    public void aSeatedPilotIsHeardAtAnySpeedOfHisShip() throws Exception {
+
+        final FixtureSite site = site();
+        final int BX = site.x, BY = site.y, BZ = site.z;
+
+        long awayMark = clientEvents().mark();
+        arrange("tp @a " + (BX + 600) + " 120 " + (BZ + 600) + " 0 0");
+        awaitClientPlacedNear(awayMark, BX + 600, BZ + 600,
+                "the craft is assembled with no observer near it, and the observer is a client");
+
+        Events events = serverEvents();
+        long spawnMark = events.markInstrumented();
+        ShipAssembly built = assembleFixture(site, SEAT_VARIANT);
+        scenario().requireArranged("a with-pilot-seat build must route to a ship, making no rocket: " + built,
+                built.madeNoRocket());
+        final String shipId = awaitShipSpawned(events, spawnMark, "assembly must create a VS ship");
+
+        long approachMark = clientEvents().mark();
+        arrange("tp @a " + (BX + 0.5) + " " + (BY + 6) + " " + (BZ + 0.5) + " 0 0");
+        awaitClientPlacedNear(approachMark, BX + 0.5, BZ + 0.5,
+                "the seat reaches this client only because it is standing here");
+        awaitShipUsable(events, spawnMark, shipId);
+
+        PilotSeat seat = PilotSeat.byId(c -> read(c).raw(), 0, shipId)
+                .requireFound("the seat of THIS ship must be found, by the ship's identity");
+        String mounted = arrange("stellurgytest vs seat-mount-at 0 " + seat.seatX + " " + seat.seatY + " "
+                + seat.seatZ).raw();
+        int dummyId = Reply.of("stellurgytest vs seat-mount-at", mounted).integer(DUMMY_ID);
+        long seatMark = clientEvents().mark();
+        Reply rides = arrange("stellurgytest player mount-entity " + dummyId);
+        scenario().requireArranged("the bot must be seated on the pilot seat: " + rides, rides.bool("mounted"));
+        awaitClientMount(seatMark, "the client must be seated before its controls are his seat's",
+                SEAT_LINK_BUDGET_TICKS, "");
+
+        liftClearOfThePad(shipId, PAD_CLEARANCE_BLOCKS);
+
+        Reply surge = arrange("stellurgytest vs force-vel-by-id 0 " + shipId + " " + SURGE_COMMAND + " 0 0");
+        scenario().requireArranged("the surge must land on THIS ship's flight computer: " + surge,
+                surge.bool("shipFound") && surge.bool("afcResolved"));
+        advanceServerAndClient(SURGE_DOSE_TICKS);
+
+        final Events.Step oneTickOfWorldAndClient = worldAndClient(0);
+        long speakMark = events.markInstrumented();
+        Window<ShipInfo> speaking = Window.over(() -> ShipInfo.of(shipInfoById(shipId)), serverClient(),
+                GameTicks.world(0), ticks -> {
+                    for (int i = 0; i < ticks; i++) {
+                        if (i % 2 == 0) {
+                            bot().holdKey(Keyboard.KEY_X);
+                        } else {
+                            bot().releaseKey(Keyboard.KEY_X);
+                        }
+                        oneTickOfWorldAndClient.ticks(1);
+                    }
+                }, SPEAKING_TICKS);
+        bot().releaseKey(Keyboard.KEY_X);
+        String judged = events.since(speakMark, REACH_JUDGED);
+
+        scenario().requireArranged("the craft must travel more than " + OVERRUN_BLOCKS_PER_TICK
+                        + " blocks a world tick while its pilot speaks, or a tick of its travel fits inside the"
+                        + " reach a sender is allowed: " + speaking,
+                speaking.rate(ship -> ship.x) > OVERRUN_BLOCKS_PER_TICK);
+        Events.assertInstrumentRan(judged, REACH_JUDGED, "the pilot's packets were judged and none refused");
+        scenario().requireArranged("the judgement log must have kept every record of the window, or a"
+                        + " refusal could have been evicted: " + judged,
+                Events.droppedOf(judged, REACH_JUDGED) == 0L);
+        String seatPos = seat.seatX + "," + seat.seatY + "," + seat.seatZ;
+        java.util.List<String> ofHisSeat = Events.recordsWhereAll(judged, "player", botName(), "pos", seatPos);
+        scenario().requireArranged("the pilot's control changes must reach the server as packets to his"
+                + " seat " + seatPos + ", or there is no verdict to read: " + judged, !ofHisSeat.isEmpty());
+        java.util.List<String> refused = Events.recordsWhereAll(judged, "player", botName(), "pos", seatPos,
+                "reachable", "false");
+        assertTrue("a seated pilot must be heard by his seat however fast his ship flies: " + refused.size()
+                + " of " + ofHisSeat.size() + " packets to seat " + seatPos + " were refused as out of reach"
+                + " while the craft flew " + speaking + " — " + refused, refused.isEmpty());
     }
 
     // ── migrated: VSShipPilotKeysE2ETest ─────────────────────────────────────

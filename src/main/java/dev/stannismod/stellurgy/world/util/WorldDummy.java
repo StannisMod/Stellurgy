@@ -1,10 +1,12 @@
 package dev.stannismod.stellurgy.world.util;
 
 import dev.stannismod.stellurgy.api.StellurgyBiomes;
+import dev.stannismod.stellurgy.entity.EntityRocket;
 import dev.stannismod.stellurgy.util.StorageChunk;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.multiplayer.ChunkProviderClient;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.profiler.Profiler;
 import net.minecraft.tileentity.TileEntity;
@@ -65,6 +67,12 @@ public class WorldDummy extends World {
     @Override
     public TileEntity getTileEntity(BlockPos pos) {
         return storage.getTileEntity(pos);
+    }
+
+    /** Local storage coordinates are measured through their live owner in the player's world. */
+    public boolean canPlayerUseTile(EntityPlayer player, TileEntity tile) {
+        return storage.getEntity() instanceof EntityRocket
+                && ((EntityRocket) storage.getEntity()).canPlayerUseStorageTile(player, tile);
     }
 
     @SideOnly(Side.CLIENT)

@@ -424,6 +424,11 @@ tasks.register('replayAllFastWitnesses', JavaExec) {
     if (project.hasProperty('witnessTest')) {
         args '--test', project.property('witnessTest')
     }
+
+    // -PwitnessMethods=Test#method,...  replays only those methods' records, still one JVM for all of them.
+    if (project.hasProperty('witnessMethods')) {
+        args '--methods', project.property('witnessMethods')
+    }
     dependsOn 'checkTestBindings'
 }
 tasks.register('replayHarnessWitnesses', JavaExec) {
@@ -586,7 +591,8 @@ def configureHarnessTest = { Test t, boolean enableClient ->
     def runTask = tasks.named(enableClient ? 'runClient' : 'runServer', RunMinecraftTask).get()
     t.classpath = project.files(
             sourceSets.test.runtimeClasspath.minus(sourceSets.main.output),
-            runTask.classpath)
+            // Interactive-client LOD is a separate compatibility environment, not part of the baseline harness.
+            enableClient ? runTask.classpath.minus(configurations.distantHorizonsClientRuntime) : runTask.classpath)
     t.dependsOn 'jar'
 
     // The child server must run on the Java 8 toolchain (MC 1.12.2). The harness
@@ -600,6 +606,10 @@ def configureHarnessTest = { Test t, boolean enableClient ->
     // Gate that flips AbstractHeadlessServerTest / AbstractOwnBootClientTest from
     // Assume-skip to live. Without it the whole layer no-ops.
     t.systemProperty 'forge.test.harness.enabled', 'true'
+    t.doFirst {
+        t.systemProperty 'stellurgy.test.dh.expected',
+                t.classpath.files.any { it.name.toLowerCase().contains('distanthorizons') }.toString()
+    }
     // Pin the assets dir to RFG's resolved location (framework default guesses a
     // cache path that can drift between RFG versions).
     t.systemProperty 'forge.test.assets.dir',

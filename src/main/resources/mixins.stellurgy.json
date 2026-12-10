@@ -9,6 +9,9 @@
     "MixinEntityBodyFrameMove",
     "MixinLivingBodyFrame",
     "MixinBodyFrameSubstrateMove",
+    "MixinDhDataMigrator",
+    "MixinDhFullDataProvider",
+    "MixinDhServerLevelIdentity",
     "MixinEntityCellVoid",
     "MixinEntityDeckHeld",
     "MixinSubstratePositionCalculation",
@@ -41,13 +44,17 @@
     "MixinWorldProvider",
     "MixinWorldServer",
     "MixinWorldServerMulti",
-    "MixinWorldSetBlockState"
+    "MixinWorldServerTimeSkip",
+    "MixinWorldSetBlockState",
+    "WorldServerSleepAccessor"
   ],
   "client": [
     "MixinClientVehicleDeckCorrection",
     "MixinClientPassengerDeckHandoff",
     "MixinClientMovementDeckOwner",
     "MixinClientMovementOwnerReport",
+    "MixinDhClientLevelIdentity",
+    "MixinDhServerKeyedClientIdentity",
     "MixinNetHandlerFFCameraRepin",
     "MixinNetHandlerClientTeleportCount",
     "MixinAcidRainRender",

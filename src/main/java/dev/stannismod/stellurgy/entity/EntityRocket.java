@@ -1517,9 +1517,6 @@ public class EntityRocket extends EntityRocketBase implements INetworkEntity, IM
     public void openGui(EntityPlayer player) {
         player.openGui(Stellurgy.instance, GuiHandler.guiId.MODULAR.ordinal(), player.world, this.getEntityId(), -1, 0);
 
-        //Only handle the bypass on the server
-        if (!world.isRemote && player instanceof EntityPlayerMP)
-            Stellurgy.serverState().rocketInventory.addPlayerToInventoryBypass((EntityPlayerMP) player);
     }
 
     @Override
@@ -2680,9 +2677,45 @@ public class EntityRocket extends EntityRocketBase implements INetworkEntity, IM
             else
                 world2 = destinationId;
 
+            if (!world.isRemote) {
+                dev.stannismod.stellurgy.satellite.SatellitePlacement.Answer<dev.stannismod.stellurgy.api.satellite.SatelliteOrbit> orbit =
+                        releaseOrbitAbout(properties);
+                if (!orbit.isPresent()) {
+                    // No orbit about this body at the altitude asked for: the satellite has no place to
+                    // go, so it stays in the hatch and the pilot is told, never released placeless.
+                    Stellurgy.logger.warn("Satellite in hatch at " + tile.getPos() + " was not released about world "
+                            + properties.getId() + ": " + orbit.refusal());
+                    for (Entity passenger : getPassengers()) {
+                        if (passenger instanceof EntityPlayer) {
+                            passenger.sendMessage(new net.minecraft.util.text.TextComponentTranslation(
+                                    "msg.rocket.satelliteNoOrbit"));
+                        }
+                    }
+                    return;
+                }
+                satellite.setOrbit(orbit.get());
+            }
             properties.addSatellite(satellite, world2, world.isRemote);
             tile.setInventorySlotContents(0, ItemStack.EMPTY);
+            if (!world.isRemote) {
+                dev.stannismod.stellurgy.satellite.SatelliteMaterializer.materializeIfLive(world, satellite);
+            }
         }
+    }
+
+    /**
+     * The orbit a satellite released now about {@code body} is put on, from the altitude and inclination set
+     * on this rocket's guidance computer — with none, the body's orbit line, equatorial. Refused, with the
+     * reason, when the body admits no orbit there.
+     */
+    private dev.stannismod.stellurgy.satellite.SatellitePlacement.Answer<dev.stannismod.stellurgy.api.satellite.SatelliteOrbit>
+    releaseOrbitAbout(DimensionProperties body) {
+        TileGuidanceComputer computer = storage.getGuidanceComputer();
+        return dev.stannismod.stellurgy.satellite.SatellitePlacement.orbitAbout(
+                dev.stannismod.stellurgy.universe.UniverseRegistry.get(world), body,
+                computer == null ? java.util.OptionalDouble.empty() : computer.statedReleaseAltitudeM(),
+                computer == null ? 0d : computer.releaseInclinationRad(),
+                dev.stannismod.stellurgy.space.SpaceSubsystem.spaceClock());
     }
 
     /**
@@ -2866,6 +2899,12 @@ public class EntityRocket extends EntityRocketBase implements INetworkEntity, IM
             if (!(DimensionManager.getInstance().canTravelTo(destinationDimId) || (destinationDimId == Constants.INVALID_PLANET && storage.getSatelliteHatches().size() != 0))) {
                 setError("error.rocket.cannotGetThere");
                 return;
+            }
+            // A satellite flight names no destination. Crewed, it comes back to the world it left: that is the
+            // destination the start gate below and the arrival at the orbit line both need, and without it the
+            // flight counted down and then silently stayed on the pad.
+            if (destinationDimId == Constants.INVALID_PLANET && stats.hasSeat()) {
+                destinationDimId = this.world.provider.getDimension();
             }
 
             boolean destinationIsSpaceStation = false;
@@ -3596,7 +3635,11 @@ public class EntityRocket extends EntityRocketBase implements INetworkEntity, IM
             //Welcome to super hack time with packets
             //Due to the fact the client uses the player's current world to open the gui, we have to move the client between worlds for a bit
             PacketHandler.sendToPlayer(new PacketEntity(this, (byte) PacketType.CHANGEWORLD.ordinal()), player);
+            net.minecraft.inventory.Container previousScreen = player.openContainer;
             storage.getBlockState(tile.getPos()).getBlock().onBlockActivated(storage.world, tile.getPos(), storage.getBlockState(tile.getPos()), player, EnumHand.MAIN_HAND, EnumFacing.DOWN, 0, 0, 0);
+            if (!world.isRemote && player.openContainer != previousScreen) {
+                Stellurgy.serverState().rocketInventory.rememberTileScreen(player, this, tile);
+            }
             PacketHandler.sendToPlayer(new PacketEntity(this, (byte) PacketType.REVERTWORLD.ordinal()), player);
         }
     }
@@ -3660,6 +3703,14 @@ public class EntityRocket extends EntityRocketBase implements INetworkEntity, IM
     /** Whether {@code player} is near enough to this rocket, which is still there, to use its screen. */
     private boolean withinContainerRange(EntityPlayer player) {
         return !this.isDead && this.getDistance(player) < CONTAINER_RANGE;
+    }
+
+    /** The tile must still belong to this rocket, rather than a discarded storage snapshot. */
+    public boolean canPlayerUseStorageTile(EntityPlayer player, TileEntity tile) {
+        return !isDead && world == player.world && world.getEntityByID(getEntityId()) == this && storage != null
+                && storage.getEntity() == this && tile != null && !tile.isInvalid()
+                && tile.getWorld() == storage.world && storage.getTileEntity(tile.getPos()) == tile
+                && (isPassenger(player) || withinContainerRange(player));
     }
 
     private void setDestLandingPad(int padIndex) {

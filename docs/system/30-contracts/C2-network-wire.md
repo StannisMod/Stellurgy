@@ -58,7 +58,7 @@ reordering renumbers the tail.**
 | 18 | `PacketSyncKnownPlanets` | S→C | station id + known-planet id set | dual-sourced |
 | 19 | `PacketBackToRocketGui` | **C→S** | 4 ints: dimId, x, y, z | the only real `executeServer` (MECH-NW-03) |
 | 20 | `PacketDeckCapture` | S→C | UTF8 `shipId` + `double subX,subY,subZ` (the deck point in ship SUBSPACE) + `boolean restore` + `int recipientEntityId,recipientDimension` + `long intentSequence` | C8/C31; the bounded server window re-sends one body-owned request sequence; the client ignores copies of terminal requests and obsolete sequences |
-| 21 | `PacketSlotDimSync` | S→C | `int typeId`, **`int hyperDim`**, `int count`, `count × int dimId` | registers the slot `DimensionType` + dims client-side BEFORE anything can move a player into one; see below |
+| 21 | `PacketSlotDimSync` | S→C | `int typeId`, `int hyperDim`, `boolean hasLoginDimension`, `int loginDim` only when true, `int count`, `count × int dimId`, `int identityCount`, `identityCount × (int dimId, string logicalLodIdentity, boolean dhServer, string nativeDhKey only when true)` | registers slot dimensions, supplies logical/cache identities, and synchronizes the selected login world before JoinGame; see below |
 | 22 | `PacketSystemBodiesSync` | S→C | see its own section below | the cell-sky feed |
 | 23 | `PacketNavBodyInfo` | S→C | `int tierOrdinal` + `int count` + per field (`int fieldOrdinal`, `String value`) | the redacted nav channel; see below |
 | 24 | `PacketSpaceClockSync` | S→C | one `long tick` | C16 — the space clock, whose readers are on both sides |
@@ -69,6 +69,8 @@ reordering renumbers the tail.**
 | 29 | `PacketShipReadout` | S→C | see its own section below | a ship's readout to one player |
 | 30 | `PacketTeleportOrigin` | S→C | `int recipientEntityId,recipientDimension,teleportId` + `boolean automatic` | C31; precedes the vanilla position-look on the same connection, consumed by id when it actually applies; mismatched recipient is ignored |
 | 31 | `PacketDeckHost` | S→C | `int bodyEntityId,dimension` + UUID body + `boolean hasShip` + optional UUID ship | C8/C31; existing server deck host, sent to a new observer after vanilla spawn and on actual ownership changes; addresses the exact body and current play connection |
+| 32 | `PacketProbeFall` | S→C | `int dim`, `long entryTick`, `long landing` (packed `BlockPos`), `double heading, radius, gravity, atmosphere, line` | the first probe's fall, as inputs the client computes the trajectory from (first-probe MECH-PRB-05); dropped by a client no longer in `dim` |
+| 33 | `PacketTransmitters` | S→C | `int dim`, `unsigned short count` (≤ 4096), `count × long` (packed `BlockPos`) | a world's transmitters, whole, replacing the client's (first-probe MECH-PRB-06); dropped by a client no longer in `dim` |
 | — | `PacketMoveRocketInSpace` | dead | 3 doubles + hasWorld bool (+int) + hasStar bool (+int) | **UNREGISTERED** — CON-C2-01 |
 
 Every S→C packet has an `executeClient` body and an empty `executeServer`, so a spoofed inbound copy on
@@ -214,11 +216,19 @@ joined a dedicated server and then opens a single-player world would otherwise c
 `register()`, which skips registration whenever the id is already set. See C14 CON-C14-18 (the backdrop
 is not gated on the seat entity's jump phase, so standing up does not empty the sky).
 
+The optional `PacketSlotDimSync.loginDim` is the server player's selected dimension after saved-data
+restoration. `SpaceEventHandler.onConnectionFromClient` sends it before JoinGame; the game-thread
+client handler updates the Forge dispatcher of its own `ServerView.connection`. Forge's earlier
+ServerHello used raw saved NBT, which may name a slot the restore rejected or replaced. Keeping that
+old override would construct one client provider while JoinGame assigns a different player dimension.
+Pool broadcasts carry `hasLoginDimension=false` and do not change login selection. Presence is a
+boolean rather than a reserved dimension id, so every int dimension id remains representable.
+
 ## `PacketSystemBodiesSync` — the cell-sky render channel
 
 | class | dir | payload shape (wire) |
 |---|---|---|
-| `PacketSystemBodiesSync` | S→C | `int dimCount`, then per dim: `int slotDimId`, `int bodyCount`, then per body: `int kindOrdinal`, `long localX`, `long localY`, `long localZ`, `int dimId`, `boolean descendTarget`, `long boundaryRadius`, `long radiusBlocks`, `int parentIndex`; **then the NEBULA half** — `int dimCount`, then per dim: `int slotDimId`, `int nebulaCount`, then per cloud: `float dirX`, `float dirY`, `float dirZ`, `float angularRadius`, `int appearanceOrdinal`, `float opacity` |
+| `PacketSystemBodiesSync` | S→C | `int dimCount`, then per dim: `int slotDimId`, `int bodyCount`, then per body: `int kindOrdinal`, `long localX`, `long localY`, `long localZ`, `int dimId`, `boolean descendTarget`, `long boundaryRadius`, `long radiusBlocks`, `int parentIndex` (a moon's parent body, a belt's star, else `-1`), `String texture`, `int tint`; **then the NEBULA half** — `int dimCount`, then per dim: `int slotDimId`, `int nebulaCount`, then per cloud: `float dirX`, `float dirY`, `float dirZ`, `float angularRadius`, `int appearanceOrdinal`, `float opacity` |
 
 **`kindOrdinal` is an ordinal, so `SystemBodyKind` is APPEND-ONLY** (`GAS_GIANT` and `ROGUE_PLANET` are
 appended last for this reason): every kind keeps the number it has, so a client and a server one commit

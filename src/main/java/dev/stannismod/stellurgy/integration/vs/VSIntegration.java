@@ -1478,6 +1478,15 @@ public final class VSIntegration {
     }
 
     /**
+     * Where the loaded ship managing {@code pos} held that block's centre at the previous game tick — the
+     * pose its riders were last placed by — as world {@code [x, y, z]}; {@code null} when no loaded ship
+     * manages it or it has not ticked yet.
+     */
+    public static double[] getBlockCentreAtPrevTick(World world, BlockPos pos) {
+        return VSBridge.blockCentreAtPrevTick(world, pos);
+    }
+
+    /**
      * The world position {@code [x, y, z]} of the SUBSPACE point {@code (sx, sy, sz)} on the ship
      * that manages {@code managedBlock}, asked of the registry so it answers for an UNLOADED ship
      * too; {@code null} when no registered ship owns that block.

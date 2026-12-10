@@ -278,7 +278,7 @@ public final class WorldSurroundings implements Surroundings {
 
     @Override
     public GuidanceTarget.Unplaced unreachable(int dimension) {
-        return SpaceSubsystem.launchBody(dimension).isPresent() ? null : GuidanceTarget.Unplaced.NOT_FOUND;
+        return SpaceSubsystem.launchBody(dimension) != null ? null : GuidanceTarget.Unplaced.NOT_FOUND;
     }
 
     private Sphere sphereAbout(int dimension, boolean shell) {
@@ -286,17 +286,17 @@ public final class WorldSurroundings implements Surroundings {
             throw new IllegalStateException("a sphere about a body is placed through a space cell's frame, and"
                     + " this craft is in no cell");
         }
-        Optional<SystemBody> body = SpaceSubsystem.launchBody(dimension);
-        if (!body.isPresent()) {
+        SystemBody body = SpaceSubsystem.launchBody(dimension);
+        if (body == null) {
             return Sphere.unplaced(GuidanceTarget.Unplaced.NOT_FOUND);
         }
         long clock = SpaceSubsystem.spaceClock();
-        Optional<Boolean> connected = flownBetween(body.get().name(), clock);
+        Optional<Boolean> connected = flownBetween(body.name(), clock);
         if (!connected.isPresent()) {
             return Sphere.unplaced(GuidanceTarget.Unplaced.NO_FRAME);
         }
         if (!connected.get()) {
-            return Sphere.farOff(JumpDestination.toBody(dimension, body.get().addressAt(clock)));
+            return Sphere.farOff(JumpDestination.toBody(dimension, body.addressAt(clock)));
         }
         if (!cell.knowsItsLattice()) {
             return Sphere.unplaced(GuidanceTarget.Unplaced.NO_FRAME);
@@ -304,12 +304,12 @@ public final class WorldSurroundings implements Surroundings {
         // FRAME: where the body IS at this tick — its own position, not its address, which is a name — in the
         // frame of the craft's cell: the body's position in this world. The entry draws its ring, and the
         // descent condition measures its shell, about the same.
-        BlockDelta fromHere = SpaceSubsystem.frames().positionInCell(cell, body.get().absoluteAt(clock), clock);
+        BlockDelta fromHere = SpaceSubsystem.frames().positionInCell(cell, body.absoluteAt(clock), clock);
         if (fromHere.isSaturated()) {
             return Sphere.unplaced(GuidanceTarget.Unplaced.NO_FRAME);
         }
         double[] origin = CellWorldMapper.poseWorldOf(cell.cellCentre());
         return Sphere.about(new double[]{origin[0] + fromHere.dx(), origin[1] + fromHere.dy(), origin[2] + fromHere.dz()},
-                shell ? DescentShell.radiusAround(body.get()) : ShipEntryController.entryRingAround(body.get()));
+                shell ? DescentShell.radiusAround(body) : ShipEntryController.entryRingAround(body));
     }
 }

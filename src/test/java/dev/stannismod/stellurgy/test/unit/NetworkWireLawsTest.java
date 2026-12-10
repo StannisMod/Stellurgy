@@ -271,11 +271,6 @@ public class NetworkWireLawsTest {
         public boolean performAction(EntityPlayer player, World world, BlockPos pos) {
             return false;
         }
-
-        @Override
-        public double failureChance() {
-            return 0;
-        }
     }
 
     /** Dimension properties whose NBT is the test's compound: the envelope is the subject, not the planet schema. */

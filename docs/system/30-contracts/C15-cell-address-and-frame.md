@@ -159,8 +159,7 @@ splits **cell** in three; a clause that conflates the three is a bug in the clau
   would be carried by the PARENT and left behind by the moon — measured over 20 000 ticks as
   **7 066 blocks becoming 294 996**, against a descent shell of 7 066
   (a one-off measurement, not kept as a test). Carrying such a craft is not an option: the game's Luna moves
-  14.75 blocks/tick and the physics substrate freezes a ship above 223.6 blocks/s
-  (`PhysicsCalculations.isPhysicsBroken`, `lengthSquared > 50000`), i.e. 11.18 blocks/tick. The
+  14.75 blocks/tick, so a craft carried with its parent would have to make up that motion every tick. The
   speed is not a modelling error — the period is right (27.29 game days against a real 27.32); a game
   day is 24 000 ticks, so time runs 72× and every honest period is 72× faster in blocks per tick than
   physical intuition suggests. Pinned by `SystemRetinueTest#moonsExistAndGetTheirOwnCellsInsideTheirParentsZone`, `SystemRetinueTest#aMoonIsSomewhereElseThanItsParentAndKeepsMoving`, `SystemBodyTest#onlyBodiesWithMassDefineACellsFrame`, `ZoneScaleTest#everyRealMoonGetsACellOfItsOwn`. FOR: ADDR-11.
@@ -345,16 +344,12 @@ mass has no zone to be the owner of one anyway (ADDR-17).
 - **ADDR-16 (a PLACEMENT is measured against a position, never against a name)** `[V][BEH]` Aiming
   resolves to a name (ADDR-14) because the arrival CELL is what a jump needs. **Putting a craft
   somewhere is the other question**, and it takes the body's position at that tick: a standoff ring
-  drawn around a name stands where the body would be only if it never moved (a ship entering space from
-  Earth, ringed around Earth's name, arrived **5 657 554 chart blocks** from Earth — 1.41 M km, 26 h of
-  flight). `ShipEntryController#entryPoint` resolves the launch DIMENSION's body among those sharing
-  the address and rings `SystemBody.absoluteAt(tick)` placed in the entered cell's frame
-  (`CellFrames.positionInCell`) at that body's own ring — never an absolute position read back as a
-  cell name plus an offset, which is a name again (a cell rides its primary, so its frame is not the
-  static one), nor the widest ring of its system, which is the star's (cells-and-crossings
-  INV-SPC-19). A body that cannot be resolved still
-  places the ship — an arrival is never refused — but says so in the log, because falling back to the
-  name IS the defect and a silent one reads as a working aim.
+  drawn around a name stands where the body would be only if it never moved. How FAR out the ring is drawn
+  is the other half of a placement, and it is the ring of that one body (INV-SPC-15).
+  The entry is handed the ONE body its launch dimension is (`SpaceSubsystem.launchBody`) and rings that
+  body's in-frame address at the tick (`ShipEntryController#resolveEntryCoord`). A world the registry
+  names a cell for whose cell does not hold it still places the ship — an arrival is never refused — at the
+  home anchor, and says so in the log, because a silent stand-in reads as a working aim.
   This clause is about placement only; **holding station once placed is C19's subject**, not this
   one's.
 

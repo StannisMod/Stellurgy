@@ -234,7 +234,7 @@ public final class SpaceManager {
         return loadedCellToSlot.size();
     }
 
-    /** Number of cells with content persisted in the on-disk store. */
+    /** Number of reclaimable cell stores, including addon caches without saved region data. */
     public int storedCellCount() {
         return binder.storedCells().size();
     }
@@ -406,11 +406,13 @@ public final class SpaceManager {
         long now = clock.getAsLong();
         boolean byAge = config.gcPolicy == GcPolicy.AGE || config.gcPolicy == GcPolicy.BOTH;
         boolean byCount = config.gcPolicy == GcPolicy.COUNT || config.gcPolicy == GcPolicy.BOTH;
+        java.util.Set<String> stores = new java.util.LinkedHashSet<>(binder.storedCells());
+        java.util.Set<String> attempted = new java.util.HashSet<>();
 
         if (byAge) {
             List<String> aged = new ArrayList<>();
-            for (String key : gcKnownCells()) {
-                if (isGcCandidate(key) && now - metaOf(key).lastVisitTick > config.maxAgeTicks) {
+            for (String key : gcKnownCells(stores)) {
+                if (isGcCandidate(key, stores) && now - metaOf(key).lastVisitTick > config.maxAgeTicks) {
                     aged.add(key);
                 }
             }
@@ -419,8 +421,11 @@ public final class SpaceManager {
                         now - metaOf(key).lastVisitTick)) {
                     continue;
                 }
-                deleteFromStore(key);
-                deleted.add(key);
+                attempted.add(key);
+                if (deleteFromStore(key)) {
+                    deleted.add(key);
+                    stores.remove(key);
+                }
             }
         }
 
@@ -429,9 +434,8 @@ public final class SpaceManager {
             // delete that silently fails (a file still held open, a permission problem) would leave
             // the count unchanged and the same victim chosen again - an endless loop on the server
             // main thread, i.e. a hung server. Each victim therefore gets exactly one attempt.
-            java.util.Set<String> attempted = new java.util.HashSet<>();
-            while (storedCellCount() > config.maxStoredCells) {
-                String victim = oldestGcCandidate(attempted);
+            while (stores.size() > config.maxStoredCells) {
+                String victim = oldestGcCandidate(attempted, stores);
                 if (victim == null) {
                     break; // nothing collectable left that this pass has not already tried
                 }
@@ -443,8 +447,10 @@ public final class SpaceManager {
                     // candidate holds the store over its ceiling, which is its choice to make.
                     continue;
                 }
-                deleteFromStore(victim);
-                deleted.add(victim);
+                if (deleteFromStore(victim)) {
+                    deleted.add(victim);
+                    stores.remove(victim);
+                }
             }
         }
         return deleted;
@@ -471,9 +477,9 @@ public final class SpaceManager {
      * store. The union matters after a restart — an earlier session's cells are absent from the
      * in-memory map, and without the store half they would never be collected at all.
      */
-    private java.util.Set<String> gcKnownCells() {
+    private java.util.Set<String> gcKnownCells(java.util.Set<String> stores) {
         java.util.Set<String> keys = new java.util.LinkedHashSet<>(meta.keySet());
-        for (String stored : binder.storedCells()) {
+        for (String stored : stores) {
             if (!meta.containsKey(stored)) {
                 // First sight of a cell this session with no surviving visit record — an older save,
                 // or one whose record did not persist. Treat it as seen NOW rather than at tick zero:
@@ -486,20 +492,20 @@ public final class SpaceManager {
         return keys;
     }
 
-    private boolean isGcCandidate(String cellKey) {
-        return isStored(cellKey) && !isClaimed(cellKey) && !loadedCellToSlot.containsKey(cellKey);
+    private boolean isGcCandidate(String cellKey, java.util.Set<String> stores) {
+        return stores.contains(cellKey) && !isClaimed(cellKey) && !loadedCellToSlot.containsKey(cellKey);
     }
 
     /** The least recently visited collectable cell that is not in {@code skip}, or {@code null}. */
-    private String oldestGcCandidate(java.util.Set<String> skip) {
+    private String oldestGcCandidate(java.util.Set<String> skip, java.util.Set<String> stores) {
         String victim = null;
         long oldest = Long.MAX_VALUE;
-        for (String key : gcKnownCells()) {
+        for (String key : gcKnownCells(stores)) {
             if (skip.contains(key)) {
                 continue;
             }
             long visit = metaOf(key).lastVisitTick;
-            if (isGcCandidate(key) && visit < oldest) {
+            if (isGcCandidate(key, stores) && visit < oldest) {
                 oldest = visit;
                 victim = key;
             }
@@ -507,8 +513,13 @@ public final class SpaceManager {
         return victim;
     }
 
-    private void deleteFromStore(String cellKey) {
-        binder.deleteStore(cellKey);
+    private boolean deleteFromStore(String cellKey) {
+        try {
+            binder.deleteStore(cellKey);
+        } catch (CellStoreDeletionException failed) {
+            return false;
+        }
         meta.remove(cellKey);
+        return true;
     }
 }
