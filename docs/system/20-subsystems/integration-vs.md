@@ -20,6 +20,18 @@ described here — C11, C8 and C9 own the clauses; this doc maps where in the co
 
 ## Responsibility boundary
 
+The named-hull block survey stays behind the same port: `VSIntegration.visitShipBlocks` delegates
+to `VSBridge.visitShipBlocks`, passing immutable Minecraft block positions to its consumer. A false
+result means the named hull has no available block survey, rather than a successful empty survey.
+Sensor hardware collects its own state through that visitor and never imports a backend ship type.
+
+Assembly's connected-block detector bounds both its traversal and its chunk cache to the supplied
+inclusive footprint. Preparing a refusal or spawn search therefore reads the same already loaded
+construction region; it does not generate a surrounding terrain halo that can decorate over an
+existing hull (`SpatialDetector#SpatialDetector`, `#tryExpanding`) `[V]`.
+This is the PORT-1 containment region `[V]` (`VSIntegration.java:41`,
+`VSBridge.java:1840`, `TacticalPictures.java:252`).
+
 **Owns**: the port surface and its containment (C11 PORT-1..13); a craft's single identity at assembly
 and its durable-id index; the per-ship crossing recipe (cut, paste, re-assemble); the registry watch
 that publishes ship events; the crude ship-meets-ship hold; the held-body state and its per-tick
@@ -74,25 +86,23 @@ name, and **refuses with an ERROR log and `null` when no computer is found** —
 not a craft". Then (`:221-279`): a name already held by a LIVE ship means a duplicated computer, so it is
 **re-minted** (`:235-244`); a missing name refuses (`:267-276`). The bridge in turn refuses a null name
 (`VSBridge.java:86-92`), adopts the craft's own **blockless remnant** (the registry entry a crossing's cut
-leaves behind) and keeps the identity (`:141-167`, branch `:152-158`), but if a LIVE ship holds the name it
-assembles under a **fresh** uuid with a loud ERROR and the two ids diverge (`:160-166`, `:113-114`). The
-durable name is written on the record before registration, without touching the index (`:110`); the spawn
-is queued and drains on the engine's own world tick, so it lands next tick or is dropped, not retried
-(`:112`; `valkyrienskies/.../WorldServerShipManager.java:183-187`, `:399`). `[V]` C11 PORT-13.
+leaves behind) and keeps the identity (`VSBridge#adoptOwnRemnant`), but if a LIVE ship holds the name the
+**assembly is refused** with a loud ERROR — a fresh uuid would give one craft two ids
+(`VSBridge#assembleTier2Ship`). The record is created under the name itself, so its uuid IS the name; the
+spawn is queued and drains on the engine's own world tick, so it lands next tick or is dropped, not retried
+(`valkyrienskies/.../WorldServerShipManager.java:183-187`, `:399`). `[V]` C11 PORT-13.
 
-**MECH-VSI-03 — The durable-id index is a cache; a miss is answered from the flight computer.**
-`shipUuidOfDurableId` probes the engine's reverse index (`VSBridge.java:204`); on a miss it walks the
-world's registered ships, resolves each one's flight computer, reads its `shipId`, and **binds** the index
-from what it finds (`VSIntegration.java:1390-1401`, `:1417-1439`, bind `:1456`). It answers `null` only when
-no craft carries the name, which a caller must read as "could not establish". The canonical copy is the
-computer's NBT; the engine-side field is the reverse index kept beside it. `[V]`
+**MECH-VSI-03 — RETIRED 2026-10-18.** It described a durable-id INDEX beside the record, answered from the
+flight computer on a miss. The record's uuid is the durable name (PORT-13), so there is nothing to index:
+"is this craft in this world" is `VSIntegration#registeredShipUuid`, a registry lookup by id, which answers
+the id back or `null`.
 
 **MECH-VSI-04 — Three ways to name a ship, with different liveness.** (a) By **id** — the engine uuid as a
 string; `physoById` walks LOADED ships (`VSBridge.java:1399`); every `…For` frame operation, the velocity
 read and the stay region use it, and answer `null` when that ship is not loaded on this side. (b) By
-**block** — `shipIdManagingBlock` asks the claim of a LOADED physics object (`:1420`, null for a ship nobody
-is near); `registeredShipIdManagingBlock` asks the registry record (`:1445`, `VSIntegration.java:1119`) and
-answers for unloaded ships too — the two are not interchangeable, and the second is the one for IDENTITY.
+**block** — `shipIdOfBlock`, the one entry point (C11 PORT-16), asks the registry record
+(`VSBridge#shipIdOfBlock`) and answers for unloaded ships too; it catches nothing, so the
+substrate's own invariant failures reach the caller instead of reading as "no ship".
 (c) By **containment** — `shipIdsAt` returns EVERY loaded ship whose world box grown by `ABOARD_MARGIN`
 (1.0) contains the point (`VSBridge.java:1459`, `:1759`); the entity-keyed conversions (`toShipFrame`…) take the FIRST
 such box (`:1327-1342`) and exist only for first contact. A **nearest-ship** lookup with no distance bound
@@ -178,11 +188,13 @@ family (`DeckHold#onShipUsable`, `#onShipGone`). `[V]`
 port. Ship against ship is now a collision inside the vendored engine, switched by the same `shipsCollide` flag,
 and the engine posts `ShipCollisionEvent` itself (valkyrienskies MECH-VSK-17, INV-VSK-24..30). `[V]`
 
-**MECH-VSI-10 — A machine aboard waits until its ship is named.** `isOnUnnamedShip` = the block is in the
-shipyard region AND no registered ship claims it (`VSIntegration.java:1100-1102`; region test is pure
-allocator arithmetic and answers truthfully without the engine, `VSBridge.java:812`). Weapons and fire
-control skip their whole tick on it (`TileTurret.java:118`, `TileFireControlSensor.java:129`,
-`TileWeaponConsole.java:111`) `[T]` `test/server/TurretStandaloneTest.java:334`.
+**MECH-VSI-10 — RETIRED 2026-10-07, superseded by C11 PORT-16.** It said a machine aboard waits until
+its ship is named, gated on `isOnUnnamedShip` (the block in the shipyard region AND no registered ship
+claiming it). There is no unnamed ship: a ship's record precedes every tick of its tiles, so the
+predicate was only ever true for a REMNANT. The predicate and its tile gates are deleted; the remnant
+decision is `VSIntegration#isShipyardRemnant` (the region test inside it is pure allocator arithmetic
+and answers truthfully without the engine, `VSBridge#isBlockInShipyard`), asked by the weapons layer
+(weapons MECH-GUN-46) and the shields (shields MECH-SHD-24).
 
 **MECH-VSI-11 — The flight force is NOT applied from this package.** `VSFlightBackend` would write a
 linear velocity setpoint (×20 ticks/s) and a proportional angular rate toward a target attitude
@@ -425,8 +437,8 @@ its own one teleport advances its remembered count. `[V]` `DeckHeld`, `DeckBoard
 
 ## State & persistence
 
-Nothing in this package writes NBT of its own. What it touches: the engine's per-ship record
-(`ShipData.stellurgyDurableId` — written at assembly `VSBridge.java:110`, re-bound `:232`); the flight
+Nothing in this package writes NBT of its own. What it touches: the engine's per-ship record (created
+under the craft's name as its uuid at assembly, `VSBridge#assembleTier2Ship`); the flight
 computer's `shipId` (read, minted on a duplicate — `VSIntegration.java:176-182`, `:238`); the snapshot NBT
 a transit re-cuts (`:667-685`, owned by `space/`). The durable "aboard" record the deck hold reads is
 `space/ShipAboardTag` (`DeckHold.java:216`). Per-body hold, pending seeds, `Holds`, `DeckMovementBound`'s
@@ -602,4 +614,3 @@ Server e2e: `VSCrossingLeavesNoShipBehindTest`, `VSShipTransitPersistTest` (rest
   `VSIntegration.java:1107` cite the deleted `isAvailable()`; PORT-5 names `setShipsPermanentlyLoaded` and
   PORT-8 a nearest-ship command family, none of which exist in `src/`; PORT-2/9/13 line numbers are stale.
 - C7 cites `DeckHold.java:473` for `msg.deckhold.lost`; it is at `:469`.
-- `weapons.md:204` cites `TileTurret.java:86-93` for `isOnUnnamedShip`; it is at `:118`.

@@ -35,7 +35,14 @@ public class VSWorldEventListener implements IWorldEventListener {
 
     @Override
     public void notifyBlockUpdate(World worldIn, BlockPos pos, IBlockState oldState, IBlockState newState, int flags) {
-
+        if (!worldIn.isRemote) {
+            dev.stannismod.stellurgy.subsystem.network.SubsystemNetworkManager networks =
+                    dev.stannismod.stellurgy.Stellurgy.subsystemNetworks();
+            if (networks != null) {
+                ValkyrienUtils.getShipManagingBlock(worldIn, pos).ifPresent(ship ->
+                        networks.tacticalPictures().partChanged(worldIn, ship.getUuid(), pos));
+            }
+        }
     }
 
     @Override
@@ -50,8 +57,8 @@ public class VSWorldEventListener implements IWorldEventListener {
 
     @Override
     public void playSoundToAllNearExcept(@Nullable EntityPlayer player, SoundEvent soundIn,
-        SoundCategory category, double x,
-        double y, double z, float volume, float pitch) {
+                                         SoundCategory category, double x,
+                                         double y, double z, float volume, float pitch) {
 
     }
 
@@ -62,8 +69,8 @@ public class VSWorldEventListener implements IWorldEventListener {
 
     @Override
     public void spawnParticle(int particleID, boolean ignoreRange, double x, double y, double z,
-        double xSpeed,
-        double ySpeed, double zSpeed, int... parameters) {
+                              double xSpeed,
+                              double ySpeed, double zSpeed, int... parameters) {
 
     }
 
@@ -77,23 +84,23 @@ public class VSWorldEventListener implements IWorldEventListener {
         Optional<PhysicsObject> physicsObject = ValkyrienUtils.getPhysoManagingBlock(world, posAt);
 
         if (!worldObj.isRemote && physicsObject.isPresent()
-            && !(entity instanceof EntityFallingBlock)) {
+                && !(entity instanceof EntityFallingBlock)) {
             if (entity instanceof EntityArmorStand
-                || entity instanceof EntityPig || entity instanceof EntityBoat) {
+                    || entity instanceof EntityPig || entity instanceof EntityBoat) {
                 EntityMountable entityMountable = new EntityMountable(world,
-                    entity.getPositionVector(), CoordinateSpaceType.SUBSPACE_COORDINATES,
-                    posAt);
+                        entity.getPositionVector(), CoordinateSpaceType.SUBSPACE_COORDINATES,
+                        posAt);
                 world.spawnEntity(entityMountable);
                 entity.startRiding(entityMountable);
             }
             world.getChunkFromChunkCoords(entity.getPosition().getX() >> 4, entity.getPosition().getZ() >> 4)
-                .removeEntity(entity);
+                    .removeEntity(entity);
             physicsObject.get()
-                .getShipTransformationManager()
-                .getCurrentTickTransform().transform(entity,
-                TransformType.SUBSPACE_TO_GLOBAL, false);
+                    .getShipTransformationManager()
+                    .getCurrentTickTransform().transform(entity,
+                            TransformType.SUBSPACE_TO_GLOBAL, false);
             world.getChunkFromChunkCoords(entity.getPosition().getX() >> 4, entity.getPosition().getZ() >> 4)
-                .addEntity(entity);
+                    .addEntity(entity);
         }
     }
 
@@ -120,12 +127,12 @@ public class VSWorldEventListener implements IWorldEventListener {
                     Vector3d posVector = new Vector3d(pos.getX(), pos.getY(), pos.getZ());
 
                     Optional<PhysicsObject> physicsObject = ValkyrienUtils
-                        .getPhysoManagingBlock(worldObj, pos);
+                            .getPhysoManagingBlock(worldObj, pos);
 
                     physicsObject.ifPresent(object -> object
-                        .getShipTransformationManager()
-                        .getCurrentTickTransform()
-                        .transformPosition(posVector, TransformType.SUBSPACE_TO_GLOBAL));
+                            .getShipTransformationManager()
+                            .getCurrentTickTransform()
+                            .transformPosition(posVector, TransformType.SUBSPACE_TO_GLOBAL));
 
                     double d0 = posVector.x - entityplayermp.posX;
                     double d1 = posVector.y - entityplayermp.posY;
@@ -133,7 +140,7 @@ public class VSWorldEventListener implements IWorldEventListener {
 
                     if (d0 * d0 + d1 * d1 + d2 * d2 < 1024.0D) {
                         ((EntityPlayerMP) entityplayermp).connection
-                            .sendPacket(new SPacketBlockBreakAnim(breakerId, pos, progress));
+                                .sendPacket(new SPacketBlockBreakAnim(breakerId, pos, progress));
                     }
                 }
             }
@@ -142,10 +149,10 @@ public class VSWorldEventListener implements IWorldEventListener {
 
     @Override
     public void spawnParticle(int p_190570_1_, boolean p_190570_2_, boolean p_190570_3_,
-        double p_190570_4_,
-        double p_190570_6_, double p_190570_8_, double p_190570_10_, double p_190570_12_,
-        double p_190570_14_,
-        int... p_190570_16_) {
+                              double p_190570_4_,
+                              double p_190570_6_, double p_190570_8_, double p_190570_10_, double p_190570_12_,
+                              double p_190570_14_,
+                              int... p_190570_16_) {
 
     }
 

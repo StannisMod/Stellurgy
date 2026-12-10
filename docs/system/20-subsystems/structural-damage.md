@@ -26,8 +26,8 @@ refusal of a repeated impact identity.
 **Does NOT own**: the shot (trajectory, archetype, what happens after the report), interception (the
 shield decides whether an impact reaches structure), block *weight* (`WeightEngine` owns the table; this
 subsystem added a second column to it), and any statement about which ship was struck — the caller had
-the point and can ask. It DOES own repair (C20): the hand rung is built here, and the bay that will
-carry T1 lives in `infrastructure-tiles` while its rules stay in this subsystem's contract.
+the point and can ask. It DOES own repair (C20): the hand rung and the T1 ship bay are both built
+here — the bay's controller, frame and size law under `damage/repair/` (MECH-DMG-36..40).
 
 ## Key types
 
@@ -42,6 +42,9 @@ carry T1 lives in `infrastructure-tiles` while its rules stay in this subsystem'
 | `BlockDamageSavedData` | per-world stage map for blocks with no tile of their own |
 | `ImpactKindMapping` | the one declared hull-kind → shield-kind mapping |
 | `TravellingBody` | the facts a body has when it meets a block — what the contact seam takes, in place of whatever record carries them |
+| `RepairOutcome` | the repair ladder's one vocabulary of answers, shared by the welder and the bay (C20 REPAIR-7) |
+| `TileRepairBay` / `RepairBaySize` / `IRepairBayPart` | the T1 ship bay: its controller, its size walk and rate law, and the frame marker |
+| `BayEngine` | the T1 rung's one law — price (finished blocks, credit per spare), energy per step, banking — held by the bay and by the rocket service station's own repair |
 
 ## Mechanics
 
@@ -187,8 +190,9 @@ left behind.
   and `PlaceEvent` forget the position's record (`DamageInvalidationHandler.java:28-42` [V]). Neither
   fires for the damage engine's own destruction or for a relocation cut, both of which write through
   `setBlockState` — so this reaches exactly the case it is for. It is also the price list for hand
-  repair: replacing a damaged block is a repair paid for with the block. [A: the machine repair ladder
-  is not built, so hand replacement is currently the only repair.]
+  repair: replacing a damaged block is a repair paid for with the block. (The welder, MECH-DMG-16, and the
+  ship bay, MECH-DMG-36, are the other two built rungs; a bay's rebuild writes through
+  `setBlockState` too, so this handler does not fire for it and the bay clears the record itself.)
   [T `WeaponClientGroupTest#aBlockAPlayerPutsIntoAHoleIsNotRecordedAsDestroyed`, `…#aDamagedBlockAPlayerBreaksLeavesNoDamageBehind`]
 
 - **MECH-DMG-16 — One stage per use, priced from the block's own recipe (repair T0).** The repair
@@ -199,6 +203,70 @@ left behind.
   a type — `REPAIRED / UNDAMAGED / NO_RECIPE / NO_MATERIALS / NO_CHARGE` — and nothing is taken on any
   refusal. A block nothing crafts cannot be priced and is refused; the pickaxe remains its only repair.
   Full rules in contract C20. Neither damage nor repair asks a war switch (`weapons` MECH-GUN-35); the welder's own verdicts are pinned by `RepairWelderTest`.
+
+**MECH-DMG-36 — The ship bay works the ship it stands on, and only that (repair T1).** A
+`TileRepairBay` resolves its own ship by `VSIntegration.shipIdOfBlock` and its work as
+the damaged positions inside that ship's shipyard box (`VSIntegration.shipyardBoundsOf`), in BOTH
+homes of a stage: the damage records there (`BlockDamageSavedData#positionsIn`), then every tile of
+the box's LOADED chunks that carries `IPartWear` with a stage above 0 — an engine, a tank
+(`TileRepairBay#damagedIn` [V]) [T `aWornEngineAboardIsRestagedByTheBayOutOfOneSpare`]. The tile walk
+reads chunks through `getLoadedChunk` and never loads one, so a look costs what this ship's claim
+holds, not the world's tile list. A bay on no ship answers `NO_STRUCTURE` and reads nothing
+(`TileRepairBay#look` [V]) [T `aBayThatIsNotOnAShipAnswersNoStructureAndLeavesTheWorldAlone`]. A
+position is work when it is air with a destroyed-block record (a hole) or carries a stage.
+*(Until 2026-10-06 tile wear was walked by nobody, so a worn engine aboard was in no bay's work.)*
+
+**MECH-DMG-37 — A bay pays in finished blocks: a hole takes one and gets THAT block; a stage draws
+one into credit.** The reserve accepts block items only. A hole is filled with the record's block and
+meta, one block leaving the reserve, and the record is cleared in the same method once the block
+stands (`TileRepairBay#rebuild` [V]) [T `aHoleIsRebuiltWithTheBlockItsRecordNamesAndTheRecordIsSpent`].
+A staged block spends one stage of credit for its own item, drawing a block into `maxStage` credits
+when there is none — `maxStage` of THAT block's home (`DamageState.getMaxStage`: ten for an engine's
+tile, four for a map-staged block) — and lowers its stage through `DamageState.setStage`
+(`BayEngine#work`, `#holdCredit`, `TileRepairBay#restage` [V]) [T
+`aWornEngineAboardIsRestagedByTheBayOutOfOneSpare`: six stages of an engine from one spare]. **The
+price, the credit and the energy law live in `BayEngine` (`damage/repair/`) since 2026-10-06**, one instance per machine: the bay and the rocket service station's own repair
+(infrastructure-tiles `service-station`, MECH-INFRA-10) run the same engine and differ only in how
+they reach their work (C20 REPAIR-11). A hole is paid by the bay itself as it places the block —
+the block placed IS the payment; the engine only checks it is on hand. A spare is equal to the price only at the same item damage, so a worn spare
+engine (its wear is its item damage) pays nothing. A record naming a block the registry does not know
+resolves to null (`BlockDamageSavedData#blockFromName` asks membership first — the registry is a
+defaulted one and would answer AIR), and the bay refuses it, says so (`UNFILLABLE`) and keeps the
+record (`TileRepairBay.Work#at` [V]) [T `aHoleWhoseBlockNoLongerExistsIsRefusedAndItsRecordKept`].
+A damaged block whose item is not a finished block — a door, a sign, a skull: `Item.getItemFromBlock`
+is AIR for a hole, the pick item is not an `ItemBlock`/`ItemBlockSpecial` for a stage — has no price
+the reserve could ever hold, and the bay answers `NO_RECIPE`, by the same predicate the reserve
+accepts items with (`BayEngine#isFinishedBlock`, `BayEngine.Step#restage` / `#rebuild` [V]) [T
+`aDamagedBlockNoFinishedBlockStandsForIsRefusedAsUnpriced`]. *(Until 2026-10-06 the staged half
+answered `NO_MATERIALS` — a price "not on hand" that no reserve could ever take.)*
+
+**MECH-DMG-38 — Size buys rate on a bounded, diminishing law.** Size = controller + the connected run
+of `IRepairBayPart` blocks, walked to at most `MAX_PARTS` (256); rate in FE/tick =
+`repairBayMaxPowerPerTick · N / (N + repairBayHalfRateSize)` (`RepairBaySize#of`, `#powerPerTick` [V])
+[T `aBiggerBayIsFasterWithShrinkingGainsUnderACeiling`]. Size is re-walked at every look.
+
+**MECH-DMG-39 — Work is energy delivered, banked, and resumable.** A stage costs
+`repairBayEnergyPerStage`, a hole `DEFAULT_MAX_STAGE` of them. Each tick of a job puts in at most the
+rate and at most what the step in hand still needs; what is in is saved (`banked`) and spent by the
+next job, so an unloaded or unpowered bay loses nothing and is billed for nothing it did not do
+(`BayEngine#work`, `#writeTo`, `TileRepairBay#work` [V]) [T `aBayUnloadedMidJobResumesItAndIsBilledForOneJob`:
+the bay's chunk is saved, dropped and read back mid-hole, the bay comes back with the banked energy it
+left with, and the hole costs one hole's energy]. A look reads the claim's chunks off the provider's
+map, never through `getLoadedChunk`, which would withdraw a pending unload of every chunk it touched.
+*(The hull unloading through the substrate is not the pin: it can leave a working bay's chunk loaded,
+a substrate unload defect.)* An idle bay looks every `LOOK_INTERVAL_TICKS`
+(20) from a random phase; a bay that has work does not wait.
+
+**MECH-DMG-40 — Bays CLAIM positions, in the world's damage map, and a claim dies with its holder.**
+`BlockDamageSavedData#claim` / `#release` keep a transient position → holder map (never written to
+NBT). A bay claims before working and renews every tick; a claim not renewed for two ticks may be
+taken over; `invalidate` and `onChunkUnload` release it [T `twoBaysOnOneHullRepairItsOneDamagedBlockOnce`].
+Claims are per position, so bays on one hull with several damaged positions each take their own and
+work at once [T `twoBaysOnOneHullWorkTwoHolesAtOnce`: each bay's `REPAIRING` precedes the other's
+rebuild].
+A bay that finds only positions other bays hold answers `UNDAMAGED`. Its answers are the shared
+`RepairOutcome`, shown on its screen through the container sync [T
+`everyRefusalOfTheBayIsItsOwnAnswerAndCostsNothing`].
 
 **MECH-DMG-18 — A block may ANSWER a travelling body, and that answer is not this subsystem's.** Since
 the contact seam a block met by a shot is asked what happens (`projectile-substrate` MECH-SHOT-15) and
@@ -415,7 +483,7 @@ two agree exactly. `StructureDamageEngine.java:77-90`, `:120-171` [V]
 
 ## State & persistence
 
-`BlockDamageSavedData` is a per-world `WorldSavedData` (`stellurgyBlockDamage`) holding
+`BlockDamageSavedData` is a per-world `WorldSavedData` (`advancedRocketryBlockDamage`, `BlockDamageSavedData.DATA_NAME`) holding
 `packed BlockPos → {stage, originalBlock, originalMeta}`. Keyed by packed long because the access
 pattern that matters is a turret burst against blocks that are mostly pristine, so a miss must allocate
 nothing. Tile-hosted stages persist in their own tile NBT, as they always have.
@@ -425,6 +493,10 @@ relocation for free — was rejected: it makes one breakable block the custodian
 state, so mining it and putting it back returns a wrecked hull to the showroom. The travelling copy is
 `DamageLayer`, a layer of the structure's own capture (`DamageLayer.java:37-127` [V]), and it carries
 destroyed positions as well as damaged ones.
+
+**Repair claims are NOT persisted** (`BlockDamageSavedData.claims`, transient instance field): a claim
+is a fact about a machine that is running, and nothing running survives a restart. A bay's own state
+— reserve, energy, stage credit, banked work — persists in its tile NBT (C1).
 
 ## Invariants
 
@@ -475,11 +547,26 @@ destroyed positions as well as damaged ones.
   silent "nothing happened" reads as a clean miss. The by-ship overload throws for the same reason.
 - **The path limit** (64 blocks) is a limit on how much world one impact walks, not a physical fact; a
   shot with budget left there is reported as exited rather than absorbed.
+- **A bay's look also walks the tiles of its ship's loaded chunks** (MECH-DMG-36). A chunk of the
+  claim that is not loaded is not read, so wear in it waits until it is — the same rule the map half
+  follows through `Work#at`'s `isBlockLoaded`.
+- **A bay whose rebuild placement the world refuses retries every tick**, still answering `REPAIRING`
+  (`TileRepairBay#work`: an unapplied step keeps its job). No production path is known to refuse
+  `setBlockState` on an air position of a loaded chunk; seen only under a planted inversion.
 
 ## Integration seams
 
+`ShipDamageService#apply` is the canonical structural hit-receipt producer for the tactical picture.
+It snapshots the victim's own condition before the walk, then hands off actual per-position spend
+after damage and unit notifications. A distributed walk can affect several ground installations;
+each receives only spend on its own network members. Generic effects lacking a launch origin still
+announce victim-side damage, without inventing a shooter. `ImpactRequest#withLaunchOrigin` carries
+an optional world-space launch measurement; no owner or faction is consulted for attribution.
+`ShipDamageService.java:101`, `ImpactRequest.java:111` [V].
+
 - **Repair**: contract [C20](../30-contracts/C20-repair.md) owns what a repair costs and leaves
-  behind; T0 (the welder) is built, T1 (the bay) is not.
+  behind; T0 (the welder) and T1's ship bay are built, and the station's own repair runs the bay's
+  mechanic (C20 REPAIR-11).
 
 - **Shields**: `ImpactKindMapping` is the one declared bridge, crossed by the shot substrate at the
   moment it declares a strike (`projectile-substrate` MECH-SHOT-20); a shield's residual impact energy is
@@ -490,16 +577,23 @@ destroyed positions as well as damaged ones.
   `DamageState.blockMoved` / `holesMoved`. That is the only inbound coupling, and it is what a
   replacement substrate would have to call.
 - **`util-core`**: the toughness column of `WeightEngine`; `StorageChunk` carries a `DamageLayer`.
-- **Probes**: `stellurgytest damage impact | stage | records | weld | clear-impacts`.
+- **Probes**: `stellurgytest damage impact | stage | records | weld | clear-impacts | forge-provenance`;
+  `stellurgytest repairbay read | stock`.
+- **What a player can read**: the TheOneProbe line (`integration-probe-waila` MECH-IPW-08) — a
+  position's stage, a recorded destruction under a standing block, and the welder's `NO_RECIPE`,
+  all computed on the server, which alone holds the map. The client holds no copy of
+  position-keyed damage (`DamageState#setStage` returns on a client world, nothing replicates a
+  stage), so nothing client-side — Waila, an overlay — can show it yet.
 
 ## Test coverage
 
 `StructuralDamageContractTest` (server) · `VSShipStructuralDamageTest` (server, a MOVED ship) ·
 `ShipDamageSurvivesRelocationTest` (server, relocation + the flight-computer pin) ·
 `ImpactDeclarationContractTest` (unit) · `DamageLayerTest` (unit, the carry's own arithmetic) ·
-`RepairWelderTest` (server, repair T0).
+`RepairWelderTest` (server, the repair group: T0 and the T1 ship bay).
 
 ## Open questions
 
 - Stage cost `base`/`mult` live as constants in the engine rather than in the config file.
-- Degradation under load, the repair ladder, and crack-mask surfacing are designed and not built.
+- Degradation under load, the repair ladder above T1, and crack-mask surfacing are designed and not
+  built (the probe line is; the overlay and its client channel are not).

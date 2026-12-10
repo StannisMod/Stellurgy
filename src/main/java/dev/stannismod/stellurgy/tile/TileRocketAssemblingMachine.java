@@ -24,6 +24,7 @@ import dev.stannismod.stellurgy.libvulpes.util.HashedBlockPosition;
 import dev.stannismod.stellurgy.libvulpes.util.INetworkMachine;
 import dev.stannismod.stellurgy.libvulpes.util.IconResource;
 import dev.stannismod.stellurgy.libvulpes.util.ZUtils;
+import dev.stannismod.stellurgy.libvulpes.util.MachineReach;
 import dev.stannismod.stellurgy.network.PacketInvalidLocationNotify;
 import dev.stannismod.stellurgy.tile.hatch.TileSatelliteHatch;
 import dev.stannismod.stellurgy.util.RocketEngineTally;
@@ -639,7 +640,9 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
                                 pilotSeatCount++;
                             } else if (tile instanceof TileNavigationComputer) {
                                 scannedNavComputerPos = currBlockPos;
-                            } else if (tile instanceof TileShipComponent) {
+                            } else if (tile instanceof dev.stannismod.stellurgy.tile.multiblock.TileShipAiCore) {
+                                scannedShipMachines.add(currBlockPos);
+                            } else if (tile instanceof dev.stannismod.stellurgy.ship.driver.FlightComputerLinked) {
                                 scannedShipMachines.add(currBlockPos);
                             }
                         }
@@ -893,94 +896,9 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
                 }
                 return;
             }
-            BlockPos shipAnchor = scannedFlightComputerPos;
-            // Link a pilot seat (if the build has one) to the flight computer, before the
-            // physics mod relocates the craft: the seat stores the computer's offset, which the
-            // rigid relocation preserves, so the seated pilot's input reaches the computer.
-            if (scannedPilotSeatPos != null) {
-                TileEntity seatTe = world.getTileEntity(scannedPilotSeatPos);
-                if (seatTe instanceof TilePilotSeat) {
-                    ((TilePilotSeat) seatTe).linkToFlightComputer(shipAnchor);
-                }
-            }
-            // Same relative-offset link for the navigation computer: the jump gate finds it from the
-            // flight computer, and the offset is what survives the ship's relocation into subspace.
-            if (scannedNavComputerPos != null) {
-                TileEntity navTe = world.getTileEntity(scannedNavComputerPos);
-                if (navTe instanceof TileNavigationComputer) {
-                    ((TileNavigationComputer) navTe).linkToFlightComputer(shipAnchor);
-                }
-            }
-            // Same link again for every hyperdrive-family machine in the build. Without it a
-            // generator or a capacitor is just a block standing in space: the jump gate finds a
-            // ship's machines by asking each one which flight computer it answers to, so an
-            // unlinked one is invisible to its own ship and available to none.
-            for (BlockPos machinePos : scannedShipMachines) {
-                TileEntity machineTe = world.getTileEntity(machinePos);
-                if (machineTe instanceof TileShipComponent) {
-                    ((TileShipComponent) machineTe).linkToFlightComputer(shipAnchor);
-                }
-            }
-            // Mint the ship's durable identity at assembly (before the physics mod relocates the
-            // craft): tile NBT rides the relocation and every later crossing verbatim, so this id
-            // is the one stable key for the ship (the physics mod's own UUID is re-minted per
-            // re-assembly and must never key durable state).
-            TileEntity afcTe = world.getTileEntity(shipAnchor);
-            java.util.UUID durableShipId = null;
-            if (afcTe instanceof TileAdvancedFlightComputer) {
-                durableShipId = ((TileAdvancedFlightComputer) afcTe).getOrCreateShipId();
-                // Record how big the craft is, while something still knows. After this the blocks
-                // are a physics body and its extent is only recoverable by walking it; the jump
-                // window has to be checked against the hull, and the assembler is the one place
-                // that measured the hull in the first place. Offsets from the computer, so they
-                // survive every relocation the ship will make.
-                ((TileAdvancedFlightComputer) afcTe).setHullExtent(
-                        (int) rocketBB.minX - scannedFlightComputerPos.getX(),
-                        (int) rocketBB.minY - scannedFlightComputerPos.getY(),
-                        (int) rocketBB.minZ - scannedFlightComputerPos.getZ(),
-                        (int) rocketBB.maxX - scannedFlightComputerPos.getX(),
-                        (int) rocketBB.maxY - scannedFlightComputerPos.getY(),
-                        (int) rocketBB.maxZ - scannedFlightComputerPos.getZ());
-            }
-            // The name is NOT handed in, and that is the point. This assembly is anchored on the very
-            // flight computer that carries the durable id, so the ship is asked what it is called
-            // rather than told — one source of truth, the tile's own NBT, and no call site that can
-            // forget. It went unbound here for exactly that reason: the id above was minted and the
-            // value dropped, so a craft that had not yet crossed could not be found by its own name.
-            // The REGION of the craft, not a point: the assembly fits it to the blocks, finds the flight
-            // computer inside and takes the ship's identity off that tile. `shipAnchor` above is still
-            // this build's computer and is still what the seat links to; it is not handed to the
-            // assembly, because a caller that can pass an anchor can pass the wrong one. Nor is an
-            // extent computed here: the fit is the assembly's, so there is no arithmetic of ours for the
-            // flight computer's layer to fall outside of (measured once: a width derived here from
-            // `rocketBB` reded all five ground-flight scenarios — no ship was ever spawned).
-            VSIntegration.assembleBuiltTier2Ship(world, rocketBB);
-            // A pilot who took the seat BEFORE assembly is riding a mount bound to the seat's
-            // build-time position, which the relocation is about to vacate - once the blocks relocate
-            // into the ship's subspace nothing in his control chain resolves and the ship ignores
-            // him. Queue the rebind that re-expresses his boarding on the relocated seat; queued,
-            // not done inline, because the relocation is asynchronous.
-            if (scannedPilotSeatPos != null) {
-                for (dev.stannismod.stellurgy.entity.EntityDummy mount :
-                        world.getEntitiesWithinAABB(dev.stannismod.stellurgy.entity.EntityDummy.class,
-                                rocketBB.grow(2.0))) {
-                    BlockPos bound = mount.getSeatPos();
-                    if (bound == null || !bound.equals(scannedPilotSeatPos)) {
-                        continue; // an ordinary (passenger) seat mount, or someone else's seat
-                    }
-                    for (net.minecraft.entity.Entity passenger : mount.getPassengers()) {
-                        if (passenger instanceof net.minecraft.entity.player.EntityPlayerMP) {
-                            dev.stannismod.stellurgy.Stellurgy.spaceSubsystem().crewRebind.enqueue(
-                                    (net.minecraft.world.WorldServer) world,
-                                    (net.minecraft.entity.player.EntityPlayerMP) passenger,
-                                    mount.getEntityId(), shipAnchor,
-                                    shipAnchor.getX() - scannedPilotSeatPos.getX(),
-                                    shipAnchor.getY() - scannedPilotSeatPos.getY(),
-                                    shipAnchor.getZ() - scannedPilotSeatPos.getZ(),
-                                    durableShipId);
-                        }
-                    }
-                }
+            if (dev.stannismod.stellurgy.ship.assembly.ShipAssembly.build(world, rocketBB) == null) {
+                status = ErrorCodes.FAIL_CUT;
+                return;
             }
             stats.reset();
             this.status = ErrorCodes.FINISHED;
@@ -1598,8 +1516,13 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
     }
 
     @Override
+    public boolean canBeUsedBy(EntityPlayer player) {
+        return MachineReach.reaches(player, this);
+    }
+
+    @Override
     public boolean canInteractWithContainer(EntityPlayer entity) {
-        return true;
+        return canBeUsedBy(entity);
     }
 
     @Override

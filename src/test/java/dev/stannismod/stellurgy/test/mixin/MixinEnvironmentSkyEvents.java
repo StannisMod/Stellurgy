@@ -16,7 +16,7 @@ public abstract class MixinEnvironmentSkyEvents {
     @Inject(method = "environmentSkyLight", at = @At("RETURN"))
     private static void stellurgyTest$sky(World world, BlockPos pos, CallbackInfoReturnable<Integer> cir) {
         TestTrace.instrument(world, "environment_sky_events");
-        String ship = VSIntegration.shipIdOwningBlock(world, pos);
+        String ship = VSIntegration.shipIdManagingBlock(world, pos);
         if (ship != null) {
             StackTraceElement[] stack = new Throwable().getStackTrace();
             if (stack.length < 3) {

@@ -187,7 +187,7 @@ public final class FieldHostDataWindow implements TraceWindow {
                     || GravitySources.of(body.world) != owner) continue;
             List<Map.Entry<BlockPos, GravitySource>> visible = new ArrayList<>();
             for (Map.Entry<BlockPos, GravitySource> source : actual) {
-                if (window.host.equals(VSIntegration.registeredShipIdManagingBlock(body.world, source.getKey()))) {
+                if (window.host.equals(VSIntegration.shipIdOfBlock(body.world, source.getKey()))) {
                     window.sourceWithheld = true;
                     window.hitsThisDecision++;
                 } else visible.add(source);
@@ -202,7 +202,7 @@ public final class FieldHostDataWindow implements TraceWindow {
             EntityLivingBase body = window.body.get();
             if (window.reading && body != null && body.world == emitter.getWorld()
                     && "emitter".equals(window.fault)
-                    && window.host.equals(VSIntegration.registeredShipIdManagingBlock(body.world, emitter.getPos()))) {
+                    && window.host.equals(VSIntegration.shipIdOfBlock(body.world, emitter.getPos()))) {
                 if (actual) {
                     window.stateWithheld = true;
                     window.hitsThisDecision++;

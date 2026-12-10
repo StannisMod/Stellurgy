@@ -128,9 +128,13 @@ explosion's effect lists. `ForceFieldExplosionHandler.java:22-64` [V] [T `Shield
 
 **MECH-SHD-11 — The frame seam makes the field ship-capable without duplicating the geometry.** Because a
 sphere is rotation-invariant, only each emitter's *centre* is mapped to world space; all SDF, collision
-and reflection math stays world-frame. A standalone field uses the identity frame; a ship-managed block
-uses its ship's frame; a block in the shipyard that no ship claims yet gets the never-ready
-`UnnamedShipFieldFrame` (MECH-SHD-24). `FieldFrame.java:23-44`, `FieldFrames.java:19-30` [V]
+and reflection math stays world-frame. A standalone field uses the identity frame; a block a ship's
+REGISTRY RECORD claims uses its ship's frame (C11 PORT-16) — also while the hull is not simulated, when
+that frame reports not-ready and the emitter projects nothing; a remnant — a shipyard block no record
+claims — gets the never-ready `RemnantFieldFrame` (MECH-SHD-24). `FieldFrame.java:23-44`,
+`FieldFrames.java` [V] [T `UnsimulatedHullGroupTest#anEmitterAboardAHullNobodyIsNearIsStillThatHullsShield`]
+*Until 2026-10-07 the ship was asked of its physics object, so an emitter on a hull nobody was near got
+the identity frame and stood its shell at its shipyard address.*
 
 **MECH-SHD-12 — Impact velocity is relative to the shell.** The impact cost and the deflection subtract
 the shell's own velocity before reflecting and add it back on commit, so a cruising ship does not bill
@@ -163,12 +167,18 @@ tuned as they were, because the setting itself is emitter-owned.
 
 **MECH-SHD-18 — Consoles are stateless editors of one domain config.** Configuration is authoritative at
 the domain (ship or dimension) and persisted in world storage, so every console edits the same data and
-destroying one loses nothing. `ShieldControlData.java:35-70`, `ShieldDomains.java:29-39` [V]
-[T `ShieldPriorityGroupControlTest`]
+destroying one loses nothing. `ShieldControlData.java:35-70`, `ShieldDomains.java:30-39` [V]
+[T `ShieldPriorityGroupControlTest`] A block's ship domain is resolved from the ship's registry record,
+so a hull keeps its domain while nobody is near it [T
+`UnsimulatedHullGroupTest#anEmitterAboardAHullNobodyIsNearIsStillThatHullsShield`].
 
 **MECH-SHD-19 — The access credential is a rotatable carried code, not an identity.** Authorisation asks
 whether the entity carries a code device matching the emitter's code; rotating regenerates it across the
 domain, so a leak is answered without touching identity or grouping.
+For living entities, held and armour equipment slots count; a player's backpack counts additionally.
+The physical crew body's offered code device is ordinary equipment, so its eligibility uses this same
+reader rather than an owner or faction. Crew handover and loot are described by MECH-DRV-06 in
+[Ship drivers](ship-drivers.md).
 `CodeUtils.java:43-71`, `ShieldControl.java:119-130` [V] [T `ShieldPriorityGroupControlTest`]
 
 **MECH-SHD-20 — A declared strike may carry its travelling BODY, and a full pay reflects it.** What the
@@ -205,14 +215,16 @@ Not implemented anywhere: the composite surface is a smooth union of the ACTIVE 
 leaves it open. Zone ownership and coverage come apart here — the damaged emitter is still the nearest,
 and not the one holding the ground. `FieldSurfaceMath.java:37-47` [V] [T `ShieldDamageDegradesTest`]
 
-**MECH-SHD-24 — Nothing of a shield runs on a ship that is not named yet.** A ship's chunks load before
-its ship object exists (and anything that loads a region can pull a shipyard chunk in), so in that
-window a shield block's position is a shipyard address. Two halves: the emitter waits at the top of its
-server tick — no coil draw, no projection, no containment — and `FieldFrames.forBlock` answers the
-never-ready `UnnamedShipFieldFrame` for such a block, so it contributes no shell (MECH-SHD-08's
-frame-ready filter) and a block there is covered by none. The frame seam must not answer the
-identity frame for it, which would put a live, world-framed shell millions of blocks from the ship.
-`TileEntityFieldGenerator#update`, `FieldFrames#forBlock`, `VSIntegration#isOnUnnamedShip` [V]
+**MECH-SHD-24 — Nothing of a shield runs on a REMNANT.** A shipyard block no ship's registry record
+claims (C11 PORT-16) is not aboard anything — it is what a hull leaves behind when its record goes and
+its chunks stay — and its position is a shipyard address. Two halves: the emitter returns at the top of
+its server tick — no coil draw, no projection, no containment — and `FieldFrames.forBlock` answers the
+never-ready `RemnantFieldFrame` for such a block, so it contributes no shell (MECH-SHD-08's frame-ready
+filter) and a block there is covered by none. The frame seam must not answer the identity frame for it,
+which would put a live, world-framed shell millions of blocks from any ship. The remnant decision is
+`VSIntegration#isShipyardRemnant`, the one the weapons layer asks too (MECH-GUN-46). *(It once read "a ship that is
+not named yet", the window a ship's chunks were believed to load in before its record; PORT-16 shows
+that window does not occur, and the state the pin builds is exactly a remnant.)* `TileEntityFieldGenerator#update`, `FieldFrames#forBlock`, `VSIntegration#isShipyardRemnant` [V]
 [T `ShieldTwoBlockFloorTest#anEmitterInTheShipyardThatNoShipClaimsProjectsNothing`]. The other shield
 tiles (generator, console, accumulator, cable) keep running `[A]`: their work is network energy and
 configuration between blocks of one ship, all in one shipyard frame — not read at source, in particular
@@ -325,6 +337,13 @@ blocks each session, so nothing about topology can rot in a save [V].
   hook also fires on AI line-of-sight rays.
 
 ## Integration seams
+
+After `ShieldStrikeService#resolve` completes absorption/reflection, the tactical picture receives
+the actual shield FE spent and the optional original launch point carried by `ShieldStrike`.
+The incoming budget and absorbed energy remain distinct; only the latter contributes to grudge.
+Own condition is sampled before and after the physical strike. Classification belongs to
+fire-control-sensor INV-FCS-20/24/25, not to the shield's allegiance logic.
+`ShieldStrikeService.java:32` [V].
 
 - **Forge events**: the world-tick solve is not subscribed here — the shared
   `SubsystemNetworkEvents` is the one subscriber for every domain, driving the running server's

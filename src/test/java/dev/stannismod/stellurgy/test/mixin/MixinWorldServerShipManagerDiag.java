@@ -77,7 +77,7 @@ public abstract class MixinWorldServerShipManagerDiag {
         dev.stannismod.stellurgy.test.trace.TestTrace.instrumentHere(SPAWN_INSTRUMENT);
         dev.stannismod.stellurgy.test.trace.TestTrace.recordHere("ship_spawn_refused",
                 "\"vsShip\":\"" + toSpawn.getUuid() + "\",\"stellurgyShip\":\""
-                        + toSpawn.getStellurgyDurableId() + "\",\"reason\":\"" + reason.name() + "\",\"x\":"
+                        + toSpawn.getUuid() + "\",\"reason\":\"" + reason.name() + "\",\"x\":"
                         + anchor.getX() + ",\"y\":" + anchor.getY() + ",\"z\":" + anchor.getZ()
                         + ",\"dim\":" + world.provider.getDimension());
     }

@@ -91,7 +91,7 @@ public class EntityDummy extends Entity {
     public void setSeatPos(BlockPos pos) {
         this.dataManager.set(SEAT_POS, Optional.fromNullable(pos));
         String ship = pos == null || world == null || world.isRemote
-                ? null : VSIntegration.registeredShipIdManagingBlock(world, pos);
+                ? null : VSIntegration.shipIdOfBlock(world, pos);
         this.seatShip = ship == null ? null : java.util.UUID.fromString(ship);
     }
 
@@ -301,7 +301,7 @@ public class EntityDummy extends Entity {
         if (exit instanceof net.minecraft.entity.player.EntityPlayerMP) {
             // The anchor ship, resolved from the seat's SUBSPACE block - unambiguous (subspace claims
             // of distinct ships never overlap), unlike containment among overlapping world boxes.
-            String shipId = VSIntegration.shipIdManagingBlock(world, seatPos);
+            String shipId = VSIntegration.shipIdOfBlock(world, seatPos);
             if (shipId != null) {
                 dev.stannismod.stellurgy.libvulpes.network.PacketHandler.sendToPlayer(
                         new dev.stannismod.stellurgy.network.PacketDeckCapture(
@@ -424,7 +424,7 @@ public class EntityDummy extends Entity {
             return world.getBlockState(seat).getBlock() instanceof dev.stannismod.stellurgy.block.BlockSeat;
         }
         return VSIntegration.isBlockInShipyard(seat)
-                && VSIntegration.registeredShipIdManagingBlock(world, seat) != null;
+                && VSIntegration.shipIdOfBlock(world, seat) != null;
     }
 
     @Override

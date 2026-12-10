@@ -349,23 +349,31 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
         // built. Its world AABB spans from the deck down to the keel and overlaps the terrain beneath -
         // the exact overlap the playtest fell through - and the deck sits several blocks above the ground,
         // so a fall-through is an unmistakable multi-block drop, not a one-block ambiguity.
+        Events clientEvents = clientEvents();
+        long buildMark = clientEvents.mark();
         double[] ship = buildShip(site);
 
         // The subject is the REAL client player. Drop the bot onto the deck and let its OWN client
         // resolve the landing (this is the thing that breaks; an armour stand read via a server probe
-        // is not). Mirrors the crew test's drop-and-settle.
-        // The landing is a LINK, not a duration: his own client's resolver either takes him onto the
-        // deck or it does not, and 80 ticks was a guess at how long that takes. The mark goes before
-        // the teleport, so nothing can happen between the stimulus and the read.
+        // is not). The landing is a LINK on the EDGE: the drop has to produce a capture of its own.
         //
-        // This used to note that the record was a per-tick COMMIT, so a body the build step had
-        // already left standing on this deck satisfied the await at once — and called that
-        // acceptable. It was not: that is exactly the defect that cost seven scenarios before the
-        // per-tick commit was removed, and this class held two of them. The wait is now on the EDGE, so the teleport has to
-        // produce a capture of its own before it returns. What this scenario's bug looks like is NO
-        // capture on the client at all while the server holds him, and a capture that existed and
-        // was then lost shows up in the release absence over the sink window below.
-        Events clientEvents = clientEvents();
+        // So he must not already be held when it starts, and buildShip's approach teleport puts him
+        // over this deck: a capture opened there can survive the drop below without a release, and
+        // then no edge follows the landing mark (measured 2026-10-19 on a sibling scenario, in-suite).
+        // The arrangement takes him FLY_IN_AWAY_BLOCKS off the hull — past its stay margin, inside
+        // the client's loading distance — and links on his client's own episode being closed, which
+        // holds at once for a body nothing took. What this scenario's bug looks like is NO capture on
+        // the client at all while the server holds him, and a capture that existed and was then lost
+        // shows up in the release absence over the sink window below.
+        long awayMark = clientEvents.mark();
+        arrange("tp @a " + (ship[0] + FLY_IN_AWAY_BLOCKS) + " " + ship[1] + " "
+                + (ship[2] + FLY_IN_AWAY_BLOCKS) + " 0 0");
+        awaitClientPlacedNear(awayMark, ship[0] + FLY_IN_AWAY_BLOCKS, ship[2] + FLY_IN_AWAY_BLOCKS,
+                "the drop below must start from a body this deck is not holding");
+        ArrangementFailure.arranged(() -> ShipIdentity.awaitNotCapturedBy(clientEvents, buildMark,
+                scenarioShipId, "the drop below must start from a body this deck is not holding — a"
+                        + " capture still open from buildShip would leave the landing no edge of its own",
+                DECK_LINK_BUDGET_TICKS));
         long landingMark = clientEvents.mark();
         long serverLandingMark = serverEvents().mark();
         // The SERVER is read below, and it only knows where he is from his client's movement packets:
@@ -1012,7 +1020,8 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
         // He must be AWAY on the client, because the claim below is about a body the deck has never
         // touched: a client still standing on the deck is still being captured there.
         awaitClientPlacedNear(awayMark, sx + FLY_IN_AWAY_BLOCKS, sz + FLY_IN_AWAY_BLOCKS,
-                "the negative leg needs a body that has never stood on this deck");
+                "the negative leg needs a body this deck is not holding — buildShip stood him on it,"
+                        + " and this distance is past its stay margin");
         // THE FLY-IN POINT IS PLACED RELATIVE TO THE DECK, not to the pose. The pose is the centre of
         // mass, and where that sits under the deck is a property of the hull: the with-pilot-deck
         // craft hangs its motors under the deck and has it about 1.6 below the deck top, so 3 blocks
@@ -1843,26 +1852,31 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
         final FixtureSite site = site();
         final int bx = site.x, by = site.y, bz = site.z;
 
+        // Both marks go BEFORE buildShip: its approach teleport puts him over this deck, and a capture
+        // opened there can survive the teleport below without a release, leaving no edge after a
+        // later mark. The upright capture is arrangement here — the subject is its stability under
+        // the tilt — so whichever teleport opened it serves.
+        Events clientEvents = clientEvents();
+        long landingMark = clientEvents.mark();
+        Events serverEvents = serverEvents();
+        long serverLandingMark = serverEvents.markInstrumented();
         double[] ship = buildShip(site);
 
         // Stand the client player on the UPRIGHT deck first (capture works there), then tilt the ship
         // and hold it. The player rides the deck; the camera and capture must stay STABLE while the ship
         // is stationary at a steep angle - not jitter frame-to-frame (RC-2 Euler pole) nor flicker the
         // capture (which alternates gravity and drags the body "back and forth through the deck").
-        Events clientEvents = clientEvents();
-        long landingMark = clientEvents.mark();
         arrange("tp @a " + ship[0] + " " + (ship[1] + 4) + " " + ship[2] + " 0 0");
-        ClientEvents.awaitPlacedNear(clientEvents, landingMark, ship[0], ship[2],
-                "the requested upright-deck placement must actually reach the client before capture is tested",
-                DECK_LINK_BUDGET_TICKS);
-        // The message says CLIENT, so the read is the client's: his own resolver's capture record,
-        // awaited rather than given 80 ticks. (The server probe beside it re-evaluates handles() for
-        // the SERVER player and reads the SERVER state map — a second opinion, not this one.)
+        // Each side's capture is its own resolver's decision and each is linked on its own record:
+        // the client takes him while he is still falling, and the server only knows where he is from
+        // the movement packets that follow, so a server read right after the client's link can find
+        // him in the air over the deck (measured 2026-10-19: anchorShipId null, supportedByShip
+        // false, one red in a full VS client gate).
         ShipIdentity.awaitCaptureHeldBy(clientEvents, landingMark, scenarioShipId,
                 "the client must be captured on THIS upright deck before the ship is tilted under him",
                 DECK_LINK_BUDGET_TICKS);
-        ShipIdentity.awaitNextServerOwnerReceipt(serverEvents(), DeckCapture.read(c -> read(c).raw()).entityId,
-                scenarioShipId, "the server must receive upright-deck ownership before the tilt",
+        ShipIdentity.awaitCaptureHeldBy(serverEvents, serverLandingMark, scenarioShipId,
+                "the server must hold him on THIS upright deck too before its capture is read",
                 DECK_LINK_BUDGET_TICKS);
         // Read ONCE, and proved to be about THIS ship: the two execs this replaces
         // printed one sample and asserted a second, and neither said which craft

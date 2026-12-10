@@ -79,6 +79,42 @@ public final class CellSeam {
     private CellSeam() { }
 
     /**
+     * Whether two cells share a patch of the zone's spherical boundary. Both centres are stated
+     * relative to the zone body at one tick, in blocks; a body-hosting cell rides that body's frame.
+     * A tangency has no passage: both sides of the sphere must meet the interior of the intersection.
+     */
+    public static boolean sharesZoneBoundary(long innerCellWidthBlocks, double[] innerCentreFromZoneBlocks,
+                                             long outerCellWidthBlocks, double[] outerCentreFromZoneBlocks,
+                                             double zoneRadiusBlocks) {
+        if (innerCellWidthBlocks <= 0L || outerCellWidthBlocks <= 0L
+                || innerCentreFromZoneBlocks.length != 3 || outerCentreFromZoneBlocks.length != 3
+                || !Double.isFinite(zoneRadiusBlocks) || zoneRadiusBlocks < 0.0D) {
+            throw new IllegalArgumentException("a zone boundary needs two known lattices and a finite radius");
+        }
+        double innerHalf = innerCellWidthBlocks / 2.0D;
+        double outerHalf = outerCellWidthBlocks / 2.0D;
+        double nearestSquared = 0.0D;
+        double farthestSquared = 0.0D;
+        for (int axis = 0; axis < 3; axis++) {
+            if (!Double.isFinite(innerCentreFromZoneBlocks[axis]) || !Double.isFinite(outerCentreFromZoneBlocks[axis])) {
+                throw new IllegalArgumentException("a zone boundary needs finite cell centres");
+            }
+            double centre = innerCentreFromZoneBlocks[axis];
+            double low = Math.max(centre - innerHalf, outerCentreFromZoneBlocks[axis] - outerHalf);
+            double high = Math.min(centre + innerHalf, outerCentreFromZoneBlocks[axis] + outerHalf);
+            if (low >= high) {
+                return false;
+            }
+            double nearest = low > 0.0D ? low : high < 0.0D ? -high : 0.0D;
+            double farthest = Math.max(Math.abs(low), Math.abs(high));
+            nearestSquared += nearest * nearest;
+            farthestSquared += farthest * farthest;
+        }
+        double radiusSquared = zoneRadiusBlocks * zoneRadiusBlocks;
+        return nearestSquared < radiusSquared && radiusSquared < farthestSquared;
+    }
+
+    /**
      * The coordinate a world-frame pose denotes inside {@code cell} — the cell's name with the pose's
      * own local offset, NOT carried and NOT saturated.
      *

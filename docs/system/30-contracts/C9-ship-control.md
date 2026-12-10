@@ -6,7 +6,7 @@ owner-subsystem: none — tier-2 VS integration; code in block/BlockPilotSeat, t
 see-also: [C8 (crew any-attitude — boarding/aboard-ness; cross-referenced, never restated)]
 ---
 
-# C9 — Ship control contract (tier-2 ships), clauses SHIPCTL-1..19
+# C9 — Ship control contract (tier-2 ships)
 
 **RATIFIED by the maintainer 2026-07-20** after a clause-by-clause review (rulings R1-R22 are all
 the maintainer's). `SHIPCTL-n` are permanent anchors: never renumber, never reuse. **Every fix to
@@ -23,7 +23,14 @@ build probe. **the linked computer** = the `TileAdvancedFlightComputer` at
 is retired: ALL AFCs tick, so the phrase denotes nothing on a multi-AFC craft.) **boarding paths**:
 P1 = world-frame right-click (`BlockPilotSeat.onBlockActivated`) `[V]`; P2 = probe/subspace
 bind. **INPUT** = the momentary per-tick command (the AFC's `pilotInput`). **FA SETTING** =
-{flight-assist mode, engaged autopilot, cruise setpoint} — see SHIPCTL-18.
+{flight-assist mode, cruise setpoint} — see SHIPCTL-18. The craft's motion slot (ship-guidance) is
+neither: it is an ORDER the pilot hands over and takes back (SHIPCTL-22, SHIPCTL-23) — one that may
+carry the craft across worlds, up through the entry, through a jump to a place beyond the next cell and down through a
+descent, with nobody at the controls (ship-guidance MECH-GDN-12, -13); the crossings themselves are
+decided as for any craft, and the jump is committed through the same gate and key a pilot uses
+(hyperdrive MECH-HYP-20) — going through the gate's advisories as a pilot who confirms them does, and
+telling a seated pilot each one it went through. Taking the craft back also stops a jump wind-up the order started, and the
+pilot's own jump key pressed anywhere on the JUMP leg takes the craft back (SHIPCTL-24).
 
 ## Clauses
 
@@ -163,7 +170,9 @@ bind. **INPUT** = the momentary per-tick command (the AFC's `pilotInput`). **FA 
   second AFC aboard is an UNCONSTRUCTIBLE state. **(b)** a pilot seat
   placed on a ship with NO pilot seat **auto-links** (the replacement path after SHIPCTL-14); a
   second seat's placement is refused with a message. R10/R11 hold for the ship's LIFETIME. **(c)**
-  Mid-flight building of non-control blocks is OUT of scope.
+    Mid-flight building of non-control blocks is OUT of scope. A powered complete AI core occupies
+    the same control-station slot; starving or destroying it permits seat replacement, and the new
+    seat blocks that core from resuming merely because its power returns (ship-drivers MECH-DRV-04).
 - **SHIPCTL-20** `[T][SYS]` A RIDERLESS mount dummy whose seat no longer stands removes itself, on the
   server, on its own tick — whatever took the seat away, including a discarded ship whose chunks are
   deleted and whose blocks are therefore never broken. Its seat stands while the bound seat position
@@ -205,6 +214,37 @@ bind. **INPUT** = the momentary per-tick command (the AFC's `pilotInput`). **FA 
   > тогда"* (then the fix in VS too) — physics stays on, the substrate's terrain contact gets a resting
   > regime (`valkyrienskies` INV-VSK-14/15). Before it, a craft fuelled on its pad emptied its tanks holding
   > a hover against the ground: about 850 kg/s for a one-seat craft at one gee.
+- **SHIPCTL-22** `[T][SYS]` A pilot input that ARRIVES at the flight computer takes the craft back
+  from its motion slot (ship-guidance MECH-GDN-01): the slot empties, whatever it held — an active or a
+  refused intent — and nothing in it resumes when he lets go; a pilot LEAVING (the null input of the
+  one-shot release) takes nothing back (`TileAdvancedFlightComputer#setPilotInput`). FOR: maintainer
+  2026-09-04, *"если пилот и ИИ пытаются писать в одну систему, значит ранее пилот отдал ИИ эту систему.
+  теперь он вернулся и управление снова его, ИИ больше не должен пытаться управлять этой системой."*
+  (if the pilot and the AI both try to write one system, the pilot handed it over earlier; now he is back
+  and control is his again, and the AI must stop trying to control it). Pinned by
+  `test/unit/MotionGuidanceLawsTest#aPilotsInputTakesTheCraftBackAndNothingResumes`, and in a running
+  game mid-climb — the slot empties under the pilot's input and, when he lets go, stays empty while the
+  craft stops climbing — by
+  `test/server/VSShipAutoTakeoffTest#aPilotsInputMidClimbTakesTheCraftBackAndLettingGoResumesNothing`.
+- **SHIPCTL-23** `[T][BEH]` The seated pilot's auto-takeoff key, on a craft on a planet's surface, hands
+  its motion slot ONE order — `GO_TO` the orbit of the body whose surface that world is (ship-guidance
+  MECH-GDN-11) — and nothing else climbs the craft: no branch of the flight computer flies a take-off of
+  its own. Pressed while the slot flies that very order, it takes the craft back (the slot empties);
+  pressed after it was refused, it issues it afresh; in space or hyperspace it does nothing
+  (`TileAdvancedFlightComputer#toggleAutoTakeoff`). A take-off is therefore an order like any other: it
+  rides a crossing, a pilot's input ends it for good (SHIPCTL-22), and it does not resume when he lets
+  go — the climb that used to resume is gone. FOR: maintainer 2026-10-21, *"Авто-взлёт — это
+  GO_TO(орбита) - да. Так это изначально и думалось"* (auto-takeoff is GO_TO(orbit), yes; that is how it
+  was meant from the start). Pinned by
+  `test/server/VSShipAutoTakeoffTest#theTakeoffKeyClimbsTheCraftIntoSpaceWhereItHoldsInOrbit`.
+- **SHIPCTL-24** `[T][BEH]` The jump key pressed anywhere on an order's JUMP leg takes the craft back
+  as a pilot input does (SHIPCTL-22), including before a wind-up starts or after the gate declines:
+  the slot empties, and the order asks for no jump again (`TileAdvancedFlightComputer#onJumpKey`).
+  The press keeps its ordinary manual effect: a running wind-up stops; otherwise the manual gate is
+  asked. A wind-up it starts belongs to the pilot. FOR: maintainer 2026-11-04, *"по рекомендациям"*,
+  accepting reclaim throughout the jump leg; SHIPCTL-22 governs ownership. Tests:
+  `test/server/MotionIntentGroupTest#thePilotsJumpKeyDuringTheOrdersWindUpTakesTheCraftBack` and
+  `#thePilotsJumpKeyBeforeTheOrdersWindUpTakesTheCraftBack`.
 
 ## Rulings index (R1-R22, all maintainer, 2026-07-19 / 2026-07-20)
 
@@ -267,9 +307,12 @@ Which test pins which clause, and what is still violated.
   both cells). SHIPCTL-5 is not pinned there: a wrong re-expression surfaces as the arrangement
   failing (`arrangementFailed` on the REBOUND wait), not as a verdict. The
   rebind queue is the running server's `SpaceSubsystem.crewRebind`, ticked by `SpaceSubsystemEvents`,
-  so a rebind pending at server stop dies with that server.
-- **SHIPCTL-14** `[T]`, **SHIPCTL-10** owed (destruction is its only pinned transition; assembly,
-  crossing and unload are not): seat/AFC destruction does not latch input. `BlockPilotSeat.breakBlock` +
+  so a rebind pending at server stop dies with that server. Since 2026-10-07 an entry WAITS FOR THE
+  CRAFT, not for a clock: it tries `rebindAcrossAssembly` only once the craft its durable id names has
+  posted `ShipEvent.FlightComputerLiveEvent` in its dimension
+  (`SpaceSubsystemEvents#onFlightComputerLive` → `AssemblyCrewRebind#onFlightComputerLive`); the
+  1200-tick give-up still counts from the enqueue, because a refused assembly announces nothing.
+- **SHIPCTL-10/14** `[T]`: seat/AFC destruction does not latch input. `BlockPilotSeat.breakBlock` +
   `BlockAdvancedFlightComputer.breakBlock` (dismount rider, remove dummy, message on AFC loss) +
   `TileAdvancedFlightComputer.onControlStationLost` (INPUT + setpoint zeroed, FA mode +
   stationKeeping retained) + `invalidate()` (channels die with the tile). Gated off during
@@ -300,9 +343,13 @@ Which test pins which clause, and what is still violated.
 - **SHIPCTL-9's R10/R11 door** `[T]`: multi-AFC / multi-pilot-seat builds are REJECTED at scan
   (`MULTIPLEFLIGHTCOMPUTERS` / `MULTIPLEPILOTSEATS`, VS-gated). Pinned by
   `VSShipMultiControlScanTest` (server).
-- **SHIPCTL-19(a) — VIOLATED**: nothing rejects a second AFC's/seat's PLACEMENT onto an
-  already-assembled ship (the R20/R21 repair-or-refuse door). Whether VS accepts placement onto an
-  assembled ship at all is unverified `[A]`.
+- **SHIPCTL-19 — placement implementation, runtime verification owed**: `ShipControlStations#placed`
+  rejects duplicate flight computers/seats, links a replacement seat and relinks components after a
+  flight-computer repair. The blocks call it from real placement. A powered AI core reserves the
+  same slot. `ShipDriversGroupTest#loadedIdleCorePaysAndCanRecoverFromStarvation` exercises real
+  seat placement against a live core, capture after starvation and reservation after recharge.
+  The same method replaces the computer through real ItemBlock placement, retaining the exact hull
+  identity and the captured seat's reservation. Duplicate-computer refusal remains a separate runtime region `[A]`.
 - **SHIPCTL-17** `[T]`: capture runs AFTER the entry grant in BOTH crossings — entry
   (`ShipEntryController.requestEntry`: materialize → capture → cut) and descent
   (`DescentController.requestDescent`: landing-resolve → capture → cut). A refusal messages the crew
@@ -325,3 +372,38 @@ Which test pins which clause, and what is still violated.
   disconnected rider by UUID — pinned by `VSMidTransitRelogControlTest` (client, incl. post-arrival
   held-key climb). Residual (unpinned): the slot-cell restart-with-taken-seat path's MESSAGE is
   code-shared with the pinned planet-side one but has no e2e of its own.
+
+## Decision command surface
+
+The resident physical driver chooses typed compositions from its own held picture; `ship-decisions`
+owns their selection, cadence and audit contracts. The executor is shared with ordinary console
+orders. Contact motion uses finite measured geometry and age rather than a live ship/entity query.
+Weapon and sensor commands enter their existing console/mode APIs. Host eligibility is checked
+again before each command family; an unavailable family is reported, never simulated as success.
+The tactical console exposes the ordinary slot commands through its Orders page, including hold,
+approach, sensor mode, engagement, classification and an explicitly held route. External archetype
+files and additional intent families remain owned by their respective tasks.
+
+Console motion respects the existing physical station reservation: an operator actually seated in
+this ship's pilot seat submits through that seat; a ground operator cannot replace motion while a
+seat or powered AI core reserves the helm. After starvation releases the core, the same ordinary
+console order can be admitted.
+
+The flight computer keeps the command writer per subsystem in `commandWriters`: a complete list
+of `subsystem` / `writer` names, saved independently of the retained motion intent. A fresh
+uncrewed computer admits its physical autonomous host; a pilot's input takes motion back. The
+console's Control page explicitly hands each implemented slot to the pilot or the autonomous
+process. Handover discards the previous motion/weapon/sensor command; taking motion back also
+aborts that order's jump wind-up and discards its retained cruise input. Sensors become passive
+and weapons cease fire. Other slots and the held tactical picture survive. The autonomous
+executor reports `NOT_DELEGATED` for a pilot-held family and does not dispatch its writes.
+Native console reach, current hardware, fully observed hull blocks and the physical helm
+reservation are checked before handover. Weapon handover additionally requires each loaded
+console's network command state to be registered: a loaded tile with only an old saved order
+is not proof that the order was cleared. Thus the Control page cannot capture a live core's helm
+or acknowledge clearing an unobserved weapon command cache.
+The packet carries `controlSlot` then `controlWriter` as UTF-8 enum names, decoding bytes without
+world access and applying the request on the game thread. The readout includes `commandWriters`
+under `picture`, so clients display measured writer state rather than guessing from a sent request.
+Implementation: `TileWeaponConsole#changeShipControl`, `TileAdvancedFlightComputer#handCommandTo`,
+`ShipIntentCommands#issue`, `ModuleTacticalPicture#renderDelegation` `[V]`.

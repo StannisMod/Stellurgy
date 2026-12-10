@@ -99,6 +99,6 @@ Detail lives in the four cluster docs; every mechanic there cites `file:line`.
 - **INV-STN-0A [V]** A station's identity, orbit and physics are the **single source of truth**
   on the `SpaceStationObject`; every tile is a stateless view resolved by grid position
   (`getSpaceStationFromBlockCoords`). Tiles that cache (warp controller) clear on unload
-  (`TileWarpController.java:992,999`).
+  (`TileWarpController.java:998,1005`).
 
 See each cluster doc for the numbered invariants and their test pins. Open questions and failure modes are at the bottom of the relevant cluster doc.

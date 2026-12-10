@@ -54,6 +54,10 @@ public final class GameDirSeed implements StartFiles {
     private String asteroidDefsDeclaredBy;
     private String electricArcFurnaceRecipes;
     private String electricArcFurnaceRecipesDeclaredBy;
+    private final Map<String, String> craftArchetypes = new LinkedHashMap<>();
+    private final Map<String, String> craftArchetypesDeclaredBy = new LinkedHashMap<>();
+    private String craftLairRule;
+    private String craftLairRuleDeclaredBy;
 
     /**
      * The seed every shared harness world starts from: fuel is not required to fly
@@ -202,6 +206,28 @@ public final class GameDirSeed implements StartFiles {
         return this;
     }
 
+    /** Explicit habitat/stock input consumed by the ordinary server-start lifecycle. */
+    public GameDirSeed craftLairRule(String json, Class<?> declarer) {
+        if (craftLairRule != null && !craftLairRule.equals(json))
+            throw new IllegalStateException("two declarations disagree about craft-lairs.json: "
+                    + craftLairRuleDeclaredBy + " and " + declarer.getName());
+        craftLairRule = json;
+        craftLairRuleDeclaredBy = declarer.getName();
+        return this;
+    }
+
+    /** A pack's external archetype file, installed before the ordinary server registry loads it. */
+    public GameDirSeed craftArchetype(String filename, String json, Class<?> declarer) {
+        if (!filename.matches("[A-Za-z0-9_-]+\\.json"))
+            throw new IllegalArgumentException("archetype seed needs a plain JSON filename: " + filename);
+        if (craftArchetypes.containsKey(filename) && !craftArchetypes.get(filename).equals(json))
+            throw new IllegalStateException("two declarations disagree about craft-archetypes/" + filename
+                    + ": " + craftArchetypesDeclaredBy.get(filename) + " and " + declarer.getName());
+        craftArchetypes.put(filename, json);
+        craftArchetypesDeclaredBy.put(filename, declarer.getName());
+        return this;
+    }
+
     /**
      * The declared inputs under their actual file names, written before bootstrap by
      * {@code ServerRoot#seed}. Configuration is composed from keys; each catalogue stays whole.
@@ -246,6 +272,8 @@ public final class GameDirSeed implements StartFiles {
         }
         if (asteroidDefs != null) files.put(CONFIG_DIR + "asteroidConfig.xml", asteroidDefs);
         if (electricArcFurnaceRecipes != null) files.put(CONFIG_DIR + "ElectricArcFurnace.xml", electricArcFurnaceRecipes);
+        craftArchetypes.forEach((name, json) -> files.put(CONFIG_DIR + "craft-archetypes/" + name, json));
+        if (craftLairRule != null) files.put(CONFIG_DIR + "craft-lairs.json", craftLairRule);
         return files;
     }
 
@@ -276,6 +304,9 @@ public final class GameDirSeed implements StartFiles {
         }
         if (asteroidDefs != null) described.append(" asteroidConfig.xml(").append(asteroidDefsDeclaredBy).append(')');
         if (electricArcFurnaceRecipes != null) described.append(" ElectricArcFurnace.xml(").append(electricArcFurnaceRecipesDeclaredBy).append(')');
+        craftArchetypesDeclaredBy.forEach((name, who) -> described.append(" craft-archetypes/")
+                .append(name).append('(').append(who).append(')'));
+        if (craftLairRule != null) described.append(" craft-lairs.json(").append(craftLairRuleDeclaredBy).append(')');
         return described.toString();
     }
 }

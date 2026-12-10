@@ -71,7 +71,7 @@ public final class ContactResolver {
      * @param hit  the crossing: the block's own frame, the entry face in that frame, the world point
      */
     public static Resolution resolve(World world, TravellingBody body, StructureCrossing.Hit hit,
-                                     double reachBlocks, boolean resumingBore) {
+                                     double reachBlocks, boolean resumingBore, Vec3d launchOrigin) {
         if (world == null || body == null || hit == null) {
             return new Resolution(ContactResult.stopped(), 0.0D, false);
         }
@@ -82,11 +82,15 @@ public final class ContactResolver {
 
         IContactResponder responder = responderAt(world, hit.block);
         if (responder != null) {
+            dev.stannismod.stellurgy.sensor.TacticalPictures.ConditionsBeforeHit before =
+                    dev.stannismod.stellurgy.subsystem.network.SubsystemNetworkManager.of(world)
+                            .tacticalPictures().beforeHit(world, hit.shipId);
             ContactResult answer = responder.onContact(world, contact);
             // Declining is not answering. A responder has a law about some arrivals and none about the
             // rest, and the rest must fall through to the ordinary treatment — otherwise the only
             // phrase available for "nothing to say" is one that means "through, for free".
             if (answer != null && !answer.isNoOpinion()) {
+                announceHit(world, body, contact, launchOrigin, 0, before);
                 // A block that answered for itself did not walk anything, so the body is advanced past
                 // the block it was answered by — otherwise the next test finds the same block, asks
                 // again, and a round argues with one plate until the tick's crossing budget runs out.
@@ -97,11 +101,22 @@ public final class ContactResolver {
         }
         ContactResult skipped = ricochet(world, contact, body);
         if (skipped != null) {
+            announceHit(world, body, contact, launchOrigin, 0,
+                    dev.stannismod.stellurgy.subsystem.network.SubsystemNetworkManager.of(world)
+                            .tacticalPictures().beforeHit(world, hit.shipId));
             // A graze that skipped off did not walk into anything, so the body is moved past the block
             // it bounced from, exactly as a block that answered for itself would have left it.
             return new Resolution(skipped, 1.0D, true);
         }
-        return defaultLaw(world, body, contact, reachBlocks, resumingBore);
+        return defaultLaw(world, body, contact, reachBlocks, resumingBore, launchOrigin);
+    }
+
+    private static void announceHit(World world, TravellingBody body, Contact contact,
+                                    Vec3d launchOrigin, int structuralSpent,
+                                    dev.stannismod.stellurgy.sensor.TacticalPictures.ConditionsBeforeHit before) {
+        dev.stannismod.stellurgy.subsystem.network.SubsystemNetworkManager.of(world).tacticalPictures()
+                .hit(world, contact.getShipId(), contact.getPos(), launchOrigin, contact.getPoint(),
+                        body.getEnergy(), 0, structuralSpent, before);
     }
 
     /**
@@ -135,7 +150,9 @@ public final class ContactResolver {
         return worldVelocity == null ? null : ContactResult.deflected(worldVelocity, body.getEnergy());
     }
 
-    /** Which kinds are a lump of something travelling, as opposed to energy arriving. */
+    /**
+     * Which kinds are a lump of something travelling, as opposed to energy arriving.
+     */
     private static boolean carriesMass(ImpactKind kind) {
         return kind == ImpactKind.KINETIC || kind == ImpactKind.EXPLOSIVE;
     }
@@ -172,7 +189,9 @@ public final class ContactResolver {
         return reflected.scale(Math.max(0.0D, restitution));
     }
 
-    /** Back out of the block's frame, because what flies away flies away through the world. */
+    /**
+     * Back out of the block's frame, because what flies away flies away through the world.
+     */
     private static Vec3d toWorldFrame(World world, String shipId, Vec3d blockFrame) {
         if (shipId == null) {
             return blockFrame;
@@ -184,7 +203,9 @@ public final class ContactResolver {
         return rotated == null ? null : new Vec3d(rotated[0], rotated[1], rotated[2]);
     }
 
-    /** How far a body of this radius reaches across, in square blocks. */
+    /**
+     * How far a body of this radius reaches across, in square blocks.
+     */
     public static double areaOf(double radius) {
         double r = Math.max(radius, 0.0D);
         return r <= 0.0D ? ImpactRequest.REFERENCE_AREA : Math.PI * r * r;
@@ -207,15 +228,21 @@ public final class ContactResolver {
      * always was.</p>
      */
     private static Resolution defaultLaw(World world, TravellingBody body, Contact contact,
-                                         double reachBlocks, boolean resumingBore) {
+                                         double reachBlocks, boolean resumingBore,
+                                         Vec3d launchOrigin) {
         ImpactRequest request = resumingBore
                 ? ImpactRequest.resuming(body.getImpactId(), contact.getPoint(),
-                        body.getDirection(), contact.getEnergy(), contact.getKind(),
-                        reachBlocks, areaOf(contact.getRadius()))
+                body.getDirection(), contact.getEnergy(), contact.getKind(),
+                reachBlocks, areaOf(contact.getRadius()))
                 : ImpactRequest.penetrating(body.getImpactId(), contact.getPoint(),
-                        body.getDirection(), contact.getEnergy(), contact.getKind(),
-                        reachBlocks, areaOf(contact.getRadius()));
-        DamageReport report = ShipDamageService.apply(world, request);
+                body.getDirection(), contact.getEnergy(), contact.getKind(),
+                reachBlocks, areaOf(contact.getRadius()));
+        DamageReport report = ShipDamageService.apply(world, request.withLaunchOrigin(launchOrigin));
+        if (report.getBudgetSpent() == 0) {
+            announceHit(world, body, contact, launchOrigin, 0,
+                    dev.stannismod.stellurgy.subsystem.network.SubsystemNetworkManager.of(world)
+                            .tacticalPictures().beforeHit(world, contact.getShipId()));
+        }
 
         int residual = report.getBudgetLeft();
         if (residual <= 0) {
@@ -256,7 +283,9 @@ public final class ContactResolver {
         return new Vec3d(rotated[0], rotated[1], rotated[2]);
     }
 
-    /** The block's own answer, then its tile's; null when neither has one. */
+    /**
+     * The block's own answer, then its tile's; null when neither has one.
+     */
     private static IContactResponder responderAt(World world, BlockPos pos) {
         Block block = world.getBlockState(pos).getBlock();
         if (block instanceof IContactResponder) {

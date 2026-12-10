@@ -37,11 +37,16 @@ public final class ImpactRequest {
     private final double crossSectionArea;
     private final boolean resumesInside;
     private final DamageCause cause;
+    private final java.util.Optional<Vec3d> launchOrigin;
 
-    /** The cross-section a budget is priced against unless the caller says otherwise. */
+    /**
+     * The cross-section a budget is priced against unless the caller says otherwise.
+     */
     public static final double REFERENCE_AREA = Math.PI * 0.25D * 0.25D;
 
-    /** Reach for a caller that has no notion of one — an explosion, a collision, a hazard. */
+    /**
+     * Reach for a caller that has no notion of one — an explosion, a collision, a hazard.
+     */
     public static final double UNBOUNDED_REACH = Double.MAX_VALUE;
 
     public ImpactRequest(long impactId, Vec3d point, Vec3d direction, int budget, ImpactKind kind,
@@ -68,10 +73,13 @@ public final class ImpactRequest {
         this.reachBlocks = reachBlocks <= 0.0D ? 0.0D : reachBlocks;
         this.crossSectionArea = crossSectionArea <= 0.0D ? REFERENCE_AREA : crossSectionArea;
         this.cause = DamageCause.IMPACT;
+        this.launchOrigin = java.util.Optional.empty();
     }
 
-    /** Copy constructor for {@link #withCause}; the only field that differs is the cause. */
-    private ImpactRequest(ImpactRequest from, DamageCause cause) {
+    /**
+     * Copy constructor for {@link #withCause}; the only field that differs is the cause.
+     */
+    private ImpactRequest(ImpactRequest from, DamageCause cause, java.util.Optional<Vec3d> launchOrigin) {
         this.impactId = from.impactId;
         this.point = from.point;
         this.direction = from.direction;
@@ -82,6 +90,7 @@ public final class ImpactRequest {
         this.crossSectionArea = from.crossSectionArea;
         this.resumesInside = from.resumesInside;
         this.cause = cause == null ? DamageCause.IMPACT : cause;
+        this.launchOrigin = launchOrigin;
     }
 
     /**
@@ -93,10 +102,23 @@ public final class ImpactRequest {
      * hull being shot at, however identical the arithmetic.</p>
      */
     public ImpactRequest withCause(DamageCause newCause) {
-        return newCause == null || newCause == this.cause ? this : new ImpactRequest(this, newCause);
+        return newCause == null || newCause == this.cause ? this : new ImpactRequest(this, newCause, launchOrigin);
     }
 
-    /** A solid body striking at a point and boring along its direction of travel. */
+    /**
+     * Supply a measured launch site; generic impacts have no projectile origin to invent.
+     */
+    public ImpactRequest withLaunchOrigin(Vec3d origin) {
+        return new ImpactRequest(this, cause, java.util.Optional.of(java.util.Objects.requireNonNull(origin)));
+    }
+
+    public java.util.Optional<Vec3d> getLaunchOrigin() {
+        return launchOrigin;
+    }
+
+    /**
+     * A solid body striking at a point and boring along its direction of travel.
+     */
     public static ImpactRequest penetrating(long impactId, Vec3d point, Vec3d direction, int budget,
                                             ImpactKind kind) {
         return new ImpactRequest(impactId, point, direction, budget, kind, SelectionMode.PENETRATING);
@@ -138,22 +160,30 @@ public final class ImpactRequest {
         return cause;
     }
 
-    /** Identity for retry refusal; see the class note. */
+    /**
+     * Identity for retry refusal; see the class note.
+     */
     public long getImpactId() {
         return impactId;
     }
 
-    /** Where the impact meets structure, in WORLD coordinates. */
+    /**
+     * Where the impact meets structure, in WORLD coordinates.
+     */
     public Vec3d getPoint() {
         return point;
     }
 
-    /** Unit direction of travel, in WORLD coordinates (zero vector if the caller gave a degenerate one). */
+    /**
+     * Unit direction of travel, in WORLD coordinates (zero vector if the caller gave a degenerate one).
+     */
     public Vec3d getDirection() {
         return direction;
     }
 
-    /** Damage budget, in shield-energy-equivalent units. */
+    /**
+     * Damage budget, in shield-energy-equivalent units.
+     */
     public int getBudget() {
         return budget;
     }
@@ -185,7 +215,9 @@ public final class ImpactRequest {
         return crossSectionArea;
     }
 
-    /** True when the body already paid for the block it starts in, on an earlier tick of the same bore. */
+    /**
+     * True when the body already paid for the block it starts in, on an earlier tick of the same bore.
+     */
     public boolean resumesInside() {
         return resumesInside;
     }

@@ -42,8 +42,8 @@ packets (network-wire), `BiomeHandler`/`TerraformingHelper`/`WeightEngine`/
 | `SatelliteSpyTelescope` | stub — all bodies empty / commented `SatelliteSpyTelescope.java:9` |
 | `SatelliteDefunct` | placeholder returned for unresolved satellites (no-op) `SatelliteDefunct.java:9` |
 | `TileSatelliteBuilder` | multiblock: assembles a satellite item from part slots; copies chips `TileSatelliteBuilder.java:31` |
-| `TileSatelliteTerminal` | Satellite Control Center: chip → link → data download + erase button `TileSatelliteTerminal.java:40` |
-| `TileTerraformingTerminal` | redstone-gated tile that drives a biome-changer chip's terraform loop `TileTerraformingTerminal.java:46` |
+| `TileSatelliteTerminal` | Satellite Control Center: chip → link → data download + erase button `TileSatelliteTerminal.java:39` |
+| `TileTerraformingTerminal` | redstone-gated tile that drives a biome-changer chip's terraform loop `TileTerraformingTerminal.java:49` |
 
 ## Mechanics
 
@@ -81,29 +81,29 @@ packets (network-wire), `BiomeHandler`/`TerraformingHelper`/`WeightEngine`/
   the slot-0 id chip, requires it be a `SatelliteData`, in-range
   (`PlanetaryTravelHelper.isTravelAnywhereInPlanetarySystem`) and powered (≥1 RF), then pulls
   data via `performAction`. Button 0 = manual connect (packet id 100); button 1 = erase (id
-  101) which removes the satellite from its dim and blanks the chip. [V] `TileSatelliteTerminal.java:207,283`
+  101) which removes the satellite from its dim and blanks the chip. [V] `TileSatelliteTerminal.java:208,284`
   [T] `SatelliteTerminalChipRecognitionTest.java:87,133`
 - **MECH-SAT-11 Auto-download backoff.** `performFunction` (every 16 ticks) polls
   `maybeAutoDownloadFromSatellite`: needs an adjacent enabled+extract `TileWirelessTransceiver`,
   a resolvable satellite, link and power; interval doubles on each failed poll (64→512 ticks),
-  resets to 64 on success or on chip insertion / `extractData`. [V] `TileSatelliteTerminal.java:101,185`
+  resets to 64 on success or on chip insertion / `extractData`. [V] `TileSatelliteTerminal.java:102,186`
 - **MECH-SAT-12 Terraforming terminal.** `TileTerraformingTerminal.update`: if a valid
   biome-changer chip is present and the block is redstone-powered, sets the visual `STATE`,
   syncs power/rate to nearby clients (packet id 22), and — when `enableTerraforming` — runs up
   to 1000 iterations draining the chip battery (80 RF each) and terraforming the next planet
-  position via `TerraformingHelper`. [V] `TileTerraformingTerminal.java:129,171`
+  position via `TerraformingHelper`. [V] `TileTerraformingTerminal.java:132,172`
 - **MECH-SAT-13 Data item transfer (terminal).** `loadData`/`storeData` move data between the
   terminal buffer and an `IDataItem` in slot 1, moving only what the receiver accepts.
-  [V] `TileSatelliteTerminal.java:352,388`
+  [V] `TileSatelliteTerminal.java:353,389`
 
 ## State & persistence
 
 NBT keys: see `C1-nbt-persistence` (satellite). Notes: `data` is a nested `DataStorage` in distinct scopes (the satellite
-object vs the terminal tile), so the two never collide (`SatelliteData.java:149`, `TileSatelliteTerminal.java:333`);
+object vs the terminal tile), so the two never collide (`SatelliteData.java:149`, `TileSatelliteTerminal.java:334`);
 `collectionMultiplier` is written, read, then discarded (`SatelliteData.java:136,152`); `lastActionTime` is also GUI-synced
 through `sendChanges` window props. `TileTerraformingTerminal.writeToNBT`/`readFromNBT` are **no-ops** — its state is
 re-derived each tick from redstone + chip, and `powergen`/`blockpertick` exist only as packet-22 wire fields (transient).
-`SatelliteSpyTelescope` NBT bodies are empty. [V] `TileTerraformingTerminal.java:298,346`
+`SatelliteSpyTelescope` NBT bodies are empty. [V] `TileTerraformingTerminal.java:301,349`
 
 ## Invariants
 
@@ -130,12 +130,12 @@ re-derived each tick from redstone + chip, and `powergen`/`blockpertick` exist o
   and blanks its chip.
 - **INV-SAT-08** [T][BEH] Terminal download requires the resolved satellite be a `SatelliteData`
   subclass, in the same planetary system, with ≥`getPowerPerOperation()` RF.
-  `TileSatelliteTerminal.java:83,228`
+  `TileSatelliteTerminal.java:84,229`
   Pinned by `SatelliteClientGroupTest#aDownloadRequiresADataSatelliteInRangeAndEnoughTerminalPower`:
   manual download and extraction-triggered refill both enforce type, range and the exact power
   threshold, transfer the satellite's data and charge the operation cost.
 - **INV-SAT-09** [T][BEH] `TileTerraformingTerminal` hides its Forge-Energy / Tesla capability so
-  probes/pipes see no energy handler. `TileTerraformingTerminal.java:329-344`
+  probes/pipes see no energy handler. `TileTerraformingTerminal.java:330-345`
   Pinned by `TerraformingTerminalSmokeTest#energyPipesCannotSeeAnyTerminalEnergyCapabilityOnAnyFace`:
   with the energy APIs registered, both capability discovery and handler retrieval are hidden for
   the unsided query and every face, including Tesla consumer, producer and holder interfaces.
@@ -156,7 +156,7 @@ re-derived each tick from redstone + chip, and `powergen`/`blockpertick` exist o
   `canTick()==false` and `performAction` no-ops, so effectively inert. `SatelliteSpyTelescope.java:13`
 - `TileTerraformingTerminal.update` performs up to 1000 terraform iterations per tick and lazily
   loads/creates the `TerraformingHelper` (chunk-scoped work) inside the tick; it catches
-  `NoClassDefFoundError` and prints stacktrace. `TileTerraformingTerminal.java:178,208`
+  `NoClassDefFoundError` and prints stacktrace. `TileTerraformingTerminal.java:179,209`
 - `SatelliteData.getDataCreated` extracts power even when the buffer is full (guard is
   `maxData >= data`, i.e. also true at exact cap). `SatelliteData.java:81,96`
 
@@ -165,7 +165,7 @@ re-derived each tick from redstone + chip, and `powergen`/`blockpertick` exist o
 - **Packets (C2):** `PacketMachine` id 22 (terraforming terminal power/rate sync),
   ids 100/101 (terminal connect/erase), id -1/-2 (store/load data); `PacketAirParticle` /
   `PacketFluidParticle` (weather visuals) — all owned by network-wire, consumed here.
-  `TileTerraformingTerminal.java:144`, `TileSatelliteTerminal.java:322`, `SatelliteWeatherController.java:120`
+  `TileTerraformingTerminal.java:145`, `TileSatelliteTerminal.java:323`, `SatelliteWeatherController.java:120`
 - **GUI sync:** `SatelliteData` overrides `numberChangesToSend`/`sendChanges`/`onChangeReceived`
   to stream `lastActionTime` as four 16-bit window properties. `SatelliteData.java:156`
 - **Registry (C3):** satellite *types* keyed via `SatelliteRegistry.getKey(class)` in
@@ -181,7 +181,7 @@ re-derived each tick from redstone + chip, and `powergen`/`blockpertick` exist o
 
 ## Config surface
 
-Config: see `C4-config-surface` (`enableTerraforming` false ⇒ the terminal still detects chip + redstone and syncs the GUI but runs **no** terraform loop, `TileTerraformingTerminal.java:172`).
+Config: see `C4-config-surface` (`enableTerraforming` false ⇒ the terminal still detects chip + redstone and syncs the GUI but runs **no** terraform loop, `TileTerraformingTerminal.java:175`).
 
 ## Test coverage
 

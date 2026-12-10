@@ -1,12 +1,9 @@
 package dev.stannismod.stellurgy.test.mixin;
 
 import dev.stannismod.stellurgy.api.EntityRocketBase;
-import dev.stannismod.stellurgy.api.StellurgyConfiguration;
-import dev.stannismod.stellurgy.libvulpes.interfaces.IRecipe;
 import dev.stannismod.stellurgy.test.trace.TestTrace;
 import dev.stannismod.stellurgy.tile.TileBrokenPart;
 import dev.stannismod.stellurgy.tile.infrastructure.TileRocketServiceStation;
-import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -14,12 +11,8 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 @Mixin(TileRocketServiceStation.class)
 public abstract class MixinServiceStationWorkEvents extends TileEntity {
@@ -50,32 +43,6 @@ public abstract class MixinServiceStationWorkEvents extends TileEntity {
         }
         TestTrace.instrumentHere("service_station_work");
         TestTrace.recordHere("service_work_completed", fields.toString());
-    }
-
-    @Inject(method = "findRepairRecipe", at = @At("RETURN"), require = 1)
-    private void stellurgyTest$recipe(ItemStack worn, CallbackInfoReturnable<IRecipe> cir) {
-        if (getWorld().isRemote) return;
-        IRecipe recipe = cir.getReturnValue();
-        List<List<Map<String, Object>>> inputs = new ArrayList<>();
-        if (recipe != null) {
-            for (List<ItemStack> slot : recipe.getIngredients()) {
-                List<Map<String, Object>> variants = new ArrayList<>();
-                for (ItemStack stack : slot) {
-                    Map<String, Object> variant = new LinkedHashMap<>();
-                    variant.put("item", String.valueOf(stack.getItem().getRegistryName()));
-                    variant.put("meta", stack.getMetadata());
-                    variant.put("count", stack.getCount());
-                    variants.add(variant);
-                }
-                inputs.add(variants);
-            }
-        }
-        TestTrace.instrumentHere("service_station_work");
-        TestTrace.recordHere("service_recipe_selected", stellurgyTest$address()
-                + ",\"found\":" + (recipe != null)
-                + ",\"wornItem\":\"" + worn.getItem().getRegistryName() + "\",\"wornMeta\":" + worn.getMetadata()
-                + ",\"multiplier\":" + StellurgyConfiguration.getCurrentConfig().serviceStationStandaloneRepairMultiplier
-                + ",\"inputs\":" + new com.google.gson.Gson().toJson(inputs));
     }
 
     @Unique private String stellurgyTest$address() {

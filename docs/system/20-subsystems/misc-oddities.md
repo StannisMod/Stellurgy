@@ -20,6 +20,18 @@ the seams it opens.
 
 ## Responsibility boundary
 
+After universe/space restoration, `Stellurgy#serverStarted` resolves the overworld-owned
+`CraftLairData` and loads the external habitat/stock rule. This opens no new cell world; a missing
+stock file announces inactive generation, while invalid stock refuses startup. The rule, record
+format and configuration are owned by [ship archetypes](ship-archetypes.md#lair-sites-and-world-storage)
+`[V]`.
+
+Each server lifetime owns its `CraftArchetypes` registry in `ServerState`. After establishing that
+lifetime, `Stellurgy#serverAboutToStart` posts `CraftArchetypeRegisterEvent` for code registrations,
+then loads the configuration directory's external descriptions into that same registry. Invalid
+files stop startup with their cause instead of installing replacement content. The format and
+construction contracts belong to [Ship archetypes](ship-archetypes.md). `[V]`
+
 Owns: `Stellurgy.java` (the `@Mod` entrypoint and every registration call in it);
 `CommonProxy` (server-side no-op proxy base for `ClientProxy`); `EnchantmentSpaceBreathing`;
 the `integrated_server_and_client_variable_sharing_fix` package (per-side terraforming
@@ -51,7 +63,11 @@ the packets it registers (`network-wire`); `DimensionManager`/`SpaceObjectManage
   `@EventHandler` phases (`preInit` `:288` → `load`/init `:984` → `postInit` `:1082`). Blocks
   and items are instantiated then `setRegistryName`d and handed to `LibVulpesBlocks`; TEs via
   `GameRegistry.registerTileEntity` `:389+`; entities via `EntityRegistry.registerModEntity`
-  `:371+`; 19 packets via `PacketHandler.addDiscriminator` `:334+`; satellite types `:358+`.
+  `:371+`; packets via `PacketHandler.addDiscriminator` `:334+`; satellite types `:358+`.
+  The physical crew entity uses the existing `EntityNetworkIds` sequence, and the AI controller
+  block/tile uses the same main-mod registration phases (`Stellurgy.java:649`, `:673`, `:1343`)
+  `[V]`. Their canonical registry names are specified by C3; their physical operation is in
+  [Ship drivers](ship-drivers.md).
 - **MECH-MISC-02 One-shot XML reset.** `preInit` reads `resetPlanetsFromXML`; if
   `ResetOnlyOnce` is true it immediately writes the flag back to false and saves, so an XML
   reload happens exactly once per toggle `Stellurgy.java:308-324`.

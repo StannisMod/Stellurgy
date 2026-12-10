@@ -10,6 +10,25 @@ confidence: high
 
 ## Purpose
 
+The tactical console's Orders page exposes ordinary ship slot commands through
+`TileWeaponConsole#issueShipOrder` and `ShipIntentCommands`, the same executor used by physical
+autonomous drivers. Weapon commands still enter `issueWeaponIntent`: hold fire or explicitly
+designate a currently held contact. They never bypass normal acquisition, aim or firing checks.
+`WeaponNetworkState` preserves designation provenance through copy/save/load, and the display
+distinguishes autonomous from player designation. Unknown saved provenance refuses that order.
+The console accepts explicit measurement age/range and validates server-side reach and own-hull
+binding; C2 owns the packet surface and C1 the saved representation.
+Motion additionally goes through the operator's actual pilot seat or the existing control-station
+reservation guard. A console is not a way around a live core's capture boundary.
+
+The Control page explicitly changes the writer of each implemented ship subsystem. Weapon
+handover enters ordinary `HOLD_FIRE` on the hull's weapon consoles and preserves the measured
+picture. It refuses when a hull block is unloaded or a console's network command state is not
+registered, so an unobserved saved designation cannot be acknowledged as cleared. The readout
+publishes the flight computer's `commandWriters`; the client displays that state after the
+server checks local reach and physical admission. `[V]` (`TileWeaponConsole#changeShipControl`,
+`TileAdvancedFlightComputer#clearDelegatedCommand`, `ModuleTacticalPicture#renderDelegation`).
+
 A **gun**: the block a player builds a weapon around, the parts that decide what it is worth, the mount
 that points it, and the decision to pull the trigger. It ends where the round leaves the muzzle —
 everything after that belongs to `projectile-substrate`.
@@ -65,7 +84,7 @@ the `turret read` probe. A gun's silent states are only "holding fire" and "noth
   [T `WeaponClientGroupTest#aBeamBurningNearbyIsDrawnByTheClientAndOneFourKilometresAwayIsNot`, `BeamReplicationCadenceTest`]
 
 - **MECH-GUN-37 — What the gun offers the channel is a PATH, not two ends.** A beam can be turned — a mirror sends it back along the reflected direction as a further leg of the same tick — so the corner is a real point on the line it occupies. The tick's emission carries the whole path, the channel compares the whole path when deciding whether the drawing has moved (two ends can stay put while a corner walks along the plating), and the packet carries a point count. A beam nothing turned is exactly its two ends, which is the overwhelming case and costs one extra byte. `HeldBeam.Emission#path`, `TileTurret#replicatedPath`, `BeamReplication.Channel#offer` [V]
-  [T `WeaponClientGroupTest#aBeamTurnedByAMirrorReachesTheClientWithItsCornerInIt` — falsified by capping the wire at two points, which draws the beam through the mirror that bent it]
+  [T `WeaponClientGroupTest#aBeamTurnedByAMirrorReachesTheClientWithItsCornerInIt` (INV-GUN-08) — falsified by capping the wire at two points, which draws the beam through the mirror that bent it]
 
 ## Responsibility boundary
 
@@ -92,6 +111,8 @@ told what to shoot at, and works out where to aim from what it was told); how en
 | `weapon.WeaponNetworkState` | the network's shared target and hold-fire switch |
 | `tile.weapon.TileTurret` | the controller tile: buffer, heat, cooldown, assembly, the tick |
 | `tile.weapon.TileWeaponConsole` | the network's editor: target, hold-fire, readouts. Owns no state of its own |
+| `weapon.HullAllegianceRule` | the hull friend-or-foe rules a console cycles: `CODE_ON_WEAPONS`, `CODE_ON_CREW`, `NONE`, `TRANSPONDER` |
+| `tile.weapon.TileHullTransponder` / `weapon.HullTransponderDomain` | a ship's credential holder (one code-device slot), and the index that finds the loaded ones |
 | `block.weapon.BlockTurret` / `BlockGunPart` | the controller block, and one class for every part |
 
 ## The parts a player can place, and what each is worth
@@ -178,7 +199,7 @@ locked is a player's decision rather than a fault; dead alone stops the shooting
 
 **MECH-GUN-09 — A ship gun aims in the ship's frame; a ground gun aims in the world's.** The mount's
 bearing is held in whichever frame the gun sits in, so a rolling hull carries the barrel exactly as it
-carries the deck. The ship id comes from the REGISTRY (`registeredShipIdManagingBlock`), so a gun does
+carries the deck. The ship id comes from the REGISTRY (`shipIdOfBlock`), so a gun does
 not stop belonging to its ship when nobody is near enough for it to be simulated.
 `TurretFireControl.java:48-73`, `TileTurret.java:115-121` [V]
 
@@ -189,19 +210,25 @@ tick that fired with only its own muzzle speed would be firing backwards.
 `TurretFireControl.java:80-124` [V] Both are blocks per TICK: the conversion from the per-second figure lives in
 the port (`VSBridge#shipVelocityAtPointFor`).
 
-**MECH-GUN-16 — A gun aboard an unnamed ship does NOTHING.** Its tick returns before the assembly
-walk, before cooling, before network registration and before aiming. A ship's chunks load before its
-ship object exists, and in that window every coordinate the gun holds is a shipyard address rather
-than a place in the world — so there is no partial behaviour that is correct, only waiting.
-`TileTurret.java:86-93`, `VSIntegration#isOnUnnamedShip` [V]
-[T `TurretStandaloneTest#aGunAboardAnUnnamedShipDoesNothingAtAll` — the same STATE, reached by a
-different road: the real load race is not pinned yet]
+**MECH-GUN-16 — RETIRED 2026-10-07, superseded by MECH-GUN-46.** It said a gun "aboard an
+unnamed ship" did nothing at all, gated at the top of the tick on `VSIntegration#isOnUnnamedShip`.
+There is no unnamed ship (C11 PORT-16): a ship's record precedes every tick of its tiles. The gate
+was only ever true for a shipyard block NO record claims — a remnant — and is deleted with the
+accessor.
 
-**MECH-GUN-10a — The launch path refuses the same case again, as depth.** MECH-GUN-16 means a gun
-aboard an unnamed ship never reaches a tick; this second check is inside `fire`, which is callable
-from anywhere, and the failure it prevents is severe out of all proportion to its cost. `TurretFireControl.java:96-102`,
-`VSIntegration#isBlockInShipyard` [V]
-[T `TurretStandaloneTest#aGunAboardAnUnnamedShipDoesNothingAtAll`]
+**MECH-GUN-10a — RETIRED 2026-10-07, folded into MECH-GUN-46.** The launch path's own
+shipyard check was "depth" behind MECH-GUN-16; with that gone it is the primary guard, and it is the
+same decision as the aim's, so it lives in one place.
+
+**MECH-GUN-46 — A gun block in the shipyard that no ship owns has NO PLACE IN THE WORLD.** A remnant
+(C11 PORT-16) is a built gun and runs like one — it counts its build, cools, joins its network — but
+its coordinates are a shipyard address, so `TurretFireControl#isRemnant` (`TurretFireControl.java:73`)
+withholds everything that would read them as world coordinates: no bearing is commanded
+(`aimDirection`, `:83`), no world position is given (`worldPositionOf`, `:107` — so a sensor block
+there sweeps nothing), and no muzzle is formed (`muzzleOf`, `:198`). A gun on a NAMED ship nobody is
+near is a different case and needs no rule of its own: its id-keyed transforms answer `null` while
+the hull is not simulated, and every one of the three already treats that as "do nothing". [V]
+[T `TurretStandaloneTest#aGunInTheShipyardThatNoShipOwnsNeitherTurnsNorFires`]
 
 **MECH-GUN-10b — A blocked line of fire is a HOLD, not a demolition.** The first three blocks past
 the muzzle are tested with the substrate's own crossing test; anything solid there — a hull the
@@ -232,6 +259,12 @@ console assigning a target points the whole component; when the network has no t
 own. Hold-fire is a separate switch from having a target, so a battery can track without shooting.
 `TileTurret.java:148-160`, `WeaponNetworkState.java:19-45` [V]
 
+A console picture designation is an opaque held-contact key, not a linker body order. It outranks
+older gun orders and follows only that installation's measured point and velocity. Measurement loss
+suspends it without selecting another contact or falling through to an older order. Its display,
+membership validation and manual-class policy are fire-control-sensor MECH-FCS-31; existing trigger
+credential protection remains in force. It introduces no heterogeneous assignment or aim-error law.
+
 **MECH-GUN-15 — A network that loses its last console forgets its target.** Otherwise a battery would
 be left firing at a point nobody can retract — the one failure a player cannot fix by breaking
 something. `WeaponNetworkDomain.java:41-51` [V]
@@ -254,17 +287,16 @@ barrel would stop being something a round could hit. `RendererTurret.java:13-25`
   `TurretMechanism` against them. Sent only when the command has moved more than 2 degrees or the drive
   state changed — a battery would otherwise put its barrels on the connection at the same rate as its
   rounds. `TileTurret.java:198-224`, `:330-360` [V]
-  [T `WeaponClientGroupTest#theBearingTheServerCommandsArrivesAtTheClient` — falsified against a build with the sync disabled]
+  [T `WeaponClientGroupTest#theBearingTheServerCommandsArrivesAtTheClient` (INV-GUN-09) — falsified against a build with the sync disabled]
 
 **MECH-GUN-44 — Only a player within reach operates a console or a sensor.**
-This is the CENTRAL rule for every machine packet: `PacketMachine#executeServer` refuses
-a press from another world or beyond container reach (`PacketSenderCheck#withinContainerReach`,
-distanceSq ≤ 64 to the block's centre; on a VS ship VS's `MixinEntity` measures to where the block really
-is) with one WARN, before either machine sees it (libvulpes INV-LVP-05). Neither the console nor the sensor
-checks again in `useNetworkData`; `canInteractWithContainer` stays vanilla's usability rule for
-the GUI container. Pinned by `MachineGuiClientGroupTest#aWeaponConsolePressFromBeyondReachChangesNothing`
-(a forged press from 24 blocks is judged out of reach and changes nothing; the same press from the
-console is let through). `[T]`
+`TileWeaponConsole#canBeUsedBy` and `TileFireControlSensor#canBeUsedBy` answer `MachineReach#reaches`
+— same world, tile still there, `getDistanceSq(centre) <= 64.0` (vanilla's `TileEntityFurnace` /
+`TileEntityLockableLoot#isUsableByPlayer`; on a VS ship VS's `MixinEntity` measures to where the block
+really is) — and `canInteractWithContainer` answers with it. Since 2026-10-06 the refusal is no longer
+the console's own: `PacketMachine#executeServer` asks every machine before reading its packet, with
+one WARN (network-wire MECH-NW-10). Pinned by `MachineGuiClientGroupTest#aWeaponConsolePressFromBeyondReachChangesNothing`
+(a forged press from 24 blocks is judged out of reach and changes nothing). `[T]`
 
 - **MECH-GUN-19 — A console is a stateless EDITOR, not an owner.** It keeps no target, no hold-fire
   flag and no copy of the network's state; every button writes to `WeaponNetworkState` and every
@@ -276,20 +308,21 @@ console is let through). `[T]`
   state does not exist, so Hold Fire and Clear Target send a `PacketMachine` and the server applies
   them in `useNetworkData` (the toggle computed from the server's own flag), once `PacketMachine` has
   judged the sender within reach (MECH-GUN-44). A button press only sends a `PacketMachine` (`TileWeaponConsole.java:595-603`); nothing is written to the client tile, which a dedicated server would never hear. `TileWeaponConsole#onInventoryButtonPressed`, `#useNetworkData` [V]
-  [T `WeaponClientGroupTest#theConsolesHoldFireButtonHoldsTheBatteryOnTheServer`]
+  [T `WeaponClientGroupTest#theConsolesHoldFireButtonHoldsTheBatteryOnTheServer` (INV-GUN-11)]
 
 - **MECH-GUN-38 — The console's screen is TOLD by the server, while it is open.** Every line the screen
   shows — network status, hold-fire, gun and on-target counts, the target, the sensor's contact — is
   the network's or the guns' state, which exists only in the server session. So the server builds the
   readout (`readoutTag`) and a module in the open container (`ReadoutSync`) sends it to that player as a
   `PacketMachine` on opening and again whenever it differs from the last one sent; the client only
-  translates it into lines. A window property cannot carry it (a `short`; a target coordinate is not),
+  translates this telemetry into lines. The picture tab separately projects the transmitted measured
+  positions into the viewer's basis (fire-control-sensor INV-FCS-28/29). A window property cannot carry it (a `short`; a target coordinate is not),
   and an update tag would make every console push forever for screens nobody has open. The client
   builds its lines BLANK until the first readout lands, rather than answering "no network" from its own
-  empty JVM. The client never derives a line itself (`TileWeaponConsole.java:432-440`): on a dedicated server the panel would always read "no network" / not holding, and in single player it would read the integrated server's objects
+  empty JVM. The client never derives telemetry from its own network state (`TileWeaponConsole.java:432-440`): on a dedicated server the panel would always read "no network" / not holding, and in single player it would read the integrated server's objects
   across threads. `TileWeaponConsole#getModules`, `#readoutTag`, `#showReadout`,
   `ReadoutSync` [V]
-  [T `WeaponClientGroupTest#theConsolesScreenShowsTheServersNetwork`]
+  [T `WeaponClientGroupTest#theConsolesScreenShowsTheServersNetwork` (INV-GUN-12)]
 
 - **MECH-GUN-39 — A player names a target by LOOKING at it through a linker bound to the weapon
   (ruled 2026-10-04).** Two acts. **Bind**: a linker clicked on a console (a SNEAKING right-click — a
@@ -310,8 +343,9 @@ console is let through). `[T]`
   only ~5 blocks, useless for a battery) was put to the maintainer, who chose the line-of-sight form.
   Both `onLinkStart` and `onLinkComplete` bind the linker to the console (`TileWeaponConsole.java:397-408`); the order itself is given by `onLinkAimed` (`:415`). `ItemLinker#onItemRightClick`, `#lineOfSight`, `ILinkAimedTile`,
   `LinkerDesignation`, `TileWeaponConsole#onLinkAimed`, `TileTurret#onLinkAimed` [V]
-  [T `WeaponClientGroupTest#aPlayerNamesTheBatteryItsTargetByLookingAtItThroughALinker` — a real client binds, looks and clicks; the battery turns
-  onto a block 22 blocks off and fires, then onto a creature]
+  [T `WeaponClientGroupTest#aPlayerNamesTheBatteryItsTargetByLookingAtItThroughALinker` (`libvulpes`
+  INV-LVP-22) — a real client binds, looks and clicks; the battery turns onto a block 22 blocks off and
+  fires, then onto a creature, then back onto the block]
 
 **MECH-GUN-40 — A pilot names a SHIP as his battery's target with T (rulings 2026-10-05).**
 *"по нажатию T выдавать целеуказание на корабль, находящийся в окрестности курсора игрока (по сути же
@@ -344,22 +378,67 @@ aim follows; red with the shipyard bounds read instead]
 credential, so `HullAllegiance#isFriend(world, ship, code)` decides, and the console's "Friendly Ships"
 button cycles the network through `HullAllegianceRule`: `CODE_ON_WEAPONS` (a console or gun aboard that
 ship carries our code — a new network's rule, the one its owner controls), `CODE_ON_CREW` (a player
-aboard carries our code), `NONE`. An empty code recognises no hull, as it recognises no creature. A
-friend is not fired on (`TileTurret#targetIsFriendly`).
+aboard carries our code — "aboard" is `ShipFrameTravel#isOnShip`, held by that ship's deck or standing
+on it, never inside its box; fire-control-sensor MECH-FCS-04), `NONE`, and — a fourth on the cycle,
+ruling 2026-10-20, the default unchanged — `TRANSPONDER` (a HULL TRANSPONDER aboard that ship holds a
+code device carrying our code; `HullAllegianceRule.java:86-100`). An empty code recognises no hull, as it recognises no creature. A
+friend below the observer's damage/loss tolerance is not fired on (`TileTurret.java:652`), and the same rule
+measures their credential at the sweep (fire-control-sensor MECH-FCS-03). The live consequence of the default: once
+hulls are acquired, a player's own parked or unarmed ship that answers no rule is a contact for his
+own base's acquisition.
+
+**The hull transponder (rulings 2026-10-07, 2026-10-20).** *«Отдельный блок-транспондер»* (a separate
+transponder block). Block `hullTransponder`, tile `TileHullTransponder`: one slot that admits only an
+AFFS code device (`TileHullTransponder.java:169-171`). The credential stays a physical object — take
+the device, or the block, and the accreditation goes with it; a boarding party switches a hull's side
+by pocketing one item. The code is read off the device at every screening, never copied onto the tile
+(`TileHullTransponder.java:51-53`), so a code changed on the device changes the hull's standing with
+no other step. "Aboard" is the transponder block's ship by id (`HullAllegianceRule#aboard`), never a
+position, so two hulls sharing space vouch only for themselves; one matching transponder suffices. It
+takes no power, no cable and no tick — a transponder that could run flat would make a supply fault a
+ship its own side shoots at. The transponders loaded in a world are found through their own minimal
+index, `HullTransponderDomain` (`HullTransponderDomain.java:21`, a subsystem-network domain with no
+console, no member counting and no solve), never by scanning a ship's blocks; the tile registers on
+load and leaves on invalidation or unload (`TileHullTransponder.java:57-80`). It has no recipe
+(*«Да, рецепта пока не будет»* — no recipe for now). It is not the shield's carried transponder:
+the two share the carried code, not behaviour. [V]
+
+**MECH-GUN-47 — An ACQUIRED hull is engaged as a hull.** When the sensor's contact is a hull
+(fire-control-sensor MECH-FCS-15) the gun treats it as an acquisition in every respect, and as a hull
+in the three places an entity's handling would be wrong: it is re-read by the ship's id every tick —
+aimed at the middle of its current world bounds, led by its motion, exactly as a ship order is
+(`TileTurret.java:479-483`), never at where the sweep last saw it; it is held to the lock floor like
+any acquisition (MECH-GUN-27), because a ship ORDER is the only thing that bypasses that gate and an
+acquired hull is not one; and at the trigger it is screened by the network's hull rule
+(`TileTurret.java:628-634`), the depth half that answers within a tick of a credential arriving aboard.
+[V] What re-reads authoritative state each tick here is the same per-tick refresh entities get.
 
 **MECH-GUN-43 — A battery's orders live on its CONSOLES and come back after a restart (rulings 2026-10-05).** The network is still never saved — it has no durable name and is rebuilt from
-the world — but every order (access code, hold-fire, hull rule, and the target: point, creature or
-ship) is copied onto every weapon console of the network, which writes it as `weaponOrders` with the
+the world — but every order (access code, hold-fire, hull rule, and the target: point, creature,
+ship or opaque measured-contact key) is copied onto every weapon console of the network, which writes it as `weaponOrders` with the
 stamp `weaponOrdersStamp` (the world's total time of the order). Every order setter of
 `WeaponNetworkState` bumps a revision, and each console re-copies on the next solve when it changed
 (`TileWeaponConsole#applyNetworkState`); an order a console itself issues is copied at once, so a cable
 join in the same tick cannot lose it. A rebuilt component adopts the orders of its FRESHEST console
 (`WeaponNetworkDomain#onComponentRebuilt`, `seedFromLatestOrders`, ties keep the inherited state): the
 last order wins when two batteries are joined. The sensor's acquired track is not saved — it is
-re-acquired. Pinned by `SubsystemNetworkRestartTest#aWeaponNetworksOrdersComeBackFromItsConsolesAndTheBatteryObeysThem`
+re-acquired. A measured-contact designation saves its key alone; it waits for a new held measurement
+after reconstruction and never restores saved geometry. Pinned by `SubsystemNetworkRestartTest#aWeaponNetworksOrdersComeBackFromItsConsolesAndTheBatteryObeysThem`
 (two real boots; the gun holds fire after the restart) and
-`WeaponConsoleTest#theLastOrderWinsWhenTwoBatteriesAreJoined`. Bound: a gun whose chunk loads
-before its console's runs on a fresh, order-less network until the console loads.
+`WeaponConsoleTest#theLastOrderWinsWhenTwoBatteriesAreJoined`. A gun whose chunk loads before its
+console's no longer runs order-less meanwhile — it holds fire (MECH-GUN-45).
+
+**MECH-GUN-45 — A gun that answered to a console is silent while its network has none (maintainer
+ruling 2026-10-06: "Пушка молчит до консоли").** The network records on every rebuild
+whether a weapon console is among its members (`WeaponNetworkDomain#onComponentRebuilt` →
+`WeaponNetworkState#hasConsole`; a fact, not an order, so not stamped or copied). A gun that has once
+been in a network with a console remembers it (`TileTurret#answersToConsole`, saved as
+`answersToConsole`, C1) and, while its network has no console, holds fire whatever target it has
+(`TileTurret#isHoldingFire`). It cannot tell a console still loading from one that is broken, so a
+battery whose console is gone stays silent until a console joins again; a gun that never had a console
+is a standalone gun and fires as one (MECH-GUN standalone tests unchanged). The manual trigger is not
+gated. [V] [T `WeaponConsoleTest#aGunThatAnsweredToAConsoleHoldsFireUntilAConsoleJoinsAgain` —
+the gun's chunk dropped and read back from disk with no console, then a console placed back]
 `HullAllegianceRule`, `WeaponNetworkState#getHullAllegiance`, `TileWeaponConsole.java:90-91,704-721` (`weaponOrders`, `weaponOrdersStamp`) [V]
 [T `TurretOnAShipTest#aHullWhoseWeaponsCarryOurCodeIsSparedOnlyUnderThatRule` (CODE_ON_WEAPONS,
 NONE); `HelmControlsClientGroupTest` (CODE_ON_CREW)]
@@ -373,7 +452,8 @@ stop shooting. Releasing it resumes. `TileWeaponConsole.java:133-150`, `WeaponNe
   aim is recomputed each tick from the entity's body centre, and an entity that dies or logs out simply
   stops being found, which leaves the mount holding its bearing rather than swinging to a remembered
   position. `TileTurret.java:172-206` [V]
-  [T `WeaponClientGroupTest#aGunHoldsFireOnAPlayerCarryingItsCodeAndFiresOnOneWhoIsNot`]
+  [T `WeaponClientGroupTest#aGunHoldsFireOnAPlayerCarryingItsCodeAndFiresOnOneWhoIsNot` — the gun follows
+  the player it was pointed at]
 
 - **MECH-GUN-22 — Friend-or-foe is a credential the TARGET carries.** *(Only a
   PLAYER can present it — `CodeUtils.entityHasMatchingCode` returns false for anything else,
@@ -383,8 +463,8 @@ stop shooting. Releasing it resumes. `TileWeaponConsole.java:133-150`, `WeaponNe
   indistinguishable from a broken one. The code lives on the NETWORK when there is one, because "whose
   side are we on" is a property of the installation and guns that disagreed would shoot the crew at
   random. `TileTurret.java:208-230`, `TileWeaponConsole.java:133-160`, `CodeUtils#entityHasMatchingCode` [V]
-  [T `WeaponClientGroupTest#aGunHoldsFireOnAPlayerCarryingItsCodeAndFiresOnOneWhoIsNot`, falsified: with the check removed the gun shoots the code-carrying
-  player]
+  [T `WeaponClientGroupTest#aGunHoldsFireOnAPlayerCarryingItsCodeAndFiresOnOneWhoIsNot` (INV-GUN-10),
+  falsified: with the check removed the gun is permitted to fire on the code-carrying player]
 
 **MECH-GUN-36 — Commanding a battery is UNGUARDED, and that is the ruling (2026-08-20).** The
 console's commands — `assignTarget`, `assignTargetEntity`, `setAccessCode`, `clearTarget`,
@@ -395,13 +475,10 @@ game behaves: keeping strangers away from a block is a protection mod's job, and
 consulted before any block is TAKEN (`structural-damage` MECH-DMG-33). A bespoke permission layer here
 would duplicate that and still lose to a pickaxe.
 
-**Do not read `owner` / `faction` as that layer.** Both fields exist on `TileTurret`, both persist,
-and both are stamped onto every round — but `setOwner` and `setFaction` have **zero callers anywhere
-in the tree**, so `owner` is always null and `faction` always falls through to the network's access
-code. The access code is therefore what actually marks a round as ours, and it is a target-side
-credential (MECH-GUN-22), not a permission to command. The two setters are the seam a future
-attribution layer would use and are documented at their declarations as unwired.
-`TileWeaponConsole.java:117-181`, `TileTurret.java:354-356,688-706` [V]
+The turret and its rounds carry no owner or faction. The access code remains a target-side
+credential (MECH-GUN-22), used by acquisition and installation authorization; firing does not stamp
+that credential onto the round. Commanding a gun remains a local physical operation.
+`TileTurret#launch`, `TurretFireControl#fire`, `ShotSpec` [V]
 
 **MECH-GUN-23 — A build DECLARES what it needs delivered.** `GunSpec.getDeclaredInputs()` is never
 empty (Forge Energy is the floor), and a part shipped by an addon declares its own. `GAS` is declared
@@ -464,19 +541,72 @@ register. `IGunPart.java:6-21`, `BlockGunPart.java:23-38` [V]
 state round-trip; a reloaded gun points where it was left.
 `TurretMechanism.java:170-193`, `TileTurret.java:330-375` [V] (no test).
 
+- **INV-GUN-06** [T][BEH] A gun that has answered to a console holds its fire while its network has no
+  console — across a save and a reload of its chunk — and fires again once a console joins; a gun that
+  never had a console is a standalone gun and fires as one (MECH-GUN-45). Pinned by
+  `WeaponConsoleTest#aGunThatAnsweredToAConsoleHoldsFireUntilAConsoleJoinsAgain`.
+- **INV-GUN-07** [T][BEH] A gun in the shipyard that no ship owns (a remnant, C11 PORT-16) runs and counts
+  its build, but is never commanded onto a world target and its trigger forms no muzzle: nothing reads
+  its shipyard address as a place in the world (MECH-GUN-46). Pinned by
+  `TurretStandaloneTest#aGunInTheShipyardThatNoShipOwnsNeitherTurnsNorFires`.
+- **INV-GUN-08** [T][BEH] A beam a mirror turned reaches a client near it with its corner in it, and a
+  beam nothing turned reaches it with none: what the player is shown is the path the server resolved,
+  never a line between its two ends (MECH-GUN-37). `PacketBeamState#of` carries the path point by point
+  [V]. Pinned by `WeaponClientGroupTest#aBeamTurnedByAMirrorReachesTheClientWithItsCornerInIt`.
+- **INV-GUN-09** [T][BEH] The bearing the server commands a turret reaches a client that tracks it: the
+  client's own mount reports itself on target on the SERVER's commanded bearing, and points there
+  within the aim tolerance (MECH-GUN-18). `TileTurret#getUpdateTag`, `TurretMechanism#isOnTarget` [V].
+  Pinned by `WeaponClientGroupTest#theBearingTheServerCommandsArrivesAtTheClient`.
+- **INV-GUN-10** [T][BEH] A gun on target holds fire on a player carrying its installation's access code,
+  and fires on the same player once the code he carries does not match (MECH-GUN-22). `TileTurret#canFireNow`
+  [V]. Pinned by `WeaponClientGroupTest#aGunHoldsFireOnAPlayerCarryingItsCodeAndFiresOnOneWhoIsNot`.
+- **INV-GUN-11** [T][BEH] A press of the console's Hold Fire button on a real client holds the battery
+  on the server (MECH-GUN-19). `TileWeaponConsole#onInventoryButtonPressed`, `#useNetworkData` [V].
+  Pinned by `WeaponClientGroupTest#theConsolesHoldFireButtonHoldsTheBatteryOnTheServer`.
+- **INV-GUN-12** [T][BEH] A console's open screen shows the server's network — its gun count, its hold
+  fire and its status — and follows it when it changes (MECH-GUN-38). `TileWeaponConsole#getModules`,
+  `#readoutTag`, `ReadoutSync#isUpdateRequired` [V]. Pinned by
+  `WeaponClientGroupTest#theConsolesScreenShowsTheServersNetwork`.
+- **INV-GUN-13** [T][BEH] A gun whose network's sensor holds a hull too poorly resolved to lock is on
+  target and is not permitted to fire: it tracks the hull and puts no round into it (MECH-GUN-47,
+  MECH-GUN-27). `TileTurret#isLockedWellEnoughToFire` [V]. Pinned by
+  `HullContactGroupTest#aWeaklyHeldHullIsTrackedButNeverFiredOn`.
+- **INV-GUN-14** [T][BEH] A gun on an acquired hull points where the hull IS: moved after the sweep that
+  published it, the hull is followed by exactly the move, while the contact the sweep published stays
+  where it was taken (MECH-GUN-47). `TileTurret#interceptOf` [V]. Pinned by
+  `HullContactGroupTest#aGunFollowsAnAcquiredHullWhereItIsNotWhereTheSweepSawIt`.
+- **INV-GUN-15** [T][BEH] A gun firing on an acquired hull stops at the trigger, before any sweep has
+  screened again, once a device carrying the network's code is put into a transponder aboard that hull
+  under the rule `TRANSPONDER` (MECH-GUN-47, MECH-GUN-42). `TileTurret#targetIsFriendly` [V]. Pinned by
+  `HullContactGroupTest#aCredentialArrivingAboardStopsTheShootingAtTheTrigger`.
+
 ## Failure modes & edge cases
+
+The shared acquisition now comes from the installation's complete classified picture. Separate
+weapon circuits aboard one ship read the same contacts and remembered acts, including a circuit
+with no local sensor. Greens are excluded, whites follow the acquisition config, and lock/observed
+act precede kinematic threat order. Explicit player targets retain precedence.
+`WeaponNetworkState.java:310`, `WeaponNetworkDomain.java:105` [V].
+
+The console's two tolerance fields use percent of full strength; forgiveness uses percent per game
+minute, default zero. Enter submits all three values together, and manual reset forgets remembered
+acts and knowledge while retaining current measurements. Both new client requests are decoded as
+strings/bytes, then validated and applied on the server game thread through the tile's usability
+check. The policy is shared with the picture and saved in console orders (C1).
+`TileWeaponConsole.java:711`, `TileWeaponConsole.java:674` [V].
 
 **A target a human named is a point (open).** An ACQUIRED contact is led (MECH-GUN-26), but a named
 target is a point: nothing measures its velocity, and a gun cannot measure one on its own — which
 is what a fire-control sensor is for. Neither path compensates for the round's fall
 (see `fire-control-sensor`, the ballistic-drop gap). [A]
 
-**Friend-or-foe screening has one open edge.** Acquisition screens at LIST level: an ally carrying the
-code, and anybody standing on the sensor's own ship, never becomes a contact at all
-(`fire-control-sensor` MECH-FCS-03/04). A SHIP order is screened by the
-installation's hull rule (MECH-GUN-42), so a gun pointed at an allied ship spares it. A gun pointed at a
-POINT on an allied hull (a linker's block click, MECH-GUN-39) still fires — a point carries no ship —
-and nothing ACQUIRES a hull (see `fire-control-sensor`, hull acquisition). [A]
+**Friend-or-foe screening has one open edge.** Acquisition excludes contacts classified green
+(`fire-control-sensor` MECH-FCS-03/04), while live credentials are rechecked at the trigger.
+The observer's damage/loss budget can revoke credential protection. A SHIP order is screened by the
+installation's hull rule (MECH-GUN-42), so a gun pointed at an allied ship spares it, and an ACQUIRED
+hull has its credential measured at the sweep and checked again at the trigger (MECH-GUN-47). A gun pointed at
+a POINT on an allied hull (a linker's block click, MECH-GUN-39) still fires — a point carries no ship.
+[A]
 
 **MECH-GUN-28 — A shot-up mount walks DOWN a ladder of named states, and the last rung still
 fires.** The controller reads its own block's condition every tick and derives a drive state from it:
@@ -507,7 +637,7 @@ repair. Read during the walk, so it takes effect on the next re-walk rather than
   The gun decides nothing about the flight and the substrate decides nothing about the gun.
 - **subsystem-network** — one domain (`Weapon`) over the shared solver; a gun is a sink. Absence of a
   network is a supported configuration, which is why nothing here treats a null state as an error.
-- **fire-control-sensor** — the only thing that ACQUIRES. It publishes one contact into the weapons
+- **fire-control-sensor** — the only thing that ACQUIRES. Its shared picture supplies one eligible contact to each weapons
   network's state; a gun reads it last, after every order a human gave, and refuses to fire on one it
   cannot hold.
 - **integration-vs** — the ship-frame port at the muzzle, by ship id.

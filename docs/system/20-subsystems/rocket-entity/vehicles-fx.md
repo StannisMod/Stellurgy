@@ -31,8 +31,9 @@ is a signed `motionDir` DataParameter (ascend/descend/idle) plus a `standTimeCou
 dwell timer (`MAX_STANDTIME=200`) `:43`; it leaves a world and arrives in one at that world's
 transfer line (`transferHeightIn` → `DimensionManager.transferLineOf`, `metric-boundary`
 MECH-MET-02; a world with none gives the top of the block band, logged once). Cross-dim transit
-uses a `BasicTeleporter`; the client requests its NBT on spawn via its own
-`PACKET_RECIEVE_NBT` `:126`. Persists `motionDir`, `dstDimid`/`dstLoc`,
+uses a `BasicTeleporter`; a player who starts tracking the capsule is pushed its destination
+(`EntityElevatorCapsule#addTrackingPlayer` `:151`, since 2026-10-06 — before, the client asked with
+`PACKET_RECIEVE_NBT`, now removed; network-wire MECH-NW-10). Persists `motionDir`, `dstDimid`/`dstLoc`,
 `srcDimid`/`srcLoc` (each guarded by `hasKey`) `:101`,`:131`.
 
 ## MECH-RKT-24 — Hovercraft vehicle

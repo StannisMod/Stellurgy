@@ -18,6 +18,12 @@ it… extracted into a code abstraction — a `subsystem-network` primitive"*).
 
 ## Responsibility boundary
 
+The per-server manager also owns `DecisionWakes`, the subscription index for physical drivers of
+its tactical pictures. Public events route only to the matching observer installation; predicate
+data decides relevance. World unload releases those subscriptions alongside that world's network
+state. This introduces no commodity/domain and does not change the flow solver. Decision selection
+and its cadence are owned by `ship-decisions`, not by the network tick.
+
 **Owns:** node membership per domain; connected-component discovery over block adjacency; the
 max-flow solve with priority tiers; the per-component statistics and status; the state object that
 survives a topology rebuild.
@@ -26,6 +32,12 @@ integers per tick and never learns whether they are shield energy, air exchange 
 does not own persistence: a domain saves its own settings through whatever tile holds them.
 
 ## Key types
+
+The existing server-lifetime manager also owns `TacticalPictures`, ticking it after all network
+domains have solved, and releasing dimension-local live state on world unload. Weapon-domain
+`onComponentTicked` binds every component, including circuits with no sensor aboard a sensed ship.
+Observer memory and event semantics belong to `fire-control-sensor`; they are not solver rules.
+`SubsystemNetworkManager.java:154`, `SubsystemNetworkManager.java:189`, `WeaponNetworkDomain.java:105` [V].
 
 | type | role |
 |------|------|

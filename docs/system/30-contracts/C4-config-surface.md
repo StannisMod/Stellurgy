@@ -67,7 +67,6 @@ deliberately absent from this matrix: find a flag's readers with a grep for its 
 | wearThrustPenaltyMax | double† | wearThrustPenaltyMax | motor thrust loss with CONDITION (wear or battle damage alike) | `0` = no penalty. **Not gated by `partsWearSystem`** — one stage axis, so gating the consequence would exempt battle damage | |
 | wearWarnProbability | double† | wearWarnProbability | pre-launch condition warn / block threshold (EntityRocket) | tunable; **not disabled by `partsWearSystem`** | |
 | wearCriticalBlocksLaunch | boolean† | wearCriticalBlocksLaunch | refuse launch on critical wear (EntityRocket) | `false` = warn-only | |
-| serviceStationStandaloneRepairMultiplier | double† | serviceStationStandaloneRepairMultiplier | standalone repair cost | tunable | |
 | repairCostPerStageFraction | double† | repairCostPerStageFraction | share of a block's recipe charged per FULL hand repair, spread over its stages (C20 REPAIR-3) | tunable; `1.0` = a full weld costs about what the block costs | |
 | repairWelderEnergyPerStage | int† | repairWelderEnergyPerStage | welder charge spent per stage removed | tunable; `0` = welding is free of charge, materials still charged | |
 | repairWelderCapacity | int† | repairWelderCapacity | welder charge when full | tunable | |
@@ -75,6 +74,10 @@ deliberately absent from this matrix: find a flag's readers with a grep for its 
 | wearTankLeakFuelLoss | double† | wearTankLeakFuelLoss | leak fuel loss fraction (EntityRocket) | `0` = no loss | |
 | wearSeatBlockStageFraction | double† | wearSeatBlockStageFraction | damaged-seat crewed-launch block (EntityRocket) | tunable; **not gated by `partsWearSystem`** — a shot-up seat is unsafe whatever the wear flag says | |
 | partsWearSystem | boolean | partsWearSystem | wear **ACCRUAL ONLY** (`StorageChunk.damageParts`) | `false` = no part ever advances a stage from use, so nothing to consequence. It may NOT gate a consequence: damage and wear share one stage axis, so a consequence-side gate would make battle damage free and ships unkillable | |
+| repairBayMaxPowerPerTick | int (not synced) | repairBayMaxPowerPerTick | ceiling of a repair bay's FE/tick, `rate(N) = this · N / (N + repairBayHalfRateSize)` (C20 REPAIR-10); added 2026-10-06. Since 2026-10-06 this and `repairBayHalfRateSize` / `repairBayEnergyPerStage` also price the rocket service station's own repair (C20 REPAIR-11), which REPLACED `serviceStationStandaloneRepairMultiplier` (removed: the standalone path no longer prices from a recipe, so the multiplier had nothing to scale) | tunable, floor 1; a progression choice with no derivation | |
+| repairBayHalfRateSize | int (not synced) | repairBayHalfRateSize | bay size at which it works at half the ceiling; added 2026-10-06 | tunable, floor 1 | |
+| repairBayEnergyPerStage | int (not synced) | repairBayEnergyPerStage | FE a bay puts into one stage; a hole costs `DEFAULT_MAX_STAGE` of them; its own number, not the welder's; added 2026-10-06 | tunable, floor 1 | |
+| repairBayEnergyCapacity | int (not synced) | repairBayEnergyCapacity | a bay's FE buffer, read live (not saved per tile); added 2026-10-06 | tunable, floor 1 | |
 | increaseWearIntensityProb | double | increaseWearIntensityProb | per-part wear gain chance | `0` = no accrual; else `partsWearSystem=false` | |
 | blackListRocketBlocks | List<Block> | rocketBlockBlackList | blocks forbidden in rockets (postInit) | empty list = allow all | |
 
@@ -368,10 +371,11 @@ can observe, and syncing keeps the readout honest.
 | `fireControlSensorRadius` | `Weapons` | `96.0` | How far the device can look at all. Not its lock range: a contact inside the envelope may still be resolved too poorly to shoot at |
 | `fireControlSensorScanIntervalTicks` | `Weapons` | `10` | Ticks between sweeps — the cadence at which the sensor reconsiders WHICH contact to hand its battery. The mount still follows the contact every tick |
 | `fireControlSensorMaxTracks` | `Weapons` | `8` | How many contacts one sensor holds. A bound on work |
+| `fireControlSensorSurfaceRays` | `Weapons` | `32` | Loaded-terrain rays per active sweep; zero disables the surface channel. Included in reflective config copies and synchronization. Cardinal directions followed by spherical samples; a small body can fall between rays. Server measurements, not client world discovery |
 | `fireControlSensorActiveEnergyPerTick` | `Weapons` | `40` | FE per tick an illuminating sensor draws. `0` makes the active mode free; listening is always free, and a sensor that cannot pay falls back to listening rather than reporting a lock it does not have |
 | `fireControlSensorActiveLockQuality` | `Weapons` | `0.95` | The quality an illuminated contact is held at inside the envelope — this number IS the passive/active gap |
 | `fireControlSensorLockQualityToFire` | `Weapons` | `0.25` | How well a contact must be resolved before a gun fires at it. `0` = any contact may be engaged, which deletes the detect-but-cannot-hold state the active mode exists to fix |
-| `fireControlSensorAcquireHostilesOnly` | `Weapons` | `true` | `false` = a battery engages any living thing that is not a friend, livestock included |
+| `fireControlSensorAcquireHostilesOnly` | `Weapons` | `true` | Automatic acquisition excludes WHITE when true; false permits WHITE too, including measured rock surfaces. GREEN is protected. Manual designation is independent of this acquisition filter |
 
 All synced: the server decides everything here and the client only ever displays it, so a disagreeing
 client would produce a readout that contradicts the guns.
@@ -407,3 +411,26 @@ rungs is the mechanic and is not configurable; where they sit is balance.
 `[V]`; a leftover key in a config file is not read. There is no way to boot a server with no space
 worlds: `spaceCellPoolSize` has a floor of 1 (`api/StellurgyConfiguration.java:959`), and hyperspace
 registers beside the pool `[V]`. See C16 CLOCK-5.1.
+
+## Craft lair population
+
+| key | category | default | zero / meaning |
+|---|---|---|---|
+| `craftLairDensity` | World and Ore Generation, server only | `0.05` (tunable) | Acceptance chance per eligible belt: one lair per twenty eligible belts on average. Zero disables discovery, replacement and new reservations; already physical ordinary ships are retained. |
+| `craftLairRefillTicks` | World and Ore Generation, server only | `168000` (tunable) | One replacement per seven Minecraft days of enabled deficit time. Zero never replenishes losses; full-stock time is not banked. |
+
+Habitat and stock are explicit external data in `config/advRocketry/craft-lairs.json`; no configured
+stock means no generated population. `CraftLairData#tick` applies both settings to the world-owned
+records and their `CraftPopulation` law (ship-archetypes INV-CRAFT-05..07) `[V]`. The seeded-density
+measurement is pinned by `CraftArchetypeTest#lairDensityUsesCanonicalSeededBeltDraws`; actual physical
+sortie disablement requires the corresponding realization/lifecycle wiring.
+
+## Physical driver power inputs
+
+| key | category | default | meaning |
+|---|---|---|---|
+| `shipAiCoreCapacityFE` | `Ship drivers` | `10000` | AI controller battery capacity in FE; synchronized; provisional engineering input |
+| `shipAiCoreOperatingFEPerTick` | `Ship drivers` | `10` | FE for each loaded, operational tick, including idle time; synchronized; provisional until power balance is set |
+
+Both inputs are positive integers. They price operation, not the number of drones. The physical
+driver layer contains no drone-count cap. An incomplete, unlinked or blocked core does not operate.

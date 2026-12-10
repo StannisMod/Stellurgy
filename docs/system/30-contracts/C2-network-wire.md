@@ -17,6 +17,14 @@ cross-cutting risks.
 
 ## Registration order (= wire discriminator)
 
+Forge entity-spawn IDs are a separate wire namespace owned by `EntityNetworkIds`. The physical
+crew registration appends `stellurgy:crewMember` to that sequence, preserving earlier indices.
+Crew equipment, damage and mounting use native living-entity replication. AI-core screen state
+uses its existing modular container, and the two annotated integer settings
+`shipAiCoreCapacityFE` / `shipAiCoreOperatingFEPerTick` join the reflective configuration payload
+of PacketConfigSync (C4). The configured `fireControlSensorSurfaceRays` is also annotated for that
+copy/synchronization path. No additional BasePacket discriminator is required by these hosts.
+
 `PacketRegistry.registerAll` opens the channel with ONE ordered list (`PacketRegistry#declared`) during
 `Stellurgy#preInit`; the codec numbers the classes in list order — MECH-NW-01, INV-NW-01. The list
 carries three libVulpes packets (`PacketMachine`, `PacketEntity`, `PacketChangeKeyState`) at its head and
@@ -175,6 +183,14 @@ identities, another world, or pending corrections whose data has not arrived.
 
 - **CON-C2-08** — retired.
 
+- **CON-C2-09 [V] — a client's machine or entity packet is a USE, and the target decides who may.**
+  `PacketMachine` and `PacketEntity` are the C→S channels every GUI button and pilot key rides; their
+  address (dimension + position / entity id) is the client's to write. The server reads none of the
+  payload unless the target's `INetworkMachine#canBeUsedBy(sender)` holds — the same predicate that
+  keeps that machine's screen open — and logs one WARN on a refusal. No packet on these channels is a
+  request for state: state is pushed when a player starts seeing the target (network-wire MECH-NW-10,
+  INV-NW-08, which the tests pin). `PacketMachine.java:132-145`, `PacketEntity.java:131-144`.
+
 ## `PacketNavBodyInfo` — the redacted nav channel
 
 The **server drops every `PlanetInfoField` above the asking ship's `InfoTier` BEFORE writing**, so an
@@ -290,3 +306,29 @@ computer's console open, on a new model revision, and the live slice at most eve
 (`tunable`); whoever pressed Scan/Build on an assembler, once per scan. Nobody else receives a byte. The
 client hands it to the tile at that position (`IShipReadoutReceiver`); nothing reads it back — the
 server is the source of every figure.
+
+## Ship orders from the tactical console
+
+The flight computer keeps vanilla's identity/position-only chunk update tag. Its
+`handleUpdateTag` decodes only that base shape; `readFromNBT` remains the complete persistent
+decoder, including the required command-writer map. Client chunk loading does not restore or
+reset server command authority. `[V]` (`TileAdvancedFlightComputer#handleUpdateTag`).
+
+Console packet `NET_SHIP_ORDER` carries a typed command choice, the selected opaque contact key
+and explicit range/maximum measurement age text. The server validates finite nonnegative values,
+whole-tick age, interaction reach, the current console and its exact own flight computer. Client
+coordinates are never target authority. The server's held contact supplies geometry and age.
+Admission results are returned through localized chat. No new packet discriminator is registered.
+The tile packet's decoded keys are `order`, `contact`, `range` and `ageSeconds`. The readout's
+`shipOrders` flag advertises the physical-hull command page; actual admission is still server-side.
+
+Console tile packet `NET_COMMAND_WRITER` (10) carries `controlSlot` then `controlWriter` as
+UTF-8 enum names. Decoding only copies bytes into the request; the game-thread handler resolves
+the names and checks local reach, the exact own hull, loaded hardware and physical helm admission.
+Malformed or refused requests leave delegation unchanged and return localized refusal feedback.
+The readout publishes `picture.commandWriters` for the Control page. `[V]`
+(`TileWeaponConsole#writeDataToNetwork`, `#readDataFromNetwork`, `#useNetworkData`).
+
+The AI-core container synchronizes six 16-bit words: energy halves (0/1), capacity halves (2/3),
+physical operating status (4) and resident decision-program status (5). The client waits for all
+six words before presenting a complete reading; these values are display data, not another authority.

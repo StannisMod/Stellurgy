@@ -2,7 +2,7 @@
 id: integration-probe-waila
 owns: [integration/theoneprobe/, integration/waila/]
 entrypoints: [TopIntegration#register, WailaIntegration#register]
-depends-on: [integration-dataloaders, rocket-entity, wirelessdata, api-public]
+depends-on: [integration-dataloaders, rocket-entity, wirelessdata, api-public, structural-damage]
 depended-by: []
 contracts: [C1, C7]
 confidence: high
@@ -26,6 +26,8 @@ targets. All actual value extraction lives in the `integration-dataloaders` subs
   is `RocketDataLoader` / `DataBlockDataLoader` / `WirelessTransceiverDataLoader` in
   `integration-dataloaders`. Does not own rocket/fuel/data-storage state (rocket-entity,
   api-public). Does not own the `msg.top.*` / `entity.*` lang keys (C7, resources).
+  **One exception**: the damage line (MECH-IPW-08) decides here what it says, because no data
+  loader exists for it; the damage it reports is `structural-damage`'s.
 
 ## Key types
 
@@ -36,6 +38,7 @@ targets. All actual value extraction lives in the `integration-dataloaders` subs
 | `RocketEntityDisplayOverride` | TOP `IEntityDisplayOverride` — replaces standard rocket name/modname line |
 | `RocketEntityProbeProvider` | TOP `IProbeInfoEntityProvider` — rocket guidance (+fuel in EXTENDED) |
 | `DataBlockProbeProvider` | TOP `IProbeInfoProvider` — data-storage + transceiver info (EXTENDED only) |
+| `DamageProbeProvider` | TOP `IProbeInfoProvider` — a block position's structural damage, every probe mode (MECH-IPW-08) |
 | `TOPDataContext` | `AbstractDataContext` over `IProbeInfo`; rich (progress bars, item rows via a probe stack) |
 | `WailaIntegration` | `@WailaPlugin` — registers rocket + block NBT/head/body providers |
 | `RocketEntityProvider` | Waila `IWailaEntityProvider` — head name override + body guidance/fuel + NBT sync |
@@ -47,8 +50,8 @@ targets. All actual value extraction lives in the `integration-dataloaders` subs
 - **MECH-IPW-01 — TOP registration (IMC).** `TopIntegration.register()` returns early unless
   `theoneprobe` is loaded, else sends an `FMLInterModComms` function message naming the
   `GetTheOneProbe` function class; TOP calls it back with `ITheOneProbe`, which registers the
-  display override, entity provider and block provider. Called from mod `preInit`.
-  `TopIntegration.java:14-35`, `Stellurgy.java:298`.
+  display override, entity provider and the two block providers (data, damage). Called from mod
+  `preInit`. `TopIntegration#register`, `TopIntegration$GetTheOneProbe#apply`.
 - **MECH-IPW-02 — Waila registration (@WailaPlugin).** Waila auto-discovers `WailaIntegration`
   via the annotation; `register()` binds one `RocketEntityProvider` as NBT+head+body provider
   for `EntityRocket.class` and one `DataBlockProvider` as NBT+body provider for `Block.class`
@@ -75,6 +78,22 @@ targets. All actual value extraction lives in the `integration-dataloaders` subs
   (`WailaRocketDataLoader`, `WailaDataBlockLoader`, `WailaWirelessTransceiverLoader`) that read
   those keys back and feed a `WailaDataContext`. `RocketEntityProvider.java:63-92,26-61`,
   `DataBlockProvider.java:26-50,52-103`.
+- **MECH-IPW-08 — The damage line (TOP only).** For the probed POSITION, in every probe mode:
+  nothing when the position has no damage record; otherwise one line — the stage out of the
+  block's maximum (`DamageState#getStage` / `#getMaxStage`), or, where the damage map records a
+  DESTRUCTION at that position, "destroyed here, recorded as" and the recorded block's name
+  instead of a stage — plus "cannot be welded" when `RepairCost#perStage` cannot price the block
+  standing there (the welder's `NO_RECIPE`). Read by position, so a block put back over a record by
+  anything other than a player's own placement (which clears it, `structural-damage` MECH-DMG-15)
+  is told the record. A HOLE is never told: a destroyed position is air and the probe cannot be
+  aimed at air. Keys `msg.top.stellurgy.damage.{stage,destroyed,noRecipe}`, translated on the
+  client. `DamageProbeProvider#addProbeInfo` [T `BlockProbeLineClientGroupTest`].
+  **Not on Waila, and not buildable there without a client copy of the damage map**: Hwyla asks
+  the server for a block's data only when the client holds a TILE at that position
+  (`MetaDataProvider`, measured on hwyla-253449-2568751: the tile-request branch is skipped on a
+  null tile), and plain hull blocks — the blocks the damage map exists for — have none; the client
+  holds no damage of its own (`DamageState#setStage` returns on a client world). A client channel for
+  position-keyed damage, not built, is what would change that.
 
 ## State & persistence
 
@@ -108,15 +127,28 @@ Waila tag, so there is no persistence-key conflict.
 - **INV-IPW-05 [V][BEH]** The data-storage "locked" line is suppressed whenever the same tile is a
   `TileWirelessTransceiver` (`showLockedLine=false`). `DataBlockProbeProvider.java:39-44`,
   `DataBlockProvider.java:108-114`.
-- **INV-IPW-06** — retired.
+- **INV-IPW-07 [T][BEH]** A position with no damage record gets no damage line at all, in any probe
+  mode. `DamageProbeProvider#addProbeInfo`. Pinned by
+  `BlockProbeLineClientGroupTest#anUntouchedBlockHasNoDamageLineAndAStruckOneIsToldItsStage`.
+- **INV-IPW-08 [T][BEH]** A position with a damage record gets exactly one damage line, decided on the
+  server from that record: its stage out of the block's maximum, or — where the record is a
+  DESTRUCTION — "destroyed here" and the recorded block's name instead of a stage; plus "cannot be
+  welded" exactly when the welder cannot price the block standing there, and nothing else.
+  `DamageProbeProvider#addProbeInfo`. Pinned by
+  `BlockProbeLineClientGroupTest#anUntouchedBlockHasNoDamageLineAndAStruckOneIsToldItsStage`,
+  `BlockProbeLineClientGroupTest#aStruckBlockNothingCraftsIsToldItCannotBeWelded`,
+  `BlockProbeLineClientGroupTest#aBlockStandingOnARecordedDestructionIsToldSo`.
+- **INV-IPW-06 [A]** `getWailaHead` assumes `currenttip` has an element 0 to `remove` when
+  `fuelType` is present; relies on Waila always supplying the default name line first.
+  `RocketEntityProvider.java:116-117`.
 
 ## Failure modes & edge cases
 
 - `getWailaHead` calls `currenttip.remove(0)` unguarded; `fuelType` is written for every
-  `EntityRocket` (`RocketEntityProvider.java:89`), so the branch always runs — an empty head
+  `EntityRocket` (`RocketEntityProvider.java:88`), so the branch always runs — an empty head
   list would throw `IndexOutOfBoundsException`.
 - `FuelType.getById` / `DataType.getById` on a bad id could return null; comparisons fall
-  through to the default name / behaviour rather than NPE (`RocketEntityProvider.java:118,123`).
+  through to the default name / behaviour rather than NPE (`RocketEntityProvider.java:117,123`, `DataBlockProvider.java:81`).
 - TOP `DataBlockProbeProvider` shows nothing outside EXTENDED mode; a user in normal probe mode
   sees no Stellurgy data-block info at all.
 
@@ -138,8 +170,12 @@ discovered). There is no in-mod toggle to suppress these integrations while the 
 
 ## Test coverage
 
-No dedicated tests under `src/test/` for these adapters; loader behaviour they delegate to is
-covered by the integration-dataloaders suite. All invariants are `[V]`/`[A]`; none `[T]`.
+`BlockProbeLineClientGroupTest` (client) pins MECH-IPW-08 on what a client RECEIVES from the TOP
+server (a test-only recorder on the reply packet, `top_block_info`): no line on an untouched block,
+stage/max on a struck one and on the same kind put back over it, "cannot be welded" on a block the
+welder refuses `NO_RECIPE`, and the destruction line on a block standing on a recorded destruction.
+It does not see the overlay being drawn. The other adapters have no dedicated tests; loader
+behaviour they delegate to is covered by the integration-dataloaders suite.
 
 ## Open questions
 

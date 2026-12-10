@@ -120,6 +120,14 @@ formation is picked up [V] `TileMultiBlock.java:77-97`.
 
 ### MECH-LVP-05 — deconstruction and restoration
 
+`constructionRequirements(controllerState)` exposes the rotated native structure's block
+requirements at the controller's position, using the same private `structureCell` projection
+as formation and deconstruction. Ignored cells impose no requirement; the controller cell
+uses its actual state; other cells retain `getAllowableBlocks` alternatives. The caller supplies
+concrete counted materials and ordinary formation still validates them. This is structure data,
+not an alternate completion or power path `[V]` (`TileMultiBlock#constructionRequirements`,
+`TileMultiBlock#structureCell`).
+
 `deconstructMultiBlock(world, destroyedPos, blockBroken, state)` clears `completeStructure`/`canRender`, turns the controller's `STATE`
 property off (unless the controller itself is the block being broken), then walks the same cells (with the **destroyed controller's current facing**) and calls `destroyBlockAt` on each: a
 structure block has its formed bit cleared; a placeholder is marked incomplete, replaced by its stored state, and its stored tile is
@@ -219,6 +227,21 @@ converts IC2/GT EU to FE; `PowerMultiplier` scales what the multiblock bases bot
 single-block consumer's gate (`tile/TileEntityRFConsumer.java:115-121`).
 
 ### MECH-LVP-10 — hatches and embedded inventories
+
+- **INV-LV-01** [T][SYS] Clearing an embedded item inventory through `IInventory.clear` removes
+  every stored stack while retaining its slot capacity and per-slot insertion/extraction settings.
+  The update callback is notified once per changed slot, after all contents have been cleared;
+  callbacks never observe an intermediate partial clear. Clearing an already empty inventory is
+  idempotent and reports no fictitious changes. REGIONS: `empty`, `partial`, `full`, `bulk update`,
+  `retained configuration`, `repeated clear`.
+  FOR: the public `IInventory.clear` operation and
+  [INV-CRAFT-04](./ship-archetypes.md#physical-construction), whose failed construction must not
+  spill configured cargo when its unbuilt blocks are removed.
+  Law: `util/EmbeddedInventory.java:268-278`; pinned by
+  `EmbeddedInventoryTest#clearingContentsRetainsTheContainerAndPublishesACompleteChange`.
+  The physical cleanup handoff is pinned by
+  `CraftConstructionGroupTest#lateRefusalRemovesBlocksCrewAndConfiguredCargo`: both a vanilla chest
+  and an embedded item hatch must lose their configured cargo before their blocks are removed.
 
 `TileInventoryHatch`/`TileFluidHatch` keep their stacks in an `EmbeddedInventory`: an `ItemStackHandler` that also implements
 `ISidedInventory`, with per-slot `canInsert`/`canExtract` flags that are **persisted** (`slotInsert`/`slotExtract`) and enforced on the
@@ -349,7 +372,7 @@ applies (no migration); cross-reference [C1](../30-contracts/C1-nbt-persistence.
 | `TileMultiPowerConsumer` | `completionTime`, `currentTime`, `powerPerTick`, `enabled`, `timeMult` (only if ≠ 1) | `TileMultiPowerConsumer.java:301-327`; also the network-data path |
 | `TileMultiblockMachine` | `outputItems`, `inputItems`, `outputFluids` (pending recipe); update packet adds `built`, `hadPowerLastTick` | `TileMultiblockMachine.java:538-620,66-98` |
 | `TileMultiPowerProducer` | `enabled` | `TileMultiPowerProducer.java:129-139` |
-| `TilePointer` (every hatch/plug/placeholder) | `masterX/Y/Z` (absent = none) | `TilePointer.java:138-169` |
+| `TilePointer` (every hatch/plug/placeholder) | `masterOffset` (packed BlockPos relative to this part; absent = none) | `TilePointer.java:138-169` |
 | `TilePlaceholder` | `ID` (**numeric** block id), `damage`, `tile` (replaced tile compound) | `TilePlaceholder.java:68-96` |
 | `TileSchematic` | `timeAlive`, `blockIds`, `blockMetas` (**numeric** ids), `displaced` (the block state the ghost stands in, written by `NBTUtil`) | `tile/TileSchematic.java:95-125` |
 | `EmbeddedInventory` | `size`, `outputItems` (`Slot`+stack), `slotInsert`, `slotExtract` (byte arrays) | `util/EmbeddedInventory.java:38-100` |
@@ -451,21 +474,21 @@ and vanilla `TileEntity.java:36-39` read; the resulting key was not printed in a
 - **INV-LVP-16** — retired.
 - **INV-LVP-17 [T][BEH]** Slot acceptance is the `Slot` subclass's, never the inventory's `isItemValidForSlot`, for slots built by
   `ModuleSlotArray` (quick-move included). `inventory/modules/ModuleSlotArray.java:61`.
-  Pinned by `MachineGuiClientGroupTest#moduleSlotsAcceptItemsAccordingToTheirSlotForPickupAndQuickMove`:
-  a coal stack, rejected by the guidance computer's inventory predicate, enters its ordinary module
-  slot through both click modes; the verdict reads the server inventory after its click confirmation.
 - **INV-LVP-18 [T][BEH]** Shift-click from the player inventory moves a stack into a machine's module slot and the move is server state.
   `inventory/ContainerModular.java:116-150`. Pinned by `MachineGuiClientGroupTest#shiftClickingChipMovesItIntoTheGuidanceComputer`.
 - **INV-LVP-19** — retired.
-- **INV-LVP-20 [T][BEH]** A pointer persists only its master's coordinates; the master tile is resolved lazily and re-fetched when the cached
-  one is invalid. `tile/TilePointer.java:116-121,147-165`.
+- **INV-LVP-20 [T][SYS]** A pointer persists its master's offset from its own block position, so moving
+  the structure preserves the same part-to-controller relationship before any repair tick. The master
+  tile is resolved lazily; changing the link or reading NBT clears the cached tile.
+  `tile/TilePointer.java:116-121,147-165`. Real formed-core assembly is the relocation test region.
   Pinned by `PowerPortPointerPersistenceTest#coordinatesSurviveReloadWithoutSerializingOrEagerlyResolvingTheMaster`:
   actual chunk reload preserves all coordinates, reading an update on a live tile leaves its cache
   unresolved, a replaced master is re-fetched, and the pointer's save is independent of its master's payload.
 - **INV-LVP-21 [V][BEH]** A hatch is mastered by the last controller that integrated it; the earlier master is not notified.
   `TileMultiBlock.java:357-372,508-510`.
 - **INV-LVP-22 [T][BEH]** A linker bound to an `ILinkAimedTile` hands it the block or creature the player's line of sight lands on.
-  `items/ItemLinker.java:235-243,256-281`. Pinned by `WeaponClientGroupTest#aPlayerNamesTheBatteryItsTargetByLookingAtItThroughALinker`.
+  `LinkerDesignation#bind`, `TileWeaponConsole#onLinkAimed` [V]. Pinned by
+  `WeaponClientGroupTest#aPlayerNamesTheBatteryItsTargetByLookingAtItThroughALinker` (client).
 - **INV-LVP-23 [T][BEH]** An output-only fluid hatch refuses external fills and accepts internal ones; at integration it is classed by
   `isOutputOnly`. `TileFluidHatch.java:98-103,135-143`, `TileMultiBlock.java:516-521`. Pinned by
   `MachineLibraryGroupTest#aRecipeTakesItsInputsAtTheStartAndDeliversToTheOutputHatchesAtTheEnd` (an outside fill through the
@@ -523,6 +546,11 @@ and vanilla `TileEntity.java:36-39` read; the resulting key was not printed in a
   `FORMATION_RETRY_PERIOD_TICKS` of world time, so one whose part's chunk unloaded and came back forms again without a
   click (`tile/multiblock/TileMultiblockMachine.java:127`, `tile/multiblock/TileMultiPowerConsumer.java:191-197`;
   MECH-LVP-06). Pinned by `MachineLibraryGroupTest#aRecipeMachineWhosePartCameBackFormsAgainOnItsOwn`.
+- **INV-LVP-36 [T][SYS]** A SIMULATED extraction from an energy consumer changes nothing: it answers what
+  a real one would take and leaves the stored energy where it was (`TileEntityRFConsumer#extractEnergy`
+  passes `simulate` through). Pinned by `EnergyConsumerSimulateTest#aSimulatedExtractionLeavesTheEnergyWhereItWas`.
+  FOR: design decision: Forge Energy is the one energy interface, with no interface of our own — so its
+  contract, simulate included, is the one every machine honours.
 
 Assumptions: one of 24 (`[A]` on the tile-id domain above) — within the 10 % bound of the methodology's P3.
 
@@ -569,9 +597,10 @@ The file is libVulpes' own (`<REGISTRY_DOMAIN>.cfg`, not the host's) and is read
 
 | invariant | test |
 |-----------|------|
-| INV-LVP-07 | `MultiblockControllerPreAssemblyTest#observatoryPreAssemblyContract`; the four `ObservatoryMultiblockTest` methods (server) |
-| INV-LVP-11 | the nine `*RecipeEndToEndTest` methods named at the clause (server); `MachineGuiClientGroupTest#cargoTransitsBetweenLinkedRailgunsClientSide` (client) |
-| INV-LVP-18 | `MachineGuiClientGroupTest#shiftClickingChipMovesItIntoTheGuidanceComputer` (client) |
+| INV-LVP-07 | `MultiblockControllerPreAssemblyTest#observatoryPreAssemblyContract` (`:135`); the four `ObservatoryMultiblockTest` formation methods (`:102,127,156,185`) (server) |
+| INV-LVP-11 | `MachineRecipeEndToEndKit.java:293,311,337` via `ArcFurnace/Centrifuge/ChemicalReactor/Crystallizer/Electrolyser/Lathe/PrecisionAssembler/PrecisionLaserEtcher/RollingMachine` `RecipeEndToEndTest`; `MachineGuiClientGroupTest#cargoTransitsBetweenLinkedRailgunsClientSide` (`:527`) (client) |
+| INV-LVP-18 | `MachineGuiClientGroupTest#shiftClickingChipMovesItIntoTheGuidanceComputer` (`:611`) (client) |
+| INV-LVP-36 | `EnergyConsumerSimulateTest#aSimulatedExtractionLeavesTheEnergyWhereItWas` (`:62`) (unit) |
 | INV-LVP-22 | `WeaponClientGroupTest#aPlayerNamesTheBatteryItsTargetByLookingAtItThroughALinker` (client) |
 | teardown does not throw | `SpaceElevatorUnlinkedDeconstructTest.java:71` (a machine whose master was never linked) |
 | INV-LVP-30 … INV-LVP-35 (formation, teardown, re-form, claims, fluid draw) | `MachineLibraryGroupTest` (server) |

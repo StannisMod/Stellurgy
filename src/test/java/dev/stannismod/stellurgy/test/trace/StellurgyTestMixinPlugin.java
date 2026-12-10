@@ -30,14 +30,16 @@ import java.util.*;
  */
 public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
 
-    /** The package of the configuration's mixins. */
+    /**
+     * The package of the configuration's mixins.
+     */
     private static final String MIXIN_PACKAGE = "dev.stannismod.stellurgy.test.mixin.";
 
     /**
      * Mixins that only record, applied in every child. A constant: an unmodifiable set of strings over a
      * backing set nothing else references.
      */
-    public static final Set<String> OBSERVATION =Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+    public static final Set<String> OBSERVATION = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
             "MixinGasPadDecisionEvents",
             "MixinAtmosphereReadoutEvents", "MixinSuitProtectionDecisionEvents",
             "MixinAtmosphereTickCompletionEvents", "MixinAtmosphereDamageApplicationEvents",
@@ -69,6 +71,9 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
             "MixinChunkLoadCount", "MixinWorldEntityRemoval", "MixinWorldFlightComputerTickCensus",
             "MixinEntityIgnitedEvents", "MixinLivingHurtEvents",
             "MixinEntityPositionWriters", "MixinEntityShipTouchEvents", "MixinSubstrateCarryEvents", "MixinAboardBodiesEvents",
+            "MixinConsoleShipOrderEvents",
+            "MixinCraftConstructionEvents",
+            "MixinCraftLairTickEvents",
             "MixinSpaceSubsystemSaveFaultEvents", "MixinPlanetWeatherCycleEvents", "MixinEntityVelocityWriters",
             "MixinShipTransformEntityWrites", "MixinShipVelocityAtPoint",
             "MixinDeckMovementBoundInputs", "MixinFlightComputerMotionSample",
@@ -77,6 +82,7 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
             "MixinWindowPropertyEvents",
             "MixinTilePilotSeatDiag", "MixinWorldServerShipManagerDiag", "MixinShipTransitManagerEvents",
             "MixinVSShipCrosserEvents", "MixinLoginRestoreEvents",
+            "MixinShipAiCoreEvents", "MixinCrewLootEvents", "MixinMultiblockRelocationEvents", "MixinShipControlStationsEvents",
             "MixinShipAboardTagEvents", "MixinShipEntryControllerEvents", "MixinDescentControllerEvents",
             "MixinCellCrossingControllerEvents", "MixinShipCrossingServiceEvents", "MixinVSShipCrossingOpsEvents",
             "MixinShipLedgerEvents", "MixinShipMassTriggerEvents", "MixinFlightComputerUnmannedMode",
@@ -90,7 +96,11 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
             "MixinTilePlanetSelectorEvents", "MixinTileNavigationComputerEvents", "MixinTileTurretEvents",
             "MixinNavigationConsoleLoadEvents",
             "MixinTileUpdatePacketData",
-            "MixinBeamReplicationEvents", "MixinWeaponOrdersSeedEvents", "MixinLinkerDesignationEvents",
+            "MixinBeamReplicationEvents", "MixinPacketMachineJudgedEvents", "MixinPacketEntityJudgedEvents",
+            "MixinEntityRocketBlocksReceivedEvents", "MixinTileRepairBayEvents", "MixinEjectionPortEvents",
+            "BayEngineAccessor", "EjectionPortAccessor", "MixinTileRocketServiceStationEvents", "MixinTopProbeReplyEvents",
+            "TopProbeReplyAccessor", "TopElementPanelAccessor", "TopElementTextAccessor",
+            "MixinWeaponOrdersSeedEvents", "MixinLinkerDesignationEvents",
             "MixinServerPlayerPoseEvents", "MixinShotEvents", "MixinShotRegistryEvents", "MixinDamageStateEvents",
             "MixinTileFireControlSensorEvents", "MixinSubsystemNetworkRebuildEvents",
             "MixinSubsystemSolveEvents", "MixinNetworkWorldStateAccess", "MixinNetworkWorldUnloadEvents",
@@ -142,7 +152,8 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
             "MixinClientMovementReportInputs",
             "MixinEntityDummyDismountWindow", "MixinEntityDummyGlueTrace", "MixinRiderMoveTrace", "MixinRiderGravityTrace", "MixinSeatRiderShownTrace", "MixinSeatRiderPlacedTrace","MixinGuiGameOverReady",
             "MixinPacketDeckCaptureEvents", "DeckHostPacketView", "MixinPlayHostPacketEvents", "MixinAreaGravityControllerEvents", "MixinPigSteeringEvents",
-            "MixinVehicleMovementEvents", "MixinMountHandoffEvents", "MixinVehicleCorrectionEvents")));
+            "MixinVehicleMovementEvents", "MixinMountHandoffEvents", "MixinVehicleCorrectionEvents",
+            "MixinTacticalPictureDisplayEvents", "MixinModuleTextBoxReadAccess")));
 
     /**
      * Mixins that change what the game does — the declared ENVIRONMENT of a mechanics child, each with the
@@ -198,6 +209,10 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
                 + " its unheld player sends a grounded position, to stage stationary admission");
         rows.put("MixinDismountWindowInput", "applies a selected foreign engine input once while a real"
                 + " dismount window is active, when a mechanics scenario arms it");
+        rows.put("MixinDecisionFixtureArrangement", "stages typed doctrine and sensor receipts without evaluating decisions or issuing orders");
+        rows.put("MixinDriverPortFixtureWorld", "world-owned state of a mechanics-only addon API client, consumed by a real item-use packet");
+        rows.put("MixinDriverPortFixtureArrangement", "stages a published DriverOrders port and explicit orbit input without invoking admission");
+        rows.put("MixinDriverPortFixtureTool", "a mechanics-only stick-use API client submits the retained command through the real player's packet path");
         rows.put("MixinWorldServerAlwaysTicks", "a headless server has no player near the worlds a mechanics test"
                 + " arranges in, and vanilla's idle rule would stop them ticking; this keeps them ticking");
         rows.put("MixinMinecraftServerShipLoadHold", "the test server's hold on every ship's loading: a shared"
@@ -231,7 +246,7 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
     public void onLoad(String mixinPackage) {
         System.out.println("[stellurgytest] test-only mixin config prepared for " + mixinPackage
                 + (servesAnE2E ? " -- e2e mode: only the " + OBSERVATION.size() + " observations are applied,"
-                        + " not " + BEHAVIOUR.keySet() + " nor any mixin in neither list" : ""));
+                                 + " not " + BEHAVIOUR.keySet() + " nor any mixin in neither list" : ""));
     }
 
     @Override

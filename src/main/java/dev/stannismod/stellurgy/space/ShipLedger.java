@@ -23,7 +23,7 @@ import java.util.UUID;
  * <p><b>Refcount ownership:</b> a {@link State#SETTLED} entry owns ONE occupant refcount on its
  * cell (the {@link SpaceManager#materialize} the settling performed). Whoever moves the ship out
  * of the cell (a transit departure, a descent) releases that refcount and updates the entry —
- * the ledger records ownership, it does not call the manager itself.</p>
+ * terminal destruction returns that owned claim through the same manager.</p>
  *
  * <p>In-memory only (rebuilt as ships re-enter); NBT persistence is a follow-up concern. This is
  * the fix for transit-arrival amnesia: an arrived ship's coordinate now lives here instead of
@@ -49,15 +49,23 @@ public final class ShipLedger {
          * and re-localization always succeeds eventually, so this can never strand a ship forever.
          */
         public final boolean positionKnown;
+        /**
+         * The radius of the smallest sphere about the ship's position that holds its whole hull, blocks, as
+         * the ship last measured it in its own world ({@link #updatePosition}); NaN while it has not measured
+         * itself since it came into space. Carried unchanged through a crossing and a jump: they move the
+         * hull, they do not change it. What lets a ship whose world is not loaded be approached outside its
+         * hull.
+         */
+        public final double hullRadius;
+        /** The arrival crossing gave up before a healthy position report superseded it. */
+        public final boolean arrivalFailed;
 
-        Entry(GalacticCoord coord, State state) {
-            this(coord, state, true);
-        }
-
-        Entry(GalacticCoord coord, State state, boolean positionKnown) {
+        Entry(GalacticCoord coord, State state, boolean positionKnown, double hullRadius, boolean arrivalFailed) {
             this.coord = coord;
             this.state = state;
             this.positionKnown = positionKnown;
+            this.hullRadius = hullRadius;
+            this.arrivalFailed = arrivalFailed;
         }
 
         public String cellKey() {
@@ -93,7 +101,17 @@ public final class ShipLedger {
      * and is right even after the pool has re-shuffled its ids.
      */
     public void settle(UUID shipId, GalacticCoord coord) {
-        ships.put(shipId, new Entry(coord, State.SETTLED));
+        ships.put(shipId, new Entry(coord, State.SETTLED, true, hullRadiusOf(shipId), false));
+        settleObserver.settled(shipId, coord);
+    }
+
+    /**
+     * Record {@code shipId} as settled at {@code coord} with its arrival marked failed — the crossing
+     * gave up before a healthy position report superseded it. The ship is IN the cell, so the observer
+     * fires for it as for any settle; what the flag costs a reader is {@link Entry#arrivalFailed}.
+     */
+    public void markArrivalFailed(UUID shipId, GalacticCoord coord) {
+        ships.put(shipId, new Entry(coord, State.SETTLED, true, hullRadiusOf(shipId), true));
         settleObserver.settled(shipId, coord);
     }
 
@@ -103,23 +121,42 @@ public final class ShipLedger {
      * stays with the transit machinery; the ledger answers "where is/will be this ship".
      */
     public void beginTransit(UUID shipId, GalacticCoord target) {
-        ships.put(shipId, new Entry(target, State.IN_TRANSIT));
+        ships.put(shipId, new Entry(target, State.IN_TRANSIT, true, hullRadiusOf(shipId), false));
     }
 
     /**
-     * Refresh a SETTLED ship's coordinate from its live pose (the flight computer's per-tick
-     * self-report). A no-op for a ship that is not settled — a parked ship's coordinate is owned
-     * by the transit integrator, not by a stale pose.
+     * Refresh a SETTLED ship's coordinate from its live pose, and its hull's radius from the measurement
+     * taken with it (the flight computer's per-tick self-report). A no-op for a ship that is not settled —
+     * a parked ship's coordinate is owned by the transit integrator, not by a stale pose. A NaN
+     * {@code hullRadius} — a tick on which the hull's record held no blocks to measure, between a
+     * crossing's cut and its settle — keeps the radius last measured.
      */
-    public void updatePosition(UUID shipId, GalacticCoord coord) {
+    public void updatePosition(UUID shipId, GalacticCoord coord, double hullRadius) {
         Entry e = ships.get(shipId);
         if (e == null || e.state != State.SETTLED) {
             return;
         }
-        ships.put(shipId, new Entry(coord, State.SETTLED));
+        ships.put(shipId, new Entry(coord, State.SETTLED, true,
+                Double.isNaN(hullRadius) ? e.hullRadius : hullRadius,
+                Double.isNaN(hullRadius) && e.arrivalFailed));
     }
 
-    /** The ledger record for {@code shipId}, or {@code null} if unknown. */
+    /**
+     * Put back a SETTLED ship as a save recorded it — where it was and the hull it last measured. The
+     * restart's one writer ({@link ShipLedgerData#loadInto}); the observer fires as for any settle,
+     * because a restart must realize the zone a saved ship still occupies.
+     */
+    void restoreSettled(UUID shipId, GalacticCoord coord, double hullRadius, boolean arrivalFailed) {
+        ships.put(shipId, new Entry(coord, State.SETTLED, true, hullRadius, arrivalFailed));
+        settleObserver.settled(shipId, coord);
+    }
+
+    /** The hull radius {@code shipId} last measured, NaN when it is unknown here or never measured. */
+    private double hullRadiusOf(UUID shipId) {
+        Entry e = ships.get(shipId);
+        return e == null ? Double.NaN : e.hullRadius;
+    }
+
     /**
      * Record whether {@code shipId} knows where it is. Set false by a misjump, true again by a
      * re-localization; unknown ships are ignored rather than invented.
@@ -127,7 +164,7 @@ public final class ShipLedger {
     public void setPositionKnown(UUID shipId, boolean known) {
         Entry entry = ships.get(shipId);
         if (entry != null) {
-            ships.put(shipId, new Entry(entry.coord, entry.state, known));
+            ships.put(shipId, new Entry(entry.coord, entry.state, known, entry.hullRadius, entry.arrivalFailed));
         }
     }
 
@@ -137,6 +174,7 @@ public final class ShipLedger {
         return entry == null || entry.positionKnown;
     }
 
+    /** The ledger record for {@code shipId}, or {@code null} if unknown. */
     public Entry get(UUID shipId) {
         return ships.get(shipId);
     }
@@ -144,6 +182,17 @@ public final class ShipLedger {
     /** Remove {@code shipId} (left the subsystem entirely, e.g. descended onto a planet). */
     public void remove(UUID shipId) {
         ships.remove(shipId);
+    }
+
+    /** Terminal loss returns a settled vessel's one cell claim; crossings own their own transfers. */
+    public void onShipUnnamed(UUID shipId, dev.stannismod.stellurgy.api.event.ShipLifecycleEvent.Cause cause,
+                              SpaceManager space) {
+        if (cause != dev.stannismod.stellurgy.api.event.ShipLifecycleEvent.Cause.DESTROYED) return;
+        Entry entry = ships.get(shipId);
+        if (entry == null || entry.state != State.SETTLED) return;
+        ships.remove(shipId);
+        space.markDirty(entry.coord);
+        space.dematerialize(entry.coord);
     }
 
     /** Number of ledgered ships. */

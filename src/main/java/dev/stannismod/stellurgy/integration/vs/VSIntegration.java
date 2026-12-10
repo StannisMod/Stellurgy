@@ -37,6 +37,12 @@ public final class VSIntegration {
 
     private VSIntegration() {}
 
+    /** Visits the exact named hull's block positions; false means its survey is unavailable. */
+    public static boolean visitShipBlocks(World world, java.util.UUID ship,
+                                         java.util.function.Consumer<BlockPos> visitor) {
+        return VSBridge.visitShipBlocks(world, ship, visitor);
+    }
+
     // THERE IS NO `isAvailable()` HERE ANY MORE, and a new one is a defect, not an omission.
     //
     // It was a `Class.forName` probe for a class compiled into this very jar, so it answered yes in
@@ -660,14 +666,6 @@ public final class VSIntegration {
         // still both be about the wrong ship — that is what the identity-keyed form removes).
         java.util.UUID srcShipId = srcShipUuid != null
                 ? srcShipUuid : VSBridge.queryableShipUuidAt(srcWorld, sx, sy, sz);
-        // The ship's DURABLE name, read off the source record while it still exists, so it can be put
-        // on the record that replaces it. Nothing else carries it across: the re-assembly below mints
-        // a record whose name is empty, and the only other writer is the craft's own flight computer
-        // on a tick - which a hull that arrives with nobody near it does not get. The name is then
-        // gone for good, and every lookup keyed by it silently degrades to "whichever craft is
-        // nearest" in a world that may hold several. Null propagates as null: a craft that was never
-        // named crosses exactly as it did before.
-        java.util.UUID srcDurableName = VSBridge.durableIdOf(srcWorld, srcShipId);
         // DECLARE the departure before cutting. The cut is what makes this world's registry drop the
         // craft, and that drop is indistinguishable from a destruction to anything merely watching -
         // so the classification is made HERE, by the code that knows where the ship is going, and the
@@ -742,10 +740,9 @@ public final class VSIntegration {
             // Re-assemble under the identity the ship crossed with. Same world as the source on a
             // same-world reposition, where this ship's own blockless remnant is what holds the
             // identity - it is adopted rather than collided with.
-            // The paste footprint. The identity is no longer carried across by hand: the craft's
-            // flight computer crossed WITH its blocks and still holds the name, so the assembly
-            // reads it there — which is the same value `srcDurableName` used to carry, from the
-            // same tile, with no call site able to forget it. A paste, not a build: the naming
+            // The paste footprint. The identity is not carried across by hand: the craft's flight
+            // computer crossed WITH its blocks and still holds the name, so the assembly reads it
+            // there, with no call site able to forget it. A paste, not a build: the naming
             // announcement says so, so a consumer reattaches instead of minting a second record.
             shipUuid = pasteTier2Ship(dstWorld, snap, dstX, dstY, dstZ);
             if (shipUuid == null) {
@@ -908,19 +905,6 @@ public final class VSIntegration {
      * only this one ship, so any non-air block is a ship block. Shared by {@link #crossShip} (tight cut)
      * and {@link #shipBlockHeight}.
      */
-    /**
-     * The identity (VS ship uuid, as a string) of the ship that OWNS a subspace block position, or
-     * {@code null} when the position belongs to no loaded ship.
-     *
-     * <p>Answered from the ship's chunk claim — which contains the block or does not — so it is an
-     * identity and not a proximity. A caller holding one block of a ship (a pilot seat, a hatch) uses
-     * this to say which ship that block belongs to on a world where several ships are loaded at once
-     * and their subspace yards are neighbours.</p>
-     */
-    public static String shipIdOwningBlock(World world, net.minecraft.util.math.BlockPos pos) {
-        return VSBridge.shipIdOwningBlock(world, pos);
-    }
-
     /**
      * A single subspace block position of the ship NAMED by {@code shipUuid}, located through the
      * queryable ship registry and a force-loaded scan of its shipyard, or {@code null} when that
@@ -1193,34 +1177,6 @@ public final class VSIntegration {
     // world-AABB containment mid-episode. Each returns null when THAT ship is not
     // loaded, so callers release/fall back to vanilla. Only Stellurgy-core/MC types cross the gate.
 
-    /** UUID string of the ship whose SUBSPACE claim manages {@code pos} (unambiguous — claims of
-     *  distinct ships never overlap), or {@code null}. The anchor resolver for a seat-based seed. */
-    public static String shipIdManagingBlock(World world, BlockPos pos) {
-        return (world == null || pos == null)
-                ? null : VSBridge.shipIdManagingBlock(world, pos);
-    }
-
-    /**
-     * Whether this block sits in the shipyard and NO ship claims it — the window in which a machine
-     * aboard a ship must do nothing at all.
-     *
-     * <h3>Why the window exists</h3>
-     * <p>A ship's chunks and its ship object do not arrive together. The manager queues a background
-     * load and the chunks come into memory before the {@code PhysicsObject} exists, and a shipyard
-     * chunk can also be pulled in by anything that force-loads a region. In that window the blocks
-     * are there, their tiles tick, and every coordinate they hold is a SHIPYARD address — millions
-     * of blocks from where the ship actually is. A machine that acts on those numbers is acting on a
-     * position no player can reach.</p>
-     *
-     * <h3>The rule</h3>
-     * <p>Nothing aboard a ship runs until the ship is named. Not "runs carefully", not "runs with a
-     * fallback": a subsystem that cannot say where it is has nothing correct to do, and the cheapest
-     * correct behaviour is to wait. This is the one question it has to ask to know that.</p>
-     */
-    public static boolean isOnUnnamedShip(World world, BlockPos pos) {
-        return isBlockInShipyard(pos) && registeredShipIdManagingBlock(world, pos) == null;
-    }
-
     /**
      * Whether {@code pos} is inside the shipyard region — the far-off block range VS keeps ship
      * blocks in. Answered from the allocator's constants alone, with no ship registry consulted.
@@ -1229,19 +1185,55 @@ public final class VSIntegration {
         return VSBridge.isBlockInShipyard(pos);
     }
 
-    /** UUID string of the ship whose subspace claim manages {@code pos} as the REGISTRY knows it —
-     *  answered whether or not that ship is currently simulated. Use this for questions about a
-     *  ship's IDENTITY; {@link #shipIdManagingBlock} answers about its live physics and is null for
-     *  every ship nobody is standing near. */
-    public static String registeredShipIdManagingBlock(World world, BlockPos pos) {
+    /**
+     * Whether a block is a REMNANT: it stands in the shipyard and no ship's registry record claims it.
+     * A remnant is not a ship — it is what a hull leaves behind when its record goes and its chunks stay
+     * — so its coordinates are a shipyard address with no place in the world, and anything that reads
+     * them as world coordinates acts in the region every parked hull sits in.
+     *
+     * <p>{@code shipId} is {@link #shipIdOfBlock}'s answer for {@code pos}, passed by a
+     * caller that already holds it; the remnant decision is this one method for every subsystem.</p>
+     */
+    public static boolean isShipyardRemnant(BlockPos pos, String shipId) {
+        return shipId == null && pos != null && isBlockInShipyard(pos);
+    }
+
+    /**
+     * THE answer to "which ship is this block part of": the id of the ship whose registry record
+     * claims the subspace chunk {@code pos} is in, or {@code null} when no record claims it.
+     *
+     * <p>The id is the craft's durable name — one value, not a substrate id beside a Stellurgy one —
+     * and it is read off the RECORD, never off a physics object. The record is present for every
+     * block of a real ship from the first tick that block's tile can run: a spawn injects the claim's
+     * chunks and registers the record in one synchronous pass on the game thread
+     * ({@code WorldServerShipManager.spawnNewShips}), and a load finds the record already in the
+     * world's saved data before any of the ship's chunks arrive. So {@code null} here means exactly
+     * "no ship owns this block" — a block in ordinary world terrain, or a shipyard block whose record
+     * is gone — and never "nobody is standing near the ship".</p>
+     *
+     * <p>Whether the ship is SIMULATED right now is a different question with a different answer
+     * (it has a physics object only while a player is within the substrate's load distance). Ask it
+     * of the id, through the id-keyed operations below ({@link #toWorldFrameFor} and its family),
+     * which answer {@code null} while the ship has no physics object.</p>
+     */
+    public static String shipIdOfBlock(World world, BlockPos pos) {
         return (world == null || pos == null)
-                ? null : VSBridge.registeredShipIdManagingBlock(world, pos);
+                ? null : VSBridge.shipIdOfBlock(world, pos);
     }
 
     /** Whether the ship {@code shipUuid} still has a live registry record, loaded or not; {@code null}
      *  when the registry could not be asked. */
     public static Boolean shipRecordLive(World world, java.util.UUID shipUuid) {
         return (world == null || shipUuid == null) ? null : VSBridge.shipRecordLive(world, shipUuid);
+    }
+
+    /** UUID string of the ship whose SUBSPACE claim manages {@code pos} (unambiguous — claims of
+     *  distinct ships never overlap), or {@code null}. The anchor resolver for a seat-based seed:
+     *  this asks the LIVE physics object, so a ship nobody stands near answers {@code null} here and
+     *  {@link #shipIdOfBlock} is the one to ask about identity. */
+    public static String shipIdManagingBlock(World world, BlockPos pos) {
+        return (world == null || pos == null)
+                ? null : VSBridge.shipIdManagingBlock(world, pos);
     }
 
     /** UUID strings of every loaded ship whose grown world AABB contains {@code (x,y,z)} — the
@@ -1400,6 +1392,15 @@ public final class VSIntegration {
     }
 
     /**
+     * Whether the physics substrate steps the ship whose block {@code pos} is — false while a ship just
+     * assembled or pasted is still waiting out its initial ticks or its surrounding chunks, when it
+     * exists and does not move. False for a block no ship holds.
+     */
+    public static boolean shipPhysicsSteps(World world, BlockPos pos) {
+        return VSBridge.shipPhysicsSteps(world, pos);
+    }
+
+    /**
      * The world-frame linear velocity {@code [x,y,z]} (blocks/second) of the ship managing the block
      * at {@code pos}, or {@code null} when no ship manages it. Used to capture the
      * live velocity as a Flight-Assist setpoint on re-enable. Only Stellurgy-core/MC types cross the gate.
@@ -1497,7 +1498,7 @@ public final class VSIntegration {
      */
     /**
      * Every ship in {@code world}'s REGISTRY — loaded or not, with blocks or without — each as a flat
-     * map of primitives: {@code id}, {@code durableId}, {@code blocks}, {@code loaded}, {@code dead}.
+     * map of primitives: {@code id}, {@code blocks}, {@code loaded}, {@code dead}.
      *
      * <p>The registry is the half no instrument could see: every other reading in the tree is about
      * LOADED ships, so a blockless craft nothing had loaded was invisible while still answering
@@ -1518,98 +1519,20 @@ public final class VSIntegration {
     }
 
     /**
-     * The physics mod's ship uuid for the craft carrying Stellurgy's DURABLE ship id {@code durableId}, or
-     * {@code null} when {@code world} holds no such craft.
+     * {@code shipId} when {@code world}'s ship registry holds a record of that ship, else {@code null}:
+     * whether the craft a caller NAMES is in this world.
      *
-     * <p>This is the translation between the two identities a tier-2 ship has, and the reason a
-     * caller that KNOWS which ship it means no longer has to ask which one is nearest a point. The
-     * durable id is minted by the ship's flight computer and persisted because it outlives a
-     * re-assembly; everything in the physics mod is keyed by its own uuid. Indexed on that side, so
-     * this costs one probe.</p>
+     * <p>The id is the craft's one identity (C11 PORT-13): the record's uuid IS the durable name its
+     * flight computer carries, so there is nothing to translate and no index to keep beside it. Asked
+     * of the registry, never of a physics object, so it answers for a craft nobody is near.</p>
      *
-     * <p><b>The index is a CACHE, and a miss is answered from the source of truth.</b> The durable id
-     * lives in the flight computer's own NBT — that is the canonical copy, it rides every relocation
-     * and every crossing verbatim, and the record on the physics side is a reverse index kept beside
-     * it so this question costs one probe instead of a shipyard scan. Two copies of one fact can
-     * disagree, and one did: the assembler minted the id and never bound it, so every craft that had
-     * not yet crossed was unfindable by its own name. So a miss here does NOT answer {@code null} —
-     * it walks this world's ships, reads each one's computer, and REPAIRS the index from what it
-     * finds. A call site that forgets to bind therefore costs one scan, not a wrong answer.</p>
-     *
-     * <p>Answers {@code null} only when no craft in {@code world} carries that name — which is every
-     * craft Stellurgy does not own. A caller must treat that as "could not establish", never as "not this
-     * ship".</p>
+     * <p>{@code null} means "not registered in this world" — a craft in another world, one already
+     * gone, or a name no craft ever carried. A caller holding the name as text parses it at its own
+     * edge; a string that is not a uuid names no ship and is that caller's arrangement, not this
+     * query's to absorb.</p>
      */
-    public static java.util.UUID shipUuidOfDurableId(World world, String durableId) {
-        if (world == null || durableId == null) {
-            return null;
-        }
-        try {
-            java.util.UUID wanted = java.util.UUID.fromString(durableId);
-            java.util.UUID indexed = VSBridge.shipUuidOfDurableId(world, wanted);
-            return indexed != null ? indexed : rebindFromFlightComputers(world, wanted);
-        } catch (IllegalArgumentException notAnIdentity) {
-            return null; // a synthetic id names no ship; the caller falls back as before
-        }
-    }
-
-    /**
-     * The durable id carried on the RECORD of the craft {@code vsShipUuid}, or {@code null}. The same
-     * question {@link #shipUuidOfDurableId} answers from the other end, and reading both separates a
-     * craft that was never bound from a binding the lookup cannot find.
-     */
-    /**
-     * The index repair: find the ship in {@code world} whose FLIGHT COMPUTER carries {@code wanted},
-     * bind it, and answer. {@code null} when no craft here does.
-     *
-     * <p>Deliberately the expensive path, and deliberately only on a miss. It resolves each candidate's
-     * computer, which force-loads that ship's subspace shipyard — affordable because a slot world holds
-     * a craft or two and hyperspace a handful of lanes, and because it happens once: the binding it
-     * writes is what every later question reads.</p>
-     */
-    private static java.util.UUID rebindFromFlightComputers(World world, java.util.UUID wanted) {
-        if (!(world instanceof net.minecraft.world.WorldServer)) {
-            return null;
-        }
-        net.minecraft.world.WorldServer server = (net.minecraft.world.WorldServer) world;
-        for (java.util.UUID candidate : registeredShipPoses(world).keySet()) {
-            BlockPos afc = flightComputerOf(server, candidate);
-            net.minecraft.tileentity.TileEntity te = afc == null ? null : server.getTileEntity(afc);
-            if (!(te instanceof dev.stannismod.stellurgy.tile.TileAdvancedFlightComputer)) {
-                continue;
-            }
-            java.util.UUID named = ((dev.stannismod.stellurgy.tile.TileAdvancedFlightComputer) te)
-                    .shipIdOrNull();
-            if (wanted.equals(named)) {
-                LOGGER.info("[VS] ship {} in dim {} carries durable id {} on its flight computer but "
-                                + "was not indexed under it; binding it now", candidate,
-                        server.provider.getDimension(), wanted);
-                VSBridge.bindDurableId(world, candidate, wanted);
-                return candidate;
-            }
-        }
-        return null;
-    }
-
-    public static java.util.UUID durableIdOfShip(World world, java.util.UUID vsShipUuid) {
-        return (world == null || vsShipUuid == null)
-                ? null : VSBridge.durableIdOf(world, vsShipUuid);
-    }
-
-    /**
-     * Bind Stellurgy's durable ship id {@code durableId} to the craft {@code vsShipUuid}, so
-     * {@link #shipUuidOfDurableId} can translate between them.
-     *
-     * <p>Called wherever a tier-2 craft becomes (or becomes again) the ship a durable id names: at
-     * assembly, and after a crossing re-assembles it at the far end. Cheap and idempotent, so binding
-     * again on a ship that already carries it costs nothing.</p>
-     *
-     * @return {@code true} when the ship was found and bound
-     */
-    public static boolean bindDurableShipId(World world, java.util.UUID vsShipUuid,
-                                            java.util.UUID durableId) {
-        return world != null && vsShipUuid != null
-                && VSBridge.bindDurableId(world, vsShipUuid, durableId);
+    public static java.util.UUID registeredShipUuid(World world, java.util.UUID shipId) {
+        return (world == null || shipId == null) ? null : VSBridge.registeredShipUuid(world, shipId);
     }
 
     /**
@@ -1657,6 +1580,17 @@ public final class VSIntegration {
      */
     public static double[] registeredShipPosition(World world, java.util.UUID shipUuid) {
         return shipUuid == null ? null : VSBridge.registeredShipPosition(world, shipUuid);
+    }
+
+    /**
+     * How far the REGISTERED ship {@code shipUuid}'s hull reaches from the position
+     * {@link #registeredShipPosition} answers, loaded or not: {@code {radius, depthBelow}} — the radius
+     * of the smallest sphere about that position holding the hull's whole block box (attitude-free),
+     * and how far below the position the box's lowest corner lies in the world right now. {@code null}
+     * when this world registers no such ship or its record holds no blocks.
+     */
+    public static double[] hullAboutPosition(World world, java.util.UUID shipUuid) {
+        return shipUuid == null ? null : VSBridge.hullAboutPosition(world, shipUuid);
     }
 
     /**

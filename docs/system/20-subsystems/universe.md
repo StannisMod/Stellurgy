@@ -260,8 +260,8 @@ world is reported, not substituted), `PlanetDerivationTest.java:681` (a scanned 
 ### MECH-UNI-13 — Realization: an arrival materializes, never rolls
 Two entries, one per kind of arrival, both ending in `materializeVariant` (`PlanetRealizer.java:258`). **A gas giant is realized
 when a craft is recorded in its ZONE** (ruling 2026-10-05): `ShipLedger#settle` tells its observer
-(`ShipLedger.java:97`), which `SpaceSubsystem` wires (`SpaceSubsystem.java:105`) to hand the body whose zone the address names —
-the craft's own galactic cell, or the cell its zone key names (`SpaceSubsystem.java:538`, the same reading C19's membership
+(`ShipLedger.java:103-105`), which `SpaceSubsystem` wires (`SpaceSubsystem.java:103`) to hand the body whose zone the address names —
+the craft's own galactic cell, or the cell its zone key names (`SpaceSubsystem.java:554-557`, the same reading C19's membership
 uses) — to `PlanetRealizer.realizeOnZoneEntry` (`PlanetRealizer.java:205`), which answers `INVALID_PLANET` for every kind but
 `GAS_GIANT`, pins, and materializes properties with no Forge world (INV-DIM-09). Every way into a cell ends in that `settle`
 (seam and zone crossings, hyperspace and short-jump arrivals, entry, restore), so none needs a hook of its own; idempotent, so
@@ -383,7 +383,7 @@ server in one JVM never sees another's model.
 - **INV-UNI-17** [T][BEH] A cloud is read wherever it reaches, past its own cluster's ball: a density reading and a sight line's column both gather every cloud that can reach them (`cloudsReaching`, `NebulaField.java:177-183, 204-222`; MECH-UNI-15). Pinned by `NebulaReachesPastItsClusterTest#aPointOutsideTheClusterButInsideItsCloudHasMatter`, `…#aLineThroughACloudOutsideItsClusterCrossesMatter`.
 - **INV-UNI-18** [T][BEH] A galaxy table with no type large enough to hold authored content promises authored content no more reach than its smallest type holds, `(1 − HOME_GALAXY_ORIGIN_FRACTION)` of that type's smallest radius, so an anchor past it is reported to the pack author at load (`GalaxyField.java:713-722`, `UniverseRegistry.java:1438-1445`). Pinned by `AuthoredReachGuaranteeTest#aTableOfDwarfsIsPromisedNoMoreThanItsSmallestDwarfHolds`.
 - **INV-UNI-19** [T][SYS] A survey of a sky whose generator states no star table is ranged against the stock table, and its tuning says so (`reachAssumesStockSky`, `RegionScan.java:484-505, 517-519`); a sky that states its own table is not marked. FOR: MECH-UNI-16, a pointing's reach is derived from the brightest star the sky can produce. Pinned by `ASurveyReachSaysWhoseSkyItWasMeasuredAgainstTest#aSkyWithNoStarTableIsSurveyedAgainstTheStockOneAndSaysSo`.
-- **INV-UNI-20** [T][BEH] A gas giant becomes a place — properties of its own — when a craft is recorded in its zone: every recording of a craft in a cell tells the ledger's observer, which hands the body whose zone the address names to the realizer (`ShipLedger.java:95-97`, `SpaceSubsystem.java:550-557`, `PlanetRealizer.java:205-211`; MECH-UNI-13). Pinned by `ProceduralPlanetRealizationTest#aGasGiantBecomesAPlaceWhenACraftIsRecordedInItsZone`.
+- **INV-UNI-20** [T][BEH] A gas giant becomes a place — properties of its own — when a craft is recorded in its zone: every recording of a craft in a cell tells the ledger's observer, which hands the body whose zone the address names to the realizer (`ShipLedger.java:103-105`, `SpaceSubsystem.java:572-579`, `PlanetRealizer.java:205-211`; MECH-UNI-13). Pinned by `ProceduralPlanetRealizationTest#aGasGiantBecomesAPlaceWhenACraftIsRecordedInItsZone`.
 
 ## Failure modes & edge cases
 
@@ -400,8 +400,8 @@ server in one JVM never sees another's model.
 
 - **Boot**: `Stellurgy#serverStarted` → `UniverseRegistry.populate` (`Stellurgy.java:1715`); `DimensionManager` stages the pack's `<galaxyGen>` and authored anchors and owns the `ReportOnce` (`dimension/DimensionManager.java:94`; `dimension/DimensionManager.java:586` forgets a deleted dimension's name).
 - **XML**: `XMLPlanetLoader` reads and writes `<galaxyGen>` (`util/XMLPlanetLoader.java:68, 335, 2085, 2150` — the last folds declared galaxies into the config).
-- **Zone entry**: `space/SpaceSubsystem.java:552` (the ledger's settle observer) calls `PlanetRealizer.realizeOnZoneEntry`.
-- **Descent**: `tile/TileAdvancedFlightComputer.java:633` calls `PlanetRealizer.realize`; `space/ShipEntryController.java:83, 378` read `bodiesAtOnServer`.
+- **Zone entry**: `space/SpaceSubsystem.java:566,579` (the ledger's settle observer) calls `PlanetRealizer.realizeOnZoneEntry`.
+- **Descent**: `tile/TileAdvancedFlightComputer.java:698-699` calls `PlanetRealizer.realize`; `space/ShipEntryController.java:331` reads `bodiesAtOnServer`.
 - **Survey**: `tile/multiblock/TileObservatory.java:1156` → `TelescopeScan.resolveBatch`; crystals are `navigation/` types (`CrystalEntry`, `ItemMemoryCrystal`).
 - **Feeds**: `space/SystemBodiesProducer` and `space/SkyNebulaeProducer` read `skyBodiesAt` / `nebulaeAround` (C14 CON-C14-06..CON-C14-11 own the wire); `IGalaxyGenerator.nebulaeAround` / `columnDensityBetween` default to empty / zero, the correct answer for a generator without clouds.
 - **Addon seam**: `UniverseRegistry.attachGenerator` accepts any `IGalaxyGenerator` (replacing is legitimate up to three times per load; `null` is refused; `detachGenerator` is the explicit void; `UniverseRegistry.java:1853-1889`). `setStarLookup` lets a test supply fabricated stars (`UniverseRegistry.java:1895`).

@@ -34,7 +34,9 @@ import net.minecraft.util.math.Vec3d;
  */
 public class WeaponNetworkState extends SubsystemNetworkState {
 
-    /** The stamp of orders nobody has given: older than any world time. */
+    /**
+     * The stamp of orders nobody has given: older than any world time.
+     */
     public static final long NO_STAMP = Long.MIN_VALUE;
 
     private static final String NBT_ACCESS_CODE = "accessCode";
@@ -49,25 +51,156 @@ public class WeaponNetworkState extends SubsystemNetworkState {
     private Vec3d target;
     private java.util.UUID targetEntity;
     private String targetShip;
+    private String designatedContact;
+    private dev.stannismod.stellurgy.api.sensor.OrderProvenance designationProvenance;
     private HullAllegianceRule hullAllegiance = HullAllegianceRule.CODE_ON_WEAPONS;
     private String accessCode = "";
     private boolean holdFire;
+    private boolean hasConsole;
     private TargetTrack acquiredTrack;
     private long acquiredExpiryTick;
+    private dev.stannismod.stellurgy.sensor.TacticalPicture picture;
+    private java.util.Comparator<TargetTrack> acquisitionOrder;
+    private boolean acquireWhites;
+    private double lockQualityFloor;
+    private double toleranceFirst = 0.2D;
+    private double toleranceSecond = 0.4D;
+    private double forgivenessFractionPerTick;
+    private long toleranceStamp = NO_STAMP;
+    private String contactMemoryId;
+    private boolean splitPicture;
+    private String inheritedContactMemoryId;
 
-    /** Bumped by every order; how a console learns there is something new to copy. */
+    public String inheritedContactMemoryId() {
+        return inheritedContactMemoryId;
+    }
+
+    public void finishContactMemoryInheritance() {
+        inheritedContactMemoryId = null;
+    }
+
+    public void forkContactMemory() {
+        inheritedContactMemoryId = contactMemoryId;
+        contactMemoryId = null;
+        splitPicture = true;
+    }
+
+    public String contactMemoryId(java.util.function.Supplier<String> savedId) {
+        if (contactMemoryId == null) {
+            String saved = splitPicture ? null : savedId.get();
+            contactMemoryId = saved == null ? java.util.UUID.randomUUID().toString() : saved;
+            splitPicture = false;
+            ordersRevision++;
+        }
+        return contactMemoryId;
+    }
+
+    public boolean rememberContactMemoryId(String id) {
+        if (!java.util.Objects.equals(contactMemoryId, id)) {
+            contactMemoryId = java.util.Objects.requireNonNull(id);
+            ordersRevision++;
+            return true;
+        }
+        return false;
+    }
+
+    public net.minecraft.util.math.BlockPos groundPictureAnchor() {
+        return getRoot();
+    }
+
+    public void resetContactMemory(long tick) {
+        if (picture != null) {
+            picture.resetMemory(tick);
+        }
+    }
+
+    public boolean pictureRejectsCredential(String subject, long tick) {
+        if (picture == null) {
+            return false;
+        }
+        picture.advance(tick);
+        return picture.rejectsCredential(subject);
+    }
+
+    public dev.stannismod.stellurgy.api.sensor.ContactTolerance getTolerance() {
+        return new dev.stannismod.stellurgy.api.sensor.ContactTolerance(toleranceFirst,
+                toleranceSecond, forgivenessFractionPerTick);
+    }
+
+    public void setTolerance(dev.stannismod.stellurgy.api.sensor.ContactTolerance tolerance, long tick) {
+        toleranceFirst = tolerance.firstStepFraction;
+        toleranceSecond = tolerance.secondStepFraction;
+        forgivenessFractionPerTick = tolerance.forgivenessFractionPerTick;
+        toleranceStamp = tick;
+        if (picture != null) {
+            picture.setTolerance(tolerance, tick);
+        }
+        ordersRevision++;
+    }
+
+    public long getToleranceStamp() {
+        return toleranceStamp;
+    }
+
+    public void adoptPictureTolerance(dev.stannismod.stellurgy.api.sensor.ContactTolerance tolerance, long stamp) {
+        if (stamp > toleranceStamp || stamp == toleranceStamp
+                && (toleranceFirst != tolerance.firstStepFraction || toleranceSecond != tolerance.secondStepFraction
+                || forgivenessFractionPerTick != tolerance.forgivenessFractionPerTick)) {
+            toleranceFirst = tolerance.firstStepFraction;
+            toleranceSecond = tolerance.secondStepFraction;
+            forgivenessFractionPerTick = tolerance.forgivenessFractionPerTick;
+            toleranceStamp = stamp;
+            ordersRevision++;
+        }
+    }
+
+    public void bindPicture(dev.stannismod.stellurgy.sensor.TacticalPicture picture,
+                            java.util.Comparator<TargetTrack> acquisitionOrder, boolean acquireWhites,
+                            double lockQualityFloor) {
+        this.picture = picture;
+        this.acquisitionOrder = acquisitionOrder;
+        this.acquireWhites = acquireWhites;
+        this.lockQualityFloor = lockQualityFloor;
+    }
+
+    public java.util.List<dev.stannismod.stellurgy.api.sensor.PictureContact> getPicture(long tick) {
+        if (picture == null) {
+            return java.util.Collections.emptyList();
+        }
+        picture.advance(tick);
+        return picture.snapshot();
+    }
+
+    public java.util.Optional<dev.stannismod.stellurgy.api.sensor.TacticalSituation> getSituation(long tick) {
+        if (picture == null) {
+            return java.util.Optional.empty();
+        }
+        picture.advance(tick);
+        return java.util.Optional.of(picture.situation());
+    }
+
+    /**
+     * Bumped by every order; how a console learns there is something new to copy.
+     */
     private int ordersRevision;
-    /** The revision {@link #ordersStamp} was taken for. Equal to {@link #ordersRevision} once stamped. */
+    /**
+     * The revision {@link #ordersStamp} was taken for. Equal to {@link #ordersRevision} once stamped.
+     */
     private int stampedRevision;
-    /** The world time the current orders were given, or {@link #NO_STAMP} for orders nobody gave. */
+    /**
+     * The world time the current orders were given, or {@link #NO_STAMP} for orders nobody gave.
+     */
     private long ordersStamp = NO_STAMP;
 
-    /** Where the network's guns are pointed, in WORLD coordinates, or null when nothing is assigned. */
+    /**
+     * Where the network's guns are pointed, in WORLD coordinates, or null when nothing is assigned.
+     */
     public Vec3d getTarget() {
         return target;
     }
 
     public void setTarget(Vec3d target) {
+        designatedContact = null;
         this.target = target;
         ordersRevision++;
     }
@@ -83,6 +216,8 @@ public class WeaponNetworkState extends SubsystemNetworkState {
      * not carried out by a battery nobody can command.
      */
     void dropTarget() {
+        designatedContact = null;
+        designationProvenance = null;
         this.target = null;
         this.targetEntity = null;
         this.targetShip = null;
@@ -97,6 +232,7 @@ public class WeaponNetworkState extends SubsystemNetworkState {
     }
 
     public void setTargetShip(String shipId) {
+        designatedContact = null;
         this.targetShip = shipId;
         ordersRevision++;
     }
@@ -126,8 +262,45 @@ public class WeaponNetworkState extends SubsystemNetworkState {
     }
 
     public void setTargetEntity(java.util.UUID entity) {
+        designatedContact = null;
         this.targetEntity = entity;
         ordersRevision++;
+    }
+
+    /** Accept an opaque selection only while this installation still holds that measurement. */
+    public boolean designateContact(String key, long tick) {
+        return designateContactFrom(key, tick, dev.stannismod.stellurgy.api.sensor.OrderProvenance.PLAYER);
+    }
+
+    public boolean designateContactFrom(String key, long tick, dev.stannismod.stellurgy.api.sensor.OrderProvenance source) {
+        java.util.Objects.requireNonNull(source);
+        for (dev.stannismod.stellurgy.api.sensor.PictureContact contact : getPicture(tick)) {
+            if (contact.subjectId.equals(key)) {
+                dropTarget();
+                designatedContact = key;
+                designationProvenance = source;
+                ordersRevision++;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public String getDesignatedContactKey() {
+        return designatedContact;
+    }
+
+    public dev.stannismod.stellurgy.api.sensor.OrderProvenance getDesignationProvenance() {
+        return designatedContact == null ? null : designationProvenance;
+    }
+
+    /** Loss of the measurement suspends the order; it never acquires a replacement subject. */
+    public TargetTrack getDesignatedTrack(long tick) {
+        if (designatedContact == null) return null;
+        for (dev.stannismod.stellurgy.api.sensor.PictureContact contact : getPicture(tick)) {
+            if (contact.subjectId.equals(designatedContact)) return contact.track;
+        }
+        return null;
     }
 
     /**
@@ -145,7 +318,21 @@ public class WeaponNetworkState extends SubsystemNetworkState {
         ordersRevision++;
     }
 
-    /** True while the network's guns must track but not shoot. */
+    /**
+     * Whether a weapon console is in this network right now. A fact about the network's members, set
+     * whenever it is rebuilt, not an order — so it is neither saved nor copied onto consoles.
+     */
+    public boolean hasConsole() {
+        return hasConsole;
+    }
+
+    void setHasConsole(boolean hasConsole) {
+        this.hasConsole = hasConsole;
+    }
+
+    /**
+     * True while the network's guns must track but not shoot.
+     */
     public boolean isHoldFire() {
         return holdFire;
     }
@@ -164,10 +351,25 @@ public class WeaponNetworkState extends SubsystemNetworkState {
      * something used to be. An acquisition that nobody is refreshing goes quiet by itself.</p>
      */
     public TargetTrack getAcquiredTrack(long worldTime) {
+        if (picture != null) {
+            if (acquisitionOrder == null) {
+                return null;
+            }
+            return getPicture(worldTime).stream()
+                    .filter(contact -> contact.classification != dev.stannismod.stellurgy.api.sensor.ContactClass.GREEN
+                            && (acquireWhites || contact.classification != dev.stannismod.stellurgy.api.sensor.ContactClass.WHITE))
+                    .sorted(java.util.Comparator.<dev.stannismod.stellurgy.api.sensor.PictureContact>comparingInt(
+                                    contact -> contact.track.isLocked(lockQualityFloor) ? 0 : 1)
+                            .thenComparingInt(contact -> contact.actObserved ? 0 : 1)
+                            .thenComparing(contact -> contact.track, acquisitionOrder))
+                    .map(contact -> contact.track).findFirst().orElse(null);
+        }
         return acquiredTrack == null || worldTime > acquiredExpiryTick ? null : acquiredTrack;
     }
 
-    /** Publish a contact, good for {@code holdTicks} from now. Called by the sensor, nobody else. */
+    /**
+     * Publish a contact, good for {@code holdTicks} from now. Called by the sensor, nobody else.
+     */
     public void setAcquiredTrack(TargetTrack track, long worldTime, int holdTicks) {
         this.acquiredTrack = track;
         this.acquiredExpiryTick = worldTime + Math.max(0, holdTicks);
@@ -180,7 +382,9 @@ public class WeaponNetworkState extends SubsystemNetworkState {
 
     // ---- the orders as something a console keeps
 
-    /** Changes with every order given on this network; equal values mean "nothing new to copy". */
+    /**
+     * Changes with every order given on this network; equal values mean "nothing new to copy".
+     */
     public int getOrdersRevision() {
         return ordersRevision;
     }
@@ -210,11 +414,20 @@ public class WeaponNetworkState extends SubsystemNetworkState {
         return stampedRevision != ordersRevision ? Long.MAX_VALUE : ordersStamp;
     }
 
-    /** The orders as a console stores them. The acquisition is not an order and is not in here. */
+    /**
+     * The orders as a console stores them. The acquisition is not an order and is not in here.
+     */
     public NBTTagCompound writeOrders() {
         NBTTagCompound tag = new NBTTagCompound();
         tag.setString(NBT_ACCESS_CODE, getAccessCode());
         tag.setBoolean(NBT_HOLD_FIRE, holdFire);
+        tag.setDouble("contactToleranceFirst", toleranceFirst);
+        tag.setDouble("contactToleranceSecond", toleranceSecond);
+        tag.setDouble("contactForgivenessPerTick", forgivenessFractionPerTick);
+        tag.setLong("contactToleranceStamp", toleranceStamp);
+        if (contactMemoryId != null) {
+            tag.setString("contactMemoryId", contactMemoryId);
+        }
         tag.setString(NBT_HULL_ALLEGIANCE, hullAllegiance.name());
         if (target != null) {
             tag.setDouble(NBT_TARGET_X, target.x);
@@ -227,6 +440,10 @@ public class WeaponNetworkState extends SubsystemNetworkState {
         if (targetShip != null) {
             tag.setString(NBT_TARGET_SHIP, targetShip);
         }
+        if (designatedContact != null) {
+            tag.setString("designatedContact", designatedContact);
+            tag.setString("designationProvenance", designationProvenance.name());
+        }
         return tag;
     }
 
@@ -238,6 +455,13 @@ public class WeaponNetworkState extends SubsystemNetworkState {
     public void adoptOrders(NBTTagCompound tag, long stamp) {
         accessCode = tag.getString(NBT_ACCESS_CODE);
         holdFire = tag.getBoolean(NBT_HOLD_FIRE);
+        toleranceFirst = tag.getDouble("contactToleranceFirst");
+        toleranceSecond = tag.getDouble("contactToleranceSecond");
+        forgivenessFractionPerTick = tag.getDouble("contactForgivenessPerTick");
+        toleranceStamp = tag.getLong("contactToleranceStamp");
+        if (!splitPicture) {
+            contactMemoryId = tag.hasKey("contactMemoryId") ? tag.getString("contactMemoryId") : null;
+        }
         hullAllegiance = HullAllegianceRule.CODE_ON_WEAPONS;
         String rule = tag.getString(NBT_HULL_ALLEGIANCE);
         try {
@@ -253,6 +477,16 @@ public class WeaponNetworkState extends SubsystemNetworkState {
                 : null;
         targetEntity = tag.hasUniqueId(NBT_TARGET_ENTITY) ? tag.getUniqueId(NBT_TARGET_ENTITY) : null;
         targetShip = tag.hasKey(NBT_TARGET_SHIP) ? tag.getString(NBT_TARGET_SHIP) : null;
+        designatedContact = tag.hasKey("designatedContact") ? tag.getString("designatedContact") : null;
+        designationProvenance = null;
+        if (designatedContact != null) {
+            try { designationProvenance = dev.stannismod.stellurgy.api.sensor.OrderProvenance.valueOf(tag.getString("designationProvenance")); }
+            catch (IllegalArgumentException unknown) {
+                Stellurgy.logger.warn("[WeaponNetwork] refused saved designation with unknown provenance '{}'",
+                        tag.getString("designationProvenance"));
+                designatedContact = null;
+            }
+        }
         ordersRevision++;
         stampedRevision = ordersRevision;
         ordersStamp = stamp;
@@ -261,15 +495,24 @@ public class WeaponNetworkState extends SubsystemNetworkState {
     @Override
     public SubsystemNetworkState copy() {
         WeaponNetworkState copy = new WeaponNetworkState();
+        copy.splitPicture = true;
+        copy.inheritedContactMemoryId = contactMemoryId;
         copyInto(copy);
         copy.target = target;
         copy.targetEntity = targetEntity;
         copy.targetShip = targetShip;
+        copy.designatedContact = designatedContact;
+        copy.designationProvenance = designationProvenance;
         copy.hullAllegiance = hullAllegiance;
         copy.accessCode = accessCode;
         copy.holdFire = holdFire;
+        copy.hasConsole = hasConsole;
         copy.acquiredTrack = acquiredTrack;
         copy.acquiredExpiryTick = acquiredExpiryTick;
+        copy.toleranceFirst = toleranceFirst;
+        copy.toleranceSecond = toleranceSecond;
+        copy.forgivenessFractionPerTick = forgivenessFractionPerTick;
+        copy.toleranceStamp = toleranceStamp;
         copy.ordersRevision = ordersRevision;
         copy.stampedRevision = stampedRevision;
         copy.ordersStamp = ordersStamp;

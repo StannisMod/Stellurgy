@@ -15,7 +15,7 @@ public abstract class MixinMobSpawnLightEvents {
     private void stellurgyTest$checked(CallbackInfoReturnable<Boolean> cir) {
         EntityMob body = (EntityMob) (Object) this;
         TestTrace.instrument(body, "mob_spawn_light_events");
-        String ship = VSIntegration.shipIdOwningBlock(body.world, body.getPosition());
+        String ship = VSIntegration.shipIdManagingBlock(body.world, body.getPosition());
         if (ship != null) {
             TestTrace.record(body, "mob_spawn_light_checked", "\"ship\":\"" + TestTrace.json(ship)
                     + "\",\"e\":" + body.getEntityId() + ",\"passed\":" + cir.getReturnValue());

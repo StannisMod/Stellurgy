@@ -6,6 +6,7 @@ import dev.stannismod.stellurgy.libvulpes.interfaces.INetworkEntity;
 import dev.stannismod.stellurgy.libvulpes.network.PacketEntity;
 import dev.stannismod.stellurgy.libvulpes.network.PacketHandler;
 import dev.stannismod.stellurgy.libvulpes.util.EmbeddedInventory;
+import dev.stannismod.stellurgy.libvulpes.util.MachineReach;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.MoverType;
@@ -373,6 +374,11 @@ public class EntityHoverCraft extends Entity implements IInventory, INetworkEnti
             this.turningUp = nbt.getBoolean("up");
             this.turningDownforWhat = nbt.getBoolean("down");
         }
+    }
+
+    @Override
+    public boolean canBeUsedBy(EntityPlayer player) {
+        return MachineReach.reaches(player, this);
     }
 
 

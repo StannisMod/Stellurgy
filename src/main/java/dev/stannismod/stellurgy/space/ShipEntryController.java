@@ -68,23 +68,6 @@ public final class ShipEntryController {
         return Math.max(ENTRY_RING_BLOCKS, shell * 2L);
     }
 
-    /**
-     * The same ring for a body known only by ADDRESS — the entry path holds a coordinate, not the
-     * body object, so the body is resolved through the registry and the flat ring is used when there
-     * is nothing there to resolve (an unplaced launch, the config home anchor).
-     */
-    public static long entryRingAround(GalacticCoord bodyAddress) {
-        if (bodyAddress == null) {
-            return ENTRY_RING_BLOCKS;
-        }
-        long widest = ENTRY_RING_BLOCKS;
-        for (dev.stannismod.stellurgy.universe.SystemBody b
-                : dev.stannismod.stellurgy.universe.UniverseRegistry.bodiesAtOnServer(bodyAddress)) {
-            widest = Math.max(widest, entryRingAround(b));
-        }
-        return widest;
-    }
-
     /** Ticks a ship waits after a refused/failed entry before the ceiling check may re-trigger. */
     private static final int RETRY_COOLDOWN_TICKS = 100;
 
@@ -311,8 +294,8 @@ public final class ShipEntryController {
                         // The arrival never finished. The ship is somewhere in the slot world (the
                         // cell is dirty, so it flushes) — which place depends on the half that
                         // stalled, and the crossing's own give-up line names it; do not claim one
-                        // here. Settle it cleanly rather than spin forever.
-                        ledger.settle(id, entryCoord);
+                        // here. Keep the destination owned, and report the failed arrival to followers.
+                        ledger.markArrivalFailed(id, entryCoord);
                         crossing.ops().messageCrew(crew, "msg.shipentry.failed");
                         LOGGER.error("[SPACE] entry settle never completed for ship {} arriving in "
                                 + "slot {} - see the crossing give-up line above for which half "
@@ -338,79 +321,66 @@ public final class ShipEntryController {
         return decided(Decision.STARTED, shipId, now);
     }
 
-    /** The launch body's position + spawn ring, or the config home anchor when unplaced. The ring
-     *  direction is derived from the ship id, so simultaneous entries at one body spread out. */
+    /** {@link #entryPoint} for this launch, against the live registry and the space clock. The ring
+     *  bearing is derived from the ship id, so simultaneous entries at one body spread out. */
     private GalacticCoord resolveEntryCoord(int launchDimId, UUID shipId) {
-        GalacticCoord body = coordResolver.launchBodyAddress(launchDimId);
-        if (body == null) {
-            body = GalacticCoord.ORIGIN;
+        GalacticCoord address = coordResolver.launchBodyAddress(launchDimId);
+        if (address == null) {
+            address = GalacticCoord.ORIGIN;
         }
-        return StandoffRing.pointAround(aimAt(launchDimId, body), entryRingAround(body),
-                shipId.hashCode());
+        return entryPoint(dev.stannismod.stellurgy.universe.UniverseRegistry.bodiesAtOnServer(address),
+                launchDimId, clock.getAsLong(), address, SpaceSubsystem.frames(), shipId.hashCode());
     }
 
     /**
-     * Where the launch body actually IS at this tick, as the point the spawn ring is drawn around.
+     * Where an entering ship is put: in the cell its launch body's address names, on that body's OWN
+     * entry ring ({@link #entryRingAround(dev.stannismod.stellurgy.universe.SystemBody)}), drawn about
+     * where the body stands at {@code tick} in that cell's frame — the same point a {@code GO_TO} its orbit
+     * makes the sphere about, so a ship that has just entered is on its body's orbit.
      *
-     * <p><b>The address is a name, and a place only through the frame that name rides.</b> A body's
-     * cell rides the body, so a coordinate in that cell is a place relative to the body at every tick;
-     * the same numbers read on the static grid are where the cell would be if nothing moved. The aim is
-     * therefore the body's in-frame address — its name plus where it stands inside that cell — and
-     * never its absolute position re-expressed as a galactic coordinate, which names whichever static
-     * cube the body happens to be over and stops naming its own cell once it has drifted out of it.</p>
+     * <p><b>The address is a name, not a place.</b> Where the body stands comes from its own frame and
+     * ephemeris, and it is placed in the cell through the cell's frame ({@link CellFrames#positionInCell}).
+     * A cell rides its primary, so a planet that is its cell's primary stands at the cell's centre
+     * whatever its orbit has carried it to; its absolute position is not a cell name plus an offset.</p>
      *
-     * <p><b>Matched on the launch DIMENSION, not on the address.</b> A moon shares its parent's name,
-     * so an address can hold several bodies that are in quite different places; the one a ship is
-     * leaving is the one whose dimension it launched from.</p>
+     * <p><b>{@code systemBodies} is the whole SYSTEM the address belongs to</b> — its star, every planet,
+     * every moon ({@code UniverseRegistry#systemBodiesAt}) — and the ring is the launch body's, never the
+     * widest among them: that is the star's, millions of blocks across. Every other body stands elsewhere,
+     * so a ring drawn about the launch body clears their shells by the distance between them, not by its
+     * own width.</p>
      *
-     * <p><b>When nothing resolves the address is used, and that is REPORTED, never silent.</b> The
-     * fallback places the ship relative to whatever the address's cell rides, which is not the launch
-     * body, and a ship placed there reads as a working arrival right up until the pilot looks out of a
-     * window. Two callers reach it legitimately — an unplaced launch and the config home anchor, where
-     * there is no body and so no position to prefer — but a LAUNCH BODY that failed to resolve is a
-     * broken universe, not a configuration, and it says so in the log.</p>
+     * <p><b>Matched on the launch DIMENSION.</b> The one a ship is leaving is the body whose dimension it
+     * launched from.</p>
+     *
+     * <p><b>With no system at the address</b> — an unplaced launch, the config home anchor — there is no
+     * position better than the name, and the ship is put the flat {@link #ENTRY_RING_BLOCKS} off it.
+     * <b>With a system there and the launch body not in it</b> the universe is broken, not configured:
+     * the ship is put the same way, and that is REPORTED, because a ship ringed about a name reads as a
+     * working arrival until the pilot looks out of a window.</p>
+     *
+     * <p>The ring lies in the plane of the cell through the body, as every standoff does
+     * ({@link StandoffRing}).</p>
      */
-    private GalacticCoord aimAt(int launchDimId, GalacticCoord address) {
-        return aimPoint(dev.stannismod.stellurgy.universe.UniverseRegistry.bodiesAtOnServer(address),
-                launchDimId, clock.getAsLong(), address);
-    }
-
-    /**
-     * The decision {@link #aimAt} makes, as arithmetic on a body list — so it can be driven by a test
-     * without a server standing behind the registry.
-     *
-     * <p>Kept separate deliberately: with no server the registry answers an EMPTY list, so a test
-     * exercising the whole method would take the fallback every time and pass while proving nothing
-     * about the case the change exists for.</p>
-     */
-    public static GalacticCoord aimPoint(
-            java.util.List<dev.stannismod.stellurgy.universe.SystemBody> atAddress,
-            int launchDimId, long tick, GalacticCoord address) {
-        if (atAddress == null) {
-            return address;
-        }
-        for (dev.stannismod.stellurgy.universe.SystemBody b : atAddress) {
-            if (b == null || b.dimId() != launchDimId) {
+    public static GalacticCoord entryPoint(
+            java.util.List<dev.stannismod.stellurgy.universe.SystemBody> systemBodies,
+            int launchDimId, long tick, GalacticCoord address, CellFrames frames, int seed) {
+        for (dev.stannismod.stellurgy.universe.SystemBody b : systemBodies) {
+            if (b.dimId() != launchDimId) {
                 continue;
             }
-            // The body's own NAMED cell, at the offset it stands at inside that cell's frame. Not its
-            // absolute position re-read on the static grid: that grid is where cells would be if
-            // nothing moved, so once the body has drifted past the face of the static cube its name
-            // occupies, the static reading names a different cell - one no zone body stands in and
-            // whose frame the ship would therefore never ride.
-            return b.addressAt(tick);
+            GalacticCoord cell = address.cellCentre();
+            BlockDelta there = frames.positionInCell(cell, b.absoluteAt(tick), tick);
+            return StandoffRing.pointAround(cell.plusLocalSaturating(there.dx(), there.dy(), there.dz()),
+                    entryRingAround(b), seed);
         }
-        if (atAddress.isEmpty()) {
-            // Nothing stands at this address at all: an unplaced launch or the config home anchor.
-            // There is no body, so there is no position that would be better than the name.
-            return address;
+        if (!systemBodies.isEmpty()) {
+            LOGGER.warn("[SPACE] launch dimension {} is not a body of the system at its own address {} — {} "
+                    + "body(ies) are in that system and none of them is it. Putting the entry {} blocks off the NAME, which is "
+                    + "where this body would be only if it never moved; if it orbits, the ship is being put "
+                    + "beside a place the planet has left.",
+                    launchDimId, address.cellKey(), systemBodies.size(), ENTRY_RING_BLOCKS);
         }
-        LOGGER.warn("[SPACE] launch dimension {} has no body at its own address {} — {} body(ies) "
-                + "are there and none of them is it. Aiming the entry at the address as given, which "
-                + "is measured from whatever that cell rides and not from the launch body; the ship "
-                + "is being put somewhere other than beside the planet it left.",
-                launchDimId, address.cellKey(), atAddress.size());
-        return address;
+        return StandoffRing.pointAround(address, ENTRY_RING_BLOCKS, seed);
     }
 
     /** Advance every in-flight entry one tick (the shared crossing settle loop). */

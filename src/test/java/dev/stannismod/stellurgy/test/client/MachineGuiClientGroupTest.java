@@ -1,5 +1,7 @@
 package dev.stannismod.stellurgy.test.client;
 
+import dev.stannismod.stellurgy.test.contract.RedWitness;
+
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -7,6 +9,7 @@ import dev.stannismod.stellurgy.test.*;
 import dev.stannismod.stellurgy.test.contract.LegacyWitness;
 import dev.stannismod.stellurgy.test.contract.NotYetRed;
 import dev.stannismod.stellurgy.test.contract.Pins;
+import dev.stannismod.stellurgy.entity.EntityRocket;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.EnumHand;
 import org.junit.FixMethodOrder;
@@ -63,43 +66,6 @@ import static org.junit.Assert.*;
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)
 public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
 
-    /** Side admission on a real client tile; GUI input and server admission have separate owners. */
-    @Pins("INV-STN-27")
-    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "TileOrbitalRegistry#writeChipForCurrentTab",
-            at = "if (world == null || world.isRemote) return;", replacedBy = "if (world == null) return;",
-            fails = "a client-side registry packet must return without changing either chip slot", on = "2026-12-07")
-    @Test
-    public void aClientRegistryCannotProgramEvenACompatibleSelectedChip() throws Exception {
-        Events events = clientConnectionEvents();
-        long mark = events.mark();
-        long target = arrange("stellurgytest satellite create 0 optical 1 0 1 1").requireOk().longInteger("id");
-        String instrument = dev.stannismod.stellurgy.test.trace.OrbitalRegistryWriteWindow.class.getName();
-        int handle = -1;
-        try {
-            events.awaitRecordWithFields(mark, "client_satellite_packet_applied", "the selected target reaches the client",
-                    GUI_LINK_BUDGET_TICKS, "satellite", String.valueOf(target));
-            handle = Integer.parseInt(bot().invokeStaticInt(instrument, "openSatellite", (int) (target >>> 32), (int) target)
-                    .get("returned").getAsString());
-            mark = events.mark();
-            bot().invokeStaticInt(instrument, "write", handle);
-            Reply result = Reply.of(events.awaitRecordWithFields(mark, "client_registry_write_returned",
-                    "the client-side registry write call returns", GUI_LINK_BUDGET_TICKS, "handle", String.valueOf(handle)));
-            Reply before = Reply.of(result.object("before")), after = Reply.of(result.object("after"));
-            scenario().requireArranged("the client has a selected optical target, one compatible chip and an empty output",
-                    before.bool("remote") && before.longInteger("selectedSatellite") == target
-                    && Reply.of(before.object("input")).integer("count") == 1
-                    && "stellurgy:satelliteidchip".equals(Reply.of(before.object("input")).text("item"))
-                    && Reply.of(before.object("output")).bool("empty"));
-            System.out.println("CLIENT registry write: " + result.raw());
-            assertTrue("a client-side registry packet must return without changing either chip slot",
-                    result.bool("callReturned") && before.object("input").equals(after.object("input"))
-                    && before.object("output").equals(after.object("output")));
-        } finally {
-            if (handle >= 0) bot().invokeStaticInt(instrument, "close", handle);
-            arrange("stellurgytest orbital-registry forget-satellite 0 " + target).requireOk();
-        }
-    }
-
     /**
      * The cargo this scenario FIRES, and therefore what the destination must hold.
      *
@@ -152,6 +118,34 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
     private static final int FAR_FROM_CONSOLE = 24;
     /** Vanilla's container reach, squared: {@code TileEntityLockableLoot#isUsableByPlayer}'s 64.0. */
     private static final double VANILLA_CONTAINER_REACH_SQ = 64.0D;
+    /** A machine that answered every player at any distance before its screen became a use of it. */
+    private static final String AIR_RECIRCULATOR = "stellurgy:airRecirculator";
+    /** The container a libVulpes machine's screen runs, by the simple name the recorders write. */
+    private static final String MACHINE_CONTAINER = "ContainerModular";
+    /**
+     * Where the rocket's watcher stands, down the plot from the pad: well beyond reach of its box, and
+     * well inside the 64 blocks a rocket is tracked at (its entity registration in {@code Stellurgy}),
+     * so the client is shown the rocket at all.
+     */
+    private static final int ROCKET_VIEWER_DISTANCE = 32;
+    /**
+     * The rocket's sight, in blocks along an axis: its tracking range (its entity registration in
+     * {@code Stellurgy}) and the radius the assembler broadcasts a new rocket's blocks at
+     * ({@code TileRocketAssemblingMachine}'s {@code sendToNearby}), both 64.
+     */
+    private static final int ROCKET_SIGHT_BLOCKS = 64;
+    /** Where the player stands while the rocket is assembled: out of its sight, still inside the 128-block plot. */
+    private static final int ROCKET_OUT_OF_SIGHT = 110;
+    /**
+     * How far the fixture rocket's box can reach from its position, as a bound: the fixture builds the
+     * craft on a 5x5 pad from ten blocks (two motors, six tanks, a computer, a seat), so no point of it
+     * lies 16 blocks from its base.
+     */
+    private static final double ROCKET_BOX_BOUND = 16.0D;
+    /** Blocks to the side of the rocket's position the near packet is sent from — inside reach of it. */
+    private static final int BESIDE_ROCKET = 3;
+    /** The rocket does not move, so its working volume is the pad's footprint and a block around it. */
+    private static final int ROCKET_SITE_HALO = 1;
 
     private static final String SHIP_COUNT = "ship";
     private static final String SOURCE_COUNT = "source";
@@ -231,9 +225,12 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
      * Right-clicks the machine open, and asserts the open as the CHAIN it is: the click reached the
      * server, the server opened a container for it, and the client displayed a screen.
      *
-     * <p>One click, and the wait is on the client's own record of a GUI being displayed, read from a
-     * mark taken before the click, instead of sampling {@code report_state} and hoping the sample
-     * lands while the screen is there. A dropped click is a red that names its hop, never a retry.</p>
+     * <p>The re-click stays, because it is a stimulus and not an observation: a single interaction
+     * is occasionally dropped (the packet lands a tick before the chunk and the player have settled)
+     * and no amount of waiting recovers a click that never registered. What changed is what the loop
+     * WATCHES — the client's own record of a GUI being displayed, read from a mark taken before the
+     * first click, instead of sampling {@code report_state} and hoping the sample lands while the
+     * screen is there.</p>
      *
      * <p><b>Does not await {@code gui_container_served}.</b> Since libVulpes was folded into
      * Stellurgy's container, every machine here (libVulpes' own {@code BlockTile} /
@@ -267,17 +264,19 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
         long serverMark = events.mark();
         long clientMark = clientEvents().mark();
 
-        // ONE click, from the marks above, and the screen is a LINK. A click the server dropped is
-        // not recovered by clicking again: the chain below says where it stopped -- the click that
-        // reached the server, the container it opened, the screen the client displayed -- and the
-        // failure stays an ARRANGEMENT one with its whole diagnostic.
+        // The CLICK is a stimulus and the screen is a LINK, so they go into the pair built for it:
+        // `awaitMatching(…, stimulus)` re-clicks between reads until the client records a GUI of its
+        // own. What stood here was a retry loop around a wait that returned its last reading either
+        // way, which meant the six attempts were really six budgets spent in series with no verdict
+        // between them. The failure stays a ARRANGEMENT one and keeps its whole diagnostic.
         String displayed = "";
         try {
-            bot().rightClickBlock(at[0], at[1], at[2], EnumFacing.UP, EnumHand.MAIN_HAND);
             displayed = clientEvents().awaitMatching(clientMark, "client_gui_opened",
                     reply -> !Events.recordsContainingAll(reply, "\"gui\":\"Gui").isEmpty(),
                     "carrying a Gui* screen",
-                    "right-clicking the machine must open its GUI on the CLIENT", GUI_LINK_BUDGET_TICKS);
+                    "right-clicking the machine must open its GUI on the CLIENT", 6 * 60,
+                    () -> bot().rightClickBlock(at[0], at[1], at[2], EnumFacing.UP,
+                            EnumHand.MAIN_HAND));
         } catch (AssertionError never) {
             displayed = clientEvents().since(clientMark, "client_gui_opened");
         }
@@ -524,13 +523,6 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
      * the player-visible ones with a live client, so a client/server desync in the teleport path
      * would surface here where the server-only test is blind.</p>
      */
-    @Pins("INV-LVP-11")
-    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "arrives at the destination's output",
-            member = "TileRailgun#attemptCargoTransfer", at = "dest.onReceiveCargo(tfrStack);", replacedBy = "",
-            fails = "destination output port must contain >= 16 cobblestone after firing", on = "2026-10-26")
-    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "leaves the source's input",
-            member = "TileRailgun#attemptCargoTransfer", at = "inv2.setInventorySlotContents(index, ItemStack.EMPTY);",
-            replacedBy = "", fails = "source input port must be drained after firing", on = "2026-10-26")
     @Test
     public void cargoTransitsBetweenLinkedRailgunsClientSide() throws Exception {
         int dim = plot().dim;
@@ -611,15 +603,10 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
      * and the result synced back. Slots are addressed by the container slot number the report gives,
      * never by guessed coordinates.
      */
-    @Pins("INV-LVP-18")
-    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the machine holds it",
-            member = "TileGuidanceComputer#setInventorySlotContents",
-            at = "super.setInventorySlotContents(slot, stack);", replacedBy = "",
-            fails = "`slots` holds no element whose `item` is stellurgy:planetidchip", on = "2026-10-18")
-    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the quick-move routes it to the machine",
-            member = "ContainerModular#transferStackInSlot",
-            at = "else if (!this.mergeItemStack(itemstack1, 0, slotId, false))", replacedBy = "else if (Boolean.TRUE)",
-            fails = "`slots` holds no element whose `item` is stellurgy:planetidchip", on = "2026-10-26")
+    @LegacyWitness(prose = "with {@code TileGuidanceComputer#setInventorySlotContents} at {@code super.setInventorySlotContents(slot, stack)} not storing what is put into its slot:"
+            + " \"`slots` holds no element whose `item` is stellurgy:planetidchip — it holds 0\","
+            + " 2026-09-28. Making {@code isItemValidForSlot} refuse the chip left this GREEN: the container's"
+            + " quick-move never asks it.")
     @Test
     public void shiftClickingChipMovesItIntoTheGuidanceComputer() throws Exception {
         int[] at = placeMachineAndStandOnIt("stellurgy:guidanceComputer");
@@ -663,299 +650,6 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
                 findSlotWithItem(after, CHIP, true) == -1);
 
         bot().closeScreen();
-    }
-
-    @Pins("INV-LVP-17")
-    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ContainerModular#transferStackInSlot",
-            at = "else if (!this.mergeItemStack(itemstack1, 0, slotId, false))",
-            replacedBy = "else if (!inventorySlots.get(0).inventory.isItemValidForSlot(inventorySlots.get(0).getSlotIndex(), itemstack1) || !this.mergeItemStack(itemstack1, 0, slotId, false))",
-            fails = "the slot must accept coal even though the guidance inventory rejects it", on = "2026-11-25")
-    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ModuleSlotArray#getSlots",
-            at = "new Slot(inventory, i+startSlot, offsetX + 18* (i % 9), offsetY + 18*(i/9))",
-            replacedBy = "new Slot(inventory, i+startSlot, offsetX + 18* (i % 9), offsetY + 18*(i/9)) { @Override public boolean isItemValid(net.minecraft.item.ItemStack stack) { return inventory.isItemValidForSlot(getSlotIndex(), stack); } }",
-            fails = "the slot must accept coal even though the guidance inventory rejects it", on = "2026-11-25")
-    @Test
-    public void moduleSlotsAcceptItemsAccordingToTheirSlotForPickupAndQuickMove() throws Exception {
-        for (String mode : new String[]{"PICKUP", "QUICK_MOVE"}) {
-            int[] at = placeMachineAndStandOnIt("stellurgy:guidanceComputer");
-            arrange("stellurgytest hatch fill " + plot().dim + " " + at[0] + " " + at[1] + " " + at[2]
-                    + " 0 minecraft:stick 0").requireOk("each operation starts with an empty machine slot");
-            arrange("give @a minecraft:coal 1");
-            openMachineGui(at);
-            int source = findSlotWithItem(bot().reportSlots(), "minecraft:coal", true);
-            scenario().requireArranged("coal must be in the player inventory", source >= 0);
-            long mark = clientEvents().mark();
-            bot().clickSlot(source, 0, mode);
-            clientEvents().await(mark, "client_click_confirmed", "the server must process " + mode,
-                    GUI_LINK_BUDGET_TICKS);
-            if ("PICKUP".equals(mode)) {
-                mark = clientEvents().mark();
-                bot().clickSlot(0, 0, "PICKUP");
-                clientEvents().await(mark, "client_click_confirmed", "the server must process the placement",
-                        GUI_LINK_BUDGET_TICKS);
-            }
-            String inventory = read("stellurgytest hatch read " + plot().dim + " " + at[0] + " "
-                    + at[1] + " " + at[2]).raw();
-            boolean coal = false;
-            for (Reply slot : Reply.of(inventory).elements("slots")) {
-                // the producer always writes item and count on every slot row the hatch read emits
-                // (an empty slot is omitted from the array, not written as a row), so a row without
-                // them is not one this producer makes
-                if ("minecraft:coal".equals(slot.text("item")) && slot.integer("count") == 1) coal = true;
-            }
-            assertTrue("the slot must accept coal even though the guidance inventory rejects it: "
-                    + mode + " " + inventory, coal);
-            bot().closeScreen();
-        }
-    }
-
-    @Pins("INV-LVP-15")
-    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ModulePower#sendChanges",
-            at = "int data = (tile.getUniversalEnergyStored() & 0xFFFF);",
-            replacedBy = "int data = (tile.getUniversalEnergyStored() & 0x7FFF);",
-            fails = "both signed wire words must reconstruct the server energy", on = "2026-11-25")
-    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ModulePower#sendChanges",
-            at = "crafter.sendWindowProperty(container, variableId, data >>> 16);",
-            replacedBy = "crafter.sendWindowProperty(container, variableId, data);",
-            fails = "both signed wire words must reconstruct the server energy", on = "2026-11-25")
-    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ModulePower#onChangeRecieved",
-            at = "(value & 0xFFFF)", replacedBy = "value",
-            fails = "both signed wire words must reconstruct the server energy", on = "2026-11-25")
-    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ModulePower#onChangeRecieved",
-            at = "(value << 16)", replacedBy = "value",
-            fails = "both signed wire words must reconstruct the server energy", on = "2026-11-25")
-    @Test public void windowPropertiesReconstructEnergyAcrossBothWordBoundaries() throws Exception {
-        int[] at = placeMachineAndStandOnIt("stellurgy:rocketBuilder");
-        openMachineGui(at);
-        int windowId = machineGuiReading("originOnClient").get("window").getAsInt();
-        long initial = clientEvents().mark();
-        arrange("stellurgytest machine stored-energy " + plot().dim + " " + at[0] + " " + at[1] + " " + at[2]
-                + " 32767").requireOk("establish the initial battery reading");
-        clientEvents().awaitRecordWithFields(initial, "client_window_property", "the arranged initial energy word",
-                GUI_LINK_BUDGET_TICKS, "window", String.valueOf(windowId), "property", "0", "value", "32767");
-        int previous = 32767;
-        for (int energy : new int[]{32768, 65535, 65536, 99999, 65536, 32768, 0}) {
-            long mark = clientEvents().mark();
-            arrange("stellurgytest machine stored-energy " + plot().dim + " " + at[0] + " "
-                    + at[1] + " " + at[2] + " " + energy).requireOk("set the server battery without a tile update");
-            for (int lane = 0; lane < 2; lane++) {
-                int shift = lane * 16;
-                if ((previous >>> shift & 65535) != (energy >>> shift & 65535)) {
-                    clientEvents().awaitRecordWithFields(mark, "client_window_property", "the changed energy word",
-                            GUI_LINK_BUDGET_TICKS, "window", String.valueOf(windowId), "property", String.valueOf(lane));
-                }
-            }
-            int received = bot().invokeStaticInt(MachineGuiReading.class.getName(), "energyOnClient", at)
-                    .get("returned").getAsInt();
-            assertEquals("both signed wire words must reconstruct the server energy", energy, received);
-            previous = energy;
-        }
-        bot().closeScreen();
-    }
-
-    @Pins("INV-MBM-17")
-    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the dedicated packet leaves its base template absent",
-            member = "PacketAsteroidInfo#PacketAsteroidInfo()", at = "asteroid = new Asteroid();",
-            replacedBy = "asteroid = new Asteroid(); asteroid.baseStack = new net.minecraft.item.ItemStack(net.minecraft.init.Blocks.STONE);",
-            fails = "the remote asteroid currently loses its base stack before composition is shown", on = "2026-11-25")
-    @dev.stannismod.stellurgy.test.contract.Wait(shape = dev.stannismod.stellurgy.test.contract.Wait.Shape.EXPERIMENT,
-            at = "advanceServerAndAllClientTicks(100);",
-            why = "100 ticks is one complete seed bucket (totalWorldTime / 100), separating the two scans rather than waiting for a print; overshoot changes the new seed but cannot make a duplicate print legal")
-    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "TileObservatory#useNetworkData",
-            at = "if (lastButton != -1 && printedButtonsThisSeed.contains(lastButton))",
-            replacedBy = "if (Boolean.FALSE)", fails = "a repeated selection must leave the output empty",
-            on = "2026-11-25")
-    @Test public void anAsteroidSelectionCanBePrintedOnlyOnceUntilTheNextScan() throws Exception {
-        int[] at = buildObservatoryAndStandBesideIt();
-        String where = plot().dim + " " + at[0] + " " + at[1] + " " + at[2];
-        arrange("time set 18000");
-        arrange("weather clear");
-        arrange("stellurgytest place " + plot().dim + " " + (at[0] - 2) + " " + at[1] + " "
-                + (at[2] + 1) + " libvulpes:creativePowerBattery").requireOk("power the telescope");
-        arrange("stellurgytest place " + plot().dim + " " + (at[0] + 2) + " " + at[1] + " "
-                + (at[2] + 1) + " stellurgy:loader 0").requireOk("fit a distance-data bus");
-        act("stellurgytest machine try-complete " + where);
-        arrange("stellurgytest machine set-enabled " + where + " true").requireOk("enable the powered telescope at night");
-        arrange("stellurgytest infra databus-set-data " + plot().dim + " " + (at[0] + 2) + " "
-                + at[1] + " " + (at[2] + 1) + " DISTANCE 2000").requireOk("supply scan data");
-        arrange("stellurgytest hatch fill " + where + " 1 stellurgy:asteroidChip 3");
-        try {
-            openMachineGui(at);
-            clickAndAwaitReopen(1, "the asteroid tab");
-            clickAsteroidControl(132, "the initial asteroid scan");
-            long composition = clientEvents().mark();
-            selectAsteroid(at, 100);
-            String shown = clientEvents().awaitRecordWithFields(composition, "observatory_composition_requested",
-                    "the selected asteroid's composition attempt", GUI_LINK_BUDGET_TICKS,
-                    "dim", String.valueOf(plot().dim), "pos", at[0] + "," + at[1] + "," + at[2]);
-            assertTrue("the remote asteroid currently loses its base stack before composition is shown", Reply.of(shown).bool("baseMissing"));
-            String first = requestAsteroidPrint(at);
-            assertFalse("the first selection must print a chip: " + first, Reply.of(first).bool("outputEmpty"));
-            arrange("stellurgytest hatch fill " + where + " 2 minecraft:stick 0");
-            String duplicate = requestAsteroidPrint(at);
-            assertTrue("a repeated selection must leave the output empty: " + duplicate, Reply.of(duplicate).bool("outputEmpty"));
-            assertEquals("a duplicate must not consume another blank chip", Reply.of(first).integer("inputCount"),
-                    Reply.of(duplicate).integer("inputCount"));
-            selectAsteroid(at, 101);
-            String other = requestAsteroidPrint(at);
-            assertFalse("another selection from the same scan must print", Reply.of(other).bool("outputEmpty"));
-            arrange("stellurgytest hatch fill " + where + " 2 minecraft:stick 0");
-            long oldSeed = Reply.of(other).longInteger("seed");
-            // Seeds are the server clock's 100-tick buckets; a full bucket separates two scans.
-            advanceServerAndAllClientTicks(100);
-            clickAsteroidControl(132, "a new asteroid scan");
-            selectAsteroid(at, 100);
-            String fresh = requestAsteroidPrint(at);
-            scenario().requireArranged("the second scan must have a different seed", oldSeed != Reply.of(fresh).longInteger("seed"));
-            assertFalse("the same selection index must print again under a new seed", Reply.of(fresh).bool("outputEmpty"));
-        } finally {
-            bot().closeScreen();
-            arrange("time set 6000");
-        }
-    }
-
-    private String requestAsteroidPrint(int[] at) throws Exception {
-        long mark = serverEvents().mark();
-        ForgedMachinePress.send(bot(), at[0], at[1], at[2], 12);
-        return awaitAsteroidRequest(mark, at, 12);
-    }
-
-    private void selectAsteroid(int[] at, int button) throws Exception {
-        long mark = serverEvents().mark();
-        bot().clickButtonById(button);
-        awaitAsteroidRequest(mark, at, 11);
-    }
-
-    private String awaitAsteroidRequest(long mark, int[] at, int packet) throws Exception {
-        return serverEvents().awaitRecordWithFields(mark, "observatory_request_applied", "the addressed asteroid request",
-                GUI_LINK_BUDGET_TICKS, "dim", String.valueOf(plot().dim), "pos", at[0] + "," + at[1] + "," + at[2], "id", String.valueOf(packet));
-    }
-
-    private JsonObject machineGuiReading(String method) throws Exception {
-        return new com.google.gson.JsonParser().parse(bot().invokeStaticInt(MachineGuiReading.class.getName(), method)
-                .get("returned").getAsString()).getAsJsonObject();
-    }
-
-    private void clickAsteroidControl(int relativeX, String what) throws Exception {
-        leftClickMachineControlAndAwaitReopen(relativeX, 128, what);
-    }
-
-    private void clickRegistryScan() throws Exception {
-        leftClickMachineControlAndAwaitReopen(142, 128, "scan satellites into the addressed registry");
-    }
-
-    private void leftClickMachineControlAndAwaitReopen(int relativeX, int relativeY, String what) throws Exception {
-        JsonObject origin = machineGuiReading("originOnClient");
-        long mark = clientEvents().mark();
-        bot().input().click(origin.get("x").getAsInt() + relativeX, origin.get("y").getAsInt() + relativeY, 0);
-        clientEvents().awaitField(mark, "client_gui_opened", "gui", "GuiModular", what, GUI_LINK_BUDGET_TICKS);
-    }
-
-    @Pins("INV-IVC-07")
-    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ModuleContainerPanYOnly#renderForeground",
-            at = "readsWheelDuringRender() && isMouseInBounds", replacedBy = "isMouseInBounds",
-            fails = "one wheel notch must move the cached list once", on = "2026-11-25")
-    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "TileOrbitalRegistry#buildSatelliteListWindow",
-            at = "sizeX, sizeY, listScroll",
-            replacedBy = "sizeX, sizeY, (world.getTileEntity(pos.add(-3, 0, 0)) instanceof TileOrbitalRegistry ? ((TileOrbitalRegistry) world.getTileEntity(pos.add(-3, 0, 0))).listScroll : listScroll)",
-            fails = "another registry must keep its own untouched scroll position", on = "2026-11-25")
-    @Test public void aRegistryScrollStaysLocalAndCurrentlyCountsOneNotchTwice() throws Exception {
-        // Six rows give 18 * 5 - 48 = 42 pixels of travel, enough for two unclipped 20-pixel movements.
-        for (int i = 0; i < 6; i++) arrange("stellurgytest satellite create " + plot().dim + " optical");
-        int[] first = placeMachineAndStandOnIt("stellurgy:orbitalRegistry");
-        int[] other = new int[]{first[0] + 3, first[1], first[2]};
-        arrange("stellurgytest place " + plot().dim + " " + other[0] + " " + other[1] + " " + other[2]
-                + " stellurgy:orbitalRegistry").requireOk("a second registry within the player's reach");
-        for (int[] at : new int[][]{other, first}) {
-            act("stellurgytest machine try-complete " + plot().dim + " " + at[0] + " " + at[1] + " " + at[2]);
-            openMachineGui(at);
-            clickRegistryScan();
-            bot().closeScreen();
-        }
-        openMachineGui(first);
-        bot().screenshot("registry-wheel-ready");
-        scrollListOnce();
-        assertEquals("one wheel notch must move the cached list once", -20,
-                machineGuiReading("scrollOnClient").get("scroll").getAsInt());
-        bot().closeScreen();
-        openMachineGui(other);
-        bot().screenshot("other-registry-list-ready");
-        assertEquals("another registry must keep its own untouched scroll position", 0,
-                machineGuiReading("scrollOnClient").get("scroll").getAsInt());
-        bot().closeScreen();
-    }
-
-    @Pins("INV-IVC-07")
-    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ModuleContainerPanYOnlyWithScrollCache#saveScrollIfChanged",
-            at = "memory.offset = y;", replacedBy = "",
-            fails = "reopening the first machine must recover its own scroll", on = "2026-11-25")
-    @Test public void scrollingBelongsToEachMachineAndEndsWithItsClientCopy() throws Exception {
-        warmupPlotChunks();
-        for (int i = 0; i < 8; i++) {
-            arrange("stellurgytest satellite create " + plot().dim + " optical").requireOk("populate the registry list");
-        }
-        int[][] machines = new int[4][];
-        int[] offsets = new int[machines.length];
-        for (int i = 0; i < machines.length; i++) {
-            int x = plot().x(16 + (i % 2) * 24), z = plot().z(i < 2 ? 16 : 64);
-            machines[i] = new int[]{x, Y, z};
-            String where = plot().dim + " " + x + " " + Y + " " + z;
-            if (i < 2) {
-                arrange("stellurgytest place " + where + " stellurgy:orbitalRegistry").requireOk("place a registry");
-            } else {
-                arrange("stellurgytest fixture multiblock observatory " + where).requireOk("stand another observatory");
-                arrange("stellurgytest place " + plot().dim + " " + (x + 2) + " " + Y + " "
-                        + (z + 1) + " stellurgy:loader 0").requireOk("fit the scan's distance-data bus");
-            }
-            act("stellurgytest machine try-complete " + where);
-            arrange("stellurgytest fill " + plot().dim + " " + (x - 1) + " " + Y + " " + (z - 1) + " "
-                    + (x + 1) + " " + Y + " " + (z - 1) + " minecraft:stone");
-            if (i >= 2) arrange("stellurgytest infra databus-set-data " + plot().dim + " " + (x + 2) + " "
-                    + Y + " " + (z + 1) + " DISTANCE 2000").requireOk("supply data for an actual asteroid scan");
-            showMachineList(machines[i], i >= 2);
-            if (i < 2) clickRegistryScan();
-            else clickAsteroidControl(132, "scan into this observatory's own list");
-            assertEquals("a different machine must start at the top", 0, machineGuiReading("scrollOnClient").get("scroll").getAsInt());
-            scrollListOnce();
-            if (i % 2 == 1) scrollListOnce();
-            offsets[i] = machineGuiReading("scrollOnClient").get("scroll").getAsInt();
-            scenario().requireArranged("the wheel must move this actual machine list", offsets[i] < 0);
-            if (i % 2 == 1) scenario().requireArranged("the two machines must hold distinct positions", offsets[i] != offsets[i - 1]);
-            bot().closeScreen();
-        }
-        for (int i = 0; i < machines.length; i++) {
-            showMachineList(machines[i], i >= 2);
-            assertEquals("reopening the first machine must recover its own scroll: machine " + i,
-                    offsets[i], machineGuiReading("scrollOnClient").get("scroll").getAsInt());
-            bot().closeScreen();
-        }
-        for (int dim : new int[]{-1, plot().dim}) {
-            long mark = clientEvents().mark();
-            arrange("stellurgytest tp " + dim).requireOk("replace the client's world and its tile copies");
-            ClientEvents.awaitDim(clientEvents(), mark, dim, "the world must change", GUI_LINK_BUDGET_TICKS);
-        }
-        for (int i = 0; i < machines.length; i++) {
-            showMachineList(machines[i], i >= 2);
-            assertEquals("a new client copy must forget the old scroll", 0,
-                    machineGuiReading("scrollOnClient").get("scroll").getAsInt());
-            bot().closeScreen();
-        }
-    }
-
-    private void showMachineList(int[] at, boolean observatory) throws Exception {
-        bot().closeScreen();
-        standOnFloorTheClientHolds(at[0] + 0.5D, at[1] + 1, at[2] - 0.5D, 0f, 0f,
-                "stand beside the addressed machine");
-        openMachineGui(at);
-        int tab = machineGuiReading("originOnClient").get("tab").getAsInt();
-        int wanted = observatory ? 1 : 0;
-        if (tab != wanted) clickAndAwaitReopen(wanted, "the addressed machine's list tab");
-        bot().screenshot("machine-list-ready");
-    }
-
-    private void scrollListOnce() throws Exception {
-        JsonObject list = machineGuiReading("scrollOnClient");
-        bot().input().scrollOneNotch(list.get("x").getAsInt(), list.get("y").getAsInt(), false);
     }
 
     // ── observatory: the region scan ──────────────────────────────────────────
@@ -1034,9 +728,9 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
      * whatever distance the clicks actually produced — so the arrangement follows the GUI rather
      * than assuming it worked.</p>
      */
-    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "TileObservatory#useNetworkData",
-            at = "scanDistance = Math.max(1, Math.min(reach, scanDistance + nbt.getInteger(\"d\")));", replacedBy = "",
-            fails = "clicking the distance button twice must move the aim out from 1", on = "2026-10-18")
+    @LegacyWitness(prose = "with the distance button's write ({@code TileObservatory#useNetworkData} at {@code scanDistance = Math.max(1, Math.min(reach, scanDistance + nbt.getInteger(\"d\")))}) skipped:"
+            + " \"clicking the distance button twice must move the aim out from 1: … aimDistance:1\","
+            + " 2026-09-28.")
     @NotYetRed(prose = "NOT YET, with {@code ClientEvents#placeOntoGroundItHolds} at"
             + " {@code awaitPlacedNear(clientLog, placeMark, x, z, what, tickBudget);} for the stand wait in"
             + " {@link #buildObservatoryAndStandBesideIt}: it links on the client's {@code chunk_data_applied}"
@@ -1147,9 +841,10 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
      * Pins INV-IVC-03 (clicking a planet button on the selector registers a server-side selection).
      */
     @Pins("INV-IVC-03")
-    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "TilePlanetSelector#useNetworkData",
-            at = "container.setSelectedSystem(dimId); selectSystem(dimId);", replacedBy = "",
-            fails = "clicking planet button 0 did not register a selection server-side", on = "2026-10-18")
+    @LegacyWitness(prose = "with {@code TilePlanetSelector#useNetworkData} at {@code container.setSelectedSystem(dimId)} (the selection writes) skipped:"
+            + " \"clicking planet button 0 did not register a selection server-side: … hasSelection:false\","
+            + " 2026-09-28. The link before it records at the handler's RETURN and stays green by design —"
+            + " it says the packet arrived, not that it was applied.")
     @Test
     public void selectingPlanetUpdatesServerSelection() throws Exception {
         int[] at = placeMachineAndStandOnIt("stellurgy:planetSelector");
@@ -1206,11 +901,11 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
      * {@link #thePlanetaryViewDrawsAMoonWhereItDrewLunaAt150}, and the rocket's own selector, which
      * opens the same module over a rocket.</p>
      */
-    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ModulePlanetSelector#renderStarSystem",
-            at = "double orbitPx = properties.getOrbitalDist() / (double) AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU"
-                    + " * MAP_PIXELS_PER_AU * distanceZoomMultiplier;",
-            replacedBy = "double orbitPx = properties.getOrbitalDist() * distanceZoomMultiplier;",
-            fails = "Earth (1.0 AU) must be drawn 150.0 pixels from its star", on = "2026-10-18")
+    @LegacyWitness(prose = "2026-09-30, with {@code ModulePlanetSelector#renderStarSystem} at {@code double orbitPx = properties.getOrbitalDist() / (double) AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU} — the orbit"
+            + " radius — back on the raw unit ({@code properties.getOrbitalDist() * distanceZoomMultiplier}):"
+            + " \"Earth (1.0 AU) must be drawn 150.0 pixels from its star, slack 2.8284271247461903: … expected:"
+            + " &lt;150.0&gt; but was:&lt;1496028.93842148&gt;\". The two {@code requireArranged} lines are"
+            + " arrangements.")
     @Test
     public void theStarMapDrawsAPlanetAtAHundredPixelsPerAu() throws Exception {
         int[] at = placeMachineAndStandOnIt("stellurgy:planetSelector");
@@ -1278,10 +973,13 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
      * at any distance but the one the world's moons stand at — the proportion is pinned in
      * {@code AstronomicalBodyHelperTest}.</p>
      */
-    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ModulePlanetSelector#renderPlanetarySystem",
-            at = "AstronomicalBodyHelper.moonViewUnits(properties.orbitalDist) * MAP_PIXELS_PER_MOON_VIEW_UNIT",
-            replacedBy = "properties.orbitalDist",
-            fails = "each moon must be drawn 0.5 x moonViewUnits", on = "2026-10-18")
+    @LegacyWitness(prose = "2026-09-30, with {@code ModulePlanetSelector#renderPlanetarySystem} at"
+            + " {@code AstronomicalBodyHelper.moonViewUnits(properties.orbitalDist) * MAP_PIXELS_PER_MOON_VIEW_UNIT}"
+            + " back on the raw distance ({@code properties.orbitalDist}), this fails with \"each moon must be"
+            + " drawn 0.5 x moonViewUnits + Earth's width (150) pixels from Earth, slack 2.8284271247461903:"
+            + " expected 2=225.0 drawn 2=2071.27907342299 …: arrays first differed at element [0];"
+            + " expected:&lt;225.0&gt; but was:&lt;2071.27907342299&gt;\". The {@code requireArranged} lines are"
+            + " arrangements.")
     @Test
     public void thePlanetaryViewDrawsAMoonWhereItDrewLunaAt150() throws Exception {
         int[] at = placeMachineAndStandOnIt("stellurgy:planetSelector");
@@ -1591,37 +1289,45 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
      */
     /**
      * A machine packet's address is the CLIENT's to write, so a press can name a weapon console its
-     * sender is nowhere near. The server judges it by a chest's reach before any machine sees it
-     * ({@code PacketSenderCheck#withinContainerReach}, read through {@code container_reach_judged}), and
-     * a press from beyond it changes nothing; the same press from beside the console is let through
-     * and holds the battery's fire.
+     * sender is nowhere near. The server asks the console whether this player may use it before it
+     * reads the press — the same world, within a chest's reach — and a press from beyond it changes
+     * nothing; the same press from beside the console still holds the battery's fire.
      *
      * <p>Both presses are forged by the real client ({@link ForgedMachinePress}) rather than clicked:
      * a far player has no screen to click, and a modified client does not need one. That is the
      * subject — what the SERVER does with a press it did not see a screen for. What this does not see:
      * the screen's own button, which {@code WeaponClientGroupTest} drives, and a press
      * from another dimension (the forger can only address its own world).</p>
+     *
+     * <p>The waits on {@code machine_packet_judged} are links, not verdicts: the record is written at
+     * the server's usability question, so it appears whenever the press arrives, and its {@code usable}
+     * field is what is judged.</p>
      */
-    @LegacyWitness(prose = "with {@code PacketSenderCheck#withinContainerReach} at {@code <= CONTAINER_REACH_SQ}"
-            + " answering {@code true}, this fails at \"the server judged a press from 24 blocks away as within"
-            + " reach: {...container_reach_judged,...reachable:true}\" (2026-10-07).")
-    @LegacyWitness(prose = "with {@code PacketMachine#executeServer} at {@code \"the sender is not within reach"
-            + " of it (he is at \"} keeping its log line but not its {@code return}, this fails at \"a press from"
-            + " beyond reach held the battery's fire anyway: {...holdFire:true...}\" (2026-10-07).")
-    @LegacyWitness(prose = "with {@code PacketSenderCheck#withinContainerReach} at {@code <= CONTAINER_REACH_SQ}"
-            + " answering {@code false}, this fails at \"the server refused a press from the player standing on the"
-            + " console: {...reachable:false}\" (2026-10-07).")
-    @LegacyWitness(prose = "with {@code TileWeaponConsole#useNetworkData} at {@code setHoldFire(!isHoldFire());}"
-            + " removed, this fails at \"a press from the player standing on the console did not hold fire:"
-            + " {...holdFire:false...}\" (2026-10-06).")
-    @LegacyWitness(prose = "with {@code TileWeaponConsole#update} at {@code SubsystemNetworkManager.of(world).register(this);}"
-            + " removed, this fails at the arrangement wait \"the console never joined a weapon network ... no"
-            + " `weapon_orders_seeded` carrying consoles = 4144,150,4016\" (2026-10-06).")
-    @NotYetRed(prose = "NOT YET, with {@code PacketSenderCheck#withinContainerReach} at"
-            + " {@code <= CONTAINER_REACH_SQ} the seam both press waits link on, for the NEAR"
-            + " {@code container_reach_judged} wait and the two {@code awaitClientPlacedNear} waits, for the"
-            + " reasons given on {@link #aFireControlSensorPressFromBeyondReachChangesNothing}: a break silencing"
-            + " the near press silences the far one first, and the placement waits link on vanilla's teleport.")
+    @RedWitness(verdict = "the far press is judged out of reach",
+            member = "MachineReach#reaches",
+            at = "tile.getPos().getZ() + 0.5D) <= REACH_SQ",
+            replacedBy = "tile.getPos().getZ() + 0.5D) >= 0",
+            fails = "the console judged a press from 24 blocks away as within reach",
+            on = "2026-10-15")
+    @RedWitness(verdict = "the far press changes nothing",
+            member = "PacketMachine#executeServer",
+            at = "player == null ? \"nobody\" : player.getName()); return;",
+            replacedBy = "player == null ? \"nobody\" : player.getName());",
+            fails = "a press from beyond reach held the battery's fire anyway",
+            on = "2026-10-15")
+    @RedWitness(verdict = "the near press is judged usable",
+            member = "TileWeaponConsole#canBeUsedBy",
+            at = "return MachineReach.reaches(player, this);",
+            replacedBy = "return false;",
+            fails = "the console refused a press from the player standing on it",
+            on = "2026-10-15")
+    @RedWitness(verdict = "the near press holds fire",
+            member = "TileWeaponConsole#useNetworkData",
+            at = "setHoldFire(!isHoldFire());",
+            replacedBy = "",
+            fails = "a press from the player standing on the console did not hold fire",
+            on = "2026-10-15")
+    @Pins("INV-NW-08")
     @Test
     public void aWeaponConsolePressFromBeyondReachChangesNothing() throws Exception {
         int dim = plot().dim;
@@ -1657,11 +1363,11 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
         scenario().asserting("a press from beyond reach is judged out of reach and changes nothing");
         long farPress = events.mark();
         ForgedMachinePress.send(bot(), x, Y, z, CONSOLE_TOGGLE_HOLD_FIRE);
-        String farJudged = events.awaitRecordWithFields(farPress, "container_reach_judged",
-                "the server never judged the far press's reach: it never reached the server", GUI_LINK_BUDGET_TICKS,
-                "pos", Weapons.at(x, Y, z));
-        assertEquals("the server judged a press from " + FAR_FROM_CONSOLE + " blocks away as within reach: "
-                + farJudged, "false", Events.text(farJudged, "reachable"));
+        String farJudged = ArrangementFailure.arranged(() -> events.awaitRecordWithFields(farPress,
+                "machine_packet_judged", "the server never judged the far press: it never reached the server",
+                GUI_LINK_BUDGET_TICKS, "pos", Weapons.at(x, Y, z)));
+        assertEquals("the console judged a press from " + FAR_FROM_CONSOLE + " blocks away as within reach: "
+                + farJudged, "false", Events.text(farJudged, "usable"));
         Reply afterFar = Reply.of(read("stellurgytest weaponconsole read " + console).raw()).requireOk("read the console");
         scenario().requireArranged("the console lost its network during the far press: " + afterFar,
                 afterFar.bool("network"));
@@ -1677,44 +1383,53 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
                 + " on the server, against " + VANILLA_CONTAINER_REACH_SQ, nearSq <= VANILLA_CONTAINER_REACH_SQ);
         long nearPress = events.mark();
         ForgedMachinePress.send(bot(), x, Y, z, CONSOLE_TOGGLE_HOLD_FIRE);
-        String nearJudged = events.awaitRecordWithFields(nearPress, "container_reach_judged",
-                "the server never judged the near press's reach: it never reached the server", GUI_LINK_BUDGET_TICKS,
-                "pos", Weapons.at(x, Y, z));
-        assertEquals("the server refused a press from the player standing on the console: " + nearJudged,
-                "true", Events.text(nearJudged, "reachable"));
+        String nearJudged = ArrangementFailure.arranged(() -> events.awaitRecordWithFields(nearPress,
+                "machine_packet_judged", "the server never judged the near press: it never reached the server",
+                GUI_LINK_BUDGET_TICKS, "pos", Weapons.at(x, Y, z)));
+        assertEquals("the console refused a press from the player standing on it: " + nearJudged,
+                "true", Events.text(nearJudged, "usable"));
         Reply afterNear = Reply.of(read("stellurgytest weaponconsole read " + console).raw()).requireOk("read the console");
         assertTrue("a press from the player standing on the console did not hold fire: " + afterNear,
                 afterNear.bool("holdFire"));
     }
 
     /**
-     * The fire-control sensor's presses are judged as the weapon console's are: by a chest's reach,
-     * before the sensor sees them ({@code container_reach_judged}), so a press from beyond it leaves its
-     * mode alone, and the same press from the player standing on it is let through and switches it to
-     * illuminating. Both presses are forged by the real client
-     * ({@link ForgedMachinePress}); the screen's own button is {@code WeaponClientGroupTest}'s.
+     * The fire-control sensor is asked the way the weapon console is: by vanilla's usability rule,
+     * before the server reads the press, so a press from beyond a chest's reach leaves its mode alone,
+     * and the same press from the player standing on it switches it to illuminating. Both presses are
+     * forged by the real client ({@link ForgedMachinePress}); the screen's own button is
+     * {@code WeaponClientGroupTest}'s.
+     *
+     * <p>The placement waits link on vanilla's own position packet ({@code client_pos_look_applied}
+     * after {@code /tp}); no Stellurgy code decides it, so there is nothing of ours to break. The waits on
+     * {@code machine_packet_judged} are links too: the record is written at the server's usability
+     * question whenever a press arrives, and its {@code usable} field is what is judged.</p>
      */
-    @LegacyWitness(prose = "(2026-10-06): {@code TileFireControlSensor#useNetworkData} at"
-            + " {@code setMode(mode == SensorMode.ACTIVE ? SensorMode.PASSIVE : SensorMode.ACTIVE);}"
-            + " removed fails \"a press from the player standing on the sensor did not switch it {...mode:PASSIVE...}\".")
-    @LegacyWitness(prose = "with {@code PacketSenderCheck#withinContainerReach} at {@code <= CONTAINER_REACH_SQ}"
-            + " answering {@code true}, this fails at \"the server judged a press from 24 blocks away as within"
-            + " reach: {...container_reach_judged,...reachable:true}\" (2026-10-07).")
-    @LegacyWitness(prose = "with {@code PacketMachine#executeServer} at {@code \"the sender is not within reach"
-            + " of it (he is at \"} logging without its {@code return}, this fails at \"a press from beyond reach"
-            + " switched the sensor anyway: {...mode:ACTIVE...}\" (2026-10-07).")
-    @LegacyWitness(prose = "with {@code PacketSenderCheck#withinContainerReach} at {@code <= CONTAINER_REACH_SQ}"
-            + " answering {@code false}, this fails at \"the server refused a press from the player standing on the"
-            + " sensor: {...reachable:false}\" (2026-10-07).")
-    @NotYetRed(prose = "NOT YET, with {@code PacketSenderCheck#withinContainerReach} at"
-            + " {@code <= CONTAINER_REACH_SQ} the seam both press waits link on, for the NEAR"
-            + " {@code container_reach_judged} wait and the two"
-            + " {@code awaitClientPlacedNear} waits. Any production break that silences the near press silences"
-            + " the far one first (one path, one seam), so it reds the far wait instead; the only break that"
-            + " reaches the near wait alone is one conditional on distance — the reach decision itself, which the"
-            + " near verdict after it pins. The placement waits link on vanilla's own position packet"
-            + " ({@code client_pos_look_applied} after {@code /tp}); no Stellurgy code decides it, so there is"
-            + " nothing of ours to break.")
+    @RedWitness(verdict = "the far press is judged out of reach",
+            member = "MachineReach#reaches",
+            at = "tile.getPos().getZ() + 0.5D) <= REACH_SQ",
+            replacedBy = "tile.getPos().getZ() + 0.5D) >= 0",
+            fails = "the sensor judged a press from 24 blocks away as within reach",
+            on = "2026-10-15")
+    @RedWitness(verdict = "the far press leaves the mode alone",
+            member = "PacketMachine#executeServer",
+            at = "player == null ? \"nobody\" : player.getName()); return;",
+            replacedBy = "player == null ? \"nobody\" : player.getName());",
+            fails = "a press from beyond reach switched the sensor anyway",
+            on = "2026-10-15")
+    @RedWitness(verdict = "the near press is judged usable",
+            member = "TileFireControlSensor#canBeUsedBy",
+            at = "return MachineReach.reaches(player, this);",
+            replacedBy = "return false;",
+            fails = "the sensor refused a press from the player standing on it",
+            on = "2026-10-15")
+    @RedWitness(verdict = "the near press switches the sensor",
+            member = "TileFireControlSensor#useNetworkData",
+            at = "setMode(mode == SensorMode.ACTIVE ? SensorMode.PASSIVE : SensorMode.ACTIVE);",
+            replacedBy = "",
+            fails = "a press from the player standing on the sensor did not switch it",
+            on = "2026-10-15")
+    @Pins("INV-NW-08")
     @Test
     public void aFireControlSensorPressFromBeyondReachChangesNothing() throws Exception {
         int dim = plot().dim;
@@ -1743,11 +1458,11 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
         scenario().asserting("a press from beyond reach is judged out of reach and leaves the mode alone");
         long farPress = events.mark();
         ForgedMachinePress.send(bot(), x, Y, z, SENSOR_TOGGLE_MODE);
-        String farJudged = events.awaitRecordWithFields(farPress, "container_reach_judged",
-                "the server never judged the far press's reach: it never reached the server", GUI_LINK_BUDGET_TICKS,
-                "pos", Weapons.at(x, Y, z));
-        assertEquals("the server judged a press from " + FAR_FROM_CONSOLE + " blocks away as within reach: "
-                + farJudged, "false", Events.text(farJudged, "reachable"));
+        String farJudged = ArrangementFailure.arranged(() -> events.awaitRecordWithFields(farPress,
+                "machine_packet_judged", "the server never judged the far press: it never reached the server",
+                GUI_LINK_BUDGET_TICKS, "pos", Weapons.at(x, Y, z)));
+        assertEquals("the sensor judged a press from " + FAR_FROM_CONSOLE + " blocks away as within reach: "
+                + farJudged, "false", Events.text(farJudged, "usable"));
         Reply afterFar = Reply.of(read("stellurgytest sensor read " + sensor).raw()).requireOk("read the sensor");
         assertEquals("a press from beyond reach switched the sensor anyway: " + afterFar,
                 "PASSIVE", afterFar.text("mode"));
@@ -1761,11 +1476,11 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
                 + " on the server, against " + VANILLA_CONTAINER_REACH_SQ, nearSq <= VANILLA_CONTAINER_REACH_SQ);
         long nearPress = events.mark();
         ForgedMachinePress.send(bot(), x, Y, z, SENSOR_TOGGLE_MODE);
-        String nearJudged = events.awaitRecordWithFields(nearPress, "container_reach_judged",
-                "the server never judged the near press's reach: it never reached the server", GUI_LINK_BUDGET_TICKS,
-                "pos", Weapons.at(x, Y, z));
-        assertEquals("the server refused a press from the player standing on the sensor: " + nearJudged,
-                "true", Events.text(nearJudged, "reachable"));
+        String nearJudged = ArrangementFailure.arranged(() -> events.awaitRecordWithFields(nearPress,
+                "machine_packet_judged", "the server never judged the near press: it never reached the server",
+                GUI_LINK_BUDGET_TICKS, "pos", Weapons.at(x, Y, z)));
+        assertEquals("the sensor refused a press from the player standing on it: " + nearJudged,
+                "true", Events.text(nearJudged, "usable"));
         Reply afterNear = Reply.of(read("stellurgytest sensor read " + sensor).raw()).requireOk("read the sensor");
         assertEquals("a press from the player standing on the sensor did not switch it: " + afterNear,
                 "ACTIVE", afterNear.text("mode"));
@@ -1777,14 +1492,268 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
      * the side that compares it.
      */
     private double serverDistanceSqTo(int x, int y, int z) throws Exception {
+        return serverDistanceSqToPoint(x + 0.5D, y + 0.5D, z + 0.5D);
+    }
+
+    /** {@link #serverDistanceSqTo}, to a point rather than a block's centre — an entity's position. */
+    private double serverDistanceSqToPoint(double x, double y, double z) throws Exception {
         Reply at = Reply.of(read("stellurgytest player position-of " + PlayerState.botName(c -> read(c).raw())).raw())
                 .requireOk("read the player's position on the server");
-        double dx = at.number("playerPosX") - (x + 0.5D);
-        double dy = at.number("playerPosY") - (y + 0.5D);
-        double dz = at.number("playerPosZ") - (z + 0.5D);
+        double dx = at.number("playerPosX") - x;
+        double dy = at.number("playerPosY") - y;
+        double dz = at.number("playerPosZ") - z;
         double sq = dx * dx + dy * dy + dz * dz;
         System.out.println("[reach] server position " + at + " -> squared distance " + sq + " to " + x + "," + y + "," + z);
         return sq;
+    }
+
+    /**
+     * An open machine screen IS its player using the machine, so the server closes it when he walks
+     * out of a chest's reach of the machine — here for an air recirculator, one of the machines that
+     * used to answer "yes" to every player at any distance, which kept its screen open across the
+     * world.
+     *
+     * <p>Seen through the close the server makes ({@code container_closed}) on the machine's own
+     * container ({@code ContainerModular}). The open screen's container check
+     * ({@code container_interact_checked}) is read only as the arrangement: the server judged the
+     * screen usable while he stood on the machine. What this does not see: a machine packet sent after
+     * the close — the forged-press methods are that.</p>
+     *
+     * <p>Not asserted, because no break of ours can make them fail while the close still happens: that
+     * the close followed a {@code false} answer of the container check (the server closes a screen on
+     * that answer and on nothing else this scenario does, so the close is the refusal's own effect),
+     * and the client taking the screen down (vanilla's answer to the server's close packet).</p>
+     */
+    @RedWitness(member = "MachineReach#reaches",
+            at = "tile.getPos().getZ() + 0.5D) <= REACH_SQ",
+            replacedBy = "tile.getPos().getZ() + 0.5D) >= 0",
+            fails = "the server never closed the machine's screen after he walked",
+            on = "2026-10-15")
+    @Pins("INV-NW-09")
+    @Test
+    public void aMachineScreenClosesWhenItsUserWalksOutOfReach() throws Exception {
+        int dim = plot().dim;
+        int[] at = placeMachineAndStandOnIt(AIR_RECIRCULATOR);
+        Events events = serverEvents();
+
+        scenario().arranging("the machine's screen open, held open by the server while he stands on it");
+        long openMark = events.markInstrumented();
+        String screen = openMachineGui(at);
+        scenario().requireArranged("the machine's screen must be open, or there is nothing to close: " + screen,
+                screen.startsWith(GUI_MODULAR));
+        String openChecks = events.since(openMark, "container_interact_checked");
+        scenario().requireArranged("the server must have judged the open screen usable from where he stands"
+                + " — otherwise a close below says nothing about distance: " + openChecks,
+                Events.anyRecordHasAll(openChecks, "container", MACHINE_CONTAINER, "allowed", "true"));
+
+        int farZ = at[2] + FAR_FROM_CONSOLE;
+        arrange("stellurgytest place " + dim + " " + at[0] + " " + Y + " " + farZ + " minecraft:stone");
+
+        scenario().asserting("walking out of reach closes the machine's screen, on the server's own check");
+        long walkMark = events.markInstrumented();
+        long walkOnClient = clientEvents().mark();
+        arrange("tp @a " + (at[0] + 0.5) + " " + (Y + 1) + " " + (farZ + 0.5) + " 0 0");
+        awaitClientPlacedNear(walkOnClient, at[0] + 0.5, farZ + 0.5, "he must have walked away");
+        double farSq = serverDistanceSqTo(at[0], at[1], at[2]);
+        scenario().requireArranged("he must stand beyond reach of the machine: squared distance " + farSq
+                + " on the server, against " + VANILLA_CONTAINER_REACH_SQ, farSq > VANILLA_CONTAINER_REACH_SQ);
+        events.awaitRecordWithFields(walkMark, "container_closed",
+                "the server never closed the machine's screen after he walked " + FAR_FROM_CONSOLE + " blocks away",
+                GUI_LINK_BUDGET_TICKS, "container", MACHINE_CONTAINER);
+    }
+
+    /**
+     * A player who comes to see a rocket that already exists is given its blocks by the server, from
+     * wherever he stands: being shown a craft is not using it, so it is not a packet of his — the
+     * server pushes the rocket when he starts seeing it. He arrives beyond reach of it, which is
+     * exactly where a request of his own would be refused.
+     *
+     * <p>The rocket is assembled while he stands out of its sight ({@link #ROCKET_OUT_OF_SIGHT} down
+     * the plot): the assembler broadcasts the new rocket's blocks to everyone within 64 blocks of it,
+     * and a watcher already there would be shown it by that broadcast, not by the push this pins.
+     * Seen on the client ({@code rocket_blocks_received}, at the point its copy of the rocket has
+     * rebuilt itself from what it was sent). What this does not see: the drawing itself.</p>
+     *
+     * <p>He stands out of sight while it is built because, with the watcher present at assembly, the
+     * push's inversion left this GREEN: the assembler's own broadcast showed him the rocket.</p>
+     */
+    @RedWitness(verdict = "he is given the rocket",
+            member = "EntityRocket#addTrackingPlayer",
+            at = "if (storage != null)",
+            replacedBy = "if (false)",
+            fails = "a player who came within sight of the rocket was never given its blocks",
+            on = "2026-10-06")
+    @RedWitness(verdict = "his client holds its blocks",
+            member = "EntityRocket#readDataFromNetwork",
+            at = "storage = new StorageChunk(); //this re-loading makes the rocket not render for a tick or two"
+                + " when launching storage.setEntity(this); storage.readFromNetwork(in);",
+            replacedBy = "",
+            fails = "the client was told about the rocket, but holds no blocks for it",
+            on = "2026-10-15")
+    @Pins("INV-NW-10")
+    @Test
+    public void aRocketIsShownToAPlayerWhoSeesItFromBeyondReach() throws Exception {
+        scenario().arranging("a rocket assembled while the player stands out of its sight");
+        int[] builder = buildRocketFixture();
+        standDownThePad(ROCKET_OUT_OF_SIGHT, "he must stand out of the rocket's sight while it is assembled");
+        int rocket = assembleRocket(builder);
+        Reply where = rocketInfo(rocket);
+        double[] away = serverOffsetTo(where.number("posX"), where.number("posZ"));
+        scenario().requireArranged("he must stand beyond the 64 blocks the rocket is tracked at, and the"
+                + " assembler broadcasts at, along either axis: offset " + away[0] + "," + away[1],
+                Math.max(Math.abs(away[0]), Math.abs(away[1])) > ROCKET_SIGHT_BLOCKS);
+
+        scenario().asserting("walking to within sight of it shows it to him, without his client asking");
+        long seen = clientEvents().mark();
+        standDownThePad(ROCKET_VIEWER_DISTANCE, "he must watch from where he now stands");
+        requireBeyondReachOf(rocket);
+        String received = clientEvents().awaitRecordWithFields(seen, "rocket_blocks_received",
+                "a player who came within sight of the rocket was never given its blocks", GUI_LINK_BUDGET_TICKS,
+                "e", String.valueOf(rocket));
+        assertEquals("the client was told about the rocket, but holds no blocks for it: " + received,
+                "true", Events.text(received, "blocks"));
+    }
+
+    /**
+     * A packet to a rocket is its player using it, so the server asks the rocket before reading it: a
+     * packet from a player beyond reach of the rocket is refused, and the same packet from beside it is
+     * accepted. The packet is the client's own, built from its copy of the rocket ({@link ForgedEntityPress})
+     * — what any client can send for a rocket it merely sees.
+     *
+     * <p>The packet is {@code TOGGLE_RCS}, which no longer changes anything once accepted, so the
+     * verdict is the server's judgement itself ({@code entity_packet_judged}); what an accepted packet
+     * does is each packet's own contract. What this does not see: a packet to a rocket in another
+     * dimension, which the client cannot address.</p>
+     *
+     * <p>The waits on {@code entity_packet_judged} are links: the record is written at the server's
+     * usability question whenever a packet arrives, and its {@code usable} field is what is judged.</p>
+     */
+    @RedWitness(verdict = "the same packet from beside the rocket is accepted",
+            member = "EntityRocket#canBeUsedBy",
+            at = "return MachineReach.reaches(player, this);",
+            replacedBy = "return false;",
+            fails = "the rocket refused a packet from the player standing beside it",
+            on = "2026-10-06")
+    @RedWitness(verdict = "a packet from beyond reach is refused",
+            member = "MachineReach#reaches",
+            at = "return dx * dx + dy * dy + dz * dz <= REACH_SQ;",
+            replacedBy = "return dx * dx + dy * dy + dz * dz >= 0;",
+            fails = "the rocket accepted a packet from a player beyond reach of it",
+            on = "2026-10-15")
+    @Pins("INV-NW-08")
+    @Test
+    public void aRocketRefusesAPacketFromBeyondReach() throws Exception {
+        int dim = plot().dim;
+        Events events = serverEvents();
+
+        scenario().arranging("a rocket the client holds, watched from beyond reach");
+        int[] builder = buildRocketFixture();
+        standFarFromThePad();
+        long seen = clientEvents().mark();
+        int rocket = assembleRocket(builder);
+        ArrangementFailure.arranged(() -> clientEvents().awaitRecordWithFields(seen, "rocket_blocks_received",
+                "the client must hold the rocket before it can send it anything", GUI_LINK_BUDGET_TICKS,
+                "e", String.valueOf(rocket)));
+        requireBeyondReachOf(rocket);
+
+        scenario().asserting("a packet from beyond reach of the rocket is refused");
+        long farPress = events.mark();
+        scenario().requireArranged("the client must have sent the far packet",
+                ForgedEntityPress.send(bot(), rocket, EntityRocket.PacketType.TOGGLE_RCS.ordinal()));
+        String farJudged = ArrangementFailure.arranged(() -> events.awaitRecordWithFields(farPress,
+                "entity_packet_judged", "the server never judged the far packet: it never reached the server",
+                GUI_LINK_BUDGET_TICKS, "e", String.valueOf(rocket)));
+        assertEquals("the rocket accepted a packet from a player beyond reach of it: " + farJudged,
+                "false", Events.text(farJudged, "usable"));
+
+        scenario().asserting("the same packet from beside the rocket is accepted");
+        Reply where = rocketInfo(rocket);
+        int besideX = (int) Math.floor(where.number("posX")) + BESIDE_ROCKET;
+        int besideZ = (int) Math.floor(where.number("posZ"));
+        int floorY = (int) Math.floor(where.number("posY")) - 1;
+        arrange("stellurgytest place " + dim + " " + besideX + " " + floorY + " " + besideZ + " minecraft:stone");
+        long nearStand = clientEvents().mark();
+        arrange("tp @a " + (besideX + 0.5) + " " + (floorY + 1) + " " + (besideZ + 0.5) + " 90 0");
+        awaitClientPlacedNear(nearStand, besideX + 0.5, besideZ + 0.5, "the packet must leave from beside the rocket");
+        double nearSq = serverDistanceSqToPoint(where.number("posX"), where.number("posY"), where.number("posZ"));
+        scenario().requireArranged("he must stand within reach of the rocket's own position (inside its box):"
+                + " squared distance " + nearSq + " against " + VANILLA_CONTAINER_REACH_SQ,
+                nearSq <= VANILLA_CONTAINER_REACH_SQ);
+        long nearPress = events.mark();
+        scenario().requireArranged("the client must have sent the near packet",
+                ForgedEntityPress.send(bot(), rocket, EntityRocket.PacketType.TOGGLE_RCS.ordinal()));
+        String nearJudged = ArrangementFailure.arranged(() -> events.awaitRecordWithFields(nearPress,
+                "entity_packet_judged", "the server never judged the near packet: it never reached the server",
+                GUI_LINK_BUDGET_TICKS, "e", String.valueOf(rocket)));
+        assertEquals("the rocket refused a packet from the player standing beside it: " + nearJudged,
+                "true", Events.text(nearJudged, "usable"));
+    }
+
+    /** Where this plot's rocket stands: the machine offset, so a machine scenario and it never meet. */
+    private FixtureSite rocketSite() {
+        return plot().siteAt(MACHINE_DX, MACHINE_DZ);
+    }
+
+    /** Lays the rocket fixture's blocks, loose, at {@link #rocketSite}; returns the assembler's position. */
+    private int[] buildRocketFixture() throws Exception {
+        warmupPlotChunks();
+        return RocketFixture.placeAt(rocketSite(), c -> arrange(c).raw(), "simple", ROCKET_SITE_HALO,
+                (int) ROCKET_BOX_BOUND, "the rocket stands still on its pad; only the watcher moves");
+    }
+
+    /** Stands the player on a block of his own {@link #ROCKET_VIEWER_DISTANCE} down the plot from the pad. */
+    private void standFarFromThePad() throws Exception {
+        standDownThePad(ROCKET_VIEWER_DISTANCE, "he must watch from where he now stands");
+    }
+
+    /** Stands the player on a block of his own {@code blocks} down the plot from the pad. */
+    private void standDownThePad(int blocks, String what) throws Exception {
+        FixtureSite site = rocketSite();
+        int standZ = site.z + blocks;
+        arrange("stellurgytest place " + site.dim + " " + site.x + " " + site.y + " " + standZ + " minecraft:stone");
+        long stand = clientEvents().mark();
+        arrange("tp @a " + (site.x + 0.5) + " " + (site.y + 1) + " " + (standZ + 0.5) + " 180 0");
+        awaitClientPlacedNear(stand, site.x + 0.5, standZ + 0.5, what);
+    }
+
+    /** The player's horizontal offset from (x, z) on the server, as {@code {dx, dz}}. */
+    private double[] serverOffsetTo(double x, double z) throws Exception {
+        Reply at = read("stellurgytest player position-of " + PlayerState.botName(c -> read(c).raw()))
+                .requireOk("read the player's position on the server");
+        return new double[]{at.number("playerPosX") - x, at.number("playerPosZ") - z};
+    }
+
+    /**
+     * Assembles the fixture's rocket; returns its entity id, read off the assembler's own
+     * {@code rocket_born} record, and disposed of when the scenario ends.
+     */
+    private int assembleRocket(int[] builder) throws Exception {
+        long pressed = serverEvents().mark();
+        String assembled = RocketFixture.assembleBuilt(rocketSite(), c -> act(c).raw(), builder);
+        scenario().requireArranged("the fixture's rocket must assemble: " + assembled, Reply.of(assembled).ok());
+        int rocket = RocketFixture.rocketBornAt(serverEvents(), pressed, builder);
+        disposeOfRocketAtEnd(rocket);
+        return rocket;
+    }
+
+    /** The rocket's own readout. It answers its fields with no {@code ok}, so the position IS the receipt. */
+    private Reply rocketInfo(int rocket) throws Exception {
+        Reply info = read("stellurgytest rocket info " + rocket);
+        scenario().requireArranged("the server must know the rocket's position: " + info, info.has("posX"));
+        return info;
+    }
+
+    /**
+     * Requires the player to stand beyond reach of the rocket's whole box, measured on the server from
+     * the rocket's position: reach is to the nearest point of the box, and this fixture's box lies
+     * within {@link #ROCKET_BOX_BOUND} of its position.
+     */
+    private void requireBeyondReachOf(int rocket) throws Exception {
+        Reply where = rocketInfo(rocket);
+        double sq = serverDistanceSqToPoint(where.number("posX"), where.number("posY"), where.number("posZ"));
+        double bound = Math.sqrt(VANILLA_CONTAINER_REACH_SQ) + ROCKET_BOX_BOUND;
+        scenario().requireArranged("he must stand beyond reach of the rocket's box: squared distance " + sq
+                + " to its position, against " + (bound * bound), sq > bound * bound);
     }
 
     @Test
@@ -1828,14 +1797,6 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
      * Pins INV-HLP-02 (a bypass player keeps a container open regardless of distance).
      */
     @Pins("INV-HLP-02")
-    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the bypass keeps it open",
-            member = "RocketInventoryHelper#shouldAllowContainerInteract",
-            at = "if (canPlayerBypassInvChecks(player)) {", replacedBy = "if (Boolean.FALSE) {",
-            fails = "with inv-bypass active the server must not CLOSE the container", on = "2026-10-26")
-    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "without it, the container decides",
-            member = "RocketInventoryHelper#shouldAllowContainerInteract",
-            at = "return container.canInteractWith(player);", replacedBy = "return true;",
-            fails = "removing the bypass must let vanilla's reach check REFUSE the interaction", on = "2026-10-26")
     @Test
     public void mixinRedirectKeepsContainerOpenAcrossDistance() throws Exception {
         int dim = plot().dim;

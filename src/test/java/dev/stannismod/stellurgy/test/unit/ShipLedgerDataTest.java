@@ -4,12 +4,15 @@ import dev.stannismod.stellurgy.space.GalacticCoord;
 import dev.stannismod.stellurgy.space.ShipLedger;
 import dev.stannismod.stellurgy.space.ShipLedgerData;
 import dev.stannismod.stellurgy.space.TransitRecord;
+import dev.stannismod.stellurgy.test.contract.Pins;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import net.minecraft.nbt.NBTTagCompound;
 import org.junit.Test;
 
 import java.util.List;
 import java.util.UUID;
 
+import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
 import static org.junit.Assert.*;
 
 /**
@@ -21,6 +24,44 @@ import static org.junit.Assert.*;
  * maps.
  */
 public class ShipLedgerDataTest {
+
+    /** INV-GDN-27: a failed arrival survives reload and is cleared only by a measured hull report. */
+    @Test
+    @Pins("INV-GDN-27")
+    @RedWitness(verdict = "failed arrival", member = "ShipLedger#markArrivalFailed",
+            at = "new Entry(coord, State.SETTLED, true, hullRadiusOf(shipId), true)",
+            replacedBy = "new Entry(coord, State.SETTLED, true, hullRadiusOf(shipId), false)",
+            fails = "failed arrival is explicitly stored", on = "2026-11-04")
+    @RedWitness(verdict = "failure survives reload", member = "ShipLedgerData#writeToNBT",
+            at = "c.setBoolean(\"arrivalFailed\", e.getValue().arrivalFailed);", replacedBy = "",
+            fails = "failed arrival is explicitly stored", on = "2026-11-04")
+    @RedWitness(verdict = "measurement recovers", member = "ShipLedger#updatePosition",
+            at = "Double.isNaN(hullRadius) && e.arrivalFailed", replacedBy = "e.arrivalFailed",
+            fails = "a measured hull supersedes the failure", on = "2026-11-04")
+    public void aFailedArrivalStaysKnownAcrossReloadUntilAMeasuredHullReports() {
+        UUID ship = UUID.fromString("00000000-0000-0000-0000-000000000617");
+        GalacticCoord destination = GalacticCoord.ofSectorLocal(7L, 0L, 0L, 10L, 20L, 30L);
+        ShipLedger live = new ShipLedger((shipId, coord) -> { });
+        live.markArrivalFailed(ship, destination);
+        ShipLedgerData snapshot = new ShipLedgerData();
+        assertTrue("the failed arrival remains a settled occupant", snapshot.replaceAll(live.snapshot(),
+                java.util.Collections.<TransitRecord>emptyList(),
+                java.util.Collections.<String, Long>emptyMap()).isEmpty());
+        NBTTagCompound saved = snapshot.writeToNBT(new NBTTagCompound());
+        assertTrue("failed arrival is explicitly stored", saved.getTagList("ships", 10)
+                .getCompoundTagAt(0).getBoolean("arrivalFailed"));
+        ShipLedgerData read = new ShipLedgerData();
+        read.readFromNBT(saved);
+        ShipLedger restored = new ShipLedger((shipId, coord) -> { });
+        read.loadInto(restored);
+        assertTrue("the failure survives reload", restored.get(ship).arrivalFailed);
+        assertTrue("the failed arrival keeps the cell occupied", restored.holdsShipIn(destination.cellKey()));
+        restored.setPositionKnown(ship, false);
+        restored.updatePosition(ship, destination, Double.NaN);
+        assertTrue("an unmeasured report is not recovery", restored.get(ship).arrivalFailed);
+        restored.updatePosition(ship, destination, 4.0D);
+        assertFalse("a measured hull supersedes the failure", restored.get(ship).arrivalFailed);
+    }
 
     /**
      * A space-clock value no fresh boot reaches — ~11.6 days at 20 tps. Deliberately not a small
@@ -240,5 +281,82 @@ public class ShipLedgerDataTest {
         assertEquals("one settled ship restored into the live ledger", 1, live.size());
         assertNotNull("ship A restored", live.get(a));
         assertFalse("live ledger snapshot is a copy", live.snapshot() == restored.snapshot());
+    }
+
+
+    @Test
+    public void transitRecordsSurviveWriteReadRoundTrip() {
+        GalacticCoord org = coord(1, 0, 0, 500, 0, 0);
+        GalacticCoord tgt = coord(2, 0, 0, 0, 0, 0);
+        NBTTagCompound snapshot = new NBTTagCompound();
+        snapshot.setInteger("blocks", 27); // stands in for the StorageChunk NBT (its own round-trip = TransitRecordTest)
+        UUID crew = UUID.randomUUID();
+        TransitRecord rec = new TransitRecord(UUID.randomUUID().toString(), org, tgt, 3_500_000L,
+                1_250_000L, 4242L, 100L, 9L, java.util.Collections.singletonList(crew), snapshot);
+
+        ShipLedgerData src = new ShipLedgerData();
+        src.replaceAll(java.util.Collections.<UUID, ShipLedger.Entry>emptyMap(),
+                java.util.Collections.singletonList(rec),
+                java.util.Collections.<String, Long>emptyMap());
+
+        // Round-trip through the store's own NBT (the same write/read that hits disk on a world save).
+        ShipLedgerData dst = new ShipLedgerData();
+        dst.readFromNBT(src.writeToNBT(new NBTTagCompound()));
+
+        List<TransitRecord> read = dst.loadTransits();
+        assertEquals("the in-flight transit survives the store's 'transits' NBT round-trip", 1, read.size());
+        TransitRecord r = read.get(0);
+        assertEquals("shipId survives", rec.shipId, r.shipId);
+        assertEquals("origin survives", org, r.origin);
+        assertEquals("the flight's priced distance survives", 3_500_000L, r.distanceBlocks);
+        assertEquals("how far it had got survives", 1_250_000L, r.travelledBlocks);
+        assertEquals("target survives", tgt, r.target);
+        assertEquals("arrivalTick survives", 4242L, r.arrivalTick);
+        assertEquals("speed survives", 9L, r.speed);
+        assertEquals("crew survives", 1, r.crew.size());
+        assertEquals(crew, r.crew.get(0));
+        assertNotNull("the block snapshot survives (so the persisted transit can rematerialize)", r.snapshot);
+        assertEquals("snapshot payload survives", 27, r.snapshot.getInteger("blocks"));
+    }
+
+    /**
+     * INV-SPC-20, across a save: through the store's production writer and reader — the live ledger's
+     * snapshot into {@code replaceAll}, {@code writeToNBT}, a fresh store's {@code readFromNBT}, and
+     * {@code loadInto} a fresh ledger, the path a world save and the next start take — a ship that measured
+     * its hull comes back with that radius, and one that never did comes back with none. The radius is an
+     * input, any finite number.
+     */
+    @Test
+    @Pins("INV-SPC-20")
+    @RedWitness(verdict = "comes back", member = "ShipLedgerData#loadInto",
+            at = "live.restoreSettled(e.getKey(), en.coord, en.hullRadius, en.arrivalFailed);",
+            replacedBy = "live.restoreSettled(e.getKey(), en.coord, Double.NaN, en.arrivalFailed);",
+            fails = "INV-SPC-20 comes back", on = "2026-10-25")
+    @RedWitness(verdict = "stays unmeasured", member = "ShipLedgerData#readFromNBT",
+            at = "c.hasKey(KEY_HULL_RADIUS) ? c.getDouble(KEY_HULL_RADIUS) : Double.NaN",
+            replacedBy = "c.getDouble(KEY_HULL_RADIUS)",
+            fails = "INV-SPC-20 stays unmeasured", on = "2026-10-25")
+    public void aMeasuredHullComesBackFromTheSaveAndAnUnmeasuredOneStaysUnmeasured() {
+        double radius = 7.25D;
+        UUID measured = UUID.randomUUID();
+        UUID never = UUID.randomUUID();
+        ShipLedger before = new ShipLedger((shipId, coord) -> { });
+        before.settle(measured, coord(3, 0, -1, 100, 0, 50));
+        before.updatePosition(measured, coord(3, 0, -1, 110, 0, 50), radius);
+        before.settle(never, coord(-7, 2, 0, 0, -40, 0));
+        ShipLedgerData saved = new ShipLedgerData();
+        requireArranged("the snapshot must be applied", store(saved, before).isEmpty());
+
+        ShipLedgerData loaded = new ShipLedgerData();
+        loaded.readFromNBT(saved.writeToNBT(new NBTTagCompound()));
+        ShipLedger after = new ShipLedger((shipId, coord) -> { });
+        loaded.loadInto(after);
+
+        requireArranged("both ships must come back from the save: " + after.snapshot(),
+                after.get(measured) != null && after.get(never) != null);
+        assertEquals("INV-SPC-20 comes back: the radius the ship measured", radius, after.get(measured).hullRadius,
+                0.0D);
+        assertTrue("INV-SPC-20 stays unmeasured: a ship that never measured itself, read back as "
+                + after.get(never).hullRadius, Double.isNaN(after.get(never).hullRadius));
     }
 }

@@ -41,7 +41,7 @@ public final class CodeUtils {
     }
 
     public static boolean entityHasMatchingCode(Entity entity, String expectedCode) {
-        if (!(entity instanceof EntityPlayer)) {
+        if (!(entity instanceof net.minecraft.entity.EntityLivingBase)) {
             return false;
         }
 
@@ -50,8 +50,8 @@ public final class CodeUtils {
             return false;
         }
 
-        EntityPlayer living = (EntityPlayer) entity;
-        for (ItemStack stack : living.getHeldEquipment()) {
+        net.minecraft.entity.EntityLivingBase living = (net.minecraft.entity.EntityLivingBase) entity;
+        for (ItemStack stack : living.getEquipmentAndArmor()) {
             if (stack != null && !stack.isEmpty() && stack.getItem() instanceof ItemCodeDevice) {
                 if (normalizedExpected.equals(getCode(stack))) {
                     return true;
@@ -59,7 +59,8 @@ public final class CodeUtils {
             }
         }
 
-        for (ItemStack stack : living.inventory.mainInventory) {
+        if (!(living instanceof EntityPlayer)) return false;
+        for (ItemStack stack : ((EntityPlayer) living).inventory.mainInventory) {
             if (stack != null && !stack.isEmpty() && stack.getItem() instanceof ItemCodeDevice) {
                 if (normalizedExpected.equals(getCode(stack))) {
                     return true;

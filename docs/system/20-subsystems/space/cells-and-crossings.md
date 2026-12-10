@@ -1,7 +1,7 @@
 ---
 id: space/cells-and-crossings
 parent: space/00-overview.md
-covers: MECH-SPC-01..08, 11..14, 20, 22 · INV-SPC-01, 02, 04, 06, 10, 15, 16, 17
+covers: MECH-SPC-01..08, 11..14, 20, 22 · INV-SPC-01, 02, 04, 06, 10, 15, 16, 17, 19
 ---
 
 # space — cells and the crossings between them
@@ -73,6 +73,9 @@ neighbour, moving only the axes that crossed (`CellSeam.java:37-44,66-77,128-144
 `CellSeamTest.java:61,97,170,207`. Where sphere and cube both fire the sphere aims the carry
 (`CellCrossingController.java:189-216`) [V][T] `CellSeamTest.java:239`. Contract: C15 ADDR-10, C19 FRAME-2/3.
 
+`CellSeam.sharesZoneBoundary` answers the geometric sphere/cell-boundary query used by guidance
+(`CellSeam.java:86-114`) [V]; its routing decision is ship-guidance MECH-GDN-12.
+
 ### MECH-SPC-06 — The slot pool: registered once per server, bound per cell, folder follows the binding
 The slot `DimensionType` is registered once in pre-init (a second call throws); the pool's dimension ids are
 minted per server from a scan that asks both Forge and Stellurgy's own registry
@@ -125,20 +128,20 @@ are (`VSShipCrossingOps.java:162-194`) [V]. Contract: [C18](../../30-contracts/C
 
 ### MECH-SPC-12 — Entry (ascent): an orbit line crossed from a planet-side world
 `shouldTriggerEntry` = not a slot world and pose Y above the line; the line is `min(orbit height, physics clamp −
-16)` (`ShipEntryController.java:202-229`) [V][T] `ShipEntryControllerTest.java:365,380`, driven from the flight
-computer (`TileAdvancedFlightComputer.java:675-691`) [V]. `requestEntry` returns one `Decision`
-(`ShipEntryController.java:124-141`); a full pool **refuses, reads the crew without dismounting, messages them and
-arms a 100-tick cooldown** (`ShipEntryController.java:238-277`) [V][T] `ShipEntryControllerTest.java:212`; a failed
-cut hands the cell back and re-seats the captured crew (`ShipEntryController.java:323-333`) [T]
-`ShipEntryControllerTest.java:244`. The entry coordinate is a ring around where the launch body **is** at this tick,
-named in the body's OWN cell — `aimPoint` answers `addressAt(tick)`, the body's named cell at the offset it stands
-at inside that cell's frame, never its absolute position re-read on the static grid, which names a cell no zone
-body stands in once the body has drifted past its static face (`ShipEntryController.java:386-402`) [V][T]
-(INV-SPC-19) — matched on the launch dimension, radius `max(2·512, 2·shell)`, saturating
-inside the cell (`ShipEntryController.java:60-70,344-415`; `StandoffRing.java:38-43,90-100`) [V][T]
-`ShipEntryControllerTest.java:172`. On settle the ledger takes the entry coordinate
-(`ShipEntryController.java:290`). After a descent the entry latch holds until the ship has been below the line
-(`DescentController.java:230`) [T] `DescentControllerTest.java:358`. Contract: C15 ADDR-16.
+16)` (`ShipEntryController.java:184-212`) [V][T] `ShipEntryControllerTest.java:387,402`, driven from the flight
+computer (`TileAdvancedFlightComputer.java:746-747`) [V]. `requestEntry` returns one `Decision`
+(`ShipEntryController.java:106-123`); a full pool **refuses, reads the crew without dismounting, messages them and
+arms a 100-tick cooldown** (`ShipEntryController.java:220-259`) [V][T] `ShipEntryControllerTest.java:234`; a failed
+cut hands the cell back and re-seats the captured crew (`ShipEntryController.java:305-316`) [T]
+`ShipEntryControllerTest.java:266`. The entry coordinate is in the cell the launch body's address names, on that
+body's own ring `max(2·512, 2·shell)` about where the body **is** at this tick in that cell's frame
+(`CellFrames.positionInCell`, the same placement `WorldSurroundings#orbit` gives a `GO_TO` an orbit), the body
+matched on the launch dimension, the ring in the cell's plane through the body and saturating inside the cell
+(`ShipEntryController#entryPoint`; `StandoffRing.java:38-43,90-100`) [V][T]
+`ShipEntryControllerTest#anEntryIsPutOnItsLaunchBodysOwnRingInTheCellItEnters` (INV-SPC-19). With no system at the
+address, or a system the launch body is not in, it is the flat `2·512` off the name, the second case logged. On settle
+the ledger takes the entry coordinate (`ShipEntryController.java:272`). After a descent the entry latch holds until the ship has been below the line
+(`DescentController.java:229`) [T] `DescentControllerTest.java:339,360`. Contract: C15 ADDR-16.
 
 ### MECH-SPC-13 — Descent: the nearest body whose own atmosphere shell has been crossed
 Each flight-computer tick a SETTLED ship's ledger coordinate becomes an absolute position at the space clock;
@@ -152,7 +155,9 @@ source dirty, dematerializes it and `ledger.remove`s the ship (`DescentControlle
 `DescentControllerTest.java:190,262,282,312`. Arrival altitude is `max(entry line − 100, 255 + 100)`
 (`VSDescentPasteResolver.java:54,71-76`) [T] `DescentControllerTest.java:401,431`; the resolver measures the hull *by
 durable name or refuses* (`VSDescentPasteResolver.java:107-116`) [V]. A procedural body gets its dimension minted by
-the flight computer at descent time (`TileAdvancedFlightComputer.java:629-635`) [V].
+the flight computer at descent time (`TileAdvancedFlightComputer.java:629-635`) [V]. This proximity condition is the
+ONE decision that descends a craft, piloted or not: an autopilot order for a point on a planet only flies the craft
+into that body's shell (ship-guidance MECH-GDN-12), and the order rides the descent in the flight computer's NBT [V].
 
 ### MECH-SPC-14 — Cell-seam carry and direct jump: one crossing, destination acquired first
 `requestCarry` runs only for a SETTLED ship and only after the cooldown; the destination is `carryDestination`
@@ -178,24 +183,25 @@ player is sent only the dimension he is in; the feed is rebroadcast every 20 tic
 [C14](../../30-contracts/C14-cell-sky-and-bodies.md) CON-C14-06..11, 14..16.
 
 ### MECH-SPC-22 — Takeoff corridor planner and the build-band constant (peripheral)
-`AutoTakeoffPlanner` is a pure diagonal-climb direction/length and a sampled corridor check — declined, not errored,
-when blocked (`AutoTakeoffPlanner.java:18-95`) [T] `AutoTakeoffPlannerTest.java:56,64`; used at
-`TileAdvancedFlightComputer.java:1031-1052`. `TerrainHeightFinder.MAX_BUILD_Y` is live; `pasteY` and
+`AutoTakeoffPlanner` is the pure take-off corridor check: a column of blocks is clear when none from the craft's
+height to the top answers solid, every block asked (`AutoTakeoffPlanner.java:23-33`) [T] `AutoTakeoffPlannerTest`;
+the climb itself is a vertical `GO_TO` an orbit flown by ship-guidance (MECH-GDN-11), which asks it through
+`WorldSurroundings#openAbove` and refuses a blocked column. `TerrainHeightFinder.MAX_BUILD_Y` is live; `pasteY` and
 `terrainTopOfFootprint` have no production caller (`TerrainHeightFinder.java:36,56,76`; grep of `src/main`) [V].
 
 ## Invariants
 
 - **INV-SPC-01** [V][SYS] A coordinate whose lattice width is unknown never does width arithmetic — it refuses
-  (`GalacticCoord.java:235-242`; `GalacticCoordZoneTest.java:140`). A seam that hands on a cell hands on the
+  (`GalacticCoord.java:235-242`; `GalacticCoordZoneTest.java:137`). A seam that hands on a cell hands on the
   coordinate, never its key (C15 ADDR-21). FOR: ADDR-16.
 - **INV-SPC-02** [V][BEH] A crossing acquires the destination cell **before** the source is released, and a failed cut
-  hands the destination back (`CellCrossingController.java:260,324,338`; `ShipTransitManagerTest.java:275,424`).
+  hands the destination back (`CellCrossingController.java:260,324,338`; `ShipTransitManagerTest.java:264,415`).
 - **INV-SPC-04 [V][BEH]**  A cell with somebody standing in it is never evicted; a pool with no victim refuses
-  (`SpaceManager.java:362-379`; `SpaceManagerTest.java:253,297`).
+  (`SpaceManager.java:362-379`; `SpaceManagerTest.java:254,302`).
 - **INV-SPC-06** [V][BEH] The cube/sphere hysteresis is a relation between *fractions* (`REENTRY_DEPTH > CARRY_MARGIN`,
-  10⁻⁴ vs 10⁻³), so nothing rests on ship speed (`CellSeam.java:37-44,66-77`; `CellSeamTest.java:97,170`).
+  10⁻⁴ vs 10⁻³), so nothing rests on ship speed (`CellSeam.java:37-44,66-77`; `CellSeamTest.java:87,153`).
 - **INV-SPC-10** [V][BEH] A jump and a crossing act on the ship they **name**, or refuse (`VSShipCrosser.java:196-235`;
-  `VSShipCrossingOps.java:131-140`; `ShipTransitManagerTest.java:543`).
+  `VSShipCrossingOps.java:131-140`; `ShipTransitManagerTest.java:534`).
 - **INV-SPC-15** [V][T] The entry ring is strictly outside the body's descent shell, so an entering ship never spawns
   inside the descent trigger. The ring is decided by `ShipEntryController#entryRingAround(GalacticCoord)` — the
   widest ring of the bodies at the address, never narrower than the flat `ENTRY_RING_BLOCKS`, which is twice
@@ -206,11 +212,12 @@ when blocked (`AutoTakeoffPlanner.java:18-95`) [T] `AutoTakeoffPlannerTest.java:
 - **INV-SPC-17** [V][SYS] "Stored" is derived from region data on disk, never remembered in memory — an in-memory flag is
   empty after a restart and would let eviction delete built-in cells (`SpaceSlotPool.java:341-352`;
   `SpaceManager.java:97-100`). FOR: INV-SPC-04.
-- **INV-SPC-19** [T][BEH] An entering ship is aimed into its launch body's OWN named cell, at the point that, read
-  through the frame that cell rides, is where the body stands at that tick, however far its orbit has carried the
-  cell from the static cube its name occupies; the body is the one whose dimension the ship launched from
-  (`ShipEntryController.java:386-402`; MECH-SPC-12). Pinned by
-  `ShipEntryControllerTest#anEntryIsAimedIntoTheLaunchBodysOwnCellWhereverItsOrbitHasCarriedIt`.
+- **INV-SPC-19** [T][SYS] An entering ship is put in the cell its launch body's address names, on that body's OWN
+  entry ring about where the body stands at that tick in that cell's frame — never at the ring of another body
+  of its system (the entry reads the whole system, `systemBodiesAt`; the star's ring is millions of blocks), and never about the body's absolute position read as a cell
+  name plus an offset. FOR: C15 ADDR-16 (a placement is measured against a position, never a name) and ship-guidance
+  INV-GDN-16 (in space an orbit is the sphere at the ring an entry puts a craft on). Pinned by
+  `test/unit/ShipEntryControllerTest#anEntryIsPutOnItsLaunchBodysOwnRingInTheCellItEnters`.
 - **INV-SPC-20** [T][BEH] In the sky feed every moon points at the body it orbits: a moon's parent is the body whose
   cell its ZONE names, never a body sharing the moon's own cell (`SystemBodiesProducer.java:296-324`; MECH-SPC-20).
   Pinned by `MoonParentInTheSkyFeedTest#everyMoonInTheFeedPointsAtTheBodyItOrbits`.
@@ -227,9 +234,10 @@ when blocked (`AutoTakeoffPlanner.java:18-95`) [T] `AutoTakeoffPlannerTest.java:
 
 ## Test coverage
 
-`INV-SPC-01` GalacticCoordZoneTest.java:140 · `-02` ShipTransitManagerTest.java:275,424 · `-04`
-SpaceManagerTest.java:253,297 · `-06` CellSeamTest.java:97,170 · `-10` ShipTransitManagerTest.java:543 · `-15`
-ShipEntryControllerTest.java:172 · `-16`, `-17` are `[V]` only · `-19`, `-20` name their methods.
+`INV-SPC-01` GalacticCoordZoneTest.java:137 · `-02` ShipTransitManagerTest.java:264,415 · `-04`
+SpaceManagerTest.java:254,302 · `-06` CellSeamTest.java:87,153 · `-10` ShipTransitManagerTest.java:534 · `-15`
+ShipEntryControllerTest.java:194 · `-19` ShipEntryControllerTest#anEntryIsPutOnItsLaunchBodysOwnRingInTheCellItEnters
+(the law), VSShipAutoTakeoffTest (the wiring: a taken-off craft arrives at its orbit) · `-16`, `-17` are `[V]` only. `linkMoonsToTheirParents` has no test.
 
 ## Open questions
 

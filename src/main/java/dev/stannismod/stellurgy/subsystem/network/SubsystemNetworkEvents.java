@@ -36,5 +36,6 @@ public final class SubsystemNetworkEvents {
             return;
         }
         SubsystemNetworkManager.of(world).releaseWorld(world);
+        SubsystemNetworkManager.of(world).decisionWakes().release(world.provider.getDimension());
     }
 }

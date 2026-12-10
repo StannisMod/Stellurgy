@@ -146,6 +146,10 @@ public class PacketEntity extends BasePacket {
 			PacketSenderCheck.refuse(player, describe(), "the server is not showing that entity to the sender");
 			return;
 		}
+		if (!found.canBeUsedBy(player)) {
+			PacketSenderCheck.refuse(player, describe(), "the player may not use it");
+			return;
+		}
 		try {
 			found.readDataFromNetwork(Unpooled.wrappedBuffer(payload), packetId, nbt);
 		} catch (RuntimeException e) {

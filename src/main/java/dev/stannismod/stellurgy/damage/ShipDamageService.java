@@ -38,7 +38,9 @@ public final class ShipDamageService {
      */
     private static final long IMPACT_MEMORY_TICKS = 600L;
 
-    /** Hard cap on remembered identities, so a runaway caller cannot grow this without bound. */
+    /**
+     * Hard cap on remembered identities, so a runaway caller cannot grow this without bound.
+     */
     private static final int IMPACT_MEMORY_MAX = 4096;
 
     /**
@@ -73,12 +75,16 @@ public final class ShipDamageService {
         };
     }
 
-    /** The running server's impact memory. @throws IllegalStateException when no server is running */
+    /**
+     * The running server's impact memory. @throws IllegalStateException when no server is running
+     */
     private static Map<String, Long> recentImpacts() {
         return dev.stannismod.stellurgy.Stellurgy.serverState().impactMemory.applied;
     }
 
-    /** One world's identity space, kept apart from every other world's. */
+    /**
+     * One world's identity space, kept apart from every other world's.
+     */
     private static String memoryKey(World world, long impactId) {
         return world.provider.getDimension() + ":" + impactId;
     }
@@ -111,12 +117,17 @@ public final class ShipDamageService {
 
         Vec3d point = request.getPoint();
         String shipId = shipAt(world, point, request.getDirection());
+        dev.stannismod.stellurgy.sensor.TacticalPictures pictures =
+                dev.stannismod.stellurgy.subsystem.network.SubsystemNetworkManager.of(world).tacticalPictures();
+        dev.stannismod.stellurgy.sensor.TacticalPictures.ConditionsBeforeHit before = pictures.beforeHit(world, shipId);
         if (shipId == null) {
             remember(world, request.getImpactId());
             StructureDamageEngine.WalkResult walked = StructureDamageEngine.penetrate(world, point,
                     request.getDirection(), request.getBudget(), request.getReachBlocks(),
                     request.getCrossSectionArea(), request.resumesInside(), request.getKind());
             tellTheUnits(world, walked, request, null);
+            pictures.structureHit(world, null, walked.touched, request.getLaunchOrigin().orElse(null),
+                    request.getPoint(), request.getBudget(), before);
             return toReport(walked, null, world);
         }
 
@@ -137,6 +148,8 @@ public final class ShipDamageService {
                 request.getReachBlocks(), request.getCrossSectionArea(), request.resumesInside(),
                 request.getKind());
         tellTheUnits(world, walk, request, shipId);
+        pictures.structureHit(world, shipId, walk.touched, request.getLaunchOrigin().orElse(null),
+                request.getPoint(), request.getBudget(), before);
         return toReport(walk, shipId, world);
     }
 
@@ -168,7 +181,9 @@ public final class ShipDamageService {
         return world == null ? null : recentImpacts().get(memoryKey(world, impactId));
     }
 
-    /** How many identities are currently remembered (diagnostics and tests). */
+    /**
+     * How many identities are currently remembered (diagnostics and tests).
+     */
     public static int rememberedImpactCount() {
         return recentImpacts().size();
     }
@@ -213,7 +228,9 @@ public final class ShipDamageService {
         return null;
     }
 
-    /** The ship holding a block of its own at exactly this world point, or null. */
+    /**
+     * The ship holding a block of its own at exactly this world point, or null.
+     */
     private static String shipManagingPoint(World world, Vec3d point) {
         for (String candidate : VSIntegration.shipIdsAt(world, point.x, point.y, point.z)) {
             double[] local = VSIntegration.toShipFrameFor(world, candidate, point.x, point.y, point.z);
@@ -221,7 +238,7 @@ public final class ShipDamageService {
                 continue;
             }
             BlockPos pos = new BlockPos(Math.floor(local[0]), Math.floor(local[1]), Math.floor(local[2]));
-            if (candidate.equals(VSIntegration.shipIdManagingBlock(world, pos))) {
+            if (candidate.equals(VSIntegration.shipIdOfBlock(world, pos))) {
                 return candidate;
             }
         }
@@ -263,7 +280,7 @@ public final class ShipDamageService {
                         t.pos, where, t.stageBefore, t.stageAfter, t.maxStage, t.budgetSpent, shipId));
             } catch (RuntimeException unitThrew) {
                 Stellurgy.logger.error("a unit threw while reacting to damage at " + t.pos
-                        + " (" + request.getCause() + "): the damage stands, the reaction is lost",
+                                + " (" + request.getCause() + "): the damage stands, the reaction is lost",
                         unitThrew);
             }
         }

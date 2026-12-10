@@ -10,7 +10,7 @@ confidence: high
 
 ## Purpose
 
-The concrete `BasePacket` subclasses in `network/` are Stellurgy's entire custom
+The concrete `BasePacket` subclasses in `network/` are Stellurgy's custom
 wire vocabulary. They carry server→client world/registry state (planets, stars, stations,
 satellites, config, atmosphere) and a handful of FX/signal messages, plus one client→server
 GUI-navigation request. The dispatch channel, id assignment and side routing live in
@@ -19,15 +19,28 @@ registration order.
 
 ## Responsibility boundary
 
+`EntityNetworkIds` separately owns the Forge entity-spawn ID sequence shared by the bundled
+codebases. `stellurgy:crewMember` is appended to its declared tail; existing entries keep their
+indices. This is Forge's entity-spawn path, independent of BasePacket discriminators. The crew
+uses native living-entity equipment and mount replication; its renderer is registered client-side.
+
 Owns: the payload `write`/`read`/`readClient` serialization and `executeClient`/`executeServer`
 handlers of each `Packet*` class; the `addDiscriminator` registration block in
-`Stellurgy.java`. Does NOT own: the netty channel, id→class BiMap, or the `sendTo*`
+`Stellurgy.java`; and, since libVulpes is part of the tree, the TRUST rule of the two generic
+channels `libvulpes/network/PacketMachine` and `PacketEntity` (MECH-NW-10, INV-NW-13) — what each
+machine's bytes mean stays its own subsystem's. Does NOT own: the netty channel, id→class BiMap, or the `sendTo*`
 transport (libVulpes `PacketHandler`, foreign — described only as a seam); nor the domain
 objects it serializes (`DimensionProperties`, `SpaceStationObject`, `SatelliteBase`,
 `StellurgyConfiguration`, `Asteroid`, `StellarBody`) — those are other subsystems' NBT contracts,
 reused here verbatim over the wire.
 
 ## Key types
+
+The weapon console's tactical view and designation operations use its existing `PacketMachine`
+channel. Operations 6/7 open picture/controls and operation 8 sends one opaque contact key; the
+server checks reach and current picture membership. Operation 2 carries the measured picture via
+`TacticalDisplay`, whose field boundary is owned by `fire-control-sensor` (INV-FCS-28). No client
+world scan or target identity enrichment participates in this path.
 
 The packet inventory (class, direction, payload shape) is `C2-network-wire`'s consolidated packet table; this doc owns
 what the dispatch does with them (MECH-NW-*). On a REMOTE client the `PacketDimInfo` delete signal also withdraws the Forge
@@ -43,9 +56,7 @@ registration (`DimensionManager#withdrawDimension`; dimension-planets).
   is loud before `preInit`, and FML refuses a second opening. The channel is neither created by a static initialiser nor held in a field of ours: FML owns it. `PacketRegistry#registerAll`, `PacketHandler#openChannel`, `#channel` [V]
 - **MECH-NW-02 — server→client dispatch (dominant pattern).** Sender builds packet, calls a
   `PacketHandler.sendTo*`; on receipt libVulpes calls `readClient(ByteBuf)` then
-  `executeClient(EntityPlayer)` `[V]`, scheduled onto the client game thread
-  (`BasePacket.BasePacketHandlerClient`, `libvulpes/network/BasePacket.java:126-134`) with the player
-  read when the task RUNS (MECH-NW-09). 17 of 19 packets are this shape; their `read`/`executeServer`
+  `executeClient(EntityPlayer)`. Most packets are this shape; their `read`/`executeServer`
   are empty guards ("should never be read on the server"). e.g. `PacketDimInfo.java:80,113`.
 - **MECH-NW-09 — every packet EXECUTES on the game thread; the player is read when it runs.** The
   codec only decodes, on the netty thread, and so does each packet: its no-arg constructor,
@@ -134,8 +145,44 @@ registration (`DimensionManager#withdrawDimension`; dimension-planets).
   `sendToServer` (119×), `sendToNearby` (45×), `sendToAll` (32×), `sendToPlayer` (18×),
   `sendToPlayersTrackingEntity` (17×), `sendToDispatcher` (5×, login-time). Counts from grep
   over `network/` callers.
+- **MECH-NW-10 — a client's packet to a machine or an entity is that player USING it, and the
+  server asks before reading a byte (2026-10-06).** The two generic channels,
+  `libvulpes/network/PacketMachine` (a tile, addressed by dimension + position) and `PacketEntity`
+  (an `INetworkEntity`, addressed by dimension + entity id), carry an address the CLIENT wrote. On the
+  server both resolve the target on the game thread and call `INetworkMachine#canBeUsedBy(player)`
+  first; a refusal is one WARN naming packet id, target, place and player, and `readDataFromNetwork`
+  / `useNetworkData` never run. `PacketMachine.java:132-145`, `PacketEntity.java:131-144`,
+  `INetworkMachine.java:30` [V]. Maintainer ruling 2026-10-06: *"открытое GUI - это абстракция "я
+  использую эту машину". Использовать машину издалека нельзя"* — so the same predicate answers a
+  machine's container question (`canInteractWithContainer`), and its screen closes when the player
+  walks out of reach.
+  The predicate is ABSTRACT (no default), and it is deliberately not `IInventory#isUsableByPlayer`:
+  sharing that signature would let an inventory's answer (often a bare `true`) answer this without a
+  decision. The usual answer is `MachineReach#reaches` — vanilla's rule, distanceSq to the block
+  centre ≤ 64.0 in the same world, still the tile there; for an entity, riding it or within 8 blocks of
+  its bounding box (`MachineReach.java:32,46`) [V]. A multiblock answers `isComplete()` AND reach to
+  the controller (`TileMultiPowerConsumer.java:401`); the pilot seat answers "seated on THIS seat" AND
+  reach (`TilePilotSeat.java:229`) [V]. On a VS ship the tile's position is a shipyard address and VS's
+  `MixinEntity#getDistanceSq(double,double,double)` measures to where the block really is [V].
+  **A request for STATE is not a use, so there is none**: what a player needs to see a machine or an
+  entity is pushed by the server when he starts seeing it — `EntityRocket#addTrackingPlayer` and
+  `EntityElevatorCapsule#addTrackingPlayer` (called by vanilla's tracker after the spawn packet, on the
+  same connection), and `TileOrbitalLaserDrill#getUpdateTag` / `#handleUpdateTag` (sent with the chunk)
+  replaced three client→server requests (`REQUESTNBT`, capsule `PACKET_RECIEVE_NBT`, drill id 13)
+  that any viewer used to send (`EntityRocket.java:844`, `EntityElevatorCapsule.java:151`,
+  `TileOrbitalLaserDrill.java:588,599`) [V]. `REQUESTNBT` stays in `EntityRocket.PacketType` only to
+  keep the later ordinals.
 
 ## State & persistence
+
+The weapon console's per-tile `PacketMachine` operations 4 and 5 submit the complete tolerance
+policy and reset observer memory respectively. Operation 4 decodes three text values only; the
+game-thread handler validates finite, nonnegative, ordered percentages and converts forgiveness
+from percent per minute to fraction per tick. Both operations require the player's tile usability
+check before changing server state. Operation 2's existing server readout also carries the three
+policy values. No channel discriminator or decoder world lookup was added.
+`TileWeaponConsole.java:711`, `TileWeaponConsole#readDataFromNetwork`,
+`TileWeaponConsole#writeDataToNetwork` [V].
 
 No packet persists state; all NBT here is ephemeral wire framing that reuses each domain's
 own persisted schema (C1). The only packet-local wire NBT keys are in `PacketAtmSync.write`, which
@@ -175,6 +222,25 @@ written to disk.
   chip, scanner and GUIs look up by id; it is added on the game thread (MECH-NW-09).
   `PacketSatellite#executeClient`, `DimensionProperties#addSatellite(SatelliteBase,int,boolean)`
   (the server's broadcast). Pinned by `SatelliteClientGroupTest#aSatelliteTheServerAddsIsInTheClientsCopyOfItsWorld`.
+- **INV-NW-12 [A]** A hostile out-of-range `Type` ordinal fails bounded (no OOB read past a
+  bad buffer) — inferred from the read at `PacketStationUpdate.java:86` (`Type.values()[in.readInt()]`,
+  which throws on an out-of-range index rather than reading past anything). No test pins it.
+- **INV-NW-13 [V][T][BEH]** No byte of a client's `PacketMachine` / `PacketEntity` reaches its target unless
+  the target's `canBeUsedBy(sender)` is true, and neither decoder touches a world: both copy the
+  address and the payload on the netty thread and resolve on the game thread, so an address naming an
+  unloaded dimension is dropped instead of disconnecting the sender.
+  `PacketMachine.java:89,107,132-145`, `PacketEntity.java:90,117,131-144`. Pinned by
+  `MachineGuiClientGroupTest#aWeaponConsolePressFromBeyondReachChangesNothing`,
+  `MachineGuiClientGroupTest#aFireControlSensorPressFromBeyondReachChangesNothing`,
+  `MachineGuiClientGroupTest#aRocketRefusesAPacketFromBeyondReach`.
+- **INV-NW-14 [T][BEH]** A machine's open screen is the player USING it, so it closes when he walks out
+  of the machine's reach, on the server's own check of the same `canBeUsedBy` the packets ask
+  (`canInteractWithContainer` answers with it). Pinned by
+  `MachineGuiClientGroupTest#aMachineScreenClosesWhenItsUserWalksOutOfReach`.
+- **INV-NW-15 [T][BEH]** Being shown a craft is not using it: the server PUSHES a rocket's blocks to a
+  player when he starts tracking it (`EntityRocket#addTrackingPlayer`), from wherever he stands, and no
+  client request is needed or accepted for them. Pinned by
+  `MachineGuiClientGroupTest#aRocketIsShownToAPlayerWhoSeesItFromBeyondReach`.
 
 ## Shared connection queue
 
@@ -235,14 +301,28 @@ written to disk.
 
 ## Test coverage
 
-- INV-NW-04 → none (`[V]` above)
-- CON-C2-01 → `integration/PacketSerializationTest.java:134` (`packetMoveRocketInSpaceDocumentsKnownBugs`)
+- INV-NW-04 → `test/unit/NetworkWireLawsTest` (`aDimensionReadsItsCompoundWhereItWasWritten`, `aSatelliteReadsItsCompoundWhereItWasWritten`, `aStationPropertyUpdateReadsItsCompoundWhereItWasWritten`; the `PacketSpaceStationInfo` half is `[V]`)
+- CON-C2-01 → `integration/PacketSerializationTest.java:126` (`packetMoveRocketInSpaceDocumentsKnownBugs`)
 - INV-NW-11 → `test/client/SatelliteClientGroupTest#aSatelliteTheServerAddsIsInTheClientsCopyOfItsWorld`
+- INV-NW-12 → none (`[A]` above)
+- INV-NW-13 / MECH-NW-10 → `client/MachineGuiClientGroupTest`: `aWeaponConsolePressFromBeyondReachChangesNothing`,
+  `aFireControlSensorPressFromBeyondReachChangesNothing` (a forged `PacketMachine` from 24 blocks is
+  judged unusable and changes nothing; from beside, accepted), `aRocketRefusesAPacketFromBeyondReach`
+  (the `PacketEntity` half). Each red-witnessed 2026-10-06. Not seen: the decoder half of INV-NW-13
+  (an unloaded dimension), the capsule's and the laser drill's push.
+- INV-NW-14 → `client/MachineGuiClientGroupTest#aMachineScreenClosesWhenItsUserWalksOutOfReach` (an air
+  recirculator's screen closes on the server's own reach check)
+- INV-NW-15 → `client/MachineGuiClientGroupTest#aRocketIsShownToAPlayerWhoSeesItFromBeyondReach` (the push)
 - Empty-buffer safety of `readClient` for Laser/AirParticle/InvalidLocation/Fluid/BiomeID/
   DimInfo/SpaceStationInfo/StationUpdate/Asteroid/ConfigSync/Satellite/SatellitesUpdate/AtmSync/
-  StellarInfo/SyncKnownPlanets → not tested (the delete-flag short-circuit tests exist, `integration/PacketSerializationTest.java:155,173`).
+  StellarInfo/SyncKnownPlanets → not tested (the delete-flag short-circuit tests exist, `integration/PacketSerializationTest.java:147,165`).
 
 ## Open questions
+
+The tactical console's Orders page uses its existing tile packet channel with a distinct
+`NET_SHIP_ORDER` subtype. It sends a command choice, opaque contact handle and explicit numeric
+range/age text; C2 owns validation and authority. Neither autonomous nor player ship commands send
+authoritative target positions from the client. Admission outcomes use ordinary localized chat.
 
 - libVulpes assigns discriminator numbers from a shared static counter that also numbers
   libVulpes' own packets; the exact numeric id of each Stellurgy packet is a libVulpes-internal detail

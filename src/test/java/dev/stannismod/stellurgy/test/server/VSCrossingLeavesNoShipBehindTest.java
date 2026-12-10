@@ -45,6 +45,89 @@ import static org.junit.Assert.assertTrue;
  */
 public class VSCrossingLeavesNoShipBehindTest extends AbstractSharedServerTest {
 
+    /**
+     * INV-SPC-22 native terminal-delivery joint. The pure law covers duplicate/nonterminal/shared
+     * claims; this scenario covers the real substrate event and its delivery to the production stack.
+     * markDead is arranged through the existing disposal instrument; the world tick performs removal.
+     * Both event links have a 40-tick observation deadline for a next-world-tick transition.
+     */
+    @Test
+    @Pins("INV-SPC-22")
+    @dev.stannismod.stellurgy.test.contract.Regions(of = "INV-SPC-22", value = {"settled destruction"})
+    @RedWitness(member = "SpaceSubsystemEvents#onShipUnnamed",
+            at = "if (live != null) live.ledger.onShipUnnamed(event.durableId, event.cause, live.manager);",
+            replacedBy = "", fails = "Destroyed hull must leave the cell ledger", on = "2026-12-08")
+    public void aDestroyedSettledHullReturnsItsOnlyPoolSlot() throws Exception {
+        Events lifecycle = new Events(command -> read(command).raw(),
+                ticks -> GameTicks.advance(client(), GameTicks.server(), ticks), evictionReports());
+        FixtureSite allocated = site();
+        int sector = 31000 + allocated.x;
+        String home = sector + " -17 23";
+        java.util.List<String> held = new java.util.ArrayList<>();
+        String vessel = null;
+        int dimension = Integer.MIN_VALUE;
+        try {
+            Reply occupied = arrange("stellurgytest space occupy " + home).requireOk("materialize the ship's real cell");
+            held.add(home);
+            dimension = occupied.integer("slotDim");
+            requireArranged("the ship's real cell must have a world", occupied.bool("worldLoaded"));
+            FixtureSite buildSite = FixtureSite.openAir(dimension, allocated.x, allocated.z);
+            long birthMark = lifecycle.markInstrumented();
+            // The ordinary fixture's tower reaches y+6, and its builder/tower extend one block past the pad.
+            int[] builder = RocketFixture.placeAt(buildSite, command -> arrange(command).raw(),
+                    "with-advanced-flight-computer", 1, 6, "a hull whose terminal lifecycle releases its cell");
+            Reply built = Reply.of(RocketFixture.assembleBuilt(buildSite, command -> act(command).raw(), builder))
+                    .requireOk("assemble the ordinary physical hull");
+            requireArranged("the assembler must build a tier-2 hull", built.bool("built"));
+            vessel = built.text("shipId");
+            lifecycle.awaitRecordWithFields(birthMark, "ship_lifecycle", "the assembled hull is registered", 40,
+                    "ship", vessel, "edge", "named", "cause", "ASSEMBLED");
+            Reply settled = arrange("stellurgytest space ledger-settle " + vessel + " " + home + " 0 0 0")
+                    .requireOk("give that same physical cell to the vessel");
+            assertEquals("A ledger claim must belong to the hull's actual world", dimension, settled.integer("slotDim"));
+            arrange("stellurgytest space release " + home).requireOk("return the fixture's temporary claim");
+            held.remove(home);
+            assertTrue("The vessel must actually own a ledger row before destruction",
+                    read("stellurgytest space ledger-get " + vessel).bool("found"));
+
+            int pool = read("stellurgytest space subsystem-status").integer("pool");
+            for (int index = 1; index < pool; index++) {
+                String cell = (sector + index) + " -17 23";
+                Reply hold = arrange("stellurgytest space occupy " + cell);
+                if (hold.ok()) held.add(cell);
+                else requireArranged("slot allocation must either take a claim or report a full pool", hold.bool("exhausted"));
+            }
+            String replacement = (sector + pool) + " -17 23";
+            Reply full = arrange("stellurgytest space occupy " + replacement);
+            requireArranged("the pool must really be full before destruction", !full.ok() && full.bool("exhausted"));
+            long ending = lifecycle.markInstrumented();
+            Reply marked = arrange("stellurgytest vs destroy-ship " + dimension + " " + vessel)
+                    .requireOk("mark the actual registered hull terminal");
+            requireArranged("the disposal instrument must find this hull", marked.bool("found"));
+            String gone = lifecycle.awaitRecordWithFields(ending, "ship_lifecycle", "the world tick removes the hull", 40,
+                    "ship", vessel, "edge", "unnamed", "cause", "DESTROYED");
+            String destroyedIdentity = Events.text(gone, "durable");
+            assertEquals("The engine's terminal event must name the vessel owning the claim", vessel, destroyedIdentity);
+            org.junit.Assert.assertFalse("Destroyed hull must leave the cell ledger",
+                    read("stellurgytest space ledger-get " + destroyedIdentity).bool("found"));
+            Reply reused = arrange("stellurgytest space occupy " + replacement);
+            assertTrue("The destroyed hull's claim must return its slot to the pool", reused.ok());
+            held.add(replacement);
+            assertEquals("Every other slot is held, so the destroyed hull's slot must be reused", dimension, reused.integer("slotDim"));
+        } finally {
+            if (vessel != null) {
+                // The producer always writes found on every ledger-get reply: the ledger answers
+                // whether it holds the row, both ways.
+                if (read("stellurgytest space ledger-get " + vessel).bool("found")) {
+                    arrange("stellurgytest space ledger-forget " + vessel).requireOk("remove a failed scenario's ledger row");
+                    held.add(home);
+                }
+                arrange("stellurgytest vs destroy-ship " + dimension + " " + vessel).requireOk("dispose any remaining fixture hull");
+            }
+            for (String cell : held) arrange("stellurgytest space release " + cell).requireOk("return the scenario's cell claim");
+        }
+    }
+
 
     private static final int BASE_Z = 5400;
     /** Where a ship is built, and the clear-sky altitude every crossing lands at. */

@@ -75,14 +75,29 @@ unloads), plus 3 `@Mod.EventBusSubscriber` classes.
 | who calls it | `RenderShots`/`RenderBeams` via `ClientWorldDrawings.of(mc.world)`; `PacketShotSpawn`/`PacketShotEnd`/`PacketBeamState` via `ClientWorldDrawings.apply`, from `executeClient` — already on the client thread, queued there by the channel (`BasePacket.BasePacketHandlerClient`); `apply` reads `mc.world` at that moment `[V]` |
 
 **Published events (server bus, not cancellable unless stated)**, all in
-`api/event/`: `ShipEvent.{FlightComputerLiveEvent, FlightModelChangedEvent}` (the flight computer's
-own edges — NOT the lifecycle, which is B.10),
+`api/event/`: `ShipEvent.{FlightComputerLiveEvent, FlightModelChangedEvent, MotionIntentArrivedEvent,
+MotionIntentJumpAdvisedEvent, MotionIntentRefusedEvent}` (the flight computer's own edges — NOT the lifecycle, which is B.10),
 `ShipCrossingEvent.{LeftCell, EnteredCell, TransitBegan, TransitEnded}`
 (extending `Departure`/`Arrival`) and `.{LeftPlanet, EnteredPlanet}` (extending `PlanetTrip`, NOT
 `Departure`/`Arrival`), `ShipCollisionEvent` (carries the two SUBSTRATE ids), and
 `SpaceCellEvent.CollectPre` (**cancellable**). The javadoc on each class is the contract; this row
 only routes to them. `[V]`
 
+
+The provisional observation API is routed through `api/event/PictureEvent.java`,
+`ContactKnowledgeEvent.java` and `ShipConditionEvent.java`. Their nested types are the authoritative
+event surface. Picture and own-condition events are after-the-fact, non-cancellable server
+game-thread announcements. Payloads hold immutable measurements and installation addresses, never
+worlds or target objects. A lost contact carries no asserted cause. `ContactKnowledgeEvent` is the
+explicit contribution point: listeners add one FRIENDLY/HOSTILE judgment per source id, without
+editing a classification directly. Yellow-only resolution and conflict handling belong to
+fire-control-sensor INV-FCS-21. `PictureEvent.java:13`, `ContactKnowledgeEvent.java:16`,
+`ShipConditionEvent.java:10` [V]. No behaviour-decision event is produced by this observation layer.
+
+The family bases are concrete because Forge constructs the subscribed event type when registering
+a listener (`net/minecraftforge/fml/common/eventhandler/EventBus.java:128,130`). Sources still post
+the specific edge subclasses with their complete payloads; the registration prototype is not an
+observation. `PictureEvent.java:13`, `ShipConditionEvent.java:11` [V].
 
 ## Part A — Capabilities
 
@@ -389,6 +404,17 @@ FE source in the ecosystem can charge a gun without knowing what it is. `TileTur
 
 ## Ship flight model
 
+The provisional `DecisionEvent` is a noncancelable server-game-thread after-fact notification. It
+carries the observer installation, physical driver label and immutable `DecisionProcess.Audit`:
+held measurements and predicate readings, selected composition and ordinary command admissions.
+It exposes no live target capability. `PictureEvent.MeasurementChanged` reports replacement held
+measurement data; `ShipConditionEvent.PartsChanged` reports raw own-part evidence (or explicit lost
+observation), allowing each doctrine's thresholds to derive its own condition. Consumers must
+distinguish subclasses rather than casting an unrecognized condition event to `HitTaken`.
+
 | event | posted by | side | meaning |
 |---|---|---|---|
 | `ShipEvent.FlightModelChangedEvent` | `TileAdvancedFlightComputer#rebuildFlightModel` | S | the ship's flight model was rebuilt (hull changed, or the load round); carries the flight computer's position and the new `ShipReadout`. The STAT-10 registration seam: a system with a characteristic of its own joins the readout by hearing this. May repeat identical figures on a load round; silence is not "unchanged" |
+| `ShipEvent.MotionIntentArrivedEvent` | `TileAdvancedFlightComputer#flyMotionIntent` | S | the motion intent the computer flies has got the craft where it wants it, at rest (ship-guidance MECH-GDN-06); once per intent; carries the computer's position and the `MotionIntent` |
+| `ShipEvent.MotionIntentJumpAdvisedEvent` | `TileAdvancedFlightComputer#jumpForGuidance` | S | the motion intent's jump began its wind-up THROUGH the jump gate's advisories, which the autopilot goes on past as a confirming pilot does (ship-guidance MECH-GDN-13, hyperdrive MECH-HYP-20); once per wind-up begun so; carries the computer's position, the intent and the advisories' lang keys in the gate's order (never empty). The intent goes on |
+| `ShipEvent.MotionIntentRefusedEvent` | `TileAdvancedFlightComputer#flyMotionIntent` | S | the motion intent was refused after a sustained window in which it could not be flown (MECH-GDN-05); carries the intent and the `MotionSlot.Refusal`. The slot still holds the intent, marked refused |

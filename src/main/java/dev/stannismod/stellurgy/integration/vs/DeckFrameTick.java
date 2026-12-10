@@ -294,7 +294,7 @@ public final class DeckFrameTick {
                                                                     net.minecraft.util.math.BlockPos pos) {
         String shipId = swapsOf(world).environmentCrafts.get().peek();
         if (shipId == null || !VSIntegration.isBlockInShipyard(pos)
-                || !shipId.equals(VSIntegration.shipIdOwningBlock(world, pos))) {
+                || !shipId.equals(VSIntegration.shipIdManagingBlock(world, pos))) {
             return null;
         }
         double[] w = VSIntegration.toWorldFrameFor(world, shipId, pos.getX() + 0.5, pos.getY() + 0.5,
@@ -324,7 +324,7 @@ public final class DeckFrameTick {
     public static boolean canSpawnWithCraftEnvironment(EntityLiving candidate) {
         World world = candidate.world;
         net.minecraft.util.math.BlockPos pos = candidate.getPosition();
-        String shipId = VSIntegration.isBlockInShipyard(pos) ? VSIntegration.shipIdOwningBlock(world, pos) : null;
+        String shipId = VSIntegration.isBlockInShipyard(pos) ? VSIntegration.shipIdManagingBlock(world, pos) : null;
         if (shipId == null) {
             return candidate.getCanSpawnHere();
         }

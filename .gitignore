@@ -42,3 +42,7 @@ logs/
 .claude/
 .codex/
 .Stellurgy-navigator.git/
+
+# Python tooling bytecode
+__pycache__/
+*.pyc

@@ -1,6 +1,7 @@
 package dev.stannismod.stellurgy.libvulpes.network;
 
 import dev.stannismod.stellurgy.libvulpes.util.INetworkMachine;
+import dev.stannismod.stellurgy.libvulpes.LibVulpes;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import net.minecraft.entity.player.EntityPlayer;
@@ -26,9 +27,10 @@ import net.minecraftforge.fml.relauncher.SideOnly;
  * every path out of the executor, including the ones that drop the packet.</p>
  *
  * <p><b>From a client, the address is a claim.</b> The server applies it only when the machine is in
- * the sender's own world and within his container reach ({@link PacketSenderCheck}); bytes that do
- * not decode — too short a header, or a payload the machine cannot read — are a dropped packet, never
- * an exception on the server thread. Each refusal is logged.</p>
+ * the sender's own world and the machine itself allows his use
+ * ({@link INetworkMachine#canBeUsedBy}); bytes that do not decode — too short a header, or a payload
+ * the machine cannot read — are a dropped packet, never an exception on the server thread. Each
+ * refusal is logged.</p>
  */
 public class PacketMachine extends BasePacket {
 
@@ -109,22 +111,38 @@ public class PacketMachine extends BasePacket {
 		return "machine packet " + packetId + (pos == null ? " (no address)" : " for " + pos + " in dimension " + dimId);
 	}
 
+	/**
+	 * Find the addressed machine in {@code world}. Game thread only, where a world lookup means
+	 * something.
+	 *
+	 * @return the machine, or {@code null} when the world is not loaded, the block is not loaded, or
+	 *         whatever is at that position is not an {@link INetworkMachine}
+	 */
+	private INetworkMachine resolve(World world) {
+		if (world == null || payload == null || !world.isBlockLoaded(pos)) {
+			return null;
+		}
+		TileEntity ent = world.getTileEntity(pos);
+		return ent instanceof INetworkMachine ? (INetworkMachine) ent : null;
+	}
+
 	public void executeClient(EntityPlayer player) {
 		// The receiving player's own world, not Minecraft.getMinecraft() — this method is not
 		// @SideOnly and must stay loadable on a dedicated server, where that class does not exist.
-		World world = player == null ? null : player.world;
-		if (world == null || payload == null || !world.isBlockLoaded(pos)) {
-			return;
+		machine = resolve(player == null ? null : player.world);
+		//Machine can be null if not all chunks are loaded
+		if (machine != null) {
+			machine.readDataFromNetwork(Unpooled.wrappedBuffer(payload), packetId, nbt);
+			machine.useNetworkData(player, Side.CLIENT, packetId, nbt);
 		}
-		TileEntity ent = world.getTileEntity(pos);
-		if (!(ent instanceof INetworkMachine)) {
-			return;
-		}
-		machine = (INetworkMachine) ent;
-		machine.readDataFromNetwork(Unpooled.wrappedBuffer(payload), packetId, nbt);
-		machine.useNetworkData(player, Side.CLIENT, packetId, nbt);
 	}
 
+	/**
+	 * A client's press of one of the machine's buttons. The address is the client's to write, so it
+	 * may name a machine the sender is nowhere near: the machine is asked whether this player may use
+	 * it before a byte of the payload is read, and a refusal is logged — a press that silently did
+	 * nothing would read, from the server log, exactly like a button nobody pressed.
+	 */
 	public void executeServer(EntityPlayerMP player) {
 		if (payload == null) {
 			PacketSenderCheck.refuse(player, describe(), "the header is shorter than " + HEADER_BYTES + " bytes");
@@ -135,20 +153,15 @@ public class PacketMachine extends BasePacket {
 					+ player.world.provider.getDimension() + ")");
 			return;
 		}
-		if (!PacketSenderCheck.withinContainerReach(player, pos)) {
-			PacketSenderCheck.refuse(player, describe(), "the sender is not within reach of it (he is at "
+		INetworkMachine found = resolve(player.world);
+		if (found == null) {
+			return;
+		}
+		if (!found.canBeUsedBy(player)) {
+			PacketSenderCheck.refuse(player, describe(), "the player may not use it (he is at "
 					+ player.getPosition() + ")");
 			return;
 		}
-		World world = player.world;
-		if (!world.isBlockLoaded(pos)) {
-			return;
-		}
-		TileEntity ent = world.getTileEntity(pos);
-		if (!(ent instanceof INetworkMachine)) {
-			return;
-		}
-		INetworkMachine found = (INetworkMachine) ent;
 		try {
 			found.readDataFromNetwork(Unpooled.wrappedBuffer(payload), packetId, nbt);
 		} catch (RuntimeException e) {

@@ -35,6 +35,9 @@ public abstract class MixinTileWeaponConsoleReadoutEvents {
                 "\"pos\":\"" + pos.getX() + "," + pos.getY() + "," + pos.getZ() + "\""
                         + ",\"status\":\"" + status.substring(status.lastIndexOf('.') + 1) + "\""
                         + ",\"holding\":" + readout.getBoolean("holding")
-                        + ",\"guns\":" + readout.getInteger("guns"));
+                        + ",\"guns\":" + readout.getInteger("guns")
+                        + ",\"toleranceFirstPercent\":" + readout.getDouble("toleranceFirstPercent")
+                        + ",\"toleranceSecondPercent\":" + readout.getDouble("toleranceSecondPercent")
+                        + ",\"forgivenessPercentPerMinute\":" + readout.getDouble("forgivenessPercentPerMinute"));
     }
 }

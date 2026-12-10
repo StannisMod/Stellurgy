@@ -25,6 +25,10 @@ import java.util.concurrent.ThreadPoolExecutor;
  */
 public final class ServerState {
 
+    /** Loaded for this server; neither descriptions nor addon registrations survive its lifetime. */
+    public final dev.stannismod.stellurgy.ship.archetype.CraftArchetypes craftArchetypes =
+            new dev.stannismod.stellurgy.ship.archetype.CraftArchetypes();
+
     public final DimensionManager dimensions;
     public final SpaceObjectManager spaceObjects;
     public final HyperspaceWorld hyperspace = new HyperspaceWorld();

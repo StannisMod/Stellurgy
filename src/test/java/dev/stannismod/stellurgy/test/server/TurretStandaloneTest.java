@@ -1,9 +1,12 @@
 package dev.stannismod.stellurgy.test.server;
 
+import dev.stannismod.stellurgy.test.contract.Pins;
+
 import dev.stannismod.stellurgy.test.Events;
 import dev.stannismod.stellurgy.test.GameTicks;
 import dev.stannismod.stellurgy.test.Reply;
 import dev.stannismod.stellurgy.test.Weapons;
+import dev.stannismod.stellurgy.test.contract.LegacyWitness;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.weapon.TurretMechanism;
 import org.junit.Test;
@@ -11,7 +14,9 @@ import org.valkyrienskies.mod.common.ships.chunk_claims.ShipChunkAllocator;
 
 import java.util.List;
 
+import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -43,7 +48,8 @@ public class TurretStandaloneTest extends AbstractSharedServerTest {
      * universe's cell bound, and the literal then named ordinary world coordinates: the gun placed
      * there was not aboard anything, it assembled and ticked exactly as a gun on the ground should,
      * and the test reported that as production having stopped waiting. Where the shipyard IS belongs
-     * to the allocator; what this test claims is only that a gun inside it does nothing.</p>
+     * to the allocator; what this test claims is only what a gun inside it, owned by no ship, may
+     * do.</p>
      * A constant: an int.
      */
     private static final int SHIPYARD_X =
@@ -53,18 +59,14 @@ public class TurretStandaloneTest extends AbstractSharedServerTest {
     private final Events events =
             new Events(c -> read(c).raw(), ticks -> GameTicks.advance(client(), GameTicks.server(), ticks), evictionReports());
 
-    @RedWitness(verdict = "fires", member = "TileTurret#update",
-            at = "if (!onTarget || isHoldingFire() || !canFireNow())",
-            replacedBy = "if (!onTarget || isHoldingFire() || !canFireNow() || world != null)",
-            fails = "a gun with a target, a charge and no network never fired", on = "2026-10-18")
-    @RedWitness(verdict = "a muzzle speed", member = "GunSpec#getMuzzleSpeed",
-            at = "return muzzleSpeed;",
-            replacedBy = "return 0.0D;",
-            fails = "a built gun must have a muzzle speed", on = "2026-10-18")
-    @RedWitness(verdict = "names the round", member = "TileTurret#launch",
-            at = "lastShotId = id;",
-            replacedBy = "",
-            fails = "a gun that fired must name the round it fired", on = "2026-10-18")
+    @LegacyWitness(prose = "with {@code TileTurret#update} at {@code if (!onTarget || isHoldingFire() || !canFireNow())}'s automatic path made to return before"
+            + " {@code launch}, this fails with \"a gun with a target, a charge and no network never fired — no"
+            + " `turret_fired` carrying pos = 9400,80,9400 was recorded within 600 ticks\". 2026-09-30.")
+    @LegacyWitness(prose = "with {@code GunSpec.getMuzzleSpeed} ({@code GunSpec#getMuzzleSpeed} at {@code return muzzleSpeed;}) answering 0 (the"
+            + " operability test reads the field, so the gun still counts itself a gun), this fails at \"a built"
+            + " gun must have a muzzle speed: {...operable:true...muzzleSpeed:0.0...}\"; with"
+            + " {@code TileTurret#launch} at {@code lastShotId = id;} ({@code lastShotId = id}) removed, it fails at \"a gun that fired must"
+            + " name the round it fired: {...shot:-1...}\". 2026-09-30.")
     @Test
     public void aGunWithNoNetworkFiresAtWhatItWasPointedAt() throws Exception {
         int bx = X;
@@ -100,14 +102,12 @@ public class TurretStandaloneTest extends AbstractSharedServerTest {
      * ticks of gravity and reds the first of them, so only an upward angle shallower than
      * gravity * age / muzzle speed reaches this line, which depends on the age at the read.</p>
      */
-    @RedWitness(verdict = "worth", member = "TurretFireControl#fire",
-            at = "spec.getProjectileMass(), spec.getLifetimeTicks(), spec.getImpactEnergy(),",
-            replacedBy = "spec.getProjectileMass(), spec.getLifetimeTicks(), spec.getImpactEnergy() / 2,",
-            fails = "the round is not worth what the build says it is worth", on = "2026-10-18")
-    @RedWitness(verdict = "the round it reports", member = "TileTurret#launch",
-            at = "lastShotId = id;",
-            replacedBy = "",
-            fails = "the gun reported a shot the substrate does not have", on = "2026-10-18")
+    @LegacyWitness(prose = "with {@code TurretFireControl.fire} ({@code TurretFireControl#fire} at {@code spec.getProjectileMass(), spec.getLifetimeTicks(), spec.getImpactEnergy(),}) made"
+            + " to admit the round at half the spec's impact energy, this fails at \"the round is not worth what"
+            + " the build says it is worth ... expected:&lt;44&gt; but was:&lt;22&gt;\" (2026-09-29).")
+    @LegacyWitness(prose = "with {@code TileTurret#launch} at {@code lastShotId = id;} ({@code lastShotId = id}) removed, this fails"
+            + " at \"the gun reported a shot the substrate does not have: {ok:true,present:false...}\" — the fired"
+            + " record names round -1 (2026-09-30).")
     @Test
     public void theRoundItFiresIsTheRoundItsBuildDescribes() throws Exception {
         int bx = X + 100;
@@ -153,14 +153,12 @@ public class TurretStandaloneTest extends AbstractSharedServerTest {
      * A controller with nothing built around it is not a gun and does not fire — and the same
      * controller, given its parts, does, which is what makes its silence evidence.
      */
-    @RedWitness(verdict = "not operable", member = "GunSpec#isOperable",
-            at = "if (partCount <= 0) { return false; }",
-            replacedBy = "if (partCount <= 0) { return true; }",
-            fails = "a bare controller reports itself operable", on = "2026-10-18")
-    @RedWitness(verdict = "not permitted", member = "TileTurret#canFireNow",
-            at = "&& spec.isOperable()",
-            replacedBy = "",
-            fails = "a bare controller, on its target, was permitted to fire", on = "2026-10-18")
+    @LegacyWitness(prose = "with {@code GunSpec.isOperable} ({@code GunSpec#isOperable} at {@code if (partCount <= 0)}) answering true"
+            + " for a build of no parts, this fails at \"a bare controller reports itself operable\" on a"
+            + " {@code turret_assembled} reading {@code operable:true, parts:0} (2026-09-29).")
+    @LegacyWitness(prose = "with the {@code spec.isOperable()} conjunct deleted from"
+            + " {@code TileTurret.canFireNow} ({@code TileTurret#canFireNow} at {@code && spec.isOperable()}), this fails at \"a bare controller, on"
+            + " its target, was permitted to fire: {...permitted:true...operable:false...}\" (2026-09-30).")
     @Test
     public void anUnbuiltControllerIsNotAGunAndFiresNothing() throws Exception {
         int bx = X + 200;
@@ -214,10 +212,9 @@ public class TurretStandaloneTest extends AbstractSharedServerTest {
      * assembled and charged, is the subject; the same gun given its drive back is the control, and
      * the only thing the two legs differ in is the drive.</p>
      */
-    @RedWitness(member = "TurretDriveState#permitsFiring",
-            at = "return this != DEAD;",
-            replacedBy = "return true;",
-            fails = "a gun with a dead drive fired, on target and charged", on = "2026-10-18")
+    @LegacyWitness(prose = "with {@code TurretDriveState.permitsFiring()} ({@code TurretDriveState#permitsFiring} at {@code return this != DEAD;})"
+            + " made to answer true, this fails at \"a gun with a dead drive fired, on target and charged\", on a"
+            + " decision reading {@code permitted:true, drive:DEAD, energy:20000} (2026-09-29).")
     @Test
     public void aDeadDriveStopsTheGunFiring() throws Exception {
         int bx = X + 300;
@@ -279,10 +276,9 @@ public class TurretStandaloneTest extends AbstractSharedServerTest {
      * round at a time. The hold is read off the gun's own launch being REFUSED after it was permitted
      * — on target, charged — and the same gun with the wall taken away fires.</p>
      */
-    @RedWitness(member = "TurretFireControl#muzzleOf",
-            at = "if (StructureCrossing.isBlocked(world, worldMuzzle,",
-            replacedBy = "if (worldMuzzle == null && StructureCrossing.isBlocked(world, worldMuzzle,",
-            fails = "a gun fired into the structure it is built into", on = "2026-10-18")
+    @LegacyWitness(prose = "with the line-of-fire refusal in {@code TurretFireControl.muzzleOf}"
+            + " ({@code TurretFireControl#muzzleOf} at {@code if (StructureCrossing.isBlocked(world, worldMuzzle,}) disabled, this fails at \"a gun fired into the structure it"
+            + " is built into\" (2026-09-29).")
     @Test
     public void aGunWithItsOwnHullInFrontOfTheBarrelHoldsFire() throws Exception {
         int bx = X + 400;
@@ -318,27 +314,58 @@ public class TurretStandaloneTest extends AbstractSharedServerTest {
     }
 
     /**
-     * A gun standing in the shipyard that no ship claims does NOTHING — it does not even count its
-     * own build.
+     * A gun standing in the shipyard that NO SHIP OWNS has no place in the world: it is a built gun
+     * that runs, and it neither turns toward a world target nor puts a round into the world.
      *
-     * <p>Valkyrien Skies keeps ship blocks in a far-off region (block X past ~5.12 million), and a
-     * ship's chunks load before its ship object exists. In that window every coordinate a machine
-     * aboard holds is a shipyard address rather than a place in the world, so there is no partial
-     * behaviour that is correct — only waiting. The control is built in the same method at ordinary
-     * coordinates: the same eight blocks, placed the same way, assemble and fire — which is also what
-     * proves the assembly and fire recorders were live for the silence at the shipyard.</p>
+     * <p>Valkyrien Skies keeps ship blocks in a far-off region (block X past ~19 million). A block
+     * there that no ship's registry record claims is not aboard anything — it is what a hull leaves
+     * behind when its record goes and its chunks stay — and its coordinates are a shipyard address.
+     * Read as world coordinates they would aim a bearing and launch a round inside the region every
+     * parked hull in the world sits in. The decision is {@code TurretFireControl}'s: such a block has
+     * no world position, so there is no bearing to command and no muzzle to fire from.</p>
+     *
+     * <p>The control is built in the same method at ordinary coordinates: the same eight blocks,
+     * placed the same way, turn onto the same target and fire — which is also what proves the aim
+     * and fire recorders were live for the silence at the shipyard. The shipyard gun's own refusal
+     * to fire is read on the manual trigger, after the gun's own fire check PERMITTED the shot, so
+     * the refusal is the launch's and nothing earlier.</p>
      */
-    @dev.stannismod.stellurgy.test.contract.Pins("INV-VSI-13")
-    @RedWitness(member = "TileTurret#update",
-            at = "if (VSIntegration.isOnUnnamedShip(world, pos))",
-            replacedBy = "if (VSIntegration.isOnUnnamedShip(world, pos) && world == null)",
-            fails = "a gun aboard an unnamed ship counted its build", on = "2026-10-18")
+    @RedWitness(verdict = "AIM", member = "TurretFireControl#aimDirection",
+            at = "worldTarget == null || isRemnant(mountPos, shipId)", replacedBy = "worldTarget == null",
+            fails = "a gun in the shipyard that no ship owns was commanded onto a world target",
+            on = "2026-10-15")
+    @RedWitness(verdict = "FIRE", member = "TurretFireControl#muzzleOf",
+            at = "if (isRemnant(mountPos, shipId))", replacedBy = "if (false)",
+            fails = "a gun in the shipyard that no ship owns put a round into the world",
+            on = "2026-10-15")
+    @RedWitness(verdict = "the shipyard gun runs", member = "TileTurret#update",
+            at = "if (!registered) {",
+            replacedBy = "if (dev.stannismod.stellurgy.integration.vs.VSIntegration.isShipyardRemnant(pos,"
+                + " dev.stannismod.stellurgy.integration.vs.VSIntegration.shipIdOfBlock(world, pos)))"
+                + " { return; } if (!registered) {",
+            fails = "the shipyard gun never counted its build",
+            on = "2026-10-15")
+    @RedWitness(verdict = "the control is commanded", member = "TurretFireControl#aimDirection",
+            at = "worldTarget == null || isRemnant(mountPos, shipId)", replacedBy = "true",
+            fails = "the control gun was never commanded onto its target",
+            on = "2026-10-15")
+    @RedWitness(verdict = "the fire check permits the shot", member = "TileTurret#canFireNow",
+            at = "return !targetIsFriendly()", replacedBy = "return !manualControl && !targetIsFriendly()",
+            fails = "the shipyard gun's own fire check did not permit the shot",
+            on = "2026-10-15")
+    @Pins("INV-GUN-07")
     @Test
-    public void aGunAboardAnUnnamedShipDoesNothingAtAll() throws Exception {
+    public void aGunInTheShipyardThatNoShipOwnsNeitherTurnsNorFires() throws Exception {
         int bx = SHIPYARD_X;
         int controlX = X + 600;
         buildSite(bx);
         buildSite(controlX);
+        // The subject is a REMNANT: a shipyard block no registry record claims. Measured, not assumed
+        // from the coordinate — a ship allocated over this address would make it a ship's block.
+        Reply owner = read("stellurgytest vs managed-by 0 " + bx + " " + Y + " " + Z)
+                .requireOk("ask which ship owns the shipyard site");
+        requireArranged("the shipyard site is owned by a ship, so a gun there is aboard it and not a"
+                + " remnant: " + owner, !owner.bool("managed"));
         long placed = events.markInstrumented();
         buildGun(bx);
         buildGun(controlX);
@@ -347,26 +374,38 @@ public class TurretStandaloneTest extends AbstractSharedServerTest {
         target(bx, (bx + 40.5D) + " " + (Y + 0.5D) + " " + (Z + 0.5D));
         target(controlX, (controlX + 40.5D) + " " + (Y + 0.5D) + " " + (Z + 0.5D));
 
-        // The control, and the window's closing link: the ordinary gun assembles and fires.
+        // Both guns RUN: each counts its own build. The shipyard gun is a gun like the control.
         Weapons.awaitAssembled(events, placed, controlX, Y, Z, PARTS, "the control gun never assembled");
+        Weapons.awaitAssembled(events, placed, bx, Y, Z, PARTS, "the shipyard gun never counted its"
+                + " build, so it is not running and its silence below would prove nothing");
+        // The control is commanded onto its target — the positive half of the aim verdict, on the
+        // same instrument — and then fires, which closes the window the shipyard gun is read over.
+        events.awaitRecordWithFields(placed, "turret_aim", "the control gun was never commanded onto"
+                        + " its target, so the shipyard gun's lack of a command would prove nothing",
+                Weapons.ARRANGEMENT_TICKS, "pos", Weapons.at(controlX, Y, Z), "commanded", "true");
         Weapons.awaitFired(events, placed, controlX, Y, Z, "the control gun never fired, so the"
                 + " silence at the shipyard below would prove nothing");
 
-        // The shipyard gun ticked the whole time — its mount recorded its first tick — and did
-        // nothing else.
+        // AIM: given the same target over the same window, the shipyard gun was never commanded.
         String aim = events.since(placed, "turret_aim");
-        Events.assertInstrumentRan(aim, "turret_aim_events", "the shipyard gun ticked");
-        assertTrue("the gun in the shipyard never ticked, so its silence proves nothing: " + aim,
-                !Events.recordsWhere(aim, "pos", Weapons.at(bx, Y, Z)).isEmpty());
-        String assembled = events.since(placed, "turret_assembled");
-        Events.assertInstrumentRan(assembled, "turret_assembly_events", "the shipyard gun counted nothing");
-        assertTrue("a gun aboard an unnamed ship counted its build: it is ticking when it should be"
-                + " waiting: " + assembled,
-                Events.recordsWhere(assembled, "pos", Weapons.at(bx, Y, Z)).isEmpty());
-        assertTrue("a gun aboard an unnamed ship fired",
-                Weapons.firedSince(events, placed, bx, Y, Z).isEmpty());
-        Reply state = read(bx);
-        assertEquals("a gun aboard an unnamed ship turned: " + state, 0.0D, state.number("yaw"), 0.0D);
+        Events.assertInstrumentRan(aim, "turret_aim_events", "which guns were commanded onto a target");
+        assertTrue("a gun in the shipyard that no ship owns was commanded onto a world target from its"
+                        + " shipyard address: " + aim,
+                Events.recordsWhereAll(aim, "pos", Weapons.at(bx, Y, Z), "commanded", "true").isEmpty());
+
+        // FIRE: under a hand, the trigger asks the gun's own fire check and then the launch.
+        arrange("stellurgytest turret manual 0 " + bx + " " + Y + " " + Z + " true")
+                .requireOk("take the shipyard gun under a hand");
+        long trigger = events.markInstrumented();
+        Reply pulled = act("stellurgytest turret fire 0 " + bx + " " + Y + " " + Z).requireOk("pull the trigger");
+        String decided = events.since(trigger, "turret_fire_decided");
+        Events.assertInstrumentRan(decided, "turret_fire_events", "whether the trigger was permitted");
+        assertTrue("the shipyard gun's own fire check did not permit the shot, so a refusal at the"
+                        + " launch could not be told from it: " + decided,
+                !Events.recordsWhereAll(decided, "pos", Weapons.at(bx, Y, Z), "permitted", "true",
+                        "caller", "manual").isEmpty());
+        assertFalse("a gun in the shipyard that no ship owns put a round into the world: " + pulled,
+                pulled.bool("fired"));
     }
 
     /**
@@ -377,22 +416,19 @@ public class TurretStandaloneTest extends AbstractSharedServerTest {
      * to be an addition rather than a rewrite. It is pinned now, while there is nothing driving it,
      * because a seam nobody exercises is a seam that quietly stops working.</p>
      */
-    @RedWitness(verdict = "fires only when told", member = "TileTurret#update",
-            at = "mechanism.tick(spec.getTraverseDegreesPerTick()); syncCommandIfChanged(); // Nothing",
-            replacedBy = "boolean onBearing = mechanism.tick(spec.getTraverseDegreesPerTick()); syncCommandIfChanged(); if (onBearing && canFireNow()) { launch(TurretFireControl.shipIdAt(world, pos)); } // Nothing",
-            fails = "the trigger did nothing", on = "2026-10-18")
-    @RedWitness(verdict = "the bearing", member = "TileTurret#commandManualBearing",
-            at = "mechanism.commandBearing(yaw, pitch);",
-            replacedBy = "mechanism.commandBearing(yaw + 30.0D, pitch);",
-            fails = "the mount ignored the bearing it was handed", on = "2026-10-18")
-    @RedWitness(verdict = "the trigger's round", member = "TileTurret#fireOnce",
-            at = "return launch(TurretFireControl.shipIdAt(world, pos));",
-            replacedBy = "manualControl = false; boolean fired = launch(TurretFireControl.shipIdAt(world, pos)); manualControl = true; return fired;",
-            fails = "the round that left was not the trigger's", on = "2026-10-18")
-    @RedWitness(verdict = "back to automatic", member = "TileTurret#update",
-            at = "launch(shipId);",
-            replacedBy = "manualControl = true; launch(shipId); manualControl = false;",
-            fails = "the round after the hand let go was still a manual one", on = "2026-10-18")
+    @LegacyWitness(prose = "with a launch inserted in {@code TileTurret#update} at {@code mechanism.tick(spec.getTraverseDegreesPerTick());}'s manual branch whenever"
+            + " the mount is on its bearing (a gun under a hand firing on its own), this fails with \"the trigger"
+            + " did nothing: {fired:false} state: {...shots:1...manual:true...}\" — the gun had already fired by"
+            + " itself and was cooling down when the trigger was pulled. The later \"fired by itself\" verdict was"
+            + " therefore not reached on that run, and the return-to-automatic verdicts were not witnessed."
+            + " 2026-09-30.")
+    @LegacyWitness(prose = "one inversion per verdict, 2026-09-30: with {@code TileTurret.java:422}"
+            + " commanding the mount 30 degrees off the bearing it was handed, this fails at \"the mount ignored"
+            + " the bearing it was handed: {...yaw:-60.0...} expected:&lt;-90.0&gt;\"; with {@code fireOnce}"
+            + " ({@code TileTurret.java:434}) clearing the hand around its own launch, at \"the round that left"
+            + " was not the trigger's: [{...manual:false}]\"; with the automatic launch"
+            + " ({@code TileTurret.java:191}) made under a hand, at \"the round after the hand let go was still a"
+            + " manual one: {...manual:true}\".")
     @Test
     public void aGunUnderManualControlIgnoresItsTargetAndFiresOnlyWhenTold() throws Exception {
         int bx = X + 500;

@@ -57,7 +57,7 @@ multiblock-machines MECH-MBM-27).
   in the structured sample. The legacy vector view returns only known contributions and reports this
   degradation once per source/world; its zero is not proof that no field acts. `[V]`
   `GravitySources.java:32-39`, `GravityResolution.java:34-94`,
-  `TileAreaGravityController.java:263-274,353-363`.
+  `TileAreaGravityController.java:264-275,354-364`.
 - **MECH-GRV-04 — the field at a body.** Asked once per body per tick by the gravity application: the
   field sum at the middle of the body's oriented box, on the axes its update is running in. The
   WORLD consumer in `WorldBodyFrameTick` prepares one sample, activates body axes only at the
@@ -90,8 +90,8 @@ coverage can be known from one present source. Negative coverage requires the da
 unseen sources, including chunks that may still contain an emitter. It also needs every loaded
 gravity controller to have resolved its first active-or-inactive source state: loaded block data
 alone cannot establish absence before that update. The integration returns a complete tile snapshot
-only when all claimed chunks are loaded (`VSBridge.java:1867`); controllers report first-source
-readiness from their own update (`TileAreaGravityController.java:220,290`). Unknown is an empty Optional,
+only when all claimed chunks are loaded (`VSBridge.java:1910-1912`); controllers report first-source
+readiness from their own update (`TileAreaGravityController.java:221,291`). Unknown is an empty Optional,
 reported once per craft/world by world-owned diagnostic state, never disguised as known no-field.
 Deck admission stands down on unknown; a pending restore keeps waiting within its original bound.
 This query does not select the host or change the coverage-weighted force sum. Retiring the deck's

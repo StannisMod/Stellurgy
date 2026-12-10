@@ -1,7 +1,7 @@
 ---
 id: space/hyperspace-and-persistence
 parent: space/00-overview.md
-covers: MECH-SPC-09, 10, 15..19 · INV-SPC-03, 05, 07, 08, 09, 11, 12, 13, 14, 18
+covers: MECH-SPC-09, 10, 15..19 · INV-SPC-03, 05, 07, 08, 09, 11, 12, 13, 14, 18, 22, 23
 ---
 
 # space — hyperspace, the ledger, the crew and a restart
@@ -15,23 +15,35 @@ pool and the in-galaxy crossings are in [cells-and-crossings](cells-and-crossing
 
 ### MECH-SPC-09 — The ledger: where a ship is, never which world
 `ShipLedger` maps the **durable** ship id (the flight computer's UUID, never the physics mod's) to `{coord,
-SETTLED|IN_TRANSIT, positionKnown}` (`ShipLedger.java:35-68`) [V]. A SETTLED ship owns one occupant refcount on
+SETTLED|IN_TRANSIT, positionKnown, hullRadius, arrivalFailed}` (`ShipLedger.java:35-75`) [V]. A SETTLED ship owns one occupant refcount on
 its cell; whoever moves it releases that and re-settles (`ShipLedger.java:23-26`; for example
 `CellCrossingController.java:260,338,348`) [V]. Every `settle` tells the ledger's `SettleObserver` after the
-entry is written (`ShipLedger.java:95-98`); production's observer realizes a gas giant whose zone the address
-names (`SpaceSubsystem.java:105, 552`; universe MECH-UNI-13) [V][T]. `settle` is therefore the one place zone
-membership is WRITTEN, and a new way into a cell must end in it. `updatePosition` — which never changes the
-cell — is the flight computer's per-tick self-report and
-is a no-op unless SETTLED (`ShipLedger.java:114-120`; caller `TileAdvancedFlightComputer.java:529-530`) [V][T]
-`ShipLedgerTest.java:53`. No slot dimension is stored anywhere (`ShipLedgerDataTest.java:80`) [T].
+entry is written (`ShipLedger.java:81,103-105`); production's observer realizes a gas giant whose zone the address
+names (`SpaceSubsystem.java:566,579`; universe MECH-UNI-13) [V][T]. `settle` is therefore the one place zone
+membership is WRITTEN, and a new way into a cell must end in it. `updatePosition` is the flight computer's per-tick
+self-report and is a no-op unless SETTLED (`ShipLedger.java:134`; caller `TileAdvancedFlightComputer.java:593`) [V][T]
+(`ShipLedgerTest.java:145,158`). The self-report carries the HULL too — the radius of the smallest sphere about the
+ship's position holding its block box (`VSIntegration#hullAboutPosition`), measured in the ship's own world,
+the one place it always is; a tick whose record holds no blocks to measure (between a crossing's cut and its
+settle) keeps the radius last measured. `settle` and `beginTransit` carry the radius unchanged — a crossing
+or a jump moves a hull, it does not change it — so it is known while the ship's world is not loaded; a ship
+that came into space from a planet has none until its first tick in its cell (`ShipLedger.java:59,103-124,155`) [V].
+No slot dimension is stored anywhere (`ShipLedgerDataTest.java:116`) [T].
 `ShipLedgerData` is a `WorldSavedData` named `stellurgy_shipledger` on the overworld map storage; keys
-`ships[{shipId,galacticCoord}]`, `transits[]`, `cellVisits[{cell,visit}]`, `spaceClock`
-(`ShipLedgerData.java:42-46,224-285`) [V]. Only SETTLED ships are in `ships`; a flying one is carried by its
+`ships[{shipId,galacticCoord,hullRadius,arrivalFailed}]` (`hullRadius` only for a ship that has measured itself; absent
+reads back as never measured), `transits[]`, `cellVisits[{cell,visit}]`, `spaceClock`
+(`ShipLedgerData.java:36,39,45,225-255,264-287`) [V]. Only SETTLED ships are in `ships`; a flying one is carried by its
 `TransitRecord`, and `replaceAll` **refuses** (returns the ship ids, touches nothing) a snapshot that would store a
 flying ship nowhere (`ShipLedgerData.java:127-169`) [T] `ShipLedgerDataTest.java:102,134`. Save point: dim-0
 `WorldEvent.Save` stages the clock always, the fleet only while the subsystem is up, and writes `saveAllData()` in a
 `finally`; neither step propagates (`SpaceSubsystemEvents.java:131-238`) [V][T]
 `SpaceRestartPersistenceTest.java:224,303`.
+
+An abandoned entry or cell carry remains SETTLED, retaining the destination occupant claim, but
+`markArrivalFailed` records `arrivalFailed=true`. A hull report with a measured radius clears it;
+an unmeasured report and a position-fix update preserve it (`ShipLedger.java:88-90,108-117,137-142`) [V].
+The flag round-trips in each settled row (`ShipLedgerData.java:177,239-240,269`) [V]; guidance reports
+the target's failed arrival instead of waiting for it (ship-guidance MECH-GDN-15).
 
 ### MECH-SPC-10 — The space clock is the subsystem's own counter, on both sides
 `ServerState.advanceSpaceClock()` runs **once per server tick**, in `onServerTick` *before* the null-subsystem
@@ -124,6 +136,12 @@ motion zeroed, its chunk loaded by `ArrivalSpawn`, and *held* to the deck; relea
 `VSShipCellSeamTest.java:262,470`. `ShipRelativePoint` measures from the computer's raw block origin both ways
 (`ShipRelativePoint.java:38-52`) [T] `ShipRelativePointTest.java:43`. `AssemblyCrewRebind` carries a seated pilot
 across the *asynchronous assembly* (1200 ticks, 3-tick off-mount debounce) (`AssemblyCrewRebind.java:40-159`) [V].
+Server-owned crew bodies use the same assembly queue, resolved by UUID in their current world rather
+than through the online-player list. A seated crew body crosses through `AboardBodies`, retaining its
+computer-relative seat offset as well as its entity NBT; it is restored to that station on arrival.
+If the station is no longer available, arrival explicitly reports the lost seat and leaves the body
+standing on deck. Other riding bodies remain their vehicle's responsibility
+(`AboardBodies.java:98`; `AssemblyCrewRebind.java:126`; `CrewTransfer.java:749`) [A].
 Contract: C18 JUMP-3/4/11/12.
 
 ### MECH-SPC-19 — The aboard record has one deriver; login restore is a pure, total decision
@@ -151,7 +169,7 @@ returner is re-seated by a retry of up to 200 ticks (`SpaceEventHandler.java:384
 
 | key / location | owner | notes |
 |---|---|---|
-| `stellurgy_shipledger` (MapStorage, overworld): `ships[]`, `transits[]`, `cellVisits[]`, `spaceClock` | `ShipLedgerData` | `ShipLedgerData.java:42-46,224-285`; `positionKnown` is **not** stored (Open question 6) |
+| `stellurgy_shipledger` (MapStorage, overworld): `ships[]` (each `shipId`, `galacticCoord`, `arrivalFailed`, `hullRadius` when measured), `transits[]`, `cellVisits[]`, `spaceClock`, `version` | `ShipLedgerData` | `ShipLedgerData.java:43-54,233-305`; `positionKnown` is **not** stored, `version` is written and never read (Open question 6) |
 | `TransitRecord`: `shipId arrivalTick lastTicked speed distance travelled org tgt crew snapshot lane hyperAnchor` | `TransitRecord` | `lane`/`hyperAnchor` absent when none (`TransitRecord.java:113-120`) |
 | player capability: `stellurgyShipAboard` | `ShipAboardTag` via `IPlayerBindings` | survives death; shape in MECH-SPC-19 |
 | `<world>/advRocketry/spacepool/cell_<key>/`, `…/hyperspace/`, `…/spacepool/slot<dim>/` | `SpaceSlotPool`, `WorldProviderSpaceSlot` | the first two are durable by *name*, the last is scratch (`SpaceSlotPool.java:389-405,435-439`) |
@@ -161,32 +179,57 @@ Pre-0.1.0: no migration anywhere in this root; a changed format changes in place
 
 ## Invariants
 
+- **INV-SPC-22** [T][SYS] A terminal destruction of a settled vessel removes its ledger entry,
+  marks its cell dirty and releases exactly its one occupant claim. Repeated or unknown
+  destruction cannot release another occupant's claim. Unloading and departure retain the
+  ledger and its claim; in-transit entries have no settled cell claim to release here.
+  REGIONS: `settled destruction`, `shared cell`, `repeated destruction`, `unknown vessel`,
+  `nonterminal unnaming`, `in transit`.
+  FOR: the maintainer's 2026-10-20 requirement that destroyed/discarded vessels cannot permanently
+  consume the finite space-cell pool, and the ledger claim ownership in MECH-SPC-09.
+  Policy: `ShipLedger#onShipUnnamed`; production event wiring:
+  `SpaceSubsystemEvents#onShipUnnamed`. Pinned by
+  `ShipLedgerTest#terminalUnnamingReleasesExactlyTheDestroyedVesselsClaim` and
+  `ShipLedgerTest#inTransitAndUnknownUnnamingCannotReleaseSomeoneElsesCell`.
+  The native terminal-delivery joint is exercised by
+  `VSCrossingLeavesNoShipBehindTest#aDestroyedSettledHullReturnsItsOnlyPoolSlot`: the substrate's
+  actual DESTROYED identity must disappear from the ledger, and its slot must admit another cell.
+
 - **INV-SPC-03 [V][SYS]**  The transit map and the ledger never disagree: in the map ⇔ `IN_TRANSIT`
-  (`ShipTransitManagerTest.java:679`). Every put into the map is followed by the ledger's `beginTransit` and every removal by `settle`: `ShipTransitManager.java:535-536,699-705,769-770,1210-1211`. FOR: INV-SPC-09.
+  (`ShipTransitManagerTest.java:670`). Every put into the map is followed by the ledger's `beginTransit` and every removal by `settle`: `ShipTransitManager.java:535-536,699-705,769-770,1210-1211`. FOR: INV-SPC-09.
 - **INV-SPC-05** [V][SYS] The ledger holds a coordinate, never a slot dimension; the dimension is derived
-  (`ShipLedger.java:11-16`; `SpaceManager.java:284-290`; `ShipLedgerDataTest.java:80`). FOR: INV-SPC-14.
+  (`ShipLedger.java:11-16`; `SpaceManager.java:284-290`; `ShipLedgerDataTest.java:116`). FOR: INV-SPC-14.
 - **INV-SPC-07** [V][BEH] The space clock advances exactly once per server tick, is monotonic across saves and is not
-  rolled back by a declined fleet write (`SpaceSubsystemEvents.java:76,166-176`; `ShipLedgerDataTest.java:199`).
+  rolled back by a declined fleet write (`SpaceSubsystemEvents.java:110-118,199-214`; `ShipLedgerDataTest.java:235`).
   Pinned by `AimAndArrivalShareOneClockTest#theClockAdvancesWithoutBeingTold` (it advances, once per tick).
 - **INV-SPC-08** [V][BEH] The fleet write is all-or-nothing and a save-point failure never reaches the server
-  (`ShipLedgerData.java:127-169`; `SpaceSubsystemEvents.java:208-220`; `ShipLedgerDataTest.java:134`;
-  `SpaceRestartPersistenceTest.java:303`). Pinned by
+  (`ShipLedgerData.java:123-169`; `SpaceSubsystemEvents.java:208-220`; `ShipLedgerDataTest.java:170`;
+  `SpaceRestartPersistenceTest.java:215`). Pinned by
   `SpaceRestartPersistenceTest#aSavePointThatCannotRecordAFlyingShipKeepsTheFleetItAlreadyPersisted` (a write
   that would lose a ship writes nothing).
 - **INV-SPC-09** [V][BEH] A transit whose crew is not aboard stays open; it never reports an arrival around a stranded
-  player (`ShipTransitManager.java:690-703`; `ShipTransitManagerTest.java:1057`).
+  player (`ShipTransitManager.java:690-703`; `ShipTransitManagerTest.java:1050`).
 - **INV-SPC-11** [V][BEH] A hyperspace lane holds at most one ship: the allocator belongs to the world and a reclaimed
-  lane is never re-issued (`HyperspaceWorld.java:52-59`; `ShipTransitManagerTest.java:1134`).
+  lane is never re-issued (`HyperspaceWorld.java:52-59`; `ShipTransitManagerTest.java:1127`).
 - **INV-SPC-12** [V][SYS] The aboard record has one *deriver*; a clear needs the ship present and the player demonstrably
   not on it (`AboardRecord.java:100-110`). FOR: INV-SPC-13.
 - **INV-SPC-13 [V][BEH]**  `LoginRestore.resolve` is total — no null, no throw, a loggable `Reason` for every fallback
-  (`LoginRestore.java:159-234`; `LoginRestoreTest.java:270`).
+  (`LoginRestore.java:159-234`; `LoginRestoreTest.java:265`).
 - **INV-SPC-14** [T][BEH] Hyperspace's saved content is named after the world, never after the per-boot dimension id
-  (`SpaceSlotPool.java:403-405`; `HyperspaceSurvivesARestartTest.java:201`). Pinned by
+  (`SpaceSlotPool.java:402-404`; `HyperspaceSurvivesARestartTest.java:210`). Pinned by
   `HyperspaceSurvivesARestartTest#aShipParkedInHyperspaceIsStillThereAfterTheServerRestarts`.
-- **INV-SPC-18** [V][SYS] Statics here are effectively final and written once by the mod in pre-init (`SpaceSlotPool.java:69`,
+- **INV-SPC-18** [V][SYS] Statics here are effectively final and written once by the mod in pre-init (`SpaceSlotPool.java:68`,
   `HyperspaceWorld.java:35`); every other per-server fact lives in `SpaceSubsystem` / `ServerState` and dies with the
-  server (`SlotBindings.java:17`; `SpaceSubsystemOwnershipTest.java:58,86`). FOR: design decision, maintainer ruling 2026-10-01: «все static поля в моде обязаны быть effective final, не важно, final они там в коде или нет» (every static field in the mod must be effectively final, whether or not it is declared final).
+  server (`SlotBindings.java:17`; `SpaceSubsystemOwnershipTest.java:51,64,79`). FOR: design decision, maintainer ruling 2026-10-01: «все static поля в моде обязаны быть effective final, не важно, final они там в коде или нет» (every static field in the mod must be effectively final, whether or not it is declared final).
+- **INV-SPC-23** `[T][SYS]` The hull radius the ledger holds for a ship is the last one the ship measured: a
+  self-report carrying a measurement replaces it, one that measured nothing keeps it, a settle and a transit
+  carry it unchanged, a ship that has never measured itself holds none (NaN), and the radius comes back
+  from a save as it went in. FOR: the decision of 2026-10-25, proposed with the guidance's jump leg and
+  taken forward on *"Коммить и продолжай"* without objection — accepted by continuing, not ruled
+  explicitly: the ship ledger stores each ship's measured hull radius, so a target in an unloaded cell has a
+  measured standoff, not a stand-in. Pinned by
+  `test/unit/ShipLedgerTest#theHullAShipMeasuredIsTheLedgersUntilItMeasuresAnother`,
+  `test/unit/ShipLedgerDataTest#aMeasuredHullComesBackFromTheSaveAndAnUnmeasuredOneStaysUnmeasured`.
 
 ## Failure modes & edge cases
 
@@ -202,10 +245,11 @@ Pre-0.1.0: no migration anywhere in this root; a changed format changes in place
 
 ## Test coverage
 
-`INV-SPC-03` ShipTransitManagerTest.java:679 · `-05` ShipLedgerDataTest.java:80 · `-07` ShipLedgerDataTest.java:199,
-SpaceClockIsTheSubsystemsOwnTest.java:110 · `-08` ShipLedgerDataTest.java:134, SpaceRestartPersistenceTest.java:224,303 ·
-`-09` ShipTransitManagerTest.java:1057 · `-11` ShipTransitManagerTest.java:1134 · `-13` LoginRestoreTest.java:270 · `-14`
-HyperspaceSurvivesARestartTest.java:201 · `-18` SpaceSubsystemOwnershipTest.java:58,71,86 · `-12` is `[V]` only.
+`INV-SPC-03` ShipTransitManagerTest.java:670 · `-05` ShipLedgerDataTest.java:116 · `-07` ShipLedgerDataTest.java:235,
+SpaceClockIsTheSubsystemsOwnTest.java:108 · `-08` ShipLedgerDataTest.java:170, SpaceRestartPersistenceTest.java:215,294 ·
+`-09` ShipTransitManagerTest.java:1050 · `-11` ShipTransitManagerTest.java:1127 · `-13` LoginRestoreTest.java:265 · `-14`
+HyperspaceSurvivesARestartTest.java:210 · `-18` SpaceSubsystemOwnershipTest.java:51,64,79 · `-23`
+ShipLedgerTest.java:220, ShipLedgerDataTest.java:339 · `-12` is `[V]` only.
 
 **What the corpus does not hold, or holds only behind `@Ignore`:**
 - `HyperspaceVoid`: the only scenario (`VSTransitCrewGroupTest.java:1096`) is in a class `@Ignore`d at

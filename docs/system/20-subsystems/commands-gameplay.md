@@ -43,6 +43,7 @@ they only *drive* other subsystems' seams.
 | `AddSealantCommand` / `AddTorchCommand` / `SetGravityCommand` / `FillDataCommand` / `ReloadRecipesCommand` | config/item/recipe operator verbs |
 | `UniverseCommand` | intermediate group node — the world model a save was generated under |
 | `UniverseStatusCommand` / `UniverseUpgradeCommand` | report the schema + configuration stamp / freeze what has been seen and move the world on |
+| `CraftCommand` | `/stellurgy craft assemble <archetype> <dimension> <x> <y> <z>` builds an installed external archetype through ordinary assembly; destination must already be loaded |
 | `DumpBiomesCommand` / `RunTestsCommand` | dev-only helpers under `/ar dev` |
 
 ## Mechanics

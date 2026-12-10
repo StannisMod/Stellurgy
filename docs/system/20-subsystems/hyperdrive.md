@@ -24,6 +24,21 @@ ends badly. Every one of them is measured off what the player actually built.
 
 ## Responsibility boundary
 
+Returning the motion subsystem to another command writer clears its retained intent and cruise
+input. If guidance started a jump wind-up, that handover aborts the wind-up before the new writer
+can submit motion; the abandoned order cannot launch later. This does not abort an already
+committed transit. `[V]` (`TileAdvancedFlightComputer#clearDelegatedCommand`). Command ownership
+and its physical admission are described in [Ship drivers](ship-drivers.md) and C9.
+
+The flight computer also owns relative physical control-station links. The ordinary pilot seat
+admits the same loaded living rider, including crew, through the restricted motion port; an AI
+host uses that same computer rather than another force controller. A replacement computer adopts
+its exact existing hull identity and relinks its own hardware. Physical admission and capture are
+MECH-DRV-01..05 in [Ship drivers](ship-drivers.md), with C9 SHIPCTL-19 governing placement.
+Implementation `[V]`: `TileAdvancedFlightComputer.java:1243`, `TilePilotSeat.java:195`,
+`ship/driver/ShipControlStations.java:82`; client repair/capture region `[T]`:
+`ShipDriversGroupTest#loadedIdleCorePaysAndCanRecoverFromStarvation`.
+
 **Owns**: the machine family and its scans; the capacitor's stored charge and the cooldown that falls
 out of it; the window's geometry and its coverage against the hull; the speed formula; the jump gate's
 drive/power/supply clauses; the arm→press→spool→commit sequence and where the first cost is incurred.
@@ -183,7 +198,7 @@ assembler records the link for every `TileShipComponent` in the build. [T] `Ship
 
 **Which claim, and how it is resolved.** The claim is the one
 BELONGING TO the flight computer's own ship, resolved from the block's managing ship record
-(`VSIntegration.registeredShipIdManagingBlock` → `shipyardBoundsOf`). It is not "the claim of the
+(`VSIntegration.shipIdOfBlock` → `shipyardBoundsOf`). It is not "the claim of the
 registered ship nearest the flight computer", which would rank ships by their WORLD transform position
 against a SUBSPACE block — two frames, so with two ships loaded the drive could skip its own machines
 and permanently adopt a neighbour's. A block's managing claim is exact: distinct ships' claims never
@@ -203,13 +218,35 @@ the `armed` flag (per-ship, NBT) and **re-aiming always disarms**. The helm's ke
 press during the wind-up aborts. At the end of the spool `JumpTrigger.commit` re-asks the gate (a spool
 is long enough for the world to change under it), resolves the ledger entry, then fires the burst — the
 **commit point** — then `beginTransit`, then disarms. Nothing that can refuse runs after the burst, so a
-failure past it is a paid refusal by construction. [T] `JumpTrigger.java:90-176`, `HyperdriveTest`
+failure past it is a paid refusal by construction. [T] `JumpTrigger.java:112-270`, `HyperdriveTest`
 (`aRefusedJumpNeverSpendsTheCharge`, `pressingAgainDuringTheWindUpAbortsItAndCostsNothing`).
 
 ### MECH-HYP-13 — A warning must be read to be answered
 The press that meets an advisory is the press that RAISES it; only a second press inside
 `ADVISORY_CONFIRM_TICKS` commits, and a stale one does not count. One press can never both warn and
 confirm. [T] `JumpSpool.java:66-72`, `test/unit/JumpSpoolTest.java`.
+
+### MECH-HYP-20 — The autopilot jumps through the same console and the same key
+A motion order whose leg is the jump (ship-guidance MECH-GDN-13) has the flight computer act as the pilot
+would, and through nothing of its own: it points the navigation computer at the leg's destination by the
+console's own `setTargetBody` (a body, followed and predicted; or a bare place) — re-aiming only when the
+aim differs, never during a wind-up — arms it, and presses the helm's key UNATTENDED
+(`JumpTrigger.pressUnattended`, `hyperdrive/JumpTrigger.java:127`): the same gate and wind-up as a press,
+and the same path past an ADVISORY verdict as a pilot's confirming press — the gate rules none of its
+advisories a veto (`navigation/JumpGate.java:332`, `:349`, `:400`), so the order goes on where a pilot
+may. The one difference is that there is nobody to raise the warning to first (MECH-HYP-13): the
+unattended press that meets advisories begins the wind-up at once and names them
+(`JumpTrigger.Result#advisoriesGoneThrough`, `JumpTrigger.java:159-168`), and the flight computer reports
+them in the pilot's stead — the seated pilot is told, `ShipEvent.MotionIntentJumpAdvisedEvent` is posted,
+and the motion slot keeps them in its reading (ship-guidance MECH-GDN-13). A press during the wind-up is
+the same ask again, not an abort. The commit at the wind-up's end is the helm's own
+(`TileAdvancedFlightComputer#tickJumpSpool`), which re-asks the gate for HARD objections only, as for a
+pilot. What declines the jump — the verdict's first HARD message, or how a commit FAILED (which the order
+then does not retry) — is what the order is refused with, through guidance's common window. A pilot's input taking the craft back stops a wind-up the order
+started; it costs nothing, the burst firing only at its end. The helm's key takes the craft back anywhere
+on the JUMP leg, including before a wind-up begins or after the gate declines. The press keeps its
+ordinary manual drive action, and any wind-up it starts remains the pilot's; the order asks again for
+nothing (C9 SHIPCTL-24). [V] `tile/TileAdvancedFlightComputer.java:1624-1650`.
 
 ### MECH-HYP-14 — Dampeners: tier absorbs, coverage decides who
 `DampenerField.residualSpeed` protects a body only if a powered dampener is within radius, then
@@ -287,9 +324,8 @@ Generator`, `ARjumpFieldEmitter`, `ARjumpCapacitor`, `ARgravityDampener`.
 - **INV-HYP-01 [T][BEH]** Asking the gate is free and side-effect free; a refusal never costs the pilot
   charge. `HyperdriveTest#aRefusedJumpNeverSpendsTheCharge`.
 - **INV-HYP-02 [V][BEH]** The capacitor burst is the FIRST and ONLY thing spent: every check that can
-  refuse a jump sits above the commit line (`JumpTrigger.java:207`). A departure the transit manager
-  refuses after the burst is a paid refusal, answered `FAILED` and logged (`:208-222`). Pinned by
-  `HyperdriveTest#aRefusedJumpNeverSpendsTheCharge` (a refusal above the line is free).
+  refuse a jump sits above the commit line (`JumpTrigger.java:252`). A departure the transit manager
+  refuses after the burst is a paid refusal, answered `FAILED` and logged (`:253-268`).
 - **INV-HYP-03** — retired: the bank holds real energy fed by the ship, so time away is not time
   charging (see INV-HYP-07).
 - **INV-HYP-04 [T][BEH]** A machine belongs to exactly one ship; a neighbour can never lend one.

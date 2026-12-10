@@ -16,8 +16,8 @@ import java.util.UUID;
  *
  * <p>Every "wait for the assembly" in the suite polled {@code ship-count-all} for an INCREMENT: a
  * count, so it could not say which ship arrived nor name it. The registry's own {@code addShip} is
- * where a queued assembly becomes a ship, and the record carries the ship's physics id, its name and
- * the durable Stellurgy id it was bound with — so an arrangement can take the identity straight from the
+ * where a queued assembly becomes a ship, and the record carries the ship's physics id and its
+ * name — so an arrangement can take the identity straight from the
  * event instead of a positional lookup at the build site a tick later.</p>
  *
  * <p>The registry is a vendored class the project compiles, and its names are not vanilla's, so
@@ -35,9 +35,7 @@ public abstract class MixinQueryableShipDataEvents {
             return;
         }
         TestTrace.recordHere("ship_spawned", "\"vsShip\":\"" + ship.getUuid() + "\",\"name\":\""
-                + TestTrace.json(ship.getName()) + "\",\"stellurgyShip\":\"" + ship.getStellurgyDurableId()
-                + "\",\"claim\":\"" + (ship.getChunkClaim() == null ? "none"
-                : ship.getChunkClaim().getCenterPos().x + "," + ship.getChunkClaim().getCenterPos().z) + "\"");
+                + TestTrace.json(ship.getName()) + "\",\"stellurgyShip\":\"" + ship.getUuid() + "\"");
     }
 
     @Inject(method = "removeShip(Ljava/util/UUID;)V", at = @At("HEAD"), remap = false)

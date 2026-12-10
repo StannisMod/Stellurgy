@@ -18,6 +18,41 @@ to `stellurgytest-probe-catalog`; constructing it does not allocate mod save key
 
 ## Persistence model — why most apparent clashes are not clashes
 
+The flight computer's private compound persists subsystem delegation in `commandWriters`, a
+compound list whose rows hold `subsystem` and `writer` enum names. Restoration requires a
+complete subsystem map and refuses unknown names or missing slots; it does not invent a writer
+for incomplete data. This state is independent of `motionSlot`, so an empty order and its
+authorized writer remain separate facts. Motion intent `kind` uses the shared `ShipVerb` names;
+only motion-family words are admitted, including explicit-destination `BREAK_OFF`. `[V]`
+(`TileAdvancedFlightComputer#writeToNBT`, `TileAdvancedFlightComputer#readFromNBT`,
+`CommandDelegation#restore`, `MotionIntent#readFromNBT`).
+
+Logical craft population owns a private compound containing `stock`, `active`, `folded`, ordered
+`losses`, `lastTick`, `refillTicks`, `partialTicks`, `nextSerial` and `enabled`. Survivor `state` lives
+inside its reservation, independently of the stock rows. The complete typed format and conserved
+partition are [INV-CRAFT-05](../20-subsystems/ship-archetypes.md#logical-population);
+`CraftPopulation#writeToNBT` / `#readFromNBT` preserve partial refill time, resources and identities,
+and refuse contradictory data `[T]` (`CraftArchetypeTest#populationSaveContinuesTheSameStockAndPartialInterval`).
+This codec does not itself install a world-save owner or realize a physical craft.
+Every active/folded row writes `physicalState` (`UNBOUND`, `QUEUED` or `NAMED`) and, when associated,
+the canonical durable UUID string in `ship`. A queued/named row requires a UUID; folded survivors
+are unbound and retain an existing UUID for their next departure. A UUID is unique across both
+partitions and across the enclosing lairs. Missing phases, invalid combinations and duplicate
+physical identities are refused (`CraftPopulation#readSorties`, `#validateSavedPartition`,
+`CraftLairData#readFromNBT`) `[V]`. These fields are changed in place within the unreleased format.
+
+The overworld `WorldSavedData` named `stellurgy_craft_lairs` owns the enclosing `lairs` list. Each
+entry contains the canonical `galacticCoord` representation plus its complete `population` compound.
+Duplicate sites, missing coordinate fields and partial population records refuse the candidate load;
+the previous live map is preserved. `CraftLairData#readFromNBT` / `#writeToNBT` own that outer codec,
+with the population handoff pinned by `CraftArchetypeJointsTest#savedLairHandsThePopulationItsSurvivorsAndPartialRefill`
+(ship-archetypes INV-CRAFT-07) `[T]`.
+Vanilla `MapStorage#getOrLoadData` can catch a decoder exception and return an unread instance.
+`CraftLairData#get` checks successful decoding before returning that existing instance to its
+callers; it refuses an empty replacement `[V]` (`CraftLairData.java:43`). The native
+`CraftLairPersistenceTest#generatedLairsUseNoExtraSlotAndSurviveARealRestartWithTheirLosses`
+enters this handoff through the real compressed file and a new server boot.
+
 Minecraft hands every persistence root its **own private `NBTTagCompound`**: one per
 `TileEntity` (`writeToNBT`), one per `Entity` (`writeEntityToNBT`), one per `ItemStack`
 (the stack tag), one per `WorldSavedData`, one per nested sub-tag a class allocates. Two
@@ -137,9 +172,9 @@ DimensionProperties above): `id`, `posX`, `posY`, `posZ`, `altitude`, `spawnX`/`
 `lastFuelCap`/`lastOxCap`, `lastStatusTick`, `uiStatus`, `repairInv`, `initialPartToRepairCount`,
 `assemblerPoses`/`partsProcessing`/`statesProcessing`.
 
-**multiblock-machines** — energy tiles: `amtPwr`, `canRender`, `numPanels`, `powerMadeLastTick`
-(the microwave receiver persists no hatch snapshot).
-Gravity/railgun: `state`, `redstoneState`, `radius`, `bytes`,
+**multiblock-machines** — energy tiles: `amtPwr`, `canRender`, `numPanels`, `powerMadeLastTick`,
+`masterOffset` (native part pointers: packed BlockPos relative to the part; absent = no master),
+`slot`, `items`, `savedHatchInv`. Gravity/railgun: `state`, `redstoneState`, `radius`, `bytes`,
 `gravity`, `currGravity`, `progress`, `minTfrSize`/`minTransferSize`, `fireStatus`.
 Astrobody: `researchingAtmosphere`/`Distance`/`Mass`, `atmosphereProgress`/`distanceProgress`/
 `massProgress`. Observatory: `io`, `lb`/`ls`/`pb`/`ps`, `button`/`lastButton`, `printedButtons`,
@@ -346,13 +381,13 @@ non-default**, which keeps a catalogue that does not use them byte-identical (se
 
 ## Projectile substrate keys
 
-One new per-world `WorldSavedData`, `stellurgyShots` (`ShotRegistry`) — a private compound, no
+One new per-world `WorldSavedData`, `advancedRocketryShots` (`ShotRegistry`) — a private compound, no
 collision with the tables above. Its `shots` list holds one compound per shot in flight.
 
 | key | compound | meaning |
 |---|---|---|
-| `nextId` | `stellurgyShots` | the world's shot-id counter. On load it is raised past the highest id actually present, so a save whose counter is behind its own contents cannot hand out an id already in the air |
-| `shots` | `stellurgyShots` | `NBTTagList` of shot compounds (below) |
+| `nextId` | `advancedRocketryShots` | the world's shot-id counter. On load it is raised past the highest id actually present, so a save whose counter is behind its own contents cannot hand out an id already in the air |
+| `shots` | `advancedRocketryShots` | `NBTTagList` of shot compounds (below) |
 | `id` | one shot | identity within this world |
 | `posX`/`posY`/`posZ`, `velX`/`velY`/`velZ` | one shot | position, and velocity in blocks per **tick**, in the frame `hull` names — WORLD when it is absent |
 | `hull` | one shot | the ship whose material this round is inside, when it is inside one (absent = free flight). It is what the coordinates above MEAN: without it a reloaded save reads a subspace triple as a world one and the round reappears in the shipyard |
@@ -361,9 +396,8 @@ collision with the tables above. Its `shots` list holds one compound per shot in
 | `energy` | one shot | what it is worth on arrival; a shell's short pay lowers it |
 | `age` / `lifetime` | one shot | ticks flown, and the declared limit |
 | `gravity` | one shot | the declared environment: downward acceleration in blocks/tick², `0` in vacuum |
-| `owner` / `faction` | one shot | attribution tokens the substrate never reads (absent = none) |
 | `guidance` | one shot | reserved; nothing steers today, but it round-trips so the layer that eventually does has somewhere to put its target |
-| `nextImpactId` | `stellurgyShots` | the next identity an impact declared in this world will be remembered by. A registry-level counter, beside `nextId`, NOT a per-shot field: an identity built from a shot's own id plus a bounded counter overflows into the id field, and the round that inherits those identities has every impact refused as a duplicate — it crosses a wall spending nothing. Persisted so a restart does not re-mint identities the dedup memory is still holding |
+| `nextImpactId` | `advancedRocketryShots` | the next identity an impact declared in this world will be remembered by. A registry-level counter, beside `nextId`, NOT a per-shot field: an identity built from a shot's own id plus a bounded counter overflows into the id field, and the round that inherits those identities has every impact refused as a duplicate — it crosses a wall spending nothing. Persisted so a restart does not re-mint identities the dedup memory is still holding |
 
 **Not persisted, deliberately**: the recent end reasons (`ShotRegistry.endings`). They answer a
 question asked seconds later, not world state, and a reason surviving a restart would be a claim about
@@ -378,10 +412,10 @@ a flight that no longer exists.
 | `heat` / `cooldown` | how hot it is, and ticks left before the next round |
 | `shots` | how many rounds this gun has fired; diagnostics, and what the standalone tests read |
 | `hasTarget` + `targetX/Y/Z` | the gun's OWN target (the linker's), absent when it has none. The network's target is not saved here — it belongs to the network, not to the gun |
-| `faction` / `owner` | attribution tokens stamped onto every round fired (absent = none) |
 | `targetEntity` | the entity this gun follows on its own (absent = none). The network's entity target is the network's, not saved here |
 | `accessCode` | this gun's own credential, used when it is on no network or the network has none |
 | `manual` | whether the gun is under a hand: no target is assigned to it and firing is explicit |
+| `answersToConsole` | whether the gun has ever been in a network with a weapon console; such a gun holds fire while its network has none (weapons MECH-GUN-45). Absent = false, a standalone gun |
 
 **The derived spec is NOT saved.** It is re-walked from the blocks on the tile's first tick after
 load, so a save that recorded it could only ever disagree with the build it describes. A gun therefore
@@ -404,6 +438,17 @@ world that came back holding a contact would be asserting a fact about an entity
 logged out or moved a chunk away while the chunk was unloaded. A sensor comes back seeing nothing and
 sweeps within one interval, which is the only honest state to reload into.
 
+## `TileHullTransponder` — a ship's credential holder
+
+| key | meaning |
+|---|---|
+| `device` | the code device in the one slot, as vanilla's `ItemStack#writeToNBT` writes it — the device's own code rides inside it (`affs_code`, `CodeUtils.CODE_TAG`); absent when the slot is empty, read back as empty (`TileHullTransponder.java:231-244`) `[V]` |
+
+**The code is NOT saved on the tile.** It lives on the device and is read off it at every screening
+(`weapons`, the hull transponder), so a save holds one copy of the credential and a reload cannot
+bring back a code the device no longer carries. The tile moves into a ship at assembly through this
+same writer and reader, which is how a transponder put in before assembly is aboard after it.
+
 ## Player-binding and moon-zone keys
 
 | Key | Where | What |
@@ -419,8 +464,42 @@ sweeps within one interval, which is the only honest state to reload into.
 | Key | Where | What |
 |---|---|---|
 | `storedMomentumX`, `storedMomentumY`, `storedMomentumZ` | `TileReactionWheel` | N·m·s the wheel has given the hull about each ship axis (`tile/TileReactionWheel.java:37-49`) `[V]`. Durable (C10 STAT-3): a full wheel stays full across a save, an unload and a crossing, or a relog would be a free desaturation. Absent reads as 0. The flight model, recipes and readout are derived and have NO key. |
+| `motionSlot` {`state`, `refusal`, `declinedBy`, `advisoriesGoneThrough` (string list, absent when empty), `arrived`, `intent` {`kind`, `range`, `target` {`kind` `ship` + `ship` (durable id), or `surface` + `dim`, `x`, `z`, or `orbit` + `dim`}}} | `TileAdvancedFlightComputer` | the craft's motion slot (ship-guidance MECH-GDN-01): the one intent it flies, its state and refusal, what declined its jump (JUMP_DECLINED only) and the jump gate's advisories its latest jump went through (MECH-GDN-13). Rides tile NBT through every crossing, so an order outlives the cut and paste; a target is a THING named by identity (a ship) or by its world and column (a surface point), so the crossing does not change what it names. Absent = an empty slot; a slot that does not read back loads EMPTY and is logged `[V]`. |
+
+## Ship ledger keys
+
+| Key | Where | What |
+|---|---|---|
+| `hullRadius` | `stellurgy_shipledger` (`ShipLedgerData`, overworld MapStorage), in each `ships[]` compound | double, blocks: the radius of the smallest sphere about the ship's position holding its hull, as the ship last measured itself in its own world (space/hyperspace-and-persistence MECH-SPC-09). Written only for a ship that has measured itself; absent reads back as never measured, NaN. What a craft sent to that ship from beyond the next cell jumps out beside, whether or not the ship's world is loaded (ship-guidance MECH-GDN-08) `[V]`. |
+| `arrivalFailed` | `stellurgy_shipledger`, in each `ships[]` compound | boolean: an abandoned arrival remains a settled occupant, but guidance reports its failure instead of waiting. Written and read for every settled row; a measured hull report clears the flag, an unmeasured report preserves it (`ShipLedgerData.java:177,239-240,269`; space/hyperspace-and-persistence MECH-SPC-09) `[V]`. |
+
+## Tactical observer memory
+
+`TacticalPictureData` writes the overworld `WorldSavedData` named `stellurgy_tactical_memory`.
+Its `installations` list contains `owner` and `memory`; ship owners use the durable craft id,
+ground owners a private UUID. Every ground weapon-network member stores that UUID under
+`ForgeData["stellurgy:tactical_memory_id"]`, written by `TacticalPictures#bind` [V]. This memento
+allows a console-free or sensor-free surviving fragment to retain its identity after reload.
+
+The memory's clock and policy fields are `tick`, `policyStamp`, `first`, `second`, `forgiveness`.
+`subjects` contains qualified `subject` keys and remembered `damage`, `acted`, `unfriendlyLaunch`,
+`lossRank`, optional `knowledgeClass`, and `knowledge` contributions (`source`, `value`).
+`TacticalPicture#writeMemory` / `#readMemory` own the format. Geometry, held contacts and leases
+are deliberately absent; a reload cannot claim an old measurement as current. Split inheritance
+and maximum-on-merge are defined in fire-control-sensor INV-FCS-26.
+`TacticalPictureData.java:46`, `TacticalPictureData.java:95`, `TacticalPicture.java:338` [V].
+
+Shot NBT additionally carries `launchX`, `launchY`, `launchZ` in world coordinates. These preserve
+the original muzzle separately from the moving position and from its current frame's coordinates;
+`Shot.java:208` / `Shot.java:244` own both directions (projectile-substrate INV-SHOT-12) [V].
 
 ## Weapon-order keys
+
+The order compound also carries `contactToleranceFirst`, `contactToleranceSecond` (fractions of
+full installation strength), `contactForgivenessPerTick` (fraction per server tick),
+`contactToleranceStamp` (overworld total tick) and `contactMemoryId` (ground installation UUID).
+`WeaponNetworkState.java:377` (`writeOrders`) and `WeaponNetworkState.java:408` (`adoptOrders`)
+own this symmetric format [V].
 
 | Key | Where | What |
 |---|---|---|
@@ -429,5 +508,60 @@ sweeps within one interval, which is the only honest state to reload into.
 | `targetX` / `targetY` / `targetZ` | inside `weaponOrders` | doubles, only when a point target is set `[V]` |
 | `targetEntityMost` / `targetEntityLeast` | inside `weaponOrders` | a creature target's UUID (`setUniqueId("targetEntity")`) `[V]` |
 | `targetShip` | inside `weaponOrders` | a ship target's durable id `[V]` |
+| `designatedContact` | inside `weaponOrders` | opaque held-picture key; geometry is not saved. A restored designation waits for a fresh measurement of that same key `[V]` |
 | `weaponOrdersStamp` | weapon console TE | long: `World#getTotalWorldTime` of the orders' last write; the freshest console seeds a rebuilt network (weapons MECH-GUN-43) `[V]` |
 
+The tactical readout's NBT is transient wire data, not another saved picture: `contacts` contains
+`key`, `x/y/z`, `class`, `quality`, `age` and `designation`; `designationLost`, `sensors` and
+`degraded` describe the instrument state. Its measured-only field boundary is owned by
+`fire-control-sensor` INV-FCS-28. Only the order's `designatedContact` persists; no snapshot geometry
+is restored from this readout.
+
+## The repair bay (2026-10-06)
+
+
+
+| Key | Where | What |
+|---|---|---|
+| `reserve` | repair bay TE (`TileRepairBay#writeToNBT` / `#readFromNBT`) | compound written by vanilla `ItemStackHelper.saveAllItems` (its `Items` list): the reserve of finished blocks `[V]` |
+| `energy` | repair bay TE | int: the FE buffer's contents. The SIZE is not saved — it is the config's (`repairBayEnergyCapacity`), read live `[V]` |
+| `credits` | repair bay TE, rocket service station TE | list of `{item, stages}`: stages paid for and not yet spent, keyed by `<item registry name>@<meta>`; only positive entries are written. Written by `BayEngine#writeTo` into the machine's own tag — for the station since 2026-10-06 `[V]` |
+| `banked` | repair bay TE, rocket service station TE | int: energy already put toward the next step of work — what makes a bay (and the station's own repair) resumable (C20 REPAIR-8); `BayEngine#writeTo` `[V]` |
+
+**Not saved, deliberately**: the bay's claimed position, its answer (`RepairOutcome`) and its size —
+the claim is transient by C20 REPAIR-13 (the claim map in `BlockDamageSavedData` is an instance field
+never written to NBT), and the answer and size are re-derived at the bay's first look after load.
+
+## Physical autonomous drivers
+
+The flight computer's `driverStations` is a list of packed long block offsets relative to that
+computer, not absolute world positions. Pilot-seat and AI-core link writers register the offsets;
+real destruction removes them. Rigid relocation preserves them. The AI core writes `afcLinked`
+and `afcOffset` with the same relative-link meaning as other ship components, plus `aiCoreEnergy`
+(stored FE). Paid operating time is runtime-only and is not restored from a save.
+
+Crew use the ordinary entity UUID, equipment and persistence NBT supplied by `EntityCreature`.
+There is no custom owner, faction or allegiance tag. The AI screen's split-word energy/capacity,
+status and initial-reception mask are transient container data, not another saved authority.
+
+Both physical hosts save their `DecisionBrain` doctrine, decision count, next permitted decision
+time and positive hit timestamps. Doctrine is typed internal NBT: ordered rungs, closed predicates,
+explicit command compositions, tolerance and own-part thresholds. Missing required fields refuse
+the program with `INVALID_PROGRAM` and a diagnostic; they never select a substitute policy.
+Snapshot/audit caches and subscriptions are transient. Observation coverage restarts after a gap;
+remembered positive hits remain evidence, but a gap cannot prove that no hit happened.
+Measured motion targets save their position, extent radius, expiry and logical cell alongside the
+ordinary intent. A recycled dimension slot does not make a measurement valid in a different cell.
+
+| Keys | Representation and meaning |
+|---|---|
+| `decisionDoctrine`, `decisionNotBefore`, `decisionCount`, `decisionHitTicks` | doctrine compound, absolute server-clock eligibility tick, completed selection count and list of positive hit ticks |
+| `ladder`, `partThresholds` | ordered program compound and own-subsystem threshold list |
+| `firstDamageFraction`, `secondDamageFraction`, `forgivenessFractionPerTick` | explicit contact-tolerance fractions and per-tick forgiveness |
+| `subsystem`, `minimumIntactFractionForWorking`, `minimumFunctioningFraction` | subsystem enum and both archetype part-fraction thresholds |
+| `minimumIntervalTicks`, `cadenceTicks`, `rungs` | bounded scheduling intervals and ordered rung compounds |
+| `label`, `behaviour`, `predicates` | audit label, command composition and conjunction of typed terms; an absent predicate list is invalid |
+| `kind`, `quantity`, `comparison`, `threshold`, `windowTicks`, `class`, `condition` | closed predicate encoding; hit thresholds are nonnegative whole counts, windows are ticks |
+| `name`, `motion`, `rangeBlocks`, `weapons`, `classification`, `maximumContactAgeTicks`, `sensors`, `route` | namespaced behaviour and explicit ordinary command slots; absent sensors means retain, route is required exactly for ROUTE motion |
+| `measuredX`, `measuredY`, `measuredZ`, `measuredRadius`, `measuredUntil`, `measuredCell` | held world geometry, observed envelope radius, inclusive expiry and optional logical space cell; region holding uses the same geometry representation |
+| `designationProvenance` | PLAYER or AUTONOMOUS for a saved explicit weapon designation; unknown values refuse the designation |

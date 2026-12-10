@@ -54,7 +54,7 @@ public final class GravityResolution {
                 localForcePoint = forcePointWorldBlocks;
                 contribution = source.contribution(localForcePoint);
             } else {
-                String craft = VSIntegration.registeredShipIdManagingBlock(world, emitter);
+                String craft = VSIntegration.shipIdOfBlock(world, emitter);
                 if (craft == null) {
                     unavailable.put(emitter.toImmutable(), java.util.Optional.empty());
                     continue;
@@ -102,7 +102,7 @@ public final class GravityResolution {
         for (Map.Entry<BlockPos, GravitySource> entry : GravitySources.of(world).entries()) {
             BlockPos emitter = entry.getKey();
             if (VSIntegration.isBlockInShipyard(emitter)
-                    && craft.equals(VSIntegration.registeredShipIdManagingBlock(world, emitter))
+                    && craft.equals(VSIntegration.shipIdOfBlock(world, emitter))
                     && entry.getValue().coverage(subspacePoint) > 0) {
                 return true;
             }

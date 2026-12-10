@@ -194,9 +194,8 @@ public class TileMultiBlock extends TileEntity {
 			for(int z = 0; z < structure[0].length; z++) {
 				for(int x = 0; x< structure[0][0].length; x++) {
 
-					int globalX = pos.getX() + (x - offset.x)*front.getFrontOffsetZ() - (z-offset.z)*front.getFrontOffsetX();
-					int globalY = pos.getY() - y + offset.y;
-					int globalZ = pos.getZ() - (x - offset.x)*front.getFrontOffsetX()  - (z-offset.z)*front.getFrontOffsetZ();
+					BlockPos cell = structureCell(x, y, z, offset, front);
+					int globalX = cell.getX(), globalY = cell.getY(), globalZ = cell.getZ();
 
 
 					TileEntity tile = world.getTileEntity(new BlockPos(globalX, globalY, globalZ));
@@ -276,6 +275,40 @@ public class TileMultiBlock extends TileEntity {
 		return null;
 	}
 
+	/**
+	 * The rotated block requirements at this controller's position. Null template cells impose no
+	 * requirement; the controller cell requires its actual supplied state. Material alternatives
+	 * are the same ones used by formation, not a separate construction palette.
+	 */
+	public java.util.Map<BlockPos, List<BlockMeta>> constructionRequirements(IBlockState controllerState) {
+		Object[][][] structure = getStructure();
+		if (structure == null) throw new IllegalArgumentException("controller has no multiblock structure");
+		Vector3F<Integer> offset = getControllerOffset(structure);
+		if (offset == null) throw new IllegalArgumentException("multiblock structure has no controller");
+		EnumFacing front = getFrontDirection(controllerState);
+		java.util.Map<BlockPos, List<BlockMeta>> cells = new java.util.LinkedHashMap<>();
+		for (int y = 0; y < structure.length; y++) {
+			for (int z = 0; z < structure[0].length; z++) {
+				for (int x = 0; x < structure[0][0].length; x++) {
+					Object required = structure[y][z][x];
+					if (required == null) continue;
+					List<BlockMeta> allowed = required instanceof Character && (Character) required == 'c'
+							? java.util.Collections.singletonList(new BlockMeta(controllerState.getBlock(),
+							controllerState.getBlock().getMetaFromState(controllerState))) : getAllowableBlocks(required);
+					cells.put(structureCell(x, y, z, offset, front),
+							java.util.Collections.unmodifiableList(new ArrayList<>(allowed)));
+				}
+			}
+		}
+		return java.util.Collections.unmodifiableMap(cells);
+	}
+
+	private BlockPos structureCell(int x, int y, int z, Vector3F<Integer> offset, EnumFacing front) {
+		return new BlockPos(pos.getX() + (x - offset.x) * front.getFrontOffsetZ() - (z - offset.z) * front.getFrontOffsetX(),
+				pos.getY() - y + offset.y,
+				pos.getZ() - (x - offset.x) * front.getFrontOffsetX() - (z - offset.z) * front.getFrontOffsetZ());
+	}
+
 	public boolean attemptCompleteStructure(IBlockState state) {
 		//if(!completeStructure)
 		canRender = completeStructure = completeStructure(state);
@@ -339,10 +372,8 @@ public class TileMultiBlock extends TileEntity {
 					if(structure[y][z][x] == null)
 						continue;
 
-					int globalX = pos.getX() + (x - offset.x)*front.getFrontOffsetZ() - (z-offset.z)*front.getFrontOffsetX();
-					int globalY = pos.getY() - y + offset.y;
-					int globalZ = pos.getZ() - (x - offset.x)*front.getFrontOffsetX()  - (z-offset.z)*front.getFrontOffsetZ();
-					BlockPos globalPos = new BlockPos(globalX, globalY, globalZ);
+					BlockPos globalPos = structureCell(x, y, z, offset, front);
+					int globalX = globalPos.getX(), globalY = globalPos.getY(), globalZ = globalPos.getZ();
 
 					// Asked of what is in memory. A chunk lookup would load or generate the chunk on a
 					// server before answering; allowEmpty=false keeps the client refusing a chunk it was
@@ -408,10 +439,7 @@ public class TileMultiBlock extends TileEntity {
 			for(int z = 0; z < structure[0].length; z++) {
 				for(int x = 0; x< structure[0][0].length; x++) {
 
-					int globalX = pos.getX() + (x - offset.x)*front.getFrontOffsetZ() - (z-offset.z)*front.getFrontOffsetX();
-					int globalY = pos.getY() - y + offset.y;
-					int globalZ = pos.getZ() - (x - offset.x)*front.getFrontOffsetX()  - (z-offset.z)*front.getFrontOffsetZ();
-					BlockPos globalPos = new BlockPos(globalX, globalY, globalZ);
+					BlockPos globalPos = structureCell(x, y, z, offset, front);
 
 
 					TileEntity tile = world.getTileEntity(globalPos);

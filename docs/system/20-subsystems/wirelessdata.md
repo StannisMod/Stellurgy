@@ -34,7 +34,7 @@ two Forge event handlers that drive registration & ticking (event-handlers), or 
 | `TileWirelessTransceiver` | tile: buffer, mode/enabled/priority state, GUI, wired hop, network (de)registration |
 | `HandlerDataNetwork` | the server's manager (one per server, a field of `ServerState`): id allocation, redirect resolution, per-network scheduling & backoff |
 | `DataNetwork` | one channel: source/sink membership, priority-band selection, fair budget allocation, commit |
-| `ServerState.wirelessNetworks(world)` | there is no static registry; it builds and holds the server's `HandlerDataNetwork` over the overworld's saved data (`ServerState.java:66,99-104`) |
+| `ServerState.wirelessNetworks(world)` | there is no static registry; it builds and holds the server's `HandlerDataNetwork` over the overworld's saved data (`ServerState.java:80,113-117`) |
 | `WirelessNetworkSavedData` | `WorldSavedData` on overworld: persists `nextNetworkId` + redirect map only |
 | `DataNetwork.EndpointRef` | membership entry: tile + side + priority (identity by `BlockPos`) |
 | `DataNetwork.EndpointOffer` | per-tick snapshot: handler + side + priority + dry-run offered amount |
@@ -45,16 +45,16 @@ two Forge event handlers that drive registration & ticking (event-handlers), or 
   case matrix: both unlinked → fresh shared id; one linked → the other inherits it (with a
   fresh id minted when only the *first* endpoint was already linked); both linked & differing
   → the target adopts this tile's id. Then both `joinNetwork` and block-sync.
-  `TileWirelessTransceiver.java:344-399`. [V]
+  `TileWirelessTransceiver.java:345-400`. [V]
 - **MECH-WDT-02 Wired hop (tile `update`)** — every `transferIntervalTicks` (phase-staggered
   by `pos.toLong()`), the enabled tile moves each `DataType` between its buffer and the single
   `IDataHandler` on the block's back face (`resolveTransferFacing`), direction chosen by
-  `extractMode`; never transfers to another transceiver. `TileWirelessTransceiver.java:586-636`,
+  `extractMode`; never transfers to another transceiver. `TileWirelessTransceiver.java:592-642`,
   `226-239`. [V]
 - **MECH-WDT-03 Network registration lifecycle** — `joinNetwork` adds this tile as source
   (extract) or sink (inject) on `EnumFacing.UP`; `leaveNetwork` removes it and prunes the
   network if empty. Driven by `onLoad` (rejoin if linked), `invalidate`/`onChunkUnload`
-  (leave), mode flip and priority change. `TileWirelessTransceiver.java:255-283,401-436`. [V]
+  (leave), mode flip and priority change. `TileWirelessTransceiver.java:256-284,402-437`. [V]
 - **MECH-WDT-04 Scheduler tick + backoff** — `tickAllNetworks` (server tick END) advances
   `schedulerTick`, syncs each network's eligibility, skips one-sided networks, and ticks a
   network only when its idle-age interval bucket (ACTIVE 10 / IDLE 20 / COLD 100 ticks) is
@@ -86,22 +86,22 @@ transient wire field in `readDataFromNetwork` (never written to disk).
 ## Invariants
 
 - **INV-WDT-01 [V][SYS]** `-1` is the unlinked sentinel; a tile is a network member iff
-  `networkID != -1`. `TileWirelessTransceiver.java:49,135,241` FOR: INV-WDT-02.
+  `networkID != -1`. `TileWirelessTransceiver.java:50,136,242` FOR: INV-WDT-02.
 - **INV-WDT-02 [T][BEH]** A freshly paired pair shares one non-sentinel id, both registered on that
-  network. `TileWirelessTransceiver.java:366-370,387-388`. Pinned by
+  network. `TileWirelessTransceiver.java:367-371,388-389`. Pinned by
   `WirelessTransceiverContractTest#aFreshlyLinkedPairSharesOneNetworkAndBothJoinIt`.
 - **INV-WDT-03 [T][BEH]** Merging two already-linked transceivers collapses them to a single shared
-  id. `TileWirelessTransceiver.java:382-385`. Pinned by
+  id. `TileWirelessTransceiver.java:383-386`. Pinned by
   `WirelessTransceiverContractTest#linkingTransceiversOfTwoNetworksLeavesThemOnOne`.
 - **INV-WDT-04 [T][BEH]** Extract mode ⇒ registered as source only; inject ⇒ sink only; a mode flip
-  swaps and clears the prior role. `TileWirelessTransceiver.java:272-281` (`removeFromAll`
+  swaps and clears the prior role. `TileWirelessTransceiver.java:273-282` (`removeFromAll`
   then the one add). Pinned by `WirelessTransceiverContractTest#aTransceiversModeDecidesItsRoleAndAFlipSwapsIt`
   (inject, a flip to extract and a flip back).
 - **INV-WDT-05 [T][BEH]** A linked transceiver re-registers its role in its network on `onLoad`
-  (`TileWirelessTransceiver.java:418`), so after a restart an extract-mode tile is a source again.
+  (`TileWirelessTransceiver.java:419`), so after a restart an extract-mode tile is a source again.
   That `mode`, `enabled` and `networkID` survive the NBT round-trip it relies on is `[V]`. `WirelessTransceiverRestartTest.java:74-102` Pinned by `WirelessTransceiverRestartTest#modeEnabledAndNetworkIdSurviveRestartWithRoleReRegistration`.
 - **INV-WDT-06 [V][SYS]** Server-authoritative writes: GUI/`useNetworkData` mutations apply only when
-  `side.isServer()`. `TileWirelessTransceiver.java:536` FOR: INV-WDT-04.
+  `side.isServer()`. `TileWirelessTransceiver.java:542` FOR: INV-WDT-04.
 - **INV-WDT-07 [V][BEH]** Within a `DataType` tick, committed inserted == committed extracted (paired
   re-trim). `DataNetwork.java:203-231`. `WirelessTransceiverContractTest#onlyTheHighestSinkBandWithRoomReceives` holds
   the equality where every commit is what its dry run offered (a world of transceivers); the re-trim itself, which acts
@@ -114,14 +114,14 @@ transient wire field in `readDataFromNetwork` (never written to disk).
   `WirelessTransceiverContractTest#onlyTheHighestSinkBandWithRoomReceives`, `…#onlyTheHighestSourceBandWithDataGives`
   (each side) and `…#aFullHighBandLeavesTheTransferToTheNextBand` (a band without room yields).
 - **INV-WDT-10 [T][BEH]** Disabled tile offers/accepts zero (`addData`/`extractData` early-return),
-  so a disabled member stays registered but inert. `TileWirelessTransceiver.java:562-583`. Pinned by
+  so a disabled member stays registered but inert. `TileWirelessTransceiver.java:568-589`. Pinned by
   `WirelessTransceiverContractTest#aSwitchedOffTransceiverStaysOnItsNetworkAndMovesNothing`.
 - **INV-WDT-11 [V][SYS]** `HandlerDataNetwork` exists only server-side: it is a field of `ServerState`
   (the client has none) and every tile path that reaches it returns early on `world.isRemote`
-  (`TileWirelessTransceiver.java:241,255`). `ServerState.java:66,99-104`. It cannot be shared
+  (`TileWirelessTransceiver.java:242,256`). `ServerState.java:80,113-117`. It cannot be shared
   across two integrated-server sessions: the manager belongs to the server's `ServerState`, built
   lazily on first ask and dropped with it — there is no `clear()` any more because there is no
-  static to clear. `TileWirelessTransceiver.java:154-156` FOR: design decision, maintainer ruling 2026-10-01: «все static поля в моде обязаны быть effective final, не важно, final они там в коде или нет» (every static field in the mod must be effectively final, whether or not it is declared final).
+  static to clear. `TileWirelessTransceiver.java:155-157` FOR: design decision, maintainer ruling 2026-10-01: «все static поля в моде обязаны быть effective final, не важно, final они там в коде или нет» (every static field in the mod must be effectively final, whether or not it is declared final).
 
 ## Failure modes & edge cases
 
@@ -130,8 +130,8 @@ transient wire field in `readDataFromNetwork` (never written to disk).
 - The tile's `nets()` cannot meet an unregistered handler: `ServerState.wirelessNetworks(world)`
   builds it on first ask from whichever world asks (the overworld's saved data either way), so there is no
   "non-overworld load order / cleared registry ⇒ no-op `join/leave`" window
-  (`ServerState.java:99-104`). A tile still returns `null` / skips for an unlinked id or on the client
-  (`TileWirelessTransceiver.java:241,255`).
+  (`ServerState.java:113-117`). A tile still returns `null` / skips for an unlinked id or on the client
+  (`TileWirelessTransceiver.java:242,256`).
 - `removeIfEmpty` is the only network reaper; a network whose members all unload without
   `onChunkUnload`/`invalidate` firing would linger in the `networks` map until re-resolved.
 - Fair-split remainder ordering depends on runtime `sinkFairCursor`/`sourceFairCursor`, which
@@ -146,12 +146,12 @@ transient wire field in `readDataFromNetwork` (never written to disk).
   `PACKET_ENABLED=1`, `PACKET_PRIORITY=2` via `writeDataToNetwork`/`readDataFromNetwork`/
   `useNetworkData`. Block/state sync via vanilla `SPacketUpdateTileEntity`
   (`getUpdatePacket`). No subsystem-owned custom packet.
-- **Registry (C3):** block/tile registered as `wirelessTransceiver` (`Stellurgy.java:662,836`).
+- **Registry (C3):** block/tile registered as `wirelessTransceiver` (`Stellurgy.java:759,1013`).
 - **Capabilities/interfaces:** implements libVulpes `ILinkableTile`, `INetworkMachine`,
   `IModularInventory`, `IToggleButton`, `IGuiCallback`, and Stellurgy `IDataHandler`.
 - **Harness:** the server tests link with `/stellurgytest vulpes link` (a player's two linker clicks), load a buffer
   with `pipe wireless-load` and read it in `pipe wireless-info`'s `data`; `/stellurgytest` probes `wireless-role-on-network`, pair/info verbs
-  (`TestProbeCommand.java:3681,3762,3832`) back the contract tests.
+  (`TestProbeCommand.java:15095,15149,15316`) back the contract tests.
 
 ## Config surface
 

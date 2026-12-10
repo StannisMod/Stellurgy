@@ -18,6 +18,7 @@ import dev.stannismod.stellurgy.libvulpes.util.HashedBlockPosition;
 import dev.stannismod.stellurgy.libvulpes.util.INetworkMachine;
 import dev.stannismod.stellurgy.libvulpes.util.IconResource;
 import dev.stannismod.stellurgy.libvulpes.util.ZUtils.RedstoneState;
+import dev.stannismod.stellurgy.libvulpes.util.MachineReach;
 import dev.stannismod.stellurgy.tile.TileRocketAssemblingMachine;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.client.Minecraft;
@@ -564,7 +565,14 @@ public class TileFuelingStation extends TileInventoriedRFConsumerTank implements
     }
 
     @Override
-    public boolean canInteractWithContainer(EntityPlayer entity) { return true; }
+    public boolean canBeUsedBy(EntityPlayer player) {
+        return MachineReach.reaches(player, this);
+    }
+
+    @Override
+    public boolean canInteractWithContainer(EntityPlayer entity) {
+        return canBeUsedBy(entity);
+    }
 
     @Override
     public boolean linkMission(IMission mission) { return false; }

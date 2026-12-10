@@ -375,7 +375,10 @@ themselves (network-wire); `CapabilitySpaceArmor`/`CapabilityWear` declarations 
   cross the seam. The direction is taken as the difference of two SUBSPACE points mapped through the
   same transform, which needs no ship identity and degrades to the plain facing vector off a ship,
   by construction. The carry matters as much as the aim: an item released without the hull's motion
-  simply reappears inside it a tick later. `subsystem/ejection/EjectionPort.java`. [V]
+  simply reappears inside it a tick later. The carry is the hull's motion at the port in blocks per
+  TICK (`VSIntegration#shipVelocityAtPointFor`), never the substrate's per-second velocity.
+  `subsystem/ejection/EjectionPort.java`. [V; T
+  `VSShipMotionServerTest#anItemEjectedFromAMovingHullCarriesTheHullsMotionPerTick`]
 - **MECH-ATM-24 zone priority is set per ventilation port, from its own screen** — maintainer ruling
   2026-08-15: assignment through the GUI, and **every zone equal by default**, so a ship nobody has
   configured gets a plant that simply shares what it has. Three steps (low / normal / high) cycled by
@@ -514,6 +517,10 @@ TE id `ARairRecirculator`. No atmosphere is registered by name any more: there i
 - **INV-ATM-24 [T][SYS]** A composition survives a save including a substance the three old keys could not
   name `[V]` (one key per gas each way, `AirState.java:571-591`), and a substance this game no longer knows is dropped rather than guessed at.
   `test/unit/AtmospherePredicatesTest#aCompositionSurvivesASaveAndAnUnknownGasIsDropped` FOR: INV-ATM-18.
+- **INV-ATM-25 [T][BEH]** A stack an ejection port throws from a moving hull leaves with the hull's motion
+  at the port, per TICK, plus the port's own push — neither left behind (it would be back inside the
+  hull a tick later) nor carried twenty times over (the per-second velocity read as per tick).
+  `EjectionPort#eject`. Pinned by `VSShipMotionServerTest#anItemEjectedFromAMovingHullCarriesTheHullsMotionPerTick`.
 - **INV-ATM-20 [T][SYS]** Regeneration is respiration run backwards: CO2 becomes oxygen one for one,
   total pressure is unchanged (the solid carbon never held any), and it cannot process CO2 that is
   not there. A zone driven out of the band by breathing can be brought back into it. `AirStateTest`. Pinned by `AirStateTest#regenerationIsBreathingRunBackwards`, `AirStateTest#regenerationCannotInventCarbonDioxide`. FOR: INV-ATM-18.

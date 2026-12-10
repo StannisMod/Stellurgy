@@ -58,9 +58,10 @@ public abstract class SpatialDetector {
         maxSize = maximum;
         corners = checkCorners;
         this.footprint = footprint;
-        // One block wider than the reach, so the block just past it is READ rather than taken for air.
-        BlockPos minPos = new BlockPos(start.getX() - MAX_REACH - 1, 0, start.getZ() - MAX_REACH - 1);
-        BlockPos maxPos = new BlockPos(start.getX() + MAX_REACH + 1, 255, start.getZ() + MAX_REACH + 1);
+        // The cache has the same bounds as the search. Loading a wider neighbourhood here can run
+        // pending terrain decoration over blocks that the caller has already built inside the footprint.
+        BlockPos minPos = new BlockPos(footprint.minX, footprint.minY, footprint.minZ);
+        BlockPos maxPos = new BlockPos(footprint.maxX, footprint.maxY, footprint.maxZ);
         cache = new ChunkCache(worldIn, minPos, maxPos, 0);
     }
 

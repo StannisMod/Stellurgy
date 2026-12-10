@@ -1,5 +1,9 @@
 package dev.stannismod.stellurgy.test.server;
 
+import dev.stannismod.stellurgy.test.contract.RedWitness;
+
+import dev.stannismod.stellurgy.test.contract.Pins;
+
 import dev.stannismod.stellurgy.test.*;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.test.contract.Wait;
@@ -288,6 +292,96 @@ public class WeaponConsoleTest extends AbstractSharedServerTest {
                 .requireOk("read the joining console of the second row");
         assertEquals("and in the second row too, where the last order came from the west console: "
                 + second, "w636-last", second.text("code"));
+    }
+
+    /**
+     * A gun that has answered to a console holds fire while no console is in its network, and fires
+     * again once one joins (ruled 2026-10-06: the gun is silent until its console). It cannot tell a console still loading from one that is gone, so it treats both the
+     * same — and it must remember across its own reload, because the defect is a gun whose chunk
+     * loads before its console's.
+     *
+     * <p>The gun is shown to answer to a console by firing on that console's order; the console is
+     * then removed and the gun's chunk dropped and read back from disk, so the gun that is asked is a
+     * new object knowing only what it saved. Given a target of its own, it is asked to fire: the
+     * answer is its hold decision ({@code turret_hold_decided}, the return of
+     * {@code TileTurret#isHoldingFire}). A console placed back is the positive half on the same gun:
+     * it fires ({@code turret_fired}). What this does not see: the two chunks loading in the opposite
+     * order on a real save, and a console in another chunk — the gun's decision reads only its
+     * network, which is the same either way.</p>
+     *
+     * <p>Everything before the reload is arrangement: the gun built, commanded by its console and
+     * firing on its order, then the network rebuilt without the console.</p>
+     */
+    @RedWitness(verdict = "the memory survives the reload",
+            member = "TileTurret#writeToNBT",
+            at = "nbt.setBoolean(\"answersToConsole\", answersToConsole);",
+            replacedBy = "",
+            fails = "a gun that answered to a console, reloaded with none in its network, never decided to "
+                + "hold its fire",
+            on = "2026-10-06")
+    @RedWitness(verdict = "the hold is decided",
+            member = "TileTurret#isHoldingFire",
+            at = "return answersToConsole || (state != null && state.isHoldFire());",
+            replacedBy = "return (state != null && state.isHoldFire());",
+            fails = "a gun that answered to a console, reloaded with none in its network, never decided to "
+                + "hold its fire",
+            on = "2026-10-15")
+    @RedWitness(verdict = "fires once a console joins again",
+            member = "TileTurret#readFromNBT",
+            at = "answersToConsole = nbt.getBoolean(\"answersToConsole\");",
+            replacedBy = "answersToConsole = nbt.getBoolean(\"answersToConsole\"); registered = true;",
+            fails = "the gun never fired once a console joined its network again",
+            on = "2026-10-15")
+    @Pins("INV-GUN-06")
+    @Test
+    public void aGunThatAnsweredToAConsoleHoldsFireUntilAConsoleJoinsAgain() throws Exception {
+        int base = X + 400;
+        int cx = base >> 4;
+        int cz = Z >> 4;
+        buildSite(base);
+        long built = events.markInstrumented();
+        buildGun(base);
+        ArrangementFailure.arranged(() -> {
+            Weapons.awaitAssembled(events, built, base, Y, Z, PARTS, "the gun never assembled");
+            return null;
+        });
+        charge(base);
+        int commanded = placeConsoleAndAwaitNetwork(base + 1).integer("guns");
+        requireArranged("the console is not commanding the gun: " + commanded, commanded == 1);
+        long ordered = events.mark();
+        arrange("stellurgytest weaponconsole target 0 " + (base + 1) + " " + Y + " " + Z + " "
+                + (base + 40.5D) + " " + (Y + 0.5D) + " " + (Z + 0.5D)).requireOk("give the console a target");
+        ArrangementFailure.arranged(() -> {
+            Weapons.awaitFired(events, ordered, base, Y, Z,
+                    "the gun never fired on its console's order, so it never answered to a console");
+            return null;
+        });
+
+        long removed = events.mark();
+        arrange("stellurgytest fill 0 " + (base + 1) + " " + Y + " " + Z + " " + (base + 1) + " " + Y + " "
+                + Z + " minecraft:air").requireOk("remove the console");
+        ArrangementFailure.arranged(() -> events.awaitRecordWithFields(removed, "subsystem_network_rebuilt",
+                "the weapons network never rebuilt without its console",
+                Weapons.ARRANGEMENT_TICKS, "domain", "Weapon", "dim", "0"));
+        arrange("stellurgytest chunk release 0 " + cx + " " + cz).requireOk("let the gun's chunk go");
+        Reply cycled = arrange("stellurgytest chunk cycle 0 " + cx + " " + cz).requireOk("reload the gun's chunk");
+        requireArranged("the gun's chunk must really be dropped and read back from disk: " + cycled,
+                cycled.bool("dropped") && cycled.bool("reloaded"));
+        arrange("stellurgytest chunk forceload 0 " + cx + " " + cz).requireOk("hold the chunk again");
+        charge(base);
+
+        long aimed = events.mark();
+        arrange("stellurgytest turret target 0 " + base + " " + Y + " " + Z + " " + (base + 40.5D) + " "
+                + (Y + 0.5D) + " " + (Z + 0.5D)).requireOk("give the gun a target of its own");
+        events.awaitRecordWithFields(aimed, "turret_hold_decided",
+                "a gun that answered to a console, reloaded with none in its network, never decided to"
+                        + " hold its fire", Weapons.SUBJECT_TICKS,
+                "pos", Weapons.at(base, Y, Z), "held", "true");
+
+        long rejoined = events.mark();
+        place("stellurgy:weaponConsole", base + 1, Y, Z);
+        Weapons.awaitFired(events, rejoined, base, Y, Z,
+                "the gun never fired once a console joined its network again");
     }
 
     // ---- scenario construction

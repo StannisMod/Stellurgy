@@ -32,6 +32,7 @@ public final class ShieldStrike {
     private final ShieldStrikeKind kind;
     private final boolean unblockable;
     private final Vec3d bodyVelocity;
+    private final java.util.Optional<Vec3d> launchOrigin;
 
     public ShieldStrike(Vec3d origin, Vec3d direction, double maxDistance, int impactEnergy,
                         ShieldStrikeKind kind, boolean unblockable) {
@@ -47,9 +48,31 @@ public final class ShieldStrike {
         this.kind = kind == null ? ShieldStrikeKind.RADIANT : kind;
         this.unblockable = unblockable;
         this.bodyVelocity = bodyVelocity;
+        this.launchOrigin = java.util.Optional.empty();
     }
 
-    /** A blockable beam of the given declared energy. */
+    private ShieldStrike(ShieldStrike from, Vec3d launchOrigin) {
+        this.origin = from.origin;
+        this.direction = from.direction;
+        this.maxDistance = from.maxDistance;
+        this.impactEnergy = from.impactEnergy;
+        this.kind = from.kind;
+        this.unblockable = from.unblockable;
+        this.bodyVelocity = from.bodyVelocity;
+        this.launchOrigin = java.util.Optional.of(java.util.Objects.requireNonNull(launchOrigin));
+    }
+
+    public ShieldStrike withLaunchOrigin(Vec3d origin) {
+        return new ShieldStrike(this, origin);
+    }
+
+    public java.util.Optional<Vec3d> getLaunchOrigin() {
+        return launchOrigin;
+    }
+
+    /**
+     * A blockable beam of the given declared energy.
+     */
     public static ShieldStrike beam(Vec3d origin, Vec3d direction, double maxDistance, int impactEnergy,
                                     ShieldStrikeKind kind) {
         return new ShieldStrike(origin, direction, maxDistance, impactEnergy, kind, false);
@@ -65,7 +88,9 @@ public final class ShieldStrike {
                 false, bodyVelocity);
     }
 
-    /** A beam whose declared energy is derived from a weapon's damage value (axis G tunable factor). */
+    /**
+     * A beam whose declared energy is derived from a weapon's damage value (axis G tunable factor).
+     */
     public static ShieldStrike fromDamage(Vec3d origin, Vec3d direction, double maxDistance, double damage,
                                           ShieldStrikeKind kind) {
         int energy = (int) Math.ceil(Math.max(0.0D, damage) * ModConfig.shieldStrikeDamageToEnergyFactor);
@@ -76,7 +101,9 @@ public final class ShieldStrike {
         return origin;
     }
 
-    /** Unit direction (zero vector if the supplied direction was degenerate). */
+    /**
+     * Unit direction (zero vector if the supplied direction was degenerate).
+     */
     public Vec3d getDirection() {
         return direction;
     }
@@ -93,17 +120,23 @@ public final class ShieldStrike {
         return kind;
     }
 
-    /** Bypasses the shield entirely (matches vanilla unblockable damage, D134-2 axis G). */
+    /**
+     * Bypasses the shield entirely (matches vanilla unblockable damage, D134-2 axis G).
+     */
     public boolean isUnblockable() {
         return unblockable;
     }
 
-    /** The declared travelling body's world velocity, or null when the strike carries no body. */
+    /**
+     * The declared travelling body's world velocity, or null when the strike carries no body.
+     */
     public Vec3d getBodyVelocity() {
         return bodyVelocity;
     }
 
-    /** True when this strike declares a travelling body (the thing the entity scan cannot see). */
+    /**
+     * True when this strike declares a travelling body (the thing the entity scan cannot see).
+     */
     public boolean hasBody() {
         return bodyVelocity != null;
     }

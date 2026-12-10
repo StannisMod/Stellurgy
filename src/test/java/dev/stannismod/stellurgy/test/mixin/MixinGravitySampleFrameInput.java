@@ -13,7 +13,7 @@ import java.util.Optional;
 
 @Mixin(targets = "dev.stannismod.stellurgy.integration.vs.VSBridge", remap = false)
 public abstract class MixinGravitySampleFrameInput {
-    @Inject(method = "registeredShipIdManagingBlock", at = @At("RETURN"), cancellable = true, require = 1)
+    @Inject(method = "shipIdOfBlock", at = @At("RETURN"), cancellable = true, require = 1)
     private static void stellurgyTest$identity(World world, BlockPos emitter, CallbackInfoReturnable<String> cir) {
         TestTrace.instrumentHere("gravity_sample_identity_input");
         cir.setReturnValue(GravitySampleWindow.identity(world, cir.getReturnValue()));

@@ -3,6 +3,7 @@ package dev.stannismod.stellurgy.test.client;
 import com.google.gson.JsonObject;
 import dev.stannismod.stellurgy.test.*;
 import dev.stannismod.stellurgy.test.contract.Pins;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.test.contract.Wait;
 import org.junit.FixMethodOrder;
 import org.junit.Test;
@@ -250,6 +251,11 @@ public class VSPreAssemblyBoardingPilotControlTest extends AbstractSharedVsClien
      * config, control key, thresholds, polling shape - is the passing test's.
      * Pins SHIPCTL-8 (a player who boards before assembly stays seated and controls the ship immediately after assembly).
      */
+    @RedWitness(member = "SpaceSubsystemEvents#onFlightComputerLive",
+            at = "if (live == null || event.world == null || event.world.isRemote)", replacedBy = "if (true)",
+            fails = "a player who sat in the pilot seat before assembling his ship must be left seated by the"
+                    + " assembly, and his own client must perform the re-seat. boarding=PROBE",
+            on = "2026-10-07")
     @Pins("SHIPCTL-8")
     @dev.stannismod.stellurgy.test.contract.RedWitness(member = "CrewTransfer#rebindAcrossAssembly",
             at = "player.startRiding(dummy, true);", replacedBy = "",

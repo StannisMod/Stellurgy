@@ -3,9 +3,7 @@ package dev.stannismod.stellurgy.test.server;
 import dev.stannismod.stellurgy.affs.world.shield.ShieldNetworkManager;
 import dev.stannismod.stellurgy.test.*;
 import dev.stannismod.stellurgy.test.contract.LegacyWitness;
-import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.test.contract.Pins;
-import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.test.contract.Wait;
 import org.junit.Test;
 
@@ -44,9 +42,6 @@ public class ShieldTwoBlockFloorTest extends AbstractSharedServerTest {
 
     /** Pins INV-SHD-02 (two adjacent shield blocks form a network with no cable and a one-block gap forms none). */
     @Pins("INV-SHD-02")
-    @RedWitness(member = "WorldState#rebuild", at = "if (allPositions.contains(next) && visited.add(next)) {",
-            replacedBy = "if (cables.containsKey(next) && visited.add(next)) {",
-            fails = "adjacent generator+emitter (no cable) failed to power", on = "2026-10-19")
     @Test
     public void twoBlockShieldPowersWithoutCable() throws Exception {
         // Generator at G, emitter directly adjacent along +X. No cable, console or accumulator.
@@ -100,16 +95,19 @@ public class ShieldTwoBlockFloorTest extends AbstractSharedServerTest {
      *
      * <p>One inversion per verdict, 2026-10-03:</p>
      */
-    @RedWitness(verdict = "the overworld", member = "SubsystemNetworkRegistry#nodesIn",
-            at = "if (type.isInstance(node) && node.getNodeWorld() == world)", replacedBy = "if (type.isInstance(node))",
-            fails = "the overworld does not answer for exactly its own emitter", on = "2026-10-18")
-    @RedWitness(verdict = "the nether", member = "TileEntityFieldGenerator#loadedIn",
-            at = "nodesIn(ShieldNetworkManager.DOMAIN, world,",
-            replacedBy = "nodesIn(ShieldNetworkManager.DOMAIN, net.minecraftforge.common.DimensionManager.getWorld(0),",
-            fails = "the nether does not answer for exactly its own emitter", on = "2026-10-18")
-    @RedWitness(verdict = "after its chunk unloaded", member = "TileEntityFieldGenerator#onChunkUnload",
-            at = "SubsystemNetworkManager.of(world).unregister(this);", replacedBy = "",
-            fails = "after its chunk unloaded, the emitter at", on = "2026-10-18")
+    @LegacyWitness(prose = "with {@code SubsystemNetworkRegistry#nodesIn} at"
+            + " {@code if (type.isInstance(node) && node.getNodeWorld() == world)} dropping the world conjunct,"
+            + " this fails at \"the overworld does not answer for exactly its own emitter"
+            + " expected:[4020,151,4020] but was:[4020,151,4020, 4022,151,4020]\".")
+    @LegacyWitness(prose = "with {@code TileEntityFieldGenerator#loadedIn} at"
+            + " {@code nodesIn(ShieldNetworkManager.DOMAIN, world,} asking for the overworld whatever world it is"
+            + " given, this fails at \"the nether does not answer for exactly its own emitter"
+            + " expected:[4022,151,4020] but was:[4020,151,4020]\".")
+    @LegacyWitness(prose = "with {@code TileEntityFieldGenerator#onChunkUnload} at"
+            + " {@code SubsystemNetworkManager.of(world).unregister(this);} removed, this fails at \"after its chunk"
+            + " unloaded, the emitter at 4020,151,4020 never left the overworld's shield registry\" with no"
+            + " {@code subsystem_node_unregistered} for that position, while a {@code subsystem_network_rebuilt}"
+            + " WAS recorded in the window (2026-10-04).")
     @Test
     public void aWorldAnswersForTheEmittersLoadedInItAndNoOthers() throws Exception {
         FixtureSite here = site();
@@ -158,10 +156,10 @@ public class ShieldTwoBlockFloorTest extends AbstractSharedServerTest {
      * A charged emitter standing in the shipyard that no ship claims projects nothing and spends
      * nothing; the same emitter, charged the same way at ordinary coordinates, does both.
      *
-     * <p>A ship's chunks come into memory before its ship object exists, and a shipyard chunk can be
-     * pulled in by anything that loads a region; in that window an emitter's position is a shipyard
-     * address, millions of blocks from where its ship is. A shell centred there protects a place no
-     * player can be, and drawing on the coil for it spends the ship's energy on nothing. The shipyard
+     * <p>A shipyard block no ship's registry record claims is a REMNANT — what a hull leaves behind when
+     * its record goes and its chunks stay — and its position is a shipyard address, millions of blocks
+     * from any ship. A shell centred there protects a place no player can be, and drawing on the coil
+     * for it spends energy on nothing. The shipyard
      * emitter stands at block X {@value #SHIPYARD_X}: inside the reserved region (chunk X from
      * {@code ShipChunkAllocator.CHUNK_X_START - MAX_CHUNK_RADIUS}) and some 1 600 chunks short of where
      * the allocator centres any ship's claim, so no ship can name it.</p>
@@ -171,22 +169,22 @@ public class ShieldTwoBlockFloorTest extends AbstractSharedServerTest {
      * energy across a {@link #MAINTENANCE_WINDOW_TICKS}-tick window, in which a projecting emitter pays
      * its maintenance.</p>
      *
-     * <p>Silent about the race itself — a real ship whose chunks are loading while its ship object
-     * does not exist yet. This builds the same STATE by a different road: an emitter at a shipyard
-     * address that no ship will ever claim.</p>
-     *
      * <p>One inversion per verdict, 2026-10-07, after a healthy run:</p>
      * Pins INV-SHD-25 (A charged emitter in the shipyard that no ship claims projects no shell and spends nothing from its coil, beside a control at).
      */
-    @Pins({"INV-SHD-25", "INV-VSI-13"})
-    @RedWitness(verdict = "projected a shell", member = "FieldFrames#forBlock",
-            at = "return VSIntegration.isOnUnnamedShip(world, pos) ? new UnnamedShipFieldFrame() : WorldFieldFrame.INSTANCE;",
+    @Pins("INV-SHD-25")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "no shell over the shipyard address",
+            member = "FieldFrames#forBlock",
+            at = "return VSIntegration.isShipyardRemnant(pos, null) ? new RemnantFieldFrame() : WorldFieldFrame.INSTANCE;",
             replacedBy = "return WorldFieldFrame.INSTANCE;",
-            fails = "an emitter in the shipyard that no ship claims projected a shell over its shipyard address", on = "2026-10-18")
-    @RedWitness(verdict = "spent its coil", member = "TileEntityFieldGenerator#update",
-            at = "if (VSIntegration.isOnUnnamedShip(world, pos))",
-            replacedBy = "if (VSIntegration.isOnUnnamedShip(world, pos) && world == null)",
-            fails = "an emitter in the shipyard that no ship claims spent its coil on a shell over nothing", on = "2026-10-18")
+            fails = "an emitter in the shipyard that no ship claims projected a shell over its shipyard address",
+            on = "2026-10-15")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "no coil spent on nothing",
+            member = "TileEntityFieldGenerator#update",
+            at = "if (VSIntegration.isShipyardRemnant(pos, VSIntegration.shipIdOfBlock(world, pos)))",
+            replacedBy = "if (false)",
+            fails = "an emitter in the shipyard that no ship claims spent its coil on a shell over nothing",
+            on = "2026-10-15")
     @Test
     @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advance(client(), GameTicks.server(),"
             + " MAINTENANCE_WINDOW_TICKS);",

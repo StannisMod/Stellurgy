@@ -87,7 +87,7 @@ supplies one number and one clause to it.
   machine standing between two loops has its output split between them instead of counted twice.
   A capability implementation that answers the same number after being drained breaks this, which is
   why the interface says so. `api/capability/IHeatEmitter.java:23-27`,
-  `TileLifeSupportPlant.java:151-159` `[V]`
+  `TileLifeSupportPlant.java:152-160` `[V]`
 - **MECH-HEAT-04 `T = T_ambient + Q / C`** — with `C` summed over every member of the loop and
   recomputed each tick, so laying more pipe is immediately a colder ship.
   `HeatNetwork.java:96-101,175-262` `[V][T]`
@@ -98,7 +98,7 @@ supplies one number and one clause to it.
 - **MECH-HEAT-06 waste heat is derived from energy SPENT** — a machine that ran at a tenth of its
   rate makes a tenth of the heat, because the number comes from what it actually paid rather than
   from its rating — every payment, the plant's port upkeep included. `WasteHeat.java:45-57`,
-  `TileLifeSupportPlant.java:111,131` `[V]`
+  `TileLifeSupportPlant.java:112,132` `[V]`
 - **MECH-HEAT-07 an uncollected emitter sheds to the air** — its buffer is capped at about a
   second's worth, so a machine nobody plumbed does not bank heat for a loop built later. This is
   C12 HEAT-4's third exit (convection), not a leak. A payment's cap bounds only what IT adds: a
@@ -133,7 +133,7 @@ supplies one number and one clause to it.
   temperature is whatever its own capacity makes of the energy it has been given. So the hot side is a
   real reservoir: a burst heats it, a bigger one climbs slower, and its temperature is state rather
   than an offset added to another number. Rejection is quartic in temperature, which is what makes the
-  climb worth paying for. `HeatNetwork.java:320-396`, `TileHeatChiller.java:71-106`,
+  climb worth paying for. `HeatNetwork.java:320-396`, `TileHeatChiller.java:72-107`,
   `api/capability/IHeatPump.java:33-50` `[V][T]`
 - **MECH-HEAT-13 the pump's own work joins the HOT side** — the radiators shed `Q + W` while only `Q`
   comes off the coolant, so `W = Q / COP` is a real load and the gain is neither free nor linear. A
@@ -141,14 +141,14 @@ supplies one number and one clause to it.
   hands the player free thermodynamics. `HeatNetwork.java:320-396` `[V][T]`
 - **MECH-HEAT-14 an underpowered chiller shifts LESS, never for free** — only what was paid for moves,
   so a starved pump degrades toward doing nothing instead of working for nothing.
-  `TileHeatChiller.java:87-106`, `HeatNetwork.java:376-392` `[V][T]`
+  `TileHeatChiller.java:88-107`, `HeatNetwork.java:376-392` `[V][T]`
 - **MECH-HEAT-17 a bolted machine is part of its loop's thermal mass without being a member** — a
   chiller is a lump of metal and refrigerant in contact with the coolant, so it heats and cools with the
   loop. The loop folds its capacity in and hands it back a share at one common temperature, which is
   the calorimeter rule the gas model already runs on. Only the loop on the pump's HOT face
   carries its metal; the cold side merely feeds it. Membership would additionally make it conduct and be
   routed through, and a machine between two temperatures must do neither.
-  `HeatNetwork.java:269-297`, `TileHeatChiller.java:146-150` `[V][T]`
+  `HeatNetwork.java:269-297`, `TileHeatChiller.java:147-151` `[V][T]`
 - **MECH-HEAT-16 the price is Carnot, not a setting** — a pump's efficiency is bounded by
   `COP ≤ T_hot / (T_hot − T_cold)` and the config says only what fraction of that ideal a real machine
   manages. Driving the hot loop further therefore costs more for less, and the ceiling the design asks
@@ -270,7 +270,7 @@ supplies one number and one clause to it.
 - **MECH-HEAT-30b a blocked port holds the slug** — the same clearance a radiating cell needs, through
   the ejection port life support built first: firing a near-molten lump into a wall is not an
   emergency measure, so an obstructed dump keeps the slug and reports the distance rather than
-  dropping it inside the hull. `TileHeatDump.java:111-129` `[V]`
+  dropping it inside the hull. `TileHeatDump.java:112-130` `[V]`
 - **MECH-HEAT-29 the melting rung: the MAXIMUM of three things acting on a block, against its own
   material** — zone air, the coolant loop it is welded to, and what the outside is delivering, and the
   rung takes the hottest rather than any one of them: a hull plate inside a star does not care that

@@ -646,6 +646,8 @@ public class Stellurgy {
         // another entity's fields out of it. EntityNetworkIds owns that one space and supplies the
         // id, so no registration here names a number; a new entity is declared there first.
         EntityNetworkIds.register(new ResourceLocation(Constants.modId, "mountDummy"), EntityDummy.class, "mountDummy", this, 16, 20, false);
+        EntityNetworkIds.register(new ResourceLocation(Constants.modId, "crewMember"),
+                dev.stannismod.stellurgy.entity.EntityCrewMember.class, "crewMember", this, 64, 3, true);
         // updateFrequency=1: Free Flight is a fast, piloted arcade craft whose
         // server motion the FA control loop nudges every tick. At the old 3-tick
         // cadence the client dead-reckoned across stale samples and the position
@@ -669,6 +671,8 @@ public class Stellurgy {
         GameRegistry.registerTileEntity(dev.stannismod.stellurgy.tile.TileFuelTank.class, "ARfuelTank");
         GameRegistry.registerTileEntity(TileRocketServiceStation.class, "ARserviceStation");
         GameRegistry.registerTileEntity(TileRocketAssemblingMachine.class, "ARrocketBuilder");
+        GameRegistry.registerTileEntity(dev.stannismod.stellurgy.tile.multiblock.TileShipAiCore.class,
+                new ResourceLocation(Constants.modId, "shipAiCore"));
         //GameRegistry.registerTileEntity(TileModelRender.class, "ARmodelRenderer");
         GameRegistry.registerTileEntity(TileFuelingStation.class, "ARfuelingStation");
         GameRegistry.registerTileEntity(TileRocketMonitoringStation.class, "ARmonitoringStation");
@@ -765,6 +769,10 @@ public class Stellurgy {
                 new ResourceLocation(Constants.modId, "ARweaponConsole"));
         GameRegistry.registerTileEntity(dev.stannismod.stellurgy.tile.sensor.TileFireControlSensor.class,
                 new ResourceLocation(Constants.modId, "ARfireControlSensor"));
+        GameRegistry.registerTileEntity(dev.stannismod.stellurgy.tile.weapon.TileHullTransponder.class,
+                new ResourceLocation(Constants.modId, "StellurgyHullTransponder"));
+        GameRegistry.registerTileEntity(dev.stannismod.stellurgy.damage.repair.TileRepairBay.class,
+                new ResourceLocation(Constants.modId, "StellurgyRepairBay"));
 
         GameRegistry.registerTileEntity(TileAreaGravityController.class, "StellurgyGravityMachine");
 
@@ -1095,8 +1103,15 @@ public class Stellurgy {
         StellurgyBlocks.blockFireControlSensor = new BlockTile(dev.stannismod.stellurgy.tile.sensor.TileFireControlSensor.class,
                 GuiHandler.guiId.MODULARNOINV.ordinal()).setUnlocalizedName("fireControlSensor")
                 .setCreativeTab(tabAdvRocketry).setHardness(3f);
+        // MODULAR, with the player's inventory: the one thing done at this block is putting a code
+        // device into its slot or taking it out.
+        StellurgyBlocks.blockHullTransponder = new BlockTile(dev.stannismod.stellurgy.tile.weapon.TileHullTransponder.class,
+                GuiHandler.guiId.MODULAR.ordinal()).setUnlocalizedName("hullTransponder")
+                .setCreativeTab(tabAdvRocketry).setHardness(3f);
         StellurgyBlocks.blockGuidanceComputer = new BlockTile(TileGuidanceComputer.class, GuiHandler.guiId.MODULAR.ordinal()).setUnlocalizedName("guidanceComputer").setCreativeTab(tabAdvRocketry).setHardness(3f);
         StellurgyBlocks.blockAdvancedFlightComputer = new dev.stannismod.stellurgy.block.BlockAdvancedFlightComputer(GuiHandler.guiId.MODULARNOINV.ordinal()).setUnlocalizedName("advancedFlightComputer").setCreativeTab(tabAdvRocketry).setHardness(3f);
+        StellurgyBlocks.blockShipAiCore = new dev.stannismod.stellurgy.block.BlockShipAiCore(
+                GuiHandler.guiId.MODULARNOINV.ordinal()).setUnlocalizedName("shipAiCore").setCreativeTab(tabAdvRocketry).setHardness(3f);
         // MODULARNOINV, not MODULAR: the console needs the whole panel for its own controls, and a
         // MODULAR window spends y 89..143 on the player's inventory grid - which is exactly where
         // half of this console's buttons used to be drawn, unclickable. NOINV keeps the hotbar, so a
@@ -1327,12 +1342,22 @@ public class Stellurgy {
         LibVulpesBlocks.registerBlock(StellurgyBlocks.blockTurret.setRegistryName("turret"));
         LibVulpesBlocks.registerBlock(StellurgyBlocks.blockWeaponConsole.setRegistryName("weaponConsole"));
         LibVulpesBlocks.registerBlock(StellurgyBlocks.blockFireControlSensor.setRegistryName("fireControlSensor"));
+        LibVulpesBlocks.registerBlock(StellurgyBlocks.blockHullTransponder.setRegistryName("hullTransponder"));
         LibVulpesBlocks.registerBlock(StellurgyBlocks.blockGunBarrel.setRegistryName("gunBarrel"));
         LibVulpesBlocks.registerBlock(StellurgyBlocks.blockGunAmmoFeed.setRegistryName("gunAmmoFeed"));
         LibVulpesBlocks.registerBlock(StellurgyBlocks.blockGunBeamEmitter.setRegistryName("gunBeamEmitter"));
         LibVulpesBlocks.registerBlock(StellurgyBlocks.blockGunCooling.setRegistryName("gunCooling"));
+        // The repair bay: a controller that works the ship it stands on, made bigger — and faster —
+        // by frames placed against it. Neither block is held in a field: nothing in the mod refers
+        // to them by handle, so registering them is all there is to do.
+        LibVulpesBlocks.registerBlock(new BlockTile(dev.stannismod.stellurgy.damage.repair.TileRepairBay.class,
+                GuiHandler.guiId.MODULAR.ordinal()).setUnlocalizedName("repairBay")
+                .setCreativeTab(tabAdvRocketry).setHardness(3f).setRegistryName("repairBay"));
+        LibVulpesBlocks.registerBlock(new dev.stannismod.stellurgy.damage.repair.BlockRepairBayPart()
+                .setUnlocalizedName("repairBayPart").setCreativeTab(tabAdvRocketry).setRegistryName("repairBayPart"));
         LibVulpesBlocks.registerBlock(StellurgyBlocks.blockGuidanceComputer.setRegistryName("guidanceComputer"));
         LibVulpesBlocks.registerBlock(StellurgyBlocks.blockAdvancedFlightComputer.setRegistryName("advancedFlightComputer"));
+        LibVulpesBlocks.registerBlock(StellurgyBlocks.blockShipAiCore.setRegistryName("shipAiCore"));
         LibVulpesBlocks.registerBlock(StellurgyBlocks.blockNavigationComputer.setRegistryName("navigationComputer"));
         LibVulpesBlocks.registerBlock(StellurgyBlocks.blockHyperdriveGenerator.setRegistryName("hyperdriveGenerator"));
         LibVulpesBlocks.registerBlock(StellurgyBlocks.blockHyperdriveCoil.setRegistryName("hyperdriveCoil"));
@@ -1735,6 +1760,14 @@ public class Stellurgy {
         // Layer-2: restore the persisted ship ledger (settled positions survive a restart) now that the
         // overworld MapStorage is reachable, before any player logs in.
         dev.stannismod.stellurgy.space.SpaceSubsystem.onServerStarted(spaceSubsystem);
+        try {
+            dev.stannismod.stellurgy.ship.archetype.CraftLairData.get(
+                    net.minecraftforge.fml.common.FMLCommonHandler.instance().getMinecraftServerInstance().getWorld(0))
+                    .loadRule(java.nio.file.Paths.get("config",
+                            dev.stannismod.stellurgy.api.StellurgyConfiguration.configFolder, "craft-lairs.json"), server.craftArchetypes);
+        } catch (IOException failed) {
+            throw new IllegalStateException("Could not load this server's craft lair stock", failed);
+        }
         // The two API services whose STATE belongs to this server, published together and released
         // together in serverStopped. Here rather than in either object's constructor: a constructor
         // runs from its class's own static initialiser, at whatever moment something first touches
@@ -1747,6 +1780,14 @@ public class Stellurgy {
         // Before worlds load: the first tile to load registers into this server's networks, which
         // the server state builds.
         beginServerLifetime();
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(
+                new dev.stannismod.stellurgy.api.event.CraftArchetypeRegisterEvent(server.craftArchetypes));
+        try {
+            server.craftArchetypes.load(java.nio.file.Paths.get("config",
+                    dev.stannismod.stellurgy.api.StellurgyConfiguration.configFolder, "craft-archetypes"));
+        } catch (IOException failed) {
+            throw new IllegalStateException("Could not load this server's craft descriptions", failed);
+        }
         // Populate dimension properties before worlds get loaded
         serverDimensions().createAndLoadDimensions(resetFromXml);
     }

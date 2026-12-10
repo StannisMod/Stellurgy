@@ -6,8 +6,6 @@ import dev.stannismod.stellurgy.api.projectile.ShotSpec;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.math.Vec3d;
 
-import java.util.UUID;
-
 /**
  * A shot in flight — a record in a registry, deliberately <b>not</b> an entity.
  *
@@ -39,11 +37,10 @@ public final class Shot {
     private final double radius;
     private final double mass;
     private final ImpactKind kind;
-    private final UUID owner;
-    private final String faction;
     private final String guidance;
     private final ShotEnvironment environment;
     private final int lifetimeTicks;
+    private final Vec3d launchOrigin;
 
     private Vec3d position;
     private Vec3d velocity;
@@ -61,11 +58,10 @@ public final class Shot {
         this.radius = spec.getRadius();
         this.mass = spec.getMass();
         this.kind = spec.getKind();
-        this.owner = spec.getOwner();
-        this.faction = spec.getFaction();
         this.guidance = spec.getGuidance();
         this.environment = spec.getEnvironment();
         this.lifetimeTicks = spec.getLifetimeTicks();
+        this.launchOrigin = spec.getOrigin();
         this.position = spec.getOrigin();
         this.velocity = spec.getVelocity();
         this.impactEnergy = spec.getImpactEnergy();
@@ -73,18 +69,17 @@ public final class Shot {
         this.age = 0;
     }
 
-    private Shot(long id, double radius, double mass, ImpactKind kind, UUID owner, String faction,
+    private Shot(long id, double radius, double mass, ImpactKind kind,
                  String guidance, ShotEnvironment environment, int lifetimeTicks, Vec3d position,
-                 Vec3d velocity, String hullId, int age, int impactEnergy) {
+                 Vec3d velocity, String hullId, int age, int impactEnergy, Vec3d launchOrigin) {
         this.id = id;
         this.radius = radius;
         this.mass = mass;
         this.kind = kind;
-        this.owner = owner;
-        this.faction = faction;
         this.guidance = guidance;
         this.environment = environment;
         this.lifetimeTicks = lifetimeTicks;
+        this.launchOrigin = launchOrigin;
         this.position = position;
         this.velocity = velocity;
         this.hullId = hullId;
@@ -94,6 +89,13 @@ public final class Shot {
 
     public long getId() {
         return id;
+    }
+
+    /**
+     * The muzzle's world position at launch; embedding or moving the shot never changes it.
+     */
+    public Vec3d getLaunchOrigin() {
+        return launchOrigin;
     }
 
     /**
@@ -134,7 +136,9 @@ public final class Shot {
         return lifetimeTicks;
     }
 
-    /** What is left to spend on arrival; a shell that pays only part of the cost lowers this. */
+    /**
+     * What is left to spend on arrival; a shell that pays only part of the cost lowers this.
+     */
     public int getImpactEnergy() {
         return impactEnergy;
     }
@@ -151,15 +155,9 @@ public final class Shot {
         return mass;
     }
 
-    public UUID getOwner() {
-        return owner;
-    }
-
-    public String getFaction() {
-        return faction;
-    }
-
-    /** The reserved guidance token, or null. Nothing reads it in stage 1; it round-trips a save. */
+    /**
+     * The reserved guidance token, or null. Nothing reads it in stage 1; it round-trips a save.
+     */
     public String getGuidance() {
         return guidance;
     }
@@ -176,7 +174,9 @@ public final class Shot {
         this.velocity = newVelocity;
     }
 
-    /** Declare which frame the coordinates above are in. Only {@link ShotFrame} may say. */
+    /**
+     * Declare which frame the coordinates above are in. Only {@link ShotFrame} may say.
+     */
     void setHullId(String newHullId) {
         this.hullId = newHullId;
     }
@@ -195,17 +195,14 @@ public final class Shot {
         nbt.setDouble("radius", radius);
         nbt.setDouble("mass", mass);
         nbt.setString("kind", kind.name());
-        if (owner != null) {
-            nbt.setString("owner", owner.toString());
-        }
-        if (faction != null) {
-            nbt.setString("faction", faction);
-        }
         if (guidance != null) {
             nbt.setString("guidance", guidance);
         }
         nbt.setDouble("gravity", environment.getGravityPerTickSquared());
         nbt.setInteger("lifetime", lifetimeTicks);
+        nbt.setDouble("launchX", launchOrigin.x);
+        nbt.setDouble("launchY", launchOrigin.y);
+        nbt.setDouble("launchZ", launchOrigin.z);
         nbt.setDouble("posX", position.x);
         nbt.setDouble("posY", position.y);
         nbt.setDouble("posZ", position.z);
@@ -231,24 +228,15 @@ public final class Shot {
             // than billing it as the commonest kind there is.
             kind = ImpactKind.KINETIC;
         }
-        UUID owner = nbt.hasKey("owner") ? parseUuid(nbt.getString("owner")) : null;
-        return new Shot(nbt.getLong("id"), nbt.getDouble("radius"), nbt.getDouble("mass"), kind, owner,
-                nbt.hasKey("faction") ? nbt.getString("faction") : null,
+        return new Shot(nbt.getLong("id"), nbt.getDouble("radius"), nbt.getDouble("mass"), kind,
                 nbt.hasKey("guidance") ? nbt.getString("guidance") : null,
                 ShotEnvironment.gravity(nbt.getDouble("gravity")),
                 nbt.getInteger("lifetime"),
                 new Vec3d(nbt.getDouble("posX"), nbt.getDouble("posY"), nbt.getDouble("posZ")),
                 new Vec3d(nbt.getDouble("velX"), nbt.getDouble("velY"), nbt.getDouble("velZ")),
                 nbt.hasKey("hull") ? nbt.getString("hull") : null,
-                nbt.getInteger("age"), nbt.getInteger("energy"));
-    }
-
-    private static UUID parseUuid(String value) {
-        try {
-            return UUID.fromString(value);
-        } catch (IllegalArgumentException notAUuid) {
-            return null;
-        }
+                nbt.getInteger("age"), nbt.getInteger("energy"),
+                new Vec3d(nbt.getDouble("launchX"), nbt.getDouble("launchY"), nbt.getDouble("launchZ")));
     }
 
     @Override

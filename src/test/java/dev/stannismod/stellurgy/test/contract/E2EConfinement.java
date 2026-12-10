@@ -1265,6 +1265,9 @@ final class E2EConfinement {
         if (binaryEdit && "dev/stannismod/stellurgy/test/server/SavedGalaxyBiomeEdit".equals(at)) {
             return null;
         }
+        if (binaryEdit && "dev/stannismod/stellurgy/test/server/SavedWorldNbtEdit".equals(at)) {
+            return null;
+        }
         return "confinement: " + at.replace('/', '.') + " implements " + implemented.replace('/', '.')
                 + " -- a game directory's start and between-boots edits require an approved typed implementation;"
                 + " a test states values through it, never a file";

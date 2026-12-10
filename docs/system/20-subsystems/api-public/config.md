@@ -92,7 +92,7 @@ Copy constructor iterates `@ConfigProperty` fields sorted by name and shallow-co
 `gravityAffectsFuel`, `launchingDestroysBlocks†`, `buildSpeedMultiplier†`, `advancedWeightSystem`,
 `contentMassScale†`, `minLaunchTWR†`,
 `wearThrustPenaltyMax†`, `wearWarnProbability†`, `wearCriticalBlocksLaunch†`,
-`serviceStationStandaloneRepairMultiplier†`, `wearTankLeakChanceMax†`, `wearTankLeakFuelLoss†`,
+`wearTankLeakChanceMax†`, `wearTankLeakFuelLoss†`,
 `wearSeatBlockStageFraction†`, `partsWearSystem`, `increaseWearIntensityProb`, `blackListRocketBlocks`.
 
 **World & ore gen** (`WORLDGEN`, `:552-585`): `generateCopper`,`copperPerChunk`,`copperClumpSize`,
@@ -161,6 +161,11 @@ defaults. Both are dead config fields.
 - Config sync read desyncs the remainder of the buffer on any hash mismatch (INV-API-05).
 
 ## Config surface
+
+The server-only craft lair settings `craftLairDensity` and `craftLairRefillTicks` are loaded at
+pre-init. They are not join-time client state. Habitat thresholds and counted craft stock live in
+the separate external rule file; [C4](../../30-contracts/C4-config-surface.md#craft-lair-population)
+owns the two settings' default, units and zero paths (`StellurgyConfiguration#loadPreInit`) `[V]`.
 
 This whole doc *is* the config surface for the subsystem; all owned flags are listed above. Global
 disable paths: the atmosphere system has none since 2026-10-06 — `breathingRequiresO2` and

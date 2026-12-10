@@ -54,7 +54,7 @@ public abstract class MixinContactResolverImpactEvents {
     private static DamageReport stellurgyTest$impactAnswered(World world, ImpactRequest request,
                                                              World lawWorld, TravellingBody body,
                                                              Contact contact, double reach,
-                                                             boolean resuming) {
+                                                             boolean resuming, net.minecraft.util.math.Vec3d launchOrigin) {
         // The original decision, taken once: this observes it and must not decide a second time.
         DamageReport report = ShipDamageService.apply(world, request);
         if (world == null || world.isRemote) {
@@ -70,7 +70,7 @@ public abstract class MixinContactResolverImpactEvents {
                 + ",\"resuming\":" + resuming
                 + ",\"outcome\":\"" + report.getOutcome().name() + "\""
                 + ",\"stop\":" + (report.getStopReason() == null ? "null"
-                        : "\"" + report.getStopReason().name() + "\"")
+                : "\"" + report.getStopReason().name() + "\"")
                 + ",\"spent\":" + report.getBudgetSpent()
                 + ",\"left\":" + report.getBudgetLeft()
                 + ",\"walked\":" + report.getDistanceWalked()

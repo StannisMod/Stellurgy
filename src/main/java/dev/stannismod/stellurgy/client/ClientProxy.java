@@ -113,6 +113,8 @@ public class ClientProxy extends CommonProxy {
         //RendererModelBlock blockRenderer = new RendererModelBlock();
 
         RenderingRegistry.registerEntityRenderingHandler(EntityRocket.class, (IRenderFactory<EntityRocket>) new RendererRocket(null));
+        RenderingRegistry.registerEntityRenderingHandler(dev.stannismod.stellurgy.entity.EntityCrewMember.class,
+                dev.stannismod.stellurgy.client.render.RenderCrewMember::new);
         RenderingRegistry.registerEntityRenderingHandler(EntityLaserNode.class, (IRenderFactory<EntityLaserNode>) new RenderLaser(2.0, new float[]{1F, 0.25F, 0.25F, 0.2F}, new float[]{0.9F, 0.2F, 0.3F, 0.5F}));
         RenderingRegistry.registerEntityRenderingHandler(EntityItemAbducted.class, (IRenderFactory<EntityItemAbducted>) new RendererItem(Minecraft.getMinecraft().getRenderManager(), Minecraft.getMinecraft().getRenderItem()));
         RenderingRegistry.registerEntityRenderingHandler(EntityUIPlanet.class, (IRenderFactory<EntityUIPlanet>) new RenderPlanetUIEntity(null));

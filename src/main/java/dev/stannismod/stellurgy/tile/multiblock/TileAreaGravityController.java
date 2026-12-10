@@ -31,6 +31,7 @@ import net.minecraftforge.fml.relauncher.Side;
 
 import java.util.LinkedList;
 import java.util.List;
+import dev.stannismod.stellurgy.libvulpes.util.MachineReach;
 
 /**
  * An area gravity block: while it runs it sustains one gravity field of the shape the player chose — uniform
@@ -382,8 +383,13 @@ public class TileAreaGravityController extends TileWasteHeatPowerConsumer implem
     }
 
     @Override
+    public boolean canBeUsedBy(EntityPlayer player) {
+        return MachineReach.reaches(player, this);
+    }
+
+    @Override
     public boolean canInteractWithContainer(EntityPlayer entity) {
-        return true;
+        return canBeUsedBy(entity);
     }
 
     @Override

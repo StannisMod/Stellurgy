@@ -56,13 +56,19 @@ import java.util.UUID;
  */
 public class TileTurret extends TileEntity implements ITickable, ISubsystemSink, ILinkAimedTile {
 
-    /** Smallest buffer a turret keeps, so a cheap gun still holds a few rounds' worth. */
+    /**
+     * Smallest buffer a turret keeps, so a cheap gun still holds a few rounds' worth.
+     */
     private static final int MIN_ENERGY_BUFFER = 20_000;
 
-    /** How far the command must move before the client is told again. */
+    /**
+     * How far the command must move before the client is told again.
+     */
     private static final double COMMAND_SYNC_DEGREES = 2.0D;
 
-    /** The longest barrel the renderer draws, however many parts were built. */
+    /**
+     * The longest barrel the renderer draws, however many parts were built.
+     */
     private static final int MAX_DRAWN_BARREL = 5;
 
     private final TurretMechanism mechanism = TurretMechanism.standard();
@@ -74,27 +80,39 @@ public class TileTurret extends TileEntity implements ITickable, ISubsystemSink,
     private int assemblyReach;
     private boolean assemblyDirty = true;
     private boolean manualControl;
+    /**
+     * Whether this gun has ever been in a network with a weapon console. Such a gun takes its orders
+     * from a console, so with none in its network — the console not loaded yet, or broken — it holds
+     * fire until one joins: it cannot tell a console still loading from one that is gone, and firing
+     * meanwhile would ignore orders it was given (maintainer, 2026-10-06). A gun that never answered
+     * to a console is a standalone gun and fires as one.
+     */
+    private boolean answersToConsole;
     private int fireCooldown;
     private int heat;
     private boolean registered;
-    /** The condition this gun last saw itself in, so a change can re-walk the build exactly once. */
+    /**
+     * The condition this gun last saw itself in, so a change can re-walk the build exactly once.
+     */
     private double lastConditionFraction;
 
     private Vec3d localTarget;
     private UUID localTargetEntity;
     private String accessCode = "";
-    private String faction;
-    private UUID owner;
 
     private long lastShotId = -1L;
     private int shotsFired;
 
-    /** What the client was last told, so the server can tell when telling it again is worth a packet. */
+    /**
+     * What the client was last told, so the server can tell when telling it again is worth a packet.
+     */
     private double sentYaw = Double.NaN;
     private double sentPitch = Double.NaN;
     private TurretDriveState sentDrive;
 
-    /** Client-side only: the rate and barrel length that came with the last update. */
+    /**
+     * Client-side only: the rate and barrel length that came with the last update.
+     */
     private double clientTraverseRate = 2.0D;
     private int clientBarrelLength = 1;
 
@@ -111,19 +129,13 @@ public class TileTurret extends TileEntity implements ITickable, ISubsystemSink,
             mechanism.tick(clientTraverseRate);
             return;
         }
-        if (VSIntegration.isOnUnnamedShip(world, pos)) {
-            // The blocks are loaded but the ship they belong to is not named yet, so every coordinate
-            // this gun holds is a shipyard address rather than a place in the world. It does not aim,
-            // does not fire, does not cool, and does not join a network: a subsystem that cannot say
-            // where it is has nothing correct to do, and waiting is the cheapest correct behaviour.
-            return;
-        }
         if (!registered) {
             SubsystemNetworkManager.of(world).register(this);
             SubsystemNetworkManager.of(world).markDirty(WeaponNetworkDomain.INSTANCE, world);
             registered = true;
             assemblyDirty = true;
         }
+        noteConsole();
 
         readOwnCondition();
 
@@ -277,6 +289,10 @@ public class TileTurret extends TileEntity implements ITickable, ISubsystemSink,
         if (muzzle == null) {
             return false;
         }
+        if (!beamLit) {
+            SubsystemNetworkManager.of(world).tacticalPictures().launched(world, muzzle.point,
+                    muzzle.direction, perTick);
+        }
         HeldBeam.Emission emission = HeldBeam.emit(world, muzzle.point, muzzle.direction,
                 BEAM_RANGE_BLOCKS, perTick, spec.getKind(), spec.getProjectileRadius(), shipId);
         energy.extractEnergy(perTick, false);
@@ -304,9 +320,13 @@ public class TileTurret extends TileEntity implements ITickable, ISubsystemSink,
      */
     private static final double BEAM_RANGE_BLOCKS = 64.0D;
 
-    /** Lit THIS tick. Not persisted: a beam's lifetime is exactly as long as its gun is holding it. */
+    /**
+     * Lit THIS tick. Not persisted: a beam's lifetime is exactly as long as its gun is holding it.
+     */
     private boolean beamLit;
-    /** Dark and saving up, because the feed could not keep up. Persisted — it is a real refusal. */
+    /**
+     * Dark and saving up, because the feed could not keep up. Persisted — it is a real refusal.
+     */
     private boolean beamRecharging;
     /** Where the beam left the gun last time it was lit — the muzzle, in world coordinates. */
     /**
@@ -320,7 +340,9 @@ public class TileTurret extends TileEntity implements ITickable, ISubsystemSink,
     private java.util.List<Vec3d> beamPath = java.util.Collections.emptyList();
 
     private Vec3d beamStartedAt;
-    /** Where the beam ended last time it was lit; for instruments and for drawing it. */
+    /**
+     * Where the beam ended last time it was lit; for instruments and for drawing it.
+     */
     private Vec3d beamEndedAt;
     /**
      * What the players nearby have been told about this gun's beam. Owned by the gun because the
@@ -328,7 +350,9 @@ public class TileTurret extends TileEntity implements ITickable, ISubsystemSink,
      */
     private final BeamReplication.Channel beamChannel = new BeamReplication.Channel();
 
-    /** Is this gun burning right now? */
+    /**
+     * Is this gun burning right now?
+     */
     public boolean isBeamLit() {
         return beamLit;
     }
@@ -341,7 +365,9 @@ public class TileTurret extends TileEntity implements ITickable, ISubsystemSink,
         return beamRecharging;
     }
 
-    /** Where the beam last ended, or null if it has not been lit. */
+    /**
+     * Where the beam last ended, or null if it has not been lit.
+     */
     public Vec3d getBeamEndedAt() {
         return beamEndedAt;
     }
@@ -364,9 +390,8 @@ public class TileTurret extends TileEntity implements ITickable, ISubsystemSink,
     }
 
     private boolean launch(String shipId) {
-        String stamped = faction != null ? faction : getEffectiveAccessCode();
         long id = TurretFireControl.fire(world, pos, shipId, mechanism.getAimDirection(), spec,
-                assemblyReach, owner, stamped, random);
+                assemblyReach, random);
         if (id < 0L) {
             return false;
         }
@@ -401,7 +426,9 @@ public class TileTurret extends TileEntity implements ITickable, ISubsystemSink,
         return manualControl;
     }
 
-    /** Point the mount by hand. Ignored unless the gun is in manual control. */
+    /**
+     * Point the mount by hand. Ignored unless the gun is in manual control.
+     */
     public void commandManualBearing(double yaw, double pitch) {
         if (manualControl) {
             mechanism.commandBearing(yaw, pitch);
@@ -419,7 +446,9 @@ public class TileTurret extends TileEntity implements ITickable, ISubsystemSink,
         return launch(TurretFireControl.shipIdAt(world, pos));
     }
 
-    /** Everything that must be true before a round leaves, other than pointing the right way. */
+    /**
+     * Everything that must be true before a round leaves, other than pointing the right way.
+     */
     private boolean canFireNow() {
         return !targetIsFriendly()
                 && isLockedWellEnoughToFire()
@@ -436,6 +465,12 @@ public class TileTurret extends TileEntity implements ITickable, ISubsystemSink,
      * battery" means — and its silence is not an instruction to stop.
      */
     public Vec3d getEffectiveTarget() {
+        WeaponNetworkState designationState = networkState();
+        if (designationState != null && designationState.getDesignatedContactKey() != null) {
+            TargetTrack measured = designationState.getDesignatedTrack(
+                    dev.stannismod.stellurgy.sensor.TacticalPictures.clock(world));
+            return measured == null ? null : interceptOf(measured.getPosition(), measured.getVelocity());
+        }
         String ship = engagedShip();
         if (ship != null) {
             // A network order, so it outranks every order this gun holds itself. A ship that cannot
@@ -474,6 +509,11 @@ public class TileTurret extends TileEntity implements ITickable, ISubsystemSink,
      * ground.</p>
      */
     private Vec3d interceptOf(TargetTrack track) {
+        if (track.isHull()) {
+            // A hull is re-read by its id, as a ship order is: the position the sweep took is up to a
+            // whole hold old, and a hull that cannot be found this tick is aimed at nowhere.
+            return shipIntercept(track.getShip());
+        }
         Vec3d position = track.getPosition();
         Entity live = entityById(track.getEntity());
         if (live != null) {
@@ -483,7 +523,8 @@ public class TileTurret extends TileEntity implements ITickable, ISubsystemSink,
     }
 
     /**
-     * Where to point so the round meets the hull this network was told to engage: the middle of its
+     * Where to point so the round meets a hull — one this network was told to engage, or one its
+     * sensor acquired: the middle of its
      * world bounds — the hull as a whole — led by the ship's own motion there. Null when the ship is
      * not loaded on this side, since neither its place nor its motion is then known.
      */
@@ -527,11 +568,13 @@ public class TileTurret extends TileEntity implements ITickable, ISubsystemSink,
         return TurretFireControl.interceptPoint(muzzle, position, relative, spec.getMuzzleSpeed());
     }
 
-    /** The contact the installation's sensor is currently handing this gun, or null. */
+    /**
+     * The contact the installation's sensor is currently handing this gun, or null.
+     */
     public TargetTrack acquiredTrack() {
         WeaponNetworkState state = networkState();
         return state == null || world == null ? null
-                : state.getAcquiredTrack(world.getTotalWorldTime());
+                : state.getAcquiredTrack(dev.stannismod.stellurgy.sensor.TacticalPictures.clock(world));
     }
 
     /**
@@ -544,7 +587,7 @@ public class TileTurret extends TileEntity implements ITickable, ISubsystemSink,
             return false;
         }
         WeaponNetworkState state = networkState();
-        if (state != null && state.getTarget() != null) {
+        if (state != null && (state.getTarget() != null || state.getDesignatedContactKey() != null)) {
             return false;
         }
         return acquiredTrack() != null;
@@ -568,7 +611,9 @@ public class TileTurret extends TileEntity implements ITickable, ISubsystemSink,
                 StellurgyConfiguration.getCurrentConfig().fireControlSensorLockQualityToFire);
     }
 
-    /** The middle of a body: a round at foot height passes under everything on uneven ground. */
+    /**
+     * The middle of a body: a round at foot height passes under everything on uneven ground.
+     */
     private static Vec3d bodyCentre(Entity entity) {
         return entity.getPositionVector().addVector(0.0D, entity.height * 0.5D, 0.0D);
     }
@@ -589,7 +634,9 @@ public class TileTurret extends TileEntity implements ITickable, ISubsystemSink,
         return entityById(id);
     }
 
-    /** One entity by id, or null if it has died, logged out or was never there. */
+    /**
+     * One entity by id, or null if it has died, logged out or was never there.
+     */
     private Entity entityById(UUID id) {
         if (id == null || !(world instanceof WorldServer)) {
             return null;
@@ -601,35 +648,64 @@ public class TileTurret extends TileEntity implements ITickable, ISubsystemSink,
     /**
      * Whether the thing this gun is pointed at has proved it is on our side.
      *
-     * <p>The credential is carried by the TARGET, not held about it: an entity presenting the
-     * installation's access code is a friend for exactly as long as it carries it, and nothing here
-     * keeps a list of who is friendly. A gun with no code set recognises nobody — deliberately, since
-     * a battery that shoots nothing is indistinguishable from a broken one.</p>
-     *
-     * <p>An acquired contact was screened for this before it ever became a contact, so asking again
-     * here is depth rather than the primary check — and it is the half that answers within a tick
-     * rather than within a sweep, which is the difference between a boarder who produced the code
-     * and a boarder who produced it and was shot anyway.</p>
+     * <p>Read the live credential so a code produced between sweeps protects its bearer immediately.
+     * The installation's own remembered damage and subsystem-loss budget can revoke that protection;
+     * the code itself is no authority over what this observer has suffered.</p>
      */
     private boolean targetIsFriendly() {
+        WeaponNetworkState state = networkState();
+        if (state != null && state.getDesignatedContactKey() != null) {
+            for (dev.stannismod.stellurgy.api.sensor.PictureContact contact : state.getPicture(
+                    dev.stannismod.stellurgy.sensor.TacticalPictures.clock(world))) {
+                if (contact.subjectId.equals(state.getDesignatedContactKey())) {
+                    if (contact.classification == dev.stannismod.stellurgy.api.sensor.ContactClass.GREEN) return true;
+                    if (credentialRejectedByPicture(contact.subjectId)) return false;
+                    if (contact.track.isHull()) return state.getHullAllegiance().isFriend(world,
+                            contact.track.getShip(), getEffectiveAccessCode());
+                    Entity bearer = entityById(contact.track.getEntity());
+                    return bearer != null && dev.stannismod.stellurgy.affs.util.CodeUtils.entityHasMatchingCode(
+                            bearer, getEffectiveAccessCode());
+                }
+            }
+            return false;
+        }
         String ship = engagedShip();
         if (ship != null) {
             // A hull carries no credential, so the installation's own rule says whose it is.
-            return networkState().getHullAllegiance().isFriend(world, ship, getEffectiveAccessCode());
+            return networkState().getHullAllegiance().isFriend(world, ship, getEffectiveAccessCode())
+                    && !credentialRejectedByPicture("ship:" + ship);
+        }
+        TargetTrack acquired = engagementIsAcquired() ? acquiredTrack() : null;
+        if (acquired != null && acquired.isHull()) {
+            // An acquired hull was screened by the same rule at the sweep; asked again here, it is the
+            // half that answers within a tick of a credential arriving aboard.
+            return networkState().getHullAllegiance().isFriend(world, acquired.getShip(),
+                    getEffectiveAccessCode()) && !credentialRejectedByPicture(acquired.getContactKey());
         }
         Entity engaged = engagedEntity();
         return engaged != null
                 && dev.stannismod.stellurgy.affs.util.CodeUtils.entityHasMatchingCode(engaged,
-                        getEffectiveAccessCode());
+                getEffectiveAccessCode())
+                && !credentialRejectedByPicture("entity:" + engaged.getUniqueID());
     }
 
-    /** The ship this gun's network told it to engage, or null. Only a network gives a ship order. */
+    private boolean credentialRejectedByPicture(String subject) {
+        WeaponNetworkState state = networkState();
+        return state != null && state.pictureRejectsCredential(subject,
+                dev.stannismod.stellurgy.sensor.TacticalPictures.clock(world));
+    }
+
+    /**
+     * The ship this gun's network told it to engage, or null. Only a network gives a ship order.
+     */
     private String engagedShip() {
         WeaponNetworkState state = networkState();
         return state == null ? null : state.getTargetShip();
     }
 
-    /** The entity this gun is shooting at, whether it was named or found. Null for a point target. */
+    /**
+     * The entity this gun is shooting at, whether it was named or found. Null for a point target.
+     */
     private Entity engagedEntity() {
         Entity named = trackedEntity();
         if (named != null) {
@@ -639,7 +715,9 @@ public class TileTurret extends TileEntity implements ITickable, ISubsystemSink,
         return acquired == null ? null : entityById(acquired.getEntity());
     }
 
-    /** The network's code when it has one, otherwise this gun's own. */
+    /**
+     * The network's code when it has one, otherwise this gun's own.
+     */
     public String getEffectiveAccessCode() {
         WeaponNetworkState state = networkState();
         if (state != null && !state.getAccessCode().isEmpty()) {
@@ -650,7 +728,24 @@ public class TileTurret extends TileEntity implements ITickable, ISubsystemSink,
 
     private boolean isHoldingFire() {
         WeaponNetworkState state = networkState();
-        return state != null && state.isHoldFire();
+        if (state != null && state.hasConsole()) {
+            return state.isHoldFire();
+        }
+        return answersToConsole || (state != null && state.isHoldFire());
+    }
+
+    /**
+     * Remember, once, that this gun is in a network with a console — see {@link #answersToConsole}.
+     */
+    private void noteConsole() {
+        if (answersToConsole) {
+            return;
+        }
+        WeaponNetworkState state = networkState();
+        if (state != null && state.hasConsole()) {
+            answersToConsole = true;
+            markDirty();
+        }
     }
 
     private WeaponNetworkState networkState() {
@@ -691,7 +786,9 @@ public class TileTurret extends TileEntity implements ITickable, ISubsystemSink,
 
     // ---- the gun's own controls, which no network is needed to reach
 
-    /** Point this gun at a world point. Cleared with null. */
+    /**
+     * Point this gun at a world point. Cleared with null.
+     */
     public void setTarget(Vec3d target) {
         this.localTarget = target;
         markDirty();
@@ -701,7 +798,9 @@ public class TileTurret extends TileEntity implements ITickable, ISubsystemSink,
         return localTarget;
     }
 
-    /** Follow an entity. Cleared with null; a point target set later replaces it. */
+    /**
+     * Follow an entity. Cleared with null; a point target set later replaces it.
+     */
     public void setTargetEntity(UUID entity) {
         this.localTargetEntity = entity;
         markDirty();
@@ -711,7 +810,9 @@ public class TileTurret extends TileEntity implements ITickable, ISubsystemSink,
         return localTargetEntity;
     }
 
-    /** This gun's own access code, used when it is on no network or the network has none. */
+    /**
+     * This gun's own access code, used when it is on no network or the network has none.
+     */
     public void setAccessCode(String code) {
         this.accessCode = code == null ? "" : code;
         markDirty();
@@ -733,7 +834,9 @@ public class TileTurret extends TileEntity implements ITickable, ISubsystemSink,
         return energy.getEnergyStored();
     }
 
-    /** Test and diagnostic reads: how many rounds this gun has fired, and the last one's id. */
+    /**
+     * Test and diagnostic reads: how many rounds this gun has fired, and the last one's id.
+     */
     public int getShotsFired() {
         return shotsFired;
     }
@@ -748,35 +851,8 @@ public class TileTurret extends TileEntity implements ITickable, ISubsystemSink,
     }
 
     /**
-     * Whose side it is on. Travels with every round it fires so an impact can be attributed.
-     *
-     * <p><b>Nothing calls this yet, and nothing calls {@link #setOwner}.</b> Both fields persist and
-     * both are stamped onto every round, but with no writer {@code owner} is always null and
-     * {@code faction} always falls back to the network's access code — which is therefore what
-     * actually marks a round as ours today. They are the seam a future attribution or permission
-     * layer would use; until one exists, saying so here is more honest than a field that looks
-     * wired.</p>
-     *
-     * <p>Commanding a gun is likewise unguarded on purpose: the console takes no player and asks
-     * nothing, the same as most machines in this game. Keeping strangers away from a battery is a
-     * protection mod's job, and one is already consulted before any block is taken.</p>
+     * Fills the buffer directly. For creative placement and for tests that are not about wiring.
      */
-    public void setFaction(String faction) {
-        this.faction = faction;
-        markDirty();
-    }
-
-    public String getFaction() {
-        return faction;
-    }
-
-    /** Who built it. Unwired in the same way {@link #setFaction} is — see its note. */
-    public void setOwner(UUID owner) {
-        this.owner = owner;
-        markDirty();
-    }
-
-    /** Fills the buffer directly. For creative placement and for tests that are not about wiring. */
     public void chargeFully() {
         energy.receiveEnergy(energy.getMaxEnergyStored(), false);
     }
@@ -818,7 +894,9 @@ public class TileTurret extends TileEntity implements ITickable, ISubsystemSink,
         return wrapped;
     }
 
-    /** How long a barrel the renderer should draw, in blocks. Derived from the build, sent with it. */
+    /**
+     * How long a barrel the renderer should draw, in blocks. Derived from the build, sent with it.
+     */
     public int getBarrelLength() {
         return world != null && world.isRemote ? clientBarrelLength
                 : Math.max(1, Math.min(MAX_DRAWN_BARREL, spec.getPartCount() / 2));
@@ -997,17 +1075,12 @@ public class TileTurret extends TileEntity implements ITickable, ISubsystemSink,
             nbt.setDouble("targetZ", localTarget.z);
             nbt.setBoolean("hasTarget", true);
         }
-        if (faction != null) {
-            nbt.setString("faction", faction);
-        }
         if (localTargetEntity != null) {
             nbt.setUniqueId("targetEntity", localTargetEntity);
         }
         nbt.setString("accessCode", accessCode);
         nbt.setBoolean("manual", manualControl);
-        if (owner != null) {
-            nbt.setUniqueId("owner", owner);
-        }
+        nbt.setBoolean("answersToConsole", answersToConsole);
         return nbt;
     }
 
@@ -1026,10 +1099,9 @@ public class TileTurret extends TileEntity implements ITickable, ISubsystemSink,
         localTarget = nbt.getBoolean("hasTarget")
                 ? new Vec3d(nbt.getDouble("targetX"), nbt.getDouble("targetY"), nbt.getDouble("targetZ"))
                 : null;
-        faction = nbt.hasKey("faction") ? nbt.getString("faction") : null;
         localTargetEntity = nbt.hasUniqueId("targetEntity") ? nbt.getUniqueId("targetEntity") : null;
         accessCode = nbt.getString("accessCode");
         manualControl = nbt.getBoolean("manual");
-        owner = nbt.hasUniqueId("owner") ? nbt.getUniqueId("owner") : null;
+        answersToConsole = nbt.getBoolean("answersToConsole");
     }
 }

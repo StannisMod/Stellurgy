@@ -90,7 +90,7 @@ public abstract class MixinTilePilotSeatDiag {
     }
 
     @Inject(method = "isPilotOf", at = @At("RETURN"))
-    private void stellurgyTest$pilotGuard(EntityPlayer player, CallbackInfoReturnable<Boolean> cir) {
+    private void stellurgyTest$pilotGuard(Entity player, CallbackInfoReturnable<Boolean> cir) {
         if (stellurgyTest$inPacket) {
             stellurgyTest$packetGuard = cir.getReturnValue();
         }

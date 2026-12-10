@@ -3,6 +3,7 @@ package dev.stannismod.stellurgy.tile;
 import dev.stannismod.stellurgy.api.FreeFlightInput;
 import dev.stannismod.stellurgy.entity.EntityDummy;
 import dev.stannismod.stellurgy.libvulpes.util.INetworkMachine;
+import dev.stannismod.stellurgy.libvulpes.util.MachineReach;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.entity.Entity;
@@ -32,7 +33,7 @@ import net.minecraftforge.fml.relauncher.Side;
  * linked computer's {@link TileAdvancedFlightComputer#setPilotInput}. The computer's own server
  * tick turns that into the force/torque the ship flies under.</p>
  */
-public class TilePilotSeat extends TileEntity implements INetworkMachine {
+public class TilePilotSeat extends TileEntity implements INetworkMachine, dev.stannismod.stellurgy.ship.driver.FlightComputerLinked {
 
     private static final String NBT_LINKED = "afcLinked";
     private static final String NBT_DX = "afcDx";
@@ -81,6 +82,10 @@ public class TilePilotSeat extends TileEntity implements INetworkMachine {
         this.afcDz = afcPos.getZ() - pos.getZ();
         this.linked = true;
         markDirty();
+        if (world != null && !world.isRemote) {
+            TileAdvancedFlightComputer computer = getFlightComputer();
+            if (computer != null) computer.controlStations().register(pos);
+        }
         // Push the linked state to clients so the piloting client knows this seat steers a ship.
         if (world != null && !world.isRemote) {
             IBlockState state = world.getBlockState(pos);
@@ -94,8 +99,9 @@ public class TilePilotSeat extends TileEntity implements INetworkMachine {
     }
 
     /**
-     * Whether a physics ship actually manages this seat's block right now — i.e. whether the craft
-     * this seat belongs to exists as a ship, as opposed to still being a pile of blocks.
+     * Whether a ship's registry record claims this seat's block — i.e. whether the craft this seat
+     * belongs to exists as a ship, as opposed to still being a pile of blocks. An identity question,
+     * answered whether or not anybody is near enough for the ship to be simulated.
      *
      * <p><b>Why this is not {@link #isLinked()}.</b> The link is a BUILD-TIME INTENTION: the
      * assembler records it before the physics mod has confirmed anything, and it persists in NBT
@@ -111,7 +117,7 @@ public class TilePilotSeat extends TileEntity implements INetworkMachine {
     public boolean isManagedByShip(World seatWorld) {
         return seatWorld != null
                 && dev.stannismod.stellurgy.integration.vs.VSIntegration
-                        .shipIdManagingBlock(seatWorld, pos) != null;
+                        .shipIdOfBlock(seatWorld, pos) != null;
     }
 
     /** Client-side: the linked computer's Flight-Assist state, as last synced from the server.
@@ -185,6 +191,34 @@ public class TilePilotSeat extends TileEntity implements INetworkMachine {
         return te instanceof TileAdvancedFlightComputer ? (TileAdvancedFlightComputer) te : null;
     }
 
+    /** The same motion-intent entry used by an autonomous pilot, guarded by its real seat binding. */
+    public boolean issueMotion(net.minecraft.entity.EntityLivingBase pilot,
+                               dev.stannismod.stellurgy.ship.guidance.MotionIntent intent) {
+        if (intent == null || !canIssueIntents(pilot)) return false;
+        TileAdvancedFlightComputer computer = dev.stannismod.stellurgy.ship.driver.ShipControlStations.resolve(
+                world, pos, getFlightComputerPos());
+        if (computer == null) return false;
+        dev.stannismod.stellurgy.api.sensor.OrderProvenance source = pilot instanceof EntityPlayer
+                ? dev.stannismod.stellurgy.api.sensor.OrderProvenance.PLAYER
+                : dev.stannismod.stellurgy.api.sensor.OrderProvenance.AUTONOMOUS;
+        if (source == dev.stannismod.stellurgy.api.sensor.OrderProvenance.PLAYER) {
+            computer.handCommandTo(dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem.MOTION, source);
+        } else if (computer.commandWriter(dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem.MOTION) != source) {
+            return false;
+        }
+        return computer.submitCommand(dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem.MOTION,
+                source, () -> computer.issueMotion(intent));
+    }
+
+    public boolean canIssueIntents(net.minecraft.entity.EntityLivingBase pilot) {
+        if (pilot == null || !pilot.isEntityAlive() || world == null || world.isRemote
+                || pilot.world != world || world.getEntityByID(pilot.getEntityId()) != pilot
+                || !world.isBlockLoaded(pos) || world.getTileEntity(pos) != this
+                || net.minecraftforge.common.DimensionManager.getWorld(world.provider.getDimension()) != world
+                || !isLinked() || !isManagedByShip(world) || !isPilotOf(pilot)) return false;
+        return dev.stannismod.stellurgy.ship.driver.ShipControlStations.resolve(world, pos, getFlightComputerPos()) != null;
+    }
+
     @Override
     public void writeDataToNetwork(ByteBuf out, byte id) {
         if (id == PACKET_PILOT_INPUT) {
@@ -217,7 +251,17 @@ public class TilePilotSeat extends TileEntity implements INetworkMachine {
      * SUBSPACE one — a frame-crossing comparison that can accept a bystander thousands of blocks
      * from the craft). A packet with no exact binding is dropped.
      */
-    private boolean isPilotOf(EntityPlayer player) {
+    /**
+     * Only the pilot seated here uses the seat, and he is within reach of it as of any machine.
+     * Reach does not replace the binding (see {@link #isPilotOf}); it is measured by
+     * {@link MachineReach}, whose distance Valkyrien Skies takes to where the seat really is.
+     */
+    @Override
+    public boolean canBeUsedBy(EntityPlayer player) {
+        return isPilotOf(player) && MachineReach.reaches(player, this);
+    }
+
+    private boolean isPilotOf(Entity player) {
         if (player == null) {
             return false;
         }

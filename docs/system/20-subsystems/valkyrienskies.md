@@ -181,7 +181,7 @@ the seam Stellurgy's flight computer uses (the Stellurgy side is `integration-vs
 its stale predecessor instead of joining it [V] `PhysicsObject.java:209-214`, `VS/mixin/world/chunk/MixinChunk.java:45-56`. Gravity, force- and
 torque-providing blocks follow [V] `PhysicsCalculations.java:175-238`. Two Stellurgy hooks sit inside the integrator: drag is
 `FreeFlightPhysics.ambientDragFactor(AtmosphereDensity.inAtmospheres(world), dt)` — exactly 1.0 (no damping) in vacuum — and position Y is clamped to a
-per-world band `[min(configLower, declaredFloor), max(configUpper, declaredCeiling)]` that Stellurgy may only widen [V] `:294-304`, `:364-372`,
+per-world band `[min(configLower, declaredFloor), max(configUpper, declaredCeiling)]` that Stellurgy may only widen [V] `:305-317`, `:381-389`,
 `VS/mod/common/physics/ShipAltitudeBand.java:21-47`. Block mass/inertia are updated by every block change on a shipyard chunk
 (MECH-VSK-11).
 
@@ -204,7 +204,14 @@ position outside the claim is an exception [V] `VS/mixin/world/chunk/MixinChunk.
 `VS/mod/common/ships/ShipDataMethods.java:20-38`. The ship's world AABB is recomputed from the block set each tick (server) [V]
 `ShipTransformationManager.java:138-151`. Tile entities added to a shipyard chunk are registered as controllers [V] `MixinChunk.java:45-49`.
 
+On the server, `VSWorldEventListener#notifyBlockUpdate` also informs `TacticalPictures#partChanged`
+of a changed block on its managing ship. The own-hardware baseline is first captured at `ShipUsable`;
+subsequent installed or replaced parts update that survey. This reports only the observer's own
+hardware, not another craft's hidden condition (fire-control-sensor INV-FCS-23).
+`VSWorldEventListener.java:37`, `TacticalPictures.java:265` [V].
+
 ### MECH-VSK-12 — Block relocation back to the world
+
 `MoveBlocks.copyBlockToPos` writes the block into the target chunk's storage directly (no neighbour updates, clients notified with flag 2), registers force
 blocks, carries the position-keyed damage record, then copies the tile entity (relocation-aware or NBT) [V]
 `VS/mod/common/ships/block_relocation/MoveBlocks.java:23-91`. It is the copy-back used by deconstruction (MECH-VSK-07); the *assembly* paste is
@@ -604,6 +611,14 @@ hopped, rocked at 0.1–0.3 rad/s and walked 0.04–0.1 blocks in two seconds (m
   FOR: collision consumers need the solved impulse and its location before deciding what an impact breaks;
   successive impacts must be processed in their physical order.
 
+- **INV-VSK-49** `[T][SYS]` A ship turning at any non-zero angular velocity, however slow, turns: each physics
+  step advances its attitude by |ω| times the step's simulated seconds about ω; only an exactly zero ω leaves
+  it as it was (`PhysicsCalculations.java:356-376`). FOR: ship-guidance INV-GDN-14 — a hull that
+  steers by leaning is flown by attitude corrections of a few milliradians, which the flight law asks for as
+  rates of a few hundredths of a radian a second. Pinned by
+  `VSShipMotionServerTest#aSlowRotationTurnsTheHull`, at 0.01 rad/s about one axis; the law sits inside the
+  world-bound integrator, so no fast test reaches it yet.
+
 ## Failure modes & edge cases
 
 - **Refused assembly is silent to the caller.** Too big, bedrock reached or past the reach: logged with its reason, the entry is skipped, and
@@ -679,6 +694,7 @@ nothing meets (MECH-VSK-17, INV-VSK-29, -30); terrain collision is not optional.
 | INV-VSK-14..22, -24..29, -31..34 | `test/unit/CollisionLawsTest.java` (the solve, the shapes, ship-against-ship contacts, meetings, gaps) |
 | INV-VSK-35 | `test/server/TierTwoCraftFlightModelGroupTest.java` (`aCraftDroppedOntoTheGroundStopsAtItAndBounces`) |
 | INV-VSK-29, -30 | `test/server/TierTwoCraftFlightModelGroupTest.java` (`aCraftLetDownOnAnotherShipsDeckRestsThere`) |
+| INV-VSK-49 | `test/server/VSShipMotionServerTest#aSlowRotationTurnsTheHull` |
 
 (All under `src/test/java/dev/stannismod/stellurgy/`.) `checkTestBindings` reports current anchor coverage
 from compiled tests; an observation alone is not a pin. **No test found** for: the pose-send watchdog —

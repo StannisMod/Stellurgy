@@ -18,6 +18,18 @@ restart. It is the state-and-crossing half of the design in [space-model](../../
 
 ## Responsibility boundary
 
+The server tick gives the lair store a snapshot of already loaded cell names and the space clock.
+Lair discovery reads their universe systems without acquiring another slot or loading another
+world; the overworld owns the persistent populations. The habitat, stock and refill laws belong to
+[ship archetypes](../ship-archetypes.md#lair-sites-and-world-storage), while this subsystem supplies
+loaded-cell names and time (`SpaceSubsystemEvents#onServerTick`) `[V]`.
+Lifecycle routing additionally hands exact durable names to the lair store: `onLairShipNamed`
+completes an existing queued association, while `onShipUnnamed` reports only terminal destruction
+as a population loss. Unload/departure retain stock; ordinary unrelated ships have no association
+(`SpaceSubsystemEvents#onLairShipNamed`, `#onShipUnnamed`, `CraftLairData#physicalShipNamed`,
+`#physicalShipLost`) `[V]`. This routing does not acquire or transfer a cell claim, assemble a
+craft or implement the player-proximity trigger.
+
 **Owns**: the address value types (`GalacticCoord`, `AbsolutePos`, `BlockDelta`) and the cell/zone
 arithmetic (lattice width, seams, spheres); the fixed pool of slot worlds, the cell↔slot refcount/LRU
 manager and the cell-store GC; the ship ledger and its durable store; the four crossing controllers
@@ -46,7 +58,7 @@ parking a ship (`integration/vs`, `VSIntegration.crossShip`); the flight compute
 | `HyperspaceWorld`, `HyperspaceTiles`, `HyperspaceVoid` | the one shared parking world, its lane allocator, the lethal-void rule |
 | `ShipCrossingService`, `VSShipCrossingOps` | shared pin → cut → settle (pose, re-seat, unpark) machine and its production seam |
 | `ShipEntryController`, `DescentController`, `CellCrossingController`, `VSDescentPasteResolver` | planet→cell, cell→planet, cell→cell (seam carry / direct jump) |
-| `DescentShell`, `StandoffRing`, `TerrainHeightFinder`, `AutoTakeoffPlanner` | atmosphere shell geometry, placement off a body, build-band constant, takeoff corridor |
+| `DescentShell`, `StandoffRing`, `TerrainHeightFinder`, `AutoTakeoffPlanner` | atmosphere shell geometry, placement off a body, build-band constant, the take-off column check (the climb is ship-guidance's) |
 | `CrewTransfer`, `AboardBodies`, `ShipRelativePoint`, `ArrivalSpawn`, `AssemblyCrewRebind` | carry crew and loose bodies across a cut by flight-computer-relative point |
 | `ShipAboardTag`, `AboardRecord`, `LoginRestore`, `SpaceEventHandler` | per-player durable "aboard ship X" record, its one deriver, the pure restore decision, the Forge wiring |
 | `SpaceSubsystemEvents`, `SpaceClockSync`, `SystemBodiesProducer`, `SkyNebulaeProducer` | tick/save subscriptions, client clock copy, server-side sky feed |
@@ -80,7 +92,7 @@ launch dimension to the body's address now, else the configured home anchor (`Sp
 
 - **Events** (`api/event`): `ShipCrossingEvent` `LeftCell`/`EnteredCell` (`CellCrossingController.java:372-420`),
   `TransitBegan`/`TransitEnded` with `Route.HYPERSPACE` (`ShipTransitManager.java:1366-1397`) or `Route.DIRECT`,
-  `LeftPlanet` (`ShipEntryController.java:303-307`), `EnteredPlanet` (`DescentController.java:254-258`);
+  `LeftPlanet` (`ShipEntryController.java:285-289`), `EnteredPlanet` (`DescentController.java:254-258`);
   `SpaceCellEvent.CollectPre` (veto, `SpaceManager.java:461-467`).
 - **Packets**: `PacketSlotDimSync`, `PacketSpaceClockSync`, `PacketSystemBodiesSync` (its `parentIndex` is produced and
   never read, Open question 3).

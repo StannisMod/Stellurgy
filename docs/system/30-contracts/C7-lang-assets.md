@@ -75,7 +75,7 @@ source, an untranslated ru row is a visible-English row, not a break.
 | namespace | owner(s) / binding | notes |
 |-----------|--------------------|-------|
 | tooltip | client-render `TooltipInjector` (MECH-CLR-16) | guarded by `hasKey`; ru wholly untranslated → English tooltips |
-| msg | chat/HUD/GUI via `LibVulpes.proxy.getLocalizedString` & `I18n` | Includes Free-Flight HUD `msg.ff.*` (input-hud.md), `msg.highOxygen`, the jump gate's thermal refusal `msg.jumpgate.driveoverheated` (both locales, C12 HEAT-11), and the player-facing world-model notice `msg.stellurgy.universe.alpha` — chat, so it lives here rather than under `commands` |
+| msg | chat/HUD/GUI via `LibVulpes.proxy.getLocalizedString` & `I18n` | Includes Free-Flight HUD `msg.ff.*` (input-hud.md), `msg.highOxygen`, the jump gate's thermal refusal `msg.jumpgate.driveoverheated` (both locales, C12 HEAT-11), the motion slot's refusals `msg.guidance.refused.<reason>` — one per `MotionSlot.Refusal`, lower-cased, both locales (ship-guidance MECH-GDN-05), and the player-facing world-model notice `msg.stellurgy.universe.alpha` — chat, so it lives here rather than under `commands` |
 | tile | blocks / infrastructure-tiles / mb / stn (bind = `tile.<unloc>.name`) | id≠unloc common (C3 §R8). Includes the ship-heat blocks (`tile.heatPipe.name`, `tile.heatAccumulator.name`, `tile.heatRadiator.name`, `tile.heatChiller.name`, `tile.heatIntakeDuct.name`) and the life-support blocks (recirculator, separator, plant, ventilation duct, jettison port), in both locales |
 | commands | command subsystem `commands.stellurgy.*` | `reloadrecipes.error`+i ⇒ `.error1..3`; `universe.*` carries the world-model status / upgrade read-out. The refusal text a player meets is NOT here: it is the exception message in `UniverseSchemaMismatchException`, thrown before a world (and therefore a language) exists |
 | item | items / atmosphere-oxygen (`item.<unloc>.name`) | meta subtypes `.N.name` |
@@ -149,6 +149,16 @@ source, an untranslated ru row is a visible-English row, not a break.
 The blockstate is the console's own `minecraft:orientable` with `atmospheredetector` as its face, so
 nothing new ships and the block still reads as an instrument.
 
+## Hull transponder
+
+| lang key | asset files (LOWERCASE registry name) |
+|---|---|
+| `tile.hullTransponder.name` (en_US, ru_RU) | `blockstates/hulltransponder.json` (no recipe — C3 R10) |
+| `msg.weaponConsole.allegiance.transponder` (en_US, ru_RU) — the console's sentence for the rule `HullAllegianceRule.TRANSPONDER` | — (no new asset) |
+
+The blockstate is the same `minecraft:orientable` with the existing `servicemonitor` texture as its
+face: a placeholder, no new PNG ships.
+
 ## Beam emitter, armour, welder
 
 | lang key | asset files (LOWERCASE registry name) |
@@ -160,6 +170,8 @@ nothing new ships and the block still reads as an instrument.
 | `tile.reactivePlate.name` | `blockstates/reactiveplate.json` |
 | `tile.reactiveBlock.name` | `blockstates/reactiveblock.json` |
 | `item.stellurgy:repairWelder.name`, `msg.welder.repaired`, `msg.welder.undamaged`, `msg.welder.nocost`, `msg.welder.nomaterials`, `msg.welder.nocharge` | `models/item/repairwelder.json` |
+| `tile.repairBay.name`, `tile.repairBayPart.name`, `msg.repairbay.{repairing,undamaged,no_recipe,no_materials,no_charge,unfillable,no_structure}` (the bay's `RepairOutcome` NAME lower-cased — `TileRepairBay#statusLine`), `msg.repairbay.size` (added 2026-10-06, en_US only) | `blockstates/repairbay.json`, `blockstates/repairbaypart.json` (placeholder libVulpes machine textures; no recipes) |
+| `msg.serviceStation.{repairing,undamaged,no_recipe,no_materials,no_charge,no_structure}` — the rocket service station's own repair, its `RepairOutcome` NAME lower-cased, shown in the screen line that read only `serviceProgressNA` before (`TileRocketServiceStation#updateText`; 2026-10-06, en_US + ru_RU). No `unfillable`: a rocket has no holes | — (no new asset) |
 
 **The LOWERCASE in this table's header is the whole rule.** An asset file named in the case a
 registry name is DECLARED in (`mirrorPlatingAluminium.json`) is not found: a lookup lowercases,
@@ -173,6 +185,10 @@ and the emitter reuses `blocks/lens1`.
 
 ## Console + sensor readouts
 
+The tactical instrument uses the `msg.tactical.*` family in both shipped locales. Its class labels,
+sensor health, measurement age, player/sensor provenance and lost designation are translated at the
+client. `ModuleTacticalPicture` owns their use; the localization check owns literal-key completeness.
+
 Every readout line of the weapon console and the sensor GUI ("Network: balanced",
 "Guns: 3  on target: 1", "Lock: 0.82 at 41m") is a lang key, like the buttons beside them.
 
@@ -180,7 +196,7 @@ Every readout line of the weapon console and the sensor GUI ("Network: balanced"
 |---|---|
 | `msg.weaponConsole.status.{noNetwork,disconnected,powerLimited,idle,cableLimited,balanced,unknown}` | `TileWeaponConsole#networkStatusKey` |
 | `msg.weaponConsole.line.{network,networkHolding,guns,gunsOutOfArc,targetNone,target,sensorNone,sensor,sensorTooPoor}` | `TileWeaponConsole` readout lines |
-| `msg.fireControlSensor.mode.{passive,active}`, `msg.fireControlSensor.line.{mode,modeUnderpowered,contacts,lockNone,lock,lockTooPoor}` | `TileFireControlSensor` readout lines |
+| `msg.fireControlSensor.mode.{passive,active}`, `msg.fireControlSensor.line.{mode,modeUnderpowered,contacts,lockNone,lock,lockTooPoor,hullsUnscreened,blind}` (`hullsUnscreened` en_US + ru_RU: a sensor on no network holds no ship; `blind` en_US + ru_RU: the sweep could not measure its own ship) | `TileFireControlSensor` readout lines |
 
 **A whole sentence per key, with its placeholders in it** — never a label concatenated with a value.
 Word order is not the same in every language, so a line assembled from fragments can only ever come
@@ -219,3 +235,17 @@ through any other wrapper, is invisible to it.
 | `msg.rocketbuilder.shiptwr`, `msg.rocketbuilder.lowtwr.gui`, `msg.rocketbuilder.lowtwr` | the assembler's tier-2 readout and the TWR < 1 warning (GUI line and chat) `[V]` |
 
 `en_US` and `ru_RU`.
+
+## Physical driver presentation
+
+`tile.shipAiCore.name`, `entity.stellurgy.crewMember.name` and `msg.shipdriver.*` name the physical
+crew/core surfaces in English and Russian. `msg.shipdriver.coreState.0` through `.5` distinguish
+incomplete structure, no live link, insufficient power, an occupied slot, unobserved hardware and
+available command admission. `blockstates/shipaicore.json` uses existing generic machine textures; crew rendering
+uses the vanilla player model and UUID-selected vanilla player skins, including equipment layers.
+
+Decision status, console commands, range/measurement-age units and admission outcomes use
+`msg.decision.*` in both languages. Autonomous designations have their own tactical marker;
+they are never labelled as player orders. Guidance reports expired measurements and missing
+observation clocks explicitly. The console's numeric command fields start blank so a range or
+permitted age is a visible operator choice.

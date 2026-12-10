@@ -307,7 +307,7 @@ public final class CellCrossingController {
                         // give-up line names it; do not claim one here. Settle it in the destination
                         // anyway: that IS the cell it is in, and leaving the row IN_TRANSIT would strand
                         // a real ship in a state nothing else advances.
-                        ledger.settle(id, arrivalCoord);
+                        ledger.markArrivalFailed(id, arrivalCoord);
                         crossing.ops().messageCrew(crew, arrivalKind.failedKey);
                         LOGGER.error("[SPACE] {} settle never completed for ship {} arriving in "
                                 + "cell {} (slot {}) - see the crossing give-up line above for which "

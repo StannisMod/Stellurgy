@@ -107,7 +107,8 @@ public abstract class MixinEntityPositionWriters {
     @Inject(method = "startRiding(Lnet/minecraft/entity/Entity;Z)Z", at = @At("RETURN"))
     private void stellurgyTest$recordMount(Entity mount, boolean force, CallbackInfoReturnable<Boolean> cir) {
         Entity self = (Entity) (Object) this;
-        if (!(self instanceof EntityPlayer)) {
+        if (!(self instanceof EntityPlayer)
+                && !(self instanceof dev.stannismod.stellurgy.entity.EntityCrewMember)) {
             return;
         }
         // Its OWN instrument name, not the position writers'. A scenario whose claim is that NOBODY
@@ -133,7 +134,8 @@ public abstract class MixinEntityPositionWriters {
     @Inject(method = "dismountRidingEntity", at = @At("HEAD"))
     private void stellurgyTest$recordDismount(CallbackInfo ci) {
         Entity self = (Entity) (Object) this;
-        if (!(self instanceof EntityPlayer)) {
+        if (!(self instanceof EntityPlayer)
+                && !(self instanceof dev.stannismod.stellurgy.entity.EntityCrewMember)) {
             return;
         }
         Entity mount = self.getRidingEntity();

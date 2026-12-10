@@ -9,8 +9,10 @@ Consolidated into C1 (NBT) and C2 (wire) at P3.
 Three-layer split in `EntityRocket`:
 - `writeEntityToNBT` / `readEntityFromNBT` — the disk contract (Forge save)
   `EntityRocket.java:3145`, `:2998`.
-- `writeNetworkableNBT` / `readNetworkableNBT` — the subset re-sent over the wire on
-  `REQUESTNBT`/`RECIEVENBT` (everything except `data`/`lastDimensionFrom`) `:3082`,`:2992`.
+- `writeNetworkableNBT` / `readNetworkableNBT` — the subset sent over the wire as `RECIEVENBT`
+  (everything except `data`/`lastDimensionFrom`) `:3082`,`:2992`. Since 2026-10-06 the server PUSHES it
+  to each player who starts tracking the rocket (`EntityRocket#addTrackingPlayer`, `:844`); the client's
+  `REQUESTNBT` request is gone, its ordinal kept (network-wire MECH-NW-10).
 - `writeMissionPersistentNBT` / `readMissionPersistentNBT` — subclass hook (empty in
   the base; `EntityStationDeployedRocket` fills it) `:3136`.
 

@@ -15,6 +15,7 @@ import dev.stannismod.stellurgy.libvulpes.inventory.modules.ModuleContainerPan;
 import dev.stannismod.stellurgy.libvulpes.network.PacketHandler;
 import dev.stannismod.stellurgy.libvulpes.network.PacketMachine;
 import dev.stannismod.stellurgy.libvulpes.util.INetworkMachine;
+import dev.stannismod.stellurgy.libvulpes.util.MachineReach;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.entity.player.EntityPlayer;
@@ -128,8 +129,13 @@ public class TileAtmosphereDetector extends TileEntity implements ITickable, IMo
     }
 
     @Override
-    public boolean canInteractWithContainer(@Nullable EntityPlayer entity) {
-        return true;
+    public boolean canBeUsedBy(EntityPlayer player) {
+        return MachineReach.reaches(player, this);
+    }
+
+    @Override
+    public boolean canInteractWithContainer(EntityPlayer entity) {
+        return canBeUsedBy(entity);
     }
 
     @Override

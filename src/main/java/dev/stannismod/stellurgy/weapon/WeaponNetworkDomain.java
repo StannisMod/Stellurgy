@@ -28,7 +28,9 @@ import java.util.List;
  */
 public final class WeaponNetworkDomain extends SubsystemNetworkDomain {
 
-    /** Effectively final, process lifetime: built once at class initialisation. A domain holds nothing but its name. */
+    /**
+     * Effectively final, process lifetime: built once at class initialisation. A domain holds nothing but its name.
+     */
     public static final WeaponNetworkDomain INSTANCE = new WeaponNetworkDomain();
 
     private WeaponNetworkDomain() {
@@ -47,6 +49,11 @@ public final class WeaponNetworkDomain extends SubsystemNetworkDomain {
             return;
         }
         WeaponNetworkState weapons = (WeaponNetworkState) state;
+        boolean hasConsole = false;
+        for (ISubsystemNetworkController controller : controllers) {
+            hasConsole |= controller instanceof TileWeaponConsole;
+        }
+        weapons.setHasConsole(hasConsole);
         // A network with no console left commands nothing. Keeping the last console's target would
         // leave a battery firing at a point nobody can retract, which is the one failure mode a
         // player cannot fix by breaking something.
@@ -92,5 +99,14 @@ public final class WeaponNetworkDomain extends SubsystemNetworkDomain {
     @Override
     public Logger getLogger() {
         return Stellurgy.logger;
+    }
+
+    @Override
+    public void onComponentTicked(SubsystemNetworkState state, List<ISubsystemNetworkNode> members) {
+        if (state instanceof WeaponNetworkState && !members.isEmpty()) {
+            ISubsystemNetworkNode node = members.get(0);
+            dev.stannismod.stellurgy.subsystem.network.SubsystemNetworkManager.of(node.getNodeWorld())
+                    .tacticalPictures().bind(node.getNodeWorld(), (WeaponNetworkState) state, state.getRoot());
+        }
     }
 }

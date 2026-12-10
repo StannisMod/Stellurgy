@@ -74,6 +74,8 @@ public final class ShotSubstrate {
         long id = ShotRegistry.get(world).add(spec, StellurgyConfiguration.getCurrentConfig().maxShotsPerWorld);
         if (id >= 0L) {
             ShotReplication.announceSpawn(world, id, spec);
+            dev.stannismod.stellurgy.subsystem.network.SubsystemNetworkManager.of(world)
+                    .tacticalPictures().launched(world, spec.getOrigin(), spec.getVelocity(), spec.getImpactEnergy());
         }
         return id;
     }
@@ -111,7 +113,9 @@ public final class ShotSubstrate {
         return Math.min(shot.getRadius(), StellurgyConfiguration.getCurrentConfig().shotBodyRadiusCap);
     }
 
-    /** Which kinds are a lump of something travelling, as opposed to energy arriving. */
+    /**
+     * Which kinds are a lump of something travelling, as opposed to energy arriving.
+     */
     private static boolean carriesMass(ImpactKind kind) {
         return kind == ImpactKind.KINETIC || kind == ImpactKind.EXPLOSIVE;
     }
@@ -130,10 +134,13 @@ public final class ShotSubstrate {
                                           Vec3d velocity) {
         ImpactKind kind = shot.getKind();
         return new ShieldStrike(position, direction, reach, shot.getImpactEnergy(),
-                ImpactKindMapping.toShieldKind(kind), false, carriesMass(kind) ? velocity : null);
+                ImpactKindMapping.toShieldKind(kind), false, carriesMass(kind) ? velocity : null)
+                .withLaunchOrigin(shot.getLaunchOrigin());
     }
 
-    /** Advance every shot in this world by one tick. Driven by {@link ShotSubstrateEvents}. */
+    /**
+     * Advance every shot in this world by one tick. Driven by {@link ShotSubstrateEvents}.
+     */
     public static void tick(World world) {
         if (world == null || world.isRemote) {
             return;
@@ -233,7 +240,7 @@ public final class ShotSubstrate {
                         velocity, shot.getKind(),
                         shot.getImpactEnergy(), shot.getRadius());
                 ContactResolver.Resolution contact = ContactResolver.resolve(world, body, structure,
-                        reachInside, resuming);
+                        reachInside, resuming, shot.getLaunchOrigin());
                 if (contact.result.isStopped()) {
                     // It came to rest where the walk stopped, not where it went in.
                     shot.setPosition(structure.point.add(direction.scale(contact.distance)));
@@ -306,7 +313,7 @@ public final class ShotSubstrate {
                 Vec3d bounced = result.getReflectedVelocity();
                 if (bounced == null
                         || bounced.lengthVector()
-                                < StellurgyConfiguration.getCurrentConfig().shotReflectionSpeedFloor) {
+                        < StellurgyConfiguration.getCurrentConfig().shotReflectionSpeedFloor) {
                     shot.setPosition(hitPoint);
                     shot.setVelocity(new Vec3d(0.0D, 0.0D, 0.0D));
                     return ShotEndReason.REFLECTED_TOO_SLOW;

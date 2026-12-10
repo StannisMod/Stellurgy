@@ -6,6 +6,7 @@ import dev.stannismod.stellurgy.api.StellurgyBlocks;
 import dev.stannismod.stellurgy.integration.vs.VSIntegration;
 import dev.stannismod.stellurgy.libvulpes.inventory.modules.IModularInventory;
 import dev.stannismod.stellurgy.libvulpes.inventory.modules.ModuleBase;
+import dev.stannismod.stellurgy.libvulpes.util.MachineReach;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
@@ -58,6 +59,75 @@ public class TileAdvancedFlightComputer extends TileEntity
     private static final String NBT_SHIP_ID = "shipId";
     private static final String NBT_ENTRY_LATCHED = "entryLatched";
     private static final String NBT_CRUISE = "cruiseSetpoint";
+    private static final String NBT_MOTION = "motionSlot";
+
+    /**
+     * The craft's MOTION slot: the one motion intent this computer flies when it is given one, its
+     * state, and the guidance that turns it into {@link #flightCommand}. PERSISTED, with the reasoning
+     * of {@link #velocitySetpoint}: crossings carry tile NBT verbatim, so an order outlives the craft
+     * being cut out of one world and pasted into the next, and a chunk cycle under a parked craft.
+     */
+    private final dev.stannismod.stellurgy.ship.guidance.MotionSlot motion =
+            new dev.stannismod.stellurgy.ship.guidance.MotionSlot();
+
+    private final dev.stannismod.stellurgy.ship.driver.CommandDelegation commandDelegation =
+            new dev.stannismod.stellurgy.ship.driver.CommandDelegation(
+                    dev.stannismod.stellurgy.api.sensor.OrderProvenance.AUTONOMOUS, this::clearDelegatedCommand);
+
+    public dev.stannismod.stellurgy.api.sensor.OrderProvenance commandWriter(
+            dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem subsystem) {
+        return commandDelegation.writer(subsystem);
+    }
+
+    /** The admitted station changes a writer; the computer discards the former writer's command. */
+    public void handCommandTo(dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem subsystem,
+                              dev.stannismod.stellurgy.api.sensor.OrderProvenance writer) {
+        commandDelegation.handTo(subsystem, writer);
+        markDirty();
+    }
+
+    public boolean submitCommand(dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem subsystem,
+                                 dev.stannismod.stellurgy.api.sensor.OrderProvenance writer, Runnable command) {
+        return commandDelegation.submit(subsystem, writer, command);
+    }
+
+    private void clearDelegatedCommand(dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem subsystem) {
+        if (subsystem == dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem.MOTION) {
+            motion.reclaim();
+            if (guidanceSpooled) {
+                jumpSpool.abort();
+                guidanceSpooled = false;
+            }
+            pilotInput = null;
+            velocitySetpoint = new double[3];
+            return;
+        }
+        if (world == null || world.isRemote) return;
+        String ship = dev.stannismod.stellurgy.integration.vs.VSIntegration.shipIdOfBlock(world, pos);
+        if (ship == null) return;
+        dev.stannismod.stellurgy.integration.vs.VSIntegration.visitShipBlocks(world, java.util.UUID.fromString(ship), block -> {
+            if (!world.isBlockLoaded(block)) return;
+            net.minecraft.tileentity.TileEntity tile = world.getTileEntity(block);
+            if (subsystem == dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem.WEAPONS
+                    && tile instanceof dev.stannismod.stellurgy.tile.weapon.TileWeaponConsole) {
+                ((dev.stannismod.stellurgy.tile.weapon.TileWeaponConsole) tile).issueWeaponIntent(
+                        dev.stannismod.stellurgy.ship.decision.DecisionBehaviour.Weapons.HOLD_FIRE, null,
+                        commandDelegation.writer(subsystem));
+            }
+            if (subsystem == dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem.SENSORS
+                    && tile instanceof dev.stannismod.stellurgy.tile.sensor.TileFireControlSensor) {
+                ((dev.stannismod.stellurgy.tile.sensor.TileFireControlSensor) tile).setMode(
+                        dev.stannismod.stellurgy.api.sensor.SensorMode.PASSIVE);
+            }
+        });
+    }
+
+    private final dev.stannismod.stellurgy.ship.driver.ShipControlStations controlStations =
+            new dev.stannismod.stellurgy.ship.driver.ShipControlStations(this);
+
+    public dev.stannismod.stellurgy.ship.driver.ShipControlStations controlStations() {
+        return controlStations;
+    }
 
     /**
      * The CRAFT's durable identity: a UUID minted once (at tier-2 assembly, or lazily on first
@@ -75,15 +145,6 @@ public class TileAdvancedFlightComputer extends TileEntity
      * meaning "which body do I act on right now" keys on the physics one.</p>
      */
     private java.util.UUID shipId = null;
-
-    /**
-     * Whether the AUTO-TAKEOFF autopilot is engaged: a diagonal climb to orbit, driven from this
-     * computer instead of a held throttle. Live state, never persisted (an autopilot must not
-     * survive a reload and resume climbing an unattended ship). Counts as "a pilot is flying" for
-     * the entry ceiling check; self-disengages when the corridor is blocked (a surfaced decline —
-     * fall back to manual) or once the ship enters space.
-     */
-    private volatile boolean autoTakeoffEngaged = false;
 
     /**
      * Whether this ship holds station (hover + attitude) while unmanned. Set true while a pilot flies it,
@@ -395,8 +456,17 @@ public class TileAdvancedFlightComputer extends TileEntity
      * leaves. A {@code null} pilotInput lets {@link #update()} fall back to the static bring-up
      * channel and, absent that, leaves the last command in place (the ship coasts). A pilot
      * wanting to stop sends an idle input, which {@link #update()} turns into a hover.
+     *
+     * <p>An input that ARRIVES is the pilot at the controls, and it takes the craft back: the motion
+     * slot empties, whatever it held, and does not resume when he lets go. A {@code null} — the pilot
+     * leaving — takes nothing back.</p>
      */
     public void setPilotInput(FreeFlightInput input) {
+        if (input != null && (commandWriter(dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem.MOTION)
+                != dev.stannismod.stellurgy.api.sensor.OrderProvenance.PLAYER || motion.holdsAnIntent())) {
+            handCommandTo(dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem.MOTION,
+                    dev.stannismod.stellurgy.api.sensor.OrderProvenance.PLAYER);
+        }
         this.pilotInput = input;
     }
 
@@ -450,13 +520,6 @@ public class TileAdvancedFlightComputer extends TileEntity
         // Same reasoning for the drive readout: a pilot mid-jump is exactly the pilot whose HUD must
         // keep saying something, and every gate below can decline to run for a ship in hyperspace.
         refreshHudDrive(world.getTotalWorldTime());
-        // BEFORE the physics gate below, and that is the whole point of its position here: this ship's
-        // NAME is a property of its registry record, not of whether anybody is standing near enough
-        // for the physics mod to simulate it. Left after the gate, a craft that is parked, unattended
-        // or merely far from a player could never bind its durable id - and a jump, a login restore
-        // and every aboard tag resolve a ship BY that id, falling back to "whichever craft is nearest"
-        // exactly where the world holds more than one. Costs one claim test per tick until it takes.
-        bindDurableIdToThisShip();
         // The mass this craft is actually carrying, re-measured on a slow round. Content and crew
         // change with no block ever changing - a tank empties, somebody steps aboard - so no block
         // event can catch them and there is nothing to subscribe to; a cadence is the only honest
@@ -481,6 +544,8 @@ public class TileAdvancedFlightComputer extends TileEntity
         // ships exist there exactly while parked mid-transit. Deliberate-exit and the exit-warning
         // channel stay OUTSIDE this gate when they land — they are the survival path mid-transit.
         if (dev.stannismod.stellurgy.space.HyperspaceWorld.isHyperspace(world)) {
+            // An order the jump is carrying reads its jump leg until the arrival, and is flown again there.
+            motion.carriedByAJump();
             flightCommand = null;
             return;
         }
@@ -521,8 +586,13 @@ public class TileAdvancedFlightComputer extends TileEntity
                     // is bound to and the ledger row that protects that cell from collection, and none
                     // of those follow a pose over a cell face on their own. So a pose outside the local
                     // range is saturated - wrong by the overshoot, but naming a cell that exists.
+                    // The hull is measured here, in the ship's own world, the one place it always is: a
+                    // craft sent to this ship from beyond the next cell reads the size it keeps clear of
+                    // off the ledger, whether or not this world is loaded then.
+                    double[] hull = VSIntegration.hullAboutPosition(world, shipId);
                     stack.ledger.updatePosition(shipId, dev.stannismod.stellurgy.space.CellWorldMapper
-                            .coordOfPoseWithin(cell, pose[0], pose[1], pose[2]));
+                            .coordOfPoseWithin(cell, pose[0], pose[1], pose[2]),
+                            hull == null ? Double.NaN : hull[0]);
                     // Only a SETTLED ship can be at its cell's edge by flying there. A ship mid-crossing
                     // sits in the paste band — far below the cell's own pose range — for the few ticks
                     // between the paste and the settle, which reads as an escape on every single
@@ -657,7 +727,6 @@ public class TileAdvancedFlightComputer extends TileEntity
                                 + "from here, however high it climbs.",
                         world.provider.getDimension(), getPos());
             }
-            autoTakeoffEngaged = false;
         }
         if (onPlanetSide && entryLatched && line.isPresent()) {
             double[] latchPos = VSIntegration.getShipWorldPosition(world, getPos());
@@ -679,20 +748,16 @@ public class TileAdvancedFlightComputer extends TileEntity
                             getOrCreateShipId())) {
                 // The crossing started: this tile has just been cut out of the world - do not
                 // publish commands from a stale tick. The re-assembled ship's own computer
-                // resumes in the cell. (A REFUSED entry falls through: the pilot keeps full control
-                // to fly back below the ceiling; the autopilot keeps climbing for the next retry.)
-                autoTakeoffEngaged = false; // entry took over; the climb is done
+                // resumes in the cell, still holding its motion slot. (A REFUSED entry falls through: the
+                // pilot keeps full control to fly back below the ceiling; a craft climbing to orbit holds
+                // its aim above the line for the next retry.)
                 return;
             }
-            // AUTO-TAKEOFF autopilot: drive a diagonal climb toward orbit while engaged and below the
-            // ceiling. A blocked corridor is a NORMAL surfaced decline (disengage, fall back to manual).
-            if (autoTakeoffEngaged && shipPos != null && in == null) {
-                if (driveAutoTakeoff(attitude, shipPos, ceiling)) {
-                    return; // the autopilot published this tick's command
-                }
-                // else: corridor blocked — disengaged inside driveAutoTakeoff; fall through to
-                // station-keeping so the ship holds instead of coasting.
-            }
+        }
+        // A motion intent outranks the pilot's latched input and the unmanned hold: it was issued after
+        // the last input reached this computer, since a later one would have emptied the slot.
+        if (motion.holdsAnIntent() && flyMotionIntent(attitude)) {
+            return;
         }
         // Playtest trace ([FF-TRACE/AFC], -Dstellurgy.tests=true): log each null<->set flip of
         // the seated pilot's input. If it flips to null while the pilot holds a key, the ship falls into
@@ -1026,58 +1091,132 @@ public class TileAdvancedFlightComputer extends TileEntity
     }
 
     /**
-     * Toggle the auto-takeoff autopilot (server-side; the pilot seat forwards its packet here). A
-     * safe idempotent flip: engaging arms the diagonal climb, disengaging returns full manual
-     * control. Re-engaging after a decline lets the pilot retry once he has repositioned.
+     * The pilot's auto-takeoff key (server side; the pilot seat forwards its packet here). Take-off is
+     * an order like any other: {@code GO_TO} the orbit of the body whose surface this world is, handed to
+     * the motion slot and flown by guidance — straight up, past the orbit line, where the entry crossing
+     * takes the craft into space. Pressed while the slot is flying that very order, it takes the craft
+     * back instead; pressed after the order was refused, it issues it afresh, so a pilot who has moved out
+     * from under what blocked him tries again. Anywhere but a planet's surface there is no body under the
+     * craft to take off from, and the key does nothing.
      */
     public void toggleAutoTakeoff() {
-        autoTakeoffEngaged = !autoTakeoffEngaged;
+        if (world == null || world.provider instanceof dev.stannismod.stellurgy.space.WorldProviderSpaceSlot
+                || dev.stannismod.stellurgy.space.HyperspaceWorld.isHyperspace(world)) {
+            return;
+        }
+        dev.stannismod.stellurgy.ship.guidance.MotionIntent takeoff = dev.stannismod.stellurgy.ship.guidance
+                .MotionIntent.goTo(dev.stannismod.stellurgy.ship.guidance.GuidanceTarget.orbit(
+                        world.provider.getDimension()));
+        dev.stannismod.stellurgy.ship.guidance.MotionSlot.Reading now = motion.reading();
+        if (now.state() == dev.stannismod.stellurgy.ship.guidance.MotionSlot.State.ACTIVE
+                && now.intent().kind() == takeoff.kind() && now.intent().target().equals(takeoff.target())) {
+            motion.reclaim();
+            markDirty();
+            return;
+        }
+        issueMotion(takeoff);
     }
 
-    /** Whether the auto-takeoff autopilot is currently engaged (server truth; test/HUD observable). */
-    public boolean isAutoTakeoffEngaged() {
-        return autoTakeoffEngaged;
+    /** Hand the craft's motion to {@code intent}, replacing whatever the slot held. Server side. */
+    public void issueMotion(dev.stannismod.stellurgy.ship.guidance.MotionIntent intent) {
+        motion.issue(intent);
+        lastJumpFailure = null;
+        markDirty();
+    }
+
+    /** What the craft's motion slot holds right now. */
+    public dev.stannismod.stellurgy.ship.guidance.MotionSlot.Reading motionReading() {
+        return motion.reading();
+    }
+
+    /** The space cell this computer's world realizes, or {@code null} for a world that is none. */
+    private dev.stannismod.stellurgy.space.GalacticCoord spaceCellOfThisWorld() {
+        return world.provider instanceof dev.stannismod.stellurgy.space.WorldProviderSpaceSlot
+                ? dev.stannismod.stellurgy.space.SpaceSlotPool.cellCoordFor(world.provider.getDimension())
+                : null;
     }
 
     /**
-     * Drive one tick of the auto-takeoff climb. Raycasts the diagonal corridor from the ship toward
-     * the ceiling; on obstruction it DISENGAGES, messages the pilot, and returns {@code false} (the
-     * caller falls back to station-keeping). On a clear corridor it publishes the diagonal climb
-     * velocity + holds the ship's current heading and returns {@code true}. The ship's own blocks
-     * live in a far subspace, so the ray tests only world terrain/structures in the climb path.
+     * Fly one tick of the motion intent: hand guidance the craft as this computer reads it, publish
+     * what guidance commands, and tell whoever must hear it when the intent arrives or is refused.
+     * Returns whether guidance has the craft this tick — it publishes a command whenever the craft can be
+     * read and its physics steps, a refused intent too, as a hover; while its physics does not step yet,
+     * it holds the craft for the order and publishes nothing.
      */
-    private boolean driveAutoTakeoff(FreeFlightPhysics.Quat attitude, double[] shipPos, int ceiling) {
-        // Heading = the ship's nose (+Z) projected onto the world XZ plane.
-        double[] nose = attitude.rotate(0.0, 0.0, 1.0);
-        double[] dir = dev.stannismod.stellurgy.space.AutoTakeoffPlanner
-                .climbDirection(nose[0], nose[2]);
-        double length = dev.stannismod.stellurgy.space.AutoTakeoffPlanner
-                .corridorLength(shipPos[1], ceiling);
-        boolean clear = dev.stannismod.stellurgy.space.AutoTakeoffPlanner.corridorClear(
-                shipPos[0], shipPos[1], shipPos[2], dir, length,
-                p -> {
-                    net.minecraft.util.math.BlockPos bp =
-                            new net.minecraft.util.math.BlockPos(p[0], p[1], p[2]);
-                    return world.getBlockState(bp).getMaterial().isSolid();
-                });
-        if (!clear) {
-            autoTakeoffEngaged = false;
-            messageSeatedPilot("msg.shipentry.autotakeoff.blocked");
+    private boolean flyMotionIntent(FreeFlightPhysics.Quat attitude) {
+        double[] pose = VSIntegration.getShipWorldPosition(world, getPos());
+        double[] velocity = VSIntegration.getShipVelocity(world, getPos());
+        if (pose == null || velocity == null) {
+            return false;
+        }
+        if (!VSIntegration.shipPhysicsSteps(world, getPos())) {
+            // A hull the substrate does not step yet — just assembled, or just pasted by a crossing or a
+            // jump — reads at rest wherever it was put, and is not flying at all. The order waits for it:
+            // nothing is judged against it, no arrival and no shortfall, and nothing else takes the craft.
+            return true;
+        }
+        double[] gravity = new double[]{0.0, 0.0, 0.0};
+        if (VSConfig.doGravity) {
+            // The field the law's feed-forward cancels, through the same function: guidance plans the
+            // stop on the authority left after holding the craft's weight in it.
+            Vector3dc g = dev.stannismod.stellurgy.integration.vs.StellurgyWorldGravity.of(world);
+            gravity = new double[]{g.x(), g.y(), g.z()};
+        }
+        dev.stannismod.stellurgy.ship.control.ShipFlightModel model = flightModel;
+        java.util.UUID self = getOrCreateShipId();
+        // The hull as the substrate's registry holds it: how far it reaches from the pose, so a target
+        // ship is kept outside it and a landing puts its lowest point on the ground.
+        double[] hull = VSIntegration.hullAboutPosition(world, self);
+        dev.stannismod.stellurgy.space.GalacticCoord cell = spaceCellOfThisWorld();
+        // The turn guidance plans is the one onPhysicsTick's attitude law will fly: its gain and slew cap.
+        dev.stannismod.stellurgy.ship.guidance.MotionSlot.Step step = motion.fly(
+                new dev.stannismod.stellurgy.ship.guidance.MotionSlot.Craft(self, world.provider.getDimension(),
+                        cell, pose, velocity, attitude, model == null ? null : model.live(), gravity,
+                        SHIP_MAX_SPEED, hull == null ? Double.NaN : hull[0], hull == null ? Double.NaN : hull[1],
+                        AR_ATTITUDE_GAIN, AR_MAX_ANGULAR_SPEED),
+                new dev.stannismod.stellurgy.ship.guidance.WorldSurroundings((net.minecraft.world.WorldServer) world,
+                        cell, cell == null ? entryCeiling() : java.util.OptionalInt.empty(), this::jumpForGuidance));
+        dev.stannismod.stellurgy.ship.guidance.MotionSlot.Reading held = motion.reading();
+        if (held.state() != dev.stannismod.stellurgy.ship.guidance.MotionSlot.State.ACTIVE
+                || held.leg() != dev.stannismod.stellurgy.ship.guidance.MotionSlot.Leg.JUMP) {
+            // Off the jump leg — refused, arrived elsewhere, the target come into reach — a wind-up the
+            // order started is the order's, and stops; the failure it ended in no longer speaks for anything.
+            if (guidanceSpooled) {
+                jumpSpool.abort();
+                guidanceSpooled = false;
+            }
+            lastJumpFailure = null;
+        }
+        String durable = shipId == null ? null : shipId.toString();
+        if (step.event() == dev.stannismod.stellurgy.ship.guidance.MotionSlot.Event.ARRIVED) {
+            markDirty();
+            net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(
+                    new dev.stannismod.stellurgy.api.event.ShipEvent.MotionIntentArrivedEvent(world, durable,
+                            getPos(), held.intent()));
+        } else if (step.event() == dev.stannismod.stellurgy.ship.guidance.MotionSlot.Event.REFUSED) {
+            markDirty();
+            messageSeatedPilot("msg.guidance.refused."
+                    + held.refusal().name().toLowerCase(java.util.Locale.ROOT));
+            if (held.declinedBy() != null) {
+                messageSeatedPilot(held.declinedBy());
+            }
+            net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(
+                    new dev.stannismod.stellurgy.api.event.ShipEvent.MotionIntentRefusedEvent(world, durable,
+                            getPos(), held.intent(), held.refusal(), held.declinedBy()));
+        }
+        dev.stannismod.stellurgy.ship.control.FlightCommand command = step.command();
+        if (command == null) {
             return false;
         }
         VSIntegration.ensureShipPhysicsEnabled(world, getPos());
-        // Hold the current attitude while climbing (no rotation commanded); drive the diagonal velocity.
-        if (attitudeReference == null) {
-            attitudeReference = attitude;
-        }
-        flightCommand = dev.stannismod.stellurgy.ship.control.FlightCommand.of(
-                dev.stannismod.stellurgy.space.AutoTakeoffPlanner.climbVelocity(nose[0], nose[2]),
-                new double[]{0.0, 0.0, 0.0}, new double[]{attitudeReference.w, attitudeReference.x,
-                        attitudeReference.y, attitudeReference.z});
+        // Whoever takes the craft next holds the attitude guidance left it in, not one from before.
+        double[] held4 = command.attitude();
+        attitudeReference = new FreeFlightPhysics.Quat(held4[0], held4[1], held4[2], held4[3]);
         if (!stationKeeping) {
             stationKeeping = true;
             markDirty();
         }
+        flightCommand = command;
         return true;
     }
 
@@ -1165,6 +1304,22 @@ public class TileAdvancedFlightComputer extends TileEntity
         return shipId;
     }
 
+    /** First contact for a replacement computer: the existing physical hull supplies its identity. */
+    public void adoptExistingHullIdentity() {
+        if (world == null || world.isRemote) {
+            throw new IllegalStateException("Hull identity adoption requires a placed server-side computer");
+        }
+        String hull = VSIntegration.shipIdOfBlock(world, getPos());
+        if (hull == null) {
+            throw new IllegalStateException("No existing hull at replacement computer " + getPos());
+        }
+        java.util.UUID physicalIdentity = java.util.UUID.fromString(hull);
+        if (!physicalIdentity.equals(shipId)) {
+            shipId = physicalIdentity;
+            markDirty();
+        }
+    }
+
     /**
      * Give this computer a NEW durable id, abandoning the one it carried.
      *
@@ -1186,43 +1341,15 @@ public class TileAdvancedFlightComputer extends TileEntity
         return shipId;
     }
 
-    /**
-     * Whether this craft's ship record already carries our durable id. Not persisted on purpose: a
-     * tile is re-created whenever its ship is re-assembled, and that is exactly when the binding has
-     * to be made again, against a possibly NEW ship record.
-     */
-    private boolean durableIdBound;
-
-    /** Server ticks this computer has actually been given, and naming attempts made inside them.
-     *  Two counters rather than one because "this tile is never ticked" and "it is ticked and the
-     *  naming does not run" are opposite findings that a single zero cannot separate. */
+    /** Server ticks this computer has actually been given — "this tile is never ticked" is a finding of
+     *  its own, and a parked hull's computer is one (it sits in the ticking set and is never ticked). */
     private long serverTicks;
-    private long bindAttempts;
 
     /** @see #serverTicks */
     public String tickCensus() {
-        return serverTicks + "/" + bindAttempts;
+        return String.valueOf(serverTicks);
     }
 
-    /**
-     * Tell the physics mod which of its ships our durable id names, once per tile lifetime.
-     *
-     * <p>Two identities describe one craft: the id this computer mints and persists, which survives a
-     * re-assembly and is what the transits, the durable ledger and every aboard tag are keyed by, and
-     * the physics mod's own ship uuid, which does not survive one. A caller holding the first and
-     * needing the second had no translation, so it fell back to asking which ship is NEAREST a point —
-     * exact while the world holds one craft, and silently a stranger's craft once it holds two.
-     * Binding here puts the answer on the ship's own record, where it is indexed.</p>
-     *
-     * <p>Runs on the update path, so it costs a boolean test on every tick after the first successful
-     * one, and retries until it takes: the ship is not queryable for the first few ticks after an
-     * asynchronous assembly, which is precisely when this cannot succeed yet.</p>
-     *
-     * <p>Asked of the ship's RECORD, not of a loaded physics object. The record is where the name
-     * belongs and is always there; a physics object exists only while a player is near enough for the
-     * craft to be simulated, so binding through one meant that a ship parked with nobody aboard - the
-     * ordinary state of a hull mid-jump - could never be named at all.</p>
-     */
     /**
      * How many ticks between two full mass measurements of this ship. `tunable`. Slow on purpose: the
      * per-block delta path keeps structure current between rounds, and this exists for what that path
@@ -1239,9 +1366,9 @@ public class TileAdvancedFlightComputer extends TileEntity
      */
     private void tickMassRound() {
         String vsShipId = dev.stannismod.stellurgy.integration.vs.VSIntegration
-                .shipIdManagingBlock(world, getPos());
+                .shipIdOfBlock(world, getPos());
         if (vsShipId == null) {
-            return; // not on a physics ship, or the mod is absent: nothing to weigh
+            return; // not aboard a ship, or the mod is absent: nothing to weigh
         }
         java.util.UUID uuid;
         try {
@@ -1337,7 +1464,7 @@ public class TileAdvancedFlightComputer extends TileEntity
     private double clientWheelFill = 0.0D;
 
     private void tickFlightModel() {
-        String vsShipId = VSIntegration.shipIdManagingBlock(world, getPos());
+        String vsShipId = VSIntegration.shipIdOfBlock(world, getPos());
         if (vsShipId == null) {
             flightModel = null;
             return;
@@ -1619,23 +1746,6 @@ public class TileAdvancedFlightComputer extends TileEntity
         return clientWheelFill;
     }
 
-    private void bindDurableIdToThisShip() {
-        bindAttempts++;
-        if (durableIdBound) {
-            return;
-        }
-        String vsShipId = VSIntegration.registeredShipIdManagingBlock(world, getPos());
-        if (vsShipId == null) {
-            return; // not queryable yet; try again next tick
-        }
-        try {
-            durableIdBound = VSIntegration.bindDurableShipId(
-                    world, java.util.UUID.fromString(vsShipId), getOrCreateShipId());
-        } catch (IllegalArgumentException notAUuid) {
-            durableIdBound = true; // nothing here will ever parse; stop asking
-        }
-    }
-
     /** Whether THIS instance has already announced itself; see {@link #announceLiveOnce()}. */
     private boolean announcedLive = false;
 
@@ -1697,16 +1807,30 @@ public class TileAdvancedFlightComputer extends TileEntity
     /**
      * One press of the helm's jump key. Free in every branch — it refuses, warns, winds up or stops
      * winding up, and none of those spend anything.
+     *
+     * <p>Pressed on the motion slot's jump leg, including before a wind-up starts, it is the pilot's
+     * hand on the controls: like any input of his
+     * ({@link #setPilotInput}) it takes the craft back — the slot empties, and the order does not ask for
+     * the jump again.</p>
      */
     public void onJumpKey() {
         if (world == null || world.isRemote) {
             return;
         }
+        boolean takingBackMotion = guidanceSpooled
+                || motion.reading().leg() == dev.stannismod.stellurgy.ship.guidance.MotionSlot.Leg.JUMP;
         dev.stannismod.stellurgy.hyperdrive.JumpTrigger.Result result =
                 dev.stannismod.stellurgy.hyperdrive.JumpTrigger.press(world, getPos(),
                         shipIdOrNull(), jumpSpool,
                         dev.stannismod.stellurgy.space.SpaceSubsystem.spaceClock());
         messageSeatedPilot(result.langKey());
+        if (takingBackMotion) {
+            motion.reclaim();
+            guidanceSpooled = false;
+            lastJumpFailure = null;
+            markDirty();
+            return;
+        }
         if (result.outcome() == dev.stannismod.stellurgy.hyperdrive.JumpTrigger.Outcome.WARNED) {
             // An ADVISORY is a question, and a question the game never asks reads as a refusal: the
             // pilot is told "the window does not enclose the whole hull" and nothing says the press
@@ -1732,7 +1856,85 @@ public class TileAdvancedFlightComputer extends TileEntity
                 dev.stannismod.stellurgy.hyperdrive.JumpTrigger.commit(world, getPos(),
                         shipIdOrNull(), jumpSpool, now);
         messageSeatedPilot(result.langKey());
+        if (guidanceSpooled) {
+            guidanceSpooled = false;
+            // A commit that FAILED — paid for or not — is not tried again by the order: it is what declines
+            // the jump from then on, until the order is refused for it. A REFUSED one is the gate changing
+            // its mind during the wind-up, and the next ask meets the gate afresh.
+            if (result.outcome() == dev.stannismod.stellurgy.hyperdrive.JumpTrigger.Outcome.FAILED
+                    || result.outcome() == dev.stannismod.stellurgy.hyperdrive.JumpTrigger.Outcome.NOT_ON_SHIP) {
+                lastJumpFailure = result.langKey();
+            }
+        }
     }
+
+    /** Whether the wind-up running now was started by the motion slot's jump leg, not by the pilot's key. */
+    private boolean guidanceSpooled;
+
+    /** How the last jump the motion slot committed failed; {@code null} when none did since the order. */
+    private String lastJumpFailure;
+
+    /**
+     * The motion slot's jump leg asking this craft's drive to take it to {@code destination}
+     * ({@code Surroundings#jump}): aim the navigation computer there and arm it — the same two acts a
+     * pilot makes at the console — then press the helm's key unattended
+     * ({@link dev.stannismod.stellurgy.hyperdrive.JumpTrigger#pressUnattended}). While the wind-up runs the
+     * aim is left alone; the commit at its end is the helm's own ({@link #tickJumpSpool}).
+     *
+     * <p>A press that begins the wind-up through the gate's advisories reports each of them where a pilot
+     * would have read it — to a seated pilot, as the helm shows a warning — and posts
+     * {@link dev.stannismod.stellurgy.api.event.ShipEvent.MotionIntentJumpAdvisedEvent}; the slot keeps
+     * them in its reading from the answer.</p>
+     */
+    private dev.stannismod.stellurgy.ship.guidance.Surroundings.JumpAnswer jumpForGuidance(
+            dev.stannismod.stellurgy.ship.guidance.JumpDestination destination) {
+        if (lastJumpFailure != null) {
+            return dev.stannismod.stellurgy.ship.guidance.Surroundings.JumpAnswer.declined(lastJumpFailure);
+        }
+        long now = dev.stannismod.stellurgy.space.SpaceSubsystem.spaceClock();
+        if (!jumpSpool.spooling(now)) {
+            dev.stannismod.stellurgy.tile.TileNavigationComputer computer =
+                    new dev.stannismod.stellurgy.navigation.ShipNavigation(world, getPos(), shipIdOrNull())
+                            .findNavComputer();
+            if (computer != null) {
+                boolean aimed = computer.getTargetDim() == destination.body()
+                        && (destination.body() != dev.stannismod.stellurgy.api.Constants.INVALID_PLANET
+                        || destination.address().equals(computer.getTarget()));
+                if (!aimed) {
+                    computer.setTargetBody(destination.body(), destination.address());
+                }
+                if (!computer.isArmed()) {
+                    computer.arm();
+                }
+            }
+        }
+        dev.stannismod.stellurgy.hyperdrive.JumpTrigger.Result pressed =
+                dev.stannismod.stellurgy.hyperdrive.JumpTrigger.pressUnattended(world, getPos(),
+                        shipIdOrNull(), jumpSpool, now);
+        if (pressed.outcome() == dev.stannismod.stellurgy.hyperdrive.JumpTrigger.Outcome.SPOOLING) {
+            if (guidanceSpooled) {
+                return dev.stannismod.stellurgy.ship.guidance.Surroundings.JumpAnswer.underWay();
+            }
+            guidanceSpooled = true;
+            messageSeatedPilot(pressed.langKey());
+            java.util.List<String> advisories = pressed.advisoriesGoneThrough();
+            if (!advisories.isEmpty()) {
+                messageSeatedPilot(MSG_JUMP_ADVISED);
+                for (String advisory : advisories) {
+                    messageSeatedPilot(advisory);
+                }
+                net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(
+                        new dev.stannismod.stellurgy.api.event.ShipEvent.MotionIntentJumpAdvisedEvent(world,
+                                shipId == null ? null : shipId.toString(), getPos(), motion.reading().intent(),
+                                advisories));
+            }
+            return dev.stannismod.stellurgy.ship.guidance.Surroundings.JumpAnswer.began(advisories);
+        }
+        return dev.stannismod.stellurgy.ship.guidance.Surroundings.JumpAnswer.declined(pressed.langKey());
+    }
+
+    /** What a seated pilot reads before the advisories the autopilot's jump went past. */
+    private static final String MSG_JUMP_ADVISED = "msg.guidance.jumpadvised";
 
     // ─── The hull's own size ───────────────────────────────────────────────────
 
@@ -1772,6 +1974,15 @@ public class TileAdvancedFlightComputer extends TileEntity
     @Override
     public NBTTagCompound writeToNBT(NBTTagCompound nbt) {
         super.writeToNBT(nbt);
+        controlStations.write(nbt);
+        net.minecraft.nbt.NBTTagList commandWriters = new net.minecraft.nbt.NBTTagList();
+        commandDelegation.snapshot().forEach((subsystem, writer) -> {
+            NBTTagCompound row = new NBTTagCompound();
+            row.setString("subsystem", subsystem.name());
+            row.setString("writer", writer.name());
+            commandWriters.appendTag(row);
+        });
+        nbt.setTag("commandWriters", commandWriters);
         nbt.setBoolean(NBT_FLIGHT_ASSIST, flightAssistEnabled);
         nbt.setBoolean(NBT_STATION_KEEPING, stationKeeping);
         nbt.setBoolean(NBT_ENTRY_LATCHED, entryLatched);
@@ -1790,12 +2001,32 @@ public class TileAdvancedFlightComputer extends TileEntity
         if (hullExtent != null) {
             nbt.setIntArray(NBT_HULL, hullExtent);
         }
+        NBTTagCompound slot = new NBTTagCompound();
+        motion.writeToNBT(slot);
+        nbt.setTag(NBT_MOTION, slot);
         return nbt;
+    }
+
+    @Override
+    public void handleUpdateTag(NBTTagCompound tag) {
+        // Vanilla chunk tags contain identity only; persistent control state uses a different shape.
+        super.readFromNBT(tag);
     }
 
     @Override
     public void readFromNBT(NBTTagCompound nbt) {
         super.readFromNBT(nbt);
+        controlStations.read(nbt);
+        net.minecraft.nbt.NBTTagList commandWriters = nbt.getTagList("commandWriters", 10);
+        java.util.Map<dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem,
+                dev.stannismod.stellurgy.api.sensor.OrderProvenance> writers =
+                new java.util.EnumMap<>(dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem.class);
+        for (int index = 0; index < commandWriters.tagCount(); index++) {
+            NBTTagCompound row = commandWriters.getCompoundTagAt(index);
+            writers.put(dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem.valueOf(row.getString("subsystem")),
+                    dev.stannismod.stellurgy.api.sensor.OrderProvenance.valueOf(row.getString("writer")));
+        }
+        commandDelegation.restore(writers);
         // Absent key -> default ON (a freshly-placed computer, or a pre-FA save).
         flightAssistEnabled = !nbt.hasKey(NBT_FLIGHT_ASSIST) || nbt.getBoolean(NBT_FLIGHT_ASSIST);
         // Absent key -> not station-keeping (a fresh, never-flown ship stays inert).
@@ -1822,6 +2053,12 @@ public class TileAdvancedFlightComputer extends TileEntity
                 // corrupt id: treat as unminted rather than crash the tile load
             }
         }
+        // Absent key -> an empty slot: nobody has given this craft an order.
+        if (!motion.readFromNBT(nbt.getCompoundTag(NBT_MOTION))) {
+            dev.stannismod.stellurgy.Stellurgy.logger.warn("[GUIDANCE] the flight computer at {} carried a "
+                    + "motion order that could not be read back ({}); the slot is EMPTY, so the craft is "
+                    + "not flying it — it was not carried out, it was lost", getPos(), nbt.getTag(NBT_MOTION));
+        }
     }
 
     @Override
@@ -1840,7 +2077,7 @@ public class TileAdvancedFlightComputer extends TileEntity
 
     @Override
     public boolean canInteractWithContainer(EntityPlayer entity) {
-        return true;
+        return MachineReach.reaches(entity, this);
     }
 
     // ---- Force controller ------------------------------------------------------------------

@@ -53,6 +53,8 @@ public class StellurgyBlocks {
     public static Block blockLightwoodWood, sblockLightwoodLeaves, blockLightwoodSapling;
     public static Block blockGuidanceComputer;
     public static Block blockAdvancedFlightComputer;
+    /** Effectively final: written by Stellurgy.registerBlocks during mod registration. */
+    public static Block blockShipAiCore;
     /** Turns a ship about any axis without pushing it; see {@code BlockReactionWheel}. */
     public static Block blockReactionWheel;
     public static Block blockNavigationComputer;
@@ -74,6 +76,11 @@ public class StellurgyBlocks {
      * same either way.
      */
     public static Block blockFireControlSensor;
+    /**
+     * A ship's credential holder: one slot for a code device, read by the hull rule that calls a ship
+     * a friend when its transponder carries our code.
+     */
+    public static Block blockHullTransponder;
     /** The hyperdrive family: the machines that make a jump possible. */
     public static Block blockHyperdriveGenerator;
     public static Block blockHyperdriveCoil;

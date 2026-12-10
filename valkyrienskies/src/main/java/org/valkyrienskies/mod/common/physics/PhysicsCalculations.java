@@ -356,10 +356,14 @@ public class PhysicsCalculations {
     private void integrateAngularVelocity() {
         // The body angular velocity vector, in World coordinates
         Vector3d angularVelocity = getAngularVelocity();
-        // Only an exact zero is skipped: it has no axis to turn about. Any other turn is made, however slow. A
-        // threshold that skipped the turn but kept the velocity let a hull resting on an edge roll — its contacts
-        // carried the roll's translation while the pose never turned — and walk 23 blocks an hour off its support
-        // (measured 2026-10-23 at the 0.001 rad²/s² this was).
+        // The rotation axis below is the angular velocity itself, made unit by AxisAngle4d.normalize(),
+        // which multiplies by 1/sqrt(x*x + y*y + z*z): a squared length of exactly zero (or one that
+        // underflows to zero) turns the axis, and with it the whole attitude, into NaN. That is the only
+        // case to skip, and it is a true no-op: no rotation. Any other rate, however slow, is integrated:
+        // this guard used to be `lengthSquared() < 0.001`, which gave every slower turn a dead band
+        // 0.0316 rad/s wide and let a hull resting on an edge roll — its contacts carried the roll's
+        // translation while the pose never turned — and walk 23 blocks an hour off its support
+        // (measured 2026-10-23 at that 0.001).
         if (angularVelocity.lengthSquared() == 0.0D) {
             return;
         }

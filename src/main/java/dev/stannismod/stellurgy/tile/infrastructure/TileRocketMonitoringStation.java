@@ -25,6 +25,7 @@ import dev.stannismod.stellurgy.libvulpes.tile.IMultiblock;
 import dev.stannismod.stellurgy.libvulpes.util.HashedBlockPosition;
 import dev.stannismod.stellurgy.libvulpes.util.IAdjBlockUpdate;
 import dev.stannismod.stellurgy.libvulpes.util.INetworkMachine;
+import dev.stannismod.stellurgy.libvulpes.util.MachineReach;
 import dev.stannismod.stellurgy.tile.TileRocketAssemblingMachine;
 import dev.stannismod.stellurgy.tile.TileUnmannedVehicleAssembler;
 import io.netty.buffer.ByteBuf;
@@ -1203,8 +1204,13 @@ public class TileRocketMonitoringStation extends TileEntity
     }
 
     @Override
+    public boolean canBeUsedBy(EntityPlayer player) {
+        return MachineReach.reaches(player, this);
+    }
+
+    @Override
     public boolean canInteractWithContainer(EntityPlayer entity) {
-        return true;
+        return canBeUsedBy(entity);
     }
     
     @Override

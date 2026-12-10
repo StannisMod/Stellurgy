@@ -79,7 +79,8 @@ transitionProb` NBT are owned by `atmosphere-oxygen`/wear code, not here.
 C1 NBT keys (see per-doc *State & persistence*), C2 packets, C3 registry (blocks/items/TE
 registered externally in `Stellurgy.java`), C4 config flags
 (`fuelPointsPer10Mb`, `orbit`, `spaceDimId`, `solarGeneratorMult`, `dataBusBigMultiplier`,
-`serviceStationStandaloneRepairMultiplier`, `stationSize`), C5 capabilities
+`stationSize`; the service station's own repair reads the repair bay's `repairBayEnergyPerStage`,
+`repairBayMaxPowerPerTick`, `repairBayHalfRateSize`), C5 capabilities
 (`ITEM_HANDLER`, `FLUID_HANDLER`) + `RocketEvent` Forge bus.
 
 ## Open questions

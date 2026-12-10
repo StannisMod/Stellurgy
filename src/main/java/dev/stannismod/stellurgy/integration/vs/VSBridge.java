@@ -135,24 +135,16 @@ final class VSBridge {
         // out of the source world and the substrate's registry entry can outlive them, blockless.
         // That remnant IS this ship, so it is dropped here and the assembly re-registers the same
         // identity around the blocks that actually arrived. See {@link #adoptOwnRemnant}.
-        UUID identity = adoptOwnRemnant(world, name, logger);
-        ShipData ship = identity == null
-                ? ValkyrienUtils.createNewShip(world, afcPos)
-                : ValkyrienUtils.createNewShip(world, afcPos, identity);
-        // Set WITHOUT touching the index: this record is not in the collection yet, and the indexing
-        // setter would put it there - registering a ship whose blocks have not been moved in. It is
-        // indexed with everything else when the spawn is drained.
-        //
-        // Written even when `adoptOwnRemnant` refused the identity: the substrate then mints its own
-        // uuid and the two values DIVERGE for this craft, which is a state the durable name must
-        // still describe. It is the one remaining way they can differ, it is logged below, and it is
-        // not reachable from a correct build — a live ship holding this name means the craft's
-        // flight computer was duplicated, which the facade re-mints for before it gets here.
-        ship.setStellurgyDurableIdBeforeRegistration(name);
+        // A refused identity refuses the ASSEMBLY: the alternative is a substrate-minted uuid beside the
+        // name, two ids for one craft, which PORT-13 forbids. Not reached from a correct build — the
+        // facade re-mints the name on the same predicate before it gets here.
+        if (adoptOwnRemnant(world, name, logger) == null) {
+            return null;
+        }
+        ShipData ship = ValkyrienUtils.createNewShip(world, afcPos, name);
         WorldServerShipManager manager = ValkyrienUtils.getServerShipManager(world);
         manager.queueShipSpawn(ship, afcPos, tier2BlockSearch(), cause, footprint);
-        logger.info("Queued tier-2 ship assembly at {} (ship '{}', {}{}).", afcPos, ship.getName(),
-                ship.getUuid(), identity == null ? ", identity NOT kept - ids DIVERGE" : "");
+        logger.info("Queued tier-2 ship assembly at {} (ship '{}', {}).", afcPos, ship.getName(), ship.getUuid());
         return ship.getUuid();
     }
 
@@ -199,9 +191,8 @@ final class VSBridge {
      *   <li><b>A ship with BLOCKS, or a loaded physics object with no registry entry</b> — a real,
      *       live ship (or a stranded object), and re-using its identity would put two ships under one
      *       name; the physics mod throws on the second, out of the world tick. Refuse: log loudly,
-     *       naming both sides, and assemble under a fresh identity instead. A crossing that reaches
-     *       this point has ALREADY cut its source, so a throw here would leave the ship as loose
-     *       blocks; losing the identity keeps the craft flying and keeps the fault visible.</li>
+     *       naming both sides; the caller refuses the assembly. A fresh identity is not an option — it
+     *       would give one craft two ids (PORT-13).</li>
      * </ul>
      */
     private static UUID adoptOwnRemnant(World world, UUID wanted, Logger logger) {
@@ -226,8 +217,8 @@ final class VSBridge {
             return wanted;
         }
         logger.error("[SPACE] refusing to keep ship identity {} in dim {}: it is held by a LIVE ship "
-                        + "('{}', {} blocks, {} loaded) - the arriving ship gets a fresh identity and "
-                        + "everything keyed on the old one now names the wrong craft",
+                        + "('{}', {} blocks, {} loaded) - the assembly is refused: a fresh identity would "
+                        + "give one craft two ids",
                 wanted, world.provider.getDimension(),
                 existing == null ? "not registered" : existing.getName(), blocks,
                 loaded == null ? "not" : "IS");
@@ -363,53 +354,12 @@ final class VSBridge {
     }
 
     /**
-     * The physics mod's uuid for the ship carrying our DURABLE id {@code durableId}, or {@code null}
-     * when this world holds no such ship.
-     *
-     * <p>The translation between the two identities this mod pair keeps: ours is minted by a flight
-     * computer and persisted so it survives a re-assembly (the transit, the ledger and every aboard
-     * tag are keyed by it), theirs is the ship record's own uuid. A caller holding ours and needing
-     * theirs had no way across and fell back to "which ship is nearest this point", which is exact
-     * with one craft in the world and silently wrong with two.</p>
-     *
-     * <p>Indexed on their side, so this is a hash probe rather than a walk. See
-     * {@code QueryableShipData#getShipFromStellurgyDurableId}.</p>
+     * {@code shipId} when this world's registry holds the record of that ship, else {@code null}. The
+     * record's uuid IS the craft's durable name (PORT-13), so this is a registry lookup by id and
+     * nothing more.
      */
-    static UUID shipUuidOfDurableId(World world, UUID durableId) {
-        if (world == null || durableId == null) {
-            return null;
-        }
-        ShipData ship = ValkyrienUtils.getQueryableData(world)
-                .getShipFromStellurgyDurableId(durableId).orElse(null);
-        return ship == null ? null : ship.getUuid();
-    }
-
-    /**
-     * The durable id written on the RECORD of the ship {@code vsShipUuid}, read straight off the
-     * field, or {@code null}. The twin of {@link #shipUuidOfDurableId}, which asks the INDEX the same
-     * question from the other side - so a disagreement between the two separates "nothing was ever
-     * bound here" from "something was bound and the lookup cannot find it", which is otherwise one
-     * null covering both.
-     */
-    static UUID durableIdOf(World world, UUID vsShipUuid) {
-        ShipData ship = shipByUuid(world, vsShipUuid);
-        return ship == null ? null : ship.getStellurgyDurableId();
-    }
-
-    /**
-     * Record that the ship {@code vsShipUuid} is the craft our durable id {@code durableId} names, so
-     * later lookups can go straight from one to the other. Idempotent; a {@code null} durable id
-     * clears the binding.
-     *
-     * @return {@code true} when a ship was found and bound
-     */
-    static boolean bindDurableId(World world, UUID vsShipUuid, UUID durableId) {
-        ShipData ship = shipByUuid(world, vsShipUuid);
-        if (ship == null) {
-            return false;
-        }
-        ship.setStellurgyDurableId(durableId);
-        return true;
+    static UUID registeredShipUuid(World world, UUID shipId) {
+        return ValkyrienUtils.getQueryableData(world).getShip(shipId).isPresent() ? shipId : null;
     }
 
     /**
@@ -465,6 +415,18 @@ final class VSBridge {
      * answer for a neighbour's craft. The entry ceiling check compares this against the launch
      * dimension's orbit height each tick.
      */
+    /**
+     * Whether the substrate steps the physics of the ship managing the block {@code pos}: its initial-ticks
+     * delay is over and its resolver has the surrounding chunks — the two conditions the physics loop
+     * selects ships on, and the pair {@code ShipLifecycleEvent.ShipUsable} is announced for. False for a
+     * block no ship manages.
+     */
+    static boolean shipPhysicsSteps(World world, BlockPos pos) {
+        Optional<PhysicsObject> managing = ValkyrienUtils.getPhysoManagingBlock(world, pos);
+        return managing.isPresent() && managing.get().isPhysicsReady()
+                && managing.get().getCachedSurroundingChunks() != null;
+    }
+
     static double[] shipWorldPosition(World world, BlockPos pos) {
         Optional<PhysicsObject> managing = ValkyrienUtils.getPhysoManagingBlock(world, pos);
         if (!managing.isPresent()) {
@@ -681,8 +643,6 @@ final class VSBridge {
         for (ShipData data : ValkyrienUtils.getQueryableData(world).getShips()) {
             java.util.Map<String, Object> one = new LinkedHashMap<>();
             one.put("id", data.getUuid().toString());
-            UUID durable = data.getStellurgyDurableId();
-            one.put("durableId", durable == null ? null : durable.toString());
             one.put("blocks", data.getBlockPositions() == null ? -1 : data.getBlockPositions().size());
             one.put("loaded", ValkyrienUtils.getServerShipManager(world)
                     .getPhysObjectFromUUID(data.getUuid()) != null);
@@ -982,6 +942,39 @@ final class VSBridge {
         return new double[] {p.x, p.y, p.z};
     }
 
+    /**
+     * How far the REGISTERED ship {@code uuid}'s hull reaches from its transform position, read off its
+     * registry record (loaded or not): {@code {radius, depthBelow}} — the radius of the smallest sphere
+     * about the position that holds the hull's whole block box, and how far the box's lowest corner lies
+     * below the position in the world at the ship's present attitude. {@code null} when this world
+     * registers no such ship or its record holds no blocks.
+     */
+    static double[] hullAboutPosition(World world, UUID uuid) {
+        ShipData ship = world == null ? null : shipByUuid(world, uuid);
+        if (ship == null || ship.getBlockPositions() == null) {
+            return null;
+        }
+        AxisAlignedBB blocks = ship.getBlockPositions().makeAABB();
+        if (blocks == null) {
+            return null;
+        }
+        // A block at b fills [b, b+1]: the box's far faces are one past its largest block.
+        blocks = blocks.expand(1, 1, 1);
+        ShipTransform transform = ship.getShipTransform();
+        Vec3d pose = transform.getShipPositionVec3d();
+        Vec3d centre = transform.transform(pose, TransformType.GLOBAL_TO_SUBSPACE);
+        double radiusSq = 0.0D;
+        double lowest = Double.POSITIVE_INFINITY;
+        for (int corner = 0; corner < 8; corner++) {
+            Vec3d c = new Vec3d((corner & 1) == 0 ? blocks.minX : blocks.maxX,
+                    (corner & 2) == 0 ? blocks.minY : blocks.maxY,
+                    (corner & 4) == 0 ? blocks.minZ : blocks.maxZ);
+            radiusSq = Math.max(radiusSq, c.squareDistanceTo(centre));
+            lowest = Math.min(lowest, transform.transform(c, TransformType.SUBSPACE_TO_GLOBAL).y);
+        }
+        return new double[] {Math.sqrt(radiusSq), pose.y - lowest};
+    }
+
 
     /**
      * The ship in {@code world}'s QUERYABLE registry (loaded OR not) whose transform position is nearest
@@ -1117,21 +1110,6 @@ final class VSBridge {
             ship.setShipBB(bb.offset(dx, dy, dz));
         }
         return true;
-    }
-
-    /**
-     * The IDENTITY of the ship that owns a SUBSPACE block position — its VS ship uuid as a string —
-     * or {@code null} when the position belongs to no loaded ship.
-     *
-     * <p>It answers from the ship's chunk CLAIM, which
-     * contains the block or does not, rather than from a distance that is merely small. A caller
-     * holding a block of a ship (a seat, a controller, a hatch) uses this to say WHICH ship it is a
-     * block of, on a world where several ships exist and their subspace yards sit side by side.</p>
-     */
-    static String shipIdOwningBlock(World world, net.minecraft.util.math.BlockPos pos) {
-        return ValkyrienUtils.getPhysoManagingBlock(world, pos)
-                .map(physo -> physo.getShipData().getUuid().toString())
-                .orElse(null);
     }
 
     /**
@@ -1505,36 +1483,26 @@ final class VSBridge {
     }
 
     /**
-     * UUID string of the ship whose SUBSPACE claim manages the block at {@code pos}, or {@code null}.
-     * Subspace claims of distinct ships never overlap ({@code ShipChunkAllocator} spaces them), so —
-     * unlike world-AABB containment — this resolution is unambiguous. The seed/anchor resolver for a
-     * capture that starts from a ship block (the pilot seat).
+     * The uuid of the ship whose REGISTRY RECORD claims the subspace chunk {@code pos} is in, whether
+     * or not that ship is currently simulated; {@code null} when no record claims it. Subspace claims
+     * of distinct ships never overlap ({@code ShipChunkAllocator} spaces them), so the answer is
+     * unambiguous.
+     *
+     * <p>Asked of the record and never of a physics object: a ship has a physics object only while a
+     * player stands within the substrate's load distance of it, so the physics object answers "is
+     * anybody near this ship" — a question about its motion — and not which ship a block belongs to.
+     * The facade's {@code shipIdOfBlock} is the one entry point to this.</p>
+     *
+     * <p>Nothing is caught. The substrate throws here only on its own broken invariants — a world with
+     * no ship registry ({@code ValkyrienUtils.getWorldDataCapability}) or two records claiming one chunk
+     * ({@code QueryableShipData.getShipFromChunk}) — and answering {@code null} for either would read as
+     * "no ship owns this block", which the weapons code acts on as a block of the world.</p>
      */
-    static String shipIdManagingBlock(World world, BlockPos pos) {
-        try {
-            Optional<PhysicsObject> managing = ValkyrienUtils.getPhysoManagingBlock(world, pos);
-            return managing.isPresent()
-                    ? managing.get().getShipData().getUuid().toString() : null;
-        } catch (Throwable t) {
-            return null;
-        }
+    static String shipIdOfBlock(World world, BlockPos pos) {
+        Optional<ShipData> managing = ValkyrienUtils.getShipManagingBlock(world, pos);
+        return managing.isPresent() ? managing.get().getUuid().toString() : null;
     }
 
-    /**
-     * The same claim lookup, answered off the ship's REGISTRY RECORD instead of its loaded physics
-     * object: the uuid of the ship whose subspace claim owns {@code pos}, whether or not that ship is
-     * currently simulated.
-     *
-     * <p>The two are not interchangeable and the difference is not a detail. A ship is given a
-     * physics object only while a player stands within the physics mod's load distance of it (or on
-     * the tick it is first assembled); everywhere else its chunks may be loaded and ticking with no
-     * physics object at all. Asking the physics object therefore answers "is anybody near this
-     * ship", which is the right question for anything that touches its MOTION and the wrong one for
-     * anything that touches its IDENTITY - identity lives on the record.</p>
-     *
-     * <p>Deliberately a separate method: {@link #shipIdManagingBlock}'s callers use its null as
-     * "this ship is not live", and widening that under them would change what they gate on.</p>
-     */
     /**
      * Whether the registry holds a record for the ship {@code shipUuid} that nobody has declared
      * finished. A ship keeps its record while unloaded, so {@code false} means the ship is gone, not
@@ -1551,10 +1519,19 @@ final class VSBridge {
         }
     }
 
-    static String registeredShipIdManagingBlock(World world, BlockPos pos) {
+    /**
+     * UUID string of the ship whose SUBSPACE claim manages the block at {@code pos}, or {@code null}.
+     * Subspace claims of distinct ships never overlap ({@code ShipChunkAllocator} spaces them), so —
+     * unlike world-AABB containment — this resolution is unambiguous. The seed/anchor resolver for a
+     * capture that starts from a ship block (the pilot seat). The REGISTRY sibling is
+     * {@link #shipIdOfBlock}: identity lives on the record and does not need the physics object this
+     * asks for, so a ship nobody stands near answers there and not here.
+     */
+    static String shipIdManagingBlock(World world, BlockPos pos) {
         try {
-            Optional<ShipData> managing = ValkyrienUtils.getShipManagingBlock(world, pos);
-            return managing.isPresent() ? managing.get().getUuid().toString() : null;
+            Optional<PhysicsObject> managing = ValkyrienUtils.getPhysoManagingBlock(world, pos);
+            return managing.isPresent()
+                    ? managing.get().getShipData().getUuid().toString() : null;
         } catch (Throwable t) {
             return null;
         }
@@ -2015,6 +1992,15 @@ final class VSBridge {
      */
     private static boolean isBlocklessRemnant(ShipData data) {
         return data.getBlockPositions() != null && data.getBlockPositions().isEmpty();
+    }
+
+    /** Game-thread enumeration without exporting the backend's mutable ship record. */
+    public static boolean visitShipBlocks(World world, java.util.UUID ship,
+                                         java.util.function.Consumer<BlockPos> visitor) {
+        ShipData data = shipDataByUuid(world, ship);
+        if (data == null || data.getBlockPositions() == null) return false;
+        data.getBlockPositions().forEach((x, y, z) -> visitor.accept(new BlockPos(x, y, z)));
+        return true;
     }
 
 }

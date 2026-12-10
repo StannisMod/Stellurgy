@@ -6,8 +6,8 @@ import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.gameevent.TickEvent;
 
 /**
- * The Forge subscriptions that drive the space subsystem: the per-tick advance and the world-save
- * staging.
+ * The Forge subscriptions that drive the space subsystem: the per-tick advance, the world-save
+ * staging, and the ship-lifecycle announcements a queued service waits on.
  *
  * <p>A class of handlers that reaches into the STATE OBJECT ({@link SpaceSubsystem}) rather than an
  * object pretending to be a handler. That split is the point: the subsystem owns its five services
@@ -18,6 +18,34 @@ import net.minecraftforge.fml.common.gameevent.TickEvent;
  * <p>Server main thread only.</p>
  */
 public final class SpaceSubsystemEvents {
+
+    @SubscribeEvent
+    public void onShipUnnamed(dev.stannismod.stellurgy.api.event.ShipLifecycleEvent.ShipUnnamed event) {
+        if (event.world == null || event.world.isRemote || event.durableId == null) return;
+        SpaceSubsystem live = Stellurgy.spaceSubsystem();
+        if (live != null) live.ledger.onShipUnnamed(event.durableId, event.cause, live.manager);
+        if (event.cause == dev.stannismod.stellurgy.api.event.ShipLifecycleEvent.Cause.DESTROYED) {
+            try {
+                net.minecraft.world.WorldServer overworld = event.world.getMinecraftServer().getWorld(0);
+                if (overworld != null) dev.stannismod.stellurgy.ship.archetype.CraftLairData.get(overworld)
+                        .physicalShipLost(event.durableId, SpaceSubsystem.spaceClock());
+            } catch (RuntimeException failed) {
+                Stellurgy.logger.error("Could not record terminal lair ship loss {}; its stock was not refunded", event.durableId, failed);
+            }
+        }
+    }
+
+    @SubscribeEvent
+    public void onLairShipNamed(dev.stannismod.stellurgy.api.event.ShipLifecycleEvent.ShipNamed event) {
+        if (event.world == null || event.world.isRemote || event.durableId == null) return;
+        try {
+            net.minecraft.world.WorldServer overworld = event.world.getMinecraftServer().getWorld(0);
+            if (overworld != null) dev.stannismod.stellurgy.ship.archetype.CraftLairData.get(overworld)
+                    .physicalShipNamed(event.durableId);
+        } catch (RuntimeException failed) {
+            Stellurgy.logger.error("Could not attach named lair ship {}; its queue state remains unresolved", event.durableId, failed);
+        }
+    }
 
     /**
      * Slot-dim client sync at login: a joining player's client learns the slot {@code DimensionType}
@@ -59,6 +87,21 @@ public final class SpaceSubsystemEvents {
         }
     }
 
+    /**
+     * A craft's flight computer is live in a world: the pilots queued to be re-seated on that craft
+     * after its assembly may now look for their relocated seat. Posted on the server thread from the
+     * computer's own tick.
+     */
+    @SubscribeEvent
+    public void onFlightComputerLive(
+            dev.stannismod.stellurgy.api.event.ShipEvent.FlightComputerLiveEvent event) {
+        SpaceSubsystem live = Stellurgy.spaceSubsystem();
+        if (live == null || event.world == null || event.world.isRemote) {
+            return;
+        }
+        live.crewRebind.onFlightComputerLive(event.world.provider.getDimension(), event.shipId);
+    }
+
     @SubscribeEvent
     public void onServerTick(TickEvent.ServerTickEvent event) {
         if (event.phase != TickEvent.Phase.END) {
@@ -81,6 +124,12 @@ public final class SpaceSubsystemEvents {
             return;
         }
         SpaceManager mgr = live.manager;
+        net.minecraft.world.WorldServer overworld = FMLCommonHandler.instance().getMinecraftServerInstance().getWorld(0);
+        dev.stannismod.stellurgy.api.StellurgyConfiguration config =
+                dev.stannismod.stellurgy.api.StellurgyConfiguration.getCurrentConfig();
+        dev.stannismod.stellurgy.ship.archetype.CraftLairData.get(overworld).tick(
+                dev.stannismod.stellurgy.universe.UniverseRegistry.get(overworld), mgr.loadedCells().keySet(),
+                SpaceSubsystem.spaceClock(), config.craftLairDensity, config.craftLairRefillTicks);
         // Advance in-flight ships every tick (parked ships step their coordinate logically; arrivals
         // perform the second crossing). Cheap when nothing is in transit.
         live.transit.tick();
@@ -90,7 +139,8 @@ public final class SpaceSubsystemEvents {
         live.descent.tick();
         // Advance in-flight CELL-SEAM carries (a ship that flew out of its cell into the next one).
         live.cellCrossings.tick();
-        // Retry the pilots waiting to be re-seated on a ship still being assembled.
+        // The pilots waiting to be re-seated on a ship being assembled: a rebind for each whose craft
+        // has announced itself (onFlightComputerLive), the give-up clock for every one.
         live.crewRebind.tick(FMLCommonHandler.instance().getMinecraftServerInstance());
         // Rebroadcast the per-slot render bodies (throttled) so the slot-world sky (BoundarySky)
         // tracks each settled ship's direction to the bodies of its cell.

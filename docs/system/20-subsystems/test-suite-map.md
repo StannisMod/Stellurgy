@@ -174,6 +174,15 @@ commands need `stellurgy.tests`. Headless CI skips server+client tiers.
 
 ## Mechanics
 
+Between-boots saved-file arrangements go through the vendored `ServerRoot`: `editWhileDown`
+accepts typed text edits, and `editBinaryWhileDown` accepts a `BetweenBootsBinaryEdit` without
+decoding its bytes as text. Both refuse live servers, pre-first-boot edits, missing files,
+escaping paths and unchanged results (`ServerRoot#editWhileDown`, `#editBinaryWhileDown`,
+`#resolve`) `[V]`. The mod's compressed-NBT adapter is `SavedWorldNbtEdit#craftLairs`; it reads
+and writes the real compressed root while the harness alone touches the game-directory file.
+`E2EConfinement#gameDirectoryTypeRefusal` admits this named adapter rather than arbitrary test
+implementations `[V]`.
+
 - **MECH-TST-01 — per-method dedicated-server harness.** `AbstractHeadlessServerTest`
   cold-starts a fresh server JVM per `@Test`; used by restart/isolation/pristine-registry
   tests that cannot tolerate shared state. `test/server/AbstractSharedServerTest.java:13`.
@@ -200,7 +209,7 @@ commands need `stellurgy.tests`. Headless CI skips server+client tiers.
   contract violation stays visible. `test/unit/SatelliteRegistryFallbackTest.java` is not one: its two tests
   (`:40`, `:51`) assert the by-design `null` for an unknown type and that `createFromNBT` returns `null`
   instead of NPE-ing (the fix noted in the test's own comment), so they pin the FIXED behaviour.
-  The pattern's surviving instance is `integration/PacketSerializationTest.java:134`.
+  The pattern's surviving instance is `integration/PacketSerializationTest.java:126`.
 - **MECH-TST-08 — positive-control guard.** Known-bug pairs ship a happy-path positive control
   so a registry-wide breakage can't make the bug test pass vacuously. The satellite registry's
   pair has no such control — an unregistered-everything registry would pass both `null` assertions
@@ -306,10 +315,10 @@ nothing about whether it triggers.
 `_documentsKnownBug` / bug-pinning tests (assert *current* behaviour, flip on fix):
 - `unit/SatelliteRegistryFallbackTest.java:40,51` — not a bug-pin: `getNewSatellite` returns
   `null` by design and `createFromNBT` returns `null` rather than NPE-ing.
-- `integration/PacketSerializationTest.java:134` `packetMoveRocketInSpaceDocumentsKnownBugs`
+- `integration/PacketSerializationTest.java:126` `packetMoveRocketInSpaceDocumentsKnownBugs`
   — pins the unregistered `PacketMoveRocketInSpace`: `read()` NPEs on default-ctor instance;
   `hasWorld`/`hasStar` write inverted — of which the test pins the `read()` NPE only
-  (`PacketSerializationTest.java:134-150`).
+  (`PacketSerializationTest.java:126-142`).
 
 `@Ignore`d / superseded:
 - `server/PlanetDimensionLoadTest.java:30` — `@Ignore` (hangs at suite scale,
@@ -419,7 +428,7 @@ nothing about whether it triggers.
   a red `*DocumentsKnownBug` means someone fixed the bug without flipping the test.
 
 - **Wire bug (confirmed by test)** `PacketMoveRocketInSpace` unregistered + `read()` NPE +
-  inverted `hasWorld`/`hasStar` — the `read()` NPE is pinned by `PacketSerializationTest.java:134`.
+  inverted `hasWorld`/`hasStar` — the `read()` NPE is pinned by `PacketSerializationTest.java:126`.
 - **Coverage gap** `PlanetDimensionLoadTest` `@Ignore`d for suite-scale hang;
   non-Stellurgy dimension isolation has no running gate. `server/PlanetDimensionLoadTest.java:30`.
 - **SatelliteRegistry SSOT/null-contract bug** `getNewSatellite` returns `null` vs javadoc
@@ -449,20 +458,18 @@ Harness system properties (not `StellurgyConfiguration`): `stellurgy.tests` (pro
 |---|---|---|
 | `unit/GunSpecTest` (7) | unit | parts ADD UP; an empty build is not a gun; spread floors at true and the fire interval at one tick; a negative contribution is refused. The properties an addon's part relies on when it joins a build it knows nothing about |
 | `unit/TurretMechanismTest` (8) | unit | the declared traverse rate is never exceeded; an out-of-arc command saturates VISIBLY instead of clamping silently; a jammed drive holds its bearing and still fires; a dead one does neither; the bearing survives a save |
-| `server/TurretStandaloneTest` (7) | server | a gun with NO network fires at what it was pointed at; the round it fires is the one its build describes; a bare controller is not a gun; a dead drive stops it; a gun with its own hull in front of the barrel HOLDS (with the wall removed as a control); a gun aboard an unnamed ship does NOTHING — it does not even count its own build, because a ship's chunks load before its ship object exists and every coordinate it holds until then is a shipyard address. The last two were falsified against the unguarded build before being believed — both go red on their own assertions with the guards disabled |
+| `server/TurretStandaloneTest` (7) | server | a gun with NO network fires at what it was pointed at; the round it fires is the one its build describes; a bare controller is not a gun; a dead drive stops it; a gun with its own hull in front of the barrel HOLDS (with the wall removed as a control); a gun in the shipyard that NO SHIP OWNS (a remnant) runs and counts its build, but is never commanded onto a world target and its trigger is refused at the launch — its coordinates are a shipyard address with no place in the world (weapons MECH-GUN-46; reshaped 2026-10-07 from "a gun aboard an unnamed ship does nothing", a state C11 PORT-14 shows does not occur). The last two were falsified against the unguarded build before being believed — both go red on their own assertions with the guards disabled |
+| `server/UnsimulatedHullGroupTest` (1) | server | what a hull's blocks decide while it is named but NOT simulated. A shield emitter aboard a hull whose physics object the substrate dropped (no player near) is still framed on THAT hull — not ready, so it projects nothing — and still in the hull's shield domain, never the world frame at its shipyard address nor the dimension's domain (C11 PORT-16). The state is measured before the verdicts: the registry still names the block's ship and the substrate reports no physics object |
 | `server/TurretOnAShipTest` (1) | server | a gun in the SHIPYARD fires into the world: the round is located afterwards and must not be at a shipyard address. Falsified by skipping the muzzle conversion — the round then appears at x=5 120 293, exactly where the defect predicts |
-| `client/WeaponClientGroupTest#aGunHoldsFireOnAPlayerCarryingItsCodeAndFiresOnOneWhoIsNot` (1) | client | a gun holds fire on a player carrying its access code and fires on one carrying somebody else's. Only reachable on a client: the credential is carried by a PLAYER, and a dedicated-server suite has none |
+| `client/WeaponClientGroupTest` (16) | client | weapons as a real client sees and drives them, one shared client and one plot per scenario: a beam and a round are drawn by the player near them and not sent to one four kilometres away; a mirror's corner reaches the drawing; the bearing the server commands reaches the client's mount; a gun and a sensor spare a player carrying the installation's code and take him once the code does not match (only reachable on a client — the credential is carried by a PLAYER); the console's and the sensor's buttons and the console's readout cross the wire; the linker names a battery's target by line of sight; and a player's own hand places into a hole, breaks a damaged block and welds one. Each method names the clause it pins |
 | `server/WeaponConsoleTest` (3) | server | one console points a whole battery; hold-fire stops the shooting and KEEPS the target (and releasing it resumes); losing the last console clears the target rather than leaving a battery firing at a point nobody can retract. Falsified twice: disabling the console-loss clear reddens only the third, and making guns ignore the network target reddens all three while leaving all six standalone tests green — which is the sharpest statement that the network is convenience and not capability |
-| `client/WeaponClientGroupTest#theBearingTheServerCommandsArrivesAtTheClient` (1) | client | the bearing the server COMMANDS reaches the client and the client's own mount converges on it — the only honest observable for "a player can see where the gun points", since a renderer's output cannot be read from a test. Falsified against a build with the sync disabled |
 | `unit/SignatureModelTest` (6) | unit | detection range and lock quality are two terms with two inputs: two targets shedding the SAME watts are noticed at the same distance and held sixteen-to-one differently; quality falls with the square of range; a cold target unresolvable by listening is held by illuminating; nothing is invisible. No constant is pinned — the SHAPE of each law is |
 | `unit/TurretInterceptTest` (4) | unit | the lead's contract is a ARRIVAL, not a formula: the round and the target reach the aim point together, a still target is aimed at exactly, a receding one is led further out and an approaching one nearer, and a gun with no muzzle speed leads nothing instead of dividing by zero |
 | `server/FireControlSensorTest` (2) | server | a battery nobody told anything engages a hostile its own sensor found — with acquisition DISABLED as the control in the same run, same battery, same zombie; and a cool target too far to hold by listening is tracked without being shot at until the sensor illuminates it. Falsified twice: forcing the lock gate open reddens only the second (six rounds into a contact held at 0.038), and disabling the sensor's publish reddens both |
-| `client/WeaponClientGroupTest#aPlayerCarryingTheCodeNeverBecomesAContactAndOneWhoIsNotDoes` (1) | client | an ally never enters the target LIST — the probe is asked whether THIS player is a contact rather than whether the list is empty, and the control flips only the code carried. Falsified: with the screen removed the code-carrying player is acquired at quality 0.30 |
-| `server/ShieldConsoleReportsCollapseTest` | server | native network collapse, endpoint absence and Forge world release. A cable's independent cached report exposes the publication handoff that a console's periodic pull can mask; energy is compared inside the same solve, excluding tile self-consumption |
+| `server/ShieldConsoleReportsCollapseTest` (4) | server | native network collapse, endpoint absence and Forge world release. A cable's independent cached report exposes the publication handoff that a console's periodic pull can mask; energy is compared inside the same solve, excluding tile self-consumption |
 | `unit/SubsystemNetworkWorldLifecycleTest` | unit | server authority and world release on owned managers and actual World constructors. Client lifecycle callbacks must stay outside the server's tables; domain-by-domain release preserves the other world |
 | `server/TurretDamageDegradesTest` (1) | server | a gun shot through the damage engine's own entry point turns slowly, then seizes, and still fires down the bearing it stopped at — each rung asserted against the one before it. Falsified: with the condition read removed only this test reddens and all seven standalone gun tests stay green |
 | `unit/TurretConditionTest` (5) · `unit/GunPartConditionTest` (5) | unit | the ladder goes one way and never improves; an explicit state outranks condition in both directions; a damaged part gives less of what it gives, negative contributions included |
-| `client/WeaponClientGroupTest` (1) | client | a round fired 40 blocks from the player is drawn by the real client, and one fired four kilometres away is NOT — the second half is what makes the first mean anything |
 
 The turret e2e polls rather than counting ticks (the harness server really runs), and its dead-drive
 case waits for the gun to be assembled BEFORE killing the drive — an un-assembled gun is silent too,

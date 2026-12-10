@@ -25,6 +25,22 @@ below for the resulting cyclic coupling).
 
 ## Responsibility boundary
 
+`craftLairDensity` and `craftLairRefillTicks` are server-only disk inputs annotated for reflective
+configuration copying, with no client synchronization. [C4](../../30-contracts/C4-config-surface.md#craft-lair-population)
+owns their units and zero paths; [ship archetypes](../ship-archetypes.md#lair-sites-and-world-storage)
+owns the external habitat/stock rule and world populations (`StellurgyConfiguration#loadPreInit`) `[V]`.
+
+Physical driver registration adds the `StellurgyBlocks.blockShipAiCore` holder. The configuration
+surface includes `shipAiCoreCapacityFE` and `shipAiCoreOperatingFEPerTick`, both annotated for
+reflective copy/network synchronization; C4 owns their units and defaults. Driver capability
+semantics belong to [ship-drivers](../ship-drivers.md), rather than this registration layer.
+
+The provisional tactical observation surface is `api/sensor/` and the picture, knowledge and
+own-condition event families in `api/event/`. Immutable snapshots expose no target/world handles;
+their classification, persistence and event contracts are owned by `fire-control-sensor` and C5.
+The source declarations own the extensible event surface. `api/event/PictureEvent.java:13`,
+`api/event/ContactKnowledgeEvent.java:16`, `api/event/ShipConditionEvent.java:10` [V].
+
 **Owns** (`api/` minus free-flight — those live in rocket-entity):
 - **Config** — `StellurgyConfiguration` + its `@ConfigProperty` annotation. Disk load, network sync,
   reflection copy. → [`config.md`](./config.md)
@@ -129,3 +145,8 @@ flags) · C5 capabilities (`PART_WEAR`, `PROTECTIVEARMOR`) & events (`RocketEven
 `AtmosphereEvent.*`, `ShipLifecycleEvent.ShipNamed`/`ShipUsable`/`ShipReleased`/`ShipUnnamed`/`ShipDeparted`).
 
 > File and line counts for `api/` are not stated here: they drift, and no single measure of "lines" is agreed.
+
+The provisional tactical event API also publishes immutable decision audits and measurement/raw
+own-part changes; C5 owns their after-fact, noncancelable server-thread contract. `OrderProvenance`
+distinguishes a player's explicit designation from one emitted by the resident autonomous driver.
+Opaque contact handles remain outputs, never identity operands in the decision predicate grammar.

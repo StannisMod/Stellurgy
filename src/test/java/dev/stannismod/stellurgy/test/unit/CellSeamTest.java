@@ -21,6 +21,59 @@ import static org.junit.Assert.*;
 public class CellSeamTest {
 
     /**
+     * INV-GDN-22: a sphere may connect cells from different lattices only where both cell interiors
+     * reach both sides of its surface. Sweep scale, axis, sign and displacement; touching at a point
+     * or remaining wholly inside/outside the sphere is not a passage. This does not see registry lookup.
+     */
+    @Test
+    @Pins("INV-GDN-22")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "shared boundary",
+            member = "CellSeam#sharesZoneBoundary",
+            at = "return nearestSquared < radiusSquared && radiusSquared < farthestSquared;",
+            replacedBy = "return false;", fails = "INV-GDN-22 shared boundary", on = "2026-11-04")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "no passage",
+            member = "CellSeam#sharesZoneBoundary",
+            at = "return nearestSquared < radiusSquared && radiusSquared < farthestSquared;",
+            replacedBy = "return true;", fails = "INV-GDN-22 no passage", on = "2026-11-04")
+    public void aZoneBoundaryConnectsOnlyCellsThatShareItsSurface() {
+        int connected = 0;
+        int separated = 0;
+        for (long width : new long[]{8L, 100L, 10_000L}) {
+            for (int axis = 0; axis < 3; axis++) {
+                for (int sign : new int[]{-1, 1}) {
+                    for (double radius : new double[]{0.25D * width, 0.5D * width, 0.75D * width,
+                            width, 4.0D * width}) {
+                        double[] centre = new double[3];
+                        centre[axis] = sign * 2.25D * width;
+                        // The overlap is [-w/2,w/2]^2 times [w/4,w/2], up to sign and permutation.
+                        // Its radial interval is (w/4, sqrt(3)*w/2).
+                        boolean expected = radius > 0.25D * width && radius < Math.sqrt(3.0D) * width / 2.0D;
+                        boolean shared = CellSeam.sharesZoneBoundary(width, new double[3],
+                                4L * width, centre, radius);
+                        assertEquals("INV-GDN-22 " + (expected ? "shared boundary" : "no passage")
+                                + ": width " + width + ", radius " + radius + ", axis " + axis + ", sign " + sign,
+                                expected, shared);
+                        assertEquals("INV-GDN-22 boundary sharing is symmetric", expected,
+                                CellSeam.sharesZoneBoundary(4L * width, centre, width, new double[3], radius));
+                        if (expected) {
+                            connected++;
+                        } else {
+                            separated++;
+                        }
+                    }
+                    double[] disjoint = new double[3];
+                    disjoint[axis] = sign * 3.0D * width;
+                    assertFalse("INV-GDN-22 no passage: disjoint cells", CellSeam.sharesZoneBoundary(
+                            width, new double[3], 4L * width, disjoint, 0.5D * width));
+                    separated++;
+                }
+            }
+        }
+        assertEquals("two connected radii for each scale, axis and sign", 36, connected);
+        assertEquals("three separated radii and one disjoint pair per scale, axis and sign", 72, separated);
+    }
+
+    /**
      * A constant: {@code GalacticCoord} is an immutable value: every field final, nothing mutable reachable.
      */
     private static final GalacticCoord CELL = GalacticCoord.ofSectorLocal(3L, -1L, 7L, 0, 0, 0);

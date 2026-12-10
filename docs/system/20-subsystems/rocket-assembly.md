@@ -1,6 +1,6 @@
 ---
 id: rocket-assembly
-owns: [tile/TileRocketAssemblingMachine.java, tile/TileUnmannedVehicleAssembler.java, util/StorageChunk.java, util/RocketEngineTally.java]
+owns: [tile/TileRocketAssemblingMachine.java, tile/TileUnmannedVehicleAssembler.java, util/StorageChunk.java, util/RocketEngineTally.java, ship/assembly/]
 entrypoints: [TileRocketAssemblingMachine#performFunction, TileRocketAssemblingMachine#scanRocket, TileRocketAssemblingMachine#assembleRocket, StorageChunk#cutWorldBB, StorageChunk#readFromNetwork]
 depends-on: [rocket-entity, dimension-planets, api-public, network-wire, infrastructure-tiles, util-core]
 depended-by: [rocket-entity, client-render, multiblock-machines]
@@ -17,6 +17,22 @@ dummy world for rendering/logic, and pastes them back when the rocket lands. Als
 GUI validation loop that tells the player why a structure is not yet a valid rocket.
 
 ## Responsibility boundary
+
+Physical driver wiring follows C9 and [Ship drivers](ship-drivers.md): the scan distinguishes a
+pilot seat from an inert AI core, and the assembly links every `FlightComputerLinked` component
+to the hull's own computer. An already seated physical crew member is queued by UUID for seat
+rebinding, just as the player is retained. This is hardware and passenger transport, not behaviour
+selection `[V]` (`TileRocketAssemblingMachine.java:623`, `ShipAssembly.java:34`). The inert-core/seat native
+Build-button path and NPC assembly handoff are exercised by `ShipDriversGroupTest` `[T]`.
+
+`ShipAssembly.build` is the common operation for already built structures: all blocks in the
+inclusive region must be observed, with exactly one flight computer and at most one pilot seat.
+It checks substrate admission before linking each navigation computer and `FlightComputerLinked`
+component by offset, records hull extent, hands the structure to the substrate, then queues its
+seated player/NPC bodies against the returned ship identity. A substrate refusal returns absence
+with a diagnostic; invalid or unobserved hardware throws before any component handover. `[V]`
+(`ShipAssembly.java:34`). This operation assembles physical hardware; it supplies no doctrine,
+energy, ammunition or equipment.
 
 Owns: pad-bounds detection, the block scan → `StatsRocket` computation, error-code gating,
 the scan/build progress machine, world-cut/paste of the rocket blob, blob NBT + wire

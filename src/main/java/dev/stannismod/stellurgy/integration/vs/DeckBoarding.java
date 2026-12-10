@@ -554,6 +554,18 @@ public final class DeckBoarding {
     }
 
     /**
+     * Whether {@code entity} is ON ship {@code shipId}: held by that ship's capture, in either mode,
+     * or standing on its blocks. The capture is what keeps a crew member aboard across a jump, when
+     * nothing is under his feet; the standing probe answers for a body this side never moves, which
+     * no capture holds. A body inside the ship's box and on neither is not on it — being near a hull
+     * is not being aboard, and the box is a candidate list, never a verdict.
+     */
+    public static boolean isOnShip(EntityLivingBase entity, String shipId) {
+        return shipId != null && entity != null
+                && (shipId.equals(aboardShipId(entity)) || shipId.equals(standingOnShipIdFor(entity)));
+    }
+
+    /**
      * A read-only account of whether a deck holds {@code entity} and, when none does, whether one
      * could take it where it stands — every gate, the ship-frame support obstacle count under the
      * feet, and the verdict. Fed to the {@code /stellurgytest vs deck-capture} probe so a live

@@ -1,7 +1,7 @@
 ---
 id: rocket-entity
 owns: [entity/, api/FreeFlight*, api/RocketFlightMode*, tile/TileGuidanceComputer.java]
-entrypoints: [EntityRocket#onUpdate, EntityRocket#prepareLaunch, EntityRocket#launch, EntityRocket#tickFreeFlight, EntityRocket#useNetworkData, TileGuidanceComputer#getDestinationDimId]
+entrypoints: [EntityRocket#onUpdate, EntityRocket#prepareLaunch, EntityRocket#launch, EntityRocket#tickFreeFlight, EntityRocket#useNetworkData, EntityRocket#addTrackingPlayer, TileGuidanceComputer#getDestinationDimId]
 depends-on: [dimension-planets, rocket-assembly, api-public, network-wire, space-stations, satellite, mission]
 depended-by: [rocket-assembly, client-render, infrastructure-tiles, integration-probe-waila]
 contracts: [C1, C2, C4, C5]

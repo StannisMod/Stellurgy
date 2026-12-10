@@ -62,11 +62,17 @@ import java.util.Set;
  */
 enum ProbeVerbKind {
 
-    /** Observes; writes nothing a player could not. */
+    /**
+     * Observes; writes nothing a player could not.
+     */
     READ(true),
-    /** Lays blocks the player's start would hold: a fast-forward of his own building. */
+    /**
+     * Lays blocks the player's start would hold: a fast-forward of his own building.
+     */
     BUILD(true),
-    /** A static call: admitted only on a named instrument, judged at the call. */
+    /**
+     * A static call: admitted only on a named instrument, judged at the call.
+     */
     STATIC_CALL(true),
     /**
      * Hands the player an item of his start that no admitted {@code give} can carry — a named exception
@@ -79,13 +85,21 @@ enum ProbeVerbKind {
      * gate's state, after which the gate admits no BUILD.
      */
     WALK(true),
-    /** Writes mechanic state the player never reached, and no outcome of a decision. */
+    /**
+     * Writes mechanic state the player never reached, and no outcome of a decision.
+     */
     ARRANGE(false),
-    /** Calls the production entry a player, a tick or a packet would reach; production decides what follows. */
+    /**
+     * Calls the production entry a player, a tick or a packet would reach; production decides what follows.
+     */
     TRIGGER(false),
-    /** Writes the outcome of a decision production would otherwise make itself. */
+    /**
+     * Writes the outcome of a decision production would otherwise make itself.
+     */
     DECIDE(false),
-    /** Nobody has said what it is. */
+    /**
+     * Nobody has said what it is.
+     */
     UNCLASSIFIED(false);
 
     /**
@@ -125,7 +139,9 @@ enum ProbeVerbKind {
         return form == null ? row(verb) : form;
     }
 
-    /** The leading words of {@code args} that have a row, the longest first; {@code null} when none has. */
+    /**
+     * The leading words of {@code args} that have a row, the longest first; {@code null} when none has.
+     */
     private static String matched(String[] args) {
         for (int words = Math.min(3, args.length); words >= 1; words--) {
             StringBuilder verb = new StringBuilder();
@@ -254,6 +270,12 @@ enum ProbeVerbKind {
             case "enchant check":
             case "enchant validates-as-airsuit":
             case "energy stored":
+            case "driver core":
+            case "driver decision-core":
+            case "driver decision-crew":
+            case "driver crew":
+            case "driver crew-uuid":
+            case "driver remembered":
             case "entity capsule-nbt-roundtrip":
             case "entity capsule-state":
             case "entity info":
@@ -280,6 +302,7 @@ enum ProbeVerbKind {
             case "infra monitor-info":
             case "infra monitor-owner-info":
             case "infra elevator-line-info":
+            case "infra part-wear":
             case "infra service-state":
             case "infra service-repair-info":
             case "infra unloader-debug":
@@ -346,6 +369,7 @@ enum ProbeVerbKind {
             case "registry lookup":
             case "registry sounds":
             case "registry summary":
+            case "repairbay read":
             case "crafts census":
             case "rocket event-counts":
             case "rocket event-counts-full":
@@ -378,7 +402,9 @@ enum ProbeVerbKind {
             case "seal-detector check":
             case "selector info":
             case "sensor read":
+            case "sensor picture":
             case "sensor sees":
+            case "transponder read":
             case "separator info":
             case "server tick-count":
             case "server wait":
@@ -416,6 +442,10 @@ enum ProbeVerbKind {
             case "space nav-body-view":
             case "space nebula-find":
             case "space nebulae":
+            case "craft-reading":
+            case "craft-site-reading":
+            case "craft-lair-reading":
+            case "craft-lair-find":
             case "space subsystem-status":
             case "space transit-export":
             case "space yard-afc":
@@ -459,13 +489,17 @@ enum ProbeVerbKind {
             case "vs find-seat":
             case "vs flight-model":
             case "vs flight-model-by-id":
+            case "vs flight-model-with-mass-frame-by-id":
             case "vs frame-noise":
             case "vs managed-by":
+            case "vs motion-read-by-id":
             case "vs mount-tracking":
             case "vs phys-diag":
+            case "vs physics-steps-by-id":
             case "vs player-ship-data":
             case "vs seat-status":
             case "vs seat-yard":
+            case "vs ship-bounds":
             case "vs ship-contains":
             case "vs ship-registered":
             case "vs ship-frame-check":
@@ -477,6 +511,7 @@ enum ProbeVerbKind {
             case "vs to-ship":
             case "vs yard-census":
             case "weaponconsole read":
+            case "weaponconsole picture":
             case "wear get":
             case "wear rocket-status":
             case "weight fluid":
@@ -493,6 +528,9 @@ enum ProbeVerbKind {
             case "fill":
             case "fixture machine cutting":
             case "fixture machine plate-press":
+            case "craft-built":
+            case "craft-lair-fixture":
+            case "craft-lair-queue-fixture":
             case "fixture multiblock beacon":
             case "fixture multiblock biome-scanner":
             case "fixture multiblock blackhole-gen":
@@ -534,6 +572,9 @@ enum ProbeVerbKind {
             case "client vs-index":
             case "config set":
             case "damage clear-impacts":
+                // A destroyed-block record rewritten to a name, through the map's own writer and reader: the
+                // state a save reaches by outliving the mod whose block it named, which no player reaches.
+            case "damage forge-provenance":
             case "damage guard":
             case "damage unguard-all":
             case "dim load":
@@ -545,6 +586,18 @@ enum ProbeVerbKind {
             case "drive charge":
             case "drive info":
             case "drive push":
+            case "driver drain":
+            case "driver allow-npcs":
+            case "driver remember-core":
+            case "driver doctrine-core":
+            case "driver doctrine-crew":
+            case "driver receipt":
+            case "driver remove-receipt":
+            case "driver retain-orbit-order":
+            case "driver forget":
+            case "driver invulnerable":
+            case "driver health-and-fire":
+            case "driver name-computer":
             case "energy inject":
             case "entity add-effect":
             case "entity capsule-set-dst":
@@ -658,6 +711,8 @@ enum ProbeVerbKind {
             case "player set-fall-distance":
             case "player set-health":
             case "player set-move-forward":
+                // Through the bay's own item handler, the way a hopper or a pipe fills it.
+            case "repairbay stock":
             case "rocket arm-prelaunch-cancel":
             case "rocket remove":
             case "rocket disarm-prelaunch-cancel":
@@ -691,8 +746,12 @@ enum ProbeVerbKind {
             case "selector hologram-place":
             case "selector hologram-clear":
             case "sensor charge":
+            case "sensor drain":
             case "sensor code":
             case "sensor mode":
+            case "transponder put":
+            case "transponder recode":
+            case "transponder take":
             case "server stall":
             case "shield charge":
             case "shield console-bias":
@@ -702,7 +761,6 @@ enum ProbeVerbKind {
             case "shot clear":
             case "space add-poi":
             case "space assemble-box":
-            case "space auto-takeoff":
             case "space enter":
             case "space entry-clear":
             case "sky-fixture clear-pois":
@@ -787,6 +845,10 @@ enum ProbeVerbKind {
             case "vs force-vel-by-id":
             case "vs force-vel-pose-by-id":
             case "vs load-ship":
+            case "vs motion-go-to-ship-by-id":
+            case "vs motion-go-to-surface-by-id":
+            case "vs motion-go-to-orbit-by-id":
+            case "vs motion-hold-ship-by-id":
             case "vs permaload":
             case "vs point-at":
             case "vs point-by-id":
@@ -947,6 +1009,8 @@ enum ProbeVerbKind {
             case "shield strike":
             case "shield tick":
             case "shot fire":
+                // The take-off key: the flight computer's own entry the seat's packet calls, which issues the order.
+            case "space auto-takeoff":
             case "space descent-begin":
             case "space jump":
             case "space jump-key":

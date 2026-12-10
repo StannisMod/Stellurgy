@@ -105,10 +105,10 @@ public class TileEntityFieldGenerator extends TileEntity implements ITickable, F
             updateClientPrediction();
             return;
         }
-        if (VSIntegration.isOnUnnamedShip(world, pos)) {
-            // The blocks are loaded but the ship they belong to is not named yet, so this emitter's
-            // position is a shipyard address. It does not draw on its coil, project, or push anyone:
-            // a field it cannot place has nothing correct to do.
+        if (VSIntegration.isShipyardRemnant(pos, VSIntegration.shipIdOfBlock(world, pos))) {
+            // A remnant: no ship owns this block, so its position is a shipyard address with no place
+            // in the world. It does not draw on its coil, project, or push anyone: a field it cannot
+            // place has nothing correct to do.
             return;
         }
 

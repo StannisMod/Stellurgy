@@ -62,37 +62,51 @@ public final class ShieldStrikeResult {
         return new ShieldStrikeResult(true, hitPoint, Math.max(0, absorbedShieldEnergy), 0, newVelocity);
     }
 
-    /** True when the strike met a powered shell and at least some of it was absorbed. */
+    /**
+     * True when the strike met a powered shell and at least some of it was absorbed.
+     */
     public boolean isIntercepted() {
         return intercepted;
     }
 
-    /** True when the shield paid the entire cost and the strike is stopped at the shell. */
+    /**
+     * True when the shield paid the entire cost and the strike is stopped at the shell.
+     */
     public boolean isFullyAbsorbed() {
         return intercepted && residualImpactEnergy == 0;
     }
 
-    /** The shell crossing point (a flash / where the weapon effect stops), or null when it passed. */
+    /**
+     * The shell crossing point (a flash / where the weapon effect stops), or null when it passed.
+     */
     public Vec3d getHitPoint() {
         return hitPoint;
     }
 
-    /** Shield energy actually spent absorbing this strike. */
+    /**
+     * Shield energy actually spent absorbing this strike.
+     */
     public int getAbsorbedShieldEnergy() {
         return absorbedShieldEnergy;
     }
 
-    /** Declared impact energy that passes downstream (0 on a full absorb; {@literal >}0 on a short pay). */
+    /**
+     * Declared impact energy that passes downstream (0 on a full absorb; {@literal >}0 on a short pay).
+     */
     public int getResidualImpactEnergy() {
         return residualImpactEnergy;
     }
 
-    /** True when the shield mirrored a declared travelling body — the shot resumes, it does not stop. */
+    /**
+     * True when the shield mirrored a declared travelling body — the shot resumes, it does not stop.
+     */
     public boolean isReflected() {
         return reflectedVelocity != null;
     }
 
-    /** The mirrored body's new world velocity, or null when nothing was reflected. */
+    /**
+     * The mirrored body's new world velocity, or null when nothing was reflected.
+     */
     public Vec3d getReflectedVelocity() {
         return reflectedVelocity;
     }

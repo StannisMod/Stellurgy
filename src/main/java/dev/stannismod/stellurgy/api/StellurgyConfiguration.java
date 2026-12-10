@@ -97,6 +97,14 @@ public class StellurgyConfiguration {
     // There is deliberately NO enable flag here: space is the mod's subject rather than one of its
     // features, and it registers wherever the mod runs. See SpaceSubsystem.shouldRegister.
     public int spaceCellPoolSize = 10;
+    /** Tunable: one lair per twenty eligible belts on average; zero disables generation and departures.
+     * Effectively final, client/dedicated-server configuration lifetime: written by loadPreInit. */
+    @ConfigProperty
+    public double craftLairDensity = 0.05;
+    /** Tunable: one replacement per seven Minecraft days of enabled deficit time; zero never refills.
+     * Effectively final, client/dedicated-server configuration lifetime: written by loadPreInit. */
+    @ConfigProperty
+    public int craftLairRefillTicks = 168000;
     public String spaceCellGcPolicy = "both";
     public int spaceCellMaxAgeTicks = 1728000;
     public int spaceMaxStoredCells = 4096;
@@ -554,8 +562,6 @@ public class StellurgyConfiguration {
      */
     @ConfigProperty(needsSync = true)
     public boolean shipsCollide = true;
-    @ConfigProperty(needsSync = true)
-    public double serviceStationStandaloneRepairMultiplier = 3.0;
     /**
      * Share of a block's own crafting recipe charged to repair it from destroyed-adjacent back to
      * pristine BY HAND, spread over its stages. 1.0 means a full hand repair costs about what the
@@ -568,6 +574,32 @@ public class StellurgyConfiguration {
     public int repairWelderEnergyPerStage = 2000;
     @ConfigProperty(needsSync = true)
     public int repairWelderCapacity = 100000;
+    /**
+     * The most Forge Energy per tick a repair bay of ANY size puts into its work — the ceiling of
+     * its size law, {@code rate(N) = max * N / (N + halfRateSize)}. A rocket service station
+     * repairing on its own is a bay under this law too, sized by the frames around it. A progression choice, not a
+     * physical quantity; there is no derivation and there will not be one. At the defaults a lone
+     * controller (size 1) works at about 44 FE/t, a stage every 2.3 s.
+     */
+    @ConfigProperty
+    public int repairBayMaxPowerPerTick = 400;
+    /**
+     * The bay size at which it works at exactly half its ceiling — how quickly added frames stop
+     * paying. A progression choice, not a physical quantity. At the default a size-8 bay works at
+     * 200 FE/t, a stage every half second.
+     */
+    @ConfigProperty
+    public int repairBayHalfRateSize = 8;
+    /**
+     * Forge Energy a repair bay — or a rocket service station repairing on its own — puts into one
+     * stage of damage; a hole costs a block's full run of stages. Its own number and not the welder's, which happens to equal it today: the two rungs
+     * are priced separately and must be retunable separately.
+     */
+    @ConfigProperty
+    public int repairBayEnergyPerStage = 2000;
+    /** Forge Energy a repair bay can hold; it is a buffer, and bounds nothing about speed. */
+    @ConfigProperty
+    public int repairBayEnergyCapacity = 100000;
     /**
      * Below this speed, in blocks per tick, a shot mirrored off a shield is ended at the shell rather
      * than left alive. A body deflected to nearly nothing has to be somewhere if it is an entity; a
@@ -675,6 +707,14 @@ public class StellurgyConfiguration {
     /** How many contacts one sensor can hold. A bound on work, and on how much a readout can say. */
     @ConfigProperty(needsSync = true)
     public int fireControlSensorMaxTracks = 8;
+    @ConfigProperty(needsSync = true)
+    public int fireControlSensorSurfaceRays = 32;
+    /** Physical AI host battery capacity; provisional engineering input, not final balance. */
+    @ConfigProperty(needsSync = true)
+    public int shipAiCoreCapacityFE = 10000;
+    /** Loaded operational time is paid even when no new intent is submitted. */
+    @ConfigProperty(needsSync = true)
+    public int shipAiCoreOperatingFEPerTick = 10;
     /**
      * FE per tick an ACTIVE sensor draws. An illuminating sensor is a machine that is running; a
      * listening one costs nothing, which is what makes going quiet a genuine option rather than a
@@ -975,6 +1015,8 @@ public class StellurgyConfiguration {
         //mod's subject and not one of its features. An existing config file that still carries the
         //key is harmless - Forge leaves unread keys alone, so nothing has to be migrated.
         stellurgyConfig.spaceCellPoolSize = config.getInt("spaceCellPoolSize", PERFORMANCE, 10, 1, 64, "Number of pre-registered space 'bubble' worlds that can be live (ticking) at once. The direct performance knob for the movable-ship space subsystem.");
+        stellurgyConfig.craftLairDensity = config.getFloat("craftLairDensity", WORLDGEN, 0.05f, 0f, 1f, "Chance of a lair at each belt qualifying under craft-lairs.json. Default: one per twenty eligible belts on average. Zero disables discovery, refill and new departures; existing ordinary ships remain physical ships.");
+        stellurgyConfig.craftLairRefillTicks = config.getInt("craftLairRefillTicks", WORLDGEN, 168000, 0, Integer.MAX_VALUE, "Enabled server ticks per replacement after a lair loses a craft. Default: seven Minecraft days per craft. Zero means losses never refill. Time at full population is not banked.");
         stellurgyConfig.spaceCellGcPolicy = config.getString("spaceCellGcPolicy", PERFORMANCE, "both", "Garbage-collection policy for the on-disk store of modified space cells: age | count | both | never.", new String[]{"age", "count", "both", "never"});
         stellurgyConfig.spaceCellMaxAgeTicks = config.getInt("spaceCellMaxAgeTicks", PERFORMANCE, 1728000, 0, Integer.MAX_VALUE, "Ticks since last visit before an age/both GC deletes a stored space cell (1728000 = 24h at 20 tps).");
         stellurgyConfig.spaceMaxStoredCells = config.getInt("spaceMaxStoredCells", PERFORMANCE, 4096, 0, Integer.MAX_VALUE, "Max modified space cells kept on disk before a count/both GC trims the oldest.");
@@ -1017,10 +1059,13 @@ public class StellurgyConfiguration {
         stellurgyConfig.wearWarnProbability = config.get(ROCKET, "wearWarnProbability", 0.05, "Failure probability (0..1) at or above which the pilot is warned before launch that the rocket is worn. Also the threshold that blocks launch when wearCriticalBlocksLaunch is true").getDouble();
         stellurgyConfig.wearCriticalBlocksLaunch = config.get(ROCKET, "wearCriticalBlocksLaunch", false, "If true, a rocket whose failure probability is at/above wearWarnProbability is refused launch (no explosion). If false, the pilot is warned but may still launch and risk the stochastic explosion").getBoolean();
         stellurgyConfig.shipsCollide = config.get(ROCKET, "shipsCollide", true, "If true, ships collide with one another: their hulls push each other apart, momentum passes from one to the other, and a ship can rest on another's deck; a collision event naming both is posted when two hulls first touch. If false, ships pass through each other. Collision with terrain is always on").getBoolean();
-        stellurgyConfig.serviceStationStandaloneRepairMultiplier = config.get(ROCKET, "serviceStationStandaloneRepairMultiplier", 3.0, "Resource cost multiplier when the service station repairs a worn part WITHOUT a linked PrecisionAssembler (consumes the repair recipe's non-part ingredients times this factor). The assembler-backed path stays at 1x").getDouble();
         stellurgyConfig.repairCostPerStageFraction = config.get(ROCKET, "repairCostPerStageFraction", 1.0, "Share of a block's own crafting recipe charged for a FULL hand repair with the welder, spread evenly over its damage stages (1.0 = repairing a block from its worst stage costs about what crafting it costs). Ingredient counts round up, so no stage is ever free").getDouble();
         stellurgyConfig.repairWelderEnergyPerStage = config.get(ROCKET, "repairWelderEnergyPerStage", 2000, "Forge Energy the repair welder spends per stage of damage removed").getInt();
         stellurgyConfig.repairWelderCapacity = config.get(ROCKET, "repairWelderCapacity", 100000, "Forge Energy the repair welder holds when fully charged").getInt();
+        stellurgyConfig.repairBayMaxPowerPerTick = config.get(ROCKET, "repairBayMaxPowerPerTick", 400, "Ceiling, in Forge Energy per tick, of what a repair bay of any size puts into its work. A bay of size N works at this times N / (N + repairBayHalfRateSize): bigger is always faster, each added frame buys less, and no size reaches the ceiling. At the defaults a lone controller works at about 44 FE/t. A rocket service station repairing without an assembler is a bay under this law, sized by the frames around it", 1, Integer.MAX_VALUE).getInt();
+        stellurgyConfig.repairBayHalfRateSize = config.get(ROCKET, "repairBayHalfRateSize", 8, "Repair bay size (controller plus connected frames) at which a bay works at half of repairBayMaxPowerPerTick. Larger values make added frames pay off for longer", 1, Integer.MAX_VALUE).getInt();
+        stellurgyConfig.repairBayEnergyPerStage = config.get(ROCKET, "repairBayEnergyPerStage", 2000, "Forge Energy a repair bay, or a rocket service station repairing without an assembler, spends to take one stage of damage off a block. Rebuilding a hole costs a block's full run of stages", 1, Integer.MAX_VALUE).getInt();
+        stellurgyConfig.repairBayEnergyCapacity = config.get(ROCKET, "repairBayEnergyCapacity", 100000, "Forge Energy a repair bay can buffer", 1, Integer.MAX_VALUE).getInt();
         stellurgyConfig.wearTankLeakChanceMax = config.get(ROCKET, "wearTankLeakChanceMax", 0.5, "Chance (0..1) that a fully-worn fuel tank carrying fuel/oxidizer leaks at launch. Scaled by the tank's wear stage. A leak both bleeds fuel and adds to the launch failure (explosion) probability").getDouble();
         stellurgyConfig.wearTankLeakFuelLoss = config.get(ROCKET, "wearTankLeakFuelLoss", 0.25, "Fraction of a fuel type's loaded fuel lost when a worn tank of that type leaks at launch").getDouble();
         stellurgyConfig.wearSeatBlockStageFraction = config.get(ROCKET, "wearSeatBlockStageFraction", 0.7, "Wear fraction (0..1 of max stage) at or above which a worn seat blocks a CREWED launch. Uncrewed/automated rockets ignore seat wear").getDouble();
@@ -1037,6 +1082,12 @@ public class StellurgyConfiguration {
         stellurgyConfig.fireControlSensorRadius = config.get(WEAPONS, "fireControlSensorRadius", 96.0, "How far a fire-control sensor can look, in blocks. Its envelope — a target inside it may still be too poorly resolved to shoot at", 1.0, 1024.0).getDouble();
         stellurgyConfig.fireControlSensorScanIntervalTicks = config.get(WEAPONS, "fireControlSensorScanIntervalTicks", 10, "Ticks between sweeps. The cadence at which a sensor reconsiders which contact to hand its battery, not the rate at which the guns follow it", 1, 200).getInt();
         stellurgyConfig.fireControlSensorMaxTracks = config.get(WEAPONS, "fireControlSensorMaxTracks", 8, "How many contacts one sensor holds at once", 1, 64).getInt();
+        stellurgyConfig.fireControlSensorSurfaceRays = config.get(WEAPONS, "fireControlSensorSurfaceRays", 32,
+                "Active illumination rays for loaded terrain surface returns per sweep; zero disables the surface channel", 0, 512).getInt();
+        stellurgyConfig.shipAiCoreCapacityFE = config.get("Ship drivers", "shipAiCoreCapacityFE", 10000,
+                "AI core battery capacity in FE; provisional until power balance is set", 1, Integer.MAX_VALUE).getInt();
+        stellurgyConfig.shipAiCoreOperatingFEPerTick = config.get("Ship drivers", "shipAiCoreOperatingFEPerTick", 10,
+                "FE paid for each loaded operational tick of an AI core, including idle time", 1, Integer.MAX_VALUE).getInt();
         stellurgyConfig.fireControlSensorActiveEnergyPerTick = config.get(WEAPONS, "fireControlSensorActiveEnergyPerTick", 40, "FE per tick an actively illuminating sensor draws. Passive listening is free; a sensor that cannot pay falls back to listening", 0, Integer.MAX_VALUE).getInt();
         stellurgyConfig.fireControlSensorActiveLockQuality = config.get(WEAPONS, "fireControlSensorActiveLockQuality", 0.95, "Lock quality an active sensor holds a contact at inside its envelope, 0..1 — what illuminating buys over listening", 0.0, 1.0).getDouble();
         stellurgyConfig.fireControlSensorLockQualityToFire = config.get(WEAPONS, "fireControlSensorLockQualityToFire", 0.25, "How well a contact must be resolved, 0..1, before a gun fires at it. Below it the battery tracks without shooting", 0.0, 1.0).getDouble();

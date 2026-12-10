@@ -108,6 +108,9 @@ dependencies {
     // (GregTech, which libVulpes' GT power plug also compiles against, is declared once below.)
 
     compileOnly rfg.deobf("mcjty.theoneprobe:TheOneProbe-1.12:1.12-1.4.28-17")
+    // The test source set reads what a client RECEIVED from the probe (a test-only mixin on its
+    // reply packet), so it compiles against the same artefact; main's compileOnly does not reach it.
+    testCompileOnly rfg.deobf("mcjty.theoneprobe:TheOneProbe-1.12:1.12-1.4.28-17")
     if (run_the_one_probe) {
         runtimeOnly rfg.deobf("mcjty.theoneprobe:TheOneProbe-1.12:1.12-1.4.28-17")
     }

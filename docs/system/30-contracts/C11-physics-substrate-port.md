@@ -6,7 +6,7 @@ owner-subsystem: (none — cross-cutting; the port is integration/vs/{VSBridge,V
 see-also: [C9 (ship-control), C10 (ship-stats — STAT reads mass over this port)]
 ---
 
-# C11 — Physics-substrate port contract, clauses PORT-1..15
+# C11 — Physics-substrate port contract, clauses PORT-1..16
 
 `PORT-n` are permanent anchors: never renumber, never reuse. VS is a swappable substrate behind
 a Stellurgy-owned port; no new Stellurgy↔VS coupling bypasses it.
@@ -20,9 +20,12 @@ physics substrate, in one place, so a future backend swap has a finite, known su
 `valkyrienskies/`, imported from tag `1.12.2-1.1.7`, `valkyrienskies/NOTICE`) `[V]`.
 **port** = the Stellurgy-owned code permitted to name substrate types. **facade** = `VSIntegration`, the
 Stellurgy-facing API that carries no substrate types. **business logic** = everything else (space/, crew,
-tiles, events, GUI, commands). **ship id** = the substrate's ship identity as a string
-(`VSBridge.shipIdManagingBlock`) `[V]` — and it IS Stellurgy's own durable
-`shipId` (C10), the same value, not a second one (PORT-13).
+tiles, events, GUI, commands). **ship id** = the substrate's ship identity as a string, read off the
+ship's REGISTRY RECORD (`VSIntegration.shipIdOfBlock`; bridge `VSBridge`) `[V]` — and it
+IS Stellurgy's own durable `shipId` (C10), the same value, not a second one (PORT-13). **simulated** =
+the ship has a physics object, which the substrate builds only while a player is within its load
+distance; a ship that is not simulated is still named, still has a persisted transform, and its chunks
+may be loaded and ticking (PORT-16).
 
 ## Clauses
 
@@ -65,9 +68,9 @@ tiles, events, GUI, commands). **ship id** = the substrate's ship identity as a 
   |---|---|
   | frame conversion, entity-keyed | `toShipFrame`, `toWorldFrame`, `rotateToShipFrame`, `rotateToWorldFrame` |
   | frame conversion, **id-keyed** | `toShipFrameFor`, `toWorldFrameFor`, `rotateToShipFrameFor`, `rotateToWorldFrameFor`, **`renderToWorldFrameFor`** |
-  | attitude / transform reads | `getShipAttitude`, `shipAttitudeAt`, `shipAttitudeForId`, `shipWorldPosition`, `seatWorldPosition` |
+  | attitude / transform reads | `getShipAttitude`, `shipAttitudeAt`, `shipAttitudeForId`, `shipWorldPosition`, `seatWorldPosition`, `shipDownDirection`, `hullAboutPosition` (registry-read reach of a named hull about its position: bounding radius and depth of its lowest point) |
   | velocity reads | `shipLinearVelocity` (blocks/second), `shipVelocityAtPointFor` (blocks/**tick** — converted in the port; there is no per-second variant), `shipAngularVelocityById` |
-  | ownership / identity | `shipIdManagingBlock`, `shipIdsAt`, `shipyardBoundsAt`, `subspaceStayRegion`, `shipBlockCount` |
+  | ownership / identity | `shipIdOfBlock` (THE block→ship entry point, PORT-16), `isBlockInShipyard`, `isShipyardRemnant`, `shipIdsAt`, `shipyardBoundsAt`, `subspaceStayRegion`, `shipBlockCount` |
   | kinematic transform-set | `teleportShipToByUuid` (guard-flag recipe — see PORT-9) |
   | lifecycle / assembly | `assembleTier2Ship`, `assembleBuiltTier2Ship`, `parkShipAt`, `unparkShipAt`, `declareDeparture`, `loadAllShipsCounted`, `loadShip`, `ensureShipPhysicsEnabled`, `discardShip` |
   | substrate configuration | `shipYPositionMaximum(World)`, `coverShipAltitudeBand(World, floor, ceiling)` (per-world band, not config statics) |
@@ -129,8 +132,11 @@ tiles, events, GUI, commands). **ship id** = the substrate's ship identity as a 
   extent is DERIVED from the snapshot every caller has just pasted `[V]`, never passed, so there is no
   second place for the snapshot's own layout to be wrong (an anchor on a deck block would return two ids
   for one ship — maintainer ruling 2026-09-11). A name that must cross a world boundary crosses IN THE
-  BLOCKS, including the restored-transit paste, which therefore mints no fresh identity.
-  The identity half is pinned by `TierTwoCraftFlightModelGroupTest#anAssembledCraftIsKnownToThePhysicsByTheNameItsFlightComputerCarries`
+  BLOCKS, including the restored-transit paste, which therefore mints no fresh identity. A name already
+  held by a LIVE ship refuses the assembly at the bridge (`VSBridge#assembleTier2Ship`) rather than take a
+  substrate-minted uuid. "Is this craft in this world" is one registry lookup by that id,
+  `VSIntegration#registeredShipUuid`; there is no index and no field beside the record's uuid. The identity
+  half is pinned by `TierTwoCraftFlightModelGroupTest#anAssembledCraftIsKnownToThePhysicsByTheNameItsFlightComputerCarries`
   (the naming announcement's substrate id against the name read off the computer aboard). The REFUSAL
   of a footprint with no flight computer is not: no production path reaches it — the assembler sends a
   build with no computer to the rocket tier, and a crossing pastes the computer it carries.
@@ -194,6 +200,36 @@ tiles, events, GUI, commands). **ship id** = the substrate's ship identity as a 
   its slot dropped at 100 a tick, the AFC's chunk alone surviving. The HOLD is UNPINNED: maintainer ruling
   2026-10-07, *"не user-facing поломка, а херовый контракт"* (not a user-facing breakage but a bad
   contract) — fixed without a red test.
+
+- **PORT-16** `[T][SYS]` **ONE ENTRY POINT FOR A BLOCK'S SHIP, AND IT READS THE RECORD.** "Which ship is
+  this block part of" has exactly one answer in the facade, `VSIntegration.shipIdOfBlock`,
+  and it is read off the ship's REGISTRY RECORD (`VSBridge.shipIdOfBlock`,
+  `ValkyrienUtils.getShipManagingBlock` → `QueryableShipData.getShipFromChunk`), never off a physics
+  object. **There is no "unnamed ship"**: a spawn injects the claim's chunks and registers the record
+  in one synchronous pass on the game thread (`WorldServerShipManager.spawnNewShips`), and a load finds
+  the record in the world's saved data before any of the ship's chunks arrive — so for every block of
+  a real ship the record answers from the first tick that block's tile can run. Its `null` means "no
+  ship owns this block", never "nobody is near" — and never "the lookup failed": the substrate's own
+  invariant failures (a world with no ship registry, two records on one chunk) are thrown to the caller,
+  not answered as `null`. FOR: INV-SHD-25.
+  - **Motion is a separate question, asked of the id.** Whether a ship is SIMULATED (has a physics
+    object) is answered by the id-keyed operations — `toWorldFrameFor` and its family (PORT-7),
+    `null` while there is no physics object. A caller that needs a pose asks one of those; it never
+    reads "no ship" off a physics-object lookup. *Until 2026-10-07 the facade carried two
+    physics-object lookups beside the record one (`shipIdManagingBlock`, `shipIdOwningBlock` — one
+    lookup under two names) and 15 call sites in `src/main` went through them — 14 asking identity
+    alone and one (`AboardBodies.release`) asking identity and motion in one null — so every one
+    answered "no ship" for a hull nobody was near. Both are deleted.*
+  - **A shipyard block no record claims is a REMNANT, not a ship** — what a finished hull leaves when
+    its record is collected while unloaded (`VSShipCrosser.disposeParkedLane` →
+    `releaseShipIfNothingLoaded` → the record sweep in `WorldServerShipManager.tick`, which deletes
+    chunks only for a loaded hull). Its coordinates are a shipyard address with no place in the world,
+    and the remnant decision is one method, `VSIntegration.isShipyardRemnant`: the weapons layer
+    withholds a remnant's world position (`TurretFireControl#isRemnant`, weapons MECH-GUN-46) and the
+    shield layer frames it never-ready and keeps its emitter idle (shields MECH-SHD-24, INV-SHD-25).
+    The per-tile "wait until named" gates and the `isOnUnnamedShip` predicate are retired
+    (2026-10-07): the state they waited out does not occur.
+  Pinned by `UnsimulatedHullGroupTest#anEmitterAboardAHullNobodyIsNearIsStillThatHullsShield`.
 
 - **PORT-12** `[A][SYS]` AStellurgy feature MAY depend on a capability the current backend lacks, provided the port
   exposes a **capability query** (`hasShipSupport` is the built instance, in `VSBridge` `[V]`), Stellurgy

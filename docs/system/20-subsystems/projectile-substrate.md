@@ -23,14 +23,14 @@ admission rule; the end reason.
 
 **Does NOT own**: what a shell does to a body that reaches it (the field layer computes absorption and
 the mirrored velocity); what an impact does to blocks (the damage service); friend-or-foe decisions,
-aim, lead, or what a weapon costs to fire. It carries an owner and a faction token and **never reads
-either** — a shot does not decline to hit its shooter, because deciding that is not this layer's job.
+aim, lead, or what a weapon costs to fire. A shot carries no owner, faction or authorization token;
+its physical crossing is independent of who fired it (`ShotSpec`, `Shot`) `[V]`.
 
 ## Key types
 
 | type | role |
 |---|---|
-| `ShotSpec` | the launch declaration: origin, velocity (blocks/tick), body, energy, kind, tokens, environment |
+| `ShotSpec` | the launch declaration: origin, velocity (blocks/tick), body, energy, kind, environment and reserved guidance |
 | `ShotEnvironment` | what acts on the round in flight; gravity only, declared at the muzzle |
 | `ShotEndReason` | the FIVE ways a shot stops existing — `EXPIRED`, `FIELD_ABSORBED`, `REFLECTED_TOO_SLOW`, `STRUCTURE_IMPACT`, `WORLD_UNLOADED`. One of the five is never emitted: see Known gaps. A round stopped by armour it cannot pay for ends as `STRUCTURE_IMPACT`, at the face of the block that held (`structural-damage` MECH-DMG-35) |
 | `Shot` | the in-flight record: fixed properties plus position, velocity, age, remaining energy |
@@ -181,7 +181,7 @@ working. `HeldBeam.java` [V] [T `ABeamIsHeldNotThrownTest`]
   across the sky until the player relogged. The heartbeat must therefore be quicker than the client's
   timeout, which is a two-sided arrangement the test reads from both ends rather than restating.
   `BeamReplication.java`, `PacketBeamState.java`, `ClientBeamTracker.java`, `RenderBeams.java` [V]
-  [T `BeamReplicationCadenceTest`, `WeaponClientGroupTest#aBeamBurningNearbyIsDrawnByTheClientAndOneFourKilometresAwayIsNot`]
+  [T `BeamReplicationCadenceTest`, `WeaponClientGroupTest#aBeamBurningNearbyIsDrawnByTheClientAndOneFourKilometresAwayIsNot` (INV-SHOT-09)]
 
 **MECH-SHOT-32 — A shell that could not pay the whole price does not stop a beam.** `isIntercepted`
 is true on an UNDERPAY as well as on a full stop; `isFullyAbsorbed` is the one that means the shell
@@ -239,7 +239,8 @@ curves differently depending on who is watching cannot be aimed. `ShotEnvironmen
   when the server says the round stopped. The end packet is what keeps a client from drawing a round
   sailing through the hull that stopped it. `ShotReplication.java:43-79`, `PacketShotSpawn.java:12-27`,
   `PacketShotEnd.java:12-21`, `ClientShotTracker.java:13-28` [V]
-  [T `WeaponClientGroupTest#aRoundThatStopsNearbyIsToldToTheClientAsEnded`]
+  [T `WeaponClientGroupTest#aRoundFiredNearbyIsDrawnByTheClientAndOneFiredFarAwayIsNot` (INV-SHOT-10),
+  `…#aRoundThatStopsNearbyIsToldToTheClientAsEnded` (INV-SHOT-11)]
 
 - **MECH-SHOT-14 — Who is told is decided by the PATH, not by the muzzle.** A player is told when the
   round's forward segment (capped at 200 ticks of flight) passes within `shotVisibilityRadius` of them —
@@ -295,6 +296,27 @@ nothing, or bore through what it already passed. `StructureDamageEngine.java:179
 See the gap below. `StructureCrossing.java:134-136` [V]
 
 **INV-SHOT-06** — retired: the war is always on (maintainer ruling 2026-10-03, *"Убираем этот гейт, слишком жирно. Война всегда включена."*). No key switches the mechanic off and the substrate has no off state: a launch is refused only for a client world or a full registry.
+
+- **INV-SHOT-09** [T][BEH] A held beam is drawn by the client of a player standing near the gun, and is
+  never sent to a client whose player is beyond the visibility radius of its segment (MECH-SHOT-29).
+  `ProximityBroadcast#sendNearSegment` decides who is told [V]. Pinned by
+  `WeaponClientGroupTest#aBeamBurningNearbyIsDrawnByTheClientAndOneFourKilometresAwayIsNot`.
+- **INV-SHOT-10** [T][BEH] A round whose path passes within `shotVisibilityRadius` of a player is drawn by
+  his client, and one whose path never does is not sent to it (MECH-SHOT-13, MECH-SHOT-14).
+  `ShotReplication`, `ProximityBroadcast#sendNearSegment` [V]. Pinned by
+  `WeaponClientGroupTest#aRoundFiredNearbyIsDrawnByTheClientAndOneFiredFarAwayIsNot`.
+- **INV-SHOT-11** [T][BEH] A round that ends near a player is told to his client as ENDED, with the reason
+  it ended — a round that stopped in structure is told so (MECH-SHOT-13, MECH-SHOT-12).
+  `ShotReplication#announceEnd`, `ShotSubstrate#step` [V]. Pinned by
+  `WeaponClientGroupTest#aRoundThatStopsNearbyIsToldToTheClientAsEnded`.
+
+- **INV-SHOT-12** [T][SYS] The launch origin is an independent world-coordinate value fixed at the
+  muzzle and preserved by the shot writer/reader as `launchX`, `launchY`, `launchZ`. Moving or embedding
+  the shot cannot replace that origin with its current position. FOR: observers attribute an act to
+  the measured launch site, never to the victim's point of impact. `Shot#getLaunchOrigin`,
+  `Shot.java:208`, `Shot.java:244` [V]. Pinned by
+  `ImpactIdentityTest#theMuzzleIsSavedAsAnIndependentWorldCoordinate`, including writer and reader
+  inversions for independent world coordinates.
 
 ## Failure modes & edge cases
 

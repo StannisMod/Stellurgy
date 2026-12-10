@@ -9,6 +9,7 @@ import dev.stannismod.stellurgy.libvulpes.network.PacketHandler;
 import dev.stannismod.stellurgy.libvulpes.network.PacketMachine;
 import dev.stannismod.stellurgy.libvulpes.tile.multiblock.hatch.TileInventoryHatch;
 import dev.stannismod.stellurgy.libvulpes.util.INetworkMachine;
+import dev.stannismod.stellurgy.libvulpes.util.MachineReach;
 import dev.stannismod.stellurgy.navigation.*;
 import dev.stannismod.stellurgy.network.PacketNavBodyInfo;
 import dev.stannismod.stellurgy.space.GalacticCoord;
@@ -364,7 +365,7 @@ public class TileNavigationComputer extends TileInventoryHatch
      */
     private void adoptShipFlightComputer() {
         String myShip = dev.stannismod.stellurgy.integration.vs.VSIntegration
-                .registeredShipIdManagingBlock(world, pos);
+                .shipIdOfBlock(world, pos);
         if (myShip == null) {
             return; // not aboard a ship — there is nothing to adopt
         }
@@ -375,7 +376,7 @@ public class TileNavigationComputer extends TileInventoryHatch
             }
             BlockPos afc = te.getPos();
             if (!myShip.equals(dev.stannismod.stellurgy.integration.vs.VSIntegration
-                    .registeredShipIdManagingBlock(world, afc))) {
+                    .shipIdOfBlock(world, afc))) {
                 continue; // another ship's flight computer
             }
             linkToFlightComputer(afc);
@@ -752,8 +753,13 @@ public class TileNavigationComputer extends TileInventoryHatch
     }
 
     @Override
+    public boolean canBeUsedBy(EntityPlayer player) {
+        return MachineReach.reaches(player, this);
+    }
+
+    @Override
     public boolean canInteractWithContainer(EntityPlayer player) {
-        return true;
+        return canBeUsedBy(player);
     }
 
     @Override

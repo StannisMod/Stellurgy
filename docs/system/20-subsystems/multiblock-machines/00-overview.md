@@ -81,7 +81,7 @@ registers **no** Stellurgy-owned packets.
 
 `update()` on most tiles guards `timeAlive == 0` to run one deferred `attemptCompleteStructure`,
 then sets `completeStructure`/`canRender` and (server) `checkCanRun`. `shouldHideBlock` returns
-true so the structural blocks disappear once formed. [V] `TileOrbitalLaserDrill.java:475-481`,
+true so the structural blocks disappear once formed. [V] `TileOrbitalLaserDrill.java:466-471`,
 `TileSolarArray.java:128-131`, `TileAstrobodyDataProcessor.java:239-258`.
 
 ### MECH-MBM-02 — Inventory snapshot/restore across (de)construction

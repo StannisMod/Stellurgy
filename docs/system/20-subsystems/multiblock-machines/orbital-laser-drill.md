@@ -85,9 +85,13 @@ for the gravity controller elsewhere — no collision (different tile).
 
 ## Integration seams
 
-- **Packets** (libVulpes `PacketMachine`, discriminators): 11 full-state, 12 running, 13 client
-  requests update, 14 mode+center change, 15 laser position, 16 terraformingstatus, 17 toggle
-  voidCobble. [V] `TileOrbitalLaserDrill.java:196-357`.
+- **Packets** (libVulpes `PacketMachine`, discriminators): 11 full-state, 12 running, 14 mode+center
+  change, 15 laser position, 16 terraformingstatus, 17 toggle voidCobble. [V]
+  `TileOrbitalLaserDrill.java:196-357`. Id 13 — "client requests update", sent by every client on the
+  drill's first client tick and answered with a packet 11 to everyone within 2048 blocks — is gone
+  since 2026-10-06: packet 11's state rides the chunk's update tag under the transient key
+  `drillSync`, built and applied through packet 11's own codec (`getUpdateTag` / `handleUpdateTag`,
+  `:588,599`; network-wire MECH-NW-10). [V]
 - **Events**: posts `BlockBreakEvent.LaserBreakEvent` (cancellable) per mined block.
 - **Forge**: `ForgeChunkManager` tickets; `DimensionManager.initDimension` for the orbited world.
 - **Entities**: `EntityLaserNode`.

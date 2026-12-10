@@ -24,7 +24,7 @@ public abstract class MixinEngineSkyEvents {
         if (at == null) return;
         DeckFrameWorld raw = (DeckFrameWorld) world;
         if (raw.stellurgy$rawCanSeeSky(pos) && !raw.stellurgy$rawCanSeeSky(at)) {
-            String ship = VSIntegration.shipIdOwningBlock(world, pos);
+            String ship = VSIntegration.shipIdManagingBlock(world, pos);
             TestTrace.record(world, "engine_sky", "\"ship\":\"" + TestTrace.json(ship)
                     + "\",\"x\":" + pos.getX() + ",\"y\":" + pos.getY() + ",\"z\":" + pos.getZ()
                     + ",\"sky\":" + cir.getReturnValue());
