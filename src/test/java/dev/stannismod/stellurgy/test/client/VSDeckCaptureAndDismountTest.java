@@ -1,16 +1,30 @@
 package dev.stannismod.stellurgy.test.client;
 
+import java.util.Arrays;
+import java.util.List;
 import dev.stannismod.stellurgy.test.*;
-import dev.stannismod.stellurgy.test.contract.LegacyWitness;
+import dev.stannismod.stellurgy.test.contract.Pins;
 import dev.stannismod.stellurgy.test.contract.NotYetRed;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.test.contract.ServerOnly;
 import dev.stannismod.stellurgy.test.contract.Wait;
 import org.junit.FixMethodOrder;
-import org.junit.Ignore;
 import org.junit.Test;
 import org.junit.runners.MethodSorters;
 import org.lwjgl.input.Keyboard;
 
+import dev.stannismod.stellurgy.test.PlayerShipData;
+import dev.stannismod.stellurgy.test.DeckCapture;
+import dev.stannismod.stellurgy.test.Events;
+import dev.stannismod.stellurgy.test.Reply;
+import dev.stannismod.stellurgy.test.PilotSeat;
+import dev.stannismod.stellurgy.test.FixtureSite;
+import dev.stannismod.stellurgy.test.GameTicks;
+import dev.stannismod.stellurgy.test.ShipFrameCheck;
+import dev.stannismod.stellurgy.test.ShipIdentity;
+import dev.stannismod.stellurgy.test.ShipInfo;
+import dev.stannismod.stellurgy.test.ShipReadiness;
+import dev.stannismod.stellurgy.test.trace.ShipLoadDecisionHold;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -250,6 +264,16 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
     private static final double CURSOR_DEFLECTED = 0.2;
 
     /**
+     * How far the levelled camera roll may move while the ship is STATIONARY, in degrees.
+     *
+     * <p>The TEST'S OWN: the ship is not moving, so the honest statement is that the roll does not
+     * change at all. Five degrees is the float noise of recomputing an Euler angle from a
+     * quaternion each frame, and the defect it exists for is the pole — where the same attitude
+     * yields wildly different angles between frames.</p>
+     */
+    private static final double LEVELLED_ROLL_JITTER_DEG = 5.0;
+
+    /**
      * How far above the rolled deck, along the deck's own normal, the fly-in point is, in blocks. Not
      * chosen: it is the clearance this scenario's green runs were taken at — 3 blocks of world height
      * over the pose at a 45-degree roll, on a craft whose centre of mass sat 0.91 under the deck top
@@ -269,16 +293,6 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
      * client held no ship at all, and he fell onto the deck while it loaded.
      */
     private static final int FLY_IN_AWAY_BLOCKS = 32;
-
-    /**
-     * How far the levelled camera roll may move while the ship is STATIONARY, in degrees.
-     *
-     * <p>The TEST'S OWN: the ship is not moving, so the honest statement is that the roll does not
-     * change at all. Five degrees is the float noise of recomputing an Euler angle from a
-     * quaternion each frame, and the defect it exists for is the pole — where the same attitude
-     * yields wildly different angles between frames.</p>
-     */
-    private static final double LEVELLED_ROLL_JITTER_DEG = 5.0;
 
     // The bugs this class exists for are all CLIENT facts — a player falls through a deck on his OWN
     // client while the server holds him on it, which is exactly why an armour stand read through a
@@ -306,53 +320,6 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
                 reply -> Events.countRecords(reply, "vsShip", scenarioShipId) > 0,
                 "naming this scenario's ship (" + scenarioShipId + ")", what,
                 DECK_LINK_BUDGET_TICKS);
-    }
-
-    /**
-     * The oldest decision in a {@code deck_gate_explained} reply that the window made about
-     * {@code body} with production's breakdown on it, or {@code null} when there is none yet. A
-     * record that stopped the window ({@code budgetExhausted}) carries no breakdown and is no
-     * decision; one whose breakdown threw says so in {@code gateRead} and is no decision either.
-     */
-    private static String firstGateDecision(String gateReply, int body) {
-        for (String record : Events.records(gateReply)) {
-            if (isGateDecisionAbout(record, body)) {
-                return record;
-            }
-        }
-        return null;
-    }
-
-    /** Whether {@code record} is a window decision about {@code body} carrying production's whole
-     *  breakdown. The producer always writes {@code e}; {@code gateRead} is asked for by name
-     *  because the budget-exhausted record omits it. */
-    private static boolean isGateDecisionAbout(String record, int body) {
-        Reply r = Reply.of(record);
-        return r.integer("e") == body && r.has("gateRead") && "ok".equals(r.text("gateRead"));
-    }
-
-    /**
-     * The oldest decision in a {@code deck_gate_explained} reply in which {@code body}'s own client
-     * holds it ON this scenario's deck — tracked, anchored on this ship, and not in hull-stand — or
-     * {@code null} when there is none yet. Read bare inside the wait's predicate: on a decision whose
-     * {@code gateRead} is ok the producer always writes {@code alreadyTracked} and {@code hullStand},
-     * and {@code anchorShipId} is non-null exactly when the body is tracked, which is the only time
-     * it is read.
-     */
-    private String firstOnThisDeck(String gateReply, int body) {
-        for (String record : Events.records(gateReply)) {
-            if (!isGateDecisionAbout(record, body)) {
-                continue;
-            }
-            Reply r = Reply.of(record);
-            // the producer always writes alreadyTracked and hullStand on a decision whose gateRead is
-            // ok, and anchorShipId is non-null whenever alreadyTracked is true — the only time it is read
-            if (r.bool("alreadyTracked") && !r.bool("hullStand")
-                    && scenarioShipId.equals(r.text("anchorShipId"))) {
-                return record;
-            }
-        }
-        return null;
     }
 
     /**
@@ -425,6 +392,10 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
         closeDeckGateWindow();
         System.out.println("[deckcap] grounded client landing=" + landed + " capture=" + landing);
 
+        ShipIdentity.awaitNextServerOwnerReceipt(serverEvents(), DeckCapture.read(c -> read(c).raw()).entityId,
+                scenarioShipId, "the server must receive the client's grounded-deck ownership",
+                DECK_LINK_BUDGET_TICKS);
+
         // Server oracle: does the server capture the standing player on the deck at all, and is the deck
         // solid under his feet in the ship frame? deck-capture prints the whole handles() decision.
         PlayerShipData server = PlayerShipData.read(c -> read(c).raw());
@@ -473,8 +444,129 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
                 Events.countRecordsWithField(sinkReleases, "reason") == 0);
     }
 
+    // ---- A teleport of a held player while his client retires a mispredicted pose ---------------
+
+    /**
+     * The error held open in the craft's SHOWN velocity, in hundredths of a block a tick, upward
+     * positive. Measured 2026-10-29 in play: a client retiring a mispredicted pose showed 0.74 / -0.80 /
+     * 0.26 blocks a tick for a craft resting on the ground; this is that reading's vertical part.
+     */
+    private static final int SHOWN_ERROR_HUNDREDTHS_PER_TICK_Y = -80;
+
+    /** How far above the deck the held player is teleported, in blocks: in the air over it, so he lands. */
+    private static final double TELEPORT_ABOVE_DECK = 2.0;
+
+    /** How far off the craft along X the player is put before he is landed on it, in blocks: clear of its hull. */
+    private static final double OFF_THE_CRAFT_BLOCKS = 30.0;
+
+    /**
+     * How far above his first held tick after the placement a teleported player may be read, in blocks. The
+     * reference is that tick and not the placement point, which no record carries, so a rise already under
+     * way in it is not counted. Measured 2026-10-29: 0.0 in 3 of 3 with the velocity read against what the
+     * craft declares; 3.17 in 2 of 2 against what his client shows.
+     */
+    private static final double RISE_AFTER_PLACEMENT_BLOCKS = 0.1;
+
+    /** The deck-frame Y of a {@code deck_carry} record. */
+    private static double localY(String deckCarry) {
+        return Double.parseDouble(Events.text(deckCarry, "local").split(",")[1]);
+    }
+
+    @RedWitness(verdict = "must fall from where he was put, not rise", member = "DeckFrameTick#runInDeckFrame",
+            at = "if (resultWrite && (entity.motionX != episode.writtenX",
+            replacedBy = "if (false && (entity.motionX != episode.writtenX",
+            fails = "a held player teleported over the deck while his client retires a pose error must fall from"
+                    + " where he was put, not rise - his velocity relative to the craft is measured against what it"
+                    + " declares, not what his client shows: deck-frame Y 129.20222222259423 at the first held tick"
+                    + " after he was put, 132.3730401878701 at the highest", on = "2026-10-29")
+    @Pins("DECKSYNC-6")
+    @Test
+    public void aHeldPlayerTeleportedWhileHisClientRetiresAPoseErrorLandsOnTheDeckInsteadOfRisingOffIt()
+            throws Exception {
+        final FixtureSite site = site();
+        Events client = clientEvents();
+        double[] ship = buildShip(site);
+        // A held player teleported is this scenario's subject, and the build may leave him held, so an
+        // arrangement that teleports him onto the deck from there fails WITH the subject (measured 2026-10-29,
+        // with the fix out: 2 of 2 red at the arrangement). Taken off the craft first, his landing is a body
+        // arriving from the world - admission, which the subject does not touch.
+        double offX = ship[0] + OFF_THE_CRAFT_BLOCKS;
+        long offMark = client.mark();
+        arrange("tp @a " + offX + " " + ship[1] + " " + ship[2] + " 0 0");
+        ClientEvents.awaitPlacedNear(client, offMark, offX, ship[2],
+                "the player must be put off the craft before he is landed on it", DECK_LINK_BUDGET_TICKS);
+        long heldMark = client.mark();
+        landOnTheDeckUnderGateWatch(heldMark, serverEvents().mark(), scenarioShipId,
+                "the player must first be held on this ship's deck", DECK_LINK_BUDGET_TICKS,
+                DECK_LINK_BUDGET_TICKS, ship[0], ship[1] + 4, ship[2]);
+        ShipIdentity.awaitCaptureHeldBy(client, heldMark, scenarioShipId,
+                "the player must be held on the deck before he is teleported on it", DECK_LINK_BUDGET_TICKS);
+        closeDeckGateWindow();
+
+        long skewMark = client.mark();
+        ClientWindow skew = ClientWindow.open(bot(), "dev.stannismod.stellurgy.test.trace.ShownVelocitySkew",
+                SHOWN_ERROR_HUNDREDTHS_PER_TICK_Y);
+        try {
+            long teleportMark = client.mark();
+            try {
+                landOnTheDeckUnderGateWatch(teleportMark, serverEvents().mark(), scenarioShipId,
+                        "a held player teleported over the deck while his client's shown motion of the craft"
+                                + " is wrong must land on it, not be carried by the error",
+                        DECK_LINK_BUDGET_TICKS, DECK_LINK_BUDGET_TICKS, ship[0], ship[1] + TELEPORT_ABOVE_DECK,
+                        ship[2]);
+            } finally {
+                closeDeckGateWindow();
+            }
+            // The premise: the deck's carry on this client really held the error while he was held, or
+            // a landing says nothing about it.
+            String carries = client.since(skewMark, "deck_carry");
+            double expected = SHOWN_ERROR_HUNDREDTHS_PER_TICK_Y / 100.0;
+            boolean erred = Events.recordsWhere(carries, "ship", scenarioShipId).stream()
+                    .anyMatch(r -> Math.abs(Double.parseDouble(Events.text(r, "carry").split(",")[1]) - expected)
+                            < 0.1);
+            scenario().requireArranged("the deck's carry on this client must have carried the shown error ("
+                    + expected + " a tick) while he was held: " + carries, erred);
+
+            // From the placement to the landing, read off the deck's own record of every held tick: a teleport
+            // gives him no velocity relative to the craft, so he only falls. Measured 2026-10-29 with the
+            // velocity read against what his client SHOWS: from deck-frame Y 129.20 at his first held tick he
+            // rose to 132.37 before he fell back - the deck's region was tall enough to keep holding him, so a
+            // release is not what this can see.
+            String placed = client.since(teleportMark, "client_pos_look_applied");
+            long placedSeq = (long) Events.number(Events.lastRecord(placed), "seq");
+            List<String> afterPlacement = new java.util.ArrayList<>();
+            for (String r : Events.recordsWhere(client.since(placedSeq, "deck_carry"), "ship", scenarioShipId)) {
+                afterPlacement.add(r);
+            }
+            scenario().requireArranged("the deck must have held him from the placement to the landing: "
+                    + placed, afterPlacement.size() >= 2);
+            double placedY = localY(afterPlacement.get(0));
+            double highestY = placedY;
+            for (String r : afterPlacement) {
+                highestY = Math.max(highestY, localY(r));
+            }
+            assertTrue("a held player teleported over the deck while his client retires a pose error must"
+                            + " fall from where he was put, not rise - his velocity relative to the craft is"
+                            + " measured against what it declares, not what his client shows: deck-frame Y "
+                            + placedY + " at the first held tick after he was put, " + highestY + " at the highest",
+                    highestY - placedY <= RISE_AFTER_PLACEMENT_BLOCKS);
+        } finally {
+            skew.close();
+        }
+    }
+
     // ---- Bug: dismounting mid-hover drops the ship and the pilot --------------------------------
 
+    @RedWitness(verdict = "must take him onto THIS ship's deck when he stands up mid-hover",
+            member = "DeckFrameTick#admissible",
+            at = "entity.world.isRemote && !isLocalPlayer(entity)", replacedBy = "entity.world.isRemote",
+            fails = "the ex-pilot's OWN client must take him onto THIS ship's deck when he stands up mid-hover — no"
+                    + " `deck_entered` carrying ship", on = "2026-10-29")
+    @RedWitness(verdict = "must not start falling", member = "TileAdvancedFlightComputer#update",
+            at = "FreeFlightPhysics.shipVelocityCommand(FreeFlightInput.zero(), attitudeReference, true,"
+                    + " velocitySetpoint, SHIP_MAX_SPEED)",
+            replacedBy = "null",
+            fails = "a hovering ship must not start falling when the pilot dismounts", on = "2026-10-06")
     @Test
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advanceWorld(serverClient(), 0, 10);",
             why = "the sag window opens after the coast. The helper returns the instant it cuts, and the hull then"
@@ -600,13 +692,6 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
     // ---- Bug: a ship reloaded from a save drops a walking client player through its deck ---------
 
     @Test
-    @Ignore("HELD FOR THE BODY-MOVEMENT CONTRACT BATCH, by the maintainer's ruling of 2026-09-23:"
-            + " every deck-hold red waits for the contract on moving an entity aboard a craft. Red"
-            + " on a full client tier: the returning player's own client never took him onto the"
-            + " RELOADED deck (no capture within 240 ticks), and its log shows the ship loaded and"
-            + " then unloaded again after he returned. Green alone, and green on the next full tier"
-            + " — intermittent, not gone. RE-ENABLE with that batch; the acceptance is this method"
-            + " green on a full tier, twice.")
     public void aClientPlayerReturningToASavedShipStandsOnItsDeckInsteadOfFallingThrough() throws Exception {
         final FixtureSite site = site();
         final int bx = site.x, by = site.y, bz = site.z;
@@ -684,6 +769,10 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
                 DECK_LINK_BUDGET_TICKS);
         System.out.println("[deckcap] reloaded ship=" + reloaded + " clientCapture=" + landing);
 
+        ShipIdentity.awaitNextServerOwnerReceipt(serverEvents(), DeckCapture.read(c -> read(c).raw()).entityId,
+                scenarioShipId, "the server must receive ownership of the client's reloaded deck",
+                DECK_LINK_BUDGET_TICKS);
+
         PlayerShipData server = PlayerShipData.read(c -> read(c).raw());
         DeckCapture capture = deckCaptureOfThisShip(scenarioShipId,
                 "the returning player must be resolved on the ship this scenario built, which is the"
@@ -715,9 +804,177 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
         }
     }
 
+    // ---- Bug: a client that falls behind across an unload and a reload drops the ship ----------
+
+    /**
+     * Where the player is sent so the server lets the ship go, as an offset on each of X and Z from the
+     * hull: an XZ distance of about 424 blocks. The substrate unloads a ship with no player within its
+     * unload distance and stops sending it to a player past its unwatch distance (192 and 160 blocks in
+     * its shipped config), so this is past both with room for a config that raises them.
+     */
+    private static final int WALK_AWAY_BLOCKS = 300;
+
+    /**
+     * A client that took the server's UNLOAD of a ship and the RELOAD after it in ONE decision of its
+     * ship manager keeps the ship — the reload is the server's later instruction.
+     *
+     * <p>The server sends the two as separate messages on separate ticks: the player walks out of
+     * range, the ship is unloaded, he comes back, it is loaded and its chunks sent again. A client that
+     * has fallen behind drains both messages before its manager's next pass. That is the state this
+     * scenario puts the client in, with a {@code ShipLoadDecisionHold}: the manager takes no decision
+     * while the two arrive, then takes one. Without the hold the scenario above walks the same path,
+     * and whether its client fell behind was up to the box — which is how that scenario's red went
+     * undiagnosed as intermittent.</p>
+     *
+     * <p>The verdict is read at the decision: the ships the first pass after the release left loaded.
+     * Its consequence for the player — his own client holding him on the deck — is read after it.</p>
+     *
+     * <p>Each break below was run alone against this method, which is green alone with all of them
+     * restored, 2026-10-06.</p>
+     *
+     * <p>Four checks guard the test's own instruments, so their breaks are in test code and are not
+     * production witnesses; each was run alone on 2026-10-06. {@code ShipLoadDecisionHold.deferPass}
+     * answering false at {@code return held;}, so the hold never holds: it fails at "the held client
+     * must not have decided on either instruction before the release" - the client unloaded the ship on
+     * its own pass. {@code ShipLoadDecisionHold.deferPass} without {@code w.deferredPasses++;}: "the hold
+     * must actually have skipped the manager's passes", deferredPasses=0.
+     * {@code ShipLoadDecisionHold.passRan} never taking {@code if (w.released && !w.resumeReported)}: the
+     * {@code ship_load_decisions_resumed} link. {@code MixinPhysicsObjectEvents} without
+     * {@code TestTrace.instrumentHere(INSTRUMENT);} in its load and unload handlers: the check that the
+     * {@code physics_object_events} observation point executed.</p>
+     */
+    @RedWitness(verdict = "must keep THIS ship", member = "WorldClientShipManager#queueShipLoad",
+            at = "pendingLoadState.put(shipID, true)", replacedBy = "pendingLoadState.putIfAbsent(shipID, true)",
+            fails = "a client that decided on the server's unload and the reload after it in ONE pass must keep"
+                    + " THIS ship", on = "2026-10-06")
+    @RedWitness(verdict = "must hold him on the deck of the ship it kept", member = "WorldClientShipManager#loadShip",
+            at = "if (loadedShips.containsKey(toLoadID)) { return; }",
+            replacedBy = "if (loadedShips.containsKey(toLoadID)) { unloadShip(toLoadID); }",
+            fails = "the returning player's own client must hold him on the deck of the ship it kept",
+            on = "2026-10-06")
+    @RedWitness(verdict = "the client must have loaded the ship", member = "ShipIndexDataMessageHandler#onMessage",
+            at = "physObjectWorld.queueShipLoad(loadID)", replacedBy = "",
+            fails = "arrangement: the client must have loaded the ship before it stops deciding", on = "2026-10-06")
+    @RedWitness(verdict = "the server must unload the ship", member = "WorldShipLoadingController#determineLoadAndUnload",
+            at = "shipManager.queueShipUnload(data.getUuid())", replacedBy = "",
+            fails = "arrangement: with the player out of range the server must unload the ship", on = "2026-10-06")
+    @RedWitness(verdict = "the server's UNLOAD of the ship must reach the held client",
+            member = "ShipIndexDataMessageHandler#onMessage",
+            at = "physObjectWorld.queueShipUnload(unloadID)", replacedBy = "",
+            fails = "arrangement: the server's UNLOAD of the ship must reach the held client", on = "2026-10-06")
+    @NotYetRed(prose = "NOT YET for the server {@code ship_loaded} link after the return. Attempted:"
+            + " {@code WorldShipLoadingController#determineLoadAndUnload} at"
+            + " {@code shipManager.queueShipLoad(data.getUuid())} removed — it fails earlier, in"
+            + " {@link #buildShip}'s {@code ship_usable} link, because the same call loads the ship the first"
+            + " time.")
+    @NotYetRed(prose = "NOT YET for the link \"the server's RELOAD of the ship must reach the held"
+            + " client\". Attempted: {@code ShipIndexDataMessageHandler#onMessage} at"
+            + " {@code physObjectWorld.queueShipLoad(loadID)} removed — it fails at the first arrangement link,"
+            + " because the same call carries the client's first load.")
+    @Pins("PORT-15")
+    @Test
+    public void aClientThatFellBehindAcrossAnUnloadAndAReloadKeepsTheShip() throws Exception {
+        final FixtureSite site = site();
+        ShipReadiness.letShipsUnload(c -> arrange(c).raw(),
+                "this scenario's subject is the client's answer to the server unloading a ship and"
+                        + " loading it again");
+        ClientWindow hold = null;
+        try {
+            Events server = serverEvents();
+            Events client = clientEvents();
+            long clientBuildMark = client.mark();
+            double[] ship = buildShip(site);
+            // An unload superseded by a reload is only a question for a client that HAS the ship.
+            awaitThisShip(client, clientBuildMark, "ship_loaded",
+                    "arrangement: the client must have loaded the ship before it stops deciding");
+
+            // Every link below is waited on with DECK_LINK_BUDGET_TICKS, a deadline: measured
+            // 2026-10-06 on one fork, the reload reached the held client 1 client tick after his
+            // return was applied, the resumed pass ran 1 tick after the release, and the whole hold
+            // lasted 16 passes.
+            long heldMark = client.mark();
+            hold = ClientWindow.open(bot(), ShipLoadDecisionHold.class.getName());
+
+            long awayMark = server.markInstrumented();
+            arrange("tp @a " + (ship[0] + WALK_AWAY_BLOCKS) + " 120 " + (ship[2] + WALK_AWAY_BLOCKS)
+                    + " 0 0");
+            awaitThisShip(server, awayMark, "ship_unloaded",
+                    "arrangement: with the player out of range the server must unload the ship");
+            client.awaitRecordWithFields(heldMark, "client_ship_load_queued",
+                    "arrangement: the server's UNLOAD of the ship must reach the held client",
+                    DECK_LINK_BUDGET_TICKS, "vsShip", scenarioShipId, "load", "false");
+
+            // Above the hull's reported position, so he comes down onto its deck.
+            long backMark = server.markInstrumented();
+            long landingMark = client.mark();
+            arrange("tp @a " + ship[0] + " " + (ship[1] + 4) + " " + ship[2] + " 0 0");
+            awaitThisShip(server, backMark, "ship_loaded",
+                    "arrangement: the player's return must load the ship on the server again");
+            client.awaitRecordWithFields(landingMark, "client_ship_load_queued",
+                    "arrangement: the server's RELOAD of the ship must reach the held client",
+                    DECK_LINK_BUDGET_TICKS, "vsShip", scenarioShipId, "load", "true");
+
+            // The state under test, read: both instructions are queued and the client has acted on
+            // neither. An absence, so the observation point says it was there to see one.
+            String unloadsWhileHeld = client.since(heldMark, "ship_unloaded");
+            String loadsWhileHeld = client.since(heldMark, "ship_loaded");
+            Events.assertInstrumentRan(unloadsWhileHeld, "physics_object_events",
+                    "the client neither unloaded nor reloaded the ship while it was held");
+            scenario().requireArranged("the held client must not have decided on either instruction"
+                            + " before the release: unloads " + unloadsWhileHeld + " | loads " + loadsWhileHeld,
+                    Events.countRecords(unloadsWhileHeld, "vsShip", scenarioShipId) == 0
+                            && Events.countRecords(loadsWhileHeld, "vsShip", scenarioShipId) == 0);
+
+            long releaseMark = client.mark();
+            int deferredPasses = Integer.parseInt(hold.call("release"));
+            scenario().requireArranged("the hold must actually have skipped the manager's passes,"
+                    + " or the client was never behind: deferredPasses=" + deferredPasses, deferredPasses > 0);
+            String decided = Events.lastRecord(client.await(releaseMark, "ship_load_decisions_resumed",
+                    "the client's ship manager must decide again once released", DECK_LINK_BUDGET_TICKS));
+            List<String> loaded = Arrays.asList(Events.text(decided, "loaded").split(","));
+            assertTrue("a client that decided on the server's unload and the reload after it in ONE pass"
+                            + " must keep THIS ship (" + scenarioShipId + ") loaded — the reload is the"
+                            + " later instruction. The pass: " + decided
+                            + "\n  client unloads since the release: "
+                            + client.since(releaseMark, "ship_unloaded"),
+                    loaded.contains(scenarioShipId));
+
+            ShipIdentity.awaitCaptureHeldBy(client, landingMark, scenarioShipId,
+                    "the returning player's own client must hold him on the deck of the ship it kept",
+                    DECK_LINK_BUDGET_TICKS);
+        } finally {
+            if (hold != null) {
+                hold.close();
+            }
+            ShipReadiness.holdShipsLoaded(c -> arrange(c).raw(),
+                    "the unload was this scenario's subject; the rest of the class needs the default");
+        }
+    }
+
     // ---- Bug: flying into a ship's airspace hijacks a walking player's camera ------------------
 
+    @NotYetRed(prose = "NOT YET. With {@code DeckFrameTick#admissible} at"
+            + " {@code (!entity.world.isRemote || isLocalPlayer(entity))} without its local-player disjunct — the client's deck frame"
+            + " takes no body — this failed at the ARRANGEMENT (\"the fly-in"
+            + " point must be … off any deck block\", the refusal ledgered as a test defect), not at the"
+            + " positive leg, 2026-10-06. (A record taken before the 2026-10-06 change needed two more breaks, while the"
+            + " travel resolver could also take him on a deck; that code is deleted.)"
+            + " 2026-10-07, the fly-in's \"not held on a deck\" verdict (rewritten that day from the hull-stand"
+            + " form) — with {@code DeckFrameTick#admissionFor} at {@code candidates.add(0, declared);} followed by"
+            + " returning the first containing craft: \"setup: the fly-in point must be inside the ship's AABB,"
+            + " off any deck block, and the player must not be held on a deck\".")
     @Test
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "bot().waitWorldTicks(1);",
+            why = "one client tick counted FROM the placement's own record. The record is taken while the client"
+                    + " drains its task queue, and a read queued behind it could run before the client ticks or"
+                    + " draws at the new point at all — describing the old one. One tick is one pass there; he"
+                    + " has fallen about a tenth of a block by then.")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "bot().waitWorldTicks(DECK_LANDING_TICKS);",
+            why = "the reading is DEFINED forty client ticks after the put-down reached the client. He is dropped"
+                    + " five blocks, which vanilla gravity covers in about thirteen ticks, and it is the"
+                    + " client's own ticks that move him and resolve his capture — so forty of them are a"
+                    + " landing and then some, on any box. A camera that has not engaged by then fails below"
+                    + " with the capture verdict beside it.")
     @Wait(shape = Wait.Shape.WINDOW, at = "long rolledOver = GameTicks.advanceWorld(serverClient(), 0, SLEW_WINDOW_TICKS);",
             why = "a deck that has not tilted is not \"the airspace you cross flying up to a ship\" this leg"
                     + " describes.")
@@ -727,12 +984,6 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
             why = "the levelling slew; an attitude converges and nothing declares it reached.")
     @ServerOnly(at = "long levelledOver = GameTicks.advanceWorld(serverClient(), 0, SLEW_WINDOW_TICKS);",
             why = "the slew is a server command to the flight computer; the read is the server's ship report.")
-    @Wait(shape = Wait.Shape.EXPERIMENT, at = "bot().waitWorldTicks(DECK_LANDING_TICKS);",
-            why = "the reading is DEFINED forty client ticks after the put-down reached the client. He is dropped"
-                    + " five blocks, which vanilla gravity covers in about thirteen ticks, and it is the"
-                    + " client's own ticks that move him and resolve his capture — so forty of them are a"
-                    + " landing and then some, on any box. A camera that has not engaged by then fails below"
-                    + " with the capture verdict beside it.")
     public void flyingIntoAShipsAirspaceWithoutStandingOnItDoesNotHijackTheCamera() throws Exception {
         final FixtureSite site = site();
         final int bx = site.x, by = site.y, bz = site.z;
@@ -754,8 +1005,8 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
         double sx = info.x, sy = info.y, sz = info.z;
 
         // NEGATIVE (the bug): a player who has NEVER stood on this deck flies into its airspace, off the
-        // deck. He comes from outside the ship's region, so nothing has captured him (his ship-frame
-        // movement state is empty). His view must stay his own - not snap to the tilted deck's horizon.
+        // deck. He comes straight from far, so nothing has captured him (his ship-frame movement state is
+        // empty). His view must stay his own - not snap to the tilted deck's horizon.
         long awayMark = clientEvents().mark();
         arrange("tp @a " + (sx + FLY_IN_AWAY_BLOCKS) + " " + sy + " " + (sz + FLY_IN_AWAY_BLOCKS) + " 0 0");
         // He must be AWAY on the client, because the claim below is about a body the deck has never
@@ -763,119 +1014,58 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
         awaitClientPlacedNear(awayMark, sx + FLY_IN_AWAY_BLOCKS, sz + FLY_IN_AWAY_BLOCKS,
                 "the negative leg needs a body that has never stood on this deck");
         // THE FLY-IN POINT IS PLACED RELATIVE TO THE DECK, not to the pose. The pose is the centre of
-        // mass, and where that sits under the deck is a property of the hull, not of this scenario:
-        // the craft this was written against had it 0.91 below the deck top, so 3 blocks of world
-        // height at the 45-degree roll put him, in the deck's own frame, 2.12 across from the pose
-        // and 1.21 above the deck. The rebuilt craft carries its actuators under the deck and has
-        // it 1.6 below; the same 3 blocks put him 0.4 over the deck, where the deck took him and
-        // engaged the camera (2026-09-30), and a purely vertical correction pushed him past the
-        // deck's edge instead. So the point is that deck-frame offset — 2.12 across, 1.21 over the
-        // deck top — carried into the world through the hull's own attitude. The deck top is the
-        // flight computer's floor (it stands on the deck); the centre of mass and the attitude are
-        // the ship report's own.
+        // mass, and where that sits under the deck is a property of the hull: the with-pilot-deck
+        // craft hangs its motors under the deck and has it about 1.6 below the deck top, so 3 blocks
+        // of world height over the pose put him 0.4 over the deck, where the deck took him before the
+        // first read (measured 2026-10-15: supportedByShip one tick after the placement). So the point
+        // is a deck-frame offset - FLY_IN_ACROSS along the deck, FLY_IN_DECK_CLEARANCE over its top -
+        // carried into the world through the hull's own attitude. The deck top is the flight
+        // computer's floor (it stands on the deck); the centre of mass and the attitude are the ship
+        // report's own.
         Reply pose = Reply.of(info.raw());
         double deckTopAboveCom = Reply.of(read("stellurgytest vs flight-model-by-id 0 " + scenarioShipId).raw())
                 .integer("afcY") - pose.number("comY");
         double[] flyIn = rotateByShip(pose, FLY_IN_ACROSS, deckTopAboveCom + FLY_IN_DECK_CLEARANCE, 0.0);
         final double fx = sx + flyIn[0], fz = sz + flyIn[2];
         Events clientEvents = clientEvents();
-        // The body falls from the fly-in point onto the tilted deck within a few ticks, so "he is in
-        // the airspace, off the deck" is true for a STRETCH that ends at his landing, and any read
-        // taken after a wait returns describes wherever the speed of the box left him by then. Both
-        // the premise and the verdict are therefore read off records stamped inside that stretch:
-        // the client's own gate decision on the first tick at the new point (the per-tick window,
-        // armed BEFORE the teleport so it cannot miss that tick), and the ORDER of the camera's edges
-        // against the tick the deck took him.
-        //
-        // The window's budget is one link's: it is read up to the landing link below, which may take
-        // at most DECK_LINK_BUDGET_TICKS, and a record a tick fits that under the log's 256-deep ring.
-        int body = openDeckGateWindow(DECK_LINK_BUDGET_TICKS);
         long flyInMark = clientEvents.mark();
         arrange("tp @a " + fx + " " + (sy + flyIn[1]) + " " + fz + " 0 0");
-        // An ARRANGEMENT link: the placement is vanilla's teleport and the premise of the reads below.
-        // The wait returns on the first placement near the point, so the newest record is that one.
-        String placements = ArrangementFailure.arranged(() -> ClientEvents.awaitPlacedNear(clientEvents,
-                flyInMark, fx, fz, "the fly-in teleport must reach the client before anything about"
-                        + " him at that point can be read", DECK_LINK_BUDGET_TICKS));
-        final long placed = Reply.of(Events.lastRecord(placements)).longInteger("seq");
-
-        // The deck takes him: the first gate decision after the placement in which his own client
-        // holds him ON this ship's deck (tracked, not hull-stand). It is the END of the stretch the
-        // negative is about, and an ARRANGEMENT link — a body the deck never takes is not this
-        // scenario's subject, and the positive control below is where a deck that takes nobody fails.
-        String gate = ArrangementFailure.arranged(() -> clientEvents.awaitMatching(placed + 1,
-                "deck_gate_explained", seen -> firstOnThisDeck(seen, body) != null,
-                "a gate decision holding him on " + scenarioShipId + "'s deck",
-                "he must fall from the fly-in point onto the tilted deck, which ends the stretch"
-                        + " in which he is in its airspace and not on it", DECK_LINK_BUDGET_TICKS));
-        String firstTick = firstGateDecision(gate, body);
-        String takenOnDeck = firstOnThisDeck(gate, body);
-        // The INSTANT the deck took him is production's own mode commit, not the window's record of
-        // it: the window writes once a tick, so its first "held" record can come after a frame the
-        // capture had already been drawn in. `deck_mode_committed` is written by `logCapture`, which
-        // every first contact and every hull-to-deck hand-over calls right after installing the
-        // state. Blind spot, named by the recorder: a re-capture on the hull-stand travel path records
-        // "aboard" for a body that stays in hull-stand, which can only make this instant EARLIER —
-        // the lenient direction for the order asserted below.
-        String modes = clientEvents.since(placed + 1, "deck_mode_committed");
-        String aboardCommit = null;
-        for (String record : Events.recordsWhere(modes, "ship", scenarioShipId)) {
-            // the producer always writes `mode` on this record
-            if ("aboard".equals(Reply.of(record).text("mode"))) {
-                aboardCommit = record;
-                break;
-            }
-        }
-        scenario().requireArranged("the gate held him on this ship's deck, so production must have"
-                + " committed him aboard it: modes=" + modes + " gate=" + takenOnDeck, aboardCommit != null);
-        long takenSeq = Reply.of(aboardCommit).longInteger("seq");
-        System.out.println("[deckcap] fly-in first gate tick=" + firstTick + " held=" + takenOnDeck
-                + " committed=" + aboardCommit);
-
-        // The premise, from the gate's FIRST decision at the new point: his client holds this ship,
-        // he is inside its box, off every deck block, and not held aboard. Hull-stand is allowed — it
-        // keeps world gravity, world movement and the WORLD camera, which is what this leg asserts.
-        // Containment is asked of THIS ship by name: a client that does not hold the ship answers
-        // "not contained" about every point (measured 2026-10-05 from 200 blocks away: shipCount 0 on
-        // the first tick back, and the deck had him five ticks later), which is a reading about
-        // loading and not about where the point is.
-        Reply first = Reply.of(firstTick);
-        scenario().requireArranged("the fly-in point must be inside THIS ship's box as his client holds"
-                        + " it, off any deck block, and he must not be ABOARD on a deck there, on the"
-                        + " first tick his client decided at it: " + firstTick,
-                java.util.Arrays.asList(first.textArray("containingShipIds")).contains(scenarioShipId)
-                        && !first.bool("supportedByShip")
-                        && !(first.bool("alreadyTracked") && !first.bool("hullStand"))
-                        && takenSeq > first.longInteger("seq"));
-
-        // The negative, as ORDER on one log: the renderer records the camera's ENGAGE edge, and an
-        // engage that precedes the tick the deck took him engaged on a body in the airspace — the
-        // hijack. Over the same stretch, his view must also not have been engaged when he arrived:
-        // the newest edge before the placement, since he was sent away, is not an engage.
-        String camEdges = clientEvents.since(awayMark, "deck_camera_changed");
-        Events.assertInstrumentRan(camEdges, "deck_camera_events",
+        // The reads below must describe him AT the off-deck point, and he starts falling onto the
+        // deck the tick his client applies it — so the placement is linked, read every tick rather
+        // than every five. A read that followed the link ran after at least one client pass there.
+        clientEvents.awaitMatchingEvery(flyInMark, "client_pos_look_applied",
+                reply -> ClientEvents.appliedNear(reply, fx, fz),
+                "placing the client at the fly-in point",
+                "the fly-in teleport must reach the client before its view there can be read",
+                DECK_LINK_BUDGET_TICKS, 1);
+        bot().waitWorldTicks(1);
+        DeckCapture flyInCap = DeckCapture.read(c -> read(c).raw());
+        boolean inAABB = flyInCap.aboardByContainment;
+        boolean onShipBlock = flyInCap.supportedByShip;
+        // What must NOT be true is the thing this leg is about: he must not be held on a deck, since
+        // only that engages the deck camera. A body that touches the outer hull is no deck's - the
+        // physics substrate collides it, with world gravity, world movement and the WORLD camera.
+        boolean aboardOnADeck = flyInCap.alreadyTracked;
+        boolean flyInCam = Boolean.parseBoolean(deckCameraText("active"));
+        double flyInRoll = deckCamera("roll");
+        System.out.println("[deckcap] cam fly-in active=" + flyInCam + " roll=" + flyInRoll + " inAABB="
+                + inAABB + " onShipBlock=" + onShipBlock + " heldOnADeck=" + aboardOnADeck
+                + " cap=" + flyInCap.raw());
+        scenario().requireArranged("the fly-in point must be inside the ship's AABB and off any deck "
+                + "block: " + flyInCap.raw(), inAABB && !onShipBlock);
+        assertTrue("a player flying into a ship's airspace, off its deck, must not be held on a deck: "
+                + flyInCap.raw(), !aboardOnADeck);
+        // The negative, as an ABSENCE in the log as well as a static read: the renderer records the
+        // camera's ENGAGE edge, so "it did not hijack his view" is "no `deck_camera_changed` with
+        // active:true since the mark" — and the instrument says out loud it was listening, or the
+        // silence would mean nothing.
+        String flyInCamEdges = clientEvents.since(flyInMark, "deck_camera_changed");
+        Events.assertInstrumentRan(flyInCamEdges, "deck_camera_events",
                 "the deck camera stayed out of a fly-in player's view");
-        String engagedOnArrival = null;
-        String hijack = null;
-        for (String edge : Events.records(camEdges)) {
-            Reply e = Reply.of(edge);
-            long seq = e.longInteger("seq");
-            if (seq < placed) {
-                engagedOnArrival = e.bool("active") ? edge : null;
-                continue;
-            }
-            // the producer always writes `active` on both of its edges (engage and release)
-            if (seq < takenSeq && e.bool("active") && hijack == null) {
-                hijack = edge;
-            }
-        }
-        assertTrue("a player in a ship's airspace, not standing on its deck, must keep his own view;"
-                + " the deck camera engaged before the deck took him (engage=" + hijack
-                + ", camera on arrival=" + engagedOnArrival + ", committed aboard at seq " + takenSeq
-                + ", the episode edges=" + clientEvents.since(placed + 1, "deck_entered")
-                + ", modes=" + modes + ", camera edges=" + camEdges + ")",
-                hijack == null && engagedOnArrival == null);
-        closeDeckGateWindow();
+        assertTrue("a player flying through a ship's airspace, not standing on its deck, must keep his "
+                + "own view; the deck camera must not hijack it (active=" + flyInCam + " roll="
+                + flyInRoll + " edges=" + flyInCamEdges + ")",
+                !flyInCam && Events.countRecords(flyInCamEdges, "active", "true") == 0);
 
         // POSITIVE control: level the ship and land him ON the deck. Now the deck camera SHOULD engage -
         // so the negative above is a real on-deck/off-deck discrimination, not the camera never firing.
@@ -933,6 +1123,15 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
 
     // ---- Bug: a hovering ship falls (and tumbles inverted) after a world reload -----------------
 
+    @NotYetRed(prose = "NOT YET, and the attempts say the method cannot see its subject. GREEN with"
+            + " {@code TileAdvancedFlightComputer#readFromNBT} at"
+            + " {@code stationKeeping = nbt.getBoolean(NBT_STATION_KEEPING);} forced to false, and GREEN again"
+            + " with {@code TileAdvancedFlightComputer#update} at"
+            + " {@code FreeFlightPhysics.shipVelocityCommand(FreeFlightInput.zero(), attitudeReference,} replaced"
+            + " by a null command in the unmanned branch — which turns the sibling live-dismount scenario red at"
+            + " once. The pre-reload hover is read before a hull could have fallen, and after the reload a hull"
+            + " nothing holds stays where it was rather than falling, so \"it did not fall\" is true of the"
+            + " subject's absence, 2026-10-06.")
     @Test
     @Wait(shape = Wait.Shape.WINDOW, at = "advanceServerAndClient(80);",
             why = "its length is how long a hull whose hold did not come back needs to fall visibly after the"
@@ -1041,6 +1240,13 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
         return new double[]{info.x, info.y, info.z};
     }
 
+    @NotYetRed(prose = "NOT YET. With {@code DeckFrameTick#admissible} at"
+            + " {@code (!entity.world.isRemote || isLocalPlayer(entity))} without its local-player disjunct — the client's deck frame"
+            + " takes no body — this stayed GREEN, 2026-10-06: the travel"
+            + " resolver's hull-stand first contact took him on the tilted deck instead, and the capture link"
+            + " waits for a {@code deck_entered} that does not name the mode. (A record taken before the 2026-10-06 change needed two more breaks, while the"
+            + " travel resolver could also take him on a deck; that code is deleted.) The hull-stand that kept it"
+            + " green was deleted 2026-10-07, so the same inversion is owed again.")
     @Test
     @Wait(shape = Wait.Shape.WINDOW, at = "advanceServerAndClient(30);",
             why = "releasedUpY (the instant the command is cut) to `tilted`, and the assertion below holds BOTH"
@@ -1164,6 +1370,13 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
                 Math.cos(h), Math.sin(h), -0.35, 0.35, "90deg");
     }
 
+    @NotYetRed(prose = "NOT YET. With {@code DeckFrameTick#admissible} at"
+            + " {@code (!entity.world.isRemote || isLocalPlayer(entity))} without its local-player disjunct — the client's deck frame"
+            + " takes no body — this stayed GREEN, 2026-10-06, for the reason"
+            + " the steeply tilted stand-up records: a hull-stand capture satisfied a capture link that does not"
+            + " name the mode. (A record taken before the 2026-10-06 change needed two more breaks, while the"
+            + " travel resolver could also take him on a deck; that code is deleted.) The hull-stand was deleted"
+            + " 2026-10-07, so the same inversion is owed again.")
     @Test
     public void aFreshlyDismountedPilotStaysCapturedWhenTheShipThenRollsPastVertical() throws Exception {
         // Command 160deg; the attitude hold settles well PAST vertical on this fixture (measured deck-up
@@ -1286,6 +1499,10 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
                 + " clientY=" + clientY + ")", Math.abs(clientY - serverY) < CLIENT_SERVER_Y_AGREEMENT_TILTED_BLOCKS);
     }
 
+    @RedWitness(verdict = "must leave the ex-pilot captured BY IT on his own client", member = "DeckFrameTick#admissible",
+            at = "entity.world.isRemote && !isLocalPlayer(entity)", replacedBy = "entity.world.isRemote",
+            fails = "leaving the seat on THIS INVERTED ship must leave the ex-pilot captured BY IT on his own client",
+            on = "2026-10-29")
     @Test
     @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advanceWorld(serverClient(), 0, INVERT_SLEW_WINDOW_TICKS);",
             why = "a slew that did not get there fails in the gate below, loudly.")
@@ -1409,6 +1626,9 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
                 "leaving the seat on THIS INVERTED ship must leave the ex-pilot captured BY IT on his"
                         + " own client, which is where the reported fall-through happens",
                 DECK_LINK_BUDGET_TICKS);
+        ShipIdentity.awaitNextServerOwnerReceipt(serverEvents(), DeckCapture.read(c -> read(c).raw()).entityId,
+                scenarioShipId, "the server must receive the inverted ex-pilot's deck ownership",
+                DECK_LINK_BUDGET_TICKS);
         DeckCapture capture = deckCaptureOfThisShip(scenarioShipId,
                 "after leaving the seat on an INVERTED ship the ex-pilot must stay resolved on THAT"
                         + " ship, not on whatever else is in the airspace");
@@ -1424,6 +1644,10 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
                 + "through: " + capture.raw(), capture.verdict);
     }
 
+    @RedWitness(verdict = "a hard flight-cursor deflection must register", member = "KeyBindings#acceptShipPilotMouseDelta",
+            at = "pilot.pendingCursorYawDeg += dx * degPerUnit;", replacedBy = "",
+            fails = "a hard flight-cursor deflection must register on the client even when inverted (cursor=0.0)",
+            on = "2026-10-06")
     @Test
     @Wait(shape = Wait.Shape.WINDOW, at = "advanceWorldAndClient(0, INVERT_SLEW_WINDOW_TICKS);",
             why = "the reading is the client's deck camera, so the client's ticks count too.")
@@ -1550,18 +1774,6 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
                 DECK_LINK_BUDGET_TICKS, "vsShip", scenarioShipId, "input", "set"));
     }
 
-    /**
-     * A vector in the hull's own frame carried into the world by the hull's attitude as the ship
-     * report gives it ({@code qw,qx,qy,qz}, the subspace-to-world rotation): v' = v + 2w(u×v) +
-     * 2u×(u×v), u = (qx,qy,qz).
-     */
-    private static double[] rotateByShip(Reply pose, double x, double y, double z) {
-        double w = pose.number("qw"), ux = pose.number("qx"), uy = pose.number("qy"), uz = pose.number("qz");
-        double cx = uy * z - uz * y, cy = uz * x - ux * z, cz = ux * y - uy * x;
-        double ccx = uy * cz - uz * cy, ccy = uz * cx - ux * cz, ccz = ux * cy - uy * cx;
-        return new double[]{x + 2 * (w * cx + ccx), y + 2 * (w * cy + ccy), z + 2 * (w * cz + ccz)};
-    }
-
     /** Feed a raw mouse delta to the client's own ship-pilot handler, as the window's mouse would. */
     private void mouseDelta(int dx, int dy) throws Exception {
         bot().invokeStaticInt(KEY_BINDINGS, "acceptShipPilotMouseDelta", dx, dy);
@@ -1611,6 +1823,11 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
 
     // ---- Bug: camera/capture instability on a steeply tilted, HELD deck ------------------------
 
+    @RedWitness(verdict = "must be captured on THIS upright deck before the ship is tilted under him",
+            member = "DeckFrameTick#admissible",
+            at = "entity.world.isRemote && !isLocalPlayer(entity)", replacedBy = "entity.world.isRemote",
+            fails = "the client must be captured on THIS upright deck before the ship is tilted under him — no"
+                    + " `deck_entered`", on = "2026-11-28")
     @Test
     @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advanceWorld(serverClient(), 0, SIDE_SLEW_WINDOW_TICKS);",
             why = "\"on its side\" is the band this class already holds the same 90-degree command to"
@@ -1635,11 +1852,17 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
         Events clientEvents = clientEvents();
         long landingMark = clientEvents.mark();
         arrange("tp @a " + ship[0] + " " + (ship[1] + 4) + " " + ship[2] + " 0 0");
+        ClientEvents.awaitPlacedNear(clientEvents, landingMark, ship[0], ship[2],
+                "the requested upright-deck placement must actually reach the client before capture is tested",
+                DECK_LINK_BUDGET_TICKS);
         // The message says CLIENT, so the read is the client's: his own resolver's capture record,
         // awaited rather than given 80 ticks. (The server probe beside it re-evaluates handles() for
         // the SERVER player and reads the SERVER state map — a second opinion, not this one.)
         ShipIdentity.awaitCaptureHeldBy(clientEvents, landingMark, scenarioShipId,
                 "the client must be captured on THIS upright deck before the ship is tilted under him",
+                DECK_LINK_BUDGET_TICKS);
+        ShipIdentity.awaitNextServerOwnerReceipt(serverEvents(), DeckCapture.read(c -> read(c).raw()).entityId,
+                scenarioShipId, "the server must receive upright-deck ownership before the tilt",
                 DECK_LINK_BUDGET_TICKS);
         // Read ONCE, and proved to be about THIS ship: the two execs this replaces
         // printed one sample and asserted a second, and neither said which craft
@@ -1719,6 +1942,9 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
 
     // ---- Bug: coordinate transforms break at extreme (inverted) attitudes ----------------------
 
+    @RedWitness(verdict = "must agree on ship-up", member = "Quat#rotate",
+            at = "vy * 2 * (xy - wz)", replacedBy = "vy * 2 * (xy + wz)",
+            fails = "movement rotate and camera quaternion must agree on ship-up", on = "2026-10-06")
     @Test
     @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advanceWorld(serverClient(), 0, LONG_SLEW_WINDOW_TICKS);",
             why = "the flip; an attitude publishes no record, so the frame check below reads it.")
@@ -1764,7 +1990,7 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
                 + upBeforeFlip + " -> " + tc.upQuatY() + " over " + LONG_SLEW_WINDOW_TICKS
                 + " server ticks; " + tc.raw(), tc.upQuatY() < STRONGLY_INVERTED_UP_Y);
 
-        // THE decisive check: the MOVEMENT frame (VS vector rotate, used by ShipFrameTravel) and the
+        // THE decisive check: the MOVEMENT frame (VS vector rotate, used by the deck frame) and the
         // CAMERA/gravity frame (the attitude quaternion) must describe the SAME rotation. A disagreement
         // here is the root of "the inverted ship drags me through the deck while the camera never turns
         // over" - movement resolving in one frame, the camera reading another.
@@ -1782,328 +2008,458 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
         assertTrue("world<->subspace rotation round-trip must be exact (err=" + rotRt + ")", rotRt < FRAME_AGREEMENT_EPSILON);
     }
 
-    // ---- the surface a body stands on is the surface the renderer draws -----------------------
-    //
-    // A ship is DRAWN through the client's interpolated render transform, but every collision and
-    // standing computation for a resolved body maps through the GAME-TICK transform. When the two
-    // diverge (a hovering ship holding an attitude never stops moving), the surface the player collides
-    // with sits visibly beside the surface he sees — the playtest report: "I walk not on the blocks I
-    // see but about a block away from them". The observable is the client's `render_pose_skew` record,
-    // written at every commit: the distance between the committed world position (tick pose) and where
-    // the renderer draws the same subspace point, carrying the ship, the mode and the raw pair. Each leg
-    // opens a WINDOW and reads it once, so its maximum is over every sample production produced.
-
-    /** The steep inversion the hull leg needs, as deck-normal Y: the commanded ~160-degree roll settles
-     *  shy of a full turn, so this asks for what it can reach — past vertical. */
-    private static final double SKEW_STEEP_INVERSION_UP_Y = -0.3;
-    /** How long a teleport is given to reach the CLIENT and be applied there. */
-    private static final int SKEW_POS_LOOK_BUDGET_TICKS = 300;
-    /** Client ticks a dropped body is watched before "did he start falling" is read: several times the
-     *  three a free body needs to fall the 0.4 blocks the premise asks for. */
-    private static final int SKEW_FALL_WATCH_TICKS = 20;
     /**
-     * How long the commanded ~160-degree roll is given, in ticks: the attitude hold slews at a 2.0 rad/s
-     * ceiling, ramping at 4.0 rad/s², so the 2.79 rad turn is about 45 ticks and the gate (up-Y below
-     * -0.3, past 107 degrees) is crossed inside 30. The hold KEEPS the attitude once reached, which is
-     * what makes a window safe here.
+     * How long the server keeps asking a just-dismounted pilot's client to stand him on the deck,
+     * in server ticks — production's {@code EntityDummy#DISMOUNT_HOLD_TICKS}.
      */
-    private static final int SKEW_ROLL_WINDOW_TICKS = 120;
-    /** The observation points behind the skew and hull-sweep records, asserted before a silence is read. */
-    private static final String SKEW_INSTRUMENT = "render_pose_skew_events";
-    private static final String SKEW_SOLID_INSTRUMENT = "hull_collision_solid_events";
-    /** The gap a player can feel as "standing beside the blocks I see": the contract bound. */
-    private static final double VISIBLE_SKEW = 0.35;
+    private static final int DISMOUNT_WINDOW_TICKS = 20;
 
     /**
-     * A body standing on a ship stands on the surface the renderer draws: parked (the control), and
-     * hull-standing on a hovering, inverted ship (the subject).
+     * How long a client keeps a deck point it was asked for, in client ticks — production's
+     * {@code DeckBoarding#PENDING_SEED_TTL_TICKS}.
      */
-    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ShipFrameTravel#hullStandTravel",
-            at = "double[] box = {feet[0] - half, feet[1], feet[2] - half,"
-                    + " feet[0] + half, feet[1] + entity.height, feet[2] + half};",
-            replacedBy = "double hh = entity.height / 2.0; double[] box = new double[6]; for (int i = 0; i < 3; i++) {"
-                    + " double c = feet[i] + axes[1][i] * hh; double e = Math.abs(axes[0][i]) * half"
-                    + " + Math.abs(axes[1][i]) * hh + Math.abs(axes[2][i]) * half; box[i] = c - e; box[i + 3] = c + e; }",
-            fails = "the largest gap between the swept solid and the", on = "2026-10-18")
+    private static final int PENDING_SEED_TICKS = 40;
+
+    /**
+     * How far from his ship the pilot is teleported, in blocks: past the deck's stay region (its
+     * block box grown by four) many times over, and well inside the client's view of the craft, so a
+     * deck point asked for after the teleport can still be applied on a client that holds the craft.
+     */
+    private static final double TELEPORTED_AWAY_BLOCKS = 30.0;
+
+    /**
+     * How far up the teleport also puts him, in blocks: past the 16 blocks of height change below which
+     * the server's position recorder ({@code pos_jump}) takes a write for motion, so the teleport is on
+     * the server's record with its tick. He is in creative mode, so the fall costs him nothing.
+     */
+    private static final double TELEPORTED_UP_BLOCKS = 20.0;
+
+    /**
+     * A pilot teleported away right after standing up stays where he was teleported — no
+     * intent made for him on the deck he left puts him back on it.
+     *
+     * <p>Standing up opens two intents: the server asks his client for {@link #DISMOUNT_WINDOW_TICKS}
+     * to stand him on the seat's deck point, and his client keeps each request for
+     * {@link #PENDING_SEED_TICKS}. A teleport made inside that window is a different presence of the
+     * body, and both must end with it.</p>
+     */
+    @NotYetRed(prose = "no single-fragment witness. On 2026-10-07 the verdict went red with two breaks at"
+            + " once, and neither is recorded alone: {@code EntityDummy#keepDismountedPilotOnDeck} at"
+            + " {@code != dismountTeleports} made {@code != dismountTeleports && false}, and"
+            + " {@code PendingSeed#voidedBy} at {@code != teleports} made {@code != teleports && false}:"
+            + " \"a pilot teleported away right after standing up must not be put back on the deck he left:"
+            + " captures since the teleport\" - his client applied the window's deck point three more times"
+            + " after the teleport ({@code ship_frame_seed} outcome {@code applied}).")
+    @Pins({"HOLD-2", "HOLD-4"})
+    @RedWitness(member = "EntityDummy#keepDismountedPilotOnDeck",
+            at = "endWindow(\"void\", \"teleported\");",
+            replacedBy = "endWindow(\"expired\", \"teleported\");",
+            fails = "a foreign teleport must end its dismount window once as VOID", on = "2026-11-27")
+    @RedWitness(member = "EntityDummy#endWindow",
+            at = "noteWindowEnded(pilot, dismountCaptureIntentSequence, outcome, how);",
+            replacedBy = "noteWindowEnded(pilot, dismountCaptureIntentSequence + 1, outcome, how);",
+            fails = "a foreign teleport must end its dismount window once as VOID", on = "2026-11-27")
     @Test
-    @Wait(shape = Wait.Shape.WINDOW, at = "for (int i = 0; i < 5; i++) {",
-            why = "the MAXIMUM cross-side delta at rest — a difference between two rendered sides, which no record"
-                    + " carries. What it cannot see: a spike between two samples, hence the log read after.")
-    @Wait(shape = Wait.Shape.WINDOW, at = "advanceServerAndClient(SKEW_ROLL_WINDOW_TICKS);",
-            why = "the attitude is a value no record publishes, so the slew is read, not linked.")
-    @Wait(shape = Wait.Shape.EXPERIMENT, at = "bot().waitWorldTicks(SKEW_FALL_WATCH_TICKS);",
-            why = "the reading is DEFINED twenty client ticks after the placement was applied.")
-    @Wait(shape = Wait.Shape.WINDOW, at = "for (int i = 0; i < 6; i++) {",
-            why = "the MAXIMUM cross-side delta over the hull-stand mode. What it cannot see: a spike inside one"
-                    + " 13-tick gap.")
-    @Wait(shape = Wait.Shape.WINDOW, at = "for (int i = 0; i < 8; i++) {",
-            why = "the MAXIMUM and the MEAN cross-side delta under motion; a mean is not something one record can"
-                    + " carry.")
-    public void theSurfaceABodyStandsOnIsTheSurfaceTheRendererDraws() throws Exception {
-        final FixtureSite site = site();
+    @Wait(shape = Wait.Shape.STIMULUS, at = "arrange(\"stellurgytest player dismount\");",
+            why = "stand up — the server's own dismount, the call a Shift press ends in.")
+    @Wait(shape = Wait.Shape.WINDOW, at = "advanceServerAndClient(DISMOUNT_WINDOW_TICKS + PENDING_SEED_TICKS);",
+            why = "the longest an intent made before the teleport could still act — the rest of the server's"
+                    + " window plus a request's life on the client; overshoot only gives a surviving intent"
+                    + " longer to put him back, so it can only turn a green red.")
+    public void aPilotTeleportedAwayRightAfterStandingUpIsNotPutBackOnHisDeck() throws Exception {
+        double[] ship = buildAndBoardShip(site());
+        String who = botName();
+        Events server = serverEvents();
+        long dismountMark = server.markInstrumented();
+        long clientDismountMark = clientEvents().mark();
+        arrange("stellurgytest player dismount");
+        // The deck must have TAKEN him on his client: that is the state a teleport has to end, and
+        // the request that put him there is what keeps coming for the rest of the window.
+        clientEvents().awaitRecordWithFields(clientDismountMark, "deck_entered",
+                "standing up must put the pilot on his deck on his own client before a teleport can"
+                        + " take him off it", DECK_LINK_BUDGET_TICKS, "ship", scenarioShipId, "who", who);
 
-        // ---- Leg A (control): a PARKED ship's render transform converges onto its tick pose, so the
-        // skew of a body on its deck bounds the instrument's noise floor.
+        double awayX = ship[0] + TELEPORTED_AWAY_BLOCKS, awayZ = ship[2] + TELEPORTED_AWAY_BLOCKS;
+        long teleportMark = server.mark();
+        long clientTeleportMark = clientEvents().mark();
+        arrange("tp @a " + awayX + " " + (ship[1] + TELEPORTED_UP_BLOCKS) + " " + awayZ + " 0 0");
+        awaitClientPlacedNear(clientTeleportMark, awayX, awayZ,
+                "the teleport must reach his client before what happens to him after it can be read");
+
+        // The teleport landed INSIDE the window — or no intent was alive to put him back, and the
+        // verdict below would be about nothing. Both ticks are the server's own, on its own records.
+        long dismountTick = (long) Events.number(server.awaitRecordWithField(dismountMark, "dismount",
+                "who", who, "the dismount must be on the server's record", DECK_LINK_BUDGET_TICKS), "tick");
+        long teleportTick = (long) Events.number(server.awaitRecordWithField(teleportMark, "pos_jump",
+                "who", who, "the teleport must be on the server's record", DECK_LINK_BUDGET_TICKS), "tick");
+        scenario().requireArranged("the teleport must land inside the dismount window (dismount at tick "
+                        + dismountTick + ", teleport at " + teleportTick + ", window "
+                        + DISMOUNT_WINDOW_TICKS + ")",
+                teleportTick - dismountTick < DISMOUNT_WINDOW_TICKS);
+
+        advanceServerAndClient(DISMOUNT_WINDOW_TICKS + PENDING_SEED_TICKS);
+        String windowEnds = server.since(dismountMark, "dismount_window_ended");
+        Events.assertInstrumentRan(windowEnds, "dismount_window_events", "the dismount window's end");
+        scenario().requireArranged("the dismount window history must be complete: " + windowEnds,
+                Events.droppedOf(windowEnds, "dismount_window_ended") == 0);
+        List<String> endedWindows = Events.recordsWhereAll(windowEnds, "who", who);
+        String arrivals = clientEvents().since(clientDismountMark, "deck_seed_arrived");
+        Events.assertInstrumentRan(arrivals, "deck_seed_packet_events", "the window's delivered request");
+        List<String> requests = Events.recordsWhereAll(arrivals, "ship", scenarioShipId, "restore", "false");
+        scenario().requireArranged("the actual dismount request must be visible on its client: " + arrivals,
+                !requests.isEmpty() && Events.droppedOf(arrivals, "deck_seed_arrived") == 0);
+        long intent = Reply.of(requests.get(0)).longInteger("intent");
+        assertTrue("a foreign teleport must end its dismount window once as VOID: " + windowEnds,
+                endedWindows.size() == 1 && intent > 0
+                        && Reply.of(endedWindows.get(0)).longInteger("intent") == intent
+                        && "void".equals(Reply.of(endedWindows.get(0)).text("outcome"))
+                        && "teleported".equals(Reply.of(endedWindows.get(0)).text("how")));
+        String retaken = clientEvents().since(clientTeleportMark, "deck_entered");
+        Events.assertInstrumentRan(retaken, "deck_capture_events",
+                "no deck took the teleported pilot back");
+        com.google.gson.JsonObject state = bot().reportState();
+        double offX = state.get("playerX").getAsDouble() - awayX;
+        double offZ = state.get("playerZ").getAsDouble() - awayZ;
+        assertTrue("a pilot teleported away right after standing up must not be put back on the deck he"
+                        + " left: captures since the teleport " + retaken + "; the window's ends on the"
+                        + " server " + server.since(dismountMark, "dismount_window_ended")
+                        + "; his client's seeds " + clientEvents().since(clientTeleportMark, "ship_frame_seed"),
+                Events.recordsWhereAll(retaken, "ship", scenarioShipId, "who", who).isEmpty());
+        assertTrue("...and he must still be where he was teleported (" + Math.hypot(offX, offZ)
+                        + " blocks off it, his ship " + TELEPORTED_AWAY_BLOCKS * Math.sqrt(2) + " away)",
+                Math.hypot(offX, offZ) < TELEPORTED_AWAY_BLOCKS / 2.0);
+    }
+
+    @Pins("HOLD-4")
+    @RedWitness(member = "EntityDummy#endWindow", at = "if (pilot == null) { return; }",
+            replacedBy = "if (pilot == null || \"removed\".equals(how)"
+                    + " || \"removedFromWorld\".equals(how)) { return; }",
+            fails = "removing the mount must end its active request once as VOID", on = "2026-11-27")
+    @RedWitness(member = "EntityDummy#endWindow", at = "dismountedPilot = null;", replacedBy = "",
+            fails = "removing the mount must end its active request once as VOID", on = "2026-11-27")
+    @RedWitness(member = "EntityDummy#endWindow",
+            at = "noteWindowEnded(pilot, dismountCaptureIntentSequence, outcome, how);",
+            replacedBy = "noteWindowEnded(pilot, dismountCaptureIntentSequence + 1, outcome, how);",
+            fails = "removing the mount must end its active request once as VOID", on = "2026-11-27")
+    @Test
+    @Wait(shape = Wait.Shape.STIMULUS, at = "arrange(\"stellurgytest player dismount\");",
+            why = "a real dismount opens the window; an armed foreign engine removal follows its first step")
+    public void aRemovedMountEndsItsActiveDismountRequestOnce() throws Exception {
+        buildAndBoardShip(site());
+        String who = botName();
+        com.google.gson.JsonObject riding = bot().reportRidingEntity();
+        scenario().requireArranged("the client must actually occupy the selected mount: " + riding,
+                riding.get("riding").getAsBoolean()
+                        && "dev.stannismod.stellurgy.entity.EntityDummy".equals(
+                                riding.get("entityClass").getAsString()));
+        int dummy = riding.get("entityId").getAsInt();
+        String instrument = "stellurgytest invoke-static dev.stannismod.stellurgy.test.trace.DismountWindowInput ";
+        Reply armed = Reply.of(read(instrument + "openRemoval 0 " + dummy).raw());
+        scenario().requireArranged("the scenario must own its removal input: " + armed, armed.ok());
+        int handle = armed.integer("returned");
         Events events = serverEvents();
-        double[] ship = buildShip(site);
-        long captureMark = events.markInstrumented();
-        arrange("tp @a " + ship[0] + " " + (ship[1] + 4) + " " + ship[2] + " 0 0");
-        // `deck_entered` is an EDGE; the sample below needs the deck to be HOLDING him when the wait
-        // returns — the chain: the opening on this ship, later than the last release.
-        ShipIdentity.awaitCaptureHeldBy(events, captureMark, scenarioShipId,
-                "the client player must be TAKEN by THIS parked deck, and still held by it, before the"
-                        + " control window opens", DECK_LINK_BUDGET_TICKS);
-        DeckCapture parkedCapture = DeckCapture.read(c -> read(c).raw());
-        assertTrue("the client player must be captured on the parked deck before sampling: "
-                + parkedCapture.raw(), parkedCapture.verdict);
-        parkedCapture.requireAnchoredOn(scenarioShipId,
-                "the client player must be captured on the parked deck this scenario built");
-        long restMark = clientEvents().mark();
-        double restCrossMax = 0.0;
-        StringBuilder restTrace = new StringBuilder();
-        for (int i = 0; i < 5; i++) {
-            double cross = renderCrossSideDelta();
-            if (!Double.isNaN(cross)) restCrossMax = Math.max(restCrossMax, cross);
-            restTrace.append(String.format(java.util.Locale.ROOT, "[cross=%.4f] ", cross));
-            advanceServerAndClient(6);
-        }
-        String restReply = clientEvents().since(restMark, "render_pose_skew");
-        Events.assertInstrumentRan(restReply, SKEW_INSTRUMENT,
-                "a body standing on the parked deck is committed against a pose at all");
-        RenderSkew rest = RenderSkew.of(restReply, null);
-        System.out.println("[poseskew] rest " + rest + " crossMax=" + restCrossMax + " :: " + restTrace);
-        assertTrue("the skew instrument must fire while standing on the parked deck: " + rest, rest.samples > 0);
-        assertTrue("on a PARKED ship the drawn pose must sit on the tick pose (control; " + rest + "): "
-                + restTrace, rest.max < VISIBLE_SKEW);
-
-        // ---- Leg B (subject): a ship HOVERING on an attitude hold, inverted, so the world-top is a
-        // hull-stand surface. The attitude is a physical value nobody publishes and the hold keeps it
-        // once reached, so the slew gets its ticks and is then measured: upBefore -> upY, both in the
-        // gate's message, says whether the hull never moved or was still slewing.
-        double h = Math.toRadians(160.0) / 2.0;
-        double upBefore = shipInfo().upY();
-        assertTrue("attitude hold must accept the past-vertical roll",
-                Reply.of(arrange("stellurgytest vs point-by-id 0 " + scenarioShipId + " "
-                        + Math.cos(h) + " " + Math.sin(h) + " 0.0 0.0").raw()).bool("commanded"));
-        advanceServerAndClient(SKEW_ROLL_WINDOW_TICKS);
-        ShipInfo info = shipInfo();
-        double upY = info.upY();
-        System.out.println("[poseskew] upY " + upBefore + " -> " + upY + " over " + SKEW_ROLL_WINDOW_TICKS
-                + " ticks (the gate is < " + SKEW_STEEP_INVERSION_UP_Y + ")");
-        assertTrue("the ship must reach the steep inversion before the hull leg (upY " + upBefore + " -> "
-                + upY + " over " + SKEW_ROLL_WINDOW_TICKS + " ticks of a commanded 160-degree roll): "
-                + info.raw(), upY < SKEW_STEEP_INVERSION_UP_Y);
-        // The drop point must be FREE AIR: the rolled ship sinks, so shipY+7 can land inside terrain.
-        // Ship blocks live in the shipyard subspace, so the fill removes world terrain only.
-        clearSkewDropColumn(info.x, info.y, info.z);
-        info = shipInfo(); // re-read after the fill, which ran on the server thread before it answered
-        double sx = info.x, sy = info.y, sz = info.z;
-        String dropBlock = read("stellurgytest block at 0 " + (int) Math.floor(sx) + " "
-                + (int) Math.floor(sy + 7) + " " + (int) Math.floor(sz)).raw();
-        assertTrue("the drop point must be free air — otherwise this leg measures the ground rather than"
-                + " the hull: " + dropBlock + " ship=" + info.raw(), Reply.of(dropBlock).bool("isAir"));
-
-        // Two marks, one per side, both before the stimulus: the SERVER's for the hull-stand mode
-        // commit, the CLIENT's for the teleport's arrival.
-        long hullMark = events.markInstrumented();
-        long dropMark = clientEvents().mark();
-        arrange("tp @a " + sx + " " + (sy + 7) + " " + sz + " 0 0");
-        clientEvents().await(dropMark, "client_pos_look_applied", "the drop teleport must be APPLIED"
-                + " on the client before its fall can be watched", SKEW_POS_LOOK_BUDGET_TICKS);
-        double preY = bot().reportState().get("playerY").getAsDouble();
-        long preTicks = bot().reportState().get("ticks").getAsLong();
-        bot().waitWorldTicks(SKEW_FALL_WATCH_TICKS);
-        double fallY = bot().reportState().get("playerY").getAsDouble();
-        // Excluded by construction: a client tick stall (waitWorldTicks errors on its own timeout — the
-        // delta is printed so the proof travels with the red), a teleport that never landed (its
-        // record was awaited), the world's ground (the column was cleared and asserted air). What
-        // remains holding him up is the inverted hull or the deck capture — both the PRODUCT working.
-        long tickDelta = bot().reportState().get("ticks").getAsLong() - preTicks;
-        assertTrue("the teleported client must start falling before the hull leg. target=" + (sy + 7)
-                + " preY=" + preY + " y after " + SKEW_FALL_WATCH_TICKS + " client ticks=" + fallY
-                + " clientTicksElapsed=" + tickDelta + " (so this is NOT a tick stall) capture="
-                + read("stellurgytest vs deck-capture").raw(), Math.abs(fallY - preY) > 0.4);
-
-        // The hull-stand hold ENGAGING is a decision production commits in one place, awaited as the
-        // link it is. Filtered on mode "hull": the same commit names both modes.
-        String hullCommit;
+        long began = events.markInstrumented();
         try {
-            hullCommit = events.awaitField(hullMark, "deck_mode_committed", "mode", "hull",
-                    "the encounter must engage the HULL-STAND hold before sampling", DECK_LINK_BUDGET_TICKS);
-        } catch (AssertionError missed) {
-            throw new AssertionError(missed.getMessage() + " | the server gate says: "
-                    + read("stellurgytest vs deck-capture").raw() + " | client y="
-                    + bot().reportState().get("playerY").getAsDouble());
-        }
-        System.out.println("[poseskew] hull-stand committed :: " + hullCommit
-                + " | probe :: " + read("stellurgytest vs deck-capture").raw());
-
-        // The mode travels ON each record, so the filter below is per SAMPLE.
-        long hullSkewMark = clientEvents().mark();
-        StringBuilder hullTrace = new StringBuilder();
-        double hullCrossMax = 0.0;
-        for (int i = 0; i < 6; i++) {
-            double cross = renderCrossSideDelta();
-            if (!Double.isNaN(cross)) hullCrossMax = Math.max(hullCrossMax, cross);
-            hullTrace.append(String.format(java.util.Locale.ROOT, "[cross=%.4f y=%.2f] ",
-                    cross, bot().reportState().get("playerY").getAsDouble()));
-            advanceServerAndClient(13);
-        }
-        String hullReply = clientEvents().since(hullSkewMark, "render_pose_skew");
-        Events.assertInstrumentRan(hullReply, SKEW_INSTRUMENT,
-                "a body on the inverted hull is committed against a pose at all");
-        RenderSkew hull = RenderSkew.of(hullReply, "hull");
-        // What SOLID each of those sweeps consumed, against the body's own world box — from records:
-        // the production static this used to read had become a literal 0.0 and could not fail.
-        String solidReply = clientEvents().since(hullSkewMark, "hull_collision_solid");
-        Events.assertInstrumentRan(solidReply, SKEW_SOLID_INSTRUMENT,
-                "the hull-stand sweep consumed the body's own world-upright volume");
-        int solidSweeps = 0;
-        double solidOffsetMax = 0.0;
-        String worstSolid = "(none)";
-        for (String record : Events.records(solidReply)) {
-            solidSweeps++;
-            double offset = Events.number(record, "offset");
-            // `>=` on the first sweep too: a healthy body measures exactly 0.0, and the narrative must
-            // still name one sample.
-            if (solidSweeps == 1 || offset > solidOffsetMax) {
-                solidOffsetMax = Math.max(solidOffsetMax, offset);
-                worstSolid = record;
-            }
-        }
-        System.out.println("[poseskew] hull " + hull + " crossMax=" + hullCrossMax + " restMax=" + rest.max
-                + " :: " + hullTrace);
-        System.out.println("[poseskew] hull solid sweeps=" + solidSweeps + " offsetMax=" + solidOffsetMax
-                + " worst=" + worstSolid);
-        System.out.println("[poseskew] hull ship-info=" + shipInfo());
-
-        // ---- Leg C (driver isolation, diagnostic): the same hull-stand configuration under SUSTAINED
-        // motion. The discriminating number is the CROSS-SIDE delta: one that scales with the commanded
-        // speed names the client pose LAG; a speed-independent one names a constant offset.
-        for (double climb : new double[]{0.6, 1.2}) {
-            assertTrue("velocity command must engage for the moving leg",
-                    Reply.of(arrange("stellurgytest vs force-vel-by-id 0 " + scenarioShipId + " 0 " + climb + " 0").raw())
-                            .bool("commanded"));
-            long moveMark = clientEvents().mark();
-            double moveCrossMax = 0.0, moveCrossSum = 0.0;
-            int moveCrossN = 0;
-            StringBuilder moveTrace = new StringBuilder();
-            for (int i = 0; i < 8; i++) {
-                double cross = renderCrossSideDelta();
-                if (!Double.isNaN(cross)) {
-                    moveCrossMax = Math.max(moveCrossMax, cross);
-                    moveCrossSum += cross;
-                    moveCrossN++;
-                }
-                moveTrace.append(String.format(java.util.Locale.ROOT, "[cross=%.4f] ", cross));
-                advanceServerAndClient(7);
-            }
-            RenderSkew moving = RenderSkew.of(clientEvents().since(moveMark, "render_pose_skew"), null);
-            System.out.println(String.format(java.util.Locale.ROOT,
-                    "[poseskew] moving climb=%.1f %s crossMax=%.4f crossMean=%.4f (n=%d) :: %s", climb, moving,
-                    moveCrossMax, moveCrossN == 0 ? -1.0 : moveCrossSum / moveCrossN, moveCrossN, moveTrace));
-            System.out.println("[poseskew] moving ship-info=" + shipInfo().raw());
-        }
-        arrange("stellurgytest vs force-clear-by-id 0 " + scenarioShipId);
-
-        assertTrue("the skew instrument must fire in HULL mode (" + hull + "): " + hullTrace, hull.samples > 0);
-        assertTrue("a body hull-standing on a hovering ship must stand on the surface the renderer draws —"
-                + " render-vs-collision pose skew " + hull + " (control at rest=" + rest.max + ", bound="
-                + VISIBLE_SKEW + "): " + hullTrace, hull.max < VISIBLE_SKEW);
-        // A hull-stand body is a WORLD-upright capsule; a sweep colliding a SUBSPACE-aligned box puts
-        // every contact h*sin(tilt/2) from where the player sees himself (~1.77 blocks at ~160 degrees).
-        assertTrue("the hull sweep must be OBSERVED before its solid can be judged — no sweep was recorded"
-                + " in a window that committed " + hull.records + " hull poses", solidSweeps > 0);
-        assertTrue("a hull-stand body must collide as its real world-upright volume, not a subspace-aligned"
-                + " phantom displaced by h*sin(tilt/2) — the largest gap between the swept solid and the"
-                + " body's own box was " + solidOffsetMax + " over " + solidSweeps + " sweeps (visible bound="
-                + VISIBLE_SKEW + ", upY=" + upY + "); worst sweep: " + worstSolid, solidOffsetMax < VISIBLE_SKEW);
-    }
-
-    /**
-     * One cross-side pose sample: the CLIENT's latest committed world position, from the last commit
-     * RECORDED in a two-tick window, against the SERVER's mapping of the same subspace point through
-     * THIS ship's transform by id. On a ship moving at {@code v} it carries an error of roughly
-     * {@code v * 0.15 s}. NaN when the client committed nothing in the window, or the server cannot map
-     * the point.
-     */
-    @Wait(shape = Wait.Shape.WINDOW, at = "bot().waitWorldTicks(2);",
-            why = "whatever the client committed in two of its own ticks; none is NaN, which every caller counts"
-                    + " as \"no signal\".")
-    private double renderCrossSideDelta() throws Exception {
-        long mark = clientEvents().mark();
-        bot().waitWorldTicks(2);
-        String latest = Events.lastRecord(clientEvents().since(mark, "render_pose_skew"));
-        if (latest == null) {
-            return Double.NaN;
-        }
-        String tw = read("stellurgytest vs to-world 0 id " + scenarioShipId + " " + Events.number(latest, "subX")
-                + " " + Events.number(latest, "subY") + " " + Events.number(latest, "subZ")).raw();
-        if (!Reply.of(tw).ok()) {
-            return Double.NaN;
-        }
-        // absence is the answer: a mapping with no coordinate is no sample, NaN, which the callers skip.
-        double dx = Events.number(latest, "commitX") - Reply.of(tw).numberOr("worldX", Double.NaN);
-        double dy = Events.number(latest, "commitY") - Reply.of(tw).numberOr("worldY", Double.NaN);
-        double dz = Events.number(latest, "commitZ") - Reply.of(tw).numberOr("worldZ", Double.NaN);
-        return Math.sqrt(dx * dx + dy * dy + dz * dz);
-    }
-
-    /**
-     * The render-pose skew samples of one window, folded: {@code records} is every commit, {@code samples}
-     * those in the kept mode with a render pose to compare against, {@code max} the largest gap among
-     * them. Kept apart because they fail differently — no records: the resolver never ran; records
-     * without samples: the mode never occurred; {@code drawn:false}: nothing to compare against.
-     */
-    private static final class RenderSkew {
-        final String mode;
-        final int records;
-        final int samples;
-        final int undrawn;
-        final double max;
-
-        private RenderSkew(String mode, int records, int samples, int undrawn, double max) {
-            this.mode = mode;
-            this.records = records;
-            this.samples = samples;
-            this.undrawn = undrawn;
-            this.max = max;
-        }
-
-        /** Fold a client {@code since} reply; {@code mode} filters to one resolution mode, or null keeps all. */
-        static RenderSkew of(String sinceReply, String mode) {
-            int records = 0, samples = 0, undrawn = 0;
-            double max = 0.0;
-            for (String record : Events.records(sinceReply)) {
-                records++;
-                if (mode != null && !mode.equals(Events.text(record, "mode"))) {
-                    continue;
-                }
-                double skew = Events.number(record, "skew");
-                if (Double.isNaN(skew)) {
-                    undrawn++;
-                    continue;
-                }
-                samples++;
-                max = Math.max(max, skew);
-            }
-            return new RenderSkew(mode, records, samples, undrawn, max);
-        }
-
-        @Override
-        public String toString() {
-            return String.format(java.util.Locale.ROOT, "mode=%s records=%d samples=%d undrawn=%d max=%.4f",
-                    mode == null ? "*" : mode, records, samples, undrawn, max);
+            arrange("stellurgytest player dismount");
+            String input = events.awaitRecordWithFields(began, "dismount_removal_input",
+                    "the foreign removal must act on a real active dismount window",
+                    DECK_LINK_BUDGET_TICKS, "dummy", String.valueOf(dummy), "dead", "true");
+            long intent = Reply.of(input).longInteger("intent");
+            events.awaitRecordWithFields(began, "entity_removed",
+                    "the engine must finish removing the dead mount from the world",
+                    DECK_LINK_BUDGET_TICKS, "e", String.valueOf(dummy), "dead", "true");
+            String ends = events.since(began, "dismount_window_ended");
+            Events.assertInstrumentRan(ends, "dismount_window_events", "the removed mount's window");
+            scenario().requireArranged("the terminal history must be complete: " + ends,
+                    Events.droppedOf(ends, "dismount_window_ended") == 0);
+            List<String> ended = Events.recordsWhereAll(ends, "who", who, "intent", String.valueOf(intent));
+            assertTrue("removing the mount must end its active request once as VOID: " + ends,
+                    intent > 0 && ended.size() == 1 && "void".equals(Reply.of(ended.get(0)).text("outcome")));
+        } finally {
+            read(instrument + "close " + handle);
         }
     }
 
-    /** Empty the WORLD terrain over the ship for the drop leg, from just above it to over the drop
-     *  point at {@code y+7}. Ship blocks live in the subspace, and nothing below the ship is touched. */
-    private void clearSkewDropColumn(double x, double y, double z) throws Exception {
-        int fx = (int) Math.floor(x), fy = (int) Math.floor(y), fz = (int) Math.floor(z);
-        String cleared = arrange("stellurgytest fill 0 " + (fx - 8) + " " + (fy + 1) + " " + (fz - 8)
-                + " " + (fx + 8) + " " + (fy + 14) + " " + (fz + 8) + " minecraft:air").raw();
-        assertTrue("the drop column must be cleared of world terrain: " + cleared, Reply.of(cleared).ok());
+    @Pins({"HOLD-2", "HOLD-4"})
+    @RedWitness(member = "EntityDummy#keepDismountedPilotOnDeck",
+            at = "endWindow(\"void\", \"seatOccupied\");", replacedBy = "",
+            fails = "reoccupation must close the old dismount window", on = "2026-11-27")
+    @RedWitness(member = "EntityDummy#keepDismountedPilotOnDeck",
+            at = "endWindow(\"void\", \"seatOccupied\");",
+            replacedBy = "endWindow(\"refused\", \"seatOccupied\");",
+            fails = "reoccupation must record one VOID for the outgoing request", on = "2026-11-27")
+    @RedWitness(member = "EntityDummy#endWindow", at = "dismountedPilot = null;", replacedBy = "",
+            fails = "reoccupation must record one VOID for the outgoing request", on = "2026-11-27")
+    @RedWitness(member = "EntityDummy#endWindow",
+            at = "noteWindowEnded(pilot, dismountCaptureIntentSequence, outcome, how);",
+            replacedBy = "noteWindowEnded(pilot, dismountCaptureIntentSequence, outcome, how);"
+                    + " if (\"seatOccupied\".equals(how)) { pilot.dismountRidingEntity(); }",
+            fails = "the client must remain on the reoccupied mount", on = "2026-11-27")
+    @Test
+    @Wait(shape = Wait.Shape.STIMULUS, at = "arrange(\"stellurgytest player dismount\");",
+            why = "opens the real window before the armed engine remount")
+    @Wait(shape = Wait.Shape.WINDOW, at = "advanceServerAndClient(DISMOUNT_WINDOW_TICKS);",
+            why = "the old delivery window must not re-end or undo the new mount over its full duration")
+    public void reoccupyingTheSeatVoidsItsOldDismountRequestOnce() throws Exception {
+        buildAndBoardShip(site());
+        com.google.gson.JsonObject occupied = bot().reportRidingEntity();
+        scenario().requireArranged("the return must target an occupied pilot mount: " + occupied,
+                occupied.get("riding").getAsBoolean()
+                        && "dev.stannismod.stellurgy.entity.EntityDummy".equals(
+                                occupied.get("entityClass").getAsString()));
+        int mount = occupied.get("entityId").getAsInt();
+        String inputCalls = "stellurgytest invoke-static dev.stannismod.stellurgy.test.trace.DismountWindowInput ";
+        Reply inputHandle = Reply.of(read(inputCalls + "openRemount 0 " + mount).raw());
+        scenario().requireArranged("the remount input must be armed: " + inputHandle, inputHandle.ok());
+        int handle = inputHandle.integer("returned");
+        String pilot = botName();
+        Events events = serverEvents();
+        long serverStart = events.markInstrumented();
+        try {
+            arrange("stellurgytest player dismount");
+            String applied = events.awaitRecordWithFields(serverStart, "dismount_remount_input",
+                    "the engine must remount the pilot during the actual active window",
+                    DECK_LINK_BUDGET_TICKS, "dummy", String.valueOf(mount), "mounted", "true");
+            long request = Reply.of(applied).longInteger("intent");
+            events.awaitRecordWithFields(serverStart, "dismount_window_ended",
+                    "reoccupation must close the old dismount window", DECK_LINK_BUDGET_TICKS,
+                    "who", pilot, "how", "seatOccupied");
+            advanceServerAndClient(DISMOUNT_WINDOW_TICKS);
+            String history = events.since(serverStart, "dismount_window_ended");
+            Events.assertInstrumentRan(history, "dismount_window_events", "the reoccupied window");
+            scenario().requireArranged("the reoccupation history must be complete: " + history,
+                    Events.droppedOf(history, "dismount_window_ended") == 0);
+            List<String> ended = Events.recordsWhereAll(history, "who", pilot, "intent", String.valueOf(request));
+            assertTrue("reoccupation must record one VOID for the outgoing request: " + history,
+                    request > 0 && ended.size() == 1 && "void".equals(Reply.of(ended.get(0)).text("outcome")));
+            com.google.gson.JsonObject current = bot().reportRidingEntity();
+            assertTrue("the client must remain on the reoccupied mount: " + current,
+                    current.get("riding").getAsBoolean() && current.get("entityId").getAsInt() == mount);
+        } finally {
+            read(inputCalls + "close " + handle);
+        }
+    }
+
+    @Pins("HOLD-4")
+    @RedWitness(member = "EntityDummy#keepDismountedPilotOnDeck",
+            at = "endWindow(\"void\", \"seatOccupied\");", replacedBy = "",
+            fails = "another occupant must close the former pilot's window", on = "2026-11-27")
+    @RedWitness(member = "EntityDummy#endWindow", at = "dismountedPilot = null;", replacedBy = "",
+            fails = "the former pilot's request must end once as VOID", on = "2026-11-27")
+    @RedWitness(member = "EntityDummy#endWindow",
+            at = "noteWindowEnded(pilot, dismountCaptureIntentSequence, outcome, how);",
+            replacedBy = "noteWindowEnded(pilot, dismountCaptureIntentSequence, outcome, how);"
+                    + " if (\"seatOccupied\".equals(how)) { pilot.startRiding(this, true); }",
+            fails = "the new occupant must keep the seat without the old pilot returning", on = "2026-11-27")
+    @Test
+    @Wait(shape = Wait.Shape.STIMULUS, at = "arrange(\"stellurgytest player dismount\");",
+            why = "the real dismount opens a window before the armed other occupant takes the seat")
+    @Wait(shape = Wait.Shape.WINDOW, at = "advanceServerAndClient(DISMOUNT_WINDOW_TICKS);",
+            why = "the outgoing window must neither re-end nor steal the seat over its full delivery duration")
+    public void anotherOccupantEndsTheFormerPilotsActiveWindowOnce() throws Exception {
+        buildAndBoardShip(site());
+        PilotSeat seat = PilotSeat.byId(c -> read(c).raw(), 0, scenarioShipId)
+                .requireFound("the occupied seat must belong to this assembled craft");
+        com.google.gson.JsonObject original = bot().reportRidingEntity();
+        scenario().requireArranged("the outgoing pilot must actually be seated: " + original,
+                original.get("riding").getAsBoolean()
+                        && "dev.stannismod.stellurgy.entity.EntityDummy".equals(original.get("entityClass").getAsString()));
+        int dummy = original.get("entityId").getAsInt();
+        String calls = "stellurgytest invoke-static dev.stannismod.stellurgy.test.trace.DismountWindowInput ";
+        Reply opened = Reply.of(read(calls + "openOtherOccupant 0 " + dummy).raw());
+        scenario().requireArranged("the other-occupant input must be armed: " + opened, opened.ok());
+        int handle = opened.integer("returned");
+        Events events = serverEvents();
+        String formerPilot = botName();
+        long mark = events.markInstrumented();
+        try {
+            arrange("stellurgytest player dismount");
+            String input = events.awaitRecordWithFields(mark, "dismount_occupant_input",
+                    "another body must actually take the empty seat during the live window",
+                    DECK_LINK_BUDGET_TICKS, "dummy", String.valueOf(dummy), "spawned", "true", "mounted", "true");
+            Reply applied = Reply.of(input);
+            long request = applied.longInteger("intent");
+            String occupant = applied.text("occupantUuid");
+            events.awaitRecordWithFields(mark, "dismount_window_ended",
+                    "another occupant must close the former pilot's window", DECK_LINK_BUDGET_TICKS,
+                    "who", formerPilot, "how", "seatOccupied");
+            advanceServerAndClient(DISMOUNT_WINDOW_TICKS);
+            String ends = events.since(mark, "dismount_window_ended");
+            Events.assertInstrumentRan(ends, "dismount_window_events", "the former pilot's ending");
+            scenario().requireArranged("the window history must be complete: " + ends,
+                    Events.droppedOf(ends, "dismount_window_ended") == 0);
+            List<String> formerEnds = Events.recordsWhereAll(ends, "who", formerPilot, "intent", String.valueOf(request));
+            assertTrue("the former pilot's request must end once as VOID: " + ends,
+                    request > 0 && formerEnds.size() == 1
+                            && "void".equals(Reply.of(formerEnds.get(0)).text("outcome")));
+            Reply status = Reply.of(read("stellurgytest vs seat-status 0 " + seat.seatX + " "
+                    + seat.seatY + " " + seat.seatZ).raw());
+            String[] passengers = status.objectArray("passengers");
+            com.google.gson.JsonObject client = bot().reportRidingEntity();
+            assertTrue("the new occupant must keep the seat without the old pilot returning: seat="
+                            + status + " client=" + client,
+                    passengers.length == 1 && occupant.equals(Reply.of(passengers[0]).text("uuid"))
+                            && !client.get("riding").getAsBoolean());
+        } finally {
+            int occupant = Reply.of(read(calls + "occupantId " + handle).raw()).integer("returned");
+            if (occupant >= 0) {
+                arrange("stellurgytest entity remove 0 " + occupant);
+            }
+            read(calls + "close " + handle);
+        }
+    }
+
+    @Pins("HOLD-4")
+    @RedWitness(member = "EntityDummy#keepDismountedPilotOnDeck",
+            at = "dev.stannismod.stellurgy.integration.vs.DeckFrameTick.heldShipId(exit)",
+            replacedBy = "null",
+            fails = "a successful window must end once as TAKEN on its own craft", on = "2026-11-27")
+    @RedWitness(member = "EntityDummy#endWindow", at = "dismountedPilot = null;", replacedBy = "",
+            fails = "a successful window must end once as TAKEN on its own craft", on = "2026-11-27")
+    @RedWitness(member = "EntityDummy#endWindow",
+            at = "noteWindowEnded(pilot, dismountCaptureIntentSequence, outcome, how);",
+            replacedBy = "noteWindowEnded(pilot, dismountCaptureIntentSequence + 1, outcome, how);",
+            fails = "a successful window must end once as TAKEN on its own craft", on = "2026-11-27")
+    @Test
+    @Wait(shape = Wait.Shape.STIMULUS, at = "arrange(\"stellurgytest player dismount\");",
+            why = "a real dismount opens the ordinary delivery window")
+    @Wait(shape = Wait.Shape.WINDOW, at = "advanceServerAndClient(DISMOUNT_WINDOW_TICKS);",
+            why = "an ended request must not produce another end during a further full window")
+    public void aSuccessfulDismountWindowEndsItsDeliveredRequestOnceAsTaken() throws Exception {
+        buildAndBoardShip(site());
+        Events events = serverEvents();
+        String pilot = botName();
+        long start = events.markInstrumented();
+        long delivery = clientEvents().mark();
+        arrange("stellurgytest player dismount");
+        String request = clientEvents().awaitRecordWithFields(delivery, "deck_seed_arrived",
+                "the dismount request must reach its actual client", DECK_LINK_BUDGET_TICKS,
+                "ship", scenarioShipId, "restore", "false");
+        long intent = Reply.of(request).longInteger("intent");
+        events.awaitRecordWithFields(start, "dismount_window_ended",
+                "the ordinary delivery window must actually finish", DECK_LINK_BUDGET_TICKS, "who", pilot);
+        advanceServerAndClient(DISMOUNT_WINDOW_TICKS);
+        String history = events.since(start, "dismount_window_ended");
+        Events.assertInstrumentRan(history, "dismount_window_events", "the successful window");
+        scenario().requireArranged("the successful window history must be complete: " + history,
+                Events.droppedOf(history, "dismount_window_ended") == 0);
+        List<String> ends = Events.recordsWhereAll(history, "who", pilot);
+        assertTrue("a successful window must end once as TAKEN on its own craft: request=" + intent
+                        + " ship=" + scenarioShipId + " ends=" + history,
+                intent > 0 && ends.size() == 1
+                        && Reply.of(ends.get(0)).longInteger("intent") == intent
+                        && "taken".equals(Events.text(ends.get(0), "outcome"))
+                        && scenarioShipId.equals(Events.text(ends.get(0), "aboard")));
+    }
+
+    @Pins("HOLD-4")
+    @RedWitness(member = "EntityDummy#keepDismountedPilotOnDeck",
+            at = "endWindow(\"refused\", \"excluded\");",
+            replacedBy = "endWindow(\"expired\", \"excluded\");",
+            fails = "elytra flight must end its delivered dismount request once as REFUSED", on = "2026-11-27")
+    @RedWitness(member = "EntityDummy#endWindow", at = "dismountedPilot = null;", replacedBy = "",
+            fails = "elytra flight must end its delivered dismount request once as REFUSED", on = "2026-11-27")
+    @Test
+    @Wait(shape = Wait.Shape.STIMULUS, at = "arrange(\"stellurgytest player dismount\");",
+            why = "the real dismount opens a request before the armed external flight-state transition")
+    @Wait(shape = Wait.Shape.WINDOW, at = "advanceServerAndClient(DISMOUNT_WINDOW_TICKS);",
+            why = "an ended request must stay ended through another full delivery window")
+    public void enteringElytraFlightEndsTheActiveDismountRequestOnceAsRefused() throws Exception {
+        buildAndBoardShip(site());
+        com.google.gson.JsonObject riding = bot().reportRidingEntity();
+        scenario().requireArranged("the selected seat must actually carry the client pilot: " + riding,
+                riding.get("riding").getAsBoolean()
+                        && "dev.stannismod.stellurgy.entity.EntityDummy".equals(riding.get("entityClass").getAsString()));
+        int dummy = riding.get("entityId").getAsInt();
+        String call = "stellurgytest invoke-static dev.stannismod.stellurgy.test.trace.DismountWindowInput ";
+        int input = Reply.of(read(call + "openElytraFlight 0 " + dummy).raw()).integer("returned");
+        Events server = serverEvents();
+        Events client = clientEvents();
+        long began = server.markInstrumented();
+        long delivery = client.mark();
+        try {
+            arrange("stellurgytest player dismount");
+            Reply transition = Reply.of(server.awaitRecordWithFields(began, "dismount_elytra_input",
+                    "elytra flight must begin during the actual live window", DECK_LINK_BUDGET_TICKS,
+                    "dummy", String.valueOf(dummy), "flying", "true"));
+            long intent = transition.longInteger("intent");
+            client.awaitRecordWithFields(delivery, "deck_seed_arrived",
+                    "the outgoing request must have reached its actual client", DECK_LINK_BUDGET_TICKS,
+                    "ship", scenarioShipId, "intent", String.valueOf(intent));
+            server.awaitRecordWithFields(began, "dismount_window_ended",
+                    "the window must decide after seeing the flight transition", DECK_LINK_BUDGET_TICKS,
+                    "who", botName(), "intent", String.valueOf(intent));
+            advanceServerAndClient(DISMOUNT_WINDOW_TICKS);
+            String history = server.since(began, "dismount_window_ended");
+            Events.assertInstrumentRan(history, "dismount_window_events", "the refused request's ending");
+            scenario().requireArranged("the ending history must be complete: " + history,
+                    Events.droppedOf(history, "dismount_window_ended") == 0);
+            List<String> ends = Events.recordsWhereAll(history, "who", botName());
+            assertTrue("elytra flight must end its delivered dismount request once as REFUSED: " + history,
+                    intent > 0 && ends.size() == 1
+                            && Reply.of(ends.get(0)).longInteger("intent") == intent
+                            && "refused".equals(Events.text(ends.get(0), "outcome"))
+                            && "excluded".equals(Events.text(ends.get(0), "how")));
+        } finally {
+            read(call + "close " + input);
+        }
+    }
+
+    @Pins("HOLD-4")
+    @RedWitness(member = "EntityDummy#keepDismountedPilotOnDeck",
+            at = "endWindow(taken ? \"taken\" : \"expired\", \"expired\");",
+            replacedBy = "endWindow(\"taken\", \"expired\");",
+            fails = "walking off the deck must leave one EXPIRED dismount request", on = "2026-11-27")
+    @Test
+    @Wait(shape = Wait.Shape.STIMULUS, at = "bot().holdKey(Keyboard.KEY_W);",
+            why = "ordinary forward input continues from dismount until the delivery window ends")
+    @Wait(shape = Wait.Shape.STIMULUS, at = "arrange(\"stellurgytest player dismount\");",
+            why = "a linked seat's real dismount opens the bounded request")
+    @Wait(shape = Wait.Shape.WINDOW, at = "advanceServerAndClient(DISMOUNT_WINDOW_TICKS);",
+            why = "expiry must stay terminal throughout a further full delivery window")
+    public void walkingOffTheDeckLetsTheDismountRequestExpireOnce() throws Exception {
+        buildAndBoardShip(site());
+        Events server = serverEvents();
+        Events client = clientEvents();
+        long began = server.markInstrumented();
+        long delivery = client.mark();
+        String ended;
+        bot().holdKey(Keyboard.KEY_W);
+        try {
+            arrange("stellurgytest player dismount");
+            ended = server.awaitRecordWithFields(began, "dismount_window_ended",
+                    "the ordinary delivery window must finish while the player walks away",
+                    DECK_LINK_BUDGET_TICKS, "who", botName());
+        } finally {
+            bot().releaseKey(Keyboard.KEY_W);
+        }
+        Reply terminal = Reply.of(ended);
+        long intent = terminal.longInteger("intent");
+        client.awaitRecordWithFields(delivery, "deck_seed_arrived",
+                "the walking pilot must receive the actual outgoing request", DECK_LINK_BUDGET_TICKS,
+                "ship", scenarioShipId, "intent", String.valueOf(intent));
+        String entries = client.since(delivery, "deck_entered");
+        String releases = client.since(delivery, "deck_released");
+        Events.assertInstrumentRan(entries, "deck_capture_events", "the walking pilot's initial deck");
+        Events.assertInstrumentRan(releases, "deck_capture_events", "the walking pilot's departure");
+        scenario().requireArranged("the pilot must actually take and leave this deck: " + entries + releases,
+                !Events.recordsWhereAll(entries, "who", botName(), "ship", scenarioShipId).isEmpty()
+                        && !Events.recordsWhereAll(releases, "who", botName()).isEmpty()
+                        && Events.droppedOf(entries, "deck_entered") == 0
+                        && Events.droppedOf(releases, "deck_released") == 0);
+        scenario().requireArranged("the actual server owner must already be WORLD when the window ends: " + ended,
+                terminal.textOr("aboard", null) == null);
+        advanceServerAndClient(DISMOUNT_WINDOW_TICKS);
+        String history = server.since(began, "dismount_window_ended");
+        Events.assertInstrumentRan(history, "dismount_window_events", "the expired request's ending");
+        scenario().requireArranged("the ending history must be complete: " + history,
+                Events.droppedOf(history, "dismount_window_ended") == 0);
+        List<String> ends = Events.recordsWhereAll(history, "who", botName());
+        assertTrue("walking off the deck must leave one EXPIRED dismount request: " + history,
+                intent > 0 && ends.size() == 1
+                        && Reply.of(ends.get(0)).longInteger("intent") == intent
+                        && "expired".equals(Events.text(ends.get(0), "outcome"))
+                        && "expired".equals(Events.text(ends.get(0), "how")));
     }
 
     // ---- helpers (self-contained, mirroring the other tier-2 e2e classes) ----------------------
@@ -2330,5 +2686,13 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
 
     private int readInt(String json, String field) {
         return Reply.of(json).integer(field);
+    }
+
+    /** {@code (x, y, z)} rotated by the attitude quaternion {@code qw/qx/qy/qz} of a ship report. */
+    private static double[] rotateByShip(Reply pose, double x, double y, double z) {
+        double w = pose.number("qw"), ux = pose.number("qx"), uy = pose.number("qy"), uz = pose.number("qz");
+        double cx = uy * z - uz * y, cy = uz * x - ux * z, cz = ux * y - uy * x;
+        double ccx = uy * cz - uz * cy, ccy = uz * cx - ux * cz, ccz = ux * cy - uy * cx;
+        return new double[]{x + 2 * (w * cx + ccx), y + 2 * (w * cy + ccy), z + 2 * (w * cz + ccz)};
     }
 }

@@ -222,6 +222,7 @@ enum ProbeVerbKind {
             case "beacon list":
             case "block at":
             case "block biome-at":
+            case "block light-at":
             case "chunk list":
             case "chunk loaded":
             case "client entity-state":
@@ -329,6 +330,7 @@ enum ProbeVerbKind {
             case "player inventory-contains":
             case "player last-chat":
             case "player open-container":
+            case "player deck-hold":
             case "player position-of":
             // The counts of what production sent the headless player's recording connection; `clear` resets
             // the probe's own counter, which is the probe's state and no player's.
@@ -440,8 +442,11 @@ enum ProbeVerbKind {
             case "telescope starter":
             case "terraforming info":
             case "terraforming terminal-info":
+            case "gravity field-at":
+            case "tile gravity-field":
             case "tile multiblock-state":
             case "tile nbt-id":
+            case "tile shulker-lid":
             case "tile warp-state":
             case "tile warp-trigger-debug":
             case "turret read":
@@ -449,11 +454,12 @@ enum ProbeVerbKind {
             case "vs actuators":
             case "vs arrival-trace":
             case "vs deck-capture":
-            case "vs deck-support":
+            case "vs deck-spot":
             case "vs ff-cruise-read-by-id":
             case "vs find-seat":
             case "vs flight-model":
             case "vs flight-model-by-id":
+            case "vs frame-noise":
             case "vs managed-by":
             case "vs mount-tracking":
             case "vs phys-diag":
@@ -468,7 +474,7 @@ enum ProbeVerbKind {
             case "vs ship-uuid":
             case "vs subspace-census":
             case "vs to-world":
-            case "vs would-take-over":
+            case "vs to-ship":
             case "vs yard-census":
             case "weaponconsole read":
             case "wear get":
@@ -506,6 +512,7 @@ enum ProbeVerbKind {
                 return BUILD;
             case "arrange charged-item":
             case "arrange coded-item":
+            case "arrange gravity-field":
             case "arrange held-target":
             case "arrange wheel-momentum":
             case "atmosphere detector-set-mode":
@@ -538,9 +545,12 @@ enum ProbeVerbKind {
             case "drive info":
             case "drive push":
             case "energy inject":
+            case "entity add-effect":
             case "entity capsule-set-dst":
             case "entity capsule-set-motion":
             case "entity capsule-set-src":
+            case "entity ignite":
+            case "entity ride":
             case "entity rocket-nbt-roundtrip":
             case "entity set-fall-distance":
             case "entity set-motion":
@@ -636,6 +646,9 @@ enum ProbeVerbKind {
             case "player give-held":
             case "player give-suit-chest":
             case "player held-air":
+            case "player hold-on-deck":
+            case "player pin-in-place":
+            case "player resolved-hold-then-teleport":
             case "player inv-bypass add":
             case "player inv-bypass remove":
             case "player mount-entity":
@@ -757,6 +770,8 @@ enum ProbeVerbKind {
             case "vent setair-input":
             case "vs afc-clear":
             case "vs destroy-ship":
+            case "vs drop-entity":
+            case "vs drop-falling-block":
             case "vs drop-item":
             case "vs drop-living":
             case "vs drop-stand":
@@ -768,6 +783,7 @@ enum ProbeVerbKind {
             case "vs force-rot-by-id":
             case "vs force-vel-at":
             case "vs force-vel-by-id":
+            case "vs force-vel-pose-by-id":
             case "vs load-ship":
             case "vs permaload":
             case "vs point-at":
@@ -809,6 +825,10 @@ enum ProbeVerbKind {
             case "worldgen configure-surface":
             case "worldgen saving":
             case "worldgen forget-unsaved-chunk":
+            case "block set-biome":
+            case "block set-biome-and-sync":
+            case "block set-spawner-at-point":
+            case "entity remove":
                 return ARRANGE;
             case "block activate":
             case "commands invoke":
@@ -881,6 +901,7 @@ enum ProbeVerbKind {
             case "player load-from-file":
             case "player open-chest":
             case "player release":
+            case "player send-restore-seed":
             case "player tick-living":
             case "player try-atm-analyze":
             case "player try-biomechanger-rclick":
@@ -944,6 +965,7 @@ enum ProbeVerbKind {
             case "tile force-tick":
             case "tile force-tick-clock":
             case "tile init-modules":
+            case "tile open-inventory":
             case "tile warp-trigger":
             case "turret fire":
             case "vent priority":

@@ -7,7 +7,6 @@ import dev.stannismod.stellurgy.test.contract.Pins;
 import dev.stannismod.stellurgy.test.contract.ServerOnly;
 import dev.stannismod.stellurgy.test.contract.Wait;
 import org.junit.FixMethodOrder;
-import org.junit.Ignore;
 import org.junit.Test;
 import org.junit.runners.MethodSorters;
 
@@ -44,12 +43,6 @@ import static org.junit.Assert.assertTrue;
  * It is static because JUnit builds a fresh test instance per method while the client JVM keeps the
  * setting.</p>
  */
-@Ignore("HELD FOR THE DECK CONTRACT, by the maintainer's rulings of 2026-10-03 and 2026-10-04: two"
-        + " client-tier runs reddened a DIFFERENT scenario each — the between-scenario release left an"
-        + " `aboard record` before aSeatedCrewMemberSurvivesAHyperspaceTransitStillRiding, then"
-        + " aJumpAnnouncesItselfInChatOnTheHudAndInTheSky failed alone. Not diagnosed. RE-ENABLE with the"
-        + " contract on moving an entity aboard a craft; the acceptance is this class green on a full"
-        + " client tier, twice.")
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)
 public class VSTransitCrewGroupTest extends AbstractSharedVsClientTest {
 
@@ -1351,6 +1344,7 @@ private String hud() throws Exception {
         // command after it: the harness echoes a marker line into this same chat for every command
         // it runs.
         long deathMark = events.mark();
+        long deathScreenMark = clientEvents().mark();
 
         // THE VERDICT, and it is production's own record of the kill: WHO died and OF WHAT.
         //
@@ -1411,6 +1405,74 @@ private String hud() throws Exception {
             scenario().arrangementFailed(never.getMessage() + " | transit-status="
                     + arrange("stellurgytest space transit-status").raw());
         }
+
+        // ...and the body. This is the one scenario of the group whose subject is the shared
+        // player's death, and a death is the one thing the group's reset refuses to repair: health
+        // written onto a body the server has finished with closes the death screen and leaves a
+        // player no slot write reaches. So the scenario that takes the body gives it back, the way a
+        // player does — the death screen's Respawn button.
+        respawnThroughTheDeathScreen(deathScreenMark, hyperDim);
+    }
+
+    /** {@code GuiGameOver}'s Respawn button: its {@code actionPerformed} case 0 calls
+     *  {@code respawnPlayer()} and closes the screen. */
+    private static final int RESPAWN_BUTTON_ID = 0;
+
+    /**
+     * Deadline for each record the respawn is chained on, in ticks. A deadline, not a measurement:
+     * each record is published by healthy code every time, so the budget is wrong only when it is
+     * SHORT; it bounds one packet each way plus the client rebuilding its world, and the death
+     * screen's own twenty-update button delay.
+     */
+    private static final int RESPAWN_LINK_BUDGET_TICKS = 200;
+
+    /**
+     * Give the shared player back after a death, through the death screen.
+     *
+     * <p>Chained on records, never on a guess, and on the LAST death screen. A dead client builds a
+     * fresh one whenever anything closes the current one, and a fresh one starts its button delay
+     * over — measured 2026-10-06: twenty client ticks counted from the first opening, after the
+     * server had moved the dead body to another world, found the Respawn button disabled. So: the
+     * last {@code client_gui_opened} of a {@code GuiGameOver}, then that screen's
+     * {@code death_screen_ready} (the tick vanilla enables its buttons), then the press, then the
+     * client's rebuilt world ({@code client_dimension_changed} {@code via:respawn}, at the TAIL of
+     * {@code handleRespawn}). The bot refuses to press a disabled button, so a screen re-opened
+     * after the read is a red naming the button, never a silent no-op.</p>
+     *
+     * <p>And the last screen is the one shown in the world the SERVER holds the body in. A dead body
+     * can still be moved: the jump this scenario flies out carries its crew, the dead one included,
+     * and the client then rebuilds its world under the death screen and opens a new one there.
+     * Measured 2026-10-06 in a full client tier: the last screen was read before the client had
+     * followed the body from the hyperspace world to dimension 4, the move closed it, and the press
+     * met no screen at all ("No current GUI to click"). So where the body is now is read off the
+     * server, and when that is not where it died, the client's arrival there is a link of its own
+     * and the screen is taken after it.</p>
+     */
+    private void respawnThroughTheDeathScreen(long clientMark, int deathDim) throws Exception {
+        Events client = clientEvents();
+        int bodyDim = Reply.of(read("stellurgytest player health").raw()).integer("dim");
+        long screenMark = clientMark;
+        if (bodyDim != deathDim) {
+            String followed = client.awaitRecordWithField(clientMark, "client_dimension_changed",
+                    "dim", bodyDim, "the server moved the dead body from dimension " + deathDim
+                            + " to " + bodyDim + ", and the client must follow it there before its"
+                            + " death screen can be pressed", RESPAWN_LINK_BUDGET_TICKS);
+            screenMark = (long) Events.number(followed, "seq");
+        }
+        client.awaitField(screenMark, "client_gui_opened", "gui", "GuiGameOver",
+                "the death must bring the player's client to the death screen, the only place a"
+                        + " player can respawn from", RESPAWN_LINK_BUDGET_TICKS);
+        java.util.List<String> opens = Events.recordsWhere(
+                client.since(screenMark, "client_gui_opened"), "gui", "GuiGameOver");
+        long lastOpen = (long) Events.number(opens.get(opens.size() - 1), "seq");
+        client.await(lastOpen, "death_screen_ready",
+                "the death screen the client shows now must enable its Respawn button",
+                RESPAWN_LINK_BUDGET_TICKS);
+        long respawnMark = client.mark();
+        bot().clickButtonById(RESPAWN_BUTTON_ID);
+        client.awaitField(respawnMark, "client_dimension_changed", "via", "respawn",
+                "pressing Respawn must make the server rebuild the player and his client its world",
+                RESPAWN_LINK_BUDGET_TICKS);
     }
 
     /**
@@ -1428,10 +1490,11 @@ private String hud() throws Exception {
             + " his feet too … no `client_dimension_changed` carrying dim = 4 was recorded within 600 ticks\","
             + " 2026-09-28. Skipping it everywhere reddened the DEPARTURE first (\"into dim 13\"), which is why"
             + " the inversion was scoped. The wait before the verdict is the link that the ship arrived.")
-    @Ignore("RED IN ITS PREPARE, on a leak of this class rather than on what it asserts: a ship from an"
-            + " earlier scenario stays parked in the shared destination cell, the between-scenario reset"
-            + " leaves the player standing on it, and his aboard record is re-stamped, so the reset's"
-            + " 'bound to nothing' check fails. Lift once finished scenarios dispose of their ships.")
+    @LegacyWitness(prose = "with the server's deck frame refusing every player"
+            + " ({@code DeckFrameTick#admissionFor} at {@code if (!admissible(entity))}, a {@code return null} for a"
+            + " server-side player put before it): \"CONTROL: the server must hold a deck capture for him — that"
+            + " is what 'aboard on his feet' MEANS to the crossing …\", 2026-10-07. The client half still took"
+            + " him, so the stand-up helper's own link passed and this line was the first to go red.")
     /**
      * Pins JUMP-3 (both crossings carry the crew in whatever posture each is in).
      * Pins JUMP-11 (every body aboard is carried by its ship-relative point).
@@ -1462,7 +1525,7 @@ private String hud() throws Exception {
         assertTrue("CONTROL: the server must hold a deck capture for him — that is what 'aboard on"
                 + " his feet' MEANS to the crossing, and without it this test would be about a"
                 + " player standing in a void cell: " + capture.raw(),
-                capture.alreadyTracked && !capture.hullStand);
+                capture.alreadyTracked);
         // ...on the ship that is about to JUMP. The crossing enumerates the bodies aboard ONE hull,
         // so a capture held by any other craft in the cell means the crew member is not in the set
         // under test at all, and every reading downstream would be about somebody it never carried.
@@ -1595,10 +1658,6 @@ private String hud() throws Exception {
      * reason — it advances on the renderer's first line, before any branch, so a still sky and a still
      * corridor are distinguishable.
      */
-    @Ignore("RED IN ITS PREPARE, on a leak of this class rather than on what it asserts: a ship from an"
-            + " earlier scenario stays parked in the shared destination cell, the between-scenario reset"
-            + " leaves the player standing on it, and his aboard record is re-stamped, so the reset's"
-            + " 'bound to nothing' check fails. Lift once finished scenarios dispose of their ships.")
     /** Pins CON-C14-18 (hyperspace's backdrop belongs to the world, so a standing crew member still sees the corridor). */
     @Pins("CON-C14-18")
     @Test

@@ -1,6 +1,6 @@
 package dev.stannismod.stellurgy.client;
 
-import dev.stannismod.stellurgy.integration.vs.ShipFrameTravel;
+import dev.stannismod.stellurgy.entity.EntityDummy;
 import net.minecraft.client.Minecraft;
 import net.minecraftforge.fml.common.eventhandler.EventPriority;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
@@ -8,6 +8,7 @@ import net.minecraftforge.fml.common.gameevent.TickEvent;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
+import dev.stannismod.stellurgy.integration.vs.DeckFrameTick;
 /**
  * The client half of {@code DeckFollowsItsShip} — the same re-seat, hung on the event the client
  * actually ticks its ships from.
@@ -22,8 +23,11 @@ public final class ClientDeckFollowsItsShip {
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void afterTheShipsHaveMoved(TickEvent.ClientTickEvent event) {
-        if (event.phase == TickEvent.Phase.END && !Minecraft.getMinecraft().isGamePaused()) {
-            ShipFrameTravel.followShipPoses(Minecraft.getMinecraft().world);
+        // The client ticks with no world at all on its menus.
+        if (event.phase == TickEvent.Phase.END && !Minecraft.getMinecraft().isGamePaused()
+                && Minecraft.getMinecraft().world != null) {
+            DeckFrameTick.followShipPoses(Minecraft.getMinecraft().world);
+            EntityDummy.followBoundSeats(Minecraft.getMinecraft().world);
         }
     }
 }

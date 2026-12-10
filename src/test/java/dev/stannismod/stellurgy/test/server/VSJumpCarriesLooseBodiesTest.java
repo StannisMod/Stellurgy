@@ -2,6 +2,8 @@ package dev.stannismod.stellurgy.test.server;
 
 import dev.stannismod.stellurgy.test.*;
 import dev.stannismod.stellurgy.test.contract.Pins;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
+import dev.stannismod.stellurgy.test.contract.Wait;
 import org.junit.Test;
 
 import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
@@ -64,6 +66,67 @@ public class VSJumpCarriesLooseBodiesTest extends AbstractSharedServerTest {
         builtDurable = setup.requireDurableId();
         carry(setup);
     }
+
+    /**
+     * Pins C8 CREW-C17 at the placed hold: a jump puts its cargo down and declares the deck's hold on it
+     * ({@code DeckFrameTick.holdAt}), and that declaration is refused where the craft's field does not reach.
+     * With no built-in ship gravity and no gravity device on the craft, the body the jump carried is put down
+     * on the arrived craft and NO deck takes it — no {@code deck_entered} on that craft after the release,
+     * read from the transit's mark with the deck's admission instrument asserted to have run.
+     *
+     * <p>Does not see where the unheld body goes afterwards (the physics substrate's), nor the placed hold
+     * accepted under a device — a body lying in a device's field is also taken by the per-tick admission, so
+     * that half cannot tell the declaration from the admission.</p>
+     */
+    @RedWitness(member = "DeckFrameTick#holdAt",
+            at = "|| !DeckBoarding.craftFieldReaches(entity, shipId, new double[]{subX, subY, subZ})) {\n"
+                    + "            return false;\n        }\n        forgetPath(entity);",
+            replacedBy = ") {\n            return false;\n        }\n        forgetPath(entity);",
+            fails = "with no ship gravity, a jump must put its cargo down on a craft with no gravity device unheld",
+            on = "2026-10-21")
+    @Pins("CREW-C17")
+    @Test
+    @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advanceWorld(client(), targetDim, UNHELD_WINDOW_TICKS);",
+            why = "no deck taking the put-down body is a state over a stretch; a capture would publish deck_entered")
+    public void aJumpPutsItsCargoDownUnheldOnACraftWithNoGravityDevice() throws Exception {
+        buildMark = events.mark();
+        TransitSetup setup = TransitSetup.piloted(c -> arrange(c).raw());
+        builtDurable = setup.requireDurableId();
+        int originDim = setup.originDim;
+        String shipId = ArrangementFailure.arranged(() -> ShipIdentity.awaitPhysicsIdOf(c -> read(c).raw(),
+                events, originDim, builtDurable, USABLE_TICKS));
+        PilotSeat seat = PilotSeat.byId(c -> read(c).raw(), originDim, shipId)
+                .requireFound("the seat locates the craft the cargo is put on");
+        Reply dropped = arrange("stellurgytest space loose-body " + originDim + " " + seat.shipWorldX + " "
+                + seat.shipWorldY + " " + seat.shipWorldZ + " " + shipId);
+        requireArranged("the cargo must be aboard by the definition the crossing carries by: " + dropped,
+                dropped.ok() && dropped.bool("aboard"));
+
+        try (ConfigFlag noShipGravity = ConfigFlag.set(commands(), "shipGravityByDefault", false)) {
+            long transitMark = events.markInstrumented();
+            requireArranged("the jump must begin", act("stellurgytest space transit-begin " + originDim + " 1 64 1 "
+                    + HYPERSPACE_JUMP_SPEED).bool("began"));
+            String arrived = events.awaitRecordWithFields(transitMark, "ship_transit_ended",
+                    "the jump must arrive", ARRIVAL_TICKS, "ship", builtDurable, "route", "HYPERSPACE");
+            int targetDim = Reply.of(arrived).integer("dim");
+            events.awaitMatching(transitMark, "aboard_bodies_released",
+                    reply -> Events.recordsWhere(reply, "dim", String.valueOf(targetDim)).stream()
+                            .anyMatch(record -> Events.number(record, "placed") >= 1),
+                    "placing at least one body in dim " + targetDim,
+                    "the jump must put its cargo down in the arrival dimension", PLACEMENT_TICKS);
+            String arrivedId = ShipIdentity.physicsIdOf(c -> read(c).raw(), targetDim, builtDurable);
+            GameTicks.advanceWorld(client(), targetDim, UNHELD_WINDOW_TICKS);
+            String window = events.since(transitMark);
+            Events.assertInstrumentRan(window, "deck_capture_events",
+                    "that no deck took the cargo is read from the log the deck's admission writes to");
+            java.util.List<String> taken = Events.recordsWhereAll(window, "type", "deck_entered", "ship", arrivedId);
+            assertTrue("with no ship gravity, a jump must put its cargo down on a craft with no gravity device"
+                    + " unheld: " + taken, taken.isEmpty());
+        }
+    }
+
+    /** The stretch the put-down cargo is watched after its release: the deck is asked about it every tick. */
+    private static final int UNHELD_WINDOW_TICKS = 40;
 
     /** The mark taken before this scenario's setup, and the durable name of the craft it built. */
     private long buildMark;

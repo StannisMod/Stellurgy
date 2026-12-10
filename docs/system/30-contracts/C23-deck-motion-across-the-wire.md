@@ -106,6 +106,20 @@ angular). *Carry* is the part of a body's velocity that comes from the deck rath
   position, while blending or capping is HIDING an error. It is also not the more expensive option:
   the same packet plus a tick stamp.
 
+  **The tick stamp** `[V]`: each `ShipTransformUpdateMessage` carries `serverTick` (the world's total time
+  at the send, `ShipTransformUpdateMessage.java:69`), and `DeclaredMotionTransformInterpolator` places each
+  pose at its own tick rather than at the tick it ARRIVED: a pose newer than the shown tick moves the shown
+  tick to its own (a burst is caught up to continuously, through the residual); a pose for a tick already
+  shown by prediction corrects it as a residual; and when that pose arrives with nothing newer, the shown
+  tick stays on it rather than predicting a further tick, so the client does not settle a tick AHEAD of the
+  stream, where every change of the craft's motion is an overshoot. Without the stamp, two poses landing
+  inside one client tick and none in the next stepped the shown pose 4.0, 2.0 (predicted), then 0.0 — a
+  seated pilot's freeze-and-catch-up. **The residual retires by fraction alone** (survives 0.5 a tick,
+  `DeclaredMotionTransformInterpolator.java:131`), never by an absolute cap: measured 2026-10-05 under load,
+  the server's physics fell behind the game tick, every prediction overshot by about a block, and a residual
+  capped at 0.2 grew to 11.7 blocks. The game tick only SAMPLES the physics thread, which steps 0–4 times
+  between samples, so a repeated or bunched pose still reaches the client as prediction error.
+
   **Its limitation**: a prediction is only as good as the assumption that acceleration holds between
   packets. When the craft's acceleration CHANGES mid-interval the prediction diverges, and that
   residual still has to be absorbed.
@@ -135,11 +149,22 @@ angular). *Carry* is the part of a body's velocity that comes from the deck rath
   client derived. Differencing a sequence of observations is not a substitute for being told: the
   first member of such a sequence is whatever the client last happened to look at, and the interval
   between them is whatever the code happened to ask.
-  **Satisfied** `[V]`: there is no client derivation — `VSBridge.shipVelocityAtPointFor` does not
-  branch on side: both evaluate `v + omega x r` against the same declared numbers (in blocks per tick:
-  the port converts the substrate's per-second numbers, so no deck reader converts). Measured on a
-  driven climb, at the fastest sample: server declares `1.5333` blocks/tick of carry, the client
-  applies `1.4700` — one number in two places.
+  **Satisfied** `[V]`: both sides evaluate `v + omega x r` (in blocks per tick: the port converts the
+  substrate's per-second numbers, so no deck reader converts), and the client asks two different
+  questions of its interpolator. The CARRY that keeps a held body on the pose it stands on is the rate
+  that shown pose moves at (`VSBridge.shipVelocityAtPointFor`, the interpolator's own record of its
+  step, not an inference). A body's velocity RELATIVE to the craft — what admission subtracts from a body
+  arriving from the world — is measured against the craft's DECLARED motion
+  (`VSBridge.declaredShipVelocityAtPointFor`), because the shown rate includes the client retiring its
+  own misprediction. Measured 2026-10-15 before that split: a player teleported over a STILL craft was
+  admitted while his client retired 0.37 / −0.32 / 0.13 blocks a tick of error, was handed its negative
+  as his velocity on the deck, rose 0.46, slid 2.4 blocks in the deck's own frame and was released off its
+  edge. The same holds for a body ALREADY held whose velocity something else sets — a teleport zeroes it:
+  the deck re-measures it against the declared motion instead of reading `0 − shown carry` as motion of the
+  body's own. Measured 2026-10-29 before that: a held player teleported over a grounded craft while his
+  client retired 0.74 / −0.80 / 0.26 blocks a tick rose 0.8 a tick off the deck and was released above it.
+  Measured on a driven climb, at the fastest sample: server declares `1.5333` blocks/tick of carry,
+  the client applies `1.4700` — one number in two places.
   *Why a derivation cannot be rescued:*
   - *The divisor* `[V]`: a derivation that counted CALLS rather than ticks reported a 0.279 rad/s roll
     as 55.5 rad/s — inflated by exactly the 200-tick gap since the previous query. The divisor is
@@ -149,7 +174,7 @@ angular). *Carry* is the part of a body's velocity that comes from the deck rath
   - *The bound is measured, not chosen* `[V]`: 2275 derivations on a real client running the
     crew-capture suite split into two populations with nothing between them — 2266 at one or two
     ticks (the steady state) and 9 at 26–237 ticks (a body meeting a deck again after an interval
-    nobody queried through). Pinned by `VSCrewCaptureContractTest#aHullTopEncounterNeverEntersTheShipFrame`, `VSCrewCaptureContractTest#aBodyMeetingADeckThatManoeuvredUnwatchedIsNotCarriedByIt`. FOR: DECKSYNC-5.
+    nobody queried through). Pinned by `VSCrewCaptureContractTest#aBodyMeetingADeckThatManoeuvredUnwatchedIsNotCarriedByIt`. FOR: DECKSYNC-5.
 
 - **DECKSYNC-7** `[T][BEH]` *(the server bounds what it accepts)* `[A]` The server does not simply ratify a
   client-declared position. Knowing the player's own movement vector — slightly lagging, which is
@@ -177,10 +202,29 @@ angular). *Carry* is the part of a body's velocity that comes from the deck rath
   a ship is posted by the ship manager itself.
   **The bound on a body's own power is MEASURED**: 2.0 blocks/tick, against 0.89 and 1.47 recorded
   across real walking, jumping and riding a climbing deck in the crew suite.
-  **Nothing fires ahead of the bound**: there is no tighter external-move guard, so the refusal path
-  is reachable. Gated on the deck CAPTURE alone (`ShipFrameTravel.aboardShipId`): riding and elytra
-  end a capture, but a creative flyer the deck already holds stays captured and is bounded too
-  (`ShipFrameTravel.java`) `[V]`. Pinned by `VSCrewCaptureContractTest#walkingAndJumpingOnAHoveringShipDoesNotChurnTheCapture`, `VSCrewCaptureContractTest#aWildClientSideStepOnADeckNeverBecomesADeclaredPosition`.
+  **Nothing fires ahead of the bound**: there is no tighter external-move guard, so the refusal path is
+  reachable. Gated on the deck's hold alone (`DeckBoarding#aboardShipId`, `DeckBoarding.java:438`): riding
+  and elytra end a hold, but a creative flyer the deck already holds stays held and is bounded too
+  (`DeckBoarding#excludedStateOf`, `:43`) `[V]`. Pinned by `VSCrewCaptureContractTest#walkingAndJumpingOnAHoveringShipDoesNotChurnTheCapture`, `VSCrewCaptureContractTest#aWildClientSideStepOnADeckNeverBecomesADeclaredPosition`.
+  **The bound REPLACES vanilla's speed check, and judges every held body** `[V]`: `DeckMovementBound#judges`
+  (`DeckMovementBound.java:131`; a deck's hold only — a player on the outer hull is the physics substrate's
+  and is judged by vanilla's check like any body the world moves, which bites only past its 10 blocks a
+  tick) answers the condition of `processPlayer`'s "moved too quickly" check
+  (`MixinNetHandlerDeckMovementBound`, the first `isInvulnerableDimensionChange` call), so no speed of the
+  craft under a held body can trip a check that does not know the craft is there. A body nothing holds
+  faces vanilla's check; one the deck lets go of leaves with the craft's carry at his point added to his
+  server velocity (`DeckFrameTick#keepCarry`, `DeckFrameTick.java:845`), as his client always had it, so the
+  two sides agree on his momentum.
+  **What a held player's packet declares** `[V]`: his point ON THE DECK, not a world position. His client
+  declares it where its deck frame left him (`DeckFrameTick#mapOut` → `IDraggable#setMovementClaimInShip`,
+  valid for that tick and that world position only), the physics mod's packet carries it as a ship-frame
+  position and maps it through the server's pose (`MixinNetHandlerPlayServer#preProcessPlayer`), and the
+  server takes it onto the deck in the same phase of its tick, only after vanilla and the deck bound
+  accept movement (`DeckFrameTick.acceptClientOwner` → `claimArrived`, from
+  `MixinNetHandlerDeckMovementBound`) — his next update comes after the world tick has moved the
+  craft, and re-derived there from a world position it would land 0.08–0.15 off the floor at a roll's
+  onset. The movement packet also declares the actual nullable deck owner independently of substrate
+  last contact (C31 HOLD-5); an accepted WORLD declaration prevents spatial re-admission on the server.
 
 ## What this contract does NOT decide
 
@@ -202,8 +246,8 @@ an assertion to fail against; read the rows for what they are.
 | DECKSYNC-3 | `unit/DeckMotionAcrossTheWireTest.everyCraftsSixNumbersArriveWithItsOwnPose` `[T]` | the wire half: six numbers per craft, in their roles, beside the craft's own pose, through the message's writer and reader. The cadence and the units the producer fills in are not seen |
 | DECKSYNC-4 | unpinned `[A]` | nothing is derived, and the carry is the pose's own step, so a body does not slide; the client APPLIES the declared motion between packets (measurement above). Neither reading has a live pin |
 | DECKSYNC-5 | unpinned `[A]` | The per-tick trace windows (`test/trace/DeckPoseTraceWindow`) exist: per tick, whether a pose arrived, what it said, what was shown, the step, how far behind, and what the capture guard measured. First reading: gaps are **one tick in five to eight**, not the 4% a counter suggested; on a gap the shown pose holds and the tick after takes a **double step** (0.100 → 0.200). Still needs a drive in the FAST regime (churn lived at 3–5 blocks/tick) and a client e2e that can SEE a jerk — a per-tick position trace across a packet boundary, never a settled reading — and a second that changes the craft's acceleration mid-interval, the only case the chosen mechanism does not handle by construction |
-| DECKSYNC-6 | `client/VSCrewCaptureContractTest.aHullTopEncounterNeverEntersTheShipFrame` `[T]` | the body it asserts is still at the hull when the window ends (a kilometre up under a wrong divisor) |
 | DECKSYNC-6 (a manoeuvre that ended) | `client/VSCrewCaptureContractTest.aBodyMeetingADeckThatManoeuvredUnwatchedIsNotCarriedByIt` `[T]` | A body stands on the deck once, leaves, the craft rolls 40° unwatched and settles, and the body returns: its carry is what the craft DECLARES (`5.4e-4`/tick, a craft at rest) and not the window's average (`3.9e-3`/tick) |
+| DECKSYNC-6 (a held body's velocity set by a write) | `client/VSDeckCaptureAndDismountTest.aHeldPlayerTeleportedWhileHisClientRetiresAPoseErrorLandsOnTheDeckInsteadOfRisingOffIt` `[T]` | A held player is teleported over the deck while a test mixin holds the craft's SHOWN velocity 0.8 blocks a tick below its declared one: from his first held tick he only falls (0.0 blocks of rise; 3.17 with the velocity read against the shown motion, where the deck's region still held him) |
 | DECKSYNC-7 | `client/VSCrewCaptureContractTest.walkingAndJumpingOnAHoveringShipDoesNotChurnTheCapture` (false-positive leg) and `…aWildClientSideStepOnADeckNeverBecomesADeclaredPosition` `[T]` | for what can be established: ordinary walking and jumping are never refused (0 refusals against a measured 0.89–1.47 blocks/tick of own movement, bound 2.0), and the bound is consulted on every packet from a captured body. Its REFUSAL path is unpinned, though reachable, so pinning it is ordinary work |
 
 ## Open questions

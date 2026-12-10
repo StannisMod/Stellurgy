@@ -109,9 +109,11 @@ detectable emission a ship cannot avoid. **slug** = a chargeable, ejectable heat
 - **HEAT-14** `[A][BEH]` Crew heat damage REUSES the existing hostile-atmosphere types and their suit
   immunity chain — the `VERYHOT` / `SUPERHEATED` rows of the hazard table and its one immunity question
   (`atmosphere/hazard/AtmosphereHazards`, C21) `[V]` — rather than introducing a parallel damage path. This
-  makes the first rung depend on per-entity atmosphere resolving in the ship frame — which it does not:
-  `AtmosphereHandler#getAtmosphereType(Entity)` keys the entity's WORLD position while a ship's blob is
-  seeded in subspace `[V]`, measured by `test/client/VSShipAtmosphereFrameSpikeTest`. **Violated aboard a ship.**
+  makes the first rung depend on per-entity atmosphere resolving in the ship frame — which it does for a
+  body the DECK HOLDS (its living update runs in the craft's frame, so `AtmosphereHandler#getAtmosphereType(Entity)`
+  sees its subspace position) `[T]` (`test/client/VSShipAtmosphereFrameSpikeTest.aSealedShipCabinReachesItsOwnCrew`),
+  and does not for a body the deck does not hold (flying inside the hull, on the outer hull), whose WORLD
+  position is keyed while a ship's blob is seeded in subspace `[V]`. **Violated for a body no deck holds.**
 
 **Signature**
 

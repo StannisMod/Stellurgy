@@ -166,10 +166,13 @@ sealing math (atmosphere-oxygen), station/dimension bookkeeping (space-stations,
   A pilot seat's dummy aboard a ship keeps the uuid of the ship it was bound under (NBT `seatShip`, never
   re-derived from the coordinate). A dummy whose ship has no live registry record removes itself,
   setting its rider down where it stands (a new ship handed the same claim can have a seat at the same
-  coordinate, and the mount would otherwise glue the rider onto it); a riderless dummy also removes
-  itself when its seat block no longer stands — one condition in `EntityDummy#onUpdate` (SHIPCTL-20); `BlockPilotSeat#boundDummyAt` skips such an orphan [T]
-  `VSPilotSeatDummyReuseTest#aRiderlessDummyWhoseSeatWentWithItsShipRemovesItself`;
-  `TileWearable` accrues slow wear that can block a crewed launch. `BlockSeat.java:100,79,43`
+  coordinate, and the mount would otherwise glue the rider onto it); a riderless dummy whose seat block
+  is gone by any path removes itself too, and `BlockPilotSeat#boundDummyAt` skips such an orphan [T]
+  `VSPilotSeatDummyReuseTest#aRiderlessDummyWhoseSeatWentWithItsShipRemovesItself` (SHIPCTL-20);
+  `TileWearable` accrues slow wear that can block a crewed launch. A seat has NO collision box: a body
+  walks through it and stands on what is under it (`BlockSeat#getCollisionBoundingBox` → `NULL_AABB`).
+  Until 2026-10-15 that method took a `World` and overrode nothing, so every seat was a 1/8-block slab of
+  its selection box (since 2016); a step off it was an airborne tick on a deck. `BlockSeat.java:100,79,43`
 - **MECH-BLK-22 Crystal color.** 6-meta crystal, `CrystalColorizer` supplies per-meta tint to block+item.
   `BlockCrystal.java:92` `CrystalColorizer.java:14`
 - **MECH-BLK-23 Charcoal log.** Non-flammable, drops COAL with damage 1. `BlockCharcoalLog.java:33,85,90`

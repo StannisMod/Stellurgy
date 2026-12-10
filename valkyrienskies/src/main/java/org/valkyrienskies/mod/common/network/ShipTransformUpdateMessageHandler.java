@@ -1,6 +1,7 @@
 package org.valkyrienskies.mod.common.network;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.network.NetHandlerPlayClient;
 import net.minecraft.util.IThreadListener;
 import net.minecraft.util.math.AxisAlignedBB;
 import org.joml.Vector3d;
@@ -28,17 +29,15 @@ public class ShipTransformUpdateMessageHandler implements IMessageHandler<ShipTr
     // Why do you not use a lambda? Because lambdas are compiled and this causes NoClassDefFound
     // errors. DON'T USE A LAMBDA
     public IMessage onMessage(final ShipTransformUpdateMessage message, final MessageContext ctx) {
+        final NetHandlerPlayClient connection = ctx.getClientHandler();
         IThreadListener mainThread = Minecraft.getMinecraft();
         mainThread.addScheduledTask(new Runnable() {
             @Override
             public void run() {
                 World world = Minecraft.getMinecraft().world;
-                if (world == null || world.provider.getDimension() != message.getDimensionID()) {
-                    // The poses in this packet belong to a world this client is no longer in. It is
-                    // addressed to a dimension and carries no other way to tell, and a ship keeps its
-                    // identity when it crosses between worlds - so applying it against whatever world
-                    // the client is in now can put the SOURCE world's pose on the ship that just
-                    // arrived here. The window is a dimension change with a packet still in flight.
+                // A ship UUID and a repeated dimension do not identify the connection that owns this job.
+                if (world == null || world.provider.getDimension() != message.getDimensionID()
+                        || Minecraft.getMinecraft().getConnection() != connection) {
                     return;
                 }
                 IPhysObjectWorld physObjectWorld = ValkyrienUtils.getPhysObjWorld(world);
@@ -56,7 +55,7 @@ public class ShipTransformUpdateMessageHandler implements IMessageHandler<ShipTr
                         ITransformInterpolator interpolator = physicsObject.getTransformInterpolator();
                         interpolator.onNewTransformPacket(shipTransform, shipBB,
                                 update.linearX, update.linearY, update.linearZ,
-                                update.angularX, update.angularY, update.angularZ);
+                                update.angularX, update.angularY, update.angularZ, message.getServerTick());
                         // The craft's DECLARED motion, stored where every consumer already looks for
                         // it — the same ShipPhysicsData the server fills from its physics step. This
                         // is the whole point of carrying it: a client asking "how fast is this deck

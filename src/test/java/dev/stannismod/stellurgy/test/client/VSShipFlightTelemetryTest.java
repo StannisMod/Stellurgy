@@ -678,7 +678,7 @@ public class VSShipFlightTelemetryTest extends AbstractSharedVsClientTest {
 
         double[] afterRoll = localOf(crewId);
 
-        // Measured on a real client run - the frame ShipFrameTravel MOVES in (VS
+        // Measured on a real client run - the frame the deck MOVES a body in (VS
         // ShipTransform.rotate) and the frame the camera LEVELS to (the attitude quaternion) are ONE
         // rotation, so "keys/mouse feel inverted" is NOT a frame-source split - it is the world-frame aim
         // under a deck-levelled camera. Pin it: at 75 degrees the disagreement is ~0.
@@ -784,17 +784,24 @@ public class VSShipFlightTelemetryTest extends AbstractSharedVsClientTest {
     // ---- Test 4: a body on a GROUNDED ship's deck stays on the deck, not through it -----------
 
     /**
-     * A body on a deck with world ground laid right under its feet is not handed to vanilla.
+     * The subject is the PLAYER, because the playtest was a player's.
+     *
+     * <p>Its subject, since 2026-10-07, is the deck frame keeping a held player whose deck has world
+     * terrain right under it.</p>
      */
-    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ShipFrameTravel#handles",
-            at = "if (isSupportedByWorldTerrain(entity) && !isSupportedByShipAt(entity, state.shipId, gate))",
-            replacedBy = "if (isSupportedByWorldTerrain(entity))",
-            fails = "laying world ground under the deck must not hand this body", on = "2026-10-18")
+    @LegacyWitness(prose = "2026-10-07, THE HOLD — with {@code DeckFrameTick#updatePlayer} at"
+            + " {@code release(player, \"noDeckBelow\");} followed by a release of any held player with world"
+            + " collision within 0.3 under his feet: \"a player on the deck of a grounded ship must still be held"
+            + " by that deck, not be handed to vanilla because there is now ground below: before the floor"
+            + " 1bab92d4-…, after null\". THE NO-RELEASE verdict: NOT YET — that break fires the hold verdict"
+            + " first, and none was found that releases him and takes him back inside the window, since the"
+            + " admission refuses a body standing on terrain.")
     @Test
-    @Wait(shape = Wait.Shape.EXPERIMENT, at = "advanceServerAndClient(60);",
-            why = "the body stands 60 ticks over ground that was not there before, and the claim is that no tick"
-                    + " of them released it. Overshoot only lengthens the exposure — the strict direction for"
-                    + " an absence.")
+    @Wait(shape = Wait.Shape.WINDOW, at = "advanceServerAndClient(60);",
+            why = "the player stands 60 ticks over ground that was not there before, then which deck holds him is"
+                    + " read again, and no tick of the exposure may have released him. A released body is not"
+                    + " taken back while it stands on terrain, so the second read names it. Overshoot only"
+                    + " lengthens the exposure — the strict direction for an absence.")
     public void aBodyOnADeckWithWorldGroundBelowStaysOnTheDeck() throws Exception {
         final FixtureSite site = site();
         final int bx = site.x, by = site.y, bz = site.z;
@@ -807,32 +814,29 @@ public class VSShipFlightTelemetryTest extends AbstractSharedVsClientTest {
         // ground: a body on the deck is resolved in the ship frame whatever the terrain below does.
         double[] ship = buildShip(site);
 
-        // A body settled on the actual deck - the exact thing the pilot stands on.
-        int standId = dropStandAndAwaitItsCapture(ship);
+        // The player settled on the actual deck - the exact thing the pilot stands on.
+        int botId = standTheBotOnTheDeck(ship);
 
-        PlayerShipData onDeck = PlayerShipData.byId(c -> read(c).raw(), 0, standId);
-        assertTrue("the body must have settled on the deck: " + onDeck.raw(),
-                onDeck.onGround && onDeck.shipLoaded);
+        PlayerShipData onDeck = PlayerShipData.byId(c -> read(c).raw(), 0, botId);
         // On THIS scenario's deck. `deckY` below is taken out of this same reply and every later
         // assertion is a comparison against it, so a neighbour's hull answering here does not merely
         // mislabel the settle — it moves the baseline the grounded-deck claim is measured from.
         onDeck.requireAboard(scenarioShipId,
-                "the body must have settled on the deck of the ship this scenario built");
+                "the player must have settled on the deck of the ship this scenario built");
         double deckY = onDeck.playerY;
-        assertTrue("a body on the deck must be resolved in the ship frame: "
-                + read("stellurgytest vs would-take-over 0 " + standId).raw(),
-                Reply.of(read("stellurgytest vs would-take-over 0 " + standId).raw()).bool("handles"));
+        String heldBefore = deckHolding(botId);
+        scenario().requireArranged("before the floor goes in, THIS ship's deck must hold the player,"
+                + " or nothing below is about a deck letting go: " + heldBefore,
+                scenarioShipId.equals(heldBefore));
 
         // Now make the ship "grounded": lay a world stone floor right under the deck, so the deck has
-        // real terrain close beneath it - the overlap that broke the playtest. A body on the deck must
-        // stay ON the deck, not fall to (or through) this floor.
+        // real terrain close beneath it - the overlap that broke the playtest.
         int fy = (int) Math.floor(deckY) - 1;
         int sx = (int) Math.floor(ship[0]);
         int sz = (int) Math.floor(ship[2]);
-        // The regression is a RELEASE — the gate hands the body to vanilla the moment it sees world
-        // ground under its feet, and vanilla cannot see a subspace deck. So mark before the floor
-        // goes in and read the silence afterwards: production names its own reason at the release,
-        // and `steppedOntoTerrain` is that gate's word for exactly this.
+        // The regression is a RELEASE — a deck handing the body to vanilla the moment world ground
+        // appears under its feet, and vanilla cannot see a subspace deck. So mark before the floor
+        // goes in and read the silence afterwards.
         Events events = serverEvents();
         long floorMark = events.markInstrumented();
         // ONE block, in the column the body stands in, and not a slab: the ground belongs UNDER his
@@ -847,29 +851,25 @@ public class VSShipFlightTelemetryTest extends AbstractSharedVsClientTest {
                         + sx + " " + fy + " " + sz + " minecraft:stone").raw()).ok());
         advanceServerAndClient(60);
 
+        String heldAfter = deckHolding(botId);
         String releases = events.since(floorMark, "deck_released");
-        // "Nothing was released" and "nobody was recording releases" are the same empty reply until
-        // the recorder is asked; and the body having been captured at all is asserted above, so this
-        // silence is about a gate that declined to fire rather than a body that was never held.
+        PlayerShipData afterFloor = PlayerShipData.byId(c -> read(c).raw(), 0, botId);
+        System.out.println("[tier2] grounded-deck: deckY=" + deckY + " afterFloor y=" + afterFloor.playerY
+                + " floorTop=" + (fy + 1) + " before=" + heldBefore + " after=" + heldAfter);
+        assertTrue("a player on the deck of a grounded ship must still be held by that deck, not be"
+                + " handed to vanilla because there is now ground below: before the floor " + heldBefore
+                + ", after " + heldAfter, scenarioShipId.equals(heldAfter));
+        // ANY release of him in the exposure is the regression, whatever reason production gave it:
+        // he is standing on his deck the whole time. The recorder is asked first: "nothing was
+        // released" and "nobody was recording" are the same empty reply until it is.
         Events.assertInstrumentRan(releases, DECK_INSTRUMENT,
-                "no terrain release means the body kept its deck when the ground appeared");
-        assertTrue("laying world ground under the deck must not hand this body (entity " + standId
-                        + ") to vanilla: the ship-frame gate released it naming the terrain it now"
-                        + " stands over. Every release recorded since the floor went in: " + releases,
-                matchingRecords(releases, "\"e\":" + standId + ",", "steppedOntoTerrain") == 0);
-
-        PlayerShipData afterFloor = PlayerShipData.byId(c -> read(c).raw(), 0, standId);
-        double yAfter = afterFloor.playerY;
-        String handles = read("stellurgytest vs would-take-over 0 " + standId).raw();
-        System.out.println("[tier2] grounded-deck: deckY=" + deckY + " afterFloor y=" + yAfter
-                + " floorTop=" + (fy + 1) + " would-take-over=" + handles);
-        assertTrue("a body on the deck of a grounded ship must stay resolved in the ship frame, not be "
-                + "handed to vanilla because there is now ground below: " + handles,
-                Reply.of(handles).bool("handles"));
-        assertTrue("it must stay ON the deck (y=" + deckY + "), not drop toward the world floor (top "
-                + (fy + 1) + "): it is at y=" + yAfter, Math.abs(yAfter - deckY) < 1.0);
-        assertTrue("and still on the ground (the deck), not falling: " + afterFloor.raw(),
-                afterFloor.onGround);
+                "no release means the player kept his deck when the ground appeared");
+        assertTrue("laying world ground under the deck must not release the player (entity " + botId
+                        + "): every release since the floor went in: " + releases,
+                Events.countRecords(releases, "e", String.valueOf(botId)) == 0);
+        // Height and ground contact are NOT discriminators here: the floor is flush with the deck
+        // (its top is at deckY), so a player handed to vanilla would stand on the stone at the same
+        // height, on the ground. The two reads above are what can tell.
         reportClientHealth("aBodyOnADeckWithWorldGroundBelowStaysOnTheDeck");
     }
 
@@ -1203,9 +1203,18 @@ public class VSShipFlightTelemetryTest extends AbstractSharedVsClientTest {
         long mark = clientEvents().mark();
         bot().waitWorldTicks(1);
         String rec = Events.lastRecord(clientEvents().since(mark, "flight_cursor"));
-        assertNotNull("no flight_cursor record " + what + " between client mark " + mark
-                + " and now — the client's flight-input path did not run in that window, so there is"
-                + " no cursor reading to act on", rec);
+        if (rec == null) {
+            // Which of the path's conditions failed, read only on this path: the gate's own answers
+            // (a seated tick that did not pilot says `open:false`; no answer at all means he was not
+            // on a seat mount, or a screen kept the tick from reaching it), the screens opened, and
+            // what he rides now.
+            throw new AssertionError("no flight_cursor record " + what + " between client mark " + mark
+                    + " and now — the client's flight-input path did not run in that window, so there is"
+                    + " no cursor reading to act on | the pilot gate's answers: "
+                    + clientEvents().since(mark, "ship_pilot_gate_decided")
+                    + " | screens opened: " + clientEvents().since(mark, "client_gui_opened")
+                    + " | riding now: " + bot().reportRidingEntity());
+        }
         return Events.number(rec, "x");
     }
 
@@ -1363,6 +1372,38 @@ public class VSShipFlightTelemetryTest extends AbstractSharedVsClientTest {
         long dropMark = events.markInstrumented();
         int crewId = readInt(arrange("stellurgytest vs drop-stand 0 " + ship[0] + " " + (ship[1] + 3)
                 + " " + ship[2]).raw(), ENTITY_ID);
+        // A stand is moved by the server, so its landing is on the server's log.
+        awaitTheDeckTakes(events, dropMark, crewId, events, dropMark);
+        return crewId;
+    }
+
+    /**
+     * Put the BOT - the player - three blocks over the deck, where the stand is dropped, and wait
+     * for the deck to take him.
+     *
+     * @return the player's entity id
+     */
+    private int standTheBotOnTheDeck(double[] ship) throws Exception {
+        int botId = Reply.of(read("stellurgytest vs player-ship-data").raw()).integer("entityId");
+        Events events = serverEvents();
+        long dropMark = events.markInstrumented();
+        long placedMark = clientEvents().mark();
+        arrange("tp @a " + ship[0] + " " + (ship[1] + 3) + " " + ship[2] + " 0 0");
+        awaitClientPlacedNear(placedMark, ship[0], ship[2],
+                "the player must arrive over the deck before the deck can take him");
+        // A player is moved by his own client, and the deck frame writes his landing there: on the
+        // server his held update (DeckFrameTick#updatePlayer) records no landing at all. The local
+        // player carries the server's entity id.
+        awaitTheDeckTakes(events, dropMark, botId, clientEvents(), placedMark);
+        return botId;
+    }
+
+    /**
+     * The deck takes {@code bodyId}, as a link, and it comes to rest there — its landing read off
+     * {@code landingLog}, the log of the side that moves the body.
+     */
+    private void awaitTheDeckTakes(Events events, long dropMark, int crewId, Events landingLog,
+                                   long landingMark) throws Exception {
         // Keyed on the body AND on the ship: the entity needle alone says a deck took him, never
         // which deck, and every reading below is expressed in the taking ship's own frame.
         events.awaitRecordWithFields(dropMark, "deck_entered",
@@ -1370,14 +1411,14 @@ public class VSShipFlightTelemetryTest extends AbstractSharedVsClientTest {
                         + " resolver never captured it for this craft, so nothing below is about how"
                         + " a captured body rides THIS deck", 200,
                 "e", String.valueOf(crewId), "ship", scenarioShipId);
-        // The LANDING is a link too: `deck_contact` is the resolver putting this body on a surface it
-        // was not on at its previous move. It is an EDGE, and a body that touched down before the
-        // deck took it moved on an unresolved tick and never writes one — so the state is read
-        // first, and the landing is awaited only when one is still owed. Once captured, a body's
-        // moves are the resolver's, so an airborne captured body cannot land unrecorded.
+        // The LANDING is a link too: `deck_contact` is the deck frame putting this body on a surface it
+        // was not on at the previous tick it saw it. It is an EDGE, and a body that touched down
+        // before the deck took it never writes one — so the state is read first, and the landing is
+        // awaited only when one is still owed. Once held, a body's moves are the deck frame's, so an
+        // airborne held body cannot land unrecorded — on the side that moves it.
         PlayerShipData resting = PlayerShipData.byId(c -> read(c).raw(), 0, crewId);
         if (!resting.onGround) {
-            events.awaitField(dropMark, "deck_contact", "e", String.valueOf(crewId),
+            landingLog.awaitField(landingMark, "deck_contact", "e", String.valueOf(crewId),
                     "the dropped body (entity " + crewId + ") must LAND on the deck that took it",
                     200);
             resting = PlayerShipData.byId(c -> read(c).raw(), 0, crewId);
@@ -1385,7 +1426,13 @@ public class VSShipFlightTelemetryTest extends AbstractSharedVsClientTest {
         scenario().requireArranged("the dropped body must come to REST on the deck before its drift"
                 + " across that deck can mean anything: " + resting.raw(),
                 resting.onGround);
-        return crewId;
+    }
+
+    /** The ship whose deck holds {@code bodyId}, or {@code "null"}. */
+    private String deckHolding(int bodyId) throws Exception {
+        // absence is the answer: the probe writes `deckHeldBy` as JSON null for a body no deck holds.
+        return Reply.of(read("stellurgytest vs player-ship-data 0 " + bodyId + " " + scenarioShipId).raw())
+                .textOr("deckHeldBy", "null");
     }
 
     private double readDouble(String json, String field) {

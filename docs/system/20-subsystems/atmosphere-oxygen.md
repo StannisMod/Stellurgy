@@ -532,14 +532,18 @@ TE id `ARairRecirculator`. No atmosphere is registered by name any more: there i
 - `TileGasChargePad` performs all its side-effects inside `canPerformFunction()` (a predicate);
   `performFunction()` is empty. `TileGasChargePad.java:94-179`.
 - **The entity gate is world-keyed while a ship's blob is subspace-keyed [T]** — the three `Entity`
-  overloads build the key from `entity.posX/Y/Z` (`AtmosphereHandler.java:448,468,484`), but a vent on
-  an assembled VS ship seeds its blob at the vent's SUBSPACE `BlockPos` (`TileOxygenVent.java:398-400`).
+  overloads build the key from `entity.posX/Y/Z` (`AtmosphereHandler.java:348,694,711,725`), but a vent on
+  an assembled VS ship seeds its blob at the vent's SUBSPACE `BlockPos` (`TileOxygenVent.java:243`).
   Measured 2026-07-26: the aboard vent seals identically to a ground control (`blobSize=28`), the
   subspace cell reads `PressurizedAir`, and a player standing inside that same pressurised cabin
-  resolves the dimension default (`air`) — `test/client/VSShipAtmosphereFrameSpikeTest.java`, which pins
-  the current wrong behaviour. Latent while host worlds default to breathable air; the sealing half is
-  NOT implicated. The intended fix is blob-anchored conversion at the three overloads;
-  overlapping-blob precedence is `HashMap` order today (`:449`) and becomes deterministic there.
+  resolved the dimension default (`air`). **A body the DECK HOLDS reads its cabin**: its whole living
+  update — this `LivingUpdateEvent` included — runs in the craft's frame (`DeckFrameTick`: mobs and a
+  server player alike), so the three overloads see its SUBSPACE position and a sealed cabin reaches it
+  [T] (`VSShipAtmosphereFrameSpikeTest.aSealedShipCabinReachesItsOwnCrew`). A body the deck does NOT
+  hold (a flyer inside the cabin, a body on the outer hull) is still keyed by its world position and
+  reads the default. Blob-anchored conversion at the three overloads is what would cover that
+  remainder (not built); overlapping-blob precedence is `HashMap` order today
+  (`AtmosphereHandler.java:353`).
 
 ## Integration seams
 

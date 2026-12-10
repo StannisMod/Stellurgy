@@ -4,14 +4,14 @@ owns: [mixin/, asm/]
 entrypoints: [StellurgyPlugin#getMixinConfigs, StellurgyMixinPlugin#shouldApplyMixin]
 depends-on: [dimension-planets, atmosphere-oxygen, world-gen, api-public, client-render, util-core]
 depended-by: [rocket-entity, atmosphere-oxygen, world-gen, space-stations]
-contracts: [C4, C6]
+contracts: [C4, C6, C31]
 confidence: high
 ---
 
 ## Purpose
 
 The whole-mod bytecode-weaving layer. A single Forge coremod (`asm/`) registers
-one Mixin config (`mixins.stellurgy.json`); nine `remap=true` mixins graft
+one Mixin config (`mixins.stellurgy.json`); its common and client entries graft
 Stellurgy behaviour onto vanilla `Entity`, `World`, `WorldServer(Multi)`, `PlayerList`,
 `EntityPlayer(MP)`, `NetHandlerPlayClient` and `EntityRenderer`. One access
 transformer widens `World.worldInfo`. Every mixin body is a thin delegation to a
@@ -19,7 +19,7 @@ handler that lives in another subsystem — this layer owns the *seam*, not the 
 
 ## Responsibility boundary
 
-Owns: the coremod plugin, the Mixin config plugin (config-gated weaving), the nine
+Owns: the coremod plugin, the Mixin config plugin (config-gated weaving), the
 mixin classes, and `stellurgy_at.cfg`. **Does NOT own** the behaviour behind
 each hook: gravity math (`util/GravityHandler`), atmosphere recompute
 (`atmosphere/AtmosphereHandler`), GUI-bypass rules (`util/RocketInventoryHelper`),
@@ -52,10 +52,8 @@ per-dim weather/time (`world/weather/*`, `dimension/`), FF camera
 > throws (`ShipSpawnDetector.java:54-57`). `ValkyrienSkiesMod`'s pre-init and init throw on a SECOND run
 > (`ValkyrienSkiesMod.java:140,192-194`) and `isSpongePresent()` throws before init rather than answering a default (`:278-285`).
 >
-> **This inventory never listed them.** It tables 9 mixins against the 19 + 5 client entries now in
-> `mixins.stellurgy.json`, so the physics-line ones — and the new `MixinEntityShipFrameCapture`
-> (below) — are undocumented here. The gap predates this change and is recorded rather than quietly
-> closed: filling it is a re-audit.
+> `mixins.stellurgy.json` owns the complete weaving list and side selection; C6 maps the injection
+> contracts. The examples below explain seams rather than enumerate that configuration.
 
 | `MixinEntityGravity` | `@Inject(HEAD)` `onUpdate` on `Entity`+3 non-super-calling subclasses → `GravityHandler.applyGravity` |
 | `MixinEntityPlayerInventoryAccess` | `@Redirect` `canInteractWith` in `EntityPlayer.onUpdate` → keep rocket GUI open |
@@ -67,9 +65,26 @@ per-dim weather/time (`world/weather/*`, `dimension/`), FF camera
 | `MixinPlayerList` | `@Redirect` the rain gate (`WorldServer.isRaining()`) + `@Inject(TAIL)` the stale-weather clear, in `updateTimeAndWeatherForPlayer`; both `require = 1`. **Never HEAD+cancel**: that form silently dropped vanilla's `SPacketSpawnPosition` and every client kept the placeholder spawn `(8,64,8)` after login and every dim transfer |
 | `MixinAcidRainRender` (client) | `@Redirect` `GlStateManager.color` in `renderRainSnow`, `require=0` → green acid tint |
 | `MixinNetHandlerFFCameraRepin` (client) | `@Inject(HEAD+RETURN)` `handlePlayerPosLook` → re-pin FF camera around the riding echo |
-| `MixinEntityShipFrameCapture` | adds, to `Entity`, two `@Unique` fields (the body's ship-frame capture and its capture epoch) behind the duck interface `ShipFrameBody` — no injector, so no `require` (`MixinEntityShipFrameCapture.java:14-41`, listed `mixins.stellurgy.json:15`) |
+| `MixinEntityDeckHeld` | Connects the body's lifecycle to its own `DeckHeld` state; [C6](../30-contracts/C6-mixin-asm-at.md) owns the exact injection sites and C31 the control/request lifecycle |
+| `MixinEntityShipLocalMove` | `@Inject(HEAD)` `move`, cancellable, `priority = 0` — runs before the physics mod's own callback; a body a deck holds is replayed against the deck's blocks in the deck frame, otherwise inert unless armed through `ShipLocalMoveControl` (`MixinEntityShipLocalMove.java:31-44`) |
 
 ## Mechanics
+
+The server teleport counter distinguishes a new placement from vanilla's automatic movement
+responses at their call sites (`MixinNetHandlerServerTeleportCount`, C31 HOLD-2). Its per-connection
+scope is restored in `finally`; equal coordinates do not excuse a new external request. C6 guards
+the complete automatic-call seam rather than silently counting an unmarked extra call.
+The server's `sendPacket` hook emits `PacketTeleportOrigin` before a vanilla position-look. The
+client's apply hook consumes its automatic flag by vanilla teleport id, so a second deliberate
+request naming the same point is still counted. A missing origin record is explicitly reported
+and cannot silently claim the automatic exemption; C2 owns the additional packet's wire shape.
+
+The environment seams implement C30 ENT-9 `[V][BEH]`. `DeckFrameTick#worldFactPoint` supplies the
+scope; `MixinWorldEnvironmentAtWorldPoint` redirects environmental reads on both sides while its
+raw-query scope protects storage geometry and light propagation. Candidate spawn checks establish
+the same scope before an entity exists. Entity-specific seams convert raw mob sky, snow-golem
+column/temperature and despawn coordinates at their consumers. VSK's client precipitation query
+already includes ship roofs; the server's raw world rain query does not (C30 ENT-9).
 
 - **MECH-MIX-01 — coremod registration.** `getMixinConfigs()` returns the single
   `mixins.stellurgy.json`; MixinBooter (present in dev AND packaged) queues it

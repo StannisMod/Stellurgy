@@ -274,6 +274,7 @@ public class M1PlanetToPlanetMilestoneE2ETest extends AbstractPlayerE2ETest {
     protected PlayerStart playerStart() {
         return PlayerStart.asShipped()
                 .config("advRocketry/stellurgy.cfg", "rockets", "rocketsRequireFuel", "false")
+                .config("advRocketry/stellurgy.cfg", "general", "shipGravityByDefault", "true")
                 .harvested("advRocketry/planetDefs.xml",
                         PlayerStart.XmlInsertion.under("planet", "DIMID", "0", "orbitHeight",
                                 Integer.toString(ORBIT_LINE)));

@@ -11,6 +11,11 @@ subsystem doc. The exhaustive key list is computed from the live tree by the cov
 (`docs/system/tools/check-coverage.py`), not stored here; this doc keeps the rules, the collisions
 and the hazards.
 
+NBT handed to a vanilla consumer retains that consumer's schema. In particular, the probe's explicit
+spawner candidate is entity NBT consumed by `MobSpawnerBaseLogic#updateSpawner` and
+`EntityList#createEntityFromNBT`, not a Stellurgy persistence root. Its arrangement protocol belongs
+to `stellurgytest-probe-catalog`; constructing it does not allocate mod save keys. `[V]`
+
 ## Persistence model — why most apparent clashes are not clashes
 
 Minecraft hands every persistence root its **own private `NBTTagCompound`**: one per

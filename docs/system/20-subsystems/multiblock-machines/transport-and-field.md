@@ -1,13 +1,13 @@
 # Transport & Field Machines
 
 Part of [multiblock-machines](./00-overview.md). Files: `TileRailgun.java` (652),
-`TileSpaceElevator.java` (427), `TileAreaGravityController.java` (400), `TileBeacon.java` (84).
+`TileSpaceElevator.java` (427), `TileAreaGravityController.java` (431), `TileBeacon.java` (84).
 
 ## Purpose
 
 Machines that move matter, people, or physics between/within dimensions: the railgun (item cargo
 across a planetary system), the space elevator (a tethered capsule between a planet and its
-station), the area gravity controller (a directional gravity field), and the beacon (a rocket
+station), the area gravity block (a gravity field source, see gravity-field), and the beacon (a rocket
 landing marker).
 
 There is no warp core and no station FTL: faster-than-light travel is one mechanic, the
@@ -19,7 +19,7 @@ hyperdrive a craft carries (see [hyperdrive](../hyperdrive.md)). `MECH-MBM-26` i
 |-------|------|
 | `TileRailgun` | linked-pair cargo transfer; `ILinkableTile`; fire-status feedback |
 | `TileSpaceElevator` | linked-pair tether; summons `EntityElevatorCapsule`; `ILinkableTile` |
-| `TileAreaGravityController` | per-side gravity field over a radius; `ISliderBar` |
+| `TileAreaGravityController` | sustains one uniform gravity field over a box, in its own frame (gravity-field); `ISliderBar` |
 | `TileBeacon` | registers a beacon location on `DimensionProperties` |
 
 ## Mechanics
@@ -46,12 +46,24 @@ delta-rotation. [V] `TileSpaceElevator.java:80-115,248-381`.
 ### MECH-MBM-26 — retired
 No warp-core machine or `fuelPointsPerDilithium` config exists. See [hyperdrive](../hyperdrive.md).
 
-### MECH-MBM-27 — Area gravity controller
+### MECH-MBM-27 — Area gravity block, a field source
 When enabled and its redstone state is satisfied, ramps `currentProgress` toward the slider target
-`gravity/100` at ±0.001/tick and applies a per-side directional velocity impulse to every entity
-in a `getRadius()` (= `radius+10`) box, using a `ModuleBlockSideSelector` (0=none, 1=set,
-2=additive) and `GravityHandler` offsets. Players in creative flight are exempt; fall distance is
-zeroed. When disabled it decays `currentProgress` to 0. [V] `TileAreaGravityController.java:146-254`.
+`gravity/100` at ±0.001/tick and sustains ONE gravity field (gravity-field MECH-GRV-01) of
+`currentProgress` g over the box of half-side `getRadius()` (= `radius+10`) around the block, reaching full
+strength a blend width inside it (a slider of 1–10 blocks, default 2, provisional). Its SHAPE is the
+player's choice, cycled by a button: uniform (a pull along every face whose selector is on, summed), toward
+the block's centre, away from it, toward the line through the centre along the axis of the first face that
+is on, or toward the plane through the centre with that axis as its normal; a shape that needs a direction
+and has none sustains nothing. The field stands in the block's own frame — a craft's subspace when the
+block is aboard — and is placed in the world's `GravitySources` while the block runs, withdrawn when it
+stops, unloads or is broken. It moves no body itself and leaves fall distance alone: bodies feel it
+through the gravity application. Fields add (`C25` HYPER-33), so none replaces the dimension's gravity.
+When disabled it decays `currentProgress` to 0. [V] `TileAreaGravityController.java`, `update`, `field`.
+The first source update resolves this loaded instance's field state, including an inactive answer.
+Until then `hasResolvedFieldState` is false: receiving block data does not establish that the
+device sustains no field. Readiness belongs to the tile instance, is not saved, and resets when
+the tile invalidates or unloads (`TileAreaGravityController.java:108,220,290,361,368`) [V].
+Gravity coverage uses it to distinguish incomplete emitter data from known no-field (C30 ENT-7).
 
 ### MECH-MBM-28 — Beacon register/unregister
 `setMachineEnabled` adds/removes a `HashedBlockPosition` beacon on the local dim's
@@ -64,7 +76,7 @@ zeroed. When disabled it decays `currentProgress` to 0. [V] `TileAreaGravityCont
 |------|------|-------|
 | Railgun | `minTfrSize` (int, disk), `redstoneState` (byte, disk), `fireStatus` (byte, network) | packet path also uses `minTransferSize`/`state` transient keys |
 | Space elevator | `dstDimId` (int), `dstPos` (int[3]), `tether` (bool) | network-data only; rebuilt into `DimensionBlockPosition` |
-| Gravity controller | `gravity` (short), `currGravity` (**float**), `radius` (short), `redstoneState` (byte), `progress`, `bytes` (side-state array) | network-data; `currGravity` is the live field speed |
+| Gravity controller | `gravity` (short), `currGravity` (**float**), `radius` (short), `shape` (byte, `FieldShape` ordinal), `blend` (byte, blocks), `redstoneState` (byte), `BDFstates` (the six face selectors, 0 off / 1 on); packet keys `progress`, `bytes`, `blend`, `shape` | network-data; `currGravity` is the field's magnitude in g |
 | Warp core | — | stateless beyond libVulpes base |
 | Beacon | — | writes to `DimensionProperties`, not local NBT |
 
@@ -74,11 +86,13 @@ railgun / gravity controller / several infrastructure tiles — same semantic, d
 ## Integration seams
 
 - **Packets** (`PacketMachine`): Railgun 3 fire-fx, 4 min-transfer, 5 redstone. Elevator 2 summon,
-  ≥5 button/clear-dest. Gravity 3 slider, 4 side-state, 5 redstone.
+  ≥5 button/clear-dest. Gravity 3 sliders (target, radius, blend), 4 side-state, 5 redstone, 6 shape.
 - **→ space-stations**: `SpaceStationObject` fuel/anchor/tether; `getSpaceStationFromBlockCoords`.
 - **→ dimension-planets**: beacon locations; `DimensionManager.getEffectiveDimId`.
 - **→ util-core**: `PlanetaryTravelHelper` (same-system / geostationary checks), `ItemLinker`,
-  `DimensionBlockPosition`, `GravityHandler`.
+  `DimensionBlockPosition`.
+- **→ gravity-field**: the area gravity block places and withdraws its `GravitySource` in the world's
+  `GravitySources`.
 - **Forge**: railgun `ForgeChunkManager` ticket; `DimensionManager.initDimension` on both railgun
   and elevator destination resolution.
 - **Entities**: `EntityItemAbducted`, `EntityElevatorCapsule`.
@@ -86,8 +100,8 @@ railgun / gravity controller / several infrastructure tiles — same semantic, d
 ## Config surface
 
 `spaceDimId` — elevator
-station-side branch. Railgun/gravity/beacon have no dedicated flags. `GravityHandler.*_OFFSET`
-constants are code-level (`tunable`).
+station-side branch. Railgun/gravity/beacon have no dedicated flags. The gravity block's blend width
+(`FIELD_BLEND_BLOCKS`) is code-level and provisional (`tunable`).
 
 ## Invariants
 
@@ -110,16 +124,25 @@ constants are code-level (`tunable`).
   actual callbacks reject both invalid pairings, establish a valid geostationary tether, and leave
   exactly one live capsule after repeated summons from either endpoint. The observation follows
   capsule source identities across both worlds, independently of the controller's search box and cache.
-- **INV-MBM-23** [T][BEH] The area gravity controller zeroes entity `fallDistance` while active.
-  `AreaGravityControllerFallDistanceResetTest`. Pinned by `AreaGravityControllerFallDistanceResetTest#controllerResetsFallDistanceInsideRadiusOnly`.
-- **INV-MBM-24** — retired.
+- **INV-MBM-23** — retired. (The block no longer writes a body's state; a fall in its field is weighed by
+  the gravity felt, event-handlers MECH-EVT-03.)
+- **INV-MBM-25** [T][BEH] The shape the player chose is the shape of the field the block sustains: at a
+  point a blend width or more from the box's surface and from the shape's centre, axis or plane, the field
+  is the block's magnitude along the chosen face (uniform), toward the block's centre or away from it,
+  toward the nearest point of the chosen axis through the centre, or toward the plane through the centre
+  normal to it. REGIONS: `uniform`, `toward a point`, `away from a point`, `toward a line`, `toward a plane`.
+  Pinned by `GravityFieldSourceTest#theShapeTheBlockIsSetToIsTheShapeOfItsField`.
+- **INV-MBM-24** [A] `currGravity` is persisted as a float; it is the field's magnitude, re-derived
+  toward an integer `gravity/100` target each running tick, so float drift across save/load is
+  self-correcting rather than contract-breaking — assumed, not test-pinned.
+  `TileAreaGravityController.java:242-262,452,464`.
 
 ## Test coverage
 
 `RailgunMultiblockTest`, `RailgunFiringContractTest` (INV-MBM-20/21),
 `RailgunCargoReceiveContractTest`, `RailgunCargoTransitE2ETest`, `SpaceElevatorMultiblockTest`,
 `ElevatorCapsuleStateAndNbtTest`, `ElevatorCapsuleRideE2ETest`,
-`AreaGravityControllerMultiblockTest`, `AreaGravityControllerFallDistanceResetTest` (INV-MBM-23),
+`AreaGravityControllerMultiblockTest`, `GravityFieldSourceTest` (the field it sustains, gravity-field INV-GRV-04),
 `BeaconMultiblockTest`, `BeaconEnableCycleTest`.
 
 ## Failure modes & edge cases

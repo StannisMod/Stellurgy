@@ -5,13 +5,13 @@ import dev.stannismod.stellurgy.test.*;
 import dev.stannismod.stellurgy.test.contract.Wait;
 import org.junit.After;
 import org.junit.FixMethodOrder;
-import org.junit.Ignore;
 import org.junit.Test;
 import org.junit.runners.MethodSorters;
 import org.lwjgl.input.Keyboard;
 
 import static dev.stannismod.stellurgy.test.StellurgyTestConstants.HYPERSPACE_JUMP_SPEED;
 import static org.junit.Assert.*;
+import dev.stannismod.stellurgy.test.contract.NotYetRed;
 
 /**
  * Does a ship fly as SMOOTHLY after a jump as it did before one?
@@ -201,17 +201,25 @@ public class VSFlightSmoothnessAcrossJumpTest extends AbstractSharedVsClientTest
     /** The client's frame cap before this test raised it, so cleanup can put it back. */
     private int previousFrameRate = -1;
 
+    /**
+     * A SEATED pilot's view of a flying craft is as even as the craft's flight — before a jump and
+     * after one. Its per-tick channel is the pilot's own position, which is his seat's, which is the
+     * seat block through the client's shown pose of the craft.
+     *
+     * <p>It was ignored for two weeks as "a riding body is excluded from the per-tick re-image", and
+     * that was not the mechanism: the seat entity lands exactly on its block through the pose every
+     * client tick ({@code dummy_glue}, printed below). What stood still was the POSE: under load two
+     * poses landed inside one client tick and none in the next, and a pose taken as valid at the tick
+     * it arrived showed the craft stepping 4.0, 2.0, then 0.0 ({@code pose_tick}, printed below).</p>
+     */
+    @NotYetRed(prose = "not seen red against the current code by a replayable break. The old witness,"
+            + " 2026-10-05, was the form before the pose packet carried its server tick, which took a pose as valid"
+            + " at the tick it ARRIVED in {@code DeclaredMotionTransformInterpolator#onNewTransformPacket} - a"
+            + " whole design, not one fragment of the current code: 3 of 6 parallel instances failed on the"
+            + " control leg - \"covered 5.33 blocks in one beat, against the 3.67 it was COMMANDED\", \"covered"
+            + " 4.0 blocks\", and \"the ground covered per beat changed by 2.0 blocks between two consecutive"
+            + " beats\"; 6 of 6 green in three parallel runs with the stamp.")
     @Test
-    @Ignore("RED ON A REAL DEFECT THAT NOBODY IS FIXING TODAY, and the defect is not the jump."
-            + " A body STANDING on a deck is re-imaged every client tick through the ship's"
-            + " predicted pose; a body RIDING is excluded from that pass by the isRiding() clause"
-            + " in ShipFrameTravel.followShipPoses, so a seated pilot follows his mount at"
-            + " vanilla's entity-tracking rate. Measured over eight parallel instances of this"
-            + " test: four red, THREE OF THEM BEFORE THE JUMP, with a client tick covering 4.0"
-            + " blocks against a 2.0 blocks/tick cruise while the physics channel of the same"
-            + " window read 0.667 per step with zero variation. RE-ENABLE when a ridden entity"
-            + " rides that prediction too; the acceptance is this class green in eight parallel"
-            + " instances, because four green out of eight is what it already does.")
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "advanceServerAndClient(SETTLE_TICKS);",
             why = "leg C is DEFINED as the same flight SETTLE_TICKS after leg B — the gap is the variable that"
                     + " tells a transient from a lasting change.")
@@ -371,6 +379,10 @@ public class VSFlightSmoothnessAcrossJumpTest extends AbstractSharedVsClientTest
         // step series can say whether that unevenness is periodic.
         System.out.println("[SMOOTH-RAW] before:  " + before.clientJson);
         System.out.println("[SMOOTH-RAW] settled: " + settled.clientJson);
+        System.out.println("[SMOOTH-GLUE] before:" + before.glue);
+        System.out.println("[SMOOTH-GLUE] settled:" + settled.glue);
+        System.out.println("[SMOOTH-POSE] before:" + before.pose);
+        System.out.println("[SMOOTH-POSE] settled:" + settled.pose);
         System.out.println("[SMOOTH] control (before jump):    " + before);
         System.out.println("[SMOOTH] subject (after jump):     " + after);
         System.out.println("[SMOOTH] subject (settled):        " + settled);
@@ -553,6 +565,7 @@ public class VSFlightSmoothnessAcrossJumpTest extends AbstractSharedVsClientTest
             if (previousFrameRate > 0) {
                 bot().setFrameRate(previousFrameRate);
             }
+            arrange("save-on");
             arrange("stellurgytest player dismount");
             resetServerMotionTrace();
         } catch (Exception ignored) {
@@ -582,6 +595,10 @@ public class VSFlightSmoothnessAcrossJumpTest extends AbstractSharedVsClientTest
         String label = "";
         String serverJson = "";
         String clientJson = "";
+        /** The seat entity's per-update records over this leg, one per line. */
+        String glue = "";
+        /** The craft's shown pose per client tick over this leg ({@code pose_tick}), one per line. */
+        String pose = "";
         double travel;
         double physHitchMs;
         double gameHitchMs;
@@ -765,7 +782,15 @@ public class VSFlightSmoothnessAcrossJumpTest extends AbstractSharedVsClientTest
     @Wait(shape = Wait.Shape.STIMULUS, at = "advanceServerAndClient(FLY_TICKS);",
             why = "held climb — the flight each leg's traces describe.")
     private Leg measure(String label, int dim, int[] afc) throws Exception {
+        // The world's autosave stays out of the window. Every 900 ticks vanilla saves every loaded
+        // world on the server thread; measured 2026-10-15 at 210-240 ms, landing in the same leg on
+        // every run because this scenario's timeline counts from the server's start, and the client's
+        // pose then catches up a stalled server by design (C23 DECKSYNC-5's 2-tick prediction cap).
+        // A stall of the server thread is not this test's subject. Asked again at every leg because
+        // `save-off` covers only the worlds loaded when it runs, and the jump loads new ones.
+        arrange("save-off");
         resetServerMotionTrace();
+        long glueMark = clientEvents().mark();
         bot().holdKey(Keyboard.KEY_R);
         try {
             advanceServerAndClient(FLY_TICKS);
@@ -817,7 +842,26 @@ public class VSFlightSmoothnessAcrossJumpTest extends AbstractSharedVsClientTest
         // How far the SHIP itself went over the window, from the physics channel's own net move —
         // the one displacement in the set that no interpolation filter has touched.
         leg.travel = netMoveLength(phys);
+        leg.glue = seatGlueLines(clientEvents().since(glueMark, "dummy_glue"))
+                + "\n  rider moves:" + seatGlueLines(clientEvents().since(glueMark, "rider_move"))
+                + "\n  rider gravity:" + seatGlueLines(clientEvents().since(glueMark, "rider_gravity"));
+        leg.pose = seatGlueLines(clientEvents().since(glueMark, "pose_tick"))
+                + "\n  arrivals:" + seatGlueLines(clientEvents().since(glueMark, "pose_arrival"));
         return leg;
+    }
+
+    /**
+     * The seat entity's own per-update record over a leg ({@code dummy_glue}), one line per update:
+     * where the seat block stood through the client's pose of the craft, the seat entity before and
+     * after its glue, and its tick against its rider's. The pilot's per-tick channel says THAT his
+     * tick stood still; this says which of the pose, the glue or the update did not happen.
+     */
+    private static String seatGlueLines(String reply) {
+        StringBuilder out = new StringBuilder();
+        for (String record : Events.records(reply)) {
+            out.append("\n    ").append(record);
+        }
+        return out.toString();
     }
 
     /**

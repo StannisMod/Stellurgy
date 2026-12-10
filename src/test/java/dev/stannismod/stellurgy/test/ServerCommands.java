@@ -11,6 +11,21 @@ package dev.stannismod.stellurgy.test;
  */
 public interface ServerCommands {
 
+    /** Role-preserving adapter for an explicitly supplied server connection. */
+    static ServerCommands through(com.github.stannismod.forge.testing.server.TestClient client) {
+        return new ServerCommands() {
+            public Reply read(String command) throws Exception {
+                return Reply.answering(command, client.read(command));
+            }
+            public Reply arrange(String command) throws Exception {
+                return Reply.answering(command, client.arrange(command));
+            }
+            public Reply act(String command) throws Exception {
+                return Reply.answering(command, client.act(command));
+            }
+        };
+    }
+
     /** A command that observes. */
     Reply read(String command) throws Exception;
 

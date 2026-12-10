@@ -61,10 +61,11 @@ Presence is the wider term: every aboard player has presence; not every present 
   anchor of its own — `RelogDeckHold` reads the unified record — rather than two records kept in sync.
   CREW-C14's same-dimension relog reads the unified record and is pinned against it
   (`VSCrewRelogPersistenceTest`). The one writer is `AboardRecord.reconcile`. FOR: PRES-4.
-- **PRES-7 (hull)** `[PLANNED][BEH]` A hull-stander is NOT aboard — CREW-C11 keeps its meaning — but HAS
-  presence, and returns where he stood (R4). **No live producer today**: the record is dropped
-  exactly on the hull-stand transition (`ShipFrameTravel`) `[V]`.
-- **PRES-8 (dismantle ejects)** `[PLANNED][BEH]` Dismantling or landing a ship with crew aboard puts each crew
+- **PRES-7 (hull)** `[A][BEH]` A body on the outer hull is NOT aboard — CREW-C11 keeps its meaning — but
+  HAS presence, and returns where he stood (R4). **No live producer today**: no deck holds a body on the
+  outer hull — it is the physics substrate's — and the durable aboard record is read through the deck's
+  hold (`DeckBoarding#aboardShipId`, `DeckBoarding.java:552`), which answers null for him `[V]`.
+- **PRES-8 (dismantle ejects)** `[A][BEH]` Dismantling or landing a ship with crew aboard puts each crew
   member out at a safe position beside the site AT THAT MOMENT (R3). No record is expected to
   describe a ship that no longer exists — the problem is solved at write time, not at read time.
 - **PRES-9 (a present player claims his cell)** `[T][BEH]` A player restored into a cell that is not
@@ -137,7 +138,8 @@ Stated because a contract that does not distinguish these reads as a description
 behaviour and quietly becomes fiction.
 
 - PRES-1..PRES-6 and PRES-9 constrain code paths that exist now.
-- **PRES-7 has no producer** (see its citation) — a hull-stander currently has no durable position.
+- **PRES-7 has no producer** (see its citation) — a body on the outer hull currently has no durable
+  position.
 - **The asteroid case behind R4 is unreachable today**: slot worlds are void
   (`WorldProviderSpaceSlot.java`, "void by default") `[V]`, so there is nothing in a cell to
   stand on except a ship. Written for the cell content that is coming.
@@ -173,7 +175,7 @@ behaviour and quietly becomes fiction.
 - **PRES-5/PRES-6 (one record, durable reference).** There is no persisted deck anchor:
   `RelogDeckHold` reads the unified record, and the record stores the durable ship id plus a
   computer-relative point. CREW-C14 holds on that source: `VSCrewRelogPersistenceTest` `[T]`.
-- **CREW-C14 holds across a slot-cell restart too** `[T]`
+- **Across a slot-cell restart too, CREW-C14 holds** `[T]`
   (`…aPilotWhoStoodUpBeforeLoggingOutComesBackAboardOnHisFeet`), the cross-dimension case C8
   defers to this doc for.
 

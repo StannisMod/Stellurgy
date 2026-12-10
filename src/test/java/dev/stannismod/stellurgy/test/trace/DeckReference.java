@@ -1,6 +1,6 @@
 package dev.stannismod.stellurgy.test.trace;
 
-import dev.stannismod.stellurgy.integration.vs.ShipFrameTravel;
+import dev.stannismod.stellurgy.integration.vs.DeckBoarding;
 import dev.stannismod.stellurgy.integration.vs.VSIntegration;
 import net.minecraft.entity.Entity;
 
@@ -32,7 +32,7 @@ public final class DeckReference {
 
     /** One engaged tick of {@code player}'s deck look: anchor the point if new, sample its image. */
     public void tick(Entity player) {
-        String shipId = ShipFrameTravel.aboardShipId(player);
+        String shipId = DeckBoarding.aboardShipId(player);
         if (!set) {
             double[] sub = VSIntegration.toShipFrameFor(player.world, shipId, player.posX, player.posY, player.posZ);
             if (sub != null) {

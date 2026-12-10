@@ -853,6 +853,7 @@ public final class ForgeTestClientBootstrap {
                         response.addProperty("playerX", mc.player.posX);
                         response.addProperty("playerY", mc.player.posY);
                         response.addProperty("playerZ", mc.player.posZ);
+                        response.addProperty("playerEyeHeightBlocks", mc.player.getEyeHeight());
                         response.addProperty("playerYaw", mc.player.rotationYaw);
                         response.addProperty("playerPitch", mc.player.rotationPitch);
                         // The client owns a player's movement, so his VELOCITY is what decides
@@ -1494,6 +1495,26 @@ public final class ForgeTestClientBootstrap {
                     response.addProperty("thunderTime", mc.world.getWorldInfo().getThunderTime());
                     response.addProperty("rainStrength", mc.world.getRainStrength(1.0f));
                     response.addProperty("thunderStrength", mc.world.getThunderStrength(1.0f));
+                    response.addProperty("playerReady", mc.player != null);
+                    if (mc.player != null) {
+                        BlockPos feet = new BlockPos(mc.player.posX, mc.player.posY, mc.player.posZ);
+                        boolean loaded = mc.world.isBlockLoaded(feet);
+                        response.addProperty("playerChunkLoaded", loaded);
+                        response.addProperty("playerEntityId", mc.player.getEntityId());
+                        response.addProperty("playerX", mc.player.posX);
+                        response.addProperty("playerY", mc.player.posY);
+                        response.addProperty("playerZ", mc.player.posZ);
+                        response.addProperty("playerInWater", mc.player.isInWater());
+                        if (loaded) {
+                            response.addProperty("rainingAtFeet", mc.world.isRainingAt(feet));
+                            response.addProperty("canSeeSky", mc.world.canSeeSky(feet));
+                            response.addProperty("heightMapY", mc.world.getHeight(feet.getX(), feet.getZ()));
+                            response.addProperty("precipitationY", mc.world.getPrecipitationHeight(feet).getY());
+                            response.addProperty("rainingAtHead", mc.world.isRainingAt(
+                                    new BlockPos(mc.player.posX, mc.player.posY + mc.player.height, mc.player.posZ)));
+                            response.addProperty("biome", String.valueOf(mc.world.getBiome(feet).getRegistryName()));
+                        }
+                    }
                     return response;
                 });
             case "report_spawn":

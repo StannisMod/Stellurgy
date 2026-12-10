@@ -124,6 +124,9 @@ public class TestProbeCommand extends CommandBase {
                 case "arrange":
                     handleTypedArrangement(server, sender, tail(args));
                     break;
+                case "gravity":
+                    handleGravity(server, sender, tail(args));
+                    break;
                 case "registry":
                     handleRegistry(sender, tail(args));
                     break;
@@ -1821,6 +1824,89 @@ public class TestProbeCommand extends CommandBase {
             send(sender, jsonMap(m));
             return;
         }
+        // deck-spot <dim> id <vsShipId> [at <offX> <offY> <offZ>] — a place on this craft's deck to
+        // put something down, as the world point on a cell's floor.
+        //
+        // The SURVEY form (no `at`) finds a free cell beside the craft's pilot seat: the seat BY
+        // IDENTITY (inside the block region of the ship that id names - claims of distinct ships never
+        // overlap), and "on the deck" read off the blocks themselves, the cell air and the block under
+        // it solid on top. It reads blocks, so it is asked where they are loaded - on the pad, just
+        // after assembly - and it answers the cell also as an OFFSET from its block region's corner.
+        //
+        // The `at` form maps such an offset through the craft's region and transform as they stand
+        // now, reading no block and loading no chunk. A crossing re-creates a craft elsewhere in
+        // subspace with the same shape, so the offset names the same cell on the new hull. It loads
+        // nothing ON PURPOSE. Measured 2026-10-04: a first version that provided a settled craft's
+        // shipyard chunks, asked of a craft parked past its cell face, was followed by that craft no
+        // longer resolving in its slot by the caller's next command - read as the load waking it and
+        // the craft crossing on its own, which was not separately traced.
+        if (args.length >= 4 && "deck-spot".equalsIgnoreCase(args[0]) && "id".equalsIgnoreCase(args[2])) {
+            net.minecraft.world.WorldServer world = vsWorld(sender, parseIntOr(args[1], Integer.MIN_VALUE));
+            if (world == null) {
+                send(sender, "{\"error\":\"world not loaded\"}");
+                return;
+            }
+            String shipId = args[3];
+            net.minecraft.util.math.AxisAlignedBB region =
+                    dev.stannismod.stellurgy.integration.vs.VSIntegration.subspaceStayRegion(world, shipId, 0.0);
+            if (region == null) {
+                send(sender, "{\"error\":\"ship not loaded\",\"shipId\":\"" + escapeJson(shipId) + "\"}");
+                return;
+            }
+            BlockPos lo = new BlockPos(Math.floor(region.minX), Math.floor(region.minY), Math.floor(region.minZ));
+            BlockPos hi = new BlockPos(Math.ceil(region.maxX), Math.ceil(region.maxY), Math.ceil(region.maxZ));
+            if (args.length >= 8 && "at".equalsIgnoreCase(args[4])) {
+                BlockPos cell = lo.add(parseIntOr(args[5], 0), parseIntOr(args[6], 0), parseIntOr(args[7], 0));
+                double[] w = dev.stannismod.stellurgy.integration.vs.VSIntegration.toWorldFrameFor(
+                        world, shipId, cell.getX() + 0.5, cell.getY(), cell.getZ() + 0.5);
+                if (w == null) {
+                    send(sender, "{\"error\":\"ship not loaded\",\"shipId\":\"" + escapeJson(shipId) + "\"}");
+                    return;
+                }
+                // What the deck would read there, without loading anything to read it: whether the
+                // cell's chunk is loaded at all, and only then whether its floor is solid.
+                boolean loaded = world.isBlockLoaded(cell);
+                String floor = !loaded ? "null" : String.valueOf(world.getBlockState(cell.down())
+                        .isSideSolid(world, cell.down(), net.minecraft.util.EnumFacing.UP));
+                send(sender, "{\"ok\":true,\"x\":" + w[0] + ",\"y\":" + w[1] + ",\"z\":" + w[2]
+                        + ",\"subX\":" + cell.getX() + ",\"subY\":" + cell.getY() + ",\"subZ\":" + cell.getZ()
+                        + ",\"cellLoaded\":" + loaded + ",\"floorSolid\":" + floor + "}");
+                return;
+            }
+            BlockPos seatPos = null;
+            for (BlockPos p : BlockPos.getAllInBox(lo, hi)) {
+                if (world.getTileEntity(p) instanceof dev.stannismod.stellurgy.tile.TilePilotSeat) {
+                    seatPos = p.toImmutable();
+                    break;
+                }
+            }
+            if (seatPos == null) {
+                send(sender, "{\"error\":\"no loaded pilot seat belongs to that ship\",\"shipId\":\""
+                        + escapeJson(shipId) + "\"}");
+                return;
+            }
+            for (net.minecraft.util.EnumFacing side : net.minecraft.util.EnumFacing.Plane.HORIZONTAL) {
+                BlockPos cell = seatPos.offset(side);
+                if (!world.isAirBlock(cell)
+                        || !world.getBlockState(cell.down()).isSideSolid(world, cell.down(), net.minecraft.util.EnumFacing.UP)) {
+                    continue;
+                }
+                double[] w = dev.stannismod.stellurgy.integration.vs.VSIntegration.toWorldFrameFor(
+                        world, shipId, cell.getX() + 0.5, cell.getY(), cell.getZ() + 0.5);
+                if (w == null) {
+                    send(sender, "{\"error\":\"ship not loaded\",\"shipId\":\"" + escapeJson(shipId) + "\"}");
+                    return;
+                }
+                send(sender, "{\"ok\":true,\"x\":" + w[0] + ",\"y\":" + w[1] + ",\"z\":" + w[2]
+                        + ",\"subX\":" + cell.getX() + ",\"subY\":" + cell.getY() + ",\"subZ\":" + cell.getZ()
+                        + ",\"offX\":" + (cell.getX() - lo.getX()) + ",\"offY\":" + (cell.getY() - lo.getY())
+                        + ",\"offZ\":" + (cell.getZ() - lo.getZ()) + ",\"side\":\"" + side.getName() + "\"}");
+                return;
+            }
+            send(sender, "{\"error\":\"no free deck cell beside the pilot seat\",\"seat\":["
+                    + seatPos.getX() + "," + seatPos.getY() + "," + seatPos.getZ() + "]}");
+            return;
+        }
         // ship-uuid <dim> <durableShipId> — the PHYSICS id of the craft whose flight computer carries
         // the durable id <durableShipId>, or null.
         //
@@ -2226,6 +2312,41 @@ public class TestProbeCommand extends CommandBase {
             send(sender, jsonMap(m));
             return;
         }
+        if (args.length == 7 && "to-ship".equalsIgnoreCase(args[0]) && "id".equalsIgnoreCase(args[2])) {
+            int dimension;
+            double x, y, z;
+            try {
+                dimension = Integer.parseInt(args[1]);
+                x = Double.parseDouble(args[4]);
+                y = Double.parseDouble(args[5]);
+                z = Double.parseDouble(args[6]);
+            } catch (NumberFormatException invalid) {
+                send(sender, "{\"ok\":false,\"error\":\"invalid dimension or world coordinate\"}");
+                return;
+            }
+            if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)) {
+                send(sender, "{\"ok\":false,\"error\":\"nonfinite world coordinate\"}");
+                return;
+            }
+            net.minecraft.world.WorldServer world = vsWorld(sender, dimension);
+            if (world == null) {
+                send(sender, "{\"ok\":false,\"error\":\"world not loaded\"}");
+                return;
+            }
+            double[] point = dev.stannismod.stellurgy.integration.vs.VSIntegration.toShipFrameFor(world, args[3], x, y, z);
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("ok", point != null);
+            result.put("shipId", args[3]);
+            if (point == null) {
+                result.put("error", "ship not loaded");
+            } else {
+                result.put("subX", point[0]);
+                result.put("subY", point[1]);
+                result.put("subZ", point[2]);
+            }
+            send(sender, jsonMap(result));
+            return;
+        }
         // ship-repack <dim> id <shipId> <sx> <sy> <sz> <dstX> <dstY> <dstZ>
         //   — the per-ship "crossing":
         // snapshot the ship's subspace SHIPYARD blocks (+TileEntities) via StorageChunk, deregister
@@ -2332,9 +2453,10 @@ public class TestProbeCommand extends CommandBase {
             // the delta itself — the same recipe production carried, minus the seated player, so a
             // probe teleport and a crossing could carry different sets and only the crossing's was
             // ever fixed. The anchor it takes is a BlockPos, and the ship's current pose is the one
-            // point a caller can always name for a craft it has just looked up by identity.
+            // point a caller can always name for a craft it has just looked up by identity. A body
+            // standing on a deck is the deck's to carry, through the pose that now stands.
             boolean ok = new dev.stannismod.stellurgy.space.VSShipCrossingOps()
-                    .teleportShipAndEveryoneAboard(world, uuid, before[0], before[1], before[2],
+                    .teleportShipAndItsMounts(world, uuid, before[0], before[1], before[2],
                             dstX, dstY, dstZ);
             send(sender, "{\"ok\":" + ok
                     + ",\"fromX\":" + before[0] + ",\"fromY\":" + before[1]
@@ -2402,6 +2524,29 @@ public class TestProbeCommand extends CommandBase {
         if (args.length >= 6 && "force-vel-by-id".equalsIgnoreCase(args[0])) {
             probeCommandVelocity(sender, args, new double[]{parseDoubleOr(args[3], 0),
                     parseDoubleOr(args[4], 0), parseDoubleOr(args[5], 0)}, null);
+            return;
+        }
+        // force-vel-pose-by-id <dim> <shipId> <vx> <vy> <vz> <qw> <qx> <qy> <qz> — `force-vel-by-id` while
+        // the same command HOLDS an attitude: the one command the controller already flies when it holds
+        // a pose while hovering, with a velocity in place of the zero. `force-vel-by-id` drops any
+        // attitude, so a craft driven by it at a commanded roll is left free to turn under its own thrust.
+        if (args.length >= 10 && "force-vel-pose-by-id".equalsIgnoreCase(args[0])) {
+            net.minecraft.world.WorldServer world = vsWorld(sender, parseIntOr(args[1], Integer.MIN_VALUE));
+            if (world == null) {
+                send(sender, "{\"error\":\"world not loaded\"}");
+                return;
+            }
+            dev.stannismod.stellurgy.tile.TileAdvancedFlightComputer afc =
+                    probeTargetComputer(sender, world, args[2]);
+            if (afc == null) {
+                return;
+            }
+            afc.probeCommand = dev.stannismod.stellurgy.ship.control.FlightCommand.of(
+                    new double[]{parseDoubleOr(args[3], 0), parseDoubleOr(args[4], 0), parseDoubleOr(args[5], 0)},
+                    null,
+                    new double[]{parseDoubleOr(args[6], 0), parseDoubleOr(args[7], 0), parseDoubleOr(args[8], 0),
+                            parseDoubleOr(args[9], 0)});
+            send(sender, "{\"commanded\":true,\"shipFound\":true,\"afcResolved\":true}");
             return;
         }
         // force-rot-by-id <dim> <shipId> <wx> <wy> <wz> — command a world-frame angular velocity
@@ -3266,6 +3411,10 @@ public class TestProbeCommand extends CommandBase {
         // collision subject and a useless RENDER subject. Vanilla /summon cannot serve instead: it
         // reports no entity id, and every probe here is queried by id.
         if (args.length >= 6 && "drop-living".equalsIgnoreCase(args[0])) {
+            if (args.length >= 7 && !"ai".equalsIgnoreCase(args[6]) && !"no-ai".equalsIgnoreCase(args[6])) {
+                send(sender, "{\"error\":\"expected ai or no-ai mode\"}");
+                return;
+            }
             net.minecraft.world.WorldServer world = vsWorld(sender, parseIntOr(args[1], Integer.MIN_VALUE));
             if (world == null) {
                 send(sender, "{\"error\":\"world not loaded\"}");
@@ -3290,10 +3439,14 @@ public class TestProbeCommand extends CommandBase {
             spawned.motionY = 0;
             spawned.motionZ = 0;
             // Persistent: a mob that despawns mid-window would silently empty the subject out from
-            // under a render assertion.
+            // under a render assertion. No AI unless the trailing "ai" asks for it: a render subject
+            // must hold still, while a MOVEMENT subject must not - vanilla skips the whole movement
+            // of a mob whose AI is off (EntityLiving.isServerWorld), so it reads perfectly still on
+            // anything it stands on.
+            boolean keepAi = args.length >= 7 && "ai".equalsIgnoreCase(args[6]);
             if (spawned instanceof net.minecraft.entity.EntityLiving) {
                 ((net.minecraft.entity.EntityLiving) spawned).enablePersistence();
-                ((net.minecraft.entity.EntityLiving) spawned).setNoAI(true);
+                ((net.minecraft.entity.EntityLiving) spawned).setNoAI(!keepAi);
             }
             boolean ok = world.spawnEntity(spawned);
             // Report the LOOKUP, not just the spawn call: "spawnEntity returned true" and "the
@@ -3302,7 +3455,9 @@ public class TestProbeCommand extends CommandBase {
             boolean found = world.getEntityByID(spawned.getEntityId()) != null;
             send(sender, "{\"ok\":" + ok + ",\"found\":" + found + ",\"dead\":" + spawned.isDead
                     + ",\"entityId\":" + spawned.getEntityId()
-                    + ",\"height\":" + spawned.height + "}");
+                    + ",\"height\":" + spawned.height
+                    + (spawned instanceof net.minecraft.entity.EntityLiving
+                            ? ",\"aiDisabled\":" + ((net.minecraft.entity.EntityLiving) spawned).isAIDisabled() : "") + "}");
             return;
         }
         // drop-stand <dim> <x> <y> <z> [mode] — spawn an armour stand: a TALL (1.975) subject, unlike
@@ -3333,36 +3488,85 @@ public class TestProbeCommand extends CommandBase {
                     + ",\"height\":" + stand.height + "}");
             return;
         }
+        // drop-entity <dim> <entityName> <x> <y> <z> - spawn a registered NON-living entity (an XP
+        // orb, a minecart, a boat) at rest by its registry name and report its id: the bodies a deck
+        // holds by class rather than by being alive. Reports how far the nearest player is from where
+        // it was put, because an XP orb steers toward any player within 8 blocks and a scenario about
+        // the orb's own motion must know nobody was pulling it.
+        if (args.length >= 6 && "drop-entity".equalsIgnoreCase(args[0])) {
+            net.minecraft.world.WorldServer world = vsWorld(sender, parseIntOr(args[1], Integer.MIN_VALUE));
+            if (world == null) {
+                send(sender, "{\"error\":\"world not loaded\"}");
+                return;
+            }
+            net.minecraft.entity.Entity spawned = net.minecraft.entity.EntityList.createEntityByIDFromName(
+                    new net.minecraft.util.ResourceLocation(args[2]), world);
+            if (spawned == null || spawned instanceof net.minecraft.entity.EntityLivingBase) {
+                send(sender, "{\"error\":\"not a registered non-living entity: " + args[2] + "\"}");
+                return;
+            }
+            // Made by name it carries no block, and its first update reads that block: drop-falling-block.
+            if (spawned instanceof net.minecraft.entity.item.EntityFallingBlock) {
+                send(sender, "{\"error\":\"a falling block needs its block: use drop-falling-block\"}");
+                return;
+            }
+            double x = parseDoubleOr(args[3], 0);
+            double y = parseDoubleOr(args[4], 0);
+            double z = parseDoubleOr(args[5], 0);
+            spawned.setLocationAndAngles(x, y, z, 0f, 0f);
+            spawned.motionX = 0;
+            spawned.motionY = 0;
+            spawned.motionZ = 0;
+            boolean ok = world.spawnEntity(spawned);
+            net.minecraft.entity.player.EntityPlayer nearest = world.getClosestPlayer(x, y, z, -1.0, false);
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("ok", ok);
+            m.put("found", world.getEntityByID(spawned.getEntityId()) != null);
+            m.put("entityId", spawned.getEntityId());
+            m.put("height", spawned.height);
+            m.put("nearestPlayer", nearest == null ? null : Math.sqrt(nearest.getDistanceSq(x, y, z)));
+            send(sender, jsonMap(m));
+            return;
+        }
+        // drop-falling-block <dim> <blockId> <x> <y> <z> - a falling block of <blockId>'s default state, at
+        // rest, ALREADY FALLING: vanilla's first update of a falling block removes its block from the cell
+        // it stands in, and kills it when that cell does not hold its block - which a spawned one never
+        // has - so it starts at fallTime 1, as one a tick into its fall.
+        if (args.length >= 6 && "drop-falling-block".equalsIgnoreCase(args[0])) {
+            net.minecraft.world.WorldServer world = vsWorld(sender, parseIntOr(args[1], Integer.MIN_VALUE));
+            if (world == null) {
+                send(sender, "{\"error\":\"world not loaded\"}");
+                return;
+            }
+            net.minecraft.block.Block block = net.minecraft.block.Block.REGISTRY.getObject(
+                    new net.minecraft.util.ResourceLocation(args[2]));
+            if (block == net.minecraft.init.Blocks.AIR) {
+                send(sender, "{\"error\":\"no such block: " + args[2] + "\"}");
+                return;
+            }
+            net.minecraft.entity.item.EntityFallingBlock falling = new net.minecraft.entity.item.EntityFallingBlock(
+                    world, parseDoubleOr(args[3], 0), parseDoubleOr(args[4], 0), parseDoubleOr(args[5], 0),
+                    block.getDefaultState());
+            falling.fallTime = 1;
+            boolean ok = world.spawnEntity(falling);
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("ok", ok);
+            m.put("found", world.getEntityByID(falling.getEntityId()) != null);
+            m.put("entityId", falling.getEntityId());
+            send(sender, jsonMap(m));
+            return;
+        }
         // player-ship-data — READ-ONLY. Reports what the physics mod already believes about the
         // first player's relationship to a ship: its own entity-to-ship association, whether it
         // counts the player as standing on that ship, the motion it imparts, and the player's
         // position mapped into the ship's subspace. That subspace position is the coordinate a
         // deck-aligned collision frame would treat as authoritative, so watching it while the ship
         // rolls says how much of such a frame the physics mod already supplies. Mutates nothing.
-        // would-take-over <dim> <entityId> - READ-ONLY. Whether ShipFrameTravel would resolve this
-        // living entity's movement in a ship frame. Pins the gate that keeps a body standing on world
-        // terrain near a ship (its box overlaps the ship's world AABB) from being dropped through the
-        // floor into the ship's empty subspace.
-        if (args.length >= 3 && "would-take-over".equalsIgnoreCase(args[0])) {
-            net.minecraft.server.MinecraftServer server = sender.getServer();
-            net.minecraft.world.WorldServer world = server == null ? null
-                    : server.getWorld(parseIntOr(args[1], 0));
-            net.minecraft.entity.Entity ent = world == null ? null
-                    : world.getEntityByID(parseIntOr(args[2], Integer.MIN_VALUE));
-            if (!(ent instanceof net.minecraft.entity.EntityLivingBase)) {
-                send(sender, "{\"error\":\"not a living entity\"}");
-                return;
-            }
-            boolean handles = dev.stannismod.stellurgy.integration.vs.ShipFrameTravel.handles(
-                    (net.minecraft.entity.EntityLivingBase) ent);
-            send(sender, "{\"handles\":" + handles + "}");
-            return;
-        }
-        // deck-capture [<dim> <entityId>] - READ-ONLY. The full ShipFrameTravel.handles() decision tree
-        // for a living entity (defaults to the first player when no id is given): every gate, the number
-        // of ship-frame collision boxes under the feet, and the final verdict. Localizes WHY a body
-        // standing on a deck is or is not resolved in the ship frame - ship not found, found-but-nothing-
-        // solid-under-the-feet (a partial capture that drops it through), or captured. Mutates nothing.
+        // deck-capture [<dim> <entityId>] - READ-ONLY. Whether a deck holds a living entity and, when
+        // none does, whether one could take it where it stands (defaults to the first player when no
+        // id is given): every gate, the number of ship-frame collision boxes under the feet, and the
+        // verdict. Localizes WHY a body standing on a deck is or is not held - ship not found,
+        // found-but-nothing-solid-under-the-feet, or held. Mutates nothing.
         if (args.length >= 1 && "deck-capture".equalsIgnoreCase(args[0])) {
             net.minecraft.entity.Entity subject;
             if (args.length >= 3) {
@@ -3386,49 +3590,15 @@ public class TestProbeCommand extends CommandBase {
                 return;
             }
             Map<String, Object> m = new LinkedHashMap<>(
-                    dev.stannismod.stellurgy.integration.vs.ShipFrameTravel.explainHandles(
+                    dev.stannismod.stellurgy.integration.vs.DeckBoarding.explainDeckCapture(
                             (net.minecraft.entity.EntityLivingBase) subject));
             m.put("entityId", subject.getEntityId());
             send(sender, jsonMap(m));
             return;
         }
-        // deck-support [<dim> <entityId>] - READ-ONLY. The numbers the deck-support decision is made
-        // on: the `standing` count the capture path compares, the probe reach it used, where the
-        // body's feet sit relative to the highest box the probe found (positive = the body has sunk
-        // PAST it, so it can never count as support), and both vertical rates in blocks per game tick.
-        //
-        // Exists because support is a THRESHOLD and captured/not-captured cannot tell "the deck held"
-        // from "the body was never near the deck". A scenario that asserts only the outcome is
-        // measuring its own arrangement; these are that threshold's inputs.
-        if (args.length >= 1 && "deck-support".equalsIgnoreCase(args[0])) {
-            net.minecraft.entity.Entity subject;
-            if (args.length >= 3) {
-                net.minecraft.world.WorldServer w = vsWorld(sender, parseIntOr(args[1], Integer.MIN_VALUE));
-                subject = w == null ? null : w.getEntityByID(parseIntOr(args[2], -1));
-            } else {
-                java.util.List<EntityPlayerMP> ps = sender.getServer() == null
-                        ? java.util.Collections.<EntityPlayerMP>emptyList()
-                        : sender.getServer().getPlayerList().getPlayers();
-                subject = ps.isEmpty() ? null : ps.get(0);
-            }
-            if (subject == null) {
-                send(sender, "{\"error\":\"entity not found\"}");
-                return;
-            }
-            if (!(subject instanceof net.minecraft.entity.EntityLivingBase)) {
-                send(sender, "{\"error\":\"not a living entity\"}");
-                return;
-            }
-            Map<String, Object> m = new LinkedHashMap<>();
-            m.put("ok", true);
-            m.putAll(dev.stannismod.stellurgy.integration.vs.ShipFrameTravel.explainDeckSupport(
-                    (net.minecraft.entity.EntityLivingBase) subject));
-            send(sender, jsonMap(m));
-            return;
-        }
         // subspace-census [<dim> <entityId>] - READ-ONLY. What the SERVER world holds at the subject's
         // position mapped into its ship's subspace: chunk loaded, non-air block count, collision boxes.
-        // The server-side control for the client's per-tick census statics (ShipFrameTravel.census*):
+        // The server-side control for the client's per-tick census (taken at DeckBoarding.clientCensusTick):
         // server rich + client empty = the client never received the ship's subspace chunks; both empty
         // = the subspace region itself is wrong; both rich = the collision sweep is at fault.
         if (args.length >= 1 && "subspace-census".equalsIgnoreCase(args[0])) {
@@ -3447,7 +3617,7 @@ public class TestProbeCommand extends CommandBase {
                 return;
             }
             Map<String, Object> census =
-                    dev.stannismod.stellurgy.integration.vs.ShipFrameTravel.subspaceCensusFor(
+                    dev.stannismod.stellurgy.integration.vs.DeckBoarding.subspaceCensusFor(
                             (net.minecraft.entity.EntityLivingBase) subject, true);
             if (census == null) {
                 send(sender, "{\"ok\":true,\"aboardShip\":false}");
@@ -3520,8 +3690,8 @@ public class TestProbeCommand extends CommandBase {
         // fields it carried: the reply named no body and no tick, so every number in it described
         // whichever resolution this side had performed last. On a shared client that is routinely
         // another scenario's body. Each of its columns is now a record that names its subject —
-        // `ship_frame_tick`, `ship_frame_walk`, `deck_guard_pass`, `deck_released`,
-        // `ship_frame_world_move` — and the live frame-consistency question the last three columns
+        // `ship_frame_tick`, `ship_frame_walk`, `deck_guard_pass`, `deck_released` — and the live
+        // frame-consistency question the last three columns
         // answered is `ship-frame-check`, which computes it on demand for a NAMED subject.
         if (args.length >= 1 && "player-ship-data".equalsIgnoreCase(args[0])) {
             net.minecraft.server.MinecraftServer server = sender.getServer();
@@ -3548,10 +3718,28 @@ public class TestProbeCommand extends CommandBase {
                 return;
             }
             Map<String, Object> m = new LinkedHashMap<>(vsData);
+            // Which entity this is: with no id given the subject is the first player, and a caller
+            // that must then name him - in an event filter, in the next read - has no other way to.
+            m.put("entityId", subject.getEntityId());
             m.put("playerX", subject.posX);
             m.put("playerY", subject.posY);
             m.put("playerZ", subject.posZ);
             m.put("playerOnGround", subject.onGround);
+            // Whether the world is simulating the subject at all: a body that is not being ticked
+            // stands perfectly still, and "it did not move" is then a reading about nothing.
+            m.put("ticksExisted", subject.ticksExisted);
+            // The world's own reason not to tick it: World.updateEntityWithOptionalForce updates a
+            // non-player entity only if every chunk within 32 blocks is loaded (0 inside a
+            // force-loaded chunk). The same call, asked here.
+            int ex = net.minecraft.util.math.MathHelper.floor(subject.posX);
+            int ez = net.minecraft.util.math.MathHelper.floor(subject.posZ);
+            boolean forced = !subject.world.isRemote && subject.world.getPersistentChunks()
+                    .containsKey(new net.minecraft.util.math.ChunkPos(ex >> 4, ez >> 4));
+            int range = forced ? 0 : 32;
+            m.put("updateAreaLoaded", subject.world.isAreaLoaded(new net.minecraft.util.math.BlockPos(
+                    ex - range, 0, ez - range), new net.minecraft.util.math.BlockPos(ex + range, 0, ez + range),
+                    true));
+            m.put("chunkForced", forced);
             // The body's OWN motion, beside the velocity the substrate holds for it. Both halves are
             // reported because a body can be moving for either reason and the two are cleared by
             // different things: an inherited velocity dies when the body lands, its own motion does
@@ -3559,7 +3747,105 @@ public class TestProbeCommand extends CommandBase {
             m.put("motionX", subject.motionX);
             m.put("motionY", subject.motionY);
             m.put("motionZ", subject.motionZ);
+            // A mob whose AI is off does not move itself at all, so "it stayed where it was" says
+            // nothing about it; its yaw is what its idle look turns, the cheapest sign the AI runs.
+            m.put("rotationYaw", subject.rotationYaw);
+            // The medium readings, each in the frame it is read in: `inWater` is the flag the body's
+            // LAST update left (for a body a deck holds, an update run in the craft's subspace, so the
+            // craft's water); `inLava` is asked now, of the body's box where it stands - the world.
+            m.put("inWater", subject.isInWater());
+            m.put("inLava", subject.isInLava());
+            m.put("noGravity", subject.hasNoGravity());
+            // What the subject rides, by id, or -1: a rider is placed by its mount and owned by it.
+            m.put("ridingEntityId", subject.getRidingEntity() == null ? -1 : subject.getRidingEntity().getEntityId());
+            if (subject.getRidingEntity() != null) {
+                // Where its mount stands, in the same read: a rider a tick behind its mount differs from it.
+                m.put("ridingX", subject.getRidingEntity().posX);
+                m.put("ridingY", subject.getRidingEntity().posY);
+                m.put("ridingZ", subject.getRidingEntity().posZ);
+            }
+            if (subject instanceof net.minecraft.entity.EntityLivingBase) {
+                m.put("levitating", ((net.minecraft.entity.EntityLivingBase) subject)
+                        .isPotionActive(net.minecraft.init.MobEffects.LEVITATION));
+            }
+            if (subject instanceof net.minecraft.entity.EntityLiving) {
+                net.minecraft.entity.EntityLiving mob = (net.minecraft.entity.EntityLiving) subject;
+                m.put("aiDisabled", mob.isAIDisabled());
+                m.put("hasPath", !mob.getNavigator().noPath());
+            }
+            // Optional fourth argument: a ship id, and the subject's position IN THAT SHIP'S FRAME,
+            // mapped from the same position read above in this one call. "Did this body move along
+            // the deck" can only be answered this way: a world position differenced against a pose
+            // read by another command counts the ship's own step between the two reads as the body
+            // moving. Absent (not zero) when the ship does not resolve on this side.
+            if (args.length >= 4) {
+                double[] local = dev.stannismod.stellurgy.integration.vs.VSIntegration.toShipFrameFor(
+                        subject.world, args[3], subject.posX, subject.posY, subject.posZ);
+                m.put("shipResolved", local != null);
+                // WHICH mechanism owns the subject's movement: a deck that holds it (the craft it
+                // names), or nothing of ours - in which case the substrate's own collision does.
+                dev.stannismod.stellurgy.integration.vs.DeckFrameTick.Episode episode =
+                        ((dev.stannismod.stellurgy.integration.vs.DeckHeld) subject).stellurgy$deckEpisode();
+                m.put("deckHeldBy", episode == null ? null : episode.shipId());
+                if (local != null) {
+                    m.put("bodyShipFrameX", local[0]);
+                    m.put("bodyShipFrameY", local[1]);
+                    m.put("bodyShipFrameZ", local[2]);
+                }
+                if (args.length > 4) {
+                    for (int i = 3; i < args.length; i++) {
+                        double[] point = dev.stannismod.stellurgy.integration.vs.VSIntegration.toShipFrameFor(
+                                subject.world, args[i], subject.posX, subject.posY, subject.posZ);
+                        m.put("shipResolved:" + args[i], point != null);
+                        if (point != null) {
+                            m.put("bodyShipFrameX:" + args[i], point[0]);
+                            m.put("bodyShipFrameY:" + args[i], point[1]);
+                            m.put("bodyShipFrameZ:" + args[i], point[2]);
+                        }
+                    }
+                }
+            }
             send(sender, jsonMap(m));
+            return;
+        }
+        // frame-noise <dim> <shipId> - how far a point moves when it goes into the craft's subspace
+        // and back, as the transform stands now. Every point of a 9x9x9 grid over the craft's own
+        // block region (grown by 2) is mapped subspace -> world -> subspace; the reply is the largest
+        // displacement on any axis, and the double ulp at the largest subspace coordinate met, which
+        // is the scale the error is measured against.
+        if (args.length >= 3 && "frame-noise".equalsIgnoreCase(args[0])) {
+            net.minecraft.world.WorldServer world = vsWorld(sender, parseIntOr(args[1], Integer.MIN_VALUE));
+            net.minecraft.util.math.AxisAlignedBB region = world == null ? null
+                    : dev.stannismod.stellurgy.integration.vs.VSIntegration.subspaceStayRegion(world, args[2], 2.0);
+            if (region == null) {
+                send(sender, "{\"error\":\"ship not loaded\"}");
+                return;
+            }
+            double worst = 0.0, largest = 0.0;
+            int samples = 0;
+            for (int i = 0; i <= 8; i++) {
+                for (int j = 0; j <= 8; j++) {
+                    for (int k = 0; k <= 8; k++) {
+                        double[] s = {region.minX + (region.maxX - region.minX) * i / 8.0,
+                                region.minY + (region.maxY - region.minY) * j / 8.0,
+                                region.minZ + (region.maxZ - region.minZ) * k / 8.0};
+                        double[] w = dev.stannismod.stellurgy.integration.vs.VSIntegration
+                                .toWorldFrameFor(world, args[2], s[0], s[1], s[2]);
+                        double[] back = w == null ? null : dev.stannismod.stellurgy.integration.vs.VSIntegration
+                                .toShipFrameFor(world, args[2], w[0], w[1], w[2]);
+                        if (back == null) {
+                            continue;
+                        }
+                        for (int a = 0; a < 3; a++) {
+                            worst = Math.max(worst, Math.abs(back[a] - s[a]));
+                            largest = Math.max(largest, Math.abs(s[a]));
+                        }
+                        samples++;
+                    }
+                }
+            }
+            send(sender, "{\"ok\":true,\"samples\":" + samples + ",\"worstRoundTrip\":" + worst
+                    + ",\"largestCoordinate\":" + largest + ",\"ulpAtLargest\":" + Math.ulp(largest) + "}");
             return;
         }
         // drop-item <dim> <x> <y> <z> [takeover] — spawn a plain item entity. Its movement is driven
@@ -3580,7 +3866,15 @@ public class TestProbeCommand extends CommandBase {
             item.motionX = 0;
             item.motionY = 0;
             item.motionZ = 0;
-            item.setInfinitePickupDelay(); // the observing bot must not vacuum up the subject
+            // The observing bot must not vacuum up the subject - but an infinite pickup delay also
+            // forbids the item to MERGE with another (EntityItem.combineItems refuses either side at
+            // 32767), so "mergeable" keeps vanilla's ordinary delay for a scenario about merging.
+            boolean mergeable = args.length >= 6 && "mergeable".equalsIgnoreCase(args[5]);
+            if (mergeable) {
+                item.setDefaultPickupDelay();
+            } else {
+                item.setInfinitePickupDelay();
+            }
             dev.stannismod.stellurgy.integration.vs.ShipLocalMoveControl.Mode armMode =
                     args.length >= 6 ? shipLocalMode(args[5].toLowerCase(java.util.Locale.ROOT)) : null;
             boolean armed = armMode != null
@@ -3608,7 +3902,8 @@ public class TestProbeCommand extends CommandBase {
                 + "|ship-contains <dim> <shipId> <x> <y> <z>|ship-registered <dim> <shipId>"
                 + "|seat-mount <dim> id <shipId>|seat-mount-at <dim> <x> <y> <z>"
                 + "|seat-occupy <dim> <x> <y> <z>|arrival-trace"
-                + "|player-ship-data|would-take-over|deck-capture [<dim> <id>]"
+                + "|player-ship-data|deck-capture [<dim> <id>]"
+                + "|deck-spot <dim> id <shipId> [at <offX> <offY> <offZ>]|frame-noise <dim> <shipId>"
                 + "|subspace-census [<dim> <id>]\"}");
     }
 
@@ -9886,7 +10181,31 @@ public class TestProbeCommand extends CommandBase {
                     send(sender, "{\"error\":\"unknown weather mode\",\"mode\":\"" + mode + "\"}");
                     return;
             }
-            send(sender, "{\"ok\":true,\"dim\":" + dim + ",\"mode\":\"" + mode + "\",\"ticks\":" + ticks + "}");
+            // A trailing "now": the weather is at full strength (or gone) on the next tick, instead of fading
+            // in by a hundredth a tick - vanilla answers "is it raining" only past a fifth, and a scenario
+            // that follows another's rain would otherwise start in its darkened, fading sky.
+            boolean now = args.length >= 5 && "now".equalsIgnoreCase(args[4]);
+            if (now) {
+                // The setters are client-only in vanilla, so the fields are written by name; both the current
+                // and the previous value, or the next tick interpolates back from the old one.
+                float rain = info.isRaining() ? 1.0F : 0.0F;
+                float thunder = info.isThundering() ? 1.0F : 0.0F;
+                Class<net.minecraft.world.World> w = net.minecraft.world.World.class;
+                net.minecraftforge.fml.common.ObfuscationReflectionHelper.setPrivateValue(w, world, rain, "field_73004_o");
+                net.minecraftforge.fml.common.ObfuscationReflectionHelper.setPrivateValue(w, world, rain, "field_73003_n");
+                net.minecraftforge.fml.common.ObfuscationReflectionHelper.setPrivateValue(w, world, thunder, "field_73017_q");
+                net.minecraftforge.fml.common.ObfuscationReflectionHelper.setPrivateValue(w, world, thunder, "field_73018_p");
+                // Writing both strengths hides the transition from WorldServer.updateWeather's
+                // delta detector, so its ordinary weather packets must accompany this instant setter.
+                server.getPlayerList().sendPacketToAllPlayersInDimension(
+                        new net.minecraft.network.play.server.SPacketChangeGameState(info.isRaining() ? 1 : 2, 0), dim);
+                server.getPlayerList().sendPacketToAllPlayersInDimension(
+                        new net.minecraft.network.play.server.SPacketChangeGameState(7, rain), dim);
+                server.getPlayerList().sendPacketToAllPlayersInDimension(
+                        new net.minecraft.network.play.server.SPacketChangeGameState(8, thunder), dim);
+            }
+            send(sender, "{\"ok\":true,\"dim\":" + dim + ",\"mode\":\"" + mode + "\",\"ticks\":" + ticks
+                    + ",\"now\":" + now + "}");
             return;
         }
         // weather set-marker <dim> <rainMarker> <thunderMarker> — set the planet's
@@ -14639,10 +14958,21 @@ public class TestProbeCommand extends CommandBase {
             dev.stannismod.stellurgy.atmosphere.AtmosphereHandler handler =
                     dev.stannismod.stellurgy.atmosphere.AtmosphereHandler
                             .getOxygenHandler(player.world);
-            dev.stannismod.stellurgy.api.atmosphere.Atmosphere atm =
-                    handler == null ? null : handler.getAtmosphereType(player);
+            // A player a craft's deck holds has his living update run in the deck's frame, so every
+            // effect path asks the gate about the cell at his deck point, in the craft's shipyard.
+            // Asked here, outside that update, his position is the world point the frame was undone
+            // to, and the gate would answer about the air outside the hull he stands in. So the
+            // question is put to the cell the update puts it to: the same floor/ceil/floor rounding
+            // the entity form applies to the position the frame installs.
+            double[] deckPoint = dev.stannismod.stellurgy.integration.vs.DeckFrameTick.heldDeckPoint(player);
+            dev.stannismod.stellurgy.api.atmosphere.Atmosphere atm = handler == null ? null
+                    : deckPoint == null ? handler.getAtmosphereType(player)
+                    : handler.getAtmosphereType(new net.minecraft.util.math.BlockPos(
+                            (int) Math.floor(deckPoint[0]), (int) Math.ceil(deckPoint[1]),
+                            (int) Math.floor(deckPoint[2])));
             send(sender, "{\"ok\":true,\"player\":\"" + escapeJson(player.getName()) + "\""
                     + ",\"dim\":" + player.world.provider.getDimension()
+                    + ",\"deckFrame\":" + (deckPoint != null)
                     + ",\"hasHandler\":" + (handler != null)
                     + ",\"hasAtmosphere\":" + (atm != null)
                     + ",\"atmosphere\":\""
@@ -16051,6 +16381,9 @@ public class TestProbeCommand extends CommandBase {
                     // heats slower has to be able to CHANGE the capacity, or it is asserting a
                     // tuned number rather than the relation between capacity and temperature.
                     "shipHeat",
+                    // Built-in ship gravity, read every tick of a held body's update: the tests run
+                    // with it on, and a scenario about what a body aboard feels without it turns it off.
+                    "shipGravityByDefault",
                     // What air and coolant sit at with nothing in them. Read far more often than
                     // written: a test that arranges a zone hotter than the room has to know what the
                     // room IS, and hard-coding it would restate a tuned number.
@@ -16195,9 +16528,57 @@ public class TestProbeCommand extends CommandBase {
      *   <li>{@code charged-item <player> <item> <energy>} — one {@code item} charged through its Forge Energy
      *       capability ({@code receiveEnergy}, what a charger calls), into the player's inventory;</li>
      *   <li>{@code held-target <dim> <x> <y> <z> <uuidMost> <uuidLeast>} — a zombie with no AI that takes no
-     *       damage, of the given uuid, through the entity's own setters, spawned at that point.</li>
+     *       damage, of the given uuid, through the entity's own setters, spawned at that point;</li>
+     *   <li>{@code gravity-field <dim> <x> <y> <z> <face> <hundredths> [radius [shape]]} — an area gravity block
+     *       with {@code face} alone on, toward a target of {@code hundredths} of a g, its radius slider at
+     *       {@code radius} when given (else left as it stands), its shape {@code shape} when given (a
+     *       {@code TileAreaGravityController.FieldShape} name, the shape button's packet 6), pressed through its GUI's
+     *       server handler ({@code useNetworkData}, packets 4 and 3); answers the block's state as
+     *       {@code tile gravity-field} reads it.</li>
      * </ul>
      */
+    /**
+     * An area gravity block's settings and ramp, out of its own save writer: {@code gravity} (the target,
+     * hundredths of a g), {@code currGravity} (where the ramp stands, in g), {@code radius} (the slider),
+     * {@code sides} (the six face selectors, by {@code EnumFacing} index), {@code reachBlocks} (the box's
+     * half-side). A key the writer did not write answers {@code null}.
+     */
+    private static String gravityBlockState(dev.stannismod.stellurgy.tile.multiblock.TileAreaGravityController block) {
+        net.minecraft.nbt.NBTTagCompound nbt = block.writeToNBT(new net.minecraft.nbt.NBTTagCompound());
+        StringBuilder sides = new StringBuilder("[");
+        byte[] states = nbt.hasKey("BDFstates") ? nbt.getByteArray("BDFstates") : null;
+        for (int i = 0; states != null && i < states.length; i++) {
+            sides.append(i == 0 ? "" : ",").append(states[i]);
+        }
+        return "{\"gravity\":" + (nbt.hasKey("gravity") ? nbt.getShort("gravity") : null)
+                + ",\"currGravity\":" + (nbt.hasKey("currGravity") ? nbt.getFloat("currGravity") : null)
+                + ",\"radius\":" + (nbt.hasKey("radius") ? nbt.getShort("radius") : null)
+                + ",\"sides\":" + (states == null ? null : sides.append("]").toString())
+                + ",\"shape\":" + (nbt.hasKey("shape") ? nbt.getByte("shape") : null)
+                + ",\"blend\":" + (nbt.hasKey("blend") ? nbt.getByte("blend") : null)
+                + ",\"reachBlocks\":" + block.getRadius() + "}";
+    }
+
+    /**
+     * {@code /stellurgytest gravity field-at <dim> <x> <y> <z>} — READ: the sum of every gravity field at a
+     * world point, in g on world axes, as production's resolution answers it ({@code GravityResolution#fieldAt}).
+     */
+    private void handleGravity(MinecraftServer server, ICommandSender sender, String[] args) {
+        if (args.length >= 5 && "field-at".equalsIgnoreCase(args[0])) {
+            WorldServer world = server.getWorld(parseIntOr(args[1], Integer.MIN_VALUE));
+            if (world == null) {
+                send(sender, "{\"error\":\"world not loaded\"}");
+                return;
+            }
+            net.minecraft.util.math.Vec3d f = dev.stannismod.stellurgy.gravity.GravityResolution.fieldAt(world,
+                    new net.minecraft.util.math.Vec3d(parseDoubleOr(args[2], 0), parseDoubleOr(args[3], 0),
+                            parseDoubleOr(args[4], 0)));
+            send(sender, "{\"ok\":true,\"x\":" + f.x + ",\"y\":" + f.y + ",\"z\":" + f.z + "}");
+            return;
+        }
+        send(sender, "{\"error\":\"usage: gravity field-at <dim> <x> <y> <z>\"}");
+    }
+
     private void handleTypedArrangement(MinecraftServer server, ICommandSender sender, String[] args) {
         String sub = args.length > 0 ? args[0].toLowerCase(java.util.Locale.ROOT) : "";
         try {
@@ -16249,6 +16630,45 @@ public class TestProbeCommand extends CommandBase {
                     }
                     int received = energy.receiveEnergy(Integer.parseInt(args[3]), false);
                     handOver(sender, player, stack, "\"received\":" + received + ",\"stored\":" + energy.getEnergyStored());
+                    return;
+                }
+                case "gravity-field": {
+                    WorldServer world = net.minecraftforge.common.DimensionManager.getWorld(Integer.parseInt(args[1]));
+                    BlockPos pos = new BlockPos(Integer.parseInt(args[2]), Integer.parseInt(args[3]), Integer.parseInt(args[4]));
+                    TileEntity tile = world == null ? null : world.getTileEntity(pos);
+                    if (!(tile instanceof dev.stannismod.stellurgy.tile.multiblock.TileAreaGravityController)) {
+                        send(sender, "{\"error\":\"no area gravity block at " + pos + " in dim " + args[1] + "\"}");
+                        return;
+                    }
+                    net.minecraft.util.EnumFacing face = net.minecraft.util.EnumFacing.byName(args[5].toLowerCase(java.util.Locale.ROOT));
+                    if (face == null) {
+                        send(sender, "{\"error\":\"face is down, up, north, south, west or east, not " + escapeJson(args[5]) + "\"}");
+                        return;
+                    }
+                    dev.stannismod.stellurgy.tile.multiblock.TileAreaGravityController block =
+                            (dev.stannismod.stellurgy.tile.multiblock.TileAreaGravityController) tile;
+                    EntityPlayerMP operator = net.minecraftforge.common.util.FakePlayerFactory.getMinecraft(world);
+                    // The server half of the block's GUI: packet 4 carries the six face selectors, packet 3
+                    // the two sliders, each through useNetworkData as a click's packet arrives.
+                    byte[] sides = new byte[6];
+                    sides[face.getIndex()] = 1;
+                    net.minecraft.nbt.NBTTagCompound sideData = new net.minecraft.nbt.NBTTagCompound();
+                    sideData.setByteArray("bytes", sides);
+                    block.useNetworkData(operator, net.minecraftforge.fml.relauncher.Side.SERVER, (byte) 4, sideData);
+                    net.minecraft.nbt.NBTTagCompound sliders = new net.minecraft.nbt.NBTTagCompound();
+                    sliders.setShort("progress", (short) (Integer.parseInt(args[6]) - 5));
+                    sliders.setShort("radius", (short) (args.length >= 8 ? Integer.parseInt(args[7]) : block.getProgress(1)));
+                    // The blend slider stays where it stands: its slider position is the width less one block.
+                    sliders.setShort("blend", (short) (block.getProgress(2) + 1));
+                    block.useNetworkData(operator, net.minecraftforge.fml.relauncher.Side.SERVER, (byte) 3, sliders);
+                    if (args.length >= 9) {
+                        // The shape button's packet, as its server handler receives it.
+                        net.minecraft.nbt.NBTTagCompound shapeData = new net.minecraft.nbt.NBTTagCompound();
+                        shapeData.setByte("shape", (byte) dev.stannismod.stellurgy.tile.multiblock
+                                .TileAreaGravityController.FieldShape.valueOf(args[8].toUpperCase(java.util.Locale.ROOT)).ordinal());
+                        block.useNetworkData(operator, net.minecraftforge.fml.relauncher.Side.SERVER, (byte) 6, shapeData);
+                    }
+                    send(sender, "{\"ok\":true," + gravityBlockState(block).substring(1));
                     return;
                 }
                 case "held-target": {
@@ -17705,6 +18125,56 @@ public class TestProbeCommand extends CommandBase {
             net.minecraft.nbt.NBTTagCompound nbt = tile.writeToNBT(new net.minecraft.nbt.NBTTagCompound());
             send(sender, "{\"ok\":true,\"id\":\"" + escapeJson(nbt.getString("id"))
                     + "\",\"tileClass\":\"" + tile.getClass().getName() + "\"}");
+            return;
+        }
+        if (args.length >= 5 && "open-inventory".equalsIgnoreCase(args[0])) {
+            // tile open-inventory <dim> <x> <y> <z> — a player opens the tile's inventory: the call a
+            // container makes when a right-click shows it (`ContainerShulkerBox`, `ContainerChest`), so a
+            // shulker box lifts its lid. Not `block activate`: the block's own dispatch goes on to
+            // `displayGUIChest`, which sends a window packet, and Forge's FakePlayer has no connection.
+            net.minecraft.world.WorldServer world = server.getWorld(parseIntOr(args[1], Integer.MIN_VALUE));
+            if (world == null) {
+                send(sender, "{\"error\":\"world not loaded\"}");
+                return;
+            }
+            TileEntity tile = world.getTileEntity(
+                    new BlockPos(parseIntOr(args[2], 0), parseIntOr(args[3], 0), parseIntOr(args[4], 0)));
+            if (!(tile instanceof net.minecraft.inventory.IInventory)) {
+                send(sender, "{\"error\":\"no inventory tile there\",\"tile\":\""
+                        + (tile == null ? "null" : tile.getClass().getName()) + "\"}");
+                return;
+            }
+            ((net.minecraft.inventory.IInventory) tile).openInventory(
+                    net.minecraftforge.common.util.FakePlayerFactory.getMinecraft(world));
+            send(sender, "{\"ok\":true,\"tileClass\":\"" + tile.getClass().getName() + "\"}");
+            return;
+        }
+        if (args.length >= 5 && "shulker-lid".equalsIgnoreCase(args[0])) {
+            // tile shulker-lid <dim> <x> <y> <z> — how far a shulker box's lid has come out (0 shut, 1 open)
+            // and its animation state: what its collision box grows by.
+            net.minecraft.world.WorldServer world = server.getWorld(parseIntOr(args[1], Integer.MIN_VALUE));
+            TileEntity tile = world == null ? null : world.getTileEntity(
+                    new BlockPos(parseIntOr(args[2], 0), parseIntOr(args[3], 0), parseIntOr(args[4], 0)));
+            if (!(tile instanceof net.minecraft.tileentity.TileEntityShulkerBox)) {
+                send(sender, "{\"error\":\"no shulker box there\"}");
+                return;
+            }
+            net.minecraft.tileentity.TileEntityShulkerBox box = (net.minecraft.tileentity.TileEntityShulkerBox) tile;
+            send(sender, "{\"ok\":true,\"progress\":" + box.getProgress(1.0F)
+                    + ",\"status\":\"" + box.getAnimationStatus().name() + "\"}");
+            return;
+        }
+        if (args.length >= 5 && "gravity-field".equalsIgnoreCase(args[0])) {
+            // tile gravity-field <dim> <x> <y> <z> — what an area gravity block is set to and where its
+            // ramp stands, as the block's own save writer records it.
+            net.minecraft.world.WorldServer world = server.getWorld(parseIntOr(args[1], Integer.MIN_VALUE));
+            TileEntity tile = world == null ? null : world.getTileEntity(
+                    new BlockPos(parseIntOr(args[2], 0), parseIntOr(args[3], 0), parseIntOr(args[4], 0)));
+            if (!(tile instanceof dev.stannismod.stellurgy.tile.multiblock.TileAreaGravityController)) {
+                send(sender, "{\"error\":\"no area gravity block there\"}");
+                return;
+            }
+            send(sender, gravityBlockState((dev.stannismod.stellurgy.tile.multiblock.TileAreaGravityController) tile));
             return;
         }
         if (args.length >= 6 && "force-tick".equalsIgnoreCase(args[0])) {
@@ -25055,6 +25525,19 @@ public class TestProbeCommand extends CommandBase {
      * DIFFERENT entity (see {@link #handleEntityRegistry}).
      */
     private void handleEntity(MinecraftServer server, ICommandSender sender, String[] args) {
+        if (args.length == 3 && "remove".equalsIgnoreCase(args[0])) {
+            net.minecraft.world.WorldServer world = server.getWorld(Integer.parseInt(args[1]));
+            if (world == null) {
+                send(sender, "{\"error\":\"world not loaded\"}");
+                return;
+            }
+            net.minecraft.entity.Entity body = world.getEntityByID(Integer.parseInt(args[2]));
+            if (body != null) {
+                body.setDead();
+            }
+            send(sender, "{\"ok\":true,\"found\":" + (body != null) + "}");
+            return;
+        }
         if (args.length >= 1 && "registry".equalsIgnoreCase(args[0])) {
             handleEntityRegistry(sender);
             return;
@@ -25116,6 +25599,21 @@ public class TestProbeCommand extends CommandBase {
                     + ",\"isDead\":" + entity.isDead
                     + ",\"motionY\":" + entity.motionY
                     + ",\"posY\":" + entity.posY + "}");
+            return;
+        }
+        if (args.length >= 4 && "ride".equalsIgnoreCase(args[0])) {
+            // entity ride <dim> <riderId> <mountId> — put one entity on another as its rider, the state a
+            // saddled pig or a boat leads to, for a mount no player can steer (a cow, a stand on it).
+            net.minecraft.world.WorldServer world = server.getWorld(parseIntOr(args[1], Integer.MIN_VALUE));
+            net.minecraft.entity.Entity rider = world == null ? null : world.getEntityByID(parseIntOr(args[2], -1));
+            net.minecraft.entity.Entity mount = world == null ? null : world.getEntityByID(parseIntOr(args[3], -1));
+            if (rider == null || mount == null) {
+                send(sender, "{\"error\":\"no such rider or mount\"}");
+                return;
+            }
+            boolean riding = rider.startRiding(mount, true);
+            send(sender, "{\"ok\":true,\"riding\":" + riding + ",\"riderId\":" + rider.getEntityId()
+                    + ",\"mountId\":" + mount.getEntityId() + "}");
             return;
         }
         if (args.length >= 3 && "interact".equalsIgnoreCase(args[0])) {
@@ -25209,6 +25707,10 @@ public class TestProbeCommand extends CommandBase {
                     // How many updates the entity has had: the only way to tell an entity that
                     // SURVIVED its updates from one whose world never updated it.
                     + ",\"ticksExisted\":" + entity.ticksExisted
+                    // An item's stack size: two items that merged leave one alive carrying both.
+                    + (entity instanceof net.minecraft.entity.item.EntityItem
+                            ? ",\"itemCount\":" + ((net.minecraft.entity.item.EntityItem) entity).getItem().getCount()
+                            : "")
                     + livingFields(entity)
                     + ",\"isDead\":" + entity.isDead + "}");
             return;
@@ -25264,6 +25766,21 @@ public class TestProbeCommand extends CommandBase {
                     + ",\"motionY\":" + entity.motionY + ",\"motionZ\":" + entity.motionZ + "}");
             return;
         }
+        if (args.length >= 4 && "ignite".equalsIgnoreCase(args[0])) {
+            // entity ignite <dim> <entityId> <seconds> - set an entity on fire. A burning animal
+            // PANICS (EntityAIPanic runs on isBurning alone), which is the one way to make a mob
+            // move itself on the next tick without a player or another mob to react to.
+            net.minecraft.world.WorldServer world = server.getWorld(parseIntOr(args[1], Integer.MIN_VALUE));
+            net.minecraft.entity.Entity entity = world == null ? null : world.getEntityByID(parseIntOr(args[2], -1));
+            if (entity == null) {
+                send(sender, "{\"error\":\"entity not found\"}");
+                return;
+            }
+            entity.setFire(parseIntOr(args[3], 1));
+            send(sender, "{\"ok\":true,\"entityId\":" + entity.getEntityId() + ",\"burning\":"
+                    + entity.isBurning() + "}");
+            return;
+        }
         if (args.length >= 4 && "set-no-gravity".equalsIgnoreCase(args[0])) {
             // entity set-no-gravity <dim> <entityId> <true|false>
             // pin an entity in mid-air so neither vanilla
@@ -25287,6 +25804,27 @@ public class TestProbeCommand extends CommandBase {
             entity.motionX = 0; entity.motionY = 0; entity.motionZ = 0;
             send(sender, "{\"ok\":true,\"entityId\":" + id
                     + ",\"hasNoGravity\":" + entity.hasNoGravity() + "}");
+            return;
+        }
+        if (args.length >= 5 && "add-effect".equalsIgnoreCase(args[0])) {
+            // entity add-effect <dim> <entityId> <effect> <ticks> — give THIS living entity a potion
+            // effect, the way a brewed potion does (addPotionEffect). The vanilla /effect command names
+            // its target by selector, which picks whichever entity matches, not the scenario's own.
+            net.minecraft.world.WorldServer world = server.getWorld(parseIntOr(args[1], Integer.MIN_VALUE));
+            net.minecraft.entity.Entity entity = world == null ? null : world.getEntityByID(parseIntOr(args[2], -1));
+            if (!(entity instanceof net.minecraft.entity.EntityLivingBase)) {
+                send(sender, "{\"error\":\"no living entity with that id\"}");
+                return;
+            }
+            net.minecraft.potion.Potion potion = net.minecraft.potion.Potion.getPotionFromResourceLocation(args[3]);
+            if (potion == null) {
+                send(sender, "{\"error\":\"unknown effect\",\"effect\":\"" + escapeJson(args[3]) + "\"}");
+                return;
+            }
+            net.minecraft.entity.EntityLivingBase living = (net.minecraft.entity.EntityLivingBase) entity;
+            living.addPotionEffect(new net.minecraft.potion.PotionEffect(potion, parseIntOr(args[4], 0)));
+            send(sender, "{\"ok\":true,\"entityId\":" + entity.getEntityId()
+                    + ",\"active\":" + living.isPotionActive(potion) + "}");
             return;
         }
         if (args.length >= 6 && "set-pos".equalsIgnoreCase(args[0])) {
@@ -27108,6 +27646,95 @@ public class TestProbeCommand extends CommandBase {
                             ? -1 : player.getRidingEntity().getEntityId()) + "}");
             return;
         }
+        if ("send-restore-seed".equals(sub) && args.length >= 5) {
+            if (player.connection == null) {
+                send(sender, "{\"error\":\"a connected player is required\"}");
+                return;
+            }
+            double subX = parseDoubleOr(args[2], Double.NaN);
+            double subY = parseDoubleOr(args[3], Double.NaN);
+            double subZ = parseDoubleOr(args[4], Double.NaN);
+            if (!Double.isFinite(subX) || !Double.isFinite(subY) || !Double.isFinite(subZ)) {
+                send(sender, "{\"error\":\"three finite subspace coordinates are required\"}");
+                return;
+            }
+            long intent = args.length >= 6 ? Long.parseLong(args[5])
+                    : ((dev.stannismod.stellurgy.integration.vs.DeckHeld) player).stellurgy$nextCaptureIntent();
+            dev.stannismod.stellurgy.libvulpes.network.PacketHandler.sendToPlayer(
+                    new dev.stannismod.stellurgy.network.PacketDeckCapture(player, intent,
+                            args[1], subX, subY, subZ, true), player);
+            send(sender, "{\"ok\":true,\"intent\":" + intent + "}");
+            return;
+        }
+        if ("resolved-hold-then-teleport".equals(sub) && args.length >= 8) {
+            // A foreign result write may follow installation before the next player tick.
+            // One server command preserves that ordering without freezing or deciding the tick.
+            if (player.connection == null) {
+                send(sender, "{\"error\":\"a connected player is required\"}");
+                return;
+            }
+            double[] coordinates = new double[6];
+            for (int i = 0; i < coordinates.length; i++) {
+                coordinates[i] = parseDoubleOr(args[i + 2], Double.NaN);
+                if (!Double.isFinite(coordinates[i])) {
+                    send(sender, "{\"error\":\"six finite coordinates are required\"}");
+                    return;
+                }
+            }
+            if (dev.stannismod.stellurgy.integration.vs.VSIntegration.toWorldFrameFor(player.world, args[1],
+                    coordinates[0], coordinates[1], coordinates[2]) == null) {
+                send(sender, "{\"error\":\"the named target ship must resolve before installation\"}");
+                return;
+            }
+            dev.stannismod.stellurgy.Stellurgy.serverState().deckHolds.holdOnDeck(player, args[1],
+                    coordinates[0], coordinates[1], coordinates[2]);
+            int before = ((dev.stannismod.stellurgy.integration.vs.DeckHeld) player).stellurgy$teleports();
+            player.connection.setPlayerLocation(coordinates[3], coordinates[4], coordinates[5],
+                    player.rotationYaw, player.rotationPitch);
+            send(sender, "{\"ok\":true,\"held\":"
+                    + dev.stannismod.stellurgy.Stellurgy.serverState().deckHolds.isHeld(player)
+                    + ",\"teleportsBefore\":" + before + ",\"teleportsAfter\":"
+                    + ((dev.stannismod.stellurgy.integration.vs.DeckHeld) player).stellurgy$teleports() + "}");
+            return;
+        }
+        if ("pin-in-place".equals(sub)) {
+            // A crossing departure arms this intent before it has a destination craft.
+            dev.stannismod.stellurgy.Stellurgy.serverState().deckHolds.pinInPlace(player);
+            send(sender, "{\"ok\":true,\"held\":"
+                    + dev.stannismod.stellurgy.Stellurgy.serverState().deckHolds.isHeld(player) + "}");
+            return;
+        }
+        if ("deck-hold".equals(sub)) {
+            String heldFor = dev.stannismod.stellurgy.Stellurgy.serverState().deckHolds.heldShipId(player);
+            send(sender, "{\"held\":"
+                    + dev.stannismod.stellurgy.Stellurgy.serverState().deckHolds.isHeld(player)
+                    + ",\"heldFor\":" + (heldFor == null ? "null" : "\"" + escapeJson(heldFor) + "\"")
+                    + ",\"teleports\":" + ((dev.stannismod.stellurgy.integration.vs.DeckHeld) player).stellurgy$teleports()
+                    + ",\"alive\":" + player.isEntityAlive() + ",\"dim\":" + player.dimension
+                    + ",\"ridingEntityId\":" + (player.getRidingEntity() == null ? -1 : player.getRidingEntity().getEntityId())
+                    + ",\"posX\":" + player.posX + ",\"posY\":" + player.posY + ",\"posZ\":" + player.posZ + "}");
+            return;
+        }
+        if ("hold-on-deck".equals(sub) && args.length >= 5) {
+            // /stellurgytest player hold-on-deck <shipUuid> <subX> <subY> <subZ> — arm the server's
+            // declared deck hold for the player on that ship's SUBSPACE point, the one a crossing arms
+            // at its arrival (DeckHold.Holds#holdOnDeck). An ARRANGEMENT verb: the hold's behaviour
+            // from the next tick on is production's. The reply reads the hold back through production's
+            // own answers.
+            double hx = parseDoubleOr(args[2], Double.NaN);
+            double hy = parseDoubleOr(args[3], Double.NaN);
+            double hz = parseDoubleOr(args[4], Double.NaN);
+            if (Double.isNaN(hx) || Double.isNaN(hy) || Double.isNaN(hz)) {
+                send(sender, "{\"error\":\"subspace point must be three numbers\"}");
+                return;
+            }
+            dev.stannismod.stellurgy.Stellurgy.serverState().deckHolds.holdOnDeck(player, args[1], hx, hy, hz);
+            String heldFor = dev.stannismod.stellurgy.Stellurgy.serverState().deckHolds.heldShipId(player);
+            send(sender, "{\"ok\":true"
+                    + ",\"held\":" + dev.stannismod.stellurgy.Stellurgy.serverState().deckHolds.isHeld(player)
+                    + ",\"heldFor\":" + (heldFor == null ? "null" : "\"" + heldFor + "\"") + "}");
+            return;
+        }
         if ("dismount".equals(sub)) {
             // /stellurgytest player dismount — dismount the player from any
             // ridden entity. Bridges the bot's lack of
@@ -27777,6 +28404,33 @@ public class TestProbeCommand extends CommandBase {
      * mutation) without going through a tile entity.
      */
     private void handleBlock(MinecraftServer server, ICommandSender sender, String[] args) {
+        if (args.length == 9 && "set-spawner-at-point".equalsIgnoreCase(args[0])) {
+            net.minecraft.world.WorldServer world = server.getWorld(parseIntOr(args[1], Integer.MIN_VALUE));
+            if (world == null) {
+                send(sender, "{\"error\":\"world not loaded\"}");
+                return;
+            }
+            BlockPos pos = new BlockPos(Integer.parseInt(args[2]), Integer.parseInt(args[3]), Integer.parseInt(args[4]));
+            net.minecraft.nbt.NBTTagCompound data = new net.minecraft.nbt.NBTTagCompound();
+            data.setString("id", args[5]);
+            net.minecraft.nbt.NBTTagList point = new net.minecraft.nbt.NBTTagList();
+            for (int i = 6; i < 9; i++) {
+                point.appendTag(new net.minecraft.nbt.NBTTagDouble(Double.parseDouble(args[i])));
+            }
+            data.setTag("Pos", point);
+            world.setBlockState(pos, net.minecraft.init.Blocks.MOB_SPAWNER.getDefaultState());
+            net.minecraft.tileentity.TileEntity tile = world.getTileEntity(pos);
+            if (!(tile instanceof net.minecraft.tileentity.TileEntityMobSpawner)) {
+                send(sender, "{\"error\":\"spawner tile missing\"}");
+                return;
+            }
+            ((net.minecraft.tileentity.TileEntityMobSpawner) tile).getSpawnerBaseLogic()
+                    .setNextSpawnData(new net.minecraft.util.WeightedSpawnerEntity(1, data));
+            tile.markDirty();
+            send(sender, "{\"ok\":true,\"difficulty\":\"" + world.getDifficulty().name()
+                    + "\",\"players\":" + world.playerEntities.size() + "}");
+            return;
+        }
         // /stellurgytest block activate <dim> <x> <y> <z> [sneak] — drive the block's own
         // onBlockActivated with a player, exactly as a right-click does. `sneak` (default false)
         // sets isSneaking first, which is how a block tells "open me" from "toggle me".
@@ -27915,12 +28569,75 @@ public class TestProbeCommand extends CommandBase {
                     + ",\"player\":\"" + escapeJson(breaker.getName()) + "\"}");
             return;
         }
-        if (args.length < 5
-                || !("at".equalsIgnoreCase(args[0]) || "biome-at".equalsIgnoreCase(args[0]))) {
-            send(sender, "{\"error\":\"unknown block subcommand — try at <dim> <x> <y> <z> | biome-at <dim> <x> <y> <z> | activate <dim> <x> <y> <z> [sneak] | place <dim> <x> <y> <z> <itemId> <yaw> <pitch> | break <dim> <x> <y> <z>\"}");
+        // set-biome <dim> <x> <z> <radius> <biome> — write the biome of every column within radius of (x, z), in
+        // the chunks' own biome arrays: the weather a scenario sets falls as rain only where the biome rains, and
+        // the biome under a scenario's plot is the seed's. The named -and-sync form also sends
+        // each changed chunk once to its watching clients.
+        if (args.length >= 6 && ("set-biome".equalsIgnoreCase(args[0])
+                || "set-biome-and-sync".equalsIgnoreCase(args[0]))) {
+            boolean sync = "set-biome-and-sync".equalsIgnoreCase(args[0]);
+            net.minecraft.world.WorldServer biomeWorld = server.getWorld(parseIntOr(args[1], Integer.MIN_VALUE));
+            net.minecraft.world.biome.Biome biome = net.minecraft.world.biome.Biome.REGISTRY.getObject(
+                    new net.minecraft.util.ResourceLocation(args[5]));
+            if (biomeWorld == null || biome == null) {
+                send(sender, "{\"error\":\"world or biome not found\",\"dim\":" + args[1] + ",\"biome\":\""
+                        + escapeJson(args[5]) + "\"}");
+                return;
+            }
+            int cx = parseIntOr(args[2], 0), cz = parseIntOr(args[3], 0), r = parseIntOr(args[4], 0);
+            byte id = (byte) net.minecraft.world.biome.Biome.getIdForBiome(biome);
+            int columns = 0;
+            java.util.Set<net.minecraft.world.chunk.Chunk> changed = new java.util.HashSet<>();
+            for (int x = cx - r; x <= cx + r; x++) {
+                for (int z = cz - r; z <= cz + r; z++) {
+                    net.minecraft.world.chunk.Chunk chunk = biomeWorld.getChunkFromBlockCoords(new BlockPos(x, 0, z));
+                    chunk.getBiomeArray()[(z & 15) << 4 | (x & 15)] = id;
+                    chunk.markDirty();
+                    if (sync) changed.add(chunk);
+                    columns++;
+                }
+            }
+            int chunksSent = 0;
+            for (net.minecraft.world.chunk.Chunk chunk : changed) {
+                net.minecraft.server.management.PlayerChunkMapEntry entry =
+                        biomeWorld.getPlayerChunkMap().getEntry(chunk.x, chunk.z);
+                if (entry != null) {
+                    entry.sendPacket(new net.minecraft.network.play.server.SPacketChunkData(chunk, 65535));
+                    chunksSent++;
+                }
+            }
+            send(sender, "{\"ok\":true,\"columns\":" + columns + ",\"chunksSent\":" + chunksSent
+                    + ",\"biome\":\"" + escapeJson(args[5]) + "\"}");
+            return;
+        }
+        if (args.length < 5 || !("at".equalsIgnoreCase(args[0]) || "biome-at".equalsIgnoreCase(args[0])
+                || "light-at".equalsIgnoreCase(args[0]))) {
+            send(sender, "{\"error\":\"unknown block subcommand — try at <dim> <x> <y> <z> | biome-at <dim> <x> <y> <z> | light-at <dim> <x> <y> <z> | activate <dim> <x> <y> <z> [sneak] | place <dim> <x> <y> <z> <itemId> <yaw> <pitch> | break <dim> <x> <y> <z> | set-biome <dim> <x> <z> <radius> <biome> | set-biome-and-sync <dim> <x> <z> <radius> <biome>\"}");
             return;
         }
         boolean biomeMode = "biome-at".equalsIgnoreCase(args[0]);
+        // light-at <dim> <x> <y> <z> — the world's own environment at a point, as vanilla answers it there
+        // outside any update: sky and block light, whether the sky is seen, whether it rains there, and
+        // whether it is day in that world. What a scenario reads to know where it put a body, not what
+        // the body's update was told.
+        if ("light-at".equalsIgnoreCase(args[0])) {
+            net.minecraft.world.WorldServer lightWorld = server.getWorld(parseIntOr(args[1], Integer.MIN_VALUE));
+            if (lightWorld == null) {
+                send(sender, "{\"error\":\"world not loaded\",\"dim\":" + args[1] + "}");
+                return;
+            }
+            BlockPos at = new BlockPos(parseIntOr(args[2], 0), parseIntOr(args[3], 0), parseIntOr(args[4], 0));
+            send(sender, "{\"pos\":[" + at.getX() + "," + at.getY() + "," + at.getZ() + "]"
+                    + ",\"skyLight\":" + lightWorld.getLightFor(net.minecraft.world.EnumSkyBlock.SKY, at)
+                    + ",\"brightness\":" + lightWorld.getLightBrightness(at)
+                    + ",\"blockLight\":" + lightWorld.getLightFor(net.minecraft.world.EnumSkyBlock.BLOCK, at)
+                    + ",\"canSeeSky\":" + lightWorld.canSeeSky(at)
+                    + ",\"isRainingAt\":" + lightWorld.isRainingAt(at)
+                    + ",\"heightMap\":" + lightWorld.getHeight(at.getX(), at.getZ())
+                    + ",\"precipitationY\":" + lightWorld.getPrecipitationHeight(at).getY()
+                    + ",\"isDaytime\":" + lightWorld.isDaytime() + "}");
+            return;
+        }
         int dim = parseIntOr(args[1], Integer.MIN_VALUE);
         int x = parseIntOr(args[2], 0);
         int y = parseIntOr(args[3], 0);
@@ -27936,7 +28653,8 @@ public class TestProbeCommand extends CommandBase {
             net.minecraft.util.ResourceLocation rn = biome.getRegistryName();
             send(sender, "{\"pos\":[" + x + "," + y + "," + z + "]"
                     + ",\"biome\":\"" + escapeJson(rn == null ? "null" : rn.toString()) + "\""
-                    + ",\"biomeId\":" + net.minecraft.world.biome.Biome.getIdForBiome(biome) + "}");
+                    + ",\"biomeId\":" + net.minecraft.world.biome.Biome.getIdForBiome(biome)
+                    + ",\"biomeTemperature\":" + biome.getTemperature(pos) + "}");
             return;
         }
         net.minecraft.block.state.IBlockState state = world.getBlockState(pos);

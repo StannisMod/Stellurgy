@@ -15,8 +15,8 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Holds a body on the deck it belongs on while nothing else can: the server pins it every tick and
- * asks its client to capture, so it is never handed to world gravity during a window in which its
+ * Holds a body on the deck it belongs on while nothing else can: the server puts it on its deck point
+ * and asks its client to capture, so it is never handed to world gravity during a window in which its
  * ship is absent, unloaded or still being re-assembled.
  *
  * <h2>Who needs holding</h2>
@@ -45,13 +45,14 @@ import java.util.UUID;
  * starts unresolved, pins the body where it is, and re-tries until the ship answers.</p>
  *
  * <p>The hold mirrors the dismount deck hold ({@code EntityDummy}): crew movement is
- * client-authoritative, so the server cannot capture him directly - instead it pins the body
- * each tick (against vanilla gravity on both sides: the per-tick position set replicates to the
- * client) and re-sends the SUBSPACE deck point in {@code PacketDeckCapture}; the client maps it
- * through its own ship transform and seeds once its ship is loaded. The hold ends the moment the
+ * client-authoritative, so the server cannot capture him directly - instead it teleports the body
+ * ONCE onto the deck point and re-sends the SUBSPACE deck point in {@code PacketDeckCapture}; the
+ * client maps it through its own ship transform and seeds once its ship is loaded, and until then
+ * its pending restore seed keeps the body where the teleport put it. The hold ends the moment the
  * server sees the capture resolving (the client seeded and the server-side follow took over), on
- * an excluded state (the player relogs into creative flight - his movement is his own), or when
- * the window expires (ship gone: clean vanilla handover, never a half-capture).</p>
+ * an excluded state (the player relogs into creative flight - his movement is his own), when he is
+ * teleported after the hold's own teleport (he is somewhere the deck point no longer describes), or
+ * when the window expires (ship gone: clean vanilla handover, never a half-capture).</p>
  */
 public final class DeckHold {
 
@@ -94,6 +95,30 @@ public final class DeckHold {
         /** Non-null once the ship has been found; the pin and the capture packet need this shape. */
         String shipId;
         double subX, subY, subZ;
+        /** Whether this hold has made its one teleport onto the deck point. */
+        boolean pinned;
+        /** The count at installation, advanced only by this hold's own one teleport. */
+        int presenceTeleports;
+        long captureIntentSequence;
+        EntityPlayerMP body;
+        net.minecraft.world.World world;
+        int dimension;
+        net.minecraft.entity.Entity ridingAtInstall;
+
+        void rememberPresence(EntityPlayerMP player) {
+            body = player;
+            world = player.world;
+            dimension = player.dimension;
+            ridingAtInstall = player.getRidingEntity();
+            presenceTeleports = ((DeckHeld) player).stellurgy$teleports();
+            captureIntentSequence = ((DeckHeld) player).stellurgy$nextCaptureIntent();
+        }
+
+        boolean stillFor(EntityPlayerMP player) {
+            return body == player && player.isEntityAlive() && world == player.world
+                    && dimension == player.dimension && ridingAtInstall == player.getRidingEntity()
+                    && presenceTeleports == ((DeckHeld) player).stellurgy$teleports();
+        }
 
         Hold(UUID durableShipId, double dx, double dy, double dz) {
             this.durableShipId = durableShipId;
@@ -142,14 +167,16 @@ public final class DeckHold {
          */
         public void pinInPlace(EntityPlayerMP player) {
             if (player != null) {
-                byPlayer.put(player.getUniqueID(), new Hold(null, 0.0, 0.0, 0.0));
+                Hold hold = new Hold(null, 0.0, 0.0, 0.0);
+                hold.rememberPresence(player);
+                install(player, hold);
             }
         }
 
         /**
-         * Hold {@code player} on a KNOWN ship's deck point: pin him to the current world image of the
-         * SUBSPACE point {@code (subX,subY,subZ)} on ship {@code vsShipId}, and keep asking his client
-         * to capture it until it does.
+         * Hold {@code player} on a KNOWN ship's deck point: put him once on the current world image of
+         * the SUBSPACE point {@code (subX,subY,subZ)} on ship {@code vsShipId}, and keep asking his
+         * client to capture it until it does.
          *
          * <p>This is the far side of a crossing. The caller has already resolved which ship arrived
          * and where on it the body belongs, so no lookup is needed — and re-arming an existing hold is
@@ -158,7 +185,9 @@ public final class DeckHold {
         public void holdOnDeck(EntityPlayerMP player, String vsShipId,
                                double subX, double subY, double subZ) {
             if (player != null && vsShipId != null) {
-                byPlayer.put(player.getUniqueID(), Hold.on(vsShipId, subX, subY, subZ));
+                Hold hold = Hold.on(vsShipId, subX, subY, subZ);
+                hold.rememberPresence(player);
+                install(player, hold);
             }
         }
 
@@ -185,7 +214,8 @@ public final class DeckHold {
                 return null;
             }
             Hold hold = byPlayer.get(entity.getUniqueID());
-            return hold == null ? null : hold.shipId;
+            return hold == null || !(entity instanceof EntityPlayerMP)
+                    || !hold.stillFor((EntityPlayerMP) entity) ? null : hold.shipId;
         }
 
         /**
@@ -196,13 +226,43 @@ public final class DeckHold {
          * longer on. Called by {@link dev.stannismod.stellurgy.player.PlayerRelease}.</p>
          */
         public boolean releaseHold(net.minecraft.entity.player.EntityPlayer player) {
-            return byPlayer.remove(player.getUniqueID()) != null;
+            Hold removed = byPlayer.remove(player.getUniqueID());
+            if (removed == null) {
+                return false;
+            }
+            noteIntentEnded(removed.body, removed.captureIntentSequence, "void", "released");
+            return true;
         }
+
+        private void install(EntityPlayerMP player, Hold hold) {
+            Hold previous = byPlayer.remove(player.getUniqueID());
+            if (previous != null) {
+                noteIntentEnded(previous.body, previous.captureIntentSequence, "void", "replaced");
+            }
+            byPlayer.put(player.getUniqueID(), hold);
+            noteIntentStarted(player, hold.captureIntentSequence);
+        }
+    }
+
+    private static void noteIntentStarted(EntityPlayerMP player, long intentSequence) {
+        LOGGER.debug("[SPACE] declared deck intent {} started for {}", intentSequence, player.getName());
+    }
+
+    private static void noteIntentEnded(EntityPlayerMP player, long intentSequence, String outcome, String reason) {
+        LOGGER.debug("[SPACE] declared deck intent {} for {} ended: {} ({})",
+                intentSequence, player.getName(), outcome, reason);
     }
 
     /** The running server's holds; every handler below reaches them through here, on the server. */
     private static Map<UUID, Hold> holds() {
         return dev.stannismod.stellurgy.Stellurgy.serverState().deckHolds.byPlayer;
+    }
+
+    private static void endHold(net.minecraft.entity.player.EntityPlayer player, String outcome, String reason) {
+        Hold removed = holds().remove(player.getUniqueID());
+        if (removed != null) {
+            noteIntentEnded(removed.body, removed.captureIntentSequence, outcome, reason);
+        }
     }
 
     @SubscribeEvent
@@ -218,7 +278,8 @@ public final class DeckHold {
         if (aboard != null
                 && aboard.posture == dev.stannismod.stellurgy.space.ShipAboardTag.Posture.STANDING) {
             Hold hold = new Hold(aboard.shipId, aboard.standDx, aboard.standDy, aboard.standDz);
-            holds().put(event.player.getUniqueID(), hold);
+            hold.rememberPresence((EntityPlayerMP) event.player);
+            dev.stannismod.stellurgy.Stellurgy.serverState().deckHolds.install((EntityPlayerMP) event.player, hold);
             armDurable((EntityPlayerMP) event.player, hold);
         }
         // AFTER the anchor hold: a displaced pilot's hold below must win over the (older) anchor.
@@ -281,7 +342,9 @@ public final class DeckHold {
             }
             // The same hold a standing relog gets: pin against gravity, ask his client to
             // capture the deck point. Wins over any (older) record hold registered above.
-            holds().put(player.getUniqueID(), Hold.on(shipId, subX, subY, subZ));
+            Hold hold = Hold.on(shipId, subX, subY, subZ);
+            hold.rememberPresence(player);
+            dev.stannismod.stellurgy.Stellurgy.serverState().deckHolds.install(player, hold);
         } else {
             // Not on a managed ship (e.g. the craft was disassembled meanwhile): stand him at
             // the seat block itself, plain world frame.
@@ -319,7 +382,7 @@ public final class DeckHold {
     @SubscribeEvent
     public void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.player != null && !event.player.world.isRemote) {
-            holds().remove(event.player.getUniqueID());
+            endHold(event.player, "void", "loggedOut");
         }
     }
 
@@ -334,27 +397,21 @@ public final class DeckHold {
         if (hold == null) {
             return;
         }
-        // The server-side follow has taken the body - but that is the SERVER's own capture, and it
-        // says nothing about the client, which owns this body's movement. Concluding here before the
-        // client has even been asked to capture is what let its first-contact capture keep the
-        // position AND VELOCITY vanilla restored, so a crew member who logged out walking skated on
-        // across his own deck. The hold therefore may not end until at least one capture request has
-        // gone out; the client's own pending slot then survives its ship streaming in.
-        // ...and it must be a follow onto THE SHIP THIS HOLD IS FOR. `isResolving` answers whether
-        // SOME craft holds this body and can never say which, so a first-contact capture taken by a
-        // neighbouring hull satisfied it and ended the hold on somebody else's deck: measured on the
-        // hyperspace arrival, where the crossing named one craft, put the body on its deck point,
-        // and the hold then let go with the capture anchored on a hull that merely overlapped it.
-        // Everything downstream — the deck frame, the carry, the camera — was then the wrong ship's.
-        if (hold.seedSent && hold.shipId != null
-                && hold.shipId.equals(ShipFrameTravel.capturedShipId(player))) {
-            holds().remove(player.getUniqueID());
+        if (!hold.stillFor(player)) {
+            voidHold(player);
             return;
         }
-        // An excluded state - riding, elytra, creative flight, water/ladder, levitation - owns its
-        // own movement and ends any capture; the seed would refuse anyway.
-        if (ShipFrameTravel.isExcludedFromCapture(player)) {
-            holds().remove(player.getUniqueID());
+        // Spatial support is not a client receipt. A slow client's missing craft must keep receiving
+        // this bounded request until accepted movement names its actual capture on the intended ship.
+        if (hold.seedSent && hold.shipId != null
+                && ((DeckHeld) player).stellurgy$hasClientDeckOwner()
+                && hold.shipId.equals(((DeckHeld) player).stellurgy$clientDeckOwnerShipId())
+                && hold.shipId.equals(DeckBoarding.aboardShipId(player))) {
+            endHold(player, "taken", "resolving");
+            return;
+        }
+        if (DeckBoarding.isExcludedFromCapture(player)) {
+            endHold(player, "refused", "excluded");
             return;
         }
         if (--hold.ticksLeft <= 0) {
@@ -366,9 +423,9 @@ public final class DeckHold {
         // capture yet, so what it holds is a stale point - and its world-tick mover then pulls the
         // body toward it, steadily, past the resolver. Measured on the walking-relog e2e: the body
         // sat exactly still for ten ticks and then slid ~0.04 blocks per tick along the walk it
-        // logged out on, with an external [FF-TRACE/MOVE] of (0, -0.76, +0.51) on the server. The
-        // resolved commit disarms this every tick for a body it owns (the same call); a body still
-        // being handed back needs it too, or the hold's own pin is what it fights.
+        // logged out on, with an external [FF-TRACE/MOVE] of (0, -0.76, +0.51) on the server. A deck
+        // disarms this every tick for a body it holds (the same call); a body still being handed
+        // back needs it too, or the hold's own pin is what it fights.
         VSIntegration.suppressShipDrag(player);
         double[] world = hold.resolved() ? VSIntegration.toWorldFrameFor(
                 player.world, hold.shipId, hold.subX, hold.subY, hold.subZ) : null;
@@ -376,21 +433,27 @@ public final class DeckHold {
             holdUnresolved(player, hold);
             return;
         }
-        // Pin to the CURRENT world image of the persisted deck point (the ship may sit at any
-        // attitude now) and ask the owning client to capture, exactly like the dismount hold:
-        // the deck point travels as a SUBSPACE triple; the client maps it through its OWN
-        // transform and seeds once; re-sends no-op after that.
-        player.setPositionAndUpdate(world[0], world[1], world[2]);
-        player.motionX = 0.0;
-        player.motionY = 0.0;
-        player.motionZ = 0.0;
-        player.fallDistance = 0.0f;
+        // ONE teleport: to the CURRENT world image of the persisted deck point (the ship may sit at
+        // any attitude now). After it the hold only asks, exactly like the dismount hold - the deck
+        // point travels as a SUBSPACE triple, the client maps it through its OWN transform and seeds
+        // once, and while it waits for the craft to stream in its pending restore seed keeps the body
+        // where this teleport put it. A pin repeated every tick armed a fresh teleport each time, and
+        // the server drops a player's every block click until his client confirms the newest one.
+        if (!hold.pinned) {
+            player.setPositionAndUpdate(world[0], world[1], world[2]);
+            player.motionX = 0.0;
+            player.motionY = 0.0;
+            player.motionZ = 0.0;
+            player.fallDistance = 0.0f;
+            hold.pinned = true;
+            hold.presenceTeleports = ((DeckHeld) player).stellurgy$teleports();
+        }
         // A RESTORE seed: it re-establishes what the durable record says, so it outranks whatever
         // capture the returning client made for itself out of the position and velocity vanilla
         // handed it. A dismount seed deliberately does not (contract note on PacketDeckCapture).
         dev.stannismod.stellurgy.libvulpes.network.PacketHandler.sendToPlayer(
                 new dev.stannismod.stellurgy.network.PacketDeckCapture(
-                        hold.shipId, hold.subX, hold.subY, hold.subZ, true),
+                        player, hold.captureIntentSequence, hold.shipId, hold.subX, hold.subY, hold.subZ, true),
                 player);
         hold.seedSent = true;
     }
@@ -411,7 +474,7 @@ public final class DeckHold {
      * arrive; that half is fixed above, and this half must still be right for the ticks it does
      * spend here.</p>
      *
-     * <p>So: if the ship-frame resolver is already carrying this body ABOARD a deck, stand down
+     * <p>So: if a deck is already carrying this body in its own frame, stand down
      * entirely — it is doing the very job this branch is a stand-in for, and doing it in the frame
      * that moves. Otherwise cancel only what the stated reason names: the FALL. Downward motion and
      * fall damage go; anything the player is doing horizontally is his own.</p>
@@ -428,13 +491,22 @@ public final class DeckHold {
                     player.getName(), hold.durableShipId == null
                             ? "the craft a crossing will name" : "ship " + hold.durableShipId);
         }
-        if (ShipFrameTravel.isResolvingAboard(player)) {
+        if (DeckBoarding.isResolvingAboard(player)) {
             return; // already carried in the ship's own frame; a world-frame pin would fight it
         }
         if (player.motionY < 0.0) {
             player.motionY = 0.0;
         }
         player.fallDistance = 0.0f;
+    }
+
+    /**
+     * An intent may not act on a presence replaced since installation, even before its first pin.
+     */
+    private static void voidHold(EntityPlayerMP player) {
+        endHold(player, "void", "void");
+        LOGGER.info("[SPACE] the deck hold on {} is void: the body, world, mount or teleport history"
+                + " no longer matches the presence it was made for.", player.getName());
     }
 
     /**
@@ -451,7 +523,7 @@ public final class DeckHold {
      * is the one about to fall and "my ship vanished under me" is otherwise the whole report.</p>
      */
     private static void giveUp(EntityPlayerMP player, Hold hold) {
-        holds().remove(player.getUniqueID());
+        endHold(player, "expired", "expired");
         LOGGER.error("[SPACE] gave up holding {} on a deck after {} ticks: {}. He is handed to "
                         + "vanilla movement where he stands, which on a tilted or inverted deck is a "
                         + "fall. Treat this as a bug report.",
@@ -587,6 +659,7 @@ public final class DeckHold {
                 continue;
             }
             it.remove();
+            noteIntentEnded(hold.body, hold.captureIntentSequence, "void", "shipGone");
             net.minecraft.entity.player.EntityPlayer player =
                     event.world.getPlayerEntityByUUID(entry.getKey());
             if (player instanceof EntityPlayerMP) {

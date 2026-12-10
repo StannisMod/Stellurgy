@@ -367,6 +367,9 @@ public class WorldServerShipManager implements IPhysObjectWorld {
             toSpawn.setPrevTickShipTransform(startPose);
             MutableBlockPos pasteLocationPos = new MutableBlockPos();
             Map<Long, Chunk> copiedChunksMap = new HashMap<>();
+            // The light-emitting blocks the copy carries, at their new addresses: their light is spread once
+            // the new chunks are in the world.
+            List<BlockPos> copiedEmitters = new ArrayList<>();
             // Bounds of the region being taken out of the world, tracked so that the damage records
             // of positions holding no block (the holes a weapon left) can be carried too - they have
             // nothing to ride along with, since this loop enumerates blocks.
@@ -408,6 +411,9 @@ public class WorldServerShipManager implements IPhysObjectWorld {
                     newChunk.storageArrays[newChunkStorageIndex] = new ExtendedBlockStorage(newChunkStorageIndex << 4, true);
                 }
                 newChunk.storageArrays[newChunkStorageIndex].set(pasteLocationPos.getX() & 15, pasteLocationPos.getY() & 15, pasteLocationPos.getZ() & 15, srcState);
+                if (srcState.getLightValue() > 0) {
+                    copiedEmitters.add(pasteLocationPos.toImmutable());
+                }
                 // Carry the block's damage record to its new address, for the same reason the tile
                 // entity below is carried: the stage of a block that has no tile of its own is held
                 // by position, so an assembly that moves only the block would build a pristine ship
@@ -488,6 +494,9 @@ public class WorldServerShipManager implements IPhysObjectWorld {
                 while (blocksIterator.hasNext()) {
                     int hashedPos = blocksIterator.next();
                     SpatialDetector.setPosWithRespectTo(hashedPos, detector.firstBlock, srcLocationPos);
+                    // The SOURCE chunk: its blocks were taken out through the storage arrays above, past its
+                    // height map and light, so until it is relit here the world answers over the emptied
+                    // columns - no sky, no rain - as if the hull still stood there.
                     int changedChunkX = srcLocationPos.getX() >> 4;
                     int changedChunkZ = srcLocationPos.getZ() >> 4;
                     long changedChunkPos = ChunkPos.asLong(changedChunkX, changedChunkZ);
@@ -510,6 +519,12 @@ public class WorldServerShipManager implements IPhysObjectWorld {
                     injectChunkIntoWorldServer(new Chunk(world, x, z), x, z);
                 }
             });
+            // The copy above carried block states and nothing of their light, and the relights rebuild only the
+            // sky's: every block that emits light now spreads it through the injected chunks, or a torch built
+            // into a hull - or carried by it across a crossing, which assembles it again - glows unlit.
+            for (BlockPos emitter : copiedEmitters) {
+                world.checkLightFor(net.minecraft.world.EnumSkyBlock.BLOCK, emitter);
+            }
             // Add shipData to the ShipData storage
             QueryableShipData.get(world).addShip(toSpawn);
             // Finally, instantiate the PhysicsObject representation of this ShipData

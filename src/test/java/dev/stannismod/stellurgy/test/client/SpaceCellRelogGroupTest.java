@@ -12,7 +12,6 @@ import dev.stannismod.stellurgy.test.*;
 import dev.stannismod.stellurgy.test.contract.Pins;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
 import org.junit.After;
-import org.junit.Ignore;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
@@ -194,13 +193,6 @@ public class SpaceCellRelogGroupTest extends AbstractSpaceLoginRestoreClientTest
      * that the ids churned.</p>
      */
     @Test
-    @Ignore("HELD FOR THE BODY-MOVEMENT CONTRACT BATCH, by the maintainer's ruling of 2026-09-23:"
-            + " every deck-hold red waits for the contract on moving an entity aboard a craft. Red"
-            + " on a full client tier: a capture the LOGIN installed takes all six"
-            + " walk inputs (6/6) and the collision sweep pins the step on five and six of them,"
-            + " where a capture re-installed by a sit-and-stand walks 0.94 on the same deck. Green"
-            + " alone, and green on the next full tier — so it is intermittent, not gone. RE-ENABLE"
-            + " with that batch; the acceptance is this method green on a full tier, twice.")
     public void aCrewMemberWhoRelogsWithoutARestartIsNotDraggedAlongHisDeck() throws Exception {
         int slotDim = seatThePilotAboardHisShip();
 
@@ -211,8 +203,7 @@ public class SpaceCellRelogGroupTest extends AbstractSpaceLoginRestoreClientTest
         DeckCapture capBefore = DeckCapture.read(c -> read(c).raw());
         requireArranged("he must be captured ABOARD the deck before the relog, or the leg is "
                         + "not about a restored deck capture at all: " + capBefore.raw(),
-                capBefore.alreadyTracked
-                        && !capBefore.hullStand);
+                capBefore.alreadyTracked);
         // On HIS deck. The capture's anchor is the PHYSICS id, and this scenario holds the durable
         // one, so the two are bridged by name rather than by asking what is standing at his feet.
         capBefore.requireAnchoredOn(
@@ -294,21 +285,6 @@ public class SpaceCellRelogGroupTest extends AbstractSpaceLoginRestoreClientTest
      * "inverted while he was away" is a different arrangement and would need its own leg.</p>
      */
     @Test
-    @Ignore("RED ON A REAL DEFECT WITH A KNOWN HISTORY, and the contract it asserts is the right"
-            + " one: a crew member restored onto his deck must not keep travelling once he stops"
-            + " walking. MEASURED on a full client tier — after the key is released a RESTORED"
-            + " capture leaks 0.4948 blocks over 40 ticks against a 0.35 bar, of which 0.4928 is"
-            + " per-tick creep, while a FRESHLY installed capture leaks 0.0894 under the identical"
-            + " stimulus with walk travel equal to three decimals. That control is built into this"
-            + " method and is the whole finding: the two differ by 5.5x, so it is a question about"
-            + " what a login REINSTALLS, not about the test's patience. The player-visible form is"
-            + " the old one: you slide along your own deck after a login into a space cell until"
-            + " you sit down and stand up again. The cause established for it in July — a guard"
-            + " that tore the capture off a falling body — was DELETED from production in"
-            + " September, and the symptom outlived it, so the standing candidate is the space"
-            + " subsystem's own login restore, named in the original report and never measured."
-            + " RE-ENABLE when a restored capture and a fresh one leak the same; the acceptance is"
-            + " this method green on a full tier, twice.")
     public void aCrewMemberWhoRelogsOnAnInvertedDeckIsNotDraggedAlongIt() throws Exception {
         int slotDim = seatThePilotAboardHisShip();
 

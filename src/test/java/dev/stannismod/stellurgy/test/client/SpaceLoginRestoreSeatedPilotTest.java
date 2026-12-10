@@ -6,7 +6,6 @@ import dev.stannismod.stellurgy.space.CellWorldMapper;
 import dev.stannismod.stellurgy.space.GalacticCoord;
 import dev.stannismod.stellurgy.test.*;
 import dev.stannismod.stellurgy.test.contract.OwnBoot;
-import org.junit.Ignore;
 import org.junit.Test;
 
 import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
@@ -88,14 +87,6 @@ public class SpaceLoginRestoreSeatedPilotTest extends AbstractSpaceLoginRestoreC
      * the client: the production subsystem must be up on the second boot, and the ship must still be
      * in the ledger.</p>
      */
-    @Ignore("HELD FOR THE BODY-MOVEMENT CONTRACT BATCH, by the maintainer's ruling of 2026-09-23:"
-            + " every deck-hold red waits for the contract on moving an entity aboard a craft. Red"
-            + " on a full client tier (2026-09-24): under the capture the LOGIN restored, the walk"
-            + " travels 0.10 and 0.0 blocks with all six inputs seen, the collision sweep pinning the"
-            + " step on five and six ticks against one obstacle more than a fresh capture meets,"
-            + " while a freshly installed capture walks 1.04 and 0.94 on the same deck. Green alone —"
-            + " intermittent, not gone. RE-ENABLE with that batch; the acceptance is this method"
-            + " green on a full tier, twice.")
     @Test
     public void aPilotWhoStoodUpBeforeLoggingOutComesBackAboardOnHisFeet() throws Exception {
         int slotDim = seatThePilotAboardHisShip();
@@ -116,13 +107,12 @@ public class SpaceLoginRestoreSeatedPilotTest extends AbstractSpaceLoginRestoreC
         assertEquals("and it must still name the ship he is standing on: " + tag
                 + " (entered ship " + arrangedShipId + ")",
                 arrangedShipId, Reply.of(tag).text("shipId"));
-        // He must really be resolved on the DECK, in the ship's own frame, before the restart: that
-        // is what produces the record asserted above, and a hull-stand catch is not it.
+        // He must really be held on the DECK, in the ship's own frame, before the restart: that is
+        // what produces the record asserted above.
         DeckCapture capBefore = DeckCapture.read(c -> read(c).raw());
         requireArranged("he must be captured ABOARD the deck after standing up, or the record "
                 + "above describes something other than a crew member on his feet: " + capBefore.raw(),
-                capBefore.alreadyTracked
-                        && !capBefore.hullStand);
+                capBefore.alreadyTracked);
         // The record asserted above names `arrangedShipId`; this line makes the capture name it too.
         // Without it the two claims are about possibly different craft and the sentence "the record
         // describes this crew member on this deck" is not established by either of them.

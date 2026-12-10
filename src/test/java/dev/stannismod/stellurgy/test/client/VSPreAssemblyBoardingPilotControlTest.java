@@ -431,11 +431,13 @@ public class VSPreAssemblyBoardingPilotControlTest extends AbstractSharedVsClien
         // and a right-click sent too early would be dropped without a trace. That confirmation is a
         // RECORD — the pos-look packet the teleport arrives as — so it is awaited rather than
         // counted out in ticks, and the mark is taken before the command that must produce it.
+        // Onto ground his CLIENT holds: measured 2026-10-15, a bare teleport here was applied two ticks
+        // before the pad's chunk reached his client, and he fell into the pad and on through it — the
+        // fall ledgered as the seat click out of reach.
         long standMark = clientEvents().mark();
-        arrange("tp @a " + standX + " " + standY + " " + standZ + " 0 0");
-        clientEvents().await(standMark, "client_pos_look_applied",
-                "the stand-beside-the-craft teleport must be APPLIED on the client before anything"
-                        + " is asked of it or clicked through it", CLIENT_TERRAIN_BUDGET_TICKS);
+        standOnFloorTheClientHolds(standX, standY, standZ, 0f, 0f,
+                "the stand-beside-the-craft teleport must be APPLIED on the client, onto the pad his client"
+                        + " holds, before anything is asked of it or clicked through it");
 
         // MEASURE the seat before touching it - the fixture's geometry is verified, never assumed.
         // An unloaded chunk reports an EMPTY block name, which is otherwise indistinguishable from
@@ -480,7 +482,7 @@ public class VSPreAssemblyBoardingPilotControlTest extends AbstractSharedVsClien
         long boardOnClient = clientEvents().mark();
 
         String boardingEvidence = (how == Boarding.RIGHT_CLICK)
-                ? boardByRightClick()
+                ? boardByRightClick(standMark)
                 : boardByProbe();
 
         // The links each route actually commits — which is the very variable this class exists to
@@ -498,7 +500,13 @@ public class VSPreAssemblyBoardingPilotControlTest extends AbstractSharedVsClien
                             + "never started. boarding=" + how + " evidence=" + boardingEvidence,
                     100, boardingChain);
         } catch (AssertionError e) {
-            scenario().arrangementFailed(e.getMessage());
+            // The server drops a click silently while a teleport it sent is unconfirmed or when the
+            // clicker is out of reach, so the teleports his client applied around the click and where
+            // he stands are the two facts that name which.
+            scenario().arrangementFailed(e.getMessage()
+                    + " | teleports his client applied since the boarding began: "
+                    + clientEvents().since(boardOnClient, "client_pos_look_applied")
+                    + " | where his client has him: " + bot().reportState());
         }
 
         // The boarding's own return value cannot be trusted to mean "he sat down" - confirm it from
@@ -854,8 +862,9 @@ public class VSPreAssemblyBoardingPilotControlTest extends AbstractSharedVsClien
     /**
      * The human's stimulus: a real right-click on the seat of an UNASSEMBLED craft, preceded by the
      * two arrangement checks that would otherwise let the server drop the click without a trace.
+     * {@code standMark} is the client's mark taken before the stand teleport.
      */
-    private String boardByRightClick() throws Exception {
+    private String boardByRightClick(long standMark) throws Exception {
         // Where the client ACTUALLY is - not where it was told to go. Read ONCE: the stand teleport
         // was awaited as applied on the client, and the seat's chunk as held by it, before the seat
         // was measured — so by here he has been standing on a floor his client holds. A slide off
@@ -874,6 +883,39 @@ public class VSPreAssemblyBoardingPilotControlTest extends AbstractSharedVsClien
                         + "observed=(" + px + "," + py + "," + pz + ")"
                         + " distSq=" + distSq + " limit=" + MAX_INTERACT_DIST_SQ,
                 distSq < MAX_INTERACT_DIST_SQ);
+        // ...and standing on a floor his client HOLDS. Twice on 2026-10-07 the click was dropped with
+        // his client found afterwards on the world's floor 87 blocks under the pad: within reach at
+        // the read above, falling after it. A client without the pad's block, or one already falling,
+        // is named here as what it is, before a click that cannot land. Measured 2026-10-15: he was
+        // 0.06 over the stand point, falling at 0.67 blocks a tick - so he had come down from about
+        // three blocks above where the stand teleport puts him. The pad's block as his client holds it
+        // and every placement his client applied since that teleport name where he fell from and onto
+        // what.
+        JsonObject floor = bot().blockState((int) Math.floor(px), (int) Math.floor(py - 0.01),
+                (int) Math.floor(pz));
+        String floorBlock = floor.has("block") ? floor.get("block").getAsString() : "";
+        scenario().requireArranged("the client must be STANDING on a floor it holds before he clicks: "
+                        + "floor=" + floor + " state=" + state
+                        + " pad=" + bot().blockState((int) Math.floor(standX), (int) standY - 1,
+                                (int) Math.floor(standZ))
+                        + " placementsSinceTheStand=" + clientEvents().since(standMark, "client_pos_look_applied")
+                        // Measured 2026-10-15: the stand put him at y=151 over the pad at 150, his client
+                        // held the pad, and ten ticks later he was at 148 and falling - THROUGH it. A body
+                        // a deck holds runs its update in the craft's subspace (C30 ENT-2), so whether a
+                        // deck held him is the next question.
+                        + " deckEntered=" + clientEvents().since(standMark, "deck_entered")
+                        + " deckReleased=" + clientEvents().since(standMark, "deck_released")
+                        + " seeds=" + clientEvents().since(standMark, "ship_frame_seed")
+                        // ...and none did (no entry, no seed, measured the same day). The other way a
+                        // client falls through a block it holds is to have held the chunk WITHOUT it when
+                        // he arrived: the pad's chunk arriving after the placement says so.
+                        + " padChunkApplied=" + Events.recordsWhereAll(
+                                clientEvents().since(standMark, "chunk_data_applied"),
+                                "cx", String.valueOf((int) Math.floor(standX) >> 4),
+                                "cz", String.valueOf((int) Math.floor(standZ) >> 4)),
+                state.get("onGround").getAsBoolean() && !floorBlock.isEmpty()
+                        && !floorBlock.endsWith(":air")
+                        && !(floor.has("chunkEmpty") && floor.get("chunkEmpty").getAsBoolean()));
 
         // A held stack can consume the right-click before the block ever sees it - and a freshly
         // joined player does NOT start empty-handed (mods hand out items on first join), so the

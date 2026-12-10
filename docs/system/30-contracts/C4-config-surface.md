@@ -126,6 +126,7 @@ deliberately absent from this matrix: find a flag's readers with a grep for its 
 | spaceDimId | int† | spaceStationId | space-station dimension id (**contract**; default `-2`) | contract — INV-API-03 | |
 | stationSize | int† | SpaceStationBuildRadius | build radius (**contract**, save-breaking, INV-API-04) | contract — do not change post-station | |
 | allowZeroGSpacestations | boolean | allowZeroGSpacestations | zero-g station option | `false` = min gravity kept | |
+| shipGravityByDefault | boolean† | shipGravityByDefault (general) | built-in ship gravity: whom a deck holds and what a held body feels (C8 CREW-C5, CREW-C17) | `true` = every deck holds and pulls its crew at one g, the whole no-device physics off; `false` (default) = a deck holds only where an area gravity block on the craft reaches, and a craft with none holds nobody; a held body feels `g_world − a_ship` plus those blocks' fields. The shared test seeds and M1 set `true` | |
 | fuelPointsPerDilithium | int | pointsPerDilithium | warp fuel per crystal | tunable | |
 | travelTimeMultiplier | float | warpTravelTime | warp travel time | identity `1.0`; tunable | |
 | dataBusBigMultiplier | int† | dataBusBigMultiplier (GENERAL) | advanced data-bus capacity (ItemBlockDataBusBig, TileDataBusBig) | tunable | |
@@ -289,7 +290,6 @@ would silently redefine what every magnitude-stated threshold means.
 | terraformRequiresFluid | boolean | TerraformerRequiresFluids | terraformer fluid requirement (TileAtmosphereTerraformer) | `false` = no fluid | |
 | terraformliquidRate | int | TerraformerFluidConsumeRate | terraformer mB/t (TileAtmosphereTerraformer) | tunable | |
 | allowTerraformNonStellurgy | boolean | allowTerraformingNonStellurgyWorlds | terraform in non-Stellurgy dims (TileAtmosphereTerraformer) | `false` = Stellurgy dims only | |
-| enableGravityController | boolean | enableGravityMachine | gravity controller | `false` = disabled | |
 | allowNonStellurgyBiomesInTerraforming | boolean | allowNonStellurgyBiomesInTerraforming | non-Stellurgy biome decoration in terraform | `false` = default biomes only | |
 | enableOrbitalRegistry | boolean | EnableOrbitalRegistry | orbital registry | `false` = disabled | |
 | lavaCentrifugeOutputs | String[] | lavaCentrifugeOutputs | enriched-lava centrifuge outputs | list content | |

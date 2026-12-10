@@ -83,6 +83,7 @@ Does NOT own: the `/stellurgytest` verb *catalogue* (that is `stellurgytest-prob
 | `RealDedicatedServerHarness` / `TestClient` | ext lib | server process + `/stellurgytest` command client (`client().execute(...)`) |
 | `Events` | `test/Events.java` | waits for an EVENT instead of sampling a value: `mark()` before the action, then `await(type)` / `assertChain(A,B,C)` over the side's ordered log — the server's is `test/trace/ServerEventLog`, an instance field of that server's `SideTrace` (a test mixin puts the `SideTrace` on the `MinecraftServer`), fed by the stateless `ServerEventRecorder` and read through the probe's `invoke-static` (`ServerEventLog.markReply` / `sinceReply`); it replaced the production `command/test/TestEventLog`, now deleted, so a shipped game carries no log. `markInstrumented()` additionally asserts the test-only mixins were installed, without which a mixin-sourced absence means nothing |
 | `TestTrace` / `test/mixin/` | `test/trace/TestTrace.java`, `test/mixin/*` | the test-only mixin tree and its side router. Queued in a harness-launched JVM only (`mixins.stellurgy.test.json`, named in the harness coremod's own code, `ForgeTestCoreMod.CONSUMER_CONFIG`), so an observation a test needs never becomes a line a shipped game runs |
+| `TestBindingsCheck` | `test/contract/TestBindingsCheck.java:551` | reads clause introductions in topological Git order, including per-parent merge diffs, so a definition committed only by a merge still supplies an older `FOR:` source; unread history remains a failure [V] |
 | `MachineRecipeEndToEndKit` | `test/server/MachineRecipeEndToEndKit.java:44` | generic recipe-pipeline fixture driver; parses `/stellurgytest` JSON hatch positions, no hardcoded item/fluid identities |
 | `WorldCommandFixtures` | `test/server/WorldCommandFixtures.java` | shared `/stellurgytest world`/`dim` command fixtures (no `@Test`) |
 | `ClientGuiTestSupport` | `test/client/ClientGuiTestSupport.java` | client GUI helper (no `@Test`) |
@@ -91,11 +92,65 @@ Does NOT own: the `/stellurgytest` verb *catalogue* (that is `stellurgytest-prob
 
 Client control scenarios drive device input through `PlayerInput`; `keyEdges` puts an ordered batch
 in one keyboard poll, including the physical held state sampled while Escape opens a screen and
-drains the queued edges (`PlayerInput.java:194`) [V]. `ClientBot.rebindKey` is a mechanics arrangement through the
+drains the queued edges (`PlayerInput.java:199-212`) [V]. `ClientBot.rebindKey` is a mechanics arrangement through the
 controls setter and returns the previous code for restoration. `reportKeyBindings` reads registered
 codes and context identities without evaluating their predicates. The bridge command kinds remain
-owned by `BridgeCommand`, which refuses a rebind in an e2e child (`ClientBot.java:495-506`,
-`BridgeCommand.java:42-43`) [V].
+owned by `BridgeCommand`, which refuses a rebind in an e2e child (`ClientBot.java:528-534`,
+`BridgeCommand.java:49,118`) [V].
+
+Model-window evidence belongs to one named body in its original client world. A neighbour's
+render call can establish hook liveness, but cannot establish this body's rotation or maximum
+angle (`test/trace/RemoteModelWindow.java:126`); the summary identifies the subject explicitly.
+For field-boundary evidence, its named-craft mode counts known coverage, raw-AABB containment
+and actual world-stone support on the same body's render samples. `CraftFieldReading` reads only
+the addressed craft; unknown geometry or field data cannot count as a no-field premise. A window
+opened before relocation also counts covered rotations and outside-field rotations separately,
+with the client-tick gap from the last covered sample to the first outside sample. A later upright
+sample cannot erase an earlier wrong frame during the transition.
+For orientation during motion, the oracle is the addressed client's actual hull render transform,
+not its tick pose or a duplicated interpolation formula. The same sample records their angular
+gap, so a window on a settled hull cannot stand in for an observed inter-tick turn.
+`RemoteModelWindow.inspectField` reads the addressed body's field without asking the render gate.
+The late-observer arrangement looks away until both fields are known and both render counts are
+still zero, so an earlier render cannot seed the correct host by accident. Two windows observe
+the same body; the peer closes second and covers every frame in the host window.
+Its ongoing-host phase uses `RemoteModelWindow.openWithTwoCraftFields` to read both field
+premises on each same model call. The former field is withdrawn before the new capture, then
+returned; it cannot overrule the already established new episode.
+
+`FieldHostDataWindow` withholds provider data only inside its addressed remote body's actual
+model call: unavailable enumeration, an omitted host physics object or missing host chunks.
+It records the actual selected host and returned rotation on every call. After closing that
+fault scope, the same call reads both genuine underlying fields and the published owner, so an
+injected outage cannot silently replace a missing overlap premise. Unrelated game reads use the
+real providers. Removing the window restores ordinary reads; recovery is judged by the normal
+two-field model oracle.
+Its emitter mode withholds the selected craft's published sources and reports its actual
+emitter state as unresolved inside that model call, without changing the stored source or tile.
+Separate counters show whether a real source was withheld and the readiness read was reached;
+the underlying device fields are read normally after the scope closes. The device-only scenario
+runs with built-in ship gravity off, so a built-in source cannot mask unknown emitter state.
+
+The client state reader reports `playerEyeHeightBlocks` from the actual player beside its
+position, so aiming an observer need not assume a fixed eye height.
+
+`PlayConnectionPacketWindow` retains one actual decoded host-publication Runnable on its original
+handler. It observes the real body-host setter after recipient validation. Releasing that job
+after a real reconnect separates it from a fresh publication on the new connection. The real
+disconnect's unload entry also exposes a closed channel while its handler and world are still
+current; this distinguishes the open-channel guard from the connection-identity guard.
+The observer is re-seated only after its actual support chunk arrives. Its zero velocity is
+linked through `client_entity_velocity_applied`, whose components are the packet's integer
+eight-thousandths of a block per tick, and position is checked across the model window. A
+successful teleport alone cannot establish that a remote client has received its floor.
+
+`CraftCandidateReadWindow` scopes provider failures to its own explicit synchronous client reads;
+unrelated gameplay reads remain genuine. Its warning count observes the real port diagnostic call
+after production's per-world suppression filter. `ClientCraftCandidateReadTest` owns a pristine
+registry boot to distinguish a genuinely empty world, a real loaded craft, unavailable reads,
+partial enumeration and recovery. A real reconnect establishes a replacement client World object
+and its separate first-warning scope. `ServerCommands.through` gives own-boot instruments the same explicit command roles as
+the project bases without private routing copies.
 
 HUD observations record the result of the renderer's actual `freeFlightHudLines` call, returning it
 unchanged; they do not compose another answer beside it. The `ff_hud` record carries the mount entity
@@ -260,7 +315,7 @@ nothing about whether it triggers.
 - `server/PlanetDimensionLoadTest.java:30` — `@Ignore` (hangs at suite scale,
   ~44th testServer class). **Live disabled coverage gap.**
 - `client/InventoryBypassRedirectE2ETest.java:102` — un-ignored rewrite of an earlier ignored test.
-- `server/AreaGravityControllerFallDistanceResetTest.java:22`, `ModRegistrationsAfterBootTest.java:23`,
+- `server/ModRegistrationsAfterBootTest.java:23`,
   `TilePumpFillsFromAdjacentWaterSourceTest.java:27`, `unit/XMLPlanetLoaderTest.java:149` —
   each documents a former `@Ignore`d test now superseded by a discriminating server-tier version.
 
@@ -281,6 +336,12 @@ nothing about whether it triggers.
   `PinMapTest#aSharedSimpleNameCitedUnderOneClasssDirectoryIsThatClass`. FOR: maintainer ruling
   2026-10-19, *"второе"* (gloss: of "rename one of the duplicate classes" or "teach PinMap the
   qualified name", the second).
+- **INV-TST-10 [T][SYS]** Every anchor form the docs define is a clause of the map: a final segment of
+  digits may open with one capital (`CREW-C1`) and close with one letter of either case (`MECH-ATM-16b`,
+  `INV-STN-0A`) (`test/contract/PinMap.java`, `ANCHOR`). FOR: a clause outside the map is neither pinned,
+  owed nor refused, so a `[T]` on it is unchecked — measured 2026-10-17, all of C8's crew clauses stood
+  there; maintainer ruling 2026-10-17, *"да"* on widening it. Pinned by
+  `PinMapTest#anAnchorWithALetterBeforeOrAfterItsDigitsIsAClause`.
 - **INV-TST-11 [T][SYS]** A red-witness record whose `member` is an overloaded method name with no
   parameter list names no member: the build refuses it, and the refusal lists every overload's
   parameter types. The judge never picks one (`test/contract/MemberAddress.java`, `resolve`). Pinned by
@@ -325,6 +386,19 @@ nothing about whether it triggers.
   (`test/contract/WitnessReplay.java`, `judge`, `replay`). Pinned by
   `TogetherWitnessTest#aTogetherRecordReproducesOnlyRedTogetherAndGreenAlone`. FOR: the same ruling,
   2026-10-26 — the second condition is what keeps the form from being an easier way to write a witness.
+- **INV-TST-17 [T][SYS]** A clause whose region list marks some regions PLANNED is PARTIAL only when
+  every unmarked region is visited by a pinning, witnessed method, no PLANNED region is visited, and at
+  least one region is unmarked; PINNED needs no PLANNED region left (`test/contract/PinMap.java`,
+  `whyNotPinned`, `judgeOwn`). FOR: the coverage of a clause built part way is neither zero nor whole —
+  maintainer ruling 2026-10-17, *"да"* on the PARTIAL state. Pinned by
+  `test/unit/PinMapTest#aClauseWhoseBuiltRegionsAreVisitedAndWhoseRestIsPlannedIsPartial`,
+  `…#aBuiltRegionNoMethodVisitsIsStillRefusedBesideAPlannedOne`,
+  `…#aRegionMarkedPlannedThatAMethodVisitsIsRefusedAsBuilt`, `…#aClauseWhoseEveryRegionIsPlannedIsNotPartial`.
+- **INV-TST-18 [T][SYS]** A witness naming a nested type selects that type before selecting its member.
+  A same-named member in a sibling type cannot satisfy or receive that record's replacement.
+  FOR: the `[T]` proof requirement in `00-methodology.md`; the replay must break the decision its
+  record names. REGIONS: `nested target`, `sibling target`.
+  Pinned by `WitnessMemberSelectionTest#aNestedTargetSelectsItsOwnMemberRatherThanItsSiblings`.
 
 ## Failure modes & edge cases
 

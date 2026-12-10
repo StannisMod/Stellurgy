@@ -240,8 +240,12 @@ ids 0-2 and `PacketItemModifcation` at 6 [V] `network/PacketHandler.java:42-66`,
 throws `IllegalStateException` [V] `PacketHandler.java:99-105`; the `sendTo*` family selects reach through FML outbound attributes
 [V] `:107-148`. The codec decodes on the netty thread — client side through `readClient`, server side through `read` — and **nothing
 else**; per-class handlers then queue `executeClient`/`executeServer` on that side's game thread, resolving the **player when it runs**
-(a respawn queued ahead replaces him) [V] `:150-178`, `network/BasePacket.java:124-138`. `BasePacket.idMap` is an empty map that nothing
-fills, so `getPacketId` always throws — the wire id never comes from it [V] `network/BasePacket.java:37-42,75-80`.
+(a respawn queued ahead replaces him) [V] `:150-178`, `network/BasePacket.java:121-150`. Packets implementing
+`BasePacket.RequiresCurrentClientConnection` additionally require their receiving play handler to remain
+current and open when that task executes. Login payloads do not opt into this body/world lifecycle: they
+may arrive before a player exists. Payload ownership and current users of this scope are in `network-wire`
+and C2. `BasePacket.idMap` is an empty map that nothing fills (the one put is commented out), so
+`getPacketId` always throws — the wire id never comes from it [V] `network/BasePacket.java:40-46,78-84`.
 
 ### MECH-LVP-12 — the four libVulpes packets
 

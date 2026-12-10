@@ -400,8 +400,6 @@ public class StellurgyConfiguration {
     public boolean lowGravityBoots;
     @ConfigProperty
     public float jetPackThrust;
-    @ConfigProperty
-    public boolean enableGravityController;
     @ConfigProperty(needsSync = true)
     public boolean planetsMustBeDiscovered;
     @ConfigProperty
@@ -507,6 +505,9 @@ public class StellurgyConfiguration {
     public float crystalliserMaximumGravity;
     @ConfigProperty
     public boolean allowZeroGSpacestations;
+    /** Synced: the client runs its own player's update aboard, so both sides must weigh it alike. */
+    @ConfigProperty(needsSync = true)
+    public boolean shipGravityByDefault;
     @ConfigProperty
     public float blackHolePowerMultiplier;
     @ConfigProperty
@@ -832,8 +833,8 @@ public class StellurgyConfiguration {
         stellurgyConfig.terraformRequiresFluid = config.get(Configuration.CATEGORY_GENERAL, "TerraformerRequiresFluids", true, "Require fluids to run the Terraformer.").getBoolean();
         stellurgyConfig.terraformliquidRate = config.get(Configuration.CATEGORY_GENERAL, "TerraformerFluidConsumeRate", 40, "mB/t used by the Terraformer.").getInt();
         stellurgyConfig.allowTerraformNonStellurgy = config.get(Configuration.CATEGORY_GENERAL, "allowTerraformingNonStellurgyWorlds", false, "Allow terraforming in non-Stellurgy dimensions, including the overworld.").getBoolean();
-        stellurgyConfig.enableGravityController = config.get(Configuration.CATEGORY_GENERAL, "enableGravityMachine", true, "Enable the gravity controller.").getBoolean();
-        stellurgyConfig.allowNonStellurgyBiomesInTerraforming = config.get(Configuration.CATEGORY_GENERAL, "allowNonStellurgyBiomesInTerraforming", false, "non-Stellurgy biomes from mods with custom world gen cannot be decorated in terraforming. If you want fully decorated terraforming with only default biomes, set this to false").getBoolean();
+        stellurgyConfig.shipGravityByDefault = config.get(Configuration.CATEGORY_GENERAL, "shipGravityByDefault", false, "Every craft's deck holds its crew down at one g, as if a gravity device were built into it. When false a craft's deck holds a body only where an area gravity block placed on the craft reaches it, and a body held there feels only what is real: the world's gravity less the craft's own acceleration (none while coasting, the planet's while landed, toward the stern under thrust), plus that block's field. A craft with no such block holds nobody: its crew stands on it as on the ground.").getBoolean();
+        stellurgyConfig.allowNonStellurgyBiomesInTerraforming =config.get(Configuration.CATEGORY_GENERAL, "allowNonStellurgyBiomesInTerraforming", false, "non-Stellurgy biomes from mods with custom world gen cannot be decorated in terraforming. If you want fully decorated terraforming with only default biomes, set this to false").getBoolean();
         stellurgyConfig.enableOrbitalRegistry = config.get(Configuration.CATEGORY_GENERAL,"EnableOrbitalRegistry",true, "Enable the orbital registry.").getBoolean();
 
 
@@ -949,7 +950,7 @@ public class StellurgyConfiguration {
         stellurgyConfig.logPlanetWeatherWrapping = config.get(PLANET, "logPlanetWeatherWrapping", true, "Log an info line every time a Stellurgy planet's WorldInfo is wrapped for per-dimension weather. Useful for diagnosing weather-wrapping issues; safe to disable in production.").getBoolean();
         stellurgyConfig.forcePlanetWeatherWorldInfoWrapper = config.get(PLANET, "forcePlanetWeatherWorldInfoWrapper", false, "Force per-dimension weather wrapping on every secondary (non-overworld) dimension, including non-Stellurgy dims of other mods. Compatibility/debug flag — do NOT enable unless you know exactly what you are doing.").getBoolean();
         stellurgyConfig.minAtmosphereDensityForRain = (float) config.get(PLANET, "minAtmosphereDensityForRain", 75d, "Minimum atmosphere density (0-100 scale, same as planet atmosphereDensity) required for rain/snow and thunder on a planet. Below this, rain is suppressed regardless of the planet's weather markers, and thunder cannot occur. Thin/airless worlds stay clear.", 0d, 200d).getDouble();
-        stellurgyConfig.acidRainDamage = (float) config.get(PLANET, "acidRainDamage", 1d, "Damage dealt to an unprotected player standing under open sky while it rains on a planet whose rain is acidic (acidicRain=true in the planet definition). Set 0 to disable acid-rain damage.", 0d, Float.MAX_VALUE).getDouble();
+        stellurgyConfig.acidRainDamage = (float) config.get(PLANET, "acidRainDamage", 1d, "Damage dealt to any unprotected living thing the rain reaches (not under a roof, whether the world's or a craft's) while it rains on a planet whose rain is acidic (acidicRain=true in the planet definition). Set 0 to disable acid-rain damage.", 0d, Float.MAX_VALUE).getDouble();
         stellurgyConfig.acidRainDamageInterval = config.get(PLANET, "acidRainDamageInterval", 20, "Ticks between successive acid-rain damage applications (20 = once per second).", 1, Integer.MAX_VALUE).getInt();
         stellurgyConfig.blackListAllVanillaBiomes = config.getBoolean("blackListVanillaBiomes", PLANET, false, "Prevent vanilla biomes from spawning on planets.");
         stellurgyConfig.maxBiomesPerPlanet = config.get(PLANET, "maxBiomesPerPlanet", 99, "Maximum unique biomes per planet.").getInt();

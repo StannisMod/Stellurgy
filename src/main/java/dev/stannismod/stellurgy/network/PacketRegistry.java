@@ -67,6 +67,8 @@ public final class PacketRegistry {
             PacketBeamState.class,
             PacketKnownPlanets.class,
             PacketShipReadout.class,
+            PacketTeleportOrigin.class,
+            PacketDeckHost.class,
         };
     }
 

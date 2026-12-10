@@ -839,10 +839,11 @@ public class LifeSupportZoneTest extends AbstractSharedServerTest {
      * scrubber costs the vent power every tick, and a buffer charged once would brown the room out
      * part-way and drop the zone — which would end the experiment, not answer it.
      */
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "for (int i = 0; i < seconds; i++) {",
+            why = "the dose is whole seconds of the vent running; the reads after it compare amounts, and no"
+                    + " record marks \"a scrubber drew\" for a link to close on.")
     private void runT2Seconds(FixtureSite site, int seconds) throws Exception {
         String vent = t2Vent(site);
-        // EXPERIMENT: the dose is whole seconds of the vent running; the reads after it compare
-        // amounts, and no record marks "a scrubber drew" for a link to close on.
         for (int i = 0; i < seconds; i++) {
             arrange("stellurgytest energy inject " + vent + " 1000").requireOk();
             act("stellurgytest tile force-tick " + vent + " 20").requireOk();
@@ -1045,6 +1046,10 @@ public class LifeSupportZoneTest extends AbstractSharedServerTest {
             why = "the dose is the seconds that are worth at least one charge to each cartridge, computed from"
                     + " production's own rate and charge cost; the verdict compares amounts drawn and paid.")
     @Test
+    @Wait(shape = Wait.Shape.WINDOW, at = "long co2BeforeCharges = read(\"stellurgytest vent info \" +"
+            + " vent).longInteger(\"airCO2\");",
+            why = "the vent may also tick between probe calls, so the charges are read between two readings of the"
+                    + " room and each bound below names the reading it rests on.")
     public void aScrubberTakesItsRoomsCarbonDioxideAndPaysForItInCharges() throws Exception {
         FixtureSite site = clearedSite(0, 6, "a sealed T2 room: a vent with a scrubber either side");
         int volume = buildSealedT2Room(site, 1000);
@@ -1069,8 +1074,6 @@ public class LifeSupportZoneTest extends AbstractSharedServerTest {
         // half above just showed — so every draw from here on is measured from it.
         chargeT2Cartridges(site);
         runT2Seconds(site, seconds);
-        // WINDOW: the vent may also tick between probe calls, so the charges are read between two
-        // readings of the room and each bound below names the reading it rests on.
         long co2BeforeCharges = read("stellurgytest vent info " + vent).longInteger("airCO2");
         int spentA = spentCharges(t2Scrubbers(site)[0]);
         int spentB = spentCharges(t2Scrubbers(site)[1]);
@@ -1110,6 +1113,9 @@ public class LifeSupportZoneTest extends AbstractSharedServerTest {
                     + " room that came back unsealed has had time to be found sealed again; the verdict compares"
                     + " the air before the reload with the air after the dose.")
     @Test
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "runT2Seconds(site, 6);",
+            why = "six seconds of the reloaded vent running, longer than one whole seal-check interval, so a room"
+                    + " that comes back unsealed has had time to be found sealed again.")
     public void aSealedRoomKeepsItsAirAcrossAChunkReload() throws Exception {
         FixtureSite site = clearedSite(0, 6, "a sealed room whose chunk is reloaded");
         buildSealedT2Room(site, 1000);
@@ -1122,8 +1128,6 @@ public class LifeSupportZoneTest extends AbstractSharedServerTest {
         Reply cycled = arrange("stellurgytest chunk cycle " + site.dim + " " + (ventX >> 4) + " " + (ventZ >> 4));
         requireArranged("the vent's chunk must really leave memory and come back from disk: " + cycled,
                 cycled.bool("dropped") && cycled.bool("reloaded") && !cycled.bool("sameInstance"));
-        // EXPERIMENT: six seconds of the reloaded vent running, longer than one whole seal-check
-        // interval, so a room that comes back unsealed has had time to be found sealed again.
         runT2Seconds(site, 6);
         Reply after = read("stellurgytest vent info " + vent);
 

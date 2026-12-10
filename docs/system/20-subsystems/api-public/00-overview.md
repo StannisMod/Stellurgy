@@ -12,8 +12,8 @@ confidence: high
 
 `api-public` is the mod's contract layer: the classes every other subsystem imports and that
 downstream addons compile against. It holds the master `StellurgyConfiguration` (one flat object of
-**147** tunable/contract flags `[V]`, network-synced field-by-field — C4's
-matrix is audited at 128 of them and says so), the static registries and holder
+tunable/contract flags, network-synced field-by-field — C4's
+matrix is the canonical catalogue and states its own audit coverage), the static registries and holder
 classes (satellites, fuels, atmospheres, fluids, biomes, blocks, items), the persisted value
 objects that ride in NBT (`StatsRocket`, `SatelliteProperties`, `DataStorage`, `StellarBody`),
 and the large set of `I*` interfaces + Forge capability/event declarations that decouple the

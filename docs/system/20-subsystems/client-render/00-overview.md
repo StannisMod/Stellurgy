@@ -4,7 +4,7 @@ owns: [client/]
 entrypoints: [ClientProxy#preinit, ClientProxy#registerRenderers, KeyBindings#onClientTick, KeyBindings#onKeyInput, TooltipInjector#onTooltip, RenderPlanetarySky#render]
 depends-on: [dimension-planets, rocket-entity, space-stations, api-public, multiblock-machines, infrastructure-tiles, world-gen, event-handlers, network-wire]
 depended-by: [rocket-entity, atmosphere-oxygen, event-handlers, blocks, items, backward-compat]
-contracts: [C2, C4, C5, C7]
+contracts: [C2, C4, C5, C7, C8]
 confidence: high
 ---
 
@@ -68,6 +68,13 @@ GUI screens/containers (inventory-containers); the OBJ parser (`backwardCompat.W
 
 ## Contract surface (see cluster docs for line cites)
 
+- **C8 remote crew frame** `[V]`: `ShipFrameCamera.fieldHostShipId` asks the common craft-field
+  predicate at the body's current feet. The server's published deck host precedes the observer's
+  own history, so a first observation can retain an existing acquisition. An eligible prior craft stays selected; first selection
+  uses stable ship-id order. Candidate bounds supply identities, never a containment gate, so
+  fields can extend beyond their hull's box. An unavailable candidate snapshot or unknown prior coverage retains the choice while
+  declining rotation; it does not establish an absent field. The selected craft's attitude is
+  interpolated at the model's frame fraction (`ShipFrameCamera.java:76`, `:95`).
 - **C2 packets (out only)**: `PacketEntity(rocket, PacketType.*)` for the rocket sub-packets (`rocket-entity` `persistence-wire`; `C2`) plus `OPENGUI` and `TOGGLE_RCS`;
   `PacketChangeKeyState` for jetpack toggle + space-bar sync. No packet *handlers* live here.
 - **C4 config**: `spaceDimId`, `advancedVFX`, `oxygenVentSize` (read). The suit-HUD layout is NOT

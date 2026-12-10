@@ -61,6 +61,9 @@ public final class VSIntegration {
         // Forge fires no world tick event on that side; both are pure Stellurgy types, so this line loads
         // nothing VS-importing of its own.
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(new DeckFollowsItsShip());
+        // A body a deck holds collides with the world's blocks too, turned into the deck's frame.
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(new DeckWorldCollision());
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(new DeckHostSync());
         // Two craft stop when they meet. Its own module, deletable in one piece — see its javadoc
         // for what it deliberately does not do.
         ShipMeetingStop.register();
@@ -1268,6 +1271,17 @@ public final class VSIntegration {
                 : VSBridge.loadedShipWorldBounds(world);
     }
 
+    /** A known snapshot (possibly empty), or no snapshot when the backend cannot answer. */
+    public static java.util.Optional<java.util.Map<String, AxisAlignedBB>> loadedShipWorldBoundsIfAvailable(World world) {
+        return world == null ? java.util.Optional.empty()
+                : VSBridge.loadedShipWorldBoundsIfAvailable(world);
+    }
+
+    /** The anchored craft's immutable game-pose frame, absent when its real pose cannot be read. */
+    public static java.util.Optional<dev.stannismod.stellurgy.gravity.BodyFrame> shipBodyFrameFor(World world, String shipId) {
+        return world == null ? java.util.Optional.empty() : VSBridge.shipBodyFrameFor(world, shipId);
+    }
+
     /** World point to ship-frame point, for the anchored ship. See the anchored-access note. */
     public static double[] toShipFrameFor(World world, String shipId, double x, double y, double z) {
         return (world == null) ? null : VSBridge.toShipFrameFor(world, shipId, x, y, z);
@@ -1305,6 +1319,23 @@ public final class VSIntegration {
                 ? null : VSBridge.shipVelocityAtPointFor(world, shipId, x, y, z);
     }
 
+    /** The velocity {@code shipId} DECLARED at a world point, in BLOCKS PER TICK, or null when that ship
+     *  is not loaded on this side: {@link #shipVelocityAtPointFor} without the rate a client's shown
+     *  pose adds while retiring its own prediction error. The craft's motion that a body's own velocity
+     *  is measured against. */
+    public static double[] declaredShipVelocityAtPointFor(World world, String shipId, double x, double y, double z) {
+        return (world == null)
+                ? null : VSBridge.declaredShipVelocityAtPointFor(world, shipId, x, y, z);
+    }
+
+    /** Declare where the player this client plays stands on {@code shipId}'s deck, in its frame, for the
+     *  movement packet he sends this tick: the server then maps the point through its own pose rather
+     *  than re-deriving it from a world position computed through this client's. */
+    public static void declareMovementClaim(net.minecraft.entity.Entity entity, String shipId,
+                                            double x, double y, double z) {
+        VSBridge.declareMovementClaim(entity, shipId, x, y, z);
+    }
+
     /** Clear the physics mod's own entity-to-ship association (its {@code EntityDraggable} drag
      *  anchor) for a body Stellurgy resolves ship-locally — the drag is a second mover that fights the
      *  ship-frame resolution from a stale anchor the suppressed collision injector can never
@@ -1327,6 +1358,19 @@ public final class VSIntegration {
      *  count — a fixture that should have N blocks but reports fewer lost them at assembly. */
     public static int shipBlockCount(World world, String shipId) {
         return (world == null) ? -1 : VSBridge.shipBlockCount(world, shipId);
+    }
+
+    /** Known radius coverage of this craft's non-air block cells; empty while required chunks are absent. */
+    public static java.util.Optional<Boolean> shipBlocksWithinDistance(World world, String shipId,
+            net.minecraft.util.math.Vec3d subspacePoint, double radiusBlocks) {
+        return world == null ? java.util.Optional.empty()
+                : VSBridge.shipBlocksWithinDistance(world, shipId, subspacePoint, radiusBlocks);
+    }
+
+    /** Complete tile snapshot only when every claimed chunk is present; never loads a missing chunk. */
+    public static java.util.Optional<java.util.List<net.minecraft.tileentity.TileEntity>> shipTileEntitiesIfChunksLoaded(
+            World world, String shipId) {
+        return world == null ? java.util.Optional.empty() : VSBridge.shipTileEntitiesIfChunksLoaded(world, shipId);
     }
 
     /**
@@ -1376,17 +1420,6 @@ public final class VSIntegration {
         return VSBridge.shipLinearVelocity(world, pos);
     }
 
-
-    /**
-     * The unit world-frame direction toward the floor of the loaded ship the point {@code (x,y,z)}
-     * is aboard, or {@code null} when the point is aboard no ship. Lets Stellurgy apply
-     * gravity toward a ship's deck (the ship's local down, rotated by its attitude) for entities
-     * standing on it; on an upright ship this is {@code (0,-1,0)}, so gravity is unchanged. Only
-     * Stellurgy-core/MC types cross the gate.
-     */
-    public static double[] shipDownDirectionFor(World world, double x, double y, double z) {
-        return VSBridge.shipDownDirection(world, x, y, z);
-    }
 
     /**
      * The body&rarr;world attitude of the loaded ship the point {@code (x,y,z)} is aboard, or

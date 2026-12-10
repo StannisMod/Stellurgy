@@ -218,8 +218,7 @@ final class ShipHullMass {
         if (body.isRiding()) {
             return true;
         }
-        return body instanceof net.minecraft.entity.EntityLivingBase
-                && ShipFrameTravel.handles((net.minecraft.entity.EntityLivingBase) body);
+        return body instanceof net.minecraft.entity.EntityLivingBase && DeckFrameTick.holds(body);
     }
 
     /** What this person is carrying, priced by the same table their cargo would be priced by. */

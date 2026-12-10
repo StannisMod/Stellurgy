@@ -1,7 +1,6 @@
 package dev.stannismod.stellurgy.client;
 
 import dev.stannismod.stellurgy.api.FreeFlightPhysics;
-import dev.stannismod.stellurgy.integration.vs.ShipFrameTravel;
 import dev.stannismod.stellurgy.integration.vs.VSIntegration;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.entity.EntityPlayerSP;
@@ -10,6 +9,7 @@ import net.minecraft.util.math.MathHelper;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
+import dev.stannismod.stellurgy.integration.vs.DeckBoarding;
 /**
  * The local crew member's look, held in the DECK frame while his movement is resolved aboard a
  * ship.
@@ -57,7 +57,7 @@ public final class DeckLook {
      * then appear only once something happened to class-load {@code DeckLook}, and until then the
      * movement would fall back to the world-yaw projection with nothing saying so.</p>
      */
-    public static final class Port implements ShipFrameTravel.ClientLookSource {
+    public static final class Port implements DeckBoarding.ClientLookSource {
 
         /** The movement half of the one-transform rule: the walk basis consumes the SAME deck
          *  heading the mouse turns, instead of re-deriving it from the world-yaw projection
@@ -65,15 +65,6 @@ public final class DeckLook {
         @Override
         public Float deckYaw(net.minecraft.entity.EntityLivingBase entity) {
             return heldDeckYawFor(entity);
-        }
-
-        /** The flying-aboard vertical intent: read at CALL time (during the local player's own
-         *  travel) so it is EXACTLY the movementInput state vanilla's world-frame fly impulse
-         *  consumed this tick - the resolution subtracts that impulse and re-applies it on deck
-         *  axes, and an off-by-one-tick sample would leave a world-frame residual. */
-        @Override
-        public Integer flyIntent(net.minecraft.entity.EntityLivingBase entity) {
-            return flyIntentFor(entity);
         }
     }
 
@@ -86,16 +77,6 @@ public final class DeckLook {
         }
         PilotInput input = PilotInput.of(player);
         return input.deckActive ? (float) input.deckYawDeg : null;
-    }
-
-    /** The local player's vertical fly intent (+1 ascend / -1 descend / 0), or {@code null} when
-     *  this client does not own {@code entity}'s movement. */
-    private static Integer flyIntentFor(net.minecraft.entity.EntityLivingBase entity) {
-        EntityPlayerSP player = Minecraft.getMinecraft().player;
-        if (entity == null || player == null || entity != player || player.movementInput == null) {
-            return null;
-        }
-        return (player.movementInput.jump ? 1 : 0) - (player.movementInput.sneak ? 1 : 0);
     }
 
     /** Slack for the external-write comparison: our own writes round-trip through float exactly,
@@ -134,7 +115,7 @@ public final class DeckLook {
      * shows at any frame rate.
      */
     public static FreeFlightPhysics.Quat slerpedShipQuat(Entity player, float partialTicks) {
-        return VSIntegration.shipAttitudeForId(player.world, ShipFrameTravel.aboardShipId(player), partialTicks);
+        return VSIntegration.shipAttitudeForId(player.world, DeckBoarding.aboardShipId(player), partialTicks);
     }
 
     /**
@@ -178,7 +159,7 @@ public final class DeckLook {
         }
         EntityPlayerSP player = (EntityPlayerSP) entity;
         PilotInput input = PilotInput.of(player);
-        if (player.world == null || !ShipFrameTravel.isResolvingAboard(player)) {
+        if (player.world == null || !DeckBoarding.isResolvingAboard(player)) {
             input.deckActive = false;
             return false;
         }
@@ -190,7 +171,7 @@ public final class DeckLook {
         // Seed (fresh capture), or re-seed (a teleport / PosLook re-aimed the player in WORLD
         // terms): the deck look becomes the current world aim mapped into the deck, so the
         // hand-off is invisible - the player keeps looking exactly where he was looking.
-        String shipId = ShipFrameTravel.aboardShipId(player);
+        String shipId = DeckBoarding.aboardShipId(player);
         double[] fwd = lookVec(player.rotationYaw, player.rotationPitch);
         double[] deck = VSIntegration.rotateToShipFrameFor(
                 player.world, shipId, fwd[0], fwd[1], fwd[2]);
@@ -223,7 +204,7 @@ public final class DeckLook {
         double[] w = shipQuat != null
                 ? shipQuat.rotate(fwd[0], fwd[1], fwd[2])
                 : VSIntegration.rotateToWorldFrameFor(player.world,
-                        ShipFrameTravel.aboardShipId(player), fwd[0], fwd[1], fwd[2]);
+                        DeckBoarding.aboardShipId(player), fwd[0], fwd[1], fwd[2]);
         if (w == null) {
             return; // ship went away mid-tick; the next sync releases to vanilla
         }

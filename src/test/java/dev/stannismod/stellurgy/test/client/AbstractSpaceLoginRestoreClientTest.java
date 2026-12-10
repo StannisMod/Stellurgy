@@ -245,10 +245,6 @@ public abstract class AbstractSpaceLoginRestoreClientTest extends AbstractMechan
      */
     protected static final double MIN_WALK_TRAVEL = 0.5D;
 
-    /** The class whose client-side statics carry the per-tick ship-frame record. */
-    protected static final String SHIP_FRAME_TRAVEL =
-            "dev.stannismod.stellurgy.integration.vs.ShipFrameTravel";
-
     /**
      * One line of that record: {@code <tick><path>|B=<live body point>|H=<committed point>|m=<incoming
      * ship-relative motion>|c=<carry>|in=<strafe>/<forward>|d=<on deck>}. Every field is in the SHIP's
@@ -293,6 +289,10 @@ public abstract class AbstractSpaceLoginRestoreClientTest extends AbstractMechan
                         AbstractOwnBootClientTest.PROP_CLIENT_ENABLED, "false")));
 
         root = ServerRoot.fresh("forge-client-space-login-restore-");
+        // A crew member these scenarios hold on a deck in a space cell stands at the craft's built-in one g;
+        // without it the cell's gravity is none, and what he feels aboard is the subject of its own scenarios
+        // (C8 CREW-C5), not of a relog.
+        root.seed(new GameDirSeed().config("general", "B:shipGravityByDefault", true, getClass()));
     }
 
     @After
@@ -819,9 +819,7 @@ public abstract class AbstractSpaceLoginRestoreClientTest extends AbstractMechan
         bot().releaseKey(Keyboard.KEY_W);
         String walkHistory = clientTickHistory();
         lastWalkLines = linesAfter(walkHistory, walkFrom);
-        lastWalkMovers = "\n      world-frame movers: "
-                + clientEvents().since(walkReleaseMark, "ship_frame_world_move")
-                + "\n      re-seat passes: "
+        lastWalkMovers = "\n      re-seat passes: "
                 + clientEvents().since(walkReleaseMark, "deck_reseat_pass");
         long dropsInWalk = guardReleases(clientReleases(walkReleaseMark, "a swept and committed walk"));
         bot().waitWorldTicks(2);
@@ -993,11 +991,7 @@ public abstract class AbstractSpaceLoginRestoreClientTest extends AbstractMechan
         // drop this JVM made last — on a shared client, routinely another scenario's. Each release
         // record names the body, the mode and the gate's whole reason.
         return "CLIENT[deckCommits=" + clientEvents().since(0, "deck_entered")
-                + " deckReleases=" + clientEvents().since(0, "deck_released")
-                // And the world-frame movers as their own records, for the same reason: the counter
-                // that stood here said how many such requests this JVM had ever suppressed, not
-                // whether anything pushed HIM.
-                + " worldMoves=" + clientEvents().since(0, "ship_frame_world_move") + "]";
+                + " deckReleases=" + clientEvents().since(0, "deck_released") + "]";
     }
 
     protected static String describeWalk(double[] w) {
@@ -2103,10 +2097,8 @@ public abstract class AbstractSpaceLoginRestoreClientTest extends AbstractMechan
     /**
      * This client's per-tick ship-frame record, as the REPLY it is.
      *
-     * <p>It used to hand back {@code fieldLines(…, "line")} — the packed rendering each record also
-     * carries — and every reader below re-parsed that with a regex. The record has carried the same
-     * numbers as FIELDS since the trace moved into {@code MixinShipFrameTravelWrites}, which kept
-     * the line only so the readers would not have to change in the same step. They change here.</p>
+     * <p>Its numbers are FIELDS ({@code MixinDeckFrameTickEvents} writes it for a tick the deck frame
+     * held him), read by name.</p>
      */
     protected String clientTickHistory() throws Exception {
         return clientEvents().since(0, "ship_frame_tick");

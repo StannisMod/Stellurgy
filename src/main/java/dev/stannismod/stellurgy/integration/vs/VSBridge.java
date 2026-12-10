@@ -3,6 +3,7 @@ package dev.stannismod.stellurgy.integration.vs;
 import dev.stannismod.stellurgy.api.FreeFlightPhysics;
 import dev.stannismod.stellurgy.api.event.ShipLifecycleEvent;
 import net.minecraft.entity.Entity;
+import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.ChunkPos;
@@ -26,6 +27,8 @@ import org.valkyrienskies.mod.common.util.ValkyrienUtils;
 import org.valkyrienskies.api.TransformType;
 
 import java.util.LinkedHashMap;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -1294,6 +1297,12 @@ final class VSBridge {
      * mod see the body as ship-free; after Stellurgy releases the body, the mod's own collision re-arms it
      * naturally on first contact.</p>
      */
+    static void declareMovementClaim(Entity entity, String shipId, double x, double y, double z) {
+        if (entity instanceof IDraggable && shipId != null) {
+            ((IDraggable) entity).setMovementClaimInShip(java.util.UUID.fromString(shipId), x, y, z);
+        }
+    }
+
     static boolean clearEntityShipAssociation(Entity entity) {
         try {
             if (!(entity instanceof IDraggable)) {
@@ -1599,6 +1608,11 @@ final class VSBridge {
      * confirm in each candidate's own frame.
      */
     static java.util.Map<String, AxisAlignedBB> loadedShipWorldBounds(World world) {
+        return loadedShipWorldBoundsIfAvailable(world)
+                .orElse(java.util.Collections.<String, AxisAlignedBB>emptyMap());
+    }
+
+    static java.util.Optional<java.util.Map<String, AxisAlignedBB>> loadedShipWorldBoundsIfAvailable(World world) {
         java.util.Map<String, AxisAlignedBB> out = new java.util.LinkedHashMap<>();
         try {
             for (PhysicsObject physo : ValkyrienUtils.getPhysosLoadedInWorld(world)) {
@@ -1607,9 +1621,30 @@ final class VSBridge {
                     out.put(physo.getShipData().getUuid().toString(), bb.grow(ABOARD_MARGIN));
                 }
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable failure) {
+            reportSuppressed(world, "loadedShipWorldBounds", failure);
+            return java.util.Optional.empty();
         }
-        return out;
+        return java.util.Optional.of(out);
+    }
+
+    /** One immutable game-pose snapshot, with the ship's local centre and world centre kept explicit. */
+    static Optional<dev.stannismod.stellurgy.gravity.BodyFrame> shipBodyFrameFor(World world, String shipId) {
+        try {
+            PhysicsObject craft = physoById(world, shipId);
+            if (craft == null) return Optional.empty();
+            ShipTransform pose = craft.getShipData().getShipTransform();
+            Vector3dc center = pose.getCenterCoord();
+            Vec3d localAnchor = new Vec3d(center.x(), center.y(), center.z());
+            Vec3d worldAnchor = pose.transform(localAnchor, TransformType.SUBSPACE_TO_GLOBAL);
+            Quaterniond rotation = pose.rotationQuaternion(TransformType.SUBSPACE_TO_GLOBAL);
+            return Optional.of(new dev.stannismod.stellurgy.gravity.BodyFrame(
+                    localAnchor, worldAnchor,
+                    new FreeFlightPhysics.Quat(rotation.w, rotation.x, rotation.y, rotation.z)));
+        } catch (RuntimeException failure) {
+            reportSuppressed(world, "shipBodyFrame", failure);
+            return Optional.empty();
+        }
     }
 
     /** World point -> ship-frame point, for the ship {@code shipId}. Null when it is not loaded. */
@@ -1733,25 +1768,46 @@ final class VSBridge {
      *  to convert: the deck code did, the weapons and the shield did not, and a moving hull's motion
      *  counted twenty times over in every round it fired. */
     static double[] shipVelocityAtPointFor(World world, String shipId, double x, double y, double z) {
+        return velocityAtPointFor(world, shipId, x, y, z, true, "shipVelocityAtPointFor");
+    }
+
+    /** The velocity the craft DECLARED at a world point, in blocks per tick, world frame — on the client
+     *  without the rate its shown pose adds while it retires a prediction error. What a body's motion
+     *  RELATIVE to the craft is measured against: the shown rate of a still craft retiring a
+     *  misprediction is no motion of the craft's, and a body measured against it is handed the client's
+     *  error as a velocity of its own (C23 DECKSYNC-6). On the server it is the same number as
+     *  {@link #shipVelocityAtPointFor}. */
+    static double[] declaredShipVelocityAtPointFor(World world, String shipId, double x, double y, double z) {
+        return velocityAtPointFor(world, shipId, x, y, z, false, "declaredShipVelocityAtPointFor");
+    }
+
+    private static double[] velocityAtPointFor(World world, String shipId, double x, double y, double z,
+                                               boolean shown, String asked) {
         try {
             PhysicsObject physo = physoById(world, shipId);
             if (physo == null) {
                 return null;
             }
-            // The motion of the pose THIS side is standing on. On the server that is the physics
+            // SHOWN: the motion of the pose THIS side is standing on. On the server that is the physics
             // state the craft declares; on the client it is the pose the interpolator shows, which
             // follows the declared motion and additionally retires whatever a mispredicted tick left
-            // behind. Taking the declared numbers on the client instead was measured to slide a body
-            // across its own deck: carried at 0.07 blocks/tick while the pose under it stepped 0.5,
-            // and the capture guard read the difference as a teleport.
+            // behind. A CARRY must be this one: carrying by the declared numbers on the client was
+            // measured to slide a body across its own deck — carried at 0.07 blocks/tick while the
+            // pose under it stepped 0.5, and the capture guard read the difference as a teleport.
+            // DECLARED: the craft's own motion, which is what a body's velocity relative to it is
+            // measured against (see declaredShipVelocityAtPointFor).
             Vector3dc vLin;
             Vector3dc w;
             if (world.isRemote && physo.getTransformInterpolator() != null) {
-                org.joml.Vector3d shownLinear = new org.joml.Vector3d();
-                org.joml.Vector3d shownAngular = new org.joml.Vector3d();
-                physo.getTransformInterpolator().getShownVelocity(shownLinear, shownAngular);
-                vLin = shownLinear;
-                w = shownAngular;
+                org.joml.Vector3d linear = new org.joml.Vector3d();
+                org.joml.Vector3d angular = new org.joml.Vector3d();
+                if (shown) {
+                    physo.getTransformInterpolator().getShownVelocity(linear, angular);
+                } else {
+                    physo.getTransformInterpolator().getDeclaredVelocity(linear, angular);
+                }
+                vLin = linear;
+                w = angular;
             } else {
                 vLin = physo.getPhysicsData().getLinearVelocity();
                 w = physo.getPhysicsData().getAngularVelocity();
@@ -1773,7 +1829,7 @@ final class VSBridge {
             // fell to its bare epsilon while the deck stepped half a block. What that looked like
             // from outside was "the smoothing policy churns the capture", and three different
             // policies were written and measured against a fault that was never in any of them.
-            reportSuppressed(world, "shipVelocityAtPointFor", t);
+            reportSuppressed(world, asked, t);
             return null;
         }
     }
@@ -1804,9 +1860,9 @@ final class VSBridge {
             return;
         }
         dev.stannismod.stellurgy.Stellurgy.logger.warn(
-                "[VS-PORT] " + operation + " answered NOTHING because " + t.getClass().getSimpleName()
-                        + " was thrown at " + site + " — a caller that reads this as \"not moving\""
-                        + " is acting on a wrong answer. Reported once per cause per world.", t);
+                "[VS-PORT] " + operation + " is unavailable because " + t.getClass().getSimpleName()
+                        + " was thrown at " + site + " — no result was obtained; this does not establish"
+                        + " a zero or empty result. Reported once per cause per world.", t);
     }
 
     /**
@@ -1864,6 +1920,66 @@ final class VSBridge {
         }
     }
 
+    /** Distance to occupied unit cells in this craft's frame; client chunk absence stays unknown. */
+    static Optional<Boolean> shipBlocksWithinDistance(World world, String shipId, Vec3d point, double radiusBlocks) {
+        PhysicsObject ship = physoById(world, shipId);
+        if (ship == null || point == null || !Double.isFinite(point.x) || !Double.isFinite(point.y)
+                || !Double.isFinite(point.z)) {
+            return Optional.empty();
+        }
+        if (!Double.isFinite(radiusBlocks) || radiusBlocks < 0.0) {
+            throw new IllegalArgumentException("radiusBlocks must be finite and nonnegative");
+        }
+        if (point.x < Integer.MIN_VALUE - radiusBlocks || point.x > (double) Integer.MAX_VALUE + 1 + radiusBlocks
+                || point.z < Integer.MIN_VALUE - radiusBlocks || point.z > (double) Integer.MAX_VALUE + 1 + radiusBlocks
+                || point.y < -radiusBlocks || point.y > 256.0 + radiusBlocks) {
+            return Optional.of(false);
+        }
+        double radiusSquared = radiusBlocks * radiusBlocks;
+        boolean missing = false;
+        long minX = (long) Math.max(Integer.MIN_VALUE, Math.floor(point.x - radiusBlocks) - 1);
+        long maxX = (long) Math.min(Integer.MAX_VALUE, Math.floor(point.x + radiusBlocks));
+        long minZ = (long) Math.max(Integer.MIN_VALUE, Math.floor(point.z - radiusBlocks) - 1);
+        long maxZ = (long) Math.min(Integer.MAX_VALUE, Math.floor(point.z + radiusBlocks));
+        int minY = (int) Math.max(0, Math.floor(point.y - radiusBlocks) - 1);
+        int maxY = (int) Math.min(255, Math.floor(point.y + radiusBlocks));
+        for (long x = minX; x <= maxX; x++) {
+            if (x < Integer.MIN_VALUE || x > Integer.MAX_VALUE) continue;
+            double dx = Math.max(Math.max(x - point.x, point.x - (x + 1)), 0.0);
+            for (long z = minZ; z <= maxZ; z++) {
+                if (z < Integer.MIN_VALUE || z > Integer.MAX_VALUE) continue;
+                double dz = Math.max(Math.max(z - point.z, point.z - (z + 1)), 0.0);
+                if (dx * dx + dz * dz > radiusSquared
+                        || !ship.getChunkClaim().getClaimedChunks().contains(ChunkPos.asLong((int) x >> 4, (int) z >> 4))) continue;
+                net.minecraft.world.chunk.Chunk chunk = world.getChunkProvider().getLoadedChunk((int) x >> 4, (int) z >> 4);
+                if (chunk == null) {
+                    missing = true;
+                    continue;
+                }
+                for (int y = minY; y <= maxY; y++) {
+                    double dy = Math.max(Math.max(y - point.y, point.y - (y + 1)), 0.0);
+                    if (dx * dx + dy * dy + dz * dz > radiusSquared) continue;
+                    BlockPos cell = new BlockPos((int) x, y, (int) z);
+                    net.minecraft.block.state.IBlockState state = chunk.getBlockState(cell);
+                    if (!state.getBlock().isAir(state, world, cell)) return Optional.of(true);
+                }
+            }
+        }
+        return missing ? Optional.empty() : Optional.of(false);
+    }
+
+    static Optional<List<TileEntity>> shipTileEntitiesIfChunksLoaded(World world, String shipId) {
+        PhysicsObject ship = physoById(world, shipId);
+        if (ship == null) return Optional.empty();
+        List<TileEntity> tiles = new ArrayList<>();
+        for (ChunkPos chunk : ship.getChunkClaim()) {
+            net.minecraft.world.chunk.Chunk loaded = world.getChunkProvider().getLoadedChunk(chunk.x, chunk.z);
+            if (loaded == null) return Optional.empty();
+            tiles.addAll(loaded.getTileEntityMap().values());
+        }
+        return Optional.of(tiles);
+    }
+
     /** The loaded ship in {@code world} whose data matches {@code target}, or null. */
     private static PhysicsObject loadedPhysoByUuid(World world, ShipData target) {
         for (PhysicsObject physo : ValkyrienUtils.getPhysosLoadedInWorld(world)) {
@@ -1879,43 +1995,9 @@ final class VSBridge {
     private static final double ABOARD_MARGIN = 1.0;
 
     /**
-     * The unit world-frame direction toward the FLOOR of the loaded ship whose world bounding box
-     * contains {@code (x,y,z)}, or {@code null} if the point is aboard no loaded ship. "Floor-down"
-     * is the ship's local {@code -Y} axis rotated into world space by its attitude; on an upright
-     * ship this is {@code (0,-1,0)} (so gravity is unchanged), and it tilts with the ship. Only
-     * primitive/MC types cross back to Stellurgy core. The ship BB is axis-aligned in world space, so a
-     * tilted ship over-includes its corners slightly - acceptable for a gravity hint.
-     */
-    static double[] shipDownDirection(World world, double x, double y, double z) {
-        // Called per entity per tick; be defensive so a VS-side hiccup (e.g. querying loaded ships
-        // on a side that has none) degrades to "no ship gravity" rather than spamming exceptions.
-        try {
-            Vec3d point = new Vec3d(x, y, z);
-            for (PhysicsObject physo : ValkyrienUtils.getPhysosLoadedInWorld(world)) {
-                AxisAlignedBB bb = physo.getShipBB();
-                if (bb == null || !bb.grow(ABOARD_MARGIN).contains(point)) {
-                    continue;
-                }
-                Quaterniond q = physo.getShipData().getShipTransform()
-                        .rotationQuaternion(TransformType.SUBSPACE_TO_GLOBAL);
-                // World-frame image of the ship's local down (-Y), via the Stellurgy-core quaternion helper.
-                double[] d = new FreeFlightPhysics.Quat(q.w, q.x, q.y, q.z).rotate(0.0, -1.0, 0.0);
-                double n = Math.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-                if (n < 1e-9) {
-                    return null;
-                }
-                return new double[]{d[0] / n, d[1] / n, d[2] / n};
-            }
-        } catch (Throwable t) {
-            return null;
-        }
-        return null;
-    }
-
-    /**
      * The body&rarr;world attitude {@code [w,x,y,z]} of the loaded ship whose world bounding box
      * contains {@code (x,y,z)}, or {@code null} if the point is aboard no loaded ship. Located by
-     * CONTAINMENT (the same test the gravity hint uses), not by a block lookup, so it answers for a
+     * CONTAINMENT, not by a block lookup, so it answers for a
      * crew member standing anywhere on the deck as well as for a seated pilot.
      *
      * <p>Works on both sides: the ship transform is replicated, and {@code getPhysosLoadedInWorld}

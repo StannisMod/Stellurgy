@@ -173,7 +173,7 @@ public class VSShipCellSeamTest extends AbstractSharedServerTest {
             fails = "THIS ship must be carried into and settle in the neighbouring cell", on = "2026-10-18")
     @Test
     public void aShipFlownPastItsCellFaceIsCarriedIntoTheNeighbourAndStaysThere() throws Exception {
-        ShipAtItsFace arranged = arrangeAShipAtItsFace();
+        ShipAtItsFace arranged = arrangeAShipAtItsFace("with-pilot-seat");
         String setup = arranged.setup;
         String stellurgyShipId = arranged.stellurgyShipId;
         String sourceCell = arranged.sourceCell;
@@ -235,177 +235,169 @@ public class VSShipCellSeamTest extends AbstractSharedServerTest {
         });
     }
 
-    // COMMENTED OUT 2026-09-30, maintainer ruling: a loose item on a flying deck must ride the ship,
-    // and today the deck carries only living bodies — so since a craft flies itself to its face, the
-    // item is left behind and this scenario cannot pass. The mechanic is being designed together with
-    // the deck capture; restore this scenario when items ride.
-//    /**
-//     * E2E: a body standing on the deck when the ship crosses a cell seam ARRIVES WITH IT, still
-//     * aboard, in the neighbour's slot world.
-//     *
-//     * <p>The seam carry stows every aboard body to NBT, kills it, and re-creates it on the far side
-//     * ({@code AboardBodies}, through the shared crossing every other crossing uses). What that leaves
-//     * open is whether it happens on THIS crossing: the seam is the one caller whose e2e flew an empty
-//     * ship, so a body left behind here would look exactly like a body left behind nowhere.</p>
-//     *
-//     * <p><b>An ITEM, not a mob and not a player.</b> A player is client-authoritative and belongs to
-//     * the crew scenarios; a mob has AI that could walk itself out of the ship between the arrange and
-//     * the assert, which would read as the carry dropping it. An item that was placed at rest moved
-//     * because something moved it.</p>
-//     *
-//     * <p><b>The identity is the body's UUID.</b> A crossing re-creates the entity, so its int
-//     * entityId is re-minted and following it by that id would report every successful carry as a
-//     * loss.</p>
-//     *
-//     * <p><b>CONTROL, and it is the point of the scenario.</b> The body is looked up BEFORE the carry
-//     * and asserted to be in the SOURCE slot. Without it, "found in the neighbour" cannot be told from
-//     * an instrument that answers about whatever world it likes — and the previous attempt at this
-//     * scenario died on exactly that: {@code loose-body-count} walks chunks, no chunk is loaded at a
-//     * pose 16M blocks out, and it answered 0 for a body production itself had just called aboard.</p>
-//     */
-//    @Test
-//    public void aBodyOnTheDeckIsCarriedAcrossTheSeamWithItsShip() throws Exception {
-//        ShipAtItsFace arranged = arrangeAShipAtItsFace();
-//
-//        // The SOURCE ship's VS id, captured by the arrangement while the ship was still at its settle
-//        // pose, and used only here: the crossing replaces the VS body, so this id names nothing on
-//        // the far side.
-//        String settledVsId = arranged.settledVsId;
-//
-//        // HOLD the deck's chunks first. A tier-2 ship's blocks are in a subspace shipyard, so its
-//        // WORLD pose — where a body standing on its deck actually is — is backed by nothing: in play
-//        // the pilot holds those chunks, headless nobody does, and vanilla removes the entity with the
-//        // chunk on the next sweep. Measured: a body production had just called aboard was absent from
-//        // its world one command later, with the world up and the ship still resolving.
-//        // Radius 2 (five chunks a side) and not the verb's default 1: the deck now FLIES from here to
-//        // the threshold, {@link #APPROACH_DEPTH} blocks along +X, before anything carries it, and the
-//        // body rides it the whole way.
-//        String heldSrc = exec("stellurgytest chunk hold " + arranged.sourceSlot + " "
-//                + (long) arranged.x + " " + (long) arranged.y + " " + (long) arranged.z + " 2");
-//        assertTrue("the deck's chunks could not be held, so the body would be swept away before "
-//                + "anything could carry it: " + heldSrc, Reply.of(heldSrc).ok());
-//
-//        // Dropped at the ship's own pose: inside the hull box, which is what the stay region judges.
-//        // Whole blocks deliberately — "on the deck" is a question about a volume thousands of blocks
-//        // wide, and a fractional offset here would only look precise.
-//        String drop = exec("stellurgytest space loose-body " + arranged.sourceSlot + " "
-//                + (long) arranged.x + " " + (long) arranged.y + " " + (long) arranged.z
-//                + " " + settledVsId);
-//        assertTrue("the body could not be dropped: " + drop, Reply.of(drop).ok());
-//        assertTrue("PRODUCTION's own aboard predicate says this body is not on the ship, so the carry "
-//                + "is under no obligation to take it and this scenario would pin nothing: " + drop,
-//                Reply.of(drop).bool("aboard"));
-//        String bodyId = extractString(drop, "uuid");
-//        assertTrue("the drop reported no uuid to follow the body by: " + drop, bodyId != null);
-//
-//        // CONTROL: the instrument can see this body WHERE IT IS, on the ship it was dropped on,
-//        // before anything moves it. Without this the later reading measures the instrument.
-//        String beforeCarry = exec("stellurgytest space loose-body-find " + bodyId + " "
-//                + arranged.sourceSlot + " " + settledVsId);
-//        assertTrue("the body cannot be found in the world it was just dropped into: " + beforeCarry,
-//                Reply.of(beforeCarry).bool("found"));
-//        assertTrue("before the carry the body must be ABOARD the source ship, or what follows is not "
-//                + "about a carry at all: " + beforeCarry, Reply.of(beforeCarry).bool("aboard"));
-//
-//        // Marked BEFORE the flight: a mark taken afterwards can miss the record it is about. The
-//        // ship's own computer carries it once it is past the threshold (see the class note).
-//        long carryMark = events.mark();
-//        flyAcrossTheFace(arranged.sourceSlot, settledVsId);
-//
-//        // HOLD THE ARRIVAL DECK NOW, before the body is put back there. The crossing puts back what it
-//        // carried once the ship is rebuilt on the far side, on its own retry loop, and an unheld chunk
-//        // is swept with everything standing in it. The destination is the one the crossing itself
-//        // names when it begins — `cell_crossing_begun` for THIS ship carries it — so the hold is
-//        // placed on the slot the carry bound, not on one this test derived. The arrival X is the
-//        // seam's own deterministic re-entry depth inside the opposite face, and Z is carried across
-//        // unchanged.
-//        int destSlot = crossingDestinationOf(carryMark, arranged.stellurgyShipId);
-//        // The hold protects the READING, not the landing, and the difference was measured rather than
-//        // assumed: with this line removed the scenario still PASSES, because the carry now loads the
-//        // chunk it is about to spawn into. Before that fix it passed only WITH the hold — the test was
-//        // supplying the one thing production could not do, which is a green about the arrangement.
-//        // What the hold still buys is the window: nothing pins the arrival chunk afterwards, so an
-//        // unheld body can be swept between landing and the read below.
-//        String heldDst = exec("stellurgytest chunk hold " + destSlot + " "
-//                + (long) (-(double) GalacticCoord.HALF_CELL + CellSeam.REENTRY_DEPTH) + " "
-//                + (long) arranged.y + " " + (long) arranged.z + " 2");
-//        assertTrue("the arrival deck's chunks could not be held: " + heldDst,
-//                Reply.of(heldDst).ok());
-//
-//        // The event production publishes when the carry completes -- see the sibling scenario.
-//        events.awaitField(carryMark, "ship_entered_cell","ship", arranged.stellurgyShipId,
-//                "the ship itself never settled in the neighbour, so nothing can be concluded about"
-//                        + " what it was carrying", SETTLE_TICKS);
-//        LedgerEntry afterMove = ledger(arranged.stellurgyShipId)
-//                .requireFound("the ship settled but the ledger has no entry for it");
-//        assertNotEquals("the ship settled but the ledger still names the cell it left: "
-//                + afterMove.raw(), arranged.sourceCell, afterMove.cellKey());
-//        assertTrue("the carried ship has no bound slot: " + afterMove.raw(), afterMove.slotBound);
-//        int carriedSlot = afterMove.slotDim();
-//        assertTrue("the neighbour's cell world never came up", loadedShips(carriedSlot) >= 1);
-//
-//        // The ARRIVED ship's VS id — a new body, so a new id, traded for the durable one. Asking with
-//        // the source's would answer "not aboard" for a body sitting perfectly on the deck.
-//        ShipInfo arrived = arrivedShip(carriedSlot, arranged.stellurgyShipId);
-//        String dstVsId = arrived.id;
-//        assertTrue("the arrived ship reported no VS id: " + arrived.raw(), dstVsId != null);
-//
-//        assertEquals("the carry bound a different slot than the one whose deck was held before it, so "
-//                + "the body was never protected where it landed", destSlot, carriedSlot);
-//
-//        // The release is on the crossing's own retry loop (it waits for the ship to be rebuilt in the
-//        // destination), so the body lands a few ticks after the ledger has moved — and the loop is
-//        // exactly what the record makes visible: `aboard_bodies_released` is written at the return of
-//        // the one method that puts a stowed body back into a world, on EVERY attempt, carrying how
-//        // many it was holding and how many it placed. So this ends when the carry actually put
-//        // something down in this slot, and a timeout prints the trail of `placed:0` attempts rather
-//        // than an empty log.
-//        //
-//        // The poll it replaces asked a probe for `found AND aboard` once per step, and the two halves
-//        // were unready at different moments for different reasons: the body is spawned during the
-//        // arrival's own retry, and a reading taken on the tick it lands can catch the ship mid-settle
-//        // and answer `aboard:false` about a body sitting exactly where it should be. Measured: the
-//        // same scenario passed alone and failed in a full-class run at `x=-15984000`, which IS the
-//        // arrival pose. Linking on the release removes the race from the WAIT; the two readings below
-//        // are then an assertion about an outcome rather than a sample.
-//        awaitCargoReleased(carryMark, carriedSlot);
-//        String found = exec("stellurgytest space loose-body-find " + bodyId + " "
-//                + carriedSlot + " " + dstVsId);
-//        // `found` is missing only from the probe's error replies (world not loaded, bad uuid), and
-//        // absence is the answer: no body here, which the message below separates further. `aboard`
-//        // is read bare — with a ship id given the producer writes it on every `found:true` reply.
-//        boolean carried = Reply.of(found).boolOr("found", false)
-//                && Reply.of(found).bool("aboard");
-//        // The two failure modes are separated on the way out, because they mean different things: a
-//        // body that never arrived is a crossing that dropped its cargo; a body that arrived and is not
-//        // aboard is a crossing that put it down beside the deck.
-//        //
-//        // And a THIRD, which the message could not tell from the first: the carry stows a body by
-//        // taking it OUT of the source world and puts it back on the far side, so "not in the
-//        // neighbour" covers both "it was never picked up" (still in the source) and "it was picked up
-//        // and never put down" (in no world at all). Those are different defects in different halves of
-//        // the mechanism, so the source is read on the way out and the message says which.
-//        String leftBehind = exec("stellurgytest space loose-body-find " + bodyId + " "
-//                + arranged.sourceSlot + " " + settledVsId);
-//        String stash = exec("stellurgytest space cargo-stash");
-//        assertTrue("the ship crossed the seam and left its cargo behind: the body was aboard in slot "
-//                        + arranged.sourceSlot + " and never appeared in the neighbour's slot "
-//                        + carriedSlot + "; last find=" + found
-//                        + " | in the SOURCE slot it is now: " + leftBehind
-//                        + " | the carry is still holding: " + stash
-//                        + " (found in the source = never stowed; held in the stash = stowed and"
-//                        + " never released; neither = lost outright)",
-//                carried || Reply.of(found).bool("found"));
-//        // The SHIP's pose is read again HERE, beside the body's, because "not aboard" has two very
-//        // different causes and one number cannot separate them: the body was put down away from the
-//        // deck, or the deck moved after it was put down. The two positions side by side say which.
-//        assertTrue("the body arrived in the right world but never came to rest ON the ship — "
-//                        + "production's own aboard predicate still refuses it after "
-//                        + SETTLE_TICKS + " ticks. body=" + found
-//                        + " ship-now=" + arrivedShip(carriedSlot, arranged.stellurgyShipId)
-//                        + " ship-at-arrival=" + arrived.raw(),
-//                carried);
-//    }
+    /**
+     * E2E: a body standing on the deck when the ship crosses a cell seam ARRIVES WITH IT, still
+     * aboard, in the neighbour's slot world.
+     *
+     * <p>The seam carry stows every aboard body to NBT, kills it, and re-creates it on the far side
+     * ({@code AboardBodies}, through the shared crossing every other crossing uses). What that leaves
+     * open is whether it happens on THIS crossing: the seam is the one caller whose e2e flew an empty
+     * ship, so a body left behind here would look exactly like a body left behind nowhere.</p>
+     *
+     * <p><b>An ITEM, not a mob and not a player.</b> A player is client-authoritative and belongs to
+     * the crew scenarios; a mob has AI that could walk itself out of the ship between the arrange and
+     * the assert, which would read as the carry dropping it. An item that was placed at rest moved
+     * because something moved it.</p>
+     *
+     * <p><b>The identity is the body's UUID.</b> A crossing re-creates the entity, so its int
+     * entityId is re-minted and following it by that id would report every successful carry as a
+     * loss.</p>
+     *
+     * <p><b>CONTROL, and it is the point of the scenario.</b> The body is looked up BEFORE the carry
+     * and asserted to be in the SOURCE slot. Without it, "found in the neighbour" cannot be told from
+     * an instrument that answers about whatever world it likes — and the previous attempt at this
+     * scenario died on exactly that: {@code loose-body-count} walks chunks, no chunk is loaded at a
+     * pose 16M blocks out, and it answered 0 for a body production itself had just called aboard.</p>
+     *
+     * Pins JUMP-11 (a body aboard is carried by its ship-relative point).
+     */
+    @Pins("JUMP-11")
+    @Test
+    public void aBodyOnTheDeckIsCarriedAcrossTheSeamWithItsShip() throws Exception {
+        ShipAtItsFace arranged = arrangeAShipAtItsFace("with-pilot-deck");
+
+        // The SOURCE ship's VS id, captured by the arrangement while the ship was still at its settle
+        // pose, and used only here: the crossing replaces the VS body, so this id names nothing on
+        // the far side.
+        String settledVsId = arranged.settledVsId;
+
+        // HOLD the deck's chunks first. A tier-2 ship's blocks are in a subspace shipyard, so its
+        // WORLD pose — where a body standing on its deck actually is — is backed by nothing: in play
+        // the pilot holds those chunks, headless nobody does, and vanilla removes the entity with the
+        // chunk on the next sweep. Measured: a body production had just called aboard was absent from
+        // its world one command later, with the world up and the ship still resolving.
+        // Radius 2 (five chunks a side) and not the verb's default 1: the deck now FLIES from here to
+        // the threshold, {@link #APPROACH_DEPTH} blocks along +X, before anything carries it, and the
+        // body rides it the whole way.
+        String heldSrc = arrange("stellurgytest chunk hold " + arranged.sourceSlot + " "
+                + (long) arranged.x + " " + (long) arranged.y + " " + (long) arranged.z + " 2").raw();
+        assertTrue("the deck's chunks could not be held, so the body would be swept away before "
+                + "anything could carry it: " + heldSrc, Reply.of(heldSrc).ok());
+
+        String drop = dropOnTheDeck(arranged);
+        assertTrue("PRODUCTION's own aboard predicate says this body is not on the ship, so the carry "
+                + "is under no obligation to take it and this scenario would pin nothing: " + drop,
+                Reply.of(drop).bool("aboard"));
+        String bodyId = extractString(drop, "uuid");
+        assertTrue("the drop reported no uuid to follow the body by: " + drop, bodyId != null);
+
+        // CONTROL: the instrument can see this body WHERE IT IS, on the ship it was dropped on,
+        // before anything moves it. Without this the later reading measures the instrument.
+        String beforeCarry = read("stellurgytest space loose-body-find " + bodyId + " "
+                + arranged.sourceSlot + " " + settledVsId).raw();
+        assertTrue("the body cannot be found in the world it was just dropped into: " + beforeCarry,
+                Reply.of(beforeCarry).bool("found"));
+        assertTrue("before the carry the body must be ABOARD the source ship, or what follows is not "
+                + "about a carry at all: " + beforeCarry, Reply.of(beforeCarry).bool("aboard"));
+
+        // Marked BEFORE the flight: a mark taken afterwards can miss the record it is about. The
+        // ship's own computer carries it once it is past the threshold (see the class note).
+        long carryMark = events.mark();
+        flyAcrossTheFace(arranged.sourceSlot, settledVsId);
+
+        // HOLD THE ARRIVAL DECK NOW, before the body is put back there. The crossing puts back what it
+        // carried once the ship is rebuilt on the far side, on its own retry loop, and an unheld chunk
+        // is swept with everything standing in it. The destination is the one the crossing itself
+        // names when it begins — `cell_crossing_begun` for THIS ship carries it — so the hold is
+        // placed on the slot the carry bound, not on one this test derived. The arrival X is the
+        // seam's own deterministic re-entry depth inside the opposite face, and Z is carried across
+        // unchanged.
+        int destSlot = crossingDestinationOf(carryMark, arranged.stellurgyShipId);
+        // The hold protects the READING, not the landing, and the difference was measured rather than
+        // assumed: with this line removed the scenario still PASSES, because the carry now loads the
+        // chunk it is about to spawn into. Before that fix it passed only WITH the hold — the test was
+        // supplying the one thing production could not do, which is a green about the arrangement.
+        // What the hold still buys is the window: nothing pins the arrival chunk afterwards, so an
+        // unheld body can be swept between landing and the read below.
+        String heldDst = arrange("stellurgytest chunk hold " + destSlot + " "
+                + (long) (-(double) GalacticCoord.HALF_CELL + CellSeam.REENTRY_DEPTH) + " "
+                + (long) arranged.y + " " + (long) arranged.z + " 2").raw();
+        assertTrue("the arrival deck's chunks could not be held: " + heldDst,
+                Reply.of(heldDst).ok());
+
+        // The event production publishes when the carry completes -- see the sibling scenario.
+        events.awaitField(carryMark, "ship_entered_cell","ship", arranged.stellurgyShipId,
+                "the ship itself never settled in the neighbour, so nothing can be concluded about"
+                        + " what it was carrying", SETTLE_TICKS);
+        LedgerEntry afterMove = ledger(arranged.stellurgyShipId)
+                .requireFound("the ship settled but the ledger has no entry for it");
+        assertNotEquals("the ship settled but the ledger still names the cell it left: "
+                + afterMove.raw(), arranged.sourceCell, afterMove.cellKey());
+        assertTrue("the carried ship has no bound slot: " + afterMove.raw(), afterMove.slotBound);
+        int carriedSlot = afterMove.slotDim();
+
+        // The ARRIVED ship's VS id — a new body, so a new id, traded for the durable one. Asking with
+        // the source's would answer "not aboard" for a body sitting perfectly on the deck.
+        ShipInfo arrived = arrivedShip(carriedSlot, arranged.stellurgyShipId);
+        String dstVsId = arrived.id;
+        assertTrue("the arrived ship reported no VS id: " + arrived.raw(), dstVsId != null);
+
+        assertEquals("the carry bound a different slot than the one whose deck was held before it, so "
+                + "the body was never protected where it landed", destSlot, carriedSlot);
+
+        // The release is on the crossing's own retry loop (it waits for the ship to be rebuilt in the
+        // destination), so the body lands a few ticks after the ledger has moved — and the loop is
+        // exactly what the record makes visible: `aboard_bodies_released` is written at the return of
+        // the one method that puts a stowed body back into a world, on EVERY attempt, carrying how
+        // many it was holding and how many it placed. So this ends when the carry actually put
+        // something down in this slot, and a timeout prints the trail of `placed:0` attempts rather
+        // than an empty log.
+        //
+        // The poll it replaces asked a probe for `found AND aboard` once per step, and the two halves
+        // were unready at different moments for different reasons: the body is spawned during the
+        // arrival's own retry, and a reading taken on the tick it lands can catch the ship mid-settle
+        // and answer `aboard:false` about a body sitting exactly where it should be. Measured: the
+        // same scenario passed alone and failed in a full-class run at `x=-15984000`, which IS the
+        // arrival pose. Linking on the release removes the race from the WAIT; the two readings below
+        // are then an assertion about an outcome rather than a sample.
+        awaitCargoReleased(carryMark, carriedSlot);
+        String found = read("stellurgytest space loose-body-find " + bodyId + " "
+                + carriedSlot + " " + dstVsId).raw();
+        // `found` is missing only from the probe's error replies (world not loaded, bad uuid), and
+        // absence is the answer: no body here, which the message below separates further. `aboard`
+        // is read bare — with a ship id given the producer writes it on every `found:true` reply.
+        boolean carried = Reply.of(found).boolOr("found", false)
+                && Reply.of(found).bool("aboard");
+        // The two failure modes are separated on the way out, because they mean different things: a
+        // body that never arrived is a crossing that dropped its cargo; a body that arrived and is not
+        // aboard is a crossing that put it down beside the deck.
+        //
+        // And a THIRD, which the message could not tell from the first: the carry stows a body by
+        // taking it OUT of the source world and puts it back on the far side, so "not in the
+        // neighbour" covers both "it was never picked up" (still in the source) and "it was picked up
+        // and never put down" (in no world at all). Those are different defects in different halves of
+        // the mechanism, so the source is read on the way out and the message says which.
+        String leftBehind = read("stellurgytest space loose-body-find " + bodyId + " "
+                + arranged.sourceSlot + " " + settledVsId).raw();
+        String stash = read("stellurgytest space cargo-stash").raw();
+        assertTrue("the ship crossed the seam and left its cargo behind: the body was aboard in slot "
+                        + arranged.sourceSlot + " and never appeared in the neighbour's slot "
+                        + carriedSlot + "; last find=" + found
+                        + " | in the SOURCE slot it is now: " + leftBehind
+                        + " | the carry is still holding: " + stash
+                        + " (found in the source = never stowed; held in the stash = stowed and"
+                        + " never released; neither = lost outright)",
+                carried || Reply.of(found).bool("found"));
+        // The SHIP's pose is read again HERE, beside the body's, because "not aboard" has two very
+        // different causes and one number cannot separate them: the body was put down away from the
+        // deck, or the deck moved after it was put down. The two positions side by side say which.
+        assertTrue("the body arrived in the right world but never came to rest ON the ship — "
+                        + "production's own aboard predicate still refuses it after "
+                        + SETTLE_TICKS + " ticks. body=" + found
+                        + " ship-now=" + arrivedShip(carriedSlot, arranged.stellurgyShipId)
+                        + " ship-at-arrival=" + arrived.raw(),
+                carried);
+    }
 
     /**
      * What one arrangement hands its assertions: a ship settled in a cell and then put a short way
@@ -435,9 +427,15 @@ public class VSShipCellSeamTest extends AbstractSharedServerTest {
          * seam either, for the same reason.</p>
          */
         final String settledVsId;
+        /**
+         * A free cell on the deck beside the pilot seat, as an offset from the craft's block-region
+         * corner — surveyed on the pad, where its blocks are loaded; {@code null} for a craft with no
+         * deck.
+         */
+        final int[] deckCell;
 
         ShipAtItsFace(String setup, String stellurgyShipId, String sourceCell, int sourceSlot,
-                        double x, double y, double z, String settledVsId) {
+                        double x, double y, double z, String settledVsId, int[] deckCell) {
             this.setup = setup;
             this.stellurgyShipId = stellurgyShipId;
             this.sourceCell = sourceCell;
@@ -446,141 +444,203 @@ public class VSShipCellSeamTest extends AbstractSharedServerTest {
             this.y = y;
             this.z = z;
             this.settledVsId = settledVsId;
+            this.deckCell = deckCell;
         }
     }
 
-    /** Build a ship, fly it into space through the production on-ramp, and move it past its +X face. */
-    // COMMENTED OUT 2026-09-30, maintainer ruling: a loose item on a flying deck must ride the ship,
-    // and today the deck carries only living bodies — so since a craft flies itself to its face, the
-    // item is left behind and this scenario cannot pass. The mechanic is being designed together with
-    // the deck capture; restore this scenario when items ride.
-//    /**
-//     * E2E: a craft that is STILL UNDER WAY carries its cargo across the seam and KEEPS it.
-//     *
-//     * <p>This is the ordinary case, not an exotic one: a craft keeps its cruise across a crossing by
-//     * design, so the ship a carry delivers to is normally moving. The sibling scenario brings the
-//     * craft to rest first, deliberately, because its subject is what a carry DOES and a moving deck
-//     * would only be a second variable there. Here the moving deck IS the subject.</p>
-//     *
-//     * <p><b>The witness that matters is the LAST one</b>, and it is what separates a body PLACED
-//     * from a body HELD: after the arrival is confirmed aboard, the craft is allowed to fly on, and
-//     * the body must STILL be aboard. A placement alone satisfies the first read and fails this one —
-//     * the craft simply leaves without its cargo, which reads afterwards as "the crossing dropped
-//     * it". Measured before the hold existed: the body was 139 blocks under its own ship after 600
-//     * ticks, and 419 after 1800.</p>
-//     */
-//    @Test
-//    public void aShipStillUnderWayCarriesItsCargoAcrossTheSeamAndKeepsIt() throws Exception {
-//        ShipAtItsFace arranged = arrangeAShipAtItsFace();
-//        String settledVsId = arranged.settledVsId;
-//
-//        // Radius 2, as in the sibling: the deck flies to the threshold with the body on it.
-//        String heldSrc = exec("stellurgytest chunk hold " + arranged.sourceSlot + " "
-//                + (long) arranged.x + " " + (long) arranged.y + " " + (long) arranged.z + " 2");
-//        assertTrue("the deck's chunks could not be held, so the body would be swept away before "
-//                + "anything could carry it: " + heldSrc, Reply.of(heldSrc).ok());
-//
-//        String drop = exec("stellurgytest space loose-body " + arranged.sourceSlot + " "
-//                + (long) arranged.x + " " + (long) arranged.y + " " + (long) arranged.z
-//                + " " + settledVsId);
-//        assertTrue("the body could not be dropped: " + drop, Reply.of(drop).ok());
-//        assertTrue("PRODUCTION's own aboard predicate says this body is not on the ship, so the carry "
-//                + "is under no obligation to take it: " + drop, Reply.of(drop).bool("aboard"));
-//        String bodyId = extractString(drop, "uuid");
-//        assertTrue("the drop reported no uuid to follow the body by: " + drop, bodyId != null);
-//
-//        long carryMark = events.mark();
-//        flyAcrossTheFace(arranged.sourceSlot, settledVsId);
-//        int destSlot = crossingDestinationOf(carryMark, arranged.stellurgyShipId);
-//        String heldDst = exec("stellurgytest chunk hold " + destSlot + " "
-//                + (long) (-(double) GalacticCoord.HALF_CELL + CellSeam.REENTRY_DEPTH) + " "
-//                + (long) arranged.y + " " + (long) arranged.z + " 2");
-//        assertTrue("the arrival deck's chunks could not be held: " + heldDst,
-//                Reply.of(heldDst).ok());
-//
-//        events.awaitField(carryMark, "ship_entered_cell","ship", arranged.stellurgyShipId,
-//                "the ship itself never settled in the neighbour, so nothing can be concluded about "
-//                        + "what it was carrying", SETTLE_TICKS);
-//        LedgerEntry afterMove = ledger(arranged.stellurgyShipId);
-//        assertTrue("the carried ship has no bound slot: " + afterMove.raw(), afterMove.slotBound);
-//        int carriedSlot = afterMove.slotDim();
-//        ShipInfo arrived = arrivedShip(carriedSlot, arranged.stellurgyShipId);
-//        String dstVsId = arrived.id;
-//        assertTrue("the arrived ship reported no VS id: " + arrived.raw(), dstVsId != null);
-//
-//        // Linked on the carry's own release, exactly as the first scenario is: the wait ends when
-//        // production has put a body down in this slot, and the two readings that follow are then an
-//        // assertion about that outcome instead of a sample that might have been taken mid-settle.
-//        awaitCargoReleased(carryMark, carriedSlot);
-//        String found = exec("stellurgytest space loose-body-find " + bodyId + " "
-//                + carriedSlot + " " + dstVsId);
-//        // As in the first scenario: absence is the answer for `found`, and `aboard` is read bare.
-//        boolean landedAboard = Reply.of(found).boolOr("found", false)
-//                && Reply.of(found).bool("aboard");
-//        assertTrue("the cargo never came to rest on the arrived ship: " + found
-//                + " ship=" + arrivedShip(carriedSlot, arranged.stellurgyShipId), landedAboard);
-//
-//        // GET UNDER WAY, on the far side, with a COMMANDED speed.
-//        //
-//        // AFTER the carry, not before: a first version commanded it on the source craft and the
-//        // crossing then refused to start at all ("that ship is not settled in this slot") — the
-//        // stimulus had broken the arrangement's own preconditions, and the resulting red said
-//        // nothing about cargo. The contract under test does not need the deck to be moving DURING
-//        // the crossing: it is "a carried body is HELD to the deck, not merely put down on it", and
-//        // a body with no hold is left behind the moment the craft moves, whenever that is.
-//        //
-//        // The speed is COMMANDED rather than inherited from whatever the entry climb left, because a
-//        // stimulus nobody chose is one nobody can size a window against — and the first attempt at
-//        // this test sized one against a number that was in different units and passed without the
-//        // production fix.
-//        // Recorded BEFORE the command, so the cleanup stops this craft even if the command itself
-//        // half-took or an assertion below throws.
-//        underWaySlot = carriedSlot;
-//        underWayVsId = dstVsId;
-//        String underWay = exec("stellurgytest vs ff-cruise-by-id " + carriedSlot + " " + dstVsId
-//                + " 0 0 " + DECK_CRUISE_BLOCKS_PER_SECOND);
-//        assertTrue("the arrived craft could not be told to get under way, so nothing below is about "
-//                        + "a moving deck: " + underWay,
-//                Math.abs(extractDouble(underWay, "cruiseUp") - DECK_CRUISE_BLOCKS_PER_SECOND)
-//                        < EXACTLY_ZERO);
-//
-//        // Let the craft fly on.
-//        double beforeY = arrivedShip(carriedSlot, arranged.stellurgyShipId).y;
-//        // WINDOW: the deck's height is read on both sides of this stretch of its own world, and the
-//        // control below is over the difference, naming both reads. Overshoot eases that control,
-//        // but it also carries the deck further from a body it does not hold, so the witness after
-//        // it only gets harder to pass.
-//        GameTicks.advanceWorld(client(), carriedSlot, KEEPS_ABOARD_TICKS);
-//        ShipInfo shipAfter = arrivedShip(carriedSlot, arranged.stellurgyShipId);
-//        double afterY = shipAfter.y;
-//
-//        // THE CONTROL, AND IT COMES FIRST. "Still aboard" says nothing unless the deck actually WENT
-//        // somewhere: a craft that did not move carries anything, including a body it has no hold on.
-//        // The first version of this scenario had no such control, sized its window against a number
-//        // that was in different units, and passed WITHOUT the production fix — a test that could not
-//        // fail, reported as a green.
-//        assertTrue("the deck did not move, so this scenario's last witness is about nothing: the "
-//                        + "craft went from posY=" + beforeY + " to " + afterY + " in "
-//                        + KEEPS_ABOARD_TICKS + " ticks, less than the " + DECK_MUST_TRAVEL
-//                        + " blocks this test needs to have left an unheld body behind. ship="
-//                        + shipAfter.raw(),
-//                Math.abs(afterY - beforeY) > DECK_MUST_TRAVEL);
-//
-//        // THE WITNESS. A body that was merely PUT DOWN satisfies the aboard read above and fails
-//        // this one: the deck has gone, and without a hold the body has not.
-//        String still = exec("stellurgytest space loose-body-find " + bodyId + " " + carriedSlot + " "
-//                + dstVsId);
-//        assertTrue("the cargo was put down on the deck and then left behind by its own ship: the "
-//                        + "craft travelled " + Math.abs(afterY - beforeY) + " blocks and the body is "
-//                        + still + "; ship=" + shipAfter.raw(),
-//                Reply.of(still).bool("found") && Reply.of(still).bool("aboard"));
-//    }
+    /**
+     * E2E: a craft that is STILL UNDER WAY carries its cargo across the seam and KEEPS it.
+     *
+     * <p>This is the ordinary case, not an exotic one: a craft keeps its cruise across a crossing by
+     * design, so the ship a carry delivers to is normally moving. The sibling scenario brings the
+     * craft to rest first, deliberately, because its subject is what a carry DOES and a moving deck
+     * would only be a second variable there. Here the moving deck IS the subject.</p>
+     *
+     * <p><b>The witness that matters is the LAST one</b>, and it is what separates a body PLACED
+     * from a body HELD: after the arrival is confirmed aboard, the craft is allowed to fly on, and
+     * the body must STILL be aboard. A placement alone satisfies the first read and fails this one —
+     * the craft simply leaves without its cargo, which reads afterwards as "the crossing dropped
+     * it". Measured before the hold existed: the body was 139 blocks under its own ship after 600
+     * ticks, and 419 after 1800.</p>
+     *
+     * <p>Two things keep cargo on a deck across the seam — the carry's own hold when it puts the body
+     * back, and the deck taking whatever lies on it — and this verdict is about the pair: with either
+     * one alone broken it stays green. Seen red on 2026-10-04 with both broken ({@code AboardBodies}'s
+     * hold on release, and the deck frame's admission of a body out of liquid) — "the cargo was put
+     * down on the deck and then left behind by its own ship: the craft travelled 186.2987541345107
+     * blocks" — on the arrangement that drove the carry through a probe; not re-taken since the craft
+     * flies itself across.</p>
+     *
+     * Pins JUMP-11 (a body aboard is carried by its ship-relative point).
+     */
+    @Pins("JUMP-11")
+    @Test
+    @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advanceWorld(client(), carriedSlot, KEEPS_ABOARD_TICKS);",
+            why = "the deck's height is read on both sides of this stretch of its own world, and the control below"
+                    + " is over the difference, naming both reads. Overshoot eases that control, but it also"
+                    + " carries the deck further from a body it does not hold, so the witness after it only"
+                    + " gets harder to pass.")
+    public void aShipStillUnderWayCarriesItsCargoAcrossTheSeamAndKeepsIt() throws Exception {
+        ShipAtItsFace arranged = arrangeAShipAtItsFace("with-pilot-deck");
+        String settledVsId = arranged.settledVsId;
 
+        // Radius 2, as in the sibling: the deck flies to the threshold with the body on it.
+        String heldSrc = arrange("stellurgytest chunk hold " + arranged.sourceSlot + " "
+                + (long) arranged.x + " " + (long) arranged.y + " " + (long) arranged.z + " 2").raw();
+        assertTrue("the deck's chunks could not be held, so the body would be swept away before "
+                + "anything could carry it: " + heldSrc, Reply.of(heldSrc).ok());
+
+        String drop = dropOnTheDeck(arranged);
+        assertTrue("PRODUCTION's own aboard predicate says this body is not on the ship, so the carry "
+                + "is under no obligation to take it: " + drop, Reply.of(drop).bool("aboard"));
+        String bodyId = extractString(drop, "uuid");
+        assertTrue("the drop reported no uuid to follow the body by: " + drop, bodyId != null);
+
+        long carryMark = events.mark();
+        flyAcrossTheFace(arranged.sourceSlot, settledVsId);
+        int destSlot = crossingDestinationOf(carryMark, arranged.stellurgyShipId);
+        String heldDst = arrange("stellurgytest chunk hold " + destSlot + " "
+                + (long) (-(double) GalacticCoord.HALF_CELL + CellSeam.REENTRY_DEPTH) + " "
+                + (long) arranged.y + " " + (long) arranged.z + " 2").raw();
+        assertTrue("the arrival deck's chunks could not be held: " + heldDst,
+                Reply.of(heldDst).ok());
+
+        events.awaitField(carryMark, "ship_entered_cell","ship", arranged.stellurgyShipId,
+                "the ship itself never settled in the neighbour, so nothing can be concluded about "
+                        + "what it was carrying", SETTLE_TICKS);
+        LedgerEntry afterMove = ledger(arranged.stellurgyShipId);
+        assertTrue("the carried ship has no bound slot: " + afterMove.raw(), afterMove.slotBound);
+        int carriedSlot = afterMove.slotDim();
+        ShipInfo arrived = arrivedShip(carriedSlot, arranged.stellurgyShipId);
+        String dstVsId = arrived.id;
+        assertTrue("the arrived ship reported no VS id: " + arrived.raw(), dstVsId != null);
+
+        // Linked on the carry's own release, exactly as the first scenario is: the wait ends when
+        // production has put a body down in this slot, and the two readings that follow are then an
+        // assertion about that outcome instead of a sample that might have been taken mid-settle.
+        awaitCargoReleased(carryMark, carriedSlot);
+        String found = read("stellurgytest space loose-body-find " + bodyId + " "
+                + carriedSlot + " " + dstVsId).raw();
+        // As in the first scenario: absence is the answer for `found`, and `aboard` is read bare.
+        boolean landedAboard = Reply.of(found).boolOr("found", false)
+                && Reply.of(found).bool("aboard");
+        assertTrue("the cargo never came to rest on the arrived ship: " + found
+                + " ship=" + arrivedShip(carriedSlot, arranged.stellurgyShipId), landedAboard);
+
+        // GET UNDER WAY, on the far side, with a COMMANDED speed.
+        //
+        // AFTER the carry, not before: a first version commanded it on the source craft and the
+        // crossing then refused to start at all ("that ship is not settled in this slot") — the
+        // stimulus had broken the arrangement's own preconditions, and the resulting red said
+        // nothing about cargo. The contract under test does not need the deck to be moving DURING
+        // the crossing: it is "a carried body is HELD to the deck, not merely put down on it", and
+        // a body with no hold is left behind the moment the craft moves, whenever that is.
+        //
+        // The speed is COMMANDED rather than inherited from whatever the entry climb left, because a
+        // stimulus nobody chose is one nobody can size a window against — and the first attempt at
+        // this test sized one against a number that was in different units and passed without the
+        // production fix.
+        // Recorded BEFORE the command, so the cleanup stops this craft even if the command itself
+        // half-took or an assertion below throws.
+        underWaySlot = carriedSlot;
+        underWayVsId = dstVsId;
+        String underWay = arrange("stellurgytest vs ff-cruise-by-id " + carriedSlot + " " + dstVsId
+                + " 0 0 " + DECK_CRUISE_BLOCKS_PER_SECOND).raw();
+        assertTrue("the arrived craft could not be told to get under way, so nothing below is about "
+                        + "a moving deck: " + underWay,
+                Math.abs(extractDouble(underWay, "cruiseUp") - DECK_CRUISE_BLOCKS_PER_SECOND)
+                        < EXACTLY_ZERO);
+
+        // Let the craft fly on.
+        double beforeY = arrivedShip(carriedSlot, arranged.stellurgyShipId).y;
+        GameTicks.advanceWorld(client(), carriedSlot, KEEPS_ABOARD_TICKS);
+        ShipInfo shipAfter = arrivedShip(carriedSlot, arranged.stellurgyShipId);
+        double afterY = shipAfter.y;
+
+        // THE CONTROL, AND IT COMES FIRST. "Still aboard" says nothing unless the deck actually WENT
+        // somewhere: a craft that did not move carries anything, including a body it has no hold on.
+        // The first version of this scenario had no such control, sized its window against a number
+        // that was in different units, and passed WITHOUT the production fix — a test that could not
+        // fail, reported as a green.
+        assertTrue("the deck did not move, so this scenario's last witness is about nothing: the "
+                        + "craft went from posY=" + beforeY + " to " + afterY + " in "
+                        + KEEPS_ABOARD_TICKS + " ticks, less than the " + DECK_MUST_TRAVEL
+                        + " blocks this test needs to have left an unheld body behind. ship="
+                        + shipAfter.raw(),
+                Math.abs(afterY - beforeY) > DECK_MUST_TRAVEL);
+
+        // THE WITNESS. A body that was merely PUT DOWN satisfies the aboard read above and fails
+        // this one: the deck has gone, and without a hold the body has not.
+        String still = read("stellurgytest space loose-body-find " + bodyId + " " + carriedSlot + " "
+                + dstVsId).raw();
+        if (!(Reply.of(still).bool("found") && Reply.of(still).bool("aboard"))) {
+            // Read only on the failing path, after the window: which holder took the body after the
+            // carry and why it let go is the question the position alone cannot answer.
+            fail("the cargo was put down on the deck and then left behind by its own ship: the "
+                    + "craft travelled " + Math.abs(afterY - beforeY) + " blocks and the body is "
+                    + still + "; ship=" + shipAfter.raw()
+                    + " | carry mark seq " + carryMark
+                    + " | arrived deck spot " + read("stellurgytest vs deck-spot " + carriedSlot + " id "
+                            + dstVsId + " at " + arranged.deckCell[0] + " " + arranged.deckCell[1] + " "
+                            + arranged.deckCell[2]).raw()
+                    + " | deck holds this boot: " + events.since(0L, "deck_entered")
+                    + " | deck releases this boot: " + events.since(0L, "deck_released")
+                    + " | bodies put back: " + events.since(carryMark, "aboard_bodies_released")
+                    + " | ships usable since the carry: " + events.since(carryMark, "ship_usable"));
+        }
+    }
+
+    /**
+     * Drop the cargo ON this ship's deck — on the floor of the deck cell surveyed on the pad, mapped
+     * through the craft as it stands in its slot now — and return the drop's reply.
+     *
+     * <p>Not at the ship's pose. The pose is a point inside the hull with nothing under it, and a
+     * body there is on no deck: these scenarios once dropped their cargo there, and were green only
+     * because an earlier hold pinned whatever it was given where it was given it. The deck lets go of
+     * a body with no floor under it, so the cargo has to be where a player's cargo would be.</p>
+     *
+     * <p>And it returns only once the deck has TAKEN it. The craft is flown across its face right
+     * after, at {@link #CROSSING_SPEED}; a body the deck does not hold yet is not carried by it, and the
+     * craft leaves it behind in the cell. Measured on the first run with the flight: the item was still
+     * settling onto the floor ({@code decline noFloor}, its feet 0.9 above it and closing) when the
+     * craft flew off under it.</p>
+     */
+    private String dropOnTheDeck(ShipAtItsFace arranged) throws Exception {
+        assertTrue("this scenario carries cargo, so its craft must have a deck", arranged.deckCell != null);
+        String spot = read("stellurgytest vs deck-spot " + arranged.sourceSlot + " id "
+                + arranged.settledVsId + " at " + arranged.deckCell[0] + " " + arranged.deckCell[1]
+                + " " + arranged.deckCell[2]).raw();
+        assertTrue("the deck cell surveyed on the pad does not map onto the craft in its slot: " + spot,
+                Reply.of(spot).ok());
+        long dropMark = events.mark();
+        String drop = arrange("stellurgytest space loose-body " + arranged.sourceSlot + " "
+                + Reply.of(spot).number("x") + " " + Reply.of(spot).number("y") + " "
+                + Reply.of(spot).number("z") + " " + arranged.settledVsId).raw();
+        assertTrue("the body could not be dropped: " + drop, Reply.of(drop).ok());
+        int bodyId = extractInt(drop, "entityId");
+        ArrangementFailure.arranged(() -> events.awaitRecordWithFields(dropMark, "deck_entered",
+                "the deck must take the cargo it was put on before the craft flies off under it",
+                DECK_TAKES_CARGO_TICKS, "e", String.valueOf(bodyId), "ship", arranged.settledVsId));
+        return drop;
+    }
+
+    /**
+     * Server ticks for the deck to take a body put down on its floor: a deadline on the record, not a
+     * dose. The body is released a hair over the floor and falls the rest of the way first.
+     */
+    private static final int DECK_TAKES_CARGO_TICKS = 200;
+
+    /**
+     * Build a ship of fixture {@code variant}, fly it into space through the production on-ramp, and
+     * put it a short way inside its +X face. A scenario that carries cargo asks for
+     * {@code with-pilot-deck}: a body is held by a DECK, and {@code with-pilot-seat} is a seat over air
+     * with no deck to stand on.
+     */
     @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advanceWorld(client(), 0, TICK_CENSUS_WINDOW);",
             why = "the census is read on both sides of this stretch and the assertion below is that the two"
                     + " differ, naming both. \"It moved at all\" is the bar, so overshoot cannot make a"
                     + " computer that never ticks look like one that does.")
-    private ShipAtItsFace arrangeAShipAtItsFace() throws Exception {
+    private ShipAtItsFace arrangeAShipAtItsFace(String variant) throws Exception {
         // Marked at the very top, so a failure below can print every claim THIS scenario caused and
         // nothing from the ones before it — the question is what accumulates, and an unbounded dump
         // answers it with the whole boot.
@@ -589,7 +649,7 @@ public class VSShipCellSeamTest extends AbstractSharedServerTest {
         assertTrue("entry setup failed: " + setup, Reply.of(setup).ok());
 
         // --- Arrangement: get a ship into a cell through the production on-ramp ------------------
-        int[] bp = placeFixture(site(), "with-pilot-seat");
+        int[] bp = placeFixture(site(), variant);
         buildMark = events.mark();
         String asm = act("stellurgytest rocket assemble 0 " + bp[0] + " " + bp[1] + " " + bp[2]).raw();
 
@@ -615,6 +675,15 @@ public class VSShipCellSeamTest extends AbstractSharedServerTest {
         // either side with the other's id answers "not found" and reads exactly like the mechanic
         // being broken.
         String srcVsId = vsIdOf(0, stellurgyShipId);
+        // THE DECK, surveyed HERE: on the pad the craft has just been assembled and its blocks are
+        // loaded. In its slot they are not, and loading them there is not this scenario's to do.
+        int[] deckCell = null;
+        if ("with-pilot-deck".equals(variant)) {
+            String spot = read("stellurgytest vs deck-spot 0 id " + srcVsId).raw();
+            assertTrue("the craft names no free cell on its deck: " + spot, Reply.of(spot).ok());
+            deckCell = new int[]{Reply.of(spot).integer("offX"), Reply.of(spot).integer("offY"),
+                    Reply.of(spot).integer("offZ")};
+        }
         ShipInfo srcInfo = ShipInfo.byId(c -> read(c).raw(), 0, srcVsId);
         double sx = srcInfo.x, sy = srcInfo.y, sz = srcInfo.z;
 
@@ -781,7 +850,7 @@ public class VSShipCellSeamTest extends AbstractSharedServerTest {
                         + "would be about a carry: " + stopped,
                 Math.abs(cruiseF) < EXACTLY_ZERO && Math.abs(cruiseR) < EXACTLY_ZERO && Math.abs(cruiseU) < EXACTLY_ZERO);
 
-        return finishAtTheFace(setup, stellurgyShipId, sourceCell, sourceSlot, settledVsId);
+        return finishAtTheFace(setup, stellurgyShipId, sourceCell, sourceSlot, settledVsId, deckCell);
     }
 
     /**
@@ -792,7 +861,8 @@ public class VSShipCellSeamTest extends AbstractSharedServerTest {
      * witness attributable to the moving deck rather than to a difference in how its ship got there.
      */
     private ShipAtItsFace finishAtTheFace(String setup, String stellurgyShipId, String sourceCell,
-                                              int sourceSlot, String settledVsId) throws Exception {
+                                              int sourceSlot, String settledVsId, int[] deckCell)
+            throws Exception {
         // --- Act: put the ship just inside the +X face of its cell -------------------------------
         // The SAME durable craft, under the physics id translated above: entry is itself a crossing,
         // so the body that reached the cell is not the one that was built.
@@ -819,7 +889,7 @@ public class VSShipCellSeamTest extends AbstractSharedServerTest {
                 mx < threshold && mx > threshold - 2 * APPROACH_DEPTH);
 
         return new ShipAtItsFace(setup, stellurgyShipId, sourceCell, sourceSlot,
-                mx, moved.y, moved.z, settledVsId);
+                mx, moved.y, moved.z, settledVsId, deckCell);
     }
 
     /**
@@ -834,20 +904,18 @@ public class VSShipCellSeamTest extends AbstractSharedServerTest {
                 Reply.of(drive).bool("afcResolved"));
     }
 
-    // COMMENTED OUT with the two cargo scenarios above, its only callers (same ruling, 2026-09-30):
-    // a wait nothing executes is not a verdict. Restore it with them.
-//    /**
-//     * The slot the crossing of THIS ship binds as its destination, read off the crossing's own
-//     * {@code cell_crossing_begun} — the moment the hull is cut out and pasted into the neighbour —
-//     * and required to have succeeded ({@code ok}), from {@code mark}.
-//     */
-//    private int crossingDestinationOf(long mark, String stellurgyShipId) throws Exception {
-//        String begun = events.awaitRecordWithFields(mark, "cell_crossing_begun",
-//                "flown past its face, THIS ship must be cut out of its cell and pasted into the"
-//                        + " neighbour by its own computer's carry", SETTLE_TICKS,
-//                "ship", stellurgyShipId, "ok", "true");
-//        return (int) Events.number(begun, "destDim");
-//    }
+    /**
+     * The slot the crossing of THIS ship binds as its destination, read off the crossing's own
+     * {@code cell_crossing_begun} — the moment the hull is cut out and pasted into the neighbour —
+     * and required to have succeeded ({@code ok}), from {@code mark}.
+     */
+    private int crossingDestinationOf(long mark, String stellurgyShipId) throws Exception {
+        String begun = events.awaitRecordWithFields(mark, "cell_crossing_begun",
+                "flown past its face, THIS ship must be cut out of its cell and pasted into the"
+                        + " neighbour by its own computer's carry", SETTLE_TICKS,
+                "ship", stellurgyShipId, "ok", "true");
+        return (int) Events.number(begun, "destDim");
+    }
 
     /**
      * The craft this class last put UNDER WAY, so {@link #cleanup} can bring it back to rest.

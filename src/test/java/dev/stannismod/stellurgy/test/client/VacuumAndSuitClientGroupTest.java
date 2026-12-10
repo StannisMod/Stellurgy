@@ -2815,6 +2815,9 @@ public class VacuumAndSuitClientGroupTest extends AbstractSharedClientTest {
             why = "a drain that did not happen publishes nothing; the window is atmosphere ticks of vacuum after"
                     + " the gate's suited verdict, read on the drain records, the chest and the health at its end,"
                     + " and the drain half after it is what shows a drain would have been seen.")
+    @Wait(shape = Wait.Shape.WINDOW, at = "advanceServerAndClient(ABSENCE_WINDOW_TICKS);",
+            why = "eight atmosphere ticks of vacuum after the gate's verdict. No record marks a drain that did not"
+                    + " happen; the drain half below is what shows one would have been seen.")
     private void suitInVacuumSpendsNoAirWhileBreathingNeedsNone(boolean spaceChest, String route)
             throws Exception {
         PlanetAir originalAir = PlanetAir.snapshot(c -> read(c).raw(), plot().dim);
@@ -2842,8 +2845,6 @@ public class VacuumAndSuitClientGroupTest extends AbstractSharedClientTest {
                     "suited, the gate must judge the same player protected in the same vacuum",
                     LINK_BUDGET_TICKS, "immune", "true", "creative", "false");
             arrangeProbe("stellurgytest player set-health " + FULL_HEALTH);
-            // WINDOW: eight atmosphere ticks of vacuum after the gate's verdict. No record marks a
-            // drain that did not happen; the drain half below is what shows one would have been seen.
             advanceServerAndClient(ABSENCE_WINDOW_TICKS);
             String drains = events.since(mark, "suit_air_drained");
             // The suit is spent from inside the gate's own question, so the gate having run is what

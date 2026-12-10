@@ -285,6 +285,11 @@ public final class PlayerStart {
         out.add(new Grant(true, "advRocketry/stellurgy.cfg", null, "rockets", "B", "rocketsRequireFuel", null, null,
                 Collections.singletonList("false"),
                 "fuel adequacy is a mechanic of its own; the start may turn it off, never set anything else"));
+        // Built-in ship gravity is an option a player's own config may take (so as not to play in zero-g),
+        // and the tests run on it; what a body aboard feels without it is tested on its own. On only.
+        out.add(new Grant(true, "advRocketry/stellurgy.cfg", null, "general", "B", "shipGravityByDefault", null, null,
+                Collections.singletonList("true"),
+                "built-in ship gravity is a player's own option; the start may turn it on, never set anything else"));
         // A planet's atmosphere ceiling, stated the one way a world states it: <orbitHeight> in the planet
         // file, for the HOME world only, at the lowest line production accepts (the top of the build band).
         // It shortens the first climb from minutes to seconds and does not touch the crossing's predicate.

@@ -205,10 +205,14 @@ per block, and a thrusting craft would accelerate rather than hold a rate.
   feels only the field's NON-uniformity (the equivalence principle — a uniform body force is not felt). It
   moves no energy the drive did not supply: it changes how force reaches a body, not how much. It costs a
   draw to SUSTAIN — never less than proportional to the covered volume and the acceleration carried — its
-  losses are `C12` heat, and its reaction runs field → emitters → structure. Fields from emitters
-  phase-locked into one network add coherently; fields from independent devices do not, and the strongest
-  covering one applies. This is the gravity dampener and the basis of a ship's own
-  gravity.
+  losses are `C12` heat, and its reaction runs field → emitters → structure. **Forces add; capacity pools
+  only where locked** (ruled 2026-10-19, replacing "the strongest covering one applies"): the body force at a
+  point is the VECTOR SUM of every covering field's force, each weighted by its coverage there — 1 deep inside
+  its region, falling smoothly to 0 across its edge — so a body passes smoothly between regions of different
+  gravity, in magnitude and in direction. What phase-locking pools is CAPACITY: emitters locked into one
+  network share one budget and one coverage; independent devices each sustain their own field on their own
+  draw. This is the gravity dampener, the basis of a ship's own gravity, and the area gravity block's shaped
+  fields (uniform in any direction, radial, toward a line, toward a plane).
   *Stress-test.* Falsifiable: a body inside a uniform field under the craft's acceleration takes no harm
   where an uncovered one does; at the field's edge harm rises with the gradient; doubling the carried
   acceleration over the same volume at least doubles the draw; two locked dampeners cover what one cannot,
@@ -237,6 +241,7 @@ per block, and a thrusting craft would accelerate rather than hold a rate.
 | HYPER-24 | **unverified**: `HyperspaceWorld` suggests transit leaves the ordinary world, which would give isolation structurally. The risk is the registries spanning both sides. Measured 2026-09-03: `sensor/` and `api/sensor/` contain **zero** references to transit or hyperspace, so no filter exists either way. The sensor half is structural `[V]`: the tactical scan sweeps living entities of its own world only (`TacticalScan.java:65`), and a hull in transit is parked in the hyperspace world, so no decision exists there for a test to witness. "Information" as a whole is not enumerable, so the clause stays `[A]` |
 | HYPER-25..28 | **absent** — there is no sub-threshold regime, no wake and no `c_φ` |
 | HYPER-29, 30 | **absent** — a drive has no locking frequency |
+| HYPER-33 | **partly written**: forces add as the coverage-weighted vector sum of every field, in each field's own frame, and reach a body through one resolution (gravity-field INV-GRV-01..04, the law in the fast tier and its wiring in the server tier); the area gravity block sustains one field of any of the four shapes (multiblock-machines INV-MBM-25). Absent: the draw that sustains a field and its heat, phase-locked pooling of capacity, and a compensating field that steers what a body feels to a setpoint. A craft's gravity is an area gravity block placed on it; the deck frame's built-in one g stands in for every craft only while `shipGravityByDefault` is on (`C8` CREW-C5) |
 
 **The constraint a half-implementation would break**: HYPER-9 is currently true because a tier is *only* a
 coefficient. The control axis (HYPER-10) is the natural place for a reach gate to reappear wearing a

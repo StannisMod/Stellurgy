@@ -212,7 +212,11 @@ public class VSShipExtremeCoordinatesTest extends AbstractSharedVsClientTest {
             + " {@code d.setPositionAndUpdate(d.posX + (px - sx), d.posY + (py - sy), d.posZ + (pz - sz))} and the"
             + " seat glue of {@code EntityDummy#onUpdate} at"
             + " {@code setPosition(worldSeat[0], worldSeat[1], worldSeat[2])} across a teleport-sized gap: \"no `pos_jump` a jump"
-            + " of ForgeTestClient to within 3.0 of the ship's Y\". Each carrier alone was not measured.")
+            + " of ForgeTestClient to within 3.0 of the ship's Y\". Each carrier alone was not measured. Since"
+            + " 2026-10-07 {@code teleportShipAndEveryoneAboard} is deleted and the {@code teleport-ship} probe calls"
+            + " {@code VSShipCrossingOps#teleportShipAndItsMounts} at {@code if (shipId == null || hull == null)}"
+            + " itself: the two TELEPORT witnesses above were taken on the pre-2026-10-07 form and are NOT"
+            + " re-taken at that refusal.")
     @Test
     public void aSeatedPilotKeepsControlAtExtremeY() throws Exception {
 
@@ -501,7 +505,12 @@ public class VSShipExtremeCoordinatesTest extends AbstractSharedVsClientTest {
         // player climbed, client did not).
         String serverPlayer = read("stellurgytest player health").raw();
         assertTrue("[" + label + "] the CLIENT must carry the rider with the ship it shows (" + carry
-                + "); server player: " + serverPlayer + " | " + carry.raw,
+                + "); server player: " + serverPlayer + " | " + carry.raw
+                // The client's shown pose of the craft, per tick and per arrival, over the leg: the
+                // rider is his seat, his seat is its block through that pose, so a rider behind his
+                // ship is that pose behind the poses it was sent.
+                + "\n  client pose per tick: " + Events.records(clientEvents().since(climbClientMark, "pose_tick"))
+                + "\n  client pose arrivals: " + Events.records(clientEvents().since(climbClientMark, "pose_arrival")),
                 carry.riderClimb > 1.0 && carry.riderDrift < RIDER_TRACKS_SHIP_BLOCKS
                         && carry.seatDrift < RIDER_TRACKS_SHIP_BLOCKS);
 

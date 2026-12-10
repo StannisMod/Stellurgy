@@ -61,7 +61,7 @@ the packets it registers (`network-wire`); `DimensionManager`/`SpaceObjectManage
   `oreConfig.xml` `:1203-1300`; `serverStarted` marks the Moon native when GC absent
   `:1187-1194`; `serverStopped` releases the server's galaxy and stations
   (`endServerLifetime`, dimension-planets MECH-DIM-23) and clears the remaining server statics.
-- **MECH-MISC-04 Config-gated registration.** `enableTerraforming`/`enableGravityController`/
+- **MECH-MISC-04 Config-gated registration.** `enableTerraforming`/
   `enableLaserDrill`/`enableOrbitalRegistry` gate whether the corresponding block *and* tile
   entity are registered at all `:457,604,691-699,1116-1121`.
 - **MECH-MISC-05 Sided proxy dispatch.** `@SidedProxy proxy` picks `ClientProxy` on the

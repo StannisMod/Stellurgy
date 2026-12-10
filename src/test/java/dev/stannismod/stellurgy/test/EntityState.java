@@ -150,6 +150,15 @@ public final class EntityState {
         return coordinate("fallDistance");
     }
 
+    /**
+     * How many updates its world has given it. Read at both ends of a window, it says whether the
+     * entity was SIMULATED across it — a body nobody ticks reads perfectly still. Refuses when gone.
+     */
+    public int ticksExisted() {
+        requireLive("ticksExisted");
+        return reply.integer("ticksExisted");
+    }
+
     private double coordinate(String field) {
         requireLive(field);
         return reply.number(field);

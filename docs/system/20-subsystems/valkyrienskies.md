@@ -97,25 +97,28 @@ population is cancelled there, and a player teleport into it is redirected to th
 (its javadoc pairs it with `GalacticCoord.CELL`) and the saved cursor does not follow a change [V] `ShipChunkAllocator.java:26-46`.
 
 ### MECH-VSK-04 — Assembly is a queued, game-thread cut-and-paste
-`queueShipSpawn(record, pos, finder)` only queues [V] `WorldServerShipManager.java:536-539`. The queue is drained by
-`spawnNewShips()` inside the manager tick, on the game thread [V] `WorldServerShipManager.java:167`, `WorldServerShipManager.java:182-377`.
+`queueShipSpawn(record, pos, finder)` only queues [V] `WorldServerShipManager.java:951-957`. The queue is drained by
+`spawnNewShips()` inside the manager tick, on the game thread [V] `WorldServerShipManager.java:288`, `WorldServerShipManager.java:326-537`.
 For each entry: drop this uuid's own blockless remnant, throw if a *loaded* holder of the uuid remains
-[V] `WorldServerShipManager.java:187-190`; flood-fill from the infuser, bounded by the queued spawn's FOOTPRINT box (a block outside it is not part of the craft:
+[V] `WorldServerShipManager.java:335-338`; flood-fill from the infuser, bounded by the queued spawn's FOOTPRINT box (a block outside it is not part of the craft:
 it neither joins the result, counts toward the size cap, nor counts as the structure continuing), which stops at `MAX_REACH` and
 flags a structure that continues past it rather than truncating it [V] `SpatialDetector.java:45-60`, `:207-215`; refuse when over
 `maxDetectedShipSize` (`TOO_LARGE`), touching bedrock (`BEDROCK`), or past the reach (`REACH_EXCEEDED`) — one decision,
 `WorldServerShipManager#refusalOf`, which `#refusalFor(pos, finderType, footprint)` asks ahead of the queue on the world as it
 stands; a refused queued spawn is logged with its reason by `refuseSpawn`, gives its claim back and leaves every block
-standing [V] `WorldServerShipManager.java:326-333`, `:549`, `:870-909`;
-give the record its claim [V] `WorldServerShipManager.java:204-210`; copy each block and tile entity into fresh `Chunk` objects at
+standing [V] `WorldServerShipManager.java:343-348`, `:577-582`, `:918-926`;
+give the record its claim [V] `WorldServerShipManager.java:350-356`; copy each block and tile entity into fresh `Chunk` objects at
 `src + offset`, where the offset puts the infuser on the claim centre in X/Z and on y = 128 unless the hull would leave 0..255 there,
 in which case it is moved the least that keeps the hull inside — and the start pose maps the infuser to wherever that put it
-[V] `WorldServerShipManager.java:216-222`, `:431-450`; carrying its damage record and updating mass/inertia [V] `WorldServerShipManager.java:233-302`; sweep
-the damage records of the holes between blocks, within a margin of 8 blocks around the found blocks [V] `WorldServerShipManager.java:42`,
-`WorldServerShipManager.java:308-314`; delete the sources and relight [V] `WorldServerShipManager.java:319-360`; inject the new chunks
-straight into the chunk provider's map [V] `WorldServerShipManager.java:361-369`, `WorldServerShipManager.java:416-422`; **only then**
-`addShip`, then build the `PhysicsObject` [V] `WorldServerShipManager.java:371-374`. A tile entity implementing `IRelocationAwareTile`
-builds its own copy; any other is NBT-copied with rewritten x/y/z [V] `WorldServerShipManager.java:289-298`,
+[V] `WorldServerShipManager.java:361-367`, `:378-450`; carrying its damage record and updating mass/inertia [V] `WorldServerShipManager.java:417-433`; sweep
+the damage records of the holes between blocks, within a margin of 8 blocks around the found blocks [V] `WorldServerShipManager.java:50`,
+`WorldServerShipManager.java:452-463`; delete the sources through the chunks' storage arrays, past their height
+maps and light, then rebuild the height map and light of every SOURCE chunk a removed block stood in, so the world
+over an emptied column answers sky and rain again [V] `WorldServerShipManager.java:467-511` (INV-VSK-20);
+inject the new chunks
+straight into the chunk provider's map [V] `WorldServerShipManager.java:513-521`; **only then**
+`addShip`, then build the `PhysicsObject` [V] `WorldServerShipManager.java:528-532`. A tile entity implementing `IRelocationAwareTile`
+builds its own copy; any other is NBT-copied with rewritten x/y/z [V] `WorldServerShipManager.java:434-450`,
 `VS/mod/common/ships/block_relocation/IRelocationAwareTile.java:7-25`. `ValkyrienUtils.createNewShip` mints the record,
 allocating the claim at creation, uuid caller-chosen or random [V] `VS/mod/common/util/ValkyrienUtils.java:164-190`.
 
@@ -184,6 +187,9 @@ game thread and entities use), **physics** (what the physics thread integrates; 
 velocity, not filtered toward the last packet [V] `PhysicsObject.java:138`. An entity that joins the world while standing in subspace is
 transformed to world frame on join [V] `EventsCommon.java:94-119`. A ship block's position is in subspace,
 an entity's in the world frame; the reference-frame design above ship level is C19.
+The between-tick world transform composes the rotations about the world positions and the difference
+of subspace centres, not the full shipyard translations (`ShipTransform#createTransform:76-89`) [V].
+This keeps shipyard cancellation error out of the substrate's carry (INV-VSK-21).
 
 ### MECH-VSK-11 — Block edits on a ship are tracked at the chunk
 A `setBlockState` on a shipyard chunk (server only) updates the record's block set, force positions and mass/inertia before the write; a
@@ -214,8 +220,8 @@ collider (physics thread) samples a cached `ChunkCache` of the world around the 
 ### MECH-VSK-14 — Pose broadcast: the game tick sends, the physics thread backstops
 Once per game tick, per world, each player gets ONE message carrying the pose, AABB and both velocities of the ships **that player watches** [V]
 `EventsCommon.java:180-228`. If no send has happened for 60 ms (the tick has stalled while physics runs) the physics thread sends itself [V] `:140-149`,
-`VSWorldPhysicsLoop.java:153-156`. The client drops a pose packet addressed to another dimension [V] `VS/mod/common/network/ShipTransformUpdateMessageHandler.java:36`,
-and stores the told velocities where its consumers look [V] `:57-70`. Watchers are recomputed each manager tick by distance
+`VSWorldPhysicsLoop.java:153-156`. The receiving-context and loaded-body motion-delivery rules are
+INV-VSK-22 and INV-VSK-23 below. Watchers are recomputed each manager tick by distance
 (`watchDistance` in, `unwatchDistance` out); new watchers are sent the ship's chunks and a load id, leavers an unload id [V]
 `WorldShipLoadingController.java:61-186`.
 
@@ -259,19 +265,28 @@ would register an unspawned ship [V] `ShipData.java:189-192`. A uuid may be re-u
   `ClaimedChunkCacheController.java:45`). Pinned by `VSShipAssemblyExtentTest#aHullReachingTheFullDetectionReachKeepsEveryBlock`.
 - **INV-VSK-14** [T][BEH] An assembly either copies every block it found or refuses and moves none: a hull past the reach is refused
   whole, and a hull taller than the default placement allows is placed lower in the shipyard rather than off its top
-  (`WorldServerShipManager.java:199-203`, `:431-450`). Pinned by `VSShipAssemblyExtentTest#aHullStandingFarAboveItsComputerIsAssembledWhole`,
+  (`WorldServerShipManager.java:343-347`, `:361`, `:593`). Pinned by `VSShipAssemblyExtentTest#aHullStandingFarAboveItsComputerIsAssembledWhole`,
   `VSShipAssemblyExtentTest#aHullContinuingPastTheReachIsRefusedAndLeftStanding`.
 - **INV-VSK-09** [V][BEH] Vacuum does not damp: air drag retention is exactly 1.0 at zero atmospheric density (`PhysicsCalculations.java:299-301`).
 - **INV-VSK-10** [V][BEH] A ship's Y never leaves the world's altitude band, which can only be widened (`ShipAltitudeBand.java:31-45`, `PhysicsCalculations.java:370-371`).
 - **INV-VSK-11** [V][BEH] A body is carried only by a hull it is within 1 block of and that has not just been teleported
   (`EntityDraggable.java:73-77`, `:118-122`); a ship that jumps does not fling its passengers.
-- **INV-VSK-12** [V][BEH] Block damage records travel with their blocks through assembly and copy-back (`WorldServerShipManager.java:272`, `:308-314`; `MoveBlocks.java:54`).
+- **INV-VSK-12** [V][BEH] Block damage records travel with their blocks through assembly and copy-back (`WorldServerShipManager.java:421`, `:457-463`; `MoveBlocks.java:54`).
   Pinned by `ShipDamageSurvivesRelocationTest#aRelocatedShipCarriesItsDamageAndLeavesNoneBehind` for the assembly a crossing ends in;
   the copy-back half has no test.
 - **INV-VSK-13 [V][BEH]**  A VS ship is present and the registry answers on a loaded server (`src/test/java/dev/stannismod/stellurgy/test/server/VsVendorSmokeTest.java:42`) and
   a commanded ship translates under the physics loop. Pinned by
   `VSShipMotionServerTest#aCommandedVelocityTranslatesTheShipWhileARawSetpointDoesNot`, whose witness breaks the translation; the
   registry half is read there and in `VsVendorSmokeTest` but no witness breaks it.
+- **INV-VSK-20** [T][BEH] Assembly leaves no trace of the hull in the world's height map or light: over a column it
+  emptied, the height map stands on what is left in it, so the sky and the rain reach it again (MECH-VSK-04;
+  `WorldServerShipManager.java:490-511`; pinned by `VsVendorSmokeTest#assemblingAHullLeavesTheWorldsHeightMapOverItsEmptiedColumn`).
+- **INV-VSK-24** [T][BEH] Assembly carries a hull's own light: the copy into the ship's chunks takes block states and
+  no light, so every light-emitting block it copied spreads its light again once the chunks are in the world
+  (MECH-VSK-04; `WorldServerShipManager.java:372`, `:415`, `:522-527`). A crossing assembles the craft
+  again, so a torch aboard lights the deck on the far side too (pinned by
+  `VsVendorSmokeTest#aTorchAboardStillLightsTheDeckAfterTheCraftIsCutAndAssembledAgain`: 13 beside it before, 0
+  after without the spread).
 - **INV-VSK-15 [T][BEH]** A ship the client unloads leaves none of its tiles among those the client draws. A ship's render
   chunks put its tiles into the world renderer's global tile set, and that set draws a tile wherever the ship managing its
   POSITION stands (`MixinTileEntityRendererDispatcher#preRender`), so a tile left there after its ship is gone is drawn inside
@@ -284,24 +299,63 @@ would register an unspawned ship [V] `ShipData.java:189-192`. A uuid may be re-u
   `VSWorldDataRecordTest#anUnreadableSavedRecordStopsTheLoadInsteadOfReadingAsNoShips`.
 - **INV-VSK-17 [T][BEH]** A ship that no longer exists gives its shipyard claim back, and the next ship assembled in that
   world is built in that claim before the strip's cursor advances (`ShipChunkAllocator.java:86-103`,
-  `WorldServerShipManager.java:622-630`; MECH-VSK-03). Pinned by
+  `WorldServerShipManager.java:650-658`; MECH-VSK-03). Pinned by
   `VSShipAssemblyExtentTest#aCollectedShipsClaimIsTheNextShipsClaim`.
 - **INV-VSK-18 [T][BEH]** A client applies a ship index only to the world it is addressed to: an index addressed to
   another world leaves the ships of the world he is in loaded, while one addressed to his world is applied
-  (`ShipIndexDataMessageHandler.java:29-35,55-57`). Pinned by
+  (`ShipIndexDataMessageHandler.java:31-39`, `:42-61`). Pinned by
   `VSShipIndexClientGroupTest#aShipIndexForAnotherWorldLeavesThisWorldsShipsAlone`.
 - **INV-VSK-19 [T][BEH]** When an indexed ship arrives for a claim the client holds under another ship's record, the
   client unloads and drops that other record, so a ship built on the claim of a destroyed ship is loaded by the client
-  rather than refused for a claim with two holders (`ShipIndexDataMessageHandler.java:38-50`). Pinned by
+  rather than refused for a claim with two holders (`ShipIndexDataMessageHandler.java:42-54`). Pinned by
   `VSShipIndexClientGroupTest#aShipBuiltOnADestroyedShipsClaimCanBeFlownFromItsSeat`.
+
+- **INV-VSK-21** [T][SYS] The between-pose world transform is independent of a shared shift of the
+  shipyard coordinates: it maps a point at the old pose to that same material point at the new pose.
+  Equal poses give no carry; translation, rotation and a change of centre compose without introducing
+  a displacement proportional to the absolute shipyard address (`ShipTransform#createTransform`).
+  FOR: the maintainer's 2026-10-07 outer-hull ruling (C30 R3): the substrate carries an unheld body
+  standing on the outer hull; moving the stored hull to another shipyard address cannot move that body.
+  Pinned by `ShipCarryTransformTest#aMaterialPointIsCarriedWithoutShipyardAddressError` (equal poses,
+  translation, rotation and changed centre, near/far shipyard and world positions).
+
+- **INV-VSK-22 [T][SYS]** A client ship-index message may update the registry and enqueue loads or
+  unloads only in its addressed dimension on the connection that received it. With no current world,
+  a different dimension, or a replacement connection, it has no world effect and does not throw.
+  A current message still applies all its index/load/unload entries. FOR: C18 JUMP-1/JUMP-3 keep the
+  crew with its ship through a crossing, and C31 HOLD-2 prevents outgoing-world work from affecting
+  a replacement presence. A ship UUID survives a crossing and is not a world address.
+  `network/ShipIndexDataMessageHandler.java:25-39` retains the receiving handler before scheduling
+  and validates it with the current world and wire dimension at execution. The world is not
+  captured at arrival: a valid JoinGame/Respawn may be ahead of this task on the main thread.
+  Pinned by `ShipReplicationConnectionIsolationTest#aCurrentIndexStillAppliesItsActualEntries`,
+  `ShipReplicationConnectionIsolationTest#anOldWorldIndexCannotWriteIntoAnotherDimension`,
+  `ShipReplicationConnectionIsolationTest#aPriorConnectionsIndexCannotWriteAfterReconnect`,
+  `ShipReplicationConnectionIsolationTest#anIndexRetiredWithItsWorldDoesNotThrow`.
+  REGIONS: `current delivery`,
+  `different dimension on the same connection`, `new connection in the same dimension`, `world absent`.
+
+- **INV-VSK-23 [T][SYS]** A pose task from an outgoing connection cannot deliver data to the replacement
+  connection's ship interpolator or change its declared linear/angular motion, even when it joins the same
+  dimension and loads the same ship UUID. For a loaded recipient, a current connection's task delivers the pose's actual
+  six world-axis velocity components in blocks/second and radians/second. FOR: C23 DECKSYNC-3 sends
+  motion with its pose for the current craft; C18 JUMP-9 restores the returning crew to that craft.
+  `network/ShipTransformUpdateMessageHandler.java:32-42`, `:55-69` retains the receiving handler before
+  scheduling and validates it at execution. Interpolation's timestamp rejection alone is insufficient:
+  the following ShipPhysicsData writes are part of the same addressed delivery.
+  Pinned by `ShipReplicationConnectionIsolationTest#aCurrentPoseDeliversItsActualLinearMotion`,
+  `ShipReplicationConnectionIsolationTest#aCurrentPoseDeliversItsActualAngularMotion`,
+  `ShipReplicationConnectionIsolationTest#aPriorConnectionsPoseCannotOverwriteCurrentLinearMotion`,
+  `ShipReplicationConnectionIsolationTest#aPriorConnectionsPoseCannotOverwriteCurrentAngularMotion`.
+  REGIONS: `current linear motion`, `current angular motion`, `old connection linear motion`,
+  `old connection angular motion`.
 
 ## Failure modes & edge cases
 
 - **Refused assembly is silent to the caller.** Too big, bedrock reached or past the reach: logged with its reason, the entry is skipped, and
-  the claim allocated at `createNewShip` stays spent; the caller that queued it has already been handed the uuid
-  [V] `WorldServerShipManager.java:199-203`, `:416-420`, `ShipChunkAllocator.java:84-86`.
-- **The ground an assembly is cut from is never relit** — the relight loop computes its chunk from the stale paste position
-  [V] `WorldServerShipManager.java`, the "Then relight the original chunks" block of `spawnNewShips`.
+  the claim it was given is handed back (`refuseSpawn`) — the caller that queued it has already been handed the uuid, so the log
+  is all it ever sees of the refusal
+  [V] `WorldServerShipManager.java:343-348`, `:577-582`, `ShipChunkAllocator.java:98-104`.
 - **The number of ships ALIVE in one world at once is bounded**: ship N sits at block Z ≈ 51 200·N, and vanilla's
   light code stops treating Z ≥ 30 000 000 as valid, so a world holding ~586 ships at once runs past it
   [V] `build/rfg/minecraft-src/java/net/minecraft/world/World.java:261`. Claims are given back (MECH-VSK-03), so
@@ -311,7 +365,7 @@ would register an unspawned ship [V] `ShipData.java:189-192`. A uuid may be re-u
   `#writeNBT`, `#unreadable`): neither installs or writes an EMPTY record, which the next save would make
   permanent. [T] `test/unit/VSWorldDataRecordTest` (the read half; a serializer that fails cannot
   be arranged without a stand-in, so the write half is unpinned).
-- **Immediate load stalls the game thread** for 289 chunk loads (`ClaimedChunkCacheController.java:104`).
+- **Immediate load stalls the game thread** for 289 chunk loads (`ClaimedChunkCacheController.java:95-104`).
 - **Cross-thread reads are unsynchronised beyond the pose.** The physics thread iterates `activeForcePositions` while the game thread edits it (the source says so,
   `PhysicsCalculations.java:191-193`). The pose watchdog no longer reads the live `watchingPlayers` list: it iterates an immutable
   copy the game thread publishes after each refill, destroy and unload (`PhysicsObject#getPublishedWatchingPlayers`;
@@ -323,6 +377,7 @@ would register an unspawned ship [V] `ShipData.java:189-192`. A uuid may be re-u
   again, a stale record would leave two client records on one claim, and `QueryableShipData#getShipFromChunk` throws on two, which
   `VSBridge#shipIdManagingBlock` reads as "no ship": every pilot gate on a reused claim would stay shut. The handler therefore lets
   a record arriving for a claim unload and remove any other record holding it (INV-VSK-19).
+
 - **Non-vanilla world providers**: a world that never fired `WorldEvent.Load` throws on first manager access (`MixinWorld.java:481-486`); one without the capability throws (`ValkyrienUtils.java:124-133`).
 
 ## Integration seams
@@ -355,11 +410,17 @@ Tunable; values are not pinned here.
 | MECH-VSK-15 | none (`[V]` only) |
 | INV-VSK-13 | `test/server/VsVendorSmokeTest.java:42`, `test/server/VSShipMotionServerTest.java:94` |
 | INV-VSK-15 | `test/client/VSShipIndexClientGroupTest#anUnloadedShipLeavesNoTileForTheClientToDraw` |
+| INV-VSK-22 | `test/client/ShipReplicationConnectionIsolationTest` (real scheduled jobs through current delivery, transfer, reconnect and unload) |
+| INV-VSK-23 | `test/client/ShipReplicationConnectionIsolationTest` (current and retired-connection delivery to loaded recipients, with linear and angular inputs) |
 
-(All under `src/test/java/dev/stannismod/stellurgy/`.) **No test found** for: the pose-send watchdog, the deconstruct states, or the
-terrain collider — a grep of `src/test` and `testframework` for `poseSendIsOverdue`, `DeconstructState`,
-`WorldPhysicsCollider` returns no file (2026-10-06). A test-only mixin records each refused spawn with VS's own reason
-(`src/test/java/dev/stannismod/stellurgy/test/mixin/MixinWorldServerShipManagerDiag.java:78`, `ship_spawn_refused`); it asserts nothing.
+(All under `src/test/java/dev/stannismod/stellurgy/`.) `checkTestBindings` reports current anchor coverage
+from compiled tests; an observation alone is not a pin. **No test found** for: the pose-send watchdog —
+`poseSendIsOverdue` appears in no file under `src/test` or `testframework`; the deconstruct states — named in
+`VSShipAssemblyExtentTest`'s javadoc as the half of INV-VSK-06 no instrument can stage; the terrain collider —
+its contacts are observed through the test mixin `MixinWorldPhysicsColliderContacts`, which feeds
+`PhysicsStepWindow`, but no test of it exists. A test-only mixin records each refused spawn with VS's own
+reason and each spawn's flood result
+(`src/test/java/dev/stannismod/stellurgy/test/mixin/MixinWorldServerShipManagerDiag.java:78,118`); it asserts nothing.
 
 ## Open questions
 

@@ -28,6 +28,17 @@ public interface ITransformInterpolator {
                               double angularX, double angularY, double angularZ);
 
     /**
+     * The same, with the server tick the pose is valid at. An interpolator that shows the pose of a
+     * stated tick needs it; one that only chases the newest pose may ignore it, which is what this
+     * default does.
+     */
+    default void onNewTransformPacket(@Nonnull ShipTransform newTransform, @Nonnull AxisAlignedBB newAABB,
+                                      double linearX, double linearY, double linearZ,
+                                      double angularX, double angularY, double angularZ, long serverTick) {
+        onNewTransformPacket(newTransform, newAABB, linearX, linearY, linearZ, angularX, angularY, angularZ);
+    }
+
+    /**
      * Moves the interpolator up 1 tick, moving the current transform closer to the latest transform.
      */
     void tickTransformInterpolator();
@@ -50,6 +61,17 @@ public interface ITransformInterpolator {
      * 0.5, and the capture guard read the difference as a teleport.</p>
      */
     void getShownVelocity(@Nonnull org.joml.Vector3d outLinear, @Nonnull org.joml.Vector3d outAngular);
+
+    /**
+     * The motion the craft DECLARED in the newest pose packet this interpolator took — world frame,
+     * blocks and radians per second — written into {@code outLinear} and {@code outAngular}.
+     *
+     * <p>The other question from {@link #getShownVelocity}: what the craft is doing, without whatever
+     * this client adds while it retires its own prediction error. A body's velocity RELATIVE to the
+     * craft is measured against this; measured against the shown rate, a still craft retiring a
+     * misprediction hands a body standing still in the world the error as a velocity of its own.</p>
+     */
+    void getDeclaredVelocity(@Nonnull org.joml.Vector3d outLinear, @Nonnull org.joml.Vector3d outAngular);
 
     /**
      * Returns the current smoothed AxisAlignedBB.

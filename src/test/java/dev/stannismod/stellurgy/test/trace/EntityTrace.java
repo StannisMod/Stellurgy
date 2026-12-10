@@ -28,13 +28,41 @@ public interface EntityTrace {
         return ((EntityTrace) entity).stellurgyTest$memory(type, create);
     }
 
-    /** The deck-gate recorders' memory: the verdict last recorded, and whether the body was on the
-     *  ground at the last travel return. */
+    /** The deck-contact recorder's memory: whether the body was on the ground the last tick the deck
+     *  frame looked at it — held, or asked about admitting it — so a landing is recorded as an edge. */
     final class DeckGate {
-        /** {@code (worldTime << 2) | verdict bits} of the last {@code deck_gate_decided}, or -1. */
-        public long lastGateRecord = -1L;
-        /** Whether the body was grounded at the previous travel return; null before the first. */
+        /** Whether the body was grounded the previous tick the deck frame saw it; null before the first. */
         public Boolean groundedAtLastTravel;
+    }
+
+    /** Where the deck frame found a body when its update in the deck's frame began: its WORLD
+     *  position, before the update moved it into the shipyard. */
+    final class DeckFrameUpdate {
+        public double startX, startY, startZ;
+        public String poseShipAtStart;
+        public double[] bodyLocalAtStart;
+        public double[] heldLocalAtStart;
+    }
+
+    /** What a server player's update in the deck's frame was handed: the deck point and deck-frame
+     *  velocity it started from, and whether he stood on something going in. */
+    final class DeckPlayerUpdate {
+        public double inX, inY, inZ, inMotionX, inMotionY, inMotionZ;
+        /** His WORLD velocity as the update found it, before it was rotated into the deck's frame. */
+        public double worldMotionX, worldMotionY, worldMotionZ;
+        public boolean groundIn;
+        /** His world velocity as a movement packet found it, before the packet's own move. */
+        public double claimHeadMotionX, claimHeadMotionY, claimHeadMotionZ;
+        /** What the packet declared: the ship it named, its touch count, and its point's height in it. */
+        public String claimShip;
+        public int claimTicksSinceTouched;
+        public double claimInShipY;
+        /** One replayed movement step: world velocity at its head, then the deck-frame velocity and
+         *  position just before and just after its {@code move}. */
+        public double stepHeadMotionX, stepHeadMotionY, stepHeadMotionZ;
+        public double stepPreMotionX, stepPreMotionY, stepPreMotionZ, stepPreX, stepPreY, stepPreZ;
+        public double stepPostMotionX, stepPostMotionY, stepPostMotionZ, stepPostX, stepPostY, stepPostZ;
+        public boolean stepMoved;
     }
 
     /** The suit-immunity recorder's memory: the last decision recorded, per atmosphere. */

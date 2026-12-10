@@ -74,7 +74,17 @@ public class ShipTransform {
     }
 
     public static Matrix4d createTransform(ShipTransform prev, ShipTransform current) {
-        return current.subspaceToGlobal.mul(prev.globalToSubspace, new Matrix4d());
+        // Composing the full matrices cancels shipyard-sized translations every tick. Their
+        // roundoff becomes a real carry of a resting body. Compose about the world-sized centres
+        // instead; only a CHANGE of subspace centre belongs in this world-to-world transform.
+        Matrix4d rotation = new Matrix4d(current.subspaceToGlobal).setTranslation(0, 0, 0)
+                .mul(new Matrix4d(prev.globalToSubspace).setTranslation(0, 0, 0));
+        Vector3d centreChange = new Vector3d(prev.centerCoord).sub(current.centerCoord);
+        current.subspaceToGlobal.transformDirection(centreChange);
+        Vector3d previousPosition = rotation.transformDirection(new Vector3d(prev.posX, prev.posY, prev.posZ));
+        return rotation.setTranslation(current.posX + centreChange.x - previousPosition.x,
+                current.posY + centreChange.y - previousPosition.y,
+                current.posZ + centreChange.z - previousPosition.z);
     }
 
     /**

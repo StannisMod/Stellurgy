@@ -1,7 +1,6 @@
 package dev.stannismod.stellurgy.space;
 
 import dev.stannismod.stellurgy.entity.EntityDummy;
-import dev.stannismod.stellurgy.integration.vs.ShipFrameTravel;
 import dev.stannismod.stellurgy.integration.vs.VSIntegration;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityList;
@@ -12,6 +11,7 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.WorldServer;
 
+import dev.stannismod.stellurgy.integration.vs.DeckFrameTick;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -238,12 +238,11 @@ public final class AboardBodies {
             // because a craft keeps its cruise across a crossing by design. The deck then climbed
             // out from under the cargo, which reads afterwards as "the crossing dropped it".
             //
-            // The contact capture cannot cover this: it is keyed on deck SUPPORT and takes an
-            // EntityLivingBase, so an item — the commonest thing to be carrying — is never a
-            // candidate for it. A declared seed is the only path that reaches a non-living body,
-            // and it is the same one a dismount and an arrival already use.
-            boolean held = ShipFrameTravel.seedShipFrameCapture(
-                    restored, shipId, sub[0], sub[1], sub[2]);
+            // Declared to the deck's own frame, which takes items and mobs and lets them move on the
+            // deck from there. A body that frame refuses is in a state the deck does not hold (in
+            // water, riding, ...) and is the world's: it is placed, not held, and the warning below
+            // says so.
+            boolean held = DeckFrameTick.holdAt(restored, shipId, sub[0], sub[1], sub[2]);
             if (!held) {
                 // Placed but not held: say so rather than counting it as a clean carry. The body is
                 // where it should be THIS tick and will be left behind the moment the craft moves,

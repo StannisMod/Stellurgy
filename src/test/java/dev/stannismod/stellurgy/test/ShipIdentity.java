@@ -13,12 +13,11 @@ import static org.junit.Assert.assertTrue;
  * therefore satisfied byte-identically by a body resolved against somebody else's craft, and no
  * amount of tightening the flag itself changes that: the flag is not the part that is ambiguous.</p>
  *
- * <p><b>The disambiguator was already in the reply.</b> {@code ShipFrameTravel.explainHandles} puts
- * {@code anchorShipId} — the id of the ship actually holding the capture — into every
- * {@code stellurgytest vs deck-capture} answer. Measured 2026-09-06: 0 of the suite's 103 {@code
- * deck-capture} call sites read it, against 52 that assert on {@code alreadyTracked} /
- * {@code verdict} / {@code hullStand}. So this is not a new capability; it is spending one that was
- * already being thrown away.</p>
+ * <p><b>The disambiguator was already in the reply.</b> The probe puts {@code anchorShipId} — the
+ * id of the ship actually holding the capture — into every {@code stellurgytest vs deck-capture}
+ * answer. Measured 2026-09-06: 0 of the suite's 103 {@code deck-capture} call sites read it, against
+ * 52 that asserted on the capture flags alone. So this is not a new capability; it is spending one
+ * that was already being thrown away.</p>
  *
  * <p><b>That reply is read by {@link DeckCapture}, not here</b> (2026-09-17): the anchor, the
  * containing hulls and the first-contact candidate are fields of ONE producer, and its reader owns
@@ -175,6 +174,16 @@ public final class ShipIdentity {
 
     private static boolean inDim(String record, Integer dim) {
         return dim == null || Events.number(record, "dim") == dim;
+    }
+
+    /** A fresh accepted movement receipt closes the client/server handoff even without a new episode edge. */
+    public static String awaitNextServerOwnerReceipt(Events server, int entityId, String shipId,
+                                                     String what, int tickBudget) throws Exception {
+        assertTrue("a server receipt must name the intended craft", shipId != null);
+        long mark = server.markInstrumented();
+        return server.awaitRecordWithFields(mark, "deck_owner_receipt", what, tickBudget,
+                "e", String.valueOf(entityId), "requestedShip", shipId, "acceptedShip", shipId,
+                "ownerKnown", "true", "aboard", shipId);
     }
 
 

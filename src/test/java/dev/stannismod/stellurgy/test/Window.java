@@ -88,6 +88,14 @@ public final class Window<T> {
     /** Both reads and the span, for the message of the verdict that judged them. */
     @Override
     public String toString() {
-        return "first=" + first + " second=" + second + " over " + tickSpan + " ticks";
+        return "first=" + shown(first) + " second=" + shown(second) + " over " + tickSpan + " ticks";
+    }
+
+    /** A read as text; an array's elements, since an array's own {@code toString} is its identity hash. */
+    private static String shown(Object reading) {
+        if (reading instanceof double[]) {
+            return java.util.Arrays.toString((double[]) reading);
+        }
+        return reading instanceof Object[] ? java.util.Arrays.deepToString((Object[]) reading) : String.valueOf(reading);
     }
 }

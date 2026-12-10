@@ -1,7 +1,9 @@
 package dev.stannismod.stellurgy.test.client;
 
 import dev.stannismod.stellurgy.test.*;
-import dev.stannismod.stellurgy.test.contract.LegacyWitness;
+import dev.stannismod.stellurgy.test.contract.Pins;
+import dev.stannismod.stellurgy.test.contract.NotYetRed;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.test.contract.ServerOnly;
 import dev.stannismod.stellurgy.test.contract.Wait;
 import org.junit.FixMethodOrder;
@@ -40,10 +42,14 @@ import static org.junit.Assert.assertTrue;
  * ({@code blobSize=28} on the ground and aboard), so a ship's own blocks seal normally; the blob's
  * member cells are the ship's SUBSPACE addresses ({@code 5120005,129,51200} &rarr;
  * {@code PressurizedAir}), while the WORLD cell the same cabin occupies ({@code 5207,70,5203})
- * reports the dimension default, and a player standing inside that pressurised cabin resolves
- * {@code air} — against {@code PressurizedAir} for the identical cabin on the ground. The
- * assertions therefore pin the CURRENT behaviour: when the atmosphere gate learns to resolve in
- * the ship frame this test goes red and must be rewritten to the new contract.</p>
+ * reports the dimension default, and a player standing inside that pressurised cabin resolved
+ * {@code air} — against {@code PressurizedAir} for the identical cabin on the ground.</p>
+ *
+ * <p><b>What changed (2026-09-30).</b> A player the deck holds now has his living update run in the
+ * deck's frame, so the atmosphere gate reads him at his place IN the craft, where its sealed cabin
+ * is: RESULT-3 is now the contract a crew member breathes his own cabin's air. The blob itself is
+ * still keyed in the craft's addresses (RESULT-2), so a body NOT held by the deck - flying inside the
+ * cabin, say - still resolves the world default.</p>
  */
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)
 public class VSShipAtmosphereFrameSpikeTest extends AbstractSharedVsClientTest {
@@ -119,8 +125,15 @@ public class VSShipAtmosphereFrameSpikeTest extends AbstractSharedVsClientTest {
             at = "if (blobHandler.canFormBlob()) {",
             replacedBy = "if (blobHandler.canFormBlob() && Math.abs(blockPos.x) <= 1000000) {",
             fails = "RESULT-1: a vent in a sealed cabin built on an ASSEMBLED ship must still seal", on = "2026-10-18")
+    @NotYetRed(prose = "RESULT-3 has not been seen red against the current code. The old observation was the"
+            + " tree before the server player's living update was redirected into"
+            + " {@code DeckFrameTick#updatePlayer} by a network-handler mixin, so his update ran outside the deck's"
+            + " frame: the player inside the pressurised cabin resolved {@code air} - measured 2026-07-26 and"
+            + " again in every run of this method until 2026-09-30, when its assertion was the inverse of this"
+            + " one. No fragment of the current code was broken for it.")
+    @Pins("ENT-9")
     @Test
-    public void aSealedShipCabinDoesNotReachItsOwnCrew_documentsKnownBug() throws Exception {
+    public void aSealedShipCabinReachesItsOwnCrew() throws Exception {
 
         // WHERE THIS SCENARIO STANDS IS ASKED FOR, NOT CHOSEN. Both structures come off the one
         // plot, so the 400-block separation below is the only spatial fact this class still states.
@@ -224,14 +237,19 @@ public class VSShipAtmosphereFrameSpikeTest extends AbstractSharedVsClientTest {
 
         // RESULT 3 — the gate that actually matters: a body standing inside the sealed cabin.
         // Re-map first: the ship keeps drifting, so the cabin's world image is only valid now.
-        double[] wNow = toWorld(vx, vy, vz);
+        // At the MIDDLE of the 3x3 cavity, not at (vx, vy, vz): that is the cavity's corner, where a
+        // body 0.6 wide stands half inside the stone wall. Measured 2026-10-05 once his own client
+        // ran his update in the deck's frame: vanilla's push-out-of-blocks moved him 0.1 a tick off
+        // the wall, the cell under his feet crossed into the wall's, and the gate that had resolved
+        // him to PressurizedAir resolved him back to air two ticks later. The control leg stands him
+        // at a cell's centre for the same reason.
+        double[] wNow = toWorld(vx + 1, vy, vz + 1);
         String aboardCached = cachedAtmosphereWithPlayerAt(wNow[0], wNow[1], wNow[2]);
         System.out.println("[S1/ship] cachedForPlayerAboard=" + aboardCached);
-        assertTrue("RESULT-3: a player standing INSIDE the ship's pressurised cabin resolves "
-                        + aboardCached + " — the per-entity gate keys his WORLD position against "
-                        + "a SUBSPACE-keyed blob, so a sealed hull does not reach its own crew "
-                        + "(control, same cabin on the ground: " + ctrlCached + ")",
-                !"PressurizedAir".equalsIgnoreCase(aboardCached));
+        assertTrue("RESULT-3: a player standing INSIDE the ship's pressurised cabin must breathe it,"
+                        + " as he does the identical cabin on the ground (control: " + ctrlCached
+                        + "); he resolves " + aboardCached,
+                "PressurizedAir".equalsIgnoreCase(aboardCached));
     }
 
     // ── cabin construction / sealing ──────────────────────────────────────────────────────

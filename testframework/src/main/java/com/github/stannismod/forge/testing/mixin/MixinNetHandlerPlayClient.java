@@ -119,6 +119,14 @@ public class MixinNetHandlerPlayClient {
     /** One observation point for the file; a seam that ran says so under this name. */
     private static final String INSTRUMENT = "client_play_packet_events";
 
+    @Inject(method = "handleEntityVelocity", at = @At("TAIL"), require = 1)
+    private void forgeTest$velocityApplied(SPacketEntityVelocity packet, CallbackInfo ci) {
+        ForgeTestClientBootstrap.noteInstrumentEntered("client_entity_velocity_applied");
+        ForgeTestClientBootstrap.recordEvent("client_entity_velocity_applied", "\"e\":" + packet.getEntityID()
+                + ",\"velocityX8000ths\":" + packet.getMotionX() + ",\"velocityY8000ths\":" + packet.getMotionY()
+                + ",\"velocityZ8000ths\":" + packet.getMotionZ());
+    }
+
     @Inject(method = "handleChunkData", at = @At("TAIL"))
     private void forgeTest$recordChunkApplied(SPacketChunkData packet, CallbackInfo ci) {
         ForgeTestClientBootstrap.noteInstrumentEntered(INSTRUMENT);

@@ -79,9 +79,37 @@ public final class ClientInstruments {
             rows.add(new String[]{trace + window, "close", Kind.RECORDER.name()});
         }
         rows.add(new String[]{trace + "SideTrace", "discardClientWindows", Kind.RECORDER.name()});
+        rows.add(new String[]{trace + "RemoteModelWindow", "openWithCraftField", Kind.RECORDER.name()});
+        rows.add(new String[]{trace + "RemoteModelWindow", "openWithTwoCraftFields", Kind.RECORDER.name()});
+        rows.add(new String[]{trace + "RemoteModelWindow", "inspectField", Kind.READ.name()});
+        rows.add(new String[]{trace + "FieldHostDataWindow", "openForBodyWithPeer", Kind.RECORDER.name()});
+        rows.add(new String[]{trace + "FieldHostDataWindow", "close", Kind.RECORDER.name()});
+        rows.add(new String[]{trace + "FieldHostDataWindow", "hideCandidateSnapshot", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "FieldHostDataWindow", "hideHostPhysics", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "FieldHostDataWindow", "hideHostChunks", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "FieldHostDataWindow", "hideEmitterState", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "PlayConnectionPacketWindow", "openForBody", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "PlayConnectionPacketWindow", "close", Kind.RECORDER.name()});
+        rows.add(new String[]{trace + "PlayConnectionPacketWindow", "release", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "PlayConnectionPacketWindow", "releaseOnDisconnect", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "CraftCandidateReadWindow", "open", Kind.RECORDER.name()});
+        rows.add(new String[]{trace + "CraftCandidateReadWindow", "close", Kind.RECORDER.name()});
+        rows.add(new String[]{trace + "CraftCandidateReadWindow", "followReplacementWorld", Kind.RECORDER.name()});
+        rows.add(new String[]{trace + "CraftCandidateReadWindow", "read", Kind.READ.name()});
+        rows.add(new String[]{trace + "CraftCandidateReadWindow", "failNext", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "CraftCandidateReadWindow", "failDuringIteration", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "ShipReplicationTaskWindow", "openIndex", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "ShipReplicationTaskWindow", "openLinearPose", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "ShipReplicationTaskWindow", "openAngularPose", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "ShipReplicationTaskWindow", "release", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "ShipReplicationTaskWindow", "releaseOnWorldUnload", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "ShipReplicationTaskWindow", "close", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "MovementExchangeWindow", "openClient", Kind.RECORDER.name()});
+        rows.add(new String[]{trace + "MovementExchangeWindow", "closeClient", Kind.RECORDER.name()});
         rows.add(new String[]{trace + "RespawnPacketArming", "open", Kind.ARMING.name()});
         rows.add(new String[]{trace + "RespawnPacketArming", "close", Kind.ARMING.name()});
         rows.add(new String[]{trace + "ShoveArming", "open", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "ShoveArming", "openWithWorldDeclaration", Kind.ARMING.name()});
         rows.add(new String[]{trace + "ShoveArming", "close", Kind.ARMING.name()});
         rows.add(new String[]{trace + "LathePoseArming", "open", Kind.ARMING.name()});
         rows.add(new String[]{trace + "LathePoseArming", "close", Kind.ARMING.name()});
@@ -118,6 +146,35 @@ public final class ClientInstruments {
         rows.add(new String[]{trace + "EngineHoldWindow", "open", Kind.RECORDER.name()});
         rows.add(new String[]{trace + "EngineHoldWindow", "peek", Kind.RECORDER.name()});
         rows.add(new String[]{trace + "EngineHoldWindow", "close", Kind.RECORDER.name()});
+        // Holds an error open in every craft's shown velocity, for the behaviour mixin that adds it where the
+        // interpolator answers: the client retiring a mispredicted pose, which the held-teleport scenario arranges.
+        rows.add(new String[]{trace + "ShownVelocitySkew", "open", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "ShownVelocitySkew", "close", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "VehicleWildClaimWindow", "openAfterControlledSteps", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "VehicleWildClaimWindow", "close", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "VehicleWildClaimWindow", "replayAfterMountChange", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "VehicleWildClaimWindow", "replayOnCurrentMount", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "VehicleWildClaimWindow", "replayCapturedAfterPlacement", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "VehicleCorrectionChunkGap", "open", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "VehicleCorrectionChunkGap", "close", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "VehicleCorrectionChunkGap", "cycleController", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "VehicleCorrectionChunkGap", "zeroHealth", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "VehicleCorrectionChunkGap", "openWithMissingPose", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "VehicleCorrectionChunkGap", "restorePoseAfterFloorData", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "PendingMountSeedWindow", "openForControllerCycle", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "PendingMountSeedWindow", "close", Kind.ARMING.name()});
+        // Holds the client's ship load decisions for the behaviour mixin that skips the pass while a window is
+        // open: the client that fell behind, which the lagging-reload scenario arranges.
+        rows.add(new String[]{trace + "ShipLoadDecisionHold", "open", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "ShipLoadDecisionHold", "release", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "ShipLoadDecisionHold", "close", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "ClientChunkArrivalHold", "open", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "ClientChunkArrivalHold", "openAroundBlockCell", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "ClientChunkArrivalHold", "release", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "ClientChunkArrivalHold", "close", Kind.ARMING.name()});
+        // Renders the client half of the flight recorder and records it in the client's own log at the moment
+        // the test asks: the smoothness scenario's client read.
+        rows.add(new String[]{trace + "MotionTraceClientSummary", "record", Kind.RECORDER.name()});
         rows.add(new String[]{client + "ClientDimensions", "forgeRegisteredOnClient", Kind.READ.name()});
         rows.add(new String[]{client + "JeiRegistrationReading", "readOnClient", Kind.READ.name()});
         rows.add(new String[]{client + "MachineGuiReading", "energyOnClient", Kind.READ.name()});

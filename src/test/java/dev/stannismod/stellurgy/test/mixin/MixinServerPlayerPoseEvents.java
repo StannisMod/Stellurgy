@@ -1,5 +1,6 @@
 package dev.stannismod.stellurgy.test.mixin;
 
+import dev.stannismod.stellurgy.integration.vs.DeckFrameTick;
 import dev.stannismod.stellurgy.test.trace.TestTrace;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.network.NetHandlerPlayServer;
@@ -14,7 +15,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * The SERVER's idea of a player's pose, as an event: {@code player_pose_received}, with {@code who},
- * {@code yaw}, {@code pitch} and {@code sneaking} as the server holds them.
+ * {@code yaw}, {@code pitch} and {@code sneaking} as the server holds them, plus its actual deck
+ * owner after that handler. The latter lets a movement exchange be paired with the owner it left.
  *
  * <p>A click travels in a packet of its own, and the packet carries neither the look nor the sneak:
  * the server decides it on whatever pose it last received. So a test that turns the client's head or
@@ -51,14 +53,16 @@ public abstract class MixinServerPlayerPoseEvents {
     @Unique
     private void stellurgyTest$recordPose() {
         EntityPlayerMP self = this.player;
-        if (self == null) {
+        if (self == null || !self.getServerWorld().isCallingFromMinecraftThread()) {
             return;
         }
         TestTrace.instrument(self, INSTRUMENT);
+        String aboard = DeckFrameTick.heldShipId(self);
         String pose = "\"who\":\"" + TestTrace.json(self.getName()) + "\""
                 + ",\"yaw\":" + self.rotationYaw
                 + ",\"pitch\":" + self.rotationPitch
-                + ",\"sneaking\":" + self.isSneaking();
+                + ",\"sneaking\":" + self.isSneaking()
+                + ",\"aboard\":" + (aboard == null ? "null" : "\"" + TestTrace.json(aboard) + "\"");
         if (pose.equals(stellurgyTest$lastPose)) {
             return;
         }

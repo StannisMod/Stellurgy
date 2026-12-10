@@ -1,15 +1,26 @@
 package dev.stannismod.stellurgy.test.client;
 
 
-import dev.stannismod.stellurgy.test.*;
-import dev.stannismod.stellurgy.test.contract.LegacyWitness;
-import dev.stannismod.stellurgy.test.contract.ServerOnly;
-import dev.stannismod.stellurgy.test.contract.Wait;
 import org.junit.FixMethodOrder;
 import org.junit.Test;
 import org.junit.runners.MethodSorters;
 
+
+import dev.stannismod.stellurgy.test.DeckCapture;
+import dev.stannismod.stellurgy.test.Events;
+import dev.stannismod.stellurgy.test.GameTicks;
+import dev.stannismod.stellurgy.test.Reply;
+import dev.stannismod.stellurgy.test.ShipAssembly;
+import dev.stannismod.stellurgy.test.PilotSeat;
+import dev.stannismod.stellurgy.test.ShipInfo;
+import dev.stannismod.stellurgy.test.FixtureSite;
+import dev.stannismod.stellurgy.test.RocketFixture;
+import dev.stannismod.stellurgy.test.ShipIdentity;
+
 import static org.junit.Assert.assertTrue;
+import dev.stannismod.stellurgy.test.contract.NotYetRed;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
+import dev.stannismod.stellurgy.test.contract.Wait;
 
 /**
  * Interior boarding of a non-upright ship - the enclosed-interior capture, and the flying-aboard
@@ -52,29 +63,46 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
     private static final double RESEATED_AT_HIS_STAND_BLOCKS = 1.1;
 
     /**
-     * How far an ascending body must rise ALONG THE DECK NORMAL, and how far it may stray across
-     * it, in subspace blocks.
+     * The least an ascending flyer must rise along the deck normal for the DIRECTION of his climb to
+     * be read at all, in subspace blocks.
      *
-     * <p>Both are the test's own, and the pair is the whole claim: the climb is along the deck's
-     * own +Y rather than the world's. The lateral bound is deliberately close to the vertical one,
-     * so a body climbing at 45 degrees — which is what a world-frame ascent looks like on a rolled
-     * deck — fails.</p>
+     * <p>Derived from vanilla's creative flight, which the flyer aboard keeps: each tick ascend is
+     * held adds {@code getFlySpeed() * 3} = 0.15 to his vertical motion ({@code
+     * EntityPlayerSP#onLivingUpdate}), and {@code EntityPlayer#travel} keeps 0.6 of it after the move.
+     * From rest, the dose's four held ticks climb 0.15 + 0.24 + 0.294 + 0.326 = 1.01. Half of that is
+     * asked, so a body that barely moved cannot pass on a direction measured out of noise. Measured
+     * 2026-10-04: 1.383 over the dose, the two probe round trips inside it adding ticks.</p>
+     *
+     * <p>A MINIMUM rises with every extra tick the probes add, so it is not the claim — the angle
+     * below is, and the angle does not depend on the dose.</p>
      */
-    private static final double ASCENT_ALONG_NORMAL_BLOCKS = 1.2;
-    /** @see #ASCENT_ALONG_NORMAL_BLOCKS */
-    private static final double ASCENT_LATERAL_BLOCKS = 1.6;
+    private static final double MIN_CLIMB_ALONG_NORMAL_BLOCKS = 0.5;
+
+    /**
+     * How far the climb may lean off the deck normal, degrees. The claim itself: an ascent along the
+     * deck's own +Y leans by nothing, and a world-up ascent leans by the hull's roll, which the
+     * arrangement puts past this with margin (see the roll gate in the scenario).
+     */
+    private static final double MAX_CLIMB_LEAN_DEGREES = 45.0;
 
     /**
      * Readings, two client ticks apart, of a flyer holding ascend on the deck — and so the DOSE of
-     * flight: four client ticks, which the 2026-09-23 gate measured taking him +2 along the deck
-     * normal (subFly=129.0, dySub=2.0 after two samples), against the {@link
-     * #ASCENT_ALONG_NORMAL_BLOCKS} the assertion asks for. One measurement, printed on every run as
-     * {@code [flyaboard]}, is what a retuning starts from.
+     * flight: four client ticks, at least. Read from the census's unfloored deck point.
      */
     private static final int FLY_ABOARD_DOSE_SAMPLES = 2;
 
-    /** Client ticks of held descend after the climb — derived, not measured; see its use. */
-    private static final int FLY_ABOARD_DESCEND_TICKS = 10;
+    /**
+     * Client ticks of held descend after the climb.
+     *
+     * <p>Short on purpose: a flyer that touches the deck has his flight cleared by vanilla itself
+     * ({@code EntityPlayerSP#onLivingUpdate}: on the ground and flying, flying is set false), and
+     * the double-tap that follows then turns flight back ON. Measured 2026-10-04: after ten ticks
+     * of descend the "flight off" double-tap jumped him off the deck and started flight, and he
+     * hovered for the whole landing window. Four ticks sink at most the law's 1.01 from rest, and
+     * less here, where the climb's own upward motion is still being cancelled; the climb put him
+     * more than that above the deck.</p>
+     */
+    private static final int FLY_ABOARD_DESCEND_TICKS = 4;
 
     @Override
     protected String subsystem() {
@@ -92,8 +120,6 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
      * a shared client always has a neighbour in candidacy.
      */
     private String scenarioShipId;
-    private static final String SHIP_FRAME_TRAVEL =
-            "dev.stannismod.stellurgy.integration.vs.ShipFrameTravel";
 
     /**
      * How long one link of a deck-capture chain may take. A DEADLINE for a discrete event, not a
@@ -141,15 +167,8 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
 
     /**
      * The MODE production last committed for a captured body, from its own record — {@code "aboard"}
-     * (deck semantics: deck gravity, deck camera) or {@code "hull"} (world semantics on the outer
-     * hull), or {@code null} when it committed none since {@code mark}.
-     *
-     * <p>Every mode transition goes through one private method and this is the record taken there, so
-     * the distinction all three scenarios assert is read from production's own commit rather than
-     * inferred from a probe's dump of the state map. Its one blind spot is named in the mixin: a
-     * re-capture taken on the hull-stand travel path restores {@code hullStand} after the record, and
-     * reads {@code "aboard"} for a body that finishes the tick in hull-stand — which is why the
-     * server's own end-of-window verdict is still read beside it.</p>
+     * when a deck took it (deck semantics: deck gravity, deck camera) — or {@code null} when it
+     * committed none since {@code mark}.
      */
     private static String lastCommittedMode(String modeReply) {
         return Events.lastField(modeReply, "mode");
@@ -160,11 +179,9 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
      * {@code wanted} — or a failure here, carrying every mode production committed and in which
      * order.
      *
-     * <p><b>An {@code awaitMatching} and not an {@code await}</b>, because the mode is a state
-     * production can reach in two commits: a body may be taken in hull-stand and PROMOTED to aboard
-     * on a later tick, so what is waited for is the settled ANSWER rather than one edge. That is a
-     * condition over the records, which is what {@code awaitMatching} is for — and it is still the
-     * log, not a probe dump, so a failure narrates the sequence.</p>
+     * <p><b>An {@code awaitMatching} and not an {@code await}</b>: what is waited for is the LAST
+     * committed answer rather than one edge, a condition over the records — and it is still the log,
+     * not a probe dump, so a failure narrates the sequence.</p>
      */
     private String awaitCommittedMode(Events log, long mark, String wanted, String what)
             throws Exception {
@@ -192,24 +209,20 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
      * A pilot dismounted inside an inverted ship and moved about inside it stays held by that ship
      * with deck semantics, at his deck spot, with the ship camera engaged.
      */
-    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the inversion is accepted", member = "VSIntegration#flightComputerOf",
-            at = "return VSBridge.flightComputerOfLoadedShip(world, shipUuid);", replacedBy = "return null;",
-            fails = "attitude hold must accept the inversion", on = "2026-10-18")
-    @dev.stannismod.stellurgy.test.contract.NotYetRed(prose = "the contract verdict (\"the client camera must engage for"
-            + " the re-seated interior body\"): {@code ShipFrameTravel#applySeedCapture} at"
-            + " {@code installed.seedAnchored = true;} -> `installed.seedAnchored = true; installed.hullStand = true;`,"
-            + " then at {@code captureState(entity, shipId, subX, subY, subZ, 0.0, 0.0, 0.0);} dropped — green under both"
-            + " (logs/fix-tests/w3-replay-9.log, -11.log), 2026-10-19: the re-seat reaches the deck by another path"
-            + " than the seed's capture.")
+    @NotYetRed(prose = "no verdict is red against the current code. The 2026-09-28 records broke the arrangement"
+            + " (the attitude hold accepting the inversion) and a dismount seed's hull-stand mode, since deleted."
+            + " The interior gate, {@code DeckFrameTick#admissionFor} at"
+            + " {@code ? DeckBoarding.interiorCandidate((EntityLivingBase) entity) : null} replaced by"
+            + " {@code ? null : null}, left it GREEN (2026-10-18): the re-seat goes through the dismount seed, not"
+            + " the interior gate.")
     @Test
     @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advanceWorld(serverClient(), 0, INVERSION_SLEW_TICKS);",
             why = "the same slew window the roofed-deck scenario below argues.")
-    @ServerOnly(at = "GameTicks.advanceWorld(serverClient(), 0, INVERSION_SLEW_TICKS);",
-            why = "the slew is a server command to the flight computer; the read is the server's ship report.")
     @Wait(shape = Wait.Shape.WINDOW, at = "for (int i = 0; i < 30; i++) {",
             why = "coming to rest is a value approached over ticks, not an instant production commits; the trace"
                     + " is the deliverable, and the per-tick record read after this loop carries the verdict."
                     + " What this cannot see: motion inside one 3-tick sample.")
+    @dev.stannismod.stellurgy.test.contract.Pins("CREW-C12")
     public void aBodyReleasedInsideAnInvertedShipIsSeatedBackOnTheDeck()
             throws Exception {
         final FixtureSite site = site();
@@ -256,6 +269,7 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
         System.out.println("[interior] census standing: server=" + read("stellurgytest vs subspace-census").raw()
                 + " client={ship=" + censusField("ship")
                 + " tracked=" + censusField("tracked")
+                + " heldBy=" + censusField("heldBy")
                 + " subPos=" + censusField("subPos")
                 + " chunkLoaded=" + censusField("chunkLoaded")
                 + " nonAir=" + censusField("nonAir")
@@ -374,14 +388,10 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
         // window holding hundreds of resolved ticks of a body that was aboard the entire time.
         // Measured 2026-09-16, both interior scenarios.
         //
-        // The claim was never about a transition. It is that the body ends up under DECK semantics
-        // rather than pinned to the cavity's world floor by the outer-hull fallback, and that is a
-        // STATE: `hullStand` false on a live capture. Read it, do not wait for an edge that says it.
+        // The claim was never about a transition. It is that this craft's deck still holds the body,
+        // and that is a STATE: read it, do not wait for an edge that says it.
         DeckCapture modesAfter = deckCaptureOfThisShip(scenarioShipId,
-                "the body in the cavity must still be held by THIS craft");
-        assertTrue("the body inside the hull must be held under DECK semantics, not demoted to the"
-                + " outer-hull mode that pins it to the cavity's world floor: " + modesAfter.raw(),
-                !modesAfter.hullStand);
+                "the body inside the hull must still be held by THIS craft's deck");
         // Since the TELEPORT, not since a re-claim that no longer happens: the window this leg cares
         // about is "did anything let go of him while he was being moved about inside the hull", and
         // the honest answer is that there should be nothing in it at all.
@@ -397,18 +407,13 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
 
         // The interior-boarding contract: the deck reclaims the released body - it is carried
         // back by SHIP-frame gravity (never lost through the world-down cockpit opening to the
-        // world below, never pinned by the outer-hull fallback), stays resolved ABOARD at its
-        // deck spot, and the client's ship camera engages.
+        // world below), stays held ABOARD at its deck spot, and the client's ship camera engages.
         // Read at the END of the settle, off the live capture, and NOT off the mode edge: the
         // episode is unbroken through this whole leg, so nothing transitions and no mode record is
-        // written. `hullStand` false IS "held with deck semantics"; it is production's own
-        // distinction, asked of the state rather than of a history of changes to it.
-        DeckCapture modesSettled = deckCaptureOfThisShip(scenarioShipId,
-                "the settled body must still be held by THIS craft");
-        assertTrue("a body moved about inside the ship must stay held with DECK semantics, not with"
-                + " world semantics on the outer hull (" + modesSettled.raw() + ", releases in this"
-                + " window: " + releasesAfter + "): " + trace,
-                !modesSettled.hullStand);
+        // written.
+        deckCaptureOfThisShip(scenarioShipId,
+                "a body moved about inside the ship must stay held by THIS craft's deck (releases in"
+                        + " this window: " + releasesAfter + "): " + trace);
         assertTrue("the body must stay WITH the inverted ship at its deck spot, not fall out "
                 + "(preY=" + preY + " settledY=" + settledY + ", cap=" + capEnd.raw() + "): " + trace,
                 Math.abs(settledY - preY) < STAYED_WITH_THE_SHIP_BLOCKS && capEnd.alreadyTracked);
@@ -426,9 +431,13 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
     /**
      * A body unsupported mid-cavity of an enclosed, inverted cockpit is claimed by the deck below it.
      */
-    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "VSIntegration#flightComputerOf",
-            at = "return VSBridge.flightComputerOfLoadedShip(world, shipUuid);", replacedBy = "return null;",
-            fails = "attitude hold must accept the inversion", on = "2026-10-18")
+    @NotYetRed(prose = "no verdict is red against the current code; the 2026-09-28 record broke only the"
+            + " arrangement (the attitude hold accepting the inversion). The interior gate,"
+            + " {@code DeckFrameTick#admissionFor} at"
+            + " {@code ? DeckBoarding.interiorCandidate((EntityLivingBase) entity) : null} replaced by"
+            + " {@code ? null : null}, left it GREEN (2026-10-18): the displaced body is never released - a floor"
+            + " within {@code DeckBoarding.FLOOR_PROBE_DEPTH} below keeps it - so nothing is reclaimed and the gate"
+            + " this method is named for is never asked.")
     @Test
     @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advanceWorld(serverClient(), 0, INVERSION_SLEW_TICKS);",
             why = "then the attitude READ — the pair that replaces a fixed 200 CLIENT ticks and the re-stepping"
@@ -444,8 +453,6 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
                     + " on a starved box this window can still end short — and then the read below says so,"
                     + " loudly and typed. A link on the hull reaching its commanded attitude would remove that"
                     + " too; nothing publishes one yet.")
-    @ServerOnly(at = "GameTicks.advanceWorld(serverClient(), 0, INVERSION_SLEW_TICKS);",
-            why = "the slew is a server command to the flight computer; the read is the server's ship report.")
     @Wait(shape = Wait.Shape.WINDOW, at = "for (int i = 0; i < 30; i++) {",
             why = "rest is approached, not announced, and this trace is what a red reads. What it cannot see:"
                     + " motion inside one 3-tick sample.")
@@ -597,16 +604,13 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
         // A live STATE read, not a wait on the mode edge — see the sibling scenario above for why
         // that edge no longer fires: the episode is never broken, so the mode never transitions.
         DeckCapture modesAfter = deckCaptureOfThisShip(scenarioShipId,
-                "the displaced cavity body must still be held by THIS craft");
-        assertTrue("the displaced body must be held under DECK semantics, not demoted to the"
-                + " outer-hull mode that pins it to the cavity's world floor: " + modesAfter.raw(),
-                !modesAfter.hullStand);
+                "the displaced cavity body must still be held by THIS craft's deck");
         boolean shipCam = Boolean.parseBoolean(deckCameraText("active"));
         double settledY = bot().reportState().get("playerY").getAsDouble();
         double[] subEnd = parseSub(censusField("subPos"));
         DeckCapture capEnd = DeckCapture.read(c -> read(c).raw());
         // Every release in the displacement window, each with the gate that performed it: a
-        // `noDeckBelow` or `noHullContact` here would say the enclosure term did NOT hold the body,
+        // `noDeckBelow` here would say the enclosure term did NOT hold the body,
         // which is the failure this scenario is about and is not visible in a height alone.
         String releasesAfter = clientEvents.since(releaseMark, "deck_released");
         System.out.println("[cavity] shipCamActive=" + shipCam + " preY=" + preY + " settledY="
@@ -615,18 +619,14 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
                 + " releasesInWindow=" + releasesAfter + " :: " + trace);
 
         // The interior-boarding contract, positive half: the ENCLOSED unsupported body is the
-        // deck's - claimed ABOARD (not pinned by the outer-hull fallback on the cavity's
-        // world-floor), carried back against world gravity to its deck stand, ship camera on.
-        // The live state at the end of the settle, for the reason given at the sibling scenario:
-        // the episode never breaks here, so the mode edge never fires and a history of changes is
-        // the wrong instrument for a claim about where the body ENDED.
-        DeckCapture modesSettled = deckCaptureOfThisShip(scenarioShipId,
-                "the settled cavity body must still be held by THIS craft");
-        assertTrue("an unsupported body in an enclosed cavity must be held with DECK semantics, not"
-                + " pinned by the outer-hull fallback (" + modesSettled.raw() + ") | the releases in this"
-                + " window, each with the gate that performed it: " + releasesAfter
-                + " | server verdict " + capEnd.raw() + " :: " + trace,
-                !modesSettled.hullStand);
+        // deck's - claimed ABOARD, carried back against world gravity to its deck stand, ship
+        // camera on. The live state at the end of the settle, for the reason given at the sibling
+        // scenario: the episode never breaks here, so the mode edge never fires and a history of
+        // changes is the wrong instrument for a claim about where the body ENDED.
+        deckCaptureOfThisShip(scenarioShipId,
+                "an unsupported body in an enclosed cavity must be held by THIS craft's deck | the"
+                        + " releases in this window, each with the gate that performed it: "
+                        + releasesAfter + " :: " + trace);
         assertTrue("deck gravity must carry the body BACK to the deck, not let it settle on the "
                 + "roof ~3 world blocks below (preY=" + preY + " settledY=" + settledY + "): " + trace,
                 Math.abs(settledY - preY) < CARRIED_BACK_TO_DECK_BLOCKS && capEnd.alreadyTracked);
@@ -654,47 +654,37 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
      * A crew member who starts creative flight on the deck stays captured, flies along the deck's
      * normal, and is put back on the deck when he turns flight off.
      */
-    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the roll is accepted", member = "VSIntegration#flightComputerOf",
-            at = "return VSBridge.flightComputerOfLoadedShip(world, shipUuid);", replacedBy = "return null;",
-            fails = "attitude hold must accept the roll", on = "2026-10-18")
-    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the capture is kept", member = "ShipFrameTravel#excludedStateOf",
-            at = "if (entity.hasNoGravity() || entity.isRiding() || entity.isElytraFlying()) {",
-            replacedBy = "if (entity.hasNoGravity() || entity.isRiding() || entity.isElytraFlying()"
-                    + " || (entity instanceof EntityPlayer && ((EntityPlayer) entity).capabilities.isFlying)) {",
+    @RedWitness(verdict = "starting flight on the deck must NOT release the capture",
+            member = "DeckBoarding#excludedStateOf",
+            at = "!DeckFrameTick.holds(entity) && !flyCaptureEligible(entity)", replacedBy = "!flyCaptureEligible(entity)",
             fails = "starting flight on the deck must NOT release the capture", on = "2026-10-18")
-    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the descent", member = "ShipFrameTravel#flyingAboardTravel",
-            at = "motion[1] += flyImpulse * fly;", replacedBy = "motion[1] += Math.max(0.0, flyImpulse * fly);",
-            fails = "holding descend must sink along the DECK NORMAL", on = "2026-10-18")
-    @LegacyWitness(prose = "(kept as prose: the replay's locator takes the comment \"… gate on travel(): …\" in"
-            + " ShipFrameTravel#handles for the member's declaration) 2026-09-28. THE LANDING — the walking path's deck"
-            + " gravity ({@code ShipFrameTravel#travel} at {@code motion[1] -= LIVING_GRAVITY}) withheld from any"
-            + " body that has flown aboard: \"turning"
-            + " flight off must hand the body to deck gravity and put it in CONTACT with the ship's geometry …"
-            + " no `deck_contact` carrying ship = … was recorded within 240 ticks\".")
+    @NotYetRed(prose = "the ascent, the descent and the landing: with {@code DeckFrameTick#runInDeckFrame} at"
+            + " {@code !isFlying(entity) && !DeckBoarding.deckMayKeep(entity, shipId, local)} applying the"
+            + " deck-keep test to a flyer as well, the method stays GREEN (2026-10-06) - its climb never leaves the"
+            + " reach of that test, so the flyer's own keep rule is not exercised here.")
     @Test
     @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advanceWorld(serverClient(), 0, ROLL_SLEW_TICKS);",
-            why = "the gate's angle is not a choice: the ascent bounds below (ASCENT_ALONG_NORMAL_BLOCKS 1.2 along"
-                    + " the normal, ASCENT_LATERAL_BLOCKS 1.6 across it) tell a deck-normal ascent from a"
-                    + " world-up one only past tan(theta) = 1.6 / 1.2, i.e. 53.1 degrees — below that a"
-                    + " world-up climb can pass both. So the hull must be past it, with a degree of margin"
-                    + " inside the commanded 60.")
-    @ServerOnly(at = "GameTicks.advanceWorld(serverClient(), 0, ROLL_SLEW_TICKS);",
-            why = "the slew is a server command to the flight computer; the read is the server's ship report.")
+            why = "the slew, counted on the hull's world clock, with both ends in the gate. The gate's angle is"
+                    + " not a choice: a world-up climb leans off the deck normal by exactly the hull's roll,"
+                    + " and the ascent assertion below allows a lean of MAX_CLIMB_LEAN_DEGREES (45) — so below"
+                    + " 45 degrees of roll a world-up climb passes it. The hull must be past that, and this"
+                    + " asks for 54, inside the commanded 60.")
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "bot().waitWorldTicks(4);",
             why = "the held-ascend phase is defined to begin four client ticks after the second tap's release. A"
                     + " player's own motion is simulated by his client, one step per client tick, so this is"
                     + " four steps of the tap's residual climb on any box — not a wait for it.")
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "for (int i = 0; i < FLY_ABOARD_DOSE_SAMPLES; i++) {",
-            why = "four ticks of held ascend, the stretch the 2026-09-23 gate measured reaching +2 (subFly=129.0"
-                    + " dySub=2.0 after two samples).")
+            why = "FLY_ABOARD_DOSE_SAMPLES readings two client ticks apart with ascend held — four ticks of flight"
+                    + " at least, the probe round trips adding more. Nothing below reads the dose's size: the"
+                    + " climb's DIRECTION is the claim. Every reading also carries the per-sample tracked/cam"
+                    + " invariants the assertions below count.")
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "bot().waitWorldTicks(FLY_ABOARD_DESCEND_TICKS);",
-            why = "held descend, NOT measured, and not the ascent's four: vanilla creative flight from rest covers"
-                    + " about 1.0 block in four ticks of sneak (0.15/tick added, 0.6 kept), which a floored"
-                    + " census can fail to register, and about 3.2 in ten. The deck below stops a longer fall;"
-                    + " the old poll's ceiling was fourteen. The sink it bought is printed in the assertion.")
+            why = "FLY_ABOARD_DESCEND_TICKS client ticks of held descend — short enough that he is still in the"
+                    + " air after it (see the constant), which the arrangement below checks.")
     @Wait(shape = Wait.Shape.WINDOW, at = "advanceServerAndClient(10);",
             why = "a body that touched and then slid or bounced away is what the far end is for, and overshoot"
                     + " only gives it longer to do so.")
+    @dev.stannismod.stellurgy.test.contract.Pins("CREW-C13")
     public void aFlyingCrewMemberAscendsAlongTheDeckNormalAndReseatsOnFlightOff() throws Exception {
         final FixtureSite site = site();
         final int bx = site.x, by = site.y, bz = site.z;
@@ -707,7 +697,7 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
         // turning flight off hands the body to deck gravity, which seats it back on the deck.
         //
         // Flight needs creative, and creative is what the shared base restores before every
-        // scenario (AbstractSharedClientTest.resetBetweenScenarios). Not re-issued here: a
+        // scenario (AbstractSharedClientE2ETest.resetBetweenScenarios). Not re-issued here: a
         // `gamemode` resends the abilities with flight OFF, and one landing after the double-tap
         // below would switch the flight it starts back off.
         buildAndBoardShip(site);
@@ -718,8 +708,8 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
                         + Math.cos(h) + " " + Math.sin(h) + " 0.0 0.0").raw()).bool("commanded"));
         GameTicks.advanceWorld(serverClient(), 0, ROLL_SLEW_TICKS);
         double upAfter = ShipInfo.byId(c -> read(c).raw(), 0, scenarioShipId).upY();
-        scenario().requireArranged("the hull must be rolled past the angle the ascent bounds can"
-                        + " discriminate at (53.1 degrees): upY " + upBefore + " -> " + upAfter
+        scenario().requireArranged("the hull must be rolled well past the lean the ascent assertion"
+                        + " allows (" + MAX_CLIMB_LEAN_DEGREES + " degrees): upY " + upBefore + " -> " + upAfter
                         + " over " + ROLL_SLEW_TICKS + " server ticks",
                 upAfter < Math.cos(Math.toRadians(54.0)));
 
@@ -747,8 +737,12 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
         // is SHORT deliberately - the stay region ends ~4 blocks above the hull top, and a climb
         // that exits it is a legitimate release (leaving the region ends the capture), not this
         // pin's subject.
-        double[] subFly = parseSub(censusField("subPos"));
-        StringBuilder trace = new StringBuilder();
+        // UNFLOORED. The census's block position quantises a climb of 1.4 to 1 or 2 by where it
+        // started — measured 2026-10-04, an exact 128.346 -> 129.729 read as 128 -> 129 and failed a
+        // 1.2 bound the body had cleared.
+        double[] subFly = parseSub(censusField("subExact"));
+        StringBuilder trace = new StringBuilder(String.format(java.util.Locale.ROOT,
+                "[fly sub=%.3f,%.3f,%.3f held=%s] ", subFly[0], subFly[1], subFly[2], censusField("heldBy")));
         int trackedSeen = 0, camSeen = 0, samples = 0;
         double[] subEnd = subFly;
         // A fixed DOSE of held ascend, sampled as it goes. It used to climb "to a target rise" with
@@ -767,15 +761,14 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
                 // one body keeping one ship's interior frame through the climb, and a sample taken
                 // against another hull in the same airspace is not evidence for it.
                 boolean tracked = cap.alreadyTracked
-                        && !cap.hullStand
                         && cap.anchoredOn(scenarioShipId);
                 if (tracked) trackedSeen++;
                 if (Boolean.parseBoolean(deckCameraText("active"))) {
                     camSeen++;
                 }
-                subEnd = parseSub(censusField("subPos"));
-                trace.append(String.format(java.util.Locale.ROOT, "[t%d sub=%.1f,%.1f,%.1f cap=%b] ",
-                        i * 2, subEnd[0], subEnd[1], subEnd[2], tracked));
+                subEnd = parseSub(censusField("subExact"));
+                trace.append(String.format(java.util.Locale.ROOT, "[t%d sub=%.3f,%.3f,%.3f cap=%b held=%s] ",
+                        i * 2, subEnd[0], subEnd[1], subEnd[2], tracked, censusField("heldBy")));
             }
         } finally {
             bot().releaseKey(org.lwjgl.input.Keyboard.KEY_SPACE);
@@ -783,9 +776,10 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
         double dySub = subEnd[1] - subFly[1];
         double dxzSub = Math.sqrt((subEnd[0] - subFly[0]) * (subEnd[0] - subFly[0])
                 + (subEnd[2] - subFly[2]) * (subEnd[2] - subFly[2]));
+        double leanDegrees = Math.toDegrees(Math.atan2(dxzSub, dySub));
         System.out.println("[flyaboard] subFly=" + subFly[1] + " dySub=" + dySub + " dxzSub="
-                + dxzSub + " tracked=" + trackedSeen + "/" + samples + " cam=" + camSeen
-                + "/" + samples + " :: " + trace);
+                + dxzSub + " lean=" + leanDegrees + " tracked=" + trackedSeen + "/" + samples
+                + " cam=" + camSeen + "/" + samples + " :: " + trace);
 
         // The contract, in its three player-visible parts. The first is an ABSENCE and is read as
         // one: the client's resolver records EVERY release with the gate that performed it, so
@@ -803,10 +797,15 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
                 + trackedSeen + "/" + samples + "): " + trace, trackedSeen == samples);
         assertTrue("the ship camera must stay engaged for a flying-aboard body (cam " + camSeen
                 + "/" + samples + ")", camSeen == samples);
-        // The census position is block-floored, so allow a block of lateral jitter; a WORLD-up
-        // ascent at 60 deg would drift the deck plane by ~1.7x the climb (several blocks here).
-        assertTrue("holding ascend must climb along the DECK NORMAL (subspace +Y): dySub=" + dySub
-                + " dxzSub=" + dxzSub + " :: " + trace, dySub > ASCENT_ALONG_NORMAL_BLOCKS && dxzSub < ASCENT_LATERAL_BLOCKS);
+        // Two claims, and only the second is the contract. He CLIMBED — enough that a direction can
+        // be read off the climb at all; and the climb points along the deck normal, where a WORLD-up
+        // ascent on this roll leans by the roll itself, 54 degrees or more.
+        assertTrue("holding ascend must climb: dySub=" + dySub + " (at least "
+                + MIN_CLIMB_ALONG_NORMAL_BLOCKS + ") :: " + trace, dySub >= MIN_CLIMB_ALONG_NORMAL_BLOCKS);
+        assertTrue("holding ascend must climb along the DECK NORMAL (subspace +Y), not the world's up:"
+                + " the climb leans " + leanDegrees + " degrees off it (dySub=" + dySub + " dxzSub="
+                + dxzSub + "), at most " + MAX_CLIMB_LEAN_DEGREES + " allowed :: " + trace,
+                leanDegrees <= MAX_CLIMB_LEAN_DEGREES);
 
         // Descend back toward the deck first - the flight-off double-tap itself adds a little
         // climb, and toggling at the stay region's edge exits it mid-flight (leaving the stay
@@ -816,18 +815,24 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
         double[] subHigh = subEnd;
         // A dose for the other vertical intent. A client that is starved of FRAMES still steps his
         // own motion once per client TICK, so a tick count does not under-sink on a busy box — which
-        // is what the early-exit poll that stood here was written against. Census-Y is
-        // block-floored, so the assertion is a strict drop below the captured start height, and that
-        // needs MORE than a block of travel.
+        // is what the early-exit poll that stood here was written against. Read unfloored, so any
+        // sink at all is a reading.
         bot().holdKey(org.lwjgl.input.Keyboard.KEY_LSHIFT);
         try {
             bot().waitWorldTicks(FLY_ABOARD_DESCEND_TICKS);
         } finally {
             bot().releaseKey(org.lwjgl.input.Keyboard.KEY_LSHIFT);
         }
-        double[] subDown = parseSub(censusField("subPos"));
+        double[] subDown = parseSub(censusField("subExact"));
         assertTrue("holding descend must sink along the DECK NORMAL (subspace -Y): "
                 + subHigh[1] + " -> " + subDown[1], subDown[1] < subHigh[1]);
+        // The double-tap below turns flight off only if it is still ON. Vanilla clears it by itself
+        // the tick a flyer touches ground, and then the same double-tap jumps and turns it back on —
+        // which reads, at the landing link, exactly like a deck that never took him back.
+        boolean stillFlying = Boolean.parseBoolean(censusField("flying"));
+        scenario().requireArranged("the flyer must still be flying when flight is turned off by key"
+                        + " — a descent that touched the deck has already ended it (census: "
+                        + latestCensus + ")", stillFlying);
 
         // Flight off: double-tap again; deck gravity reclaims the airborne body and seats it.
         // ONE double-tap. It used to be retried up to four times while the capture still read
@@ -857,6 +862,7 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
         advanceServerAndClient(10);
         capEnd = DeckCapture.read(c -> read(c).raw());
         subSeated = parseSub(censusField("subPos"));
+        System.out.println("[flyaboard] landed: " + landing + " | seated census: " + latestCensus);
         // The descend leg parks the body over the SEAT column, so deck gravity may seat it on
         // the seat block's top - one block above the deck stand. Either landing is "seated on
         // the ship's geometry at the deck spot"; only staying airborne (or lost to the world)
@@ -866,14 +872,12 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
         // frames rather than two moments, and it is that comparison, not the flag, that decides
         // "he came back down onto the deck".
         boolean seated = capEnd.alreadyTracked
-                && !capEnd.hullStand
                 && capEnd.anchoredOn(scenarioShipId)
                 && subSeated[1] <= sub0[1] + 1.4;
         arrange("gamemode survival @a"); // leave the shared world as the other tests expect it
         // WHERE it came to rest. The CONTACT is the link above; this is the geometry, and the two
-        // are different claims: a body can touch the hull and be held there by the outer-hull
-        // fallback (`hullStand`), or touch a neighbour's craft (hence the anchor check), or come
-        // down a metre high on the seat block. None of that is visible in the contact record.
+        // are different claims: a body can touch a neighbour's craft (hence the anchor check), or
+        // come down a metre high on the seat block. None of that is visible in the contact record.
         assertTrue("turning flight off must seat the body back on THIS ship's deck geometry "
                 + "(sub=" + subSeated[1] + " vs start " + sub0[1] + ", landing=" + landing + "): "
                 + (capEnd == null ? "the capture was never read" : capEnd.raw()), seated);
@@ -991,7 +995,7 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
         // from a settled short count — but the substrate registers a ship only after injecting its
         // blocks, in the same tick (`WorldServerShipManager.spawnNewShips`), so by the
         // `ship_spawned` awaited above there is no relocation left to be in progress.
-        arrange("tp @a " + (bx + 3.5) + " " + (by + 6) + " " + (bz + 3.5) + " 0 0").raw();
+        arrange("tp @a " + (bx + 3.5) + " " + (by + 6) + " " + (bz + 3.5) + " 0 0");
         String census1 = read("stellurgytest vs subspace-census").raw();
         // The deck is built at (rocketX+-2, rocketY+3, rocketZ+-2) with rocket=(base+3,base+1,base+3),
         // i.e. world (bx+1..bx+5, by+4, bz+1..bz+5) before assembly relocates it into the ship.
@@ -1046,7 +1050,6 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
         return shipInfoById(scenarioShipId);
     }
 
-    /** One CLIENT-side subspace-census static (ShipFrameTravel.census*), as a plain string. */
     /**
      * One field of the CLIENT's most recent subspace census, as text.
      *

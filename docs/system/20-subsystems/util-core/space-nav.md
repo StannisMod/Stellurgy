@@ -17,7 +17,7 @@ small state carriers.
 |------|------|
 | `SpacePosition` | 6-DOF free-space position (`x y z yaw pitch roll` + star/world context); NBT round-trip; spherical + distance helpers |
 | `AstronomicalBodyHelper` (static) | size/period/theta/temperature/brightness formulas |
-| `GravityHandler` (singleton, `IGravityManager`) | per-tick `motionY` gravity application; GC-provider bridge via reflection |
+| `GravityHandler` (singleton, `IGravityManager`) | per-tick gravity application — the dimension's and every field's (gravity-field); the fall weight; GC-provider bridge via reflection |
 | `PlanetaryTravelHelper` (static) | is-within-system predicates + trans-body injection burn length |
 | `SpaceTravelInteraction` (static) | free-flight ↔ near-planet ↔ solar-nav transition on entity tick |
 | `MobileAABB` | AABB subclass resolving Y collision against a `StorageChunk`'s blocks |
@@ -81,11 +81,17 @@ small state carriers.
     `PlanetDerivation.derive` computes the temperature that draws the type before a type exists. The
     realized world then uses its type's own value, which only ever moves it further into that type.
 - **MECH-NAV-05 — gravity application.** `applyGravity(entity)` skips no-gravity and
-  elytra/creative-flying entities; if a custom multiplier is registered in the handler's own
-  `WeakHashMap` it adds `OFFSET·d` to `motionY`, else derives `gravitationalMultiplier`
-  from the `IPlanetaryProvider`/`DimensionProperties` and subtracts a per-entity-class
-  offset (living/fluid/throwable/arrow/other). Falls back to a reflected Galacticraft
-  `getGravity()` when neither applies. `GravityHandler.java:47-94`.
+  elytra/creative-flying entities. For every other body it first adds the gravity fields' sum at the
+  body (gravity-field MECH-GRV-04) times the body's class pull, on the axes its update runs in; a body a
+  deck holds stops there, its frame's own pull being the craft's. Otherwise, if a custom multiplier is
+  registered in the handler's own `WeakHashMap` it adds `OFFSET·d` to `motionY`, else derives
+  `gravitationalMultiplier` from the `IPlanetaryProvider`/`DimensionProperties` and subtracts the
+  class pull's excess over one g (the class's own pull, gravity-field INV-GRV-05, or the fluid pull for a
+  living body in water or lava; zero for a class vanilla gives no gravity, which then feels neither).
+  Falls back to a reflected Galacticraft `getGravity()` when neither applies.
+  `GravityHandler.java:82-155`. `fallWeight` weighs a landing by the same resolution: the frame's g
+  (the craft's one g while held, else the planet's) less the fields' share along its up.
+  `GravityHandler.java:162-172`.
 - **MECH-NAV-06 — within-system predicates.** `isTravelBetweenBodiesWithinPlanetarySystem`
   (moon→parent/sibling or planet→moon), `isTravelWithinOrbit` (same dim),
   `isTravelAnywhereInPlanetarySystem` (union), `isTravelWithinGeostationaryOrbit`
@@ -112,7 +118,7 @@ small state carriers.
 value carriers here (SpacePosition round-trips `spacePosition`; the others are transient
 keys). `GravityHandler` keeps an INSTANCE `WeakHashMap<Entity,Double>` of custom multipliers
 (auto-evicted; not a static — every handler holds its own, and the mod installs one,
-`GravityHandler.java:47`, `Stellurgy.java:1440`). All astro/travel math is stateless.
+`GravityHandler.java:52`, `Stellurgy.java:1440`). All astro/travel math is stateless.
 
 ## Invariants
 
@@ -173,7 +179,7 @@ keys). `GravityHandler` keeps an INSTANCE `WeakHashMap<Entity,Double>` of custom
   vertical collision against a moving `StorageChunk` is resolved — horizontal collision is
   unhandled, and `intersects` is O(sizeX·sizeY·sizeZ) per call. `MobileAABB.java:32-186, 264-299`.
 - `GravityHandler.setGravityMultiplier` has a `//TODO: packet handling` note and does not
-  sync the custom multiplier to clients. `GravityHandler.java:101-104`.
+  sync the custom multiplier to clients. `GravityHandler.java:179-182`.
 
 ## Integration seams
 

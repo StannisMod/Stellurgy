@@ -33,6 +33,12 @@ Scenarios that need to manage two harness lifecycles against the same workDir (p
 
 `ClientBot` is the test-facing command API. It can wait for a client world, select a hotbar slot, right-click a block, click or drag GUI points, type text, close screens, inspect client-visible block state, and report player or GUI state.
 
+`reportWeather()` reads the client thread's world, weather strengths and player readiness. For a
+loaded player chunk it includes biome, water state, rain at feet/head, sky visibility, block height
+and precipitation height. The last two are distinct: a client's world implementation may include
+moving structures in precipitation without changing its terrain height map. These are observations;
+the bridge does not wait for, force or interpret the expected weather.
+
 The harness uses temporary game directories and cleans them up on close. Client output is mirrored to `client.log` when the client bootstrap installs logging.
 
 ## Client Bridge
