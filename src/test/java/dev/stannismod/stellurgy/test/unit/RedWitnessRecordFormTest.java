@@ -28,6 +28,33 @@ import static org.junit.Assert.assertTrue;
  */
 public class RedWitnessRecordFormTest {
 
+    /** A witness names its declaring type as well as its method; nested declarations are different decisions. */
+    @Test
+    @dev.stannismod.stellurgy.test.contract.Pins("INV-TST-15")
+    @dev.stannismod.stellurgy.test.contract.Regions(of = "INV-TST-15",
+            value = {"outer type", "nested type", "qualified nested type", "other top-level type"})
+    @RedWitness(member = "WitnessReplay#memberBody", at = "ownerDepth != 1", replacedBy = "false",
+            fails = "the outer type must locate its own decision", on = "2026-11-04")
+    public void aWitnessLocatesTheMethodOfItsNamedDeclaringType() throws Exception {
+        String source = "class Outer { static class Inner { int read() { return 2; } } "
+                + "int read() { return 1; } } class Other { int read() { return 3; } }";
+        Class<?> replay = Class.forName("dev.stannismod.stellurgy.test.contract.WitnessReplay");
+        java.lang.reflect.Method locate = replay.getDeclaredMethod("memberBody", String.class, String.class);
+        locate.setAccessible(true);
+        int[] outer = (int[]) locate.invoke(null, source, "Outer#read");
+        int[] inner = (int[]) locate.invoke(null, source, "Inner#read");
+        int[] qualified = (int[]) locate.invoke(null, source, "Outer$Inner#read");
+        int[] other = (int[]) locate.invoke(null, source, "Other#read");
+        org.junit.Assert.assertEquals("the outer type must locate its own decision", "return 1;",
+                source.substring(outer[0], outer[1]).trim());
+        org.junit.Assert.assertEquals("the nested type must locate its own decision", "return 2;",
+                source.substring(inner[0], inner[1]).trim());
+        org.junit.Assert.assertEquals("the qualified nested type must locate its own decision", "return 2;",
+                source.substring(qualified[0], qualified[1]).trim());
+        org.junit.Assert.assertEquals("another top-level type must locate its own decision", "return 3;",
+                source.substring(other[0], other[1]).trim());
+    }
+
     private static final String UNSET = RedWitness.NOT_GIVEN;
 
     @Rule

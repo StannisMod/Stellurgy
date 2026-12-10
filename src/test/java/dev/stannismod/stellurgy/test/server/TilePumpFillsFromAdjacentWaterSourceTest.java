@@ -31,7 +31,7 @@ import static org.junit.Assert.assertTrue;
  * never drain vanilla water (this is why the original water-based draft
  * was @Ignore'd: it misdiagnosed the empty tank as a placement issue
  * when the block simply isn't an IFluidBlock). Stellurgy's own fluids
- * ({@code stellurgy:rocketFuel} etc.) extend
+ * ({@code stellurgy:hydrazine} etc.) extend
  * {@code BlockFluidClassic} &rarr; ARE {@code IFluidBlock}, and a meta-0
  * placement is a drainable source ({@code BlockFluidClassic.canDrain}
  * returns true for LEVEL==0). Observed: the pump does
@@ -59,12 +59,12 @@ public class TilePumpFillsFromAdjacentWaterSourceTest extends AbstractSharedServ
         ok("stellurgytest place 0 " + PX + " " + PY + " " + PZ
                 + " stellurgy:blockPump");
 
-        // Place a Stellurgy Forge-fluid source (rocketFuel, non-gaseous) directly
+        // Place a Stellurgy Forge-fluid source (hydrazine, non-gaseous) directly
         // below. meta 0 = source block (LEVEL==0 -> canDrain true). Unlike
         // vanilla water, this IS an IFluidBlock so the pump's drain gate
         // passes.
         ok("stellurgytest place 0 " + PX + " " + (PY - 1) + " " + PZ
-                + " stellurgy:rocketFuel");
+                + " stellurgy:hydrazine");
 
         // Inject 1000 RF — pump's max energy (constructor super(1000)).
         // Full energy -> getFrequencyFromPower() returns 1 -> canPerformFunction

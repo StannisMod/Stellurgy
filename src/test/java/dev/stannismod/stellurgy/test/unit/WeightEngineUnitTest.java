@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import dev.stannismod.stellurgy.test.contract.Pins;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
+import dev.stannismod.stellurgy.test.contract.Regions;
 import dev.stannismod.stellurgy.util.WeightEngine;
 import org.junit.Rule;
 import org.junit.Test;
@@ -75,7 +76,7 @@ public class WeightEngineUnitTest {
         // and only a reseed can show as a populated one.
         Files.write(table.toPath(), ("{\"individual\":{\"ar:legacy_probe\":0.1},\"byRegex\":{},"
                 + "\"fluids\":{},\"materials\":{\"ROCK\":0.4},"
-                + "\"fallback\":0.1,\"fluidFallback\":0.001}").getBytes(StandardCharsets.UTF_8));
+                + "\"fallback\":0.1,\"fluidFallbackDensity\":0.001}").getBytes(StandardCharsets.UTF_8));
 
         WeightEngine we = new WeightEngine(table.getPath());
 
@@ -101,9 +102,103 @@ public class WeightEngineUnitTest {
                 + " retired again: save() did not stamp the version it checks", retired.exists());
     }
 
+    /**
+     * INV-WGT-09: a millibucket is a litre of the condensed form, so {@code amount} millibuckets weigh
+     * {@code density/1000 · amount} kg — the row's density first, Forge's only when positive (it makes
+     * gases negative), else the table's fallback.
+     *
+     * <p>Does not see: the once-per-fluid announcement of the fallback (a log line), and the rocket's and
+     * the hull's call sites, which reach this through {@code getWeight(Fluid, …)} and the tile reader.</p>
+     */
+    @Pins("INV-WGT-09")
+    @Regions(of = "INV-WGT-09", value = {"row", "positive Forge density", "non-positive Forge density", "fallback"})
+    @RedWitness(member = "WeightEngine#densityOf", at = "if (fluid.getDensity() > 0) {", replacedBy = "if (fluid.getDensity() != 0) {",
+            fails = "INV-WGT-09 non-positive Forge density", on = "2026-10-17")
+    @Test
+    public void aMillibucketWeighsItsDensityOverAThousand() {
+        WeightEngine we = WeightEngine.fromJson(CURRENT + ",\"fluids\":{\"w_row\":{\"density\":70.8}},"
+                + "\"fluidFallbackDensity\":640.0}");
+        net.minecraft.util.ResourceLocation still = new net.minecraft.util.ResourceLocation("stellurgy", "w_still");
+        net.minecraftforge.fluids.Fluid row = new net.minecraftforge.fluids.Fluid("w_row", still, still).setDensity(5000);
+        net.minecraftforge.fluids.Fluid forge = new net.minecraftforge.fluids.Fluid("w_forge", still, still).setDensity(1021);
+        net.minecraftforge.fluids.Fluid gas = new net.minecraftforge.fluids.Fluid("w_gas", still, still).setDensity(-1000);
+        net.minecraftforge.fluids.Fluid zero = new net.minecraftforge.fluids.Fluid("w_zero", still, still).setDensity(0);
+        int amount = 1234;
+
+        assertEquals("INV-WGT-09 row: the row's density, not Forge's 5000", 70.8 / 1000 * amount,
+                we.getWeight(row, amount), 1e-3);
+        assertEquals("INV-WGT-09 positive Forge density", 1021.0 / 1000 * amount, we.getWeight(forge, amount), 1e-3);
+        assertEquals("INV-WGT-09 non-positive Forge density falls to the table's fallback, never a negative mass",
+                640.0 / 1000 * amount, we.getWeight(gas, amount), 1e-3);
+        assertEquals("INV-WGT-09 fallback for a zero Forge density", 640.0 / 1000 * amount, we.getWeight(zero, amount), 1e-3);
+    }
+
     // ---- The whole file, not one column of it -------------------------------
 
     /**
+     * A column the engine READS is a column a pack may write, and {@code save()} rewrites the whole
+     * file — so a column that is loaded and not saved is a column the pack silently loses the first
+     * time anything saves. This walks every column through the file rather than picking one, because
+     * the columns that go missing are by definition the ones nobody remembered to add to a list.
+     *
+     * <p>Two ablation columns were lost exactly this way: read by {@code load()}, absent from
+     * {@code save()}, invisible until a pack's hand-written rows evaporated.</p>
+     * Pins INV-WGT-07 (Every column the file declares survives a save→load cycle carrying its value, and every regex column comes back in the order it).
+     */
+    @Pins("INV-WGT-07")
+    @Test
+    public void everyColumnAPackCanWriteSurvivesASave() throws Exception {
+        File config = new File(tempFolder.getRoot(), "weights.json");
+        writeConfig(config, "{\n"
+                    + "  \"formatVersion\": " + WeightEngine.FORMAT_VERSION + ",\n"
+                    + "  \"individual\": {\"ar:probe\": 1.5},\n"
+                    + "  \"byRegex\": {\"ar:probe.*\": 2.5},\n"
+                    + "  \"fluids\": {\"ar_probe_fluid\": {\"density\": 0.5, \"molarMass\": 12.5,"
+                    + " \"monopropellantExhaustVelocity\": 13.5}},\n"
+                    + "  \"propellantPairs\": [{\"fuel\": \"ar_f\", \"oxidizer\": \"ar_o\", \"exhaustVelocity\": 14.5,"
+                    + " \"mixtureRatio\": 15.5}],\n"
+                    + "  \"materials\": {\"IRON\": 3.5},\n"
+                    + "  \"fallback\": 4.5,\n"
+                    + "  \"fluidFallbackDensity\": 5.5,\n"
+                    + "  \"toughnessIndividual\": {\"ar:probe\": 6.5},\n"
+                    + "  \"toughnessByRegex\": {\"ar:probe.*\": 7.5},\n"
+                    + "  \"toughnessMaterials\": {\"IRON\": 8.5},\n"
+                    + "  \"toughnessFallback\": 9.5,\n"
+                    + "  \"ablationIndividual\": {\"ar:probe\": 10.5},\n"
+                    + "  \"ablationByRegex\": {\"ar:probe.*\": 11.5}\n"
+                    + "}\n");
+
+        new WeightEngine(config.getPath()).save();
+
+        JsonObject saved = readConfig(config);
+        List<String> lost = new ArrayList<String>();
+        assertRow(saved, "individual", "ar:probe", 1.5, lost);
+        assertRow(saved, "byRegex", "ar:probe.*", 2.5, lost);
+        JsonObject fluids = saved.has("fluids") ? saved.getAsJsonObject("fluids") : new JsonObject();
+        assertRow(fluids, "ar_probe_fluid", "density", 0.5, lost);
+        assertRow(fluids, "ar_probe_fluid", "molarMass", 12.5, lost);
+        assertRow(fluids, "ar_probe_fluid", "monopropellantExhaustVelocity", 13.5, lost);
+        JsonObject pair = saved.has("propellantPairs") && saved.getAsJsonArray("propellantPairs").size() == 1
+                ? saved.getAsJsonArray("propellantPairs").get(0).getAsJsonObject() : new JsonObject();
+        assertScalar(pair, "exhaustVelocity", 14.5, lost);
+        assertScalar(pair, "mixtureRatio", 15.5, lost);
+        assertRow(saved, "materials", "IRON", 3.5, lost);
+        assertScalar(saved, "fallback", 4.5, lost);
+        assertScalar(saved, "fluidFallbackDensity", 5.5, lost);
+        assertRow(saved, "toughnessIndividual", "ar:probe", 6.5, lost);
+        assertRow(saved, "toughnessByRegex", "ar:probe.*", 7.5, lost);
+        assertRow(saved, "toughnessMaterials", "IRON", 8.5, lost);
+        assertScalar(saved, "toughnessFallback", 9.5, lost);
+        assertRow(saved, "ablationIndividual", "ar:probe", 10.5, lost);
+        assertRow(saved, "ablationByRegex", "ar:probe.*", 11.5, lost);
+
+        assertTrue("these hand-written config values did not survive one save/load cycle, so a "
+                + "pack that edits them loses them the first time the game writes the file: "
+                + lost, lost.isEmpty());
+    }
+
+    /**
+
      * Regex columns are first-match-wins, so the order a pack writes its patterns in IS the
      * precedence between two patterns that both match. A column deserialised into an unordered map
      * answers a different question after a reload than the one the pack asked.
@@ -240,5 +335,19 @@ public class WeightEngineUnitTest {
             keys.add(e.getKey());
         }
         return keys;
+    }
+
+    private static void assertRow(JsonObject saved, String column, String key, double value,
+                                  List<String> lost) {
+        if (!saved.has(column) || !saved.getAsJsonObject(column).has(key)
+                || Math.abs(saved.getAsJsonObject(column).get(key).getAsDouble() - value) > 1e-9) {
+            lost.add(column + "[" + key + "]");
+        }
+    }
+
+    private static void assertScalar(JsonObject saved, String key, double value, List<String> lost) {
+        if (!saved.has(key) || Math.abs(saved.get(key).getAsDouble() - value) > 1e-9) {
+            lost.add(key);
+        }
     }
 }

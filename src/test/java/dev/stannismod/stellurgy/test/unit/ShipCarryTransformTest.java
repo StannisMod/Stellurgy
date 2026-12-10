@@ -21,7 +21,7 @@ public class ShipCarryTransformTest {
      * about the centre with quaternions; it never builds either large shipyard matrix.
      * Does not see the carry's world collision or its association with an entity.
      */
-    @Pins("INV-VSK-21")
+    @Pins("INV-VSK-45")
     @RedWitness(member = "ShipTransform#createTransform",
             at = "return rotation.setTranslation(current.posX + centreChange.x - previousPosition.x,"
                     + " current.posY + centreChange.y - previousPosition.y,"

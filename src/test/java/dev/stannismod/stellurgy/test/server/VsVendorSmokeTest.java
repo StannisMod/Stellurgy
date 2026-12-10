@@ -74,7 +74,7 @@ public class VsVendorSmokeTest extends AbstractSharedServerTest {
             replacedBy = "int changedChunkX = pasteLocationPos.getX() >> 4;",
             fails = "after assembly the world's height map over the emptied column must fall to what is left in it:"
                     + " height 160", on = "2026-10-29")
-    @Pins("INV-VSK-20")
+    @Pins("INV-VSK-44")
     @Test
     public void assemblingAHullLeavesTheWorldsHeightMapOverItsEmptiedColumn() throws Exception {
         int[] bp = RocketFixture.placeAt(site(), c -> arrange(c).raw(), "with-roofed-deck", 4, 12,
@@ -120,7 +120,7 @@ public class VsVendorSmokeTest extends AbstractSharedServerTest {
             at = "world.checkLightFor(net.minecraft.world.EnumSkyBlock.BLOCK, emitter);", replacedBy = "",
             fails = "a torch aboard must still light the deck after the craft is cut and assembled again: block"
                     + " light 0 beside it, 13 before", on = "2026-10-29")
-    @Pins("INV-VSK-24")
+    @Pins("INV-VSK-48")
     @Test
     public void aTorchAboardStillLightsTheDeckAfterTheCraftIsCutAndAssembledAgain() throws Exception {
         int[] bp = RocketFixture.placeAt(site(), c -> arrange(c).raw(), "with-pilot-deck", 4, 12,

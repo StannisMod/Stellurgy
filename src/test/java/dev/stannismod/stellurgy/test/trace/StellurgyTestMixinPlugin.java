@@ -83,7 +83,7 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
             "MixinShipInertiaWriterEvents", "MixinBeaconRegistryEvents", "MixinBeaconRegistryWrites",
             "MixinSpaceCellClaims", "MixinTimeSkipPolicyEvents", "MixinJumpTriggerEvents",
             "MixinQueryableShipDataEvents", "MixinTileAdvancedFlightComputerEvents",
-            "MixinFlightComputerPhysicsStepWindow", "MixinWorldPhysicsColliderContacts",
+            "MixinFlightComputerPhysicsStepWindow", "MixinWorldPhysicsColliderContacts", "MixinCollisionImpulsePublication",
             "MixinPhysicsObjectEvents", "MixinPhysicsObjectTeleportAdoption", "MixinSpaceEventHandlerEvents",
             "MixinCrewTransferEvents", "MixinAssemblyCrewRebindEvents", "MixinDeckHoldEvents",
             "MixinGuiHandlerEvents", "MixinTileRocketAssemblingMachineEvents", "MixinTileObservatoryEvents",

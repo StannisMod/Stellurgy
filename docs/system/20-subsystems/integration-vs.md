@@ -1,7 +1,7 @@
 ---
 id: integration-vs
 owns: [integration/vs/]
-entrypoints: [VSIntegration#init, VSIntegration#assembleTier2Ship, VSIntegration#crossShip, DeckFrameTick#update, DeckFrameTick#updatePlayer, DeckFrameTick#followShipPoses, DeckHold#onPlayerTick, DeckHold#onShipUsable, ShipMeetingStop#onWorldTick]
+entrypoints: [VSIntegration#init, VSIntegration#assembleTier2Ship, VSIntegration#crossShip, DeckFrameTick#update, DeckFrameTick#updatePlayer, DeckFrameTick#followShipPoses, DeckHold#onPlayerTick, DeckHold#onShipUsable]
 depends-on: [api-public, util-core, mixins-asm-coremod]
 depended-by: [weapons, fire-control-sensor, projectile-substrate, shields, structural-damage, hyperdrive, client-render]
 contracts: [C8, C9, C11, C18, C19, C23]
@@ -47,7 +47,6 @@ weapon or shield does with a ship's pose (their own docs).
 | `DeckHold` | login/crossing hold that pins a body and re-asks its client to capture; `Holds` is the per-server registry |
 | `DeckMovementBound` | server's per-packet region test for a player a deck holds |
 | `ShipLifecycleEvent` (`api/event/`) | the ship lifecycle family `ShipNamed` / `ShipUsable` / `ShipUnnamed` / `ShipDeparted` / `ShipReleased`, posted by the vendored ship manager at the place each transition happens (valkyrienskies) |
-| `ShipMeetingStop` | two overlapping loaded ship boxes are both held at rest; posts `ShipCollisionEvent` on the edge |
 | `ShipLocalMove` / `ShipLocalMoveControl` | an experiment hook that resolves ONE entity's `Entity.move` in ship frame; armed only by the test probe |
 | `VSFlightBackend` | an `IFlightBackend` that writes velocity setpoints to a ship — **has no caller** (see Failure modes) |
 
@@ -136,8 +135,8 @@ is overwritten by the physics step; the ship comes out **parked** and the caller
 later (`:1025-1032`). The world's altitude band is widened to cover the whole space-cell pose range before
 the first ship arrives (`:320`, called from `SpaceSubsystemEvents.java:58`); `teleportShip` widens it
 again only for a destination outside the band (`VSBridge.java:996-1000`) and never narrows an operator's setting.
-Velocity writes (`haltShipById`, `pushShipById`) are overwritten by the next physics step, so "stay
-stopped" must be re-said every tick (`VSBridge.java:575-583`, `:1105-1123`). `[V]` C11 PORT-9.
+A velocity write (`pushShipById`) is overwritten by the next physics step, so a setpoint must be re-said
+every tick (`VSBridge.java:1118-1145`). `[V]` C11 PORT-9.
 
 **MECH-VSI-07 — The crossing recipe: cut a ship out of one world, paste and re-assemble it in another.**
 `crossShip(src…, srcShipUuid, dst…)` (`VSIntegration.java:479-639`) in order: resolve the shipyard box
@@ -175,13 +174,9 @@ ordering rules are documented on `api/event/ShipLifecycleEvent`). A world that s
 nothing, so the absence of an unnaming is never proof a craft still exists. This subsystem consumes the
 family (`DeckHold#onShipUsable`, `#onShipGone`). `[V]`
 
-**MECH-VSI-09 — Ships that meet are held at rest (crude, deletable whole).** While `shipsCollide` is on,
-every server world tick compares the world boxes of all loaded ships pairwise; each ship in an overlapping
-pair is zeroed (`haltShip`) **every tick** of the overlap, and `ShipCollisionEvent` is posted once on the
-tick the pair first overlaps (`ShipMeetingStop.java:77-124`, key `:127`). Nothing is conserved; boxes, not
-blocks; bodies aboard are not told. The config flag off clears the memory and does nothing else
-(`:83-87`; flag `StellurgyConfiguration.java:554`). `[V]` — **no test in `src/test` pins this mechanic or its
-flag** (see Open questions).
+**MECH-VSI-09 — RETIRED.** Ships that met were held at rest by a crude box-overlap stopgap on this side of the
+port. Ship against ship is now a collision inside the vendored engine, switched by the same `shipsCollide` flag,
+and the engine posts `ShipCollisionEvent` itself (valkyrienskies MECH-VSK-17, INV-VSK-24..30). `[V]`
 
 **MECH-VSI-10 — A machine aboard waits until its ship is named.** `isOnUnnamedShip` = the block is in the
 shipyard region AND no registered ship claims it (`VSIntegration.java:1100-1102`; region test is pure
@@ -482,10 +477,9 @@ timestamps and the announcer's memory are runtime state — on the entity, the w
 - **INV-VSI-15 [V][BEH]** A seat bound to blocks a crossing cuts is retired with them, matched on the seat and
   never on where the dummy rides (`CutLeavesNothingBoundTest.java:38`, `:75`). `VSIntegration.java:662-666,1695-1702`.
 - **INV-VSI-16 [V][SYS]** The one mutable static in the aboard code is the client look port: written once by
-  `DeckBoarding#installClientLookSource` (`DeckBoarding.java:884`), and a second install throws (caller
+  `DeckBoarding#installClientLookSource` (`DeckBoarding.java:1029`), and a second install throws (caller
   `ClientProxy#preinit`). A null port therefore means "dedicated server" and nothing else. FOR: design decision, maintainer ruling 2026-10-01: «все static поля в моде обязаны быть effective final, не важно, final они там в коде или нет» (every static field in the mod must be effectively final, whether or not it is declared final).
-- **INV-VSI-17 [V][BEH]** Ship-meets-ship holding is a no-op, with no event and no cost beyond one config read,
-  while `shipsCollide` is false (`ShipMeetingStop.java:83-87`).
+- **INV-VSI-17** — RETIRED with MECH-VSI-09; the flag's off-state is valkyrienskies INV-VSK-29's and -30's.
 - **INV-VSI-18 [T][BEH]** A crossing refuses, before it cuts anything, a hull the far end would not rebuild as one ship —
   one with no flight computer, or one the substrate's own assembly rule refuses (past the detection reach, more blocks
   than it builds): the source is left whole in its shipyard, nothing is pasted, and the result carries the refusal's
@@ -549,12 +543,10 @@ timestamps and the announcer's memory are runtime state — on the entity, the w
 - **A gate that reads "unloaded" releases.** A ship that unloads on this side releases its crew
   (`shipUnloaded`); the declared deck hold exists for the window where that is wrong.
 - **A held body whose chunk is not loaded is not re-seated**: `followShipPoses` walks `world.loadedEntityList`
-  (`DeckFrameTick.java:100`).
+  (`DeckFrameTick.java:126`).
 - **The complete lifecycle is not yet proved:** C31's known violations and coverage own the remaining
   owner-edge, exactly-once outcome and presence-transition work. Capture and excluded-state endings
   already have test observations; unresolved foreign-teleport invalidation is now pinned.
-- **Weak spots of the crude hold:** boxes not hulls, nothing conserved, a craft nobody flies never stops
-  (class javadoc `ShipMeetingStop.java:23-52`).
 
 ## Integration seams
 
@@ -564,7 +556,8 @@ timestamps and the announcer's memory are runtime state — on the entity, the w
   `MixinEntityShipLocalMove` (`moveHeld`), `MixinEntityDeckHeld` (the `DeckHeld` slot, `setPosition` writes),
   `MixinNetHandlerDeckMovementBound`, `MixinNetHandlerServerTeleportCount`, `MixinNetHandlerClientTeleportCount`. The force controller is the flight computer tile itself (`TileAdvancedFlightComputer` implements
   `IPhysicsBlockController`); no production mixin targets the vendored tree or our own tiles.
-- **Events published**: `ShipCollisionEvent` (`ShipMeetingStop.java:119`); consumed: `ShipLifecycleEvent.ShipUsable`,
+- **Events published**: none here (`ShipCollisionEvent` is posted by the vendored ship manager, valkyrienskies
+  MECH-VSK-17); consumed: `ShipLifecycleEvent.ShipUsable`,
   `ShipLifecycleEvent.ShipUnnamed`, `FlightComputerLiveEvent` by `DeckHold` (`DeckHold#onShipUsable`,
   `#onFlightComputerLive`, `#onShipGone`).
 - **Callers outside**: `space/VSShipCrosser`, `VSShipCrossingOps`, `CrewTransfer`, `AboardBodies`,
@@ -576,11 +569,8 @@ timestamps and the announcer's memory are runtime state — on the entity, the w
 
 ## Config surface
 
-| flag | mechanic | full-disable path |
-|---|---|---|
-| `shipsCollide` (ROCKET, synced, default true) | MECH-VSI-09 | false ⇒ ships pass through each other, no event (`ShipMeetingStop.java:83-87`) |
-
-The deck bound's three constants and the stay margin are code constants (`tunable`), not config.
+No config flag governs a mechanic of this subsystem: `shipsCollide`, which once switched MECH-VSI-09, is read
+by the vendored engine (valkyrienskies, Config surface). The deck bound's three constants and the stay margin are code constants (`tunable`), not config.
 
 ## Test coverage
 
@@ -589,7 +579,7 @@ Server e2e: `VSCrossingLeavesNoShipBehindTest`, `VSShipTransitPersistTest` (rest
 `TurretOnAShipTest`, `TurretStandaloneTest`. Client e2e: `VSCrewCaptureContractTest`,
 `VSCrewRidesRollingDeckTest`, `VSCrewInteriorBoardingTest`, `VSPilotSeatTakenWhileOfflineTest`,
 `VSCrewRelogPersistenceTest`, `VSDeckCaptureAndDismountTest`; server: `VSItemOnADeckTest`, `VSLivingBodyOnADeckTest`.
-**No test found** for: `ShipMeetingStop` and `shipsCollide`; `shipUuidOfDurableId` and its rebind; `flightComputerOfNamedShip`; `carryHeldBodies`;
+**No test found** for: `shipUuidOfDurableId` and its rebind; `flightComputerOfNamedShip`; `carryHeldBodies`;
 `DeckHold`'s give-up and ship-gone ends.
 
 ## Open questions
@@ -598,7 +588,6 @@ Server e2e: `VSCrossingLeavesNoShipBehindTest`, `VSShipTransitPersistTest` (rest
   for them still intended? The comment at `VSIntegration.java:1291` says they are gone.
 - Is `VSFlightBackend` to be deleted, or is it the intended seam for force application when the controller
   mixin moves behind the port (C11 PORT-11)?
-- `ShipMeetingStop` has no pinning test; a mechanic with a config flag and an event should owe one.
 **Bug leads (by reading)**
 - Two positional nearest-ship lookups still run in production: `VSShipCrosser.java:243` (`flightComputerAt`)
   and `VSShipCrossingOps.java:408` (`unparkShipAt`) go through `VSBridge.nearestQueryableShip`

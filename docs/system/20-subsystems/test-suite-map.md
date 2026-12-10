@@ -400,6 +400,14 @@ nothing about whether it triggers.
   record names. REGIONS: `nested target`, `sibling target`.
   Pinned by `WitnessMemberSelectionTest#aNestedTargetSelectsItsOwnMemberRatherThanItsSiblings`.
 
+- **INV-TST-15** `[T][SYS]` A replayable witness names a decision of its declaring type: `Outer#member`
+  cannot select a same-named method in a nested or neighbouring type. Nested types may be qualified as
+  `Outer$Inner#member`; an unqualified nested name must resolve uniquely. The Java and Python locators
+  reject absent owners or members. Pinned by
+  `RedWitnessRecordFormTest#aWitnessLocatesTheMethodOfItsNamedDeclaringType` and the Python locator controls.
+  REGIONS: `outer type`, `nested type`, `qualified nested type`, `other top-level type`.
+  FOR: replay must invert the decision the witness actually names.
+
 ## Failure modes & edge cases
 
 - Shared harness: one method's server-JVM crash cascades — JUnit reports all remaining

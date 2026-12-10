@@ -82,7 +82,7 @@ public class VSShipAssemblyExtentTest extends AbstractSharedServerTest {
      * {@code IllegalArgumentException: Cannot store block position} from {@code spawnNewShips} and the
      * server goes down, which is why the witness's failure is the bridge's and not an assertion's.</p>
      */
-    @Pins("INV-VSK-14")
+    @Pins("INV-VSK-38")
     @RedWitness(member = "WorldServerShipManager#shipyardOffset", at = "if (minY <= maxY) {",
             replacedBy = "if (Boolean.FALSE) {", fails = "Server bridge exchange failed", on = "2026-10-26")
     @Test
@@ -138,7 +138,7 @@ public class VSShipAssemblyExtentTest extends AbstractSharedServerTest {
      * <p>Contract: this fails if {@code WorldServerShipManager#refusalOf} stops refusing a structure
      * whose detection reported {@code SpatialDetector#reachExceeded}.</p>
      */
-    @Pins("INV-VSK-14")
+    @Pins("INV-VSK-38")
     @RedWitness(verdict = "refused", member = "WorldServerShipManager#refusalOf",
             at = "return detector.reachExceeded ? SpawnRefusal.REACH_EXCEEDED : null;", replacedBy = "return null;",
             fails = "must be REFUSED by the substrate", on = "2026-10-26")
@@ -280,7 +280,7 @@ public class VSShipAssemblyExtentTest extends AbstractSharedServerTest {
      * <p>Contract: this fails if {@code WorldServerShipManager#removeRecord} stops handing the claim of a
      * collected ship back to {@code ShipChunkAllocator#allocateNextChunkClaim}.</p>
      */
-    @Pins("INV-VSK-17")
+    @Pins("INV-VSK-41")
     @RedWitness(member = "ShipChunkAllocator#releaseChunkClaim", at = "releasedClaimZ.add(center.z);",
             replacedBy = "", fails = "the second ship must be built in the claim the collected first ship gave back",
             on = "2026-10-19")

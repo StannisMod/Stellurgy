@@ -20,6 +20,7 @@ import dev.stannismod.stellurgy.test.ShipIdentity;
 import static org.junit.Assert.assertTrue;
 import dev.stannismod.stellurgy.test.contract.NotYetRed;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
+import dev.stannismod.stellurgy.test.contract.ServerOnly;
 import dev.stannismod.stellurgy.test.contract.Wait;
 
 /**
@@ -140,6 +141,26 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
      * as an arrangement when the hull is short instead of letting a later step paper over it.</p>
      */
     private static final int INVERSION_SLEW_TICKS = 200;
+
+    /**
+     * A constant: how far above where it was built the roofed craft is lifted before it is turned over, blocks.
+     * Its block region is 8 × 12 × 10 (the census this class prints), so no point of it lies farther than
+     * half that box's diagonal, 8.8, from any point inside it — its centre of mass among them. Lifted by more,
+     * no attitude reaches the ground, and the inversion is a turn in the air rather than a tumble over an edge
+     * whose outcome is decided by how the hull bounced (measured 2026-10-24: turned in place on the ground, the
+     * hull ended at upY −0.98 under one collider and −0.61, rolling on its edge, under the next).
+     */
+    private static final double LIFT_CLEARANCE_BLOCKS = 10.0D;
+
+    /** A constant: the climb the lift commands, blocks per engine second — an input; slow enough to hover out of. */
+    private static final double LIFT_SPEED = 4.0D;
+
+    /**
+     * A constant: how long the climb is commanded, server ticks — the clearance at {@link #LIFT_SPEED}, 2.5 s
+     * or 50 ticks, and half again for the physics thread pacing its steps by wall clock; the read after it says
+     * whether the clearance was reached, as an arrangement failure if not.
+     */
+    private static final int LIFT_TICKS = 75;
 
     /** The 60-degree roll's slew window, in the hull's world ticks — the 150 client ticks it used
      *  to be, moved onto the clock the hull's world advances on. */
@@ -456,6 +477,11 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
     @Wait(shape = Wait.Shape.WINDOW, at = "for (int i = 0; i < 30; i++) {",
             why = "rest is approached, not announced, and this trace is what a red reads. What it cannot see:"
                     + " motion inside one 3-tick sample.")
+    @Wait(shape = Wait.Shape.STIMULUS, at = "GameTicks.advanceWorld(serverClient(), 0, LIFT_TICKS);",
+            why = "how long the climb is commanded; nothing publishes \"lifted\", and the read after it is the"
+                    + " arrangement's measure of the clearance reached")
+    @ServerOnly(at = "GameTicks.advanceWorld(serverClient(), 0, LIFT_TICKS);",
+            why = "the climb is a server command to the flight computer; the read is the server's ship report.")
     public void aBodyLostMidCavityOfAnEnclosedInvertedShipIsReclaimedByTheDeck() throws Exception {
         final FixtureSite site = site();
         final int bx = site.x, by = site.y, bz = site.z;
@@ -470,6 +496,18 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
         // camera, the reported "captured, but the camera never flips" desync. The contract: the
         // deck reclaims it without standing support and carries it back AGAINST world gravity.
         buildAndBoardShip(site, "with-roofed-deck");
+        // Lifted clear of the ground first, so the inversion below turns the hull in the air: turned in place
+        // where it was built, it tumbles over its own edge and lands wherever its bounces put it.
+        double builtY = ShipInfo.byId(c -> read(c).raw(), 0, scenarioShipId).y;
+        scenario().requireArranged("the craft must take the climb command", Reply.of(arrange(
+                "stellurgytest vs force-vel-by-id 0 " + scenarioShipId + " 0 " + LIFT_SPEED + " 0").raw())
+                .bool("commanded"));
+        GameTicks.advanceWorld(serverClient(), 0, LIFT_TICKS);
+        double liftedY = ShipInfo.byId(c -> read(c).raw(), 0, scenarioShipId).y;
+        scenario().requireArranged("the craft must be lifted " + LIFT_CLEARANCE_BLOCKS + " blocks clear of where"
+                        + " it was built before it is turned over: y " + builtY + " -> " + liftedY + " over "
+                        + LIFT_TICKS + " server ticks",
+                liftedY - builtY >= LIFT_CLEARANCE_BLOCKS);
         double h = Math.toRadians(170.0) / 2.0;
         double upBeforeInversion = ShipInfo.byId(c -> read(c).raw(), 0, scenarioShipId).upY();
         assertTrue("attitude hold must accept the inversion",

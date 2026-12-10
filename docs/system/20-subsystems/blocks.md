@@ -1,6 +1,6 @@
 ---
 id: blocks
-owns: [block/]
+owns: [block/, tile/TileNuclearCore.java, tile/TileFuelTank.java]
 entrypoints: [Stellurgy#registerBlocks (owner: misc-oddities), Block#createTileEntity, Block#onBlockActivated, Block#getStateFromMeta]
 depends-on: [atmosphere-oxygen, dimension-planets, space-stations, rocket-assembly, api-public, client-render, world-gen]
 depended-by: [rocket-assembly, multiblock-machines, infrastructure-tiles, satellite, client-render]
@@ -42,16 +42,16 @@ sealing math (atmosphere-oxygen), station/dimension bookkeeping (space-stations,
 
 | # | class | base | role / distinctive behaviour | anchor |
 |--:|-------|------|------------------------------|--------|
-| 1 | BlockRocketMotor | BlockFullyRotatable · IRocketEngine,IBrokenPartBlock | mono-prop engine; thrust 490 500 N fuel 1 `tunable`; `getActualState` faces toward adjacent `BlockFuelTank`; `TileBrokenPart(10,2×wearProb)`; drops damaged item by wear stage | MECH-BLK-01 |
-| 2 | BlockAdvancedRocketMotor | ↳ BlockRocketMotor | thrust 2 452 500 N fuel 3 `tunable` | MECH-BLK-01 |
-| 3 | BlockNuclearRocketMotor | ↳ BlockRocketMotor | thrust 1 716 750 N; `getActualState` faces `IRocketNuclearCore`; wear ×4 | MECH-BLK-01 |
-| 4 | BlockBipropellantRocketMotor | BlockFullyRotatable · IRocketEngine,IBrokenPartBlock | bi-prop engine; thrust 490 500 N fuel 1; same broken-part flow | MECH-BLK-01 |
-| 5 | BlockAdvancedBipropellantRocketMotor | ↳ BlockBipropellantRocketMotor | thrust 2 452 500 N fuel 3 | MECH-BLK-01 |
-| 6 | BlockNuclearCore | Block · IRocketNuclearCore | `getMaxThrust = 49 050 000 N ×nuclearCoreThrustRatio` `tunable` | MECH-BLK-02 |
-| 7 | BlockFuelTank | BlockFullyRotatable · IFuelTank | rocket fuel tank; `TANKSTATES{top,bottom,middle}` auto from vertical/horizontal neighbours; `getMaxFill 1000` `tunable`; `TileWearable`; meta = `tankstate + rotation×3` | MECH-BLK-03 |
-| 8 | BlockBipropellantFuelTank | ↳ BlockFuelTank | `getMaxFill 1000` | MECH-BLK-03 |
-| 9 | BlockOxidizerFuelTank | ↳ BlockFuelTank | `getMaxFill 1000` | MECH-BLK-03 |
-| 10 | BlockNuclearFuelTank | ↳ BlockFuelTank | `getMaxFill 1000` | MECH-BLK-03 |
+| 1 | BlockRocketMotor | BlockFullyRotatable · IRocketEngine,IBrokenPartBlock | mono-prop engine; `getEngineDesign`: chemical, F_max 490 500 N, cycle 1.0, Merlin-1D sea-level bell (C10 STAT-30..32); `getActualState` faces toward adjacent `BlockFuelTank`; `TileBrokenPart(10,2×wearProb)`; drops damaged item by wear stage | MECH-BLK-01 |
+| 2 | BlockAdvancedRocketMotor | ↳ BlockRocketMotor | chemical, F_max 2 452 500 N, cycle 1.0, Merlin-1D bell | MECH-BLK-01 |
+| 3 | BlockNuclearRocketMotor | ↳ BlockRocketMotor | nuclear thermal, F_max 1 716 750 N, η 0.753, RS-25 bell; thrust held to its core column's power (C10 STAT-36); `getActualState` faces `IRocketNuclearCore`; wear ×4 | MECH-BLK-01 |
+| 4 | BlockBipropellantRocketMotor | BlockFullyRotatable · IRocketEngine,IBrokenPartBlock | bi-prop engine; chemical, F_max 490 500 N, cycle 421/452.3 (gas generator), Merlin-1D bell; same broken-part flow | MECH-BLK-01 |
+| 5 | BlockAdvancedBipropellantRocketMotor | ↳ BlockBipropellantRocketMotor | chemical, F_max 2 452 500 N, cycle 1.0 (staged combustion), RS-25 bell | MECH-BLK-01 |
+| 6 | BlockNuclearCore | Block · IRocketNuclearCore | 1.1·10⁹ W × `nuclearCorePowerRatio` at 2700 K while fuelled; `TileNuclearCore` holds one fuel element | MECH-BLK-02 |
+| 7 | BlockFuelTank | BlockFullyRotatable · IFuelTank | rocket fuel tank; `TANKSTATES{top,bottom,middle}` auto from vertical/horizontal neighbours; `getMaxFill` = `CAPACITY_MB` 1000, a cubic metre (C10 STAT-44, the volume the tank masses are 10 % of); `TileFuelTank` (wear + the fluid it holds), role monopropellant; meta = `tankstate + rotation×3` | MECH-BLK-03 |
+| 8 | BlockBipropellantFuelTank | ↳ BlockFuelTank | role: a pair's fuel | MECH-BLK-03 |
+| 9 | BlockOxidizerFuelTank | ↳ BlockFuelTank | role: oxidizer | MECH-BLK-03 |
+| 10 | BlockNuclearFuelTank | ↳ BlockFuelTank | role: nuclear working fluid | MECH-BLK-03 |
 | 11 | BlockPressurizedFluidTank | Block | standalone fluid tank; `TileFluidTank(64000×blockTankCapacity)` `tunable`; fluid-cap interaction then GUI; column-aware neighbour updates; drops via `ItemBlockFluidTank.fill` carrying contents | MECH-BLK-04 |
 | 12 | BlockPump | BlockTile | `FluidUtil.interactWithFluidHandler` first, else super | MECH-BLK-15 |
 | 13 | BlockFluid | BlockFluidClassic | generic fluid source wrapper | — |
@@ -107,8 +107,10 @@ sealing math (atmosphere-oxygen), station/dimension bookkeeping (space-stations,
   item damage as wear stage; `getActualState` auto-orients toward adjacent fuel tank / nuclear core; harvest
   drops an item stamped with the tile's wear stage; `getDrops` empty so only the wear-stamped drop survives.
   `BlockRocketMotor.java:41,89,106,137` `BlockNuclearRocketMotor.java:38`
-- **MECH-BLK-02 Nuclear core thrust.** `getMaxThrust = 49 050 000 N × nuclearCoreThrustRatio`, accumulated
-  in `long` by every caller. `BlockNuclearCore.java:28`
+- **MECH-BLK-02 Nuclear core power and fuel.** A core is rated 1.1·10⁹ W × `nuclearCorePowerRatio` at 2700 K and
+  delivers it only while its `TileNuclearCore` holds a fuel element with burn-up left; right-click with an
+  element loads it, an empty hand takes out what it holds (spent fuel included), breaking drops it (C10 STAT-35).
+  `BlockNuclearCore#getThermalPower`, `#onBlockActivated`; `tile/TileNuclearCore#produce` `[V]`.
 - **Thrust is NEWTONS.** Every rating above is 49 050 (= 5000 · 9.81) times its per-gee figure, and the block MASS
   table is 5000 times its per-block figure, so
   `thrust / (mass · g)` — and therefore every rocket's behaviour — is that of the unscaled ratings. One basic motor
@@ -116,7 +118,16 @@ sealing math (atmosphere-oxygen), station/dimension bookkeeping (space-stations,
   mass table. No test pins that pairing; C10 STAT-6 carries the full table as arithmetic.
 - **MECH-BLK-03 Fuel-tank stacking state.** `TANKSTATES` derived each tick from same-axis neighbours (tank or
   engine) → top/bottom/middle for seamless column render; placement normalizes DOWN→UP, NORTH→SOUTH, WEST→EAST
-  and copies a uniform neighbour facing. `BlockFuelTank.java:71,150`
+  and copies a uniform neighbour facing. `BlockFuelTank.java:78,155`. **Its tile holds fluid** (`TileFuelTank`,
+  a `TileWearable`): up to `CAPACITY_MB` (1000 mB, a cubic metre) of the fluids its `role()` accepts —
+  monopropellant for the base block, the pair's fuel, oxidizer or nuclear working fluid for the three that
+  extend it — exposed as the fluid capability on every face; a bucket fills or empties it through
+  `onBlockActivated`; what it holds lives in the tile's NBT (C10 STAT-44) `[T]`. **Broken, it keeps what
+  it held**: the dropped tank item carries the fluid under the stack key `carriedFluid`, shown in its
+  tooltip, and placing it puts the fluid back (`TileFuelTank#restore` — a fluid outside the role or past
+  the capacity is not taken). Removal is held until `harvestBlock` so the drop can read the tile. Silent
+  part: the item's weight does not count the carried fluid — a stack's NBT is not weighed (`weight-mass`)
+  `[V]`.
 - **MECH-BLK-04 Pressurized fluid tank.** Right-click routes through the tile's FLUID capability
   (`FluidUtil.interactWithFluidHandler`), else opens MODULAR GUI; drops/harvest emit one `blockPressureTank`
   item pre-filled from `getOwnContentsCopy`; `setRemoving(true)` blocks cross-tile moves during teardown.
@@ -188,16 +199,21 @@ sealing math (atmosphere-oxygen), station/dimension bookkeeping (space-stations,
   and delegate render to vanilla LEAVES. `BlockLightwoodSapling.java:40,67` `BlockLightwoodLeaves.java:67`
 - **MECH-BLK-29 Rocket motors are ship actuators.** `BlockRocketMotor` (and so
   its advanced/nuclear subclasses) and `BlockBipropellantRocketMotor` implement `IShipActuatorBlock`:
-  on a tier-2 hull each is one force of `getThrust` newtons at its block centre, pushing away from the
-  nozzle its ACTUAL state shows; a motor worn to its last stage does not fire. `ChemicalMotorActuators.java`
-  `[V]`. Tier-1 thrust is untouched. See `ship-flight-model` MECH-SFM-04.
+  on a tier-2 hull each is one force at its block centre, pushing away from the nozzle as it is DRAWN, of
+  the engine law's size at the world's pressure; a nuclear motor's is held to the core column behind it; a
+  motor worn to its last stage does not fire. The nozzle is read from the ACTUAL state's facing — the facing
+  itself for up and down, its opposite sideways, because the blockstates turn the down-pointing model by
+  x=90 for every horizontal facing, which draws the nozzle on the side opposite the facing. So a motor
+  beside its tank, or a nuclear nozzle beside its core, pushes toward it. `ChemicalMotorActuators#facing`
+  `[T]` (`TierTwoCraftFlightModelGroupTest#aSidewaysMotorPushesTowardTheTankOrCoreThatFeedsIt`). See
+  `ship-flight-model` MECH-SFM-04.
 - **MECH-BLK-30 Reaction wheel.** `BlockReactionWheel` (`reactionWheel`, tile
   `TileReactionWheel`): three pure-torque actuators about the ship's axes, `TORQUE` and
   `MOMENTUM_CAPACITY` `tunable`; no recipe. `BlockReactionWheel.java` `[V]`.
 
 ## State & persistence (contractual, C1)
 Blocks store no NBT of their own; the on-disk contract is the **metadata↔blockstate encoding**:
-- Fuel tank meta = `TANKSTATES.ordinal() + rotation×3` (rotation 0/1/2 = UP/SOUTH/EAST). [V] `BlockFuelTank.java:52`
+- Fuel tank meta = `TANKSTATES.ordinal() + rotation×3` (rotation 0/1/2 = UP/SOUTH/EAST). [V] `BlockFuelTank.java:58`
 - Redstone/atmosphere emitter `POWERED` = meta bit8. [V] `BlockRedstoneEmitter.java:52`
 - Transceiver meta = `FACING.index | (STATE?8:0)`. [V] `BlockTransceiver.java:80`
 - Terraformer meta = `FACING.index | (STATE?8:0)`. [V] `BlockTileTerraformer.java:70`
@@ -225,7 +241,7 @@ Config: see `C4-config-surface`.
 ## Invariants
 - **INV-BLK-01** — retired.
 - **INV-BLK-02 [T][BEH]** Fuel-tank meta round-trips only 3 rotations (UP/SOUTH/EAST); DOWN/NORTH/WEST are
-  normalized to their opposite at place-time, so no lossy meta exists on disk. `BlockFuelTank.java:150,52`
+  normalized to their opposite at place-time, so no lossy meta exists on disk. `BlockFuelTank.java:155,58`
   Pinned by `BlockPlaceAndBreakGroupTest#aFuelTankPlacedFacingDownNorthOrWestStandsFacingItsOpposite`.
 - **INV-BLK-03 [T][BEH]** Broken-part engines carry their wear stage into the dropped item via the tile, and
   suppress the default block drop. `BlockRocketMotor.java:106,126`
@@ -241,6 +257,16 @@ Config: see `C4-config-surface`.
   registration writer; `invalidate` unregisters (`BlockStationModuleDockingPort.java:56-62`,
   `TileDockingPort.java:131-164`).
   Pinned by `SpaceStationDockUndockTest#stationPadAndPortRegistrationFollowActualBlockPlacementAndBreak`.
+- **INV-BLK-08 [T][BEH]** A rocket fuel tank a player HARVESTS keeps what it held: the tank item it drops carries
+  the tile's fluid (`BlockFuelTank#getDrops`, the removal held back by `#removedByPlayer` until `#harvestBlock`
+  so the drop can still read the tile), and placing that item gives the tank it places the same fluid
+  (`#onBlockPlacedBy` → `TileFuelTank#restore`). A carried stack the placed tank's role does not accept, or
+  more than its capacity, is not taken — that tank is placed EMPTY, never partly filled. Maintainer ruling
+  2026-10-18, option "б" (a broken tank keeps its fluid in the item). Out of this clause, unwitnessed: the
+  explosion and `World#destroyBlock` paths (they reach `getDrops` with the tile still standing, `[V]`), and a
+  harvest without the tool iron needs, which drops nothing at all. REGIONS: `broken and placed`,
+  `another role`, `past its capacity`. Pinned by
+  `TierTwoCraftFlightModelGroupTest#aHarvestedFuelTankCarriesItsFluidIntoTheTankItPlaces`.
 
 ## Failure modes & edge cases
 - Broken-part engines cast `world.getTileEntity(pos)` to `TileBrokenPart` in `onBlockPlacedBy`/`harvestBlock`
@@ -249,8 +275,8 @@ Config: see `C4-config-surface`.
   `BlockOrbitalLaserDrill.java:43`
 
 ## Test coverage
-No test in `src/test` targets `dev.stannismod.stellurgy.block.*` directly (grep: 0 hits); block behaviour is
-exercised only indirectly through rocket-assembly and atmosphere suites. All invariants above are [V]/[A], none [T].
+Block behaviour is exercised mostly indirectly through rocket-assembly and atmosphere suites; the one `[T]`
+invariant is INV-BLK-08 (the rocket fuel tank's harvest and placement), pinned in the server tier.
 
 ## Open questions
 - `BlockStellurgyHatch.createTileEntity` returns `null` for `VARIANT&7 == 7`; is variant 7 ever registered/placed?

@@ -2549,6 +2549,21 @@ public class TestProbeCommand extends CommandBase {
             send(sender, "{\"commanded\":true,\"shipFound\":true,\"afcResolved\":true}");
             return;
         }
+        if (args.length >= 6 && "force-spin-by-id".equalsIgnoreCase(args[0])) {
+            double[] angularVelocity = new double[3];
+            try {
+                for (int axis = 0; axis < angularVelocity.length; axis++) {
+                    angularVelocity[axis] = Double.parseDouble(args[3 + axis]);
+                    if (!Double.isFinite(angularVelocity[axis])) throw new NumberFormatException();
+                }
+            } catch (NumberFormatException invalidVelocity) {
+                send(sender, "{\"error\":\"angular velocity components must be finite numbers\"}");
+                return;
+            }
+            // A zero linear target would command a hover; this diagnostic leaves translation uncommanded.
+            probeCommandVelocity(sender, args, null, angularVelocity);
+            return;
+        }
         // force-rot-by-id <dim> <shipId> <wx> <wy> <wz> — command a world-frame angular velocity
         // (rad/s) on the ship NAMED by shipId, realized as TORQUE by the same controller; linear is
         // zeroed so the ship hovers in place while it rotates.
@@ -4083,7 +4098,6 @@ public class TestProbeCommand extends CommandBase {
         send(sender, sb.toString());
     }
 
-    /** Shared body of {@code force-vel-by-id} / {@code force-rot-by-id}: resolve, then command. */
     private static void probeCommandVelocity(ICommandSender sender, String[] args,
                                              double[] worldVelocity, double[] worldAngVel) {
         net.minecraft.world.WorldServer world = vsWorld(sender, parseIntOr(args[1], Integer.MIN_VALUE));
@@ -4164,9 +4178,8 @@ public class TestProbeCommand extends CommandBase {
     private final java.util.Map<String, Double> probeWeightOverrides = new java.util.LinkedHashMap<>();
     private final java.util.Map<String, Double> probeWeightRegex = new java.util.LinkedHashMap<>();
     private dev.stannismod.stellurgy.util.WeightEngine probeWeights;
-    /** The config's two weight scales before `weight` first changed them; `weight reset` puts them back. */
+    /** The config's content scale before `weight` first changed it; `weight reset` puts it back. */
     private Double parkedContentScale;
-    private Double parkedFuelScale;
 
     /**
      * The chunk tickets `chunk hold` is holding. Probe-local fixture state, written and read only by
@@ -10701,10 +10714,43 @@ public class TestProbeCommand extends CommandBase {
                 Map<String, Object> entry = new LinkedHashMap<>();
                 entry.put("amount", rocket.stats.getFuelAmount(type));
                 entry.put("capacity", rocket.stats.getFuelCapacity(type));
-                entry.put("rate", rocket.stats.getFuelRate(type));
                 fuel.put(type.name(), entry);
             }
             info.put("fuel", fuel);
+            info.put("fuelFluid", rocket.stats.getFuelFluid());
+            info.put("oxidizerFluid", rocket.stats.getOxidizerFluid());
+            info.put("workingFluid", rocket.stats.getWorkingFluid());
+            info.put("exhaustVelocity", rocket.stats.getExhaustVelocity().orElse(-1));
+            info.put("mass_kg", rocket.stats.getMass());
+            info.put("corePowerW", rocket.stats.getCoreThermalPower());
+            // Every nuclear core aboard, in STORAGE coordinates: what its slot holds, the burn-up of that
+            // element and the power the core delivers now — read in the same reply as the stats' power
+            // and thrust, so a scenario judges a burn-out on one read of one rocket.
+            java.util.List<Map<String, Object>> cores = new java.util.ArrayList<>();
+            if (rocket.storage != null) {
+                for (TileEntity te : rocket.storage.getTileEntityList()) {
+                    if (!(te instanceof dev.stannismod.stellurgy.tile.TileNuclearCore)) {
+                        continue;
+                    }
+                    BlockPos at = te.getPos();
+                    net.minecraft.item.ItemStack held =
+                            ((dev.stannismod.stellurgy.tile.TileNuclearCore) te).fuel().getStackInSlot(0);
+                    net.minecraft.block.Block coreBlock = rocket.storage.getBlockState(at).getBlock();
+                    Map<String, Object> core = new LinkedHashMap<>();
+                    core.put("x", at.getX());
+                    core.put("y", at.getY());
+                    core.put("z", at.getZ());
+                    // absence is the empty string: an empty slot holds no item to name.
+                    core.put("item", held.isEmpty() ? "" : String.valueOf(held.getItem().getRegistryName()));
+                    core.put("burnupJ", dev.stannismod.stellurgy.item.ItemNuclearFuelElement.burnup(held));
+                    core.put("powerW", coreBlock instanceof dev.stannismod.stellurgy.api.IRocketNuclearCore
+                            ? ((dev.stannismod.stellurgy.api.IRocketNuclearCore) coreBlock)
+                                    .getThermalPower(rocket.storage, at)
+                            : -1);
+                    cores.add(core);
+                }
+            }
+            info.put("cores", cores);
             info.put("thrust", rocket.stats.getThrust());
             info.put("dry_mass_kg", rocket.stats.getDryMass());
             info.put("breakingProb", rocket.storage.getBreakingProbability());
@@ -11377,6 +11423,7 @@ public class TestProbeCommand extends CommandBase {
                 int cap = rocket.stats.getFuelCapacity(type);
                 if (cap > 0) rocket.setFuelAmount(type, cap);
             }
+            rocket.stats.nameUnnamedTanks();
             send(sender, "{\"ok\":true,\"entityId\":" + entityId + ",\"fuelFilled\":true}");
             return;
         }
@@ -11403,6 +11450,7 @@ public class TestProbeCommand extends CommandBase {
                     int cap = rocket.stats.getFuelCapacity(type);
                     if (cap > 0) rocket.setFuelAmount(type, cap);
                 }
+                rocket.stats.nameUnnamedTanks();
             }
             rocket.startFreeFlight();
             send(sender, "{\"ok\":true,\"entityId\":" + entityId
@@ -11808,8 +11856,7 @@ public class TestProbeCommand extends CommandBase {
             boolean first = true;
             for (FuelRegistry.FuelType type : FuelRegistry.FuelType.values()) {
                 out.append(first ? "" : ",").append('"').append(type.name()).append("\":{\"capacity\":")
-                        .append(stats.getFuelCapacity(type))
-                        .append(",\"baseRate\":").append(stats.getBaseFuelRate(type)).append('}');
+                        .append(stats.getFuelCapacity(type)).append('}');
                 first = false;
             }
             send(sender, out.append("}}").toString());
@@ -11911,6 +11958,12 @@ public class TestProbeCommand extends CommandBase {
                 send(sender, "{\"error\":\"scan status not SUCCESS\",\"status\":\"" + statusName + "\"}");
                 return;
             }
+            // The scan's ascent forecast, as it stood when the scan judged the craft: null when the scan
+            // made none (a ship, fuel not required, no line).
+            dev.stannismod.stellurgy.api.propulsion.ClassicAscent.Forecast scanForecast = builder.getAscentForecast();
+            String forecastJson = scanForecast == null ? "null"
+                    : "{\"reaches\":" + scanForecast.reaches + ",\"apexY\":" + scanForecast.apexY
+                            + ",\"lineY\":" + scanForecast.lineY + "}";
             // 4. Mint this craft's DURABLE ship id while its flight computer is still on the pad, and
             //    hand it back below. THE CALLER THAT BUILT THE SHIP IS THE ONE CALLER THAT NEVER HAS
             //    TO GUESS: without this a scenario has to go looking for its own craft afterwards —
@@ -11960,12 +12013,15 @@ public class TestProbeCommand extends CommandBase {
             dev.stannismod.stellurgy.ship.control.ShipReadout scanReadout = builder.tier2Readout();
             String tier2 = "null";
             if (scanReadout != null) {
+                // The view the assembler gates on: everything aboard, tanks full.
                 double twr = scanReadout.thrustToWeight(
-                        dev.stannismod.stellurgy.ship.control.ShipReadout.View.LIVE);
-                tier2 = "{\"twrLIVE\":" + (Double.isInfinite(twr) ? "null" : String.valueOf(twr))
-                        + ",\"twrLIVEInfinite\":" + Double.isInfinite(twr)
-                        + ",\"canHoverLIVE\":" + scanReadout.canHover(
-                                dev.stannismod.stellurgy.ship.control.ShipReadout.View.LIVE)
+                        dev.stannismod.stellurgy.ship.control.ShipReadout.View.DESIGN);
+                tier2 = "{\"twrDESIGN\":" + (Double.isInfinite(twr) ? "null" : String.valueOf(twr))
+                        + ",\"twrDESIGNInfinite\":" + Double.isInfinite(twr)
+                        + ",\"canHoverDESIGN\":" + scanReadout.canHover(
+                                dev.stannismod.stellurgy.ship.control.ShipReadout.View.DESIGN)
+                        + ",\"totalKg\":" + scanReadout.totalMass()
+                        + ",\"reactionKg\":" + scanReadout.reactionMass()
                         + ",\"gravity\":" + scanReadout.gravity() + "}";
             }
             send(sender, "{\"ok\":true,\"status\":\"" + postStatusName
@@ -11978,6 +12034,7 @@ public class TestProbeCommand extends CommandBase {
                     + ",\"afcPos\":" + (padComputer == null ? "null" : "[" + padComputer.getX() + ","
                             + padComputer.getY() + "," + padComputer.getZ() + "]")
                     + ",\"scanReadout\":" + tier2
+                    + ",\"ascentForecast\":" + forecastJson
                     + "}");
         } catch (ReflectiveOperationException e) {
             send(sender, "{\"error\":\"reflection failed: " + escapeJson(e.getMessage()) + "\"}");
@@ -12023,6 +12080,7 @@ public class TestProbeCommand extends CommandBase {
                     rocket.setFuelAmount(type, cap);
                 }
             }
+            rocket.stats.nameUnnamedTanks();
         }
         try {
             switch (mode) {
@@ -16341,6 +16399,10 @@ public class TestProbeCommand extends CommandBase {
                     // whatever an earlier scenario left, and can take it to zero to show that zero
                     // makes everything detectable resolvable.
                     "telescopeResolveMarginMagnitudes",
+                    // Ship against ship. Read by the physics loop at every step, so a runtime flip reaches
+                    // the next one: a collision scenario runs its control — the same two craft passing
+                    // through each other — in the same server, off and then back on.
+                    "shipsCollide",
                     // The research master switch. A survey is instant without it and paced by the
                     // time curve with it, so both halves of boundary B need it flippable at runtime.
                     "planetsMustBeDiscovered",
@@ -16535,6 +16597,9 @@ public class TestProbeCommand extends CommandBase {
      *       {@code TileAreaGravityController.FieldShape} name, the shape button's packet 6), pressed through its GUI's
      *       server handler ({@code useNetworkData}, packets 4 and 3); answers the block's state as
      *       {@code tile gravity-field} reads it.</li>
+     *   <li>{@code core-burnup <rocketId> <x> <y> <z> <joules>} — the burn-up of the fresh fuel element in the
+     *       nuclear core at that STORAGE address of a built rocket, through {@code ItemNuclearFuelElement#setBurnup}
+     *       (the energy an element that has already flown carries); refused for an empty or spent slot.</li>
      * </ul>
      */
     /**
@@ -16687,8 +16752,28 @@ public class TestProbeCommand extends CommandBase {
                     send(sender, "{\"ok\":" + spawned + ",\"uuid\":\"" + zombie.getUniqueID() + "\"}");
                     return;
                 }
+                case "core-burnup": {
+                    EntityRocket rocket = findRocket(server, Integer.parseInt(args[1]));
+                    BlockPos at = new BlockPos(Integer.parseInt(args[2]), Integer.parseInt(args[3]), Integer.parseInt(args[4]));
+                    TileEntity tile = rocket == null || rocket.storage == null ? null : rocket.storage.getTileEntity(at);
+                    if (!(tile instanceof dev.stannismod.stellurgy.tile.TileNuclearCore)) {
+                        send(sender, "{\"error\":\"no nuclear core at storage " + at + " of rocket " + escapeJson(args[1]) + "\"}");
+                        return;
+                    }
+                    dev.stannismod.stellurgy.tile.TileNuclearCore core = (dev.stannismod.stellurgy.tile.TileNuclearCore) tile;
+                    net.minecraft.item.ItemStack element = core.fuel().getStackInSlot(0);
+                    if (!dev.stannismod.stellurgy.item.ItemNuclearFuelElement.hasBurnupLeft(element)) {
+                        send(sender, "{\"error\":\"the core at storage " + at + " holds no fresh fuel element\"}");
+                        return;
+                    }
+                    dev.stannismod.stellurgy.item.ItemNuclearFuelElement.setBurnup(element, Double.parseDouble(args[5]));
+                    core.markDirty();
+                    send(sender, "{\"ok\":true,\"burnupJ\":" + dev.stannismod.stellurgy.item.ItemNuclearFuelElement.burnup(element)
+                            + ",\"fresh\":" + dev.stannismod.stellurgy.item.ItemNuclearFuelElement.hasBurnupLeft(element) + "}");
+                    return;
+                }
                 default:
-                    send(sender, "{\"error\":\"usage: arrange wheel-momentum|coded-item|charged-item|held-target …\"}");
+                    send(sender, "{\"error\":\"usage: arrange wheel-momentum|coded-item|charged-item|held-target|core-burnup …\"}");
             }
         } catch (NumberFormatException | ArrayIndexOutOfBoundsException badArguments) {
             send(sender, "{\"error\":\"arrange " + escapeJson(sub) + ": bad arguments (" + escapeJson(String.valueOf(badArguments)) + ")\"}");
@@ -20543,6 +20628,50 @@ public class TestProbeCommand extends CommandBase {
                 + (at.getZ() - origin.getZ()) + "]";
     }
 
+    /**
+     * One item entity as data: its id, item and count, and {@code nbtFluids} — every top-level compound
+     * of its stack's NBT that reads as a fluid stack, by key, so a caller sees what the stack carries
+     * without this instrument knowing which key a block writes.
+     */
+    private static String droppedItemJson(net.minecraft.entity.item.EntityItem e) {
+        net.minecraft.item.ItemStack stack = e.getItem();
+        ResourceLocation rn = stack.getItem().getRegistryName();
+        StringBuilder fluids = new StringBuilder("[");
+        net.minecraft.nbt.NBTTagCompound tag = stack.getTagCompound();
+        if (tag != null) {
+            for (String key : tag.getKeySet()) {
+                if (tag.getTagId(key) != net.minecraftforge.common.util.Constants.NBT.TAG_COMPOUND) {
+                    continue;
+                }
+                net.minecraftforge.fluids.FluidStack carried =
+                        net.minecraftforge.fluids.FluidStack.loadFluidStackFromNBT(tag.getCompoundTag(key));
+                if (carried == null) {
+                    continue;
+                }
+                if (fluids.length() > 1) {
+                    fluids.append(',');
+                }
+                fluids.append("{\"key\":\"").append(escapeJson(key)).append("\",\"fluid\":\"")
+                        .append(escapeJson(carried.getFluid().getName())).append("\",\"amount\":")
+                        .append(carried.amount).append('}');
+            }
+        }
+        return "{\"entityId\":" + e.getEntityId() + ",\"item\":\"" + (rn == null ? "null" : escapeJson(rn.toString()))
+                + "\",\"count\":" + stack.getCount() + ",\"nbtFluids\":" + fluids.append(']') + "}";
+    }
+
+    /** {@code [[x,y,z],…]} of {@code positions}, in their order; {@code []} for none. */
+    private static String blockPosArrayJson(java.util.List<BlockPos> positions) {
+        StringBuilder out = new StringBuilder("[");
+        for (BlockPos p : positions) {
+            if (out.length() > 1) {
+                out.append(',');
+            }
+            out.append('[').append(p.getX()).append(',').append(p.getY()).append(',').append(p.getZ()).append(']');
+        }
+        return out.append(']').toString();
+    }
+
     private static void placeMotor(net.minecraft.world.WorldServer world, net.minecraft.block.Block motor,
                                    BlockPos at, net.minecraft.util.EnumFacing nozzle) {
         world.setBlockState(at, motor.getDefaultState()
@@ -20564,6 +20693,42 @@ public class TestProbeCommand extends CommandBase {
      * Returns the absolute world coordinates of the builder for use with
      * {@code /stellurgytest rocket assemble}.
      */
+    /**
+     * The nuclear cores in the row {@code x-1..x+1} at {@code (y, z)} as the fixture left them: each one's
+     * tile, the item in its slot and the thermal power, W, it reports now.
+     */
+    private static String corePower(World world, int x, int y, int z) {
+        StringBuilder out = new StringBuilder("[");
+        for (int dx = -1; dx <= 1; dx++) {
+            BlockPos p = new BlockPos(x + dx, y, z);
+            net.minecraft.block.Block b = world.getBlockState(p).getBlock();
+            if (b instanceof dev.stannismod.stellurgy.api.IRocketNuclearCore) {
+                TileEntity te = world.getTileEntity(p);
+                String fuel = te instanceof dev.stannismod.stellurgy.tile.TileNuclearCore
+                        ? String.valueOf(((dev.stannismod.stellurgy.tile.TileNuclearCore) te).fuel().getStackInSlot(0)
+                                .getItem().getRegistryName())
+                        : "null";
+                if (out.length() > 1) {
+                    out.append(',');
+                }
+                out.append("{\"dx\":").append(dx).append(",\"tile\":\"")
+                        .append(te == null ? "null" : te.getClass().getSimpleName()).append("\",\"fuel\":\"").append(fuel)
+                        .append("\",\"powerW\":")
+                        .append(((dev.stannismod.stellurgy.api.IRocketNuclearCore) b).getThermalPower(world, p)).append('}');
+            }
+        }
+        return out.append(']').toString();
+    }
+
+    /** Loads one fresh fuel element into the nuclear core at {@code pos} through the core's own slot. */
+    private static void loadFuelElement(World world, BlockPos pos) {
+        TileEntity te = world.getTileEntity(pos);
+        if (te instanceof dev.stannismod.stellurgy.tile.TileNuclearCore) {
+            ((dev.stannismod.stellurgy.tile.TileNuclearCore) te).fuel().insertItem(0,
+                    new net.minecraft.item.ItemStack(dev.stannismod.stellurgy.api.StellurgyItems.itemNuclearFuelElement), false);
+        }
+    }
+
     private void handleFixture(MinecraftServer server, ICommandSender sender, String[] args) {
         // pre-load a 3×3 chunk area around the fixture origin
         // so per-variant setBlockState below hits loaded chunks. ROCKET
@@ -20621,6 +20786,8 @@ public class TestProbeCommand extends CommandBase {
             //                               chest would, as a tank fluid can be poured into after
             //                               assembly; the reply names where it sits relative to the
             //                               flight computer.
+            //   with-pilot-deck-and-fuel-tank — the same, with an EMPTY monopropellant ROCKET fuel tank
+            //                               in that cell instead: a holder only its role's fluid enters.
             // And one jump craft too TALL for its generator's own window:
             //   with-jump-drive-and-mast  — with-jump-drive plus an iron mast standing on the deck's
             //                               north-west corner, rising past the top of the cube the
@@ -20639,8 +20806,14 @@ public class TestProbeCommand extends CommandBase {
             boolean bareHull = "hull-without-actuators".equals(variant);
             boolean wheelOnlyHull = "wheel-only-hull".equals(variant);
             boolean includeHold = "with-pilot-deck-and-hold".equals(variant);
-            boolean includeDeckTank = "with-pilot-deck-and-tank".equals(variant);
+            boolean deckFuelTank = "with-pilot-deck-and-fuel-tank".equals(variant);
+            boolean includeDeckTank = "with-pilot-deck-and-tank".equals(variant) || deckFuelTank;
             boolean seatHullVariant = bareHull || wheelOnlyHull;
+            // A LARGE hull resting on its pad: with-pilot-seat standing on a 15x15 floor of iron that
+            // fills the whole pad, the widest pad the assembler accepts (TileRocketAssemblingMachine's
+            // MAX_SIZE). The floor is the hull's underside, so every one of its 256 blocks rests on a
+            // pad block — the most contact a fixture can give the collider in one craft.
+            boolean slabHull = "with-pilot-seat-on-slab".equals(variant);
             boolean includeEngines = !"invalid-no-engine".equals(variant) && !bareHull && !wheelOnlyHull;
             boolean includeFuelTanks = !"invalid-no-fuel-tank".equals(variant);
             boolean bipropellantCraft = "bipropellant".equals(variant)
@@ -20650,6 +20823,7 @@ public class TestProbeCommand extends CommandBase {
             boolean includeOxidizer = !"bipropellant-no-oxidizer".equals(variant) && !"bipropellant-without-tanks".equals(variant);
             boolean includeSeat = !"invalid-no-seat".equals(variant)
                     && !"with-pilot-seat".equals(variant) // pilot seat replaces the generic seat
+                    && !slabHull
                     && !"with-shield-emitter".equals(variant)
                     && !"with-jump-drive".equals(variant)
                     && !jumpMast
@@ -20658,6 +20832,7 @@ public class TestProbeCommand extends CommandBase {
             boolean includeGuidance = !"invalid-no-guidance".equals(variant)
                     && !"advanced-flight-computer-only".equals(variant)
                     && !"with-pilot-seat".equals(variant) // AFC is the ship's brain — no guidance
+                    && !slabHull
                     && !"with-shield-emitter".equals(variant)
                     && !"with-jump-drive".equals(variant)
                     && !jumpMast
@@ -20686,7 +20861,11 @@ public class TestProbeCommand extends CommandBase {
             //                           where below = air -> does NOT contribute,
             //                           thrustNuclearReactorLimit = 0,
             //                           min(nozzle, 0) = 0, stats.thrust = 0.
-            boolean includeNuclearStack = "with-nuclear-stack".equals(variant);
+            //   with-nuclear-stack-unfuelled — the stack with its cores left EMPTY of fuel; the other
+            //                           two variants load one fresh fuel element into every core
+            //                           they place, the way a player does, through the core's own slot.
+            boolean nuclearUnfuelled = "with-nuclear-stack-unfuelled".equals(variant);
+            boolean includeNuclearStack = "with-nuclear-stack".equals(variant) || nuclearUnfuelled;
             boolean includeNuclearMisplaced = "with-nuclear-misplaced".equals(variant);
             // additive variant
             // dropping a single BlockMiningDrill at (rocketX+1, rocketY+3, z)
@@ -20735,7 +20914,7 @@ public class TestProbeCommand extends CommandBase {
             // one hull emitter to wrap the craft. Nothing is linked here: welding a ship's machines
             // to its flight computer is the assembling machine's job, and a fixture that pre-linked
             // them would hide the very failure a jump-capable-ship test exists to catch.
-            boolean includePilotSeat = "with-pilot-seat".equals(variant) || seatHullVariant
+            boolean includePilotSeat = "with-pilot-seat".equals(variant) || seatHullVariant || slabHull
                     || includePilotDeck
                     || includeShieldEmitter || includeJumpDrive;
             boolean includeNavComputer = "with-nav-computer".equals(variant);
@@ -20841,8 +21020,9 @@ public class TestProbeCommand extends CommandBase {
                 return;
             }
 
-            int padSize = 5;
-            // Launchpad (5×5).
+            // The loop below lays padSize + 1 cells a side: 6x6, or 16x16 for the slab hull.
+            int padSize = slabHull ? 15 : 5;
+            // Launchpad.
             for (int dx = 0; dx <= padSize; dx++) {
                 for (int dz = 0; dz <= padSize; dz++) {
                     world.setBlockState(new BlockPos(baseX + dx, baseY, baseZ + dz),
@@ -20857,8 +21037,9 @@ public class TestProbeCommand extends CommandBase {
             // spare course.
             // The powered jump craft's plug stands on the capacitor (rocketY+6), so its tower rises
             // one course more for the same spare course above it.
+            // The slab hull's craft stands one course higher, on its floor, so its tower rises one more.
             int towerTop = includeRoofedDeck ? 9 : (jumpMast ? 13 : (poweredJumpDrive ? 8
-                    : (includeJumpDrive ? 7 : 6)));
+                    : (includeJumpDrive || slabHull ? 7 : 6)));
             if (structureTower != null) {
                 for (int dy = 0; dy <= towerTop; dy++) {
                     world.setBlockState(new BlockPos(baseX - 1, baseY + dy, baseZ + padSize / 2),
@@ -20885,8 +21066,22 @@ public class TestProbeCommand extends CommandBase {
                 world.setBlockState(builderPos.up(), creativePlug.getDefaultState());
             }
 
-            // Rocket structure (centered around baseX+3, y+1, baseZ+3).
+            // Rocket structure (centered around baseX+3, y+1, baseZ+3); on the slab hull, centred on the
+            // broad floor and standing on it.
             int rocketX = baseX + 3, rocketY = baseY + 1, rocketZ = baseZ + 3;
+            if (slabHull) {
+                // From the second row and column of the pad: the first stays bare, so the floor does not
+                // stand flush against the structure tower (west of the pad) or the assembler (north of it).
+                for (int dx = 1; dx <= padSize; dx++) {
+                    for (int dz = 1; dz <= padSize; dz++) {
+                        world.setBlockState(new BlockPos(baseX + dx, baseY + 1, baseZ + dz),
+                                net.minecraft.init.Blocks.IRON_BLOCK.getDefaultState());
+                    }
+                }
+                rocketX = baseX + 7;
+                rocketY = baseY + 2;
+                rocketZ = baseZ + 7;
+            }
             net.minecraft.block.Block engineBlock = replaceEnginesWithNuclear ? nuclearMotor
                     : bipropellantCraft ? bipropellantMotor : advEngine;
             if (includeEngines) {
@@ -20901,13 +21096,18 @@ public class TestProbeCommand extends CommandBase {
             // below override two of the y+1 slots back to nuclearCore for
             // the stack variant.
             net.minecraft.block.Block fuelTankBlock = replaceEnginesWithNuclear ? nuclearFuelTank : fuelTank;
+            // Where the fuel tanks stand, in world coordinates, as laid; a later variant step may replace
+            // one (with-fluid-cargo, the nuclear cores), so a caller asks the block what it is.
+            java.util.List<BlockPos> fuelTanksLaid = new java.util.ArrayList<>();
             if (includeFuelTanks) {
                 for (int dx = -1; dx <= 1; dx++) {
                     for (int dy = 1; dy <= 2; dy++) {
+                        BlockPos at = new BlockPos(rocketX + dx, rocketY + dy, rocketZ);
                         if (bipropellantCraft && ((dy == 1 && !includeBipropellant) || (dy == 2 && !includeOxidizer)))
                             continue;
-                        world.setBlockState(new BlockPos(rocketX + dx, rocketY + dy, rocketZ),
+                        world.setBlockState(at,
                                 (bipropellantCraft ? (dy == 1 ? bipropellantTank : oxidizerTank) : fuelTankBlock).getDefaultState());
+                        fuelTanksLaid.add(at);
                     }
                 }
             }
@@ -20919,6 +21119,10 @@ public class TestProbeCommand extends CommandBase {
                         nuclearCore.getDefaultState());
                 world.setBlockState(new BlockPos(rocketX + 1, rocketY + 1, rocketZ),
                         nuclearCore.getDefaultState());
+                if (!nuclearUnfuelled) {
+                    loadFuelElement(world, new BlockPos(rocketX - 1, rocketY + 1, rocketZ));
+                    loadFuelElement(world, new BlockPos(rocketX + 1, rocketY + 1, rocketZ));
+                }
             }
             if (includeNuclearMisplaced) {
                 // Place a single nuclear core at the CENTER column (rocketX, …)
@@ -20927,6 +21131,7 @@ public class TestProbeCommand extends CommandBase {
                 // fails -> reactorLimit stays 0 -> final thrust = 0.
                 world.setBlockState(new BlockPos(rocketX, rocketY + 1, rocketZ),
                         nuclearCore.getDefaultState());
+                loadFuelElement(world, new BlockPos(rocketX, rocketY + 1, rocketZ));
             }
             if (includeMiningDrill) {
                 // Drop a single BlockMiningDrill at (rocketX+1, rocketY+3, z).
@@ -20937,6 +21142,10 @@ public class TestProbeCommand extends CommandBase {
                 world.setBlockState(new BlockPos(rocketX + 1, rocketY + 3, rocketZ),
                         miningDrill.getDefaultState());
             }
+            // Where the flight computer stands in the WORLD, for a caller that lays more blocks beside the
+            // build and must find them aboard: assembly moves the build as one rigid body, so a laid block's
+            // offset from this is its offset from the computer's address aboard.
+            String flightComputerAt = "null";
             if (includeAdvancedFlightComputer) {
                 // Free cell on the far side of the guidance column (rocketX-1,
                 // rocketY+3). Above it stays air (seat is the centre column only),
@@ -20945,6 +21154,7 @@ public class TestProbeCommand extends CommandBase {
                 int afcY = includePilotDeck ? rocketY + 4 : rocketY + 3;
                 world.setBlockState(new BlockPos(rocketX - 1, afcY, rocketZ),
                         advancedFlightComputer.getDefaultState());
+                flightComputerAt = "[" + (rocketX - 1) + "," + afcY + "," + rocketZ + "]";
                 if (includeNavComputer) {
                     // Face-adjacent to the flight computer (one cell along Z), so the assembly
                     // flood-fill welds it into the same ship and the build scan sees both. Inside the
@@ -21122,7 +21332,7 @@ public class TestProbeCommand extends CommandBase {
                 // and of the seat's column.
                 BlockPos tank = new BlockPos(rocketX + 1, rocketY + 4, rocketZ);
                 BlockPos computer = new BlockPos(rocketX - 1, rocketY + 4, rocketZ);
-                world.setBlockState(tank, liquidTank.getDefaultState());
+                world.setBlockState(tank, (deckFuelTank ? fuelTank : liquidTank).getDefaultState());
                 tankFromComputer = offsetJson(tank, computer);
             }
             // Where the pilot seat stands relative to the flight computer, for every craft that has
@@ -21153,10 +21363,13 @@ public class TestProbeCommand extends CommandBase {
                     + ",\"cargoPos\":" + cargoPos
                     + ",\"holdFromFlightComputer\":" + holdFromComputer
                     + ",\"tankFromFlightComputer\":" + tankFromComputer
+                    + ",\"fuelTanks\":" + blockPosArrayJson(fuelTanksLaid)
+                    + ",\"flightComputer\":" + flightComputerAt
                     + ",\"pilotSeatFromFlightComputer\":" + seatFromComputer
                     + ",\"jumpBayFromFlightComputer\":" + jumpBayFromComputer
                     + ",\"wheelPos\":" + (wheel == null ? "null"
-                            : "[" + wheel.getX() + "," + wheel.getY() + "," + wheel.getZ() + "]") + "}");
+                            : "[" + wheel.getX() + "," + wheel.getY() + "," + wheel.getZ() + "]")
+                    + ",\"cores\":" + corePower(world, rocketX, rocketY + 1, rocketZ) + "}");
             return;
         }
         if (args.length >= 5 && "machine".equalsIgnoreCase(args[0])
@@ -23452,8 +23665,11 @@ public class TestProbeCommand extends CommandBase {
         mass.put("structuralKg", r.structuralMass());
         mass.put("contentKg", r.contentMass());
         mass.put("crewKg", r.crewMass());
+        mass.put("reactionKg", r.reactionMass());
         mass.put("totalKg", r.totalMass());
         m.put("mass", mass);
+        m.put("propellantKg", new java.util.LinkedHashMap<String, Object>(r.propellantAboard()));
+        m.put("starvedFor", new java.util.ArrayList<Object>(r.starvedFor()));
         m.put("gravity", r.gravity());
         for (dev.stannismod.stellurgy.ship.control.ShipReadout.View view
                 : dev.stannismod.stellurgy.ship.control.ShipReadout.View.values()) {
@@ -23487,6 +23703,48 @@ public class TestProbeCommand extends CommandBase {
             dirs.put(d.name(), dm);
         }
         m.put("directions", dirs);
+        m.put("bill", r.bill() == null ? null : billMap(r.bill()));
+        return m;
+    }
+
+    /**
+     * A ship's bill (C10 STAT-25) as JSON-ready data: the Δv aboard per regime, then — unless {@code noBody}
+     * names why there is none — the start, the line, the surface and each leg with its outcome. A leg that
+     * was not computed is null.
+     */
+    private static java.util.Map<String, Object> billMap(dev.stannismod.stellurgy.ship.control.FlightBill b) {
+        java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+        m.put("metered", b.metered());
+        java.util.List<Object> regimes = new java.util.ArrayList<>();
+        for (dev.stannismod.stellurgy.ship.control.FlightBill.Regime r : b.regimes()) {
+            java.util.Map<String, Object> rm = new java.util.LinkedHashMap<>();
+            rm.put("propellant", r.propellant());
+            rm.put("exhaustVelocity", r.exhaustVelocity());
+            rm.put("usableKg", r.usableKg());
+            rm.put("deltaV", r.deltaV());
+            regimes.add(rm);
+        }
+        m.put("regimes", regimes);
+        m.put("noBody", b.noBody() == null ? null : b.noBody().name());
+        if (b.noBody() == null) {
+            m.put("startY", b.startY());
+            m.put("lineY", b.lineY());
+            m.put("surfaceY", b.surfaceY());
+            m.put("ascent", legMap(b.ascent()));
+            m.put("landing", legMap(b.landing()));
+            m.put("climbBack", b.climbBack() == null ? null : legMap(b.climbBack()));
+            m.put("canClimbBackOut", b.canClimbBackOut());
+        }
+        return m;
+    }
+
+    private static java.util.Map<String, Object> legMap(dev.stannismod.stellurgy.ship.control.FlightBill.Leg leg) {
+        java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+        m.put("outcome", leg.outcome().name());
+        m.put("deltaV", leg.deltaV());
+        m.put("propellantKg", leg.propellantKg());
+        m.put("altitude", leg.altitude());
+        m.put("speed", leg.speed());
         return m;
     }
 
@@ -23526,6 +23784,7 @@ public class TestProbeCommand extends CommandBase {
                     firstItem = false;
                     if (item == null) builder.append("null");
                     else if (item instanceof Number || item instanceof Boolean) builder.append(item);
+                    else if (item instanceof Map) builder.append(jsonMap((Map<String, ?>) item));
                     else builder.append('"').append(escapeJson(item.toString())).append('"');
                 }
                 builder.append(']');
@@ -23677,7 +23936,6 @@ public class TestProbeCommand extends CommandBase {
      *   fluid <fluid-name> <amount>   — resolved mass (kg) of a FluidStack-equivalent
      *   set <registry-id> <mass>      — register an individual override
      *   set-regex <pattern> <mass>    — register a regex rule
-     *   fuel-scale <value>            — set StellurgyConfiguration.fuelMassScale
      *   content-scale <value>         — set StellurgyConfiguration.contentMassScale
      *   te <dim> <x> <y> <z>          — the block's whole weight and the CONTENT part of it
      *
@@ -23688,7 +23946,7 @@ public class TestProbeCommand extends CommandBase {
      */
     private void handleWeight(ICommandSender sender, String[] args) {
         if (args.length == 0) {
-            send(sender, "{\"error\":\"unknown weight subcommand — try reset|item|fluid|set|set-regex|fuel-scale|content-scale|te\"}");
+            send(sender, "{\"error\":\"unknown weight subcommand — try reset|item|fluid|set|set-regex|content-scale|te\"}");
             return;
         }
         dev.stannismod.stellurgy.api.StellurgyConfiguration config =
@@ -23710,10 +23968,6 @@ public class TestProbeCommand extends CommandBase {
                 if (parkedContentScale != null) {
                     config.contentMassScale = parkedContentScale;
                     parkedContentScale = null;
-                }
-                if (parkedFuelScale != null) {
-                    config.fuelMassScale = parkedFuelScale;
-                    parkedFuelScale = null;
                 }
                 info.put("reset", true);
                 info.put("materialCount", we.materialCount());
@@ -23754,13 +24008,6 @@ public class TestProbeCommand extends CommandBase {
                 probeWeights = null;
                 info.put("regex", args[1]);
                 info.put("value", Double.parseDouble(args[2]));
-                break;
-            case "fuel-scale":
-                if (parkedFuelScale == null) {
-                    parkedFuelScale = config.fuelMassScale;
-                }
-                config.fuelMassScale = Double.parseDouble(args[1]);
-                info.put("fuelScale", Double.parseDouble(args[1]));
                 break;
             case "content-scale":
                 if (parkedContentScale == null) {
@@ -25889,6 +26136,33 @@ public class TestProbeCommand extends CommandBase {
                     + ",\"posY\":" + entity.posY + "}");
             return;
         }
+        // /stellurgytest entity stamp-fluid <dim> <entityId> <key> <fluid> <amount> — EDITS an item
+        // entity's stack: writes a fluid stack under <key> of its NBT, replacing what was there. For
+        // arranging a stack nobody's play produces (a hand-edited one), never for its normal contents.
+        if (args.length >= 6 && "stamp-fluid".equalsIgnoreCase(args[0])) {
+            net.minecraft.world.WorldServer world = server.getWorld(parseIntOr(args[1], Integer.MIN_VALUE));
+            if (world == null) {
+                send(sender, "{\"error\":\"world not loaded\",\"dim\":" + args[1] + "}");
+                return;
+            }
+            net.minecraft.entity.Entity found = world.getEntityByID(parseIntOr(args[2], -1));
+            net.minecraftforge.fluids.Fluid fluid = net.minecraftforge.fluids.FluidRegistry.getFluid(args[4]);
+            if (!(found instanceof net.minecraft.entity.item.EntityItem) || fluid == null) {
+                send(sender, "{\"error\":\"no item entity or no such fluid\",\"entityId\":" + args[2]
+                        + ",\"fluid\":\"" + escapeJson(args[4]) + "\"}");
+                return;
+            }
+            net.minecraft.entity.item.EntityItem item = (net.minecraft.entity.item.EntityItem) found;
+            net.minecraft.item.ItemStack stack = item.getItem().copy();
+            net.minecraft.nbt.NBTTagCompound tag = stack.hasTagCompound() ? stack.getTagCompound()
+                    : new net.minecraft.nbt.NBTTagCompound();
+            tag.setTag(args[3], new net.minecraftforge.fluids.FluidStack(fluid, parseIntOr(args[5], 0))
+                    .writeToNBT(new net.minecraft.nbt.NBTTagCompound()));
+            stack.setTagCompound(tag);
+            item.setItem(stack);
+            send(sender, "{\"ok\":true,\"item\":" + droppedItemJson(item) + "}");
+            return;
+        }
         // scan a box around (cx,cy,cz) for EntityItem instances
         // and emit each one's registry name + count + position. Used to
         // pin recipe outputs that spawn as world entities (e.g. PlatePress
@@ -25916,7 +26190,8 @@ public class TestProbeCommand extends CommandBase {
                 net.minecraft.entity.item.EntityItem ei = items.get(i);
                 net.minecraft.item.ItemStack stack = ei.getItem();
                 ResourceLocation rn = stack.getItem().getRegistryName();
-                b.append("{\"item\":\"").append(rn == null ? "null" : rn.toString())
+                b.append("{\"entityId\":").append(ei.getEntityId())
+                        .append(",\"item\":\"").append(rn == null ? "null" : rn.toString())
                         .append("\",\"count\":").append(stack.getCount())
                         .append(",\"meta\":").append(stack.getMetadata())
                         // Whether the stack carries an NBT compound at all: two stacks of one item and
@@ -28610,9 +28885,108 @@ public class TestProbeCommand extends CommandBase {
                     + ",\"biome\":\"" + escapeJson(args[5]) + "\"}");
             return;
         }
+        // /stellurgytest block harvest <dim> <x> <y> <z> — a player in survival, a diamond pickaxe in his
+        // hand, breaks the block through PlayerInteractionManager#tryHarvestBlock: the call the server
+        // makes when a player's dig completes, so removedByPlayer, harvestBlock and getDrops run in
+        // production's order. Replies with every item entity that joined the world within a block of the
+        // cell during the call, each with the fluid stacks its NBT carries under any key.
+        if (args.length >= 5 && "harvest".equalsIgnoreCase(args[0])) {
+            net.minecraft.world.WorldServer world = server.getWorld(parseIntOr(args[1], Integer.MIN_VALUE));
+            if (world == null) {
+                send(sender, "{\"error\":\"world not loaded\",\"dim\":" + args[1] + "}");
+                return;
+            }
+            BlockPos target = new BlockPos(parseIntOr(args[2], 0), parseIntOr(args[3], 0), parseIntOr(args[4], 0));
+            net.minecraftforge.common.util.FakePlayer digger =
+                    net.minecraftforge.common.util.FakePlayerFactory.getMinecraft(world);
+            if (digger.interactionManager.getGameType().isCreative()) {
+                send(sender, "{\"error\":\"the fake player is in creative, which harvests nothing\"}");
+                return;
+            }
+            net.minecraft.util.math.AxisAlignedBB around = new net.minecraft.util.math.AxisAlignedBB(target).grow(1.0D);
+            java.util.Set<Integer> before = new java.util.HashSet<>();
+            for (net.minecraft.entity.item.EntityItem e : world.getEntitiesWithinAABB(
+                    net.minecraft.entity.item.EntityItem.class, around)) {
+                before.add(e.getEntityId());
+            }
+            net.minecraft.util.ResourceLocation broken = world.getBlockState(target).getBlock().getRegistryName();
+            boolean harvested;
+            digger.inventory.clear();
+            digger.setHeldItem(net.minecraft.util.EnumHand.MAIN_HAND,
+                    new net.minecraft.item.ItemStack(net.minecraft.init.Items.DIAMOND_PICKAXE));
+            try {
+                harvested = digger.interactionManager.tryHarvestBlock(target);
+            } finally {
+                digger.inventory.clear();
+            }
+            StringBuilder drops = new StringBuilder("[");
+            for (net.minecraft.entity.item.EntityItem e : world.getEntitiesWithinAABB(
+                    net.minecraft.entity.item.EntityItem.class, around)) {
+                if (before.contains(e.getEntityId())) {
+                    continue;
+                }
+                if (drops.length() > 1) {
+                    drops.append(',');
+                }
+                drops.append(droppedItemJson(e));
+            }
+            drops.append(']');
+            send(sender, "{\"ok\":true,\"pos\":[" + target.getX() + "," + target.getY() + "," + target.getZ() + "]"
+                    + ",\"broken\":\"" + escapeJson(broken == null ? "null" : broken.toString()) + "\""
+                    + ",\"harvested\":" + harvested
+                    + ",\"airAfter\":" + world.isAirBlock(target)
+                    + ",\"drops\":" + drops + "}");
+            return;
+        }
+        // /stellurgytest block place-picked <dim> <itemEntityId> <x> <y> <z> <face> — a player picks the item
+        // entity up through EntityItem#onCollideWithPlayer (its pickup delay cleared first: the wait a
+        // dropped item makes, time and not a decision) and uses what he then holds on that face of the
+        // block at x y z through PlayerInteractionManager#processRightClickBlock — a right-click's server
+        // half, so the item's own placement and the placed block's onBlockPlacedBy run. Replies with the
+        // cell the face leads to and what stands there afterwards.
+        if (args.length >= 7 && "place-picked".equalsIgnoreCase(args[0])) {
+            net.minecraft.world.WorldServer world = server.getWorld(parseIntOr(args[1], Integer.MIN_VALUE));
+            if (world == null) {
+                send(sender, "{\"error\":\"world not loaded\",\"dim\":" + args[1] + "}");
+                return;
+            }
+            net.minecraft.entity.Entity found = world.getEntityByID(parseIntOr(args[2], -1));
+            if (!(found instanceof net.minecraft.entity.item.EntityItem) || found.isDead) {
+                send(sender, "{\"error\":\"no living item entity\",\"entityId\":" + args[2] + "}");
+                return;
+            }
+            BlockPos clicked = new BlockPos(parseIntOr(args[3], 0), parseIntOr(args[4], 0), parseIntOr(args[5], 0));
+            net.minecraft.util.EnumFacing face = net.minecraft.util.EnumFacing.byName(args[6].toLowerCase(java.util.Locale.ROOT));
+            if (face == null) {
+                send(sender, "{\"error\":\"unknown face\",\"face\":\"" + escapeJson(args[6]) + "\"}");
+                return;
+            }
+            net.minecraftforge.common.util.FakePlayer placer =
+                    net.minecraftforge.common.util.FakePlayerFactory.getMinecraft(world);
+            net.minecraft.entity.item.EntityItem item = (net.minecraft.entity.item.EntityItem) found;
+            net.minecraft.util.EnumActionResult result;
+            boolean pickedUp;
+            placer.inventory.clear();
+            try {
+                item.setNoPickupDelay();
+                item.onCollideWithPlayer(placer);
+                pickedUp = item.isDead;
+                result = !pickedUp ? net.minecraft.util.EnumActionResult.PASS
+                        : placer.interactionManager.processRightClickBlock(placer, world, placer.getHeldItemMainhand(),
+                                net.minecraft.util.EnumHand.MAIN_HAND, clicked, face, 0.5F, 0.5F, 0.5F);
+            } finally {
+                placer.inventory.clear();
+            }
+            BlockPos into = clicked.offset(face);
+            net.minecraft.util.ResourceLocation standing = world.getBlockState(into).getBlock().getRegistryName();
+            send(sender, "{\"ok\":true,\"pickedUp\":" + pickedUp + ",\"result\":\"" + result.name() + "\""
+                    + ",\"placedAt\":[" + into.getX() + "," + into.getY() + "," + into.getZ() + "]"
+                    + ",\"blockThere\":\"" + escapeJson(standing == null ? "null" : standing.toString()) + "\"}");
+            return;
+        }
         if (args.length < 5 || !("at".equalsIgnoreCase(args[0]) || "biome-at".equalsIgnoreCase(args[0])
                 || "light-at".equalsIgnoreCase(args[0]))) {
-            send(sender, "{\"error\":\"unknown block subcommand — try at <dim> <x> <y> <z> | biome-at <dim> <x> <y> <z> | light-at <dim> <x> <y> <z> | activate <dim> <x> <y> <z> [sneak] | place <dim> <x> <y> <z> <itemId> <yaw> <pitch> | break <dim> <x> <y> <z> | set-biome <dim> <x> <z> <radius> <biome> | set-biome-and-sync <dim> <x> <z> <radius> <biome>\"}");
+            send(sender, "{\"error\":\"unknown block subcommand — try at <dim> <x> <y> <z> | biome-at <dim> <x> <y> <z> | light-at <dim> <x> <y> <z> | activate <dim> <x> <y> <z> [sneak] | place <dim> <x> <y> <z> <itemId> <yaw> <pitch> | break <dim> <x> <y> <z> | set-biome <dim> <x> <z> <radius> <biome> | set-biome-and-sync <dim> <x> <z> <radius> <biome> | harvest <dim> <x> <y> <z> | place-picked <dim> <itemEntityId> <x> <y> <z> <face>\"}");
             return;
         }
         boolean biomeMode = "biome-at".equalsIgnoreCase(args[0]);

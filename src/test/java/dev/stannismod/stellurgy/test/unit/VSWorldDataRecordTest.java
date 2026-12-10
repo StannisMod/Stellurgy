@@ -24,7 +24,7 @@ public class VSWorldDataRecordTest {
      * <p>Contract: this fails if {@code VSDefaultCapability#readNBT} stops refusing a record it cannot
      * deserialize.</p>
      */
-    @Pins("INV-VSK-16")
+    @Pins("INV-VSK-40")
     @RedWitness(member = "VSDefaultCapability#readNBT", at = "throw unreadable(ex);",
             replacedBy = "return this.instance = factory.get();",
             fails = "bytes that are not a ship record must stop the load", on = "2026-10-19")

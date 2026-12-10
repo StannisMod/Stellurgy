@@ -288,11 +288,12 @@ public abstract class AbstractSpaceLoginRestoreClientTest extends AbstractMechan
                 Boolean.parseBoolean(System.getProperty(
                         AbstractOwnBootClientTest.PROP_CLIENT_ENABLED, "false")));
 
-        root = ServerRoot.fresh("forge-client-space-login-restore-");
-        // A crew member these scenarios hold on a deck in a space cell stands at the craft's built-in one g;
-        // without it the cell's gravity is none, and what he feels aboard is the subject of its own scenarios
-        // (C8 CREW-C5), not of a relog.
-        root.seed(new GameDirSeed().config("general", "B:shipGravityByDefault", true, getClass()));
+        // The shared harness seed carries both concerns: fuel not required (the subject is the seat
+        // restore, not fuel, or the control leg's thrust waits on propellant this fixture's ship does
+        // not carry) and the craft's built-in deck gravity on (a crew member these scenarios hold on
+        // a deck in a space cell stands at one g; without it the cell's gravity is none, and what he
+        // feels aboard is the subject of its own scenarios, C8 CREW-C5, not of a relog).
+        root = ServerRoot.fresh("forge-client-space-login-restore-").seed(GameDirSeed.forTheSharedHarness());
     }
 
     @After

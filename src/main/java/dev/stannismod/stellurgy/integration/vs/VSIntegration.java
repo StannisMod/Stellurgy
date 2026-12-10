@@ -64,9 +64,6 @@ public final class VSIntegration {
         // A body a deck holds collides with the world's blocks too, turned into the deck's frame.
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(new DeckWorldCollision());
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(new DeckHostSync());
-        // Two craft stop when they meet. Its own module, deletable in one piece — see its javadoc
-        // for what it deliberately does not do.
-        ShipMeetingStop.register();
     }
 
     /**
@@ -75,15 +72,6 @@ public final class VSIntegration {
     public static java.util.Map<String, net.minecraft.util.math.AxisAlignedBB> loadedShipBoxes(
             World world) {
         return VSBridge.loadedShipBoxes(world);
-    }
-
-    /**
-     * Bring the ship named by {@code shipId} to rest — both velocities zeroed. A WRITE the substrate
-     * overwrites on its next physics step, so a caller that means "stay stopped" says it every tick;
-     * {@code VSBridge.haltShipById} carries the measurement.
-     */
-    public static boolean haltShip(World world, String shipId) {
-        return VSBridge.haltShipById(world, shipId);
     }
 
     /**

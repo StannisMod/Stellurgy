@@ -2,6 +2,7 @@ package dev.stannismod.stellurgy.client;
 
 import dev.stannismod.stellurgy.ship.control.ControlDirection;
 import dev.stannismod.stellurgy.ship.control.Endurance;
+import dev.stannismod.stellurgy.ship.control.FlightBill;
 import dev.stannismod.stellurgy.ship.control.ShipReadout;
 import dev.stannismod.stellurgy.ship.control.ShipReadout.View;
 import net.minecraft.client.resources.I18n;
@@ -29,7 +30,12 @@ public final class ShipReadoutText {
             return lines;
         }
         lines.add(I18n.format("msg.ship.readout.mass", tonnes(r.totalMass()), tonnes(r.structuralMass()),
-                tonnes(r.contentMass()), tonnes(r.crewMass())));
+                tonnes(r.contentMass()), tonnes(r.reactionMass()), tonnes(r.crewMass())));
+        lines.add(r.propellantAboard().isEmpty() ? I18n.format("msg.ship.readout.nopropellant")
+                : I18n.format("msg.ship.readout.propellant", aboard(r)));
+        if (!r.starvedFor().isEmpty()) {
+            lines.add(I18n.format("msg.ship.warn.starved", String.join(", ", r.starvedFor())));
+        }
         lines.add(twrLine(r, View.LIVE));
         lines.add(I18n.format("msg.ship.readout.header"));
         for (ControlDirection d : ControlDirection.values()) {
@@ -48,7 +54,45 @@ public final class ShipReadoutText {
         if (!r.canHover(View.LIVE)) {
             lines.add(I18n.format("msg.ship.warn.cannot_hover", num(r.thrustToWeight(View.LIVE))));
         }
+        if (r.bill() != null) {
+            bill(r.bill(), lines);
+        }
         return lines;
+    }
+
+    /** The bill: Δv aboard per regime, then each leg over the body below, then whether the craft gets back out. */
+    private static void bill(FlightBill b, List<String> lines) {
+        if (!b.metered()) {
+            lines.add(I18n.format("msg.ship.bill.dv.unmetered"));
+        } else if (b.regimes().isEmpty()) {
+            lines.add(I18n.format("msg.ship.bill.dv.none"));
+        }
+        for (FlightBill.Regime regime : b.regimes()) {
+            lines.add(I18n.format("msg.ship.bill.dv", regime.propellant(), whole(regime.deltaV()),
+                    whole(regime.exhaustVelocity()), whole(regime.usableKg())));
+        }
+        if (b.noBody() != null) {
+            lines.add(I18n.format("msg.ship.bill.nobody." + b.noBody().name().toLowerCase(Locale.ROOT)));
+            return;
+        }
+        lines.add(leg("ascent", b.ascent(), b.lineY()));
+        lines.add(leg("landing", b.landing(), b.surfaceY()));
+        if (b.climbBack() != null) {
+            lines.add(leg("back", b.climbBack(), b.lineY()));
+        }
+        if (!b.canClimbBackOut()) {
+            lines.add(I18n.format("msg.ship.warn.no_way_back"));
+        }
+    }
+
+    private static String leg(String name, FlightBill.Leg leg, double towardY) {
+        return I18n.format("msg.ship.bill." + name + "." + leg.outcome().name().toLowerCase(Locale.ROOT),
+                whole(towardY), whole(leg.deltaV()), whole(leg.propellantKg()), whole(leg.altitude()),
+                whole(leg.speed()));
+    }
+
+    private static String whole(double v) {
+        return String.format(Locale.ROOT, "%.0f", v);
     }
 
     /** The pilot's slice: mass and thrust to weight, forward and reverse acceleration, the limits. */
@@ -67,7 +111,22 @@ public final class ShipReadoutText {
         if (wheelFill > 0.0D) {
             lines.add(I18n.format("msg.ship.hud.wheel", String.format(Locale.ROOT, "%.0f", wheelFill * 100.0D)));
         }
+        if (!r.starvedFor().isEmpty()) {
+            lines.add(I18n.format("msg.ship.hud.starved", String.join(", ", r.starvedFor())));
+        }
+        if (!r.propellantAboard().isEmpty()) {
+            lines.add(I18n.format("msg.ship.readout.propellant", aboard(r)));
+        }
         return lines;
+    }
+
+    /** Each propellant aboard with its mass, in kilograms. */
+    private static String aboard(ShipReadout r) {
+        List<String> parts = new ArrayList<>();
+        for (java.util.Map.Entry<String, Double> e : r.propellantAboard().entrySet()) {
+            parts.add(e.getKey() + " " + String.format(Locale.ROOT, "%.0f kg", e.getValue()));
+        }
+        return String.join(", ", parts);
     }
 
     private static String twrLine(ShipReadout r, View view) {

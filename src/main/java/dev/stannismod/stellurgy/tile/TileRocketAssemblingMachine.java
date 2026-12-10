@@ -26,7 +26,7 @@ import dev.stannismod.stellurgy.libvulpes.util.IconResource;
 import dev.stannismod.stellurgy.libvulpes.util.ZUtils;
 import dev.stannismod.stellurgy.network.PacketInvalidLocationNotify;
 import dev.stannismod.stellurgy.tile.hatch.TileSatelliteHatch;
-import dev.stannismod.stellurgy.util.NuclearEngineLimit;
+import dev.stannismod.stellurgy.util.RocketEngineTally;
 import dev.stannismod.stellurgy.util.StorageChunk;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.block.Block;
@@ -339,34 +339,46 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
         return stats.withTanksFull().getThrustToWeightRatio(getGravityMultiplier());
     }
 
-    public boolean hasEnoughFuel(@Nonnull FuelType fuelType) {
-        // rocketRequireFuel=false means fuel is not needed to fly, so assembly
-        // must never gate on fuel adequacy. Returning early here is required:
-        // getBaseFuelRate() is 0 by design when fuel isn't required, which the
-        // guard below would otherwise read as "can't reach orbit" -> NOFUEL.
+    /**
+     * What the scanned rocket's climb from here would do with its tanks full, by the flight's own law
+     * (C10 STAT-34); {@code null} when fuel is not required, the world has no line to climb to, or no
+     * scan of a rocket has produced one.
+     */
+    @Nullable
+    private dev.stannismod.stellurgy.api.propulsion.ClassicAscent.Forecast ascentForecast;
+
+    @Nullable
+    private dev.stannismod.stellurgy.api.propulsion.ClassicAscent.Forecast forecastFullFromHere() {
         if (!StellurgyConfiguration.getCurrentConfig().rocketRequireFuel) {
-            return true;
+            return null;
         }
-        if (stats.getBaseFuelRate(fuelType) <= 0) {
-            return false;
-        }
-        float g = getGravityMultiplier();
-        // Acceleration grows as fuel burns off (wet -> dry), so integrate over the burn using the
-        // average of the full-tank and empty-tank accelerations rather than the (often near-zero)
-        // full-tank value alone.
-        float aAvg = (getAcceleration(g) + stats.getDryAcceleration(g)) / 2f;
-        if (aAvg <= 0) {
-            return false;
-        }
-        float fueltime = (float) stats.getFuelCapacity(fuelType) / stats.getBaseFuelRate(fuelType);
-        float s_can = aAvg / 2f * fueltime * fueltime;
-        // The climb a launch from HERE needs; a world with no line has no orbit to reach.
         java.util.OptionalInt line = DimensionManager.getInstance().transferLineOf(world.provider.getDimension());
         if (!line.isPresent()) {
-            return false;
+            return null;
         }
-        float target_s = line.getAsInt() - this.getPos().getY();
-        return s_can > target_s;
+        return stats.withTanksFull().forecastAscent(this.getPos().getY(), line.getAsInt(), getGravityMultiplier());
+    }
+
+    /** The forecast of the last scan; {@code null} when there is none to show. */
+    @Nullable
+    public dev.stannismod.stellurgy.api.propulsion.ClassicAscent.Forecast getAscentForecast() {
+        return ascentForecast;
+    }
+
+    /**
+     * The first configured fuel and oxidizer that form no pair with a row in the table, as
+     * {@code "fuel+oxidizer"}; {@code null} when every pair a bipropellant craft could be fed is known.
+     */
+    @Nullable
+    static String unknownConfiguredPair() {
+        for (net.minecraftforge.fluids.Fluid fuel : dev.stannismod.stellurgy.api.fuel.FuelRegistry.instance.getFluids(FuelType.LIQUID_BIPROPELLANT)) {
+            for (net.minecraftforge.fluids.Fluid ox : dev.stannismod.stellurgy.api.fuel.FuelRegistry.instance.getFluids(FuelType.LIQUID_OXIDIZER)) {
+                if (!dev.stannismod.stellurgy.Stellurgy.weights().pairOf(fuel, ox).isPresent()) {
+                    return fuel.getName() + "+" + ox.getName();
+                }
+            }
+        }
+        return null;
     }
 
     public float getGravityMultiplier() {
@@ -485,14 +497,8 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
         }
 
 
-        long thrustMonopropellant = 0;
-        long thrustBipropellant = 0;
-        long thrustNuclearNozzleLimit = 0;
-        long thrustNuclearReactorLimit = 0;
-        long thrustNuclearTotalLimit;
-        int monopropellantfuelUse = 0;
-        int bipropellantfuelUse = 0;
-        int nuclearWorkingFluidUseMax = 0;
+        RocketEngineTally engines = new RocketEngineTally();
+        ascentForecast = null;
         int fuelCapacityMonopropellant = 0;
         int fuelCapacityBipropellant = 0;
         int fuelCapacityOxidizer = 0;
@@ -538,6 +544,7 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
         boolean hasSatellite = false;
         boolean hasGuidance = false;
         boolean invalidBlock = false;
+        boolean fluidInFuelTanks = false;
         // Tier-2 control blocks are counted, not just located: a craft may carry at most ONE
         // Advanced Flight Computer and ONE pilot seat (the "last scanned wins" slot assignment
         // below would otherwise silently pick one and leave the others as live hazards — a second
@@ -579,16 +586,7 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
                             final float x = xCurr - actualMinX - ((actualMaxX - actualMinX) / 2f);
                             final float z = zCurr - actualMinZ - ((actualMaxZ - actualMinZ) / 2f);
                             if (block instanceof IRocketEngine && (world.getBlockState(belowPos).getBlock().isAir(world.getBlockState(belowPos), world, belowPos) || world.getBlockState(belowPos).getBlock() instanceof BlockLandingPad || world.getBlockState(belowPos).getBlock() == StellurgyBlocks.blockLaunchpad)) {
-                                if (block instanceof BlockNuclearRocketMotor) {
-                                    nuclearWorkingFluidUseMax += ((IRocketEngine) block).getFuelConsumptionRate(world, xCurr, yCurr, zCurr);
-                                    thrustNuclearNozzleLimit += ((IRocketEngine) block).getThrust(world, currBlockPos);
-                                } else if (block instanceof BlockBipropellantRocketMotor) {
-                                    bipropellantfuelUse += ((IRocketEngine) block).getFuelConsumptionRate(world, xCurr, yCurr, zCurr);
-                                    thrustBipropellant += ((IRocketEngine) block).getThrust(world, currBlockPos);
-                                } else if (block instanceof BlockRocketMotor) {
-                                    monopropellantfuelUse += ((IRocketEngine) block).getFuelConsumptionRate(world, xCurr, yCurr, zCurr);
-                                    thrustMonopropellant += ((IRocketEngine) block).getThrust(world, currBlockPos);
-                                }
+                                engines.addEngine(block, world, currBlockPos, 1f);
                                 stats.addEngineLocation(x + 0.5f, yCurr - actualMinY + 0.5f, z + 0.5f);
                             }
 
@@ -604,8 +602,8 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
                                 }
                             }
 
-                            if (block instanceof IRocketNuclearCore && ((world.getBlockState(belowPos).getBlock() instanceof IRocketNuclearCore) || (world.getBlockState(belowPos).getBlock() instanceof IRocketEngine))) {
-                                thrustNuclearReactorLimit += ((IRocketNuclearCore) block).getMaxThrust(world, currBlockPos);
+                            if (block instanceof IRocketNuclearCore && RocketEngineTally.coreFeedsNozzle(world, currBlockPos)) {
+                                engines.addCore((IRocketNuclearCore) block, world, currBlockPos);
                             }
 
                             if (block instanceof BlockSeat && world.getBlockState(abovePos).getBlock().isPassable(world, abovePos)) {
@@ -617,6 +615,9 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
                             }
 
                             TileEntity tile = world.getTileEntity(currBlockPos);
+                            if (tile instanceof TileFuelTank && ((TileFuelTank) tile).contents() != null) {
+                                fluidInFuelTanks = true;
+                            }
                             if (tile instanceof TileSatelliteHatch) {
                                 hasSatellite = true;
                                 if (StellurgyConfiguration.getCurrentConfig().advancedWeightSystem) {
@@ -646,22 +647,9 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
                 }
             }
 
-            NuclearEngineLimit nuclear = NuclearEngineLimit.derive(
-                    thrustNuclearNozzleLimit, thrustNuclearReactorLimit, nuclearWorkingFluidUseMax);
-            int nuclearWorkingFluidUse = nuclear.workingFluidUse;
-            thrustNuclearTotalLimit = nuclear.thrust;
-
-            // Set fuel stats
-            // Thrust depending on rocket type
-            stats.setBaseFuelRate(FuelType.LIQUID_MONOPROPELLANT, monopropellantfuelUse);
-            stats.setBaseFuelRate(FuelType.LIQUID_BIPROPELLANT,   bipropellantfuelUse);
-            stats.setBaseFuelRate(FuelType.LIQUID_OXIDIZER,       bipropellantfuelUse);
-            stats.setBaseFuelRate(FuelType.NUCLEAR_WORKING_FLUID, nuclearWorkingFluidUse);
-
-            stats.setFuelRate(FuelType.LIQUID_MONOPROPELLANT, monopropellantfuelUse);
-            stats.setFuelRate(FuelType.LIQUID_BIPROPELLANT,   bipropellantfuelUse);
-            stats.setFuelRate(FuelType.LIQUID_OXIDIZER,       bipropellantfuelUse);
-            stats.setFuelRate(FuelType.NUCLEAR_WORKING_FLUID, nuclearWorkingFluidUse);
+            long thrustMonopropellant = engines.thrust(FuelType.LIQUID_MONOPROPELLANT);
+            long thrustBipropellant = engines.thrust(FuelType.LIQUID_BIPROPELLANT);
+            long thrustNuclear = engines.thrust(FuelType.NUCLEAR_WORKING_FLUID);
 
             // Fuel storage depending on rocket type
             stats.setFuelCapacity(FuelType.LIQUID_MONOPROPELLANT,      fuelCapacityMonopropellant);
@@ -671,13 +659,11 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
 
             //Non-fuel stats
             stats.setMass(mass);
-            stats.setThrust(Math.max(Math.max(thrustMonopropellant, thrustBipropellant), thrustNuclearTotalLimit));
+            engines.applyTo(stats);
             stats.setDrillingPower(drillPower);
 
             //Total stats, used to check if the user has tried to apply two or more types of thrust/fuel
             int totalFuel = fuelCapacityBipropellant + fuelCapacityNuclearWorkingFluid + fuelCapacityMonopropellant;
-            int totalFuelUse = bipropellantfuelUse + nuclearWorkingFluidUse + monopropellantfuelUse;
-            //System.out.println("rocket fuel use:"+totalFuelUse);
 
             // Biprop requirement: if any bipropellant thrust exists, require both tanks.
             // Skipped entirely when fuel isn't required (rocketRequireFuel=false) — no
@@ -694,14 +680,17 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
             if (invalidBlock) {
                 status = ErrorCodes.INVALIDBLOCK;
 
+            } else if (scannedFlightComputerPos == null && fluidInFuelTanks) {
+                // A rocket burns its stats' propellant, loaded at the fuelling station; what a fuel tank
+                // block holds would ride as dead weight that no engine draws. Refused rather than moved,
+                // so nothing the player poured is lost or weighed twice. A ship burns from its tanks.
+                status = ErrorCodes.FLUIDINFUELTANKS;
+
             } else if (scannedFlightComputerPos == null
                     && (((fuelCapacityBipropellant > 0 && totalFuel > fuelCapacityBipropellant)
                     || (fuelCapacityMonopropellant > 0 && totalFuel > fuelCapacityMonopropellant)
                     || (fuelCapacityNuclearWorkingFluid > 0 && totalFuel > fuelCapacityNuclearWorkingFluid))
-                    ||
-                    ((thrustBipropellant > 0 && totalFuelUse > bipropellantfuelUse)
-                    || (thrustMonopropellant > 0 && totalFuelUse > monopropellantfuelUse)
-                    || (thrustNuclearTotalLimit > 0 && totalFuelUse > nuclearWorkingFluidUse)))) {
+                    || engines.rolesWithThrust() > 1)) {
                 status = ErrorCodes.COMBINEDTHRUST;
 
             } else if (flightComputerCount > 1) {
@@ -717,8 +706,8 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
                 status = ErrorCodes.MULTIPLEPILOTSEATS;
 
             } else if (scannedFlightComputerPos != null) {
-                // A SHIP is not gated by a rocket's thrust and fuel checks. Its engines consume
-                // nothing yet, and whether it can lift itself is a soft verdict, not a refusal: a
+                // A SHIP is not gated by a rocket's thrust and fuel checks. Whether it can lift itself
+                // with its tanks full is a soft verdict, not a refusal: a
                 // ship is finished in place, so an under-thrusted one is a craft to build onto. The
                 // readout below says so, and assembly asks for a second press (assembleRocket).
                 status = ErrorCodes.SUCCESS;
@@ -734,19 +723,32 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
             } else if (getThrust() <= 0 || !canLaunchFullFromHere()) {
                 status = ErrorCodes.NOENGINES;
 
-            } else if (scannedFlightComputerPos == null
-                    && (((thrustBipropellant > 0)      && !hasEnoughFuel(FuelType.LIQUID_BIPROPELLANT))
-                    || ((thrustMonopropellant > 0)    && !hasEnoughFuel(FuelType.LIQUID_MONOPROPELLANT))
-                    || ((thrustNuclearTotalLimit > 0) && !hasEnoughFuel(FuelType.NUCLEAR_WORKING_FLUID)))) {
-                // "Can its tanks carry it to orbit" is asked of a ROCKET only. A rocket's one flight
-                // is a climb to its world's orbit line, so a build that cannot make it is no rocket;
-                // a ship with a flight computer is flown, and is a legitimate craft for flights that
-                // never leave the planet.
+            } else if (StellurgyConfiguration.getCurrentConfig().rocketRequireFuel && thrustBipropellant > 0
+                    && (fuelCapacityBipropellant <= 0 || fuelCapacityOxidizer <= 0)) {
+                // Biprop engines require BOTH bipropellant AND oxidizer capacity
                 status = ErrorCodes.NOFUEL;
+
+            } else if (scannedFlightComputerPos == null && StellurgyConfiguration.getCurrentConfig().rocketRequireFuel
+                    && stats.getEngineFeed() != null && stats.getFuelCapacity(stats.getEngineFeed()) <= 0) {
+                // Engines with no tank of the role they feed from: nothing for them to burn at all.
+                status = ErrorCodes.NOFUEL;
+
+            } else if (thrustBipropellant > 0 && StellurgyConfiguration.getCurrentConfig().rocketRequireFuel
+                    && unknownConfiguredPair() != null) {
+                // A pair the table has no row for has no exhaust velocity; it is refused here, by
+                // name, rather than flown on a guessed one (C10 STAT-32).
+                dev.stannismod.stellurgy.Stellurgy.logger.warn("[RocketAssembler] refused a bipropellant rocket: weights.json has no"
+                        + " propellantPairs row for " + unknownConfiguredPair());
+                status = ErrorCodes.UNKNOWNPROPELLANTPAIR;
 
             } else {
                 status = ErrorCodes.SUCCESS;
             }
+            // "Can its tanks carry it to orbit" is asked of a ROCKET only, and it is a forecast, not a
+            // gate: a craft too short of propellant builds, climbs, runs dry and falls, and the forecast
+            // tells the builder so before he presses Build (C10 STAT-34).
+            ascentForecast = scannedFlightComputerPos == null && status == ErrorCodes.SUCCESS
+                    && thrustNuclear + thrustBipropellant + thrustMonopropellant > 0 ? forecastFullFromHere() : null;
         }
         
         // Normalize integer mins/maxes first
@@ -757,17 +759,22 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
         int maxYi = Math.max(actualMaxY, actualMinY);
         int maxZi = Math.max(actualMinZ, actualMaxZ);
 
-        // A ship's readout: the flight model of the blocks on the pad, exactly as the assembled ship
-        // will be surveyed, in the field of the world it stands in. Sent to whoever asked for the scan.
+        // A ship's readout: the flight model of the blocks on the pad as the assembled ship will be
+        // surveyed, in the field of the world it stands in, but weighed with its rocket fuel tanks FULL —
+        // the craft the gate judges (C10 STAT-12). Sent to whoever asked for the scan.
         if (scannedFlightComputerPos != null && status == ErrorCodes.SUCCESS && !world.isRemote) {
+            BlockPos padMin = new BlockPos(minXi, minYi, minZi);
+            BlockPos padMax = new BlockPos(maxXi, maxYi, maxZi);
             dev.stannismod.stellurgy.integration.vs.HullSurvey survey =
-                    dev.stannismod.stellurgy.integration.vs.HullSurvey.ofBox(world,
-                            new BlockPos(minXi, minYi, minZi), new BlockPos(maxXi, maxYi, maxZi));
-            if (survey != null) {
+                    dev.stannismod.stellurgy.integration.vs.HullSurvey.ofBox(world, padMin, padMax);
+            dev.stannismod.stellurgy.ship.mass.ShipMassFrame full =
+                    dev.stannismod.stellurgy.integration.vs.HullSurvey.padMassWithTanksFull(world, padMin, padMax);
+            if (survey != null && full != null) {
                 tier2Readout = dev.stannismod.stellurgy.ship.control.ShipFlightModel.solve(0L,
-                        survey.mass(), survey.design(), survey.live(),
+                        full, survey.design(), survey.live(),
                         dev.stannismod.stellurgy.ship.control.ControlFrame.HELM)
-                        .readout(TileAdvancedFlightComputer.localGravity(world));
+                        .readout(TileAdvancedFlightComputer.localGravity(world))
+                        .withPropellant(survey.poolKg(), survey.starved());
                 sendTier2Readout();
             }
         }
@@ -841,13 +848,14 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
         // the blocks itself — so a craft resting on its pad takes neither the pad nor
         // anything touching it.
         if (scannedFlightComputerPos != null) {
-            // A ship that cannot hold itself up here is built only when asked twice. Not refused: a
-            // ship is finished in place, and an extra engine is one block away. The first press
-            // warns and remembers what it warned about; a press on the same build assembles it.
+            // A ship that could not hold itself up here with its tanks full, on everything it is built
+            // with, is built only when asked twice. Not refused: a ship is finished in place, and an
+            // extra engine is one block away. The first press warns and remembers what it warned about;
+            // a press on the same build assembles it. Empty tanks are not the question (C10 STAT-12).
             if (tier2Readout != null && !tier2Readout.canHover(
-                    dev.stannismod.stellurgy.ship.control.ShipReadout.View.LIVE)) {
+                    dev.stannismod.stellurgy.ship.control.ShipReadout.View.DESIGN)) {
                 double twr = tier2Readout.thrustToWeight(
-                        dev.stannismod.stellurgy.ship.control.ShipReadout.View.LIVE);
+                        dev.stannismod.stellurgy.ship.control.ShipReadout.View.DESIGN);
                 if (Double.compare(twr, warnedThrustToWeight) != 0) {
                     warnedThrustToWeight = twr;
                     warnRequesterLowThrust(twr);
@@ -1319,7 +1327,8 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
         }
         thrustText.setText(isScanning() ? (LibVulpes.proxy.getLocalizedString("msg.rocketbuilder.thrust") + ": ???") : String.format("%s: %.1fkN", LibVulpes.proxy.getLocalizedString("msg.rocketbuilder.thrust"), getThrust() / 1000f));
         weightText.setText(isScanning() ? (LibVulpes.proxy.getLocalizedString("msg.rocketbuilder.weight") + ": ???") : String.format("%s: %.1fkN", LibVulpes.proxy.getLocalizedString("msg.rocketbuilder.weight"), stats.getWeightNewtons(getGravityMultiplier()) / 1000f));
-        fuelText.setText(isScanning() ? (LibVulpes.proxy.getLocalizedString("msg.rocketbuilder.fuel") + ": ???") : String.format("%s: %dmb/s", LibVulpes.proxy.getLocalizedString("msg.rocketbuilder.fuel"), 20* getRocketStats().getFuelRate((stats.getFuelCapacity(FuelType.LIQUID_MONOPROPELLANT) > 0) ? FuelType.LIQUID_MONOPROPELLANT : (stats.getFuelCapacity(FuelType.NUCLEAR_WORKING_FLUID) > 0) ? FuelType.NUCLEAR_WORKING_FLUID : FuelType.LIQUID_BIPROPELLANT)));
+        long gramsPerSecond = world.isRemote ? displayMassFlowGramsPerSecond : massFlowGramsPerSecondFull();
+        fuelText.setText(isScanning() ? (LibVulpes.proxy.getLocalizedString("msg.rocketbuilder.fuel") + ": ???") : String.format("%s: %.1fkg/s", LibVulpes.proxy.getLocalizedString("msg.rocketbuilder.fuel"), gramsPerSecond / 1000f));
         accelerationText.setText(isScanning() ? (LibVulpes.proxy.getLocalizedString("msg.rocketbuilder.acc") + ": ???") : String.format("%s: %.2fm/s\u00b2 (TWR %.2f)", LibVulpes.proxy.getLocalizedString("msg.rocketbuilder.acc"), getAcceleration(getGravityMultiplier()) * StatsRocket.STANDARD_GRAVITY / StatsRocket.GRAVITY_BLOCKS_PER_TICK_SQUARED, getThrustToWeightRatio()));
         if (!world.isRemote) {
             if (getRocketPadBounds(world, pos) == null)
@@ -1329,14 +1338,21 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
         }
 
         errorText.setText(getStatus().getErrorCode());
+        long apex = world.isRemote ? displayForecastApex : ascentForecast == null ? -1 : Math.round(ascentForecast.apexY);
+        long line = world.isRemote ? displayForecastLine : ascentForecast == null ? -1 : Math.round(ascentForecast.lineY);
+        boolean reaches = world.isRemote ? displayForecastReaches : ascentForecast != null && ascentForecast.reaches;
+        if (!isScanning() && ErrorCodes.SUCCESS.equals(getStatus()) && line >= 0 && !reaches) {
+            errorText.setText(String.format(LibVulpes.proxy.getLocalizedString("msg.rocketbuilder.shortoforbit"), apex, line));
+        }
         if (tier2Readout != null && !isScanning()) {
             // A ship's figures are its flight model's, not a rocket's: thrust-to-weight from the
-            // holdable upward authority of the actuators on the pad, in this world's field.
-            dev.stannismod.stellurgy.ship.control.ShipReadout.View live =
-                    dev.stannismod.stellurgy.ship.control.ShipReadout.View.LIVE;
+            // holdable upward authority of everything on the pad, tanks full, in this world's field —
+            // the figure the build is gated on.
+            dev.stannismod.stellurgy.ship.control.ShipReadout.View design =
+                    dev.stannismod.stellurgy.ship.control.ShipReadout.View.DESIGN;
             accelerationText.setText(LibVulpes.proxy.getLocalizedString("msg.rocketbuilder.shiptwr")
-                    + String.format(java.util.Locale.ROOT, " %.2f", tier2Readout.thrustToWeight(live)));
-            if (!tier2Readout.canHover(live)) {
+                    + String.format(java.util.Locale.ROOT, " %.2f", tier2Readout.thrustToWeight(design)));
+            if (!tier2Readout.canHover(design)) {
                 errorText.setText(LibVulpes.proxy.getLocalizedString("msg.rocketbuilder.lowtwr.gui"));
             }
         }
@@ -1404,7 +1420,7 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
 
         switch (id) {
             case 0:
-                FuelType fuelType = (stats.getBaseFuelRate(FuelType.LIQUID_MONOPROPELLANT) > 0) ? FuelType.LIQUID_MONOPROPELLANT : (stats.getBaseFuelRate(FuelType.NUCLEAR_WORKING_FLUID) > 0) ? FuelType.NUCLEAR_WORKING_FLUID : FuelType.LIQUID_BIPROPELLANT;
+                FuelType fuelType = (stats.getFuelCapacity(FuelType.LIQUID_MONOPROPELLANT) > 0) ? FuelType.LIQUID_MONOPROPELLANT : (stats.getFuelCapacity(FuelType.NUCLEAR_WORKING_FLUID) > 0) ? FuelType.NUCLEAR_WORKING_FLUID : FuelType.LIQUID_BIPROPELLANT;
                 return (this.getAcceleration(getGravityMultiplier()) > 0) ? MathHelper.clamp(0.5f + 0.5f * ((float) (this.getFuel(fuelType) - this.stats.getFuelCapacity(fuelType)) / this.stats.getFuelCapacity(fuelType)), 0f, 1f) : 0;
             case 1:
                 return MathHelper.clamp(0.5f + this.getAcceleration(getGravityMultiplier()) * 10, 0f, 1f);
@@ -1463,7 +1479,7 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
 
 
             case 3:
-                getRocketStats().setBaseFuelRate(FuelType.LIQUID_MONOPROPELLANT, value);
+                displayMassFlowGramsPerSecond = whole;
                 break;
             case 4:
                 getRocketStats().setFuelAmount(FuelType.LIQUID_MONOPROPELLANT, value);
@@ -1472,38 +1488,48 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
                 getRocketStats().setFuelCapacity(FuelType.LIQUID_MONOPROPELLANT, value);
                 break;
             case 6:
-                getRocketStats().setFuelRate(FuelType.LIQUID_MONOPROPELLANT, value);
+                displayForecastApex = whole;
                 break;
-
             case 7:
-                getRocketStats().setFuelRate(FuelType.LIQUID_BIPROPELLANT, value);
+                displayForecastLine = whole;
                 break;
             case 8:
                 getRocketStats().setFuelAmount(FuelType.LIQUID_BIPROPELLANT, value);
                 break;
             case 9:
-                getRocketStats().setFuelRate(FuelType.LIQUID_BIPROPELLANT, value);
+                getRocketStats().setFuelCapacity(FuelType.LIQUID_BIPROPELLANT, value);
                 break;
             case 10:
-                getRocketStats().setFuelRate(FuelType.LIQUID_BIPROPELLANT, value);
+                getRocketStats().setFuelAmount(FuelType.LIQUID_OXIDIZER, value);
                 break;
-
             case 11:
-                getRocketStats().setFuelRate(FuelType.NUCLEAR_WORKING_FLUID, value);
+                getRocketStats().setFuelCapacity(FuelType.LIQUID_OXIDIZER, value);
                 break;
             case 12:
                 getRocketStats().setFuelAmount(FuelType.NUCLEAR_WORKING_FLUID, value);
                 break;
             case 13:
-                getRocketStats().setFuelRate(FuelType.NUCLEAR_WORKING_FLUID, value);
+                getRocketStats().setFuelCapacity(FuelType.NUCLEAR_WORKING_FLUID, value);
                 break;
             case 14:
-                getRocketStats().setFuelRate(FuelType.NUCLEAR_WORKING_FLUID, value);
+                displayForecastReaches = whole != 0;
                 break;
-
-
         }
         updateText();
+    }
+
+    /** What the screen shows of the server's propulsion figures; client side, filled by {@link #applySynced}. */
+    private long displayMassFlowGramsPerSecond;
+    /** The forecast's apex and line, world Y; {@code -1} when there is no forecast. */
+    private long displayForecastApex = -1;
+    private long displayForecastLine = -1;
+    private boolean displayForecastReaches;
+
+    /** The full craft's mass flow at its rated thrust, g/s; 0 when its propellant has no exhaust velocity. */
+    private long massFlowGramsPerSecondFull() {
+        StatsRocket full = getRocketStats().withTanksFull();
+        double ve = full.getExhaustVelocity().orElse(0);
+        return ve > 0 ? Math.round(1000 * full.getThrust() / ve) : 0;
     }
 
     /**
@@ -1539,33 +1565,29 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
 
 
             case 3:
-                return getRocketStats().getBaseFuelRate(FuelType.LIQUID_MONOPROPELLANT);
+                return massFlowGramsPerSecondFull();
             case 4:
                 return getRocketStats().getFuelAmount(FuelType.LIQUID_MONOPROPELLANT);
             case 5:
                 return getRocketStats().getFuelCapacity(FuelType.LIQUID_MONOPROPELLANT);
             case 6:
-                return getRocketStats().getFuelRate(FuelType.LIQUID_MONOPROPELLANT);
-
+                return ascentForecast == null ? -1 : Math.round(ascentForecast.apexY);
             case 7:
-                return getRocketStats().getBaseFuelRate(FuelType.LIQUID_BIPROPELLANT);
+                return ascentForecast == null ? -1 : Math.round(ascentForecast.lineY);
             case 8:
                 return getRocketStats().getFuelAmount(FuelType.LIQUID_BIPROPELLANT);
             case 9:
                 return getRocketStats().getFuelCapacity(FuelType.LIQUID_BIPROPELLANT);
             case 10:
-                return getRocketStats().getFuelRate(FuelType.LIQUID_BIPROPELLANT);
-
+                return getRocketStats().getFuelAmount(FuelType.LIQUID_OXIDIZER);
             case 11:
-                return getRocketStats().getBaseFuelRate(FuelType.NUCLEAR_WORKING_FLUID);
+                return getRocketStats().getFuelCapacity(FuelType.LIQUID_OXIDIZER);
             case 12:
                 return getRocketStats().getFuelAmount(FuelType.NUCLEAR_WORKING_FLUID);
             case 13:
                 return getRocketStats().getFuelCapacity(FuelType.NUCLEAR_WORKING_FLUID);
             case 14:
-                return getRocketStats().getFuelRate(FuelType.NUCLEAR_WORKING_FLUID);
-
-
+                return ascentForecast != null && ascentForecast.reaches ? 1 : 0;
         }
         return 0;
     }
@@ -1732,7 +1754,9 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
         MULTIPLEFLIGHTCOMPUTERS("msg.rocketbuilder.multipleflightcomputers"),
         MULTIPLEPILOTSEATS("msg.rocketbuilder.multiplepilotseats"),
         // Appended, never inserted: the status travels and saves as its ordinal.
-        SHIP_TOO_LARGE("msg.rocketbuilder.shiptoolarge");
+        SHIP_TOO_LARGE("msg.rocketbuilder.shiptoolarge"),
+        UNKNOWNPROPELLANTPAIR("msg.rocketbuilder.unknownpropellantpair"),
+        FLUIDINFUELTANKS("msg.rocketbuilder.fluidinfueltanks");
 
         /** Effectively final, process lifetime: set once when the object is built. */
         private final String translationKey;

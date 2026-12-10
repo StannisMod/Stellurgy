@@ -610,7 +610,7 @@ public class RocketAssemblySmokeTest extends AbstractSharedServerTest {
 
     /**
      * The stats an assembler shows, as one comparable map: thrust, mass, drilling power, seats, engines,
-     * and each fuel type's capacity and base rate — the figures the screen derives its lines from.
+     * and each fuel type's capacity — the figures the screen derives its lines from.
      */
     private static java.util.Map<String, String> shownStats(Reply state) {
         java.util.Map<String, String> shown = new java.util.TreeMap<>();
@@ -622,7 +622,6 @@ public class RocketAssemblySmokeTest extends AbstractSharedServerTest {
         for (java.util.Map.Entry<String, com.google.gson.JsonElement> type : fuel.entrySet()) {
             com.google.gson.JsonObject one = type.getValue().getAsJsonObject();
             shown.put(type.getKey() + ".capacity", one.get("capacity").getAsString());
-            shown.put(type.getKey() + ".baseRate", one.get("baseRate").getAsString());
         }
         return shown;
     }

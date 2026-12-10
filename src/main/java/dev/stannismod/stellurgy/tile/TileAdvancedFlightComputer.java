@@ -86,11 +86,11 @@ public class TileAdvancedFlightComputer extends TileEntity
     private volatile boolean autoTakeoffEngaged = false;
 
     /**
-     * Whether this ship holds station (hover + attitude) while unmanned. Set true the first time a pilot
-     * flies it, and PERSISTED: the live {@link #attitudeReference} does not survive a world save/load, so
-     * without a saved flag a hovering ship dropped out of the sky the instant its world was reloaded and
-     * then tumbled inverted (live playtest 2026-07-11). Never auto-cleared - there is no engine-shutdown
-     * yet, and a parked ship holding position (in the air, or resting on the ground) is the intent.
+     * Whether this ship holds station (hover + attitude) while unmanned. Set true while a pilot flies it,
+     * and PERSISTED: the live {@link #attitudeReference} does not survive a world save/load, so without a
+     * saved flag a hovering ship dropped out of the sky the instant its world was reloaded and then
+     * tumbled inverted (live playtest 2026-07-11). Cleared on touchdown ({@link #touchedDown}): a craft
+     * resting on the ground is parked, and a parked craft holds nothing.
      */
     private boolean stationKeeping = false;
 
@@ -251,8 +251,9 @@ public class TileAdvancedFlightComputer extends TileEntity
      * <p>Two things it must do besides assigning, or it would be a setter that changes nothing:</p>
      * <ul>
      *   <li><b>Mark the ship as having been flown.</b> {@link #stationKeeping} is the persisted witness
-     *       the unmanned branch of {@link #update()} gates on — a never-flown ship stays deliberately
-     *       inert — so a cruise commanded without it would be silently ignored.</li>
+     *       the unmanned branch of {@link #update()} gates on — a never-flown ship is released, not held —
+     *       so a cruise commanded without it would be silently ignored. A touchdown seen before the command
+     *       is dropped with it.</li>
      *   <li><b>Cancel a pending Assist re-capture.</b> {@link #captureSetpointOnNextTick} would
      *       otherwise overwrite this on the very next tick from the ship's live velocity.</li>
      * </ul>
@@ -274,6 +275,9 @@ public class TileAdvancedFlightComputer extends TileEntity
         this.velocitySetpoint = new double[]{forward, right, up};
         this.captureSetpointOnNextTick = false;
         this.stationKeeping = true;
+        // A touchdown seen before this command is older than it: the command re-arms the hold, and only a
+        // touchdown the physics sees after it may disarm it again.
+        this.touchedDown = false;
         markDirty();
     }
 
@@ -702,6 +706,16 @@ public class TileAdvancedFlightComputer extends TileEntity
                 stellurgyLastPilotPresent = present;
             }
         }
+        // Touchdown disarms the hold: the controller saw the craft resting on the world under an idle
+        // command, so it is parked, not hovering. Left armed, a parked craft whose ground gave way would
+        // catch itself in mid-air and hang there burning propellant. A seated pilot re-arms it below.
+        if (touchedDown) {
+            touchedDown = false;
+            if (stationKeeping) {
+                stationKeeping = false;
+                markDirty();
+            }
+        }
         if (in == null) {
             // Nobody is flying. The craft keeps EXECUTING its retained Flight-Assist setting: with FA on and a
             // non-zero cruise setpoint it KEEPS CRUISING at that setpoint (that is what makes it an
@@ -723,7 +737,10 @@ public class TileAdvancedFlightComputer extends TileEntity
             // left it with. WITHOUT it, it is released and falls. Flight Assist IS the mode switch -
             // the pilot's own on/off choice, persisted, and the same one that decides whether he gets
             // cruise control while flying.
-            if (!flightAssistEnabled) {
+            // A craft nobody has flown holds nothing either: the hold is armed by a pilot's first command
+            // (stationKeeping), so a ship built and left alone is a body under gravity, not a hover that
+            // burns its tanks waiting for a pilot.
+            if (!flightAssistEnabled || !stationKeeping) {
                 // Released. Not "commanded to zero": commanding zero velocity is a hover, and a hover
                 // is assistance. The earlier revision did exactly that, on the reasoning that a
                 // coasting craft falls - which is the intended behaviour, read as a defect.
@@ -1289,6 +1306,28 @@ public class TileAdvancedFlightComputer extends TileEntity
     /** Whether the last physics step delivered less than it was asked for; the HUD says so. */
     private volatile boolean lastSaturated = false;
 
+    /**
+     * This craft's propellant account between the step that ejects it and the tick that drains it
+     * (C10 STAT-39, STAT-40). Written by both threads, through its own lock only.
+     */
+    private final dev.stannismod.stellurgy.ship.control.PropellantLedger propellantLedger =
+            new dev.stannismod.stellurgy.ship.control.PropellantLedger();
+
+    /**
+     * The pressure outside, Pa, as the game tick last read it: written on the game thread every tick,
+     * read by the physics step; one primitive, so {@code volatile} makes each read whole. NaN until the
+     * first tick, which the step reads as "the pressure the model was solved at".
+     */
+    private volatile double ambientPascals = Double.NaN;
+
+    /** Game thread only: the pool's holders, the drives idle for want of propellant, and what was aboard, as the current model was surveyed. */
+    private dev.stannismod.stellurgy.integration.vs.ShipPropellant surveyedPropellant = null;
+    private java.util.List<String> surveyedStarved = java.util.Collections.emptyList();
+    private boolean surveyedMetered = false;
+    private java.util.Set<String> surveyedFed = java.util.Collections.emptySet();
+    /** Game thread only: the bill of the current model, taken where the ship stood when it was surveyed (C10 STAT-25). */
+    private dev.stannismod.stellurgy.ship.control.FlightBill surveyedBill = null;
+
     /** Per player: the model revision and the tick of the last readout pushed to them. */
     private final java.util.Map<java.util.UUID, long[]> readoutSent = new java.util.HashMap<>();
 
@@ -1315,9 +1354,10 @@ public class TileAdvancedFlightComputer extends TileEntity
         boolean hullChanged = construction != surveyedConstruction;
         long phase = Math.floorMod(uuid.getLeastSignificantBits(), MASS_ROUND_TICKS);
         boolean loadRound = Math.floorMod(now + phase, MASS_ROUND_TICKS) == 0L;
+        boolean liveMoved = tickPropellant(uuid);
         boolean due = flightModel == null
                 || loadRound
-                || (hullChanged && now - lastSurveyTick >= SURVEY_MIN_TICKS);
+                || ((hullChanged || liveMoved) && now - lastSurveyTick >= SURVEY_MIN_TICKS);
         if (due) {
             rebuildFlightModel(uuid, now);
         }
@@ -1350,15 +1390,96 @@ public class TileAdvancedFlightComputer extends TileEntity
                 momentum.restore(id, 0.0D);
             }
         }
+        surveyedPropellant = survey.propellant();
+        surveyedStarved = survey.starved();
+        surveyedMetered = survey.metered();
+        surveyedFed = fedFluids(survey.poolKg());
+        if (survey.metered()) {
+            propellantLedger.settle(java.util.Collections.<String, Double>emptyMap(), survey.poolKg());
+        } else {
+            propellantLedger.unmetered();
+        }
         dev.stannismod.stellurgy.ship.control.ShipFlightModel model =
                 dev.stannismod.stellurgy.ship.control.ShipFlightModel.solve(++flightModelRevision,
                         survey.mass(), survey.design(), survey.live(),
                         dev.stannismod.stellurgy.ship.control.ControlFrame.HELM);
         flightModel = model;
+        surveyedBill = dev.stannismod.stellurgy.integration.vs.FlightBillSurvey.of(world, uuid, getPos(),
+                model.live(), survey.metered() ? survey.poolKg() : null, localGravity(world), entryCeiling());
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(
                 new dev.stannismod.stellurgy.api.event.ShipEvent.FlightModelChangedEvent(world,
                         shipId == null ? null : shipId.toString(), getPos(),
-                        model.readout(localGravity(world))));
+                        readoutOf(model)));
+    }
+
+    private static java.util.Set<String> fedFluids(java.util.Map<String, Double> poolKg) {
+        java.util.Set<String> fed = new java.util.TreeSet<>();
+        for (java.util.Map.Entry<String, Double> e : poolKg.entrySet()) {
+            if (e.getValue() > 0.0D) {
+                fed.add(e.getKey());
+            }
+        }
+        return fed;
+    }
+
+    /**
+     * The game tick's half of consumption (C10 STAT-38..40, STAT-43): read the pressure outside; when
+     * metered, take what the physics steps ejected out of the holders as whole millibuckets — the
+     * physics record losing the same mass at the same holders — and settle what the holders now hold.
+     *
+     * @return whether the LIVE capability is stale: the set of fluids aboard changed (a pool ran dry or
+     *         was filled), the flag changed since the survey, or the pressure left the band the model
+     *         was solved over
+     */
+    private boolean tickPropellant(java.util.UUID physicsId) {
+        double pascals = dev.stannismod.stellurgy.api.AtmosphereDensity.pascals(world);
+        ambientPascals = pascals;
+        dev.stannismod.stellurgy.ship.control.ShipFlightModel model = flightModel;
+        if (model == null) {
+            return false;
+        }
+        boolean bandLeft = !model.live().holdsAt(pascals) || !model.design().holdsAt(pascals);
+        if (!dev.stannismod.stellurgy.integration.vs.ShipPropellant.metered()) {
+            propellantLedger.unmetered();
+            return surveyedMetered || bandLeft;
+        }
+        if (!surveyedMetered || surveyedPropellant == null) {
+            return true;
+        }
+        dev.stannismod.stellurgy.integration.vs.ShipPropellant.Drained drained =
+                surveyedPropellant.drainFromShip(world, physicsId, propellantLedger.undrained());
+        java.util.Map<String, Double> before = propellantLedger.aboard();
+        java.util.Map<String, Double> pool = surveyedPropellant.measure(world);
+        propellantLedger.settle(drained.kg, pool);
+        if (grew(before, drained.kg, pool)) {
+            // A fill: the record has not been given this mass, and the next drain would take it off.
+            dev.stannismod.stellurgy.integration.vs.ShipMassTrigger.backgroundRound(world, physicsId);
+        }
+        return !fedFluids(pool).equals(surveyedFed) || bandLeft;
+    }
+
+    /**
+     * Whether some fluid of the pool holds more than it held at the last settle less what was just drained
+     * — by more than a millibucket's worth of rounding, which a drain's own arithmetic never reaches.
+     */
+    private boolean grew(java.util.Map<String, Double> before, java.util.Map<String, Double> drained,
+                         java.util.Map<String, Double> now) {
+        for (java.util.Map.Entry<String, Double> e : now.entrySet()) {
+            double expected = before.getOrDefault(e.getKey(), 0.0D) - drained.getOrDefault(e.getKey(), 0.0D);
+            net.minecraftforge.fluids.Fluid fluid = net.minecraftforge.fluids.FluidRegistry.getFluid(e.getKey());
+            double perMb = fluid == null ? 0.0D : dev.stannismod.stellurgy.Stellurgy.weights().massPerMillibucket(fluid);
+            if (e.getValue() - expected > 0.5D * perMb) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The readout of {@code model} with what is aboard now, what idles for want of it, and the model's bill. */
+    private dev.stannismod.stellurgy.ship.control.ShipReadout readoutOf(
+            dev.stannismod.stellurgy.ship.control.ShipFlightModel model) {
+        return model.readout(localGravity(world)).withPropellant(propellantLedger.aboard(), surveyedStarved)
+                .withBill(surveyedBill);
     }
 
     private void writeWheelsBack() {
@@ -1420,7 +1541,7 @@ public class TileAdvancedFlightComputer extends TileEntity
      */
     public dev.stannismod.stellurgy.ship.control.ShipReadout readout() {
         dev.stannismod.stellurgy.ship.control.ShipFlightModel model = flightModel;
-        return model == null ? null : model.readout(localGravity(world));
+        return model == null ? null : readoutOf(model);
     }
 
     /**
@@ -1456,7 +1577,7 @@ public class TileAdvancedFlightComputer extends TileEntity
                     readoutSent.put(player.getUniqueID(), new long[] {model.revision(), now});
                     dev.stannismod.stellurgy.libvulpes.network.PacketHandler.sendToPlayer(
                             new dev.stannismod.stellurgy.network.PacketShipReadout(getPos(),
-                                    model.readout(localGravity(world)), lastSaturated, wheelFill()),
+                                    readoutOf(model), lastSaturated, wheelFill()),
                             player);
                 }
             }
@@ -1751,6 +1872,25 @@ public class TileAdvancedFlightComputer extends TileEntity
 
     private int stellurgyFlightControllerPriority;
 
+    /**
+     * Set on the PHYSICS thread when the controller finds the craft resting on its support under an idle
+     * command; taken on the game thread by {@link #update()}, which disarms the hold. Not persisted: the
+     * hold it clears is.
+     */
+    private volatile boolean touchedDown = false;
+
+    /**
+     * Neither a velocity nor a turn is asked for — the hold's zero setpoint, or no linear command under an
+     * attitude hold. Exactly zero: an idle hold publishes literal zeros, and any input at all is a command.
+     */
+    private static boolean isIdle(double[] vCmd, double[] wCmd) {
+        return isZero(vCmd) && isZero(wCmd);
+    }
+
+    private static boolean isZero(double[] c) {
+        return c == null || c.length < 3 || (c[0] == 0.0 && c[1] == 0.0 && c[2] == 0.0);
+    }
+
     @Override
     public void onPhysicsTick(PhysicsObject physo, PhysicsCalculations calc, double dt) {
         if (dt <= 0.0) {
@@ -1768,12 +1908,27 @@ public class TileAdvancedFlightComputer extends TileEntity
         if (flying == null) {
             flying = flightCommand;
         }
+        // Taken every step, so a support never carries over from a step this controller skipped.
+        org.valkyrienskies.mod.common.collision.WorldPhysicsCollider.Support support =
+                calc.getWorldCollision().takeSupportingContacts();
         if (flying == null || flying.asksNothing()) {
             return;
         }
         double[] vCmd = flying.velocity();
         double[] wCmd = flying.angularVelocity();
         double[] attCmd = flying.attitude();
+        // A craft resting on something under an idle command is held up by it, not by its engines:
+        // commanding a hover there spends propellant to push against the ground, or against the deck of
+        // the ship it stands on. "Resting" is the collider's (Support#holdsAtRest): carried from below in
+        // the last step, and moving relative to what carried it by no more than two steps of free fall.
+        // Any command that asks for motion lifts it as before.
+        // The flight law's own command only: a bring-up probe's is flown exactly as written.
+        if (flying != probeCommand && support.count() > 0 && isIdle(vCmd, wCmd) && support.holdsAtRest(
+                calc.getLinearVelocity(), dev.stannismod.stellurgy.integration.vs.StellurgyWorldGravity.of(world).length(),
+                dt)) {
+            touchedDown = true;
+            return;
+        }
 
         // Linear: deadbeat toward the commanded world velocity, PLUS a gravity feed-forward; force =
         // mass * accel (mass cancels, so the ship accelerates as commanded regardless of how heavy it
@@ -1863,8 +2018,14 @@ public class TileAdvancedFlightComputer extends TileEntity
                     : new Vector3d(angAccel[0], angAccel[1], angAccel[2]).div(k);
             physicsPose.transformDirection(a, TransformType.GLOBAL_TO_SUBSPACE);
             physicsPose.transformDirection(alpha, TransformType.GLOBAL_TO_SUBSPACE);
+            // The SI seconds of this step: the clock the force is integrated over, so the mass booked is
+            // the mass the delivered impulse carried (C10 STAT-24). No engine has a boost regime yet, so
+            // the ship-wide boost switch is not built and the step runs on cruise columns.
+            double seconds = dt * dev.stannismod.stellurgy.integration.vs.PhysicsUnits.SECONDS;
             dev.stannismod.stellurgy.ship.control.ActuatorCommand command = scheme.allocate(model.live(), a,
-                    alpha, momentum, dt * dev.stannismod.stellurgy.integration.vs.PhysicsUnits.SECONDS);
+                    alpha, momentum, seconds, dev.stannismod.stellurgy.ship.control.StepConditions.of(
+                            propellantLedger.budget(), ambientPascals, false));
+            propellantLedger.book(command.ejectedKg());
             force.set(command.force()).mul(k);
             torque.set(command.torque()).mul(k);
             physicsPose.transformDirection(force, TransformType.SUBSPACE_TO_GLOBAL);

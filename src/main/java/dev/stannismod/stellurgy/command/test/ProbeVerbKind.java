@@ -512,6 +512,7 @@ enum ProbeVerbKind {
                 return BUILD;
             case "arrange charged-item":
             case "arrange coded-item":
+            case "arrange core-burnup":
             case "arrange gravity-field":
             case "arrange held-target":
             case "arrange wheel-momentum":
@@ -781,6 +782,7 @@ enum ProbeVerbKind {
             case "vs ff-input-by-id":
             case "vs force-clear-by-id":
             case "vs force-rot-by-id":
+            case "vs force-spin-by-id":
             case "vs force-vel-at":
             case "vs force-vel-by-id":
             case "vs force-vel-pose-by-id":
@@ -815,8 +817,8 @@ enum ProbeVerbKind {
             case "weather get":
             case "weather set":
             case "weather set-marker":
+            case "entity stamp-fluid":
             case "weight content-scale":
-            case "weight fuel-scale":
             case "weight reset":
             case "worldgen crater-gate":
             case "worldgen clear-biomes":
@@ -835,6 +837,11 @@ enum ProbeVerbKind {
             // A player's dig packet and his use of a block item: PlayerInteractionManager's own entries.
             case "block break":
             case "block place":
+            // A player picks a dropped item entity up and uses what he then holds, and a survival harvest
+            // that answers the drops: also PlayerInteractionManager's own entries, different questions
+            // from `block place` (a registry item) and `block break` (which reports the cell, not drops).
+            case "block harvest":
+            case "block place-picked":
             // A client packet decoded by its own class and handed to its server handler for the sender.
             case "client affs":
             // A slot click, handed to the open container's slotClick as the click packet's handler does.

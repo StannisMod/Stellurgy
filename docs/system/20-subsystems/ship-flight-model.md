@@ -1,6 +1,6 @@
 ---
 id: ship-flight-model
-owns: [ship/, api/IShipActuatorBlock.java, block/BlockReactionWheel.java, block/ChemicalMotorActuators.java, integration/vs/HullSurvey.java, integration/vs/PhysicsUnits.java, integration/vs/ShipHullMass.java, integration/vs/ShipInertiaWriter.java, integration/vs/ShipMassTrigger.java, integration/vs/StellurgyBlockMass.java, integration/vs/StellurgyWorldGravity.java, tile/TileReactionWheel.java]
+owns: [ship/, api/IShipActuatorBlock.java, block/BlockReactionWheel.java, block/ChemicalMotorActuators.java, integration/vs/FlightBillSurvey.java, integration/vs/HullSurvey.java, integration/vs/PhysicsUnits.java, integration/vs/ShipHullMass.java, integration/vs/ShipInertiaWriter.java, integration/vs/ShipMassTrigger.java, integration/vs/ShipPropellant.java, integration/vs/StellurgyBlockMass.java, integration/vs/StellurgyWorldGravity.java, tile/TileReactionWheel.java]
 entrypoints: [TileAdvancedFlightComputer#update→tickFlightModel, TileAdvancedFlightComputer#onPhysicsTick, ShipMassTrigger.Hooks#onShipNamed, TileRocketAssemblingMachine#scanRocket (tier-2 readout)]
 depends-on: [util-core (WeightEngine), dimension-planets, network-wire, rocket-assembly]
 depended-by: [hyperdrive, client-render (HUD lines)]
@@ -26,7 +26,7 @@ channels; the controller's allocation step. Does NOT own: the flight LAW (veloci
 
 | type | role |
 |---|---|
-| `ShipMassFrame` / `ShipMassFrameBuilder` / `MassContributor` | structural/content/crew kg, CoM, body-frame inertia about CoM; order-independent, regularised tensor |
+| `ShipMassFrame` / `ShipMassFrameBuilder` / `MassContributor` | structural/content/reaction/crew kg, CoM, body-frame inertia about CoM; order-independent, regularised tensor |
 | `ShipHullMass` | authoritative pass over a ship (structure+content+crew) or a pad box (no crew), subspace frame |
 | `ShipMassSource` / `FlightComputerMassSource` | the port every mass reader asks, by durable id; today's implementation answers only for a craft that carries a flight computer |
 | `ShipInertiaWriter` / `ShipMassTrigger` | write mass+CoM+tensor together; recompute on `ShipNamed`, background round |
@@ -37,7 +37,11 @@ channels; the controller's allocation step. Does NOT own: the flight LAW (veloci
 | `ControlFrame.HELM` | the helm frame every flight model is solved in (the flight law's body basis at identity) |
 | `ShipCapability` / `BoundedSimplex` / `Recipe` | 12 directions × {sustained, burst} clean authority by LP, cached recipes |
 | `ControlScheme` / `CleanAxisScheme` / `ActuatorCommand` / `MomentumStore` | wanted accel → throttles → wrench; stored-momentum bookkeeping |
+| `Propellant` / `PropellantDemand` | what feeds one regime of a drive (a fluid, or a pair split by O/F) and what it takes and pushes at full throttle |
+| `PropellantBudget` / `PropellantLedger` / `StepConditions` | what a step may eject; the account between the step that ejects and the tick that drains; the step's budget, pressure and boost switch |
+| `ShipPropellant` | the pool's holders aboard: measured every tick, drained in whole millibuckets, the physics record moved by the drain |
 | `ShipFlightModel` / `ShipReadout` | immutable DESIGN+LIVE capability at a revision; the primitives + arithmetic all surfaces use |
+| `FlightBill` / `FlightBillSurvey` | Δv aboard per regime and the ascent, landing and climb-back legs, the flight law run forward; the body below as the law sees it |
 | `HullSurvey` | one visit: mass frame + design/live actuators + construction count |
 | `BlockReactionWheel` / `TileReactionWheel` | three pure-torque actuators; stored momentum in tile NBT |
 
@@ -56,9 +60,14 @@ channels; the controller's allocation step. Does NOT own: the flight LAW (veloci
 - **MECH-SFM-03 — gravity field.** Space cell 0; a registered Stellurgy world the configured vector ×
   its multiplier; anything else the configured vector (`integration/vs/StellurgyWorldGravity.java`) `[T]`.
 - **MECH-SFM-04 — actuators.** A chemical motor is one force at its block centre pushing AWAY from its
-  nozzle (`ship/control/ChemicalMotor.java`) `[T]`; the nozzle is the ACTUAL-state facing (follows the
-  feeding tank) and it works unless worn to its last stage — the two things the world tells it
-  (`block/ChemicalMotorActuators.java`) `[V]`. A reaction wheel is three pure torques (`TORQUE`,
+  nozzle (`ship/control/ChemicalMotor.java`) `[T]`; the nozzle is where the motor is DRAWN pointing — the
+  ACTUAL-state facing (which follows the feeding tank) for up and down, its opposite sideways (blocks
+  MECH-BLK-29), so a sideways motor pushes toward its tank — and it works unless worn to its last stage:
+  the two things the world tells it (`block/ChemicalMotorActuators.java`) `[T]` sideways
+  (`TierTwoCraftFlightModelGroupTest#aSidewaysMotorPushesTowardTheTankOrCoreThatFeedsIt`), `[V]` the wear. Its force is the engine law at the world's pressure, the
+  least over the regimes the registry and the weight table give it, and it declares each regime's
+  full-throttle mass flow and power (`ChemicalMotor#fromRegimes`, `PropellantDemand`; C10 STAT-30, 31,
+  37); a nuclear nozzle is fed the power of the core column behind it (STAT-36) `[V]`. A reaction wheel is three pure torques (`TORQUE`,
   `MOMENTUM_CAPACITY`, `tunable`) (`ship/control/ReactionWheel.java`) `[T]`; its block only places it
   (`block/BlockReactionWheel.java`). The device definitions live in the physics system,
   so the kernel is tested with production's own devices and no world.
@@ -81,14 +90,46 @@ channels; the controller's allocation step. Does NOT own: the flight LAW (veloci
   and angular accel (attitude law, rate capped at `min(old cap, max(sqrt(2·α·angle), |ff|))`) →
   SI ÷ `PhysicsUnits.ACCELERATION` → ship frame → `scheme.allocate(live, …)` → wrench ×
   factor → world → applied (`TileAdvancedFlightComputer.java:1725-1850,1891`) `[V]`. No model ⇒ no
-  force, saturated.
+  force, saturated. A craft the world carried in the last step (`WorldPhysicsCollider#takeSupportingContacts`),
+  moving no faster than two steps of free fall, under its own flight law's idle command (zero velocity and
+  zero turn) is asked for NOTHING — no force, no torque, no propellant — and that is touchdown, which
+  disarms the unmanned hold (C9 SHIPCTL-21) `[T]` (`TileAdvancedFlightComputer#onPhysicsTick`, `#isResting`).
 - **MECH-SFM-09 — readout channels.** Pilot-seat occupant and open-console viewers get
   `PacketShipReadout` on a new revision, and the live slice at most every `READOUT_PUSH_TICKS`
   (`:1414`) `[V]`; the assembler sends its scan readout to whoever pressed Scan/Build
   (`TileRocketAssemblingMachine.java:740`) `[V]`.
+- **MECH-SFM-11 — consumption** (C10 STAT-38..44). Metered (`rocketRequireFuel`), the survey measures the
+  pool in the holders aboard — the rocket fuel tanks it was built with among them (`TileFuelTank`, STAT-44)
+  — and puts each working drive into LIVE at the one regime it is fed (the least-force regime while several
+  are fed, an interim rule until a per-engine console setting exists), or
+  leaves it out and names what it waits for (`integration/vs/HullSurvey.java`, `Actuator#fedBy`). Each
+  physics step allocates under a `StepConditions` — the ledger's budget, the pressure the game tick read,
+  the cruise columns — and books what the command ejected (`TileAdvancedFlightComputer#onPhysicsTick`,
+  `PropellantLedger`). Each game tick drains what was booked as whole millibuckets, moves the physics
+  record by the drained mass at its holders, settles the pool, and rebuilds the model when the set of
+  fluids aboard, the switch, or the pressure band changed (`#tickPropellant`, `ShipPropellant`,
+  `ShipInertiaWriter#removeFrom`) `[T]` (`PropulsionLawsTest`; in-world
+  `TierTwoCraftFlightModelGroupTest#aBurnDrainsWhatItEjectsAndAnEmptyTankIdlesTheDrive`,
+  `#withConsumptionSwitchedOffABurnTakesNothing`, `#propellantWeighsItsRealMassWhateverTheContentScale`).
+  The frame's `reaction` term is the pool's fluids at their real mass (`ShipHullMass#addHeld`). Not built:
+  power budgets, the boost switch's key.
+- **MECH-SFM-12 — the bill** (C10 STAT-25, STAT-45..49). When the computer solves a model it takes the
+  bill on the game thread, where the ship stands then: the Δv aboard per regime of the LIVE drives over the
+  surveyed pool, and — for a world with a field and an orbit line — the ascent from the pose to
+  `#entryCeiling`, the landing to the highest ground under the hull's footprint
+  (`TerrainHeightFinder#terrainTopOfFootprint`, offset by the pose's height above the hull's lowest point),
+  and the climb back from there, each stepped on the physics step through the drag factor, the velocity law
+  with its feed-forward, the LIVE heave recipe and its flow, and the field (`integration/vs/FlightBillSurvey`,
+  `ship/control/FlightBill`). At most `FlightBill.MAX_STEPS` steps a bill; it rides the readout
+  (`ShipReadout#withBill`, the console's `ShipReadoutText#console`) and the `FlightModelChangedEvent`; the
+  HUD does not carry it. Nothing decides on it `[T]` (`PropulsionLawsTest`, `ShipMotionJointsTest`,
+  `ShipReadoutTest`, in-world `TierTwoCraftFlightModelGroupTest#aCraftCarryingItsAscentBillCrossesTheLineAndOneShortOfItDoesNot`).
 - **MECH-SFM-10 — tier-2 assembly gate.** A build with an AFC skips the rocket thrust/fuel checks
-  (`:697,721`); under TWR 1 in the local field the first press warns and remembers the TWR, a press on
-  the same build assembles (`:827`) `[V]`.
+  (`TileRocketAssemblingMachine#scanRocket`); its scan readout is solved on the pad's mass frame with every
+  rocket fuel tank FULL (`HullSurvey#padMassWithTanksFull`), and under a DESIGN TWR of 1 in the local field
+  the first press warns and remembers the TWR, a press on the same build assembles
+  (`#assembleRocket`) — so empty tanks and an unfed LIVE set never decide a build (C10 STAT-12) `[T]`
+  (`TierTwoCraftFlightModelGroupTest#theAssemblerJudgesAShipFullAndAsBuilt`).
 
 ## State & persistence
 
@@ -121,8 +162,8 @@ channels; the controller's allocation step. Does NOT own: the flight LAW (veloci
   touched, and one whose moment nothing sustained can cancel keeps what it holds
   (`CleanAxisScheme#desaturate`; `ShipMotionLawsTest#anIdleWheelIsGivenBackByTheThrustersWithoutTurningTheHull`,
   `…#aWheelInUseIsNotUnloadedUnderTheCommand`; in-world `TierTwoCraftFlightModelGroupTest#anIdleCraftGivesItsWheelBack`,
-  a wound fixture wheel 0.0588 → 0 of capacity in 20 ticks). Propellant is not charged for it until
-  STAT-22 lands. FOR: INV-SFM-10.
+  a wound fixture wheel 0.0588 → 0 of capacity in 20 ticks). On a metered craft the
+  thrusters' share of it is propellant like any other (C10 STAT-39). FOR: INV-SFM-10.
 - **INV-SFM-12** `[T][SYS]` A command is delivered exactly, or less and flagged saturated — never on an
   axis not asked for, never the wrong sign, never more; every throttle in range and every wheel inside
   its capacity, on every step of a held command from any wheel state, a wheel inside its last step
@@ -199,7 +240,9 @@ Packet: `PacketShipReadout` (S→C, addressed to a tile). Vendored VS edits: `Bl
 
 ## Config surface
 
-None of its own. `contentMassScale` scales content mass (util-core); `VSConfig.doGravity`
+None of its own. `rocketRequireFuel` meters consumption (MECH-SFM-11; off, nothing is drained and
+every working drive is live). `contentMassScale` scales content mass and never the reaction term
+(util-core; C10 STAT-41); `VSConfig.doGravity`
 gates the field.
 
 ## Test coverage
@@ -208,7 +251,8 @@ gates the field.
 owner's LAWS, one class: the capability solve's, each red-witnessed, and the scheme's over time on
 production-built hulls — INV-SFM-12 and its liveness twin, burst endurance and buy-back, hulls without
 the means); **`ShipMotionJointsTest`** (integration — the owner's JOINTS, each witnessed at the handoff:
-readout ↔ delivery INV-SFM-13, mass frame ↔ readout MECH-SFM-01 / INV-SFM-07); shared instruments `test/ShipMotionCases`, `test/CleanCommandLaw`; e2e for the mass round and gravity. No in-world e2e pins
+readout ↔ delivery INV-SFM-13, mass frame ↔ readout MECH-SFM-01 / INV-SFM-07, a bill's step ↔ the
+scheme's C10 STAT-47); `PropulsionLawsTest` carries the bill's laws (C10 STAT-45, STAT-46); shared instruments `test/ShipMotionCases`, `test/CleanCommandLaw`; e2e for the mass round and gravity. No in-world e2e pins
 MECH-SFM-07..10 yet.
 
 ## Open questions
@@ -221,4 +265,6 @@ MECH-SFM-07..10 yet.
   `flightComputerAt` still scans.
 - The magnetic-moment form of wheel desaturation near a magnetised planet is not built (no planet
   carries a field); the thruster form is INV-SFM-11.
-- Budgeted resource availability is a seam only.
+- Budgeted POWER is a seam only; the propellant budget is MECH-SFM-11.
+- What the ledger owes when the flight computer unloads (under one tick's ejection and a millibucket
+  per fluid) is not saved; C10 STAT-40 states the bound.

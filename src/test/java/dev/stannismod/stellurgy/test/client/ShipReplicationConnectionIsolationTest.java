@@ -34,8 +34,8 @@ public class ShipReplicationConnectionIsolationTest extends AbstractSharedVsClie
     }
 
     @Test
-    @Pins("INV-VSK-22")
-    @Regions(of = "INV-VSK-22", value = "current delivery")
+    @Pins("INV-VSK-46")
+    @Regions(of = "INV-VSK-46", value = "current delivery")
     @RedWitness(member = "ShipIndexDataMessageHandler#onMessage",
             at = "for (ShipData shipData : message.indexedData) {",
             replacedBy = "for (ShipData shipData : java.util.Collections.<ShipData>emptyList()) {",
@@ -49,8 +49,8 @@ public class ShipReplicationConnectionIsolationTest extends AbstractSharedVsClie
     }
 
     @Test
-    @Pins("INV-VSK-22")
-    @Regions(of = "INV-VSK-22", value = "different dimension on the same connection")
+    @Pins("INV-VSK-46")
+    @Regions(of = "INV-VSK-46", value = "different dimension on the same connection")
     @RedWitness(member = "ShipIndexDataMessageHandler#onMessage",
             at = "world.provider.getDimension() != message.dimensionID ||", replacedBy = "",
             fails = "an outgoing index must neither affect the current world nor throw", on = "2026-12-07")
@@ -59,8 +59,8 @@ public class ShipReplicationConnectionIsolationTest extends AbstractSharedVsClie
     }
 
     @Test
-    @Pins("INV-VSK-22")
-    @Regions(of = "INV-VSK-22", value = "new connection in the same dimension")
+    @Pins("INV-VSK-46")
+    @Regions(of = "INV-VSK-46", value = "new connection in the same dimension")
     @RedWitness(member = "ShipIndexDataMessageHandler#onMessage",
             at = "|| Minecraft.getMinecraft().getConnection() != connection", replacedBy = "",
             fails = "an outgoing index must neither affect the current world nor throw", on = "2026-12-07")
@@ -69,8 +69,8 @@ public class ShipReplicationConnectionIsolationTest extends AbstractSharedVsClie
     }
 
     @Test
-    @Pins("INV-VSK-22")
-    @Regions(of = "INV-VSK-22", value = "world absent")
+    @Pins("INV-VSK-46")
+    @Regions(of = "INV-VSK-46", value = "world absent")
     @RedWitness(member = "ShipIndexDataMessageHandler#onMessage", at = "world == null ||", replacedBy = "",
             fails = "an outgoing index must neither affect the current world nor throw", on = "2026-12-07")
     public void anIndexRetiredWithItsWorldDoesNotThrow() throws Exception {
@@ -184,8 +184,8 @@ public class ShipReplicationConnectionIsolationTest extends AbstractSharedVsClie
     }
 
     @Test
-    @Pins("INV-VSK-23")
-    @Regions(of = "INV-VSK-23", value = "current linear motion")
+    @Pins("INV-VSK-47")
+    @Regions(of = "INV-VSK-47", value = "current linear motion")
     @RedWitness(member = "ShipTransformUpdateMessageHandler#onMessage",
             at = "interpolator.onNewTransformPacket(shipTransform, shipBB, update.linearX, update.linearY, update.linearZ, update.angularX, update.angularY, update.angularZ, message.getServerTick());",
             replacedBy = "", fails = "a current pose must deliver its interpolation and declared motion", on = "2026-12-08")
@@ -197,8 +197,8 @@ public class ShipReplicationConnectionIsolationTest extends AbstractSharedVsClie
     }
 
     @Test
-    @Pins("INV-VSK-23")
-    @Regions(of = "INV-VSK-23", value = "current angular motion")
+    @Pins("INV-VSK-47")
+    @Regions(of = "INV-VSK-47", value = "current angular motion")
     @RedWitness(member = "ShipTransformUpdateMessageHandler#onMessage",
             at = "interpolator.onNewTransformPacket(shipTransform, shipBB, update.linearX, update.linearY, update.linearZ, update.angularX, update.angularY, update.angularZ, message.getServerTick());",
             replacedBy = "", fails = "a current pose must deliver its interpolation and declared motion", on = "2026-12-08")
@@ -210,8 +210,8 @@ public class ShipReplicationConnectionIsolationTest extends AbstractSharedVsClie
     }
 
     @Test
-    @Pins("INV-VSK-23")
-    @Regions(of = "INV-VSK-23", value = "old connection linear motion")
+    @Pins("INV-VSK-47")
+    @Regions(of = "INV-VSK-47", value = "old connection linear motion")
     @RedWitness(member = "ShipTransformUpdateMessageHandler#onMessage",
             at = "|| Minecraft.getMinecraft().getConnection() != connection", replacedBy = "",
             fails = "an outgoing pose must preserve current interpolation and declared motion", on = "2026-12-08")
@@ -220,8 +220,8 @@ public class ShipReplicationConnectionIsolationTest extends AbstractSharedVsClie
     }
 
     @Test
-    @Pins("INV-VSK-23")
-    @Regions(of = "INV-VSK-23", value = "old connection angular motion")
+    @Pins("INV-VSK-47")
+    @Regions(of = "INV-VSK-47", value = "old connection angular motion")
     @RedWitness(member = "ShipTransformUpdateMessageHandler#onMessage",
             at = "|| Minecraft.getMinecraft().getConnection() != connection", replacedBy = "",
             fails = "an outgoing pose must preserve current interpolation and declared motion", on = "2026-12-08")

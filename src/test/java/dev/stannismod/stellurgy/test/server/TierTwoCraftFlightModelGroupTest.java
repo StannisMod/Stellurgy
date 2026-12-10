@@ -3,9 +3,9 @@ package dev.stannismod.stellurgy.test.server;
 import dev.stannismod.stellurgy.integration.vs.PhysicsUnits;
 import dev.stannismod.stellurgy.test.*;
 import dev.stannismod.stellurgy.test.contract.LegacyWitness;
-import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.test.contract.Pins;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
+import dev.stannismod.stellurgy.test.contract.Regions;
 import dev.stannismod.stellurgy.test.contract.Wait;
 import dev.stannismod.stellurgy.tile.TileAdvancedFlightComputer;
 import org.junit.After;
@@ -126,12 +126,6 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      * not trusted to this number: the window's contact count says whether the hull touched anything.
      */
     private static final int FREE_FALL_DOSE_TICKS = 10;
-
-    /**
-     * EXPERIMENT dose of the contact counter's control: enough game ticks for several physics steps
-     * of a hull resting on its pad (the drive refuses a window of fewer than two).
-     */
-    private static final int PAD_CONTACT_TICKS = 5;
 
     /** STIMULUS: ticks of a zero-velocity command after a drive, so the next drive starts near rest. */
     private static final int BRAKE_TICKS = 40;
@@ -551,20 +545,32 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
         FixtureSite bareSite = plot().siteAt(36, 4);
         AssembledCraft control = assemble(controlSite, "with-pilot-deck", "the control: a craft with motors");
         AssembledCraft bare =assemble(bareSite, "hull-without-actuators", "a hull with nothing that pushes");
-        Reply bareModel = readout(bare, "the motorless hull");
-        for (String direction : new String[]{"SURGE_POSITIVE", "HEAVE_POSITIVE"}) {
-            Reply d = live(bareModel, direction);
-            requireArranged("the motorless hull must have no authority at all, or it is not the"
-                    + " subject: " + direction + " " + d,
-                    d.number("sustained") == 0.0 && d.number("burst") == 0.0);
+        // The bare hull can bounce or roll while the powered control flies. Observe its contacts from
+        // the start instead of assuming it will still stand on the pad when that other drive ends.
+        ServerWindow bareContacts = ServerWindow.open(c -> read(c).raw(),
+                "dev.stannismod.stellurgy.test.trace.PhysicsStepWindow", DIM, bare.afcX, bare.afcY, bare.afcZ);
+        Reply bareModel;
+        double controlPredictedSi;
+        String controlDrive;
+        String contactReply;
+        try {
+            bareModel = readout(bare, "the motorless hull");
+            for (String direction : new String[]{"SURGE_POSITIVE", "HEAVE_POSITIVE"}) {
+                Reply d = live(bareModel, direction);
+                requireArranged("the motorless hull must have no authority at all, or it is not the"
+                        + " subject: " + direction + " " + d,
+                        d.number("sustained") == 0.0 && d.number("burst") == 0.0);
+            }
+            command(control, "force-vel-by-id", 0, 0, 0, "hold the control where it was built");
+            removePad(controlSite, "the control measured in free air");
+            controlPredictedSi = live(readout(control, "the control"), "SURGE_POSITIVE").number("sustainedAccel");
+            controlDrive = drive(control, "force-vel-by-id", 0, 0, SURGE_COMMAND, DRIVE_DOSE_TICKS,
+                    "the control driven forward");
+        } finally {
+            long contactMark = events.mark();
+            bareContacts.close();
+            contactReply = events.since(contactMark, "physics_step_window");
         }
-        command(control, "force-vel-by-id", 0, 0, 0, "hold the control where it was built");
-        removePad(controlSite, "the control measured in free air");
-
-        double controlPredictedSi = live(readout(control, "the control"), "SURGE_POSITIVE")
-                .number("sustainedAccel");
-        String controlDrive = drive(control, "force-vel-by-id", 0, 0, SURGE_COMMAND, DRIVE_DOSE_TICKS,
-                "the control driven forward");
         requireArranged("the control must have worked at its authority for some steps, or its"
                 + " acceleration there is not measured: " + controlDrive,
                 Events.number(controlDrive, "saturatedSteps") > 0);
@@ -576,12 +582,13 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
                 1.0, Events.number(controlDrive, "satEngineAccelZ") / PhysicsUnits.ACCELERATION
                         / controlPredictedSi, ACCELERATION_BAND);
 
-        // The contact counter is an instrument, so it is seen to count before its zero is believed:
-        // standing on its pad, the hull is touched on every step.
-        String onPad = drive(bare, "force-vel-by-id", 0, 0, 0, PAD_CONTACT_TICKS,
-                "the motorless hull still standing on its pad");
-        requireArranged("standing on its pad, the motorless hull must be counted as touched, or a zero"
-                + " contact count below would say nothing: " + onPad,
+        List<String> contactRecords = Events.recordsWhereAll(contactReply, "afcX", String.valueOf(bare.afcX),
+                "afcY", String.valueOf(bare.afcY), "afcZ", String.valueOf(bare.afcZ), "state", "closed");
+        requireArranged("one contact calibration window must observe the motorless hull: " + contactReply,
+                contactRecords.size() == 1);
+        String onPad = contactRecords.get(0);
+        requireArranged("the motorless hull's contact counter must have observed a terrain touch before its"
+                + " free-air drive, or a zero below would say nothing: " + onPad,
                 Events.number(onPad, "colliderTicks") > 0 && Events.number(onPad, "contacts") > 0);
 
         // Only now: nothing holds this hull up, so from here it falls, and the drive below must
@@ -968,6 +975,246 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
                 0.0, Math.sqrt(ax * ax + ay * ay + az * az), NO_MOTION_BAND);
     }
 
+    // ---- 6a'. a nuclear nozzle draws on the core column behind it, and on nothing else ------------
+
+    /**
+     * N: what one fuelled NERVA-class core gives the nozzle it stands behind, in vacuum — power-bound,
+     * {@code 2ηP/v_e} (C10 STAT-30) with the nozzle's η = 0.753 (XE-Prime), a core's P = 1.1·10⁹ W (C10's
+     * component table) and the least-force regime of the working fluids the default configuration
+     * accepts, hydrogen alone, at v_e = 8 500 m/s through a core at its 2 700 K (STAT-32, STAT-37).
+     */
+    private static final double ONE_CORE_NOZZLE_FORCE = 2 * 0.753 * 1.1e9 / 8_500.0;
+
+    /**
+     * Relative band on a nozzle's force: the survey computes it in double precision from the same
+     * declared figures in a handful of operations (≈1e-15). 1e-9 is far outside that and far inside the
+     * smallest defect it exists to see — a second core's power counted, which doubles it.
+     */
+    private static final double NOZZLE_FORCE_PRECISION = 1e-9;
+
+    /**
+     * A tier-2 nuclear nozzle draws on the column of cores behind it and on nothing else (C10 STAT-36,
+     * STAT-35): built with no fuelled core behind it, it declares no force; with one fuelled core behind
+     * it, one core's power-bound force; a fuelled core touching it from the SIDE adds nothing; a second
+     * fuelled core further up the column doubles it.
+     *
+     * <p>The craft is {@code with-advanced-flight-computer} with a nuclear nozzle laid against its
+     * hull, a column of two empty cores above the nozzle (its back — the nozzle faces away from the core
+     * that touches it from above, so it exhausts down), and one empty core beside it. Each core is then
+     * fuelled in turn aboard the ship, through its own slot as a hopper fills it, and the hull survey —
+     * what the flight computer builds its model from — is read after each. The survey is computed when it
+     * is asked, so no wait stands between a fuelling and its reading.</p>
+     *
+     * <p>In vacuum ({@link #standInVacuum}) so a nozzle's force is the law's without the pressure term.
+     * A mechanics test: probes lay the blocks and fuel the cores; production builds the ship and the
+     * survey. It does not see a pilot's key, the flight computer's allocation over the nozzle (the
+     * survey is its input), the tier-1 scan's own column rule ({@code NuclearEngineRocketAssemblyTest}),
+     * a nozzle laid on its side (whose facing follows the core it touches), or the cores' burn-up — no
+     * tier-2 burn spends a core's fuel.</p>
+     */
+    @Pins({"STAT-36", "STAT-35"})
+    @RedWitness(verdict = "STAT-36 a nozzle whose cores hold no fuel declares no force",
+            member = "BlockNuclearCore#getThermalPower", at = "core != null && core.isFuelled()",
+            replacedBy = "core != null", fails = "STAT-36 a nozzle whose cores hold no fuel declares no force",
+            on = "2026-10-18")
+    @RedWitness(verdict = "STAT-36 one fuelled core behind the nozzle gives it one core's power",
+            member = "ChemicalMotorActuators#addNuclear", at = "BlockPos at = pos.offset(nozzle.getOpposite());",
+            replacedBy = "BlockPos at = pos.offset(nozzle);",
+            fails = "STAT-36 one fuelled core behind the nozzle gives it one core's power", on = "2026-10-18")
+    @RedWitness(verdict = "STAT-36 a fuelled core touching the nozzle from the side feeds it nothing",
+            member = "ChemicalMotorActuators#addNuclear", at = "at = at.offset(nozzle.getOpposite());",
+            replacedBy = "at = at.east().down();",
+            fails = "STAT-36 a fuelled core touching the nozzle from the side feeds it nothing", on = "2026-10-18")
+    @RedWitness(verdict = "STAT-36 the whole column of cores behind the nozzle feeds it",
+            member = "ChemicalMotorActuators#addNuclear", at = "at = at.offset(nozzle.getOpposite());",
+            replacedBy = "at = pos;",
+            fails = "STAT-36 the whole column of cores behind the nozzle feeds it", on = "2026-10-18")
+    @Test
+    public void aNuclearNozzleDrawsOnTheCoreColumnBehindItAndOnNothingElse() throws Exception {
+        standInVacuum();
+        FixtureSite site = site();
+        Reply fixture = lay(site, "with-advanced-flight-computer", "a craft with a nuclear nozzle laid on");
+        int[] computerAt = fixture.requireBlockPos("flightComputer");
+        // The nozzle hangs off the lowest fuel tank of the middle column, on the side away from the
+        // assembler: a cell the fixture leaves empty, welded to the hull by that tank.
+        int[] tank = null;
+        int[][] tanks = fixture.blockPosArray("fuelTanks");
+        int minX = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE;
+        for (int[] t : tanks) {
+            minX = Math.min(minX, t[0]);
+            maxX = Math.max(maxX, t[0]);
+        }
+        for (int[] t : tanks) {
+            if (2 * t[0] == minX + maxX && (tank == null || t[1] < tank[1])) {
+                tank = t;
+            }
+        }
+        requireArranged("the fixture must lay a middle column of fuel tanks: " + fixture, tank != null);
+        int[] nozzle = {tank[0], tank[1], tank[2] + 1};
+        int[] behind = {nozzle[0], nozzle[1] + 1, nozzle[2]};
+        int[] further = {nozzle[0], nozzle[1] + 2, nozzle[2]};
+        int[] beside = {nozzle[0] + 1, nozzle[1], nozzle[2]};
+        laid(nozzle, "stellurgy:nuclearrocketmotor");
+        laid(behind, "stellurgy:nuclearcore");
+        laid(further, "stellurgy:nuclearcore");
+        laid(beside, "stellurgy:nuclearcore");
+
+        AssembledCraft craft = assembleLaid(site, fixture, "a craft with a nuclear nozzle laid on");
+        int[] nozzleAboard = aboard(craft, computerAt, nozzle);
+
+        double none = nozzleForce(craft, nozzleAboard);
+        fuel(craft, aboard(craft, computerAt, behind));
+        double oneBehind = nozzleForce(craft, nozzleAboard);
+        fuel(craft, aboard(craft, computerAt, beside));
+        double withSideCore = nozzleForce(craft, nozzleAboard);
+        fuel(craft, aboard(craft, computerAt, further));
+        double wholeColumn = nozzleForce(craft, nozzleAboard);
+        measured("nuclear nozzle", "none=" + none, "oneBehind=" + oneBehind, "withSideCore=" + withSideCore,
+                "wholeColumn=" + wholeColumn, "expected one core=" + ONE_CORE_NOZZLE_FORCE);
+
+        assertEquals("STAT-36 a nozzle whose cores hold no fuel declares no force", 0.0, none, 0.0);
+        assertEquals("STAT-36 one fuelled core behind the nozzle gives it one core's power",
+                ONE_CORE_NOZZLE_FORCE, oneBehind, ONE_CORE_NOZZLE_FORCE * NOZZLE_FORCE_PRECISION);
+        assertEquals("STAT-36 a fuelled core touching the nozzle from the side feeds it nothing",
+                oneBehind, withSideCore, ONE_CORE_NOZZLE_FORCE * NOZZLE_FORCE_PRECISION);
+        assertEquals("STAT-36 the whole column of cores behind the nozzle feeds it",
+                2 * ONE_CORE_NOZZLE_FORCE, wholeColumn, ONE_CORE_NOZZLE_FORCE * NOZZLE_FORCE_PRECISION);
+    }
+
+    /**
+     * A sideways motor pushes toward what feeds it (C10 STAT-36 for the nuclear nozzle; a motor's nozzle
+     * points away from its tank or core, as it is drawn): a chemical motor beside its fuel tank declares a
+     * force toward the tank, for two horizontal facings, and a nuclear nozzle beside a fuelled core declares
+     * one core's power-bound force toward the core.
+     *
+     * <p>The chemical motors are {@code with-advanced-flight-computer}'s own: one standing east of the
+     * east tank column (its tank to the west) and one standing south of that column (its tank to the
+     * north). Each motor's facing follows the tank beside it ({@code BlockRocketMotor#getActualState}),
+     * so the build alone turns them sideways. The nuclear pair is laid on: a core south of the middle
+     * column's lowest tank, and the nozzle south of the core, touching no other core — so the core is
+     * what turns it. The core is fuelled aboard, through its own slot, and the hull survey is read once
+     * after: the survey is computed when it is asked.</p>
+     *
+     * <p>In vacuum ({@link #standInVacuum}), so a force is the law's without the pressure term. A
+     * mechanics test: probes lay blocks and fuel the core, production builds the ship and the survey. It
+     * does not see a pilot's key, what the model on screen looks like (the force is held to the side the
+     * blockstates draw the nozzle on by reading, not by a frame), or a sideways nozzle fed by a column of
+     * more than one core.</p>
+     */
+    @Pins("STAT-36")
+    @RedWitness(verdict = "a sideways chemical motor pushes toward the tank beside it",
+            member = "ChemicalMotorActuators#facing",
+            at = "return facing.getAxis() == EnumFacing.Axis.Y ? facing : facing.getOpposite();",
+            replacedBy = "return facing;",
+            fails = "a sideways chemical motor pushes toward the tank beside it", on = "2026-10-19")
+    @RedWitness(verdict = "STAT-36 a sideways nuclear nozzle draws on the fuelled core beside it",
+            member = "ChemicalMotorActuators#addNuclear", at = "BlockPos at = pos.offset(nozzle.getOpposite());",
+            replacedBy = "BlockPos at = pos.offset(nozzle);",
+            fails = "STAT-36 a sideways nuclear nozzle draws on the fuelled core beside it", on = "2026-10-19")
+    @Test
+    public void aSidewaysMotorPushesTowardTheTankOrCoreThatFeedsIt() throws Exception {
+        standInVacuum();
+        FixtureSite site = site();
+        Reply fixture = lay(site, "with-advanced-flight-computer", "a craft with sideways motors");
+        int[] computerAt = fixture.requireBlockPos("flightComputer");
+        int[][] tanks = fixture.blockPosArray("fuelTanks");
+        int minX = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE;
+        for (int[] t : tanks) {
+            minX = Math.min(minX, t[0]);
+            maxX = Math.max(maxX, t[0]);
+        }
+        int[] eastTank = null;
+        int[] middleTank = null;
+        for (int[] t : tanks) {
+            if (t[0] == maxX && (eastTank == null || t[1] < eastTank[1])) {
+                eastTank = t;
+            }
+            if (2 * t[0] == minX + maxX && (middleTank == null || t[1] < middleTank[1])) {
+                middleTank = t;
+            }
+        }
+        requireArranged("the fixture must lay an east and a middle column of fuel tanks: " + fixture,
+                eastTank != null && middleTank != null && maxX > minX);
+        int[] eastMotor = {eastTank[0] + 1, eastTank[1], eastTank[2]};
+        int[] southMotor = {eastTank[0], eastTank[1], eastTank[2] + 1};
+        int[] core = {middleTank[0], middleTank[1], middleTank[2] + 1};
+        int[] nozzle = {middleTank[0], middleTank[1], middleTank[2] + 2};
+        laid(core, "stellurgy:nuclearcore");
+        laid(nozzle, "stellurgy:nuclearrocketmotor");
+
+        AssembledCraft craft = assembleLaid(site, fixture, "a craft with sideways motors");
+        fuel(craft, aboard(craft, computerAt, core));
+        Reply survey = read("stellurgytest vs actuators " + DIM + " " + craft.physicsId);
+        requireArranged("the craft must be surveyable: " + survey, survey.bool("survey"));
+        // Each lookup refuses an address no device stands at, so a fixture whose motors moved fails here.
+        double[] east = forceOf(survey, aboard(craft, computerAt, eastMotor));
+        double[] south = forceOf(survey, aboard(craft, computerAt, southMotor));
+        double[] nuclear = forceOf(survey, aboard(craft, computerAt, nozzle));
+        measured("sideways motors", "east=" + java.util.Arrays.toString(east),
+                "south=" + java.util.Arrays.toString(south), "nuclear=" + java.util.Arrays.toString(nuclear));
+
+        requireArranged("the two chemical motors must declare a force: " + survey,
+                magnitude(east) > 0 && magnitude(south) > 0);
+        assertEquals("a sideways chemical motor pushes toward the tank beside it - the motor east of its tank"
+                + " pushes west: " + java.util.Arrays.toString(east), -1.0, east[0] / magnitude(east),
+                NOZZLE_FORCE_PRECISION);
+        assertEquals("a sideways chemical motor pushes toward the tank beside it - the motor south of its tank"
+                + " pushes north: " + java.util.Arrays.toString(south), -1.0, south[2] / magnitude(south),
+                NOZZLE_FORCE_PRECISION);
+        assertEquals("STAT-36 a sideways nuclear nozzle draws on the fuelled core beside it, and pushes toward"
+                + " it: " + java.util.Arrays.toString(nuclear), -ONE_CORE_NOZZLE_FORCE, nuclear[2],
+                ONE_CORE_NOZZLE_FORCE * NOZZLE_FORCE_PRECISION);
+    }
+
+    /** The force vector the hull survey declares for the device aboard at {@code at}, N. */
+    private static double[] forceOf(Reply survey, int[] at) {
+        Reply device = survey.elementWhereAll("actuators", "x", String.valueOf(at[0]),
+                "y", String.valueOf(at[1]), "z", String.valueOf(at[2]));
+        return new double[]{device.number("forceX"), device.number("forceY"), device.number("forceZ")};
+    }
+
+    private static double magnitude(double[] v) {
+        return Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    }
+
+    /** Lay {@code block} at the world cell {@code at}, before assembly, and require it stands there. */
+    private void laid(int[] at, String block) throws Exception {
+        Reply r = arrange("stellurgytest place " + DIM + " " + at[0] + " " + at[1] + " " + at[2] + " " + block);
+        requireArranged("the " + block + " must be laid at " + java.util.Arrays.toString(at) + ": " + r,
+                r.ok() && r.bool("placed"));
+    }
+
+    /**
+     * Where the world cell {@code laid} went aboard: the craft moved as one body, so its offset from the
+     * flight computer it was laid beside is its offset from the computer's address aboard.
+     */
+    private static int[] aboard(AssembledCraft craft, int[] computerAt, int[] laid) {
+        return new int[]{craft.afcX + laid[0] - computerAt[0], craft.afcY + laid[1] - computerAt[1],
+                craft.afcZ + laid[2] - computerAt[2]};
+    }
+
+    /** One fuel element into the core aboard at {@code core}, through its own slot. */
+    private void fuel(AssembledCraft craft, int[] core) throws Exception {
+        Reply r = arrange("stellurgytest vs stow " + DIM + " " + core[0] + " " + core[1] + " " + core[2]
+                + " stellurgy:nuclearFuelElement 1");
+        requireArranged("a fuel element must go into the core aboard at " + java.util.Arrays.toString(core)
+                + ": " + r, r.ok() && r.integer("stowed") == 1);
+    }
+
+    /** The force the hull survey declares for the nozzle aboard at {@code nozzle}, N. */
+    private double nozzleForce(AssembledCraft craft, int[] nozzle) throws Exception {
+        Reply survey = read("stellurgytest vs actuators " + DIM + " " + craft.physicsId);
+        requireArranged("the craft must be surveyable: " + survey, survey.bool("survey"));
+        Reply device = survey.elementWhereAll("actuators", "x", String.valueOf(nozzle[0]),
+                "y", String.valueOf(nozzle[1]), "z", String.valueOf(nozzle[2]));
+        double fx = device.number("forceX");
+        double fy = device.number("forceY");
+        double fz = device.number("forceZ");
+        return Math.sqrt(fx * fx + fy * fy + fz * fz);
+    }
+
     // ---- 6b. an idle craft gives its wheel back ---------------------------------------------------
 
     /**
@@ -1276,7 +1523,7 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      *
      * <p>Read off the press itself: the probe answers whether a press built the craft — the
      * assembler's own FINISHED ({@code built}; until 2026-10-06 {@code shipCut}, read off the pad) —
-     * beside the scan's own verdict on it ({@code scanReadout.canHoverLIVE}). The
+     * beside the scan's own verdict on it ({@code scanReadout.canHoverDESIGN}). The
      * hover-capable craft is the CONTROL — without it a gate that refused everything would pass the
      * first half. The build the second press made is then named like any craft, which is the record
      * that it became one.</p>
@@ -1313,7 +1560,7 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
                 hoverFixture.blockPos("builderPos")));
         owned(hoverPress);
         requireArranged("the control's scan must say it can hover: " + hoverPress,
-                hoverPress.ok() && Reply.of(hoverPress.object("scanReadout")).bool("canHoverLIVE"));
+                hoverPress.ok() && Reply.of(hoverPress.object("scanReadout")).bool("canHoverDESIGN"));
         assertTrue("a craft that can hover must be built on the FIRST press: " + hoverPress,
                 hoverPress.bool("built"));
 
@@ -1321,7 +1568,7 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
         int[] builder = heavyFixture.blockPos("builderPos");
         Reply first = Reply.of(RocketFixture.assembleBuilt(heavySite, c -> act(c).raw(), builder));
         requireArranged("the heavy build's scan must say it cannot hover: " + first,
-                first.ok() && !Reply.of(first.object("scanReadout")).bool("canHoverLIVE"));
+                first.ok() && !Reply.of(first.object("scanReadout")).bool("canHoverDESIGN"));
         assertTrue("a ship that cannot hold its weight here must NOT be built on the first press: "
                 + first, !first.bool("built"));
 
@@ -1334,6 +1581,276 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
         events.awaitRecordWithFields(mark, "ship_lifecycle",
                 "the build the second press made must become a named ship", LINK_BUDGET_TICKS,
                 "durable", second.text("shipId"), "edge", "named");
+    }
+
+    /** One cubic metre in millibuckets: what C10 STAT-44 says every rocket fuel tank holds. */
+    private static final int CUBIC_METRE_MB = 1000;
+
+    /** A pour half a cubic metre past a tank's volume, so what the tank took is its capacity and not the pour. */
+    private static final int OVERFILL_MB = CUBIC_METRE_MB + CUBIC_METRE_MB / 2;
+
+    /** Stand one rocket fuel tank block at {@code at}, and require its tile holds fluid. */
+    private void standTank(int[] at, String block, String what) throws Exception {
+        Reply placed = arrange("stellurgytest fill " + DIM + " " + at[0] + " " + at[1] + " " + at[2] + " " + at[0]
+                + " " + at[1] + " " + at[2] + " " + block);
+        requireArranged(what + " must stand at " + java.util.Arrays.toString(at) + ": " + placed, placed.ok());
+        Reply stored = read("stellurgytest fluid stored " + DIM + " " + at[0] + " " + at[1] + " " + at[2]);
+        requireArranged(what + " must be a rocket fuel tank answering the fluid capability: " + stored,
+                stored.text("tileClass").endsWith(".TileFuelTank") && stored.bool("hasFluid"));
+    }
+
+    /** Offer {@code mb} of {@code fluid} to the tank at {@code at} through its fluid capability; what it took. */
+    private int offer(int[] at, String fluid, int mb) throws Exception {
+        Reply fill = arrange("stellurgytest fluid inject " + DIM + " " + at[0] + " " + at[1] + " " + at[2] + " " + fluid
+                + " " + mb);
+        requireArranged("the tank at " + java.util.Arrays.toString(at) + " must answer the offer of " + fluid + ": "
+                + fill, fill.ok() && fill.has("filled"));
+        return fill.integer("filled");
+    }
+
+    /**
+     * A rocket fuel tank holds the fluids of its role and no other, and at most a cubic metre of them (C10
+     * STAT-44). Four lone tanks, each offered one fluid once, so no offer is answered by what an earlier one
+     * left: a monopropellant tank and an oxidizer tank are each offered their own role's fluid past their
+     * volume, and the other's.
+     *
+     * <p>Seen through the fluid capability a pipe or a bucket fills by — the amount it answers it took.
+     * Not seen: the bucket's own path through {@code onBlockActivated} (Forge's interaction helper on the
+     * same capability), and the tanks of the other two roles, which differ only in the role they name.</p>
+     */
+    @Pins("STAT-44")
+    @Regions(of = "STAT-44", value = {"its role", "another role", "past its capacity"})
+    @RedWitness(verdict = "STAT-44 another role", member = "TileFuelTank#accepts",
+            at = "return role != null && fluid != null && role.isFuel(fluid);", replacedBy = "return fluid != null;",
+            fails = "STAT-44 another role", on = "2026-10-18")
+    @RedWitness(verdict = "STAT-44 past its capacity", member = "BlockFuelTank#createTileEntity",
+            at = "return new TileFuelTank(role(), CAPACITY_MB,", replacedBy = "return new TileFuelTank(role(), 2 * CAPACITY_MB,",
+            fails = "STAT-44 past its capacity", on = "2026-10-18")
+    @Test
+    public void aRocketFuelTankHoldsOnlyItsRolesFluidAndACubicMetreOfIt() throws Exception {
+        FixtureSite site = clearedSite(0, 1, "four lone rocket fuel tanks");
+        int[] monoOwn = {site.x, site.y, site.z};
+        int[] monoOther = {site.x + 2, site.y, site.z};
+        int[] oxOwn = {site.x, site.y, site.z + 2};
+        int[] oxOther = {site.x + 2, site.y, site.z + 2};
+        standTank(monoOwn, "stellurgy:fueltank", "a monopropellant tank");
+        standTank(monoOther, "stellurgy:fueltank", "a second monopropellant tank");
+        standTank(oxOwn, "stellurgy:oxidizerfueltank", "an oxidizer tank");
+        standTank(oxOther, "stellurgy:oxidizerfueltank", "a second oxidizer tank");
+
+        int hydrazineIntoMono = offer(monoOwn, "hydrazine", OVERFILL_MB);
+        int oxygenIntoMono = offer(monoOther, "oxygen", CUBIC_METRE_MB);
+        int oxygenIntoOx = offer(oxOwn, "oxygen", OVERFILL_MB);
+        int hydrazineIntoOx = offer(oxOther, "hydrazine", CUBIC_METRE_MB);
+        measured("fuel tank roles", "hydrazineIntoMono=" + hydrazineIntoMono, "oxygenIntoMono=" + oxygenIntoMono,
+                "oxygenIntoOx=" + oxygenIntoOx, "hydrazineIntoOx=" + hydrazineIntoOx);
+
+        assertTrue("STAT-44 its role: each tank takes its own role's fluid — monopropellant took "
+                + hydrazineIntoMono + " mB of hydrazine, oxidizer " + oxygenIntoOx + " mB of oxygen",
+                hydrazineIntoMono > 0 && oxygenIntoOx > 0);
+        assertTrue("STAT-44 another role: neither tank takes the other's fluid — the monopropellant tank took "
+                + oxygenIntoMono + " mB of oxygen, the oxidizer tank " + hydrazineIntoOx + " mB of hydrazine",
+                oxygenIntoMono == 0 && hydrazineIntoOx == 0);
+        assertTrue("STAT-44 past its capacity: offered " + OVERFILL_MB + " mB, each tank takes a cubic metre — "
+                + hydrazineIntoMono + " and " + oxygenIntoOx + " mB",
+                hydrazineIntoMono == CUBIC_METRE_MB && oxygenIntoOx == CUBIC_METRE_MB);
+    }
+
+    /** How far apart the harvested tanks stand, blocks: past the half-block reach in which dropped items merge. */
+    private static final int TANK_SPACING = 3;
+
+    /**
+     * Harvest the full tank at {@code at} as a player with a pickaxe does, and answer its one drop: a
+     * rocket fuel tank item, the block gone.
+     */
+    private Reply harvestTheOneTankAt(int[] at, String what) throws Exception {
+        Reply dug = act("stellurgytest block harvest " + DIM + " " + at[0] + " " + at[1] + " " + at[2]);
+        requireArranged(what + " — the harvest must break the tank and drop one tank item: " + dug,
+                dug.ok() && dug.bool("harvested") && dug.bool("airAfter") && dug.objectArray("drops").length == 1
+                        && "stellurgy:fueltank".equals(Reply.of(dug.objectArray("drops")[0]).text("item")));
+        return Reply.of(dug.objectArray("drops")[0]);
+    }
+
+    /** Place the dropped item {@code drop} back on top of the floor block under {@code at}; require a tank stands there. */
+    private void placeBackOnItsFloor(Reply drop, int[] at, String what) throws Exception {
+        Reply placed = act("stellurgytest block place " + DIM + " " + drop.integer("entityId") + " " + at[0] + " "
+                + (at[1] - 1) + " " + at[2] + " up");
+        requireArranged(what + " — the item must be picked up and placed as a rocket fuel tank where the tank stood: "
+                + placed, placed.ok() && placed.bool("pickedUp") && "SUCCESS".equals(placed.text("result"))
+                && "stellurgy:fueltank".equals(placed.text("blockThere"))
+                && java.util.Arrays.equals(placed.intArray("placedAt"), at));
+    }
+
+    /** What the tank at {@code at} holds, mB, read through its fluid capability; zero when empty. */
+    private int heldMb(int[] at, String fluid, String what) throws Exception {
+        Reply stored = read("stellurgytest fluid stored " + DIM + " " + at[0] + " " + at[1] + " " + at[2]);
+        requireArranged(what + " must be a rocket fuel tank: " + stored, stored.text("tileClass").endsWith(".TileFuelTank"));
+        Reply tank = Reply.of(stored.objectArray("tanks")[0]);
+        if (!tank.has("amount")) {
+            return 0;
+        }
+        requireArranged(what + " may hold only " + fluid + ": " + stored, fluid.equals(tank.text("fluid")));
+        return tank.integer("amount");
+    }
+
+    /**
+     * A rocket fuel tank a player harvests keeps what it held (blocks INV-BLK-08): its dropped item carries
+     * the fluid, and placing that item makes a tank holding it; a carried stack the role refuses, or past the
+     * tank's volume, places an EMPTY tank. Three full monopropellant tanks are broken as a survival player
+     * with a pickaxe breaks them — `PlayerInteractionManager#tryHarvestBlock`, the call his finished dig
+     * makes — and each drop is picked up and right-clicked back onto the floor it stood on; the second and
+     * third drops are first edited to carry oxygen and a cubic metre and a half of hydrazine, under the key
+     * the first drop shows production wrote, so the edit names no key of its own.
+     *
+     * <p>Server tier, not client: every decision here is the server's (the drop, the placement, the restore),
+     * and what a client would add is vanilla's dig packets and its inventory sync. Not seen: the explosion and
+     * {@code World#destroyBlock} paths, the tooltip, and a harvest by hand, which drops nothing.</p>
+     */
+    @Pins("INV-BLK-08")
+    @Regions(of = "INV-BLK-08", value = {"broken and placed", "another role", "past its capacity"})
+    @RedWitness(verdict = "INV-BLK-08 the drop carries", member = "BlockFuelTank#getDrops",
+            at = "tag.setTag(CARRIED_KEY, held.writeToNBT(new net.minecraft.nbt.NBTTagCompound()));", replacedBy = "",
+            fails = "INV-BLK-08 broken and placed: the dropped tank item carries", on = "2026-10-18")
+    @RedWitness(verdict = "INV-BLK-08 the drop carries", member = "BlockFuelTank#removedByPlayer",
+            at = "return willHarvest || super.removedByPlayer(state, world, pos, player, false);",
+            replacedBy = "return super.removedByPlayer(state, world, pos, player, willHarvest);",
+            fails = "INV-BLK-08 broken and placed: the dropped tank item carries", on = "2026-10-18")
+    @RedWitness(verdict = "INV-BLK-08 broken and placed", member = "BlockFuelTank#onBlockPlacedBy",
+            at = "((TileFuelTank) te).restore(carriedFluid(stack));", replacedBy = "",
+            fails = "INV-BLK-08 broken and placed: placed, the tank", on = "2026-10-18")
+    @RedWitness(verdict = "INV-BLK-08 another role", member = "TileFuelTank#restore",
+            at = "&& accepts(carried.getFluid())", replacedBy = "",
+            fails = "INV-BLK-08 another role", on = "2026-10-18")
+    @RedWitness(verdict = "INV-BLK-08 past its capacity", member = "TileFuelTank#restore",
+            at = "&& carried.amount <= tank.getCapacity()", replacedBy = "",
+            fails = "INV-BLK-08 past its capacity", on = "2026-10-18")
+    @Test
+    public void aHarvestedFuelTankCarriesItsFluidIntoTheTankItPlaces() throws Exception {
+        FixtureSite site = clearedSite(0, 2, "three full rocket fuel tanks on a floor");
+        int[][] tanks = new int[3][];
+        for (int i = 0; i < tanks.length; i++) {
+            int[] tank = {site.x + i * TANK_SPACING, site.y + 1, site.z};
+            Reply floor = arrange("stellurgytest fill " + DIM + " " + tank[0] + " " + site.y + " " + tank[2] + " "
+                    + tank[0] + " " + site.y + " " + tank[2] + " minecraft:stone");
+            requireArranged("the floor under tank " + i + " must stand: " + floor, floor.ok());
+            standTank(tank, "stellurgy:fueltank", "tank " + i);
+            requireArranged("tank " + i + " must be filled with a cubic metre of hydrazine",
+                    offer(tank, "hydrazine", CUBIC_METRE_MB) == CUBIC_METRE_MB);
+            tanks[i] = tank;
+        }
+
+        Reply kept = harvestTheOneTankAt(tanks[0], "the tank kept as it was");
+        String[] carried = kept.objectArray("nbtFluids");
+        Reply carries = carried.length == 1 ? Reply.of(carried[0]) : null;
+        assertTrue("INV-BLK-08 broken and placed: the dropped tank item carries the cubic metre of hydrazine the tank"
+                + " held — " + kept, carries != null && "hydrazine".equals(carries.text("fluid"))
+                && carries.integer("amount") == CUBIC_METRE_MB);
+        String key = carries.text("key");
+
+        Reply foreign = harvestTheOneTankAt(tanks[1], "the tank whose item is edited to oxygen");
+        Reply overfull = harvestTheOneTankAt(tanks[2], "the tank whose item is edited past a cubic metre");
+        requireArranged("the oxygen edit must take", arrange("stellurgytest entity stamp-fluid " + DIM + " "
+                + foreign.integer("entityId") + " " + key + " oxygen " + CUBIC_METRE_MB / 2).ok());
+        requireArranged("the overfill edit must take", arrange("stellurgytest entity stamp-fluid " + DIM + " "
+                + overfull.integer("entityId") + " " + key + " hydrazine " + OVERFILL_MB).ok());
+
+        placeBackOnItsFloor(kept, tanks[0], "the kept tank");
+        placeBackOnItsFloor(foreign, tanks[1], "the oxygen tank");
+        placeBackOnItsFloor(overfull, tanks[2], "the overfilled tank");
+        int keptMb = heldMb(tanks[0], "hydrazine", "the kept tank");
+        int foreignMb = heldMb(tanks[1], "oxygen", "the oxygen tank");
+        int overfullMb = heldMb(tanks[2], "hydrazine", "the overfilled tank");
+        measured("harvested tanks", "key=" + key, "kept=" + keptMb, "oxygen=" + foreignMb, "overfull=" + overfullMb);
+
+        assertEquals("INV-BLK-08 broken and placed: placed, the tank holds what its item carried", CUBIC_METRE_MB, keptMb);
+        assertEquals("INV-BLK-08 another role: a carried fluid the monopropellant tank refuses places it empty", 0,
+                foreignMb);
+        assertEquals("INV-BLK-08 past its capacity: a carried stack past a cubic metre places it empty, not part-filled",
+                0, overfullMb);
+    }
+
+    /**
+     * The assembler judges a ship FULL and as BUILT (C10 STAT-12): a metered ship whose tanks are empty —
+     * so nothing aboard is live — is built on the first press when everything it is built with holds it up
+     * with its tanks full; and the same ship laid again in a field it would hold itself up in with its tanks
+     * empty, but not full, is not.
+     *
+     * <p>How the second field is chosen without the decision under test: the first ship's own console,
+     * once it is built, gives its design thrust-to-weight EMPTY and its mass; the mass full is that plus its
+     * six rocket fuel tanks' cubic metre of hydrazine each — the only monopropellant the shipped config
+     * names, so the heaviest — weighed by the probe's own table. The field is midway between the
+     * accelerations the two masses get from that thrust, so it is chosen from the contract and the as-built
+     * ship, never from the scan the verdict is about. The scan's own figures are read only after the verdict,
+     * as the placement: its full ratio under one, and the empty one over it.</p>
+     *
+     * <p>Not seen: the warning a player gets (a chat line to whoever pressed, and nobody did); the screen's
+     * figure, which reads the same view on the client.</p>
+     */
+    @Pins("STAT-12")
+    @Regions(of = "STAT-12", value = {"clears full", "clears only empty"})
+    @RedWitness(verdict = "STAT-12 clears full", member = "TileRocketAssemblingMachine#assembleRocket",
+            at = "dev.stannismod.stellurgy.ship.control.ShipReadout.View.DESIGN)) {",
+            replacedBy = "dev.stannismod.stellurgy.ship.control.ShipReadout.View.LIVE)) {",
+            fails = "STAT-12 clears full", on = "2026-10-18")
+    @RedWitness(verdict = "STAT-12 clears only empty", member = "TileRocketAssemblingMachine#scanRocket",
+            at = "full, survey.design(), survey.live(),", replacedBy = "survey.mass(), survey.design(), survey.live(),",
+            fails = "STAT-12 clears only empty", on = "2026-10-18")
+    @Test
+    public void theAssemblerJudgesAShipFullAndAsBuilt() throws Exception {
+        try (ConfigFlag metered = ConfigFlag.set(commands(), "rocketRequireFuel", true)) {
+            FixtureSite firstSite = plot().site();
+            FixtureSite heavySite = plot().siteAt(Plot.FIXTURE_INSET + Plot.SIZE / 2, Plot.FIXTURE_INSET);
+            Reply first = lay(firstSite, "with-pilot-seat", "a metered ship laid with empty tanks");
+            int[][] tanks = first.blockPosArray("fuelTanks");
+            requireArranged("the ship must be laid with rocket fuel tanks: " + first, tanks.length > 0);
+            for (int[] tank : tanks) {
+                Reply stored = read("stellurgytest fluid stored " + DIM + " " + tank[0] + " " + tank[1] + " " + tank[2]);
+                requireArranged("every tank must stand empty before the press: " + stored,
+                        stored.text("tileClass").endsWith(".TileFuelTank")
+                                && !Reply.of(stored.objectArray("tanks")[0]).has("amount"));
+            }
+
+            long mark = events.mark();
+            Reply press = Reply.of(RocketFixture.assembleBuilt(firstSite, c -> act(c).raw(), first.blockPos("builderPos")));
+            owned(press);
+            requireArranged("the press must answer whether it built the ship: " + press, press.ok() && press.has("built"));
+            assertTrue("STAT-12 clears full: a ship that holds itself up full is built on the FIRST press, its tanks"
+                    + " empty and nothing aboard live — " + press, press.bool("built"));
+
+            AssembledCraft craft = AssembledCraft.ofPress(firstSite, events, mark, press, "the ship the press built");
+            Reply asBuilt = readout(craft, "the ship as built, its tanks empty");
+            requireArranged("nothing aboard the ship as built may be live, or the press proved nothing about the live"
+                    + " view: " + asBuilt, asBuilt.number("twrLIVE") == 0.0 && asBuilt.textArray("starvedFor").length > 0);
+            double gravity = asBuilt.number("gravity");
+            double emptyKg = Reply.of(asBuilt.object("mass")).number("totalKg");
+            double thrustN = asBuilt.number("twrDESIGN") * emptyKg * gravity;
+            double hydrazineKgPerCubicMetre = read("stellurgytest weight fluid hydrazine " + CUBIC_METRE_MB).number("weight");
+            double fullKg = emptyKg + tanks.length * hydrazineKgPerCubicMetre;
+            double field = (thrustN / emptyKg + thrustN / fullKg) / 2.0;
+            requireArranged("the field must sit between what the ship holds full and empty: " + field + " m/s² for "
+                    + thrustN + " N on " + emptyKg + " / " + fullKg + " kg", thrustN / fullKg < field && field < thrustN / emptyKg);
+            // The multiplier is a float property, so it is written at float precision.
+            arrange("ar planet set " + DIM + " gravitationalMultiplier " + (float) (field / gravity));
+
+            Reply heavy = lay(heavySite, "with-pilot-seat", "the same ship in a field it holds only empty");
+            Reply heavyPress = Reply.of(RocketFixture.assembleBuilt(heavySite, c -> act(c).raw(),
+                    heavy.blockPos("builderPos")));
+            owned(heavyPress);
+            requireArranged("the press must answer whether it built the ship: " + heavyPress,
+                    heavyPress.ok() && heavyPress.has("built"));
+            Reply heavyScan = Reply.of(heavyPress.object("scanReadout"));
+            double judgedIn = heavyScan.number("gravity");
+            requireArranged("the second ship must be judged in a field it holds only empty — between "
+                    + thrustN / fullKg + " and " + thrustN / emptyKg + " m/s²: " + heavyScan,
+                    thrustN / fullKg < judgedIn && judgedIn < thrustN / emptyKg);
+            measured("full and as built", "thrustN=" + thrustN, "emptyKg=" + emptyKg, "fullKg=" + fullKg,
+                    "field=" + field, "firstScan=" + press.object("scanReadout"), "heavyScan=" + heavyScan);
+            assertTrue("STAT-12 clears only empty: in a field the ship holds itself up in only with its tanks empty, the"
+                    + " first press must NOT build it — " + heavyPress, !heavyPress.bool("built"));
+            assertTrue("STAT-12 clears only empty: the scan judged the ship full — its design ratio "
+                    + heavyScan.number("twrDESIGN") + " under one, on " + heavyScan.number("totalKg") + " kg",
+                    heavyScan.number("twrDESIGN") < 1.0 && heavyScan.number("totalKg") > emptyKg);
+        }
     }
 
     /** How many iron blocks are stowed as cargo; see the scenario for why this many. */
@@ -1716,6 +2233,104 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
                 + ticks + " ticks (" + after + ")", after.omega < AT_REST_OMEGA);
     }
 
+    /**
+     * A LARGE hull rests on its pad as a small one does: 225 blocks of floor standing on the pad, left alone,
+     * stay where they were built.
+     *
+     * <p>This test fails if production breaks the contract that <b>a hull at rest on its support stays
+     * where it stands</b> (INV-VSK-15) at the far end of the contact count — the most contact one craft
+     * of the fixtures can bring to the collider, where a resting solve has the most rows to agree on and
+     * the most room to rock a hull it cannot settle. The small craft's rest is
+     * {@link #anAssembledShipStaysWhereItWasBuilt}'s; the law over every visiting order is
+     * {@code CollisionLawsTest}'s.</p>
+     *
+     * <p>Read where the decision lands: a material point of the hull — its flight computer — mapped into the
+     * world through the hull's own pose, before and after. A turn shows there only as far as the computer
+     * stands off the turn's axis; the hull's angular speed is printed, not judged.</p>
+     *
+     * <p>Beside its verdict it reads what the collider SPENT on the hull ({@code ContactCostWindow}, fed
+     * from the collider itself): the contacts it found and the contacts it solved per physics step, and
+     * the wall time of its step preparation, its terrain search and its whole collision step. Those are
+     * printed, never asserted — wall time is the box's.</p>
+     *
+     * <p>Not seen: a hull larger than the assembler's widest pad.</p>
+     */
+    @Pins("INV-VSK-15")
+    @Regions(of = "INV-VSK-15", value = {"at rest"})
+    @RedWitness(member = "ContactSolve#solve",
+            at = "double pushed = Math.max(0.0D, c.pushed + (normal - c.target) / c.normalInvMass);",
+            replacedBy = "double pushed = c.pushed + Math.max(0.0D, (normal - c.target) / c.normalInvMass);",
+            fails = "a large hull built on its pad must rest there", on = "2026-10-21")
+    @Wait(shape = Wait.Shape.WINDOW, at = "long ticks = GameTicks.advanceObserved(client(), GameTicks.server(), SLAB_REST_TICKS);",
+            why = "a hull at rest is a value that does not converge to anything — it holds, or the solve moves"
+                    + " it. Two reads of the pose with the observed ticks between them, and the verdict names both;"
+                    + " the same span is the cost window's sample.")
+    @Test
+    public void aLargeHullRestsOnItsPadAsASmallOneDoes() throws Exception {
+        String what = "a 15x15 hull resting on its pad";
+        FixtureSite site = site();
+        Reply fixture = AssembledCraft.lay(site, c -> arrange(c).raw(), "with-pilot-seat-on-slab", SLAB_HALO,
+                HEIGHT, what);
+        AssembledCraft craft = assembleLaid(site, fixture, what);
+
+        ServerWindow cost = ServerWindow.open(c -> read(c).raw(),
+                "dev.stannismod.stellurgy.test.trace.ContactCostWindow", DIM, craft.afcX, craft.afcY, craft.afcZ);
+        // A material point of the hull — its flight computer — in the world, not the ship's reported
+        // position: that position is the centre of mass the engine settles on once the hull is weighed, so it
+        // can move with nothing moving (measured 2026-10-21: 3.2 blocks between the first and the 500th
+        // physics step of this hull, at a velocity of 3e-4 — logs/l829-before3.log).
+        Reply before = afcInTheWorld(craft);
+        long ticks = GameTicks.advanceObserved(client(), GameTicks.server(), SLAB_REST_TICKS);
+        Reply afterPoint = afcInTheWorld(craft);
+        ShipInfo after = ShipInfo.byId(c -> read(c).raw(), DIM, craft.physicsId);
+        long closeMark = events.mark();
+        cost.close();
+        String reply = events.since(closeMark, "contact_cost_window");
+        List<String> records = Events.records(reply);
+        requireArranged(what + " — closing the cost window must write exactly its one record: " + reply,
+                records.size() == 1);
+        Events.assertInstrumentRan(reply, "server_ship_contact_solve",
+                what + " — the solve's own call is what the window counts");
+        String record = records.get(0);
+        requireArranged(what + " — the collider must have run steps for this hull while the window was open: "
+                + record, Reply.of(record).bool("bound") && Events.number(record, "steps") > 1);
+        requireArranged(what + " — the hull must have been standing ON its pad, the collider solving its contacts: "
+                + record, Events.number(record, "solvedMax") > 0);
+
+        double moved = Math.sqrt(square(afterPoint.number("worldX") - before.number("worldX"))
+                + square(afterPoint.number("worldY") - before.number("worldY"))
+                + square(afterPoint.number("worldZ") - before.number("worldZ")));
+        System.out.println("[measure] large hull at rest: over " + ticks + " ticks moved " + moved
+                + " blocks, omega " + after.omega + " rad/s; collider cost " + record);
+        assertTrue("a large hull built on its pad must rest there: over " + ticks + " ticks its flight computer"
+                + " moved " + moved + " blocks (" + before + " -> " + afterPoint + ")", moved < AT_REST_BLOCKS);
+    }
+
+    /** Where the craft's flight computer stands in the world now: its subspace address through the hull's pose. */
+    private Reply afcInTheWorld(AssembledCraft craft) throws Exception {
+        return Reply.of("stellurgytest vs to-world", read("stellurgytest vs to-world " + DIM + " id " + craft.physicsId
+                + " " + craft.afcX + " " + craft.afcY + " " + craft.afcZ).raw()).requireOk("map the flight computer");
+    }
+
+    private static double square(double v) {
+        return v * v;
+    }
+
+    /**
+     * How far past the slab hull's footprint the working volume reaches, in blocks. The fixture's pad is
+     * 16 a side from the site's corner while a site's volume is measured from a 6-cell pad, so 11 is what
+     * makes the volume cover the far edge (6 + 11 = 17 cells, the pad's 16 and one of air); it is within
+     * the halo a plot's own site allows.
+     */
+    private static final int SLAB_HALO = 11;
+
+    /**
+     * EXPERIMENT dose of the large hull's rest, in game ticks: ten seconds, about six hundred physics steps
+     * at the engine's 60 a second, so the cost window's 99th percentile is a sample of six steps rather than
+     * one, and a push off the pad has five times the small craft's window to show as distance.
+     */
+    private static final int SLAB_REST_TICKS = 200;
+
     /** THE TEST'S OWN: a block is 1.0, so a twentieth separates "where it was built" from the one-block
      *  lift with nothing in between that a pasted craft could legitimately land at. */
     private static final double BUILT_IN_PLACE_BLOCKS = 0.05;
@@ -1830,6 +2445,703 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
                 "the flight computer must weigh the water poured into the craft's tank — the readout's"
                         + " mass must GROW by it", LINK_BUDGET_TICKS);
         measured("tank", "emptyKg=" + emptyKg, "pour=" + pour, full);
+    }
+
+    // ---- 4. consumption: a burn drains the craft's tanks, and the frame loses what it ejected -------
+
+    /**
+     * EXPERIMENT dose of the propellant poured for a burn, mB: a cubic metre — the tank's own unit — so
+     * the burn lasts several physics steps at two motors' flow and runs the tank dry well inside
+     * {@link #DRIVE_DOSE_TICKS}.
+     */
+    private static final int PROPELLANT_MB = 1000;
+
+    /** The millibuckets a holder of this craft holds now, summed over its tanks, read through the holder's own capability. */
+    private int storedMb(AssembledCraft craft, int[] tank, String what) throws Exception {
+        Reply stored = Reply.of(read("stellurgytest fluid stored " + DIM + " " + (craft.afcX + tank[0]) + " "
+                + (craft.afcY + tank[1]) + " " + (craft.afcZ + tank[2])).raw());
+        requireArranged(what + " — the tank must answer what it holds: " + stored,
+                stored.has("hasFluid") && stored.bool("hasFluid"));
+        int mb = 0;
+        for (Reply t : stored.elements("tanks")) {
+            mb += t.has("amount") ? t.integer("amount") : 0;
+        }
+        return mb;
+    }
+
+    /** Pour {@code mb} of {@code fluid} into the craft's tank, and require all of it went in. */
+    private void pour(AssembledCraft craft, int[] tank, String fluid, int mb, String what) throws Exception {
+        Reply pour = Reply.of(arrange("stellurgytest fluid inject " + DIM + " " + (craft.afcX + tank[0]) + " "
+                + (craft.afcY + tank[1]) + " " + (craft.afcZ + tank[2]) + " " + fluid + " " + mb).raw());
+        requireArranged(what + " — the tank must take all of it: " + pour, pour.ok() && pour.integer("filled") == mb);
+    }
+
+    /** The surge figures of a readout's model: {@code {design sustained, live sustained}}, N. */
+    private static double[] surge(Reply model) {
+        Reply dir = Reply.of(Reply.of(model.object("directions")).object("SURGE_POSITIVE"));
+        return new double[] {Reply.of(dir.object("design")).number("sustained"),
+                Reply.of(dir.object("live")).number("sustained")};
+    }
+
+    /**
+     * A craft with its rocket fuel tank (a monopropellant one), laid and built in a weightless vacuum, so a
+     * burn is the only thing that moves it.
+     */
+    private AssembledCraft tankCraft(FixtureSite site, int[][] tankOut, String what) throws Exception {
+        standInVacuum();
+        arrange("ar planet set " + DIM + " gravitationalMultiplier 0");
+        requireArranged(what + " — the overworld must be weightless, so no hover burns propellant: ",
+                Reply.of(read("stellurgytest planet info " + DIM).raw()).number("gravity") == 0.0);
+        Reply fixture = lay(site, "with-pilot-deck-and-fuel-tank", what);
+        int[] tank = fixture.intArray("tankFromFlightComputer");
+        requireArranged(what + " — the fixture must say where its tank stands: " + fixture, tank != null && tank.length == 3);
+        tankOut[0] = tank;
+        AssembledCraft craft = assembleLaid(site, fixture, what);
+        removePad(site, what);
+        return craft;
+    }
+
+    /**
+     * A metered craft with an EMPTY rocket fuel tank has motors in its design and none in its live set, and
+     * says which propellant it waits for (STAT-38); poured through the tank's fluid capability (STAT-44), its
+     * motors go live; driven, it burns the tank dry —
+     * leaving under a millibucket — and its physics record loses exactly the mass the tank lost, which
+     * is all the propellant it had (STAT-40, STAT-24); dry, its live surge is zero again and its design
+     * surge what it was (STAT-22).
+     *
+     * <p>Seen on the server: the readout of the flight computer, the tank's own capability, the physics
+     * record's mass at the first and last physics step of the burn's window (the controller mixin's
+     * {@code PhysicsStepWindow}), and its velocity. Not seen: how much each STEP ejected — the
+     * allocator's books are the unit tier's (`PropulsionLawsTest`), and here the burn runs to empty, so
+     * what was ejected is everything that was aboard. Regions of STAT-38 visited: `fed` and `none fed`
+     * (the regime choice among two fed is the unit tier's).</p>
+     */
+    @Pins({"STAT-38", "STAT-40"})
+    @RedWitness(verdict = "STAT-38 none fed", member = "HullSurvey#HullSurvey",
+            at = "Actuator fed = a.fedBy(fluid -> poolKg.getOrDefault(fluid, 0.0D) > 0.0D);",
+            replacedBy = "Actuator fed = a;", fails = "STAT-38 none fed", on = "2026-10-17")
+    @RedWitness(verdict = "STAT-40 drained", member = "TileAdvancedFlightComputer#onPhysicsTick",
+            at = "propellantLedger.book(command.ejectedKg());", replacedBy = "", fails = "STAT-40 drained",
+            on = "2026-10-17")
+    @RedWitness(verdict = "STAT-40 the record", member = "ShipPropellant#drainFromShip",
+            at = "ShipInertiaWriter.removeFrom(ship.getInertiaData(), out.removed, String.valueOf(physicsId));",
+            replacedBy = "", fails = "STAT-40 the record", on = "2026-10-17")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "String window = drive(craft, \"force-vel-by-id\", 0, 0, SURGE_COMMAND, DRIVE_DOSE_TICKS,",
+            why = "the dose of the burn: the window must stay open long enough for the tank to run dry (the hull's"
+                    + " surge recipe empties a cubic metre in about ten physics steps, the dose is over a hundred); what"
+                    + " is read after it is the tank and the record, which no further record would announce")
+    @Test
+    public void aBurnDrainsWhatItEjectsAndAnEmptyTankIdlesTheDrive() throws Exception {
+        try (ConfigFlag metered = ConfigFlag.set(commands(), "rocketRequireFuel", true)) {
+            int[][] tankOut = new int[1][];
+            AssembledCraft craft = tankCraft(site(), tankOut, "a metered craft with an empty tank");
+            int[] tank = tankOut[0];
+            requireArranged("the tank must start empty", storedMb(craft, tank, "the empty tank") == 0);
+
+            Reply dry = readout(craft, "the craft with nothing aboard");
+            double[] drySurge = surge(dry);
+            String[] waitsFor = dry.textArray("starvedFor");
+            requireArranged("the craft must have motors in its design to idle: " + dry, drySurge[0] > 0);
+            assertEquals("STAT-38 none fed: no propellant aboard, no live surge — " + dry, 0.0, drySurge[1], 0.0);
+            assertTrue("STAT-38 none fed: the readout names what the motors wait for — " + dry,
+                    waitsFor.length == 1 && !waitsFor[0].contains("+"));
+            String propellant = waitsFor[0];
+
+            long pourMark = events.mark();
+            pour(craft, tank, propellant, PROPELLANT_MB, "the craft's propellant");
+            String fed = events.awaitRecordWithFields(pourMark, "flight_model_changed",
+                    "the craft's flight model must be solved again once its tank holds propellant", LINK_BUDGET_TICKS,
+                    "ship", craft.durable);
+            assertTrue("STAT-38 fed: poured, the motors are live — " + fed, Events.number(fed, "liveSurgeN") > 0);
+            // The physics record learns the poured mass on its own round; the burn is measured on it.
+            events.awaitRecordWithFields(pourMark, "ship_mass_measured",
+                    "the craft must be weighed with its propellant aboard before it burns", LINK_BUDGET_TICKS,
+                    "ship", craft.physicsId, "path", "round");
+            Reply full = readout(craft, "the craft with its tank full");
+            double perMb = full.object("mass") == null ? Double.NaN
+                    : Reply.of(full.object("mass")).number("reactionKg") / PROPELLANT_MB;
+            requireArranged("the poured propellant must be weighed as reaction mass: " + full, perMb > 0);
+            int before = storedMb(craft, tank, "the full tank");
+
+            long burnMark = events.mark();
+            String window = drive(craft, "force-vel-by-id", 0, 0, SURGE_COMMAND, DRIVE_DOSE_TICKS,
+                    "a burn until the tank runs dry");
+            int after = storedMb(craft, tank, "the tank after the burn");
+            double lost = Events.number(window, "firstMassKg") - Events.number(window, "lastMassKg");
+            double drainedKg = (before - after) * perMb;
+            measured("burn", "before=" + before, "after=" + after, "perMb=" + perMb, "lostKg=" + lost, window);
+            assertTrue("the burn must have pushed the craft forward: " + window,
+                    Events.number(window, "v1Z") - Events.number(window, "v0Z") > 0);
+            assertTrue("STAT-40 drained: the burn runs the tank dry, leaving under a millibucket — " + after + " mB",
+                    after <= 1);
+            assertEquals("STAT-40 the record loses exactly what the tank lost, " + drainedKg + " kg", drainedKg, lost,
+                    perMb);
+
+            long dryMark = events.mark();
+            events.awaitRecordWithFields(dryMark, "flight_model_changed",
+                    "the craft's flight model must be solved again after its tank ran dry", LINK_BUDGET_TICKS,
+                    "ship", craft.durable);
+            Reply empty = readout(craft, "the craft with its tank run dry");
+            double[] emptySurge = surge(empty);
+            assertEquals("STAT-38 none fed: dry, no live surge — " + empty, 0.0, emptySurge[1], 0.0);
+            assertEquals("STAT-38 none fed: the design is what it was — " + empty, drySurge[0], emptySurge[0], 0.0);
+        }
+    }
+
+    // ---- 4b. a parked craft does not burn its tanks (C9 SHIPCTL-21) ---------------------------------
+
+    /**
+     * EXPERIMENT dose of a parked window, game ticks: two seconds of a craft standing on its pad. Derived: a
+     * hold against the ground burns at hover flow, weight over exhaust speed — about 850 kg/s for the one-seat
+     * craft at one gee, scaled from the drain measured at a quarter gee (2026-10-19,
+     * logs/t494-server3-result.xml) — so the tank's cubic metre (1 021 kg of hydrazine) is gone in about a
+     * second, and two seconds leave no burn unseen. With the resting decision broken every parked method
+     * below went red inside it (2026-10-19, their records).
+     */
+    private static final int PARKED_TICKS = 40;
+
+    /**
+     * THE TEST'S OWN: how far a craft told to climb must have risen off its pad, blocks — a quarter block,
+     * two orders above a hull settling on its pad (measured 2026-10-19: under 0.01 blocks, the contact solve's
+     * own settling) and below anything a climb that left the pad clears.
+     */
+    private static final double LIFTED_BLOCKS = 0.25;
+
+    /** A metered craft standing on its pad with a full tank of the propellant its motors wait for. */
+    private static final class Parked {
+        final AssembledCraft craft;
+        final int[] tank;
+
+        Parked(AssembledCraft craft, int[] tank) {
+            this.craft = craft;
+            this.tank = tank;
+        }
+    }
+
+    /**
+     * Lay and assemble a decked craft with a rocket fuel tank where the world has its standard gravity and air,
+     * fill the tank with what its motors wait for, and leave it on its pad. Metering is the caller's switch.
+     */
+    private Parked parkedFuelledCraft(String what) throws Exception {
+        FixtureSite site = site();
+        Reply fixture = lay(site, "with-pilot-deck-and-fuel-tank", what);
+        int[] tank = fixture.intArray("tankFromFlightComputer");
+        requireArranged(what + " — the fixture must say where its tank stands: " + fixture,
+                tank != null && tank.length == 3);
+        AssembledCraft craft = assembleLaid(site, fixture, what);
+        String[] waitsFor = readout(craft, what + ", dry").textArray("starvedFor");
+        requireArranged(what + " — dry, its motors must wait for one propellant", waitsFor.length == 1);
+        long pourMark = events.mark();
+        pour(craft, tank, waitsFor[0], PROPELLANT_MB, what);
+        events.awaitMatching(pourMark, "flight_model_changed",
+                reply -> Events.recordsWhereAll(reply, "ship", craft.durable).stream()
+                        .anyMatch(r -> Events.number(r, "liveSurgeN") > 0),
+                "for this craft, with live motors",
+                what + " — the craft's flight model must be solved again with its tank full", LINK_BUDGET_TICKS);
+        events.awaitRecordWithFields(pourMark, "ship_mass_measured",
+                what + " — the craft must be weighed with its propellant aboard", LINK_BUDGET_TICKS,
+                "ship", craft.physicsId, "path", "round");
+        Reply full = readout(craft, what + ", fuelled");
+        // The positive half every "kept its propellant" below needs: fed motors that CAN hold this craft up,
+        // under a field that pulls it down — a hold against the pad would burn.
+        requireArranged(what + " — fuelled, under gravity, its live motors must be able to hold it up: " + full,
+                full.number("gravity") > 0.0 && full.bool("canHoverLIVE"));
+        return new Parked(craft, tank);
+    }
+
+    /**
+     * Watch the craft's controller through a physics-step window for {@code doseTicks} with NO probe command
+     * standing — what it flies is its own flight law's — and answer the window's record.
+     */
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.server(), doseTicks);",
+            why = "the dose of the experiment: how long the craft stands (or climbs) under its own law; what is read"
+                    + " after it is the tank and the window, which no record announces")
+    private String watch(AssembledCraft craft, int doseTicks, String what) throws Exception {
+        ServerWindow window = ServerWindow.open(c -> read(c).raw(),
+                "dev.stannismod.stellurgy.test.trace.PhysicsStepWindow", DIM,
+                craft.afcX, craft.afcY, craft.afcZ);
+        GameTicks.advance(client(), GameTicks.server(), doseTicks);
+        long closeMark = events.mark();
+        window.close();
+        String reply = events.since(closeMark, "physics_step_window");
+        List<String> records = Events.records(reply);
+        requireArranged(what + " — closing the window must write exactly its one record: " + reply,
+                records.size() == 1);
+        Events.assertInstrumentRan(reply, "server_flight_controller_physics_step",
+                what + " — the controller's own steps are what the window reads");
+        String record = records.get(0);
+        requireArranged(what + " — the physics solver must have stepped this craft's controller while the window"
+                + " was open: " + record, Events.number(record, "steps") > 1);
+        return record;
+    }
+
+    /** Hand the craft's computer a seated pilot's input ({@code forward vertical strafe yaw pitch roll}), or none. */
+    private void pilotInput(AssembledCraft craft, String input, String what) throws Exception {
+        Reply r = Reply.of(arrange("stellurgytest vs ff-input-by-id " + DIM + " " + craft.physicsId
+                + (input.isEmpty() ? "" : " " + input)).raw());
+        // absence is the answer "not handed over": a verb that resolves no flight computer answers without
+        // either field, and that is what this refuses.
+        requireArranged(what + " — the pilot's input must reach this craft's computer: " + r,
+                r.boolOr("afcResolved", false) && (input.isEmpty() ? "null" : "SET").equals(r.textOr("input", "")));
+    }
+
+    /**
+     * A metered craft that has been FLOWN — Flight Assist on, a zero cruise commanded through its computer, the
+     * hold armed — and left on its pad with nobody aboard keeps every millibucket of its propellant, and its
+     * computer disarms the hold: touchdown (C9 SHIPCTL-21, region {@code nobody aboard}).
+     *
+     * <p>Seen on the server: the tank's own capability before and after the window, the window's contacts
+     * (the pad really carried the craft) and its steps, and the computer's {@code unmanned_mode} branch records
+     * for this craft from a mark taken before it was flown. Not seen: a player's dismount (the hold is armed
+     * through the computer's own cruise seam).</p>
+     */
+    @Pins("SHIPCTL-21")
+    @Regions(of = "SHIPCTL-21", value = {"nobody aboard"})
+    @RedWitness(verdict = "SHIPCTL-21 nobody aboard", member = "TileAdvancedFlightComputer#onPhysicsTick",
+            at = "support.count() > 0 && isIdle(vCmd, wCmd)", replacedBy = "support.count() < 0 && isIdle(vCmd, wCmd)",
+            fails = "SHIPCTL-21 nobody aboard", on = "2026-10-23")
+    @RedWitness(verdict = "SHIPCTL-21 touchdown", member = "TileAdvancedFlightComputer#onPhysicsTick",
+            at = "touchedDown = true;", replacedBy = "", fails = "SHIPCTL-21 touchdown", on = "2026-10-19")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "String window = watch(craft, PARKED_TICKS,",
+            why = "the dose: two seconds of the craft standing under its own law; the tank and the window are read"
+                    + " after it, and no record announces a burn that did not happen")
+    @Test
+    public void aParkedCraftWithNobodyAboardKeepsItsPropellant() throws Exception {
+        try (ConfigFlag metered = ConfigFlag.set(commands(), "rocketRequireFuel", true)) {
+            Parked parked = parkedFuelledCraft("a flown craft parked on its pad with nobody aboard");
+            AssembledCraft craft = parked.craft;
+
+            long armMark = events.markInstrumented();
+            Reply assist = Reply.of(arrange("stellurgytest vs fa-by-id " + DIM + " " + craft.physicsId + " true").raw());
+            // absence is the answer "not switched" / "not flown": a verb that resolves no flight computer
+            // answers without these fields, and that is what both requirements refuse.
+            requireArranged("Flight Assist must be on: " + assist,
+                    assist.boolOr("afcResolved", false) && assist.boolOr("flightAssist", false));
+            Reply flown = Reply.of(arrange("stellurgytest vs ff-cruise-by-id " + DIM + " " + craft.physicsId
+                    + " 0 0 0").raw());
+            requireArranged("the craft must be flown — a zero cruise through its own computer: " + flown,
+                    flown.boolOr("afcResolved", false));
+            int before = storedMb(craft, parked.tank, "the full tank");
+            String window = watch(craft, PARKED_TICKS, "the craft parked with nobody aboard");
+            int after = storedMb(craft, parked.tank, "the tank after standing");
+            String modes = events.since(armMark, "unmanned_mode");
+            measured("parked, nobody aboard", "before=" + before, "after=" + after, window, modes);
+
+            requireArranged("the pad must have carried the craft through the window: " + window,
+                    Events.number(window, "colliderTicks") > 0 && Events.number(window, "contacts") > 0);
+            assertEquals("SHIPCTL-21 nobody aboard: a flown craft standing on its pad must keep its propellant — "
+                    + window, before, after);
+
+            Events.assertInstrumentRan(modes, "flight_computer_unmanned_mode",
+                    "the computer's branch records are what touchdown is read from");
+            List<String> mine = Events.recordsWhereAll(modes, "afcX", String.valueOf(craft.afcX),
+                    "afcY", String.valueOf(craft.afcY), "afcZ", String.valueOf(craft.afcZ));
+            requireArranged("the flown craft's computer must have HELD at some point after it was flown, or its"
+                    + " release says nothing about touchdown: " + modes,
+                    Events.anyRecordHasAll(modes, "mode", "held", "afcX", String.valueOf(craft.afcX),
+                            "afcY", String.valueOf(craft.afcY), "afcZ", String.valueOf(craft.afcZ)));
+            assertEquals("SHIPCTL-21 touchdown: standing on its pad, the craft's hold must end disarmed — its"
+                    + " computer's last branch released: " + modes,
+                    "released", Events.text(mine.get(mine.size() - 1), "mode"));
+        }
+    }
+
+    /**
+     * A metered craft parked on its pad with a pilot seated and giving no input keeps its propellant
+     * (C9 SHIPCTL-21, region {@code pilot seated idle}). The seat's delivery is not seen: the idle input is
+     * handed to the computer the way the seat hands it.
+     */
+    @Pins("SHIPCTL-21")
+    @Regions(of = "SHIPCTL-21", value = {"pilot seated idle"})
+    @RedWitness(member = "TileAdvancedFlightComputer#isIdle", at = "return isZero(vCmd) && isZero(wCmd);",
+            replacedBy = "return vCmd == null && isZero(wCmd);", fails = "SHIPCTL-21 pilot seated idle",
+            on = "2026-10-19")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "String window = watch(craft, PARKED_TICKS,",
+            why = "the dose: two seconds of the craft standing under an idle pilot; the tank and the window are"
+                    + " read after it, and no record announces a burn that did not happen")
+    @Test
+    public void aParkedCraftWithAnIdlePilotKeepsItsPropellant() throws Exception {
+        try (ConfigFlag metered = ConfigFlag.set(commands(), "rocketRequireFuel", true)) {
+            Parked parked = parkedFuelledCraft("a craft parked on its pad with an idle pilot");
+            AssembledCraft craft = parked.craft;
+            try {
+                pilotInput(craft, "0 0 0 0 0 0", "the seated pilot, idle");
+                int before = storedMb(craft, parked.tank, "the full tank");
+                String window = watch(craft, PARKED_TICKS, "the craft parked with an idle pilot");
+                int after = storedMb(craft, parked.tank, "the tank after standing");
+                measured("parked, pilot idle", "before=" + before, "after=" + after, window);
+                requireArranged("the pad must have carried the craft through the window: " + window,
+                        Events.number(window, "colliderTicks") > 0 && Events.number(window, "contacts") > 0);
+                assertEquals("SHIPCTL-21 pilot seated idle: a craft standing on its pad under an idle pilot must keep"
+                        + " its propellant — " + window, before, after);
+            } finally {
+                pilotInput(craft, "", "the pilot gone");
+            }
+        }
+    }
+
+    /**
+     * The matched positive: the same metered craft on its pad, its seated pilot holding the climb, spends
+     * propellant and rises off the pad (C9 SHIPCTL-21, region {@code climb}) — the resting decision asks
+     * nothing only of a craft asked for nothing.
+     */
+    @Pins("SHIPCTL-21")
+    @Regions(of = "SHIPCTL-21", value = {"climb"})
+    @RedWitness(member = "TileAdvancedFlightComputer#isIdle", at = "return isZero(vCmd) && isZero(wCmd);",
+            replacedBy = "return true;", fails = "SHIPCTL-21 climb", on = "2026-10-19")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "String window = watch(craft, PARKED_TICKS,",
+            why = "the dose: two seconds of the climb held; how far it rose is the window's own record, and the"
+                    + " tank is read after it")
+    @Test
+    public void aParkedCraftToldToClimbSpendsPropellantAndLifts() throws Exception {
+        try (ConfigFlag metered = ConfigFlag.set(commands(), "rocketRequireFuel", true)) {
+            Parked parked = parkedFuelledCraft("a craft on its pad told to climb");
+            AssembledCraft craft = parked.craft;
+            try {
+                pilotInput(craft, "0 1 0 0 0 0", "the seated pilot, holding the climb");
+                int before = storedMb(craft, parked.tank, "the full tank");
+                String window = watch(craft, PARKED_TICKS, "the craft climbing off its pad");
+                int after = storedMb(craft, parked.tank, "the tank after the climb");
+                double rose = Events.number(window, "maxY") - Events.number(window, "y0");
+                measured("climb", "before=" + before, "after=" + after, "rose=" + rose, window);
+                assertTrue("SHIPCTL-21 climb: told to climb, the craft must spend propellant (" + before + " -> "
+                        + after + " mB) and rise off its pad at least " + LIFTED_BLOCKS + " blocks (rose " + rose
+                        + "): " + window, after < before && rose >= LIFTED_BLOCKS);
+            } finally {
+                pilotInput(craft, "", "the pilot gone");
+            }
+        }
+    }
+
+    /**
+     * With consumption switched off ({@code rocketRequireFuel} false) a burn takes nothing out of the
+     * tank and nothing off the physics record, and an empty-tanked craft's motors are live as designed —
+     * the switch disables the mechanic and every consequence of it (STAT-22). The burn's own push is the
+     * positive half: the motors fired.
+     */
+    @Pins({"STAT-38", "STAT-40"})
+    @RedWitness(verdict = "STAT-22 off drains nothing", member = "ShipPropellant#metered",
+            at = "return dev.stannismod.stellurgy.api.StellurgyConfiguration.getCurrentConfig().rocketRequireFuel;",
+            replacedBy = "return true;", fails = "STAT-22 off", on = "2026-10-17")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "String window = drive(craft, \"force-vel-by-id\", 0, 0, SURGE_COMMAND, DRIVE_DOSE_TICKS,",
+            why = "the dose of the burn: as long as the metered burn's, so a drain would have had the same time to"
+                    + " take the whole tank; nothing is published when nothing is drained")
+    @Test
+    public void withConsumptionSwitchedOffABurnTakesNothing() throws Exception {
+        try (ConfigFlag unmetered = ConfigFlag.set(commands(), "rocketRequireFuel", false)) {
+            int[][] tankOut = new int[1][];
+            AssembledCraft craft = tankCraft(site(), tankOut, "an unmetered craft with a tank");
+            int[] tank = tankOut[0];
+            Reply dry = readout(craft, "the unmetered craft with nothing aboard");
+            double[] drySurge = surge(dry);
+            assertTrue("STAT-22 off: an empty tank idles nothing — " + dry, drySurge[1] > 0 && drySurge[1] == drySurge[0]);
+            long pourMark = events.mark();
+            pour(craft, tank, "hydrazine", PROPELLANT_MB, "the unmetered craft's propellant");
+            events.awaitRecordWithFields(pourMark, "ship_mass_measured",
+                    "the craft must be weighed with its propellant aboard before it burns", LINK_BUDGET_TICKS,
+                    "ship", craft.physicsId, "path", "round");
+            String window = drive(craft, "force-vel-by-id", 0, 0, SURGE_COMMAND, DRIVE_DOSE_TICKS,
+                    "an unmetered burn");
+            int after = storedMb(craft, tank, "the tank after the unmetered burn");
+            measured("unmetered burn", "after=" + after, window);
+            assertTrue("the motors must have fired: " + window, Events.number(window, "v1Z") - Events.number(window, "v0Z") > 0);
+            assertEquals("STAT-22 off: the tank keeps every millibucket", PROPELLANT_MB, after);
+            assertEquals("STAT-22 off: the physics record keeps its mass", Events.number(window, "firstMassKg"),
+                    Events.number(window, "lastMassKg"), 0.0);
+        }
+    }
+
+    /**
+     * Propellant is weighed at its real mass whatever {@code contentMassScale} is, while cargo follows the
+     * scale (STAT-41). One craft carrying hydrazine, weighed at scale one and again at scale zero: its
+     * reaction mass and its whole mass do not move. That the scale took is read back from the running
+     * config, the value the frame reads. (One craft: two of this fixture laid in one scenario stand in
+     * each other's plots — measured 2026-10-17, 57 and 8 blocks.)
+     */
+    @Pins("STAT-41")
+    @Regions(of = "STAT-41", value = {"scale one", "scale zero"})
+    @RedWitness(verdict = "STAT-41 scale zero", member = "WeightEngine#reactionWeight",
+            at = "weight += fluidMass(info.getContents().getFluid(), info.getContents().amount);",
+            replacedBy = "weight += fluidMass(info.getContents().getFluid(), info.getContents().amount)"
+                    + " * StellurgyConfiguration.getCurrentConfig().contentMassScale;",
+            fails = "STAT-41 scale zero", on = "2026-10-17")
+    @Test
+    public void propellantWeighsItsRealMassWhateverTheContentScale() throws Exception {
+        FixtureSite site = site();
+        Reply fixture = lay(site, "with-pilot-deck-and-fuel-tank", "a craft carrying propellant");
+        int[] tank = fixture.intArray("tankFromFlightComputer");
+        requireArranged("the fixture must say where its tank stands: " + fixture, tank != null && tank.length == 3);
+        AssembledCraft fuel = assembleLaid(site, fixture, "a craft carrying propellant");
+        long pourMark = events.mark();
+        pour(fuel, tank, "hydrazine", PROPELLANT_MB, "the propellant");
+        events.awaitRecordWithFields(pourMark, "flight_model_changed", "the craft must be weighed loaded",
+                LINK_BUDGET_TICKS, "ship", fuel.durable);
+        Reply fuelAtOne = Reply.of(readout(fuel, "the craft at scale one").object("mass"));
+        assertTrue("STAT-41 scale one: the hydrazine is reaction mass and not cargo — " + fuelAtOne,
+                fuelAtOne.number("reactionKg") > 0 && fuelAtOne.number("contentKg") == 0);
+        Reply heldAtOne = Reply.of(read("stellurgytest weight te " + DIM + " " + (fuel.afcX + tank[0]) + " "
+                + (fuel.afcY + tank[1]) + " " + (fuel.afcZ + tank[2])).raw());
+        requireArranged("at scale one the tile's held content must weigh something: " + heldAtOne,
+                heldAtOne.number("content") > 0.0);
+        try {
+            Reply scaled = Reply.of(arrange("stellurgytest weight content-scale 0").raw());
+            requireArranged("the content scale must be set to zero: " + scaled, scaled.ok());
+            // The tile's held mass under the running scale — the generic content weighing, which scales
+            // everything a tile holds — is the control that the scale took.
+            Reply held = Reply.of(read("stellurgytest weight te " + DIM + " " + (fuel.afcX + tank[0]) + " "
+                    + (fuel.afcY + tank[1]) + " " + (fuel.afcZ + tank[2])).raw());
+            requireArranged("at scale zero a tile's held content must weigh nothing — the scale took: " + held,
+                    held.number("content") == 0.0);
+            long scaleMark = events.mark();
+            String reFuel = events.awaitRecordWithFields(scaleMark, "flight_model_changed",
+                    "the craft must be weighed again", LINK_BUDGET_TICKS, "ship", fuel.durable);
+            Reply fuelAtZero = Reply.of(readout(fuel, "the craft at scale zero").object("mass"));
+            measured("scale", reFuel, fuelAtOne, fuelAtZero);
+            assertEquals("STAT-41 scale zero: the propellant keeps its real mass", fuelAtOne.number("reactionKg"),
+                    fuelAtZero.number("reactionKg"), 0.0);
+            assertEquals("STAT-41 scale zero: and so does the whole craft", fuelAtOne.number("totalKg"),
+                    fuelAtZero.number("totalKg"), 0.0);
+        } finally {
+            arrange("stellurgytest weight reset");
+        }
+    }
+
+    // ---- 4. the bill ------------------------------------------------------------------------------
+
+    /**
+     * The lowest orbit line production lets a world state: its takeoff fires above it, and a craft stood
+     * at the site climbs about a hundred blocks to it.
+     */
+    private static final int BILL_LINE = dev.stannismod.stellurgy.space.TerrainHeightFinder.MAX_BUILD_Y;
+
+    /**
+     * The overworld's field, as a share of standard, for the bill's crafts — an input: at the standard
+     * field the fixture's six full tanks buy less than the climb to {@link #BILL_LINE} costs in its air (the
+     * bill says so: measured 2026-10-19, see the method), so the bracket below would have nothing above it.
+     */
+    private static final double BILL_FIELD = 0.25;
+
+    /**
+     * The exhaust velocity a hydrazine-fed motor of the fixture runs at, m/s: the weight table's hydrazine
+     * row, 2206 m/s (STAT-32's monopropellant ceiling, an MR-80B-class 225 s), times the advanced motor's
+     * cycle fraction, 1 — a parameter the bill reads, cited here, not computed.
+     */
+    private static final double HYDRAZINE_EXHAUST = 2206.0;
+
+    /** STAT-49's tolerance: a tenth either side of what a bill says the climb spends. */
+    private static final double BILL_TOLERANCE = 0.1;
+
+    /**
+     * The deadline of the LINK on the full craft's takeoff: the climb from the site to {@link #BILL_LINE}
+     * at the climb command, about a hundred blocks at 22.15 m/s, is under five SI seconds — some fifty game
+     * ticks; eight times that, so an expiry is a craft that never crossed.
+     */
+    private static final int CLIMB_LINK_TICKS = 400;
+
+    /**
+     * EXPERIMENT dose of the short craft's climb, game ticks: it holds full upward throttle for this long and
+     * the window reads its highest altitude. The climb to its apex is the same five-odd SI seconds — fifty
+     * game ticks — and the dose is four times that; the window's own last altitude below its highest is what
+     * says the apex fell inside it.
+     */
+    private static final int SHORT_CLIMB_DOSE_TICKS = 200;
+
+    /**
+     * A craft carrying what a bill says its climb to the line spends, and a tenth more, crosses the line;
+     * one carrying a tenth less turns back short of it — and its own readout told it so (C10 STAT-49, the
+     * bill computed by STAT-46's flight law run forward).
+     *
+     * <p>Three crafts of the {@code with-pilot-seat} fixture — six monopropellant rocket tanks, two motors
+     * lifting it — in the overworld's own air, at a quarter of the standard field and with the lowest line
+     * a world can state. The CALIBRATION craft carries six full tanks; its readout's bill says what the climb
+     * from its pad to the line spends, {@code U} kg. The FULL craft is poured {@code U} and a tenth, the
+     * SHORT craft {@code U} less a tenth, each read back as its own bill. Then each is flown as a pilot flies
+     * a straight climb — Flight Assist off, full upward throttle — the full craft until the takeoff's own
+     * gate records it ({@code entry_decided}, which the flight computer asks only above the line), the short
+     * craft for a dose inside which its window must see it turn back.</p>
+     *
+     * <p>What it sees, on the server: the bill as the flight computer's announcement of its model carries it,
+     * the takeoff gate's record, and the physics pose step by step ({@code PhysicsStepWindow}). Not seen: a
+     * pilot's key on its way to the computer (the input enters where the seat's packet handler puts it), a
+     * console drawing the bill (`ShipReadoutText`), the landing and climb-back legs (`PropulsionLawsTest`).</p>
+     */
+    @Pins({"STAT-49", "STAT-45"})
+    @Regions(of = "STAT-49", value = {"reaches the line", "runs dry short of it"})
+    @Regions(of = "STAT-45", value = {"monopropellant"})
+    @RedWitness(verdict = "STAT-45 on a real ship", member = "TileAdvancedFlightComputer#rebuildFlightModel",
+            at = "survey.metered() ? survey.poolKg() : null",
+            replacedBy = "survey.metered() ? java.util.Collections.singletonMap(\"hydrazine\", 1.0D) : null",
+            fails = "STAT-45 on a real ship", on = "2026-10-19")
+    @RedWitness(verdict = "STAT-49 reaches the line", member = "TileAdvancedFlightComputer#rebuildFlightModel",
+            at = "localGravity(world), entryCeiling());", replacedBy = "localGravity(world) / 4, entryCeiling());",
+            fails = "STAT-49 reaches the line", on = "2026-10-19")
+    @RedWitness(verdict = "STAT-49 told it runs dry", member = "FlightBill#climb",
+            at = "craft.dry ? Outcome.RUNS_DRY : Outcome.STALLS", replacedBy = "Outcome.STALLS",
+            fails = "STAT-49 told it runs dry", on = "2026-10-19")
+    @RedWitness(verdict = "STAT-49 runs dry short of it", member = "TileAdvancedFlightComputer#rebuildFlightModel",
+            at = "localGravity(world), entryCeiling());", replacedBy = "localGravity(world) * 2, entryCeiling());",
+            fails = "STAT-49 runs dry short of it", on = "2026-10-19")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.server(), SHORT_CLIMB_DOSE_TICKS);",
+            why = "the dose of the short craft's climb: the verdict is the highest altitude a window over it saw, and a"
+                    + " craft that turns back below the line publishes nothing — the takeoff gate is asked only above it;"
+                    + " the window's last altitude below its highest is checked as the arrangement")
+    @Test
+    public void aCraftCarryingItsAscentBillCrossesTheLineAndOneShortOfItDoesNot() throws Exception {
+        try (ConfigFlag metered = ConfigFlag.set(commands(), "rocketRequireFuel", true)) {
+            OrbitLine line = OrbitLine.state(c -> arrange(c).raw(), DIM, BILL_LINE);
+            try {
+                requireArranged("the overworld's takeoff must fire above the stated line: " + line,
+                        line.line() == BILL_LINE && line.entryCeiling() == BILL_LINE);
+                arrange("ar planet set " + DIM + " gravitationalMultiplier " + BILL_FIELD);
+                Reply planet = Reply.of(read("stellurgytest planet info " + DIM).raw());
+                requireArranged("the overworld must stand at a quarter field, in its own air: " + planet,
+                        planet.number("gravity") == BILL_FIELD && planet.number("atmosphereDensity") > 0);
+
+                Plot plot = plot();
+                AssembledCraft calibrating = pouredCraft(plot.siteAt(4, 20), 6 * PROPELLANT_MB,
+                        "the calibration craft, its six tanks full");
+                Reply calibration = billOf(calibrating, "the calibration craft");
+                Reply model = readout(calibrating, "the calibration craft's readout");
+                Reply mass = Reply.of(model.object("mass"));
+                String[] rows = Reply.of(model.object("bill")).objectArray("regimes");
+                measured("bill", "aboard=" + model.object("mass") + " rows=" + String.join(",", rows));
+                requireArranged("the calibration craft's readout must show one Δv row, its motors burning one"
+                        + " propellant: " + String.join(",", rows), rows.length == 1);
+                Reply row = Reply.of(rows[0]);
+                double total = mass.number("totalKg");
+                double usable = row.number("usableKg");
+                assertTrue("STAT-45 on a real ship: the row is the rocket equation over the propellant the frame"
+                                + " counts, " + mass.number("reactionKg") + " kg of " + total + " kg, at the"
+                                + " hydrazine row's 2206 m/s — " + rows[0],
+                        Math.abs(usable - mass.number("reactionKg")) <= 1e-9 * total
+                                && Math.abs(row.number("exhaustVelocity") - HYDRAZINE_EXHAUST) <= 1e-9 * HYDRAZINE_EXHAUST
+                                && Math.abs(row.number("deltaV") - HYDRAZINE_EXHAUST * Math.log(total / (total - usable)))
+                                        <= 1e-9 * row.number("deltaV"));
+                requireArranged("the calibration craft's bill must reach the line, or it says no climb's price: "
+                        + calibration, "REACHES".equals(Events.text(calibration.raw(), "billAscent")));
+                double spends = Events.number(calibration.raw(), "billAscentKg");
+                double perMb = Events.number(calibration.raw(), "reactionKg") / (6 * PROPELLANT_MB);
+                measured("bill", "calibration=" + calibration.raw());
+
+                // Each craft is flown as soon as its bill is read: released on its pad it still holds its
+                // attitude against the pad's knocks on its motors — measured 2026-10-19, 388 kg of a 3 401 kg
+                // pool before any input (logs/t494-server5-result.xml) — so a wait between the two would fly
+                // a craft lighter than its bill.
+                AssembledCraft full = pouredCraft(plot.siteAt(24, 20),
+                        (int) Math.ceil(spends * (1 + BILL_TOLERANCE) / perMb), "the full craft");
+                Reply fullBill = billOf(full, "the full craft");
+                long fullMark = events.mark();
+                climb(full, "the full craft");
+                measured("bill", "full=" + fullBill.raw());
+                requireArranged("the full craft's own bill must reach the line: " + fullBill,
+                        "REACHES".equals(Events.text(fullBill.raw(), "billAscent")));
+                String crossed = events.awaitRecordWithFields(fullMark, "entry_decided",
+                        "STAT-49 reaches the line: the craft carrying its bill and a tenth must cross the line, where its"
+                                + " takeoff is asked", CLIMB_LINK_TICKS, "ship", full.durable);
+                measured("bill", "crossed=" + crossed);
+
+                AssembledCraft shortOf = pouredCraft(plot.siteAt(44, 20),
+                        (int) Math.floor(spends * (1 - BILL_TOLERANCE) / perMb), "the short craft");
+                Reply shortBill = billOf(shortOf, "the short craft");
+                ServerWindow window = ServerWindow.open(c -> read(c).raw(),
+                        "dev.stannismod.stellurgy.test.trace.PhysicsStepWindow", DIM, shortOf.afcX, shortOf.afcY,
+                        shortOf.afcZ);
+                long shortMark = events.mark();
+                climb(shortOf, "the short craft");
+                GameTicks.advance(client(), GameTicks.server(), SHORT_CLIMB_DOSE_TICKS);
+                long closeMark = events.mark();
+                window.close();
+                String closing = events.since(closeMark, "physics_step_window");
+                String asked = events.since(shortMark, "entry_decided");
+                arrange("stellurgytest vs ff-input-by-id " + DIM + " " + shortOf.physicsId);
+                measured("bill", "short=" + shortBill.raw());
+                assertEquals("STAT-49 told it runs dry: the short craft's readout says its climb turns back — "
+                        + shortBill.raw(), "RUNS_DRY", Events.text(shortBill.raw(), "billAscent"));
+                List<String> windows = Events.records(closing);
+                requireArranged("closing the short craft's window must write exactly its one record: " + closing,
+                        windows.size() == 1);
+                String flown = windows.get(0);
+                measured("bill", "short flight=" + flown);
+                Events.assertInstrumentRan(closing, "server_flight_controller_physics_step",
+                        "the short craft's controller steps are what its window reads");
+                Events.assertInstrumentRan(asked, "entry_events",
+                        "the takeoff gate's records are what says a craft crossed — the full craft's crossing was one");
+                assertTrue("STAT-49 runs dry short of it: the craft carrying a tenth less than its bill must never be"
+                        + " asked to take off — " + asked, Events.recordsWhere(asked, "ship", shortOf.durable).isEmpty());
+                requireArranged("the short craft must have climbed and turned back inside the window: " + flown,
+                        Events.number(flown, "steps") > 1
+                                && Events.number(flown, "maxY") > Events.number(flown, "y0")
+                                && Events.number(flown, "y1") < Events.number(flown, "maxY"));
+                double apex = Events.number(flown, "maxY");
+                assertTrue("STAT-49 runs dry short of it: the craft carrying a tenth less than its bill turned back at Y "
+                        + apex + ", below the line at " + BILL_LINE, apex < BILL_LINE);
+            } finally {
+                OrbitLine.unstate(c -> arrange(c).raw(), DIM);
+            }
+        }
+    }
+
+    /**
+     * A {@code with-pilot-seat} craft laid at {@code site} and built, released — Flight Assist off, so standing
+     * on its pad it is not holding station at hover thrust — with {@code mb} of the propellant its motors wait
+     * for poured across its rocket tanks, a cubic metre at most in each, the tank's own size.
+     */
+    private AssembledCraft pouredCraft(FixtureSite site, int mb, String what) throws Exception {
+        Reply fixture = lay(site, "with-pilot-seat", what);
+        int[][] tanks = fixture.blockPosArray("fuelTanks");
+        int[] computer = fixture.blockPos("flightComputer");
+        requireArranged(what + " — the fixture must say where its tanks and computer stand: " + fixture,
+                tanks != null && tanks.length > 0 && computer != null);
+        requireArranged(what + " — " + mb + " mB must fit its " + tanks.length + " tanks", mb <= tanks.length * PROPELLANT_MB);
+        AssembledCraft craft = assembleLaid(site, fixture, what);
+        release(craft, what);
+        String[] waitsFor = readout(craft, what + ", empty").textArray("starvedFor");
+        requireArranged(what + " — an empty metered craft must name the one propellant its motors wait for: "
+                + String.join(",", waitsFor), waitsFor.length == 1);
+        int left = mb;
+        for (int[] tank : tanks) {
+            int into = Math.min(left, PROPELLANT_MB);
+            if (into > 0) {
+                pour(craft, new int[] {tank[0] - computer[0], tank[1] - computer[1], tank[2] - computer[2]},
+                        waitsFor[0], into, what);
+            }
+            left -= into;
+        }
+        return craft;
+    }
+
+    /**
+     * The craft's bill as the flight computer announces it on its next model after now — a survey that read
+     * every tank as it stands, since the load round comes after every pour — as the one record that names it.
+     */
+    private Reply billOf(AssembledCraft craft, String what) throws Exception {
+        long mark = events.mark();
+        String model = events.awaitRecordWithFields(mark, "flight_model_changed",
+                what + " — the flight computer must solve its model again with what was poured", LINK_BUDGET_TICKS,
+                "ship", craft.durable);
+        requireArranged(what + " — the model must carry a bill over the body below, to the stated line: " + model,
+                Events.text(model, "billAscent") != null && Events.number(model, "billLineY") == BILL_LINE);
+        return Reply.of(model);
+    }
+
+    /** Switch the craft's Flight Assist off: unpiloted, it is released rather than held. */
+    private void release(AssembledCraft craft, String what) throws Exception {
+        Reply off = Reply.of(arrange("stellurgytest vs fa-by-id " + DIM + " " + craft.physicsId + " false").raw());
+        // absence is the answer "not switched": a verb that resolves no flight computer answers without
+        // either field, and that is what this refuses.
+        requireArranged(what + " — Flight Assist must be off: " + off,
+                off.boolOr("afcResolved", false) && !off.boolOr("flightAssist", true));
+    }
+
+    /** Fly {@code craft} as a pilot flies a straight climb: Flight Assist off, full upward throttle, held. */
+    private void climb(AssembledCraft craft, String what) throws Exception {
+        release(craft, what);
+        Reply held = Reply.of(arrange("stellurgytest vs ff-input-by-id " + DIM + " " + craft.physicsId
+                + " 0 1 0 0 0 0").raw());
+        // absence is the answer "not held": a verb that resolves no flight computer answers without either
+        // field, and that is what this refuses.
+        requireArranged(what + " — full upward throttle must be held: " + held,
+                held.boolOr("afcResolved", false) && "SET".equals(held.textOr("input", "")));
     }
 
     /**
@@ -2062,6 +3374,15 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
     private static final int ASSIST_SAMPLE_TICKS = 60;
 
     /**
+     * EXPERIMENT dose, game ticks: how long a craft's hold is given to arrest the fall it took between being
+     * lifted and being flown — a craft only built is released, so it falls from the lift until its hold is
+     * armed. A second of it: the fall is under one wall second of free fall at its arming (32 blocks/s at most),
+     * and the craft's hover surplus stops that within a fraction of a second. Its sufficiency is not trusted
+     * to this number: the held window after it says whether the craft is at rest.
+     */
+    private static final int HOLD_ARREST_TICKS = 20;
+
+    /**
      * The gravity the authored body is given, as a fraction of the configured field. A quarter is far
      * enough from one that no plausible tolerance can hide it, and far enough from zero that the
      * craft must still visibly fall — a body a test cannot tell apart from a void would witness
@@ -2128,8 +3449,9 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
     private static final int SCAFFOLDING_BLOCKS = 36 + 7 + 2;
 
     /**
-     * Flight Assist is the unmanned mode switch: with it ON an unpiloted craft holds, with it OFF the
-     * craft is released and falls.
+     * Flight Assist is the unmanned mode switch: with it ON an unpiloted craft that has been flown holds,
+     * with it OFF the craft is released and falls. (The hold is armed by a pilot's command, so the craft
+     * is flown before it is asked to hold — {@link #hold}.)
      *
      * <p>A ship left at altitude with nobody at the controls used not to fall — and not because anything
      * was holding it up. The solver steps only bodies whose physics has been switched on, and that switch
@@ -2144,15 +3466,16 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      * and asserted to fall. The control comes first deliberately: if the hold is already broken, the test
      * says so instead of reporting a successful fall.</p>
      */
-    @RedWitness(verdict = "falls", member = "TileAdvancedFlightComputer#update",
-            at = "if (!flightAssistEnabled)",
-            replacedBy = "if (!flightAssistEnabled && world == null)",
-            fails = "sank only", on = "2026-10-18")
-    @RedWitness(verdict = "holds", member = "TileAdvancedFlightComputer#update",
-            at = "if (!flightAssistEnabled)",
-            replacedBy = "if (!flightAssistEnabled || world != null)",
-            fails = "with Flight Assist ON an unpiloted craft must keep station", on = "2026-10-18")
+    @RedWitness(verdict = "the hold", member = "TileAdvancedFlightComputer#commandCruise",
+            at = "this.stationKeeping = true;", replacedBy = "",
+            fails = "with Flight Assist ON an unpiloted craft must keep station", on = "2026-10-19")
+    @RedWitness(verdict = "the fall", member = "TileAdvancedFlightComputer#setFlightAssistEnabled",
+            at = "this.flightAssistEnabled = enabled;", replacedBy = "",
+            fails = "with Flight Assist OFF and nobody at the controls", on = "2026-10-19")
     @Test
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advanceObserved(client(), GameTicks.server(), HOLD_ARREST_TICKS);",
+            why = "the dose the freshly armed hold is given to stop the fall since the lift; the held window"
+                    + " read after it is the control that it did")
     @Wait(shape = Wait.Shape.WINDOW, at = "long heldTicks = GameTicks.advanceObserved(client(),"
             + " GameTicks.server(), ASSIST_SAMPLE_TICKS);",
             why = "the altitude is read before and after this stretch and the claim is an UPPER bound on the"
@@ -2174,6 +3497,7 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
         // --- first half: Flight Assist ON must HOLD ----------------------------------------------
         Released craft = new Released(DIM, shipId);
         hold(craft);
+        GameTicks.advanceObserved(client(), GameTicks.server(), HOLD_ARREST_TICKS);
         double heldFrom = altitudeOf(craft);
         long heldTicks = GameTicks.advanceObserved(client(), GameTicks.server(), ASSIST_SAMPLE_TICKS);
         double heldTo = altitudeOf(craft);
@@ -2225,13 +3549,15 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      * the feed-forward were left on Earth's field while the solver used the body's, a held craft over a
      * quarter-gravity body would CLIMB by the difference.</p>
      */
-    @RedWitness(member = "StellurgyWorldGravity#of",
-            at = "return VSConfig.gravity().mul(multiplier, new Vector3d());",
-            replacedBy = "return new Vector3d(VSConfig.gravity());",
-            fails = "outside [0.125, 0.5]", on = "2026-10-18")
+    @RedWitness(member = "StellurgyWorldGravity#of", at = "return VSConfig.gravity().mul(multiplier, new Vector3d());",
+            replacedBy = "return VSConfig.gravity();", fails = "a craft released over a body of gravity",
+            on = "2026-10-19")
     @Test
-    @Wait(shape = Wait.Shape.WINDOW, at = "long heldTicks = GameTicks.advanceObserved(client(), GameTicks.server(),"
-            + " COMPARISON_SAMPLE_TICKS);",
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advanceObserved(client(), GameTicks.server(), HOLD_ARREST_TICKS);",
+            why = "the dose the freshly armed holds are given to stop the falls since the lifts; the held window"
+                    + " read after it is the control that they did")
+    @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advanceObserved(client(), GameTicks.server(),"
+            + " COMPARISON_SAMPLE_TICKS); double earthHeldY = altitudeOf(earth), lowHeldY = altitudeOf(low);",
             why = "both altitudes are read before and after this stretch and the claim is an UPPER bound on each"
                     + " difference, so a longer stretch than asked can only make a leaking hold show.")
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "long fallTicks = GameTicks.advanceObserved(client(),"
@@ -2243,13 +3569,16 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
 
         int lowGravityDim = authorLowGravityBody();
 
+        // Each craft is flown as soon as it is up: a craft only built is released, and left so while the
+        // other is built it falls back onto its pad and parks there.
         Released earth = buildAndLift(plot().site(), "the craft released over Earth is built here");
+        hold(earth);
         Released low = buildAndLift(plot().inDimension(lowGravityDim).site(),
                 "the craft released over the low-gravity body is built here");
+        hold(low);
 
         // --- premise: both craft are simulated, controllable, and at rest ---------------------------
-        hold(earth);
-        hold(low);
+        GameTicks.advanceObserved(client(), GameTicks.server(), HOLD_ARREST_TICKS);
         double earthFrom = altitudeOf(earth), lowFrom = altitudeOf(low);
         long heldTicks = GameTicks.advanceObserved(client(), GameTicks.server(), COMPARISON_SAMPLE_TICKS);
         double earthHeldY = altitudeOf(earth), lowHeldY = altitudeOf(low);
@@ -2308,13 +3637,12 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      * a test mixin at that branch): in a cell a HELD craft is as still as a released one and cancels any
      * field it is given, so without the link a broken release would leave this verdict unable to fail.</p>
      */
-    @RedWitness(verdict = "keeps its altitude", member = "StellurgyWorldGravity#of",
-            at = "return WEIGHTLESS;",
-            replacedBy = "return VSConfig.gravity();",
-            fails = "a released craft in a space cell must keep its altitude", on = "2026-10-18")
-    @LegacyWitness(prose = "with {@code TileAdvancedFlightComputer#update} at {@code if (!flightAssistEnabled)} never taken,"
-            + " the scenario stops at that premise — \"no `unmanned_mode` released, for this craft's flight"
-            + " computer … within 200 ticks\" — 2026-10-04.")
+    @RedWitness(verdict = "the stillness", member = "StellurgyWorldGravity#of", at = "return WEIGHTLESS;",
+            replacedBy = "return VSConfig.gravity();", fails = "a released craft in a space cell must keep its altitude",
+            on = "2026-10-19")
+    @RedWitness(verdict = "the release link", member = "TileAdvancedFlightComputer#setFlightAssistEnabled",
+            at = "this.flightAssistEnabled = enabled;", replacedBy = "",
+            fails = "the craft's flight computer must take the release branch", on = "2026-10-19")
     @Test
     @Wait(shape = Wait.Shape.WINDOW, at = "long stillTicks = GameTicks.advanceObserved(client(),"
             + " GameTicks.server(), CELL_SAMPLE_TICKS);",
@@ -2371,8 +3699,19 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
         String afcX = String.valueOf(model.integer("afcX"));
         String afcY = String.valueOf(model.integer("afcY"));
         String afcZ = String.valueOf(model.integer("afcZ"));
-        long releaseMark = events.markInstrumented();
+        // A craft nobody has flown is released already, so releasing it changes nothing and the branch
+        // it takes is not news. It is FLOWN first — the hold armed by a pilot's command — and seen to
+        // hold, so that the release below is a decision the computer makes in this window.
         Released craft = new Released(cellDim, shipId);
+        long holdMark = events.markInstrumented();
+        hold(craft);
+        ArrangementFailure.arranged(() -> events.awaitMatching(holdMark, "unmanned_mode",
+                reply -> Events.anyRecordHasAll(reply, "mode", "held", "afcX", afcX, "afcY", afcY,
+                        "afcZ", afcZ),
+                "held, for this craft's flight computer at " + afcX + "," + afcY + "," + afcZ,
+                "a flown craft with Flight Assist on must hold before its release can be seen",
+                LINK_BUDGET_TICKS));
+        long releaseMark = events.markInstrumented();
         release(craft);
         ArrangementFailure.arranged(() -> events.awaitMatching(releaseMark, "unmanned_mode",
                 reply -> Events.anyRecordHasAll(reply, "mode", "released", "afcX", afcX, "afcY", afcY,
@@ -2447,6 +3786,15 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
         // Exact: the multiplier is stored as a float, and 0.25 is exact in one.
         requireArranged("the authored body does not carry the gravity it was given (" + gravity + ")",
                 gravity == LOW_GRAVITY);
+        // A motor's force falls with the outside pressure (C10 STAT-31), and the generator rolls this
+        // body's air at random; a thick roll leaves the craft too weak to be built or held, which says
+        // nothing about its fall. So the body is given EARTH's air, read off Earth itself, and the two
+        // craft differ in gravity alone.
+        double earthAir = Reply.of(read("stellurgytest planet info 0").raw()).number("atmosphereDensity");
+        arrange("ar planet set " + dim + " atmosphereDensity " + (int) earthAir).raw();
+        double bodyAir = Reply.of(read("stellurgytest planet info " + dim).raw()).number("atmosphereDensity");
+        requireArranged("the authored body must carry Earth's air (" + earthAir + "), not " + bodyAir,
+                bodyAir == earthAir);
         return dim;
     }
 
@@ -2461,10 +3809,21 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
         return new Released(dim, id);
     }
 
+    /**
+     * Flight Assist on, and the craft FLOWN: a cruise of zero is commanded through its computer, which
+     * is what a pilot braking to a stop leaves behind. The hold is armed by a pilot's command and by
+     * nothing else, so a craft that has only been built holds nothing whatever the switch says.
+     */
     private void hold(Released craft) throws Exception {
         requireArranged("could not reach the flight computer of the craft in dim " + craft.dim,
                 Reply.of(arrange("stellurgytest vs fa-by-id " + craft.dim + " " + craft.id + " true").raw())
                         .bool("afcResolved"));
+        Reply flown = Reply.of(arrange("stellurgytest vs ff-cruise-by-id " + craft.dim + " " + craft.id
+                + " 0 0 0").raw());
+        // absence is the answer "not flown": a verb that resolves no flight computer answers without the field.
+        requireArranged("the craft in dim " + craft.dim + " must be flown — a zero cruise commanded through"
+                + " its own computer — before a hold can be asked of it: " + flown,
+                flown.boolOr("afcResolved", false));
     }
 
     private void release(Released craft) throws Exception {
@@ -2498,5 +3857,1130 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
             this.dim = dim;
             this.id = id;
         }
+    }
+
+    // ---- 9. a parked craft against the shape of the terrain it stands on (INV-VSK-23) -----------------
+
+    /**
+     * The craft of this family: the large hull the fixture verb lays as {@code with-pilot-seat-on-slab} — a
+     * tier-2 craft standing on a floor of iron one block thick, from the pad's second row and column to its
+     * last ({@code TestProbeCommand#handleFixture}, the slab layout). The floor is the hull's whole underside,
+     * so what the terrain does to the hull it does to that one flat face, and a wall or an edge can be laid
+     * against it after assembly where nothing else of the craft is near.
+     */
+    private static final String PARKED_SLAB = "with-pilot-seat-on-slab";
+
+    /** The floor's first and last cell along each horizontal axis, counted from the site's corner (the layout above). */
+    private static final int FLOOR_FIRST = 1;
+    private static final int FLOOR_LAST = 15;
+
+    /**
+     * A third of the floor's length, in cells: how much of it overhangs the edge when the craft's mass is over its
+     * support, and how much of it stays on the pad when its mass lies past the edge. Whether the centre of mass
+     * then lies on the side each scenario needs is measured, never assumed from this.
+     */
+    private static final int FLOOR_THIRD = (FLOOR_LAST - FLOOR_FIRST + 1) / 3;
+
+    /** The pad's last cell along each horizontal axis, counted from the site's corner: it is 16 cells a side. */
+    private static final int SLAB_PAD_LAST = 15;
+
+    /** The pad's own block, the terrain a parked craft of this family stands on. */
+    private static final String SLAB_PAD_BLOCK = "stellurgy:launchpad";
+
+    /**
+     * How far past a 6-cell pad's footprint this family's working volume reaches, in blocks. A site measures
+     * its volume from {@link FixtureSite#PAD}; the slab pad's far side is {@link #SLAB_PAD_LAST} from the
+     * corner, so this reaches one cell of air beyond it.
+     */
+    private static final int PARKED_HALO = SLAB_PAD_LAST + 1 - FixtureSite.PAD;
+
+    /**
+     * INV-VSK-15's bound, which INV-VSK-23 takes: under one texture pixel of drift an hour. A pixel is a
+     * sixteenth of a block, the least a player can see a block move by.
+     */
+    private static final double DRIFT_BLOCKS_PER_HOUR = 1.0 / 16.0;
+
+    /** An hour of play in game ticks: vanilla's twenty ticks a second, times 3600. */
+    private static final double TICKS_PER_HOUR = 20.0 * 3600.0;
+
+    /**
+     * What "touching" means for a wall laid beside the hull: the hull's face within one texture pixel of the
+     * wall's, the same least visible distance the drift bound is counted in.
+     */
+    private static final double TOUCHING_BLOCKS = 1.0 / 16.0;
+
+    /**
+     * What "level" means for the premise of a hull standing flat on its pad: its two ends, the floor's length
+     * apart, at heights within one texture pixel of each other — as the slope of its own long axis.
+     */
+    private static final double LEVEL_SLOPE = (1.0 / 16.0) / (FLOOR_LAST - FLOOR_FIRST + 1);
+
+    /**
+     * EXPERIMENT dose between changing the terrain under a parked craft and the first read of its drift, in
+     * game ticks, so the window reads the craft parked on the terrain as it now is and not settling onto it.
+     * Measured 2026-10-23 (logs/p2-beh-1.log): with a twentieth of this, the overhanging hull's end was still
+     * rising back from a 1.4e-3-block dip when the window opened — 2.8e-3 blocks/s at its first step — and was
+     * at rest, 1.3e-12 blocks/s, two hundred ticks later; at this dose the same window read 9e-8 blocks an hour
+     * (logs/p2-beh-2.log). A dose, never a verdict: on a slower box it only leaves more of the settle outside.
+     */
+    private static final int RESETTLE_TICKS = 200;
+
+    /**
+     * WINDOW span of a parked craft's drift, in game ticks: two of the flight computer's mass rounds
+     * ({@link TileAdvancedFlightComputer#MASS_ROUND_TICKS}), so a re-weighing of the hull, and any re-centring
+     * of its pose on the centre of mass it brings, falls inside the window rather than beside it. At the
+     * bound the craft moves 1.7e-4 blocks in it, which the reading, a double at a coordinate of a few
+     * thousand, resolves to eleven orders of magnitude.
+     */
+    private static final int DRIFT_WINDOW_TICKS = 2 * TileAdvancedFlightComputer.MASS_ROUND_TICKS;
+
+    /**
+     * EXPERIMENT dose of a craft whose centre of mass lies past the edge, as samples of its pose and the game
+     * ticks between them. Derived: a uniform 15-block slab pivoting on an edge 2.5 blocks from its centre of
+     * mass turns with an angular acceleration of g·d / (L²/12 + d²) ≈ 32·2.5 / 25 ≈ 3 rad/s², so it passes the
+     * twenty-odd degrees at which its centre of mass sinks below the edge in about half a second and 45° within
+     * under one; sixty ticks are three seconds of game time, several times that.
+     */
+    private static final int TIP_SAMPLES = 30;
+    private static final int TIP_SAMPLE_GAP_TICKS = 2;
+
+    /** The world block that stands flush against the hull, and the one the terrain is made of. */
+    private static final String WALL_BLOCK = "minecraft:stone";
+    private static final String IRON = "minecraft:iron_block";
+
+    /**
+     * The large craft parked on its pad, and where its laid blocks went: every block of the build is moved into
+     * the ship as one rigid body, so a cell laid at {@code (x, y, z)} is aboard at {@code (x, y, z) + shift}.
+     */
+    private static final class ParkedSlab {
+        final FixtureSite site;
+        final AssembledCraft craft;
+        final int[] shift;
+
+        ParkedSlab(FixtureSite site, AssembledCraft craft, int[] shift) {
+            this.site = site;
+            this.craft = craft;
+            this.shift = shift;
+        }
+
+        /** The hull point aboard that was laid at {@code (site + dx, site + dy, site + dz)}. */
+        double[] aboard(double dx, double dy, double dz) {
+            return new double[]{site.x + dx + shift[0], site.y + dy + shift[1], site.z + dz + shift[2]};
+        }
+    }
+
+    /** The registry name of the block at a position, as {@code block at} reads it. */
+    private String blockId(double x, double y, double z) throws Exception {
+        Reply r = read("stellurgytest block at " + DIM + " " + (int) Math.floor(x) + " " + (int) Math.floor(y)
+                + " " + (int) Math.floor(z));
+        requireArranged("the block at " + x + "," + y + "," + z + " must be readable: " + r, r.has("block"));
+        return r.text("block");
+    }
+
+    /** A point of the hull, given aboard, where the hull's pose puts it in the world now. */
+    private Reply inTheWorld(ParkedSlab slab, double[] aboard) throws Exception {
+        return read("stellurgytest vs to-world " + DIM + " id " + slab.craft.physicsId + " " + aboard[0] + " "
+                + aboard[1] + " " + aboard[2]).requireOk("map a point of the hull into the world");
+    }
+
+    /**
+     * The slope of the hull's own long axis in the world — the y of the unit vector its {@code +x} axis is turned
+     * into by the attitude of one {@code ship-info} read: negative when the hull's {@code +x} end is the lower.
+     * The y of the first column of the rotation a unit quaternion (w, x, y, z) is: 2(xy + wz).
+     */
+    private static double plusXSlope(ShipInfo pose) {
+        return 2.0 * (pose.qx * pose.qy + pose.qw * pose.qz);
+    }
+
+    /**
+     * Lay the large craft on its pad, MEASURE where its floor is, assemble it, and measure where the floor went.
+     *
+     * <p>Every cell a verdict or a premise of this family names is read, never taken from the layout: the floor's
+     * corners are iron as laid and the cells beyond its ends are air; after assembly the same corners are iron
+     * aboard at the computer's offset, and the floor has left the world. And the craft stands level, its long
+     * axis turned into the world as laid, which is what lets a world edge be compared with the hull's own
+     * cells.</p>
+     */
+    private ParkedSlab parkSlab(String what) throws Exception {
+        FixtureSite site = site();
+        Reply fixture = AssembledCraft.lay(site, c -> arrange(c).raw(), PARKED_SLAB, PARKED_HALO, HEIGHT, what);
+        int[] laid = fixture.requireBlockPos("flightComputer");
+        String[] floorAsLaid = {
+                blockId(site.x + FLOOR_FIRST, site.y + 1, site.z + FLOOR_FIRST),
+                blockId(site.x + FLOOR_LAST, site.y + 1, site.z + FLOOR_LAST),
+                blockId(site.x + FLOOR_FIRST - 1, site.y + 1, site.z + FLOOR_FIRST),
+                blockId(site.x + FLOOR_LAST + 1, site.y + 1, site.z + FLOOR_LAST),
+                blockId(site.x + SLAB_PAD_LAST, site.y, site.z + SLAB_PAD_LAST)};
+        requireArranged(what + " — the floor must be laid iron from cell " + FLOOR_FIRST + " to " + FLOOR_LAST
+                        + " with air beyond both ends, on a pad reaching cell " + SLAB_PAD_LAST + ": "
+                        + java.util.Arrays.toString(floorAsLaid),
+                IRON.equals(floorAsLaid[0]) && IRON.equals(floorAsLaid[1]) && "minecraft:air".equals(floorAsLaid[2])
+                        && "minecraft:air".equals(floorAsLaid[3]) && SLAB_PAD_BLOCK.equals(floorAsLaid[4]));
+        AssembledCraft craft = assembleLaid(site, fixture, what);
+        ParkedSlab slab = new ParkedSlab(site, craft,
+                new int[]{craft.afcX - laid[0], craft.afcY - laid[1], craft.afcZ - laid[2]});
+        double[] first = slab.aboard(FLOOR_FIRST, 1, FLOOR_FIRST);
+        double[] last = slab.aboard(FLOOR_LAST, 1, FLOOR_LAST);
+        String[] floorAboard = {blockId(first[0], first[1], first[2]), blockId(last[0], last[1], last[2]),
+                blockId(site.x + FLOOR_FIRST, site.y + 1, site.z + FLOOR_FIRST)};
+        requireArranged(what + " — the floor must be aboard at the flight computer's offset " + java.util.Arrays
+                        .toString(slab.shift) + ", and gone from the world: " + java.util.Arrays.toString(floorAboard),
+                IRON.equals(floorAboard[0]) && IRON.equals(floorAboard[1]) && "minecraft:air".equals(floorAboard[2]));
+        ShipInfo pose = ShipInfo.byId(c -> read(c).raw(), DIM, craft.physicsId);
+        requireArranged(what + " — the craft must stand level, its long axis as it was laid (slope "
+                + plusXSlope(pose) + "): " + pose, Math.abs(plusXSlope(pose)) <= LEVEL_SLOPE);
+        return slab;
+    }
+
+    /**
+     * The craft's centre of mass ABOARD: production's own, read off the physics record ({@code ship-info}'s
+     * {@code comX/Y/Z}). {@link #inTheWorld} says where the hull's pose puts it.
+     */
+    private double[] centreOfMassAboard(ParkedSlab slab, String what) throws Exception {
+        Reply info = read("stellurgytest vs ship-info " + DIM + " id " + slab.craft.physicsId);
+        // absence is the answer "no such ship here": the verb's error object (world not loaded) carries no
+        // `managed` at all, and either way there is no centre of mass to read.
+        requireArranged(what + " — the craft's physics record must carry its centre of mass: " + info,
+                info.boolOr("managed", false) && info.has("comX") && info.has("massKg"));
+        return new double[]{info.number("comX"), info.number("comY"), info.number("comZ")};
+    }
+
+    /**
+     * Take the pad out from {@code edgeCell} to its far side, so its edge runs across the hull's underside at
+     * world {@code x = site + edgeCell}, and MEASURE that it does: the fill changed exactly the pad's cells there,
+     * the last cell before the edge is still pad and the first past it air.
+     */
+    private void cutThePadAt(ParkedSlab slab, int edgeCell, String what) throws Exception {
+        FixtureSite site = slab.site;
+        Reply cut = arrange("stellurgytest fill " + DIM + " " + (site.x + edgeCell) + " " + site.y + " " + site.z
+                + " " + (site.x + SLAB_PAD_LAST) + " " + site.y + " " + (site.z + SLAB_PAD_LAST) + " minecraft:air");
+        int padCells = (SLAB_PAD_LAST + 1 - edgeCell) * (SLAB_PAD_LAST + 1);
+        requireArranged(what + " — the pad must be cut away past cell " + edgeCell + ", every one of its " + padCells
+                + " cells there: " + cut, cut.ok() && cut.integer("placed") == padCells);
+        int midZ = site.z + (SLAB_PAD_LAST + 1) / 2;
+        String[] across = {blockId(site.x + edgeCell - 1, site.y, midZ), blockId(site.x + edgeCell, site.y, midZ)};
+        requireArranged(what + " — the pad's edge must run at cell " + edgeCell + ": "
+                + java.util.Arrays.toString(across),
+                SLAB_PAD_BLOCK.equals(across[0]) && "minecraft:air".equals(across[1]));
+    }
+
+    /**
+     * The verdict of the two regions in which a parked craft STAYS: its drift over {@link #DRIFT_WINDOW_TICKS},
+     * as a rate over the ticks that passed, against INV-VSK-15's bound — the drift of the hull point that moved
+     * the most, among the eight corners of the floor's box. A rigid body's displacement is an affine function of
+     * the point, so its length over a box is largest at a corner: a slide, a sink and a turn all show there in
+     * full. Each read is ONE {@code ship-info} reply — pose, attitude and centre of mass together — and a corner's
+     * world position is that pose applied to it ({@link #worldOf}), checked once against production's own
+     * {@code to-world} before the window. Never the reported position alone: it follows the centre of mass the
+     * engine re-centres on, so it can move with nothing moving.
+     *
+     * <p>Its positive half, on the same span: the physics step window ({@code PhysicsStepWindow}, fed from the
+     * craft's own controller and from the collider) says the craft was being SIMULATED — stepped, the collider
+     * listening — and was TOUCHED, the collider finding contacts between it and the world. A craft nobody
+     * simulates is exactly as still as one that is held.</p>
+     */
+    @Wait(shape = Wait.Shape.WINDOW, at = "Window<Reply> drift = Window.over(",
+            why = "a parked craft's position is a value that holds or creeps, never one production announces"
+                    + " reaching; two reads of its pose with the world's own ticks between them, and the"
+                    + " verdict is the rate over that span, naming both")
+    private void requireItStaysWhereItStands(ParkedSlab slab, String what) throws Exception {
+        AssembledCraft craft = slab.craft;
+        // The instrument's own check: production's to-world read just before and just after the ship-info read,
+        // so a craft that is moving puts its point somewhere on the way between the two, and the pose's mapping
+        // must land there too.
+        double[] computer = {craft.afcX + 0.5, craft.afcY + 0.5, craft.afcZ + 0.5};
+        Reply before = inTheWorld(slab, computer);
+        double[] byPose = worldOf(poseOf(slab, what), computer);
+        Reply after = inTheWorld(slab, computer);
+        double offTheWay = distance(before, byPose) + distance(after, byPose) - distance(before, after);
+        requireArranged(what + " — a point mapped through one ship-info read must land where production's to-world"
+                + " puts it, within " + TOUCHING_BLOCKS + " blocks: " + java.util.Arrays.toString(byPose) + " against "
+                + before + " then " + after, offTheWay <= TOUCHING_BLOCKS);
+        double[][] corners = new double[8][];
+        for (int c = 0; c < 8; c++) {
+            corners[c] = slab.aboard((c & 1) == 0 ? FLOOR_FIRST : FLOOR_LAST + 1, (c & 2) == 0 ? 1 : 2,
+                    (c & 4) == 0 ? FLOOR_FIRST : FLOOR_LAST + 1);
+        }
+        ServerWindow stepping = ServerWindow.open(c -> read(c).raw(),
+                "dev.stannismod.stellurgy.test.trace.PhysicsStepWindow", DIM, craft.afcX, craft.afcY, craft.afcZ);
+        GameTicks.Clock world = GameTicks.world(DIM);
+        Window<Reply> drift = Window.over(() -> poseOf(slab, what), client(), world,
+                ticks -> GameTicks.advance(client(), world, ticks), DRIFT_WINDOW_TICKS);
+        long closeMark = events.mark();
+        stepping.close();
+        String reply = events.since(closeMark, "physics_step_window");
+        List<String> records = Events.records(reply);
+        requireArranged(what + " — closing the step window must write exactly its one record: " + reply,
+                records.size() == 1);
+        Events.assertInstrumentRan(reply, "server_ship_world_collider",
+                what + " — the collider's own step is what counts the contacts");
+        String record = records.get(0);
+        double blocksPerHour = 0.0;
+        int worst = 0;
+        for (int c = 0; c < 8; c++) {
+            double[] corner = corners[c];
+            double rateX = drift.rate(r -> worldOf(r, corner)[0]);
+            double rateY = drift.rate(r -> worldOf(r, corner)[1]);
+            double rateZ = drift.rate(r -> worldOf(r, corner)[2]);
+            double rate = Math.sqrt(rateX * rateX + rateY * rateY + rateZ * rateZ) * TICKS_PER_HOUR;
+            if (rate > blocksPerHour) {
+                blocksPerHour = rate;
+                worst = c;
+            }
+        }
+        System.out.println("[measure] " + what + ": drift " + blocksPerHour + " blocks/hour at floor corner " + worst
+                + " (" + drift + "); steps " + record);
+        assertTrue(what + " — the craft must be simulated and standing on the terrain while it is watched: the"
+                        + " solver stepped it, the collider listened and found contacts: " + record,
+                Events.number(record, "steps") > 1 && Events.number(record, "colliderTicks") > 0
+                        && Events.number(record, "contacts") > 0);
+        assertTrue(what + " — a parked craft must stay where it stands, under " + DRIFT_BLOCKS_PER_HOUR
+                        + " blocks of drift an hour; its floor's corner " + worst + " drifts " + blocksPerHour
+                        + " blocks an hour (" + drift + ")",
+                blocksPerHour < DRIFT_BLOCKS_PER_HOUR);
+    }
+
+    /** How far apart a {@code to-world} reply and a world point are. */
+    private static double distance(Reply mapped, double[] point) {
+        return Math.sqrt(square(mapped.number("worldX") - point[0]) + square(mapped.number("worldY") - point[1])
+                + square(mapped.number("worldZ") - point[2]));
+    }
+
+    /** How far apart two {@code to-world} replies are. */
+    private static double distance(Reply a, Reply b) {
+        return distance(a, new double[]{b.number("worldX"), b.number("worldY"), b.number("worldZ")});
+    }
+
+    /** One {@code ship-info} read of the craft — its pose, attitude and centre of mass in one reply. */
+    private Reply poseOf(ParkedSlab slab, String what) throws Exception {
+        Reply info = read("stellurgytest vs ship-info " + DIM + " id " + slab.craft.physicsId);
+        // absence is the answer "no such ship here": the verb's error object (world not loaded) carries no
+        // `managed` at all, and either way there is no pose to read.
+        requireArranged(what + " — the craft must be loaded, its physics record carrying its centre of mass: "
+                + info, info.boolOr("managed", false) && info.has("comX"));
+        return info;
+    }
+
+    /**
+     * Where one {@code ship-info} read puts a point given aboard: the pose places the centre of mass at
+     * {@code pos} and turns the hull about it by the attitude {@code q}, so {@code p} lands at
+     * {@code pos + q (p - com) q*}. The rotation of a vector by a unit quaternion (w, u):
+     * {@code v + 2w (u × v) + 2 u × (u × v)}.
+     */
+    private static double[] worldOf(Reply info, double[] aboard) {
+        double vx = aboard[0] - info.number("comX");
+        double vy = aboard[1] - info.number("comY");
+        double vz = aboard[2] - info.number("comZ");
+        double w = info.number("qw");
+        double ux = info.number("qx");
+        double uy = info.number("qy");
+        double uz = info.number("qz");
+        double cx = uy * vz - uz * vy;
+        double cy = uz * vx - ux * vz;
+        double cz = ux * vy - uy * vx;
+        double ccx = uy * cz - uz * cy;
+        double ccy = uz * cx - ux * cz;
+        double ccz = ux * cy - uy * cx;
+        return new double[]{info.number("posX") + vx + 2 * (w * cx + ccx),
+                info.number("posY") + vy + 2 * (w * cy + ccy),
+                info.number("posZ") + vz + 2 * (w * cz + ccz)};
+    }
+
+    /**
+     * A craft parked on its pad with a wall flush against its side stays where it stands, as one standing on its
+     * floor alone does.
+     *
+     * <p>The wall is world stone laid after assembly in the pad's bare first column, three blocks high so the
+     * floor meets its FACE and never its top edge, along the whole of the floor's west face; laid before, it
+     * would have been taken into the ship. The arrangement MEASURES that it touches: the hull's west face, mapped
+     * through the pose, within {@link #TOUCHING_BLOCKS} of the wall's east face.</p>
+     *
+     * <p>Not seen: a hull PUSHED into a wall by something — a command, a second craft — which is a corner the
+     * contact solve has no fixed point for (Failure modes); this one is pressed against it by nothing but
+     * standing there, which is how a craft is parked in a hangar. Contract: this fails if production breaks the
+     * contract that a craft parked against a wall stays where it stands.</p>
+     */
+    @Pins("INV-VSK-23")
+    @Regions(of = "INV-VSK-23", value = {"against a wall"})
+    @RedWitness(verdict = "a parked craft must stay where it stands", member = "WorldPhysicsCollider#findContacts",
+            at = "gradient.negate(new Vector3d())", replacedBy = "new Vector3d(gradient)",
+            fails = "a parked craft must stay where it stands, under 0.0625 blocks of drift an hour", on = "2026-10-23")
+    @RedWitness(verdict = "simulated and standing on the terrain", member = "WorldPhysicsCollider#findContacts",
+            at = "if (exposedBlocks.isEmpty()) {", replacedBy = "if (true) {",
+            fails = "the craft must be simulated and standing on the terrain while it is watched", on = "2026-10-23")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.world(DIM), RESETTLE_TICKS);",
+            why = "the dose that keeps the step in which the wall appeared out of the drift window; no record says"
+                    + " a craft is parked, and none is needed: the window that follows is the verdict")
+    @Test
+    public void aCraftParkedAgainstAWallStaysWhereItStands() throws Exception {
+        String what = "a large craft parked flush against a wall";
+        ParkedSlab slab = parkSlab(what);
+        FixtureSite site = slab.site;
+        Reply wall = arrange("stellurgytest fill " + DIM + " " + (site.x + FLOOR_FIRST - 1) + " " + (site.y + 1) + " "
+                + (site.z + FLOOR_FIRST) + " " + (site.x + FLOOR_FIRST - 1) + " " + (site.y + 3) + " "
+                + (site.z + FLOOR_LAST) + " " + WALL_BLOCK);
+        int wallCells = 3 * (FLOOR_LAST - FLOOR_FIRST + 1);
+        requireArranged(what + " — the wall must stand along the floor's whole west face, all " + wallCells
+                + " of its cells laid: " + wall, wall.ok() && wall.integer("placed") == wallCells);
+        Reply westFace = inTheWorld(slab, slab.aboard(FLOOR_FIRST, 1.5, (FLOOR_FIRST + FLOOR_LAST + 1) / 2.0));
+        double gap = westFace.number("worldX") - (site.x + FLOOR_FIRST);
+        requireArranged(what + " — the hull's west face must touch the wall's east face, within " + TOUCHING_BLOCKS
+                + " blocks: the gap is " + gap + " (" + westFace + ")", Math.abs(gap) <= TOUCHING_BLOCKS);
+        System.out.println("[measure] " + what + ": the hull's west face stands " + gap + " blocks off the wall");
+        GameTicks.advance(client(), GameTicks.world(DIM), RESETTLE_TICKS);
+        requireItStaysWhereItStands(slab, what);
+    }
+
+    /**
+     * A craft parked overhanging the edge of its pad, its centre of mass over the part that is left, stays where
+     * it stands.
+     *
+     * <p>The pad is cut away under the floor's last five columns, so the edge runs across the hull's underside
+     * and a third of the floor hangs over air. The arrangement MEASURES the edge (the cut's own count, and the
+     * cells on either side of it) and the centre of mass: production's own, mapped into the world, on the pad's
+     * side of the edge.</p>
+     *
+     * <p>Contract: this fails if production breaks the contract that a craft overhanging an edge, its centre of
+     * mass over its support, stays where it stands.</p>
+     */
+    @Pins("INV-VSK-23")
+    @Regions(of = "INV-VSK-23", value = {"overhanging an edge"})
+    @RedWitness(verdict = "a parked craft must stay where it stands", member = "PhysicsCalculations#integrateAngularVelocity",
+            at = "if (angularVelocity.lengthSquared() == 0.0D) {",
+            replacedBy = "if (angularVelocity.lengthSquared() < 0.001) {",
+            fails = "a parked craft must stay where it stands, under 0.0625 blocks of drift an hour", on = "2026-10-23")
+    @RedWitness(verdict = "a parked craft must stay where it stands", member = "WorldPhysicsCollider#findContacts",
+            at = "gradient.negate(new Vector3d())", replacedBy = "new Vector3d(gradient)",
+            fails = "a parked craft must stay where it stands, under 0.0625 blocks of drift an hour", on = "2026-10-23")
+    @RedWitness(verdict = "simulated and standing on the terrain", member = "WorldPhysicsCollider#findContacts",
+            at = "if (exposedBlocks.isEmpty()) {", replacedBy = "if (true) {",
+            fails = "the craft must be simulated and standing on the terrain while it is watched", on = "2026-10-23")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.world(DIM), RESETTLE_TICKS);",
+            why = "the dose that keeps the step in which the support was cut out of the drift window; no record"
+                    + " says a craft is parked, and none is needed: the window that follows is the verdict")
+    @Test
+    public void aCraftParkedOverhangingAnEdgeWithItsMassOverItsSupportStaysWhereItStands() throws Exception {
+        String what = "a large craft parked overhanging the edge of its pad";
+        ParkedSlab slab = parkSlab(what);
+        int edgeCell = FLOOR_LAST + 1 - FLOOR_THIRD;
+        Reply mass = inTheWorld(slab, centreOfMassAboard(slab, what));
+        double edgeX = slab.site.x + edgeCell;
+        requireArranged(what + " — the centre of mass must lie over the support, short of the edge at x=" + edgeX
+                + ": " + mass, mass.number("worldX") < edgeX);
+        System.out.println("[measure] " + what + ": centre of mass " + (edgeX - mass.number("worldX"))
+                + " blocks short of the edge");
+        cutThePadAt(slab, edgeCell, what);
+        GameTicks.advance(client(), GameTicks.world(DIM), RESETTLE_TICKS);
+        requireItStaysWhereItStands(slab, what);
+    }
+
+    /**
+     * A craft parked overhanging the edge of its pad so far that its centre of mass lies past it tips off it.
+     *
+     * <p>The pad is cut away under all but the floor's first five columns, so two thirds of the floor hang over
+     * air. The arrangement MEASURES the edge and the centre of mass, production's own, mapped into the world past
+     * the edge — read before the cut, since the cut sets the craft going.</p>
+     *
+     * <p>The verdict, sampled over {@link #TIP_SAMPLES} reads {@link #TIP_SAMPLE_GAP_TICKS} ticks apart, each
+     * read one {@code ship-info} reply: at some read the hull has turned toward the overhang — its long axis
+     * sloping down at that end ({@link #plusXSlope}) — past the angle at which its centre of mass sinks below the
+     * top of the edge it pivots on. That angle is computed from the arrangement as measured: the centre of mass
+     * stands {@code h} above the pad's top and {@code d} past the edge, and turning about the edge by θ lowers it
+     * below the edge's top once {@code tan θ > h / d}. From there the pad has nothing that could stand it back
+     * up: it is OFF. A hull that sank or fell flat keeps its axis level, and one shoved the other way raises the
+     * overhanging end; neither passes.</p>
+     *
+     * <p>Contract: this fails if production breaks the contract that a craft whose centre of mass lies past the
+     * edge tips off it.</p>
+     */
+    @Pins("INV-VSK-23")
+    @Regions(of = "INV-VSK-23", value = {"past the edge"})
+    @RedWitness(member = "ContactSolve#solve",
+            at = "double pushed = Math.max(0.0D, c.pushed + (normal - c.target) / c.normalInvMass);",
+            replacedBy = "double pushed = c.pushed + (normal - c.target) / c.normalInvMass;",
+            fails = "it must tip OFF the edge", on = "2026-10-23")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.observe(client(), GameTicks.world(DIM), TIP_SAMPLES, TIP_SAMPLE_GAP_TICKS,",
+            why = "the number is the dose: the craft is let go over the edge and watched for a fixed number of"
+                    + " reads; the verdict is the steepest slope any of them saw")
+    @Test
+    public void aCraftWhoseMassLiesPastTheEdgeTipsOffIt() throws Exception {
+        String what = "a large craft parked with its centre of mass past the edge of its pad";
+        ParkedSlab slab = parkSlab(what);
+        int edgeCell = FLOOR_FIRST + FLOOR_THIRD;
+        Reply mass = inTheWorld(slab, centreOfMassAboard(slab, what));
+        double edgeX = slab.site.x + edgeCell;
+        double padTop = slab.site.y + 1;
+        double past = mass.number("worldX") - edgeX;
+        double above = mass.number("worldY") - padTop;
+        requireArranged(what + " — the centre of mass must lie past the edge at x=" + edgeX + ", above the pad's"
+                + " top at y=" + padTop + ": " + mass, past > 0.0 && above > 0.0);
+        double offSlope = Math.sin(Math.atan2(above, past));
+        cutThePadAt(slab, edgeCell, what);
+        double[] steepest = {Double.POSITIVE_INFINITY};
+        ShipInfo[] last = {null};
+        GameTicks.observe(client(), GameTicks.world(DIM), TIP_SAMPLES, TIP_SAMPLE_GAP_TICKS,
+                () -> {
+                    last[0] = ShipInfo.byId(c -> read(c).raw(), DIM, slab.craft.physicsId);
+                    steepest[0] = Math.min(steepest[0], plusXSlope(last[0]));
+                });
+        System.out.println("[measure] " + what + ": centre of mass " + past + " past the edge and " + above
+                + " above it, off past slope " + offSlope + "; steepest slope " + steepest[0] + "; last " + last[0]);
+        assertTrue(what + " — it must tip OFF the edge: at some read the hull's long axis must slope down toward the"
+                        + " overhang by more than " + offSlope + ", where its centre of mass sinks below the edge it"
+                        + " pivots on; its steepest was " + steepest[0] + " (last read " + last[0] + ")",
+                steepest[0] < -offSlope);
+    }
+
+    // ---- 10. a craft that falls onto terrain (INV-VSK-35) --------------------------------------------------------
+
+    /**
+     * How far above where it stands the dropped craft is lifted, blocks. Derived from the two things the drop must
+     * show. In vacuum it arrives at {@code √(2·g·h)}, 80 blocks per engine second under 32 per second², so in its last
+     * step it travels 80/60 = 1.33 blocks: a collider that found the ground only once the hull had sunk into it would
+     * have let the underside in by anything up to that — sixteen pixels and more — on the step of arrival. And 80 is
+     * fifty times INV-VSK-14's threshold (1.6 at this field and step), so the strike is an impact by a wide margin.
+     */
+    private static final int DROP_BLOCKS = 100;
+
+    /**
+     * The dropped craft's window on the physics clock, engine milliseconds: the fall, every bounce, and the craft at
+     * rest after them. Derived: the fall takes √(2h/g) = 2.5 s; it bounces at e = 0.52 of its strike and each bounce
+     * after at e of the one before, so the bounces fill 2·e·V / (g·(1 − e)) = 2 × 0.52 × 80 / (32 × 0.48) ≈ 5.4 s; the
+     * craft has stopped bouncing about 7.9 s after it is let go, and the four seconds after that are it at rest.
+     */
+    private static final int DROP_SPAN_MILLIS = 12_000;
+
+    /**
+     * The LINK deadline for the dropped craft's window to fill its span, in game ticks: expiry means the physics
+     * solver did not step the craft through twelve engine seconds. Derived generously — at one physics step per
+     * game tick, the slowest the solver is ever handed this craft, twelve seconds are 720 steps — and only ever
+     * loosened.
+     */
+    private static final int DROP_SPAN_LINK_TICKS = 1_200;
+
+    /** What "no deeper" and "on the ground" are counted in: one texture pixel, the least a player can see a block move by. */
+    private static final double PIXEL_BLOCKS = 1.0 / 16.0;
+
+    /**
+     * How far the strike must carry the craft in its arrival step for the drop to be the one the contract is about,
+     * blocks: a whole block, sixteen pixels — the depth a collider that saw the ground only once the hull was in it
+     * could have let the underside sink to on that step.
+     */
+    private static final double STRUCK_TRAVEL_BLOCKS = 1.0;
+
+    /** INV-VSK-28's rest: a craft at rest moves relative to its support by no more than two steps of free fall. */
+    private static final double REST_FREE_FALL_STEPS = 2.0;
+
+    /**
+     * A craft dropped onto terrain stops at the ground on the step it reaches it — its underside no deeper in the
+     * ground than where it comes to rest — and, having struck the ground, bounces back up at the coefficient of
+     * restitution times the speed it struck at (INV-VSK-35).
+     *
+     * <p>The craft is the parked family's large hull ({@link #PARKED_SLAB}): its underside is one flat iron face, and
+     * it falls onto flat terrain covering its plot, so how deep the underside stands is one number on every step. In vacuum, so
+     * the strike speed is the drop's alone and the bounce is not bled by air ({@link #standInVacuum}); a craft
+     * falling onto an airless body is the ordinary case of this, and the contract does not mention air. Built and
+     * standing on its pad, the assembly tower, builder and power plug are removed and the floor is extended across
+     * the plot before it is lifted {@link #DROP_BLOCKS} above where it stands, by its own identity, and let go
+     * ({@link ShipLift}).</p>
+     *
+     * <p>The assembly fixture is not the landing terrain: its tower stands seven blocks above the pad
+     * ({@code TestProbeCommand#handleFixture}). A rebound can carry the hull into that tower and then off the
+     * finite pad. The clearing measures the nine remaining blocks above the floor; the iron fill measures the
+     * plot's whole floor, keeping the drop about a ground impact rather than a collision with assembly equipment.</p>
+     *
+     * <p>Seen through one window on the PHYSICS clock ({@code PhysicsStepWindow}, fed by a test mixin at the flight
+     * computer's controller, which the solver enters on every physics step of this craft): on every step, the
+     * underside's world altitude at the physics pose, and the craft's vertical velocity as the step is handed it.
+     * The window opens before the lift, ends itself after {@link #DROP_SPAN_MILLIS} of physics time, and is read
+     * once, from its own record. So the step on which the craft reached the ground is among the samples however
+     * the box shares out game ticks, and the verdict compares numbers of one read:</p>
+     * <ul>
+     *   <li>the craft STRUCK: its fastest fall, as the step it arrived on was handed it, carries it more than a
+     *   block in that step — the depth a collider that saw the ground only once the hull was in it could have let
+     *   the underside sink to — and is above INV-VSK-14's threshold; the craft CAME DOWN and ENDED AT REST on the
+     *   ground: its underside at the last step within a pixel of the pad's top, moving by no more than two steps of
+     *   free fall (INV-VSK-28's rest), the collider listening and finding it touching;</li>
+     *   <li>it STOPPED AT THE GROUND (region {@code struck}, and the last landings, slower than the threshold, of
+     *   region {@code settled}): the lowest the underside stood on any step is no more than a pixel below the
+     *   ground's top, nor below where it ends at rest — judged first, because a collider that lets the hull into
+     *   the ground on the step of arrival can let it through a one-block pad altogether (measured 2026-10-23 with
+     *   the skin taken away: the craft ended 117 blocks under the pad), and then where it ends is no rest;</li>
+     *   <li>it BOUNCED: the fastest it rose, which is the first rebound, is {@code e·(V + g·dt)} for a strike sampled
+     *   at {@code V} — the window samples a step before the solver adds that step's gravity, so the arrival step
+     *   closed at {@code V + g·dt} — within one step of free fall, the resolution of a velocity read once per
+     *   step.</li>
+     * </ul>
+     *
+     * <p>Not visited: a strike faster than the 80 blocks a second a fall in this world gives, up to what one step
+     * can carry; the contact law is swept there by INV-VSK-33's and INV-VSK-34's fast tests. A craft that lands
+     * tilted, on an edge or on a slope; the narrow craft's horizontal rest is covered separately. Contract: this
+     * fails if production breaks the contract that a craft falling onto terrain stops
+     * at the ground on the step it reaches it, and bounces when it strikes it.</p>
+     */
+    @Pins("INV-VSK-35")
+    @Regions(of = "INV-VSK-35", value = {"struck", "settled"})
+    @RedWitness(verdict = "it must stop at the ground", member = "WorldPhysicsCollider#findContacts",
+            at = "ContactSolve.skin(body, null, stepSeconds, hull.band())", replacedBy = "0.0D",
+            fails = "a large craft dropped onto flat terrain — it must stop at the ground on the step it reaches it",
+            on = "2026-11-04")
+    @RedWitness(verdict = "it must bounce back up", member = "ContactSolve$Contact#carryOver",
+            at = "previous.depth < 0.0D && previous.pushed > 0.0D ? previous.approach : 0.0D", replacedBy = "0.0D",
+            fails = "a large craft dropped onto flat terrain — having struck the ground at", on = "2026-11-04")
+    @Wait(shape = Wait.Shape.EXPERIMENT,
+            at = "ShipLift.toAltitude(commands(), events, client(), DIM, craft.physicsId, liftTo,",
+            why = "the lift lets the craft go and spends its own unparked ticks inside it; nothing read after it is"
+                    + " decided by them — the verdict is the physics step window's own record, a link, which the"
+                    + " window writes on the physics clock once its span has passed")
+    @Test
+    public void aCraftDroppedOntoTheGroundStopsAtItAndBounces() throws Exception {
+        String what = "a large craft dropped onto flat terrain";
+        standInVacuum();
+        ParkedSlab slab = parkSlab(what);
+        AssembledCraft craft = slab.craft;
+        double padTop = slab.site.y + 1;
+        Plot terrainPlot = plot();
+        String floorFrom = terrainPlot.originX + " " + slab.site.y + " " + terrainPlot.originZ;
+        String floorTo = (terrainPlot.originX + terrainPlot.size - 1) + " " + slab.site.y + " "
+                + (terrainPlot.originZ + terrainPlot.size - 1);
+        Reply lowerClear = arrange("stellurgytest fill " + DIM + " " + terrainPlot.originX + " "
+                + (slab.site.y + 1) + " " + terrainPlot.originZ + " "
+                + (terrainPlot.originX + terrainPlot.size - 1) + " " + (slab.site.y + HEIGHT / 2) + " "
+                + (terrainPlot.originZ + terrainPlot.size - 1) + " minecraft:air");
+        Reply upperClear = arrange("stellurgytest fill " + DIM + " " + terrainPlot.originX + " "
+                + (slab.site.y + HEIGHT / 2 + 1) + " " + terrainPlot.originZ + " "
+                + (terrainPlot.originX + terrainPlot.size - 1) + " " + (slab.site.y + HEIGHT) + " "
+                + (terrainPlot.originZ + terrainPlot.size - 1) + " minecraft:air");
+        requireArranged(what + " — only the tower above the pad and the builder with its power plug remain"
+                        + " after assembly, and must be removed: " + lowerClear + "; " + upperClear,
+                lowerClear.ok() && upperClear.ok()
+                        && lowerClear.integer("placed") + upperClear.integer("placed") == 7 + 2);
+        Reply ground = arrange("stellurgytest fill " + DIM + " " + floorFrom + " " + floorTo + " " + IRON);
+        requireArranged(what + " — the drop needs flat terrain across its plot, beyond the assembly pad: " + ground,
+                ground.ok() && ground.integer("placed") == terrainPlot.size * terrainPlot.size);
+        double standsAt = ShipInfo.byId(c -> read(c).raw(), DIM, craft.physicsId).y;
+        int liftTo = (int) Math.round(standsAt) + DROP_BLOCKS;
+        double g = PhysicsUnits.ENGINE_GRAVITY;
+        double predictedStrike = Math.sqrt(2.0 * g * (liftTo - standsAt));
+
+        long mark = events.mark();
+        ServerWindow window = ServerWindow.open(c -> read(c).raw(),
+                "dev.stannismod.stellurgy.test.trace.PhysicsStepWindow", DIM, craft.afcX, craft.afcY, craft.afcZ,
+                DROP_SPAN_MILLIS);
+        ShipLift.toAltitude(commands(), events, client(), DIM, craft.physicsId, liftTo,
+                what + " — it is dropped from above where it stands");
+        events.awaitRecordWithFields(mark, "physics_step_window",
+                what + " — the solver must step the craft through the window's whole span", DROP_SPAN_LINK_TICKS,
+                "afcX", String.valueOf(craft.afcX), "afcY", String.valueOf(craft.afcY),
+                "afcZ", String.valueOf(craft.afcZ), "state", "spanned");
+        window.close();
+        String reply = events.since(mark, "physics_step_window");
+        Events.assertInstrumentRan(reply, "server_flight_controller_physics_step",
+                what + " — the controller's own steps are what the window reads");
+        Events.assertInstrumentRan(reply, "server_ship_world_collider",
+                what + " — the collider's own step is what counts the contacts");
+        List<String> spanned = Events.recordsWhereAll(reply, "afcX", String.valueOf(craft.afcX),
+                "afcY", String.valueOf(craft.afcY), "afcZ", String.valueOf(craft.afcZ), "state", "spanned");
+        requireArranged(what + " — the window must write its span's record exactly once: " + reply,
+                spanned.size() == 1);
+        String drop = spanned.get(0);
+        double steps = Events.number(drop, "steps");
+        double dt = Events.number(drop, "engineSeconds") / (steps - 1);
+        double strike = -Events.number(drop, "minVy");
+        double rose = Events.number(drop, "maxVy");
+        double lowest = Events.number(drop, "minBottomY");
+        double rests = Events.number(drop, "bottomY1");
+        double restVy = Events.number(drop, "v1Y");
+        double e = org.valkyrienskies.mod.common.collision.WorldPhysicsCollider.COEFFICIENT_OF_RESTITUTION;
+        double threshold = org.valkyrienskies.mod.common.collision.ContactSolve.restitutionThreshold(g, dt);
+        // The window samples a step as the controller is entered, before the solver adds that step's gravity: the
+        // step the craft arrived on closed at the strike plus one step of gravity, and the rebound is sampled
+        // on entry to the step after the bounce, before any gravity of its own.
+        double rebound = e * (strike + g * dt);
+        System.out.println("[measure] " + what + ": stood at y=" + standsAt + ", lifted to " + liftTo + ", strike "
+                + strike + " (predicted " + predictedStrike + ") over a step of " + dt + "; underside lowest " + lowest
+                + ", at rest " + rests + " (pad top " + padTop + "), rest vy " + restVy + "; rose at " + rose
+                + " against e·(V + g·dt) = " + rebound + "; " + drop);
+
+        requireArranged(what + " — it must STRIKE the ground: its fastest fall, " + strike + " blocks a second, must"
+                        + " carry it more than " + STRUCK_TRAVEL_BLOCKS + " block in its step of " + dt + " s and exceed"
+                        + " the restitution threshold " + threshold + " (predicted " + predictedStrike + "): " + drop,
+                strike * dt > STRUCK_TRAVEL_BLOCKS && strike > threshold);
+        // Judged against the ground's top first: a collider that lets the hull into the ground on the step of arrival
+        // may let it through the ground altogether, and then where it ends is no rest to compare with.
+        assertTrue(what + " — it must stop at the ground on the step it reaches it: its underside stood as low as "
+                        + lowest + ", " + (padTop - lowest) + " below the ground's top " + padTop + " and "
+                        + (rests - lowest) + " below where it comes to rest (" + rests + "), each against "
+                        + PIXEL_BLOCKS + "; it struck at " + strike + " blocks a second",
+                lowest >= padTop - PIXEL_BLOCKS && lowest >= rests - PIXEL_BLOCKS);
+        assertTrue(what + " — it must come down onto the ground and end at rest there: its underside at the last step"
+                        + " must stand within " + PIXEL_BLOCKS + " of the pad's top " + padTop + " (it stands at " + rests
+                        + "), moving by no more than " + REST_FREE_FALL_STEPS + " steps of free fall (" + restVy
+                        + " blocks a second), the collider listening and finding it touching: " + drop,
+                Math.abs(rests - padTop) <= PIXEL_BLOCKS && Math.abs(restVy) <= REST_FREE_FALL_STEPS * g * dt
+                        && Events.number(drop, "colliderTicks") > 0 && Events.number(drop, "contacts") > 0);
+        assertTrue(what + " — having struck the ground at " + strike + " blocks a second it must bounce back up at"
+                        + " e·(V + g·dt) = " + rebound + ", within one step of free fall " + (g * dt) + "; it rose at "
+                        + rose,
+                Math.abs(rose - rebound) <= g * dt);
+    }
+
+    /**
+     * An oblique hull must stop its actual corners at terrain, not only its face-interior samples (INV-VSK-35).
+     * The raw velocity command drives a turn while gravity brings the decked hull down. Its assembly equipment
+     * remains terrain here: every occupied corner is judged against the actual solid-block union, rather than
+     * against a box corner or a presumed infinite plane. Three physics seconds cover arrival from a 100-block
+     * fall (2.5 s at g=32, rounded up). A 0.4 rad/s turn reaches an oblique angle during that fall, rather than
+     * presenting an axis-aligned face after a half-turn. Thirty degrees makes the quarter-point
+     * inset exceed one pixel, so a run that never tilts that far has not exercised the sampling gap.
+     */
+    @Pins("INV-VSK-35")
+    @Regions(of = "INV-VSK-35", value = {"tilted"})
+    @RedWitness(verdict = "tilted corners stop at terrain", member = "HullDistance#surface",
+            at = "for (int corner = 0; corner < 4; corner++) {",
+            replacedBy = "for (int corner = 0; corner < 0; corner++) {",
+            fails = "a turning hull must stop its actual corners at terrain", on = "2026-11-04")
+    @Wait(shape = Wait.Shape.EXPERIMENT,
+            at = "ShipLift.toAltitude(commands(), events, client(), DIM, craft.physicsId,",
+            why = "the lift checks adoption after its own unparked dose; the subsequent measurement has its own"
+                    + " physics-clock span and uses no velocity or penetration verdict from that dose")
+    @Test
+    public void aTurningHullStopsItsCornersAtTerrain() throws Exception {
+        standInVacuum();
+        AssembledCraft craft = assemble(site(), "with-pilot-deck", "a turning hull meeting terrain");
+        Plot terrain = plot();
+        Reply loaded = arrange("stellurgytest fill " + DIM + " " + terrain.originX + " " + (site().y + HEIGHT)
+                + " " + terrain.originZ + " " + (terrain.originX + terrain.size - 1) + " " + (site().y + HEIGHT)
+                + " " + (terrain.originZ + terrain.size - 1) + " minecraft:air");
+        requireArranged("the static terrain plot must be loaded through a clear overhead layer: " + loaded,
+                loaded.ok() && loaded.integer("placed") == 0);
+        double altitude = ShipInfo.byId(c -> read(c).raw(), DIM, craft.physicsId).y;
+        ShipLift.toAltitude(commands(), events, client(), DIM, craft.physicsId,
+                (int) Math.round(altitude) + DROP_BLOCKS, "the turning hull starts above its landing terrain");
+        long mark = events.mark();
+        ServerWindow observation = ServerWindow.open(c -> read(c).raw(),
+                "dev.stannismod.stellurgy.test.trace.HullTerrainWindow", DIM,
+                craft.afcX, craft.afcY, craft.afcZ, 3_000, terrain.originX, terrain.originZ, terrain.size);
+        try {
+            Reply driven = arrange("stellurgytest vs force-spin-by-id " + DIM + " " + craft.physicsId
+                    + " 0.4 0 0");
+            requireArranged("the turning fall must reach this flight computer: " + driven,
+                    driven.boolOr("afcResolved", false) && driven.boolOr("commanded", false));
+            events.awaitRecordWithFields(mark, "hull_terrain_span", "observe every collider pose of the turning fall",
+                    DROP_SPAN_LINK_TICKS, "afcX", String.valueOf(craft.afcX), "afcY", String.valueOf(craft.afcY),
+                    "afcZ", String.valueOf(craft.afcZ));
+        } finally {
+            observation.close();
+        }
+        String reply = events.since(mark, "hull_terrain_span");
+        Events.assertInstrumentRan(reply, "server_hull_terrain_depth_step", "the terrain observer must run");
+        List<String> records = Events.recordsWhereAll(reply, "afcX", String.valueOf(craft.afcX),
+                "afcY", String.valueOf(craft.afcY), "afcZ", String.valueOf(craft.afcZ));
+        requireArranged("one complete physics-span record is required: " + reply, records.size() == 1);
+        String result = records.get(0);
+        System.out.println("[measure] turning hull corners: " + result);
+        requireArranged("the hull must turn at least thirty degrees, meet terrain, and remain observable: " + result,
+                Events.number(result, "steps") > 1 && Events.number(result, "engineSeconds") >= 3
+                        && Events.number(result, "near") > 0 && Events.number(result, "uncovered") == 0
+                        && Events.number(result, "minUpYNear") <= Math.cos(Math.PI / 6));
+        assertTrue("a turning hull must stop its actual corners at terrain, within " + PIXEL_BLOCKS + ": " + result,
+                Events.number(result, "minDistance") >= -PIXEL_BLOCKS);
+    }
+
+    /**
+     * A narrow-based hull dropped one block onto world terrain must stop walking, not merely stop falling
+     * (INV-VSK-15). The pad is lowered a block after assembly, so the collider receives a landing rather than
+     * a hull assembled at rest. The physics window witnesses the fall and terrain contacts; the drift window
+     * tracks a fixed hull point through production's world transform, avoiding the pose origin's re-centring.
+     * A stopped solver would also give zero drift, so another physics window witnesses simulation during rest.
+     *
+     * <p>The landing dose is 45 seconds, the interval over which this fixture was measured still walking
+     * on 2026-10-23. Rest is measured over two mass rounds, against the contract's one-pixel-per-hour bound.
+     * This does not cover tilted terrain or player input.</p>
+     */
+    @Pins("INV-VSK-15")
+    @Regions(of = "INV-VSK-15", value = {"at rest"})
+    @RedWitness(verdict = "after landing it must stop walking", member = "PhysicsCalculations#integrateAngularVelocity",
+            at = "angularVelocity.lengthSquared() == 0.0D", replacedBy = "angularVelocity.lengthSquared() < 0.001",
+            fails = "after landing it must stop walking, under 0.0625 blocks/hour", on = "2026-11-04")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), world, landingTicks);",
+            why = "the landing dose excludes the fall and bounces from the following two-read rest window;")
+    @Wait(shape = Wait.Shape.WINDOW, at = "rest = Window.over(",
+            why = "a fixed hull point's horizontal position may creep without any discrete rest announcement;")
+    @Test
+    public void aNarrowCraftDroppedOntoTerrainStopsWalking() throws Exception {
+        String what = "a narrow craft dropped one block onto terrain";
+        FixtureSite site = site();
+        AssembledCraft craft = assemble(site, "with-pilot-seat", what);
+        Reply assist = arrange("stellurgytest vs fa-by-id " + DIM + " " + craft.physicsId + " false");
+        requireArranged(what + " — Flight Assist must be off: " + assist,
+                assist.boolOr("afcResolved", false) && !assist.bool("flightAssist"));
+        Reply lower = arrange("stellurgytest fill " + DIM + " " + site.x + " " + (site.y - 1) + " " + site.z
+                + " " + (site.x + FixtureSite.PAD) + " " + (site.y - 1) + " " + (site.z + FixtureSite.PAD)
+                + " minecraft:iron_block");
+        requireArranged(what + " — the landing surface must be solid world blocks: " + lower, lower.ok());
+        ServerWindow fall = ServerWindow.open(c -> read(c).raw(),
+                "dev.stannismod.stellurgy.test.trace.PhysicsStepWindow", DIM, craft.afcX, craft.afcY, craft.afcZ);
+        removePad(site, what);
+        GameTicks.Clock world = GameTicks.world(DIM);
+        int landingTicks = 45 * 20;
+        GameTicks.advance(client(), world, landingTicks);
+        long fallMark = events.mark();
+        fall.close();
+        String fallReply = events.since(fallMark, "physics_step_window");
+        Events.assertInstrumentRan(fallReply, "server_flight_controller_physics_step", what);
+        Events.assertInstrumentRan(fallReply, "server_ship_world_collider", what);
+        List<String> falls = Events.recordsWhereAll(fallReply, "afcX", String.valueOf(craft.afcX),
+                "afcY", String.valueOf(craft.afcY), "afcZ", String.valueOf(craft.afcZ), "state", "closed");
+        requireArranged(what + " — one physics window must record this craft: " + fallReply, falls.size() == 1);
+        String landed = falls.get(0);
+        requireArranged(what + " — the hull must actually fall and meet terrain: " + landed,
+                Events.number(landed, "minVy") < -1.0 && Events.number(landed, "contacts") > 0);
+        requireArranged(what + " — it must finish on the terrain at y=" + site.y + ": " + landed,
+                Math.abs(Events.number(landed, "bottomY1") - site.y) <= PIXEL_BLOCKS);
+        String point = "stellurgytest vs to-world " + DIM + " id " + craft.physicsId + " "
+                + (craft.afcX + 0.5) + " " + (craft.afcY + 0.5) + " " + (craft.afcZ + 0.5);
+        ServerWindow restPhysics = ServerWindow.open(c -> read(c).raw(),
+                "dev.stannismod.stellurgy.test.trace.PhysicsStepWindow", DIM, craft.afcX, craft.afcY, craft.afcZ);
+        Window<Reply> rest;
+        String restReply;
+        try {
+            rest = Window.over(() -> read(point).requireOk(what + " — read the hull point"),
+                    client(), world, ticks -> GameTicks.advance(client(), world, ticks), DRIFT_WINDOW_TICKS);
+        } finally {
+            long restMark = events.mark();
+            restPhysics.close();
+            restReply = events.since(restMark, "physics_step_window");
+        }
+        List<String> resting = Events.recordsWhereAll(restReply, "afcX", String.valueOf(craft.afcX),
+                "afcY", String.valueOf(craft.afcY), "afcZ", String.valueOf(craft.afcZ), "state", "closed");
+        requireArranged(what + " — one physics window must observe this craft's rest: " + restReply,
+                resting.size() == 1);
+        String steppedAtRest = resting.get(0);
+        requireArranged(what + " — the drift window must contain active physics and world-collider steps: " + steppedAtRest,
+                Events.number(steppedAtRest, "steps") > 1 && Events.number(steppedAtRest, "engineSeconds") > 0.0D
+                        && Events.number(steppedAtRest, "colliderTicks") > 0);
+        double acrossPerHour = Math.hypot(rest.rate(r -> r.number("worldX")),
+                rest.rate(r -> r.number("worldZ"))) * TICKS_PER_HOUR;
+        System.out.println("[measure] " + what + ": " + acrossPerHour + " blocks/hour horizontally; " + rest
+                + "; landing " + landed + "; rest physics " + steppedAtRest);
+        assertTrue(what + " — after landing it must stop walking, under " + DRIFT_BLOCKS_PER_HOUR
+                + " blocks/hour, measured " + acrossPerHour + "; " + rest, acrossPerHour < DRIFT_BLOCKS_PER_HOUR);
+    }
+
+    /**
+     * INV-VSK-36's game-to-physics handoff: a block placed next to the flight computer is solid in the
+     * adopted grid, and removed again it is air. The probe arranges world blocks; normal block-change hooks,
+     * game ticks and physics steps deliver them to collision. The record is from the exact grid a step adopts.
+     * This does not test the distance law itself or a player's mining input.
+     */
+    @Pins("INV-VSK-36")
+    @Regions(of = "INV-VSK-36", value = {"local edit"})
+    @RedWitness(member = "PhysicsObject#bakeHullIfChanged", at = "this::isHullBlockSolid",
+            replacedBy = "(x, y, z) -> hullDistance == null && isHullBlockSolid(x, y, z)",
+            fails = "the physics grid must represent the block the world holds", on = "2026-11-04")
+    @Test
+    public void aHullBlockChangeReachesThePhysicsStepsGrid() throws Exception {
+        String what = "a hull block change reaching collision";
+        AssembledCraft craft = assemble(site(), "with-pilot-seat", what);
+        int x = craft.afcX - 1;
+        int y = craft.afcY;
+        int z = craft.afcZ;
+        Reply before = read("stellurgytest block at " + DIM + " " + x + " " + y + " " + z);
+        requireArranged(what + " — the cell beside the computer must start as air: " + before,
+                "minecraft:air".equals(before.text("block")));
+        long baselineMark = events.mark();
+        ServerWindow grid = ServerWindow.open(c -> read(c).raw(),
+                "dev.stannismod.stellurgy.test.trace.HullGridWindow", DIM, craft.afcX, craft.afcY, craft.afcZ, x, y, z);
+        try {
+            String baseline = events.awaitRecordWithFields(baselineMark, "hull_grid_adopted",
+                    what + " — the step must first observe this craft's grid", LINK_BUDGET_TICKS,
+                    "afcX", String.valueOf(craft.afcX), "afcY", String.valueOf(craft.afcY),
+                    "afcZ", String.valueOf(craft.afcZ), "phase", "baseline");
+            Events.assertInstrumentRan(events.since(baselineMark, "hull_grid_adopted"), "server_hull_grid_step", what);
+            requireArranged(what + " — the initial grid must see the empty cell as outside: " + baseline,
+                    Events.number(baseline, "distance") > 0.0D);
+            for (String block : new String[]{"minecraft:iron_block", "minecraft:air"}) {
+                long mark = events.mark();
+                Reply placed = arrange("stellurgytest fill " + DIM + " " + x + " " + y + " " + z
+                        + " " + x + " " + y + " " + z + " " + block);
+                requireArranged(what + " — the block edit must take: " + placed,
+                        placed.ok() && placed.integer("placed") == 1);
+                Reply actual = read("stellurgytest block at " + DIM + " " + x + " " + y + " " + z);
+                requireArranged(what + " — the world must hold the arranged block: " + actual,
+                        block.equals(actual.text("block")));
+                String adopted = events.awaitRecordWithFields(mark, "hull_grid_adopted",
+                        what + " — the changed hull must reach a new collision grid", LINK_BUDGET_TICKS,
+                        "afcX", String.valueOf(craft.afcX), "afcY", String.valueOf(craft.afcY),
+                        "afcZ", String.valueOf(craft.afcZ), "phase", "adopted");
+                double distance = Events.number(adopted, "distance");
+                boolean solid = "minecraft:iron_block".equals(actual.text("block"));
+                System.out.println("[measure] " + what + ": world " + actual + "; adopted " + adopted);
+                assertTrue(what + " — the physics grid must represent the block the world holds: " + actual
+                        + "; " + adopted, solid ? distance < 0.0D : distance > 0.0D);
+            }
+        } finally {
+            grid.close();
+        }
+    }
+
+    // ---- ship against ship ------------------------------------------------------------------------------------
+
+    /**
+     * EXPERIMENT dose between taking the stand out from under the craft and the first read of its rest on the
+     * deck, in game ticks. Derived: a fall of one block under 32 blocks per engine second² takes 0.25 engine
+     * seconds and arrives at 8 blocks a second; it bounces at 0.52 of that and the bounces shrink geometrically, so
+     * every bounce is over in 0.25 × (1 + 2 × 0.52 / 0.48) ≈ 0.8 seconds — under a second, against the five this
+     * gives. A dose, never a verdict: on a slower box it only leaves more of the landing outside the window.
+     */
+    private static final int LANDING_TICKS = 100;
+
+    /**
+     * WINDOW span of the craft's rest on the deck, in game ticks: two of the flight computer's mass rounds
+     * ({@link TileAdvancedFlightComputer#MASS_ROUND_TICKS}), so a re-weighing of either hull, and any re-centring of
+     * its pose it brings, falls inside the window rather than beside it.
+     */
+    private static final int DECK_REST_TICKS = 2 * TileAdvancedFlightComputer.MASS_ROUND_TICKS;
+
+    /**
+     * EXPERIMENT dose of the control, in game ticks: the craft let go with ship collision switched off falls the
+     * deck's one block in a quarter of a second, through the deck and onto whatever is under it; two seconds.
+     */
+    private static final int FALL_THROUGH_TICKS = 40;
+
+    /** What "on the deck" means: the craft's underside within one texture pixel of the deck's top, the least visible distance. */
+    private static final double ON_THE_DECK_BLOCKS = 1.0 / 16.0;
+
+    /**
+     * What "through the deck" means for the control: the craft's underside more than half a block below the deck's
+     * top, which a hull resting on it — sunk by its resting regime's hundredths — never is.
+     */
+    private static final double THROUGH_THE_DECK_BLOCKS = 0.5;
+
+    /**
+     * Two ships that meet do not pass through each other: a craft let down onto another ship's deck comes to rest
+     * on it and stays there; and the same craft, with ship collision switched off, falls through (INV-VSK-30).
+     *
+     * <p>The carrier starts as the parked family's fixture ({@code with-pilot-seat-on-slab}); its 15-cell floor
+     * is extended to the acceptance's actual 16 by 16 cells, with its adopted collision extent measured.
+     * The craft is the small one ({@code with-pilot-seat}), laid on a stand of its own pad set ON the
+     * carrier's deck, over the deck's free corner, and assembled there. Then the craft's stand — its pad, tower and
+     * assembler, world blocks — is taken away, and the craft drops a block onto the deck. Both are ships: what holds
+     * the craft up from then on is the collision between two hulls, nothing else.</p>
+     *
+     * <p>Seen, each through production's own pose ({@code vs to-world}): a point of the craft's underside and the
+     * deck's top under it. Verdict: after its landing the craft's underside stands ON the deck, within a pixel, and
+     * over a window of two mass rounds it neither sinks into the deck nor rises off it by a pixel. Its motion ACROSS
+     * the deck is printed; this clause judges vertical seating, while the narrow-hull terrain landing has its
+     * own drift pin. The meeting is announced: one {@code ShipCollisionEvent} naming the two craft (INV-VSK-29,
+     * the game thread's half). Then the control, the same two hulls: ship collision switched off, the craft falls
+     * through the deck. Beside it the collider's cost on the carrier is printed — the acceptance of the large hull
+     * with a fixture craft on its deck, p99 collision and solve per step — never asserted: wall time is the box's.</p>
+     *
+     * <p>The same landing observes the server event bus's solved impulses for the carrier's terrain and its
+     * contact with the craft (INV-VSK-37), including game-thread delivery. The pure impulse accounting is
+     * swept in CollisionLawsTest; this observes the world's handoff, not the client's input pipeline.</p>
+     *
+     * <p>Not seen: the craft's flight computer idling on the deck (its support relative to the deck is
+     * INV-VSK-28's law, pinned in the fast tier); a craft set down by a pilot; a moving carrier.</p>
+     */
+    @Pins({"INV-VSK-30", "INV-VSK-29", "INV-VSK-37"})
+    @Regions(of = "INV-VSK-30", value = {"rests on a deck", "switched off"})
+    @Regions(of = "INV-VSK-29", value = {"first touch"})
+    @Regions(of = "INV-VSK-37", value = {"terrain", "ship pair"})
+    @RedWitness(verdict = "solved impulses must reach", member = "WorldServerShipManager#tick",
+            at = "physicsLoop.drainCollisionImpulses(report -> MinecraftForge.EVENT_BUS.post( "
+                    + "new dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent(world, report)));",
+            replacedBy = "", fails = "solved impulses must reach", on = "2026-11-25")
+    @RedWitness(verdict = "solved impulses must reach", member = "WorldServerShipManager#tick",
+            at = "new dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent(world, report)",
+            replacedBy = "new dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent(world, "
+                    + "new dev.stannismod.stellurgy.api.event.ShipCollisionImpulseEvent.Report("
+                    + "report.ship, report.otherShip, report.step, report.stepSeconds * 2, report.points))",
+            fails = "solved impulses must reach", on = "2026-11-25")
+    @RedWitness(verdict = "rests on the deck", member = "VSWorldPhysicsLoop#collideAndSolve",
+            at = "encounter.search();", replacedBy = "",
+            fails = "the craft must come to rest ON the carrier's deck", on = "2026-10-23")
+    @RedWitness(verdict = "the meeting is announced", member = "WorldServerShipManager#tick",
+            at = "MinecraftForge.EVENT_BUS.post( new dev.stannismod.stellurgy.api.event.ShipCollisionEvent("
+                    + "world, a.toString(), b.toString()))",
+            replacedBy = "java.util.Objects.requireNonNull(new dev.stannismod.stellurgy.api.event.ShipCollisionEvent("
+                    + "world, a.toString(), b.toString()))",
+            fails = "the meeting must be announced once", on = "2026-10-23")
+    @RedWitness(verdict = "switched off", member = "VSWorldPhysicsLoop#collideAndSolve",
+            at = "dev.stannismod.stellurgy.api.StellurgyConfiguration.getCurrentConfig().shipsCollide",
+            replacedBy = "true", fails = "with ship collision switched off the craft must fall through", on = "2026-10-23")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.world(DIM), LANDING_TICKS);",
+            why = "the dose of the landing, kept out of the rest window; the craft's fall is not announced by any"
+                    + " record, and the window that follows is the verdict")
+    @Wait(shape = Wait.Shape.WINDOW, at = "Window<double[]> rest = Window.over(",
+            why = "the craft's place on the deck is a value that holds or creeps, never one production announces"
+                    + " reaching; two reads with the world's own ticks between them, and the verdict names both")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.world(DIM), FALL_THROUGH_TICKS);",
+            why = "the control's dose: the craft is let go with collision off and read after it; a fall through a"
+                    + " deck is announced by nothing")
+    @Test
+    public void aCraftLetDownOnAnotherShipsDeckRestsThere() throws Exception {
+        String what = "a craft let down onto another ship's deck";
+        FixtureSite site = site();
+        Reply carrierFixture = AssembledCraft.lay(site, c -> arrange(c).raw(), PARKED_SLAB, PARKED_HALO, HEIGHT, what);
+        int[] carrierLaid = carrierFixture.requireBlockPos("flightComputer");
+        AssembledCraft carrier = assembleLaid(site, carrierFixture, what + " (the carrier)");
+        int[] carrierShift = {carrier.afcX - carrierLaid[0], carrier.afcY - carrierLaid[1], carrier.afcZ - carrierLaid[2]};
+        extendCarrierToSixteenCells(site, carrier, carrierShift);
+
+        // The craft's stand: its own pad laid ON the deck's top, over the deck's free corner (cells 10..15, clear of
+        // the carrier's own craft at cells 6..8), the deck being the floor's top at the site's y + 2.
+        FixtureSite stand = FixtureSite.onGround(DIM, site.x + 10, site.y + 2, site.z + 10,
+                "the carrier's deck is what the craft stands on: its stand is laid on it");
+        Reply craftFixture = AssembledCraft.lay(stand, c -> arrange(c).raw(), "with-pilot-seat", HALO, HEIGHT, what);
+        int[] craftLaid = craftFixture.requireBlockPos("flightComputer");
+        // A point of the craft's underside: the bottom face of the engine at the stand's (2, 1, 3), and the deck's top
+        // under it, the floor's iron at the site's y + 1.
+        int[] engine = {stand.x + 2, stand.y + 1, stand.z + 3};
+        Reply engineCell = read("stellurgytest block at " + DIM + " " + engine[0] + " " + engine[1] + " " + engine[2]);
+        Reply floorCell = read("stellurgytest block at " + DIM + " " + engine[0] + " " + (site.y + 1) + " " + engine[2]);
+        requireArranged(what + " — the craft's underside must be laid at " + java.util.Arrays.toString(engine)
+                        + " over the carrier's floor, which is aboard the carrier and air in the world: " + engineCell
+                        + ", " + floorCell,
+                engineCell.has("block") && !"minecraft:air".equals(engineCell.text("block"))
+                        && "minecraft:air".equals(floorCell.text("block")));
+        AssembledCraft craft = assembleLaid(stand, craftFixture, what + " (the craft)");
+        int[] craftShift = {craft.afcX - craftLaid[0], craft.afcY - craftLaid[1], craft.afcZ - craftLaid[2]};
+        double[] underside = {engine[0] + 0.5 + craftShift[0], engine[1] + craftShift[1], engine[2] + 0.5 + craftShift[2]};
+        double[] deckTop = {engine[0] + 0.5 + carrierShift[0], site.y + 2 + carrierShift[1],
+                engine[2] + 0.5 + carrierShift[2]};
+        Reply deckIron = read("stellurgytest block at " + DIM + " " + (engine[0] + carrierShift[0]) + " "
+                + (site.y + 1 + carrierShift[1]) + " " + (engine[2] + carrierShift[2]));
+        requireArranged(what + " — the deck under the craft must be the carrier's floor, aboard (" + deckIron + ")",
+                deckIron.has("block") && IRON.equals(deckIron.text("block")));
+
+        // Take the stand away — pad, tower and assembler, every world block of it — and let the craft drop.
+        long meetingMark = events.mark();
+        Reply cleared = arrange("stellurgytest fill " + DIM + " " + (stand.x - 1) + " " + stand.y + " " + (stand.z - 1)
+                + " " + (stand.x + FixtureSite.PAD) + " " + (stand.y + HEIGHT) + " " + (stand.z + FixtureSite.PAD)
+                + " minecraft:air");
+        Reply standGone = read("stellurgytest block at " + DIM + " " + engine[0] + " " + stand.y + " " + engine[2]);
+        requireArranged(what + " — the craft's stand must be taken away, the pad under it air: " + cleared + ", "
+                + standGone, cleared.ok() && cleared.integer("placed") > 0 && standGone.has("block")
+                && "minecraft:air".equals(standGone.text("block")));
+        GameTicks.advance(client(), GameTicks.world(DIM), LANDING_TICKS);
+
+        // The cost of the craft at rest on the deck: the window opens after the landing.
+        ServerWindow cost = ServerWindow.open(c -> read(c).raw(),
+                "dev.stannismod.stellurgy.test.trace.ContactCostWindow", DIM, carrier.afcX, carrier.afcY, carrier.afcZ);
+        GameTicks.Clock world = GameTicks.world(DIM);
+        Window<double[]> rest = Window.over(() -> gapToTheDeck(craft, underside, carrier, deckTop), client(), world,
+                ticks -> GameTicks.advance(client(), world, ticks), DECK_REST_TICKS);
+        long closeMark = events.mark();
+        cost.close();
+        String costReply = events.since(closeMark, "contact_cost_window");
+        List<String> costRecords = Events.records(costReply);
+        requireArranged(what + " — closing the cost window must write exactly its one record: " + costReply,
+                costRecords.size() == 1);
+        String meetings = events.since(meetingMark, "ship_collision");
+        double gap = gapToTheDeck(craft, underside, carrier, deckTop)[1];
+        double sank = rest.change(r -> r[1]);
+        double acrossPerHour = Math.hypot(rest.rate(r -> r[0]), rest.rate(r -> r[2])) * TICKS_PER_HOUR;
+        System.out.println("[measure] " + what + ": underside to deck top " + gap + " blocks, it moved " + sank
+                + " up the deck over " + rest + " and " + acrossPerHour + " blocks/hour across it; carrier collider cost "
+                + costRecords.get(0) + "; meetings " + meetings);
+        String impulses = costRecords.get(0);
+        requireArranged("the physics producer must be observed before judging the handoff: " + impulses,
+                Events.number(impulses, "producedImpulseReports") > 0);
+        assertTrue(what + " — the craft must come to rest ON the carrier's deck: its underside stands " + gap
+                        + " blocks from the deck's top, and moved " + sank + " up it over the window, each against "
+                        + ON_THE_DECK_BLOCKS + " (" + rest + ")",
+                Math.abs(gap) <= ON_THE_DECK_BLOCKS && Math.abs(sank) <= ON_THE_DECK_BLOCKS);
+        // The log must have been recording: an absence of the record is then the verdict "no meeting was posted".
+        requireArranged(what + " — the server's event log must be recording: " + meetings,
+                Reply.of(meetings).bool("recording"));
+        List<String> ours = new java.util.ArrayList<>();
+        for (String record : Events.records(meetings)) {
+            java.util.Set<String> named = new java.util.HashSet<>(java.util.Arrays.asList(Events.text(record, "a"),
+                    Events.text(record, "b")));
+            if (named.equals(new java.util.HashSet<>(java.util.Arrays.asList(carrier.physicsId, craft.physicsId)))) {
+                ours.add(record);
+            }
+        }
+        assertTrue(what + " — the meeting must be announced once, naming the carrier " + carrier.physicsId + " and the"
+                + " craft " + craft.physicsId + "; " + ours.size() + " such records (dropped "
+                + Events.droppedOf(meetings, "ship_collision") + "): " + meetings, ours.size() == 1);
+        assertTrue("solved impulses must reach the game thread for terrain and ship pairs: " + impulses,
+                Events.number(impulses, "terrainImpulseReports") > 0
+                        && Events.number(impulses, "pairImpulseReports") > 0
+                        && Events.number(impulses, "normalImpulse") > 0
+                        && Events.number(impulses, "matchedImpulseReports") > 0
+                        && Events.number(impulses, "mismatchedImpulseReports") == 0
+                        && Events.number(impulses, "missingCompletedImpulseReports") == 0
+                        && Events.number(impulses, "droppedImpulseReports") == 0
+                        && Events.number(impulses, "impulsesOffGameThread") == 0);
+
+        // The control: the same two hulls, ship collision switched off.
+        try (ConfigFlag off = ConfigFlag.set(commands(), "shipsCollide", false)) {
+            GameTicks.advance(client(), GameTicks.world(DIM), FALL_THROUGH_TICKS);
+            double fallen = gapToTheDeck(craft, underside, carrier, deckTop)[1];
+            System.out.println("[measure] " + what + ", collision off: underside to deck top " + fallen + " blocks");
+            assertTrue(what + " — with ship collision switched off the craft must fall through the deck: its underside"
+                    + " stands " + fallen + " blocks from the deck's top, not below " + -THROUGH_THE_DECK_BLOCKS,
+                    fallen < -THROUGH_THE_DECK_BLOCKS);
+        }
+    }
+
+    /** The acceptance names a 16-cell hull, whereas the fixture leaves one row of its 16-cell pad bare. */
+    private void extendCarrierToSixteenCells(FixtureSite site, AssembledCraft carrier, int[] shift) throws Exception {
+        int side = 16;
+        int probeX = site.x + 1 + shift[0], probeY = site.y + 1 + shift[1], probeZ = site.z + side + shift[2];
+        long baselineMark = events.mark();
+        ServerWindow grid = ServerWindow.open(c -> read(c).raw(),
+                "dev.stannismod.stellurgy.test.trace.HullGridWindow", DIM, carrier.afcX, carrier.afcY,
+                carrier.afcZ, probeX, probeY, probeZ);
+        try {
+            events.awaitRecordWithFields(baselineMark, "hull_grid_adopted",
+                    "the carrier's original grid must be observed before extending it", LINK_BUDGET_TICKS,
+                    "afcX", String.valueOf(carrier.afcX), "afcY", String.valueOf(carrier.afcY),
+                    "afcZ", String.valueOf(carrier.afcZ), "phase", "baseline");
+            long editMark = events.mark();
+            for (boolean aboard : new boolean[]{false, true}) {
+                int ox = aboard ? shift[0] : 0, oz = aboard ? shift[2] : 0;
+                int y = site.y + (aboard ? 1 + shift[1] : 0);
+                for (int edge = 0; edge < 2; edge++) {
+                    int x0 = site.x + (edge == 0 ? side : 1) + ox;
+                    int x1 = site.x + (edge == 0 ? side : side - 1) + ox;
+                    int z0 = site.z + (edge == 0 ? 1 : side) + oz;
+                    int z1 = site.z + side + oz;
+                    Reply fill = arrange("stellurgytest fill " + DIM + " " + x0 + " " + y + " " + z0
+                            + " " + x1 + " " + y + " " + z1 + " " + (aboard ? IRON : SLAB_PAD_BLOCK));
+                    int cells = edge == 0 ? side : side - 1;
+                    requireArranged("the added " + (aboard ? "hull" : "support") + " edge must contain "
+                            + cells + " new cells: " + fill, fill.ok() && fill.integer("placed") == cells);
+                }
+            }
+            String adopted = events.awaitMatching(editMark, "hull_grid_adopted", reply ->
+                    Events.records(reply).stream().anyMatch(r -> Events.number(r, "afcX") == carrier.afcX
+                            && Events.number(r, "afcY") == carrier.afcY && Events.number(r, "afcZ") == carrier.afcZ
+                            && "adopted".equals(Events.text(r, "phase")) && Events.number(r, "distance") < 0
+                            && Events.number(r, "sizeX") == side && Events.number(r, "sizeZ") == side),
+                    "a completed 16 by 16 hull grid with its added row solid",
+                    "the measured acceptance hull must reach collision before landing another craft on it",
+                    LINK_BUDGET_TICKS);
+            System.out.println("[measure] actual sixteen-cell carrier grid: " + adopted);
+        } finally {
+            grid.close();
+        }
+    }
+
+    /**
+     * The craft's underside point less the deck's top point under it, in the world — {@code [dx, dy, dz]} — each
+     * mapped through its own ship's pose by production ({@code vs to-world}): two reads, one per hull.
+     */
+    private double[] gapToTheDeck(AssembledCraft craft, double[] underside, AssembledCraft carrier, double[] deckTop)
+            throws Exception {
+        Reply c = read("stellurgytest vs to-world " + DIM + " id " + craft.physicsId + " " + underside[0] + " "
+                + underside[1] + " " + underside[2]).requireOk("map the craft's underside into the world");
+        Reply d = read("stellurgytest vs to-world " + DIM + " id " + carrier.physicsId + " " + deckTop[0] + " "
+                + deckTop[1] + " " + deckTop[2]).requireOk("map the deck's top into the world");
+        return new double[]{c.number("worldX") - d.number("worldX"), c.number("worldY") - d.number("worldY"),
+                c.number("worldZ") - d.number("worldZ")};
     }
 }

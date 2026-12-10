@@ -19,8 +19,9 @@ import org.valkyrienskies.mod.common.ships.ship_world.PhysicsObject;
  * computer's controller, which the physics solver hands every physics step of the ship it sits on.
  *
  * <p>Entry reads the solver's own state for the step it is about to run — the velocity it carries
- * in, the angular velocity, the mass and the step length — so the window measures the CRAFT, not the
- * command. Return reads the controller's own verdict, whether it delivered less than was asked.</p>
+ * in, the angular velocity, the mass, the step length, and the world altitude of the physics pose and of the
+ * hull's underside at it — so
+ * the window measures the CRAFT, not the command. Return reads the controller's own verdict, whether it delivered less than was asked.</p>
  *
  * <p>Both points announce themselves before anything is filtered, so an empty window can be told
  * from a controller that never ran.</p>
@@ -42,8 +43,15 @@ public abstract class MixinFlightComputerPhysicsStepWindow {
         BlockPos p = self.getPos();
         Vector3d v = calc.getLinearVelocity();
         Vector3d w = calc.getAngularVelocity();
+        org.valkyrienskies.mod.common.ships.ship_transform.ShipTransform pose =
+                physo.getShipTransformationManager().getCurrentPhysicsTransform();
+        // The underside: the lowest corner of the hull's block box at this pose, read off the bake the
+        // collider reads this step.
+        org.valkyrienskies.mod.common.collision.HullDistance hull = physo.getHullDistance();
+        double bottomY = hull == null ? Double.NaN
+                : org.valkyrienskies.mod.common.collision.ShipPairCollider.worldBox(hull, pose)[1];
         PhysicsStepWindow.enter(self.getWorld(), physo, p.getX(), p.getY(), p.getZ(), dt,
-                v.x, v.y, v.z, w.x, w.y, w.z, calc.getMass());
+                v.x, v.y, v.z, w.x, w.y, w.z, calc.getMass(), pose.getPosY(), bottomY);
     }
 
     @Inject(method = "onPhysicsTick", at = @At("RETURN"), remap = false, require = 1)

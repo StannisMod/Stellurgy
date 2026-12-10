@@ -2,18 +2,23 @@ package dev.stannismod.stellurgy.block;
 
 import dev.stannismod.stellurgy.api.IFuelTank;
 import dev.stannismod.stellurgy.api.IRocketEngine;
+import dev.stannismod.stellurgy.api.fuel.FuelRegistry;
 import dev.stannismod.stellurgy.libvulpes.block.BlockFullyRotatable;
+import dev.stannismod.stellurgy.tile.TileFuelTank;
 import net.minecraft.block.material.Material;
 import net.minecraft.block.properties.PropertyEnum;
 import net.minecraft.block.state.BlockStateContainer;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumFacing;
+import net.minecraft.util.EnumHand;
 import net.minecraft.util.IStringSerializable;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.World;
+import net.minecraftforge.fluids.FluidUtil;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
@@ -191,12 +196,81 @@ public class BlockFuelTank extends BlockFullyRotatable implements IFuelTank {
                 world.setBlockState(pos,state.withProperty(FACING, targetfacing));
         }
 
+        net.minecraft.tileentity.TileEntity te = world.getTileEntity(pos);
+        if (te instanceof TileFuelTank) {
+            ((TileFuelTank) te).restore(carriedFluid(stack));
+        }
+    }
+
+    /** The item-stack key under which a broken tank carries what it held. */
+    private static final String CARRIED_KEY = "carriedFluid";
+
+    @Nullable
+    private static net.minecraftforge.fluids.FluidStack carriedFluid(ItemStack stack) {
+        net.minecraft.nbt.NBTTagCompound tag = stack.getTagCompound();
+        return tag != null && tag.hasKey(CARRIED_KEY)
+                ? net.minecraftforge.fluids.FluidStack.loadFluidStackFromNBT(tag.getCompoundTag(CARRIED_KEY)) : null;
+    }
+
+    // Removal is held back until harvestBlock so the drop can still read the tile's fluid; the vanilla
+    // order removes the block, and with it the tile, before the drops are made.
+    @Override
+    public boolean removedByPlayer(@Nonnull IBlockState state, World world, @Nonnull BlockPos pos,
+                                   @Nonnull EntityPlayer player, boolean willHarvest) {
+        return willHarvest || super.removedByPlayer(state, world, pos, player, false);
+    }
+
+    @Override
+    public void harvestBlock(@Nonnull World world, EntityPlayer player, @Nonnull BlockPos pos, @Nonnull IBlockState state,
+                             @Nullable net.minecraft.tileentity.TileEntity te, ItemStack tool) {
+        super.harvestBlock(world, player, pos, state, te, tool);
+        world.setBlockToAir(pos);
+    }
+
+    @Override
+    public void getDrops(@Nonnull net.minecraft.util.NonNullList<ItemStack> drops, IBlockAccess world, BlockPos pos,
+                         @Nonnull IBlockState state, int fortune) {
+        super.getDrops(drops, world, pos, state, fortune);
+        net.minecraft.tileentity.TileEntity te = world.getTileEntity(pos);
+        net.minecraftforge.fluids.FluidStack held = te instanceof TileFuelTank ? ((TileFuelTank) te).contents() : null;
+        if (held == null) {
+            return;
+        }
+        for (ItemStack drop : drops) {
+            if (net.minecraft.block.Block.getBlockFromItem(drop.getItem()) == this) {
+                net.minecraft.nbt.NBTTagCompound tag = drop.hasTagCompound()
+                        ? drop.getTagCompound() : new net.minecraft.nbt.NBTTagCompound();
+                tag.setTag(CARRIED_KEY, held.writeToNBT(new net.minecraft.nbt.NBTTagCompound()));
+                drop.setTagCompound(tag);
+                return;
+            }
+        }
+    }
+
+    @net.minecraftforge.fml.relauncher.SideOnly(net.minecraftforge.fml.relauncher.Side.CLIENT)
+    @Override
+    public void addInformation(ItemStack stack, @Nullable World world, List<String> tooltip,
+                               net.minecraft.client.util.ITooltipFlag flag) {
+        super.addInformation(stack, world, tooltip, flag);
+        net.minecraftforge.fluids.FluidStack carried = carriedFluid(stack);
+        if (carried != null) {
+            tooltip.add(net.minecraft.client.resources.I18n.format("tooltip.stellurgy.fueltank.carried",
+                    carried.amount, carried.getLocalizedName()));
+        }
     }
 
 
+    /** What every rocket fuel tank holds, millibuckets: one cubic metre of its role's fluid. */
+    public static final int CAPACITY_MB = 1000;
+
     @Override
     public int getMaxFill(World world, BlockPos pos, IBlockState state) {
-        return 1000;
+        return CAPACITY_MB;
+    }
+
+    /** The fuel registry type of the fluid this tank holds: a monopropellant. */
+    public FuelRegistry.FuelType role() {
+        return FuelRegistry.FuelType.LIQUID_MONOPROPELLANT;
     }
 
     @Override
@@ -209,8 +283,17 @@ public class BlockFuelTank extends BlockFullyRotatable implements IFuelTank {
     public net.minecraft.tileentity.TileEntity createTileEntity(World worldIn, IBlockState state) {
         // Wear lives only in the tile (no meta overload, no breaking render):
         // a worn tank may leak/explode on launch; replacing the block resets wear.
-        return new dev.stannismod.stellurgy.tile.TileWearable(
+        return new TileFuelTank(role(), CAPACITY_MB,
                 10, (float) dev.stannismod.stellurgy.api.StellurgyConfiguration.getCurrentConfig().increaseWearIntensityProb);
+    }
+
+    @Override
+    public boolean onBlockActivated(World world, BlockPos pos, IBlockState state, EntityPlayer player, EnumHand hand,
+                                    EnumFacing side, float hitX, float hitY, float hitZ) {
+        if (FluidUtil.interactWithFluidHandler(player, hand, world, pos, side)) {
+            return true;
+        }
+        return super.onBlockActivated(world, pos, state, player, hand, side, hitX, hitY, hitZ);
     }
 
     public enum TankStates implements IStringSerializable {

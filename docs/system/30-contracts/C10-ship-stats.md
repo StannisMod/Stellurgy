@@ -66,9 +66,10 @@ whose `ShipData.getUuid()` Stellurgy owns; **foreign ship** = any other physo.
 
   | what | where | value |
   |---|---|---|
-  | block mass table | `util/WeightEngine.java` `defaultMaterials()` | kilograms per block; ordinary block **500**, wood 750, stone 2000, iron 5000, anvil 7500; `fallback` 500, `fluidFallback` 5 kg per mB |
-  | Stellurgy component masses | same file | tank 1000, motor 10 000, guidance 9000, pressure tank / satellite hatch 25 000 |
-  | engine thrust | `block/BlockRocketMotor` and siblings | **newtons**: basic and bipropellant 490 500, nuclear nozzle 1 716 750, advanced 2 452 500, nuclear core limit 49 050 000 |
+  | block mass table | `util/WeightEngine.java` `defaultMaterials()` | kilograms per block; ordinary block **500**, wood 750, stone 2000, iron 5000, anvil 7500; `fallback` 500 |
+  | fluid mass | same file, `defaultFluids()` | a mB is a litre of the condensed form: density / 1000 kg (`weight-mass` INV-WGT-09) |
+  | Stellurgy component masses | same file | an empty propellant tank is 10 % of what it holds full (1 m³ of its role's fluid): hydrazine 102.1, hydrogen (bipropellant fuel, nuclear working fluid) 7.08, oxidizer 114.1; motor 10 000, guidance 9000, pressure tank / satellite hatch 25 000 |
+  | engine thrust | `block/BlockRocketMotor` and siblings (`getEngineDesign`) | **newtons**, rated `F_max`: basic and bipropellant 490 500, nuclear nozzle 1 716 750, advanced 2 452 500; a nuclear core is rated in WATTS, 1.1·10⁹ (STAT-35) |
   | the field | `api/StatsRocket` | `mass`; `getMass()`, `getDryMass()`; NBT key `mass` (C1) |
   | local weight | `api/StatsRocket.weightNewtons` | `mass · STANDARD_GRAVITY (9.81) · gravityMultiplier`, one expression every gravity-dependent quantity reads |
 
@@ -140,7 +141,7 @@ whose `ShipData.getUuid()` Stellurgy owns; **foreign ship** = any other physo.
 - **STAT-11** `[A][BEH]` The vector survives the frame-crossing paths — crossing, transit,
   relog: durable inputs ride NBT (STAT-3) and derived stats recompute on
   load (STAT-2). Nothing is lost beyond what already rides the NBT.
-- **STAT-12** `[A][BEH]` **Tier-2 warns and builds on confirmation; tier-1 refuses.** The vector + per-direction
+- **STAT-12** `[T][BEH]` **Tier-2 warns and builds on confirmation; tier-1 refuses.** The vector + per-direction
   weak-spot flags are readable BEFORE flight on two co-primary surfaces: the AFC ship-info GUI
   (`IModularInventory`, LIVE) and the rocket-assembler GUI (snapshot on the existing Scan button,
   which already runs `scanRocket` `TileRocketAssemblingMachine.java`) `[V]`. Localization is
@@ -149,7 +150,16 @@ whose `ShipData.getUuid()` Stellurgy owns; **foreign ship** = any other physo.
   `ErrorCode`s (a craft that did not materialise); they share the assembler surface, and the readout
   does not absorb that channel. **The gate differs by tier**: a tier-2 craft whose thrust cannot lift
   it off the body it was assembled on is built **after an explicit confirmation**; a tier-1 rocket is
-  refused outright (STAT-26..29). The asymmetry is the tiers' actual difference: a tier-2 hull can be
+  refused outright (STAT-26..29). **Both tiers judge the craft FULL and as BUILT** (maintainer ruling
+  2026-10-18, *"всё по рекомендациям"*, on the fork "the assembler judges a tier-2 craft on DESIGN with its
+  tanks full, as tier-1 already is"): the assembler's ship readout is solved on the pad's mass frame with
+  every rocket fuel tank full — its room filled with the fluid it holds, or, holding none, with the
+  heaviest its role accepts, STAT-29's choice (`HullSurvey#padMassWithTanksFull`) — and the gate, the
+  screen's thrust-to-weight and the warning all read its DESIGN view
+  (`TileRocketAssemblingMachine#assembleRocket`, `#updateText`). So whether the pad's tanks are filled
+  yet, and which drives the pool feeds now (STAT-38), never decides a build; the LIVE view is the
+  console's. `[T]` `TierTwoCraftFlightModelGroupTest#theAssemblerJudgesAShipFullAndAsBuilt`. REGIONS:
+  `clears full`, `clears only empty`. The asymmetry is the tiers' actual difference: a tier-2 hull can be
   **built onto in place** — adding a thruster is an ordinary block placement, folded into mass and
   inertia by the same hook the mass model rides — so a low-TWR ship is one you finish, not one you
   lose. A rocket has no mid-flight building and no control authority, so an under-thrusted one is
@@ -330,8 +340,8 @@ config flag disables consumption entirely, and with it every consequence that re
 BINARY — nothing is consumed — as the first stage.
 
 *Stress-test.* Falsifiable: a burn drains the pool by exactly what the allocator commanded; an empty
-pool zeroes the drive's live authority and leaves its design authority. Code: violated — availability
-is binary. Consistent with STAT-15/18. Edges: an empty pool mid-burn is a live-capability change and
+pool zeroes the drive's live authority and leaves its design authority. Code: the propellant budget is
+built (STAT-38..40); the power budgets are not — power-drawing families stay binary. Consistent with STAT-15/18. Edges: an empty pool mid-burn is a live-capability change and
 rebuilds through STAT-19's revision; the jump capacitor is never a propulsion budget.
 
 ### STAT-23 `[A]` — An engine is a PARAMETER SET, and its thrust is a law, not a constant
@@ -354,8 +364,9 @@ is per engine block; there is no feed network. Propellant `v_e` is the propellan
 for both tiers.
 
 *Stress-test.* Falsifiable as properties: at fixed power, thrust falls as `v_e` rises for a
-power-limited family and does not depend on power for chemistry. Code: violated — `IRocketEngine`
-carries an integer thrust and a per-tick fuel rate that imply 24.5–86 km/s (measured).
+power-limited family and does not depend on power for chemistry. Code: the law, the built-in bell and
+the families are written (STAT-30..32, `api/propulsion/`); boost columns and pressure bands are
+(STAT-42, STAT-43); the regime switch and overdrive are not.
 Consistent with STAT-16 (`u ≤ 1` against `F_max`; an overdrive is an explicit command above it, still
 under STAT-7a). Edge: a regime switch is a construction-revision event (STAT-19), at most one rebuild per
 `REBUILD_MIN_TICKS`.
@@ -370,24 +381,27 @@ because the allocator already KNOWS the mass it spent; the resample stays the au
 drift.
 
 *Stress-test.* Falsifiable: across a burn, frame mass lost equals mass ejected, to the tolerance, at any
-`contentMassScale`. Code: violated — the frame is `{structural, content, crew}` and propellant sits in
-`content` (`ship/mass/ShipMassFrame.java`). Consistent with STAT-6/20 (one mass model; the resample is
+`contentMassScale`. Code: built — the frame is `{structural, content, reaction, crew}`
+(`ship/mass/ShipMassFrame.java`; STAT-40, STAT-41). Consistent with STAT-6/20 (one mass model; the resample is
 the authority). Edge: a holder the frame cannot count (NBT contents) is not in the pool at all (STAT-22),
 so the term never sees mass it did not count.
 
-### STAT-25 `[A]` — The readout computes and SHOWS the bill; it never refuses
+### STAT-25 `[T][BEH]` — The readout computes and SHOWS the bill; it never refuses
 
-Beside STAT-12's TWR: available **Δv** per regime by the rocket equation over the counted propellant;
-the **ascent bill** to the shell for the body below or targeted, under the same drag and gravity
-model the flight uses; the **landing bill**; and the TWR at that body. A craft that cannot climb back
-out is told so before it descends, and may descend (an unreasonable act stays possible and costs what
-it costs; maintainer ruling 2026-10-02).
+Beside STAT-12's TWR, the console shows the **Δv aboard** per regime (STAT-45) and, for the body BELOW the
+craft, three legs computed by the flight's own law run forward (STAT-46): the **ascent bill** from where
+the craft stands to the line its takeoff fires on, the **landing bill** from there to the surface under its
+hull, and the **climb back out** from that surface on what the landing leaves — each with its Δv and its
+propellant, and, for a leg that does not make it, how far it gets — and a warning when the craft could not
+climb back out after landing. The TWR at that body is STAT-12's own figure: the body is the one the
+readout's field is taken in. A craft that cannot climb back out is told so before it descends, and may
+descend: nothing reads the bill to decide anything (an unreasonable act stays possible and costs what it
+costs; maintainer ruling 2026-10-02). In the world the bill and the flight agree (STAT-49).
 
-*Stress-test.* Falsifiable: the shown Δv equals `v_e·ln(m0/m1)` for the counted pool; a flight that
-spends the shown ascent bill reaches the shell within tolerance. Code: absent. Consistent with STAT-12
-(a readout raised to a confirmation, never a refusal) and STAT-21 (the same channels). Edge: the bill is
-computed by the flight's own model, never a second approximation — a readout that disagrees with the
-physics is a silent fallback.
+**Body below only**: no navigation target exists, and the descent trigger's nearest body may have no world
+to read a field, an air or a surface from yet, so a TARGETED body is not billed; where there is no body below
+— no field (a space cell), no orbit line, or a pose that cannot be read — the bill says which and shows the
+Δv aboard alone (`FlightBill.NoBody`). What the bill does not model is listed at STAT-46.
 
 ## The tier-1 launch gate — STAT-26..29
 
@@ -418,9 +432,9 @@ A ratio EQUAL to the threshold launches; the next number above refuses. `[V]` `S
 ### STAT-28 `[V]``[T]` — `advancedWeightSystem` off ⇒ no weight gate anywhere
 The gate answers yes; the assemblers therefore build anything with thrust. Out of this clause, by
 design: a craft with NO thrust is still refused by the assembler as `NOENGINES` (it has no engines,
-which is not a weight question), and `hasMissionFuelFor`'s "cannot lift itself here"
-(`TWR ≤ 1` at local gravity, `entity/EntityRocket.java:1404`) belongs to the fuel mechanic and is
-disabled with `rocketRequireFuel`. `[V]` `StatsRocket.java:320-322`.
+which is not a weight question), and the ascent forecast's "cannot climb here" (a craft whose first
+burning tick does not rise is forecast short, `api/propulsion/ClassicAscent#run`) belongs to the fuel
+mechanic, warns rather than refuses (STAT-34) and is disabled with `rocketRequireFuel`. `[V]` `StatsRocket.java:320-322`.
 `[T]` `RocketLaunchDepthTest#turningTheWeightSystemOffLiftsTheWeightGate`.
 
 ### STAT-29 `[V]``[T]` — ONE decision: every surface that judges launchability asks the gate
@@ -435,8 +449,8 @@ assembler builds can launch full from where it was built. A tank with no fluid c
 weighed full of the HEAVIEST fluid the fuel registry accepts for it
 (`StatsRocket.withTanksFull`, `:332`; `api/fuel/FuelRegistry.java`): ruling 1 says "full" and leaves the
 fluid open, and only the heaviest makes "built ⇒ launchable full" hold for every fuel the craft can
-take. In the shipped config every fuel weighs the weight engine's `fluidFallback`, so the choice is
-invisible until a pack gives fuels their own weights. The heaviest-fluid choice and the absence of a
+take; every shipped fuel has its own density row (INV-WGT-09). The choice is made in one place,
+`WeightEngine#heaviestFluidOf`, which the tier-2 assembler's full-tank weighing reads too (STAT-12). The heaviest-fluid choice and the absence of a
 one-gee no-arg `canLaunch()` / `getThrustToWeightRatio()` in the public API were ratified by the
 maintainer 2026-10-03 (*"всё утверждаю"*).
 `[T]` `RocketLaunchDepthTest#theAssemblerAndTheWeightGateGiveOneVerdictOnOneCraft` (refusal verdict
@@ -450,9 +464,261 @@ only one. Neither is ruled; a change to either must name it.
 
 Cost, in one line each: one gravity argument, and the assemblers ask the gate instead of keeping a
 copy; the assembler's verdict and the launch's are the same function on the same state; every tier-1
-launch and every assembler scan is affected, and a pack whose fuels weigh more than `fluidFallback`
-sees fewer crafts build; a moon is easier to leave than Earth, and a rocket that cannot launch full is
+launch and every assembler scan is affected, and a pack whose fuels are denser sees fewer crafts
+build; a moon is easier to leave than Earth, and a rocket that cannot launch full is
 refused at the assembler instead of on the pad.
+
+## The engine law and the propellant bill — STAT-30..37 (both tiers)
+
+STAT-23's law made concrete. **Terms.** **design** = what an engine block is built as, independent of
+what feeds it: family, `F_max`, the fraction of the propellant's exhaust velocity its cycle reaches,
+its built-in bell, and `η` for a power-limited family (`api/propulsion/EngineDesign`). **regime** = the
+design fed one propellant: `v_e`, `ṁ_max = F_max / v_e`, `F_max`, `η`, `A_exit`
+(`api/propulsion/EngineRegime`). **the tick** = the duration one tier-1 flight tick integrates over,
+`τ = sqrt(0.08 / 9.81) ≈ 0.0903 s` (STAT-6's vanilla gravity reference).
+
+Maintainer rulings these rest on, verbatim: *"1a, 2a, 3 - а кто такой гидролокс?"* and *"3a, гидразин"*
+(2026-10-16: a millibucket is a litre of the fluid's condensed form; one player-editable table; the
+inherited monopropellant is hydrazine); *"ок"* to the four family shapes, the touching core stack, the
+pair rows and the rename, and *"да-да"* to the advanced motor as a higher chamber pressure with a
+built-in bell (2026-10-17); *"По рекомендациям"* to the drain law, the warning fuel check, the built-in
+bell and the retired knobs (2026-10-17).
+
+- **STAT-30** `[T][SYS]` **The thrust law.** A regime fed power `P` gives
+  `F = min(ṁ_max·v_e, 2ηP/v_e, F_max)` and takes `F / v_e` of mass flow; a CHEMICAL regime's power
+  term is infinite, so its thrust does not depend on `P`; at a fixed `P` a power-limited regime's
+  thrust FALLS as its `v_e` rises wherever the power term binds; `P = 0` gives no thrust to a
+  power-limited family. The four family shapes are one type: chemical, nuclear thermal (the power of
+  its core stack, STAT-35), electric (a fixed `v_e` set by the build) and the divertor (two regimes at
+  the ends of its `v_e` range). REGIONS: `chemical`, `nuclear thermal`, `electric`, `divertor`,
+  `power binds`, `structure binds`, `no power`. FOR: STAT-23; maintainer ruling 2026-10-17 ("ок"). Pinned by `PropulsionLawsTest#theThrustLawHoldsForEveryFamilyShape`, `PropulsionLawsTest#atFixedPowerAPowerLimitedEngineLosesThrustAsItsExhaustQuickens`.
+- **STAT-31** `[T][SYS]` **The outside pressure.** Mass flow per throttle does not depend on the
+  ambient pressure; the force is `F − p_amb·A_exit`, never below zero (a separated nozzle pushes
+  nothing; separation's cost in damage is not built). A built-in bell's exit area is measured as
+  `A_exit = F_max·(1 − f_sl)/p₀`, `f_sl` the sea-level-to-vacuum thrust ratio of a measured engine of
+  its class and `p₀` one standard atmosphere, so a motor gives `F_max` in vacuum and `f_sl·F_max` at
+  one atmosphere. REGIONS: `vacuum`, `one atmosphere`, `past separation`. FOR: STAT-23 (1);
+  maintainer ruling 2026-10-17 ("По рекомендациям"). Pinned by `PropulsionLawsTest#theOutsidePressureMovesTheForceAndNeverTheFlow`.
+- **STAT-32** `[T][SYS]` **`v_e` is the propellant's.** A monopropellant's ceiling is its fluid row's
+  `monopropellantExhaustVelocity`; a pair's is its `propellantPairs` row, with the row's O/F by mass;
+  a nuclear-thermal regime's is `v_e = 8 500 m/s · sqrt((T / 2 700 K)·(2.016 / M))` from the core
+  temperature `T` and the working fluid's molar mass `M` (g/mol); the regime's `v_e` is that ceiling
+  times the design's cycle fraction. A propellant the table has no row for has NO `v_e` — absent,
+  never a guess: a pair with no row is refused at fill and a bipropellant craft whose configured fuel
+  and oxidizer lists contain a pair with no row is refused at assembly, naming the pair. REGIONS:
+  `monopropellant`, `pair`, `nuclear thermal`, `no row`. FOR: maintainer ruling 2026-10-17 ("ок"). Pinned by `PropulsionLawsTest#aPropellantsExhaustVelocityIsItsRowsAndNothingElse`, `PropulsionLawsTest#aNuclearExhaustGoesAsTheRootOfTemperatureOverMolarMass`.
+- **STAT-33** `[T][SYS]` **The drain law.** A burning tier-1 engine ejects `F·τ / v_e` kilograms per
+  tick at the force `F` it applied — `F_max` (after `thrustMultiplier`) in the classic ascent, the
+  force the free-flight step applied in free flight; the kilograms become millibuckets by the fluid's
+  density (INV-WGT-09), a pair split by its O/F by mass; the fraction of a millibucket left over is
+  CARRIED to the next tick and never rounded up, so over any burn the millibuckets drained times the
+  mass per millibucket equal the mass ejected to within one millibucket per tank. A tick that applies
+  no force drains nothing. `rocketsRequireFuel` off drains nothing. REGIONS: `monopropellant`, `pair`,
+  `less than a millibucket a tick`, `no force`. FOR: STAT-24; maintainer ruling 2026-10-17
+  ("По рекомендациям"). Pinned by `PropulsionLawsTest#theDrainTakesWhatTheBurnEjectedToWithinAMillibucket` (the law); the free flight's wiring of it — a full burn drains `F·τ/v_e` a flight tick with τ = 90.3 ms, a half-throttle burn half of that — by `FreeFlightCycleTest#aFreeFlightBurnDrainsThePropellantOfTheForceItApplied`; the classic ascent's wiring has no test.
+- **STAT-34** `[T][BEH]` **The fuel check is the rocket equation run through the flight's own law, and
+  it warns.** Before a tier-1 launch, and at the assembler, the craft's ascent is run tick by tick
+  through the same per-tick climb, drain and coast as the flight, from where it stands to the
+  transfer line; a craft that would not reach the line is TOLD so — how high it would get against the
+  line — and still launches or builds. So the propellant a rocket needs to reach a height grows with
+  its loaded mass as the rocket equation says. The TWR gate (STAT-26..29) is unaffected and still
+  refuses. REGIONS: `reaches the line`, `runs dry short of it`. FOR: STAT-25; maintainer ruling
+  2026-10-17 ("По рекомендациям"). Pinned on the law, which is pure (`api/propulsion/ClassicAscent`), by `PropulsionLawsTest#thePropellantAClimbNeedsGrowsWithTheLoadAsTheRocketEquationSays`, `PropulsionLawsTest#aClimbReachesTheLineExactlyWhenItsPropellantCanBuyIt`; the launch's wiring by `RocketFlightFailureModesTest#launchWithZeroFuelStillTransitionsToInFlight`, the assembler's (a rocket's only) by `RocketRequireFuelDisableAssemblesTest#aShipIsNotHeldToTheClimbToOrbitThatARocketIs`.
+- **STAT-35** `[T][SYS]` **A nuclear core is rated in thermal power and temperature, and its fuel is
+  consumed.** A core delivers its rated power (× `nuclearCorePowerRatio`) at its rated temperature
+  while it holds a fuel element with burn-up left, and NO power otherwise. Energy produced advances
+  the element's burn-up; an element holds `mass × enrichment × 8.2·10¹³ J/kg` (complete fission of
+  U-235); a burned-out element becomes spent fuel of the same mass, which stays in the core until the
+  player takes it out. REGIONS: `fuelled`, `burns out this tick`, `spent`, `empty`. FOR: maintainer
+  ruling 2026-10-17 ("ок"). Pinned on a tier-1 free flight by
+  `NuclearEngineRocketAssemblyTest#anElementBurnsOutAtItsCapacityAndItsCoreGivesNoMorePower` (burn-up
+  advances by `P·τ` a flight tick, an element is fresh short of its capacity and spent past it, a spent
+  core gives no power and the thrust loses its share), the empty core by
+  `NuclearEngineRocketAssemblyTest#anEmptyCoreGivesTheNozzleNothing`; the spent element's mass and the
+  exact tick of the burn-out are not pinned.
+- **STAT-36** `[T][SYS]` **A nuclear nozzle draws from the core stack it touches.** On both tiers the
+  power a nuclear nozzle may use is that of the contiguous column of cores behind it — the side
+  opposite its exhaust — and no other; tier-1 sums the stacks of the nozzles it counts. A nozzle with
+  no fuelled core behind it gives no thrust. FOR: maintainer ruling 2026-10-17 ("ок"). Pinned on tier 1
+  by `NuclearEngineRocketAssemblyTest#nuclearCoreAboveMotorContributesNuclearThrust` and
+  `#misplacedNuclearCoreFailsAssemblyWithNoEngines`; on tier 2 by
+  `TierTwoCraftFlightModelGroupTest#aNuclearNozzleDrawsOnTheCoreColumnBehindItAndOnNothingElse` (no fuelled
+  core: no force; one behind it: one core's power-bound force; a fuelled core beside it: nothing more; the
+  whole column: two); a SIDEWAYS nozzle — its nozzle drawn pointing away from the one core beside it — by
+  `TierTwoCraftFlightModelGroupTest#aSidewaysMotorPushesTowardTheTankOrCoreThatFeedsIt` (one core's force,
+  toward the core). A sideways column of more than one core is not exercised.
+- **STAT-37** `[T][SYS]` **A tier-2 reaction actuator declares what it takes.** Each motor actuator
+  carries, per regime it can run (one per propellant the fuel registry accepts for its role that has
+  a row), its mass flow and its power at full throttle, both linear in throttle; its force is the
+  law's (STAT-30, STAT-31) at the world's pressure. Where a nuclear nozzle's force depends on which
+  working fluid feeds it and nothing aboard decides that yet, its force is the LEAST over its regimes
+  — authority never promised on a fluid the craft may not carry. Nothing is drained on tier-2 yet
+  (STAT-22's binary first stage). FOR: STAT-22. Pinned by `PropulsionLawsTest#theOutsidePressureMovesTheForceAndNeverTheFlow`, `PropulsionLawsTest#aNozzleWhoseFluidIsUndecidedOffersTheLeastOfItsRegimes`.
+  *Superseded in part by STAT-38..40*: on a metered craft the tier-2 drain is built; the sentence "nothing
+  is drained on tier-2 yet" holds only with `rocketRequireFuel` off.
+
+## Consumption on tier 2 — STAT-38..44
+
+STAT-22, STAT-23 (2)(3) and STAT-24 made concrete. **Terms.** **the pool** = per fluid, the propellant in
+the holders aboard (below). **metered** = `rocketRequireFuel` on — the one switch for both tiers; off, the
+pool is not read, nothing is booked or drained, and every working drive is LIVE as designed
+(`integration/vs/ShipPropellant#metered`). **the step** = one physics step of the substrate, `Δt` its SI
+seconds (`dt · PhysicsUnits.SECONDS`) — the duration its force is integrated over, so the mass booked for a
+step is the mass its impulse carried. **a boost column** = the second column of a drive with a variable
+exhaust velocity (`Actuator#boostOf`).
+
+Maintainer rulings these rest on: the 2026-10-02 propulsion-physics rulings (every reaction drive consumes;
+reaction mass its own term, never scaled; the pool draws only from what the frame counts; boost as a second
+column under one capacity, cruise first; recipes cached per pressure band) — the sources of STAT-22..24.
+
+- **STAT-38** `[T][SYS]` **The pool, and what feeds a drive.** The pool is, per fluid, the contents of every
+  holder aboard whose contents the mass frame counts — a tile's fluid capability on its unsided face, what
+  `WeightEngine` weighs — holding a fluid some reaction drive can burn (`FuelRegistry#isEnginePropellant`);
+  a fluid inside an item, or in NBT, is not in it. Metered, a drive is LIVE only when every fluid of one of
+  its regimes has a positive pool, and then at the ONE regime among those with the least force at the solve
+  pressure, ties by propellant name (`Actuator#fedBy`) — **an INTERIM rule** (maintainer ruling 2026-10-18):
+  it stands only until a per-engine console setting names the fluid a drive burns, and is then replaced by
+  that setting, not refined; a drive with none is absent from LIVE and stays in
+  DESIGN, and the readout names the propellants it waits for (`ShipReadout#starvedFor`). A change in which
+  fluids the pool holds, or in the switch, is a live-capability change: the model rebuilds (STAT-19), at most
+  once per `SURVEY_MIN_TICKS`. REGIONS: `fed`, `one of two fed`, `none fed`. FOR: STAT-22. Pinned by
+  `PropulsionLawsTest#aDriveRunsOnlyOnWhatIsAboard`; the survey's wiring by
+  `TierTwoCraftFlightModelGroupTest#aBurnDrainsWhatItEjectsAndAnEmptyTankIdlesTheDrive`.
+- **STAT-39** `[T][SYS]` **The budget is STAT-18's λ term.** A metered step's command — composed, scaled into
+  range, clipped to the wheels, desaturated — is scaled by one more factor
+  `min(1, min_q available_q / requested_q)`, `requested_q` the mass of fluid `q` its throttles would eject in
+  the step (each drive's full-throttle flow × throttle × `Δt` × its regime's mass share of `q`, a pair split
+  by its O/F), and is flagged saturated when that factor bites. The command reports the mass it ejects, which
+  never exceeds what was available; unmetered, there is no factor. REGIONS: `covered`, `bites`, `empty`,
+  `pair`. FOR: STAT-22, STAT-18. Pinned by `PropulsionLawsTest#aStepEjectsWhatItsThrottlesBurnAndNeverMoreThanIsAboard`.
+- **STAT-40** `[T][SYS]` **What a step ejects is drained, and the frame loses it the same tick.** A step's
+  ejection is booked at once, so the next step's budget is the pool net of everything ejected and not yet
+  drained (`PropellantLedger`). The game tick takes it out of the holders as whole millibuckets per fluid,
+  in position order, never rounded up, the fraction left owed — so over a burn the mass drained trails the
+  mass ejected by under one millibucket per fluid plus one tick's ejection. The physics record loses exactly
+  the drained mass at the holders it left, in that tick: mass, centre and tensor as the frame built without
+  it (`ShipMassFrameBuilder#remove`, `ShipInertiaWriter#removeFrom`); the slow mass round stays the
+  authority that catches drift (STAT-20). A pool that GROWS between two drains — a fill — is written to
+  the record that same tick by the authoritative pass (`ShipMassTrigger#backgroundRound`), so a drain
+  never takes off the record mass it was never given (`TileAdvancedFlightComputer#tickPropellant`; `[V]`
+  — read, not witnessed by a test). What is owed when the flight computer unloads is lost — under one
+  tick's ejection and a millibucket per fluid. REGIONS: `net of what was ejected`, `drained`, `the record`.
+  FOR: STAT-24. Pinned by `PropulsionLawsTest#whatAStepEjectsIsOwedUntilDrainedAndLeavesTheBodyExactly`; the
+  drain in the world by `TierTwoCraftFlightModelGroupTest#aBurnDrainsWhatItEjectsAndAnEmptyTankIdlesTheDrive`.
+- **STAT-41** `[T][SYS]` **Reaction mass is its own term, at its real mass.** The pool's fluids are the
+  frame's `reaction` term at their real mass for every `contentMassScale`; items and every other fluid are
+  `content`, scaled (`ShipHullMass`, `WeightEngine#reactionWeight` / `#cargoWeight`). So the frame's total
+  is `structural + k·cargo + reaction + crew`, and what a burn takes off the frame is the mass it drained,
+  whatever `k`. Propellant is never counted twice: it is in `reaction` and in no other term. REGIONS:
+  `scale one`, `scale zero`. FOR: STAT-24. Pinned by
+  `TierTwoCraftFlightModelGroupTest#propellantWeighsItsRealMassWhateverTheContentScale`.
+- **STAT-42** `[T][SYS]` **Boost columns share their engine's capacity, and cruise comes first.** A drive with
+  a boost regime is two columns, cruise and boost: every recipe and every command keeps
+  `u_cruise + u_boost ≤ 1` (a row of the programme; one more term of the range factor). The cruise tables
+  leave boost columns out; every table is solved at one rebuild. With the ship-wide switch off no boost
+  column is used; with it on an axis takes the cruise sustained recipe while that suffices, then the
+  sustained recipe that may use boost, then a burst — so an asymmetric hull boosts the drive that limits a
+  direction and raises the others to keep it clean. No engine has a boost regime yet: the switch has no key
+  or profile, and the flight computer runs cruise. REGIONS: `switch off`, `within cruise`, `past cruise`,
+  `asymmetric`. FOR: STAT-23 (2). Pinned by `PropulsionLawsTest#boostIsASecondColumnUnderOneCapacityTakenOnlyPastCruise`.
+- **STAT-43** `[T][SYS]` **Recipes hold over a pressure band.** A capability is solved at one outside pressure
+  `p₀` — the world's (`AtmosphereDensity#pascals`), which every drive aboard is evaluated at — and holds
+  over `|p − p₀| ≤ w`, `w` the largest pressure change at which every cached recipe's added off-axis wrench
+  (`|Δp|·Σ|uᵢ|Aᵢ` in force, `|Δp|·Σ|uᵢ|Aᵢ|rᵢ|` in torque) stays within STAT-16's residual tolerances, and
+  never across a regime's separation pressure. Inside the band the applied force is each drive's affine law
+  at the step's pressure (`ShipCapability#wrenchAt`); outside it the flight computer rebuilds the model. The
+  pressure is one number per world today, so a band is left only by changing worlds. REGIONS: `inside`,
+  `outside`. FOR: STAT-23 (3). Pinned by `PropulsionLawsTest#aRecipeHoldsOverItsPressureBandAndFollowsTheAffineLawInside`.
+- **STAT-44** `[T][SYS]` **A rocket fuel tank holds its role's propellant, a cubic metre of it.** Maintainer
+  ruling 2026-10-18 (*"всё по рекомендациям"*, on the fork "the rocket fuel tanks become real holders"). Every
+  rocket fuel tank — `BlockFuelTank` and the bipropellant-fuel, oxidizer and nuclear-working-fluid tanks that
+  extend it — holds up to one cubic metre, 1000 mB (`BlockFuelTank#CAPACITY_MB`, the volume the tank masses
+  were derived for, `WeightEngine`), of the fluids its ROLE accepts: the fuel registry type the block stands
+  for (`BlockFuelTank#role`), filled from the `rocketFuels` / `rocketBipropellants` / `rocketOxidizers` /
+  `rocketNuclearWorkingFluids` lists (C4). Every other fluid is refused. It answers the Forge fluid
+  capability on every face, so a pipe, a bucket (`BlockFuelTank#onBlockActivated`) and a drain reach it, and
+  keeps its contents in its tile's NBT (`TileFuelTank`, C1). What it holds the frame weighs (STAT-41), so a
+  ship's tanks are holders of its pool (STAT-38) and the tanks a ship is built with are what it burns. A
+  tier-1 rocket burns its stats' propellant instead, loaded at the fuelling station, so its assemblers refuse
+  a rocket whose tanks hold fluid and a gas harvest never fills them (rocket-assembly INV-RASM-15). REGIONS:
+  `its role`, `another role`, `past its capacity`. Pinned by
+  `TierTwoCraftFlightModelGroupTest#aRocketFuelTankHoldsOnlyItsRolesFluidAndACubicMetreOfIt`; the drain from
+  one by `TierTwoCraftFlightModelGroupTest#aBurnDrainsWhatItEjectsAndAnEmptyTankIdlesTheDrive`.
+
+**Not built, and why**: power budgets (STAT-22's second and third terms — no power allocation and no
+electric drive exist; power-drawing families stay on the binary stage); the boost switch's key, profile and
+HUD (no engine has two regimes). The feed-exit heat of C12
+HEAT-4 does not exist; when it does, it reads the drain and is off with it.
+
+## The bill — STAT-45..49 (tier 2)
+
+STAT-25 made concrete (`ship/control/FlightBill`, `integration/vs/FlightBillSurvey`). **Terms.** **a leg** =
+one stretch of flight the bill follows: the ascent, the landing, the climb back. **the step** = one physics
+step, `VSConfig#getTimeSimulatedPerTick` engine seconds (a sixtieth: 0.0301 SI s). **the climb command** = what
+full upward throttle with Flight Assist off commands, `SHIP_MAX_SPEED` straight up (40 blocks per engine
+second, 22.15 m/s). Maintainer rulings these rest on: the 2026-10-02 propulsion-physics rulings — STAT-25's
+own, and that a takeoff starts from the planet's real line — and that the ascent integrates its thrust over
+the pressure the climb meets, step by step, never a vacuum figure.
+
+- **STAT-45** `[T][SYS]` **Δv aboard is the rocket equation over what the live drives can burn.** One row per
+  distinct regime a LIVE drive burns: its exhaust velocity `v_e` is its full-throttle force in vacuum over its
+  full-throttle flow (the propellant's ceiling times the design's cycle, STAT-32); its usable propellant is the
+  most of its mixture the pool supplies (a pair: the least of each fluid over its share by mass); its Δv is
+  `v_e·ln(m0/(m0 − usable))`, `m0` the frame's whole mass. With consumption off there is no row: nothing is
+  spent. REGIONS: `monopropellant`, `pair`, `consumption off`. FOR: STAT-25. Pinned by
+  `PropulsionLawsTest#theDeltaVAboardIsTheRocketEquationOverWhatTheLiveDrivesBurn`; on a real ship's readout
+  — the surveyed pool and the frame's whole mass handed to it — by
+  `TierTwoCraftFlightModelGroupTest#aCraftCarryingItsAscentBillCrossesTheLineAndOneShortOfItDoesNot`.
+- **STAT-46** `[T][SYS]` **A leg is the flight law run forward.** From rest, step by step in the order the
+  physics step applies them: the air takes its share of the velocity (`FreeFlightPhysics#ambientDragFactor`
+  at the world's density — the pressure is one number per world, STAT-43, so the thrust's pressure term is
+  the model's own); the flight computer's velocity law asks the acceleration that brings the craft to the
+  command against the field (`FreeFlightPhysics#shipControlAccel`, its gravity feed-forward included); the
+  hull delivers the fraction of its LIVE sustained heave recipe that gives it, at most all, held inside the
+  pool by the one factor the scarcest fluid allows, ejecting each fluid's flow by that fraction (STAT-47);
+  and the field pulls (STAT-14). **The profiles**: the **ascent** climbs from the craft's pose on the climb
+  command until a coast — nothing pushing, the air and the field acting — would carry it to the entry line
+  (`TileAdvancedFlightComputer#entryCeiling`), then coasts: the least a climb on the command spends, and what
+  a craft carrying no more than that does when it holds the throttle until its tanks run dry — `reaches the
+  line`, or turns back below it, `runs dry short of it` (its apex) or `stalls` (thrust below weight,
+  propellant left); the
+  **landing** falls with no linear command and lights the brake (a command of zero) at the LATEST step from
+  which it still stops at or above the surface — the pose at which the hull's lowest point rests on the
+  highest ground under its footprint — and, a stop above the surface being a hover, goes on down from there
+  the same way on what it has left until a descent gains no height: `stops at the surface` (within a step's
+  fall of it), or `cannot stop` (the speed it strikes at — a craft whose propellant runs out while it brakes);
+  the **climb back** is the ascent from that surface on what the landing left (the ascent itself for a
+  craft already down). A bill follows at most `FlightBill.MAX_STEPS` = 2²⁰ steps over all its legs — room
+  for seven of Earth's climbs at the command (100 000 blocks at 22.15 m/s is 150 000 steps) — and a leg cut
+  there says so (`BEYOND_HORIZON`). **What it does not model**, each a way the flight differs: the scheme
+  divides by the model's mass, rebuilt on a cadence (MECH-SFM-07), where a leg divides by its own — the
+  deadbeat then holds the craft `(r − 1)·g·Δt/r` off the command, `r` the ratio of the two; the drain moves
+  the physics record once per game tick, not per step (STAT-40); what the attitude hold spends, in flight and
+  against a pad before it (a craft is billed for what it holds when the model is solved); a craft that
+  is not upright (the heave axis is taken as straight up); collisions. REGIONS: `reaches the line`,
+  `runs dry short of it`, `stalls`, `stops at the surface`, `cannot stop`. FOR: STAT-25. Pinned by
+  `PropulsionLawsTest#aClimbSpendsWhatTheLawAsksAndSaysHowHighItGets`,
+  `PropulsionLawsTest#aLandingBrakesAtTheLastStepThatStillStopsAboveTheSurface`.
+- **STAT-47** `[T][SYS]` **A leg's step is the control scheme's step.** For the upward acceleration the law
+  asks, a leg's step accelerates the craft by the force the scheme's command for that acceleration applies,
+  over the craft's mass, and ejects what that command ejects — under the hull's authority, at it, and where
+  the budget bites. FOR: STAT-25 (a bill that disagrees with the flight is a silent fallback). REGIONS:
+  `under authority`, `at authority`, `the budget bites`. Pinned by
+  `ShipMotionJointsTest#aLegsStepIsTheControlSchemesStep`.
+- **STAT-48** `[T][SYS]` **The bill rides the readout.** It is computed when the flight computer solves its
+  model (MECH-SFM-07), for where the craft stands then, at rest, and never per tick — at most `MAX_STEPS`
+  steps of a few multiplications each on that game tick; it travels in the readout's wire after the
+  starved propellants (C2) and arrives whole: every row, the start, line and surface, and every leg.
+  REGIONS: `a body below`, `no body below`. FOR: STAT-25, STAT-21. Pinned by
+  `ShipReadoutTest#theWireCarriesTheBill`.
+- **STAT-49** `[T][BEH]` **In the world the bill and the flight agree, within a tenth.** A craft flown on the
+  bill's climb — Flight Assist off, full upward throttle held — carrying the propellant a bill says the climb
+  spends and a tenth more crosses the line, and one carrying a tenth less turns back short of it, told so by
+  its own bill. REGIONS: `reaches the line`, `runs dry short of it`. Pinned by
+  `TierTwoCraftFlightModelGroupTest#aCraftCarryingItsAscentBillCrossesTheLineAndOneShortOfItDoesNot`
+  (measured 2026-10-19 at a quarter gee in the overworld's air, the line at Y 255 from a pad at Y 154: the
+  bill of six full tanks spends 3 092 kg for 32.3 m/s; a craft carrying 3 401 kg crossed, one carrying
+  2 782 kg was told it runs dry at Y 240.6 and turned back at Y 237.8).
 
 ## Status of the tier-2 clauses (read with `ship-flight-model`)
 
@@ -469,7 +735,7 @@ refused at the assembler instead of on the pad.
 | STAT-8 / 9 shield, drive readouts | seam only: `FlightModelChangedEvent` carries the readout; no system contributes yet | C5 |
 | STAT-10 registration seam | `[V]` the event on the bus (an extension point) | C5 |
 | STAT-11 survives crossing/relog | `[A]` derived state rebuilds on the new tile; no e2e pins this yet | — |
-| STAT-12 pre-flight readout, tier-2 warns | `[V]` AFC console (DESIGN\|LIVE) + assembler Scan; TWR < 1 warns, second press builds | MECH-SFM-09/10 |
+| STAT-12 pre-flight readout, tier-2 warns | `[T]` AFC console (DESIGN\|LIVE) + assembler Scan, judged on DESIGN with the tanks full; TWR < 1 warns, second press builds | MECH-SFM-09/10 |
 | tunables | `SURVEY_MIN_TICKS`, `READOUT_PUSH_TICKS`, wheel `TORQUE`/`MOMENTUM_CAPACITY`, `AllocationTolerances` | — |
 | STAT-14 per-world gravity | `[V][T]` | — |
 | STAT-15 twelve signed, sustained/burst | `[T]` | INV-SFM-02/04 |
@@ -480,7 +746,13 @@ refused at the assembler instead of on the pad.
 | STAT-19 cached recipes, revisions | `[V]` recipes cached per model; the model's revision is the one counter | MECH-SFM-07 |
 | STAT-20 mass seam | `[V][T]` | MECH-SFM-02 |
 | STAT-21 client channels | `[V]` one packet of primitives to the pilot and console viewers only (`PacketShipReadout`) | C2 |
-| STAT-22..25 propulsion physics | `[A]` | — |
+| STAT-22..24 propulsion physics | `[A]` | made concrete by STAT-30..43 |
+| STAT-25, STAT-45..49 the bill | `[T]` Δv aboard, the three legs, the wire, the agreement with the scheme (fast tiers); the bill and the flight in the world (`TierTwoCraftFlightModelGroupTest`); body below only, the assembler's scan carries no bill | ship-flight-model MECH-SFM-12 |
+| STAT-38..43 tier-2 consumption, boost columns, pressure bands | `[T]` laws in `PropulsionLawsTest`; the survey, drain and frame in `TierTwoCraftFlightModelGroupTest`; power budgets and the boost switch not built | ship-flight-model MECH-SFM-11 |
+| STAT-44 rocket fuel tanks hold their role | `[T]` `TileFuelTank`, in `TierTwoCraftFlightModelGroupTest` | blocks MECH-BLK-03 |
+| STAT-30..34, 37 engine law, drain, forecast, declaration | `[T]` on the laws (`PropulsionLawsTest`); the launch warning and the assembler's forecast are pinned in the server tier; the free-flight drain wiring by `FreeFlightCycleTest`, the classic ascent's has no test | — |
+| STAT-35, STAT-36 core fuel and stack | `[T]` — `TileNuclearCore`, `RocketEngineTally`, `ChemicalMotorActuators#addNuclear`; the tier-1 scan's cases, burn-up, burn-out and spent fuel in flight in `NuclearEngineRocketAssemblyTest`, the tier-2 nozzle's column, upright and sideways, in `TierTwoCraftFlightModelGroupTest` | — |
 
-**Known not built**: gimbals (STAT-16), budgeted resources (STAT-22). The hyperdrive reads the real
+**Known not built**: gimbals (STAT-16), the power budgets of STAT-22 (the propellant budget is
+STAT-38..40). The hyperdrive reads the real
 mass (MECH-HYP-09).

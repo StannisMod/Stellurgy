@@ -44,6 +44,14 @@ below for the resulting cyclic coupling).
   `valkyrienskies/…/WorldServerShipManager` on the server game thread. The thread + handler contract
   is in the class javadoc; contract C5 B.10 routes. (`event/ShipEvent` now carries only the flight
   computer's two edges.)
+- **Propulsion parameter sets** — `propulsion/EngineDesign` (an engine as parameter sets — thrust,
+  cycle, bell — with honest propellant on both tiers), `propulsion/EngineRegime`, `NuclearThermal`,
+  `PropellantDrain`, and `propulsion/ClassicAscent` (the tier-1 climb and its forecast).
+  → [`rocket-stats.md`](./rocket-stats.md) (C10 STAT-30..34)
+- **Collision impulse publication** — `event/ShipCollisionImpulseEvent` (with its `Report` and
+  `Point`): each solved impulse a physics step exchanged, built by the solve, marshalled off the
+  physics thread and posted by the engine's ship manager; the solve it reports is
+  [`valkyrienskies`](../valkyrienskies.md)'s (MECH-VSK-17).
 - **Interfaces, capabilities, astronomy, sealing** — `dimension/IDimensionProperties`,
   `stations/ISpaceObject`, `stations/IStorageChunk`, `IPlanetaryProvider`, `IInfrastructure`,
   `IMission`, `IGravityManager`, `atmosphere/IAtmosphereSealHandler`,

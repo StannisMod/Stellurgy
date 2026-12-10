@@ -83,7 +83,7 @@ public class VSShipIndexClientGroupTest extends AbstractSharedVsClientTest {
      * the client never loaded has nothing to unload — and a break of the handler's loading fails them as
      * an arrangement, which is what they are.</p>
      */
-    @Pins("INV-VSK-18")
+    @Pins("INV-VSK-42")
     @RedWitness(verdict = "an index addressed to another world unloaded a ship of the world the client is in",
             member = "ShipIndexDataMessageHandler#onMessage",
             at = "if (world == null || world.provider.getDimension() != message.dimensionID)",
@@ -145,7 +145,7 @@ public class VSShipIndexClientGroupTest extends AbstractSharedVsClientTest {
      * split one position lookup in two; the gate is the player-visible half, the load the one a break of
      * this handler reaches.</p>
      */
-    @Pins("INV-VSK-19")
+    @Pins("INV-VSK-43")
     @RedWitness(verdict = "the client must load the craft built on a claim given back",
             member = "ShipIndexDataMessageHandler#onMessage",
             at = "if (holder.isPresent() && !holder.get().getUuid().equals(shipData.getUuid()))",
@@ -216,7 +216,7 @@ public class VSShipIndexClientGroupTest extends AbstractSharedVsClientTest {
      * <p>What it does not see: the chunk-replacement path, which tears a render chunk down the same way; and
      * the drawing itself — it reads the set that is drawn, not a frame.</p>
      */
-    @Pins("INV-VSK-15")
+    @Pins("INV-VSK-39")
     @RedWitness(member = "PhysRenderChunk#killRenderChunk",
             at = "Minecraft.getMinecraft().renderGlobal.updateTileEntities(tileEntitiesToRender, new ArrayList<>());",
             replacedBy = "", fails = "a ship the client unloaded must leave none of its tiles for it to draw",

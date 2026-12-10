@@ -1,23 +1,12 @@
 package org.valkyrienskies.mod.common.collision;
 
-import gnu.trove.list.TIntList;
-import gnu.trove.list.array.TIntArrayList;
-import net.minecraft.block.state.IBlockState;
-import net.minecraft.util.math.AxisAlignedBB;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.BlockPos.MutableBlockPos;
-import net.minecraft.util.math.MathHelper;
 import net.minecraft.world.ChunkCache;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
-import org.apache.commons.lang3.tuple.ImmutableTriple;
-import org.apache.commons.lang3.tuple.Triple;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
-import org.valkyrienskies.mod.common.ValkyrienSkiesMod;
 import org.valkyrienskies.mod.common.config.VSConfig;
 import org.valkyrienskies.mod.common.physics.PhysicsCalculations;
-import org.valkyrienskies.mod.common.ships.block_relocation.SpatialDetector;
 import org.valkyrienskies.mod.common.ships.ship_transform.ShipTransform;
 import org.valkyrienskies.mod.common.ships.ship_world.PhysicsObject;
 import org.valkyrienskies.mod.common.util.datastructures.IBitOctree;
@@ -25,246 +14,202 @@ import org.valkyrienskies.mod.common.util.datastructures.ITerrainOctreeProvider;
 import org.valkyrienskies.api.TransformType;
 
 import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Iterator;
 import java.util.List;
-import java.util.concurrent.ThreadLocalRandom;
-import java.util.function.Consumer;
 
 /**
- * Handles the task of finding and processing collisions between a PhysicsObject and the game
- * world.
+ * Finds and answers, every physics step, the contacts between one ship and the world's terrain.
  *
- * @author thebest108
+ * <p>The hull is its baked distance and surface points ({@link HullDistance}, published by the ship); the terrain
+ * is its solid blocks, measured on the spot ({@link TerrainShape}). Two kinds of point meet: a hull surface point
+ * sunk into terrain, pushed out along the terrain's way out; and a point of a terrain block's convex edge sunk into
+ * the hull, pushed out along the hull's own way out — which is what a hull tipped over an edge needs, because there
+ * the terrain's way out is not the hull face's normal. A point of either kind not yet sunk but within the hull's
+ * SKIN of what it faces ({@link ContactSolve#skin}) is a contact too, a gap the hull can close within the step.
+ * Every contact of a step is answered together with every other contact of the ship's island
+ * ({@link ContactIslands}), its contacts with other ships included ({@link ShipPairCollider}).</p>
+ *
+ * <p>Threads: {@link #tickUpdatingTheCollisionCache}, {@link #stepBody}, {@link #terrainContacts} and
+ * {@link #settle} run on the physics thread; {@link #findContacts} runs on the physics pool, one task per ship, and
+ * writes only this ship's own step state.</p>
  */
 public class WorldPhysicsCollider {
 
-    // Used to expand the AABB used to check for potential collisions; helps prevent
-    // ships ghosting through blocks
-    public static final double AABB_EXPANSION = 2D;
-    // The range we check for possible collisions with a block.
-    public static final double RANGE_CHECK = 1.8D;
-    // The minimum depth a collision projection must have, to not use the default
-    // collision normal of <0, 1, 0>
-    public static final double AXIS_TOLERANCE = .3D;
-    // Time in seconds between collision cache updates. A value of .1D means we
-    // update the collision cache every 1/10th of a second.
-    public static final double CACHE_UPDATE_PERIOD = .01;
     // Determines how 'bouncy' collisions are
     public static final double COEFFICIENT_OF_RESTITUTION = .52D;
 
     // Greater coefficients result in more friction
     public static final double KINETIC_FRICTION_COEFFICIENT = .15D;
-    // Use ThreadLocalRandom because its much faster than Random.
-    private final ThreadLocalRandom rand;
-    private final Collection<ShipCollisionTask> tasks;
+
+    /**
+     * How far around its surface a hull's distance is baked, blocks: six — past the skin of two hulls closing at 300
+     * blocks per second, the fastest the collision's acceptance names (5 blocks in a 1/60 step, plus
+     * {@link ContactSolve#SKIN_MARGIN}), so a contact can be seen coming from as far as that step carries it. Four, the
+     * travel of one hull at the fastest the engine lets it go (it freezes a body at |v|² > 50 000, 223.6 blocks per
+     * second), let a plate flown into a wall at 300 pass through it (measured 2026-10-23,
+     * {@code CollisionLawsTest#aGapClosesNoFasterThanItselfAndAFastHullDoesNotPassThrough}: one of eight phases).
+     */
+    public static final double HULL_BAND = 6.0D;
+
+    /**
+     * How far terrain is searched from a sunk hull point for the way out, blocks: two. A resting or landing point
+     * sinks hundredths of a block; one sunk deeper than two blocks has passed through the block it hit, and no
+     * direction found for it would be the face it came in by.
+     */
+    private static final double TERRAIN_REACH = 2.0D;
+
+    /** Which kind of point a contact key names, in its third field: a hull surface point, or a terrain edge point. */
+    private static final int HULL_POINT = 0;
+    private static final int TERRAIN_EDGE_POINT = 1;
+
     private final PhysicsCalculations calculator;
     private final PhysicsObject parent;
-    private final TIntList cachedPotentialHits;
-    private final TIntArrayList cachedHitsToRemove;
-    // Ensures this always updates the first tick after creation
-    private double ticksSinceCacheUpdate;
-    private boolean updateCollisionTasksCache;
-    private BlockPos centerPotentialHit;
+    // The closing speed below which this step's contacts take no restitution; set once per step from
+    // this world's gravity and the step length, before any contact is resolved.
+    private double restitutionThreshold = ContactSolve.ENGINE_SLOP;
+    // This step's contacts — one per point and face kind, however many terrain blocks report it — handed to the
+    // island's solve by terrainContacts() and forgotten by settle().
+    private final ContactSolve.StepContacts stepContacts = new ContactSolve.StepContacts();
+    // The previous step's contacts by key, each with the push it ended that step with: where the same
+    // contact appears again, the solve starts from it.
+    private final java.util.Map<ContactSolve.Key, ContactSolve.Contact> previousContacts = new java.util.HashMap<>();
+    // This step's gravity and length, set with the threshold above.
+    private final Vector3d gravity = new Vector3d();
+    private double stepSeconds;
+    // The hull and its pose this step, read once each at its start so every contact of the step is found against
+    // the same hull at the same place.
+    private HullDistance stepHull;
+    private ShipTransform stepPose;
+    // What carried the hull against gravity since the last takeSupportingContacts(): counted after each solve,
+    // taken by the ship's controller once per physics step, so a craft can tell it is resting ON something and not
+    // merely touching it. One immutable value behind one reference: written by settle() on the physics thread
+    // after the step's solve, taken on the same thread by the controller in the next step's forces; a count and
+    // the velocity that belongs to it are therefore never read apart.
+    private final java.util.concurrent.atomic.AtomicReference<Support> supportSinceTaken =
+            new java.util.concurrent.atomic.AtomicReference<>(Support.NONE);
 
     public WorldPhysicsCollider(PhysicsCalculations calculations) {
         this.calculator = calculations;
         this.parent = calculations.getParent();
-        this.cachedPotentialHits = new TIntArrayList();
-        this.cachedHitsToRemove = new TIntArrayList();
-        this.rand = ThreadLocalRandom.current();
-        this.tasks = new ArrayList<>();
-        this.ticksSinceCacheUpdate = 25D;
-        this.updateCollisionTasksCache = true;
-        this.centerPotentialHit = null;
     }
 
+    /** Once per step, before this ship's contacts are found: gravity, the threshold, the hull and its pose. */
     public void tickUpdatingTheCollisionCache() {
-        // Multiply by 20 to convert seconds (physTickSpeed) into ticks
-        ticksSinceCacheUpdate += calculator.getPhysicsTimeDeltaPerPhysTick();
-        for (int i = 0; i < cachedHitsToRemove.size(); i++) {
-            cachedPotentialHits.remove(cachedHitsToRemove.get(i));
+        // The gravity the solver has just applied, through the same function it asked.
+        if (VSConfig.doGravity) {
+            gravity.set(dev.stannismod.stellurgy.integration.vs.StellurgyWorldGravity.of(parent.getWorld()));
+        } else {
+            gravity.zero();
         }
-        cachedHitsToRemove.resetQuick();
-        if (ticksSinceCacheUpdate > CACHE_UPDATE_PERIOD) {
-            updatePotentialCollisionCache();
-            updateCollisionTasksCache = true;
-        }
+        stepSeconds = calculator.getPhysicsTimeDeltaPerPhysTick();
+        restitutionThreshold = ContactSolve.restitutionThreshold(gravity.length(), stepSeconds);
+        stepHull = parent.getHullDistance();
+        stepPose = parent.getShipTransformationManager().getCurrentPhysicsTransform();
     }
 
-    public void splitIntoCollisionTasks(List<ShipCollisionTask> toAdd) {
-        if (updateCollisionTasksCache) {
-            tasks.clear();
-            int index = 0;
-            int size = cachedPotentialHits.size();
-            while (index < size) {
-                ShipCollisionTask task = new ShipCollisionTask(this, index);
-                index += ShipCollisionTask.MAX_TASKS_TO_CHECK;
-                tasks.add(task);
-            }
-            updateCollisionTasksCache = false;
+    /**
+     * Finds this step's contacts between the hull, moving as {@code body} moves, and the terrain around it: the
+     * exposed terrain blocks within a block and the hull's skin of its box are gathered; then every hull surface point
+     * standing in a solid block, or within the skin of one, is measured against the terrain, and every convex edge
+     * point of those blocks against the hull.
+     */
+    public void findContacts(ContactSolve.Body body) {
+        HullDistance hull = stepHull;
+        ShipTransform pose = stepPose;
+        if (hull == null || pose == null || parent.getCachedSurroundingChunks() == null) {
+            return;
         }
-        cachedPotentialHits.shuffle(rand);
-        toAdd.addAll(tasks);
-    }
-
-    public void processCollisionTask(ShipCollisionTask task) {
-        MutableBlockPos inWorldPos = new MutableBlockPos();
-        MutableBlockPos inLocalPos = new MutableBlockPos();
-
-        Iterator<CollisionInformationHolder> collisionIterator = task
-            .getCollisionInformationIterator();
-
-        while (collisionIterator.hasNext()) {
-            CollisionInformationHolder info = collisionIterator.next();
-            inWorldPos.setPos(info.inWorldX, info.inWorldY, info.inWorldZ);
-            inLocalPos.setPos(info.inLocalX, info.inLocalY, info.inLocalZ);
-            handleActualCollision(inWorldPos, inLocalPos, info.inWorldState,
-                info.inLocalState);
+        double skin = ContactSolve.skin(body, null, stepSeconds, hull.band());
+        // The hull's box in the world, grown by a block and the skin: a point within the skin lies within it.
+        double[] box = ShipPairCollider.worldBox(hull, pose);
+        int grow = 1 + (int) Math.ceil(skin);
+        int minX = (int) Math.floor(box[0]) - grow;
+        int minY = Math.max(0, (int) Math.floor(box[1]) - grow);
+        int minZ = (int) Math.floor(box[2]) - grow;
+        int maxX = (int) Math.floor(box[3]) + grow;
+        int maxY = Math.min(255, (int) Math.floor(box[4]) + grow);
+        int maxZ = (int) Math.floor(box[5]) + grow;
+        if (minY > 255 || maxY < 0) {
+            return;
         }
-
-        /*
-         * for (CollisionInformationHolder info :
-         * task.getCollisionInformationGenerated()) { inWorldPos.setPos(info.inWorldX,
-         * info.inWorldY, info.inWorldZ); inLocalPos.setPos(info.inLocalX,
-         * info.inLocalY, info.inLocalZ); handleActualCollision(info.collider,
-         * inWorldPos, inLocalPos, info.inWorldState, info.inLocalState); }
-         */
-
-        task.getCollisionInformationGenerated().clear();
-    }
-
-    /** Effectively final, process lifetime: built once at class initialisation. */
-    private static final byte[] combinationsOfOnes = new byte[] {
-            1, 1, 1,
-            1, 1, -1,
-            1, -1, 1,
-            1, -1, -1,
-            -1, 1, 1,
-            -1, 1, -1,
-            -1, -1, 1,
-            -1, -1, -1
-    };
-
-    // Temp variables
-    private final Vector3d temp0 = new Vector3d();
-    private final Vector3d temp1 = new Vector3d();
-    private final Vector3d temp2 = new Vector3d();
-    private final Vector3d temp3 = new Vector3d();
-
-    private static final double SPHERE_RADIUS = .25;
-
-    // Takes the collision data along all axes generated prior, and creates the
-    // ideal value that is to be followed
-    private boolean handleActualCollision(BlockPos inWorldPos,
-        BlockPos inLocalPos,
-        IBlockState inWorldState, IBlockState inLocalState) {
-
-        final ShipTransform parentTransform = parent.getShipTransformationManager().getCurrentPhysicsTransform();
-
-        final boolean isXUpSolid = isBlockInWorldSolidFast(inWorldPos.getX() + 1, inWorldPos.getY(), inWorldPos.getZ());
-        final boolean isXDownSolid = isBlockInWorldSolidFast(inWorldPos.getX() - 1, inWorldPos.getY(), inWorldPos.getZ());
-        final boolean isYUpSolid = isBlockInWorldSolidFast(inWorldPos.getX(), inWorldPos.getY() + 1, inWorldPos.getZ());
-        final boolean isYDownSolid = isBlockInWorldSolidFast(inWorldPos.getX(), inWorldPos.getY() - 1, inWorldPos.getZ());
-        final boolean isZUpSolid = isBlockInWorldSolidFast(inWorldPos.getX(), inWorldPos.getY(), inWorldPos.getZ() + 1);
-        final boolean isZDownSolid = isBlockInWorldSolidFast(inWorldPos.getX(), inWorldPos.getY(), inWorldPos.getZ() - 1);
-
-        if (isXUpSolid && isXDownSolid && isYUpSolid && isYDownSolid && isZUpSolid && isZDownSolid) {
-            // Interior block, skip
-            return false;
-        }
-
-        for (int i = 0; i < 8; i++) {
-            final int xAxis = combinationsOfOnes[i * 3];
-            final int yAxis = combinationsOfOnes[i * 3 + 1];
-            final int zAxis = combinationsOfOnes[i * 3 + 2];
-
-            // Position of the World's block in global
-            final Vector3dc shipBlockInLocal = temp0.set(inLocalPos.getX() + .5 + xAxis * SPHERE_RADIUS, inLocalPos.getY() + .5 + yAxis * SPHERE_RADIUS, inLocalPos.getZ() + .5 + zAxis * SPHERE_RADIUS);
-            // Position of the World's block in local
-            final Vector3dc shipBlockInGlobal = parentTransform.transformPositionNew(temp1.set(shipBlockInLocal), TransformType.SUBSPACE_TO_GLOBAL);
-
-            double xUpOffset = .5 - (shipBlockInGlobal.x() - (inWorldPos.getX() + .5)) + SPHERE_RADIUS;
-            double xDownOffset = .5 - ((inWorldPos.getX() + .5) - shipBlockInGlobal.x()) + SPHERE_RADIUS;
-
-            double yUpOffset = .5 - (shipBlockInGlobal.y() - (inWorldPos.getY() + .5)) + SPHERE_RADIUS;
-            double yDownOffset = .5 - ((inWorldPos.getY() + .5) - shipBlockInGlobal.y()) + SPHERE_RADIUS;
-
-            double zUpOffset = .5 - (shipBlockInGlobal.z() - (inWorldPos.getZ() + .5)) + SPHERE_RADIUS;
-            double zDownOffset = .5 - ((inWorldPos.getZ() + .5) - shipBlockInGlobal.z()) + SPHERE_RADIUS;
-
-
-            if (isXUpSolid) {
-                xUpOffset = 1;
-            }
-            if (isXDownSolid) {
-                xDownOffset = 1;
-            }
-            if (isYUpSolid) {
-                yUpOffset = 1;
-            }
-            if (isYDownSolid) {
-                yDownOffset = 1;
-            }
-            if (isZUpSolid) {
-                zUpOffset = 1;
-            }
-            if (isZDownSolid) {
-                zDownOffset = 1;
-            }
-
-            if (xUpOffset > 0 && xDownOffset > 0 && yUpOffset > 0 && yDownOffset > 0 && zUpOffset > 0 && zDownOffset > 0) {
-                // Intersection
-                final Vector3dc axis;
-                final Vector3dc response;
-
-                // If X and Z collision have less magnitude than this, then we only consider the Y axis.
-                final double THRESHOLD = .1;
-
-                if (Math.abs(xUpOffset) < THRESHOLD && Math.abs(xDownOffset) < THRESHOLD && Math.abs(zUpOffset) < THRESHOLD && Math.abs(zDownOffset) < THRESHOLD && (!isYUpSolid || !isYDownSolid)) {
-                    // Ignore other axes just use Y
-                    if (yUpOffset < yDownOffset) {
-                        // yUpOffset is minimum
-                        axis = temp2.set(0, -1, 0);
-                        response = axis.mul(yUpOffset, temp3);
-                    } else {
-                        // yDownOffset is minimum
-                        axis = temp2.set(0, 1, 0);
-                        response = axis.mul(yDownOffset, temp3);
-                    }
-                } else {
-                    // Use the minimum overlapping axis
-                    if (xUpOffset < xDownOffset && xUpOffset < yUpOffset && xUpOffset < yDownOffset && xUpOffset < zUpOffset && xUpOffset < zDownOffset) {
-                        // xUpOffset is minimum
-                        axis = temp2.set(-1, 0, 0);
-                        response = axis.mul(xUpOffset, temp3);
-                    } else if (xDownOffset < yUpOffset && xDownOffset < yDownOffset && xDownOffset < zUpOffset && xDownOffset < zDownOffset) {
-                        // xDownOffset is minimum
-                        axis = temp2.set(1, 0, 0);
-                        response = axis.mul(xDownOffset, temp3);
-                    } else if (yUpOffset < yDownOffset && yUpOffset < zUpOffset && yUpOffset < zDownOffset) {
-                        // yUpOffset is minimum
-                        axis = temp2.set(0, -1, 0);
-                        response = axis.mul(yUpOffset, temp3);
-                    } else if (yDownOffset < zUpOffset && yDownOffset < zDownOffset) {
-                        // yDownOffset is minimum
-                        axis = temp2.set(0, 1, 0);
-                        response = axis.mul(yDownOffset, temp3);
-                    } else if (zUpOffset < zDownOffset) {
-                        // zUpOffset is minimum
-                        axis = temp2.set(0, 0, -1);
-                        response = axis.mul(zUpOffset, temp3);
-                    } else {
-                        // zDownOffset is minimum
-                        axis = temp2.set(0, 0, 1);
-                        response = axis.mul(zDownOffset, temp3);
+        TerrainShape.Solid terrain = this::isBlockInWorldSolidFast;
+        Vector3d inShip = new Vector3d();
+        Vector3d gradient = new Vector3d();
+        // The terrain the hull can meet: its exposed solid blocks in the grown box. None, and nothing touches.
+        List<int[]> exposedBlocks = new ArrayList<>();
+        for (int x = minX; x <= maxX; x++) {
+            for (int y = minY; y <= maxY; y++) {
+                for (int z = minZ; z <= maxZ; z++) {
+                    if (terrain.solid(x, y, z) && exposed(terrain, x, y, z)) {
+                        exposedBlocks.add(new int[]{x, y, z});
                     }
                 }
-                handleCollision(shipBlockInGlobal, axis, response, 1);
             }
         }
+        if (exposedBlocks.isEmpty()) {
+            return;
+        }
+        // Every hull surface point once: a point standing in a solid block is sunk; one in an open block is measured
+        // only where a solid block lies within the skin of it, the nearest it could reach in the step.
+        Vector3d inWorld = new Vector3d();
+        for (HullDistance.SurfacePoint p : hull.surfacePoints()) {
+            pose.transformPosition(inWorld.set(p.x(), p.y(), p.z()), TransformType.SUBSPACE_TO_GLOBAL);
+            boolean sunk = terrain.solid((int) Math.floor(inWorld.x), (int) Math.floor(inWorld.y),
+                    (int) Math.floor(inWorld.z));
+            if (!sunk && !solidWithin(terrain, inWorld, skin)) {
+                continue;
+            }
+            double d = TerrainShape.distance(terrain, inWorld.x, inWorld.y, inWorld.z, sunk ? TERRAIN_REACH : skin,
+                    gradient);
+            if (d < skin && gradient.lengthSquared() > 0.0D) {
+                // The terrain pushes the hull out its way out: the axis points into it.
+                handleCollision(new Vector3d(inWorld), gradient.negate(new Vector3d()), -d,
+                        new ContactSolve.Key(blockKey(p.cellX(), p.cellY(), p.cellZ()), p.index(), HULL_POINT));
+            }
+        }
+        // Every convex edge point of that terrain, judged against the hull.
+        for (int[] block : exposedBlocks) {
+            long blockKey = blockKey(block[0], block[1], block[2]);
+            TerrainShape.forEachConvexEdgePoint(terrain, block[0], block[1], block[2], (ex, ey, ez, index) -> {
+                pose.transformPosition(inShip.set(ex, ey, ez), TransformType.GLOBAL_TO_SUBSPACE);
+                double d = hull.at(inShip.x, inShip.y, inShip.z, gradient);
+                if (d < skin && gradient.lengthSquared() > 0.0D) {
+                    // The hull is pushed off the edge along its own way out, turned into the world.
+                    Vector3d axis = new Vector3d(gradient);
+                    pose.transformDirection(axis, TransformType.SUBSPACE_TO_GLOBAL);
+                    axis.normalize();
+                    handleCollision(new Vector3d(ex, ey, ez), axis, -d,
+                            new ContactSolve.Key(blockKey, index, TERRAIN_EDGE_POINT));
+                }
+            });
+        }
+    }
 
+    /** Whether any block the box of {@code reach} around {@code p} touches is solid. */
+    private static boolean solidWithin(TerrainShape.Solid terrain, Vector3dc p, double reach) {
+        int x1 = (int) Math.floor(p.x() + reach);
+        int y1 = (int) Math.floor(p.y() + reach);
+        int z1 = (int) Math.floor(p.z() + reach);
+        for (int x = (int) Math.floor(p.x() - reach); x <= x1; x++) {
+            for (int y = (int) Math.floor(p.y() - reach); y <= y1; y++) {
+                for (int z = (int) Math.floor(p.z() - reach); z <= z1; z++) {
+                    if (terrain.solid(x, y, z)) {
+                        return true;
+                    }
+                }
+            }
+        }
         return false;
+    }
+
+    /** Whether a solid terrain block has an open face — one a hull can meet. */
+    private static boolean exposed(TerrainShape.Solid terrain, int x, int y, int z) {
+        return !terrain.solid(x + 1, y, z) || !terrain.solid(x - 1, y, z) || !terrain.solid(x, y + 1, z)
+                || !terrain.solid(x, y - 1, z) || !terrain.solid(x, y, z + 1) || !terrain.solid(x, y, z - 1);
+    }
+
+    /** One long per block, {@code BlockPos#toLong}'s layout, for a contact's identity across steps. */
+    static long blockKey(int x, int y, int z) {
+        return ((long) (x & 0x3FFFFFF) << 38) | ((long) (y & 0xFFF) << 26) | (z & 0x3FFFFFF);
     }
 
     private boolean isBlockInWorldSolidFast(final int posX, final int posY, final int posZ) {
@@ -289,431 +234,193 @@ public class WorldPhysicsCollider {
         return octree.get(posX & 15, posY & 15, posZ & 15);
     }
 
-    private void handleCollision(final Vector3dc collisionPos, final Vector3dc axis, final Vector3dc offsetVector, final double impulseApplied) {
-        Vector3d inBody = new Vector3d(
-                collisionPos.x() - parent.getShipTransform().getPosX(),
-                collisionPos.y() - parent.getShipTransform().getPosY(),
-                collisionPos.z() - parent.getShipTransform().getPosZ());
-        Vector3d momentumAtPoint = calculator
-                .getVelocityAtPoint(inBody);
-        calculateCollisionImpulseForce(inBody, momentumAtPoint, axis, offsetVector, false,
-                false, impulseApplied);
+    // Records the contact for this step's solve (its island's) instead of answering it at once: the
+    // contact's geometry is fixed for the step, its impulse is not. A point another terrain block already
+    // reported this step is one contact, kept at the deeper report (ContactSolve.StepContacts). The arm runs
+    // from the centre of mass at THIS step's pose — the one the point was placed by.
+    private void handleCollision(final Vector3d collisionPos, final Vector3d axis, final double depth,
+                                 final ContactSolve.Key key) {
+        Vector3d inBody = new Vector3d(collisionPos.x - stepPose.getPosX(), collisionPos.y - stepPose.getPosY(),
+                collisionPos.z - stepPose.getPosZ());
+        ContactSolve.Contact contact = new ContactSolve.Contact(key, inBody, axis, depth);
+        ContactSolve.Contact previous = previousContacts.get(key);
+        if (previous != null) {
+            contact.carryOver(previous);
+        }
+        stepContacts.offer(contact);
     }
 
-    // Finally, the end of all this spaghetti code! This step takes all of the math
-    // generated before, and it directly adds the result to Ship velocities
-    private void calculateCollisionImpulseForce(Vector3dc inBody,
-                                                Vector3d velocityAtPointOfCollision,
-                                                Vector3dc axis,
-                                                Vector3dc offsetVector,
-                                                boolean didBlockBreakInShip,
-                                                boolean didBlockBreakInWorld,
-                                                double impulseApplied) {
-        // Our ideal velocity is to negate the velocity at the point, and the collision offset.
-        final double multiplier = 2;
-
-        velocityAtPointOfCollision.add(offsetVector.x() * multiplier, offsetVector.y() * multiplier, offsetVector.z() * multiplier);
-
-
-
-        Vector3d firstCross = inBody.cross(axis, new Vector3d());
-
-        calculator.getPhysInvMOITensor().transform(firstCross);
-
-        Vector3d secondCross = firstCross.cross(inBody);
-
-        double impulseMagnitude = -velocityAtPointOfCollision.dot(axis)
-            / (calculator.getInvMass() + secondCross.dot(axis));
-
-        // Below this speed our collision coefficient of restitution is zero.
-        final double slopR = .5D;
-        double collisionSpeed = Math.abs(velocityAtPointOfCollision.dot(axis));
-        if (collisionSpeed > slopR) {
-            impulseMagnitude *= (1 + COEFFICIENT_OF_RESTITUTION);
-        } else {
-            // TODO: Need to reduce this value by some factor
-            // impulseMagnitude *= .5D;
+    /**
+     * This ship as a body of the step's solve: its velocities, which the solve changes in place, its mass and
+     * inertia as this step's forces left them, and how far its farthest hull point lies from its centre of mass.
+     * Called once per step, after {@link #tickUpdatingTheCollisionCache}.
+     */
+    public ContactSolve.Body stepBody() {
+        double reach = 0.0D;
+        HullDistance hull = stepHull;
+        ShipTransform pose = stepPose;
+        if (hull != null && pose != null) {
+            org.joml.Vector3dc com = pose.getCenterCoord();
+            for (int c = 0; c < 8; c++) {
+                double dx = ((c & 1) == 0 ? hull.minX() : hull.maxX()) - com.x();
+                double dy = ((c & 2) == 0 ? hull.minY() : hull.maxY()) - com.y();
+                double dz = ((c & 4) == 0 ? hull.minZ() : hull.maxZ()) - com.z();
+                reach = Math.max(reach, Math.sqrt(dx * dx + dy * dy + dz * dz));
+            }
         }
+        return new ContactSolve.Body(calculator.getLinearVelocity(), calculator.getAngularVelocity(),
+                calculator.getInvMass(), calculator.getPhysInvMOITensor(), reach);
+    }
 
-        Vector3d collisionImpulseForce = axis.mul(impulseMagnitude, new Vector3d());
+    /** This step's contacts with the terrain, one per point and face kind, each bound to {@code body}. */
+    public List<ContactSolve.Contact> terrainContacts(ContactSolve.Body body) {
+        List<ContactSolve.Contact> contacts = stepContacts.contacts();
+        for (int i = 0; i < contacts.size(); i++) {
+            contacts.get(i).between(body, null);
+        }
+        return contacts;
+    }
 
-        // This is just an optimized way to add this force as quickly as possible.
-        // Added collisionImpulseForce.dot(inBody) > 0 to force all collision to move in
-        // the direction towards the in body vector.
-        if (collisionImpulseForce.dot(offsetVector) < 0 && collisionImpulseForce.dot(inBody) < 0) {
-            // collisionImpulseForce.multiply(1.8D);
-            double collisionVelocity = velocityAtPointOfCollision.dot(axis);
+    /** This step's length, engine seconds, as read at its start. */
+    public double stepSeconds() {
+        return stepSeconds;
+    }
 
-            addFrictionToNormalForce(velocityAtPointOfCollision, collisionImpulseForce, inBody);
-            calculator.getLinearVelocity().add(collisionImpulseForce.mul(calculator.getInvMass(), new Vector3d()));
-            Vector3d thirdCross = inBody.cross(collisionImpulseForce, new Vector3d());
+    /** The closing speed at or below which this step's contacts take no restitution ({@link ContactSolve#restitutionThreshold}). */
+    public double restitutionThreshold() {
+        return restitutionThreshold;
+    }
 
-            calculator.getPhysInvMOITensor().transform(thirdCross);
+    /** This step's hull, as read at its start; null for a hull with no blocks. */
+    public HullDistance stepHull() {
+        return stepHull;
+    }
 
-            calculator.getAngularVelocity().add(thirdCross, calculator.getAngularVelocity());
+    /** This step's physics pose, as read at its start. */
+    public ShipTransform stepPose() {
+        return stepPose;
+    }
+
+    /**
+     * Once per step, after this ship's island has been solved: keeps the terrain contacts it solved, for the next
+     * step to start from, and counts what supported the ship among every contact of its island
+     * ({@link Support#of}) for its controller to take ({@link #takeSupportingContacts}). Then forgets the step.
+     */
+    public void settle(ContactSolve.Body body, List<ContactSolve.Contact> terrain,
+                       List<ContactSolve.Contact> island) {
+        previousContacts.clear();
+        try {
+            for (int i = 0; i < terrain.size(); i++) {
+                ContactSolve.Contact c = terrain.get(i);
+                previousContacts.put(c.key(), c);
+            }
+            Support step = Support.of(body, island, gravity);
+            if (step.count() > 0) {
+                supportSinceTaken.accumulateAndGet(step, Support::plus);
+            }
+        } finally {
+            stepContacts.clear();
         }
     }
 
-    // Applies the friction force generated by the collision.
-    // The magnitude of this vector must be adjusted to minimize energy
-    private void addFrictionToNormalForce(Vector3dc momentumAtPoint, Vector3d impulseVector, Vector3dc inBody) {
-        Vector3d contactNormal = new Vector3d(impulseVector);
-        contactNormal.normalize();
-
-        Vector3d frictionVector = new Vector3d(momentumAtPoint);
-        frictionVector.normalize();
-        frictionVector.mul(impulseVector.length() * KINETIC_FRICTION_COEFFICIENT);
-
-        if (frictionVector.dot(momentumAtPoint) > 0) {
-            frictionVector.mul(-1D);
-        }
-
-        // Remove all friction components along the impulse vector
-        double frictionImpulseDot = frictionVector.dot(contactNormal);
-        Vector3d toRemove = contactNormal.mul(frictionImpulseDot, new Vector3d());
-        frictionVector.sub(toRemove);
-
-        double inertiaScalarAlongAxis = parent.getPhysicsCalculations()
-            .getInertiaAlongRotationAxis();
-        // The change in velocity vector
-        Vector3dc initialVelocity = parent.getPhysicsCalculations().getLinearVelocity();
-        // Don't forget to multiply by delta t
-        Vector3d deltaVelocity = new Vector3d(frictionVector);
-        deltaVelocity.mul(parent.getPhysicsCalculations().getInvMass() * parent.getPhysicsCalculations()
-                .getDragForPhysTick());
-
-        double A = initialVelocity.lengthSquared();
-        double B = 2 * initialVelocity.dot(deltaVelocity);
-        double C = deltaVelocity.lengthSquared();
-
-        Vector3d initialAngularVelocity = new Vector3d(parent.getPhysicsCalculations().getAngularVelocity());
-        Vector3d deltaAngularVelocity = inBody.cross(frictionVector, new Vector3d());
-        // This might need to be 1 / inertiaScalarAlongAxis
-        deltaAngularVelocity.mul(parent.getPhysicsCalculations().getDragForPhysTick() / inertiaScalarAlongAxis);
-
-        double D = initialAngularVelocity.lengthSquared();
-        double E = 2 * deltaAngularVelocity.dot(initialAngularVelocity);
-        double F = deltaAngularVelocity.lengthSquared();
-
-        // This is tied to PhysicsCalculations line 430
-        if (initialAngularVelocity.lengthSquared() < .05 && initialVelocity.lengthSquared() < .05) {
-            // Remove rotational friction if we are rotating slow enough
-            D = E = F = 0;
-        }
-
-        // The coefficients of energy as a function of energyScaleFactor in the form (A
-        // + B * k + c * k^2)
-        double firstCoefficient =
-            A * parent.getPhysicsCalculations().getMass() + D * inertiaScalarAlongAxis;
-        double secondCoefficient =
-            B * parent.getPhysicsCalculations().getMass() + E * inertiaScalarAlongAxis;
-        double thirdCoefficient =
-            C * parent.getPhysicsCalculations().getMass() + F * inertiaScalarAlongAxis;
-
-        double scaleFactor = -secondCoefficient / (thirdCoefficient * 2);
-
-        if (new Double(scaleFactor).isNaN()) {
-            scaleFactor = 0;
-        } else {
-            scaleFactor = Math.max(0, Math.min(scaleFactor, 1));
-            frictionVector.mul(scaleFactor);
-        }
-
-        // System.out.println(scaleFactor);
-        // ===== Friction Scaling Code End =====
-
-        impulseVector.add(frictionVector);
+    /**
+     * What carried this ship against gravity since the previous call, and resets it: how many contacts pushed it
+     * from below — a floor of terrain, or a deck of another ship — and how fast that support moved where it
+     * touched. {@link Support#NONE} where there is no gravity: nothing can rest on anything.
+     */
+    public Support takeSupportingContacts() {
+        return supportSinceTaken.getAndSet(Support.NONE);
     }
 
-    // TODO: The greatest physics lag starts here.
-    private void updatePotentialCollisionCache() {
-        ticksSinceCacheUpdate = 0D;
-        // This is being used to occasionally offset the collision cache update, in the
-        // hopes this will prevent multiple ships from all updating
-        // in the same tick
-        if (Math.random() > .5) {
-            ticksSinceCacheUpdate -= .05D;
-        }
-        int oldSize = cachedPotentialHits.size();
-        // Resets the potential hits array in O(1) time! Isn't that something.
-        // cachedPotentialHits.resetQuick();
-        cachedPotentialHits.clear();
+    /**
+     * What carried a ship against gravity: the contacts that did, and the support's velocity where they touched.
+     *
+     * <p>A contact SUPPORTS the hull it pushed when what it touches lies the way gravity pulls from it — a floor
+     * that carried the hull, never a wall it brushed — whether that is terrain or another ship's deck: the other
+     * ship is then the support, and the same contact, seen from the other ship, points against gravity and supports
+     * nothing. Terrain moves nowhere; a ship's deck moves at its own velocity plus its turn at the point.</p>
+     *
+     * <p>Immutable: built once by the physics step that solved it and handed whole to the ship's controller, so a
+     * controller reads one count with the velocity that belongs to it.</p>
+     */
+    public static final class Support {
+        /**
+         * Nothing carried the ship. Effectively final, process lifetime: built once at class initialisation; an
+         * immutable value (every field final, nothing mutable reachable), so no reader can change it.
+         */
+        public static final Support NONE = new Support(0, 0.0D, 0.0D, 0.0D);
 
-        AxisAlignedBB shipBBOriginal = parent.getPhysicsTransformAABB();
+        private final int count;
+        /** The sum, over the supporting contacts, of the support's velocity where each touched. */
+        private final double vx;
+        private final double vy;
+        private final double vz;
 
-        if (shipBBOriginal == null) {
-            return;
-        }
-
-        final AxisAlignedBB shipBB = shipBBOriginal.grow(3);
-
-        // Use the physics tick collision box instead of the game tick collision box.
-        // We are using grow(3) on both because for some reason if we don't then ships start
-        // jiggling through the ground. God I can't wait for a new physics engine.
-        final AxisAlignedBB collisionBB = shipBB
-            .grow(AABB_EXPANSION).expand(
-                calculator.getLinearVelocity().x * .2,
-                calculator.getLinearVelocity().y * .2,
-                calculator.getLinearVelocity().z * .2);
-
-
-        // Ship is outside of world blockSpace, just skip this all togvalkyrium
-        if (collisionBB.maxY < 0 || collisionBB.minY > 255) {
-            return;
+        private Support(int count, double vx, double vy, double vz) {
+            this.count = count;
+            this.vx = vx;
+            this.vy = vy;
+            this.vz = vz;
         }
 
-        // Has a -1 on the minY value, I hope this helps with preventing things from
-        // falling through the floor
-        BlockPos min = new BlockPos(collisionBB.minX, Math.max(collisionBB.minY - 1, 0),
-            collisionBB.minZ);
-        BlockPos max = new BlockPos(collisionBB.maxX, Math.min(collisionBB.maxY, 255),
-            collisionBB.maxZ);
-        centerPotentialHit = new BlockPos((min.getX() + max.getX()) / 2D,
-            (min.getY() + max.getY()) / 2D,
-            (min.getZ() + max.getZ()) / 2D);
-
-        ChunkCache cache = parent.getCachedSurroundingChunks();
-
-        if (cache == null) {
-            System.err.println(
-                "VS Cached Surrounding Chunks was null! This is going to cause catastophric terrible events!!");
-            return;
-        }
-
-        int chunkMinX = min.getX() >> 4;
-        int chunkMaxX = (max.getX() >> 4) + 1;
-        int chunkMinZ = min.getZ() >> 4;
-        int chunkMaxZ = (max.getZ() >> 4) + 1;
-        // long startTime = System.nanoTime();
-
-        int minX = min.getX();
-        int minY = min.getY();
-        int minZ = min.getZ();
-        int maxX = max.getX();
-        int maxY = max.getY();
-        int maxZ = max.getZ();
-
-        // More multithreading!
-        if (VSConfig.MULTITHREADING_SETTINGS.multithreadCollisionCacheUpdate &&
-            parent.getBlockPositions().size() > 100) {
-
-            List<Triple<Integer, Integer, TIntList>> tasks = new ArrayList<>();
-
-            for (int chunkX = chunkMinX; chunkX < chunkMaxX; chunkX++) {
-                for (int chunkZ = chunkMinZ; chunkZ < chunkMaxZ; chunkZ++) {
-                    tasks.add(new ImmutableTriple<>(chunkX, chunkZ, new TIntArrayList()));
+        /**
+         * What supported {@code body} among a solved step's {@code contacts} (the contacts of its island, bound to
+         * their bodies), under {@code gravity}: every contact that pushed it from something lying the way gravity
+         * pulls, with that something's velocity at the point.
+         */
+        public static Support of(ContactSolve.Body body, List<ContactSolve.Contact> contacts, Vector3dc gravity) {
+            int count = 0;
+            Vector3d sum = new Vector3d();
+            Vector3d at = new Vector3d();
+            for (int i = 0; i < contacts.size(); i++) {
+                ContactSolve.Contact c = contacts.get(i);
+                if (!(c.pushed() > 0.0D)) {
+                    continue;
                 }
-            }
-
-            Consumer<Triple<Integer, Integer, TIntList>> consumer = i -> { // i is a Tuple<Integer, Integer>
-                // updateCollisionCacheParrallel(cache, cachedPotentialHits, i.getFirst(),
-                // i.getSecond(), minX, minY, minZ, maxX, maxY, maxZ);
-                updateCollisionCacheSequential(cache, i.getLeft(), i.getMiddle(), minX, minY, minZ,
-                    maxX, maxY, maxZ,
-                    shipBB, i.getRight());
-            };
-            ValkyrienSkiesMod.getPhysicsThreadPool().submit(
-                () -> tasks.parallelStream().forEach(consumer))
-            .join();
-
-            tasks.forEach(task -> cachedPotentialHits.addAll(task.getRight()));
-        } else {
-            // Cast to double to avoid overflow errors
-            double size = ((double) (chunkMaxX - chunkMinX)) * ((double) (chunkMaxZ - chunkMinZ));
-            if (size > 300000) {
-                // Sanity check; don't execute the rest of the code because we'll just freeze the physics thread.
-                return;
-            }
-            // TODO: VS thread freezes here.
-            for (int chunkX = chunkMinX; chunkX < chunkMaxX; chunkX++) {
-                for (int chunkZ = chunkMinZ; chunkZ < chunkMaxZ; chunkZ++) {
-                    updateCollisionCacheSequential(cache, chunkX, chunkZ, minX, minY, minZ, maxX,
-                        maxY, maxZ, shipBB, cachedPotentialHits);
-                }
-            }
-        }
-    }
-
-    private void updateCollisionCacheSequential(ChunkCache cache, int chunkX, int chunkZ, int minX,
-        int minY, int minZ,
-        int maxX, int maxY, int maxZ, AxisAlignedBB shipBB, TIntList output) {
-        int arrayChunkX = chunkX - cache.chunkX;
-        int arrayChunkZ = chunkZ - cache.chunkZ;
-
-        if (!(arrayChunkX < 0 || arrayChunkZ < 0 || arrayChunkX > cache.chunkArray.length - 1
-            || arrayChunkZ > cache.chunkArray[0].length - 1)
-            && cache.chunkArray[arrayChunkX][arrayChunkZ] != null) {
-
-            Vector3d temp1 = new Vector3d();
-            Vector3d temp2 = new Vector3d();
-            Vector3d temp3 = new Vector3d();
-
-            Chunk chunk = cache.chunkArray[arrayChunkX][arrayChunkZ];
-            for (int storageY = minY >> 4; storageY <= maxY >> 4; storageY++) {
-                ExtendedBlockStorage extendedblockstorage = chunk.storageArrays[storageY];
-                if (extendedblockstorage != null) {
-                    int minStorageX = chunkX << 4;
-                    int minStorageY = storageY << 4;
-                    int minStorageZ = chunkZ << 4;
-
-                    int maxStorageX = minStorageX + 16;
-                    int maxStorageY = minStorageY + 16;
-                    int maxStorageZ = minStorageZ + 16;
-
-                    final ITerrainOctreeProvider provider = (ITerrainOctreeProvider) extendedblockstorage.data;
-                    final IBitOctree octree = provider.getSolidOctree();
-
-                    for (int x = minStorageX; x < maxStorageX; x++) {
-                        for (int y = minStorageY; y < maxStorageY; y++) {
-                            for (int z = minStorageZ; z < maxStorageZ; z++) {
-                                checkForCollision(x, y, z, extendedblockstorage, octree, temp1,
-                                    temp2, temp3,
-                                    shipBB, output);
-                            }
-                        }
+                if (c.self() == body && c.axis.dot(gravity) > 0.0D) {
+                    count++;
+                    if (c.other() != null) {
+                        sum.add(c.other().velocityAt(c.inOther, at));
                     }
+                } else if (c.other() == body && -c.axis.dot(gravity) > 0.0D) {
+                    count++;
+                    sum.add(c.self().velocityAt(c.inBody, at));
                 }
             }
+            return count == 0 ? NONE : new Support(count, sum.x, sum.y, sum.z);
         }
-    }
 
-    private void checkForCollision(int x, int y, int z, ExtendedBlockStorage storage,
-        IBitOctree octree, Vector3d inLocal,
-        Vector3d inBody,
-        Vector3d speedInBody, AxisAlignedBB shipBB, TIntList output) {
-        if (octree.get(x & 15, y & 15, z & 15)) {
-            inLocal.x = x + .5D;
-            inLocal.y = y + .5D;
-            inLocal.z = z + .5D;
-            // TODO: Something
-            // parent.coordTransform.fromGlobalToLocal(inLocal);
-            if (inLocal.x > shipBB.minX && inLocal.x < shipBB.maxX && inLocal.y > shipBB.minY
-                && inLocal.y < shipBB.maxY
-                && inLocal.z > shipBB.minZ && inLocal.z < shipBB.maxZ) {
-                parent.getShipTransformationManager().getCurrentPhysicsTransform()
-                    .transformPosition(inLocal, TransformType.GLOBAL_TO_SUBSPACE);
+        /** Both supports together: their contacts, and their velocities averaged over all of them. */
+        public Support plus(Support other) {
+            return new Support(count + other.count, vx + other.vx, vy + other.vy, vz + other.vz);
+        }
 
-                inLocal.sub(parent.getCenterCoord(), inBody);
-                // parent.physicsProcessor.setVectorToVelocityAtPoint(inBody, speedInBody);
-                // speedInBody.multiply(-parent.physicsProcessor.getPhysicsTimeDeltaPerGameTick());
+        /** How many contacts carried the ship. */
+        public int count() {
+            return count;
+        }
 
-                // TODO: This isnt ideal, but we do gain a lot of performance.
-                speedInBody.zero();
+        /** The support's velocity where it carried the ship, averaged over its contacts; zero for none, or terrain. */
+        public Vector3d velocity() {
+            return count == 0 ? new Vector3d() : new Vector3d(vx / count, vy / count, vz / count);
+        }
 
-                // double RANGE_CHECK = 1;
-
-                int minX, minY, minZ, maxX, maxY, maxZ;
-                if (speedInBody.x > 0) {
-                    minX = MathHelper.floor(inLocal.x - RANGE_CHECK);
-                    maxX = MathHelper.floor(inLocal.x + RANGE_CHECK + speedInBody.x);
-                } else {
-                    minX = MathHelper.floor(inLocal.x - RANGE_CHECK + speedInBody.x);
-                    maxX = MathHelper.floor(inLocal.x + RANGE_CHECK);
-                }
-
-                if (speedInBody.y > 0) {
-                    minY = MathHelper.floor(inLocal.y - RANGE_CHECK);
-                    maxY = MathHelper.floor(inLocal.y + RANGE_CHECK + speedInBody.y);
-                } else {
-                    minY = MathHelper.floor(inLocal.y - RANGE_CHECK + speedInBody.y);
-                    maxY = MathHelper.floor(inLocal.y + RANGE_CHECK);
-                }
-
-                if (speedInBody.z > 0) {
-                    minZ = MathHelper.floor(inLocal.z - RANGE_CHECK);
-                    maxZ = MathHelper.floor(inLocal.z + RANGE_CHECK + speedInBody.z);
-                } else {
-                    minZ = MathHelper.floor(inLocal.z - RANGE_CHECK + speedInBody.z);
-                    maxZ = MathHelper.floor(inLocal.z + RANGE_CHECK);
-                }
-
-                minY = Math.min(255, Math.max(minY, 0));
-                maxY = Math.min(255, Math.max(maxY, 0));
-
-                // int localX = MathHelper.floor(inLocal.X);
-                // int localY = MathHelper.floor(inLocal.Y);
-                // int localZ = MathHelper.floor(inLocal.Z);
-
-                // tooTiredToName(localX, localY, localZ, x, y, z);
-                // if (false)
-                // maxX = Math.min(maxX, minX << 4);
-                // maxZ = Math.min(maxZ, minZ << 4);
-
-                Chunk chunkIn00 = parent.getChunkClaim().containsChunk(minX >> 4, minZ >> 4) ? parent.getChunkAt(minX >> 4, minZ >> 4) : null;
-                Chunk chunkIn01 = parent.getChunkClaim().containsChunk(minX >> 4, maxZ >> 4) ? parent.getChunkAt(minX >> 4, maxZ >> 4) : null;
-                Chunk chunkIn10 = parent.getChunkClaim().containsChunk(maxX >> 4, minZ >> 4) ? parent.getChunkAt(maxX >> 4, minZ >> 4) : null;
-                Chunk chunkIn11 = parent.getChunkClaim().containsChunk(maxX >> 4, maxZ >> 4) ? parent.getChunkAt(maxX >> 4, maxZ >> 4) : null;
-
-                breakThisLoop:
-                for (int localX = minX; localX < maxX; localX++) {
-                    for (int localZ = minZ; localZ < maxZ; localZ++) {
-                        Chunk theChunk;
-                        if (localX >> 4 == minX >> 4) {
-                            if (localZ >> 4 == minZ >> 4) {
-                                theChunk = chunkIn00;
-                            } else {
-                                theChunk = chunkIn01;
-                            }
-                        } else {
-                            if (localZ >> 4 == minZ >> 4) {
-                                theChunk = chunkIn10;
-                            } else {
-                                theChunk = chunkIn11;
-                            }
-                        }
-                        if (theChunk == null) {
-                            // No collision here
-                            continue;
-                        }
-                        for (int localY = minY; localY < maxY; localY++) {
-                            boolean result = checkForCollisionFast(theChunk, localX, localY,
-                                localZ, x, y, z, output);
-                            if (result) {
-                                break breakThisLoop;
-                            }
-
-                            /*
-                             * if (false) // TODO: This code isn't thread safe. try { boolean result =
-                             * tooTiredToName(localX, localY, localZ, x, y, z); if (result) { break
-                             * breakThisLoop; } } catch (Exception e) { e.printStackTrace(); }
-                             */
-                        }
-                    }
-                }
+        /**
+         * Whether a craft moving at {@code velocity} RESTS on this support under a gravity of magnitude
+         * {@code gravity}, in a step of {@code dt}: it was carried, and it moves relative to the support by no more
+         * than two steps of free fall — a body standing on support carries about none into a step, one that has just
+         * landed one. Against terrain the support stands still, so this is the craft's own speed.
+         */
+        public boolean holdsAtRest(Vector3dc velocity, double gravity, double dt) {
+            if (count == 0) {
+                return false;
             }
+            double bound = 2.0D * Math.abs(gravity) * dt;
+            double dx = velocity.x() - vx / count;
+            double dy = velocity.y() - vy / count;
+            double dz = velocity.z() - vz / count;
+            return dx * dx + dy * dy + dz * dz <= bound * bound;
         }
-    }
-
-    private boolean checkForCollisionFast(final Chunk chunk, final int localX, final int localY,
-        final int localZ,
-        final int x, final int y, final int z, final TIntList output) {
-        if (chunk.storageArrays[localY >> 4] != null) {
-            ITerrainOctreeProvider provider = (ITerrainOctreeProvider) chunk.storageArrays[localY >> 4]
-                .getData();
-            IBitOctree octreeInLocal = provider.getSolidOctree();
-            if (octreeInLocal.get(localX & 15, localY & 15, localZ & 15)) {
-                int hash = SpatialDetector.getHashWithRespectTo(x, y, z, centerPotentialHit);
-                // Sometimes we end up adding to the hits array in multiple threads at once,
-                // crashing the physics.
-                output.add(hash);
-                return true;
-                // break outermostloop;
-            }
-            // }
-        }
-        return false;
-    }
-
-    public BlockPos getCenterPotentialHit() {
-        return centerPotentialHit;
-    }
-
-    public int getCachedPotentialHit(int offset) {
-        return cachedPotentialHits.get(offset);
-    }
-
-    public int getCachedPotentialHitSize() {
-        return cachedPotentialHits.size();
     }
 
     public PhysicsObject getParent() {

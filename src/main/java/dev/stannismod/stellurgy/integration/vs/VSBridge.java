@@ -662,26 +662,6 @@ final class VSBridge {
     }
 
     /**
-     * Bring the ship named by {@code shipId} to rest: linear and angular velocity both zeroed.
-     *
-     * <p><b>This is a WRITE, not a brake, and the difference is measured.</b> The substrate
-     * recomputes velocity from forces on every physics step and overwrites what is written here
-     * ({@link #pushShipById} records the measurement: 25 setpoints a tick apart moved a craft by
-     * −0.6 blocks). So a caller that means "stay stopped" has to keep saying it, every tick, for as
-     * long as it means it — which is exactly what the collision module does while two hulls
-     * overlap.</p>
-     */
-    static boolean haltShipById(World world, String shipId) {
-        PhysicsObject physo = shipById(world, shipId);
-        if (physo == null) {
-            return false;
-        }
-        physo.getPhysicsData().setLinearVelocity(new Vector3d(0.0, 0.0, 0.0));
-        physo.getPhysicsData().setAngularVelocity(new Vector3d(0.0, 0.0, 0.0));
-        return true;
-    }
-
-    /**
      * Every ship in {@code world}'s REGISTRY, described one per entry: its substrate id, Stellurgy's durable
      * name, how many blocks it owns, whether anything has it loaded, and whether it has been declared
      * finished.
