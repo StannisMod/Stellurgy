@@ -1673,7 +1673,7 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
 
     /** Place the dropped item {@code drop} back on top of the floor block under {@code at}; require a tank stands there. */
     private void placeBackOnItsFloor(Reply drop, int[] at, String what) throws Exception {
-        Reply placed = act("stellurgytest block place " + DIM + " " + drop.integer("entityId") + " " + at[0] + " "
+        Reply placed = act("stellurgytest block place-picked " + DIM + " " + drop.integer("entityId") + " " + at[0] + " "
                 + (at[1] - 1) + " " + at[2] + " up");
         requireArranged(what + " — the item must be picked up and placed as a rocket fuel tank where the tank stood: "
                 + placed, placed.ok() && placed.bool("pickedUp") && "SUCCESS".equals(placed.text("result"))
