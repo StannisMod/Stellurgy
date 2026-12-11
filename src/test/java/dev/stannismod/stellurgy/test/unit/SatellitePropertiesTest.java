@@ -129,10 +129,10 @@ public class SatellitePropertiesTest {
      */
     private static final java.util.List<String> SAVE_NUMBERS = java.util.Collections.unmodifiableList(
             java.util.Arrays.asList("UNDEFINED", "DISTANCE", "HUMIDITY", "TEMPERATURE", "COMPOSITION",
-                    "ATMOSPHEREDENSITY", "MASS"));
+                    "ATMOSPHEREDENSITY", "MASS", "RADIATION_DOSE_RATE"));
 
     /**
-     * INV-API-19: a buffer's data type is saved as its number (0 UNDEFINED .. 6 MASS) and read back by
+     * INV-API-19: a buffer's data type is saved as its number (0 UNDEFINED .. 7 RADIATION_DOSE_RATE) and read back by
      * it; a number outside that range reads as UNDEFINED. The buffers are filled (unlocked, non-empty)
      * so the read is not also normalising an empty one (INV-API-20).
      */
@@ -272,6 +272,7 @@ public class SatellitePropertiesTest {
                 {"COMPOSITION", "data.composition.name"},
                 {"ATMOSPHEREDENSITY", "data.atmospheredensity.name"},
                 {"MASS", "data.mass.name"},
+                {"RADIATION_DOSE_RATE", "data.radiation_dose_rate.name"},
         };
         assertEquals("INV-API-21: every data type must have its key written here",
                 keys.length, DataType.values().length);
