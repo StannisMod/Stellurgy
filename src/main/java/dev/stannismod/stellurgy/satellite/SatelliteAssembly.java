@@ -23,8 +23,8 @@ public final class SatelliteAssembly {
     }
 
     /**
-     * The properties of a satellite of type {@code satType} built from the parts in {@code parts}, with no
-     * id: the caller either mints one (assembly) or keeps the satellite's own (repair).
+     * The module budgets in slots 1..6, excluding chassis and primary mass, with no id.
+     * Complete hardware uses {@link #assembledPropertiesOf(IInventory, String, ItemStack)}.
      */
     public static SatelliteProperties propertiesOf(IInventory parts, String satType) {
         int powerStorage = 0;
@@ -47,5 +47,18 @@ public final class SatelliteAssembly {
             weight += Stellurgy.weights().getWeight(stack);
         }
         return new SatelliteProperties(powerGeneration, powerStorage + BASE_POWER_STORAGE, satType, maxData, weight);
+    }
+
+    /**
+     * A complete assembly, including the actual bare chassis and primary function in its configured
+     * mass. The two-argument calculation remains the module-only public API; operating stats come
+     * from that same sum, while failed parts still contribute their configured mass.
+     */
+    public static SatelliteProperties assembledPropertiesOf(IInventory parts, String satType, ItemStack chassis) {
+        SatelliteProperties modules = propertiesOf(parts, satType);
+        float mass = modules.getWeight() + Stellurgy.weights().getWeight(chassis)
+                + Stellurgy.weights().getWeight(parts.getStackInSlot(0));
+        return new SatelliteProperties(modules.getPowerGeneration(), modules.getPowerStorage(), satType,
+                modules.getMaxDataStorage(), mass);
     }
 }

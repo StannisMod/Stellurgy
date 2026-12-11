@@ -69,7 +69,12 @@ Base classes: `ItemIdWithName` (stores `"name"` string) is the parent of the chi
 - **MECH-ITM-05 — INetworkItem GUI round-trip.** Button press → `PacketItemModifcation` → `writeDataToNetwork`/`readDataFromNetwork` (into a scratch NBT) → server `useNetworkData` mutates stack or bound satellite (ItemStationChip.java:157-212, ItemBiomeChanger.java:160-188, ItemWeatherController.java:159-180).
 - **MECH-ITM-06 — Suit component tick.** `IArmorComponent.onTick` runs from the armor tile: jetpack applies thrust & drains hydrogen (ItemJetpack.java:49,177); `ItemUpgrade` reflects into `PlayerCapabilities.walkSpeed` for leg upgrades and zeroes fall distance for boots (ItemUpgrade.java:40).
 - **MECH-ITM-07 — ItemBlock place → TE transfer.** `placeBlockAt` copies stack NBT into the freshly placed tile: data bus merges its `DataStorage` (ItemBlockDataBusBig.java:130), fluid tank fills the TE from its item tank (ItemBlockFluidTank.java:71).
-- **MECH-ITM-08 — Satellite chassis assembly.** `ItemSatellite` holds a 7-slot guarded inventory (slot 0 = MAIN core, 1-6 = POWER_GEN/BATTERY/DATA); `setSatellite` writes finished `SatelliteProperties` into the stack (ItemSatellite.java:60,113).
+- **MECH-ITM-08 — Satellite chassis assembly.** `ItemSatellite` holds a 7-slot guarded inventory
+  (slot 0 = MAIN core, 1-6 = POWER_GEN/BATTERY/DATA/SHIELD); the SHIELD role belongs to an ordinary
+  native aluminium sheet. Preview and assembly use the same full-hardware mass authority, including
+  the chassis and primary. An actual long id 0 is assigned; unrelated NBT without an id is not.
+  `setSatellite` writes finished `SatelliteProperties` into the stack. The real builder/output/client
+  tooltip path is pinned by `SatelliteClientGroupTest#aBuilderBudgetsTheChassisAndPrimaryAsWellAsItsModules`.
 - **MECH-ITM-09 — Ray-trace action items.** `ItemHovercraft` ray-traces a placement point and spawns `EntityHoverCraft` server-side (ItemHovercraft.java:38); `ItemBasicLaserGun` channels over `getMaxItemUseDuration`=16, ray-tracing entities then blocks each tick (ItemBasicLaserGun.java:93).
 
 ## State & persistence (NBT — contract C1)

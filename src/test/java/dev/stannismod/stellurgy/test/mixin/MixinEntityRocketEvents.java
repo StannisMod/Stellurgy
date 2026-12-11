@@ -84,6 +84,16 @@ public abstract class MixinEntityRocketEvents {
         TestTrace.record(rocket, "rocket_storage_packet_applied", json.substring(1, json.length() - 1));
     }
 
+    @Inject(method = "onOrbitReached", at = @At("HEAD"))
+    private void stellurgyTest$ascentArrival(CallbackInfo ci) {
+        EntityRocket self = (EntityRocket) (Object) this;
+        if (self.world != null && !self.world.isRemote) {
+            TestTrace.record(self, "rocket_ascent_arrival", "\"e\":" + self.getEntityId()
+                    + ",\"y\":" + self.posY + ",\"motionY\":" + self.motionY
+                    + ",\"age\":" + self.ticksExisted + ",\"dryMassKg\":" + self.stats.getDryMass());
+        }
+    }
+
     private static final String INSTRUMENT = "rocket_events";
 
     @Inject(method = "setInFlight", at = @At("HEAD"))

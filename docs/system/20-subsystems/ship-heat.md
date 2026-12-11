@@ -246,6 +246,11 @@ supplies one number and one clause to it.
   the hand the same half cubic metre as a stone slab on the ground; its stated limit is that without a
   world it can only ask for the state's single box, so a multi-piece shape reads as its outline until
   it is placed. `ThermalMaterials.java:144-260` `[V][T]`
+  Aluminium sheet now has an explicit 54778 ml stock profile in that same shape
+  authority (147.9006 kg at the shipped density). Other materials' sheets remain
+  unresolved unless their shapes are stated; recognising the `sheet` material prefix
+  alone does not assign them aluminium's volume. Inventory mass and sheet heat capacity
+  therefore read one material/shape convention, rather than a second weight table.
 - **MECH-HEAT-30 the emergency dump is a SINK on the loop, and it is deliberately a bad deal** — a
   new capability (`IHeatSink`) mirrors the emitter read backwards: the loop asks what a machine beside
   it wants at THIS temperature and hands over what it can, so the loop decides how much moves and a

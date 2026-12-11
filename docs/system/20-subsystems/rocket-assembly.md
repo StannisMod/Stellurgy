@@ -34,6 +34,11 @@ with a diagnostic; invalid or unobserved hardware throws before any component ha
 (`ShipAssembly.java:34`). This operation assembles physical hardware; it supplies no doctrine,
 energy, ammunition or equipment.
 
+Complete satellite/packed-structure cargo enters every mass pass through
+`WeightEngine#getTEWeight` and the satellite hatch's content provider
+(util-core INV-WGT-11). Neither the pad scan nor packed mass recalculation adds
+that payload a second time; packed stat recalculation reads the same provider.
+
 Owns: pad-bounds detection, the block scan → `StatsRocket` computation, error-code gating,
 the scan/build progress machine, world-cut/paste of the rocket blob, blob NBT + wire
 serialization, blob-side wear/breakage/weight helpers, and the unmanned (station-deployed)
@@ -90,6 +95,17 @@ tanks FULL (`StatsRocket#withTanksFull`) at the gravity of the world the assembl
 (`getGravityMultiplier` `:310`). It is not `getNeededThrust()` (`weight × minLaunchTWR`, strict, dry
 weight), which would be a second copy of the gate and build crafts the launch then refuses full. The TWR readout
 (`getThrustToWeightRatio` `:281-283`) shows the same full-tank, local-gravity ratio.
+
+The range question is separate from that full-mass lift gate, and it is a forecast,
+not a gate: whether full tanks can carry the craft to the line is computed by
+`forecastFullFromHere`, the flight's own law over the scanned craft with its tanks
+full (`StatsRocket#forecastAscent`; rocket-entity INV-RKT-27/28), and told to the
+builder, so a craft too short of propellant still builds and the forecast says so
+(INV-RASM-13). `NOFUEL` refuses presence alone: bipropellant thrust with no
+bipropellant or no oxidizer capacity, or engines whose feed role no tank serves.
+A propellant pair the table has no row for has no exhaust velocity and is refused
+by name (`UNKNOWNPROPELLANTPAIR`, C10 STAT-32). None of this selects the player's
+eventual fuel.
 
 **MECH-RASM-04 — Scan/build progress machine.** `useNetworkData` id 0 (scan) / id 1 (build)
 sets `totalProgress = buildSpeedMultiplier * volume/10`; `performFunction` (an RF op costing

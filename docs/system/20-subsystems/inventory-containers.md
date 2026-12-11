@@ -14,8 +14,10 @@ confidence: high
 framework (`ModuleBase`/`GuiModular`/`ModuleContainerPan`) with Stellurgy-specific widgets, plus one
 hand-rolled `Container`/`GuiContainer` pair for the ore-mapping satellite and one Forge
 `IGuiHandler`. Almost every class here is a **client-side render/interaction module** or a static
-resource table; only the property-sync plumbing (`numberOfChangesToSend`/`needsUpdate`/`sendChanges`/
-`onChangeRecieved`) crosses the wire, and it rides vanilla `Container` window properties, not Stellurgy packets.
+resource table. Ordinary property-sync plumbing (`numberOfChangesToSend`/`needsUpdate`/`sendChanges`/
+`onChangeRecieved`) rides vanilla `Container` properties. The satellite series/preparation modules
+instead request explicit bounded/read-only tile frames through the owning tiles' machine packets;
+the tile owns persistence and sender validation, while the module owns only its viewer's selections.
 
 ## Responsibility boundary
 
@@ -25,7 +27,7 @@ widgets (data bars, planet selector, satellite terminal, side-selector overlay, 
 texture/`ProgressBarImage`/`IconResource` constant registry).
 **Does NOT own:** the libVulpes GUI framework itself (`ModuleBase`, `GuiModular`, `ModuleButton`,
 `ModuleContainerPan*`, `ModuleSlotArray`, `ModuleNumericTextbox`, `ModuleBlockSideSelector` — the
-package `dev.stannismod.stellurgy.libvulpes`, owned by no subsystem doc yet);
+package `dev.stannismod.stellurgy.libvulpes`, owned by `libvulpes`);
 the *tiles/items* that assemble module lists and open the GUIs (owned by their subsystems);
 `DataStorage`/`SatelliteData` schemas (`api-public`/`satellite`); GUI *registration* order in
 `Stellurgy.java` (`misc-oddities`).
@@ -94,6 +96,16 @@ rows are client widgets unless noted "sync" (crosses wire).
 - **MECH-IVC-08 — Data chip store/load.** `ModuleData` "store"/"load" buttons call `IDataInventory.storeData(slot)`/`loadData(slot)`; `SlotData` restricts the slot to `IDataItem` stacks of size 1, unless the machine's `dataSlot` override asks its own inventory instead (ModuleData.java:82); the bar sums `DataStorage[].getData()/getMaxData()` for fill + tooltip (ModuleData.java:57-75; SlotData.java:19-31).
 
 ## State & persistence
+
+`ModuleSatelliteSeries` keeps A/B entry ids, summary/parts/raw-reading mode and scroll
+on its own viewer instance. Saved observations live in the terminal's archive, not
+this widget. `ModuleProbePreparation` keeps a selected part/recipe/ingredient/variant,
+parent navigation and scroll; the server supplies a dated snapshot from actual
+recipes and personal stock. Neither view scans unseen containers or writes an
+independent price catalogue. Both paint the full scaled viewport and wrap/scroll
+their columns; buttons use anchors/offsets in that same coordinate system.
+The real client paths are pinned at satellite INV-SAT-44/45/47..50 and recipe
+INV-RCP-05/06; their data transport is described by C1/C2.
 
 No NBT is owned here — modules read/mutate `DataStorage`/`SatelliteData`/`DimensionProperties` whose
 persistence lives in their home subsystems. All cross-side state is **transient vanilla window

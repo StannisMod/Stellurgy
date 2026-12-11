@@ -79,6 +79,13 @@ the ordinary renderer lifecycle, documented in [proxy-lifecycle](./proxy-lifecyc
   fields can extend beyond their hull's box. An unavailable candidate snapshot or unknown prior coverage retains the choice while
   declining rotation; it does not establish an absent field. The selected craft's attitude is
   interpolated at the model's frame fraction (`ShipFrameCamera.java:76`, `:95`).
+
+The aluminium stock sheet's shielding tooltip follows its registered SHIELD role;
+there is no separate screen-item model registration. The terminal's series module
+draws its own full scaled viewport, with scrolling A/B summaries, parts and raw
+observations. The real-client comparison/repair path and captured frames are covered
+by `SatelliteClientGroupTest#terminalSeriesKeepTheContactEquipmentAfterARepair`.
+
 - **C2 packets (out only)**: `PacketEntity(rocket, PacketType.*)` for the rocket sub-packets (`rocket-entity` `persistence-wire`; `C2`) plus `OPENGUI` and `TOGGLE_RCS`;
   `PacketChangeKeyState` for jetpack toggle + space-bar sync. No packet *handlers* live here.
 - **C4 config**: `spaceDimId`, `advancedVFX`, `oxygenVentSize` (read). The suit-HUD layout is NOT

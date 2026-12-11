@@ -53,7 +53,7 @@ public final class ThermalMaterials {
 
     /** The ore-dictionary prefixes a material can hide behind, longest first so "block" wins. */
     private static final List<String> PREFIXES = Collections.unmodifiableList(Arrays.asList(
-            "block", "ingot", "plate", "stick", "gear", "dust", "nugget", "gem", "ore"));
+            "block", "ingot", "plate", "sheet", "stick", "gear", "dust", "nugget", "gem", "ore"));
 
     /**
      * What one item of each ore-dictionary shape is worth in millilitres, against a block of a cubic
@@ -329,6 +329,11 @@ public final class ThermalMaterials {
     public static long volumeMillilitres(String oreName) {
         if (oreName == null) {
             return 0L;
+        }
+        // Aluminium sheet stock covers the six faces of a one-metre chassis at the reference
+        // shielding thickness: nominally 147.9 kg at 2700 kg/m3, rounded to one millilitre.
+        if ("sheetAluminum".equals(oreName) || "sheetAluminium".equals(oreName)) {
+            return 54_778L;
         }
         for (Map.Entry<String, Long> prefix : PREFIX_VOLUMES.entrySet()) {
             if (oreName.length() > prefix.getKey().length() && oreName.startsWith(prefix.getKey())) {

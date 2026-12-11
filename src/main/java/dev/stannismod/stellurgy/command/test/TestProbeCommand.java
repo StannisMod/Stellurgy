@@ -11339,6 +11339,10 @@ public class TestProbeCommand extends CommandBase {
             info.put("cores", cores);
             info.put("thrust", rocket.stats.getThrust());
             info.put("dry_mass_kg", rocket.stats.getDryMass());
+            info.put("wet_mass_kg", rocket.stats.getMass());
+            info.put("fuelFluid", rocket.stats.getFuelFluid());
+            info.put("oxidizerFluid", rocket.stats.getOxidizerFluid());
+            info.put("workingFluid", rocket.stats.getWorkingFluid());
             info.put("breakingProb", rocket.storage.getBreakingProbability());
             // expose stats fields that aggregate per-block
             // contributions during scanRocket. drillingPower sums every
@@ -14782,7 +14786,7 @@ public class TestProbeCommand extends CommandBase {
             return;
         }
         dev.stannismod.stellurgy.api.satellite.SatelliteProperties props =
-                dev.stannismod.stellurgy.satellite.SatelliteAssembly.propertiesOf(parts, primaryProps.getSatelliteType());
+                dev.stannismod.stellurgy.satellite.SatelliteAssembly.assembledPropertiesOf(parts, primaryProps.getSatelliteType(), chassis);
         props.setId(DimensionManager.getInstance().getNextSatelliteId());
         item.setSatellite(chassis, props);
         hatches.get(0).setInventorySlotContents(0, chassis);
@@ -14800,7 +14804,8 @@ public class TestProbeCommand extends CommandBase {
      */
     private static net.minecraft.item.ItemStack satellitePart(String token) {
         if ("shield".equalsIgnoreCase(token)) {
-            return new net.minecraft.item.ItemStack(dev.stannismod.stellurgy.api.StellurgyItems.itemSatelliteShield);
+            return dev.stannismod.stellurgy.libvulpes.api.material.MaterialRegistry.getMaterialFromName("Aluminum")
+                    .getProduct(dev.stannismod.stellurgy.libvulpes.api.material.AllowedProducts.getProductByName("SHEET"));
         }
         if ("data".equalsIgnoreCase(token)) {
             return new net.minecraft.item.ItemStack(dev.stannismod.stellurgy.api.StellurgyItems.itemDataUnit);
@@ -14843,6 +14848,7 @@ public class TestProbeCommand extends CommandBase {
                 .append(",\"functioning\":").append(dev.stannismod.stellurgy.satellite.SatelliteLife.functioning(sat))
                 .append(",\"weight\":").append(sat.getProperties().getWeight());
         net.minecraft.item.ItemStack chassis = sat.getItemStackFromSatellite();
+        out.append(",\"chassisMassKg\":").append(dev.stannismod.stellurgy.Stellurgy.weights().getWeight(chassis));
         out.append(",\"parts\":[");
         if (chassis.getItem() instanceof dev.stannismod.stellurgy.item.ItemSatellite) {
             dev.stannismod.stellurgy.libvulpes.util.EmbeddedInventory inv =
@@ -14856,6 +14862,7 @@ public class TestProbeCommand extends CommandBase {
                 out.append(first ? "" : ",").append("{\"slot\":").append(slot)
                         .append(",\"item\":\"").append(escapeJson(String.valueOf(part.getItem().getRegistryName())))
                         .append("\",\"meta\":").append(part.getMetadata())
+                        .append(",\"massKg\":").append(dev.stannismod.stellurgy.Stellurgy.weights().getWeight(part))
                         .append(",\"dose\":").append(dev.stannismod.stellurgy.satellite.SatelliteLife.doseOf(part))
                         .append(",\"works\":").append(dev.stannismod.stellurgy.satellite.SatelliteLife.works(part)).append('}');
                 first = false;
@@ -15010,6 +15017,43 @@ public class TestProbeCommand extends CommandBase {
     }
 
     private void handleSatelliteBuilder(MinecraftServer server, ICommandSender sender, String[] args) {
+        if (args.length >= 5 && "info".equalsIgnoreCase(args[0])) {
+            net.minecraft.world.WorldServer world = server.getWorld(parseIntOr(args[1], Integer.MIN_VALUE));
+            TileEntity tile = world == null ? null : world.getTileEntity(new BlockPos(
+                    parseIntOr(args[2], 0), parseIntOr(args[3], 0), parseIntOr(args[4], 0)));
+            if (!(tile instanceof dev.stannismod.stellurgy.tile.satellite.TileSatelliteBuilder)) {
+                send(sender, "{\"error\":\"no satellite builder at that place\"}");
+                return;
+            }
+            dev.stannismod.stellurgy.tile.satellite.TileSatelliteBuilder builder =
+                    (dev.stannismod.stellurgy.tile.satellite.TileSatelliteBuilder) tile;
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("ok", true);
+            result.put("inventorySize", builder.getSizeInventory());
+            result.put("pendingExtractable", builder.canExtractItem(10, builder.getStackInSlot(10), net.minecraft.util.EnumFacing.UP));
+            net.minecraft.item.ItemStack chassis = builder.getStackInSlot(11);
+            result.put("chassisWeight", dev.stannismod.stellurgy.Stellurgy.weights().getWeight(chassis));
+            List<Map<String, Object>> inputs = new ArrayList<>();
+            for (int slot = 0; slot <= 6; slot++) {
+                net.minecraft.item.ItemStack stack = builder.getStackInSlot(slot);
+                if (stack.isEmpty()) continue;
+                Map<String, Object> part = new LinkedHashMap<>();
+                part.put("slot", slot);
+                part.put("weight", dev.stannismod.stellurgy.Stellurgy.weights().getWeight(stack));
+                inputs.add(part);
+            }
+            result.put("inputs", inputs);
+            for (int slot : new int[]{7, 10}) {
+                dev.stannismod.stellurgy.api.satellite.SatelliteProperties assembled =
+                        dev.stannismod.stellurgy.api.SatelliteRegistry.getSatelliteProperties(builder.getStackInSlot(slot));
+                if (assembled != null) {
+                    result.put(slot == 7 ? "outputWeight" : "holdingWeight", assembled.getWeight());
+                    result.put(slot == 7 ? "outputId" : "holdingId", assembled.getId());
+                }
+            }
+            send(sender, jsonMap(result));
+            return;
+        }
         if (args.length >= 5 && "press-build-unregistered".equalsIgnoreCase(args[0])) {
             // /stellurgytest satellite-builder press-build-unregistered <dim> <x> <y> <z> [type]
             // Repro for finding L3: a core-slot part whose SatelliteProperties
@@ -22063,6 +22107,28 @@ public class TestProbeCommand extends CommandBase {
     }
 
     private void handleFixture(MinecraftServer server, ICommandSender sender, String[] args) {
+        if (args.length > 0 && "capital".equalsIgnoreCase(args[0])) {
+            if (args.length != 8) { send(sender, "{\"error\":\"capital requires a dimension and two block positions\"}"); return; }
+            net.minecraft.world.WorldServer world = net.minecraftforge.common.DimensionManager.getWorld(Integer.parseInt(args[1]));
+            if (world == null) { send(sender, "{\"error\":\"world is not loaded\"}"); return; }
+            BlockPos from = new BlockPos(Integer.parseInt(args[2]), Integer.parseInt(args[3]), Integer.parseInt(args[4]));
+            BlockPos to = new BlockPos(Integer.parseInt(args[5]), Integer.parseInt(args[6]), Integer.parseInt(args[7]));
+            Map<String, Integer> blocks = new java.util.TreeMap<>();
+            int uninspected = 0;
+            for (BlockPos pos : BlockPos.getAllInBox(from, to)) {
+                if (!world.isBlockLoaded(pos)) { uninspected++; continue; }
+                net.minecraft.block.state.IBlockState state = world.getBlockState(pos);
+                if (state.getBlock().isAir(state, world, pos)) continue;
+                String key = state.getBlock().getRegistryName() + "@" + state.getBlock().getMetaFromState(state);
+                blocks.put(key, blocks.getOrDefault(key, 0) + 1);
+            }
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("ok", true);
+            result.put("uninspected", uninspected);
+            result.put("blocks", blocks);
+            send(sender, jsonMap(result));
+            return;
+        }
         // pre-load a 3×3 chunk area around the fixture origin
         // so per-variant setBlockState below hits loaded chunks. ROCKET
         // FIXTURE IS DEDUCTED FROM THIS PATH: aggressive pre-load there
@@ -22868,7 +22934,7 @@ public class TestProbeCommand extends CommandBase {
                     parseIntOr(args[2], Integer.MIN_VALUE),
                     parseIntOr(args[3], 0), parseIntOr(args[4], 64), parseIntOr(args[5], 0),
                     "stellurgy", "biomeScanner",
-                    "dev.stannismod.stellurgy.tile.multiblock.TileBiomeScanner", "structure", null);
+                    "dev.stannismod.stellurgy.tile.multiblock.TileBiomeScanner", "structure", null, false);
             return;
         }
         if (args.length >= 6 && "multiblock".equalsIgnoreCase(args[0])
@@ -22880,7 +22946,7 @@ public class TestProbeCommand extends CommandBase {
                     parseIntOr(args[5], 0),
                     "stellurgy", "terraformer",
                     "dev.stannismod.stellurgy.tile.multiblock.TileAtmosphereTerraformer",
-                    "structure", null);
+                    "structure", null, false);
             return;
         }
         if (args.length >= 6 && "multiblock".equalsIgnoreCase(args[0])
@@ -22892,7 +22958,7 @@ public class TestProbeCommand extends CommandBase {
                     parseIntOr(args[5], 0),
                     "stellurgy", "spaceLaser",
                     "dev.stannismod.stellurgy.tile.multiblock.orbitallaserdrill.TileOrbitalLaserDrill",
-                    "structure", null);
+                    "structure", null, false);
             return;
         }
         // PlatePress fixture. Different shape from the multiblock
@@ -22910,25 +22976,52 @@ public class TestProbeCommand extends CommandBase {
                     parseIntOr(args[5], 0));
             return;
         }
+        if (args.length >= 8 && "machine".equalsIgnoreCase(args[0])
+                && "fluid-stock".equalsIgnoreCase(args[1])) {
+            int dim = Integer.parseInt(args[2]);
+            BlockPos at = new BlockPos(Integer.parseInt(args[3]), Integer.parseInt(args[4]), Integer.parseInt(args[5]));
+            net.minecraftforge.fluids.Fluid fluid = net.minecraftforge.fluids.FluidRegistry.getFluid(args[6]);
+            int amount = Integer.parseInt(args[7]);
+            net.minecraft.world.WorldServer world = server.getWorld(dim);
+            if (world == null || fluid == null || amount <= 0) {
+                send(sender, "{\"error\":\"invalid finite fluid stock\"}");
+                return;
+            }
+            world.setBlockState(at, ForgeRegistries.BLOCKS.getValue(
+                    new ResourceLocation("stellurgy", "liquidtank")).getDefaultState());
+            net.minecraftforge.fluids.capability.IFluidHandler tank = findFluidHandler(world.getTileEntity(at));
+            if (tank == null || tank.fill(new net.minecraftforge.fluids.FluidStack(fluid, amount), false) != amount) {
+                send(sender, "{\"error\":\"stock does not fit the native tank\"}");
+                return;
+            }
+            int filled = tank.fill(new net.minecraftforge.fluids.FluidStack(fluid, amount), true);
+            world.getTileEntity(at).markDirty();
+            send(sender, "{\"ok\":true,\"fluid\":\"" + escapeJson(fluid.getName())
+                    + "\",\"amount\":" + filled + "}");
+            return;
+        }
         // multiblock industrial machines via generic structure
         // helper. Keys are kebab-case short names; lookup table resolves to
         // controller registry name + tile-class FQN. Adds optional
         // hatch overlays for wildcard-structure machines.
         if (args.length >= 6 && "machine".equalsIgnoreCase(args[0])
                 && !"cutting".equalsIgnoreCase(args[1])) {
-            String[] spec = lookupMultiblockMachineSpec(args[1]);
+            boolean passivePower = "precision-assembler-passive".equalsIgnoreCase(args[1])
+                    || "rolling-machine-passive".equalsIgnoreCase(args[1]);
+            String machineKey = passivePower ? args[1].substring(0, args[1].length() - "-passive".length()) : args[1];
+            String[] spec = lookupMultiblockMachineSpec(machineKey);
             if (spec == null) {
                 send(sender, "{\"error\":\"unknown machine type\",\"name\":\""
                         + escapeJson(args[1]) + "\"}");
                 return;
             }
-            WildcardConfig wildcardConfig = lookupWildcardMachineOverrides(args[1]);
+            WildcardConfig wildcardConfig = lookupWildcardMachineOverrides(machineKey);
             handleFixtureGenericFromStructure(server, sender,
                     parseIntOr(args[2], Integer.MIN_VALUE),
                     parseIntOr(args[3], 0),
                     parseIntOr(args[4], 64),
                     parseIntOr(args[5], 0),
-                    spec[0], spec[1], spec[2], "structure", wildcardConfig);
+                    spec[0], spec[1], spec[2], "structure", wildcardConfig, passivePower);
             return;
         }
         send(sender, "{\"error\":\"unknown fixture subcommand — try rocket <dim> <x> <y> <z> | machine cutting|rolling-machine|lathe|precision-assembler|electrolyser|chemical-reactor|crystallizer|arc-furnace|centrifuge|precision-laser-etcher <dim> <x> <y> <z> | multiblock blackhole-gen|beacon|observatory|railgun|gravity-controller|planet-analyser|space-elevator|microwave-receiver|solar-array|terraformer|orbital-laser-drill <dim> <x> <y> <z>\"}");
@@ -24747,7 +24840,7 @@ public class TestProbeCommand extends CommandBase {
                                                    int dim, int cx, int cy, int cz,
                                                    String controllerNamespace, String controllerPath,
                                                    String tileClassName, String structureFieldName,
-                                                   WildcardConfig wildcardConfig) {
+                                                   WildcardConfig wildcardConfig, boolean passivePower) {
         net.minecraft.world.WorldServer world = server.getWorld(dim);
         if (world == null) {
             send(sender, "{\"error\":\"world not loaded\",\"dim\":" + dim + "}");
@@ -24876,6 +24969,10 @@ public class TestProbeCommand extends CommandBase {
                         unresolved++;
                         continue;
                     }
+                    if (passivePower && Character.valueOf('P').equals(cell)) {
+                        state = ForgeRegistries.BLOCKS.getValue(new ResourceLocation("libvulpes", "forgepowerinput"))
+                                .getStateFromMeta(0);
+                    }
                     world.setBlockState(p, state);
                     if (cell instanceof String) {
                         Map<String, Object> oreCell = new LinkedHashMap<>();
@@ -24920,6 +25017,10 @@ public class TestProbeCommand extends CommandBase {
                             if (hatchState == null) {
                                 unresolved++;
                                 continue;
+                            }
+                            if (passivePower && role == 'P') {
+                                hatchState = ForgeRegistries.BLOCKS.getValue(new ResourceLocation("libvulpes", "forgepowerinput"))
+                                        .getStateFromMeta(0);
                             }
                             world.setBlockState(cellPos, hatchState);
                             overrideHatchPositions
@@ -25451,15 +25552,43 @@ public class TestProbeCommand extends CommandBase {
                 info.put("reset", true);
                 info.put("materialCount", we.materialCount());
                 break;
+            case "stock": {
+                if (args.length < 3) {
+                    send(sender, "{\"error\":\"stock requires material, product and optional count\"}");
+                    return;
+                }
+                dev.stannismod.stellurgy.libvulpes.api.material.Material material =
+                        dev.stannismod.stellurgy.libvulpes.api.material.MaterialRegistry.getMaterialFromName(args[1]);
+                dev.stannismod.stellurgy.libvulpes.api.material.AllowedProducts product =
+                        dev.stannismod.stellurgy.libvulpes.api.material.AllowedProducts.getProductByName(args[2]);
+                if (material == null || product == null || !product.isOfType(material.getAllowedProducts())) {
+                    send(sender, "{\"error\":\"unknown material stock\"}");
+                    return;
+                }
+                int count = args.length >= 4 ? Integer.parseInt(args[3]) : 1;
+                net.minecraft.item.ItemStack stock = material.getProduct(product, count);
+                info.put("id", stock.getItem().getRegistryName().toString());
+                info.put("meta", stock.getItemDamage());
+                info.put("count", stock.getCount());
+                info.put("weight", we.getWeight(stock));
+                dev.stannismod.stellurgy.api.satellite.SatelliteProperties properties =
+                        dev.stannismod.stellurgy.api.SatelliteRegistry.getSatelliteProperty(stock);
+                info.put("shield", properties != null
+                        && dev.stannismod.stellurgy.api.satellite.SatelliteProperties.Property.SHIELD
+                        .isOfType(properties.getPropertyFlag()));
+                break;
+            }
             case "item": {
                 String id = args[1];
                 int count = args.length >= 3 ? Integer.parseInt(args[2]) : 1;
+                int metadata = args.length >= 4 ? Integer.parseInt(args[3]) : 0;
                 net.minecraft.item.Item item = ForgeRegistries.ITEMS.getValue(new ResourceLocation(id));
                 info.put("id", id);
                 info.put("registered", item != null);
                 if (item != null) {
-                    net.minecraft.item.ItemStack stack = new net.minecraft.item.ItemStack(item, count);
+                    net.minecraft.item.ItemStack stack = new net.minecraft.item.ItemStack(item, count, metadata);
                     info.put("count", count);
+                    info.put("meta", metadata);
                     info.put("weight", we.getWeight(stack));
                 }
                 break;

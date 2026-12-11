@@ -289,7 +289,7 @@ public final class SatelliteAccrual {
             }
 
             if (works && payload.readsDose && here.isPresent()) {
-                OptionalDouble rate = here.get().trappedDoseRate();
+                Optional<TrappedDose> rate = here.get().trappedDose();
                 state.readings.record(mid, phase, rate);
             }
 

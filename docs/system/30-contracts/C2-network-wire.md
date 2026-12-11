@@ -25,6 +25,20 @@ uses its existing modular container, and the two annotated integer settings
 of PacketConfigSync (C4). The configured `fireControlSensorSurfaceRays` is also annotated for that
 copy/synchronization path. No additional BasePacket discriminator is required by these hosts.
 
+An outbound `PacketMachine` may capture explicit payload bytes with `withPayload`.
+It copies them at construction; later tile/selection changes cannot rewrite them.
+The wire remains dimension + block x/y/z + machine byte id + machine payload, with
+the existing sender/world/reach checks. Satellite-series save carries the viewed
+archive UUID; delete carries entry id then UUID. Full archive replies are explicit
+tile updates of type 1; normal type-0 updates carry live state and archive revision
+without its saved-series body. C1 owns their NBT shapes.
+Builder preparation uses machine byte id 112: requested ItemStack, selected recipe
+int and viewer request long. The outbound bytes are captured, and the server reads
+its current declarations plus that player's personal inventory. Explicit replies use
+tile-update type 2 and echo the request; stale replies do not replace the current
+client view. Buttons 102/103 open preparation/return pages. No inventory is consumed
+by an inspection request and no periodic base scan is introduced.
+
 `PacketRegistry.registerAll` opens the channel with ONE ordered list (`PacketRegistry#declared`) during
 `Stellurgy#preInit`; the codec numbers the classes in list order — MECH-NW-01, INV-NW-01. The list
 carries three libVulpes packets (`PacketMachine`, `PacketEntity`, `PacketChangeKeyState`) at its head and

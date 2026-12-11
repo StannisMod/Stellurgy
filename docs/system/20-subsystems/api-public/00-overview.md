@@ -90,7 +90,7 @@ The source declarations own the extensible event surface. `api/event/PictureEven
 | `EntityRocketBase` | abstract rocket entity: infrastructure links, fuel abstract API, orbit/dismantle events |
 | `SatelliteRegistry` | static: name→class, itemstack→properties, id lookup from chip/chassis NBT |
 | `FuelRegistry` | static singleton: 7 `FuelType`s, each a set of fluid/item `FuelEntry` + multiplier |
-| `SatelliteBase` | abstract satellite: properties, battery, tick, NBT, GUI-sync hooks |
+| `SatelliteBase` | abstract satellite: properties, battery, tick, orbit, dated equipment epoch, NBT, GUI-sync hooks |
 | `SatelliteProperties` | persisted satellite spec: power gen/storage, maxData, type, weight, id |
 | `DataStorage` | typed data buffer (`DataType` enum) with lock/adopt/wildcard semantics |
 | `StellarBody` | star/black-hole node: sub-stars, planets map, temperature→RGB, NBT |
@@ -137,6 +137,12 @@ Detail (with `file:line` citations) lives in the cluster docs.
   the `FuelType`/`DataType` enums, the `I*` interfaces and the NBT value objects.
 
 ## Contracts touched
+
+The satellite's `equipmentSince()` is an optional space-clock date. Deployment dates
+an undated assembly; an actual orbital part change dates the replacement after settling
+the previous interval. Terminal contact carries that provenance into held observations;
+unknown is not filled from an archive-time inventory lookup. The satellite-property
+registry assigns SHIELD to the native aluminium sheet; there is no separate shield-item holder.
 
 C1 NBT (`StatsRocket`, `SatelliteProperties`, `SatelliteBase`, `DataStorage`, `StellarBody`) ·
 C2 wire (`StellurgyConfiguration` per-field sync format + `MAGIC_CODE` terminator) · C3 registry

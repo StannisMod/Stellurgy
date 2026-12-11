@@ -1,0 +1,11 @@
+{
+    "type": "stellurgy:precisionassembler",
+    "itemingredients": [
+        { "item": "stellurgy:wafer", "data": 0, "count": 2 },
+        { "item": "stellurgy:ic", "data": 0 },
+        { "type": "forge:ore_dict", "ore": "plateCopper" }
+    ],
+    "time": 500,
+    "energy": 60,
+    "itemresults": { "item": "stellurgy:satelliteprimaryfunction", "data": 7 }
+}

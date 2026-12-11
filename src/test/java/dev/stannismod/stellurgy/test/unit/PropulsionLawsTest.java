@@ -380,7 +380,7 @@ public class PropulsionLawsTest {
      * only what is left, still climbs a whole tick — as the flight does.
      */
     @Pins("STAT-34")
-    @RedWitness(member = "ClassicAscent#run", at = "double perTick = StatsRocket.ejectedMassPerTick(thrust, exhaustVelocity);",
+    @RedWitness(member = "dev.stannismod.stellurgy.api.propulsion.ClassicAscent#run", at = "double perTick = StatsRocket.ejectedMassPerTick(thrust, exhaustVelocity);",
             replacedBy = "double perTick = 50.0;", fails = "STAT-34 rocket equation", on = "2026-10-17")
     @Test
     public void thePropellantAClimbNeedsGrowsWithTheLoadAsTheRocketEquationSays() {
@@ -414,7 +414,7 @@ public class PropulsionLawsTest {
      */
     @Pins("STAT-34")
     @Regions(of = "STAT-34", value = {"reaches the line", "runs dry short of it"})
-    @RedWitness(member = "ClassicAscent#run", at = "motion -= fall;", replacedBy = "motion -= 0;",
+    @RedWitness(member = "dev.stannismod.stellurgy.api.propulsion.ClassicAscent#run", at = "motion -= fall;", replacedBy = "motion -= 0;",
             fails = "STAT-34 safety", on = "2026-10-17")
     @Test
     public void aClimbReachesTheLineExactlyWhenItsPropellantCanBuyIt() {

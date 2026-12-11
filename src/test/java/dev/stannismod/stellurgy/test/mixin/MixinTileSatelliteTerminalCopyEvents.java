@@ -38,5 +38,10 @@ public abstract class MixinTileSatelliteTerminalCopyEvents {
         ForgeTestClientBootstrap.recordEvent(INSTRUMENT, "\"dim\":" + self.getWorld().provider.getDimension()
                 + ",\"x\":" + pkt.getPos().getX() + ",\"y\":" + pkt.getPos().getY() + ",\"z\":" + pkt.getPos().getZ()
                 + "," + TerminalState.fields(self));
+        ForgeTestClientBootstrap.noteInstrumentEntered("terminal_archive_applied");
+        ForgeTestClientBootstrap.recordEvent("terminal_archive_applied", "\"x\":" + pkt.getPos().getX()
+                + ",\"y\":" + pkt.getPos().getY() + ",\"z\":" + pkt.getPos().getZ()
+                + ",\"full\":" + pkt.getNbtCompound().hasKey("archive")
+                + "," + TerminalState.archiveFields(self));
     }
 }

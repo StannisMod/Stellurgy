@@ -1340,12 +1340,9 @@ public class EntityRocket extends EntityRocketBase implements INetworkEntity, IM
                 if ((canRocketFitFluid(fluidStack))) {
                     isHoldingFluidItemOrLinker = true;
 
-                    FuelType type = getRocketFuelType();
+                    FuelType type = handFuelType(fluidStack.getFluid());
                     if (type == null)
                         return false;
-
-                    if (getRocketFuelType() == FuelType.LIQUID_BIPROPELLANT && FuelRegistry.instance.isFuel(FuelType.LIQUID_OXIDIZER, fluidStack.getFluid()))
-                        type = FuelType.LIQUID_OXIDIZER;
 
                     FluidTank rocketFakeTank = new FluidTank(getFuelCapacity(type) - getFuelAmount(type));
                     FluidUtil.interactWithFluidHandler(player, EnumHand.MAIN_HAND, rocketFakeTank);
@@ -1512,6 +1509,21 @@ public class EntityRocket extends EntityRocketBase implements INetworkEntity, IM
             default:
                 return false;
         }
+    }
+
+    /**
+     * The tank a hand-held fluid goes into, by the roles the rocket's engines feed from: an oxidizer
+     * held to a bipropellant craft fills the pair's oxidizer half rather than being refused. Answers
+     * {@code null} when the rocket has no tank of that kind or the fluid is no fuel of it.
+     */
+    private FuelType handFuelType(net.minecraftforge.fluids.Fluid fluid) {
+        FuelType type = getRocketFuelType();
+        if (type == null) return null;
+        if (type == FuelType.LIQUID_BIPROPELLANT
+                && FuelRegistry.instance.isFuel(FuelType.LIQUID_OXIDIZER, fluid)) {
+            type = FuelType.LIQUID_OXIDIZER;
+        }
+        return getFuelCapacity(type) > 0 && FuelRegistry.instance.isFuel(type, fluid) ? type : null;
     }
 
     public void openGui(EntityPlayer player) {

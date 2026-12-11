@@ -34,10 +34,12 @@ metadata (`:27-49`). `createFromNBT` instantiates by the `dataType` string then 
 
 ### MECH-API-14 — satellite id from an itemstack
 `getSatelliteId(stack)` reads `satelliteId` when the item is an `ItemSatelliteIdentificationChip`,
-else `satId` (`SatelliteRegistry:136-150`) — two different NBT keys for the same concept, by item
-type — and answers `-1` when that key is absent (INV-API-13). `getSatellite` resolves the id through `DimensionManager.getSatellite`; `getSatelliteProperties`
+else `satId` (`SatelliteRegistry:136-146`) — two different NBT keys for the same concept, by item
+type. Only an actual long field assigns the id; unrelated NBT or a malformed field reads -1,
+while a present long zero is valid (INV-API-13). The chip's live resolver uses this same decoder.
+`getSatellite` resolves a non-negative id through `DimensionManager.getSatellite`; `getSatelliteProperties`
 rebuilds a `SatelliteProperties` from the chassis NBT (`powerGeneration/powerStorage/dataType/maxData/
-weight`) (`:134-147`).
+weight`) (`:158-171`).
 
 ### MECH-API-15 — fuel registry & matching
 `FuelType` enum has fixed ordinal ids 0..6 (`LIQUID_MONOPROPELLANT..IMPULSE`, `:95-102`) exposed via
@@ -62,14 +64,16 @@ exist: the set would have no reader; what a giant holds is derived by
 - **INV-API-12 [T][SYS]** `FuelType` ordinals are a wire/save contract: `getById` indexes
   `values()[id]` with no bounds check (`FuelRegistry:113-115`) — reordering the enum reassigns saved
   fuel ids. Pinned by `ApiPublicLawsTest#everyFuelTypeIsReadBackFromTheIdItIsSavedBy`. FOR: public API / save format: FuelType ordinals.
-- **INV-API-13 [T][SYS]** `getSatelliteId` returns `-1` when the stack carries no id — no tag, or a tag
-  without its item class's id key (INV-API-14) — and the stored id otherwise, `0` included: ids are handed
-  out from 0 (`DimensionManager:322-323`), so `0` is a real satellite and never "none"
-  (`SatelliteRegistry:136-150`). `getSatellite` and `getSatelliteProperties` read `-1` as "no satellite"
-  (`SatelliteRegistry:157,:163`). Pinned by `ApiPublicLawsTest#aStackWithoutASatelliteIdAnswersMinusOne`.
+- **INV-API-13 [T][SYS]** `getSatelliteId` returns `-1` when the stack has no tag or no actual long id
+  field — unrelated NBT or a malformed field is not an identity, while a present long zero is: ids are
+  handed out from 0 (`DimensionManager:322-323`), so `0` is a real satellite and never "none"
+  (`SatelliteRegistry:136-146`). `getSatellite` and `getSatelliteProperties` read a negative id as
+  "no satellite" (`SatelliteRegistry:153,:159`). Pinned by
+  `SatelliteRegistryFallbackTest#identityZeroRequiresAnActualIdentityField` and
+  `ApiPublicLawsTest#aStackWithoutASatelliteIdAnswersMinusOne`.
   FOR: public API: SatelliteRegistry.
 - **INV-API-14 [T][SYS]** The chip id key is `satelliteId`, the chassis id key is `satId` — divergent by
-  item class (`:115-118`); `SatelliteProperties` persists `satId` (`SatelliteProperties:140`). Pinned by
+  item class (`SatelliteRegistry:141`); `SatelliteProperties` persists `satId` (`SatelliteProperties:140`). Pinned by
   `ApiPublicLawsTest#eachSatelliteItemClassKeepsItsIdUnderItsOwnKey`. FOR: save format: satellite id keys.
 - **INV-API-15** — retired.
 - **INV-API-16 [V][SYS]** `Constants.INVALID_PLANET = Integer.MIN_VALUE + 1`; `Integer.MIN_VALUE` is

@@ -27,7 +27,8 @@ public class ItemSatelliteIdentificationChip extends Item implements ISatelliteI
             if (nbt == null)
                 return null;
 
-            long satId = nbt.getLong("satelliteId");
+            long satId = SatelliteRegistry.getSatelliteId(stack);
+            if (satId < 0L) return null;
 
             SatelliteBase satellite = dev.stannismod.stellurgy.dimension.DimensionManager.getInstance().getSatellite(satId);
 

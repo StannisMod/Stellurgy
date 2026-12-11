@@ -138,12 +138,8 @@ public class SatelliteRegistry {
             NBTTagCompound nbt = stack.getTagCompound();
 
             if (nbt != null) {
-                if (stack.getItem() instanceof ItemSatelliteIdentificationChip) {
-                    if (nbt.hasKey("satelliteId", net.minecraftforge.common.util.Constants.NBT.TAG_ANY_NUMERIC))
-                        return nbt.getLong("satelliteId");
-                } else if (nbt.hasKey("satId", net.minecraftforge.common.util.Constants.NBT.TAG_ANY_NUMERIC)) {
-                    return nbt.getLong("satId");
-                }
+                String idKey = stack.getItem() instanceof ItemSatelliteIdentificationChip ? "satelliteId" : "satId";
+                return nbt.hasKey(idKey, net.minecraftforge.common.util.Constants.NBT.TAG_LONG) ? nbt.getLong(idKey) : -1L;
             }
         }
         return -1;
@@ -154,13 +150,13 @@ public class SatelliteRegistry {
      * @return SatelliteBase the satellite is, or null if not found
      */
     public static SatelliteBase getSatellite(@Nonnull ItemStack stack) {
-        if (SatelliteRegistry.getSatelliteId(stack) != -1)
+        if (SatelliteRegistry.getSatelliteId(stack) >= 0)
             return DimensionManager.getInstance().getSatellite(SatelliteRegistry.getSatelliteId(stack));
         return null;
     }
 
     public static SatelliteProperties getSatelliteProperties(@Nonnull ItemStack stack) {
-        if (SatelliteRegistry.getSatelliteId(stack) != -1) {
+        if (SatelliteRegistry.getSatelliteId(stack) >= 0) {
             NBTTagCompound nbt = stack.getTagCompound();
 
             if (nbt != null) {

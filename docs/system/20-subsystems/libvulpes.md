@@ -589,6 +589,13 @@ Assumptions: one of 24 (`[A]` on the tile-id domain above) — within the 10 % b
 
 ## Integration seams
 
+`PacketMachine.withPayload(machine, id, bytes)` captures a defensive copy of an
+outbound viewer request. Encoding uses those captured bytes instead of asking a
+mutable tile to recreate a selected entry id. The address header and game-thread
+sender/world/reach checks are unchanged. Ordinary packets still ask their machine
+to write its payload. The satellite archive uses this seam for save/delete context;
+its full history is fetched explicitly, not bundled into every live contact update.
+
 - **Host (`Stellurgy`)**: drives the lifecycle (`H:Stellurgy.java:574`, `H:Stellurgy.java:1441`, `H:Stellurgy.java:1551`), builds the
   one GUI-handler chain (`H:Stellurgy.java:1459`), registers recipe files (`H:Stellurgy.java:778-788`), registers prototypes with the
   projector (`H:Stellurgy.java:1576-1581`), sets `TilePlugBase.energy_multiplier` and `TileFluidHatch.capacityMultiplier`

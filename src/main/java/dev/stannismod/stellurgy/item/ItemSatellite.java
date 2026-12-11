@@ -129,9 +129,9 @@ public class ItemSatellite extends ItemIdWithName {
 
     @Override
     public void addInformation(@Nonnull ItemStack stack, World world, List<String> list, ITooltipFlag flag) {
-        // Assembled = has properties AND a real ID (>0)
+        // The allocator starts at zero; only negative ids are unassigned.
         SatelliteProperties props = SatelliteRegistry.getSatelliteProperties(stack);
-        final boolean isAssembled = (props != null && props.getId() > 0);
+        final boolean isAssembled = (props != null && props.getId() >= 0);
 
         if (isAssembled) {
             int dataStorage, powerGeneration, powerStorage;
@@ -199,7 +199,7 @@ public class ItemSatellite extends ItemIdWithName {
         float weight = 0f;
         boolean showDataGenPreview = false;
 
-        // Core first: flags + preview type name (no weight from core)
+        // Core first: flags and preview type name.
         ItemStack core = inv.getStackInSlot(CORE_SLOT);
 
         String satType = "";
@@ -223,7 +223,7 @@ public class ItemSatellite extends ItemIdWithName {
         showDataGenPreview = satType.isEmpty() || (satBase instanceof SatelliteData);
 
 
-        // Modules: stats + weight
+        // Module capabilities; numerical budgets use the assembly authority below.
         for (int i = FIRST_MOD_SLOT; i <= LAST_MOD_SLOT; i++) {
             ItemStack s = inv.getStackInSlot(i);
             if (s.isEmpty()) continue;
@@ -231,19 +231,15 @@ public class ItemSatellite extends ItemIdWithName {
             SatelliteProperties p = SatelliteRegistry.getSatelliteProperty(s);
             if (p != null) {
                 flags |= p.getPropertyFlag();
-                int f = p.getPropertyFlag();
-                if (f == SatelliteProperties.Property.POWER_GEN.getFlag())
-                    powerGen += p.getPowerGeneration();
-                else if (f == SatelliteProperties.Property.BATTERY.getFlag())
-                    powerStor += p.getPowerStorage();
-                else if (f == SatelliteProperties.Property.DATA.getFlag())
-                    dataMax += p.getMaxDataStorage();
             }
-            weight += dev.stannismod.stellurgy.Stellurgy.weights().getWeight(s);
         }
 
-        // Match assembly semantics: base buffer is always present
-        powerStor += 720;
+        SatelliteProperties preview = dev.stannismod.stellurgy.satellite.SatelliteAssembly
+                .assembledPropertiesOf(inv, satType, stack);
+        powerGen = preview.getPowerGeneration();
+        powerStor = preview.getPowerStorage();
+        dataMax = preview.getMaxDataStorage();
+        weight = preview.getWeight();
 
         // Always show power storage in preview (even if no battery modules are installed)
         list.add(LibVulpes.proxy.getLocalizedString("msg.itemsatellite.pwr") + powerStor);

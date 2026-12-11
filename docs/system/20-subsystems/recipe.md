@@ -1,10 +1,10 @@
 ---
 id: recipe
 owns: [recipe/]
-entrypoints: [RecipeMachineFactory#getMachine (overridden per class)]
-depends-on: [multiblock-machines]
-depended-by: []          # production: none; wired only via _factories.json asset + one unit test
-contracts: [C3, C7]
+entrypoints: [RecipeMachineFactory#getMachine (overridden per class), ProductionRecipeQuery#fromRegisteredTables, ProductionRecipeQuery#find]
+depends-on: [multiblock-machines, libvulpes]
+depended-by: [satellite]
+contracts: [C1, C2, C3, C7]
 confidence: high
 ---
 
@@ -15,6 +15,12 @@ multiblock processing machines. Each is a thin `RecipeMachineFactory` (libVulpes
 whose sole job is to answer "which tile class do the recipes I parse belong to?" via
 `getMachine()`. They are the glue between a `data/…/recipes/*.json` file declaring
 `"type": "stellurgy:<name>"` and the `RecipesMachine` recipe table keyed by tile class.
+
+`ProductionRecipeQuery` additionally inspects the actual registered static machine,
+crafting and furnace declarations for the probe preparation view. It preserves
+alternatives, batch sizes, fluids and declared process costs rather than supplying
+another price list. Weighted outcomes are read from declarations without rolling
+`Recipe#getOutput`. Unsupported dynamic declarations are explicitly outside the index.
 
 ## Responsibility boundary
 
@@ -66,7 +72,12 @@ and lathe processing recipes are instead supplied via XML (`RecipeHandler.regist
 
 ## State & persistence
 
-None. These classes hold no fields and touch no NBT. Persistence is out of scope for this subsystem.
+Factory classes remain stateless. Query results are immutable declaration captures;
+their NBT snapshots carry input variants, output batches/probabilities, known personal
+stock counts and optional declared time/energy. They are transient viewer replies,
+not a persisted recipe database. Native controller identity is a displayable item,
+not an extra save-stable recipe id. C1/C2 own the
+preparation reply shape and transport. Refresh reads the current tables again.
 
 ## Integration seams
 
@@ -88,6 +99,29 @@ None. No `StellurgyConfiguration` flag gates these factory classes. (The *conten
 but that logic lives in util-core, not here.)
 
 ## Invariants
+
+- **INV-RCP-05 [T][BEH] Recipe inspection describes the registered declaration.** A static recipe
+  query selects by output item/metadata (including declared ingredient wildcards), preserves input
+  alternatives, amounts, fluids, output batch and declared machine time/energy. It reads weighted
+  output declarations without rolling the machine's random output. A new query reflects changed
+  declarations; a previously captured result does not change underneath its viewer. No separate
+  catalogue supplies prices. Unsupported dynamic declarations remain explicitly outside the result.
+  FOR: the ratified preparation interface exposes native production routes with optional JEI.
+  Domain laws: `ProductionRecipeQueryTest#aCapturedPriceFollowsTheDeclarationAndUsesWholeBatches`
+  and `ProductionRecipeQueryTest#metadataAndDeclaredRandomOutcomesDoNotBecomeADifferentProductOrAGuarantee`.
+  Actual registry-to-client handoff is pinned by
+  `SatelliteClientGroupTest#bPreparationReadsNativeRecipesAndDatedPersonalStock`.
+- **INV-RCP-06 [T][BEH] Stock counts name their inspected inventory.** A displayed variant count
+  includes only matching stacks in the supplied inventory, including relevant metadata/tags; missing
+  stock is zero and a view never mutates it. Per-ingredient counts are not an allocation or a verdict
+  that the whole recipe can run, especially when alternatives overlap. A fixed-output request uses
+  whole batches and shows its surplus; random output cannot claim a guaranteed batch count.
+  FOR: no invisible base-wide inventory and no fabricated manufacturing price. Domain laws:
+  `ProductionRecipeQueryTest#aCapturedPriceFollowsTheDeclarationAndUsesWholeBatches` and
+  `ProductionRecipeQueryTest#craftingStockRetainsNbtPredicatesInsideAnAlternative`.
+  Actual player-inventory/client wiring is pinned by
+  `SatelliteClientGroupTest#bPreparationReadsNativeRecipesAndDatedPersonalStock`, including
+  a nearby stocked chest that must not change the personal count.
 
 - **INV-RCP-01 [V][BEH]** Each `Recipe*.getMachine()` returns exactly its matching `Tile*` class and
   never null — one literal per class (`recipe/RecipeCentrifuge.java:9`, `RecipeLathe.java:9`, …, ten

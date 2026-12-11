@@ -37,7 +37,7 @@ While `isInFlight()` and not in the space branch, each server tick: if
 nuclear nozzles also spend their cores' fuel, STAT-35), nulling the fluid name when a tank empties;
 `isBurningFuel()` needs propellant with an exhaust velocity (STAT-32); accelerates `motionY` by
 `stats.getAcceleration(gravMult) * deltaTime` `:2126`. Out of fuel or in orbit,
-`motionY` instead decays under gravity (`-0.1·9.81/20·gravMult`, floored at −2)
+`motionY` instead decays under gravity (`-StatsRocket.GRAVITY_BLOCKS_PER_TICK_SQUARED·gravMult`, floored at −2)
 `:2121`. `deltaTime` = world-time delta since last tick `:1745` (catches up after
 lag/unload). `isBurningFuel()` also requires either a forward-moving passenger or
 not-yet-in-orbit `:1461`.
@@ -189,6 +189,41 @@ computer → rocket GUI back-button) is a standalone registered packet
 Config: see `C4-config-surface`. Values are `tunable`. Disabling `rocketRequireFuel` makes every fuel gate pass.
 
 ## Test coverage
+
+- **INV-RKT-29 [T][BEH]** Manual fuelling classifies the liquid against the
+  rocket's installed fuel family, with oxidizer admitted only for a bipropellant
+  craft. A liquid registered in multiple families fills the installed family's
+  slot and records its identity there; nuclear hydrogen therefore contributes
+  its carried mass through `workingFluid`, as it does when station-fuelled.
+  An incompatible liquid cannot select an unused family's fluid identity.
+  FOR: MECH-RKT-09 and MECH-API-07, actual carried material must be weighed.
+  `EntityRocket#canRocketFitFluid`, `EntityRocket#interact`.
+  Pinned by `EconomicProbeExpeditionE2ETest#aPlayerManufacturesAndComparesTwoNormallyLaunchedDosimeters`
+  through actual bucket transfers.
+
+- **INV-RKT-27 [T][SYS]** The classic ascent forecast counts the same discrete
+  powered steps as the flight: fuel is spent before the step's acceleration,
+  velocity changes before height, and upward coast continues under local gravity
+  after the last powered step. Reaching requires crossing the transfer line;
+  merely touching it at the apex is insufficient. For constant acceleration `a`
+  over `n` powered ticks from rest, powered displacement is `a*n*(n+1)/2`;
+  coast adds the positive terms `v-g`, `v-2g`, etc. Equal physical inputs give
+  equal verdicts regardless of the caller. FOR: MECH-RKT-02/03; the forecast
+  prices the remaining ascent on the fuel actually carried.
+  `util/ClassicAscent#reachesTransferLine`, `api/propulsion/ClassicAscent#run`.
+  Pinned by `ClassicAscentTest#constantBurnsReachExactlyTheirDiscreteApex`
+  and `ClassicAscentTest#laterAccelerationAndCoastRemainAvailableAfterTheFuelIsSpent`.
+
+- **INV-RKT-28 [T][BEH]** A normally fuelled classic rocket whose powered ascent
+  plus coast reaches its world's native transfer line launches without the
+  short-orbit warning and actually reaches that line. The forecast spends
+  propellant by the rocket equation over the decreasing mass, rather than
+  requiring thrust to continue throughout the climb. Weight, destination and
+  wear gates remain separate. `EntityRocket#forecastMissionAscent`,
+  `EntityRocket#warnIfShortOfOrbit`, `EntityRocket#onUpdate`.
+  Pinned by `NuclearEngineRocketAssemblyTest#aNormallyFuelledNuclearCraftReachesTheNativeOrbitLine`
+  and both loaded releases in
+  `EconomicProbeExpeditionE2ETest#aPlayerManufacturesAndComparesTwoNormallyLaunchedDosimeters`.
 
 - INV-RKT-04 → `RocketFlightModeNbtTest.java:29,47`.
 - Launch-gate behaviour (classic reject of `start-free-flight`) →

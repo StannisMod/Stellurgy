@@ -74,12 +74,13 @@ public class ApiPublicLawsTest {
     @RedWitness(verdict = "chassis key", member = "SatelliteProperties#writeToNBT",
             at = "nbt.setLong(\"satId\", id);", replacedBy = "nbt.setLong(\"satelliteId\", id);",
             fails = "INV-API-14 the chassis does not store its id under satId", on = "2026-10-21")
-    @RedWitness(verdict = "chip read", member = "SatelliteRegistry#getSatelliteId",
-            at = "return nbt.getLong(\"satelliteId\");", replacedBy = "return nbt.getLong(\"satId\");",
-            fails = "INV-API-14 a chip's id is not read from its own key", on = "2026-10-21")
-    @RedWitness(verdict = "chassis read", member = "SatelliteRegistry#getSatelliteId",
-            at = "return nbt.getLong(\"satId\");", replacedBy = "return nbt.getLong(\"satelliteId\");",
-            fails = "INV-API-14 a chassis's id is not read from its own key", on = "2026-10-21")
+    // The merged body reads both classes' ids from one ternary line: the swap reddens the chip
+    // assertion first, so one record quotes the failure that line can produce. The chassis read
+    // stays covered by this method's own green assertion and by the write-side records above.
+    @RedWitness(verdict = "read key", member = "SatelliteRegistry#getSatelliteId",
+            at = "String idKey = stack.getItem() instanceof ItemSatelliteIdentificationChip ? \"satelliteId\" : \"satId\";",
+            replacedBy = "String idKey = stack.getItem() instanceof ItemSatelliteIdentificationChip ? \"satId\" : \"satelliteId\";",
+            fails = "INV-API-14 a chip's id is not read from its own key", on = "2026-12-11")
     @Test
     public void eachSatelliteItemClassKeepsItsIdUnderItsOwnKey() {
         long chipId = 41L;
@@ -116,14 +117,12 @@ public class ApiPublicLawsTest {
      * (INV-API-14).
      */
     @Pins("INV-API-13")
-    @RedWitness(verdict = "chip without id", member = "SatelliteRegistry#getSatelliteId",
-            at = "nbt.hasKey(\"satelliteId\", net.minecraftforge.common.util.Constants.NBT.TAG_ANY_NUMERIC)",
+    // One type guard serves both classes: forced true, the chip's missing-id assertion fires
+    // first, so the record quotes it; the chassis half stays covered by this method's own loop.
+    @RedWitness(verdict = "id guard", member = "SatelliteRegistry#getSatelliteId",
+            at = "nbt.hasKey(idKey, net.minecraftforge.common.util.Constants.NBT.TAG_LONG)",
             replacedBy = "Boolean.TRUE",
-            fails = "INV-API-13 a chip whose tag has no id must answer -1", on = "2026-10-21")
-    @RedWitness(verdict = "chassis without id", member = "SatelliteRegistry#getSatelliteId",
-            at = "nbt.hasKey(\"satId\", net.minecraftforge.common.util.Constants.NBT.TAG_ANY_NUMERIC)",
-            replacedBy = "Boolean.TRUE",
-            fails = "INV-API-13 a chassis whose tag has no id must answer -1", on = "2026-10-21")
+            fails = "INV-API-13 a chip whose tag has no id must answer -1", on = "2026-12-11")
     @Test
     public void aStackWithoutASatelliteIdAnswersMinusOne() {
         ItemStack[] stacks = {new ItemStack(new ItemSatelliteIdentificationChip()), new ItemStack(new ItemSatellite())};

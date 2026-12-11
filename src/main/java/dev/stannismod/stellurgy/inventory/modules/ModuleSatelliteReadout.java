@@ -164,6 +164,9 @@ public class ModuleSatelliteReadout extends ModuleBase implements IButtonInvento
             case DOSE_RATE:
                 return row.gyPerS().isPresent()
                         ? String.format(Locale.ROOT, "%.2e Gy/s", row.gyPerS().getAsDouble())
+                            + (row.protonGyPerS().isPresent() && row.electronGyPerS().isPresent()
+                                ? String.format(Locale.ROOT, " [p: %.2e, e: %.2e]",
+                                    row.protonGyPerS().getAsDouble(), row.electronGyPerS().getAsDouble()) : "")
                         : LibVulpes.proxy.getLocalizedString("msg.satctrlcenter.row.absent");
             default:
                 return LibVulpes.proxy.getLocalizedString("msg.satctrlcenter.row.lost") + " " + row.count;

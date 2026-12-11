@@ -44,6 +44,46 @@ public class WeightSystemTest extends AbstractSharedServerTest {
         assertTrue("weight reset failed: " + r, Reply.of(r).ok());
     }
 
+    /** The native launch recalculates packed cargo even when a test chassis has no engines. */
+    @Test
+    @Pins("INV-WGT-11")
+    @RedWitness(member = "WeightEngine#heldWeight(TileEntity)",
+            at = "te instanceof dev.stannismod.stellurgy.tile.hatch.TileSatelliteHatch && i == 0",
+            replacedBy = "false", fails = "satellite cargo: complete hardware is counted once", on = "2026-11-25")
+    public void aSatelliteHatchCarriesItsCompletePayloadExactlyOnce() throws Exception {
+        reset();
+        double blocks = itemWeight("stellurgy:guidancecomputer", 1) + itemWeight("stellurgy:loader", 1);
+        double chip = itemWeight("stellurgy:planetidchip", 1);
+        double payload = itemWeight("stellurgy:satellite", 1)
+                + itemWeight("stellurgy:satelliteprimaryfunction", 1)
+                + itemWeight("stellurgy:satellitepowersource", 1) + itemWeight("libvulpes:battery", 1);
+        double sheet = read("stellurgytest weight stock Aluminum SHEET 1").number("weight");
+        try {
+            for (int screened = 0; screened < 2; screened++) {
+                for (int scale : new int[]{0, 1, 3}) {
+                    arrange("stellurgytest weight content-scale " + scale).requireOk();
+                    FixtureSite location = site();
+                    Reply fixture = arrange("stellurgytest satellite rocket-with " + location.dim + " "
+                            + location.x + " " + location.y + " " + location.z + " line 0 7 0 battery"
+                            + (screened == 1 ? " shield" : "")).requireOk();
+                    int rocket = fixture.integer("rocketId");
+                    try {
+                        act("stellurgytest rocket launch " + rocket + " false instant").requireOk();
+                        Reply after = read("stellurgytest rocket info " + rocket);
+                        assertTrue("the mass fixture has no engines and remains on the ground", !after.bool("isInFlight"));
+                        double expected = blocks + scale * (chip + payload + screened * sheet);
+                        assertEquals("satellite cargo: complete hardware is counted once at content scale " + scale,
+                                expected, after.number("dry_mass_kg"), Math.max(1e-3, expected * 1e-6));
+                    } finally {
+                        dev.stannismod.stellurgy.test.Disposal.rocket(c -> arrange(c).raw(), rocket);
+                    }
+                }
+            }
+        } finally {
+            reset();
+        }
+    }
+
     private double itemWeight(String id, int count) throws Exception {
         String r = String.join("\n", client().read("stellurgytest weight item " + id + " " + count));
         assertTrue("item " + id + " not registered: " + r, Reply.of(r).bool("registered"));
@@ -164,6 +204,35 @@ public class WeightSystemTest extends AbstractSharedServerTest {
         Reply reply = Reply.of(r);
         assertTrue("weight te failed: " + r, reply.ok());
         return reply;
+    }
+
+    /** Material metadata and counts must price the stock actually carried, with configured overrides first. */
+    @Test
+    @Pins("INV-WGT-10")
+    @RedWitness(member = "WeightEngine#componentOrMaterialWeight",
+            at = "return (float) (stock.densityKgPerCubicMetre() * (volume / (double) stack.getCount()) / 1_000_000d);",
+            replacedBy = "return (float) fallback;", fails = "INV-WGT-10: aluminium stock uses density and shape",
+            on = "2026-11-04")
+    public void stockMassUsesItsSubstanceAndKeepsExplicitOverrides() throws Exception {
+        arrange("stellurgytest weight reset");
+        try {
+            Reply aluminium = read("stellurgytest weight stock Aluminum PLATE 1");
+            Reply titanium = read("stellurgytest weight stock Titanium PLATE 1");
+            assertEquals("arrangement: plates share their product item", aluminium.text("id"), titanium.text("id"));
+            org.junit.Assert.assertNotEquals("arrangement: different substance metadata", aluminium.integer("meta"), titanium.integer("meta"));
+            assertEquals("INV-WGT-10: aluminium stock uses density and shape", 299.9997d, aluminium.number("weight"), 0.001d);
+            assertEquals("INV-WGT-10: titanium metadata selects its substance", 500.666166d, titanium.number("weight"), 0.001d);
+            org.junit.Assert.assertTrue("INV-WGT-10: denser titanium is heavier", titanium.number("weight") > aluminium.number("weight"));
+            Reply three = read("stellurgytest weight stock Aluminum PLATE 3");
+            assertEquals("INV-WGT-10: count scales stock once", aluminium.number("weight") * 3d, three.number("weight"), 0.001d);
+            assertEquals("INV-WGT-10: aluminium sheet carries its own profile", 147.9006d,
+                    read("stellurgytest weight stock Aluminum SHEET 1").number("weight"), 0.001d);
+            read("stellurgytest weight set " + aluminium.text("id") + " 42");
+            assertEquals("INV-WGT-10: explicit override still wins", 126d,
+                    read("stellurgytest weight stock Aluminum PLATE 3").number("weight"), 0d);
+        } finally {
+            arrange("stellurgytest weight reset");
+        }
     }
 
     private void setContentScale(double k) throws Exception {

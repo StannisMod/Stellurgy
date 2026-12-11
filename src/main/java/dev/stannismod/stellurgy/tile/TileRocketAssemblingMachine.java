@@ -621,15 +621,6 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
                             }
                             if (tile instanceof TileSatelliteHatch) {
                                 hasSatellite = true;
-                                if (StellurgyConfiguration.getCurrentConfig().advancedWeightSystem) {
-                                    TileSatelliteHatch hatch = (TileSatelliteHatch) tile;
-                                    if (hatch.getSatellite() != null) {
-                                        mass += hatch.getSatellite().getProperties().getWeight();
-                                    } else if (hatch.getStackInSlot(0).getItem() instanceof ItemPackedStructure) {
-                                        ItemPackedStructure struct = (ItemPackedStructure) hatch.getStackInSlot(0).getItem();
-                                        mass += struct.getStructure(hatch.getStackInSlot(0)).getWeight();
-                                    }
-                                }
                             } else if (tile instanceof TileGuidanceComputer) {
                                 hasGuidance = true;
                             } else if (tile instanceof TileAdvancedFlightComputer) {

@@ -309,6 +309,23 @@ requested amount. This lets a mechanics test arrange a real power loss without e
 | `TestProbeCommand.HatchOverride` / `WildcardConfig` | small structs backing `hatch` fill and `weight set-regex` |
 
 ## Verb catalogue
+
+`fixture capital <dim> <x1> <y1> <z1> <x2> <y2> <z2>` is a READ of loaded block
+states only: `blocks` counts registry-name/state-metadata pairs, and `uninspected`
+names the amount not loaded. It neither loads chunks nor reads inventories.
+The BUILD fixtures `machine precision-assembler-passive` and
+`machine rolling-machine-passive` use ordinary power inputs; they supply no
+creative energy. `machine fluid-stock <dim> <x> <y> <z> <fluid> <mB>` places a
+finite native reservoir and refuses a stock that does not fit. These are initial
+world arrangements, not player manufacturing or unlimited fluid sources.
+`rocket info` reports `wet_mass_kg`, `dry_mass_kg` and the three selected liquid
+identities (`fuelFluid`, `oxidizerFluid`, `workingFluid`) beside its quantity/rate
+snapshot, so carried quantity can be distinguished from material actually weighed.
+The client bridge's `report_slots` includes item `meta` beside `item` and `count`;
+this is metadata observed from the existing stack, not an inventory mutation.
+`weight item <id> [count] [meta]` weighs the requested metadata (zero when
+omitted), reporting it beside the count; material products can alternatively be
+resolved by the typed `weight stock` reader.
 One row per top-level verb. "Sub-verbs" lists the second-token dispatch; "Drives / observes" states the
 subsystem and effect. All share the §Shared envelope; only notable per-verb response fields are called out.
 Balance/timing numbers in bodies are `tunable`, not pinned.

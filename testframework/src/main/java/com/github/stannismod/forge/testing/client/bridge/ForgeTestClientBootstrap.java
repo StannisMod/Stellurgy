@@ -670,6 +670,7 @@ public final class ForgeTestClientBootstrap {
                         entry.addProperty("item", stack.isEmpty()
                                 ? "" : String.valueOf(stack.getItem().getRegistryName()));
                         entry.addProperty("count", stack.isEmpty() ? 0 : stack.getCount());
+                        entry.addProperty("meta", stack.isEmpty() ? 0 : stack.getMetadata());
                         slots.add(entry);
                     }
                     JsonObject response = ok();

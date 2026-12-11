@@ -18,17 +18,23 @@ import dev.stannismod.stellurgy.satellite.SatelliteAssembly;
 import dev.stannismod.stellurgy.tile.heat.TileWasteHeatPowerConsumer;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.inventory.IInventory;
+import net.minecraft.inventory.ISidedInventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.EnumFacing;
 import net.minecraftforge.fml.relauncher.Side;
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
+import net.minecraftforge.fml.common.network.ByteBufUtils;
+import net.minecraft.network.NetworkManager;
+import net.minecraft.network.play.server.SPacketUpdateTileEntity;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.LinkedList;
 import java.util.List;
 
-public class TileSatelliteBuilder extends TileWasteHeatPowerConsumer implements IModularInventory, IInventory, IButtonInventory {
+public class TileSatelliteBuilder extends TileWasteHeatPowerConsumer implements IModularInventory, IInventory, ISidedInventory, IButtonInventory {
 
     /** Effectively final, process lifetime: built once at class initialisation. */
     public static final Object[][][] structure = new Object[][][]{
@@ -48,7 +54,13 @@ public class TileSatelliteBuilder extends TileWasteHeatPowerConsumer implements 
     private static final byte chipCopySlot = 9;
     private static final byte holdingSlot = 10;
     private static final byte chassisSlot = 11;
+    private static final byte PREPARATION_REQUEST = 112;
+    private NBTTagCompound preparation;
+    private long preparationRevision;
+    private long preparationRequest;
     EmbeddedInventory inventory;
+
+    public enum Readiness { BUSY, NO_CHASSIS, NO_PRIMARY, NO_POWER, UNKNOWN_FUNCTION, NO_CONTROLLER, READY }
 
     public TileSatelliteBuilder() {
         inventory = new EmbeddedInventory(5);
@@ -67,9 +79,15 @@ public class TileSatelliteBuilder extends TileWasteHeatPowerConsumer implements 
     }
 
     public boolean canAssembleSatellite() {
+        return readiness() == Readiness.READY;
+    }
 
-        if (getStackInSlot(chassisSlot).isEmpty())
-            return false;
+    /** The same physical-admission decision used by Build; it does not predict an expedition. */
+    public Readiness readiness() {
+        if (!getStackInSlot(holdingSlot).isEmpty() || !getStackInSlot(outputSlot).isEmpty()) return Readiness.BUSY;
+        if (!(getStackInSlot(chassisSlot).getItem() instanceof ItemSatellite)) return Readiness.NO_CHASSIS;
+        SatelliteProperties primary = SatelliteRegistry.getSatelliteProperty(getStackInSlot(primaryFunctionSlot));
+        if (primary == null || !SatelliteProperties.Property.MAIN.isOfType(primary.getPropertyFlag())) return Readiness.NO_PRIMARY;
 
         boolean hasPowerGeneration = false;
         //First make sure everything is a satellite part, and check to see if satellite has any power generation
@@ -79,11 +97,7 @@ public class TileSatelliteBuilder extends TileWasteHeatPowerConsumer implements 
                 hasPowerGeneration = true;
         }
 
-        //Make sure critical parts exist and output is empty
-        if (getStackInSlot(primaryFunctionSlot).isEmpty() || SatelliteRegistry.getSatelliteProperty(getStackInSlot(primaryFunctionSlot)) == null || !hasPowerGeneration)
-            return false;
-        if (!getStackInSlot(holdingSlot).isEmpty() || !getStackInSlot(outputSlot).isEmpty())
-            return false;
+        if (!hasPowerGeneration) return Readiness.NO_POWER;
 
         String satType = SatelliteRegistry.getSatelliteProperty(getStackInSlot(primaryFunctionSlot)).getSatelliteType();
         SatelliteBase sat = SatelliteRegistry.getNewSatellite(satType);
@@ -91,10 +105,49 @@ public class TileSatelliteBuilder extends TileWasteHeatPowerConsumer implements 
         // Core part's type has an item property but no registered satellite class
         // (add-on / registration-order gap): reject the build rather than dereference
         // the null. Mirrors the null guards in createFromNBT / ItemSatellite.
-        if (sat == null)
-            return false;
+        if (sat == null) return Readiness.UNKNOWN_FUNCTION;
 
-        return sat.isAcceptableControllerItemStack(getStackInSlot(chipSlot));
+        return sat.isAcceptableControllerItemStack(getStackInSlot(chipSlot)) ? Readiness.READY : Readiness.NO_CONTROLLER;
+    }
+
+    public java.util.Optional<NBTTagCompound> preparationSnapshot() {
+        return preparation == null ? java.util.Optional.empty() : java.util.Optional.of(preparation.copy());
+    }
+
+    public long preparationRevision() { return preparationRevision; }
+    public long preparationRequest() { return preparationRequest; }
+
+    /** Capture this viewer's selected item and recipe index when the request is made. */
+    public void requestPreparation(ItemStack requested, int selectedRecipe) {
+        ByteBuf payload = Unpooled.buffer();
+        try {
+            ByteBufUtils.writeItemStack(payload, requested);
+            payload.writeInt(selectedRecipe);
+            payload.writeLong(++preparationRequest);
+            byte[] bytes = new byte[payload.readableBytes()];
+            payload.getBytes(0, bytes);
+            PacketHandler.sendToServer(PacketMachine.withPayload(this, PREPARATION_REQUEST, bytes));
+        } finally {
+            payload.release();
+        }
+    }
+
+    @Override
+    public void readDataFromNetwork(ByteBuf input, byte id, NBTTagCompound data) {
+        if (id == PREPARATION_REQUEST) {
+            data.setTag("requested", ByteBufUtils.readItemStack(input).writeToNBT(new NBTTagCompound()));
+            data.setInteger("selectedRecipe", input.readInt());
+            data.setLong("request", input.readLong());
+        } else super.readDataFromNetwork(input, id, data);
+    }
+
+    @Override
+    public void onDataPacket(NetworkManager network, SPacketUpdateTileEntity packet) {
+        if (packet.getTileEntityType() == 2) {
+            if (packet.getNbtCompound().getLong("request") != preparationRequest) return;
+            preparation = packet.getNbtCompound().copy();
+            preparationRevision++;
+        } else super.onDataPacket(network, packet);
     }
 
     /**
@@ -113,7 +166,7 @@ public class TileSatelliteBuilder extends TileWasteHeatPowerConsumer implements 
             return;
 
         if (!world.isRemote) {
-            SatelliteProperties properties = SatelliteAssembly.propertiesOf(this, satType);
+            SatelliteProperties properties = SatelliteAssembly.assembledPropertiesOf(this, satType, getStackInSlot(chassisSlot));
             properties.setId(DimensionManager.getInstance().getNextSatelliteId());
 
             //Create the output item
@@ -170,6 +223,34 @@ public class TileSatelliteBuilder extends TileWasteHeatPowerConsumer implements 
     @Override
     public void useNetworkData(EntityPlayer player, Side side, byte id,
                                NBTTagCompound nbt) {
+        if (id == PREPARATION_REQUEST) {
+            if (world.isRemote || !(player instanceof net.minecraft.entity.player.EntityPlayerMP)) return;
+            ItemStack requested = new ItemStack(nbt.getCompoundTag("requested"));
+            NBTTagCompound reply;
+            try {
+                reply = ProbePreparation.capture(this, getStackInSlot(chassisSlot), readiness(), player,
+                        requested, nbt.getInteger("selectedRecipe"));
+            } catch (RuntimeException failure) {
+                dev.stannismod.stellurgy.Stellurgy.logger.warn("Probe preparation could not inspect {}",
+                        requested.getItem().getRegistryName(), failure);
+                reply = new NBTTagCompound();
+                reply.setLong("capturedTick", dev.stannismod.stellurgy.space.SpaceSubsystem.spaceClock());
+                reply.setString("error", "msg.satprepare.query_failed");
+            }
+            reply.setLong("request", nbt.getLong("request"));
+            ((net.minecraft.entity.player.EntityPlayerMP) player).connection.sendPacket(new SPacketUpdateTileEntity(pos, 2, reply));
+            return;
+        }
+        if (id == 102 || id == 103) {
+            if (!world.isRemote && player != null) {
+                dev.stannismod.stellurgy.libvulpes.inventory.GuiHandler.guiId page = id == 102
+                        ? dev.stannismod.stellurgy.libvulpes.inventory.GuiHandler.guiId.MODULARFULLSCREEN
+                        : dev.stannismod.stellurgy.libvulpes.inventory.GuiHandler.guiId.MODULAR;
+                player.openGui(dev.stannismod.stellurgy.Stellurgy.instance, page.ordinal(), world,
+                        pos.getX(), pos.getY(), pos.getZ());
+            }
+            return;
+        }
         super.useNetworkData(player, side, id, nbt);
 
 
@@ -179,6 +260,13 @@ public class TileSatelliteBuilder extends TileWasteHeatPowerConsumer implements 
     @Override
     public List<ModuleBase> getModules(int ID, EntityPlayer player) {
         List<ModuleBase> modules = new LinkedList<>();
+        if (ID == dev.stannismod.stellurgy.libvulpes.inventory.GuiHandler.guiId.MODULARFULLSCREEN.ordinal()) {
+            modules.add(new dev.stannismod.stellurgy.inventory.modules.ModuleProbePreparation(8, 64, 0x404040, this,
+                    new ItemStack(StellurgyItems.itemSatellitePrimaryFunction, 1, 7)));
+            modules.add(new ModuleButton(8, 20, 3, LibVulpes.proxy.getLocalizedString("msg.satctrlcenter.back"), this,
+                    dev.stannismod.stellurgy.libvulpes.inventory.TextureResources.buttonBuild, 40, 16));
+            return modules;
+        }
 
         modules.add(new ModulePower(18, 20, getBatteries()));
         modules.add(new ModuleTexturedLimitedSlotArray(152, 10, this, 0, 1, TextureResources.functionComponent)); //Functional Piece
@@ -191,6 +279,8 @@ public class TileSatelliteBuilder extends TileWasteHeatPowerConsumer implements 
         modules.add(new ModuleProgress(75, 36, 0, new ProgressBarImage(217, 0, 17, 17, 234, 0, EnumFacing.DOWN, TextureResources.progressBars), this));
         String buildLabel = LibVulpes.proxy.getLocalizedString("msg.rocketbuilder.build");
         modules.add(new ModuleButton(40, 56, 0, buildLabel, this, dev.stannismod.stellurgy.libvulpes.inventory.TextureResources.buttonBuild));
+        modules.add(new ModuleButton(96, 70, 2, LibVulpes.proxy.getLocalizedString("msg.satprepare.open"), this,
+                dev.stannismod.stellurgy.libvulpes.inventory.TextureResources.buttonBuild, 76, 12));
         modules.add(new ModuleButton(173, 3, 1, "", this, TextureResources.buttonCopy, LibVulpes.proxy.getLocalizedString("msg.satbuilder.writesecondchip"), 24, 24));
 
         return modules;
@@ -217,7 +307,22 @@ public class TileSatelliteBuilder extends TileWasteHeatPowerConsumer implements 
 
     @Override
     public int getSizeInventory() {
-        return inventory.getSizeInventory();
+        return chassisSlot + 1;
+    }
+
+    @Override
+    public int[] getSlotsForFace(EnumFacing side) {
+        return new int[]{0, 1, 2, 3, 4, 5, 6, outputSlot, chipSlot, chipCopySlot, chassisSlot};
+    }
+
+    @Override
+    public boolean canInsertItem(int index, ItemStack stack, EnumFacing direction) {
+        return index >= 0 && index < getSizeInventory() && index != holdingSlot && index != outputSlot && isItemValidForSlot(index, stack);
+    }
+
+    @Override
+    public boolean canExtractItem(int index, ItemStack stack, EnumFacing direction) {
+        return index >= 0 && index < getSizeInventory() && index != holdingSlot;
     }
 
     @Override

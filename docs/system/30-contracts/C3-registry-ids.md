@@ -43,6 +43,12 @@ registration site is uniformly `misc-oddities`.
 
 ## Naming rules
 
+The radiation-shield role belongs to the existing native aluminium sheet
+(`libvulpes:productsheet`, material metadata), not a standalone registry item.
+`stellurgy:satelliteshield` is no longer registered. The existing dosimeter remains
+`stellurgy:satelliteprimaryfunction` metadata 7; its new manufacturing recipe does
+not introduce another item id. SHIELD is assigned through satellite part properties.
+
 - **Tile-entity ids carry a prefix, and the prefix is not uniform:** `Stellurgy…` for the older set and
   `AR…` for the rest; a tile id is the string in `registerTileEntity`, written as the tile's NBT `"id"`
   into every saved chunk and into packed rockets and stations (`StorageChunk`). A mismatch drops the

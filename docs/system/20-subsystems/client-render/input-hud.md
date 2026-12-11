@@ -119,8 +119,18 @@ Config read: `oxygenVentSize` (C4). Constants: `ENGINE_START_HOLD_TICKS=60` (con
   must not publish vanilla's cleared binding state as a new pilot snapshot, nor forward the physical
   Space change sampled on that opening's keyboard poll. Pinned by
   `HelmControlsClientGroupTest#aMenuBlocksBothHeldSteeringAndCommandEdges`.
-- **INV-CLR-08 [T][BEH]** `PILOTING`/`NOT_PILOTING` conflict only with themselves and never with vanilla
-  `KeyConflictContext.IN_GAME`/`GUI`. `StellurgyKeyConflictContextTest.java:27-46`. Pinned by `StellurgyKeyConflictContextTest#eachContextConflictsWithItself`, `StellurgyKeyConflictContextTest#pilotingAndNotPilotingNeverConflict`, `StellurgyKeyConflictContextTest#doesNotClaimConflictWithForgeBuiltInContexts`.
+- **INV-CLR-08 [T][BEH]** `PILOTING` and `NOT_PILOTING` remain mutually exclusive
+  conflict scopes: each conflicts with itself and not with its complement or GUI.
+  Both declare compatibility with Forge `KeyConflictContext.IN_GAME`, which
+  `KeyModifier.NONE.isActive(context)` requires to preserve ordinary unmodified
+  bindings while Shift/Control/Alt is held. Active/inactive cockpit selection is
+  unchanged; on-foot sneak/use gestures must remain vanilla. The previous
+  no-IN_GAME claim described the faulty predicate, not a gameplay ruling.
+  `StellurgyKeyConflictContext#conflicts`, Forge `KeyBindingMap#lookupActive` →
+  `KeyBinding#isActiveAndMatches` → `KeyModifier.NONE#isActive`.
+  Pinned by `StellurgyKeyConflictContextTest#eachContextConflictsWithItself`,
+  `StellurgyKeyConflictContextTest#pilotingAndNotPilotingNeverConflict` and
+  `StellurgyKeyConflictContextTest#onFootAndPilotScopesKeepVanillaModifierMatching`.
 - **INV-CLR-09 [V][SYS]** A `FREE_FLIGHT_INPUT` packet is sent only when the sampled input differs from
   the last sent one (bandwidth guard). `KeyBindings.java:451-457`. FOR: INV-CLR-07.
 - **INV-CLR-10 [V][BEH]** Exactly one binding is active per shared key: each steering key and its
@@ -165,6 +175,9 @@ Config read: `oxygenVentSize` (C4). Constants: `ENGINE_START_HOLD_TICKS=60` (con
 - INV-CLR-07 ← `HelmControlsClientGroupTest#aMenuBlocksBothHeldSteeringAndCommandEdges` (both dispatch
   guards, a held-key control and the physical Space transition on the menu-opening poll).
 - INV-CLR-10 has the partial pins described in its clause and stays owed.
+- INV-CLR-08's modifier-matching scope ← the real sneak/use monitor binding in
+  `RocketPacketSenderClientGroupTest`, and cockpit/on-foot controls in
+  `FreeFlightModeTest` and `HelmControlsClientGroupTest`.
 - FF input / engine-start / HUD readback ← `test/client/FreeFlightModeTest.java` (client e2e,
   reads the published `KeyBindings` statics and HUD lines).
 
