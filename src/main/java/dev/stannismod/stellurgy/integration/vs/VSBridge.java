@@ -481,6 +481,23 @@ final class VSBridge {
     }
 
     /**
+     * Seconds of simulated physics time the substrate runs per game tick — the rate a quantity the
+     * physics loop integrates accumulates per STEP, never per tick: how many steps fall in a tick
+     * depends on how loaded each thread is.
+     */
+    static double simulatedSecondsPerTick() {
+        return org.valkyrienskies.mod.common.config.VSConfig.getTimeSimulatedPerTick();
+    }
+
+    /**
+     * How far a player may be from a ship before the substrate unloads its physics, in blocks — the
+     * radius every "is this ship still simulated" question is implicitly bounded by.
+     */
+    static double shipUnloadDistance() {
+        return org.valkyrienskies.mod.common.config.VSConfig.SHIP_LOADING_SETTINGS.unloadDistance;
+    }
+
+    /**
      * The WORLD position of the seat block at ship-subspace {@code seatPos}, as
      * {@code [x, y, z]}, or {@code null} if no ship manages it. The seat block lives in the
      * ship's subspace (a fixed shipyard region) but is rendered — and must be occupied by its

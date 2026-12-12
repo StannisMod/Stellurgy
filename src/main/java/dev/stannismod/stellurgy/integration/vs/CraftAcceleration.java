@@ -52,9 +52,18 @@ final class CraftAcceleration {
         if (sample != null && sample.tick == now) {
             return sample.accel;
         }
-        double[] state = VSIntegration.shipStateById(world, craft);
-        double[] v = state == null ? null
-                : VSIntegration.declaredShipVelocityAtPointFor(world, craft, state[0], state[1], state[2]);
+        // The craft's transform position by uuid — the point the velocity read samples AT, where its
+        // rotational term is zero — read off the registry record, not the probe family's loaded-only
+        // state read. A craft registered but not loaded answers a position and no velocity, which
+        // leaves this sample unset.
+        double[] position = null;
+        try {
+            position = VSIntegration.registeredShipPosition(world, java.util.UUID.fromString(craft));
+        } catch (IllegalArgumentException notACraftId) {
+            // The durable name is the substrate uuid as a string; one that is not a uuid names no craft.
+        }
+        double[] v = position == null ? null
+                : VSIntegration.declaredShipVelocityAtPointFor(world, craft, position[0], position[1], position[2]);
         if (v == null) {
             byCraft.remove(craft);
             return null;

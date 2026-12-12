@@ -141,7 +141,7 @@ belonging to another subsystem instead of treating them as `HOLD`. `[V]`
   the ledger holds in transit, or in the hyperspace world, or far off and never measured yet, is waited
   for (MECH-GDN-15); one found nowhere, TARGET_NOT_FOUND; the craft itself, TARGET_IS_THIS_CRAFT. A ship
   in space seen from a planet, or on another planet, is placed as its leg (MECH-GDN-12). Its keep-out is the sum of the two hulls' radii — each the smallest sphere about
-  the ship's position holding its block box, read off the registry (`integration/vs/VSBridge.java:899`).
+  the ship's position holding its block box, read off the registry (`integration/vs/VSBridge.java:916`).
   A ship whose hull cannot be measured — in another cell's world, or in the craft's own with a record
   holding no blocks — is placed PROVISIONALLY, with no keep-out, since none of its hull is in the
   craft's world: the craft makes for the placed point itself, for a `GO_TO` and a `HOLD` alike

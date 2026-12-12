@@ -549,9 +549,10 @@ and vanilla `TileEntity.java:36-39` read; the resulting key was not printed in a
   `FORMATION_RETRY_PERIOD_TICKS` of world time, so one whose part's chunk unloaded and came back forms again without a
   click (`tile/multiblock/TileMultiblockMachine.java:127`, `tile/multiblock/TileMultiPowerConsumer.java:191-197`;
   MECH-LVP-06). Pinned by `MachineLibraryGroupTest#aRecipeMachineWhosePartCameBackFormsAgainOnItsOwn`.
-- **INV-LVP-38 [T][SYS]** A SIMULATED extraction from an energy consumer changes nothing: it answers what
-  a real one would take and leaves the stored energy where it was (`TileEntityRFConsumer#extractEnergy`
-  passes `simulate` through). Pinned by `EnergyConsumerSimulateTest#aSimulatedExtractionLeavesTheEnergyWhereItWas`.
+- **INV-LVP-38 [T][SYS]** A SIMULATED extraction from an output plug changes nothing: it answers what a
+  real one would take and leaves the stored energy where it was (`TilePlugBase#extractEnergy` passes
+  `simulate` through to the store; a consumer's door refuses extraction outright, INV-LVP-26). Pinned by
+  `OutputPlugSimulateTest#aSimulatedExtractionLeavesTheEnergyWhereItWas`.
   FOR: design decision: Forge Energy is the one energy interface, with no interface of our own — so its
   contract, simulate included, is the one every machine honours.
 - **INV-LVP-36 [T][BEH]** A ship's own motion never takes a block aboard it out of a sender's reach: a seated
@@ -628,7 +629,7 @@ The file is libVulpes' own (`<REGISTRY_DOMAIN>.cfg`, not the host's) and is read
 | INV-LVP-07 | `MultiblockControllerPreAssemblyTest#observatoryPreAssemblyContract` (`:135`); the four `ObservatoryMultiblockTest` formation methods (`:102,127,156,185`) (server) |
 | INV-LVP-11 | `MachineRecipeEndToEndKit.java:293,311,337` via `ArcFurnace/Centrifuge/ChemicalReactor/Crystallizer/Electrolyser/Lathe/PrecisionAssembler/PrecisionLaserEtcher/RollingMachine` `RecipeEndToEndTest`; `MachineGuiClientGroupTest#cargoTransitsBetweenLinkedRailgunsClientSide` (`:527`) (client) |
 | INV-LVP-18 | `MachineGuiClientGroupTest#shiftClickingChipMovesItIntoTheGuidanceComputer` (`:611`) (client) |
-| INV-LVP-38 | `EnergyConsumerSimulateTest#aSimulatedExtractionLeavesTheEnergyWhereItWas` (`:62`) (unit) |
+| INV-LVP-38 | `OutputPlugSimulateTest#aSimulatedExtractionLeavesTheEnergyWhereItWas` (unit) |
 | INV-LVP-22 | `WeaponClientGroupTest#aPlayerNamesTheBatteryItsTargetByLookingAtItThroughALinker` (client) |
 | teardown does not throw | `SpaceElevatorUnlinkedDeconstructTest.java:71` (a machine whose master was never linked) |
 | INV-LVP-30 … INV-LVP-35 (formation, teardown, re-form, claims, fluid draw) | `MachineLibraryGroupTest` (server) |

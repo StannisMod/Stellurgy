@@ -386,7 +386,7 @@ Parts and what pins them:
   once. Ships are **spaced ~128 chunks (2048 blocks) apart** by the `SpaceObjectManager` spiral
   allocator — beyond any render (~64-chunk modded max) and entity-tracking (~512-block) range, so
   passengers never see, collide with or track across ships on pure vanilla mechanics. Each ship is
-  **parked**: `ShipData.setPhysicsEnabled(false)` (`VSBridge.java:1030`) while `ShipTransit` advances its
+  **parked**: `ShipData.setPhysicsEnabled(false)` (`VSBridge.java:1047`) while `ShipTransit` advances its
   `GalacticCoord` **logically** (the ship does not physically fly, else parked lanes would drift
   together); the star tunnel is client animation. Spacing is near-free (the void between ships is never
   chunk-loaded). Two sub-second crossings per jump (§3).

@@ -73,7 +73,7 @@ may be loaded and ticking (PORT-16).
   | ownership / identity | `shipIdOfBlock` (THE block→ship entry point, PORT-16), `isBlockInShipyard`, `isShipyardRemnant`, `shipIdsAt`, `shipyardBoundsAt`, `subspaceStayRegion`, `shipBlockCount` |
   | kinematic transform-set | `teleportShipToByUuid` (guard-flag recipe — see PORT-9) |
   | lifecycle / assembly | `assembleTier2Ship`, `assembleBuiltTier2Ship`, `parkShipAt`, `unparkShipAt`, `declareDeparture`, `loadAllShipsCounted`, `loadShip`, `ensureShipPhysicsEnabled`, `discardShip` |
-  | substrate configuration | `shipYPositionMaximum(World)`, `coverShipAltitudeBand(World, floor, ceiling)` (per-world band, not config statics) |
+  | substrate configuration | `shipYPositionMaximum(World)`, `coverShipAltitudeBand(World, floor, ceiling)` (per-world band, not config statics), `simulatedSecondsPerTick()`, `shipUnloadDistance()` (process-wide config reads) |
   | entity association | `clearEntityShipAssociation`, `entityShipMovementData`, `transformConsistency` |
   | capability query | `hasShipSupport` |
   | force / flight application | `IFlightBackend.applyFlightState`, `ownsTransform` |
@@ -154,7 +154,8 @@ may be loaded and ticking (PORT-16).
   with the bound disabled; the size-cap half (a neighbour larger than the cap does not refuse the craft
   beside it) has no test.
   **There is no assembly lift, no cut and no snapshot copy:** the
-  assembly (`ShipAssembly#assemble`, which the assembler calls with its scanned region) hands that region
+  assembly (`ship/assembly/ShipAssembly#build`, which the assembler calls with its scanned region) hands
+  that region
   to `VSIntegration.assembleBuiltTier2Ship`, which FITS it to the
   non-air blocks itself (`fittedToBlocks`) and leaves the world as built for the substrate to relocate,
   so the caller does no extent arithmetic and nothing is copied. The snapshot entry

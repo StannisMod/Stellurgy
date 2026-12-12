@@ -99,16 +99,22 @@ packets (network-wire), `BiomeHandler`/`TerraformingHelper`/`WeightEngine`/
   and an acceptable controller chip). [V] `TileSatelliteBuilder.java:98,69` [T] `SatelliteBuilderPressBuildContractTest.java:76,133`
 - **MECH-SAT-09 Chip copy.** Button 1 copies a satellite/planet/station/ore-scanner chip into
   a blank second chip (holding slot), decrementing the source. [V] `TileSatelliteBuilder.java:144,160`
-- **MECH-SAT-10 Terminal link + download.** `TileSatelliteTerminal` resolves the satellite from
-  the slot-0 id chip, requires it be a `SatelliteData`, in-range
-  (`PlanetaryTravelHelper.isTravelAnywhereInPlanetarySystem`) and powered (≥1 RF), then pulls
-  data via `performAction`. Button 0 = manual connect (packet id 100); button 1 = erase (id
-  101) which removes the satellite from its dim and blanks the chip. [V] `TileSatelliteTerminal.java:208,284`
-  [T] `SatelliteTerminalChipRecognitionTest.java:87,133`
-- **MECH-SAT-11 Auto-download backoff.** `performFunction` (every 16 ticks) polls
-  `maybeAutoDownloadFromSatellite`: needs an adjacent enabled+extract `TileWirelessTransceiver`,
-  a resolvable satellite, link and power; interval doubles on each failed poll (64→512 ticks),
-  resets to 64 on success or on chip insertion / `extractData`. [V] `TileSatelliteTerminal.java:102,186`
+- **MECH-SAT-10 Terminal link + download.** A try resolves the satellite from the slot-0 id chip and
+  comes to the first refusal that holds — no satellite, no power, out of the terminal's planetary
+  system, not in orbit, no place to see from, out of sight of its dish, in sight but silent
+  (INV-SAT-07); in contact a `SatelliteData` transfers its buffer via `performAction` and every type
+  sends its journal and readings (INV-SAT-08). Button 0 asks for a contact now (packet id 100) and
+  pays the try's power whether the satellite answers or not; button 1 = erase (id 101) which removes
+  the satellite from its dim and blanks the chip; a chip put in is tried at once.
+  [V] `TileSatelliteTerminal.java:172,182,425` [T] `SatelliteTerminalChipRecognitionTest.java:87,133`,
+  `SatelliteClientGroupTest#aDownloadRequiresADataSatelliteInRangeAndEnoughTerminalPower`
+- **MECH-SAT-11 The terminal's own poll.** With a chip in slot 0 the terminal tries the same contact
+  every 16 ticks on its own phase (`Math.floorMod(pos.hashCode(), POLL_PERIOD_TICKS)` — N terminals
+  spread N tries over the period instead of stacking them on one tick); the machine framework spends
+  the try's power before the poll's body runs, and a poll the store cannot pay for settles `NO_POWER`
+  without spending. Nothing else gates the poll — no plug, adjacency or backoff.
+  [V] `TileSatelliteTerminal.java:64,146` `TileEntityRFConsumer.java:115`
+  [T] `SatelliteClientGroupTest#aDownloadRequiresADataSatelliteInRangeAndEnoughTerminalPower`
 - **MECH-SAT-12 Terraforming terminal.** `TileTerraformingTerminal.update`: if a valid
   biome-changer chip is present and the block is redstone-powered, sets the visual `STATE`,
   syncs power/rate to nearby clients (packet id 22), and — when `enableTerraforming` — runs up
@@ -362,8 +368,9 @@ parameters (unit vectors as `Rotations`); its satellite id rides the spawn data.
   `SatelliteTerminalChipRecognitionTest#pressEraseRemovesSatelliteFromDimAndBlanksChip`. FOR: maintainer
   2026-10-20 — "data lost because out of contact" is an honest false hypothesis beside the dose,
   so the terminal must tell the two apart.
-- **INV-SAT-08** [V][BEH] Data reaches the terminal only from a data satellite; a satellite of any type
-  sends its journal and readings. `TileSatelliteTerminal.java` (`tryContact`). FOR: MECH-SAT-28,
+- **INV-SAT-08** [T][BEH] Data reaches the terminal only from a data satellite; a satellite of any type
+  sends its journal and readings. `TileSatelliteTerminal.java` (`tryContact`). Pinned by
+  `SatelliteClientGroupTest#aDownloadRequiresADataSatelliteInRangeAndEnoughTerminalPower`. FOR: MECH-SAT-28,
   MECH-SAT-29 — the journal and the dosimeter's readings are read through the terminal.
 - **INV-SAT-09** [T][BEH] `TileTerraformingTerminal` hides its Forge-Energy / Tesla capability so
   probes/pipes see no energy handler. `TileTerraformingTerminal.java:330-345`

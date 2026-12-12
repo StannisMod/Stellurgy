@@ -442,6 +442,22 @@ public final class VSIntegration {
     }
 
     /**
+     * Seconds of simulated physics time the substrate runs per game tick — a quantity the physics
+     * loop integrates accumulates per STEP, never per tick: how many steps fall in a tick depends on
+     * how loaded each thread is.
+     */
+    public static double simulatedSecondsPerTick() {
+        return VSBridge.simulatedSecondsPerTick();
+    }
+
+    /**
+     * How far a player may be from a ship before the substrate unloads its physics, in blocks.
+     */
+    public static double shipUnloadDistance() {
+        return VSBridge.shipUnloadDistance();
+    }
+
+    /**
      * Widen {@code world}'s ship altitude band so it covers at least {@code [floor, ceiling]} (each
      * end moves only if the current value is narrower) - see
      * {@link VSBridge#coverShipAltitudeBand} for why this must be deterministic rather than

@@ -20,8 +20,10 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Turns the blocks standing in a region into a tier-2 ship, in place: the one way a build becomes a craft,
- * whether a player's assembler asks for it or code builds a craft itself (a fixture, a ship met in space).
+ * The craft's rule for a region about to become a tier-2 ship, and the older assembly form that a
+ * code-built craft (a fixture) still takes. The assembler and the archetypes assemble through
+ * {@link dev.stannismod.stellurgy.ship.assembly.ShipAssembly#build}, which retains seated crew this
+ * older form does not; what they share — the refusal rule — lives here.
  *
  * <p>The region's machines are bound to its flight computer before the substrate takes the blocks, since
  * the bindings are offsets from the computer and only offsets survive the relocation; the craft's durable
@@ -78,13 +80,12 @@ public final class ShipAssembly {
     }
 
     /**
-     * Hand the blocks standing in {@code region} (both coordinates inclusive) to the physics substrate as one
-     * craft, where they stand. The substrate takes them on a later tick of its own; the answer is the name
-     * the craft will carry. Server side only.
+     * What {@link #assemble} would refuse for this region, asked without assembling anything: the
+     * craft's own rule first, then the substrate's limits. The assembler's Build press reads this so
+     * its status can name the reason, and hands the craft over only when nothing refuses.
      */
-    public static Result assemble(World world, AxisAlignedBB region) {
-        Components parts = Components.of(world, region);
-        Refusal refusal = parts.refusal();
+    public static Refusal refusalOf(World world, AxisAlignedBB region) {
+        Refusal refusal = Components.of(world, region).refusal();
         if (refusal == null) {
             VSIntegration.AssemblyRefusal substrate = VSIntegration.builtTier2ShipRefusal(world, region);
             if (substrate != null) {
@@ -93,9 +94,21 @@ public final class ShipAssembly {
                         : Refusal.REACH_EXCEEDED;
             }
         }
+        return refusal;
+    }
+
+    /**
+     * Hand the blocks standing in {@code region} (both coordinates inclusive) to the physics substrate as one
+     * craft, where they stand. The substrate takes them on a later tick of its own; the answer is the name
+     * the craft will carry. Server side only.
+     */
+    public static Result assemble(World world, AxisAlignedBB region) {
+        Refusal refusal = refusalOf(world, region);
         if (refusal != null) {
             return new Result(null, refusal);
         }
+        // The rule was asked above; this second walk gathers the parts the binding needs.
+        Components parts = Components.of(world, region);
         BlockPos computer = parts.computers.get(0);
         for (BlockPos seat : parts.seats) {
             ((TilePilotSeat) world.getTileEntity(seat)).linkToFlightComputer(computer);

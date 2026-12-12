@@ -1,6 +1,7 @@
 package dev.stannismod.stellurgy.test.client;
 
 import com.google.gson.JsonObject;
+import dev.stannismod.stellurgy.tile.satellite.TileSatelliteTerminal;
 import dev.stannismod.stellurgy.test.Events;
 import dev.stannismod.stellurgy.test.PlayerState;
 import dev.stannismod.stellurgy.test.Reply;
@@ -498,15 +499,21 @@ public class SatelliteClientGroupTest extends AbstractSharedClientTest {
 
     /** Reads the real terminal module after window synchronization; placement and chip loading are arrangement. */
     @Pins("INV-SAT-07")
-    @RedWitness(member = "ModuleSatelliteTerminal#computeStatusFromTile",
-            at = "return new int[] { 0, 0, 0, 0 };", replacedBy = "return new int[] { 3, 0, 0, 0 };",
-            fails = "an unchipped terminal must display no link", on = "2026-11-26")
-    @RedWitness(member = "ModuleSatelliteTerminal#computeStatusFromTile", at = "status = 1;", replacedBy = "status = 3;",
-            fails = "an unpowered terminal must display the power refusal", on = "2026-11-27")
-    @RedWitness(member = "ModuleSatelliteTerminal#computeStatusFromTile", at = "status = 2;", replacedBy = "status = 3;",
-            fails = "a satellite in another planetary system must display out of range", on = "2026-11-27")
-    @RedWitness(member = "ModuleSatelliteTerminal#computeStatusFromTile", at = "status = 3;", replacedBy = "status = 2;",
-            fails = "a powered terminal linked locally must display connected", on = "2026-11-27")
+    @RedWitness(member = "TileSatelliteTerminal#writeTerminalData",
+            at = "nbt.setByte(\"outcome\", (byte) outcome.ordinal());",
+            replacedBy = "nbt.setByte(\"outcome\", (byte) Outcome.RECEIVED.ordinal());",
+            fails = "an unchipped terminal must display no link", on = "2026-12-12")
+    @RedWitness(member = "TileSatelliteTerminal#settle",
+            at = "outcome = next;",
+            replacedBy = "outcome = next == Outcome.NO_POWER ? Outcome.RECEIVED : next;",
+            fails = "an unpowered terminal must display the power refusal", on = "2026-12-12")
+    @RedWitness(member = "TileSatelliteTerminal#tryContact",
+            at = "return Outcome.OUT_OF_RANGE;", replacedBy = "return Outcome.RECEIVED;",
+            fails = "a satellite in another planetary system must display out of range", on = "2026-12-12")
+    @RedWitness(member = "TileSatelliteTerminal#tryContact",
+            at = "return contact.broughtAnything() ? Outcome.RECEIVED : Outcome.NOTHING_NEW;",
+            replacedBy = "return Outcome.RECEIVED;",
+            fails = "a powered terminal in local contact with a fresh satellite must display nothing new", on = "2026-12-12")
     @RedWitness(member = "TileSatelliteTerminal#useNetworkData",
             at = "removeSatellite(sat.getId())", replacedBy = "getSatellite(sat.getId())",
             fails = "erasing must remove the addressed satellite from its dimension", on = "2026-11-27")
@@ -525,19 +532,23 @@ public class SatelliteClientGroupTest extends AbstractSharedClientTest {
         String local = arrange("stellurgytest satellite create " + site.dim + " optical 0 0 100 1").text("id");
         String remote = arrange("stellurgytest satellite create 200 optical 0 0 100 1").text("id");
         try {
-            assertEquals("an unchipped terminal must display no link", 0, openTerminalStatusAt(site));
+            openTerminalStatusAt(site, TileSatelliteTerminal.Outcome.NO_SATELLITE,
+                    "an unchipped terminal must display no link");
             bot().closeScreen();
             arrange("stellurgytest satellite-terminal load-chip " + at + " " + local).requireOk();
             arrange("stellurgytest machine stored-energy " + at + " 0").requireOk();
-            assertEquals("an unpowered terminal must display the power refusal", 1, openTerminalStatusAt(site));
+            openTerminalStatusAt(site, TileSatelliteTerminal.Outcome.NO_POWER,
+                    "an unpowered terminal must display the power refusal");
             bot().closeScreen();
             arrange("stellurgytest energy inject " + at + " 100").requireOk();
-            assertEquals("a powered terminal linked locally must display connected", 3, openTerminalStatusAt(site));
+            openTerminalStatusAt(site, TileSatelliteTerminal.Outcome.NOTHING_NEW,
+                    "a powered terminal in local contact with a fresh satellite must display nothing new");
             bot().closeScreen();
             arrange("stellurgytest satellite-terminal load-chip " + at + " " + remote).requireOk();
             scenario().requireArranged("the remote chip must resolve a satellite in the other system",
                     read("stellurgytest satellite terminal-info " + at).integer("linkedDim") == 200);
-            assertEquals("a satellite in another planetary system must display out of range", 2, openTerminalStatusAt(site));
+            openTerminalStatusAt(site, TileSatelliteTerminal.Outcome.OUT_OF_RANGE,
+                    "a satellite in another planetary system must display out of range");
             long erased = serverEvents().mark();
             bot().clickButtonById(1);
             serverEvents().awaitRecordWithFields(erased, "satellite_terminal_request",
@@ -555,55 +566,54 @@ public class SatelliteClientGroupTest extends AbstractSharedClientTest {
         }
     }
 
-    /** Actual connect requests; fresh terminal buffers separate the accepted and refused regions. */
+    /**
+     * Actual connect requests and the terminal's own polls, over one eligibility matrix. A try costs its
+     * power whether the satellite answers or not — pinned here on both doors: the Download button's asked
+     * contact, paying inside its own request, and the 16-tick poll, whose power the machine framework has
+     * charged before the poll's body runs. A store that cannot pay is refused on either door without
+     * spending or receiving.
+     */
     @Pins("INV-SAT-08")
-    @RedWitness(member = "TileSatelliteTerminal#useNetworkData", at = "sat.performAction(player, world, pos);",
-            replacedBy = "", fails = "only an eligible satellite may transfer its data to the terminal", on = "2026-11-26")
-    @RedWitness(member = "TileSatelliteTerminal#useNetworkData", at = "(sat instanceof SatelliteData) && inRange",
-            replacedBy = "(sat != null) && inRange", fails = "only an accepted download may spend terminal power", on = "2026-11-26")
-    @RedWitness(member = "TileSatelliteTerminal#useNetworkData", at = "(sat instanceof SatelliteData) && inRange",
-            replacedBy = "(sat instanceof SatelliteData) && true",
-            fails = "only an eligible satellite may transfer its data to the terminal", on = "2026-11-26")
-    @RedWitness(member = "TileSatelliteTerminal#useNetworkData",
-            at = "boolean hasPower = getUniversalEnergyStored() >= getPowerPerOperation();",
-            replacedBy = "boolean hasPower = true;",
-            fails = "only an eligible satellite may transfer its data to the terminal", on = "2026-11-26")
-    @RedWitness(member = "TileSatelliteTerminal#useNetworkData",
-            at = "this.energy.extractEnergy(getPowerPerOperation(), false);", replacedBy = "",
-            fails = "only an accepted download may spend terminal power", on = "2026-11-26")
+    @RedWitness(member = "TileSatelliteTerminal#tryContact",
+            at = "dataSat.performAction(null, world, pos);", replacedBy = "",
+            fails = "only an eligible satellite may transfer its data to the terminal", on = "2026-12-12")
+    @RedWitness(member = "TileSatelliteTerminal#contactNow",
+            at = "energy.extractEnergy(getPowerPerOperation(), false);", replacedBy = "",
+            fails = "an asked contact the terminal can pay for costs its power", on = "2026-12-12")
+    @RedWitness(member = "TileSatelliteTerminal#contactNow",
+            at = "if (getUniversalEnergyStored() < getPowerPerOperation()) {", replacedBy = "if (Boolean.FALSE) {",
+            fails = "a try the terminal cannot pay for receives nothing", on = "2026-12-12")
+    @RedWitness(member = "TileEntityRFConsumer#update",
+            at = "if(!world.isRemote) this.energy.extractEnergy(costPerOperationFe, false);", replacedBy = "",
+            fails = "the terminal's own poll costs its power before it runs", on = "2026-12-12")
+    @RedWitness(member = "TileEntityRFConsumer#update",
+            at = "if(hasEnoughEnergy(costPerOperationFe)) {", replacedBy = "if(Boolean.TRUE) {",
+            fails = "a poll the terminal cannot pay for must settle NO POWER", on = "2026-12-12")
     @RedWitness(member = "SatelliteData#performAction",
             at = "data.removeData(dataInv.addData(data.getData(), data.getDataType(), EnumFacing.DOWN, true), true);",
             replacedBy = "dataInv.addData(data.getData(), data.getDataType(), EnumFacing.DOWN, true);",
             fails = "a download must remove exactly the data accepted by the terminal", on = "2026-11-26")
-    @RedWitness(member = "TileSatelliteTerminal#hasLinkAndPower",
-            at = "if (!(sat instanceof dev.stannismod.stellurgy.satellite.SatelliteData)) return false;",
-            replacedBy = "if (Boolean.FALSE) return false;", fails = "only an accepted download may spend terminal power", on = "2026-11-26")
-    @RedWitness(member = "TileSatelliteTerminal#hasLinkAndPower", at = "if (!inRange) return false;",
-            replacedBy = "if (Boolean.FALSE) return false;",
-            fails = "only an eligible satellite may transfer its data to the terminal", on = "2026-11-26")
-    @RedWitness(member = "TileSatelliteTerminal#hasLinkAndPower",
-            at = "return getUniversalEnergyStored() >= getPowerPerOperation();", replacedBy = "return true;",
-            fails = "only an eligible satellite may transfer its data to the terminal", on = "2026-11-26")
-    @RedWitness(member = "TileSatelliteTerminal#maybeAutoDownloadFromSatellite(boolean)",
-            at = "sat.performAction(null, world, pos);", replacedBy = "",
-            fails = "only an eligible satellite may transfer its data to the terminal", on = "2026-11-26")
-    @RedWitness(member = "TileSatelliteTerminal#maybeAutoDownloadFromSatellite(boolean)",
-            at = "this.energy.extractEnergy(getPowerPerOperation(), false);", replacedBy = "",
-            fails = "only an accepted download may spend terminal power", on = "2026-11-26")
     @Wait(shape = Wait.Shape.STIMULUS, at = "for (int region = 0; region < 8; region++)",
-            why = "each iteration supplies a different eligibility input to a manual request or a natural wired refill;"
+            why = "each iteration supplies a different eligibility input to an asked contact or the terminal's own poll;"
                     + " its completion is linked independently of the expected decision, with no early exit")
     @Test
     public void aDownloadRequiresADataSatelliteInRangeAndEnoughTerminalPower() throws Exception {
         int points = 37;
         int halo = 3;
         int stride = dev.stannismod.stellurgy.test.FixtureSite.PAD + 2 * halo + 1;
+        // Headroom above one try's cost: with a chip in, the terminal keeps polling every 16 ticks and each
+        // poll spends the same cost, so an asked contact's own spend is read as the delta between its two
+        // records — never as an absolute store a background poll may already have drawn.
+        int headroomTries = 60;
         for (int region = 0; region < 8; region++) {
             int condition = region % 4;
             boolean automatic = region >= 4;
             dev.stannismod.stellurgy.test.FixtureSite site = plot().siteAt(
                     halo + (region % 2) * stride, halo + (region / 2) * stride);
             String at = site.dim + " " + site.x + " " + site.y + " " + site.z;
+            String x = Integer.toString(site.x);
+            String y = Integer.toString(site.y);
+            String z = Integer.toString(site.z);
             site.requireClear(command -> arrange(command).raw(), halo, 4, "an isolated terminal region");
             arrange("stellurgytest fill " + site.dim + " " + (site.x - halo) + " " + (site.y - 1) + " " + (site.z - halo)
                     + " " + (site.x + halo) + " " + (site.y - 1) + " " + (site.z + halo) + " minecraft:stone").requireOk();
@@ -613,70 +623,112 @@ public class SatelliteClientGroupTest extends AbstractSharedClientTest {
             boolean dataSatellite = condition != 3;
             String satellite = arrange("stellurgytest satellite create " + satelliteDim + " "
                     + (dataSatellite ? "optical" : "solarEnergy") + " 0 0 100 1").text("id");
-            String plug = site.dim + " " + (site.x + 1) + " " + site.y + " " + site.z;
-            boolean plugged = false;
             try {
                 if (dataSatellite) {
                     scenario().requireArranged("the owned optical satellite must hold the input data",
                             arrange("stellurgytest satellite data-store " + satelliteDim + " " + satellite + " "
                                     + points + " DISTANCE").bool("accepted"));
                 }
+                // The chip's insertion is tried at once against an empty store, so it can only refuse; every
+                // try this region reads afterwards is the one its own stimulus asked for.
                 arrange("stellurgytest satellite-terminal load-chip " + at + " " + satellite).requireOk();
-                openTerminalStatusAt(site);
+                openTerminalStatusAt(site, TileSatelliteTerminal.Outcome.NO_POWER,
+                        "the chip's insertion is tried at once against the empty power store, so the"
+                                + " screen opens on the power refusal");
                 int cost = read("stellurgytest satellite-terminal info " + at).integer("powerPerOperation");
                 scenario().requireArranged("a positive operation cost must separate the power boundary", cost > 0);
-                int supplied = condition == 1 ? cost - 1 : cost;
-                arrange("stellurgytest machine stored-energy " + at + " " + supplied).requireOk();
-                if (automatic) {
-                    arrange("stellurgytest tile data-add " + at + " DISTANCE 1").requireOk();
-                    arrange("stellurgytest place " + plug + " stellurgy:wirelessTransciever "
-                            + net.minecraft.util.EnumFacing.EAST.getIndex()).requireOk();
-                    plugged = true;
-                }
+                // condition 1 parks the store below one try's cost; the other conditions hold headroom for
+                // the background polls the chip keeps running.
+                int supplied = condition == 1 ? cost - 1 : cost * headroomTries;
                 long requested = serverEvents().mark();
+                arrange("stellurgytest machine stored-energy " + at + " " + supplied).requireOk();
+                int dataAfter;
                 if (automatic) {
-                    arrange("stellurgytest pipe wireless-set-mode " + plug + " extract").requireOk();
+                    if (condition == 1) {
+                        // A poll the store cannot pay for settles NO_POWER without running its body. The
+                        // cadence is proved by two refusals, and the poll's own records are counted over
+                        // that same window — the negative beside its positive.
+                        String refusal = serverEvents().awaitRecordWithFields(requested, "terminal_try",
+                                "a poll the terminal cannot pay for must settle NO POWER", 200,
+                                "x", x, "y", y, "z", z, "outcome", "NO_POWER");
+                        long cadence = serverEvents().mark();
+                        serverEvents().awaitRecordWithFields(cadence, "terminal_try",
+                                "the poll's cadence must keep refusing while it cannot pay", 200,
+                                "x", x, "y", y, "z", z, "outcome", "NO_POWER");
+                        assertEquals("a poll the terminal cannot pay for must not run its body: "
+                                        + "no poll record may exist while the cadence refuses: region " + region,
+                                0, Events.records(serverEvents().since(requested, "satellite_auto_started")).size());
+                        assertEquals("a poll the terminal cannot pay for must not run its body: "
+                                        + "no finished poll record either: region " + region,
+                                0, Events.records(serverEvents().since(requested, "satellite_auto_finished")).size());
+                        dataAfter = Reply.of(refusal).integer("terminalData");
+                    } else {
+                        Reply completed = Reply.of(serverEvents().awaitRecordWithFields(requested, "satellite_auto_finished",
+                                "this terminal's own poll must finish", 200, "x", x, "y", y, "z", z));
+                        java.util.List<String> starts = Events.recordsWhereAll(
+                                serverEvents().since(requested, "satellite_auto_started"), "x", x,
+                                "worldTick", completed.text("worldTick"));
+                        scenario().requireArranged("one poll must expose its power input", starts.size() == 1);
+                        Reply started = Reply.of(starts.get(0));
+                        assertEquals("the terminal's own poll costs its power before it runs: region " + region,
+                                supplied - cost, started.integer("energy"));
+                        assertEquals("the poll's body spends nothing beyond its caller's charge: region " + region,
+                                started.integer("energy"), completed.integer("energy"));
+                        assertEquals("the first poll after the store was filled must meet an empty buffer: region " + region,
+                                0, started.integer("data"));
+                        dataAfter = completed.integer("data");
+                    }
                 } else {
                     bot().clickButtonById(0);
+                    Reply completed = Reply.of(serverEvents().awaitRecordWithFields(requested, "satellite_terminal_request",
+                            "this terminal's actual download attempt must finish", 200, "x", x, "y", y, "z", z));
+                    java.util.List<String> starts = Events.recordsWhereAll(
+                            serverEvents().since(requested, "satellite_terminal_request_started"), "x", x,
+                            "worldTick", completed.text("worldTick"));
+                    scenario().requireArranged("one actual request must expose its power input", starts.size() == 1);
+                    Reply started = Reply.of(starts.get(0));
+                    int spent = started.integer("energy") - completed.integer("energy");
+                    if (condition == 1) {
+                        assertEquals("an asked contact the terminal cannot pay for is refused without spending: region "
+                                + region, 0, spent);
+                    } else {
+                        assertEquals("an asked contact the terminal can pay for costs its power: region " + region,
+                                cost, spent);
+                    }
+                    dataAfter = completed.integer("data");
                 }
-                String finishType = automatic ? "satellite_auto_forced_finished" : "satellite_terminal_request";
-                String startType = automatic ? "satellite_auto_forced_started" : "satellite_terminal_request_started";
-                Reply completed = Reply.of(serverEvents().awaitRecordWithFields(requested, finishType,
-                        "this terminal's actual download attempt must finish", 200,
-                        "x", Integer.toString(site.x), "y", Integer.toString(site.y), "z", Integer.toString(site.z)));
-                java.util.List<String> starts = Events.recordsWhereAll(
-                        serverEvents().since(requested, startType), "x", Integer.toString(site.x),
-                        "worldTick", completed.text("worldTick"));
-                scenario().requireArranged("one actual request must expose its power input", starts.size() == 1);
-                Reply started = Reply.of(starts.get(0));
-                scenario().requireArranged("the request must enter on the arranged side of the power boundary",
-                        started.integer("energy") == supplied);
-                scenario().requireArranged("the download must begin with an empty terminal buffer", started.integer("data") == 0);
                 boolean accepted = condition == 0;
-                assertEquals("only an eligible satellite may transfer its data to the terminal: region " + region,
-                        accepted ? points : 0, completed.integer("data"));
-                assertEquals("only an accepted download may spend terminal power: region " + region,
-                        accepted ? cost : 0, started.integer("energy") - completed.integer("energy"));
+                if (condition == 1) {
+                    assertEquals("a try the terminal cannot pay for receives nothing: region " + region, 0, dataAfter);
+                } else {
+                    assertEquals("only an eligible satellite may transfer its data to the terminal: region " + region,
+                            accepted ? points : 0, dataAfter);
+                }
                 if (dataSatellite) {
                     assertEquals("a download must remove exactly the data accepted by the terminal",
                             accepted ? 0 : points, read("stellurgytest satellite data " + satelliteDim + " " + satellite).integer("data"));
                 }
             } finally {
                 bot().closeScreen();
-                if (plugged) arrange("stellurgytest pipe wireless-set-enabled " + plug + " false");
                 arrange("stellurgytest satellite set-dead " + satelliteDim + " " + satellite);
             }
         }
     }
 
-    private int openTerminalStatusAt(dev.stannismod.stellurgy.test.FixtureSite site) throws Exception {
+    /**
+     * Opens the terminal's screen and waits for the outcome of its last try, as the client copy the
+     * screen draws from holds it. The wait matches the expected outcome, so a screen that opens on a
+     * stale outcome does not satisfy it: the record it awaits is the opening's or the settled push's,
+     * whichever carries that outcome. Placement and chip loading are arrangement.
+     */
+    private void openTerminalStatusAt(dev.stannismod.stellurgy.test.FixtureSite site,
+            TileSatelliteTerminal.Outcome expected, String because) throws Exception {
         bot().closeScreen();
         long opened = clientEvents().mark();
         bot().interactBlock(site.x, site.y, site.z);
-        String applied = clientEvents().awaitRecordWithFields(opened, "satellite_terminal_status",
-                "the terminal's actual module must apply its initial status", 200,
-                "x", Integer.toString(site.x), "y", Integer.toString(site.y), "z", Integer.toString(site.z));
-        return Reply.of(applied).integer("status");
+        clientEvents().awaitRecordWithFields(opened, "satellite_terminal_status", because, 200,
+                "x", Integer.toString(site.x), "y", Integer.toString(site.y), "z", Integer.toString(site.z),
+                "status", Integer.toString(expected.ordinal()));
     }
 
     @Override

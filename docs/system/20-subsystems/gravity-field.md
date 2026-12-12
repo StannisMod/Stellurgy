@@ -90,7 +90,7 @@ coverage can be known from one present source. Negative coverage requires the da
 unseen sources, including chunks that may still contain an emitter. It also needs every loaded
 gravity controller to have resolved its first active-or-inactive source state: loaded block data
 alone cannot establish absence before that update. The integration returns a complete tile snapshot
-only when all claimed chunks are loaded (`VSBridge.java:1910-1912`); controllers report first-source
+only when all claimed chunks are loaded (`VSBridge.java:1927-1929`); controllers report first-source
 readiness from their own update (`TileAreaGravityController.java:221,291`). Unknown is an empty Optional,
 reported once per craft/world by world-owned diagnostic state, never disguised as known no-field.
 Deck admission stands down on unknown; a pending restore keeps waiting within its original bound.

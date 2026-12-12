@@ -133,11 +133,13 @@ would read "does not fit". Measured 2026-10-05 on assembled craft (`HyperdriveTe
 2); the mast craft `with-jump-drive-and-mast` 50 outside bare, 25 with one emitter built on, 0 with its own.
 
 ### MECH-HYP-08 — The hull's extent is recorded at assembly
-The assembly (`ShipAssembly#assemble`, whoever calls it) writes the craft's region onto the flight
+The assembly (`ship/assembly/ShipAssembly#build`, `ship/ShipAssembly#assemble`, whoever calls them)
+writes the craft's region onto the flight
 computer as OFFSETS (`TileAdvancedFlightComputer#setHullExtent`) while the whole craft still stands in
 the world — the one moment anything knows its full extent. Offsets survive every relocation; positions
 survive none. A craft whose extent was never recorded raises no coverage objection (an unmeasured hull
-is not a faulty one). [V] `ship/ShipAssembly.java`, `ShipNavigation#hullOutsideWindow`.
+is not a faulty one). [V] `ship/assembly/ShipAssembly.java`, `ship/ShipAssembly.java`,
+`ShipNavigation#hullOutsideWindow`.
 
 ### MECH-HYP-09 — Speed is drive power against hull mass, times the drive's GENERATION
 `JumpSpeed.blocksPerTick(drivePower, mass, tier)`, floored at 1 (the transit integrator refuses a zero
@@ -204,7 +206,7 @@ against a SUBSPACE block — two frames, so with two ships loaded the drive coul
 and permanently adopt a neighbour's. A block's managing claim is exact: distinct ships' claims never
 overlap. A flight computer on no ship yields a null claim, which constrains nothing and leaves the
 offset link as the sole test — the unassembled-build case, unchanged.
-[V] `ShipDrive.java#yardBounds`, `VSBridge.java:1231`.
+[V] `ShipDrive.java#yardBounds`, `VSBridge.java:1248`.
 
 ### MECH-HYP-11 — The console arms, the helm fires
 Choosing a destination is deliberate work at a console, with the forecast in front of you; committing

@@ -3147,7 +3147,8 @@ public class TestProbeCommand extends CommandBase {
             }
             send(sender, "{\"afcResolved\":true,\"tick\":"
                     + ((dev.stannismod.stellurgy.tile.TileAdvancedFlightComputer) stepsTe).controllerTicks
-                    + ",\"stepSeconds\":" + org.valkyrienskies.mod.common.config.VSConfig.getTimeSimulatedPerTick()
+                    + ",\"stepSeconds\":"
+                    + dev.stannismod.stellurgy.integration.vs.VSIntegration.simulatedSecondsPerTick()
                     + "}");
             return;
         }
@@ -20064,7 +20065,7 @@ public class TestProbeCommand extends CommandBase {
             reading.put("capacity", energy.getMaxEnergyStored());
             reading.put("operatingFEPerTick", dev.stannismod.stellurgy.api.StellurgyConfiguration
                     .getCurrentConfig().shipAiCoreOperatingFEPerTick);
-            reading.put("shipUnloadDistance", org.valkyrienskies.mod.common.config.VSConfig.SHIP_LOADING_SETTINGS.unloadDistance);
+            reading.put("shipUnloadDistance", dev.stannismod.stellurgy.integration.vs.VSIntegration.shipUnloadDistance());
             BlockPos computer = core.getFlightComputerPos();
             reading.put("linked", computer != null);
             if (computer != null) reading.put("computer", new int[]{computer.getX(), computer.getY(), computer.getZ()});

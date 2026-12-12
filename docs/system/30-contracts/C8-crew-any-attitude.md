@@ -330,7 +330,7 @@ reaches LOADED entities only. The pending dismount/boarding seed is per client w
     different presentation host merely because its local history starts later.
     Client side must hold what d_S needs: `ShipData.blockPositions` is
     `@PacketIgnore` (`ShipData.java:51`), so coverage reads actually loaded chunks of the actual
-    claim, retaining unknown while required data is missing (`VSBridge.java:1820`).
+    claim, retaining unknown while required data is missing (`VSBridge.java:1837`).
     For a remote model, an unavailable candidate snapshot, a not-yet-loaded published host or
     unknown coverage does not establish that the existing host has stopped covering it. Preserve
     that ownership choice, supply no unverified rotation, and resume the same eligible host when

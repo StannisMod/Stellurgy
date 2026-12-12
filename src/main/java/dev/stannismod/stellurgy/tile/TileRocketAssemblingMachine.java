@@ -858,9 +858,13 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
             // pasted a block higher, because that air gap was then the only separation from the pad; the
             // round trip killed every item lying near the pad and rebuilt every tile from NBT.
             //
-            ShipAssembly.Result assembled = ShipAssembly.assemble(world, rocketBB);
-            if (assembled.refusal() != null) {
-                switch (assembled.refusal()) {
+            // The craft's rule and the substrate's limits, asked WITHOUT assembling: the statuses below
+            // are the player's answer, and the assembly itself is the crew-retaining one underneath.
+            // Assembling here as well would queue the craft's one identity twice, and the substrate's
+            // spawn drain refuses the second entry by dying on the world tick.
+            ShipAssembly.Refusal refusal = ShipAssembly.refusalOf(world, rocketBB);
+            if (refusal != null) {
+                switch (refusal) {
                     case TOO_LARGE:
                     case REACH_EXCEEDED:
                         status = ErrorCodes.SHIP_TOO_LARGE;
@@ -879,7 +883,7 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
                         throw new IllegalStateException("the scan found a flight computer at "
                                 + scannedFlightComputerPos + " but the assembly found none in " + rocketBB);
                     default:
-                        throw new IllegalStateException("an assembly refusal with no status: " + assembled.refusal());
+                        throw new IllegalStateException("an assembly refusal with no status: " + refusal);
                 }
                 return;
             }

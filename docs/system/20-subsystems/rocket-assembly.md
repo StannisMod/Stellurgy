@@ -182,18 +182,21 @@ pad's. `StorageChunk#copyWorldBB` / `#cutWorldBB` / `#readFromNBT` / `#pasteInWo
 `damage/DamageLayer.java` `[V]`.
 
 **MECH-RASM-16 — A ship is assembled by a function of code, which the assembler only calls.**
-`ShipAssembly#assemble(world, region)` turns the blocks standing in a region (corners inclusive) into
-one tier-2 craft where they stand, with no pad and no assembler: it refuses a region with no flight
-computer, two of them, or two pilot seats (`componentRefusal`, which the assembler's Scan asks too), or
-one the physics substrate would drop (`VSIntegration.builtTier2ShipRefusal`), changing nothing in the
-world when it refuses; otherwise it binds every pilot seat, navigation computer and ship machine in the
-region to the computer by offset, mints the craft's durable name on the computer, records the hull's
-extent there (MECH-HYP-08), hands the region to `VSIntegration.assembleBuiltTier2Ship`, and queues the
-rebind of a pilot already seated. It answers the craft's name or the refusal. The assembler keeps what is
-the pad's — its scan box, the rocket checks, the low-thrust warning, the clean-up of replaceable blocks —
-and maps a refusal to its status. Code that builds a craft itself (the `ship-1` fixture, a craft met in
-space) calls the same function. `ship/ShipAssembly.java`, `TileRocketAssemblingMachine#assembleRocket`
-`[V]`.
+`ship/assembly/ShipAssembly#build` turns the blocks standing in a region (corners inclusive) into one
+tier-2 craft where they stand, with no pad and no assembler: it refuses a region the physics substrate
+would drop (`VSIntegration.builtTier2ShipRefusal`), changing nothing in the world when it refuses;
+otherwise it binds every `FlightComputerLinked` component and navigation computer in the region to the
+computer by offset, records the hull's extent there (MECH-HYP-08), hands the region to
+`VSIntegration.assembleBuiltTier2Ship`, and retains the seated player and NPC bodies against the
+returned identity. The component rule — no flight computer, two of them, or two pilot seats
+(`componentRefusal`, which the assembler's Scan asks too) — is asked by the caller before the hand-over.
+The assembler keeps what is the pad's — its scan box, the rocket checks, the low-thrust warning, the
+clean-up of replaceable blocks — and asks `ship/ShipAssembly#refusalOf` (the component rule plus the
+substrate's limits, changing nothing) so its status names the reason before anything is handed over.
+Code that builds a craft itself splits the same way: the archetypes (`CraftConstruction`) call `build`,
+and the `ship-1` fixture command calls the older `ship/ShipAssembly#assemble`, which wraps the same
+refusal door around its own hand-over. `ship/assembly/ShipAssembly.java`, `ship/ShipAssembly.java`,
+`TileRocketAssemblingMachine#assembleRocket` `[V]`.
 
 ## State & persistence
 

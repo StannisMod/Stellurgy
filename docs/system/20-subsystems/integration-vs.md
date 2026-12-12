@@ -30,7 +30,7 @@ inclusive footprint. Preparing a refusal or spawn search therefore reads the sam
 construction region; it does not generate a surrounding terrain halo that can decorate over an
 existing hull (`SpatialDetector#SpatialDetector`, `#tryExpanding`) `[V]`.
 This is the PORT-1 containment region `[V]` (`VSIntegration.java:41`,
-`VSBridge.java:1840`, `TacticalPictures.java:252`).
+`VSBridge.java:1857`, `TacticalPictures.java:252`).
 
 **Owns**: the port surface and its containment (C11 PORT-1..13); a craft's single identity at assembly
 and its durable-id index; the per-ship crossing recipe (cut, paste, re-assemble); the registry watch
@@ -98,22 +98,22 @@ flight computer on a miss. The record's uuid is the durable name (PORT-13), so t
 the id back or `null`.
 
 **MECH-VSI-04 — Three ways to name a ship, with different liveness.** (a) By **id** — the engine uuid as a
-string; `physoById` walks LOADED ships (`VSBridge.java:1399`); every `…For` frame operation, the velocity
+string; `physoById` walks LOADED ships (`VSBridge.java:1416`); every `…For` frame operation, the velocity
 read and the stay region use it, and answer `null` when that ship is not loaded on this side. (b) By
 **block** — `shipIdOfBlock`, the one entry point (C11 PORT-16), asks the registry record
 (`VSBridge#shipIdOfBlock`) and answers for unloaded ships too; it catches nothing, so the
 substrate's own invariant failures reach the caller instead of reading as "no ship".
 (c) By **containment** — `shipIdsAt` returns EVERY loaded ship whose world box grown by `ABOARD_MARGIN`
-(1.0) contains the point (`VSBridge.java:1459`, `:1759`); the entity-keyed conversions (`toShipFrame`…) take the FIRST
-such box (`:1327-1342`) and exist only for first contact. A **nearest-ship** lookup with no distance bound
-remains private to the bridge (`VSBridge.java:902`, its NOTE `:892-901` records two failed attempts at bounding it) and
+(1.0) contains the point (`VSBridge.java:1476`, `:1776`); the entity-keyed conversions (`toShipFrame`…) take the FIRST
+such box (`:1344-1359`) and exist only for first contact. A **nearest-ship** lookup with no distance bound
+remains private to the bridge (`VSBridge.java:919`, its NOTE `:909-918` records two failed attempts at bounding it) and
 still backs the facade's positional forms (see Failure modes). `[V]` C11 PORT-7.
 
 **MECH-VSI-05 — Frame conversion, attitude and velocity reads.** Point and direction conversions in both
-directions exist keyed by entity and keyed by ship id (`VSBridge.java:1345-1390`, `:1496-1583`), plus a
-**render** transform (`renderToWorldFrameFor`, `:1546`), meaningful on the client only. Attitude is read by
-block (`:247`), by id (`:1513`) and by containment (`:1805`); the facade interpolates previous→current tick
-by slerp for a camera (`VSIntegration.java:1025-1039`).
+directions exist keyed by entity and keyed by ship id (`VSBridge.java:1362-1407`, `:1513-1600`), plus a
+**render** transform (`renderToWorldFrameFor`, `:1563`), meaningful on the client only. Attitude is read by
+block (`:247`), by id (`:1530`) and by containment (`:1822`); the facade interpolates previous→current tick
+by slerp for a camera (`VSIntegration.java:1041-1055`).
 
 `loadedShipWorldBoundsIfAvailable` distinguishes a successful candidate snapshot, including an empty
 one, from an unavailable backend read. The legacy map entry point preserves its signature and reports
@@ -129,42 +129,42 @@ available; an observer cannot infer a new owner merely from which physics object
 C8 CREW-C17 owns the presentation promise; C2 describes `PacketDeckHost`. This does not implement
 the generalised world-field host or a body frame aligned to the resultant field.
 
-`shipVelocityAtPointFor` answers `v + ω×r` in **blocks per TICK** (the engine is per second; converted once at `VSBridge.java:1641-1645`, `SECONDS_PER_TICK`
-`:1586`); on the client it reads the interpolator's shown velocity, not the declared one
+`shipVelocityAtPointFor` answers `v + ω×r` in **blocks per TICK** (the engine is per second; converted once at `VSBridge.java:1658-1662`, `SECONDS_PER_TICK`
+`:1603`); on the client it reads the interpolator's shown velocity, not the declared one
 `[T]` `test/server/TurretOnAShipTest.java:178`. `declaredShipVelocityAtPointFor` answers the same
 `v + ω×r` from the craft's DECLARED motion (`ITransformInterpolator#getDeclaredVelocity` on the client;
 the physics state on the server, where the two are one number) — what a body's own velocity relative to
 the craft is measured against (C23 DECKSYNC-6). `[V]` An exception there is not swallowed silently: it logs
-once per cause per world and answers `null` (`VSBridge.java:1646-1658`, `:1678-1690`). `[V]`
+once per cause per world and answers `null` (`VSBridge.java:1663-1675`, `:1695-1707`). `[V]`
 
 **MECH-VSI-06 — Writes: park, unpark, rigid teleport, altitude band.** `parkShip`/`unparkShip` flip the
-engine's physics-enabled flag by id (`VSBridge.java:942-959`; positional twins `:922-939`).
+engine's physics-enabled flag by id (`VSBridge.java:959-976`; positional twins `:939-956`).
 `teleportShip` rewrites the transform position keeping rotation, and copies the engine's own teleport
-recipe — the three guard flags on a loaded physics object (`:1016-1018`) — because a plain transform write
+recipe — the three guard flags on a loaded physics object (`:1033-1035`) — because a plain transform write
 is overwritten by the physics step; the ship comes out **parked** and the caller re-enables it a tick
-later (`:1025-1032`). The world's altitude band is widened to cover the whole space-cell pose range before
+later (`:1042-1049`). The world's altitude band is widened to cover the whole space-cell pose range before
 the first ship arrives (`:320`, called from `SpaceSubsystemEvents.java:58`); `teleportShip` widens it
-again only for a destination outside the band (`VSBridge.java:996-1000`) and never narrows an operator's setting.
+again only for a destination outside the band (`VSBridge.java:1013-1017`) and never narrows an operator's setting.
 A velocity write (`pushShipById`) is overwritten by the next physics step, so a setpoint must be re-said
-every tick (`VSBridge.java:1118-1145`). `[V]` C11 PORT-9.
+every tick (`VSBridge.java:1135-1162`). `[V]` C11 PORT-9.
 
 **MECH-VSI-07 — The crossing recipe: cut a ship out of one world, paste and re-assemble it in another.**
-`crossShip(src…, srcShipUuid, dst…)` (`VSIntegration.java:479-639`) in order: resolve the shipyard box
-(by id when given, else nearest — `:486-487`) → scan the Y band of real blocks, force-loading the claim
-(`:500`, `:967-991`) → **ask the substrate, before anything is cut, whether it will rebuild this hull**: find
+`crossShip(src…, srcShipUuid, dst…)` (`VSIntegration.java:495-655`) in order: resolve the shipyard box
+(by id when given, else nearest — `:502-503`) → scan the Y band of real blocks, force-loading the claim
+(`:516`, `:983-1007`) → **ask the substrate, before anything is cut, whether it will rebuild this hull**: find
 the flight computer the far end will anchor on (the first in the box, in the order the far end scans it) and
 run the spawn's own detection and rule from it, with the SOURCE's own shipyard box as the footprint
 (`VSBridge#assemblyRefusal` → `WorldServerShipManager#refusalFor`: `TOO_LARGE`, `BEDROCK` or `REACH_EXCEEDED`);
-no computer, or a refusal, returns a `CrossResult` carrying `refusal` with the source untouched (`VSIntegration.java:628-630`,
+no computer, or a refusal, returns a `CrossResult` carrying `refusal` with the source untouched (`VSIntegration.java:644-646`,
 the block after the band scan) → read the source's durable name and **declare the departure** to the announcer
-BEFORE cutting (`VSIntegration.java:538-555`) → cut a tight box (`:558-560`; `abandonDeparture` if nothing was cut, `:561-566`)
-→ mark the source FINISHED so the engine collects it on its next tick, loaded or not (`:571`,
-`VSBridge.java:854-864`; the source is deliberately not deregistered by hand first — `VSIntegration.java:509-537`)
-→ retire the pilot-seat dummies bound to the cut seats (`:583-588`) → force-load the destination footprint,
-paste in clear sky, anchor on the first non-air block, and `assembleTier2Ship` the pasted snapshot (`:592-625`).
+BEFORE cutting (`VSIntegration.java:554-571`) → cut a tight box (`:574-576`; `abandonDeparture` if nothing was cut, `:577-582`)
+→ mark the source FINISHED so the engine collects it on its next tick, loaded or not (`:587`,
+`VSBridge.java:871-881`; the source is deliberately not deregistered by hand first — `VSIntegration.java:525-553`)
+→ retire the pilot-seat dummies bound to the cut seats (`:599-604`) → force-load the destination footprint,
+paste in clear sky, anchor on the first non-air block, and `assembleTier2Ship` the pasted snapshot (`:608-641`).
 `snapshotShipOf`/`snapshotShipAt` re-cut a parked ship non-destructively for the transit persistence
-(`:648-685`); `pasteAndAssemble` is the paste tail for a restored transit and now returns the ship under
-its own name (`:699-744`). If the anchor scan of the pasted box finds only air, or the assembly takes nothing,
+(`:664-701`); `pasteAndAssemble` is the paste tail for a restored transit and now returns the ship under
+its own name (`:715-760`). If the anchor scan of the pasted box finds only air, or the assembly takes nothing,
 the source is already cut and the ship exists as loose blocks registered nowhere: a `CrossResult` that is not
 `ok()` — `ok()` is a pasted anchor AND a queued identity — and an ERROR log, the destructive failure the pre-cut
 check exists to make unreachable. `[T]` a hull past the reach and a hull with its computer broken are refused
@@ -199,7 +199,7 @@ and answers truthfully without the engine, `VSBridge#isBlockInShipyard`), asked 
 **MECH-VSI-11 — The flight force is NOT applied from this package.** `VSFlightBackend` would write a
 linear velocity setpoint (×20 ticks/s) and a proportional angular rate toward a target attitude
 (`VSFlightBackend.java:52-80`, `ownsTransform` true `:83`), but nothing constructs it: `createShipFlightBackend`
-(`VSIntegration.java:1000`) has zero callers in `src/` and in `valkyrienskies/` `[V]` (grep, 2026-10-06).
+(`VSIntegration.java:1016`) has zero callers in `src/` and in `valkyrienskies/` `[V]` (grep, 2026-10-06).
 The force that flies a tier-2 craft is the flight computer tile acting as an engine force controller
 (`TileAdvancedFlightComputer` implements `IPhysicsBlockController` and is ticked on the physics thread),
 outside this package. C11 PORT-5/-11 name `IFlightBackend` as the migration seam for force application;
@@ -440,7 +440,7 @@ its own one teleport advances its remembered count. `[V]` `DeckHeld`, `DeckBoard
 Nothing in this package writes NBT of its own. What it touches: the engine's per-ship record (created
 under the craft's name as its uuid at assembly, `VSBridge#assembleTier2Ship`); the flight
 computer's `shipId` (read, minted on a duplicate — `VSIntegration.java:176-182`, `:238`); the snapshot NBT
-a transit re-cuts (`:667-685`, owned by `space/`). The durable "aboard" record the deck hold reads is
+a transit re-cuts (`:683-701`, owned by `space/`). The durable "aboard" record the deck hold reads is
 `space/ShipAboardTag` (`DeckHold.java:216`). Per-body hold, pending seeds, `Holds`, `DeckMovementBound`'s
 timestamps and the announcer's memory are runtime state — on the entity, the world (`WorldRuntime`) or
 `ServerState` — and none survives a restart; a held body is re-established from the durable record.
@@ -453,12 +453,12 @@ timestamps and the announcer's memory are runtime state — on the entity, the w
   its durable name; the one way the two ids can still differ is a live holder of the name, and that is logged
   at ERROR (`VSIntegration.java:155-163`, `:235-251`; `VSBridge.java:160-166`).
 - **INV-VSI-04 [T][BEH]** A crossing leaves no registered ship behind in the world it left, whether the source
-  was loaded or not; the source is marked finished, never deregistered by hand first (`VSIntegration.java:509-537`).
+  was loaded or not; the source is marked finished, never deregistered by hand first (`VSIntegration.java:525-553`).
   Pinned by `VSCrossingLeavesNoShipBehindTest#aCrossingDoesNotLeaveAShipInTheWorldItLeft` (loaded source) and
   `VSCrossingLeavesNoShipBehindTest#aCrossingOutOfAnUnloadedSourceLeavesNoRegistryEntry` (unloaded source); both pin the
   outcome — four collectors can end the source's registration, and neither test says which one did.
 - **INV-VSI-05 [V][BEH]** The departure is declared before the cut and taken back if nothing was cut; the
-  announcer therefore never reports a crossing as a destruction (`VSIntegration.java:553-566`).
+  announcer therefore never reports a crossing as a destruction (`VSIntegration.java:569-582`).
 - **INV-VSI-06 [A]** A velocity read at a point is in blocks per tick, on both sides, with the same
   expression (`TurretOnAShipTest.java:178`).
 - **INV-VSI-07 [V]** A held body resolves every transform through its episode's ship id for the whole
@@ -481,13 +481,13 @@ timestamps and the announcer's memory are runtime state — on the entity, the w
   state, a teleport after its own, the destruction of its craft, or an announced give-up; it survives a
   departure (`DeckHold#onPlayerTick`, `#onShipGone`).
 - **INV-VSI-13 [V][BEH]** A machine on a shipyard block no ship claims does nothing.
-  `TileTurret.java:114`, `TileWeaponConsole.java:103`, `TileFireControlSensor.java:125`, `TileEntityFieldGenerator.java:108`, all on `VSIntegration.java:1168`.
+  `TileTurret.java:114`, `TileWeaponConsole.java:103`, `TileFireControlSensor.java:125`, `TileEntityFieldGenerator.java:108`, all on `VSIntegration.java:1184`.
   Pinned by `TurretStandaloneTest#aGunAboardAnUnnamedShipDoesNothingAtAll` (the turret) and
   `ShieldTwoBlockFloorTest#anEmitterInTheShipyardThatNoShipClaimsProjectsNothing` (the field generator); the weapon
   console and the fire-control sensor have no test.
 - **INV-VSI-14** — retired: the outer hull is the substrate's (C8 CREW-C11).
 - **INV-VSI-15 [V][BEH]** A seat bound to blocks a crossing cuts is retired with them, matched on the seat and
-  never on where the dummy rides (`CutLeavesNothingBoundTest.java:38`, `:75`). `VSIntegration.java:662-666,1695-1702`.
+  never on where the dummy rides (`CutLeavesNothingBoundTest.java:38`, `:75`). `VSIntegration.java:678-682,1711-1718`.
 - **INV-VSI-16 [V][SYS]** The one mutable static in the aboard code is the client look port: written once by
   `DeckBoarding#installClientLookSource` (`DeckBoarding.java:1029`), and a second install throws (caller
   `ClientProxy#preinit`). A null port therefore means "dedicated server" and nothing else. FOR: design decision, maintainer ruling 2026-10-01: «все static поля в моде обязаны быть effective final, не важно, final они там в коде или нет» (every static field in the mod must be effectively final, whether or not it is declared final).
@@ -495,7 +495,7 @@ timestamps and the announcer's memory are runtime state — on the entity, the w
 - **INV-VSI-18 [T][BEH]** A crossing refuses, before it cuts anything, a hull the far end would not rebuild as one ship —
   one with no flight computer, or one the substrate's own assembly rule refuses (past the detection reach, more blocks
   than it builds): the source is left whole in its shipyard, nothing is pasted, and the result carries the refusal's
-  reason (`VSIntegration.java:620-640`, `VSBridge.java:87-104,168-179`; MECH-VSI-07). Pinned by
+  reason (`VSIntegration.java:636-656`, `VSBridge.java:87-104,168-179`; MECH-VSI-07). Pinned by
   `VSShipAssemblyExtentTest#aShipThatGrewPastTheReachIsNotCutByACrossing`,
   `…#aShipWithItsComputerBrokenIsNotCutByACrossing`.
 - **INV-VSI-20 [T][SYS] Candidate-read unavailability is not an empty snapshot.** A successful loaded-craft
@@ -528,12 +528,12 @@ timestamps and the announcer's memory are runtime state — on the entity, the w
 ## Failure modes & edge cases
 
 - **`VSFlightBackend` is dead code** (MECH-VSI-11). `createShipFlightBackend`'s javadoc still says "or null
-  when VS is absent" — it never returns null (`VSIntegration.java:993-1002`).
+  when VS is absent" — it never returns null (`VSIntegration.java:1009-1018`).
 - **Nearest-ship, unbounded, still on the facade.** `shipyardBoundsAt`, `parkShipAt`, `unparkShipAt`,
   `snapshotShipAt`, `shipBlockHeight`, `flightComputerAt` and the positional
-  `crossShip` overload all go through `nearestQueryableShip` (`VSBridge.java:902`), which compares a
+  `crossShip` overload all go through `nearestQueryableShip` (`VSBridge.java:919`), which compares a
   WORLD-frame pose to whatever position it is handed. The facade's own comment says "the nearest-ship
-  lookups are gone" (`VSIntegration.java:1291-1302`), but production still calls `flightComputerAt`
+  lookups are gone" (`VSIntegration.java:1307-1318`), but production still calls `flightComputerAt`
   (`VSShipCrosser.java:240`) and `unparkShipAt` (`VSShipCrossingOps.java:409`). Each has an id-keyed twin;
   the callers listed are not on it. The departure's `parkShipAt` and the re-cut's `snapshotShipAt` fallbacks are
   gone: a re-cut that finds no ship of its name takes NO snapshot and the jump keeps the
@@ -597,13 +597,13 @@ Server e2e: `VSCrossingLeavesNoShipBehindTest`, `VSShipTransitPersistTest` (rest
 ## Open questions
 
 - Should the facade's positional forms be removed (their id-keyed twins exist) — or is a first-contact use
-  for them still intended? The comment at `VSIntegration.java:1291` says they are gone.
+  for them still intended? The comment at `VSIntegration.java:1307` says they are gone.
 - Is `VSFlightBackend` to be deleted, or is it the intended seam for force application when the controller
   mixin moves behind the port (C11 PORT-11)?
 **Bug leads (by reading)**
 - Two positional nearest-ship lookups still run in production: `VSShipCrosser.java:243` (`flightComputerAt`)
   and `VSShipCrossingOps.java:408` (`unparkShipAt`) go through `VSBridge.nearestQueryableShip`
-  (`VSBridge.java:993`). A second ship or a blockless remnant nearer the probe point is searched or unparked
+  (`VSBridge.java:1010`). A second ship or a blockless remnant nearer the probe point is searched or unparked
   instead. The departure parks by name, and a re-cut that finds no ship of its name takes no snapshot.
 - The rocket assembler asks `VSIntegration#builtTier2ShipRefusal` before it hands the craft over
   (`TileRocketAssemblingMachine.java:860`), so an over-size or past-reach build is refused with the "ship too
@@ -611,6 +611,6 @@ Server e2e: `VSCrossingLeavesNoShipBehindTest`, `VSShipTransitPersistTest` (rest
 
 **Doc drift found while mapping** (code first, doc second)
 - C11 PORT-3 counts `VSIntegration` at 966 lines (now 1636); PORT-4 and the javadocs at `VSBridge.java:39`,
-  `VSIntegration.java:1107` cite the deleted `isAvailable()`; PORT-5 names `setShipsPermanentlyLoaded` and
+  `VSIntegration.java:1123` cite the deleted `isAvailable()`; PORT-5 names `setShipsPermanentlyLoaded` and
   PORT-8 a nearest-ship command family, none of which exist in `src/`; PORT-2/9/13 line numbers are stale.
 - C7 cites `DeckHold.java:473` for `msg.deckhold.lost`; it is at `:469`.
