@@ -41,6 +41,7 @@ logs/
 /AGENTS.md
 .claude/
 .codex/
+.opencode/
 .Stellurgy-navigator.git/
 
 # Python tooling bytecode
