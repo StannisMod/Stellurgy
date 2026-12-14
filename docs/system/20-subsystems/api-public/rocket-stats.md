@@ -12,7 +12,7 @@ Files: `api/StatsRocket.java` (808), `api/EntityRocketBase.java` (156), `api/Roc
 | `EntityRocketBase` | abstract MC entity: `StatsRocket stats`, infrastructure link list, abstract fuel API |
 | `RocketEvent` | Forge `EntityEvent` family: launch/land/orbit/dismantle lifecycle |
 | `IRocketEngine` / `IRocketNuclearCore` | block contracts: an engine's `EngineDesign`; a core's thermal power (W), temperature (K) and fuel spending |
-| `api/propulsion/*` | the engine law (`EngineDesign`, `EngineRegime`, `NuclearThermal`), the drain (`PropellantDrain`) and the tier-1 climb and forecast (`ClassicAscent`) — C10 STAT-30..34 |
+| `api/propulsion/*` | the engine law (`EngineDesign`, `EngineRegime`, `NuclearThermal`), the drain (`PropellantDrain`), the SD fuel budget (`StationDeployedFuelBudget`) and the tier-1 climb and forecast (`ClassicAscent`) — C10 STAT-30..34. All but `ClassicAscent` live in the pure module root (`src/pure/java`); `ClassicAscent` stays in the main tree, reading `StatsRocket`'s tick and gravity constants |
 | `IFuelTank` / `IIntake` / `IMiningDrill` | block tile contracts: fill volume / intake amt / mining speed+power |
 
 ## Mechanics

@@ -157,7 +157,7 @@ whole remaining budget and ends the walk rather than being tunnelled past.
 
 **MECH-DMG-12 — Toughness is a second column of the weight table.** Same keys, same resolution chain
 (individual → regex → material → fallback), same file. Weight answers what a block masses; toughness
-answers what it costs to break. `WeightEngine.java:170-200` [V]
+answers what it costs to break. `WeightEngine.java:160-186` [V]
 
 **MECH-DMG-13 — Damage is carried by whatever moves the block, through three channels.** The map is
 keyed by position, so every mechanism that relocates a structure owes it a carry, and there are three
@@ -318,7 +318,7 @@ is what makes a ceramic that shrugs off a beam and shatters under a slug two ROW
 rather than two mechanics. A block with no ablation row has one DERIVED from its toughness by a single
 factor, so the mechanical price of every block in the game is exactly what it always was, and the two
 columns are nowhere near equal: per joule a kinetic round removes far more hull than a beam does, which
-is why a laser buys precision rather than digging power. `WeightEngine.java:216-256`,
+is why a laser buys precision rather than digging power. `WeightEngine.java:209-240`,
 `StructureDamageEngine.java:302-323` [V] [T]
 
 **MECH-DMG-24 — A beam below the intensity threshold removes nothing, and its energy stays in the
