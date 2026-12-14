@@ -77,7 +77,7 @@ fuel family, engine & seat locations, drilling power, mass in kg (via `WeightEng
 `advancedWeightSystem` off), and detects guidance/satellite tiles. Blacklisted non-replaceable blocks set
 `invalidBlock` and fire `PacketInvalidLocationNotify`. `TileRocketAssemblingMachine.java:336`.
 
-**MECH-RASM-03 — Error-code gating.** After accumulation, a single if/else ladder picks the
+- **MECH-RASM-03 — Error-code gating.** After accumulation, a single if/else ladder picks the
 verdict: `INVALIDBLOCK` → `FLUIDINFUELTANKS` (a rocket's fuel tank holds fluid, INV-RASM-15; the UV
 variant checks it in the same place) → `COMBINEDTHRUST` (engines of more than one tank role) → `NOGUIDANCE` →
 `NOENGINES` (no thrust at all, or the launch gate says no — below) → `NOFUEL` (biprop needs both
@@ -86,7 +86,10 @@ tanks; a rocket whose engines have no tank of their role at all — INV-RASM-13)
 the pair is named in the server log) → `SUCCESS`, a rocket's carrying the ascent forecast (C10 STAT-34)
 that the screen shows as "short of orbit: climbs to Y … of …" when it would not reach the line. UV
 variant replaces the guidance check with `NOINTAKE` and `NOTANK` gates and keeps its own fixed-climb
-`NOFUEL` (128 blocks at 0.005 blocks/tick², the SD flight's), counted by the drain law.
+`NOFUEL` (128 blocks at 0.005 blocks/tick², the SD flight's), counted by the drain law; the budget
+itself is pure (`api/propulsion/StationDeployedFuelBudget#reachesSwitchDistance`, in the pure module
+root — `TileUnmannedVehicleAssembler#hasEnoughFuelUnmanned` computes the drain rate and asks it),
+pinned by `StationDeployedFuelBudgetTest`.
 `TileRocketAssemblingMachine#scanRocket`, `TileUnmannedVehicleAssembler#scanRocket` `[V]`.
 **`NOENGINES` asks the launch gate (C10 STAT-29)**: `getThrust() <= 0 ||
 !canLaunchFullFromHere()` (`TileRocketAssemblingMachine.java:652`, `TileUnmannedVehicleAssembler.java:388`),

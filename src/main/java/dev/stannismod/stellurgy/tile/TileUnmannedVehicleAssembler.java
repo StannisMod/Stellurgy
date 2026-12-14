@@ -388,21 +388,13 @@ public class TileUnmannedVehicleAssembler extends TileRocketAssemblingMachine {
         if (!dev.stannismod.stellurgy.api.StellurgyConfiguration.getCurrentConfig().rocketRequireFuel) {
             return true;
         }
-        // SD flight: acceleration in entity code is ≈ 0.005 blocks/tick^2
-        final float a_station = 0.005f;
-        final float targetS   = 128f;  // SD rocket switches to orbit after ~128 blocks
-
-        // The ticks the full tanks sustain the rated thrust, by the drain law (C10 STAT-33).
+        // The ticks the full tanks sustain the rated thrust, by the drain law (C10 STAT-33); whether
+        // they carry the SD flight's constant-acceleration climb to its switch distance is the pure
+        // budget's question (MECH-RASM-03).
         StatsRocket full = stats.withTanksFull();
         double perTick = StatsRocket.ejectedMassPerTick(full.getThrust(), full.getExhaustVelocity().orElse(0));
-        if (!(perTick > 0)) {
-            return false;
-        }
-        double t = full.getUsablePropellantMass() / perTick;
-
-        // distance under constant accel: s = 0.5 * a * t^2
-        final double sCan = 0.5 * a_station * t * t;
-        return sCan >= targetS;
+        return dev.stannismod.stellurgy.api.propulsion.StationDeployedFuelBudget
+                .reachesSwitchDistance(full.getUsablePropellantMass(), perTick);
     }
 
     @Override public void onLoad() { super.onLoad(); }

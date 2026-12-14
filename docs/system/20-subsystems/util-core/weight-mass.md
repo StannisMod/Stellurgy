@@ -1,7 +1,8 @@
 # util-core / Mass & weight
 
-Parent: [00-overview.md](./00-overview.md) · Files: `WeightEngine.java` (643),
-`IWeighted.java` (6)
+Parent: [00-overview.md](./00-overview.md) · Files: `WeightEngine.java` (the Minecraft-facing
+shell), `WeightTables.java` (the name-keyed tables and their JSON codec, in the pure module root
+`src/pure/java`), `IWeighted.java`
 
 Resolves the **mass in kilograms** of any block, item, fluid or tile-entity. One block is one
 cubic metre, so a table entry doubles as that material's density in kg/m³, and a fluid entry is
@@ -12,6 +13,10 @@ player-editable Gson file `config/advRocketry/weights.json`: the mod holds ONE i
 `Stellurgy.weights()`, written once in `postInit` (a second write throws) and only read after, lifetime the
 process (`Stellurgy.java:330-341,1365-1368`). `WeightEngine.fromJson(json)` builds a file-less engine of its
 own for a test or probe, so no caller needs to reach the game's table to try a different one.
+The tables themselves — the name-keyed rows, their JSON round-trip and the questions a NAME can
+ask — live in `WeightTables.java`, in the mod's pure module root (`src/pure/java`, whose compile
+classpath carries no Minecraft): `WeightEngine` is the Minecraft-facing half that knows a Fluid,
+an ItemStack, a Block or a tile entity, works out what it is named and asks the tables.
 
 **Denominated in kilograms**: every table is 5000 times its per-block figure and there is no
 `weightMaterialScale`. The class and method names still say "weight" — deliberately, because
@@ -22,7 +27,8 @@ than renaming neither. C10 STAT-6 carries the full number table.
 
 | type | role |
 |------|------|
-| `WeightEngine` (final class, one instance held by the mod: `Stellurgy.weights()`) | mass resolver + JSON table store |
+| `WeightEngine` (final class, one instance held by the mod: `Stellurgy.weights()`) | the Minecraft-facing resolver: Fluid/ItemStack/Block/tile-entity → its name → `WeightTables`; the component specials, the config scaling and the capability sums |
+| `WeightTables` (pure module root) | the name-keyed mass / propellant / toughness / ablation rows `weights.json` writes, their JSON codec, and the lookups a name can ask (row density, molar mass, monopropellant v_e, pair) |
 | `IWeighted` | one-method `float getWeight()` marker for objects that self-weigh — returns a MASS in kg despite the name; `SatelliteProperties` exposes configured complete hardware mass |
 
 ## Mechanics
@@ -33,17 +39,21 @@ than renaming neither. C10 STAT-6 carries the full number table.
   registry name) → block `Material` table → recognised non-block material stock
   (OreDictionary substance/meta and shape volume from `ThermalMaterials`) → global `fallback`. Every tier is an
   absolute in kilograms; there is no multiplier left anywhere in the chain, `weightMaterialScale`
-  having been removed. `WeightEngine.java:90-140`.
+  having been removed. `WeightEngine.java:100-158` — the name-keyed tiers' rows themselves live in
+  `WeightTables` (pure root), read through its package-private column accessors.
 - **MECH-WGT-02 — NOT memoised.** `resolveUnitWeight` resolves the chain afresh
   on every call; there is no cache of unit weights by registry name — a cache that a table mutation
   had to remember to clear would be a second copy of the answer. `getWeight(stack)` multiplies the unit weight by `stack.getCount()`.
-  `WeightEngine.java:92-111`.
+  `WeightEngine.java:91-127`.
 - **MECH-WGT-03 — fluid mass and the propellant table.** A fluid's row in `fluids` carries its
   density (kg/m³ of the condensed form), and where it is a propellant its `molarMass` (g/mol) and its
   `monopropellantExhaustVelocity` (m/s); `propellantPairs` lists `(fuel, oxidizer) → exhaustVelocity,
   mixtureRatio` (O/F by mass). Mass per mB is density / 1000 (INV-WGT-09). Every seeded row is a
-  measured value with its source beside it in `WeightEngine#defaultFluids` / `#defaultPairs`. The
-  table is the ONE source of a fluid's mass and propellant data; C10 STAT-32 reads it.
+  measured value with its source beside it in `WeightTables#defaultFluids` / `#defaultPairs`. The
+  table is the ONE source of a fluid's mass and propellant data; C10 STAT-32 reads it. The rows
+  answer by NAME (`WeightTables#rowDensityOf`, `#molarMassOf`, `#monopropellantExhaustVelocityOf`,
+  `#pairOf`), so the table half is pinned with no Minecraft classpath at all
+  (`WeightTablesTest#theSeededRowsAnswerByFluidName`).
 - **MECH-WGT-04 — tile-entity weight.** Sums `getWeight` over every item-handler slot and every
   fluid-tank content of the TE's capabilities, times `contentMassScale`, added to the TE's own block
   weight. Unconditional; the scale is the only knob and it reaches content alone
@@ -61,7 +71,7 @@ than renaming neither. C10 STAT-6 carries the full number table.
   (`individual`, `byRegex` [LinkedHashMap, order preserved], `fluids` rows, `propellantPairs`, `materials`,
   scalars `fallback`/`fluidFallbackDensity`); missing file → `seedDefaults()` + `save()`; parse
   failure → defaults + warn. `materials`, `fluids` or `propellantPairs` empty ⇒ the built-in defaults.
-  `WeightEngine.java:350-405, 468-495`. The toughness and ablation columns load and save the
+  `WeightTables.java:274-470` (the pure module root; `WeightEngine#save` delegates to it). The toughness and ablation columns load and save the
   same way, from the same file, and an older file missing its keys simply seeds the defaults.
 
 - **MECH-WGT-06 — schema version.** `save()` writes `formatVersion: 3` (`WeightEngine#FORMAT_VERSION`, `#save`); `load()`
@@ -72,7 +82,7 @@ than renaming neither. C10 STAT-6 carries the full number table.
   fails, defaults are used in memory and the file is left untouched.
   **The retire happens AFTER the reader closes**, not inside `load()`'s try-with-resources:
   Windows refuses to rename an open file, so the version check sets a flag and the rename runs
-  once the resource is released (`WeightEngine.java:405-406,490-496`). [V][T]
+  once the resource is released (`WeightTables.java:341-343,445-470`). [V][T]
   `WeightEngineUnitTest.aTableFromAnotherSchemaIsSetAsideRatherThanRead` (`:86`) asserts the backup EXISTS, not merely that the
   stale values were ignored.
 
@@ -83,7 +93,7 @@ than renaming neither. C10 STAT-6 carries the full number table.
   rather than what it *masses* — and is spent by the structural-damage engine.
   **Air and anything unrecognised resolve to the fallback, not to zero**: a block that cost
   nothing to break would let one shot walk an entire hull. Unlike weight it is not memoised
-  and not scaled by `weightMaterialScale`. `WeightEngine.java:170-200` [V]
+  and not scaled by `weightMaterialScale`. `WeightEngine.java:160-186` [V]
 
 - **MECH-WGT-08 — ablation, a THIRD column, and the only sparse one.** `getResistance(block,
   kind)` answers mechanical toughness for every kind except the thermal ones (`THERMAL`,
@@ -92,7 +102,7 @@ than renaming neither. C10 STAT-6 carries the full number table.
   `ablationResistanceFactor`. There is deliberately no material tier and no separate
   fallback: the table only ever has to name the blocks whose two channels genuinely
   disagree, so "no row" is the normal case rather than a gap.
-  `WeightEngine.java:242-259` [V]
+  `WeightEngine.java:209-240` [V]
 
 ## State & persistence
 
@@ -109,11 +119,11 @@ between two patterns that both match.
 ## Invariants
 
 - **INV-WGT-01** — retired. It said an empty stack or an item with no registry name weighs `0`
-  (`WeightEngine.java:204-206`): an empty stack weighs `0` without the guard, since the unit weight is
+  (`WeightEngine.java:91-97`): an empty stack weighs `0` without the guard, since the unit weight is
   multiplied by a count of 0, and an item with no registry name does not exist in a running game. The guard
   decides nothing a player could see; it is listed under failure modes.
 - **INV-WGT-02 [T][V][SYS]** `individual` override survives a JSON save→load round-trip.
-  `WeightEngine.java:772` write, `:634` read. FOR: save format: weight config file. Pinned by `WeightEngineUnitTest#anIndividualOverrideSurvivesASaveAndALoad`.
+  `WeightTables.java:290` write, `:347` read. FOR: save format: weight config file. Pinned by `WeightEngineUnitTest#anIndividualOverrideSurvivesASaveAndALoad`.
 - **INV-WGT-03** — retired.
 - **INV-WGT-09 [T][SYS]** **A millibucket of any fluid is a litre of its condensed form, and its mass
   is the fluid's density / 1000 kg wherever a fluid is weighed** — a rocket's own tanks and what any
@@ -123,7 +133,9 @@ between two patterns that both match.
   `fluidFallbackDensity` — and that last answer is ANNOUNCED once per fluid in the log, naming the fluid
   and that its mass is not known. Nothing scales it. REGIONS: `row`, `positive Forge density`,
   `non-positive Forge density`, `fallback`. FOR: maintainer ruling 2026-10-16 ("1a, 2a"). Pinned by
-  `WeightEngineUnitTest#aMillibucketWeighsItsDensityOverAThousand`.
+  `WeightEngineUnitTest#aMillibucketWeighsItsDensityOverAThousand`; the name-keyed tiers and the
+  fallback's own value, with no Minecraft classpath, by
+  `WeightTablesTest#aNameWithNoRowIsLeftToTheFallbackDensityTheFileNames`.
 - **INV-WGT-11 [T][SYS] Satellite cargo is counted once.** A satellite hatch's
   contents carry the complete configured satellite or packed-structure mass,
   replacing the generic item fallback rather than adding to it. Bare items still
@@ -154,7 +166,7 @@ between two patterns that both match.
   calibrated (C10 STAT-6) — and no test pins that pairing.
 - **INV-WGT-06** — retired.
 - **INV-WGT-07 [T][SYS]** Every column the file declares survives a save→load cycle carrying its
-  value `[V]` (`WeightEngine.java:534-565`, `save()` writes the columns `read` loads), and every regex column comes back in the order it was written.
+  value `[V]` (`WeightTables.java:290-311`, `toJson()` writes the columns `read` loads), and every regex column comes back in the order it was written.
   `WeightEngineUnitTest#aRegexColumnKeepsThePackSOrderAcrossASave` (`:113`). Pinned by `WeightEngineUnitTest#aRegexColumnKeepsThePackSOrderAcrossASave`. FOR: save format: weight config file.
 - **INV-WGT-08 [T][SYS]** A config file that cannot be read leaves no column carrying the previous load's rows — a column
   the reset forgot would let a broken file silently inherit half of the file before it.
@@ -163,12 +175,12 @@ between two patterns that both match.
 ## Failure modes & edge cases
 
 - An empty stack, or an item whose registry name is null, returns `0` before the chain is consulted
-  (`WeightEngine.java:204-206`) — a guard against a broken foreign item, not a rule of the table.
+  (`WeightEngine.java:91-97`) — a guard against a broken foreign item, not a rule of the table.
 - A material with no entry in `MATERIAL_NAMES` maps to `"UNKNOWN"`, misses the `materials`
   table, and falls through to `fallback` (500 kg).
 - The chain is keyed only by registry name: two ItemStacks differing solely by NBT
   or meta resolve to the same weight (intended — weight is per registry name; this held for the
-  deleted cache and holds for the uncached chain, `WeightEngine.java:92-100`).
+  deleted cache and holds for the uncached chain, `WeightEngine.java:91-110`).
 
 ## Integration seams
 
@@ -183,7 +195,9 @@ Registry names hard-coded as component discriminators: `stellurgy:guidancecomput
 
 ## Test coverage
 
-`WeightEngineUnitTest` (unit round-trip/scale) + `WeightSystemTest` (server). See INV
+`WeightEngineUnitTest` (unit round-trip/scale), `WeightTablesTest` (the pure name-keyed half:
+seeded rows by name, pair validity, the fallback's value, the codec's round-trip and schema
+refusal) + `WeightSystemTest` (server). See INV
 tags above.
 
 ## Open questions

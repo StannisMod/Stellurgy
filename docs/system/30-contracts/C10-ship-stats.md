@@ -47,7 +47,8 @@ whose `ShipData.getUuid()` Stellurgy owns; **foreign ship** = any other physo.
 
 **Mass**
 - **STAT-6** `[A][SYS]` **One mass model for EVERY physo, in kilograms, with no calibration factor.** Mass is
-  computed by Stellurgy's mass model (`ship/mass`, built on `WeightEngine`, `util/WeightEngine.java`) and
+  computed by Stellurgy's mass model (`ship/mass`, built on `WeightEngine` over its pure name-keyed
+  tables, `util/WeightEngine.java` + `util/WeightTables.java`) and
   written into the physics engine's own record by one boundary writer
   (`integration/vs/ShipInertiaWriter`, STAT-20); the engine's incremental accumulator
   (`BasicCenterOfMassProvider`, which `ShipDataMethods` holds) is the working path and the writer is the
