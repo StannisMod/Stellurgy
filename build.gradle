@@ -188,14 +188,16 @@ sourceSets.main.resources.srcDir 'valkyrienskies/src/main/resources'
 
 // ─── The pure module root ────────────────────────────────────────────────────
 //
-// src/pure/java is the mod's Minecraft-independent module: everything under it compiles
-// against a classpath that deliberately carries NO Minecraft, NO Forge and no class of the
-// main tree, so a reference to any of them is a COMPILE ERROR here, not a convention. The
-// main tree consumes this root's output and may call into it freely; the reverse direction
-// cannot be expressed. Files migrate in wave by wave, KEEPING their original packages, so a
-// move between the roots changes no caller and no import. checkModuleBoundary (in the
-// checkLangKeys family, further down) is the import-level second leg: it keeps firing even
-// if someone widens this classpath to silence a red compile.
+// src/pure/java is the mod's bootstrap-independent module: Minecraft and Forge types are
+// LEGAL inside it - its compile classpath carries the same patched Minecraft the main tree
+// compiles against - but a dependence on REGISTRATION (the concrete objects the Forge boot
+// creates: registered blocks, items and sounds, the holders our Register handlers fill, the
+// registry API, registry lookups) or a read of the mod's bootstrap statics is not.
+// checkModuleBoundary (in the checkLangKeys family, further down) holds that line as a build
+// gate; the classpath below holds the structural half. The main tree consumes this root's
+// output and may call into it freely; the reverse direction cannot be expressed (the pure
+// root's classpath has no path to main's output). Files migrate in wave by wave, KEEPING
+// their original packages, so a move between the roots changes no caller and no import.
 sourceSets {
     pure {
         java.srcDir 'src/pure/java'
@@ -207,24 +209,50 @@ configurations {
         canBeResolved = true
     }
 }
-// RFG wires the patched-Minecraft jar into every source set's compile classpath — that is how
-// testframework compiles against MC with no declared dependency of its own — so the pure root
-// must re-assign the property to shed it. The configuration above is this root's whole
-// allowed surface, and a library enters it only when pure code cannot express its decision
-// without it. Version pins are facts about Minecraft 1.12.2, not choices: at runtime the
-// game's own copies serve this code, so a pin that drifts from the shipped version compiles
-// against a Guava/Gson that does not exist in production.
-sourceSets.pure.compileClasspath = configurations.pureBoundary
-tasks.named('compilePureJava', JavaCompile) {
-    classpath = configurations.pureBoundary
-}
+// The pure root's compile surface, composed the way RFG composes main's and test's
+// (measured in RFG 2.0.2's MCPTasks: main and test get patchedMinecraft + lwjgl2Classpath
+// through their compile-classpath configurations, and the Minecraft binary itself -
+// sourceSets.patchedMc.output plus RFG's satellite outputs - through their source-set
+// classpath PROPERTIES; a custom source set starts with an empty <name>CompileClasspath,
+// so the pure root must wire the same pieces itself). patchedMinecraft carries Minecraft's
+// own libraries - guava 21.0 and gson 2.8.0 among them, the same files the game ships, so
+// nothing here can drift from the production versions; lwjgl2Classpath carries the GL
+// classes Minecraft's own signatures name. What is deliberately NOT on this classpath: the
+// main tree (no path to main.output - a main-tree import is a compile error, the consume
+// arrow stays one-way), the soft dependencies (JEI, GregTech, IC2... sit on compileOnly,
+// main's choice), and the vendored VS libraries beyond joml (cqengine, jackson, picocli,
+// mixinbooter are implementation, chosen for main's code).
+configurations.pureCompileClasspath.extendsFrom configurations.patchedMinecraft,
+        configurations.lwjgl2Classpath, configurations.pureBoundary
 dependencies {
-    pureBoundary 'com.google.guava:guava:21.0'
-    pureBoundary 'com.google.code.gson:gson:2.8.0'
-    // The one legal direction: the main tree sees the pure module's classes; pure can never
-    // see main's (or Minecraft's), or the compile above goes red.
-    implementation sourceSets.pure.output
+    // pureBoundary is the root's own allowance: a library enters it only when pure code
+    // cannot express its decision without it AND Minecraft does not carry it. joml is that
+    // library - the module-info-stripped local copy, for the reason
+    // gradle/scripts/dependencies.gradle records (Forge 1.12.2's Java-8 mod scanner dies on
+    // the stock maven jar).
+    pureBoundary files('libs/vs-deps/joml-1.9.25.jar')
 }
+// The Minecraft surface rides the source-set PROPERTY, not a configuration, for a measured
+// reason: extractDependencyATs scans configurations.compileClasspath (RFG's
+// MinecraftExtension constructor wires exactly that one configuration), so a source-set
+// output mounted through a configuration drags its producing task into the AT scan and
+// closes the cycle extractDependencyATs -> compilePureJava -> compilePatchedMcJava -> ...
+// -> applyJST -> extractDependencyATs (Gradle fails the graph with "Circular dependency").
+// On the property the scan never sees it - and this is RFG's own route for the same outputs.
+def pureMcSurface = sourceSets.patchedMc.output + sourceSets.api.output +
+        sourceSets.injectedInterfaces.output + sourceSets.injectedTags.output +
+        sourceSets.mcLauncher.output
+sourceSets.pure.compileClasspath += pureMcSurface
+// The one legal direction: the main tree and the test set see the pure module's classes
+// through their classpath PROPERTIES; pure can never see main's, or the compile above goes
+// red. pure.output rode `implementation` since wave 0, which was harmless while pure
+// compiled against guava and gson only - now that pure compiles against the Minecraft
+// pipeline, that configuration edge is the other half of the AT-scan cycle above, so the
+// consume arrow moves to the property route RFG itself uses for source-set outputs.
+sourceSets.main.compileClasspath += sourceSets.pure.output
+sourceSets.main.runtimeClasspath += sourceSets.pure.output
+sourceSets.test.compileClasspath += sourceSets.pure.output
+sourceSets.test.runtimeClasspath += sourceSets.pure.output
 jar {
     from sourceSets.pure.output
 }
@@ -600,16 +628,20 @@ tasks.register('checkLangKeys') {
     }
 }
 
-// The pure root's first gate is its compile classpath (see the source-set wiring above): a
-// Minecraft, Forge or main-tree type under src/pure/java cannot resolve, so the leak dies as
-// a compile error. This task is the second leg, and it exists because the first can be
-// silenced: widening that classpath is a one-line build edit that would turn every later leak
-// green, and only an import-level check keeps saying no. The rule is the boundary census's
-// (an import of net.minecraft.* / net.minecraftforge.*, plain or static; a read of one of the
-// three bootstrap statics that drag the Forge boot in behind an innocent-looking type:
-// StellurgyConfiguration, Stellurgy.instance, LibVulpes.instance). The census tooling keeps a
-// rerunnable map of the same rule over the whole tree; a rule change here is a rule change
-// there too, in the same commit.
+// The pure root's structural gate is its compile classpath (see the source-set wiring above):
+// a MAIN-TREE type under src/pure/java cannot resolve, so the consume arrow stays one-way by
+// compile error. Minecraft and Forge imports are LEGAL in the pure root - the boundary runs
+// along bootstrap necessity, not import purity - so this task is the leg that decides what
+// the root may not contain: a dependence on REGISTRATION (the concrete objects the Forge boot
+// creates: vanilla init-package statics, the holders our RegistryEvent.Register handlers
+// fill, the registry API, registry lookups by name) or a read of the mod's bootstrap statics
+// and boot singletons. The census tooling keeps a rerunnable map of the same rule over the
+// whole tree; a rule change here is a rule change there too, in the same commit.
+//
+// Every pattern matches CODE, never prose: comments (line, block and javadoc) and string or
+// char literals are stripped before matching, because naming a forbidden thing is not using
+// it - a javadoc {@code StellurgyConfiguration} mention once filed a mechanically clean file
+// as coupled, and that false positive is a look-alike in the control fixture below.
 //
 // The control fixtures under gradle/control/module-boundary are never compiled and never
 // shipped; they are scanned with the same rule and must produce EXACTLY the offence kinds the
@@ -619,40 +651,106 @@ tasks.register('checkLangKeys') {
 // a missing or empty root would otherwise read as a clean boundary while enforcing nothing.
 tasks.register('checkModuleBoundary') {
     group = 'verification'
-    description = 'Fails on a Minecraft/Forge import or a bootstrap-static read inside the pure root.'
+    description = 'Fails on a registration dependence or a bootstrap/singleton read inside the pure root.'
     def rootDir = file('src/pure/java')
     def rootFiles = fileTree('src/pure/java') { include '**/*.java' }
     def controlFiles = fileTree('gradle/control/module-boundary') { include '**/*.java' }
     inputs.files(rootFiles, controlFiles)
     doLast {
-        def plainImport = ~/^\s*import\s+net\.(minecraft|minecraftforge)\./
-        def staticImport = ~/^\s*import\s+static\s+net\.(minecraft|minecraftforge)\./
-        def bootstraps = [
-                'StellurgyConfiguration': ~/\bStellurgyConfiguration\b/,
-                'Stellurgy.instance'    : ~/\bStellurgy\.instance\b/,
-                'LibVulpes.instance'    : ~/\bLibVulpes\.instance\b/,
+        // Comments and string/char literals stripped, line count preserved so findings keep
+        // 1-based numbers into the ORIGINAL text. A string may contain //, /*, quotes or
+        // pattern text; a comment may contain anything; the state machine walks char by char.
+        def codeOnly = { String text ->
+            def stripped = new StringBuilder()
+            def inBlock = false
+            text.readLines().each { line ->
+                def kept = new StringBuilder()
+                def inStr = false
+                def inChr = false
+                def i = 0
+                while (i < line.length()) {
+                    def c = line.charAt(i)
+                    def nxt = (i + 1 < line.length()) ? line.charAt(i + 1) : (char) 0
+                    if (inBlock) {
+                        if (c == (char) '*' && nxt == (char) '/') { inBlock = false; i += 2 } else { i += 1 }
+                    } else if (inStr || inChr) {
+                        if (c == (char) '\\') {
+                            i += 2
+                        } else {
+                            if (inStr && c == (char) '"') { inStr = false }
+                            if (inChr && c == (char) '\'') { inChr = false }
+                            i += 1
+                        }
+                    } else {
+                        if (c == (char) '/' && nxt == (char) '/') { break }
+                        if (c == (char) '/' && nxt == (char) '*') { inBlock = true; i += 2 }
+                        else if (c == (char) '"') { inStr = true; i += 1 }
+                        else if (c == (char) '\'') { inChr = true; i += 1 }
+                        else { kept.append(c); i += 1 }
+                    }
+                }
+                stripped.append(kept).append('\n')
+            }
+            stripped.toString()
+        }
+        // [kind, regex] - one kind PER PATTERN, so the manifest below fails on the exact
+        // pattern that stopped seeing its shape, not just its leg. Import patterns anchor
+        // with ^ (each stripped line is matched as one string); a compiling use of an
+        // init-package static needs the import or the fully-qualified name, so the two init
+        // patterns are complete for code that compiles.
+        def rules = [
+                ['bootstrap:StellurgyConfiguration',            ~/\bStellurgyConfiguration\b/],
+                ['bootstrap:Stellurgy.instance',                ~/\bStellurgy\.instance\b/],
+                ['bootstrap:LibVulpes.instance',                ~/\bLibVulpes\.instance\b/],
+                ['bootstrap:Minecraft.getMinecraft',            ~/\bMinecraft\.getMinecraft\s*\(/],
+                ['bootstrap:FMLCommonHandler.instance',         ~/\bFMLCommonHandler\.instance\b/],
+                ['bootstrap:Stellurgy.proxy',                   ~/\bStellurgy\.proxy\b/],
+                ['registration:init-import',                    ~/^\s*import\s+(static\s+)?net\.minecraft\.init\./],
+                ['registration:init-fqn',                       ~/\bnet\.minecraft\.init\.\w+\./],
+                ['registration:holder-StellurgyBlocks',         ~/\bStellurgyBlocks\./],
+                ['registration:holder-StellurgyItems',          ~/\bStellurgyItems\./],
+                ['registration:holder-LibVulpesBlocks',         ~/\bLibVulpesBlocks\./],
+                ['registration:holder-LibVulpesItems',          ~/\bLibVulpesItems\./],
+                ['registration:holder-AudioRegistry',           ~/\bAudioRegistry\./],
+                ['registration:holder-AdvancedForceFieldSystem', ~/\bAdvancedForceFieldSystem\./],
+                ['registration:GameRegistry',                   ~/\bGameRegistry\./],
+                ['registration:ForgeRegistries',                ~/\bForgeRegistries\./],
+                ['registration:EntityRegistry',                 ~/\bEntityRegistry\./],
+                ['registration:GameData',                       ~/\bGameData\./],
+                ['registration:setRegistryName',                ~/\.setRegistryName\s*\(/],
+                ['registration:registerTileEntity',             ~/\bregisterTileEntity\s*\(/],
+                ['registration:Block.getBlockFromName',         ~/\bBlock\.getBlockFromName\s*\(/],
+                ['registration:Item.getItemFromName',           ~/\bItem\.getItemFromName\s*\(/],
+                ['registration:Item.getByNameOrId',             ~/\bItem\.getByNameOrId\s*\(/],
         ]
-        // [offence kind, 1-based line number, the line's text]
+        // [offence kind, 1-based line number, the ORIGINAL line's text]
         def findingsOf = { File f ->
             def rows = []
-            f.getText('UTF-8').readLines().eachWithIndex { line, i ->
-                if (staticImport.matcher(line).find()) {
-                    rows << ['MC-STATIC-IMPORT', i + 1, line.trim()]
-                }
-                if (plainImport.matcher(line).find()) {
-                    rows << ['MC-IMPORT', i + 1, line.trim()]
-                }
-                bootstraps.each { name, pattern ->
+            def text = f.getText('UTF-8')
+            def original = text.readLines()
+            def code = codeOnly(text).readLines()
+            code.eachWithIndex { line, i ->
+                rules.each { kind, pattern ->
                     if (pattern.matcher(line).find()) {
-                        rows << [name, i + 1, line.trim()]
+                        rows << [kind, i + 1, original[i].trim()]
                     }
                 }
             }
             rows
         }
         def expectedControl = [
-                'PlantedOffence.java'      : (['MC-IMPORT', 'MC-STATIC-IMPORT', 'StellurgyConfiguration',
-                                               'Stellurgy.instance', 'LibVulpes.instance'] as Set),
+                'PlantedOffence.java'      : (['bootstrap:StellurgyConfiguration', 'bootstrap:Stellurgy.instance',
+                                               'bootstrap:LibVulpes.instance', 'bootstrap:Minecraft.getMinecraft',
+                                               'bootstrap:FMLCommonHandler.instance', 'bootstrap:Stellurgy.proxy',
+                                               'registration:init-import', 'registration:init-fqn',
+                                               'registration:holder-StellurgyBlocks', 'registration:holder-StellurgyItems',
+                                               'registration:holder-LibVulpesBlocks', 'registration:holder-LibVulpesItems',
+                                               'registration:holder-AudioRegistry', 'registration:holder-AdvancedForceFieldSystem',
+                                               'registration:GameRegistry', 'registration:ForgeRegistries',
+                                               'registration:EntityRegistry', 'registration:GameData',
+                                               'registration:setRegistryName', 'registration:registerTileEntity',
+                                               'registration:Block.getBlockFromName', 'registration:Item.getItemFromName',
+                                               'registration:Item.getByNameOrId'] as Set),
                 'LegitimateLookAlikes.java': ([] as Set),
         ]
 
@@ -697,9 +795,9 @@ tasks.register('checkModuleBoundary') {
         if (!leaks.isEmpty()) {
             throw new GradleException("checkModuleBoundary: ${leaks.size()} boundary violation(s) inside src/pure/java:\n"
                     + leaks.collect { "  ${it}" }.join('\n')
-                    + "\nThis code is Minecraft-independent by construction: move the Minecraft-facing half back to "
-                    + "the main tree, or restate the decision without the Minecraft type. Do NOT widen the pure "
-                    + "root's classpath.")
+                    + "\nThis code needs neither registration nor the boot by construction: move the registering or "
+                    + "boot-reading half back to the main tree, or restate the decision without the registered "
+                    + "object. Do NOT move the boundary instead.")
         }
         logger.lifecycle("checkModuleBoundary: pure root clean (${rootFiles.files.size()} files); the control fixture "
                 + "fired on every planted offence and on no look-alike")
@@ -750,9 +848,9 @@ def configureHarnessTest = { Test t, boolean enableClient ->
     // (GradleForgeHacks scanning java.class.path) only works from the jar anyway.
     def runTask = tasks.named(enableClient ? 'runClient' : 'runServer', RunMinecraftTask).get()
     t.classpath = project.files(
-            // pure.output rides test.runtimeClasspath through main's implementation
-            // dependencies, so it is subtracted for exactly main.output's reason: the run
-            // task's classpath already carries the mod as the built jar.
+            // pure.output rides test.runtimeClasspath through the test source set's
+            // classpath properties, so it is subtracted for exactly main.output's reason:
+            // the run task's classpath already carries the mod as the built jar.
             sourceSets.test.runtimeClasspath.minus(sourceSets.main.output + sourceSets.pure.output),
             // Interactive-client LOD is a separate compatibility environment, not part of the baseline harness.
             enableClient ? runTask.classpath.minus(configurations.distantHorizonsClientRuntime) : runTask.classpath)

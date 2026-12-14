@@ -54,7 +54,7 @@ order with nobody at the stick (`ship/guidance/`, ship-guidance), which publishe
   a block is smeared over its extent so a single cube or a mast stays invertible
   (`ship/mass/ShipMassFrameBuilder.java`) `[T]` (`ShipMassFrameTest`). Frame is the ship's SUBSPACE.
   `MassContributor` — what the pass accumulates — lives in the pure module root; the frame and its
-  builder, whose tensors are JOML types the pure root's classpath does not carry, stay in the main
+  builder stay in the main
   tree, as does the `ShipMassSource` port that returns the frame.
   The crew walk takes a copy of the world's entity population: its carried-state queries can load
   chunks through `Entity.isInLava`, whose block reads bring persisted entities into that same world

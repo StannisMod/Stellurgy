@@ -28,7 +28,7 @@ surface, the star. The abstract base (`SatelliteBase`, `SatelliteProperties`, `S
 Owns: every concrete `SatelliteBase` subclass under `satellite/`; the `SatelliteData`
 data-satellite family; the builder / control-center / terraforming-terminal tiles under
 `tile/satellite/`. Owns their per-type NBT keys and tick logic.
-Types here that carry no Minecraft or Forge reference live in the mod's pure root (`src/pure/java`),
+Types here that need neither registration nor the mod's bootstrap live in the mod's pure root (`src/pure/java`),
 keeping their packages; the `checkModuleBoundary` build task holds that line.
 Does NOT own: `SatelliteBase`/`SatelliteProperties`/`SatelliteRegistry`/`DataStorage`
 (api-public), the satellite ID-chip / biome-changer / ore-scanner *items* (items), the

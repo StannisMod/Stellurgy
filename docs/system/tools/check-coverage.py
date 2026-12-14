@@ -81,7 +81,7 @@ LEVELS = {"SYS", "BEH"}
 
 
 def roots(repo):
-    # src/pure/java holds the Minecraft-independent classes under the same packages as main, so its
+    # src/pure/java holds the boot-independent classes under the same packages as main, so its
     # files answer the same owns: globs; the prefix-less entry keeps them in the one ownership space.
     return [("", os.path.join(repo, "src", "main", "java", "dev", "stannismod", "stellurgy")),
             ("", os.path.join(repo, "src", "pure", "java", "dev", "stannismod", "stellurgy")),

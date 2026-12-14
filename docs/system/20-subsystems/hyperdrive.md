@@ -43,7 +43,7 @@ Implementation `[V]`: `TileAdvancedFlightComputer.java:1243`, `TilePilotSeat.jav
 out of it; the window's geometry and its coverage against the hull; the speed formula; the jump gate's
 drive/power/supply clauses; the arm→press→spool→commit sequence and where the first cost is incurred.
 
-Types here that carry no Minecraft or Forge reference live in the mod's pure root (`src/pure/java`),
+Types here that need neither registration nor the mod's bootstrap live in the mod's pure root (`src/pure/java`),
 keeping their packages; the `checkModuleBoundary` build task holds that line.
 
 **Does NOT own**: the transit itself (`ShipTransitManager` — this subsystem is its first production

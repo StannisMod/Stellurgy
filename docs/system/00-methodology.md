@@ -54,7 +54,7 @@ Completeness is not judged by eye. Each invariant is computed from the live tree
 nothing is stored that can drift:
 
 - **P1 — file coverage.** Every `.java` file under the source roots (`src/main/java`, the
-  Minecraft-independent `src/pure/java` whose files keep their main packages so the same `owns:`
+  boot-independent `src/pure/java` whose files keep their main packages so the same `owns:`
   globs govern them, the vendored
   `valkyrienskies/src/main/java`, the test harness `testframework/src/main/java`, and `src/test`) is
   owned by exactly one subsystem doc. Ownership is machine-readable: the FRONT MATTER of every

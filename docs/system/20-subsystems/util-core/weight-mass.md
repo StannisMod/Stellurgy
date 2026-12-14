@@ -14,8 +14,8 @@ player-editable Gson file `config/advRocketry/weights.json`: the mod holds ONE i
 process (`Stellurgy.java:330-341,1365-1368`). `WeightEngine.fromJson(json)` builds a file-less engine of its
 own for a test or probe, so no caller needs to reach the game's table to try a different one.
 The tables themselves — the name-keyed rows, their JSON round-trip and the questions a NAME can
-ask — live in `WeightTables.java`, in the mod's pure module root (`src/pure/java`, whose compile
-classpath carries no Minecraft): `WeightEngine` is the Minecraft-facing half that knows a Fluid,
+ask — live in `WeightTables.java`, in the mod's pure module root (`src/pure/java`): `WeightEngine` is the
+Minecraft-facing half that knows a Fluid,
 an ItemStack, a Block or a tile entity, works out what it is named and asks the tables.
 
 **Denominated in kilograms**: every table is 5000 times its per-block figure and there is no

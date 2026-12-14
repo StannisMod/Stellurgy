@@ -10,8 +10,7 @@ in the commit that adds, renames, splits or retires a doc.
 subsystem doc's front matter), and every registry id, packet and config flag is referenced from a
 contract. The "owns" column below is a human summary; the checker does not read it, and the file and
 line counts it could carry are the checker's output, not this table's. Source roots outside
-`src/main/java`: the Minecraft-independent root `src/pure/java` (same packages as main, no Minecraft
-on its compile classpath), the vendored physics tree (`valkyrienskies/`) and the test harness
+`src/main/java`: the boot-independent root `src/pure/java` (same packages as main; Minecraft types are legal there, registration and bootstrap are not), the vendored physics tree (`valkyrienskies/`) and the test harness
 (`testframework/`).
 
 See [`00-methodology.md`](./00-methodology.md) for how these docs are written.

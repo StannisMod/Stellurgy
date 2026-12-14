@@ -20,7 +20,7 @@ give one low orbit a high-dose and a low-dose segment by geometry alone.
 Owns: the environment bundle, the planetary dipole and its belts, the dose accrued along a path, the
 derivation of a body's dipole from its bulk, spin and seed, and a body's turn and day (how it turns, the
 sidereal turn its solar day implies, the local solar time at a place).
-Types here that carry no Minecraft or Forge reference live in the mod's pure root (`src/pure/java`),
+Types here that need neither registration nor the mod's bootstrap live in the mod's pure root (`src/pure/java`),
 keeping their packages; the `checkModuleBoundary` build task holds that line.
 Does NOT own: where a body's mass, radius, spin and seed come from (`universe`, `dimension-planets`),
 the position of anything on an orbit (whoever holds the orbit hands in a path), what a dose DOES to
