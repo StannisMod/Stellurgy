@@ -54,15 +54,21 @@ textbox renames the pad or creates it (`:208-222,339-358`).
 `TileOrbitalRegistry` is a `TileMultiPowerConsumer` with two tabs (satellites / stations), a
 scrollable list, a detail pane, and a chip in/out slot pair. **Scan** (network `NET_BUTTON_SCAN=13`)
 rebuilds a server-authoritative cache: satellites from the effective dim's `DimensionProperties`
-(blacklisting `asteroidMiner`/`gasMining`, `:243-339`), stations from `SpaceObjectManager.getSpaceObjects()`
-(`:350-417`); it bumps `scanNonce` so the client knows the cache changed and can reopen the GUI
-(`TileOrbitalRegistry.java:1271-1288,1303-1316`). **Write** (`NET_BUTTON_WRITE_CHIP=12`) enters `writeChipForCurrentTab`, which owns
+(`:245-321`), stations from `SpaceObjectManager.getSpaceObjects()`
+(`:323-390`); it bumps `scanNonce` so the client knows the cache changed and can reopen the GUI
+(`:1238-1250,1270-1283`). The satellite list itself is one rule, held in the mod's pure root
+(`OrbitalRegistryList`): rows ordered by satellite id whatever order the scan visited them in, the
+mining-mission entries (`asteroidMiner`/`gasMining`) never listed, and a rescan keeping the
+selection only while the satellite it names is still listed, at its new place
+(`satellite/OrbitalRegistryList.java:76-105`); the tile's scan resolves each row's figures (type-key
+fallback chain, power, data) and stamps the GUI offset on the kept index — INV-STN-29.
+**Write** (`NET_BUTTON_WRITE_CHIP=12`) enters `writeChipForCurrentTab`, which owns
 both server-side admission and `checkWrite()` validation. A refusal returns without changing either
 inventory slot. Station validation resolves the selected cached id against the current manager and
 reads that station's current orbiting body: a scan is not authority for a deleted or unlaunched target
-(`TileOrbitalRegistry.java:493-573,616-625`). On the satellite
+(`:460-546,583-592`). On the satellite
 tab, programs an ID chip / ore-scanner for the selected satellite and stamps planet info; on the
-station tab, stamps the selected station's id onto an `ItemStationChip` (`:581-643`). Selection is
+station tab, stamps the selected station's id onto an `ItemStationChip` (`:548-577,597-607`). Selection is
 click-driven with offsets `SAT_LIST_OFFSET=100` / `STATION_LIST_OFFSET=200`.
 
 ## State & persistence (NBT / wire — C1/C2)
@@ -73,9 +79,10 @@ click-driven with offsets `SAT_LIST_OFFSET=100` / `STATION_LIST_OFFSET=200`.
 - `TileLandingPad`: `infrastructureLocations` (int[3n]), `name`; `PacketMachine` id 0 renames.
 - `TileOrbitalRegistry`: `satDimId`, `lastSatButton`, `selectedSatId` (long), `lastStationButton`,
   `selectedStationId`, `scanNonce`, plus list caches `satCache`
-  (`id`,`dimId`,`registryKey`,`powerGen`,`powerStorage`,`maxData`,`generatesData`) and `stationCache`
+  (`id`,`dimId`,`registryKey`,`powerGen`,`powerStorage`,`maxData`,`generatesData`; rows are pure
+  `OrbitalRegistryList.SatelliteRow`) and `stationCache`
   (`id`,`dimId`,`orbitingBodyId`,`anchored`,`mobile`,`freePads`); network nbt keys `tab`,
-  `buttonSat`, `buttonStation` (`:1344-1424`). The cache is written into both the save NBT and the
+  `buttonSat`, `buttonStation` (`:1301-1380`). The cache is written into both the save NBT and the
   client-sync network NBT.
 
 ## Config surface
@@ -104,13 +111,22 @@ Config: see `C4-config-surface`.
   `checkWrite()` passes: output empty, exactly one compatible input chip, a currently existing selected
   target, and — for stations — a launched target. Refused writes return normally and preserve both
   slots. Accepted writes consume one chip and place a chip bound to the selected target in the output
-  (`TileOrbitalRegistry.java:493-647`).
+  (`TileOrbitalRegistry.java:460-607`).
   Pinned by `OrbitalRegistryWriteGroupTest#eachRegistryWriteRequiresOneCompatibleChipAnEmptyOutputAndAValidTarget`
   and `MachineGuiClientGroupTest#aClientRegistryCannotProgramEvenACompatibleSelectedChip`.
 - **INV-STN-28 [T][BEH]** Module docking (`onModuleUnpack`, not first unpack) mates two ports only when
   a station port's stored id equals a module port's `targetId`, then clears both port blocks
   (`SpaceStationObject.java:646-696`).
   Pinned by `SpaceStationDockUndockTest#stationModulesMateOnlyMatchingPortIdsAndRemoveBothPorts`.
+- **INV-STN-29 [T][BEH]** The satellite list is one rule, not each registry's own: rows ordered by
+  satellite id whatever order the scan visited them in, the mining-mission entries
+  (`asteroidMiner`/`gasMining`) never listed, and a rescan keeps the selection only while the
+  satellite it names is still listed, at its new place. The rule lives in the mod's pure root
+  (`satellite/OrbitalRegistryList.java:76-105`); the tile's scan resolves each row's figures and
+  stamps the GUI offset on the kept index (`TileOrbitalRegistry.java:245-321`). Pinned by
+  `OrbitalRegistryListTest#theListIsOrderedByIdWhateverOrderTheScanVisitedIn`,
+  `OrbitalRegistryListTest#miningMissionsAreNeverListed`,
+  `OrbitalRegistryListTest#aRescanKeepsTheSelectionOnlyWhileItsSatelliteIsStillListed`.
 
 ## Failure modes & edge cases
 
@@ -118,8 +134,8 @@ Config: see `C4-config-surface`.
   `BlockFullyRotatable.FACING`; a mismatched dock block would throw on `getValue` (`:668-669`).
   Not filed — the dock blocks are fixed by MECH-STN-18 registration.
 - `TileOrbitalRegistry` persists a possibly-large `satCache`/`stationCache` into the tile's save
-  NBT and into every client-sync packet; caches are cleared on `invalidate`/`onChunkUnload`
-  (`:1528-1553`) but grow unbounded with world satellite/station count between scans. Bounded by object counts, not per tick.
+  NBT and into every client-sync packet; caches are cleared on `invalidate`
+  (`:1485-1495`) but grow unbounded with world satellite/station count between scans. Bounded by object counts, not per tick.
 
 ## Test coverage (this cluster)
 

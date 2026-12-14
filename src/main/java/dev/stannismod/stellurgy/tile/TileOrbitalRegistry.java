@@ -20,6 +20,7 @@ import dev.stannismod.stellurgy.libvulpes.network.PacketHandler;
 import dev.stannismod.stellurgy.libvulpes.network.PacketMachine;
 import dev.stannismod.stellurgy.libvulpes.util.EmbeddedInventory;
 import dev.stannismod.stellurgy.libvulpes.util.IconResource;
+import dev.stannismod.stellurgy.satellite.OrbitalRegistryList;
 import dev.stannismod.stellurgy.satellite.SatelliteData;
 import dev.stannismod.stellurgy.stations.SpaceObjectManager;
 import dev.stannismod.stellurgy.stations.SpaceStationObject;
@@ -130,23 +131,13 @@ public class TileOrbitalRegistry extends TileWasteHeatPowerConsumer
     private int  selectedStationId = -1;
 
     // Cached scan results (server-side authoritative, synced to client)
-    private final List<SatEntry>     satCache     = new ArrayList<>();
+    private final List<OrbitalRegistryList.SatelliteRow> satCache     = new ArrayList<>();
     private final List<StationEntry> stationCache = new ArrayList<>();
 
     // Tab module (0 = satellites, 1 = stations)
     private final ModuleTab tabModule;
 
     private static final String CHIP_PLANET_NAME_KEY = "name";
-
-    private static class SatEntry {
-        long   id;
-        int    dimId;
-        String registryKey;   // satellite type / registry id / dataType
-        int    powerGen;
-        int    powerStorage;
-        long   maxData;
-        boolean generatesData;
-    }
 
     private static class StationEntry {
         int    id;
@@ -245,15 +236,6 @@ public class TileOrbitalRegistry extends TileWasteHeatPowerConsumer
         if (world == null) return satDimId;
         return DimensionManager.getEffectiveDimId(world, pos).getId();
     }
-    // Blacklist for "satellites" that should not appear in the orbital registry
-    private static final java.util.Set<String> SAT_BLACKLIST =
-            java.util.Collections.unmodifiableSet(
-                    new java.util.HashSet<>(java.util.Arrays.asList(
-                            "asteroidMiner",
-                            "gasMining"
-                    ))
-            );
-                
 
     /**
      * Build satellite cache from DimensionProperties.
@@ -277,71 +259,56 @@ public class TileOrbitalRegistry extends TileWasteHeatPowerConsumer
         List<SatelliteBase> sats = new ArrayList<>(raw);
         sats.sort(Comparator.comparingLong(SatelliteBase::getId));
 
+        List<OrbitalRegistryList.SatelliteRow> scanned = new ArrayList<>(sats.size());
         for (SatelliteBase sat : sats) {
-            SatEntry entry = new SatEntry();
-            entry.id    = sat.getId();
-            entry.dimId = sat.getDimensionId();
+            long id    = sat.getId();
+            int  satDim = sat.getDimensionId();
 
-            entry.registryKey  = "";
-            entry.powerGen     = 0;
-            entry.powerStorage = 0;
-            entry.maxData      = 0;
-            entry.generatesData = (sat instanceof SatelliteData);
+            String registryKey  = "";
+            int powerGen     = 0;
+            int powerStorage = 0;
+            long maxData      = 0L;
+            boolean generatesData = (sat instanceof SatelliteData);
             try {
                 dev.stannismod.stellurgy.api.satellite.SatelliteProperties sProps = sat.getProperties();
                 if (sProps != null) {
                     String type = sProps.getSatelliteType();
                     if (type != null && !type.isEmpty()) {
-                        entry.registryKey = type;
+                        registryKey = type;
                     }
-                    entry.powerGen     = sProps.getPowerGeneration();
-                    entry.powerStorage = sProps.getPowerStorage();
-                    entry.maxData      = sProps.getMaxDataStorage();
+                    powerGen     = sProps.getPowerGeneration();
+                    powerStorage = sProps.getPowerStorage();
+                    maxData      = sProps.getMaxDataStorage();
                 }
             } catch (Throwable ignored) {}
 
             // Fallback: derive registry key from the satellite class if properties didn't give one
-            if (entry.registryKey == null || entry.registryKey.isEmpty()) {
+            if (registryKey == null || registryKey.isEmpty()) {
                 try {
                     String key = SatelliteRegistry.getKey(sat.getClass());
                     if (key != null && !"poo".equals(key)) { // "poo" is the error sentinel in SatelliteRegistry
-                        entry.registryKey = key;
+                        registryKey = key;
                     }
                 } catch (Throwable ignored) {}
             }
 
             // Absolute last-resort fallback so we always have "something"
-            if (entry.registryKey == null || entry.registryKey.isEmpty()) {
-                entry.registryKey = sat.getClass().getSimpleName().toLowerCase();
+            if (registryKey == null || registryKey.isEmpty()) {
+                registryKey = sat.getClass().getSimpleName().toLowerCase();
             }
 
-            if (SAT_BLACKLIST.contains(entry.registryKey)) {
-                continue;
-            }
-            /* UNCOMMENT TO EXCLUDE MISSIONS FROM ORBITAL REGISTRY
-            ,but BLACKLIST OVER SHOULD HOLD FOR NOW
-            if (sat instanceof dev.stannismod.stellurgy.api.IMission) {
-                continue;
-            }
-            */
-
-            satCache.add(entry);
+            scanned.add(new OrbitalRegistryList.SatelliteRow(id, satDim, registryKey,
+                    powerGen, powerStorage, maxData, generatesData));
         }
 
-        // Keep selection if possible
+        // The list itself — order, never-listed keys, and whether the selection survives — is
+        // decided by the pure list rule, shared by everything that asks for the registry's rows.
         long prevSelected = selectedSatId;
-        selectedSatId = -1L;
-        lastSatButton = -1;
+        satCache.addAll(OrbitalRegistryList.listed(scanned));
 
-        if (prevSelected >= 0L) {
-            for (int i = 0; i < satCache.size(); i++) {
-                if (satCache.get(i).id == prevSelected) {
-                    selectedSatId = prevSelected;
-                    lastSatButton = SAT_LIST_OFFSET + i;
-                    break;
-                }
-            }
-        }
+        OrbitalRegistryList.Selection selection = OrbitalRegistryList.keepSelection(satCache, prevSelected);
+        selectedSatId = selection.satelliteId;
+        lastSatButton = selection.index < 0 ? -1 : SAT_LIST_OFFSET + selection.index;
     }
 
     /**
@@ -454,7 +421,7 @@ public class TileOrbitalRegistry extends TileWasteHeatPowerConsumer
      * - If name is null/empty, uses a generic "unnamed" key.
      */
         
-    private String getLocalizedSatName(SatEntry sat) {
+    private String getLocalizedSatName(OrbitalRegistryList.SatelliteRow sat) {
         String baseKey = sat.registryKey;
         if (baseKey == null || baseKey.isEmpty()) {
             baseKey = "unknown";
@@ -852,7 +819,7 @@ public class TileOrbitalRegistry extends TileWasteHeatPowerConsumer
         List<ModuleBase> satButtons = new LinkedList<>();
 
         for (int i = 0; i < satCache.size(); i++) {
-            SatEntry sat = satCache.get(i);
+            OrbitalRegistryList.SatelliteRow sat = satCache.get(i);
 
             int buttonId    = SAT_LIST_OFFSET + i;
             String displayName = getLocalizedSatName(sat);
@@ -898,8 +865,8 @@ public class TileOrbitalRegistry extends TileWasteHeatPowerConsumer
         return;
     }
 
-    SatEntry selected = null;
-    for (SatEntry e : satCache) {
+    OrbitalRegistryList.SatelliteRow selected = null;
+    for (OrbitalRegistryList.SatelliteRow e : satCache) {
         if (e.id == selectedSatId) {
             selected = e;
             break;
@@ -952,12 +919,12 @@ public class TileOrbitalRegistry extends TileWasteHeatPowerConsumer
     y += 10;
 
     // ----- Power + data -----
-    if (selected.powerGen != 0 || selected.powerStorage != 0 || selected.maxData != 0) {
+    if (selected.powerGeneration != 0 || selected.powerStorage != 0 || selected.maxData != 0) {
         String pwrGenLabel   = LibVulpes.proxy.getLocalizedString("msg.orbitalregistry.text.sat.pwrgen");
         String pwrStoreLabel = LibVulpes.proxy.getLocalizedString("msg.orbitalregistry.text.sat.pwrstore");
         String maxDataLabel  = LibVulpes.proxy.getLocalizedString("msg.orbitalregistry.text.sat.maxdata");
 
-        modules.add(new ModuleText(x, y, pwrGenLabel + " " + selected.powerGen, 0x2d2d2d));
+        modules.add(new ModuleText(x, y, pwrGenLabel + " " + selected.powerGeneration, 0x2d2d2d));
         y += 10;
         modules.add(new ModuleText(x, y, pwrStoreLabel + " " + selected.powerStorage, 0x2d2d2d));
         y += 10;
@@ -965,8 +932,8 @@ public class TileOrbitalRegistry extends TileWasteHeatPowerConsumer
         y += 10;
     }
     // ----- Data gen: <x/s> ----- (only if meaningful)
-    if (selected.generatesData && selected.powerGen > 0 && selected.maxData > 0) {
-        double dps = calcDataPerSecond(selected.powerGen);
+    if (selected.generatesData && selected.powerGeneration > 0 && selected.maxData > 0) {
+        double dps = calcDataPerSecond(selected.powerGeneration);
         String dpsStr = String.format(java.util.Locale.ROOT, "%.3f", dps);
 
         String prefix = LibVulpes.proxy.getLocalizedString("msg.orbitalregistry.text.sat.datagen");
@@ -1340,12 +1307,12 @@ public class TileOrbitalRegistry extends TileWasteHeatPowerConsumer
         nbt.setInteger("scanNonce", scanNonce);
         // Satellite cache
         NBTTagList satList = new NBTTagList();
-        for (SatEntry e : satCache) {
+        for (OrbitalRegistryList.SatelliteRow e : satCache) {
             NBTTagCompound tag = new NBTTagCompound();
             tag.setLong("id", e.id);
             tag.setInteger("dimId", e.dimId);
             tag.setString("registryKey", e.registryKey == null ? "" : e.registryKey);
-            tag.setInteger("powerGen", e.powerGen);
+            tag.setInteger("powerGen", e.powerGeneration);
             tag.setInteger("powerStorage", e.powerStorage);
             tag.setLong("maxData", e.maxData);
             tag.setBoolean("generatesData", e.generatesData);
@@ -1383,15 +1350,14 @@ public class TileOrbitalRegistry extends TileWasteHeatPowerConsumer
             NBTTagList satList = nbt.getTagList("satCache", Constants.NBT.TAG_COMPOUND);
             for (int i = 0; i < satList.tagCount(); i++) {
                 NBTTagCompound tag = satList.getCompoundTagAt(i);
-                SatEntry e = new SatEntry();
-                e.id          = tag.getLong("id");
-                e.dimId       = tag.getInteger("dimId");
-                e.registryKey = tag.getString("registryKey");
-                e.powerGen    = tag.getInteger("powerGen");
-                e.powerStorage= tag.getInteger("powerStorage");
-                e.maxData     = tag.getLong("maxData");
-                e.generatesData = tag.getBoolean("generatesData");
-                satCache.add(e);
+                satCache.add(new OrbitalRegistryList.SatelliteRow(
+                        tag.getLong("id"),
+                        tag.getInteger("dimId"),
+                        tag.getString("registryKey"),
+                        tag.getInteger("powerGen"),
+                        tag.getInteger("powerStorage"),
+                        tag.getLong("maxData"),
+                        tag.getBoolean("generatesData")));
             }
         }
 

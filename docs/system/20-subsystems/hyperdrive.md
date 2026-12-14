@@ -43,6 +43,9 @@ Implementation `[V]`: `TileAdvancedFlightComputer.java:1243`, `TilePilotSeat.jav
 out of it; the window's geometry and its coverage against the hull; the speed formula; the jump gate's
 drive/power/supply clauses; the arm→press→spool→commit sequence and where the first cost is incurred.
 
+Types here that carry no Minecraft or Forge reference live in the mod's pure root (`src/pure/java`),
+keeping their packages; the `checkModuleBoundary` build task holds that line.
+
 **Does NOT own**: the transit itself (`ShipTransitManager` — this subsystem is its first production
 caller), where a target comes from (the navigation computer and its crystals), what happens on the way
 (path hazards, misjumps, emergency exits — planned), how a hull is damaged (planned), or how much a
@@ -56,7 +59,8 @@ hull weighs (a named seam, see MECH-HYP-09).
 | `ComponentScan` | 6-neighbour walk from a controller through its own component blocks, hard-capped |
 | `ShipDriveStats` | `drivePower` / `inFlightDraw` / `burstCost`; NBT round-trip |
 | `CapacitorCharge` | a deficit over a rate — the cooldown forecast, and nothing else |
-| `JumpWindow` | union of envelopes + per-block coverage against a hull box |
+| `JumpWindow` | the window's BlockPos-speaking shell: places the envelopes in a world's block frame |
+| `EnvelopeUnion` | the window's geometry with the world left out: a union of integer envelopes and the per-block coverage of a hull box |
 | `JumpSpeed` | `f(drivePower / shipMass)` and the forecast's transit-tick arithmetic |
 | `DampenerField` | residual exit speed after coverage + tier; crew impact |
 | `ShipMassProvider` | the drive's read of hull mass, in kg, through the ship mass port; absent when the hull cannot be weighed |
@@ -124,7 +128,9 @@ reactors waits longer than the console says. [T] `CapacitorCharge.java`.
 `JumpWindow.of(generator, emitters)` seeds a baseline envelope around the generator — so a first ship
 with no emitters at all can still jump — and adds one per emitter. `cover(hull)` counts hull blocks in
 no envelope. A bounding-box test would call a hull covered that pokes through the gap between two
-emitters; that shortcut is pinned closed. [T] `JumpWindow.java:127-146`,
+emitters; that shortcut is pinned closed. The geometry is held by `EnvelopeUnion`, which carries no
+world type; `JumpWindow` is the BlockPos-speaking shell in front of it. [T]
+`EnvelopeUnion.java:93-105` (the per-block count), `JumpWindow.java:99-141` (the shell),
 `test/unit/JumpWindowTest.java` (`aHullThroughTheGapBetweenTwoEmittersIsNotCovered`).
 The baseline envelope is a cube of half-extent `GENERATOR_BASELINE_WINDOW_RADIUS` = **5** (11³) centred
 on the GENERATOR, not the ship; an emitter's is 6 (13³). A radius of 2 (5³) fits no

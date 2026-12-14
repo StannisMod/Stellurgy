@@ -28,6 +28,8 @@ surface, the star. The abstract base (`SatelliteBase`, `SatelliteProperties`, `S
 Owns: every concrete `SatelliteBase` subclass under `satellite/`; the `SatelliteData`
 data-satellite family; the builder / control-center / terraforming-terminal tiles under
 `tile/satellite/`. Owns their per-type NBT keys and tick logic.
+Types here that carry no Minecraft or Forge reference live in the mod's pure root (`src/pure/java`),
+keeping their packages; the `checkModuleBoundary` build task holds that line.
 Does NOT own: `SatelliteBase`/`SatelliteProperties`/`SatelliteRegistry`/`DataStorage`
 (api-public), the satellite ID-chip / biome-changer / ore-scanner *items* (items), the
 satellite list persistence on `DimensionProperties` (dimension-planets), the
@@ -65,6 +67,7 @@ packets (network-wire), `BiomeHandler`/`TerraformingHelper`/`WeightEngine`/
 | `FailureJournal` | a satellite's dated record of what failed aboard, bounded `satellite/FailureJournal.java` |
 | `DoseReadings` / `SatelliteDosimeter` | a dosimeter's dated readings, "absent here" over a fieldless body; the satellite type that takes them `satellite/DoseReadings.java`, `satellite/SatelliteDosimeter.java` |
 | `Downlink` | the terminal's place on its turning body and the line of sight from it — pure `satellite/Downlink.java` |
+| `OrbitalRegistryList` | the orbital registry's list rule: id order, the never-listed mission keys, a rescan's selection survival — pure; the registry mechanic is `space-stations` MECH-STN-20 `satellite/OrbitalRegistryList.java` |
 | `GroundContact` | hands a terminal, a satellite and the bodies between them to `Downlink` at a tick `satellite/GroundContact.java` |
 | `TerminalReadout` | what a terminal has downloaded: rows by entry number since its last contact, and that contact's summary `tile/satellite/TerminalReadout.java` |
 | `ModuleSatelliteTerminal` / `ModuleSatelliteReadout` | the terminal's two pages, drawn from its client copy `inventory/modules/` |

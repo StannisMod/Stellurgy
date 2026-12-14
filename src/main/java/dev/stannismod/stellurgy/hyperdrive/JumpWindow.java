@@ -15,20 +15,22 @@ import java.util.List;
  *
  * <p>A hull that sticks out of the window is not refused. The pilot is told, and if he goes anyway
  * the part left outside is what the jump costs him.</p>
+ *
+ * <p>This class is the BlockPos-speaking shell: it places the envelopes in a world's block frame and
+ * hands them to {@link EnvelopeUnion}, which holds the geometry and the per-block coverage count.</p>
  */
 public final class JumpWindow {
 
     /** An axis-aligned envelope, in the same block frame as the hull it is compared against. */
     public static final class Envelope {
-        final int minX, minY, minZ, maxX, maxY, maxZ;
+        final EnvelopeUnion.Box box;
 
         public Envelope(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
-            this.minX = Math.min(minX, maxX);
-            this.minY = Math.min(minY, maxY);
-            this.minZ = Math.min(minZ, maxZ);
-            this.maxX = Math.max(minX, maxX);
-            this.maxY = Math.max(minY, maxY);
-            this.maxZ = Math.max(minZ, maxZ);
+            this(new EnvelopeUnion.Box(minX, minY, minZ, maxX, maxY, maxZ));
+        }
+
+        Envelope(EnvelopeUnion.Box box) {
+            this.box = box;
         }
 
         /** The cube of half-extent {@code radius} centred on {@code centre}. */
@@ -39,17 +41,17 @@ public final class JumpWindow {
         }
 
         public boolean contains(int x, int y, int z) {
-            return x >= minX && x <= maxX && y >= minY && y <= maxY && z >= minZ && z <= maxZ;
+            return box.contains(x, y, z);
         }
 
         /** Block count, i.e. the envelope's volume. */
         public long volume() {
-            return (long) (maxX - minX + 1) * (maxY - minY + 1) * (maxZ - minZ + 1);
+            return box.volume();
         }
 
         @Override
         public String toString() {
-            return "[" + minX + "," + minY + "," + minZ + ".." + maxX + "," + maxY + "," + maxZ + "]";
+            return box.toString();
         }
     }
 
@@ -59,38 +61,36 @@ public final class JumpWindow {
      * "half the ship is outside".
      */
     public static final class Coverage {
-        private final long hullVolume;
-        private final long uncovered;
+        private final EnvelopeUnion.Tally tally;
 
-        Coverage(long hullVolume, long uncovered) {
-            this.hullVolume = hullVolume;
-            this.uncovered = uncovered;
+        Coverage(EnvelopeUnion.Tally tally) {
+            this.tally = tally;
         }
 
         public boolean complete() {
-            return uncovered == 0L;
+            return tally.complete();
         }
 
         public long uncoveredBlocks() {
-            return uncovered;
+            return tally.uncovered;
         }
 
         public long hullVolume() {
-            return hullVolume;
+            return tally.hullVolume;
         }
 
         /** 0.0 when nothing is enclosed, 1.0 when the whole hull is. */
         public double fraction() {
-            return hullVolume <= 0L ? 1.0D : (hullVolume - uncovered) / (double) hullVolume;
+            return tally.fraction();
         }
 
         @Override
         public String toString() {
-            return "Coverage[" + (hullVolume - uncovered) + "/" + hullVolume + "]";
+            return "Coverage[" + (tally.hullVolume - tally.uncovered) + "/" + tally.hullVolume + "]";
         }
     }
 
-    private final List<Envelope> envelopes = new ArrayList<>();
+    private final EnvelopeUnion union = new EnvelopeUnion();
 
     /**
      * The window of a generator at {@code generatorPos} with the given hull emitters. Positions are
@@ -99,13 +99,13 @@ public final class JumpWindow {
     public static JumpWindow of(BlockPos generatorPos, List<BlockPos> emitters) {
         JumpWindow window = new JumpWindow();
         if (generatorPos != null) {
-            window.envelopes.add(
-                    Envelope.around(generatorPos, DriveTuning.GENERATOR_BASELINE_WINDOW_RADIUS));
+            window.union.add(
+                    Envelope.around(generatorPos, DriveTuning.GENERATOR_BASELINE_WINDOW_RADIUS).box);
         }
         if (emitters != null) {
             for (BlockPos emitter : emitters) {
                 if (emitter != null) {
-                    window.envelopes.add(Envelope.around(emitter, DriveTuning.EMITTER_WINDOW_RADIUS));
+                    window.union.add(Envelope.around(emitter, DriveTuning.EMITTER_WINDOW_RADIUS).box);
                 }
             }
         }
@@ -113,37 +113,25 @@ public final class JumpWindow {
     }
 
     public List<Envelope> envelopes() {
-        return envelopes;
+        List<Envelope> out = new ArrayList<>(union.size());
+        for (int i = 0; i < union.size(); i++) {
+            out.add(new Envelope(union.get(i)));
+        }
+        return out;
     }
 
     public boolean contains(int x, int y, int z) {
-        for (int i = 0; i < envelopes.size(); i++) {
-            if (envelopes.get(i).contains(x, y, z)) {
-                return true;
-            }
-        }
-        return false;
+        return union.contains(x, y, z);
     }
 
     /**
-     * How much of {@code hull} this window encloses. Measured block by block because the window is a
-     * union of boxes and a union of boxes is not a box: an enclosing-box test would call a hull
-     * covered that pokes straight through the gap between two emitters.
+     * How much of {@code hull} this window encloses — the union's block-by-block count, so a hull
+     * that pokes through the gap between two emitters is measured as outside.
      */
     public Coverage cover(Envelope hull) {
         if (hull == null) {
-            return new Coverage(0L, 0L);
+            return new Coverage(new EnvelopeUnion.Tally(0L, 0L));
         }
-        long uncovered = 0L;
-        for (int y = hull.minY; y <= hull.maxY; y++) {
-            for (int z = hull.minZ; z <= hull.maxZ; z++) {
-                for (int x = hull.minX; x <= hull.maxX; x++) {
-                    if (!contains(x, y, z)) {
-                        uncovered++;
-                    }
-                }
-            }
-        }
-        return new Coverage(hull.volume(), uncovered);
+        return new Coverage(union.cover(hull.box));
     }
 }

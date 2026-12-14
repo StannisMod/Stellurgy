@@ -454,7 +454,7 @@ public class HyperdriveTest extends AbstractSharedServerTest {
      * <p>Measured 2026-10-05: the mast craft has 0 blocks outside with its emitter and 50 without.</p>
      */
     @Pins({"HYPER-4", "FIELD-4"})
-    @RedWitness(verdict = "outside", member = "JumpWindow#cover",
+    @RedWitness(verdict = "outside", member = "EnvelopeUnion#cover",
             at = "uncovered++;",
             replacedBy = "",
             fails = "part of this hull is outside the window", on = "2026-10-17")
