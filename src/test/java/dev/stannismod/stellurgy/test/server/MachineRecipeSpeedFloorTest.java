@@ -78,7 +78,7 @@ public class MachineRecipeSpeedFloorTest extends AbstractMechanicsTest {
             for (String raw : built.objectArray("oreCells")) {
                 Reply cell = Reply.of(raw);
                 // The producer always writes ore for these cells:
-                // TestProbeCommand.java:22136 (2026-11-27).
+                // FixtureVerbs.java:51 (2026-11-27).
                 if (!"blockCoil".equals(cell.text("ore"))) continue;
                 int[] pos = cell.requireBlockPos("pos");
                 arrange("stellurgytest place 0 " + pos[0] + " " + pos[1] + " " + pos[2] + " "

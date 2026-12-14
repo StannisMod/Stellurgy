@@ -20,7 +20,7 @@ import static org.junit.Assert.assertTrue;
  * {@code isComplete} back to false.</p>
  *
  * <p>Uses the new {@code /stellurgytest fixture multiblock blackhole-gen} probe
- * (handleFixtureBlackHoleGenerator in TestProbeCommand) — first concrete
+ * (handleFixtureBlackHoleGenerator in FixtureVerbs) — first concrete
  * use of the libVulpes structure-block char-mapping outside the existing
  * cutting-machine fixture.</p>
  *

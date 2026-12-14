@@ -228,7 +228,7 @@ public class PlayerReleaseContractTest extends AbstractSharedServerTest {
 
     /**
      * The name {@code ensure-fake} creates the player under, read off the probe rather than guessed
-     * ({@code TestProbeCommand}'s {@code GameProfile}). The aboard-tag witness takes a name, so a
+     * ({@code ProbeShared}'s {@code GameProfile}). The aboard-tag witness takes a name, so a
      * wrong one here would make that assertion fail for a reason that has nothing to do with the
      * release.
      */

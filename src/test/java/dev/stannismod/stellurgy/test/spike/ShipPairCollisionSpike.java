@@ -49,7 +49,7 @@ public final class ShipPairCollisionSpike {
     private static final double KINETIC_FRICTION = 0.15D;
     private static final double SPHERE_RADIUS = 0.25D;
     private static final double RANGE_CHECK = 1.8D;
-    /** The seat craft's mass, kg (TestProbeCommand's measured fixture table). */
+    /** The seat craft's mass, kg (ProbeShared's measured fixture table). */
     private static final double SEAT_MASS = 176_250D;
 
     // ------------------------------------------------------------------------------------------------

@@ -95,7 +95,7 @@ public class NavLookupNamesItsOwnShipTest extends AbstractSharedServerTest {
         requireArranged("both named craft have their own flight computer",
                 firstComputer != null && secondComputer != null
                         && !java.util.Arrays.equals(firstComputer, secondComputer));
-        // TestProbeCommand#handleFixture places with-nav-computer's console exactly one Z cell from its AFC.
+        // FixtureVerbs#handleFixture places with-nav-computer's console exactly one Z cell from its AFC.
         String console = "0 " + firstComputer[0] + " " + firstComputer[1] + " " + (firstComputer[2] + 1);
         Reply original = read("stellurgytest nav status " + console).requireOk("the former ship's physical console");
         requireArranged("the console was originally linked to this ship's computer",
@@ -180,7 +180,7 @@ public class NavLookupNamesItsOwnShipTest extends AbstractSharedServerTest {
     }
 
 
-    /** Fixture bounds: tower reaches site y+6, builder/tower reach z-1/x-1 (TestProbeCommand#handleFixture). */
+    /** Fixture bounds: tower reaches site y+6, builder/tower reach z-1/x-1 (FixtureVerbs#handleFixture). */
     private int[] placeFixture(FixtureSite site, String variant) throws Exception {
         return RocketFixture.placeAt(site, c -> arrange(c).raw(), variant, 1, 6,
                 "the craft this scenario builds stands in this volume");

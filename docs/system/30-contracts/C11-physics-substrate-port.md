@@ -89,7 +89,7 @@ may be loaded and ticking (PORT-16).
   Rationale: positional first-match is non-deterministic under overlapping ship AABBs. FOR: PORT-13.
 - **PORT-8** `[T][SYS]` The **command and state-read** family is id-keyed — `pushShipById`, `spinShipById`,
   `shipStateById`, `shipAngularVelocityById`, `enableShipPhysicsById` — and **every caller is
-  `command/test/TestProbeCommand`**: zero production callers. It is a **probe surface**, not a
+  in `command/test` (the probe command core and its `*Verbs` classes)**: zero production callers. It is a **probe surface**, not a
   production hazard. The one positional lookup left, `VSBridge.shipUuidNear`, answers only for a PARKED
   ship (a parked ship does not move, and hyperspace lanes are 2048 blocks apart, so a radius well under
   half that spacing admits no neighbour). A PRODUCTION command path must be id-keyed (PORT-7); adding

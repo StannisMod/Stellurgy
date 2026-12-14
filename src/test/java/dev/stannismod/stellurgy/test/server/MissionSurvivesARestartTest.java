@@ -120,7 +120,7 @@ public class MissionSurvivesARestartTest extends AbstractMechanicsTest {
                 Events.Probe arrange = c -> String.join("\n", first.client().arrange(c));
                 Events events = new Events(c -> String.join("\n", first.client().read(c)),
                         n -> GameTicks.advance(first.client(), GameTicks.server(), n), new EvictionReports());
-                // TestProbeCommand#handleFixture: the simple tower reaches y+6 and x/z extend to -1.
+                // FixtureVerbs#handleFixture: the simple tower reaches y+6 and x/z extend to -1.
                 int[] builder = RocketFixture.placeAt(site, arrange, "simple", 1, 6, "the ore mission's source craft");
                 long mark = events.mark();
                 RocketFixture.assembleBuilt(site, c -> String.join("\n", first.client().act(c)), builder);
@@ -164,7 +164,7 @@ public class MissionSurvivesARestartTest extends AbstractMechanicsTest {
     private static String shape(RealDedicatedServerHarness harness, long missionId) throws Exception {
         String state = "stellurgytest mission state " + missionId;
         Reply mission = Reply.of(state, String.join("\n", harness.client().read(state)));
-        // The producer always writes missionId here: TestProbeCommand#handleMission's state refusal (2026-11-27).
+        // The producer always writes missionId here: RocketMissionVerbs#handleMission's state refusal (2026-11-27).
         if (mission.refused() && "mission not found".equals(mission.error())
                 && mission.longInteger("missionId") == missionId) {
             return "missing mission " + missionId;

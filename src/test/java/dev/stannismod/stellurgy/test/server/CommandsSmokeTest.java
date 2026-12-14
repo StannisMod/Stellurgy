@@ -213,7 +213,7 @@ public class CommandsSmokeTest extends AbstractSharedServerTest {
         long mark = events.mark();
         Reply unload = arrange("stellurgytest dim unload " + moon[0]).requireOk("explicitly prepare a cold metadata target");
         try {
-            // The producer always writes loaded on success (TestProbeCommand#handleDim, 2026-11-27):
+            // The producer always writes loaded on success (CelestialVerbs#handleDim, 2026-11-27):
             // false is an already-cold target, not a missing sample to retry.
             if (unload.bool("loaded")) {
                 // Forge counts the configured queue delay once per server sweep, then unloads;
@@ -241,7 +241,7 @@ public class CommandsSmokeTest extends AbstractSharedServerTest {
                     .getAsJsonArray("messages").get(0).getAsJsonObject().getAsJsonArray("with").get(0).getAsString();
             coldCommand.accept(invokeAsLevelFour("ar star set temp " + stars[0] + " " + temperatureValue));
         } finally {
-            // The producer always writes releasedKeepLoaded on success (TestProbeCommand#handleDim, 2026-11-27):
+            // The producer always writes releasedKeepLoaded on success (CelestialVerbs#handleDim, 2026-11-27):
             // false means this request changed no hold; restoring one would invent ownership.
             if (unload.bool("releasedKeepLoaded")) {
                 dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("restore the pre-existing load hold",

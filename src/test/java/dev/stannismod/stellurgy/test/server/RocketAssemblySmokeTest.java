@@ -42,7 +42,7 @@ public class RocketAssemblySmokeTest extends AbstractSharedServerTest {
     private static final int FIXTURE_HEIGHT_BLOCKS = 5;
 
     /** How many engine blocks the fixture's craft authors: one motor at each of two columns. Count
-     * in engine blocks. Source: TestProbeCommand#handleFixture, the rocket variant's layout. */
+     * in engine blocks. Source: FixtureVerbs#handleFixture, the rocket variant's layout. */
     private static final int FIXTURE_ENGINE_BLOCKS = 2;
 
     /** How many columns one tank level of the fixture's craft spans: x+2 through x+4, so a full row
@@ -708,7 +708,7 @@ public class RocketAssemblySmokeTest extends AbstractSharedServerTest {
                 "the bipropellant craft this scenario scans stands in this volume");
         int dim = site.dim;
         // The fixture's craft: engines at (x+2, y+1) and (x+4, y+1), tanks over x+2..x+4 at y+2 and y+3,
-        // all in the row z+3 (TestProbeCommand#handleFixture, the rocket variant's layout).
+        // all in the row z+3 (FixtureVerbs#handleFixture, the rocket variant's layout).
         int row = site.z + 3;
         int engineY = site.y + 1;
         requireArranged("the two engines become advanced bipropellant engines",

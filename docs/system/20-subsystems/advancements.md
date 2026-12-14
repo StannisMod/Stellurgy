@@ -63,7 +63,7 @@ Does NOT own: the *decision* to fire a trigger — that lives entirely in the ca
 | `MOON_LANDING` | `moonlanding` | `EntityRocket.java:2478` (land on "Luna") |
 | `ONE_SMALL_STEP` | `onesmallstep` | `EntityRocket.java:2480` (first Luna landing) |
 | `BEER` | `beer` | `PlanetEventHandler.java:290` |
-| `WENT_TO_THE_MOON` | `wenttothemoon` | `PlanetEventHandler.java:199`; also `TestProbeCommand.java:11399` |
+| `WENT_TO_THE_MOON` | `wenttothemoon` | `PlanetEventHandler.java:199`; also `RocketMissionVerbs.java:51` |
 | `ALL_SHE_GOT` | `givingitallshesgot` | `TileWarpController.java:500` |
 | `FLIGHT_OF_PHOENIX` | `flightofpheonix` (note: misspelled "phoenix") | `TileWarpController.java:502` |
 | `ATM_TERRAFORMER` | `pressurize` | `BlockAtmosphereTerraformer.java:29` |

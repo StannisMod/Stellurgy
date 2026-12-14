@@ -2576,7 +2576,7 @@ public class VSCrewCaptureContractTest extends AbstractSharedVsClientTest {
      * The deck cell the outer-hull scenarios put him over, as {@code (dx, dz)} from the seat: the middle
      * of the deck's -Z edge. Its column holds nothing below the deck and neither do its neighbours': the
      * with-pilot-deck fixture hangs its motors under the four corners, its engines and tanks on the
-     * seat's row and its reaction wheel beside the seat at +Z ({@code TestProbeCommand#placeTier2Actuators}).
+     * seat's row and its reaction wheel beside the seat at +Z ({@code ArrangeVerbs#placeTier2Actuators}).
      */
     private static final double HULL_CELL_DX = 0.5;
 

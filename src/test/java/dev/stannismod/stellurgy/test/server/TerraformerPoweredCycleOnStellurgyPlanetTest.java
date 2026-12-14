@@ -66,7 +66,7 @@ public class TerraformerPoweredCycleOnStellurgyPlanetTest extends AbstractShared
     private static final int INCREASE_REGIONS = 2;
 
     /** What the terraformer-mode read's selected field returns for each direction: the machine's own
-     * mode encoding. Count in mode indices. Source: TestProbeCommand's terraformer-mode verb, which
+     * mode encoding. Count in mode indices. Source: CelestialVerbs's terraformer-mode verb, which
      * writes 0 for increase and 1 for decrease into the tile's saved state. */
     private static final int TERRAFORMER_MODE_INCREASE = 0;
     private static final int TERRAFORMER_MODE_DECREASE = 1;

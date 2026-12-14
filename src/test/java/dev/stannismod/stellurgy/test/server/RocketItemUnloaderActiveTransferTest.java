@@ -26,7 +26,7 @@ import static org.junit.Assert.assertTrue;
  * land in the unloader's own inventory after force-tick.</p>
  *
  * <p>Reuses the {@code with-cargo} fixture variant (vanilla chest above
- * the seat in storage chunk; documented at TestProbeCommand fixture
+ * the seat in storage chunk; documented at FixtureVerbs fixture
  * dispatcher).</p>
  *
  * <p>Loose-bound: "at least 1 item moved" — the contract is the

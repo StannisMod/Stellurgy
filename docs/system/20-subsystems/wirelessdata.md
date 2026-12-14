@@ -151,7 +151,7 @@ transient wire field in `readDataFromNetwork` (never written to disk).
   `IModularInventory`, `IToggleButton`, `IGuiCallback`, and Stellurgy `IDataHandler`.
 - **Harness:** the server tests link with `/stellurgytest vulpes link` (a player's two linker clicks), load a buffer
   with `pipe wireless-load` and read it in `pipe wireless-info`'s `data`; `/stellurgytest` probes `wireless-role-on-network`, pair/info verbs
-  (`TestProbeCommand.java:15095,15149,15316`) back the contract tests.
+  (`SatelliteVerbs.java:1709`) back the contract tests.
 
 ## Config surface
 

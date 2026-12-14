@@ -397,7 +397,7 @@ public class SpaceStationDockUndockTest extends AbstractSharedServerTest {
         Reply ports = read("stellurgytest station ports " + station).requireOk();
         for (Reply port : ports.elements("ports")) {
             // the producer always writes all three coordinates on every port row
-            // (TestProbeCommand#handleStation, "ports"); absence is an instrument failure
+            // (StationVerbs#handleStation, "ports"); absence is an instrument failure
             if (port.integer("x") == x && port.integer("y") == y && port.integer("z") == z) return true;
         }
         return false;

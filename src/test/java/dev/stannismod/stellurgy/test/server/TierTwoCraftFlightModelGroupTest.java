@@ -4115,7 +4115,7 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
     /**
      * The craft of this family: the large hull the fixture verb lays as {@code with-pilot-seat-on-slab} — a
      * tier-2 craft standing on a floor of iron one block thick, from the pad's second row and column to its
-     * last ({@code TestProbeCommand#handleFixture}, the slab layout). The floor is the hull's whole underside,
+     * last ({@code FixtureVerbs#handleFixture}, the slab layout). The floor is the hull's whole underside,
      * so what the terrain does to the hull it does to that one flat face, and a wall or an edge can be laid
      * against it after assembly where nothing else of the craft is near.
      */
@@ -4636,7 +4636,7 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      * ({@link ShipLift}).</p>
      *
      * <p>The assembly fixture is not the landing terrain: its tower stands seven blocks above the pad
-     * ({@code TestProbeCommand#handleFixture}). A rebound can carry the hull into that tower and then off the
+     * ({@code FixtureVerbs#handleFixture}). A rebound can carry the hull into that tower and then off the
      * finite pad. The clearing measures the nine remaining blocks above the floor; the iron fill measures the
      * plot's whole floor, keeping the drop about a ground impact rather than a collision with assembly equipment.</p>
      *

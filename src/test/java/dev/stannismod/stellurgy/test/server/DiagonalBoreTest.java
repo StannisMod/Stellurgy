@@ -181,7 +181,7 @@ public class DiagonalBoreTest extends AbstractSharedServerTest {
         arrange("stellurgytest fill 0 " + (X - 8) + " " + (Y - 2) + " " + (Z - HALF - 2) + " " + (X - 1) + " "
                 + (Y + 2) + " " + (Z + HALF + 2) + " minecraft:air").requireOk("clear the approach");
         // Air first, then stone. The probe's fill clears the damage map over its region as it goes
-        // (TestProbeCommand's fill, "this region is fresh"), so neither pass leaves an earlier
+        // (ArrangeVerbs's fill, "this region is fresh"), so neither pass leaves an earlier
         // crater's records on the fresh blocks.
         arrange("stellurgytest fill 0 " + X + " " + (Y - 2) + " " + (Z - HALF) + " " + (X + DEPTH) + " "
                 + (Y + 2) + " " + (Z + HALF) + " minecraft:air").requireOk("clear the target");

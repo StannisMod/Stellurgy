@@ -163,7 +163,7 @@ public abstract class AbstractSharedVsClientTest extends AbstractSharedClientTes
      *
      * <p>This used to promise "wherever that ship now is", which the probe does not do: the verb is
      * {@code ship-info &lt;dim&gt; id &lt;uuid&gt;} and it resolves the world from that dim before
-     * asking its ship manager at all (`TestProbeCommand.java:956`). The promise was harmless while
+     * asking its ship manager at all (`CombatVerbs.java:456`). The promise was harmless while
      * every caller stayed in dim 0 and it is not a silent wrong answer even outside it — a ship in a
      * cell world reads back `managed:false`, which fails loudly — but it fails naming the wrong
      * thing, and that is a whole debugging session for the reader who believes the sentence.</p>

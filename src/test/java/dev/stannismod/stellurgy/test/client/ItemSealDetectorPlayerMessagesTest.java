@@ -41,7 +41,7 @@ import static org.junit.Assert.assertTrue;
  * {@code seal-detector check} probe's branch field at the same
  * coordinate. Any future drift between production
  * ({@code ItemSealDetector.onItemUse}) and the mirroring probe
- * ({@code TestProbeCommand.handleSealDetector}) makes the cross-pin
+ * ({@code WorldAdminVerbs.handleSealDetector}) makes the cross-pin
  * fail loud — that's the whole point of running them side by side.</p>
  *
  * <h2>The branch is read off production's OWN key, not off the mirror</h2>
