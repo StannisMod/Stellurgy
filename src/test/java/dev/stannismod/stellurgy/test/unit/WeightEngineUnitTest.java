@@ -43,7 +43,7 @@ public class WeightEngineUnitTest {
 
     /** Pins INV-WGT-04 (seedDefaults populates a non-empty material table). */
     @Pins("INV-WGT-04")
-    @RedWitness(member = "WeightEngine#defaultMaterials", at = "return m;", replacedBy = "return new LinkedHashMap<>();",
+    @RedWitness(member = "WeightTables#defaultMaterials", at = "return m;", replacedBy = "return new LinkedHashMap<>();",
             fails = "default material table must be populated", on = "2026-10-19")
     @Test
     public void seedDefaultsPopulatesMaterialTable() {
@@ -51,14 +51,14 @@ public class WeightEngineUnitTest {
         assertTrue("default material table must be populated", we.materialCount() > MIN_MATERIALS);
     }
 
-    @RedWitness(verdict = "not read", member = "WeightEngine#read",
+    @RedWitness(verdict = "not read", member = "WeightTables#read",
             at = "if (root == null || !root.has(\"formatVersion\") || root.get(\"formatVersion\").getAsInt() != FORMAT_VERSION)",
             replacedBy = "if (root == null)", fails = "must NOT be read", on = "2026-10-17")
-    @RedWitness(verdict = "kept beside", member = "WeightEngine#retireIncompatibleFile", at = "if (!current.renameTo(retired))",
+    @RedWitness(verdict = "kept beside", member = "WeightTables#retireIncompatibleFile", at = "if (!current.renameTo(retired))",
             replacedBy = "if (!current.delete())", fails = "must be kept beside the new one", on = "2026-10-17")
-    @RedWitness(verdict = "a fresh table", member = "WeightEngine#retireIncompatibleFile", at = "seedDefaults(); save();",
+    @RedWitness(verdict = "a fresh table", member = "WeightTables#retireIncompatibleFile", at = "seedDefaults(); save();",
             replacedBy = "seedDefaults();", fails = "must write a fresh table", on = "2026-10-17")
-    @RedWitness(verdict = "stamped", member = "WeightEngine#save", at = "json.addProperty(\"formatVersion\", FORMAT_VERSION);",
+    @RedWitness(verdict = "stamped", member = "WeightTables#toJson", at = "json.addProperty(\"formatVersion\", FORMAT_VERSION);",
             replacedBy = "", fails = "retired again", on = "2026-10-17")
     @Test
     public void aTableFromAnotherSchemaIsSetAsideRatherThanRead() throws Exception {
@@ -205,7 +205,7 @@ public class WeightEngineUnitTest {
      * Pins INV-WGT-07 (Every column the file declares survives a save and load, and every regex column keeps its written order).
      */
     @Pins("INV-WGT-07")
-    @RedWitness(member = "WeightEngine#read", at = "\"ablationByRegex\", linkedType", replacedBy = "\"ablationByRegex\", mapType",
+    @RedWitness(member = "WeightTables#read", at = "\"ablationByRegex\", linkedType", replacedBy = "\"ablationByRegex\", mapType",
             fails = "first-match-wins makes pattern order the precedence rule, and ablationByRegex came back reordered",
             on = "2026-10-19")
     @Test
@@ -241,7 +241,7 @@ public class WeightEngineUnitTest {
      * Pins INV-WGT-08 (A config file that cannot be read leaves no column carrying the previous load's rows).
      */
     @Pins("INV-WGT-08")
-    @RedWitness(member = "WeightEngine#seedDefaults", at = "ablationIndividual = new HashMap<>();", replacedBy = "",
+    @RedWitness(member = "WeightTables#seedDefaults", at = "ablationIndividual = new HashMap<>();", replacedBy = "",
             fails = "the fallback must leave no column carrying the broken file's rows", on = "2026-10-19")
     @Test
     public void aConfigThatCannotBeReadLeavesNoColumnBehind() throws Exception {
@@ -285,10 +285,10 @@ public class WeightEngineUnitTest {
      * after it.</p>
      */
     @Pins("INV-WGT-02")
-    @RedWitness(verdict = "written", member = "WeightEngine#save",
+    @RedWitness(verdict = "written", member = "WeightTables#toJson",
             at = "json.add(\"individual\", gson.toJsonTree(individual));",
             replacedBy = "", fails = "an override survives the save and the load", on = "2026-10-21")
-    @RedWitness(verdict = "read", member = "WeightEngine#read",
+    @RedWitness(verdict = "read", member = "WeightTables#read",
             at = "individual = readMap(gson, root, \"individual\", mapType);",
             replacedBy = "", fails = "an override survives the save and the load", on = "2026-10-21")
     @Test

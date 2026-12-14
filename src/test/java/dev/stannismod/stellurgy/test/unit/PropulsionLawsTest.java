@@ -259,7 +259,7 @@ public class PropulsionLawsTest {
      */
     @Pins("STAT-32")
     @Regions(of = "STAT-32", value = {"monopropellant", "pair", "no row"})
-    @RedWitness(member = "WeightEngine#pairOf", at = "oxidizer.getName().equals(row.oxidizer)", replacedBy = "true",
+    @RedWitness(member = "WeightTables#pairOf", at = "oxidizerName.equals(row.oxidizer)", replacedBy = "true",
             fails = "STAT-32 no row", on = "2026-10-17")
     @Test
     public void aPropellantsExhaustVelocityIsItsRowsAndNothingElse() {
