@@ -359,7 +359,9 @@ mass has no zone to be the owner of one anyway (ADDR-17).
   information regardless of names (maintainer ruling 2026-08-01), so the existing distance-gated
   survey tier stays as it is (`NavInfoRedaction.java` `[V]`), and the sky may name a body the
   observer cannot reach (C14 CON-C14-17). A pilot who can read a world he cannot land on is not a bug
-  report. (C13's PRESENCE is a different subject and is not used here.) Pinned by `NavRedactionAndSyncTest#theOrbitTierFollowsTheMeasuredDistanceNotTheCellName`.
+  report. (C13's PRESENCE is a different subject and is not used here.) Pinned by `NavRedactionAndSyncTest#theOrbitTierFollowsTheMeasuredDistanceNotTheCellName`;
+  the ladder the gate walks is pinned by `GradedDiscoveryLadderTest` (`aHigherTierRevealsASupersetOfTheLowerOne`,
+  `aFieldOpensAtItsDeclaredMinimumTierAndNotBefore`).
 
   > **Not settled — a body's frame sweeping through an occupied void cell.** The maintainer wants the
   > event "a planet flew into a standing ship" kept ("такая система позволит сохранить и «планета
@@ -478,7 +480,7 @@ breaks, and a method name survives the edits a line number does not.
 | ADDR-12 | none - the stored form is origin name + target name + progress (`TransitRecord.java:86-138`), read in code only |
 | ADDR-13 | `CellFramesTest.aDistanceBetweenTwoCellsChangesWithTimeWhenOneOfThemMoves`; `SystemBodiesProducerTest.aBodyInAMovingCellIsFedFromWhereItIsNotFromWhereItsNameSays` |
 | ADDR-14 | `TargetPredictionTest.theAimedCellIsTheBodysDurableNameWhateverTheFlightCosts`; `...theAimIsWhereTheBodyWillBeWhenTheFlightEnds`; `...aMovingFrameChangesTheAnswer` (which is what fails if the pricing stops reading the frames) |
-| ADDR-15 | `NavRedactionAndSyncTest.theOrbitTierFollowsTheMeasuredDistanceNotTheCellName` |
+| ADDR-15 | `NavRedactionAndSyncTest.theOrbitTierFollowsTheMeasuredDistanceNotTheCellName`; `GradedDiscoveryLadderTest.aHigherTierRevealsASupersetOfTheLowerOne`, `...aFieldOpensAtItsDeclaredMinimumTierAndNotBefore` (the tier ladder itself, unit tier) |
 | ADDR-23 | `AuthoredNeighbourhoodTest.noSeatThatReachesAnAuthoredNeighbourhoodIsASystem` (territory and attribution, a seat inside the box and one crossing into it); `AuthoredNeighbourhoodTest.aPinnedSystemClearsNothingAroundIt` (R4); `TelescopeRegionScanServerTest.aSurveyWritesASystemOnceAndNoNeighbouringSeatUnderItsName` (the survey's crystal, through a running observatory) |
 | ADDR-24 | `PlanetDefsAuthoringTest.anAuthoredStarHoldsWhatItsPackDeclaresAndNothingElse` (a bare star, and a star with one declared body and a count of 3) |
 | ADDR-25 | `TelescopeRegionScanServerTest.aSurveyWritesASystemOnceAndNoNeighbouringSeatUnderItsName` (no record under a system's name at another cell); the pinned half is not pinned |

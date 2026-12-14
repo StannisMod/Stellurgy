@@ -78,8 +78,8 @@ public final class WitnessReplay {
 
     /** Where a member may be declared: the roots the test runtime compiles, the test root last. */
     private static String[] roots() {
-        return new String[]{"src/main/java", "valkyrienskies/src/main/java", "testframework/src/main/java",
-                "src/test/java"};
+        return new String[]{"src/main/java", "src/pure/java", "valkyrienskies/src/main/java",
+                "testframework/src/main/java", "src/test/java"};
     }
 
     private final Path root;
