@@ -11,8 +11,8 @@ confidence: high
 > Written 2026-10-06 against `feature/life_support`; `source-sha` is `git rev-parse HEAD:src/main/java/dev/stannismod/stellurgy/universe`
 > (no uncommitted change under that root). `sloc` is `wc -l` (47 files). **Citation grammar**: a file name opens a group,
 > `File.java:12-20, 44, 90` — every number belongs to the nearest file name to its left, nothing is bare. A `*Test.java`
-> lives under `src/test/java/dev/stannismod/stellurgy/test/{unit,integration,server}/`; everything else is a `src/main` file
-> (`universe/` unless a package is written).
+> lives under `src/test/java/dev/stannismod/stellurgy/test/{unit,integration,server}/`; everything else is a main-tree file,
+> `src/main/java` or the Minecraft-independent `src/pure/java` (same packages; `universe/` unless a package is written).
 
 ## Purpose
 
