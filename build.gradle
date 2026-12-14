@@ -186,6 +186,57 @@ if (propertyBool('enable_junit_testing')) {
 sourceSets.main.java.srcDir 'valkyrienskies/src/main/java'
 sourceSets.main.resources.srcDir 'valkyrienskies/src/main/resources'
 
+// ─── The pure module root ────────────────────────────────────────────────────
+//
+// src/pure/java is the mod's Minecraft-independent module: everything under it compiles
+// against a classpath that deliberately carries NO Minecraft, NO Forge and no class of the
+// main tree, so a reference to any of them is a COMPILE ERROR here, not a convention. The
+// main tree consumes this root's output and may call into it freely; the reverse direction
+// cannot be expressed. Files migrate in wave by wave, KEEPING their original packages, so a
+// move between the roots changes no caller and no import. checkModuleBoundary (in the
+// checkLangKeys family, further down) is the import-level second leg: it keeps firing even
+// if someone widens this classpath to silence a red compile.
+sourceSets {
+    pure {
+        java.srcDir 'src/pure/java'
+    }
+}
+configurations {
+    pureBoundary {
+        canBeConsumed = false
+        canBeResolved = true
+    }
+}
+// RFG wires the patched-Minecraft jar into every source set's compile classpath — that is how
+// testframework compiles against MC with no declared dependency of its own — so the pure root
+// must re-assign the property to shed it. The configuration above is this root's whole
+// allowed surface, and a library enters it only when pure code cannot express its decision
+// without it. Version pins are facts about Minecraft 1.12.2, not choices: at runtime the
+// game's own copies serve this code, so a pin that drifts from the shipped version compiles
+// against a Guava/Gson that does not exist in production.
+sourceSets.pure.compileClasspath = configurations.pureBoundary
+tasks.named('compilePureJava', JavaCompile) {
+    classpath = configurations.pureBoundary
+}
+dependencies {
+    pureBoundary 'com.google.guava:guava:21.0'
+    pureBoundary 'com.google.code.gson:gson:2.8.0'
+    // The one legal direction: the main tree sees the pure module's classes; pure can never
+    // see main's (or Minecraft's), or the compile above goes red.
+    implementation sourceSets.pure.output
+}
+jar {
+    from sourceSets.pure.output
+}
+if (propertyBool('generate_sources_jar')) {
+    sourcesJar {
+        from sourceSets.pure.allSource
+    }
+}
+javadoc {
+    source sourceSets.pure.allJava
+}
+
 apply from: 'gradle/scripts/dependencies.gradle'
 
 // Adds Access Transformer files to tasks
@@ -549,6 +600,115 @@ tasks.register('checkLangKeys') {
     }
 }
 
+// The pure root's first gate is its compile classpath (see the source-set wiring above): a
+// Minecraft, Forge or main-tree type under src/pure/java cannot resolve, so the leak dies as
+// a compile error. This task is the second leg, and it exists because the first can be
+// silenced: widening that classpath is a one-line build edit that would turn every later leak
+// green, and only an import-level check keeps saying no. The rule is the boundary census's
+// (an import of net.minecraft.* / net.minecraftforge.*, plain or static; a read of one of the
+// three bootstrap statics that drag the Forge boot in behind an innocent-looking type:
+// StellurgyConfiguration, Stellurgy.instance, LibVulpes.instance). The census tooling keeps a
+// rerunnable map of the same rule over the whole tree; a rule change here is a rule change
+// there too, in the same commit.
+//
+// The control fixtures under gradle/control/module-boundary are never compiled and never
+// shipped; they are scanned with the same rule and must produce EXACTLY the offence kinds the
+// manifest below names. A checker that no longer sees its own planted offence is broken, and
+// so is one that fires on a look-alike; either drift fails this task, not the tree. The pure
+// root itself must exist, must hold at least one .java file, and must produce zero findings —
+// a missing or empty root would otherwise read as a clean boundary while enforcing nothing.
+tasks.register('checkModuleBoundary') {
+    group = 'verification'
+    description = 'Fails on a Minecraft/Forge import or a bootstrap-static read inside the pure root.'
+    def rootDir = file('src/pure/java')
+    def rootFiles = fileTree('src/pure/java') { include '**/*.java' }
+    def controlFiles = fileTree('gradle/control/module-boundary') { include '**/*.java' }
+    inputs.files(rootFiles, controlFiles)
+    doLast {
+        def plainImport = ~/^\s*import\s+net\.(minecraft|minecraftforge)\./
+        def staticImport = ~/^\s*import\s+static\s+net\.(minecraft|minecraftforge)\./
+        def bootstraps = [
+                'StellurgyConfiguration': ~/\bStellurgyConfiguration\b/,
+                'Stellurgy.instance'    : ~/\bStellurgy\.instance\b/,
+                'LibVulpes.instance'    : ~/\bLibVulpes\.instance\b/,
+        ]
+        // [offence kind, 1-based line number, the line's text]
+        def findingsOf = { File f ->
+            def rows = []
+            f.getText('UTF-8').readLines().eachWithIndex { line, i ->
+                if (staticImport.matcher(line).find()) {
+                    rows << ['MC-STATIC-IMPORT', i + 1, line.trim()]
+                }
+                if (plainImport.matcher(line).find()) {
+                    rows << ['MC-IMPORT', i + 1, line.trim()]
+                }
+                bootstraps.each { name, pattern ->
+                    if (pattern.matcher(line).find()) {
+                        rows << [name, i + 1, line.trim()]
+                    }
+                }
+            }
+            rows
+        }
+        def expectedControl = [
+                'PlantedOffence.java'      : (['MC-IMPORT', 'MC-STATIC-IMPORT', 'StellurgyConfiguration',
+                                               'Stellurgy.instance', 'LibVulpes.instance'] as Set),
+                'LegitimateLookAlikes.java': ([] as Set),
+        ]
+
+        def controlProblems = []
+        def seenControl = [] as Set
+        controlFiles.each { File f ->
+            seenControl << f.name
+            def kinds = findingsOf(f).collect { it[0] } as Set
+            def want = expectedControl[f.name]
+            if (want == null) {
+                controlProblems << "  ${f.name}: fixture file the manifest does not name - update the manifest or remove the file"
+                return
+            }
+            (want - kinds).each { k ->
+                controlProblems << "  ${f.name}: planted offence ${k} NOT detected - the rule no longer sees this shape"
+            }
+            (kinds - want).each { k ->
+                controlProblems << "  ${f.name}: look-alike fired as ${k} - the rule is too broad"
+            }
+        }
+        (expectedControl.keySet() as Set - seenControl).each { name ->
+            controlProblems << "  ${name}: manifest names a fixture that is not on disk"
+        }
+        if (!controlProblems.isEmpty()) {
+            throw new GradleException("checkModuleBoundary: the CONTROL FIXTURE drifted - the gate itself is broken:\n"
+                    + controlProblems.join('\n'))
+        }
+
+        if (!rootDir.isDirectory()) {
+            throw new GradleException('checkModuleBoundary: src/pure/java does not exist - the pure module root is '
+                    + 'gone. Restore it (see the source-set wiring in build.gradle) rather than deleting the boundary.')
+        }
+        if (rootFiles.isEmpty()) {
+            throw new GradleException('checkModuleBoundary: src/pure/java holds no .java file - an empty root '
+                    + 'enforces nothing and reads as a clean boundary. The root is seeded with its contract '
+                    + 'package-info.java; its absence means the root was emptied.')
+        }
+        def leaks = []
+        rootFiles.each { File f ->
+            findingsOf(f).each { row -> leaks << "${project.relativePath(f)}:${row[1]}  ${row[0]}  ${row[2]}" }
+        }
+        if (!leaks.isEmpty()) {
+            throw new GradleException("checkModuleBoundary: ${leaks.size()} boundary violation(s) inside src/pure/java:\n"
+                    + leaks.collect { "  ${it}" }.join('\n')
+                    + "\nThis code is Minecraft-independent by construction: move the Minecraft-facing half back to "
+                    + "the main tree, or restate the decision without the Minecraft type. Do NOT widen the pure "
+                    + "root's classpath.")
+        }
+        logger.lifecycle("checkModuleBoundary: pure root clean (${rootFiles.files.size()} files); the control fixture "
+                + "fired on every planted offence and on no look-alike")
+    }
+}
+tasks.named('check') {
+    dependsOn 'checkModuleBoundary'
+}
+
 // ─── Real-server / real-client harness layers (RFG) ─────────────────────────
 //
 //   ./gradlew testServer  → dedicated-server e2e  (src/test/.../test/server)
@@ -590,7 +750,10 @@ def configureHarnessTest = { Test t, boolean enableClient ->
     // (GradleForgeHacks scanning java.class.path) only works from the jar anyway.
     def runTask = tasks.named(enableClient ? 'runClient' : 'runServer', RunMinecraftTask).get()
     t.classpath = project.files(
-            sourceSets.test.runtimeClasspath.minus(sourceSets.main.output),
+            // pure.output rides test.runtimeClasspath through main's implementation
+            // dependencies, so it is subtracted for exactly main.output's reason: the run
+            // task's classpath already carries the mod as the built jar.
+            sourceSets.test.runtimeClasspath.minus(sourceSets.main.output + sourceSets.pure.output),
             // Interactive-client LOD is a separate compatibility environment, not part of the baseline harness.
             enableClient ? runTask.classpath.minus(configurations.distantHorizonsClientRuntime) : runTask.classpath)
     t.dependsOn 'jar'
