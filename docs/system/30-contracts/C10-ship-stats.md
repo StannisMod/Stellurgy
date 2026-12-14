@@ -629,11 +629,15 @@ column under one capacity, cruise first; recipes cached per pressure band) — t
   at the step's pressure (`ShipCapability#wrenchAt`); outside it the flight computer rebuilds the model. The
   pressure is one number per world today, so a band is left only by changing worlds. REGIONS: `inside`,
   `outside`. FOR: STAT-23 (3). Pinned by `PropulsionLawsTest#aRecipeHoldsOverItsPressureBandAndFollowsTheAffineLawInside`.
-- **STAT-44** `[T][SYS]` **A rocket fuel tank holds its role's propellant, a cubic metre of it.** Maintainer
-  ruling 2026-10-18 (*"всё по рекомендациям"*, on the fork "the rocket fuel tanks become real holders"). Every
-  rocket fuel tank — `BlockFuelTank` and the bipropellant-fuel, oxidizer and nuclear-working-fluid tanks that
-  extend it — holds up to one cubic metre, 1000 mB (`BlockFuelTank#CAPACITY_MB`, the volume the tank masses
-  were derived for, `WeightEngine`), of the fluids its ROLE accepts: the fuel registry type the block stands
+- **STAT-44** `[T][SYS]` **A rocket fuel tank holds its role's propellant, ten cubic metres of it.** Maintainer
+  ruling 2026-10-18 (*"всё по рекомендациям"*, on the fork "the rocket fuel tanks become real holders"); the
+  per-tank volume scaled ×10 on 2026-12-13 («Карман, танки ×10» — the honest Karman-line delta-v budget must
+  be reachable with buildable tank counts): the mB-is-a-litre rule stays, the one-block-one-cubic-metre story
+  is traded away, and a full hydrogen tank is 708 kg of propellant held by the 7.08 kg the tank itself masses
+  (100:1 wet:dry). Every rocket fuel tank — `BlockFuelTank` and the bipropellant-fuel, oxidizer and
+  nuclear-working-fluid tanks that extend it — holds up to ten cubic metres, 10,000 mB
+  (`BlockFuelTank#CAPACITY_MB`; the tank masses were derived for the old one-cubic-metre fill and keep their
+  2026-10-17 values, `WeightEngine`), of the fluids its ROLE accepts: the fuel registry type the block stands
   for (`BlockFuelTank#role`), filled from the `rocketFuels` / `rocketBipropellants` / `rocketOxidizers` /
   `rocketNuclearWorkingFluids` lists (C4). Every other fluid is refused. It answers the Forge fluid
   capability on every face, so a pipe, a bucket (`BlockFuelTank#onBlockActivated`) and a drain reach it, and
@@ -642,7 +646,7 @@ column under one capacity, cruise first; recipes cached per pressure band) — t
   tier-1 rocket burns its stats' propellant instead, loaded at the fuelling station, so its assemblers refuse
   a rocket whose tanks hold fluid and a gas harvest never fills them (rocket-assembly INV-RASM-15). REGIONS:
   `its role`, `another role`, `past its capacity`. Pinned by
-  `TierTwoCraftFlightModelGroupTest#aRocketFuelTankHoldsOnlyItsRolesFluidAndACubicMetreOfIt`; the drain from
+  `TierTwoCraftFlightModelGroupTest#aRocketFuelTankHoldsOnlyItsRolesFluidAndTenCubicMetresOfIt`; the drain from
   one by `TierTwoCraftFlightModelGroupTest#aBurnDrainsWhatItEjectsAndAnEmptyTankIdlesTheDrive`.
 
 **Not built, and why**: power budgets (STAT-22's second and third terms — no power allocation and no

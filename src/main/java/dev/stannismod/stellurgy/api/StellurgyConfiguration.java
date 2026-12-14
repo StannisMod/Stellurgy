@@ -116,8 +116,13 @@ public class StellurgyConfiguration {
      *  (advance whenever the server is up) or "crew-online" (pause while every aboard crew member is
      *  disconnected). Unmanned transits always advance. */
     public String spaceTransitOfflineProgress = "always";
+    /** Tunable: the fueling station's pour rate, in the config's historic fuel points
+     * (10 mB each — the "Per10Mb" of the name) per tick; the station gathers one
+     * throttle-width pour step from this. Default 25 pours 250 mB/tick (ruling
+     * 2026-12-13), fuelling a 520,000 mB orbital craft in ~2,080 ticks (~1.7 min);
+     * 0 stops fuel accrual while the station's relevant/full redstone still runs. */
     @ConfigProperty
-    public int fuelPointsPer10Mb = 10;
+    public int fuelPointsPer10Mb = 25;
     @ConfigProperty(needsSync = true)
     public int stationSize = 1024;
     @ConfigProperty(needsSync = true)
@@ -1042,6 +1047,7 @@ public class StellurgyConfiguration {
         //Rockets
         stellurgyConfig.rocketRequireFuel = config.get(ROCKET, "rocketsRequireFuel", true, "Require fuel for rockets to fly.").getBoolean();
         stellurgyConfig.canBeFueledByHand = config.get(ROCKET, "canBeFueledByHand", true, "Allow rockets to be fueled by hand.").getBoolean();
+        stellurgyConfig.fuelPointsPer10Mb = config.getInt("fuelPointsPer10Mb", ROCKET, 25, 0, 999999, "Fueling-station pour rate, in the config's historic fuel points (10 mB each) per tick. 25 pours 250 mB a tick; 0 stops fuel accrual while the station's relevant/full redstone still runs.");
         stellurgyConfig.nuclearRocketsRespectArtifactGating = config.get(ROCKET, "nuclearRocketsRespectArtifactGating", true, "Nuclear rocket should respect artifact gating for planets").getBoolean();
         stellurgyConfig.nuclearRocketsRequireArtifactForGatedStations = config.get(ROCKET, "nuclearRocketsRequireArtifactForGatedStations", false, "If true, nuclear rockets that respect artifact gating also require the artifact when targeting a space station inside a gated planetary system. " + "If false, station destinations are exempt to avoid soft-locking players who left the artifact in the station or warp controller." + "This is meant as a Multiplayer / Server strictness-option").getBoolean();
         liquidMonopropellant = config.get(ROCKET, "rocketFuels", new String[]{"hydrazine"}, "Fluid names a monopropellant tank accepts. A fluid burns alone only if its row in weights.json states a monopropellantExhaustVelocity").getStringList();

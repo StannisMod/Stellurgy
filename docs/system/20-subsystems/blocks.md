@@ -56,7 +56,7 @@ sealing math (atmosphere-oxygen), station/dimension bookkeeping (space-stations,
 | 4 | BlockBipropellantRocketMotor | BlockFullyRotatable · IRocketEngine,IBrokenPartBlock | bi-prop engine; chemical, F_max 490 500 N, cycle 421/452.3 (gas generator), Merlin-1D bell; same broken-part flow | MECH-BLK-01 |
 | 5 | BlockAdvancedBipropellantRocketMotor | ↳ BlockBipropellantRocketMotor | chemical, F_max 2 452 500 N, cycle 1.0 (staged combustion), RS-25 bell | MECH-BLK-01 |
 | 6 | BlockNuclearCore | Block · IRocketNuclearCore | 1.1·10⁹ W × `nuclearCorePowerRatio` at 2700 K while fuelled; `TileNuclearCore` holds one fuel element | MECH-BLK-02 |
-| 7 | BlockFuelTank | BlockFullyRotatable · IFuelTank | rocket fuel tank; `TANKSTATES{top,bottom,middle}` auto from vertical/horizontal neighbours; `getMaxFill` = `CAPACITY_MB` 1000, a cubic metre (C10 STAT-44, the volume the tank masses are 10 % of); `TileFuelTank` (wear + the fluid it holds), role monopropellant; meta = `tankstate + rotation×3` | MECH-BLK-03 |
+| 7 | BlockFuelTank | BlockFullyRotatable · IFuelTank | rocket fuel tank; `TANKSTATES{top,bottom,middle}` auto from vertical/horizontal neighbours; `getMaxFill` = `CAPACITY_MB` 10,000, ten cubic metres (C10 STAT-44; the ×10 scale ruling 2026-12-13 — the tank masses keep their one-cubic-metre-era values, 100:1 wet:dry full); `TileFuelTank` (wear + the fluid it holds), role monopropellant; meta = `tankstate + rotation×3` | MECH-BLK-03 |
 | 8 | BlockBipropellantFuelTank | ↳ BlockFuelTank | role: a pair's fuel | MECH-BLK-03 |
 | 9 | BlockOxidizerFuelTank | ↳ BlockFuelTank | role: oxidizer | MECH-BLK-03 |
 | 10 | BlockNuclearFuelTank | ↳ BlockFuelTank | role: nuclear working fluid | MECH-BLK-03 |
@@ -127,7 +127,7 @@ sealing math (atmosphere-oxygen), station/dimension bookkeeping (space-stations,
 - **MECH-BLK-03 Fuel-tank stacking state.** `TANKSTATES` derived each tick from same-axis neighbours (tank or
   engine) → top/bottom/middle for seamless column render; placement normalizes DOWN→UP, NORTH→SOUTH, WEST→EAST
   and copies a uniform neighbour facing. `BlockFuelTank.java:78,155`. **Its tile holds fluid** (`TileFuelTank`,
-  a `TileWearable`): up to `CAPACITY_MB` (1000 mB, a cubic metre) of the fluids its `role()` accepts —
+  a `TileWearable`): up to `CAPACITY_MB` (10,000 mB, ten cubic metres) of the fluids its `role()` accepts —
   monopropellant for the base block, the pair's fuel, oxidizer or nuclear working fluid for the three that
   extend it — exposed as the fluid capability on every face; a bucket fills or empties it through
   `onBlockActivated`; what it holds lives in the tile's NBT (C10 STAT-44) `[T]`. **Broken, it keeps what

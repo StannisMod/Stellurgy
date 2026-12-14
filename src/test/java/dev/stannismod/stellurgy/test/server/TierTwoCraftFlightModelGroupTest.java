@@ -1774,11 +1774,11 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
                 "durable", second.text("shipId"), "edge", "named");
     }
 
-    /** One cubic metre in millibuckets: what C10 STAT-44 says every rocket fuel tank holds. */
-    private static final int CUBIC_METRE_MB = 1000;
+    /** One tank's volume in millibuckets: what C10 STAT-44 says every rocket fuel tank holds since the tenfold capacity ruling. */
+    private static final int TANK_VOLUME_MB = 10_000;
 
-    /** A pour half a cubic metre past a tank's volume, so what the tank took is its capacity and not the pour. */
-    private static final int OVERFILL_MB = CUBIC_METRE_MB + CUBIC_METRE_MB / 2;
+    /** A pour half a tank past a tank's volume, so what the tank took is its capacity and not the pour. */
+    private static final int OVERFILL_MB = TANK_VOLUME_MB + TANK_VOLUME_MB / 2;
 
     /** Stand one rocket fuel tank block at {@code at}, and require its tile holds fluid. */
     private void standTank(int[] at, String block, String what) throws Exception {
@@ -1800,7 +1800,7 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
     }
 
     /**
-     * A rocket fuel tank holds the fluids of its role and no other, and at most a cubic metre of them (C10
+     * A rocket fuel tank holds the fluids of its role and no other, and at most its own volume of them (C10
      * STAT-44). Four lone tanks, each offered one fluid once, so no offer is answered by what an earlier one
      * left: a monopropellant tank and an oxidizer tank are each offered their own role's fluid past their
      * volume, and the other's.
@@ -1818,7 +1818,7 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
             at = "return new TileFuelTank(role(), CAPACITY_MB,", replacedBy = "return new TileFuelTank(role(), 2 * CAPACITY_MB,",
             fails = "STAT-44 past its capacity", on = "2026-10-18")
     @Test
-    public void aRocketFuelTankHoldsOnlyItsRolesFluidAndACubicMetreOfIt() throws Exception {
+    public void aRocketFuelTankHoldsOnlyItsRolesFluidAndTenCubicMetresOfIt() throws Exception {
         FixtureSite site = clearedSite(0, 1, "four lone rocket fuel tanks");
         int[] monoOwn = {site.x, site.y, site.z};
         int[] monoOther = {site.x + 2, site.y, site.z};
@@ -1830,9 +1830,9 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
         standTank(oxOther, "stellurgy:oxidizerfueltank", "a second oxidizer tank");
 
         int hydrazineIntoMono = offer(monoOwn, "hydrazine", OVERFILL_MB);
-        int oxygenIntoMono = offer(monoOther, "oxygen", CUBIC_METRE_MB);
+        int oxygenIntoMono = offer(monoOther, "oxygen", TANK_VOLUME_MB);
         int oxygenIntoOx = offer(oxOwn, "oxygen", OVERFILL_MB);
-        int hydrazineIntoOx = offer(oxOther, "hydrazine", CUBIC_METRE_MB);
+        int hydrazineIntoOx = offer(oxOther, "hydrazine", TANK_VOLUME_MB);
         measured("fuel tank roles", "hydrazineIntoMono=" + hydrazineIntoMono, "oxygenIntoMono=" + oxygenIntoMono,
                 "oxygenIntoOx=" + oxygenIntoOx, "hydrazineIntoOx=" + hydrazineIntoOx);
 
@@ -1842,9 +1842,9 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
         assertTrue("STAT-44 another role: neither tank takes the other's fluid — the monopropellant tank took "
                 + oxygenIntoMono + " mB of oxygen, the oxidizer tank " + hydrazineIntoOx + " mB of hydrazine",
                 oxygenIntoMono == 0 && hydrazineIntoOx == 0);
-        assertTrue("STAT-44 past its capacity: offered " + OVERFILL_MB + " mB, each tank takes a cubic metre — "
+        assertTrue("STAT-44 past its capacity: offered " + OVERFILL_MB + " mB, each tank takes a tankful — "
                 + hydrazineIntoMono + " and " + oxygenIntoOx + " mB",
-                hydrazineIntoMono == CUBIC_METRE_MB && oxygenIntoOx == CUBIC_METRE_MB);
+                hydrazineIntoMono == TANK_VOLUME_MB && oxygenIntoOx == TANK_VOLUME_MB);
     }
 
     /** How far apart the harvested tanks stand, blocks: past the half-block reach in which dropped items merge. */
@@ -1890,7 +1890,7 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      * tank's volume, places an EMPTY tank. Three full monopropellant tanks are broken as a survival player
      * with a pickaxe breaks them — `PlayerInteractionManager#tryHarvestBlock`, the call his finished dig
      * makes — and each drop is picked up and right-clicked back onto the floor it stood on; the second and
-     * third drops are first edited to carry oxygen and a cubic metre and a half of hydrazine, under the key
+     * third drops are first edited to carry oxygen and a tankful and a half of hydrazine, under the key
      * the first drop shows production wrote, so the edit names no key of its own.
      *
      * <p>Server tier, not client: every decision here is the server's (the drop, the placement, the restore),
@@ -1925,23 +1925,23 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
                     + tank[0] + " " + site.y + " " + tank[2] + " minecraft:stone");
             requireArranged("the floor under tank " + i + " must stand: " + floor, floor.ok());
             standTank(tank, "stellurgy:fueltank", "tank " + i);
-            requireArranged("tank " + i + " must be filled with a cubic metre of hydrazine",
-                    offer(tank, "hydrazine", CUBIC_METRE_MB) == CUBIC_METRE_MB);
+            requireArranged("tank " + i + " must be filled with a tankful of hydrazine",
+                    offer(tank, "hydrazine", TANK_VOLUME_MB) == TANK_VOLUME_MB);
             tanks[i] = tank;
         }
 
         Reply kept = harvestTheOneTankAt(tanks[0], "the tank kept as it was");
         String[] carried = kept.objectArray("nbtFluids");
         Reply carries = carried.length == 1 ? Reply.of(carried[0]) : null;
-        assertTrue("INV-BLK-08 broken and placed: the dropped tank item carries the cubic metre of hydrazine the tank"
+        assertTrue("INV-BLK-08 broken and placed: the dropped tank item carries the tankful of hydrazine the tank"
                 + " held — " + kept, carries != null && "hydrazine".equals(carries.text("fluid"))
-                && carries.integer("amount") == CUBIC_METRE_MB);
+                && carries.integer("amount") == TANK_VOLUME_MB);
         String key = carries.text("key");
 
         Reply foreign = harvestTheOneTankAt(tanks[1], "the tank whose item is edited to oxygen");
-        Reply overfull = harvestTheOneTankAt(tanks[2], "the tank whose item is edited past a cubic metre");
+        Reply overfull = harvestTheOneTankAt(tanks[2], "the tank whose item is edited past a tank's volume");
         requireArranged("the oxygen edit must take", arrange("stellurgytest entity stamp-fluid " + DIM + " "
-                + foreign.integer("entityId") + " " + key + " oxygen " + CUBIC_METRE_MB / 2).ok());
+                + foreign.integer("entityId") + " " + key + " oxygen " + TANK_VOLUME_MB / 2).ok());
         requireArranged("the overfill edit must take", arrange("stellurgytest entity stamp-fluid " + DIM + " "
                 + overfull.integer("entityId") + " " + key + " hydrazine " + OVERFILL_MB).ok());
 
@@ -1953,10 +1953,10 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
         int overfullMb = heldMb(tanks[2], "hydrazine", "the overfilled tank");
         measured("harvested tanks", "key=" + key, "kept=" + keptMb, "oxygen=" + foreignMb, "overfull=" + overfullMb);
 
-        assertEquals("INV-BLK-08 broken and placed: placed, the tank holds what its item carried", CUBIC_METRE_MB, keptMb);
+        assertEquals("INV-BLK-08 broken and placed: placed, the tank holds what its item carried", TANK_VOLUME_MB, keptMb);
         assertEquals("INV-BLK-08 another role: a carried fluid the monopropellant tank refuses places it empty", 0,
                 foreignMb);
-        assertEquals("INV-BLK-08 past its capacity: a carried stack past a cubic metre places it empty, not part-filled",
+        assertEquals("INV-BLK-08 past its capacity: a carried stack past a tank's volume places it empty, not part-filled",
                 0, overfullMb);
     }
 
@@ -1968,7 +1968,7 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      *
      * <p>How the second field is chosen without the decision under test: the first ship's own console,
      * once it is built, gives its design thrust-to-weight EMPTY and its mass; the mass full is that plus its
-     * six rocket fuel tanks' cubic metre of hydrazine each — the only monopropellant the shipped config
+     * six rocket fuel tanks' tankful of hydrazine each — the only monopropellant the shipped config
      * names, so the heaviest — weighed by the probe's own table. The field is midway between the
      * accelerations the two masses get from that thrust, so it is chosen from the contract and the as-built
      * ship, never from the scan the verdict is about. The scan's own figures are read only after the verdict,
@@ -2015,8 +2015,8 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
             double gravity = asBuilt.number("gravity");
             double emptyKg = Reply.of(asBuilt.object("mass")).number("totalKg");
             double thrustN = asBuilt.number("twrDESIGN") * emptyKg * gravity;
-            double hydrazineKgPerCubicMetre = read("stellurgytest weight fluid hydrazine " + CUBIC_METRE_MB).number("weight");
-            double fullKg = emptyKg + tanks.length * hydrazineKgPerCubicMetre;
+            double hydrazineKgPerTankful = read("stellurgytest weight fluid hydrazine " + TANK_VOLUME_MB).number("weight");
+            double fullKg = emptyKg + tanks.length * hydrazineKgPerTankful;
             double field = (thrustN / emptyKg + thrustN / fullKg) / 2.0;
             requireArranged("the field must sit between what the ship holds full and empty: " + field + " m/s² for "
                     + thrustN + " N on " + emptyKg + " / " + fullKg + " kg", thrustN / fullKg < field && field < thrustN / emptyKg);
@@ -2641,8 +2641,8 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
     // ---- 4. consumption: a burn drains the craft's tanks, and the frame loses what it ejected -------
 
     /**
-     * EXPERIMENT dose of the propellant poured for a burn, mB: a cubic metre — the tank's own unit — so
-     * the burn lasts several physics steps at two motors' flow and runs the tank dry well inside
+     * EXPERIMENT dose of the propellant poured for a burn, mB: a cubic metre, so
+     * the burn lasts several physics steps at two motors' flow and runs the pour dry well inside
      * {@link #DRIVE_DOSE_TICKS}.
      */
     private static final int PROPELLANT_MB = 1000;
@@ -2785,8 +2785,8 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      * EXPERIMENT dose of a parked window, game ticks: two seconds of a craft standing on its pad. Derived: a
      * hold against the ground burns at hover flow, weight over exhaust speed — about 850 kg/s for the one-seat
      * craft at one gee, scaled from the drain measured at a quarter gee (2026-10-19,
-     * logs/t494-server3-result.xml) — so the tank's cubic metre (1 021 kg of hydrazine) is gone in about a
-     * second, and two seconds leave no burn unseen. With the resting decision broken every parked method
+     * logs/t494-server3-result.xml) — so the window's two seconds burn about 1 700 kg of hydrazine
+     * whatever the tank holds, a drop no read of the tank can miss. With the resting decision broken every parked method
      * below went red inside it (2026-10-19, their records).
      */
     private static final int PARKED_TICKS = 40;
@@ -3190,7 +3190,7 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
 
                 Plot plot = plot();
                 AssembledCraft calibrating = pouredCraft(plot.siteAt(4, 20), 6 * PROPELLANT_MB,
-                        "the calibration craft, its six tanks full");
+                        "the calibration craft, a cubic metre in each of its six tanks");
                 Reply calibration = billOf(calibrating, "the calibration craft");
                 Reply model = readout(calibrating, "the calibration craft's readout");
                 Reply mass = Reply.of(model.object("mass"));
@@ -3275,7 +3275,7 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
     /**
      * A {@code with-pilot-seat} craft laid at {@code site} and built, released — Flight Assist off, so standing
      * on its pad it is not holding station at hover thrust — with {@code mb} of the propellant its motors wait
-     * for poured across its rocket tanks, a cubic metre at most in each, the tank's own size.
+     * for poured across its rocket tanks, a tankful at most in each.
      */
     private AssembledCraft pouredCraft(FixtureSite site, int mb, String what) throws Exception {
         Reply fixture = lay(site, "with-pilot-seat", what);
@@ -3283,7 +3283,7 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
         int[] computer = fixture.blockPos("flightComputer");
         requireArranged(what + " — the fixture must say where its tanks and computer stand: " + fixture,
                 tanks != null && tanks.length > 0 && computer != null);
-        requireArranged(what + " — " + mb + " mB must fit its " + tanks.length + " tanks", mb <= tanks.length * PROPELLANT_MB);
+        requireArranged(what + " — " + mb + " mB must fit its " + tanks.length + " tanks", mb <= tanks.length * TANK_VOLUME_MB);
         AssembledCraft craft = assembleLaid(site, fixture, what);
         release(craft, what);
         String[] waitsFor = readout(craft, what + ", empty").textArray("starvedFor");

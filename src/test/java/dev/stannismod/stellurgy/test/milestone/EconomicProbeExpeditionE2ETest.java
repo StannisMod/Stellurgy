@@ -21,8 +21,36 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 /** A normal-rules workshop-to-orbit-to-comparison journey from explicit processed stock. */
-@NewPath("a player manufactures two dosimeter probes, manually fuels and launches their delivery craft, and retains unshielded and sheet-shielded measurements on the terminal")
+@NewPath("a player manufactures two dosimeter probes, fuels and launches their delivery craft from the workshop's own hydrogen, and retains unshielded and sheet-shielded measurements on the terminal")
 public class EconomicProbeExpeditionE2ETest extends SatellitePlayerInstruments {
+    /**
+     * The delivery craft's fuelled cores a nozzle column: five (C10 STAT-36). The tenfold tank
+     * capacity makes a full craft's propellant 36,816 kg, and ten cores lift that past the shipped
+     * launch gate at a thrust-to-weight of about 1.4 — the modelled ascent's margin.
+     */
+    private static final int CORES_PER_COLUMN = 5;
+
+    /** The delivery craft's fuel tanks a column: twenty-six, fifty-two the craft. */
+    private static final int TANKS_PER_COLUMN = 26;
+
+    /** mB: one rocket fuel tank's volume since the tenfold capacity ruling (C10 STAT-44). */
+    private static final int TANK_VOLUME_MB = 10_000;
+
+    /**
+     * mB: one depot member's own volume — what {@code BlockPressurizedFluidTank#createTileEntity}
+     * gives a placed pressure tank: 64,000 at the shipped {@code blockTankCapacity} of 1.0. The
+     * hatch's no-arg default of 16,000 is a chunk-reload path no placed block takes.
+     */
+    private static final int DEPOT_MEMBER_MB = 64_000;
+
+    /**
+     * The depot column a pad: the craft's 520,000 mB less the three buckets his own hand pours
+     * leaves 517,000 for the depot, and eight members span only 512,000 of that, so the column
+     * runs to nine — 576,000 mB — and fuelling drains it from its top while the member the
+     * station drinks from still holds its last 59,000.
+     */
+    private static final int DEPOT_MEMBERS = 9;
+
     /**
      * The economic path starts with an accounted industrial workshop and stock,
      * not with satellite parts. No fuel/height/config grant and no time skip.
@@ -34,7 +62,7 @@ public class EconomicProbeExpeditionE2ETest extends SatellitePlayerInstruments {
     @Wait(shape = Wait.Shape.STIMULUS, at = "for (JsonObject machine : new JsonObject[]{precision, roller})",
             why = "the player forms and explicitly enables the two native production machines")
     @Wait(shape = Wait.Shape.STIMULUS, at = "for (int flight = 0; flight < 2; flight++)",
-            why = "two complete manufactured, manually fuelled deliveries and saved observations; no early exit on readings")
+            why = "two complete manufactured, depot-fuelled deliveries and saved observations; no early exit on readings")
     @Pins({"INV-SAT-24", "INV-SAT-44", "INV-SAT-45", "INV-WGT-11", "INV-RKT-28", "INV-RKT-29"})
     @RedWitness(verdict = "manual fuel identity and carried mass", member = "EntityRocket#canRocketFitFluid",
             at = "stats.setWorkingFluid(fluid.getName());",
@@ -52,8 +80,12 @@ public class EconomicProbeExpeditionE2ETest extends SatellitePlayerInstruments {
                 (int) Math.floor(spawn.get("playerPosY").getAsDouble()) - 1,
                 (int) Math.floor(spawn.get("playerPosZ").getAsDouble()));
         economicBase = s;
+        // Each fill stays under the probe fill's own 32,768-block cap, so the clearing of a site
+        // that now stands thirty-three tall is two stacked fills.
         build("fill 0 " + (s.x - 14) + " " + (s.floor + 1) + " " + (s.z - 12)
-                + " " + (s.x + 28) + " " + (s.floor + 14) + " " + (s.z + 14) + " minecraft:air");
+                + " " + (s.x + 28) + " " + (s.floor + 17) + " " + (s.z + 14) + " minecraft:air");
+        build("fill 0 " + (s.x - 14) + " " + (s.floor + 18) + " " + (s.z - 12)
+                + " " + (s.x + 28) + " " + (s.floor + 33) + " " + (s.z + 14) + " minecraft:air");
         build("fill 0 " + (s.x - 14) + " " + s.floor + " " + (s.z - 12)
                 + " " + (s.x + 28) + " " + s.floor + " " + (s.z + 14) + " minecraft:stone");
         layTheStart(s);
@@ -71,17 +103,35 @@ public class EconomicProbeExpeditionE2ETest extends SatellitePlayerInstruments {
             place(rx + 1, pad.floor + 1, rz, "stellurgy:nuclearrocketmotor", 0);
             build("fill 0 " + (rx - 1) + " " + (pad.floor + 2) + " " + rz + " "
                     + (rx + 1) + " " + (pad.floor + 3) + " " + rz + " minecraft:air");
+            // The delivery craft the tenfold tanks make necessary: each nozzle's core stack grows to
+            // five fuelled cores — the elements go in through the cores' own slots, the start's one
+            // world-side insert, for a player cannot reach a fifth-course core from the ground — and
+            // the tank columns to twenty-six tanks, so the craft flies at a thrust-to-weight of 1.4.
             for (int dx : new int[]{-1, 1}) {
-                place(rx + dx, pad.floor + 2, rz, "stellurgy:nuclearcore", 0);
-                for (int height = 3; height <= 10; height++) {
-                    place(rx + dx, pad.floor + height, rz, "stellurgy:nuclearfueltank", 0);
+                for (int core = 0; core < CORES_PER_COLUMN; core++) {
+                    place(rx + dx, pad.floor + 2 + core, rz, "stellurgy:nuclearcore", 0);
+                    build("fixture core fuel 0 " + (rx + dx) + " " + (pad.floor + 2 + core) + " " + rz);
+                }
+                for (int tank = 0; tank < TANKS_PER_COLUMN; tank++) {
+                    place(rx + dx, pad.floor + 2 + CORES_PER_COLUMN + tank, rz, "stellurgy:nuclearfueltank", 0);
                 }
             }
             place(rx, pad.floor + 3, rz, "stellurgy:loader", 1);
             place(rx, pad.floor + 5, rz, "minecraft:air", 0);
             place(pad.x - 1, pad.floor + 1, pad.z + 3, "stellurgy:monitoringStation", 0);
+            // The fuel corner east of the pad: the station between the craft and its depot, the coal
+            // generator on the lane side of the station so its only powered neighbour is the station,
+            // and one block further east the depot column — the pad's own hydrogen stock, placed and
+            // filled a member a course the way the workshop's own hydrogen stocks are.
+            place(pad.fuelingStation.x, pad.fuelingStation.y, pad.fuelingStation.z, "stellurgy:fuelingStation", 0);
+            place(pad.stationGenerator.x, pad.stationGenerator.y, pad.stationGenerator.z, "libvulpes:coalGenerator", 0);
+            for (int member = 0; member < DEPOT_MEMBERS; member++) {
+                build("fixture machine fluid-stock 0 " + (pad.x + 7) + " " + (pad.floor + 1 + member)
+                        + " " + (pad.z - 2) + " hydrogen " + DEPOT_MEMBER_MB);
+            }
             build("fill 0 " + (pad.x - 2) + " " + (pad.floor + 7) + " " + (pad.z - 4)
-                    + " " + (pad.x - 2) + " " + (pad.floor + 12) + " " + (pad.z - 4) + " stellurgy:structureTower");
+                    + " " + (pad.x - 2) + " " + (pad.floor + 2 + CORES_PER_COLUMN + TANKS_PER_COLUMN) + " "
+                    + (pad.z - 4) + " stellurgy:structureTower");
         }
         JsonObject precision = economicMachine("precision-assembler-passive", new Block(s.x - 7, s.floor + 1, s.z + 6));
         JsonObject roller = economicMachine("rolling-machine-passive", new Block(s.x + 8, s.floor + 1, s.z + 6));
@@ -114,14 +164,15 @@ public class EconomicProbeExpeditionE2ETest extends SatellitePlayerInstruments {
         JsonObject titanium = economicStock("Titanium", "STICK", 4);
         JsonObject iron = economicStock("Iron", "STICK", 1);
         double vehicleMass = economicMass("stellurgy:nuclearrocketmotor", 2, 0)
-                + economicMass("stellurgy:nuclearcore", 2, 0)
-                + economicMass("stellurgy:nuclearfueltank", 16, 0)
+                + economicMass("stellurgy:nuclearcore", 2 * CORES_PER_COLUMN, 0)
+                + economicMass("stellurgy:nuclearfuelelement", 2 * CORES_PER_COLUMN, 0)
+                + economicMass("stellurgy:nuclearfueltank", 2 * TANKS_PER_COLUMN, 0)
                 + economicMass("stellurgy:guidancecomputer", 1, 0) + economicMass("stellurgy:loader", 1, 1);
         double payloadMass = economicMass("stellurgy:satellite", 1, 0)
                 + economicMass("stellurgy:satelliteprimaryfunction", 1, 7)
                 + economicMass("stellurgy:satellitepowersource", 1, 0) + economicMass("libvulpes:battery", 1, 0);
         JsonObject capital = reply(server().read("stellurgytest fixture capital 0 " + (s.x - 14) + " " + s.floor
-                + " " + (s.z - 12) + " " + (s.x + 28) + " " + (s.floor + 14) + " " + (s.z + 14)));
+                + " " + (s.z - 12) + " " + (s.x + 28) + " " + (s.floor + 33) + " " + (s.z + 14)));
         assertEquals("the complete starting workshop is loaded", 0, capital.get("uninspected").getAsInt());
         System.out.println("ECONOMIC_INITIAL_CAPITAL " + capital);
 
@@ -186,7 +237,7 @@ public class EconomicProbeExpeditionE2ETest extends SatellitePlayerInstruments {
             if (flight == 0) putEconomicStock(clientLog, "stellurgy:satelliteidchip", 0, ownSlotAt(152, 10), 1);
             else swapEconomicChip(clientLog, ownSlotAt(152, 10));
             closeScreen();
-            economicFly(clientLog, serverLog, pad, hydrogen[flight],
+            economicFly(clientLog, serverLog, pad, hydrogen[flight], 2 * TANKS_PER_COLUMN * TANK_VOLUME_MB,
                     vehicleMass + payloadMass + (flight == 1 ? sheets.get("weight").getAsDouble() : 0));
             approach(s.terminal);
             long contact = clientLog.mark();

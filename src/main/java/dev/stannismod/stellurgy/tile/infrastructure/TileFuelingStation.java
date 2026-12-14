@@ -19,6 +19,7 @@ import dev.stannismod.stellurgy.libvulpes.util.INetworkMachine;
 import dev.stannismod.stellurgy.libvulpes.util.IconResource;
 import dev.stannismod.stellurgy.libvulpes.util.ZUtils.RedstoneState;
 import dev.stannismod.stellurgy.libvulpes.util.MachineReach;
+import dev.stannismod.stellurgy.tile.TileFluidTank;
 import dev.stannismod.stellurgy.tile.TileRocketAssemblingMachine;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.client.Minecraft;
@@ -55,6 +56,10 @@ public class TileFuelingStation extends TileInventoriedRFConsumerTank implements
 
     // Tune cadence: Ticks between operations
     private static final int OP_THROTTLE_TICKS = 5;
+
+    // The config's fuel point is 10 mB — the historic unit behind fuelPointsPer10Mb's
+    // name. The pour reads the config in points and converts in one place, here.
+    private static final int MB_PER_FUEL_POINT = 10;
 
     // Stop polling after full for current link/fluid
     private boolean fuelingActive = false;
@@ -181,6 +186,14 @@ public class TileFuelingStation extends TileInventoriedRFConsumerTank implements
             }
         }
 
+        // Depot pull, on the pour's own cadence and ahead of the RF gate: it feeds the
+        // internal buffer so the existing arm/power/redstone machinery needs no changes.
+        // Runs only while a rocket is linked; pullDepotShortfall itself refuses to move
+        // anything the linked rocket cannot use right now.
+        if (linkedRocket != null && (world.getTotalWorldTime() % OP_THROTTLE_TICKS) == 0L) {
+            pullDepotShortfall(pourStepMb());
+        }
+
         super.update(); // IMPORTANT: preserve parent RF/ticking pipeline
     }
 
@@ -304,8 +317,7 @@ public class TileFuelingStation extends TileInventoriedRFConsumerTank implements
         }
 
         // Bounded transfer scaled by throttle; drain exactly the delta that actually landed
-        int step = StellurgyConfiguration.getCurrentConfig().fuelPointsPer10Mb;
-        int toOffer = Math.min(step * OP_THROTTLE_TICKS, tank.getFluidAmount());
+        int toOffer = Math.min(pourStepMb(), tank.getFluidAmount());
         if (toOffer > 0) {
             final int before = linkedRocket.getFuelAmount(typeToFill);
             final int ret    = linkedRocket.addFuelAmount(typeToFill, toOffer);
@@ -337,6 +349,65 @@ public class TileFuelingStation extends TileInventoriedRFConsumerTank implements
     @Override
     public int getPowerPerOperation() {
         return 30;
+    }
+
+    /** One throttled pour pass, in mB: fuelPointsPer10Mb fuel points (10 mB each) per
+     * tick, gathered over the throttle width. The default 25 is 250 mB/tick. */
+    private int pourStepMb() {
+        return StellurgyConfiguration.getCurrentConfig().fuelPointsPer10Mb * MB_PER_FUEL_POINT * OP_THROTTLE_TICKS;
+    }
+
+    /**
+     * Depot pull (rulings 2026-12-13, 2026-12-14): while the internal buffer cannot cover one pour
+     * step, drain the shortfall from liquidtank columns orthogonally adjacent to the
+     * station, so a linked rocket's fuelling is bounded by the depot, not by the buffer's
+     * own capacity. Moves only fluid the linked rocket accepts and still has room for,
+     * only into an empty or same-fluid buffer, and only the shortfall, itself capped at the
+     * craft's remaining room — a station whose
+     * pour cannot use the fluid never drains its depot. The adjacent tank is the column's
+     * mouth (columns drain top-down), and any excess the buffer cannot take is handed
+     * back, so depot fluid is never destroyed. Free by pipe parity: the RF-priced
+     * operation is the rocket-facing pour, not this move.
+     */
+    private void pullDepotShortfall(int pourStepMb) {
+        FluidStack own = tank.getFluid();
+        int shortfall = pourStepMb - (own != null ? own.amount : 0);
+        if (shortfall <= 0) return;
+
+        int moved = 0;
+        for (EnumFacing side : EnumFacing.VALUES) {
+            if (shortfall <= 0) break;
+            TileEntity tile = world.getTileEntity(pos.offset(side));
+            if (!(tile instanceof TileFluidTank)) continue;
+            TileFluidTank column = (TileFluidTank) tile;
+
+            FluidStack contents = column.getOwnContentsCopy();
+            if (contents == null || contents.amount <= 0) continue;
+            Fluid fluid = contents.getFluid();
+            if (own != null && own.getFluid() != fluid) continue;
+            if (!linkedRocket.acceptsPropellant(fluid)) continue;
+            if (!isStationFluidForThisRocket(fluid) || !canRocketFitFluid(fluid)) continue;
+
+            // Cap the request at the craft's remaining room beyond what the buffer already holds:
+            // the depot must lose exactly the craft's fill. Without the cap, a craft whose fills
+            // run off the step grid — a column member's 250 mB tail leaves every boundary pour
+            // short — strands the final step's difference in the station's buffer (measured:
+            // 1,000 mB staged on a 280,000 mB craft, four member tails plus one partial step).
+            int roomPastBuffer = rocketRoomForFluid(fluid) - (own != null ? own.amount : 0);
+            int request = Math.min(shortfall, Math.max(0, roomPastBuffer));
+            if (request <= 0) continue;
+
+            FluidStack pulled = column.drain(new FluidStack(fluid, request), true);
+            if (pulled == null || pulled.amount <= 0) continue;
+            int filled = fill(pulled, true);
+            moved += filled;
+            shortfall -= filled;
+            if (filled < pulled.amount) {
+                // the buffer filled mid-pull: hand the excess back to the column
+                column.fill(new FluidStack(fluid, pulled.amount - filled), true);
+            }
+        }
+        if (moved > 0) syncTE();
     }
 
 
@@ -381,27 +452,34 @@ public class TileFuelingStation extends TileInventoriedRFConsumerTank implements
      * @return boolean on whether the rocket can accept the fluid
      */
     private boolean canRocketFitFluid(Fluid f) {
-        if (f == null || linkedRocket == null) return false;
+        return rocketRoomForFluid(f) > 0;
+    }
+
+    /** The linked rocket's remaining room, in mB, for the fuel type a pour of this fluid would
+     *  fill: the first type the fluid qualifies for that still has room, in the pour's own
+     *  selection order. 0 when the rocket accepts none of it or is already full. */
+    private int rocketRoomForFluid(Fluid f) {
+        if (f == null || linkedRocket == null) return 0;
         // A propellant the rocket's engines cannot burn is not offered at all (C10 STAT-32).
-        if (!linkedRocket.acceptsPropellant(f)) return false;
+        if (!linkedRocket.acceptsPropellant(f)) return 0;
 
-        boolean fits = false;
-
-        // Check every type the fluid qualifies for; OR the results.
         if (FuelRegistry.instance.isFuel(FuelType.LIQUID_OXIDIZER, f)) {
-            fits |= linkedRocket.getFuelAmount(FuelType.LIQUID_OXIDIZER) < linkedRocket.getFuelCapacity(FuelType.LIQUID_OXIDIZER);
+            int room = linkedRocket.getFuelCapacity(FuelType.LIQUID_OXIDIZER) - linkedRocket.getFuelAmount(FuelType.LIQUID_OXIDIZER);
+            if (room > 0) return room;
         }
         if (FuelRegistry.instance.isFuel(FuelType.LIQUID_BIPROPELLANT, f)) {
-            fits |= linkedRocket.getFuelAmount(FuelType.LIQUID_BIPROPELLANT) < linkedRocket.getFuelCapacity(FuelType.LIQUID_BIPROPELLANT);
+            int room = linkedRocket.getFuelCapacity(FuelType.LIQUID_BIPROPELLANT) - linkedRocket.getFuelAmount(FuelType.LIQUID_BIPROPELLANT);
+            if (room > 0) return room;
         }
         if (FuelRegistry.instance.isFuel(FuelType.LIQUID_MONOPROPELLANT, f)) {
-            fits |= linkedRocket.getFuelAmount(FuelType.LIQUID_MONOPROPELLANT) < linkedRocket.getFuelCapacity(FuelType.LIQUID_MONOPROPELLANT);
+            int room = linkedRocket.getFuelCapacity(FuelType.LIQUID_MONOPROPELLANT) - linkedRocket.getFuelAmount(FuelType.LIQUID_MONOPROPELLANT);
+            if (room > 0) return room;
         }
         if (FuelRegistry.instance.isFuel(FuelType.NUCLEAR_WORKING_FLUID, f)) {
-            fits |= linkedRocket.getFuelAmount(FuelType.NUCLEAR_WORKING_FLUID) < linkedRocket.getFuelCapacity(FuelType.NUCLEAR_WORKING_FLUID);
+            int room = linkedRocket.getFuelCapacity(FuelType.NUCLEAR_WORKING_FLUID) - linkedRocket.getFuelAmount(FuelType.NUCLEAR_WORKING_FLUID);
+            if (room > 0) return room;
         }
-
-        return fits;
+        return 0;
     }
 
     @Override

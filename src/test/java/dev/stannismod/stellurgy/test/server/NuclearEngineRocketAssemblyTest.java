@@ -38,64 +38,202 @@ import static org.junit.Assert.assertTrue;
  */
 public class NuclearEngineRocketAssemblyTest extends AbstractSharedServerTest {
 
+    // ---- the full-fuel ascent: the depot behind the station, the honest burn, the native line ----
+
     /**
-     * MECH-RKT-02/03: a normally fuelled craft climbs to the world's own orbit line.
-     * The arranged pad is not a procurement path; this measurement sees neither the
-     * player's input pipeline nor the production of its blocks. The 3,000-tick
-     * observation window includes 800 burning ticks and 2,200 ticks of coasting.
+     * mB: one rocket fuel tank's volume since the 2026-12-13 tenfold capacity ruling (C10 STAT-44):
+     * ten cubic metres in millibuckets.
+     */
+    private static final int TANK_VOLUME_MB = 10_000;
+
+    /** The ascent craft's tanks: the fixture's two centre tanks plus the twenty-six this scenario stacks. */
+    private static final int ASCENT_TANKS = 28;
+
+    /**
+     * mB: one depot member's own volume — what {@code BlockPressurizedFluidTank#createTileEntity}
+     * gives a placed pressure tank: 64,000 at the shipped {@code blockTankCapacity} of 1.0. The
+     * hatch's no-arg default of 16,000 is a chunk-reload path no placed block takes.
+     */
+    private static final int DEPOT_MEMBER_MB = 64_000;
+
+    /**
+     * The depot column's members. The craft takes 280,000 mB and four members span only 256,000 of
+     * it, so the column runs to five — 320,000 mB — and fuelling empties its top four while the
+     * member the station drinks from still holds its last 40,000: that pair is what pins the pull
+     * to the column's own top-down drain.
+     */
+    private static final int DEPOT_COLUMN_TANKS = 5;
+
+    /**
+     * EXPERIMENT dose of the fuelling: batches of 30 forced station updates, each batch refilling
+     * the station's energy. Thirty updates hold six pour cadences (the pour fires on world time
+     * % 5), so 45 batches offer 270 passes of 1,250 mB — 337,500 mB against the 224 passes a
+     * 280,000 mB craft needs, with the arming pass and the natural ticking beside the loop inside
+     * the margin.
+     */
+    private static final int FUELLING_BATCHES = 45;
+
+    /**
+     * EXPERIMENT dose of the burn window: the first 300 flight ticks of a burn that empties the
+     * tanks in about 1,600, so the window reads one steady rate with no burnout edge inside it.
+     */
+    private static final int DRAIN_WINDOW_TICKS = 300;
+
+    /**
+     * The arrival link's budget. The line is crossed about 1,800 ticks after launch (a 1,600-tick
+     * burn and a short coast) and the budget starts after the drain window, so 3,000 ticks covers
+     * the rest of the flight twice over.
+     */
+    private static final int ARRIVAL_BUDGET_TICKS = 3_000;
+
+    /**
+     * kg/mB: liquid hydrogen's density, 70.8 kg/m³ (C10's component table — the figure a tank's own
+     * dry mass is 10 % of), over the 1,000 mB a cubic metre holds.
+     */
+    private static final double HYDROGEN_KG_PER_MB = 70.8 / 1000.0;
+
+    /**
+     * MECH-RKT-02/03: a normally fuelled craft climbs to the world's own orbit line (INV-RKT-28).
+     * The craft is the one a player builds for that flight — the fixture's nuclear stack grown to
+     * three fuelled cores a column and twenty-eight tanks, lifted at a thrust-to-weight of about
+     * 1.5 against the shipped 1.05 minimum, so the launch is judged by the gate as the game ships
+     * it, neither opened nor excused. It is fuelled by a station whose only source is the depot
+     * column standing beside it: the station's own buffer holds 5,000 mB and one pour step is
+     * 1,250, so a 280,000 mB craft cannot fill unless the station drains its depot
+     * (MECH-INFRA-18) — the tanks reading full is that pull's coverage, and the depot reading
+     * drained from its top is the column's own law carrying the pull.
+     *
+     * <p>The burn is read as a window over the tanks' own amount — two reads, the world ticks the
+     * stamps count between them, against the honest law's share {@code F·τ/v_e} in kilograms over
+     * hydrogen's density as the rate the climb must drain. The arrival is read as the link
+     * production's own gate writes: {@code onOrbitReached} fires exactly when the craft crosses the
+     * world's orbit line, and the test mixin records it as {@code rocket_ascent_arrival} carrying
+     * the craft's entity id.</p>
+     *
+     * <p>The arranged pad and depot are not a procurement path; this measurement sees neither the
+     * player's input pipeline nor the production of its blocks. Does not see: the launch countdown
+     * (instant), a passenger's deorbit confirmation (the seat flies empty), the pour's rate as a
+     * number (capacity reached and the flight's drain are what the two laws leave observable), or
+     * a tier-2 craft's climb ({@code TierTwoCraftFlightModelGroupTest}'s).</p>
      */
     @Test
-    @dev.stannismod.stellurgy.test.contract.Pins("INV-RKT-28")
-    @dev.stannismod.stellurgy.test.contract.Wait(shape = dev.stannismod.stellurgy.test.contract.Wait.Shape.EXPERIMENT,
-            at = "for (int sample = 0; sample < 10; sample++)",
-            why = "observe the trajectory during a fixed 3,000-world-tick window, including burnout and coast")
+    @Pins({"INV-RKT-28", "INV-INFRA-16", "INV-INFRA-17"})
+    @RedWitness(member = "TileFuelingStation#pullDepotShortfall",
+            at = "int shortfall = pourStepMb - (own != null ? own.amount : 0);", replacedBy = "int shortfall = 0;",
+            fails = "INV-RKT-28 the station fills the craft from its depot", on = "2026-12-13")
+    @RedWitness(member = "TileFuelingStation#pourStepMb",
+            at = "return StellurgyConfiguration.getCurrentConfig().fuelPointsPer10Mb * MB_PER_FUEL_POINT * OP_THROTTLE_TICKS;",
+            replacedBy = "return MB_PER_FUEL_POINT * OP_THROTTLE_TICKS;",
+            fails = "INV-RKT-28 the station fills the craft from its depot", on = "2026-12-13")
+    @RedWitness(member = "EntityRocket#burnPropellant",
+            at = "double kg = StatsRocket.ejectedMassPerTick(forceNewtons, ve.getAsDouble()) * Math.max(1, ticks);",
+            replacedBy = "double kg = forceNewtons * 0.05 / ve.getAsDouble() * Math.max(1, ticks);",
+            fails = "INV-RKT-28 the climb burns the honest law's share of the tanks", on = "2026-12-13")
+    @RedWitness(member = "StatsRocket#getAcceleration",
+            at = "return netClimbPerTick(getMass(), gravitationalMultiplier);", replacedBy = "return 0;",
+            fails = "INV-RKT-28 a full-fuel ascent reaches the native line", on = "2026-12-13")
+    @Wait(shape = Wait.Shape.WINDOW, at = "Window<Reply> drain = Window.over(",
+            why = "no record announces a tick's burn; the tanks' own amount at two reads and the world"
+                    + " ticks between them name the rate")
     public void aNormallyFuelledNuclearCraftReachesTheNativeOrbitLine() throws Exception {
         FixtureSite site = site();
         arrange("stellurgytest config set rocketRequireFuel true").requireOk();
         try {
-        arrange("stellurgytest chunk forceload 0 " + (site.x >> 4) + " " + (site.z >> 4)).requireOk();
-        int[] builder = RocketFixture.placeAt(site, c -> arrange(c).raw(),
-                "with-nuclear-stack", 2, 15, "the full-fuel ascent measurement");
-        for (int dy = 3; dy <= 8; dy++) {
-            for (int dx : new int[]{2, 4}) {
-                arrange("stellurgytest place 0 " + (site.x + dx) + " " + (site.y + 1 + dy)
-                        + " " + (site.z + 3) + " stellurgy:nuclearfueltank")
-                        .requireOk("extending the two tank columns");
+            arrange("stellurgytest chunk forceload 0 " + (site.x >> 4) + " " + (site.z >> 4)).requireOk();
+            int[] builder = RocketFixture.placeAt(site, c -> arrange(c).raw(),
+                    "with-nuclear-stack", 2, 22, "the full-fuel ascent, its station and its depot stand in this volume");
+            // The craft this flight needs. The fixture's one-core stack is grown to three fuelled
+            // cores a column — the tally counts every core whose stack ends on a nozzle — and the
+            // side tank columns are carried to the craft's twenty-eight tanks; six cores lift that
+            // wet mass past the shipped gate where the fixture's two could not. The core at y+3
+            // replaces a tank the fixture laid, and the tower rises one course above the craft's
+            // top so the assembly scan takes the whole build in.
+            for (int dy : new int[]{3, 4}) {
+                for (int dx : new int[]{2, 4}) {
+                    arrange("stellurgytest place 0 " + (site.x + dx) + " " + (site.y + dy) + " " + (site.z + 3)
+                            + " stellurgy:nuclearcore").requireOk("growing each nozzle's core stack to three");
+                    arrange("stellurgytest fixture core fuel 0 " + (site.x + dx) + " " + (site.y + dy) + " " + (site.z + 3))
+                            .requireOk("fueling each added core through its own slot, as the fixture fuels its own");
+                }
             }
-        }
-        for (int dy = 7; dy <= 11; dy++) {
-            arrange("stellurgytest place 0 " + (site.x - 1) + " " + (site.y + dy)
-                    + " " + (site.z + 2) + " stellurgy:structureTower")
-                    .requireOk("extending the assembly scan tower");
-        }
-        int rocket = rockets.assembleBuilt(site, c -> act(c).raw(), builder);
-        arrange("stellurgytest rocket set-destination " + rocket + " 0").requireOk();
-        String station = "0 " + (site.x + 6) + " " + (site.y + 1) + " " + (site.z + 3);
-        arrange("stellurgytest place " + station + " stellurgy:fuelingStation").requireOk();
-        arrange("stellurgytest infra link " + station + " " + rocket).requireOk();
-        for (int batch = 0; batch < 100; batch++) {
-            arrange("stellurgytest energy inject " + station + " 1000").requireOk();
-            arrange("stellurgytest fluid inject " + station + " hydrogen 5000").requireOk();
-            act("stellurgytest tile force-tick-clock " + station + " 30").requireOk();
-        }
-        Reply fuelled = read("stellurgytest rocket info " + rocket);
-        System.out.println("NATIVE_ASCENT_FUELLED " + fuelled.raw());
-        Reply workingFluid = Reply.of(Reply.of(fuelled.object("fuel")).object("NUCLEAR_WORKING_FLUID"));
-        assertEquals("sixteen full native tanks", 16000, workingFluid.integer("amount"));
-        assertEquals("the actual hydrogen-specific burn, not the base flow", 20, workingFluid.integer("rate"));
-        Events ascent = new Events(c -> read(c).raw(),
-                t -> GameTicks.advance(client(), GameTicks.world(0), t), evictionReports());
-        long mark = ascent.markInstrumented();
-        Reply launched = act("stellurgytest rocket launch " + rocket + " false instant").requireOk();
-        assertTrue("the native fuel gate accepts the actual ascent: "
-                + read("stellurgytest rocket info " + rocket).raw(), launched.bool("isInFlight"));
-        for (int sample = 0; sample < 10; sample++) {
-            GameTicks.advance(client(), GameTicks.world(0), 300);
-            System.out.println("NATIVE_ASCENT_SAMPLE " + read("stellurgytest rocket info " + rocket).raw());
-        }
-        String arrival = ascent.since(mark, "rocket_ascent_arrival");
-        assertEquals("a full-fuel ascent must reach the native line: " + arrival,
-                1, Events.recordsWhere(arrival, "e", String.valueOf(rocket)).size());
+            for (int dy = 5; dy <= 17; dy++) {
+                for (int dx : new int[]{2, 4}) {
+                    arrange("stellurgytest place 0 " + (site.x + dx) + " " + (site.y + dy) + " " + (site.z + 3)
+                            + " stellurgy:nuclearfueltank").requireOk("carrying the side tank columns to the craft's tanks");
+                }
+            }
+            for (int dy = 7; dy <= 18; dy++) {
+                arrange("stellurgytest place 0 " + (site.x - 1) + " " + (site.y + dy) + " " + (site.z + 2)
+                        + " stellurgy:structureTower").requireOk("raising the scan tower above the craft's top course");
+            }
+            int rocket = rockets.assembleBuilt(site, c -> act(c).raw(), builder);
+            arrange("stellurgytest rocket set-destination " + rocket + " 0").requireOk();
+
+            // The station and the depot it drinks from. The depot is the ONLY fluid this scenario
+            // offers — nothing is injected into the station itself — so the craft's tanks can only
+            // fill through the pull, and the station's own 5,000 mB buffer could not cover a
+            // 280,000 mB craft however long it poured.
+            String station = "0 " + (site.x + 6) + " " + (site.y + 1) + " " + (site.z + 3);
+            arrange("stellurgytest place " + station + " stellurgy:fuelingStation").requireOk();
+            for (int dy = 1; dy <= DEPOT_COLUMN_TANKS; dy++) {
+                arrange("stellurgytest place 0 " + (site.x + 7) + " " + (site.y + dy) + " " + (site.z + 3)
+                        + " stellurgy:liquidTank").requireOk("standing the depot column beside the station");
+            }
+            int depotMb = DEPOT_COLUMN_TANKS * DEPOT_MEMBER_MB;
+            Reply filled = arrange("stellurgytest fluid inject 0 " + (site.x + 7) + " " + (site.y + 1) + " "
+                    + (site.z + 3) + " hydrogen " + depotMb);
+            requireArranged("the depot column must take its " + depotMb + " mB of hydrogen: " + filled,
+                    filled.ok() && filled.integer("filled") == depotMb);
+            arrange("stellurgytest infra link " + station + " " + rocket).requireOk();
+            for (int batch = 0; batch < FUELLING_BATCHES; batch++) {
+                arrange("stellurgytest energy inject " + station + " 1000").requireOk();
+                act("stellurgytest tile force-tick-clock " + station + " 30").requireOk();
+            }
+
+            Reply fuelled = info(rocket);
+            Reply workingFluid = Reply.of(Reply.of(fuelled.object("fuel")).object("NUCLEAR_WORKING_FLUID"));
+            assertEquals("INV-RKT-28 the station fills the craft from its depot — twenty-eight tanks at"
+                    + " their capacity: " + fuelled, ASCENT_TANKS * TANK_VOLUME_MB, workingFluid.integer("amount"));
+            Reply depotTop = read("stellurgytest fluid stored 0 " + (site.x + 7) + " "
+                    + (site.y + DEPOT_COLUMN_TANKS) + " " + (site.z + 3));
+            Reply depotMouth = read("stellurgytest fluid stored 0 " + (site.x + 7) + " " + (site.y + 1)
+                    + " " + (site.z + 3));
+            assertEquals("INV-RKT-28 the depot drained through its column's own law, top member first: "
+                    + depotTop, 0, depotTop.elements("tanks")[0].integerOr("amount", 0));
+            assertEquals("INV-RKT-28 the depot's mouth holds the column's whole remainder — the pull took"
+                            + " exactly the craft's fill and no drop more: " + depotMouth,
+                    depotMb - ASCENT_TANKS * TANK_VOLUME_MB,
+                    depotMouth.elements("tanks")[0].integerOr("amount", 0));
+
+            Events ascent = new Events(c -> read(c).raw(),
+                    t -> GameTicks.advance(client(), GameTicks.world(0), t), evictionReports());
+            long mark = ascent.markInstrumented();
+            Reply launched = act("stellurgytest rocket launch " + rocket + " false instant").requireOk();
+            assertTrue("the shipped launch gate must accept the craft as built: " + launched,
+                    launched.bool("isInFlight"));
+
+            // The honest law's rate, from the thrust the craft itself reports: F·τ/v_e in kilograms
+            // a tick, over hydrogen's density to millibuckets.
+            double thrustN = fuelled.number("thrust");
+            double drainMbPerTick = thrustN * TICK_SECONDS / HYDROGEN_EXHAUST_VELOCITY / HYDROGEN_KG_PER_MB;
+            Window<Reply> drain = Window.over(() -> info(rocket), client(), GameTicks.world(0),
+                    t -> GameTicks.advance(client(), GameTicks.world(0), t), DRAIN_WINDOW_TICKS);
+            // A rate over the span the window's own stamps counted: each end may miscount one entity
+            // tick (a read lands mid-tick) and the amount is whole millibuckets.
+            assertEquals("INV-RKT-28 the climb burns the honest law's share of the tanks, " + drainMbPerTick
+                            + " mB a tick: " + drain, -drainMbPerTick * drain.tickSpan(),
+                    drain.change(r -> Reply.of(Reply.of(r.object("fuel")).object("NUCLEAR_WORKING_FLUID")).integer("amount")),
+                    2 * drainMbPerTick + 1);
+
+            String arrivals = ascent.awaitMatching(mark, "rocket_ascent_arrival",
+                    reply -> Events.countRecords(reply, "e", String.valueOf(rocket)) > 0,
+                    "carrying e = " + rocket, "INV-RKT-28 a full-fuel ascent reaches the native line",
+                    ARRIVAL_BUDGET_TICKS);
+            java.util.List<String> arrived = Events.recordsWhere(arrivals, "e", String.valueOf(rocket));
+            assertEquals("INV-RKT-28 the ascent crosses the world's own orbit line exactly once: " + arrivals,
+                    1, arrived.size());
+            measured("full-fuel ascent", "thrustN=" + thrustN, "drainMbPerTick=" + drainMbPerTick,
+                    "drainSpan=" + drain.tickSpan(), "arrivalY=" + Events.number(arrived.get(0), "y"));
         } finally {
             arrange("stellurgytest chunk release 0 " + (site.x >> 4) + " " + (site.z >> 4)).requireOk();
             arrange("stellurgytest config set rocketRequireFuel false").requireOk();

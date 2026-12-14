@@ -32,7 +32,9 @@ deliberately absent from this matrix: find a flag's readers with a grep for its 
   - **contract** = value other subsystems hardcode-assume; changing it is save/protocol-breaking.
 - **FLAG** column: `⚑ DEAD` (declared but no functional read), `⚑ SPLIT` (accrual gated but not
   consequence, or vice-versa), `⚑ STALE` (captured into a static at class-load, disconnected from the
-  live singleton / from sync). Empty = clean.
+  live singleton / from sync), `⚑ NO-DISK` (functionally read but no `config.get` line — the compiled
+  default is the only writer, so the config file cannot set the value and never lists the entry). Empty
+  = clean.
 
 ## Rockets (`ROCKET`; owned by rocket-entity MECH-RKT-*, rocket-assembly MECH-RASM-*)
 
@@ -45,6 +47,7 @@ deliberately absent from this matrix: find a flag's readers with a grep for its 
 |---|---|---|---|---|---|
 | rocketRequireFuel | boolean† | rocketsRequireFuel | fuel requirement for flight, BOTH tiers: the tier-1 fuel gate and drain, and tier-2 consumption (C10 STAT-38..40) | `false` = fly without fuel (classic); a tier-2 craft's drives are live with empty tanks and nothing is drained | |
 | canBeFueledByHand | boolean | canBeFueledByHand | hand-fuelling of rockets | `false` = no manual fuel | |
+| fuelPointsPer10Mb | int | fuelPointsPer10Mb | fueling-station pour rate, in the config's historic fuel points (10 mB each) per tick; one throttled pour step = points × 10 mB × `OP_THROTTLE_TICKS` (MECH-INFRA-12), fed by the depot pull (MECH-INFRA-18); default 25 = 250 mB/tick (ruling 2026-12-13) | `0` = no fuel accrual, the station's relevant/full redstone still runs | |
 | nuclearRocketsRespectArtifactGating | boolean† | nuclearRocketsRespectArtifactGating | nuclear-rocket artifact gating (mission) | `false` = ignore gating | |
 | nuclearRocketsRequireArtifactForGatedStations | boolean† | nuclearRocketsRequireArtifactForGatedStations | station-destination artifact rule | `false` = stations exempt | |
 | rocketThrustMultiplier | double† | thrustMultiplier | tier-1 engines' `F_max` AND mass flow together, `v_e` unchanged (StatsRocket, C10 STAT-30) | identity `1.0`; tunable — no off | |

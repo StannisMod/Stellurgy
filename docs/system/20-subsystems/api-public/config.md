@@ -85,6 +85,7 @@ Copy constructor iterates `@ConfigProperty` fields sorted by name and shallow-co
 `†` = `needsSync=true`. Disk keys live in `loadPreInit`; values are `tunable` unless marked contract.
 
 **Rockets** (`ROCKET`, `:515-550`): `rocketRequireFuel`, `canBeFueledByHand`,
+`fuelPointsPer10Mb`,
 `nuclearRocketsRespectArtifactGating†`, `nuclearRocketsRequireArtifactForGatedStations†`,
 `rocketThrustMultiplier†`, `fuelCapacityMultiplier†`, `nuclearCorePowerRatio†`,
 `automaticRetroRockets`, `orbit†` (contract: orbit height), `stationClearanceHeight†`,

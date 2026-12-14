@@ -561,6 +561,10 @@ enum ProbeVerbKind {
             case "place":
             case "space set-block":
             case "telescope place":
+            // One fuel element inserted through the nuclear core's own slot, the same insert a
+            // right-click on the core makes with the element in hand: part of the craft a start
+            // fast-forwards, no different in kind from the blocks the craft is placed from.
+            case "fixture core fuel":
                 return BUILD;
             case "arrange charged-item":
             case "arrange coded-item":

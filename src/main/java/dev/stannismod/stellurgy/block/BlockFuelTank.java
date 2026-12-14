@@ -260,8 +260,14 @@ public class BlockFuelTank extends BlockFullyRotatable implements IFuelTank {
     }
 
 
-    /** What every rocket fuel tank holds, millibuckets: one cubic metre of its role's fluid. */
-    public static final int CAPACITY_MB = 1000;
+    /**
+     * What every rocket fuel tank holds, millibuckets: ten cubic metres of its role's fluid. Scaled up
+     * from one cubic metre by the 2026-12-13 per-tank x10 ruling, so the honest Karman-line delta-v
+     * budget is reachable with buildable tank counts. The mB-is-a-litre rule stays; the
+     * one-block-one-cubic-metre story is traded away — a full hydrogen tank is 708 kg of propellant
+     * held by the 7.08 kg the tank itself masses, 100:1 wet:dry.
+     */
+    public static final int CAPACITY_MB = 10_000;
 
     @Override
     public int getMaxFill(World world, BlockPos pos, IBlockState state) {

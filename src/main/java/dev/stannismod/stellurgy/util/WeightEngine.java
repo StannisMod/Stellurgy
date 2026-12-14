@@ -78,9 +78,11 @@ public final class WeightEngine {
     private static final double DEFAULT_FLUID_FALLBACK_DENSITY = 998.0;
 
     // Stellurgy component defaults (kg) — heavy, purpose-built parts that should not fall back to material.
-    // An empty propellant tank is 10 % of the mass it holds full (maintainer ruling 2026-10-17; real
-    // stages run 4-10 %, Falcon 9's second stage ~4 t dry on ~111 t of propellant). Each holds 1 m³ of
-    // its role's fluid, so: 0.1 x 1021 (hydrazine), 0.1 x 70.8 (liquid hydrogen), 0.1 x 1141 (LOX).
+    // An empty propellant tank keeps the mass it was given for a one-cubic-metre fill (maintainer ruling
+    // 2026-10-17: 10 % of the mass it held full; real stages run 4-10 %, Falcon 9's second stage ~4 t dry
+    // on ~111 t of propellant) — 0.1 x 1021 (hydrazine), 0.1 x 70.8 (liquid hydrogen), 0.1 x 1141 (LOX).
+    // The 2026-12-13 per-tank x10 capacity ruling kept these masses where they were, so a full tank is
+    // now 100:1 wet:dry — the price that ruling named and took consciously.
     private static final double MONOPROPELLANT_TANK_MASS = 102.1;
     private static final double HYDROGEN_TANK_MASS = 7.08;
     private static final double OXIDIZER_TANK_MASS = 114.1;

@@ -22130,6 +22130,37 @@ public class TestProbeCommand extends CommandBase {
             send(sender, jsonMap(result));
             return;
         }
+        if (args.length >= 6 && "core".equalsIgnoreCase(args[0]) && "fuel".equalsIgnoreCase(args[1])) {
+            // /stellurgytest fixture core fuel <dim> <x> <y> <z> — loads one fresh fuel element into
+            // the nuclear core at pos through the core's own slot, the same insert the rocket
+            // fixture's nuclear variants make (loadFuelElement below). The one world-side way to
+            // fuel a core a fixture did not place, for a scenario that extends a fixture's core
+            // stack. Refuses a tile that is not a nuclear core and a slot that already holds an
+            // element, so a mis-aimed call cannot silently load nothing or double a stack.
+            int dim = parseIntOr(args[2], Integer.MIN_VALUE);
+            int x = parseIntOr(args[3], 0);
+            int y = parseIntOr(args[4], 0);
+            int z = parseIntOr(args[5], 0);
+            net.minecraft.world.WorldServer world = server.getWorld(dim);
+            if (world == null) {
+                send(sender, "{\"error\":\"world not loaded\",\"dim\":" + dim + "}");
+                return;
+            }
+            BlockPos pos = new BlockPos(x, y, z);
+            TileEntity tile = world.getTileEntity(pos);
+            if (!(tile instanceof dev.stannismod.stellurgy.tile.TileNuclearCore)) {
+                send(sender, "{\"error\":\"tile is not a nuclear core\",\"tile\":\""
+                        + (tile == null ? "null" : tile.getClass().getName()) + "\"}");
+                return;
+            }
+            if (!((dev.stannismod.stellurgy.tile.TileNuclearCore) tile).fuel().getStackInSlot(0).isEmpty()) {
+                send(sender, "{\"error\":\"core already holds an element\",\"pos\":[" + x + "," + y + "," + z + "]}");
+                return;
+            }
+            loadFuelElement(world, pos);
+            send(sender, "{\"ok\":true,\"loaded\":true}");
+            return;
+        }
         // pre-load a 3×3 chunk area around the fixture origin
         // so per-variant setBlockState below hits loaded chunks. ROCKET
         // FIXTURE IS DEDUCTED FROM THIS PATH: aggressive pre-load there

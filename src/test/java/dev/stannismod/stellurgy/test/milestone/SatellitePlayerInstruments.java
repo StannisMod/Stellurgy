@@ -61,12 +61,30 @@ public abstract class SatellitePlayerInstruments extends AbstractPlayerE2ETest {
     protected static final int CHAT_BUDGET = 40;
     /** The builder's job is 100 ticks of power (`TileSatelliteBuilder`); the deadline is three times it. */
     protected static final int BUILD_BUDGET = 300;
-    /** The assembler scans and builds in timed steps; a minute is its deadline. */
-    protected static final int ASSEMBLY_BUDGET = 1_200;
-    /** A launch counts down 200 ticks and climbs to the orbit line; two minutes is its deadline. */
-    protected static final int RELEASE_BUDGET = 2_400;
+    /** The assembler scans and builds in timed steps; two minutes is its deadline — the tenfold-capacity
+     *  delivery craft stands thirty-two courses and scans for proportionally longer than the low craft
+     *  this deadline was cut for. */
+    protected static final int ASSEMBLY_BUDGET = 2_400;
+    /** A launch counts down 200 ticks and climbs to the orbit line; three minutes is its deadline — the
+     *  delivery craft burns about 1,800 ticks and coasts 400 more before the line. */
+    protected static final int RELEASE_BUDGET = 3_600;
     /** A terminal tries every 16 ticks and contact waits for sight: one orbit of ~3 000 ticks, twice. */
     protected static final int CONTACT_BUDGET = 6_000;
+
+    /** Buckets the player pours by hand before the depot takes over: enough that the manual path's
+     *  working-fluid identity is asserted on his own hand, not enough to stand in for the station. */
+    protected static final int HAND_BUCKET_COUNT = 3;
+
+    /**
+     * EXPERIMENT dose of the depot fuelling, ticks a slice: the craft's tanks take 517,000 mB past
+     * the hand pours at the shipped pour rate of 250 mB a tick (1,250 mB every five ticks), and one
+     * client wait may hold no more than the bridge's own read budget — three quarters of the bot's
+     * 120-second timeout, 1,800 ticks — so the span is waited in slices two thirds of that.
+     */
+    protected static final int DEPOT_FUELLING_SLICE_TICKS = 1_200;
+
+    /** The depot fuelling's slices: two hold 2,400 ticks, the pour's 2,070 with the arming pass inside. */
+    protected static final int DEPOT_FUELLING_SLICES = 2;
 
     protected final EvictionReports evictions = new EvictionReports();
     protected Site economicBase;
@@ -113,7 +131,11 @@ public abstract class SatellitePlayerInstruments extends AbstractPlayerE2ETest {
         if (z > economicBase.z + 5.5d) {
             walkEconomicLeg(bypass, z);
             walkEconomicLeg(bypass, lane);
-        } else if (z > economicBase.z + 2.5d) {
+        // The boundary is the obstacle row (z + 3: the monitoring station, the crafting table and
+        // the hydrogen tanks all stand in it), not the stand row: a walker north of it faces his
+        // own obstacle when crossing south to the far lane, while the lane behind him is always
+        // clear. At or south of the obstacle row the far-lane crossing runs away from it instead.
+        } else if (z > economicBase.z + 3d) {
             walkEconomicLeg(x, economicBase.z + 4.5d);
             walkEconomicLeg(bypass, economicBase.z + 4.5d);
             walkEconomicLeg(bypass, lane);
@@ -133,7 +155,9 @@ public abstract class SatellitePlayerInstruments extends AbstractPlayerE2ETest {
     }
 
     @Wait(shape = Wait.Shape.STIMULUS, at = "for (int correction = 0; correction < 4; correction++)",
-            why = "four finite commanded walking corrections; the final two sneak for precise corridor placement")
+            why = "four finite commanded walking corrections; a short leg and the final two sneak —"
+                    + " the bridge holds each key a few client ticks past its wait, and only a sneak's"
+                    + " step keeps that slack inside a stand cell's margin")
     protected void walkEconomicLeg(double targetX, double targetZ) throws Exception {
         double speed = 0.2d;
         for (int correction = 0; correction < 4; correction++) {
@@ -141,20 +165,28 @@ public abstract class SatellitePlayerInstruments extends AbstractPlayerE2ETest {
             double x = before.get("playerPosX").getAsDouble(), z = before.get("playerPosZ").getAsDouble();
             double distance = Math.hypot(targetX - x, targetZ - z);
             if (distance > 0.1d) {
-                if (correction == 2) speed *= 0.3d;
+                // Sneak any leg short enough that walk-speed slack — the ticks the key stays held
+                // through the release round-trip — is a large share of it, and always the final two
+                // corrections. The sneaked step is the physical sneak speed, never the measured
+                // one: a leg stretched by latency measures nearly a block a tick, and that figure
+                // sizing the next correction's ticks is how a one-block correction comes to
+                // command a single tick. The measured speed is clamped to the walk ceiling for
+                // the same reason.
+                boolean sneak = distance <= 1.5d || correction >= 2;
+                double step = sneak ? 0.065d : Math.min(0.25d, speed);
                 input().setLook((float) Math.toDegrees(Math.atan2(x - targetX, targetZ - z)), 0);
-                int ticks = distance <= 1 ? 1 : Math.max(1, (int) Math.floor(distance / speed));
+                int ticks = Math.max(1, (int) Math.floor(distance / step));
                 System.out.println("ECONOMIC_WALK " + x + "," + z + " -> " + targetX + "," + targetZ + " ticks=" + ticks);
-                if (correction >= 2) input().holdKey(KEY_SNEAK);
+                if (sneak) input().holdKey(KEY_SNEAK);
                 input().holdKey(17);
                 try { client().waitWorldTicks(ticks); }
-                finally { input().releaseKey(17); if (correction >= 2) input().releaseKey(KEY_SNEAK); }
+                finally { input().releaseKey(17); if (sneak) input().releaseKey(KEY_SNEAK); }
                 JsonObject after = reply(server().read("stellurgytest player position-of " + PLAYER));
                 double travelled = Math.hypot(after.get("playerPosX").getAsDouble() - x,
                         after.get("playerPosZ").getAsDouble() - z);
                 assertTrue("the walking leg is unobstructed: " + before + " -> " + after,
                         distance <= 1 || travelled >= distance / 2);
-                speed = travelled / ticks;
+                speed = Math.min(0.25d, travelled / ticks);
             }
         }
     }
@@ -269,10 +301,15 @@ public abstract class SatellitePlayerInstruments extends AbstractPlayerE2ETest {
         press(2);
     }
 
-    @Wait(shape = Wait.Shape.STIMULUS, at = "for (int bucket = 0; bucket < 16; bucket++)",
-            why = "sixteen 1,000-mB bucket transfers from finite initial hydrogen stock into sixteen native tanks")
+    @Wait(shape = Wait.Shape.STIMULUS, at = "for (int bucket = 0; bucket < HAND_BUCKET_COUNT; bucket++)",
+            why = "three 1,000-mB bucket transfers from the finite hydrogen stock: his own hand starts the"
+                    + " craft's fuel, and the manual path's working-fluid identity is what the record below breaks")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "for (int slice = 0; slice < DEPOT_FUELLING_SLICES; slice++)",
+            why = "the dose of the depot fuelling: no record announces a pour, so the span is spent at the"
+                    + " shipped rate — 250 mB a tick against the 517,000 mB the craft still takes past the hand"
+                    + " pours — and what is read after it is the tanks, which no further pour would change")
     protected void economicFly(Events clientLog, Events serverLog, Site site, Block hydrogen,
-            double expectedDryMassKg) throws Exception {
+            int expectedFuelMb, double expectedDryMassKg) throws Exception {
         visit(clientLog, site.assembler, -2, 0);
         long scanned = serverLog.mark();
         input().clickButtonAt(0);
@@ -287,7 +324,7 @@ public abstract class SatellitePlayerInstruments extends AbstractPlayerE2ETest {
         JsonObject assembled = reply(server().read("stellurgytest rocket info " + rocket));
         assertEquals("the built delivery carries its complete payload exactly once", expectedDryMassKg,
                 assembled.get("dry_mass_kg").getAsDouble(), expectedDryMassKg * 1e-6);
-        for (int bucket = 0; bucket < 16; bucket++) {
+        for (int bucket = 0; bucket < HAND_BUCKET_COUNT; bucket++) {
             economicHand(clientLog, "minecraft:bucket");
             approach(hydrogen);
             useBlock(hydrogen);
@@ -305,14 +342,56 @@ public abstract class SatellitePlayerInstruments extends AbstractPlayerE2ETest {
             assertTrue("the carried hydrogen contributes to the wet mass",
                     transferred.get("wet_mass_kg").getAsDouble() > transferred.get("dry_mass_kg").getAsDouble());
         }
+
+        // The fuel corner's generator, stoked for this flight: its coal is the pour's whole power
+        // budget. He stands WEST of it, on the pad-side column: the approach's last leg walks north
+        // down that column, and whatever the bridge's key-hold slack adds past the stand lands on
+        // open floor — the stand south of the generator put the machine itself one block past the
+        // target, and the slack walked him into it.
+        visit(clientLog, site.stationGenerator, -1, 0);
+        putEconomicStock(clientLog, "minecraft:coal", 0, onlyOwnSlot(), 8);
+        closeScreen();
+
+        // The player binds his linker to the fueling station and completes the link on the craft
+        // itself, the same pair of uses that binds his monitoring station below. The station's south
+        // face stands behind its own generator, so he steps into the gap column between the craft and
+        // the corner: past the craft's east column on the lane, then north beside it.
+        economicHand(clientLog, "libvulpes:linker");
+        approach(new Block(site.x + 2, site.floor, site.z + 3));
+        approach(new Block(site.x + 5, site.floor, site.z - 1));
+        long stationBound = clientLog.mark();
+        input().holdKey(KEY_SNEAK);
+        try { useBlock(site.fuelingStation); } finally { input().releaseKey(KEY_SNEAK); }
+        clientLog.awaitMatching(stationBound, "client_slot_tag_set", r -> Events.anyRecordHas(r, "item", "libvulpes:linker"),
+                "bound linker", "the server's programmed linker reaches his client", SCREEN_BUDGET);
+        JsonObject stationBinding = client().reportPlayerItems().getAsJsonObject("held").getAsJsonObject("tag");
+        assertTrue("the player bound his linker to the fueling station", stationBinding.has("MasterPos"));
+        approach(new Block(site.rocketSide.x, site.rocketSide.y, site.rocketSide.z + 4));
+        lookAt(site.rocketSide);
+        JsonObject stationAimed = client().reportMouseOver();
+        assertEquals("the programmed linker targets the actual carrier", rocket, stationAimed.get("entityId").getAsLong());
+        long stationLinked = clientLog.mark();
+        press(USE);
+        clientLog.awaitMatching(stationLinked, "client_slot_tag_set", r -> Events.anyRecordHas(r, "item", "libvulpes:linker"),
+                "completed link", "the server's completed linker reaches his client", SCREEN_BUDGET);
+
+        // The depot fuelling: the station's only source is the column beside it, and the craft is
+        // full when its tanks read their own capacity back.
+        for (int slice = 0; slice < DEPOT_FUELLING_SLICES; slice++) {
+            client().waitWorldTicks(DEPOT_FUELLING_SLICE_TICKS);
+        }
         JsonObject fuelled = reply(server().read("stellurgytest rocket info " + rocket));
         JsonObject fuel = fuelled.getAsJsonObject("fuel").getAsJsonObject("NUCLEAR_WORKING_FLUID");
-        assertEquals("the player filled the actual native tanks", 16000, fuel.get("amount").getAsInt());
-        assertEquals("the installed hydrogen consumption is real", 20, fuel.get("rate").getAsInt());
-        double carriedHydrogen = reply(server().read("stellurgytest weight fluid hydrogen 16000")).get("weight").getAsDouble();
+        assertEquals("his hand and the depot together fill the craft's tanks",
+                expectedFuelMb, fuel.get("amount").getAsInt());
+        assertEquals("the craft carries the tenfold-capacity tanks it was built with",
+                expectedFuelMb, fuel.get("capacity").getAsInt());
+        double carriedHydrogen = reply(server().read("stellurgytest weight fluid hydrogen " + expectedFuelMb)).get("weight").getAsDouble();
         assertEquals("the full hydrogen stock contributes its configured mass", expectedDryMassKg + carriedHydrogen,
                 fuelled.get("wet_mass_kg").getAsDouble(), expectedDryMassKg * 1e-6);
         System.out.println("ECONOMIC_FULLY_FUELLED " + fuelled);
+        System.out.println("ECONOMIC_DEPOT_AFTER " + server().read("stellurgytest fluid stored 0 "
+                + (site.x + 7) + " " + (site.floor + 1) + " " + (site.z - 2)));
         Block monitor = new Block(site.x - 1, site.floor + 1, site.z + 3);
         economicHand(clientLog, "libvulpes:linker");
         approach(monitor);
@@ -371,6 +450,10 @@ public abstract class SatellitePlayerInstruments extends AbstractPlayerE2ETest {
         final Block hatch;
         /** A fuel tank of the rocket, the side he is closest to: what he aims at to board. */
         final Block rocketSide;
+        /** The fueling station east of the pad, which fills the craft from the depot beside it. */
+        final Block fuelingStation;
+        /** The coal generator between the fueling station and the walking lane, the pour's power budget. */
+        final Block stationGenerator;
 
         Site(int x, int floor, int z) {
             this.x = x;
@@ -390,6 +473,10 @@ public abstract class SatellitePlayerInstruments extends AbstractPlayerE2ETest {
             // On his side of the guidance computer, so neither stands in front of the other.
             hatch = new Block(x + 1, floor + 4, z - 2);
             rocketSide = new Block(x + 1, floor + 2, z - 2);
+            // East of the pad, outside the assembler's reach: the fueling station, its coal generator
+            // on the lane side of it, and one block further east the depot column the station drinks from.
+            fuelingStation = new Block(x + 6, floor + 1, z - 2);
+            stationGenerator = new Block(x + 6, floor + 1, z - 1);
         }
     }
 

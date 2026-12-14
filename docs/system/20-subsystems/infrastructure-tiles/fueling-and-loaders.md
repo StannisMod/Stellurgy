@@ -18,19 +18,21 @@ rocket. All are `IInfrastructure` with `disconnectOnLiftOff()==true`.
 - **MECH-INFRA-12 — Fuel transfer & fluid lock-in.** `TileFuelingStation.performFunction`
   (throttled `OP_THROTTLE_TICKS`, tunable) picks the first matching rocket tank
   (oxidizer → bipropellant → monopropellant → nuclear-working) with room and transfers up
-  to `fuelPointsPer10Mb * OP_THROTTLE_TICKS` (C4) mB, draining exactly the delta the
-  rocket accepted. If the rocket's fuel/oxidizer/working fluid is still `"null"`, the
-  first compatible station fluid *locks* the rocket's `stats.set*Fluid`.
-  [V TileFuelingStation.java:189-338]
+  to one pour step — `fuelPointsPer10Mb` fuel points (the config's historic unit, 10 mB
+  each) per tick, gathered over the throttle width (C4; default 25 = 250 mB/tick,
+  ruling 2026-12-13) — draining exactly the delta the rocket accepted. If the rocket's
+  fuel/oxidizer/working fluid is still `"null"`, the first compatible station fluid
+  *locks* the rocket's `stats.set*Fluid`.
+  [V TileFuelingStation.java:201-348, 354-358]
 - **MECH-INFRA-13 — Fueling redstone semantics.** Emits redstone (via
   `BlockTileRedstoneEmitter`, duplicate-suppressed by `lastRs`) when the tank fluid is
   *relevant* to the rocket but the rocket is *full*; `fuelingActive` arms only while there
   is room and is deliberately **not persisted** (re-derived in `onLoad`).
-  [V TileFuelingStation.java:86-101, 192-206, 578-599, 652-670]
+  [V TileFuelingStation.java:91-106, 205-219, 662-683, 736-754]
 - **MECH-INFRA-14 — Bucket intake.** A 10-tick poll and `setInventorySlotContents` drain
   fluid containers from input slot 0 into the internal tank via
   `FluidUtils.attemptDrainContainerIInv`; `getSlotsForFace(DOWN)` exposes output slot 1.
-  [V TileFuelingStation.java:172-185, 422-441, 544-550]
+  [V TileFuelingStation.java:177-187, 499-518, 621-627]
 - **MECH-INFRA-15 — Item loader transfer.** `TileRocketLoader.update` (throttled
   `TRANSFER_INTERVAL_TICKS`, `MAX_TRANSFER_PER_OPERATION` per op, both tunable) does a
   simulate-then-commit `ItemHandlerHelper` insert into rocket inventory tiles (skipping
@@ -47,13 +49,25 @@ rocket. All are `IInfrastructure` with `disconnectOnLiftOff()==true`.
   `TRANSFER_INTERVAL_TICKS`; the unloader flips direction (rocket → own tank) via
   `setOutputOnly(true)`. Both probe a 1-mB sample to set the redstone "full/empty" signal
   and notify the rocket with `PacketEntity(rocket, 9987)`. [V TileRocketFluidLoader.java:180-235; TileRocketFluidUnloader.java:59-115]
+- **MECH-INFRA-18 — Depot pull.** Rulings 2026-12-13, 2026-12-14: while a rocket is linked and the
+  station's own buffer cannot cover one pour step, `TileFuelingStation.update` (same
+  throttle cadence as the pour, ahead of the RF gate) tops the buffer from liquidtank
+  columns orthogonally adjacent to the station — so fuelling is bounded by the depot, not
+  by the buffer's 5,000 mB. Only fluid the linked rocket accepts and still has room for
+  moves, only into an empty or same-fluid buffer, only the shortfall — and the shortfall
+  itself is capped at the craft's remaining room for that fluid (`rocketRoomForFluid`), so
+  the depot loses exactly the craft's fill: a craft whose fills run off the step grid (a
+  column member's tail leaves a boundary pour short) strands nothing in the buffer. The
+  adjacent tank is the column's mouth (columns drain top-down), and excess the buffer
+  refuses is handed back. Free by pipe parity — the RF-priced operation is the
+  rocket-facing pour, not this move. [V TileFuelingStation.java:189-195, 360-411, 454-495]
 
 ## State & persistence
 
 NBT keys: see `C1-nbt-persistence` (fueling-and-loaders). Notes: `masterPos` only if `hasMaster()`; `state`, `inputstate` and `bytes`
 are wire-only (loader `readDataFromNetwork`); item/fluid loaders also persist the `ModuleBlockSideSelector` per-side states through
 `sideSelectorModule.write/readToNBT`; the fueling tank/inventory persist via the libVulpes parent (`TileInventoriedRFConsumerTank`).
-[V TileRocketLoader.java:370-390; TileFuelingStation.java:578-599]
+[V TileRocketLoader.java:370-390; TileFuelingStation.java:662-683]
 
 ## Invariants
 
@@ -74,9 +88,21 @@ are wire-only (loader `readDataFromNetwork`); item/fluid loaders also persist th
   accepts the full offer, only part of it, or nothing; the observed simulation precedes any commit,
   the committed offer is limited to acceptance, and the receiver gains exactly what the loader loses.
   Independent over-extraction and missing put-back controls establish the conservation safeguard.
-- **INV-INFRA-16 [V][BEH]** Fueling drains exactly the accepted delta
+- **INV-INFRA-16 [T][BEH]** Fueling drains exactly the accepted delta
   (`max(0, ret-before)`, falling back to `min(toOffer, ret)`), never more than the tank
-  holds. [V TileFuelingStation.java:302-328]
+  holds. [V TileFuelingStation.java:318-348] Pinned by
+  `NuclearEngineRocketAssemblyTest#aNormallyFuelledNuclearCraftReachesTheNativeOrbitLine`:
+  the craft's tanks read exactly their capacity after the depot pour — an over-drain or an
+  under-drain both show as amount ≠ capacity — and `EconomicProbeExpeditionE2ETest` walks
+  the player's own depot-fuelled path to the same full-tank state.
+- **INV-INFRA-17 [T][BEH]** The depot pull never destroys or mis-files depot fluid: it
+  moves at most the pour-step shortfall — itself capped at the craft's remaining room past
+  the buffer, so the depot loses exactly the craft's fill (ruling 2026-12-14) — refuses
+  fluids the linked rocket cannot accept or cannot fit, and hands back any excess the
+  buffer refused. [V TileFuelingStation.java:372-411, 454-495] Pinned by
+  `NuclearEngineRocketAssemblyTest#aNormallyFuelledNuclearCraftReachesTheNativeOrbitLine`:
+  the depot's mouth holds the column's exact remainder, the pull having taken exactly the
+  craft's fill and no drop more.
 
 ## Failure modes & edge cases
 
@@ -88,7 +114,7 @@ are wire-only (loader `readDataFromNetwork`); item/fluid loaders also persist th
   smell. [V TileRocketFluidUnloader.java:3] (unconfirmed).
 - Fueling `fuelingActive` not persisted: after reload the station idles until `onLoad`
   re-arms from tank contents — matches original continuous behaviour by design.
-  [V TileFuelingStation.java:584]
+  [V TileFuelingStation.java:651]
 
 ## Integration seams
 
@@ -98,7 +124,10 @@ Blocks: `StellurgyBlocks.blockLoader` (BlockStellurgyHatch) and `blockFuelingSta
 
 ## Config surface
 
-`fuelPointsPer10Mb` (int, C4) is the per-throttle fuel step; setting it to 0 stops fuel
+`fuelPointsPer10Mb` (int, C4) is the pour rate in the config's historic fuel points —
+10 mB each — per tick (default 25 = 250 mB/tick, one pour step per throttle pass; it
+loads from the config file in the ROCKET family, beside `canBeFueledByHand`, so the
+entry appears in every generated config — C4 holds the row); setting it to 0 stops fuel
 accrual while the redstone "relevant/full" signalling still runs. Throttle/interval
 constants are `tunable`.
 
@@ -106,4 +135,7 @@ constants are `tunable`.
 
 INV-INFRA-11 → RocketLoaderRedstonePolarityTest:84-98 · INV-INFRA-12 →
 RocketInfrastructureSmokeTest · INV-INFRA-13/14 → FluidLoaderActiveTransferTest,
-RocketItemUnloaderActiveTransferTest.
+RocketItemUnloaderActiveTransferTest · INV-INFRA-15 → RocketLoaderPartialAcceptanceTest ·
+INV-INFRA-16/17 → NuclearEngineRocketAssemblyTest#aNormallyFuelledNuclearCraftReachesTheNativeOrbitLine
+(the craft full to its exact capacity and the depot's mouth holding the column's exact
+remainder), EconomicProbeExpeditionE2ETest (the player's own depot-fuelled flight).
