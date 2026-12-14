@@ -41,6 +41,7 @@ order with nobody at the stick (`ship/guidance/`, ship-guidance), which publishe
 | `ControlScheme` / `CleanAxisScheme` / `ActuatorCommand` / `MomentumStore` | wanted accel → throttles → wrench; stored-momentum bookkeeping |
 | `Propellant` / `PropellantDemand` | what feeds one regime of a drive (a fluid, or a pair split by O/F) and what it takes and pushes at full throttle |
 | `PropellantBudget` / `PropellantLedger` / `StepConditions` | what a step may eject; the account between the step that ejects and the tick that drains; the step's budget, pressure and boost switch |
+| `FlightComputerCadence` | the computer's periodic rounds' phase law: a ship's own id, never the shared clock |
 | `ShipPropellant` | the pool's holders aboard: measured every tick, drained in whole millibuckets, the physics record moved by the drain |
 | `ShipFlightModel` / `ShipReadout` | immutable DESIGN+LIVE capability at a revision; the primitives + arithmetic all surfaces use |
 | `FlightBill` / `FlightBillSurvey` | Δv aboard per regime and the ascent, landing and climb-back legs, the flight law run forward; the body below as the law sees it |
@@ -57,7 +58,8 @@ order with nobody at the stick (`ship/guidance/`, ship-guidance), which publishe
   list (`integration/vs/ShipHullMass.java:197-215`). A newly loaded body can enter the next round.
 - **MECH-SFM-02 — the write seam.** `ShipNamed` ASSEMBLED/PASTED compares then writes; LOADED writes
   without comparing; the AFC's round writes content+crew every `MASS_ROUND_TICKS` (`tunable`, phased
-  by ship id) (`integration/vs/ShipMassTrigger.java`, `TileAdvancedFlightComputer.java:1279`) `[T]`.
+  by ship id) (`integration/vs/ShipMassTrigger.java`, `tile/TileAdvancedFlightComputer.java:1373`,
+  `ship/control/FlightComputerCadence.java`) `[T]`.
   Every frame it writes, and the one `HullSurvey` builds the flight model on, comes through the port
   `ShipMassSource` (`integration/vs/FlightComputerMassSource.java`): a craft WITHOUT a flight computer
   is answered `null` and keeps the physics engine's own mass (ruled 2026-08-17) `[A]` — no test
@@ -94,21 +96,22 @@ order with nobody at the stick (`ship/guidance/`, ship-guidance), which publishe
 - **MECH-SFM-07 — rebuild.** The AFC re-surveys when the physics record's construction count moved
   (coalesced to `SURVEY_MIN_TICKS`, `tunable`), on the load round, or when it has no model; posts
   `FlightModelChangedEvent`; seeds wheel momentum from wheel tiles once and writes it back every tick
-  (`tile/TileAdvancedFlightComputer.java:1304-1360`, `ShipDataMethods.java:39`) `[V]`.
+  (`tile/TileAdvancedFlightComputer.java:1474-1503`, the load round phased by
+  `ship/control/FlightComputerCadence.java`, `ShipDataMethods.java:39`) `[V]`.
 - **MECH-SFM-08 — the controller.** With Flight Assist off and a throttle held, the command carries a
   body-frame thrust instead of a velocity, and the wanted linear accel is the hull's own authority in the
   held directions (INV-SFM-19, `ship/control/ShipThrust.java`) `[T]`; otherwise it is a velocity, and
   wanted linear accel (deadbeat + gravity feed-forward, uncapped)
   and angular accel (attitude law, rate capped at `min(old cap, max(sqrt(2·α·angle), |ff|))`) →
   SI ÷ `PhysicsUnits.ACCELERATION` → ship frame → `scheme.allocate(live, …)` → wrench ×
-  factor → world → applied (`TileAdvancedFlightComputer.java:1725-1850,1891`) `[V]`. No model ⇒ no
+  factor → world → applied (`tile/TileAdvancedFlightComputer.java:2142-2291`) `[V]`. No model ⇒ no
   force, saturated. A craft the world carried in the last step (`WorldPhysicsCollider#takeSupportingContacts`),
   moving no faster than two steps of free fall, under its own flight law's idle command (zero velocity and
   zero turn) is asked for NOTHING — no force, no torque, no propellant — and that is touchdown, which
   disarms the unmanned hold (C9 SHIPCTL-21) `[T]` (`TileAdvancedFlightComputer#onPhysicsTick`, `#isResting`).
 - **MECH-SFM-09 — readout channels.** Pilot-seat occupant and open-console viewers get
   `PacketShipReadout` on a new revision, and the live slice at most every `READOUT_PUSH_TICKS`
-  (`:1499`) `[V]`; the assembler sends its scan readout to whoever pressed Scan/Build
+  (`tile/TileAdvancedFlightComputer.java:1701`) `[V]`; the assembler sends its scan readout to whoever pressed Scan/Build
   (`TileRocketAssemblingMachine.java:740`) `[V]`.
 - **MECH-SFM-11 — consumption** (C10 STAT-38..44). Metered (`rocketRequireFuel`), the survey measures the
   pool in the holders aboard — the rocket fuel tanks it was built with among them (`TileFuelTank`, STAT-44)
@@ -166,7 +169,7 @@ order with nobody at the stick (`ship/guidance/`, ship-guidance), which publishe
 - **INV-SFM-07** `[T][BEH]` Cargo lowers acceleration, never force; TWR is about the local field and is
   infinite where there is none (`ShipReadoutTest`). Pinned by `ShipReadoutTest#cargoLowersAccelerationNotForce`, `ShipReadoutTest#thrustToWeightIsAboutTheLocalField`.
 - **INV-SFM-08** `[V][BEH]` Mass is planet-independent; gravity enters only the field and TWR.
-- **INV-SFM-09** `[V][BEH]` A hull with no actuators does not move under command — no e2e pins this yet. `TileAdvancedFlightComputer.java:1854-1876` (force and torque stay zero unless `scheme.allocate` returns them), `CleanAxisScheme.java:53-56,95`.
+- **INV-SFM-09** `[V][BEH]` A hull with no actuators does not move under command — no e2e pins this yet. `tile/TileAdvancedFlightComputer.java:2255-2284` (force and torque stay zero unless `scheme.allocate` returns them), `CleanAxisScheme.java:53-56,95`.
 - **INV-SFM-10** `[A][BEH]` A built ship accelerates as its readout predicts — no e2e pins this yet.
 - **INV-SFM-11** `[T][V][SYS]` A wheel the command leaves idle is given back its momentum: run
   toward empty, never past, while the sustained rotation recipes cancel its moment, in the room the
@@ -203,7 +206,7 @@ order with nobody at the stick (`ship/guidance/`, ship-guidance), which publishe
   allocates over. The kernel knows no wear — it takes each device as a force interval from zero to its
   maximum — so the decision is the world side's, in three places: the wear threshold
   (`block/ChemicalMotorActuators.java`, `working`), the routing into LIVE (`integration/vs/HullSurvey.java`,
-  `collect`) and the controller allocating over `model.live()` (`TileAdvancedFlightComputer.java:2006`).
+  `collect`) and the controller allocating over `model.live()` (`TileAdvancedFlightComputer.java:2278`).
   Wear is not a hull change, so a motor worn in flight is dropped at the next load round of the survey
   (`MASS_ROUND_TICKS`, 100 ticks, `TileAdvancedFlightComputer.java:1373`) and pushes until then `[V]` —
   a divergence from this clause, open: either the latency becomes part of it, or a wear change marks the
@@ -272,6 +275,18 @@ order with nobody at the stick (`ship/guidance/`, ship-guidance), which publishe
   place after a failed read. [V] `integration/vs/ShipHullMass.java:197-215`.
   Pinned by `TierTwoCraftFlightModelGroupTest#aCrewMassReadSurvivesAnEntityChunkLoadingDuringTheRead`.
 
+- **INV-SFM-21** `[T][SYS]` A round the flight computer runs on a period is phased by the ship's own
+  identity and never by the shared clock: over any window of one period each ship's round fires on
+  exactly one tick — the one where `now + floorMod(seed, period) == 0 (mod period)`, `seed` the
+  durable id's low bits — so two ships fire together only when their seeds are congruent modulo the
+  period, and a ship's consecutive rounds are exactly one period apart, never jittered
+  (`ship/control/FlightComputerCadence#identityRoundDue`, called by `TileAdvancedFlightComputer#tickMassRound`
+  and `#tickFlightModel`'s load round). REGIONS: `a seed congruent to 0`, `a seed congruent to 1`,
+  `a seed congruent to period - 1`, `a negative seed`, `period 1`, `the mass round's period`.
+  FOR: MECH-SFM-02's mass round — a
+  fleet of loaded hulls must not stack every hull walk onto the one tick a shared-clock phase would
+  pick. Pinned by `ShipMotionLawsTest#aShipsRoundFiresOnItsOwnPhaseNotTheSharedClock`.
+
 ## Failure modes & edge cases
 
 A non-converging or residual-breaking solve gives that direction ZERO authority and logs it
@@ -305,7 +320,9 @@ owner's LAWS, one class: the capability solve's, each red-witnessed, and the sch
 production-built hulls — INV-SFM-12 and its liveness twin, burst endurance and buy-back, hulls without
 the means); **`ShipMotionJointsTest`** (integration — the owner's JOINTS, each witnessed at the handoff:
 readout ↔ delivery INV-SFM-13, mass frame ↔ readout MECH-SFM-01 / INV-SFM-07, a bill's step ↔ the
-scheme's C10 STAT-47); `PropulsionLawsTest` carries the bill's laws (C10 STAT-45, STAT-46); shared instruments `test/ShipMotionCases`, `test/CleanCommandLaw`; e2e for the mass round and gravity. No in-world e2e pins
+scheme's C10 STAT-47); `PropulsionLawsTest` carries the bill's laws (C10 STAT-45, STAT-46);
+`ShipMotionLawsTest#aShipsRoundFiresOnItsOwnPhaseNotTheSharedClock` carries the round-phase law
+(INV-SFM-21); shared instruments `test/ShipMotionCases`, `test/CleanCommandLaw`; e2e for the mass round and gravity. No in-world e2e pins
 MECH-SFM-07..10 yet.
 
 ## Open questions

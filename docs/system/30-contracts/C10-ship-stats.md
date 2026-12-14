@@ -174,7 +174,7 @@ A planet's `gravitationalMultiplier` reaches the physics loop: a tier-2 ship mus
 on the Moon, on a gas giant and in a space cell alike. The physics loop asks Stellurgy for the world's
 gravity vector through a port, edited in place in the vendored tree — `PhysicsCalculations.applyGravity`
 calls `integration/vs/StellurgyWorldGravity#of(World)` (`PhysicsCalculations.java:252`), and the flight
-computer's feed-forward calls the SAME function (`tile/TileAdvancedFlightComputer.java:1440`, `:1802`),
+computer's feed-forward calls the SAME function (`tile/TileAdvancedFlightComputer.java:2202`),
 because the controller cancels what the solver adds and two answers would make a hovering craft climb or
 sink by their difference. Three cases (`StellurgyWorldGravity.java:65-90`): a space cell gets **zero**; a
 registered Stellurgy world gets the CONFIGURED vector scaled by its own multiplier; anything else —

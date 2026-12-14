@@ -248,7 +248,7 @@ then does not retry) — is what the order is refused with, through guidance's c
 started; it costs nothing, the burst firing only at its end. The helm's key takes the craft back anywhere
 on the JUMP leg, including before a wind-up begins or after the gate declines. The press keeps its
 ordinary manual drive action, and any wind-up it starts remains the pilot's; the order asks again for
-nothing (C9 SHIPCTL-24). [V] `tile/TileAdvancedFlightComputer.java:1624-1650`.
+nothing (C9 SHIPCTL-24). [V] `tile/TileAdvancedFlightComputer.java:1860-1879`.
 
 ### MECH-HYP-14 — Dampeners: tier absorbs, coverage decides who
 `DampenerField.residualSpeed` protects a body only if a powered dampener is within radius, then

@@ -1382,8 +1382,10 @@ public class TileAdvancedFlightComputer extends TileEntity
         } catch (IllegalArgumentException notAUuid) {
             return;
         }
-        long phase = Math.floorMod(uuid.getLeastSignificantBits(), MASS_ROUND_TICKS);
-        if (Math.floorMod(world.getTotalWorldTime() + phase, MASS_ROUND_TICKS) != 0L) {
+        // The round's phase is this ship's own (FlightComputerCadence), so a fleet of craft does
+        // not put every hull walk on the same tick and leave the other ninety-nine idle.
+        if (!dev.stannismod.stellurgy.ship.control.FlightComputerCadence.identityRoundDue(
+                world.getTotalWorldTime(), uuid.getLeastSignificantBits(), MASS_ROUND_TICKS)) {
             return;
         }
         dev.stannismod.stellurgy.integration.vs.ShipMassTrigger.backgroundRound(world, uuid);
@@ -1485,8 +1487,10 @@ public class TileAdvancedFlightComputer extends TileEntity
         int construction = dev.stannismod.stellurgy.integration.vs.HullSurvey
                 .currentConstructionRevision(world, uuid);
         boolean hullChanged = construction != surveyedConstruction;
-        long phase = Math.floorMod(uuid.getLeastSignificantBits(), MASS_ROUND_TICKS);
-        boolean loadRound = Math.floorMod(now + phase, MASS_ROUND_TICKS) == 0L;
+        // The load round shares the mass round's period and the ship's own phase of it
+        // (FlightComputerCadence): one cadence per ship, phased once.
+        boolean loadRound = dev.stannismod.stellurgy.ship.control.FlightComputerCadence
+                .identityRoundDue(now, uuid.getLeastSignificantBits(), MASS_ROUND_TICKS);
         boolean liveMoved = tickPropellant(uuid);
         boolean due = flightModel == null
                 || loadRound

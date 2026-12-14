@@ -263,7 +263,7 @@ belonging to another subsystem instead of treating them as `HOLD`. `[V]`
   intent or taken back (`ship/guidance/MotionSlot.java:345-354`). The flight computer reports each
   advisory it went through where a pilot would have read it: a seated pilot is told
   (`msg.guidance.jumpadvised`, then each advisory's own key, as the helm shows a warning), and
-  `ShipEvent.MotionIntentJumpAdvisedEvent` is posted with them (`tile/TileAdvancedFlightComputer.java:1722-1739`)
+  `ShipEvent.MotionIntentJumpAdvisedEvent` is posted with them (`tile/TileAdvancedFlightComputer.java:1929-1940`)
   — never silent `[V]`. Never arrived. Mid-jump, in hyperspace, the order is flown nothing, reads JUMP and
   refuses nothing (`MotionSlot#carriedByAJump`, called from the computer's hyperspace branch,
   `tile/TileAdvancedFlightComputer.java:489`); after the arrival the same order is flown in the

@@ -531,7 +531,7 @@ public final class TestBindingsCheck {
 
     /**
      * A replayable record breaks a decision of production: its member is a type declared in
-     * {@code src/main/java} outside the probe package {@code command/test}, or in
+     * {@code src/main/java} or {@code src/pure/java} outside the probe package {@code command/test}, or in
      * {@code valkyrienskies/src/main/java}, or a resource under {@code src/main/resources} -- or one of the
      * test system's own judges ({@link #isJudge}). A probe or a harness instrument is never the decision, so
      * a record naming one fails, naming its method. Types are found by their declaration in the source (an
@@ -549,7 +549,7 @@ public final class TestBindingsCheck {
                     : production.contains(type.split("\\.")[0]);
             if (!isProduction && !isJudge(member)) {
                 failures.add(record[0] + ": @RedWitness names " + member
-                        + ", which is no production code (src/main/java outside command/test,"
+                        + ", which is no production code (src/main/java or src/pure/java outside command/test,"
                         + " valkyrienskies/src/main/java, src/main/resources) and none of the test system's own"
                         + " judges -- a probe or a harness instrument is not the decision a witness breaks");
             }
@@ -563,7 +563,7 @@ public final class TestBindingsCheck {
     /** The simple names of every type declared in the production source roots, probes excluded. */
     static Set<String> productionTypes(Path root) throws IOException {
         Set<String> names = new HashSet<>();
-        for (String base : new String[]{"src/main/java", "valkyrienskies/src/main/java"}) {
+        for (String base : new String[]{"src/main/java", "src/pure/java", "valkyrienskies/src/main/java"}) {
             Path dir = root.resolve(base);
             if (!Files.isDirectory(dir)) {
                 continue;

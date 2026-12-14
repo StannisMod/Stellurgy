@@ -1506,4 +1506,79 @@ public class ShipMotionLawsTest {
         requireArranged("the sweep must list the mounting face free from every mount: " + mountListed,
                 mountListed >= faces.length);
     }
+
+    /**
+     * INV-SFM-21: a round the flight computer runs on a period is phased by the ship's own identity,
+     * never by the shared clock. The mass round and the load round ask the one question
+     * ({@code FlightComputerCadence#identityRoundDue}), so the law is pinned where both can see it:
+     * over one period every ship fires exactly once, on the tick its own seed names; two ships share
+     * a tick only when their seeds are congruent modulo the period; and a ship's consecutive rounds
+     * are one period apart, never jittered. A shared-clock phase would stack a fleet's hull walks
+     * onto the one tick it picks and leave the rest of the period idle.
+     *
+     * <p>The period is the mass round's; the law holds for any period, and a period of one is the
+     * degenerate region where every tick is the round's tick.</p>
+     */
+    @Pins("INV-SFM-21")
+    @Regions(of = "INV-SFM-21", value = {"a seed congruent to 0", "a seed congruent to 1",
+            "a seed congruent to period - 1", "a negative seed", "period 1", "the mass round's period"})
+    @RedWitness(verdict = "phase", member = "FlightComputerCadence#identityRoundDue",
+            at = "long phase = Math.floorMod(seed, periodTicks);",
+            replacedBy = "long phase = 0L;",
+            fails = "the fire lands on the tick where (now + seed) % period == 0",
+            on = "2026-12-14")
+    @Test
+    public void aShipsRoundFiresOnItsOwnPhaseNotTheSharedClock() {
+        final int massRound = 100; // the period MECH-SFM-02's round runs on; the law holds for any period
+
+        for (long seed : new long[] {0L, 1L, 99L, 7L, -13L}) {
+            int fires = 0;
+            long firedAt = -1L;
+            for (long now = 0L; now < massRound; now++) {
+                if (FlightComputerCadence.identityRoundDue(now, seed, massRound)) {
+                    fires++;
+                    firedAt = now;
+                }
+            }
+            assertEquals("INV-SFM-21: one fire per ship per period, seed " + seed, 1, fires);
+            assertEquals("INV-SFM-21: the fire lands on the tick where (now + seed) % period == 0, seed " + seed,
+                    Math.floorMod(-seed, massRound), firedAt);
+        }
+
+        boolean everWithNext = false;
+        boolean everWithCongruent = false;
+        for (long now = 0L; now < massRound; now++) {
+            boolean five = FlightComputerCadence.identityRoundDue(now, 5L, massRound);
+            if (five && FlightComputerCadence.identityRoundDue(now, 6L, massRound)) {
+                everWithNext = true;
+            }
+            if (five && FlightComputerCadence.identityRoundDue(now, 105L, massRound)) {
+                everWithCongruent = true;
+            }
+        }
+        assertFalse("INV-SFM-21: seeds 5 and 6 are not congruent and never share a tick", everWithNext);
+        assertTrue("INV-SFM-21: seeds 5 and 105 are congruent and do share their tick", everWithCongruent);
+
+        long previous = Long.MIN_VALUE; // no round seen yet
+        int rounds = 0;
+        for (long now = 0L; now < 5L * massRound; now++) {
+            if (!FlightComputerCadence.identityRoundDue(now, 42L, massRound)) {
+                continue;
+            }
+            if (previous != Long.MIN_VALUE) {
+                assertEquals("INV-SFM-21: consecutive rounds one period apart, never jittered",
+                        (long) massRound, now - previous);
+            }
+            previous = now;
+            rounds++;
+        }
+        assertEquals("INV-SFM-21: five periods hold five rounds", 5, rounds);
+
+        for (long seed : new long[] {0L, 1L, -1L}) {
+            for (long now = 0L; now < 3L; now++) {
+                assertTrue("INV-SFM-21: period 1 fires every tick, whatever the seed",
+                        FlightComputerCadence.identityRoundDue(now, seed, 1));
+            }
+        }
+    }
 }
