@@ -121,7 +121,7 @@ public class WeightTablesTest {
      * means here.
      */
     @Pins("MECH-WGT-06")
-    @RedWitness(member = "WeightTables#read", at = "!= FORMAT_VERSION",
+    @RedWitness(member = "WeightTables#read", at = "root.get(\"formatVersion\").getAsInt() != FORMAT_VERSION",
             replacedBy = "Boolean.FALSE", fails = "a v2 file's rows are not read", on = "2026-12-14")
     @Test
     public void aFileFromAnotherSchemaIsRefusedWhole() {
