@@ -746,11 +746,40 @@ public class WorldServerShipManager implements IPhysObjectWorld {
             return;
         }
         Integer destination = departing.remove(ship.getUuid());
+        // Read while the record still holds its reservation: these events are published after the
+        // removal, and a consumer that owes per-position work under the craft's reserved space
+        // cannot recover the region from the id by then.
+        AxisAlignedBB reserved = reservedRegionOf(ship);
         pendingLifecycle.add(destination != null
                 ? new ShipLifecycleEvent.ShipDeparted(world, ship.getUuid(),
-                        ship.getUuid(), destination)
+                        ship.getUuid(), destination, reserved)
                 : new ShipLifecycleEvent.ShipUnnamed(world, ship.getUuid(),
-                        ship.getUuid(), ShipLifecycleEvent.Cause.DESTROYED));
+                        ship.getUuid(), ShipLifecycleEvent.Cause.DESTROYED, reserved));
+    }
+
+    /**
+     * The extent, in block coordinates, of the chunks the craft's record still reserved in this
+     * world — the space its removal hands back. A reservation is filled once, as far as a detection
+     * can reach around its centre, and never given back piecemeal, so what the record holds here is
+     * everything the craft's world ever accepted: its blocks, and the holes their damage left. A
+     * record that reserved nothing reports {@code null}, and a consumer owes nothing under space
+     * the craft never had.
+     */
+    private static AxisAlignedBB reservedRegionOf(ShipData ship) {
+        VSChunkClaim claim = ship.getChunkClaim();
+        int minChunkX = Integer.MAX_VALUE, minChunkZ = Integer.MAX_VALUE;
+        int maxChunkX = Integer.MIN_VALUE, maxChunkZ = Integer.MIN_VALUE;
+        for (ChunkPos chunk : claim) {
+            minChunkX = Math.min(minChunkX, chunk.x);
+            maxChunkX = Math.max(maxChunkX, chunk.x);
+            minChunkZ = Math.min(minChunkZ, chunk.z);
+            maxChunkZ = Math.max(maxChunkZ, chunk.z);
+        }
+        if (maxChunkX < minChunkX) {
+            return null;
+        }
+        return new AxisAlignedBB(minChunkX << 4, 0, minChunkZ << 4,
+                (maxChunkX << 4) + 15, 255, (maxChunkZ << 4) + 15);
     }
 
     /**

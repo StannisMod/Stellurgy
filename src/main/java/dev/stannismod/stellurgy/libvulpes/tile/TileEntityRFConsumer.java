@@ -116,7 +116,12 @@ public abstract class TileEntityRFConsumer extends TileEntity implements IPower,
 
 		if(canPerformFunction()) {
 
-			int costPerOperationFe = (int) Math.max(Configuration.powerMult*getPowerPerOperation(), 1);
+			// A subclass that declares no per-operation cost has priced its work elsewhere (per
+			// stage, per part) — the floor below is for a positive declaration the multiplier has
+			// made fractional, never a tax on a machine that said it is free to run. Flooring a
+			// zero instead bills such a machine 1 per operation, including its refusals.
+			int declared = getPowerPerOperation();
+			int costPerOperationFe = declared <= 0 ? 0 : (int) Math.max(Configuration.powerMult*declared, 1);
 			if(hasEnoughEnergy(costPerOperationFe)) {
 				if(!world.isRemote) this.energy.extractEnergy(costPerOperationFe, false);
 				performFunction();

@@ -29,7 +29,10 @@ reserve slots. `TileBrokenPart` (39 sloc) is the wear-host tile a worn rocket mo
   storage, and on a finished "rocket" output stack resets the part `setStage(0)` and re-adds it.
   A vanished assembler re-queues its in-flight part. Changes call `syncRocket` (PacketEntity to
   nearby). Each run costs `getPowerPerOperation()` = 10 FE — and 0 when there is no valid
-  assembler, so the scan a station with none still runs is not a fee for nothing.
+  assembler, so the scan a station with none still runs is not a fee for nothing: a declared-zero
+  per-operation cost is charged as zero by the RF-consumer base, whose 1-FE floor is for a positive
+  declaration the power multiplier made fractional, never a tax on a machine that priced its work
+  elsewhere (`tile/TileEntityRFConsumer.java:119-124` `[V]`).
   [V TileRocketServiceStation.java:195-345] [T ServiceStationFullRepairCycleTest]
 - **MECH-INFRA-10 — The station's own repair is the repair bay's (T1, since 2026-10-06).** While switched on by redstone and with no valid assembler, the station, every
   tick (`update` → `serviceStandalone`), works the linked rocket as a bay works a hull: an idle

@@ -101,7 +101,7 @@ population is cancelled there, and a player teleport into it is redirected to th
 (its javadoc pairs it with `GalacticCoord.CELL`) and the saved cursor does not follow a change [V] `ShipChunkAllocator.java:26-46`.
 
 ### MECH-VSK-04 — Assembly is a queued, game-thread cut-and-paste
-`queueShipSpawn(record, pos, finder)` only queues [V] `WorldServerShipManager.java:951-957`. The queue is drained by
+`queueShipSpawn(record, pos, finder)` only queues [V] `WorldServerShipManager.java:972-978`. The queue is drained by
 `spawnNewShips()` inside the manager tick, on the game thread [V] `WorldServerShipManager.java:288`, `WorldServerShipManager.java:326-537`.
 For each entry: drop this uuid's own blockless remnant, throw if a *loaded* holder of the uuid remains
 [V] `WorldServerShipManager.java:335-338`; flood-fill from the infuser, bounded by the queued spawn's FOOTPRINT box (a block outside it is not part of the craft:

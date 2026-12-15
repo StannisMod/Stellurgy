@@ -575,6 +575,12 @@ Assumptions: one of 24 (`[A]` on the tile-id domain above) — within the 10 % b
   Pinned by `MachineContainerAccessTest#aWorldMachineNeedsReachAndItsOriginalTile` and
   `MachineContainerAccessTest#aRocketTileUsesTheRocketRangeInsteadOfItsLocalAddress`, and the client
   close by `MachineGuiClientGroupTest#aMachineScreenClosesWhenItsPlayerLeavesReach`.
+- **INV-LVP-39 [T][BEH]** A per-operation cost a subclass declares as zero is charged as zero. The update
+  loop's 1-FE floor exists for a positive declaration the power multiplier has made fractional, never
+  as a tax on a machine that priced its work elsewhere (per stage, per part) — flooring a declared zero
+  bills such a machine for its refusals too. `tile/TileEntityRFConsumer.java:119-124`; the service
+  station is the zero-declarer (0 without an assembler). Pinned by
+  `RepairWelderTest#everyRefusalOfTheServiceStationIsItsOwnAnswerAndCostsNothing`.
 
 ## Failure modes & edge cases
 

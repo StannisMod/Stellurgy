@@ -1,5 +1,6 @@
 package dev.stannismod.stellurgy.api.event;
 
+import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.world.World;
 import net.minecraftforge.fml.common.eventhandler.Event;
 
@@ -212,22 +213,53 @@ public class ShipLifecycleEvent extends Event {
         public final Cause cause;
 
         /**
+         * The chunk region the craft's record still reserved in this world, as one box in block
+         * coordinates, read off the record while it still held the reservation; {@code null} when
+         * the announcement carries none — an unloading's craft keeps its reservation, and a record
+         * that reserved nothing owns no space to name. The announcement is published AFTER the
+         * removal — by then the reservation is handed back and the region cannot be resolved from
+         * the id — so this is the one place a consumer that keeps per-position state under that
+         * space learns which region its state lived in.
+         *
+         * <p>The reservation and not the craft's live blocks, because the two differ exactly where
+         * it matters: state can sit at a position the craft's own damage already emptied — a hole
+         * no live block borders — and a hole is still inside the space reserved for the craft.
+         * Every block the craft's world accepts lies inside its reservation, so the box holds the
+         * craft's blocks and their holes and nothing of another craft's.</p>
+         */
+        @Nullable
+        public final AxisAlignedBB reservedRegion;
+
+        /**
          * {@link Cause#UNLOADED} or {@link Cause#DESTROYED}. A departure is a {@link ShipDeparted},
          * which carries its destination; this refuses one, because a departure without a destination
          * would reach every subscriber as a well-formed event about nowhere.
          */
         public ShipUnnamed(World world, UUID shipUuid, @Nullable UUID durableId, Cause cause) {
+            this(world, shipUuid, durableId, cause, null);
+        }
+
+        /**
+         * The same unnaming, carrying the craft's reserved region for the consumers named on
+         * {@link #reservedRegion}. Beside the old constructor rather than replacing it: this is
+         * public API, and a dependent that constructs these must not break for wanting no region.
+         */
+        public ShipUnnamed(World world, UUID shipUuid, @Nullable UUID durableId, Cause cause,
+                           @Nullable AxisAlignedBB reservedRegion) {
             super(world, shipUuid, durableId);
             if (cause != Cause.UNLOADED && cause != Cause.DESTROYED) {
                 throw new IllegalArgumentException("not an unnaming cause for ShipUnnamed: " + cause);
             }
             this.cause = cause;
+            this.reservedRegion = reservedRegion;
         }
 
         /** The departure's own path: {@link ShipDeparted} is the only caller. */
-        private ShipUnnamed(World world, UUID shipUuid, @Nullable UUID durableId) {
+        private ShipUnnamed(World world, UUID shipUuid, @Nullable UUID durableId,
+                            @Nullable AxisAlignedBB reservedRegion) {
             super(world, shipUuid, durableId);
             this.cause = Cause.DEPARTED;
+            this.reservedRegion = reservedRegion;
         }
     }
 
@@ -245,7 +277,13 @@ public class ShipLifecycleEvent extends Event {
         public final int destinationDim;
 
         public ShipDeparted(World world, UUID shipUuid, @Nullable UUID durableId, int destinationDim) {
-            super(world, shipUuid, durableId);
+            this(world, shipUuid, durableId, destinationDim, null);
+        }
+
+        /** The same departure, carrying the craft's reserved region; see {@link #reservedRegion}. */
+        public ShipDeparted(World world, UUID shipUuid, @Nullable UUID durableId, int destinationDim,
+                            @Nullable AxisAlignedBB reservedRegion) {
+            super(world, shipUuid, durableId, reservedRegion);
             this.destinationDim = destinationDim;
         }
     }

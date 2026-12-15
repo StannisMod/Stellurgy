@@ -765,6 +765,12 @@ public class RepairWelderTest extends AbstractSharedServerTest {
      * {@code REPAIRING} came before the OTHER bay's rebuild. Holes, the longest single step, so two
      * bays starting a look apart still overlap by most of a job.</p>
      */
+    @RedWitness(verdict = "a fresh hull's shots land",
+            member = "DamageRecordsLifecycle#onShipUnnamed",
+            at = "BlockDamageSavedData.get(event.world).clearBox((int) region.minX, (int) region.minY,",
+            replacedBy = "",
+            fails = "a later hull inherited a scrapped craft's records and its shots bought no stages",
+            on = "2026-12-15")
     @RedWitness(verdict = "both holes are rebuilt",
             member = "TileRepairBay#rebuild",
             at = "int slot = BayEngine.slotOf(work.step.price(), reserveHandler);",

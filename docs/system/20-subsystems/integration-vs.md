@@ -181,7 +181,10 @@ source: the vendored ship manager queues one `ShipLifecycleEvent` per transition
 so the removal is announced as what it was), `ShipReleased` when a ship object is let go — and posts the
 queue after the pass that produced it (`WorldServerShipManager`, `pendingLifecycle`; the family and its
 ordering rules are documented on `api/event/ShipLifecycleEvent`). A world that stops ticking announces
-nothing, so the absence of an unnaming is never proof a craft still exists. This subsystem consumes the
+nothing, so the absence of an unnaming is never proof a craft still exists. An unnaming or departure
+whose registration ended carries `reservedRegion` — the craft's reserved chunk region, read off the
+record before the removal, which is the space being handed back; per-position consumers clear at it
+(structural-damage INV-DMG-11). This subsystem consumes the
 family (`DeckHold#onShipUsable`, `#onShipGone`). `[V]`
 
 **MECH-VSI-09 — RETIRED.** Ships that met were held at rest by a crude box-overlap stopgap on this side of the

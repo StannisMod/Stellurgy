@@ -65,7 +65,9 @@ designed against a floor price and a working ancestor, and both constrain it.
   twice; the second attempt must find nothing to do and consume nothing. Pinned by
   `RepairWelderTest#aHoleIsRebuiltWithTheBlockItsRecordNamesAndTheRecordIsSpent`.
 - **REPAIR-6 (an unfillable hole is reported, not forgotten)** `[T][BEH]` When provenance names a block the
-  registry no longer has, the position is refused and its record is KEPT. A lost name is detected by
+  registry no longer has, the position is refused and its record is KEPT — for the craft's
+  life; the craft's own end takes the record with its reserved space (structural-damage
+  INV-DMG-11). A lost name is detected by
   asking the registry whether it holds the name, never by a null: Forge's block registry is DEFAULTED and
   answers air for an absent name (`BlockDamageSavedData#blockFromName` asks membership first `[V]`). The
   record already survives a carry under its own name (INV-DMG-10). Dropping it destroys the only evidence

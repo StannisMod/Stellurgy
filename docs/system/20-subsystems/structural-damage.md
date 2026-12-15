@@ -536,6 +536,19 @@ is a fact about a machine that is running, and nothing running survives a restar
 - **INV-DMG-08** [T][BEH] Removing and replacing the flight computer changes no other position's record —
   no single block is the custodian of a hull's condition.
   `ShipDamageSurvivesRelocationTest` Pinned by `ShipDamageSurvivesRelocationTest#breakingAndReplacingTheFlightComputerDoesNotRepairTheHull`.
+- **INV-DMG-11** [T][BEH] A craft whose registration ends in a world takes the map's records for its
+  reserved space with it: the chunk claim the removal hands back is cleared whole, holes with
+  blocks, so the next craft assembled at those yard coordinates is born with no damage it did not
+  take. An unloaded craft keeps its records — it is coming back, and a bay resumes a mid-flight job
+  across the unload (C20 REPAIR-8). The death edge mirrors INV-DMG-07's cut: what relocation clears
+  at the source, death clears at the handed-back claim. The region is the RESERVATION and not the
+  live blocks, because a record can sit where the craft's own damage already took the block — a
+  hole no live block borders — and the reservation is the one box that holds both
+  (`WorldServerShipManager#reservedRegionOf` reads it off the record before the removal; the
+  unnaming/departure carries it as `ShipLifecycleEvent.ShipUnnamed#reservedRegion`, published after
+  the removal; `DamageRecordsLifecycle#onShipUnnamed` clears `[V]`). Pinned by
+  `RepairWelderTest#aWornEngineAboardIsRestagedByTheBayOutOfOneSpare` — a scrapped craft's kept hole
+  record at yard coordinates the next hull shares is exactly the inheritance this forbids.
 
 ## Failure modes & edge cases
 

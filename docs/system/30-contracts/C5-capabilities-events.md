@@ -292,7 +292,9 @@ Stellurgy **declares and posts** this one; it is not a Forge or libVulpes event.
 `ShipReleased` (the engine let go of the ship OBJECT a naming announced — once per naming, on every
 path the ticking manager takes an object down by: the destroy pass, the spawn drain's remnant drop and
 the unload, posted before the unnaming that path produces; a world that stops ticking releases nothing), `ShipUnnamed` (`UNLOADED` / `DESTROYED`) and its subclass `ShipDeparted` (`DEPARTED`, carrying
-`destinationDim`). Every edge is posted by the vendored physics manager at the place the transition
+`destinationDim`); an unnaming whose registration ENDED also carries `reservedRegion`, the chunk
+region the record still held — the space the removal hands back — read off the record before the
+removal (null on an unloading, whose craft keeps its reservation). Every edge is posted by the vendored physics manager at the place the transition
 happens (`valkyrienskies/…/WorldServerShipManager.java`), on the **server game thread** inside the
 world tick, in two flushes of `publishLifecycleEvents` (`WorldServerShipManager.java:635`, called at
 `:260` and `:289`): after the spawn/load/unload queues are drained (named/unnamed), and at the END of
@@ -305,7 +307,10 @@ pass, the unloaded-record sweep, the spawn drain's blockless-remnant drop and
 `deregisterBlocklessRemnant` (called by `VSBridge.adoptOwnRemnant`) all go through `noteRemoved`,
 which consumes a departure the crossing declared BEFORE its cut (`VSIntegration.crossShip` →
 `VSBridge.declareDeparture` → `WorldServerShipManager#declareDeparture`) and posts `ShipDeparted`, or
-posts `DESTROYED`. A world that stops ticking announces nothing. `[V]`
+posts `DESTROYED` — either way carrying the craft's `reservedRegion`, read off the record while it
+still held its claim (`WorldServerShipManager#reservedRegionOf`): the events publish after the
+removal, so a consumer cannot recover the region from the id. A world that stops ticking announces
+nothing. `[V]`
 
 Which records the unloaded-record sweep collects, a background load request notwithstanding: JUMP-16.
 
@@ -317,6 +322,7 @@ Which records the unloaded-record sweep collects, a background load request notw
 | `ShipLifecycleEvent.ShipNamed` (Stellurgy-declared) | `ShipMassTrigger.Hooks#onShipNamed` | S | the authoritative hull mass recompute: compares against the incremental path on ASSEMBLED/PASTED and LOGS a disagreement, writes silently on LOADED. Keeps no tally — a test observes it at `ShipInertiaWriter.compare`. Catches its own failures — the handler contract forbids throwing, and this one runs inside the ship manager's tick |
 | `ShipLifecycleEvent.ShipUsable` (Stellurgy-declared) | `DeckHold#onShipUsable` (`DeckHold.java`) | S | resolves every deck hold waiting for that durable id |
 | `ShipLifecycleEvent.ShipUnnamed` (Stellurgy-declared) | `DeckHold#onShipGone` (`DeckHold.java`) | S | ends the holds on that craft on `DESTROYED` ONLY — a `DEPARTED` craft is carrying its crew to the next cell and an `UNLOADED` one will be back |
+| `ShipLifecycleEvent.ShipUnnamed` (Stellurgy-declared) | `DamageRecordsLifecycle#onShipUnnamed` (`damage/DamageRecordsLifecycle.java`) | S | clears the damage map over the craft's `reservedRegion` on `DESTROYED` and `DEPARTED` only — an `UNLOADED` craft is coming back (structural-damage INV-DMG-11) |
 
 B.4 subscribes to libVulpes `RocketEvent` subtypes and B.6 to Galacticraft's
 `GCCoreOxygenSuffocationEvent`; B.10 is a subscription to an event **Stellurgy itself declares and
