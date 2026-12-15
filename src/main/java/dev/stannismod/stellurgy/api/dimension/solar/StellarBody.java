@@ -1,7 +1,6 @@
 package dev.stannismod.stellurgy.api.dimension.solar;
 
 import dev.stannismod.stellurgy.api.dimension.IDimensionProperties;
-import dev.stannismod.stellurgy.dimension.DimensionProperties;
 import dev.stannismod.stellurgy.util.SpacePosition;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
@@ -250,7 +249,7 @@ public class StellarBody {
 
     /**
      * @param planet
-     * @return the {@link DimensionProperties} of the planet orbiting this star, or null if the planet does not exist
+     * @return the {@link IDimensionProperties} of the planet orbiting this star, or null if the planet does not exist
      */
     public IDimensionProperties removePlanet(IDimensionProperties planet) {
         numPlanets--;
@@ -366,7 +365,7 @@ public class StellarBody {
     }
 
     /**
-     * @return List of {@link DimensionProperties} of planets orbiting this star
+     * @return List of {@link IDimensionProperties} of planets orbiting this star
      */
     public List<IDimensionProperties> getPlanets() {
         return new ArrayList<>(planets.values());

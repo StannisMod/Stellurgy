@@ -1,5 +1,6 @@
 package dev.stannismod.stellurgy.test.unit;
 
+import dev.stannismod.stellurgy.api.StellurgyConfiguration;
 import dev.stannismod.stellurgy.api.dimension.solar.StellarBody;
 import dev.stannismod.stellurgy.test.contract.LegacyWitness;
 import dev.stannismod.stellurgy.test.contract.Pins;
@@ -14,13 +15,11 @@ import static org.junit.Assert.assertTrue;
 /**
  * Pure-math astronomy helpers.
  *
- * Excluded from these tests: {@code getOrbitalTheta} / {@code getMoonOrbitalTheta} —
- * they call {@code Stellurgy.proxy.getWorldTimeUniversal} which requires
- * the proxy to be initialized; loading {@code Stellurgy.class} triggers
- * {@code FluidRegistry.enableUniversalBucket()} which can only run after Forge
- * bootstrap. Wrap-around coverage for those methods lives in
- * {@code integration/AstronomicalBodyHelperOrbitalThetaTest} where
- * {@code MinecraftBootstrap} has prepared the registry state.
+ * <p>Orbit wrap-around coverage lives in
+ * {@code integration/AstronomicalBodyHelperOrbitalThetaTest}, which states each tick through the
+ * {@code *At} forms. The pinned temperatures are computed under the configuration's greenhouse
+ * ceiling (see {@link #greenhouseCeiling()}); the law takes that as a parameter and no longer
+ * reads the boot's configuration.</p>
  */
 public class AstronomicalBodyHelperTest {
 
@@ -31,6 +30,15 @@ public class AstronomicalBodyHelperTest {
     @org.junit.BeforeClass
     public static void bootstrapVanilla() {
         dev.stannismod.stellurgy.test.MinecraftBootstrap.ensure();
+    }
+
+    /**
+     * The greenhouse ceiling the pinned temperatures were computed under, read through the same
+     * door production uses — the law takes it as a parameter and does not read the boot's
+     * configuration itself, so the test names where the number lives.
+     */
+    private static int greenhouseCeiling() {
+        return StellurgyConfiguration.getCurrentConfig().planetGreenhouseCeilingAtm;
     }
 
     /**
@@ -308,15 +316,17 @@ public class AstronomicalBodyHelperTest {
         assertEquals(1.0 / 1.5, halfFlux, 1e-9);
     }
 
-    @RedWitness(member = "AstronomicalBodyHelper#getAverageTemperature(StellarBody,long,int,double)",
+    @RedWitness(member = "AstronomicalBodyHelper#getAverageTemperature(StellarBody,long,int,double,int)",
             at = "averageWithoutAtmosphere * Math.max(1, 1.125d * Math.pow(atmospheres, 0.25))",
             replacedBy = "averageWithoutAtmosphere",
             fails = "thicker atmosphere must imply higher surface temperature", on = "2026-10-19")
     @Test
     public void averageTemperatureIsThicknessSensitive() {
         StellarBody star = sunLikeStar();
-        int thinAtmosphereTemp = AstronomicalBodyHelper.getAverageTemperature(star, AU, 100);
-        int thickAtmosphereTemp = AstronomicalBodyHelper.getAverageTemperature(star, AU, 1600);
+        int thinAtmosphereTemp = AstronomicalBodyHelper.getAverageTemperature(star, AU, 100,
+                greenhouseCeiling());
+        int thickAtmosphereTemp = AstronomicalBodyHelper.getAverageTemperature(star, AU, 1600,
+                greenhouseCeiling());
 
         // A thick atmosphere heats the planet via the greenhouse multiplier in the formula.
         assertTrue("thicker atmosphere must imply higher surface temperature",
@@ -329,8 +339,10 @@ public class AstronomicalBodyHelperTest {
     @Test
     public void averageTemperatureIsDistanceSensitive() {
         StellarBody star = sunLikeStar();
-        int innerPlanet = AstronomicalBodyHelper.getAverageTemperature(star, AU * 50 / 100, 100);
-        int outerPlanet = AstronomicalBodyHelper.getAverageTemperature(star, AU * 2, 100);
+        int innerPlanet = AstronomicalBodyHelper.getAverageTemperature(star, AU * 50 / 100, 100,
+                greenhouseCeiling());
+        int outerPlanet = AstronomicalBodyHelper.getAverageTemperature(star, AU * 2, 100,
+                greenhouseCeiling());
 
         assertTrue("planet farther from the star must be cooler", outerPlanet < innerPlanet);
     }
@@ -388,14 +400,14 @@ public class AstronomicalBodyHelperTest {
     @Test
     public void albedoCoolsAWorldAndTheDefaultIsEarths() {
         StellarBody star = sunLikeStar();
-        int dark = AstronomicalBodyHelper.getAverageTemperature(star, AU, 0, 0.10d);
-        int earthLike = AstronomicalBodyHelper.getAverageTemperature(star, AU, 0, 0.30d);
-        int icy = AstronomicalBodyHelper.getAverageTemperature(star, AU, 0, 0.60d);
+        int dark = AstronomicalBodyHelper.getAverageTemperature(star, AU, 0, 0.10d, greenhouseCeiling());
+        int earthLike = AstronomicalBodyHelper.getAverageTemperature(star, AU, 0, 0.30d, greenhouseCeiling());
+        int icy = AstronomicalBodyHelper.getAverageTemperature(star, AU, 0, 0.60d, greenhouseCeiling());
 
         assertTrue("a darker surface absorbs more and runs hotter", dark > earthLike);
         assertTrue("a more reflective surface runs colder", icy < earthLike);
         assertEquals("the albedo-less form must still mean Earth's albedo",
-                AstronomicalBodyHelper.getAverageTemperature(star, AU, 0), earthLike);
+                AstronomicalBodyHelper.getAverageTemperature(star, AU, 0, greenhouseCeiling()), earthLike);
     }
 
     /**
@@ -478,7 +490,8 @@ public class AstronomicalBodyHelperTest {
     @Test
     public void temperatureAtOneAuUnderOneAtmosphereIsPinned() {
         // 1 AU, one atmosphere: the radiative balance times the greenhouse term.
-        assertEquals(287, AstronomicalBodyHelper.getAverageTemperature(sunLikeStar(), AU, 100));
+        assertEquals(287, AstronomicalBodyHelper.getAverageTemperature(sunLikeStar(), AU, 100,
+                greenhouseCeiling()));
     }
 
     /**
@@ -489,7 +502,8 @@ public class AstronomicalBodyHelperTest {
     @Test
     public void aVacuumWorldGetsTheBareRadiativeBalance() {
         // atmPressure 0 falls to the max(1, ...) floor — no greenhouse lift at all.
-        assertEquals(255, AstronomicalBodyHelper.getAverageTemperature(sunLikeStar(), AU, 0));
+        assertEquals(255, AstronomicalBodyHelper.getAverageTemperature(sunLikeStar(), AU, 0,
+                greenhouseCeiling()));
     }
 
     /**
@@ -499,7 +513,8 @@ public class AstronomicalBodyHelperTest {
             replacedBy = OLD_DISTANCE_UNIT, fails = "expected:<143>", on = "2026-10-19")
     @Test
     public void temperatureAtFourAuIsPinned() {
-        assertEquals(143, AstronomicalBodyHelper.getAverageTemperature(sunLikeStar(), AU * 4, 100));
+        assertEquals(143, AstronomicalBodyHelper.getAverageTemperature(sunLikeStar(), AU * 4, 100,
+                greenhouseCeiling()));
     }
 
     /**

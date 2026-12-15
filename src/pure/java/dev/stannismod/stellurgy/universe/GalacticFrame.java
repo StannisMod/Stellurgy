@@ -14,7 +14,7 @@ package dev.stannismod.stellurgy.universe;
  *
  * <h3>The frame is LATCHED at the crossing, never re-derived per tick</h3>
  * <p>The boundary is a threshold, so anything hovering on it would flip frame every tick — and the
- * frame decides both rotation and expansion. {@link GalaxyField#frameAt} answers the question ONCE, at
+ * frame decides both rotation and expansion. {@code GalaxyField#frameAt} answers the question ONCE, at
  * a crossing; a moving craft stores the answer alongside the cell binding it already stores. Every
  * position-keyed defect this tree has logged has the same shape: a decision re-derived from a
  * coordinate instead of held as identity.</p>

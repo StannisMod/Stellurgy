@@ -1,9 +1,7 @@
 package dev.stannismod.stellurgy.test.integration;
 
-import dev.stannismod.stellurgy.test.MinecraftBootstrap;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.util.AstronomicalBodyHelper;
-import org.junit.BeforeClass;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
@@ -13,10 +11,10 @@ import static org.junit.Assert.assertTrue;
  * {@code orbitalAngleWrapsCorrectly}.
  *
  * <p>Pins the orbit law through {@link AstronomicalBodyHelper#getOrbitalThetaAt}, which takes the
- * tick it is evaluated at — so the test states each tick instead of replacing the sided proxy that
- * {@link AstronomicalBodyHelper#getOrbitalTheta} reads the current one from. Lives in the
- * integration layer because the helper class references {@code Stellurgy}, whose loading needs the
- * Forge bootstrap {@link MinecraftBootstrap#ensure()} sets up.</p>
+ * tick it is evaluated at — so the test states each tick rather than reading any clock. The
+ * proxy-reading "now" overloads that once justified this test's Minecraft bootstrap were removed
+ * with the module boundary: the helper states physical law, takes its time as a parameter, and
+ * needs no registry state.</p>
  *
  * <p>The production formula is</p>
  * <pre>
@@ -27,11 +25,6 @@ import static org.junit.Assert.assertTrue;
  * missing modulo or a long-arithmetic overflow.</p>
  */
 public class AstronomicalBodyHelperOrbitalThetaTest {
-
-    @BeforeClass
-    public static void bootstrap() {
-        MinecraftBootstrap.ensure();
-    }
 
     @RedWitness(member = "AstronomicalBodyHelper#getOrbitalThetaAt", at = "(worldTick % periodTicks)",
             replacedBy = "worldTick", fails = "expected:<0.0> but was:<6.283185307179586>", on = "2026-10-17")

@@ -2468,7 +2468,8 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
      */
     public void recalculateTemperature() {
         setAverageTemp(AstronomicalBodyHelper.getAverageTemperature(getStar(),
-                getSolarOrbitalDistance(), getAtmosphereDensity(), albedo));
+                getSolarOrbitalDistance(), getAtmosphereDensity(), albedo,
+                StellurgyConfiguration.getCurrentConfig().planetGreenhouseCeilingAtm));
     }
 
     public IBlockState getOceanBlock() {
@@ -2529,7 +2530,7 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
      * addressable CELL.
      *
      * <p><b>Units.</b> {@code orbitTheta} and {@code baseOrbitTheta} are RADIANS —
-     * {@link #updateOrbit()} writes {@link AstronomicalBodyHelper#getOrbitalTheta} straight into the
+     * {@link #updateOrbit()} writes {@link AstronomicalBodyHelper#getOrbitalThetaAt} straight into the
      * field, and the XML loader converts its degrees-valued {@code <orbitalTheta>} element on the way
      * in. {@code orbitalPhi} is DEGREES (the loader stores it verbatim). So exactly ONE of the two
      * angles is converted here. Running theta through {@code Math.toRadians} as well — which this

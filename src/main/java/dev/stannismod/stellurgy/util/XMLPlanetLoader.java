@@ -1,6 +1,7 @@
 package dev.stannismod.stellurgy.util;
 
 import dev.stannismod.stellurgy.Stellurgy;
+import dev.stannismod.stellurgy.api.StellurgyConfiguration;
 import dev.stannismod.stellurgy.api.dimension.IDimensionProperties;
 import dev.stannismod.stellurgy.api.dimension.solar.IGalaxy;
 import dev.stannismod.stellurgy.api.dimension.solar.StellarBody;
@@ -1780,14 +1781,16 @@ public class XMLPlanetLoader {
         // the STATED total, as a derived world's does.
         if (statedAir != null) {
             properties.setAverageTemp(AstronomicalBodyHelper.getAverageTemperature(star,
-                    properties.getSolarOrbitalDistance(), centiAtm(statedAir), properties.getAlbedo()));
+                    properties.getSolarOrbitalDistance(), centiAtm(statedAir), properties.getAlbedo(),
+                    StellurgyConfiguration.getCurrentConfig().planetGreenhouseCeilingAtm));
             properties.authorAtmosphere(statedAir);
         } else if (airCopyOf != null) {
             // Its air, and so its warmth, waits for the body it names: see resolveAtmosphereCopies.
             atmosphereCopies.add(new AtmosphereCopy(properties, star, airCopyOf));
         } else {
             properties.setAverageTemp(AstronomicalBodyHelper.getAverageTemperature(star,
-                    properties.getSolarOrbitalDistance(), statedDensity, properties.getAlbedo()));
+                    properties.getSolarOrbitalDistance(), statedDensity, properties.getAlbedo(),
+                    StellurgyConfiguration.getCurrentConfig().planetGreenhouseCeilingAtm));
             properties.realizeAtmosphere(oxygenated, statedDensity);
         }
 
@@ -2045,7 +2048,8 @@ public class XMLPlanetLoader {
         }
         AirState air = exemplar.getAir();
         copy.body.setAverageTemp(AstronomicalBodyHelper.getAverageTemperature(copy.star,
-                copy.body.getSolarOrbitalDistance(), centiAtm(air), copy.body.getAlbedo()));
+                copy.body.getSolarOrbitalDistance(), centiAtm(air), copy.body.getAlbedo(),
+                StellurgyConfiguration.getCurrentConfig().planetGreenhouseCeilingAtm));
         copy.body.authorAtmosphere(air);
         resolved.add(copy.body);
     }

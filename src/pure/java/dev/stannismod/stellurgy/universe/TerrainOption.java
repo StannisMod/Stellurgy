@@ -3,7 +3,7 @@ package dev.stannismod.stellurgy.universe;
 import dev.stannismod.stellurgy.dimension.TerrainSource;
 
 /**
- * One weighted entry of a {@link PlanetTypePreset}'s terrain list: a way this kind of world may be
+ * One weighted entry of a {@code PlanetTypePreset}'s terrain list: a way this kind of world may be
  * generated, plus how often it is chosen relative to the type's other entries.
  *
  * <p>A third-party world generator is a FIRST-CLASS terrain source here, not a fallback. A foreign

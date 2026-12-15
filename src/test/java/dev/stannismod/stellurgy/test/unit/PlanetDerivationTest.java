@@ -163,10 +163,13 @@ public class PlanetDerivationTest {
                         : profile.preset().albedo();
                 albedosSeen.add(Double.toString(albedo));
                 // Exactly the call DimensionProperties.recalculateTemperature makes on a world
-                // materialized from this profile: its star, its orbit, its air, its own albedo.
+                // materialized from this profile: its star, its orbit, its air, its own albedo,
+                // and the configured greenhouse ceiling that call passes down.
                 int asTheWorldWillReadIt =
                         dev.stannismod.stellurgy.util.AstronomicalBodyHelper.getAverageTemperature(
-                                s, Math.max(1, profile.orbitalDistance()), profile.pressure(), albedo);
+                                s, Math.max(1, profile.orbitalDistance()), profile.pressure(), albedo,
+                                dev.stannismod.stellurgy.api.StellurgyConfiguration.getCurrentConfig()
+                                        .planetGreenhouseCeilingAtm);
                 assertEquals("a " + profile.typeName() + " world (albedo " + albedo + ") scanned at "
                                 + profile.temperatureKelvin() + " K must not land at another temperature",
                         profile.temperatureKelvin(), asTheWorldWillReadIt);

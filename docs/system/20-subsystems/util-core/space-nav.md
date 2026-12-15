@@ -41,7 +41,9 @@ small state carriers.
   station's altitude in km from its orbital distance, read by its controller and its sky (no sky sizes a
   body by a multiplier any more — client-render MECH-CLR-32),
   `getOrbitalPeriod`/`getMoonOrbitalPeriod` (Kepler-ish `∝ dist^1.5`),
-  `getOrbitalTheta`/`getMoonOrbitalTheta` (current angle from universal world time),
+  `getOrbitalThetaAt`/`getMoonOrbitalThetaAt` (angle at a stated world tick — callers that mean
+  "now" read the universal clock where they stand and pass it; the proxy-reading "now" overloads
+  were removed with the module boundary),
   `getParentPlanetThetaFromMoon` (render-side apparent angle). `AstronomicalBodyHelper.java:13-88`.
   - **A moon's period is derived from its parent's MASS in Earth masses**, via
     `DimensionProperties.getOrbitalMass()` (`:575`) — the stated mass, falling back to surface
@@ -72,7 +74,13 @@ small state carriers.
     `T = T₀ · (E·(1−a))^¼` with `T₀ = T☉·sqrt(R☉/2AU)` DERIVED from the constants above. Algebraically
     identical to the per-star form it replaced — expand `E` for one star and the radii and temperatures
     cancel — so no world's temperature moved, and a binary is warmed by both stars with no second code
-    path. The pressure greenhouse factor is unchanged and still the acknowledged kludge.
+    path. The pressure greenhouse factor is unchanged and still the acknowledged kludge. Past the
+    greenhouse ceiling the factor is HELD, not extrapolated — the correlation is a two-point fit
+    (Earth at 1 atm, Venus at 92) and past its domain the law refuses to invent the curve — and the
+    ceiling (`planetGreenhouseCeilingAtm`, 0 = never hold) is a PARAMETER the caller passes: the law
+    does not read the boot's configuration, so every production caller (`PlanetDerivation`,
+    `DimensionProperties.recalculateTemperature`, `XMLPlanetLoader`) reads the configured bound
+    where it stands.
   - **Albedo comes from the planet's TYPE** (`PlanetTypePreset.albedo()`, defaulting to
     `EARTH_ALBEDO = 0.3`), applied through `DimensionProperties.getAlbedo()`. It was hard-coded at 0.3
     for every surface, so an ice world and a lava world at one distance were the same temperature.

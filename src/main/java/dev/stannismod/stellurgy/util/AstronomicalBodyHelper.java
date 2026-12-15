@@ -1,6 +1,5 @@
 package dev.stannismod.stellurgy.util;
 
-import dev.stannismod.stellurgy.Stellurgy;
 import dev.stannismod.stellurgy.api.dimension.solar.StellarBody;
 
 /**
@@ -334,21 +333,13 @@ public class AstronomicalBodyHelper {
     }
 
     /**
-     * Returns the orbital theta for a body at a given distance around its star, at this current moment
-     *
-     * @param orbitalDistance the distance from the parent body
-     * @param starMassSolar   the mass of the star in question, in solar masses
-     * @return the current angle around the star in radians
-     */
-    public static double getOrbitalTheta(long orbitalDistance, float starMassSolar) {
-        return getOrbitalThetaAt(orbitalDistance, starMassSolar, Stellurgy.proxy.getWorldTimeUniversal(0));
-    }
-
-    /**
-     * The orbital theta a body at {@code orbitalDistance} around a star of {@code solarSize} has at
-     * world tick {@code worldTick} — the same law as {@link #getOrbitalTheta}, evaluated at an
-     * arbitrary time. Navigation extrapolates with this: a jump takes long enough for the
-     * destination to move, so the computer has to aim where the body WILL be.
+     * The orbital theta a body at {@code orbitalDistance} around a star of {@code starMassSolar}
+     * solar masses has at world tick {@code worldTick} — the orbit law evaluated at an arbitrary
+     * time. Navigation extrapolates with this: a jump takes long enough for the
+     * destination to move, so the computer has to aim where the body WILL be. Callers that mean
+     * "now" read the clock where they stand and pass it; the two convenience overloads that read it
+     * through the mod's proxy from here were removed with the module boundary — this class states
+     * physical law, not the game's clock.
      *
      * @return the angle around the star in RADIANS
      */
@@ -363,20 +354,8 @@ public class AstronomicalBodyHelper {
     }
 
     /**
-     * Returns the orbital theta for a body at a given distance around its parent planet, at this current moment
-     *
-     * @param orbitalDistance the distance from the parent body
-     * @param parentMassEarths the mass of the parent planet, in Earth masses
-     * @return the current angle around the planet in radians
-     */
-    public static double getMoonOrbitalTheta(long orbitalDistance, float parentMassEarths) {
-        return getMoonOrbitalThetaAt(orbitalDistance, parentMassEarths,
-                Stellurgy.proxy.getWorldTimeUniversal(0));
-    }
-
-    /**
      * A moon's orbital theta around its parent at world tick {@code worldTick} — the moon half of
-     * {@link #getOrbitalThetaAt}.
+     * {@link #getOrbitalThetaAt}. As there, callers that mean "now" read the clock where they stand.
      *
      * @return the angle around the parent planet in RADIANS
      */
@@ -419,10 +398,15 @@ public class AstronomicalBodyHelper {
      * @param star            the stellar body that the planet orbits
      * @param orbitalDistance the distance from the star
      * @param atmPressure     the pressure of the planet's atmosphere
+     * @param greenhouseCeilingAtm the thickest atmosphere, in whole atmospheres, whose greenhouse
+     *                             warming is still worked out from the correlation rather than held
+     *                             constant — the configured bound, passed by the caller because this
+     *                             class does not read the boot's configuration
      * @return the temperature of the planet in Kelvin
      */
-    public static int getAverageTemperature(StellarBody star, long orbitalDistance, int atmPressure) {
-        return getAverageTemperature(star, orbitalDistance, atmPressure, EARTH_ALBEDO);
+    public static int getAverageTemperature(StellarBody star, long orbitalDistance, int atmPressure,
+                                            int greenhouseCeilingAtm) {
+        return getAverageTemperature(star, orbitalDistance, atmPressure, EARTH_ALBEDO, greenhouseCeilingAtm);
     }
 
     /**
@@ -436,9 +420,13 @@ public class AstronomicalBodyHelper {
      * every star in the system, so a binary's worlds are warmed by both without a second code path.</p>
      *
      * @param albedo the fraction of incident light the surface reflects, 0..1
+     * @param greenhouseCeilingAtm the thickest atmosphere, in whole atmospheres, whose greenhouse
+     *                             warming is still worked out from the correlation rather than held
+     *                             constant; 0 means do not hold at all. Passed by the caller — this
+     *                             class states physical law and does not read the boot's configuration.
      */
     public static int getAverageTemperature(StellarBody star, long orbitalDistance, int atmPressure,
-                                            double albedo) {
+                                            double albedo, int greenhouseCeilingAtm) {
         double flux = getStellarBrightness(star, orbitalDistance);
         double absorbed = flux * (1d - Math.min(Math.max(albedo, 0d), 1d));
         double averageWithoutAtmosphere = REFERENCE_EQUILIBRIUM_K * Math.pow(absorbed, 0.25d);
@@ -459,8 +447,7 @@ public class AstronomicalBodyHelper {
         // twice: it is what an operator means by switching the bound off, and it is what an
         // unconfigured field means — turning "nobody set this" into the most aggressive clamp
         // available would make a guard change the answer hardest exactly where it was never asked to.
-        int ceiling = dev.stannismod.stellurgy.api.StellurgyConfiguration.getCurrentConfig()
-                .planetGreenhouseCeilingAtm;
+        int ceiling = greenhouseCeilingAtm;
         double atmospheres = atmPressure / (double) ATM_PRESSURE_UNITS_PER_ATMOSPHERE;
         if (ceiling > 0) {
             atmospheres = Math.min(ceiling, atmospheres);

@@ -1,5 +1,6 @@
 package dev.stannismod.stellurgy.universe;
 
+import dev.stannismod.stellurgy.api.StellurgyConfiguration;
 import dev.stannismod.stellurgy.api.dimension.solar.StellarBody;
 import dev.stannismod.stellurgy.atmosphere.AirState;
 import dev.stannismod.stellurgy.atmosphere.BodyAtmosphere;
@@ -187,6 +188,15 @@ public final class PlanetDerivation {
     private PlanetDerivation() {
     }
 
+    /**
+     * The greenhouse ceiling the temperature law holds past, read where a main-tree caller stands:
+     * the derivation itself passes this down because the law it calls does not read the boot's
+     * configuration.
+     */
+    private static int greenhouseCeilingAtm() {
+        return StellurgyConfiguration.getCurrentConfig().planetGreenhouseCeilingAtm;
+    }
+
     // ─── The pieces, each answerable on its own ────────────────────────────────
 
     /**
@@ -209,7 +219,7 @@ public final class PlanetDerivation {
         }
         // T falls as 1/sqrt(distance), so one probe at 1 AU fixes the whole curve.
         int atOneAu = AstronomicalBodyHelper.getAverageTemperature(star,
-                AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU, 0);
+                AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU, 0, greenhouseCeilingAtm());
         if (atOneAu <= 0) {
             return AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU;
         }
@@ -284,7 +294,8 @@ public final class PlanetDerivation {
 
     /** The bare (no-atmosphere) equilibrium temperature at a distance — the zoning reading. */
     public static int bareTemperature(StellarBody star, long orbitalDistance) {
-        return AstronomicalBodyHelper.getAverageTemperature(star, Math.max(1L, orbitalDistance), 0);
+        return AstronomicalBodyHelper.getAverageTemperature(star, Math.max(1L, orbitalDistance), 0,
+                greenhouseCeilingAtm());
     }
 
     /** Whether a body this close to this star keeps one face to it. */
@@ -352,7 +363,8 @@ public final class PlanetDerivation {
         // 22.7 % warmer than it turned out to be and an `ice` world 13 %.
         final long orbit = Math.max(1L, orbitalDistance);
         DoubleToIntFunction temperatureForAlbedo =
-                albedo -> AstronomicalBodyHelper.getAverageTemperature(star, orbit, pressure, albedo);
+                albedo -> AstronomicalBodyHelper.getAverageTemperature(star, orbit, pressure, albedo,
+                        greenhouseCeilingAtm());
 
         PlanetTypePreset preset = types.drawType(pressure, temperatureForAlbedo, gravityPercent,
                 giant, CellHash.ofBody(seed, key, variant, SALT_TYPE), reports);
@@ -371,7 +383,8 @@ public final class PlanetDerivation {
                 pressure * (AirState.ONE_ATM / 100L)).getTotalPressure() <= 0L) {
             keptPressure = DimensionProperties.MIN_ATM_PRESSURE;
             DoubleToIntFunction airless =
-                    albedo -> AstronomicalBodyHelper.getAverageTemperature(star, orbit, 0, albedo);
+                    albedo -> AstronomicalBodyHelper.getAverageTemperature(star, orbit, 0, albedo,
+                            greenhouseCeilingAtm());
             if (preset == null || !preset.admits(keptPressure, airless.applyAsInt(preset.albedo()),
                     gravityPercent, giant)) {
                 preset = types.drawType(keptPressure, airless, gravityPercent, giant,

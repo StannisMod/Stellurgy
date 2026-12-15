@@ -231,6 +231,12 @@ dependencies {
     // gradle/scripts/dependencies.gradle records (Forge 1.12.2's Java-8 mod scanner dies on
     // the stock maven jar).
     pureBoundary files('libs/vs-deps/joml-1.9.25.jar')
+    // jsr305: the annotations (javax.annotation) main already compiles against at
+    // gradle/scripts/dependencies.gradle's compileOnly. Minecraft does not carry them
+    // (version.json libraries, measured 2026-12-15), and annotations carry no runtime
+    // behaviour - main ships without the jar, so pure does too. 3.0.2 predates Java 9
+    // module-info, so the stock maven jar needs no stripped local copy.
+    pureBoundary 'com.google.code.findbugs:jsr305:3.0.2'
 }
 // The Minecraft surface rides the source-set PROPERTY, not a configuration, for a measured
 // reason: extractDependencyATs scans configurations.compileClasspath (RFG's
@@ -722,6 +728,9 @@ tasks.register('checkModuleBoundary') {
                 ['registration:Block.getBlockFromName',         ~/\bBlock\.getBlockFromName\s*\(/],
                 ['registration:Item.getItemFromName',           ~/\bItem\.getItemFromName\s*\(/],
                 ['registration:Item.getByNameOrId',             ~/\bItem\.getByNameOrId\s*\(/],
+                ['registration:capability-inject',              ~/\bCapabilityInject\b/],
+                ['registration:capability-manager',             ~/\bCapabilityManager\.INSTANCE\b/],
+                ['registration:event-subscribe',                ~/\bSubscribeEvent\b/],
         ]
         // [offence kind, 1-based line number, the ORIGINAL line's text]
         def findingsOf = { File f ->
@@ -750,7 +759,8 @@ tasks.register('checkModuleBoundary') {
                                                'registration:EntityRegistry', 'registration:GameData',
                                                'registration:setRegistryName', 'registration:registerTileEntity',
                                                'registration:Block.getBlockFromName', 'registration:Item.getItemFromName',
-                                               'registration:Item.getByNameOrId'] as Set),
+                                               'registration:Item.getByNameOrId', 'registration:capability-inject',
+                                               'registration:capability-manager', 'registration:event-subscribe'] as Set),
                 'LegitimateLookAlikes.java': ([] as Set),
         ]
 

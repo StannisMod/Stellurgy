@@ -9,7 +9,7 @@ import dev.stannismod.stellurgy.space.GalacticCoord;
  * does not fit a {@code long}. Below the galaxy layer, blocks and a sectorised {@link GalacticCoord}
  * are exactly right and stay so; above it, the honest type is a physical length in a {@code double},
  * whose relative precision is uniform at any magnitude. The conversion between the two lives in
- * {@link UniverseScale} and nowhere else.</p>
+ * {@code UniverseScale} and nowhere else.</p>
  *
  * <p>Immutable value type.</p>
  */

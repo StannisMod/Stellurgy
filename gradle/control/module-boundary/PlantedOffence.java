@@ -38,6 +38,19 @@ public class PlantedOffence {
     Object s = Item.getItemFromName("planted");
     Object t = Item.getByNameOrId("planted");
 
+    // Registration: the capability idiom - Forge injects the registered instance into the
+    // annotated field, and the manager call is where a capability becomes a registered thing.
+    // Both compile against plain Forge classes, so neither the compile oracle nor MC-import
+    // presence catches them; only this pattern does.
+    @CapabilityInject(Object.class)
+    Object x;
+    Object y = CapabilityManager.INSTANCE.register(null, null, null);
+
+    // Registration: bus-registered behaviour - a handler only fires because something
+    // registered it on an event bus, which is a game-boundary lifecycle the pure root has none of.
+    @SubscribeEvent
+    void onPlanted() {}
+
     // Boot singletons.
     Object u = Minecraft.getMinecraft();
     Object v = FMLCommonHandler.instance;
