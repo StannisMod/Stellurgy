@@ -269,7 +269,7 @@ public class TileTerraformingTerminal extends TileInventoriedRFConsumer implemen
 
         return !biomeChanger.isEmpty() &&
                 (biomeChanger.getItem() instanceof ItemBiomeChanger) &&
-                SatelliteRegistry.getSatellite(biomeChanger) != null &&
+                dev.stannismod.stellurgy.dimension.DimensionManager.getSatellite(biomeChanger) != null &&
                 (satellite = ((ItemSatelliteIdentificationChip) StellurgyItems.itemBiomeChanger).getSatellite(biomeChanger)).getDimensionId() == world.provider.getDimension() &&
                 satellite instanceof SatelliteBiomeChanger;
     }

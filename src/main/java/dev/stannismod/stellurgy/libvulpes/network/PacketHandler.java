@@ -117,6 +117,16 @@ public final class PacketHandler {
 		}
 	}
 
+	/** Packet-safe send: FakePlayers / headless test players have no network connection — a raw
+	 *  sendToPlayer would NPE in the netty pipeline and crash the server tick loop. */
+	public static void sendToRealPlayer(BasePacket packet, EntityPlayer player) {
+		if (player instanceof net.minecraft.entity.player.EntityPlayerMP
+				&& ((net.minecraft.entity.player.EntityPlayerMP) player).connection == null) {
+			return;
+		}
+		sendToPlayer(packet, player);
+	}
+
 	public static void sendToAll(BasePacket packet) {
 		FMLEmbeddedChannel channel = channel(Side.SERVER);
 		channel.attr(FMLOutboundHandler.FML_MESSAGETARGET).set(FMLOutboundHandler.OutboundTarget.ALL);

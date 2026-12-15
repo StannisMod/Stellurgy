@@ -856,8 +856,8 @@ public class RocketLaunchDepthTest extends AbstractSharedServerTest {
             replacedBy = "(long) thrust",
             fails = "the thrust the gate compares must be the engines' thrust times the", on = "2026-10-17")
     @RedWitness(verdict = "let go", member = "StatsRocket#getThrustToWeightRatio",
-            at = "return getThrust() / localWeight;",
-            replacedBy = "return thrust / localWeight;",
+            at = "thrustToWeightRatio(getThrust(),",
+            replacedBy = "thrustToWeightRatio(thrust,",
             fails = "with the thrust doubled the craft clears a threshold of 1.5x its", on = "2026-10-17")
     @Test
     public void theThrustTheWeightGateComparesIsScaledByTheThrustMultiplier() throws Exception {
@@ -928,8 +928,8 @@ public class RocketLaunchDepthTest extends AbstractSharedServerTest {
      */
     @Pins("INV-API-08")
     @RedWitness(verdict = "the ratio's weight", member = "StatsRocket#getThrustToWeightRatio",
-            at = "float localWeight = getWeightNewtons(gravitationalMultiplier);",
-            replacedBy = "float localWeight = getWeightNewtons(1f);",
+            at = "getWeightNewtons(gravitationalMultiplier)",
+            replacedBy = "getWeightNewtons(1f)",
             fails = "a craft whose ratio at the moon's gravity (", on = "2026-10-17")
     @RedWitness(verdict = "the gate's gravity", member = "EntityRocket#launch",
             at = "this.stats.canLaunch(DimensionManager.getInstance()"
@@ -1007,8 +1007,8 @@ public class RocketLaunchDepthTest extends AbstractSharedServerTest {
      * at one gee) — a craft that is let go is gone, and nothing on this tier reads its climb.</p>
      */
     @RedWitness(member = "StatsRocket#effectiveGravityMultiplier",
-            at = "return StellurgyConfiguration.getCurrentConfig().gravityAffectsFuel ? gravitationalMultiplier : 1f;",
-            replacedBy = "return gravitationalMultiplier;",
+            at = "StellurgyConfiguration.getCurrentConfig().gravityAffectsFuel",
+            replacedBy = "true",
             fails = "with gravityAffectsFuel off the gate must judge the craft at one gee wherever", on = "2026-10-17")
     @Test
     public void turningGravityOffTheLaunchJudgesACraftOnTheMoonAtOneGee() throws Exception {

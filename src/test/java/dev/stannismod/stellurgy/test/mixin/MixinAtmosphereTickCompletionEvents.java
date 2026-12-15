@@ -18,13 +18,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * Every completed player atmosphere tick, including early returns with no effects. Row eligibility
  * describes the native input clock, independently of immunity and of whether applyTo was called.
  * Damage sources describe the input rows, not a prediction that any damage operation happened.
+ * <p>Re-targeted from {@code Atmosphere#onTick} to the hazard side's {@code tick}: the value type
+ * no longer performs the tick itself, so this observation follows the body that does.</p>
  */
-@Mixin(Atmosphere.class)
+@Mixin(AtmosphereHazards.class)
 public abstract class MixinAtmosphereTickCompletionEvents {
-    @Inject(method = "onTick", at = @At("RETURN"), require = 1)
-    private void stellurgyTest$completed(EntityLivingBase body, CallbackInfo ci) {
+    @Inject(method = "tick", at = @At("RETURN"), require = 1)
+    private static void stellurgyTest$completed(Atmosphere atmosphere, EntityLivingBase body, CallbackInfo ci) {
         if (!(body instanceof EntityPlayer) || body.world == null || body.world.isRemote) return;
-        HazardExposure exposure = AtmosphereHazards.effectOn((Atmosphere) (Object) this);
+        HazardExposure exposure = AtmosphereHazards.effectOn(atmosphere);
         JsonArray due = new JsonArray();
         JsonObject sources = new JsonObject();
         JsonArray rows = new JsonArray();
@@ -49,7 +51,7 @@ public abstract class MixinAtmosphereTickCompletionEvents {
         JsonObject fields = new JsonObject();
         fields.addProperty("who", body.getName());
         fields.addProperty("entity", body.getEntityId());
-        fields.addProperty("atmosphere", ((Atmosphere) (Object) this).getUnlocalizedName());
+        fields.addProperty("atmosphere", atmosphere.getUnlocalizedName());
         fields.addProperty("allDue", allDue);
         fields.addProperty("dueRowCount", due.size());
         fields.add("due", due);
@@ -59,15 +61,5 @@ public abstract class MixinAtmosphereTickCompletionEvents {
         String json = fields.toString();
         TestTrace.instrument(body, "atmosphere_tick_completion");
         TestTrace.record(body, "atmosphere_tick_completed", json.substring(1, json.length() - 1));
-    }
-
-    @org.spongepowered.asm.mixin.injection.Redirect(method = "sendToRealPlayer", require = 1,
-            at = @At(value = "INVOKE", target = "Ldev/stannismod/stellurgy/libvulpes/network/PacketHandler;sendToPlayer(Ldev/stannismod/stellurgy/libvulpes/network/BasePacket;Lnet/minecraft/entity/player/EntityPlayer;)V"))
-    private static void stellurgyTest$oxygenDispatch(dev.stannismod.stellurgy.libvulpes.network.BasePacket packet,
-            EntityPlayer player) {
-        dev.stannismod.stellurgy.libvulpes.network.PacketHandler.sendToPlayer(packet, player);
-        if (packet instanceof dev.stannismod.stellurgy.network.PacketOxygenState && player.world != null && !player.world.isRemote) {
-            TestTrace.record(player, "atmosphere_oxygen_dispatched", "\"who\":\"" + TestTrace.json(player.getName()) + "\"");
-        }
     }
 }

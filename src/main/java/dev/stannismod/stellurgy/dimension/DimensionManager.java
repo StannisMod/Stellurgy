@@ -363,6 +363,23 @@ public class DimensionManager implements IGalaxy {
     }
 
     /**
+     * The LIVE satellite a stack is bound to, or {@code null} if the stack carries no id or the id
+     * resolves to none. Moved here from SatelliteRegistry so the registry stays free of this
+     * world-side lookup and movable behind the module boundary.
+     *
+     * <p>Static on purpose: the id is read before any manager is resolved, because
+     * {@link #getInstance()} throws on a client with no open server, and a stack with no id must
+     * answer {@code null} there -- tooltips (the creative search tree) run in that state at
+     * client boot.</p>
+     *
+     * @param stack Satellite Chip or Satellite Chassis bound to the satellite
+     */
+    public static SatelliteBase getSatellite(@Nonnull net.minecraft.item.ItemStack stack) {
+        long id = dev.stannismod.stellurgy.api.SatelliteRegistry.getSatelliteId(stack);
+        return id >= 0 ? DimensionManager.getInstance().getSatellite(id) : null;
+    }
+
+    /**
      * @param dimId id to register the planet with
      * @return the name for the next planet
      */

@@ -74,12 +74,13 @@ public class ApiPublicLawsTest {
     @RedWitness(verdict = "chassis key", member = "SatelliteProperties#writeToNBT",
             at = "nbt.setLong(\"satId\", id);", replacedBy = "nbt.setLong(\"satelliteId\", id);",
             fails = "INV-API-14 the chassis does not store its id under satId", on = "2026-10-21")
-    // The merged body reads both classes' ids from one ternary line: the swap reddens the chip
-    // assertion first, so one record quotes the failure that line can produce. The chassis read
-    // stays covered by this method's own green assertion and by the write-side records above.
+    // The merged body asks each item class for its own id key: hardcoding the chassis's key
+    // reddens the chip assertion first, so one record quotes the failure that line can produce.
+    // The chassis read stays covered by this method's own green assertion and by the write-side
+    // records above.
     @RedWitness(verdict = "read key", member = "SatelliteRegistry#getSatelliteId",
-            at = "String idKey = stack.getItem() instanceof ItemSatelliteIdentificationChip ? \"satelliteId\" : \"satId\";",
-            replacedBy = "String idKey = stack.getItem() instanceof ItemSatelliteIdentificationChip ? \"satId\" : \"satelliteId\";",
+            at = "((ISatelliteIdItem) stack.getItem()).satelliteIdNbtKey()",
+            replacedBy = "\"satId\"",
             fails = "INV-API-14 a chip's id is not read from its own key", on = "2026-12-11")
     @Test
     public void eachSatelliteItemClassKeepsItsIdUnderItsOwnKey() {

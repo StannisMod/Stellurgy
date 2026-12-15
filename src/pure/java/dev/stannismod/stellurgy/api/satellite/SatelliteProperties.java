@@ -1,6 +1,5 @@
 package dev.stannismod.stellurgy.api.satellite;
 
-import dev.stannismod.stellurgy.api.SatelliteRegistry;
 import dev.stannismod.stellurgy.util.IWeighted;
 import net.minecraft.nbt.NBTTagCompound;
 
@@ -131,14 +130,14 @@ public class SatelliteProperties implements IWeighted {
     }
 
     /**
-     * @return the string identifying the satellite type as stored in {@link SatelliteRegistry}
+     * @return the string identifying the satellite type as stored in {@code SatelliteRegistry}
      */
     public String getSatelliteType() {
         return satType;
     }
 
     /**
-     * @param type the string identifying satellite Type of this satellite as stored in {@link SatelliteRegistry}
+     * @param type the string identifying satellite Type of this satellite as stored in {@code SatelliteRegistry}
      * @return this
      */
     public SatelliteProperties setSatelliteType(String type) {

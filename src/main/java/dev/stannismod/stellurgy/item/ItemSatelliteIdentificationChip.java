@@ -73,6 +73,7 @@ public class ItemSatelliteIdentificationChip extends Item implements ISatelliteI
      * @param stack     itemStack
      * @param satellite properties of satellite to set info with
      */
+    @Override
     public void setSatellite(@Nonnull ItemStack stack, SatelliteProperties satellite) {
         erase(stack);
         SatelliteBase satellite2 = SatelliteRegistry.getNewSatellite(satellite.getSatelliteType());
@@ -90,6 +91,18 @@ public class ItemSatelliteIdentificationChip extends Item implements ISatelliteI
 
             stack.setTagCompound(nbt);
         }
+    }
+
+    @Override
+    public String satelliteIdNbtKey() {
+        return "satelliteId";
+    }
+
+    @Override
+    public SatelliteProperties propertiesOf(@Nonnull ItemStack stack) {
+        // A chip holds only the binding: the satellite's name, id and weight. The full build
+        // lives on the chassis stack that is the satellite.
+        return null;
     }
 
     public void erase(@Nonnull ItemStack stack) {

@@ -1,8 +1,8 @@
 package dev.stannismod.stellurgy.api.atmosphere;
 
-import dev.stannismod.stellurgy.api.StellurgyConfiguration;
 import net.minecraft.entity.Entity;
-import net.minecraft.entity.EntityLivingBase;
+
+import java.util.Collection;
 
 /**
  * A named atmosphere: what the rest of the mod passes around when it means "the air here".
@@ -20,22 +20,13 @@ import net.minecraft.entity.EntityLivingBase;
  * What survives here is the NAME and the two flags the rest of the mod still reads. Both flags are
  * still assigned by hand at construction, which is the last of the old model left standing: they
  * become derivations of a composition when planets carry one.
+ * <p>
+ * This is the VALUE. What an atmosphere DOES to a body inside it — protection checks, hazard
+ * exposure, ticking — lives on the hazard side ({@code AtmosphereHazards}); this type does not read
+ * the boot's configuration or route packets, so it stays movable behind the module boundary.
  * <p>Every static field of this type is effectively final, process lifetime: built once at class initialisation, and holds an immutable value.</p>
  */
 public class Atmosphere {
-
-    /** Packet-safe send for atmosphere effects: FakePlayers / headless test
-     *  players have no network connection — a raw sendToPlayer would NPE in
-     *  the netty pipeline and crash the server tick loop. */
-    public static void sendToRealPlayer(dev.stannismod.stellurgy.libvulpes.network.BasePacket packet,
-                                        net.minecraft.entity.player.EntityPlayer player) {
-        if (player instanceof net.minecraft.entity.player.EntityPlayerMP
-                && ((net.minecraft.entity.player.EntityPlayerMP) player).connection == null) {
-            return;
-        }
-        dev.stannismod.stellurgy.libvulpes.network.PacketHandler.sendToPlayer(packet, player);
-    }
-
 
     //We're probably not getting a polluted atmosphere type
     public static final Atmosphere AIR = new Atmosphere(false, true, "air");
@@ -81,20 +72,15 @@ public class Atmosphere {
         return canTick;
     }
 
-    //TODO: check for all entities
-
     /**
-     * @param player living entity inside this atmosphere we are ticking
+     * @param clazz the entity class to check
+     * @param bypassEntity the configured set of entity classes the hazard system ignores —
+     *                     the law does not read the boot's configuration, so the caller passes
+     *                     the configured set where it stands
      * @return true if the atmosphere does not affect the entity in any way
      */
-    public boolean isImmune(EntityLivingBase player) {
-        return dev.stannismod.stellurgy.atmosphere.hazard.AtmosphereHazards.isImmune(
-                dev.stannismod.stellurgy.atmosphere.hazard.AtmosphereHazards.effectOn(this),
-                player);
-    }
-
-    public boolean isImmune(Class<? extends Entity> clazz) {
-        return isBreathable() || StellurgyConfiguration.getCurrentConfig().bypassEntity.contains(clazz);
+    public boolean isImmune(Class<? extends Entity> clazz, Collection<Class> bypassEntity) {
+        return isBreathable() || bypassEntity.contains(clazz);
     }
 
     public boolean isBreathable() {
@@ -108,36 +94,6 @@ public class Atmosphere {
      */
     public boolean allowsCombustion() {
         return allowsCombustion;
-    }
-
-    /**
-     * @return unlocalized message to display when player is in the gas with no protection
-     */
-    public String getDisplayMessage() {
-        String key = dev.stannismod.stellurgy.atmosphere.hazard.AtmosphereHazards
-                .effectOn(this).messageKey();
-        return key.isEmpty() ? "" : dev.stannismod.stellurgy.libvulpes.LibVulpes.proxy.getLocalizedString(key);
-    }
-
-    //TODO: tick for all entities
-
-    /**
-     * If the canTick() returns true then then this is called every tick on EntityLivingBase objects located inside this atmosphere
-     *
-     * @param player entity being ticked
-     */
-    public void onTick(EntityLivingBase player) {
-        dev.stannismod.stellurgy.atmosphere.hazard.HazardExposure exposure =
-                dev.stannismod.stellurgy.atmosphere.hazard.AtmosphereHazards.effectOn(this);
-        // Nothing acts on this tick: ask no further. Asking about protection is not free — it spends
-        // a unit of the suit's air — so it is asked only when there is something to be protected FROM.
-        if (!exposure.firesOn(player.world.getTotalWorldTime())) {
-            return;
-        }
-        if (dev.stannismod.stellurgy.atmosphere.hazard.AtmosphereHazards.isImmune(exposure, player)) {
-            return;
-        }
-        exposure.applyTo(player);
     }
 
     public String getUnlocalizedName() {

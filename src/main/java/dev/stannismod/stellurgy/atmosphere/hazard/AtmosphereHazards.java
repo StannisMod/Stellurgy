@@ -195,6 +195,25 @@ public final class AtmosphereHazards {
     }
 
     /**
+     * The atmosphere's whole tick on a body inside it: what the air does to an unprotected entity,
+     * brought up to date. Moved here from the atmosphere value type — what an atmosphere DOES is
+     * hazard knowledge, not composition knowledge.
+     * <p>
+     * Nothing acts on this tick: ask no further. Asking about protection is not free — it spends
+     * a unit of the suit's air — so it is asked only when there is something to be protected FROM.
+     */
+    public static void tick(Atmosphere atmosphere, EntityLivingBase body) {
+        HazardExposure exposure = effectOn(atmosphere);
+        if (!exposure.firesOn(body.world.getTotalWorldTime())) {
+            return;
+        }
+        if (isImmune(exposure, body)) {
+            return;
+        }
+        exposure.applyTo(body);
+    }
+
+    /**
      * The same question, asked for nothing: no suit spends anything to answer it. For a caller that
      * wants to KNOW whether somebody is protected rather than protect him — the air is not acting on
      * him, so nothing is owed. A tank with air left answers yes.

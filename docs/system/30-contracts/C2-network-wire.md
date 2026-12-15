@@ -10,7 +10,8 @@ see-also: [network-wire (MECH-NW-*, INV-NW-*), C1 (nbt), C4 (config)]
 
 Stellurgy's custom wire vocabulary is the `BasePacket` subclasses in `network/`. The netty channel,
 id→class BiMap and `sendTo*` transport are the vendored `libvulpes.network` `PacketHandler` /
-`BasePacket`; this contract pins only **which packets exist, their direction, their payload shape, and
+`BasePacket` (the packet-safe `sendToRealPlayer` drops a send aimed at a player with no live
+connection rather than dying in the netty pipeline); this contract pins only **which packets exist, their direction, their payload shape, and
 their registration (discriminator) order**. Behavioural detail and citations are owned by subsystem doc
 `network-wire` (its `MECH-NW-*` and `INV-NW-*` anchors) — this file is the wire surface and the
 cross-cutting risks.

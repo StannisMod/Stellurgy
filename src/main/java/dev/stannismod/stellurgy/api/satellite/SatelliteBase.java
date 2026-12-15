@@ -3,7 +3,6 @@ package dev.stannismod.stellurgy.api.satellite;
 import dev.stannismod.stellurgy.api.Constants;
 import dev.stannismod.stellurgy.api.ISatelliteIdItem;
 import dev.stannismod.stellurgy.api.SatelliteRegistry;
-import dev.stannismod.stellurgy.api.StellurgyItems;
 import dev.stannismod.stellurgy.libvulpes.util.UniversalBattery;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.entity.player.EntityPlayer;
@@ -125,7 +124,9 @@ public abstract class SatelliteBase {
      * @return true if the item stack is a valid controller for the satellite
      */
     public boolean isAcceptableControllerItemStack(@Nonnull ItemStack stack) {
-        return !stack.isEmpty() && stack.getItem() == StellurgyItems.itemSatelliteIdChip;
+        // The interface is the controller contract — the same type getControllerItemStack works
+        // through two methods up. Today the ID chip is its only implementor.
+        return !stack.isEmpty() && stack.getItem() instanceof ISatelliteIdItem;
     }
 
     /**

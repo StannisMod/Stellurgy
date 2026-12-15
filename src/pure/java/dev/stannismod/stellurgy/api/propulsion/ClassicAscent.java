@@ -1,7 +1,5 @@
 package dev.stannismod.stellurgy.api.propulsion;
 
-import dev.stannismod.stellurgy.api.StatsRocket;
-
 /**
  * The tier-1 classic ascent, one tick at a time: the climb the flight adds to its motion, and the
  * forecast that runs that same climb — with the drain law taking mass off every tick — to a line
@@ -9,7 +7,7 @@ import dev.stannismod.stellurgy.api.StatsRocket;
  * flight are one law.
  *
  * <p>Motion is in blocks per tick, as the entity keeps it; one block is one metre and one tick is
- * {@link StatsRocket#TICK_SECONDS} of the flight's physics.</p>
+ * {@link RocketPhysics#TICK_SECONDS} of the flight's physics.</p>
  */
 public final class ClassicAscent {
 
@@ -44,8 +42,8 @@ public final class ClassicAscent {
         if (massKg <= 0) {
             return 0;
         }
-        double net = thrust - massKg * StatsRocket.STANDARD_GRAVITY * weightGravity;
-        return net / massKg / StatsRocket.STANDARD_GRAVITY * StatsRocket.GRAVITY_BLOCKS_PER_TICK_SQUARED;
+        double net = thrust - massKg * RocketPhysics.STANDARD_GRAVITY * weightGravity;
+        return net / massKg / RocketPhysics.STANDARD_GRAVITY * RocketPhysics.GRAVITY_BLOCKS_PER_TICK_SQUARED;
     }
 
     /**
@@ -59,13 +57,13 @@ public final class ClassicAscent {
      */
     public static Forecast run(double fromY, double lineY, double thrust, double exhaustVelocity,
                                double massKg, double propellantKg, double weightGravity, double fallGravity) {
-        double perTick = StatsRocket.ejectedMassPerTick(thrust, exhaustVelocity);
+        double perTick = RocketPhysics.ejectedMassPerTick(thrust, exhaustVelocity);
         double propellant = Math.max(0, propellantKg);
         double mass = massKg;
         double y = fromY;
         double motion = 0;
         double burnout = -1;
-        double fall = StatsRocket.GRAVITY_BLOCKS_PER_TICK_SQUARED * fallGravity;
+        double fall = RocketPhysics.GRAVITY_BLOCKS_PER_TICK_SQUARED * fallGravity;
         while (y < lineY) {
             if (propellant > 0 && perTick > 0) {
                 double burnt = Math.min(propellant, perTick);
@@ -77,7 +75,7 @@ public final class ClassicAscent {
                 }
             } else {
                 if (burnout < 0) {
-                    burnout = motion / StatsRocket.TICK_SECONDS;
+                    burnout = motion / RocketPhysics.TICK_SECONDS;
                 }
                 motion -= fall;
                 if (motion <= 0) {
@@ -90,6 +88,6 @@ public final class ClassicAscent {
             }
             y += motion;
         }
-        return new Forecast(true, lineY, lineY, burnout < 0 ? motion / StatsRocket.TICK_SECONDS : burnout);
+        return new Forecast(true, lineY, lineY, burnout < 0 ? motion / RocketPhysics.TICK_SECONDS : burnout);
     }
 }

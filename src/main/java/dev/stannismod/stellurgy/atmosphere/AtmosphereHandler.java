@@ -5,9 +5,11 @@ import dev.stannismod.stellurgy.api.StellurgyConfiguration;
 import dev.stannismod.stellurgy.api.atmosphere.Atmosphere;
 import dev.stannismod.stellurgy.api.event.AtmosphereEvent;
 import dev.stannismod.stellurgy.api.util.IBlobHandler;
+import dev.stannismod.stellurgy.atmosphere.hazard.AtmosphereHazards;
 import dev.stannismod.stellurgy.atmosphere.hazard.Poisoning;
 import dev.stannismod.stellurgy.dimension.DimensionManager;
 import dev.stannismod.stellurgy.dimension.DimensionProperties;
+import dev.stannismod.stellurgy.libvulpes.network.PacketHandler;
 import dev.stannismod.stellurgy.libvulpes.util.HashedBlockPosition;
 import dev.stannismod.stellurgy.network.PacketAtmSync;
 import dev.stannismod.stellurgy.util.AtmosphereBlob;
@@ -303,7 +305,7 @@ public class AtmosphereHandler {
             // a periodic send needs no such comparison, so the map went with it. Re-adding one to
             // "avoid recomputing" would be state nothing reads.
             if (entity instanceof EntityPlayer && isSyncTick(entity.ticksExisted)) {
-                Atmosphere.sendToRealPlayer(new PacketAtmSync(AtmosphereSummary.of(this, entity)),
+                PacketHandler.sendToRealPlayer(new PacketAtmSync(AtmosphereSummary.of(this, entity)),
                         (EntityPlayer) entity);
             }
 
@@ -328,8 +330,9 @@ public class AtmosphereHandler {
                     !(event.getEntityLiving().isInLava() || event.getEntityLiving().isInsideOfMaterial(Material.WATER))) {
                 AtmosphereEvent event2 = new AtmosphereEvent.AtmosphereTickEvent(entity, atmosType);
                 MinecraftForge.EVENT_BUS.post(event2);
-                if (!event2.isCanceled() && !atmosType.isImmune(event.getEntity().getClass()))
-                    atmosType.onTick(event.getEntityLiving());
+                if (!event2.isCanceled() && !atmosType.isImmune(event.getEntity().getClass(),
+                        StellurgyConfiguration.getCurrentConfig().bypassEntity))
+                    AtmosphereHazards.tick(atmosType, event.getEntityLiving());
             }
         }
     }
@@ -734,11 +737,12 @@ public class AtmosphereHandler {
         HashedBlockPosition pos = new HashedBlockPosition((int) Math.floor(entity.posX), (int) Math.ceil(entity.posY), (int) Math.floor(entity.posZ));
         for (AreaBlob blob : blobs.values()) {
             Atmosphere atmosphere = (Atmosphere) blob.getData();
-            if (blob.contains(pos) && atmosphere != null && atmosphere.isImmune(entity)) {
+            if (blob.contains(pos) && atmosphere != null && AtmosphereHazards.isImmune(AtmosphereHazards.effectOn(atmosphere), entity)) {
                 return true;
             }
         }
-        return DimensionManager.getInstance().getDimensionProperties(dimId).getAtmosphere().isImmune(entity);
+        Atmosphere ambient = DimensionManager.getInstance().getDimensionProperties(dimId).getAtmosphere();
+        return AtmosphereHazards.isImmune(AtmosphereHazards.effectOn(ambient), entity);
     }
 
     /**

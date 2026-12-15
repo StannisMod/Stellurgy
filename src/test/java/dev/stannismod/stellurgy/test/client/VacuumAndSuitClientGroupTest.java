@@ -414,13 +414,13 @@ public class VacuumAndSuitClientGroupTest extends AbstractSharedClientTest {
 
     /**
      * From {@code ItemSpaceChestSubInventoryDrainE2ETest}. Counter-test: same suit and tank in a
-     * breathable atmosphere. The breathable {@code Atmosphere.onTick} is a no-op, so
+     * breathable atmosphere. The breathable {@code AtmosphereHazards.tick} is a no-op, so
      * {@code protectsFrom} &rarr; {@code decrementAir} is never called and the tank's oxygen stays
      * at its initial value.
      */
-    @RedWitness(member = "AtmosphereHandler#onTick", at = "atmosType.onTick(event.getEntityLiving()); }",
-            replacedBy = "atmosType.onTick(event.getEntityLiving()); } else if (atmosType.isBreathable()"
-                    + " && event.getEntityLiving().ticksExisted % 10 == 0) { Atmosphere.VACUUM.isImmune(event.getEntityLiving()); }",
+    @RedWitness(member = "AtmosphereHandler#onTick", at = "AtmosphereHazards.tick(atmosType, event.getEntityLiving()); }",
+            replacedBy = "AtmosphereHazards.tick(atmosType, event.getEntityLiving()); } else if (atmosType.isBreathable()"
+                    + " && event.getEntityLiving().ticksExisted % 10 == 0) { AtmosphereHazards.isImmune(AtmosphereHazards.effectOn(Atmosphere.VACUUM), event.getEntityLiving()); }",
             fails = "a breathable atmosphere must never reach the suit's tank at all", on = "2026-10-18")
     @Test
     @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advanceWorld(serverClient(), plot().dim,"
@@ -1205,7 +1205,7 @@ public class VacuumAndSuitClientGroupTest extends AbstractSharedClientTest {
      * completed native opportunity; vanilla hurt resistance need not accept both injuries.
      */
     @Pins("INV-ATM-05")
-    @RedWitness(member = "Atmosphere#onTick", at = "exposure.applyTo(player);", replacedBy = "",
+    @RedWitness(member = "AtmosphereHazards#tick", at = "exposure.applyTo(body);", replacedBy = "",
             fails = "mixed damage requests must match unfiltered exposure for mask 0", on = "2026-11-28")
     @RedWitness(member = "HazardExposure#applyTo", at = "entity.attackEntityFrom(row.damage(), row.damageAmount());",
             replacedBy = "if (row.hazard() != dev.stannismod.stellurgy.api.atmosphere.AtmosphereHazard.SUFFOCATION || entity.getItemStackFromSlot(net.minecraft.inventory.EntityEquipmentSlot.HEAD).isEmpty() || entity.getItemStackFromSlot(net.minecraft.inventory.EntityEquipmentSlot.CHEST).isEmpty()) entity.attackEntityFrom(row.damage(), row.damageAmount());",
@@ -1437,7 +1437,7 @@ public class VacuumAndSuitClientGroupTest extends AbstractSharedClientTest {
      * holders, which belong to the separately booted game.
      */
     @Pins({"INV-ATM-05", "MECH-ATM-16c"})
-    @RedWitness(member = "Atmosphere#onTick", at = "exposure.applyTo(player);", replacedBy = "",
+    @RedWitness(member = "AtmosphereHazards#tick", at = "exposure.applyTo(body);", replacedBy = "",
             fails = "native potion kinds must match the whole exposure", on = "2026-11-28")
     @RedWitness(member = "HazardExposure#keepStrongest", at = "amplifier > held", replacedBy = "amplifier < held",
             fails = "native potion amplifier must keep the strongest due row", on = "2026-11-28")
@@ -1790,12 +1790,12 @@ public class VacuumAndSuitClientGroupTest extends AbstractSharedClientTest {
 
     /**
      * From {@code ItemSpaceArmorUseFluidE2ETest}. Counter-test: the same enchanted suit in a
-     * breathable atmosphere. The breathable type's {@code onTick} is a no-op, so the
+     * breathable atmosphere. The breathable type's {@code AtmosphereHazards.tick} is a no-op, so the
      * {@code protectsFrom} branch is never evaluated and no decrement fires.
      */
-    @RedWitness(member = "AtmosphereHandler#onTick", at = "atmosType.onTick(event.getEntityLiving()); }",
-            replacedBy = "atmosType.onTick(event.getEntityLiving()); } else if (atmosType.isBreathable()"
-                    + " && event.getEntityLiving().ticksExisted % 10 == 0) { Atmosphere.VACUUM.isImmune(event.getEntityLiving()); }",
+    @RedWitness(member = "AtmosphereHandler#onTick", at = "AtmosphereHazards.tick(atmosType, event.getEntityLiving()); }",
+            replacedBy = "AtmosphereHazards.tick(atmosType, event.getEntityLiving()); } else if (atmosType.isBreathable()"
+                    + " && event.getEntityLiving().ticksExisted % 10 == 0) { AtmosphereHazards.isImmune(AtmosphereHazards.effectOn(Atmosphere.VACUUM), event.getEntityLiving()); }",
             fails = "a breathable atmosphere must never reach the enchanted suit's buffer", on = "2026-10-18")
     @Test
     @Wait(shape = Wait.Shape.WINDOW, at = "advanceWorldAndClient(plot().dim, ABSENCE_WINDOW_TICKS);",

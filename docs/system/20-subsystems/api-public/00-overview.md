@@ -62,7 +62,9 @@ The source declarations own the extensible event surface. `api/event/PictureEven
   computer's two edges.)
 - **Propulsion parameter sets** — `propulsion/EngineDesign` (an engine as parameter sets — thrust,
   cycle, bell — with honest propellant on both tiers), `propulsion/EngineRegime`, `NuclearThermal`,
-  `PropellantDrain`, and `propulsion/ClassicAscent` (the tier-1 climb and its forecast).
+  `PropellantDrain`, `propulsion/RocketPhysics` (the flight constants and the thrust/mass laws over
+plain numbers — the law half the stat block delegates to), and `propulsion/ClassicAscent`
+(the tier-1 climb and its forecast; both in the pure root).
   → [`rocket-stats.md`](./rocket-stats.md) (C10 STAT-30..34)
 - **Collision impulse publication** — `event/ShipCollisionImpulseEvent` (with its `Report` and
   `Point`): each solved impulse a physics step exchanged, built by the solve, marshalled off the
@@ -88,7 +90,7 @@ The source declarations own the extensible event surface. `api/event/PictureEven
 | `StellurgyConfiguration.ConfigProperty` | field annotation: `needsSync`, `internalType/keyType/valueType` for collections |
 | `StatsRocket` | rocket stat/fuel block; per-fuel-type amounts/rates/caps, seats, engine locs, NBT |
 | `EntityRocketBase` | abstract rocket entity: infrastructure links, fuel abstract API, orbit/dismantle events |
-| `SatelliteRegistry` | static: name→class, itemstack→properties, id lookup from chip/chassis NBT |
+| `SatelliteRegistry` | static: name→class, itemstack→properties, id lookup from chip/chassis NBT (key asked of the `ISatelliteIdItem`; the live-satellite lookup itself is `DimensionManager.getSatellite(stack)`) |
 | `FuelRegistry` | static singleton: 7 `FuelType`s, each a set of fluid/item `FuelEntry` + multiplier |
 | `SatelliteBase` | abstract satellite: properties, battery, tick, orbit, dated equipment epoch, NBT, GUI-sync hooks |
 | `SatelliteProperties` | persisted satellite spec: power gen/storage, maxData, type, weight, id |
@@ -129,10 +131,13 @@ Detail (with `file:line` citations) lives in the cluster docs.
 
 - **Downward (owned → other subsystems):** `StellurgyConfiguration` imports `dimension.DimensionManager`,
   `atmosphere.AtmosphereVacuum`, `util.Asteroid`, `util.SealableBlockHandler`,
-  `integration.MatterOvedriveIntegration`; `SatelliteRegistry` imports `item.ItemSatellite*` and
-  `dimension.DimensionManager`; `StatsRocket` imports `util.WeightEngine`; `StellarBody`/
+  `integration.MatterOvedriveIntegration`; `SatelliteRegistry` names `satellite.SatelliteBase`
+  (the class its registry map holds — its item `instanceof`s and world lookups left for
+  `ISatelliteIdItem` and `DimensionManager.getSatellite(stack)`); `StatsRocket` imports
+  `util.WeightEngine`; `StellarBody`/
   `IDimensionProperties` import the concrete `dimension.DimensionProperties`. These are the API→impl
-  back-edges that make `api` non-leaf.
+  back-edges that make `api` non-leaf. (`api/atmosphere/Atmosphere` and `api/propulsion/` live in the
+  pure root — no back-edge, no config read.)
 - **Upward (everyone → api):** every gameplay subsystem reads `StellurgyConfiguration.getCurrentConfig()`,
   the `FuelType`/`DataType` enums, the `I*` interfaces and the NBT value objects.
 

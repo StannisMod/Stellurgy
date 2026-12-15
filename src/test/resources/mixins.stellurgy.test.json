@@ -20,6 +20,7 @@
     "MixinAtmosphereReadoutEvents",
     "MixinSuitProtectionDecisionEvents",
     "MixinAtmosphereTickCompletionEvents",
+    "MixinOxygenDispatchEvents",
     "MixinAtmosphereNonDamageApplicationEvents",
     "MixinNativeChunkGenerationEvents",
     "MixinPlanetCraterStageEvents",

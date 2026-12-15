@@ -68,7 +68,7 @@ public class ItemWeatherController extends ItemSatelliteIdentificationChip imple
             return;
         }
 
-        SatelliteBase sat = SatelliteRegistry.getSatellite(stack);
+        SatelliteBase sat = dev.stannismod.stellurgy.dimension.DimensionManager.getSatellite(stack);
         SatelliteWeatherController mapping = null;
 
         if (sat instanceof SatelliteWeatherController)
@@ -100,7 +100,7 @@ public class ItemWeatherController extends ItemSatelliteIdentificationChip imple
 
 
         if (!world.isRemote) {
-            SatelliteBase sat = SatelliteRegistry.getSatellite(stack);
+            SatelliteBase sat = dev.stannismod.stellurgy.dimension.DimensionManager.getSatellite(stack);
             if (!(sat instanceof SatelliteWeatherController))
                 return super.onItemRightClick(world, player, hand);
 

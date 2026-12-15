@@ -166,7 +166,8 @@ public class PlanetEventHandler {
         if (manager.isInitialized()) {
             DimensionProperties properties = manager.getDimensionProperties(world.provider.getDimension());
             if (properties != null) {
-                if (!properties.getAtmosphere().isImmune(event.getEntityLiving().getClass()))
+                if (!properties.getAtmosphere().isImmune(event.getEntityLiving().getClass(),
+                        StellurgyConfiguration.getCurrentConfig().bypassEntity))
                     event.setResult(Result.DENY);
             }
         }

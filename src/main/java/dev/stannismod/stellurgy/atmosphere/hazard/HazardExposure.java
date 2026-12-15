@@ -193,7 +193,7 @@ public final class HazardExposure {
             entity.addPotionEffect(new PotionEffect(potion, duration, effect.getValue()));
         }
         if (announce && entity instanceof EntityPlayer) {
-            dev.stannismod.stellurgy.api.atmosphere.Atmosphere
+            dev.stannismod.stellurgy.libvulpes.network.PacketHandler
                     .sendToRealPlayer(new PacketOxygenState(), (EntityPlayer) entity);
         }
     }

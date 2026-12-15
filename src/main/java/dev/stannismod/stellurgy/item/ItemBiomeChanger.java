@@ -73,7 +73,7 @@ public class ItemBiomeChanger extends ItemSatelliteIdentificationChip implements
     @Override
     public void addInformation(@Nonnull ItemStack stack, World world, List<String> list, ITooltipFlag flag) {
 
-        SatelliteBase sat = SatelliteRegistry.getSatellite(stack);
+        SatelliteBase sat = dev.stannismod.stellurgy.dimension.DimensionManager.getSatellite(stack);
         SatelliteBiomeChanger mapping = sat instanceof SatelliteBiomeChanger ? (SatelliteBiomeChanger) sat : null;
 
         // If unprogrammed, let the superclass handle the "unprogrammed" tooltip so it only shows once
@@ -104,7 +104,7 @@ public class ItemBiomeChanger extends ItemSatelliteIdentificationChip implements
 
 
         if (!world.isRemote) {
-            SatelliteBase sat = SatelliteRegistry.getSatellite(stack);
+            SatelliteBase sat = dev.stannismod.stellurgy.dimension.DimensionManager.getSatellite(stack);
             if (!(sat instanceof SatelliteBiomeChanger))
                 return super.onItemRightClick(world, player, hand);
 

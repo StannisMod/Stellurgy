@@ -42,7 +42,7 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
     public static final Set<String> OBSERVATION = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
             "MixinGasPadDecisionEvents",
             "MixinAtmosphereReadoutEvents", "MixinSuitProtectionDecisionEvents",
-            "MixinAtmosphereTickCompletionEvents", "MixinAtmosphereDamageApplicationEvents",
+            "MixinAtmosphereTickCompletionEvents", "MixinOxygenDispatchEvents", "MixinAtmosphereDamageApplicationEvents",
             "MixinAtmosphereNonDamageApplicationEvents",
             "MixinNativeChunkGenerationEvents", "MixinPlanetCraterStageEvents", "MixinGeodeBiomeDecisionEvents",
             "MixinPlanetPrimerCompletionEvents", "MixinPlanetStructureStageEvents",

@@ -36,7 +36,7 @@ The handler classes (`PlanetEventHandler`, `RocketEventHandler`, `EntityEventHan
 | `BlockBreakEvent` / `.LaserBreakEvent` | `@Cancelable` bus event fired by the orbital laser drill (`MiningDrill.java:43`) |
 
 ## Mechanics
-- **MECH-EVT-01** mob-spawn gating: `CheckSpawn`/`PotentialSpawns` DENY hostiles not atmosphere-immune and add the planet's custom spawn list (non-monster only) — `PlanetEventHandler.java:158,172`.
+- **MECH-EVT-01** mob-spawn gating: `CheckSpawn`/`PotentialSpawns` DENY hostiles not atmosphere-immune and add the planet's custom spawn list (non-monster only) — `PlanetEventHandler.java:158,173`.
 - **MECH-EVT-02** ore-gen suppression: on a `WorldProviderPlanet` with custom oregen, vanilla COAL/DIAMOND/…/CUSTOM generation is DENYed so only Stellurgy oregen runs — `:184` (on `ORE_GEN_BUS`).
 - **MECH-EVT-03** falls are weighed by gravity: fall distance is scaled by `GravityHandler.fallWeight` before damage — the gravity the body felt along its frame's down, the planet's (or the craft's one g while a deck holds it) with every gravity field's share (util-core MECH-NAV-05) — `PlanetEventHandler#fallEvent`.
 - **MECH-EVT-04** off-station eviction: a player in `spaceDimId` not on any station and not riding a rocket is teleported to a station spawn, else back to dim 0 via `BasicTeleporter` — at the END of the space world's `WorldTickEvent`, `spaceDimensionGuard` → `evictIfOffStation`, `PlanetEventHandler.java:243,254` (not run from `playerTick`'s `LivingUpdateEvent` — see INV-EVT-07).

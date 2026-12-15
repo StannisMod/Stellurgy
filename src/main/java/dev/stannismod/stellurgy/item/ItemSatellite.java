@@ -17,7 +17,7 @@ import javax.annotation.Nonnull;
 import java.util.List;
 import java.util.Locale;
 
-public class ItemSatellite extends ItemIdWithName {
+public class ItemSatellite extends ItemIdWithName implements dev.stannismod.stellurgy.api.ISatelliteIdItem {
 
     private static final int CORE_SLOT = 0;
     private static final int FIRST_MOD_SLOT = 1;
@@ -106,6 +106,7 @@ public class ItemSatellite extends ItemIdWithName {
         nbt.setTag("inv", tag);
     }
 
+    @Override
     public void setSatellite(@Nonnull ItemStack stack, SatelliteProperties properties) {
 
         SatelliteBase testSatellite = SatelliteRegistry.getNewSatellite(properties.getSatelliteType());
@@ -125,6 +126,22 @@ public class ItemSatellite extends ItemIdWithName {
         } else
             stack.setTagCompound(null);
 
+    }
+
+    @Override
+    public String satelliteIdNbtKey() {
+        return "satId";
+    }
+
+    @Override
+    public SatelliteProperties propertiesOf(@Nonnull ItemStack stack) {
+        NBTTagCompound nbt = stack.getTagCompound();
+        if (nbt == null) {
+            return null;
+        }
+        SatelliteProperties properties = new SatelliteProperties(nbt.getInteger("powerGeneration"), nbt.getInteger("powerStorage"), nbt.getString("dataType"), nbt.getInteger("maxData"), nbt.getFloat("weight"));
+        properties.setId(SatelliteRegistry.getSatelliteId(stack));
+        return properties;
     }
 
     @Override

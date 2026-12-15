@@ -37,7 +37,7 @@ themselves (network-wire); `CapabilitySpaceArmor`/`CapabilityWear` declarations 
 | `AtmosphereHandler` | Per-dimension singleton; holds `IBlobHandler→AreaBlob` map; Forge-event ticker for entity effects; block-change reactor. |
 | `AtmosphereAssertion` (`api/atmosphere/`) | What a detector can watch for: a statement about the air, not a name. Eleven of them, two of which — poisonous, corrosive — no named atmosphere ever expressed. |
 | `AtmosphereAssertions` | Evaluates a statement at a position: the AIR answers wherever there is a zone, the published atmosphere answers outdoors, and the two questions a name cannot answer read NO there rather than guessing. |
-| `Atmosphere` (`api/atmosphere/`) | The concrete named atmosphere; flags `canTick / isBreathable / allowsCombustion`; fourteen named constants, registered nowhere. Its `onTick` / `isImmune` delegate to the hazard table. |
+| `Atmosphere` (`api/atmosphere/`) | The concrete named atmosphere; flags `canTick / isBreathable / allowsCombustion`; fourteen named constants, registered nowhere. A pure value in the pure root: what the air DOES to a body is asked of `AtmosphereHazards` (`tick`, `isImmune`), and its class-immunity check takes the configured bypass set from the caller rather than reading the boot. |
 | `AtmosphereHazards` (`atmosphere/hazard/`) | The table: which hazard rows each named atmosphere raises (`exposureOf`), what they do under the current config (`effectOn`), and the one immunity question — grace, android, creative/spectator, riding, then the suit (`isImmune` / `wouldBeImmune`). |
 | `HazardEffect` / `HazardExposure` | One row (period, damage source, amount, potions, ignition, narcosis, message) / the merged set of rows one atmosphere raises. |
 | `Poisoning` | A poison carried as a DOSE on the entity, ticked from the air around it — not a row of the table. |
@@ -78,10 +78,11 @@ themselves (network-wire); `CapabilitySpaceArmor`/`CapabilityWear` declarations 
   `AtmosphereHandler.java:120-223`.
 - **MECH-ATM-04 entity tick effects** — `onTick(LivingUpdateEvent)` resolves the entity's
   atmosphere; if `canTick()` and not in lava/water, posts a cancellable `AtmosphereTickEvent`
-  then calls `atmosType.onTick(entity)` unless the type is immune to that entity class.
-  `Atmosphere#onTick` asks the hazard table what the air does (`AtmosphereHazards.effectOn`), returns
+  then calls `AtmosphereHazards.tick(atmosType, entity)` unless the type is immune to that entity
+  class (the handler passes the configured bypass set; the atmosphere value reads no configuration).
+  The tick asks the hazard table what the air does (`AtmosphereHazards.effectOn`), returns
   if no row fires on this tick, asks immunity only then (asking spends suit air), and applies the
-  merged rows (MECH-ATM-16c). `AtmosphereHandler.java:287-337`; `api/atmosphere/Atmosphere.java:129-141`.
+  merged rows (MECH-ATM-16c). `AtmosphereHandler.java:287-337`; `atmosphere/hazard/AtmosphereHazards.java:197-215`.
 - **MECH-ATM-05 suit / immunity check** — `AtmosphereHazards.isImmune(exposure, entity)` returns true
   for the rocket-transfer grace window, MatterOverdrive androids, creative/spectator, riding a
   rocket/elevator capsule, or wearing protection: hazards that act on what you BREATHE need
@@ -97,7 +98,9 @@ themselves (network-wire); `CapabilitySpaceArmor`/`CapabilityWear` declarations 
   coarse LABEL changed, which only worked while the answer was one of fourteen names. **Nothing is
   remembered between sends**: the edge needed the previous answer and kept a per-player map to hold
   it, and when the edge went the map lost its only reader and went with it.
-  `AtmosphereHandler.java:292-294`; `Atmosphere.sendToRealPlayer:29-37`.
+  `AtmosphereHandler.java:292-294`; `libvulpes/network/PacketHandler.java:120-128` (the packet-safe
+send — a player with no live connection is skipped, not NPE'd — moved there from the atmosphere
+value type).
 - **MECH-ATM-07 vent operating cycle** — while turned on, fuelled and powered, the vent
   periodically `addBlock`s to seal (every 100t), activates adjacent scrubbers, then runs its
   scrubbers (MECH-ATM-08) and its supply (MECH-ATM-33). Loss of power/seal clears the blob; a loss of

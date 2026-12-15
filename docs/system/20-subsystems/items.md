@@ -21,7 +21,7 @@ The `item/` package holds the mod's 27 gameplay item classes: data-carrier chips
 
 - **NBT-as-state.** No item holds mutable instance fields for stack state. Getters return a default (or `null`/sentinel) when `!stack.hasTagCompound()`; setters lazily create the compound and re-attach it. This is the single dominant mechanic (`MECH-ITM-01`).
 - **Tooltip.** Client-only `addInformation` (`@SideOnly(Side.CLIENT)`). Simple items delegate to `TooltipInjector.renderShiftAlt(...)` for a shift/alt-gated hint; stateful items render their programmed state (`MECH-ITM-02`).
-- **Chip programming.** ID chips bind to a live `SatelliteBase` / `DimensionProperties` by storing an id, then resolve it through `DimensionManager` / `SatelliteRegistry` at read time (`MECH-ITM-04`).
+- **Chip programming.** ID chips bind to a live `SatelliteBase` / `DimensionProperties` by storing an id, then resolve it through `DimensionManager` at read time (`MECH-ITM-04`).
 - **`INetworkItem` GUI.** Modular-inventory items round-trip button presses client→server via libVulpes `PacketItemModifcation` and the `writeDataToNetwork`/`readDataFromNetwork`/`useNetworkData` triple (`MECH-ITM-05`).
 - **`IArmorComponent` suit parts** implement `onTick`/`renderScreen`/`isAllowedInSlot`/`getComponentIcon` and are driven by the armor tile, not by the item (`MECH-ITM-06`).
 
@@ -40,7 +40,7 @@ Base classes: `ItemIdWithName` (stores `"name"` string) is the parent of the chi
 | `ItemPlanetIdentificationChip` | ItemIdWithName | binds a planet dimId | `dimId`, `DimensionName`, `UUID`(long) | ItemPlanetIdentificationChip.java:70,102 |
 | `ItemStationChip` | ItemIdWithName, IModularInventory, IButtonInventory, INetworkItem | station id + per-dim landing-location list GUI | `UUID`(int), `dimid<N>`→{`dests`,`selectionId`}, `TmpName` | ItemStationChip.java:58,242,274 |
 | `ItemSatelliteIdentificationChip` | Item, ISatelliteIdItem | binds a live satellite by id | `satelliteId`(long), `dimId`, `satelliteName`, `name`, `weight`(float) | ItemSatelliteIdentificationChip.java:54,74 |
-| `ItemSatellite` | ItemIdWithName | satellite chassis: 7-slot embedded inv, assembles into `SatelliteProperties` | `inv` (EmbeddedInventory) + SatelliteProperties | ItemSatellite.java:92,113 |
+| `ItemSatellite` | ItemIdWithName, ISatelliteIdItem | satellite chassis: 7-slot embedded inv, assembles into `SatelliteProperties` | `inv` (EmbeddedInventory) + SatelliteProperties | ItemSatellite.java:92,113 |
 | `ItemBiomeChanger` | ItemSatelliteIdentificationChip, IModularInventory, INetworkItem | remote for `SatelliteBiomeChanger` | net-only `biome`(int) | ItemBiomeChanger.java:160,175 |
 | `ItemWeatherController` | ItemSatelliteIdentificationChip, IModularInventory, INetworkItem | remote for `SatelliteWeatherController` | net-only `mode_id`,`floodlevel`,`last_mode_id` | ItemWeatherController.java:159,175 |
 | `ItemOreScanner` | Item, IModularInventory | opens ore-map GUI for a bound `SatelliteOreMapping` | `id`(long) | ItemOreScanner.java:54,78 |

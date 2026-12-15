@@ -454,7 +454,7 @@ public class FreeFlightCycleTest extends AbstractSharedServerTest {
      */
     @Pins("STAT-33")
     @RedWitness(verdict = "STAT-33 a full burn drains its thrust times the tick over its exhaust velocity",
-            member = "StatsRocket#ejectedMassPerTick", at = "Math.max(0, forceNewtons) * TICK_SECONDS / exhaustVelocity",
+            member = "dev.stannismod.stellurgy.api.propulsion.RocketPhysics#ejectedMassPerTick", at = "Math.max(0, forceNewtons) * TICK_SECONDS / exhaustVelocity",
             replacedBy = "Math.max(0, forceNewtons) * 0.05 / exhaustVelocity",
             fails = "STAT-33 a full burn drains its thrust times the tick over its exhaust velocity", on = "2026-10-18")
     @RedWitness(verdict = "STAT-33 a gentle burn drains in proportion to the force it applied",

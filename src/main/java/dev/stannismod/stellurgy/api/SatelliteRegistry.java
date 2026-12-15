@@ -1,10 +1,8 @@
 package dev.stannismod.stellurgy.api;
 
+import dev.stannismod.stellurgy.api.ISatelliteIdItem;
 import dev.stannismod.stellurgy.api.satellite.SatelliteBase;
 import dev.stannismod.stellurgy.api.satellite.SatelliteProperties;
-import dev.stannismod.stellurgy.dimension.DimensionManager;
-import dev.stannismod.stellurgy.item.ItemSatellite;
-import dev.stannismod.stellurgy.item.ItemSatelliteIdentificationChip;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 
@@ -138,34 +136,17 @@ public class SatelliteRegistry {
             NBTTagCompound nbt = stack.getTagCompound();
 
             if (nbt != null) {
-                String idKey = stack.getItem() instanceof ItemSatelliteIdentificationChip ? "satelliteId" : "satId";
+                String idKey = stack.getItem() instanceof ISatelliteIdItem
+                        ? ((ISatelliteIdItem) stack.getItem()).satelliteIdNbtKey() : "satId";
                 return nbt.hasKey(idKey, net.minecraftforge.common.util.Constants.NBT.TAG_LONG) ? nbt.getLong(idKey) : -1L;
             }
         }
         return -1;
     }
 
-    /**
-     * @param stack Satellite Chip or Satellite Chassis to get the SatelliteBase of
-     * @return SatelliteBase the satellite is, or null if not found
-     */
-    public static SatelliteBase getSatellite(@Nonnull ItemStack stack) {
-        if (SatelliteRegistry.getSatelliteId(stack) >= 0)
-            return DimensionManager.getInstance().getSatellite(SatelliteRegistry.getSatelliteId(stack));
-        return null;
-    }
-
     public static SatelliteProperties getSatelliteProperties(@Nonnull ItemStack stack) {
-        if (SatelliteRegistry.getSatelliteId(stack) >= 0) {
-            NBTTagCompound nbt = stack.getTagCompound();
-
-            if (nbt != null) {
-                if (stack.getItem() instanceof ItemSatellite) {
-                    SatelliteProperties properties = new SatelliteProperties(nbt.getInteger("powerGeneration"), nbt.getInteger("powerStorage"), nbt.getString("dataType"), nbt.getInteger("maxData"), nbt.getFloat("weight"));
-                    properties.setId(SatelliteRegistry.getSatelliteId(stack));
-                    return properties;
-                }
-            }
+        if (getSatelliteId(stack) >= 0 && stack.getItem() instanceof ISatelliteIdItem) {
+            return ((ISatelliteIdItem) stack.getItem()).propertiesOf(stack);
         }
         return null;
     }

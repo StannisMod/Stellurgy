@@ -104,7 +104,7 @@ analysis but listed here so contract coverage counts them as owned.
 | `name` | `DimensionProperties` **owns top-level** `name` in the delegated-co-write station compound; `StellarBody`, `ItemIdWithName`/`ItemStationChip` (stack), `TileLandingPad`/`SpaceStationObject` (list sub-tags `pos.getName()` at `:750`, not top-level), `NBTHelper` (generic) | no clash — station's own `name` writes are list-scoped, not top-level |
 | `mode` | `ItemJetpack` (stack), `TileWirelessTransceiver`, `TileOrbitalLaserDrill` | no clash |
 | `data` | `SatelliteData` vs `TileSatelliteTerminal` — nested `DataStorage`, distinct scopes, no clash (`satellite.md`); `EntityRocket`, `DataBlockProvider` | no clash |
-| `weight` | `SatelliteProperties`/`SatelliteRegistry` (props), `ItemSatelliteIdentificationChip` (stack) | no clash |
+| `weight` | `SatelliteProperties`/`ItemSatellite` (props, read through `ISatelliteIdItem.propertiesOf`), `ItemSatelliteIdentificationChip` (stack) | no clash |
 | `mass` | `StatsRocket`, `StorageChunk` — the key is `mass` because tier-1 is denominated in kilograms | no clash |
 | `type` | `PacketAtmSync` (wire, not saved), `SpaceObjectManager` (saved), `DataBlockProvider` | mixed wire/save; distinct compounds |
 

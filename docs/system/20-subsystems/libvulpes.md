@@ -54,7 +54,7 @@ recipe *data* and the Stellurgy `Recipe*` factories (→ [recipe](./recipe.md));
 | `tile/energy/TilePlugBase` + plugs; `util/{UniversalBattery,MultiBattery,CreativeBattery}`; `cap/*` | energy storage, aggregation and the Forge/Tesla/GT capability adapters |
 | `tile/TileEntityRFConsumer` family (`TileInventoried*`, `TileEntity{Machine,PowerMachine,ForgeProducer}`) | non-multiblock powered machines |
 | `recipe/{RecipesMachine,RecipeMachineFactory}` + `util/XMLRecipeLoader` | per-tile-class recipe lists, JSON factory base, user-editable XML |
-| `network/{PacketHandler,BasePacket,PacketMachine,PacketEntity,PacketItemModifcation,PacketChangeKeyState}` | channel, codec, game-thread dispatch, the four libVulpes packets |
+| `network/{PacketHandler,BasePacket,PacketMachine,PacketEntity,PacketItemModifcation,PacketChangeKeyState}` | channel, codec, game-thread dispatch, the four libVulpes packets; the `sendTo*` family incl. the packet-safe `sendToRealPlayer` (a player with no live connection — FakePlayers, headless test players — is skipped, not NPE'd) |
 | `inventory/{GuiHandler,ContainerModular,GuiModular}` + `inventory/modules/*` | modular GUI: id space, container, screen, `ModuleBase` sync protocol |
 | `util/EmbeddedInventory` | `ItemStackHandler` + `ISidedInventory` with per-slot insert/extract flags and an update callback |
 | `api/material/{MaterialRegistry,AllowedProducts,Material}` + `block/BlockOre`, `items/ItemOreProduct` | material model and the blocks/items generated from it |

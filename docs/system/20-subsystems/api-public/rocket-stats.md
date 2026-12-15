@@ -1,8 +1,9 @@
 # api-public / rocket-stats — `StatsRocket`, `EntityRocketBase`, rocket events & tile interfaces
 
-Files: `api/StatsRocket.java` (808), `api/EntityRocketBase.java` (156), `api/RocketEvent.java` (81),
+Files: `api/StatsRocket.java` (984), `api/EntityRocketBase.java` (156), `api/RocketEvent.java` (81),
 `api/IRocketEngine.java`, `api/IRocketNuclearCore.java`, `api/IFuelTank.java`, `api/IIntake.java`,
-`api/IMiningDrill.java`.
+`api/IMiningDrill.java`; `api/propulsion/RocketPhysics.java` and `api/propulsion/ClassicAscent.java`
+(law halves, in the pure root).
 
 ## Key types
 
@@ -12,7 +13,7 @@ Files: `api/StatsRocket.java` (808), `api/EntityRocketBase.java` (156), `api/Roc
 | `EntityRocketBase` | abstract MC entity: `StatsRocket stats`, infrastructure link list, abstract fuel API |
 | `RocketEvent` | Forge `EntityEvent` family: launch/land/orbit/dismantle lifecycle |
 | `IRocketEngine` / `IRocketNuclearCore` | block contracts: an engine's `EngineDesign`; a core's thermal power (W), temperature (K) and fuel spending |
-| `api/propulsion/*` | the engine law (`EngineDesign`, `EngineRegime`, `NuclearThermal`), the drain (`PropellantDrain`), the SD fuel budget (`StationDeployedFuelBudget`) and the tier-1 climb and forecast (`ClassicAscent`) — C10 STAT-30..34. All but `ClassicAscent` live in the pure module root (`src/pure/java`); `ClassicAscent` stays in the main tree, reading `StatsRocket`'s tick and gravity constants |
+| `api/propulsion/*` | the engine law (`EngineDesign`, `EngineRegime`, `NuclearThermal`), the drain (`PropellantDrain`), the SD fuel budget (`StationDeployedFuelBudget`), the flight constants and thrust/mass laws (`RocketPhysics`), and the tier-1 climb and forecast (`ClassicAscent`) — C10 STAT-30..34. `RocketPhysics` and `ClassicAscent` live in the pure module root (`src/pure/java`); `ClassicAscent` reads its constants and drain law from `RocketPhysics`, not from `StatsRocket` |
 | `IFuelTank` / `IIntake` / `IMiningDrill` | block tile contracts: fill volume / intake amt / mining speed+power |
 
 ## Mechanics

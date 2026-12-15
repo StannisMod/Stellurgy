@@ -32,25 +32,15 @@ public class StatsRocket {
     /** The sentinel a fluid slot carries when nothing has been loaded into it yet. */
     private static final String NO_FLUID = "null";
 
-    /** Standard gravity, m/s². One unit of {@code gravitationalMultiplier} is one standard gravity. */
-    public static final float STANDARD_GRAVITY = 9.81f;
+    /** Standard gravity, m/s². One unit of {@code gravitationalMultiplier} is one standard gravity.
+     *  Re-export of {@link dev.stannismod.stellurgy.api.propulsion.RocketPhysics#STANDARD_GRAVITY}
+     *  — the law half owns the constants now; this shell keeps them where its callers read them. */
+    public static final float STANDARD_GRAVITY = dev.stannismod.stellurgy.api.propulsion.RocketPhysics.STANDARD_GRAVITY;
 
-    /**
-     * Free-fall acceleration in blocks per tick squared, at one standard gravity: vanilla's own
-     * {@code motionY -= 0.08} (`EntityLivingBase.travel`).
-     *
-     * <p>This is 9.81 m/s² and not a stronger gravity, because one tick is <b>90.3 ms</b>, not 50:
-     * {@code 0.08 / 0.0903² = 9.81}. Four unrelated vanilla constants agree with that tick length —
-     * terminal velocity 3.92 blocks/tick = 43.4 m/s, the jump impulse 0.42 blocks/tick = 4.65 m/s,
-     * walking 2.39 m/s, sprinting 3.11 m/s — so the game is SI-consistent at one metre per block and
-     * only its SECOND differs from ours. Every derived readout in m/s² converts by dividing a
-     * per-tick quantity by 0.0903², never by 0.05².</p>
-     *
-     * <p>A rocket, a player and a tier-2 ship all fall at this rate. They did not before: the classic
-     * ascent used 0.05, the classic descent 0.04905, free flight 0.04 and a ship 0.0245, so a ship
-     * descended out from under the crew standing on it.</p>
-     */
-    public static final double GRAVITY_BLOCKS_PER_TICK_SQUARED = 0.08D;
+    /** Free-fall acceleration in blocks per tick squared at one standard gravity; the full
+     *  derivation (vanilla's own {@code motionY -= 0.08}, the 90.3 ms tick) lives on
+     *  {@link dev.stannismod.stellurgy.api.propulsion.RocketPhysics#GRAVITY_BLOCKS_PER_TICK_SQUARED}. */
+    public static final double GRAVITY_BLOCKS_PER_TICK_SQUARED = dev.stannismod.stellurgy.api.propulsion.RocketPhysics.GRAVITY_BLOCKS_PER_TICK_SQUARED;
 
     /**
      * The newtons that one unit of the pre-3.0.0 dimensionless thrust rating maps onto
@@ -190,13 +180,12 @@ public class StatsRocket {
     }
 
     /**
-     * Effectively final, process lifetime: built once at class initialisation. How long one tier-1
-     * flight tick lasts in the flight's own physics, seconds: the tick vanilla's
-     * gravity of 0.08 blocks/tick² takes to be 9.81 m/s² ({@link #GRAVITY_BLOCKS_PER_TICK_SQUARED}). The
-     * drain spends propellant over this same tick, so the impulse a tick gives the craft is the
-     * impulse its propellant carries away (C10 STAT-33, STAT-24).
+     * How long one tier-1 flight tick lasts in the flight's own physics, seconds — the tick
+     * vanilla's gravity takes to be 9.81 m/s². The derivation and the drain/impulse argument
+     * (C10 STAT-33, STAT-24) live on
+     * {@link dev.stannismod.stellurgy.api.propulsion.RocketPhysics#TICK_SECONDS}.
      */
-    public static final double TICK_SECONDS = Math.sqrt(GRAVITY_BLOCKS_PER_TICK_SQUARED / STANDARD_GRAVITY);
+    public static final double TICK_SECONDS = dev.stannismod.stellurgy.api.propulsion.RocketPhysics.TICK_SECONDS;
 
     @Nullable
     public FuelType getEngineFeed() {
@@ -312,9 +301,10 @@ public class StatsRocket {
                 .orElse(java.util.OptionalDouble.empty());
     }
 
-    /** The mass a burn at {@code forceNewtons} throws out in one tick, kg: {@code F·τ / v_e}; 0 with no {@code v_e}. */
+    /** The mass a burn at {@code forceNewtons} throws out in one tick, kg: {@code F·τ / v_e}; 0 with no {@code v_e}.
+     *  Delegates to the law half. */
     public static double ejectedMassPerTick(double forceNewtons, double exhaustVelocity) {
-        return exhaustVelocity > 0 ? Math.max(0, forceNewtons) * TICK_SECONDS / exhaustVelocity : 0;
+        return dev.stannismod.stellurgy.api.propulsion.RocketPhysics.ejectedMassPerTick(forceNewtons, exhaustVelocity);
     }
 
     /** Dry mass in kilograms — the rocket with empty tanks. */
@@ -391,10 +381,13 @@ public class StatsRocket {
     /**
      * The gravity actually seen by the flight model, in standard gravities. Reading it through
      * one method is what keeps the launch gate and the flight model from disagreeing about which
-     * planet the rocket is on: {@code gravityAffectsFuel = false} pins both to one gee.
+     * planet the rocket is on: {@code gravityAffectsFuel = false} pins both to one gee. The law
+     * itself is {@link dev.stannismod.stellurgy.api.propulsion.RocketPhysics#effectiveGravityMultiplier};
+     * this shell reads the configured flag where it stands.
      */
     private static float effectiveGravityMultiplier(float gravitationalMultiplier) {
-        return StellurgyConfiguration.getCurrentConfig().gravityAffectsFuel ? gravitationalMultiplier : 1f;
+        return dev.stannismod.stellurgy.api.propulsion.RocketPhysics.effectiveGravityMultiplier(gravitationalMultiplier,
+                StellurgyConfiguration.getCurrentConfig().gravityAffectsFuel);
     }
 
     /** Local weight in newtons of a given mass — the force the engines have to beat to hover. */
@@ -427,17 +420,16 @@ public class StatsRocket {
         return netClimbPerTick(getDryMass(), gravitationalMultiplier);
     }
 
-    /** Thrust-to-weight ratio against the wet mass at the LOCAL gravity. 0 if massless. */
+    /** Thrust-to-weight ratio against the wet mass at the LOCAL gravity. 0 if massless. The ratio
+     *  law (the zero-gravity infinity) is
+     *  {@link dev.stannismod.stellurgy.api.propulsion.RocketPhysics#thrustToWeightRatio}; the
+     *  massless zero is this shell's own gate, ahead of it. */
     public float getThrustToWeightRatio(float gravitationalMultiplier) {
         if (getMass() <= 0) {
             return 0;
         }
-        float localWeight = getWeightNewtons(gravitationalMultiplier);
-        if (localWeight <= 0) {
-            // A body with no gravity: any thrust at all is enough to leave it.
-            return getThrust() > 0 ? Float.POSITIVE_INFINITY : 0;
-        }
-        return getThrust() / localWeight;
+        return dev.stannismod.stellurgy.api.propulsion.RocketPhysics.thrustToWeightRatio(getThrust(),
+                getWeightNewtons(gravitationalMultiplier));
     }
 
     /** True if the rocket clears the configured minimum thrust-to-weight ratio to launch
