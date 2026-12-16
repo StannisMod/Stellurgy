@@ -315,6 +315,14 @@ public class WorldPhysicsCollider {
                 previousContacts.put(c.key(), c);
             }
             Support step = Support.of(body, island, gravity);
+            if (step.count() == 0) {
+                // The resting half of the support: a step whose rows pushed nothing can still have stood the
+                // hull on what lies under it — gravity kept off it by whatever holds it, the contact within the
+                // step's skin — and a controller asking whether it rests is answered by the stand, not only by
+                // the push. Only the empty answer is extended; a step where anything pushed reports exactly
+                // what pushed.
+                step = Support.standing(body, island, gravity, stepSeconds);
+            }
             if (step.count() > 0) {
                 supportSinceTaken.accumulateAndGet(step, Support::plus);
             }
@@ -338,7 +346,9 @@ public class WorldPhysicsCollider {
      * <p>A contact SUPPORTS the hull it pushed when what it touches lies the way gravity pulls from it — a floor
      * that carried the hull, never a wall it brushed — whether that is terrain or another ship's deck: the other
      * ship is then the support, and the same contact, seen from the other ship, points against gravity and supports
-     * nothing. Terrain moves nowhere; a ship's deck moves at its own velocity plus its turn at the point.</p>
+     * nothing. Terrain moves nowhere; a ship's deck moves at its own velocity plus its turn at the point. A contact
+     * the hull merely STANDS on supports it too ({@link #standing}): a hull held at its support's surface, with
+     * gravity kept off it by whatever holds it, is carried by that surface all the same.</p>
      *
      * <p>Immutable: built once by the physics step that solved it and handed whole to the ship's controller, so a
      * controller reads one count with the velocity that belongs to it.</p>
@@ -390,6 +400,56 @@ public class WorldPhysicsCollider {
             return count == 0 ? NONE : new Support(count, sum.x, sum.y, sum.z);
         }
 
+        /**
+         * What a hull STANDS on among a solved step's {@code contacts} under {@code gravity}, in a step of
+         * {@code dt}: every contact lying the way gravity pulls — pushed or not — whose point the hull moves
+         * with, by no more than {@link #holdsAtRest}'s two steps of free fall.
+         *
+         * <p>This is the resting half of the support. A hull standing at its support's surface with gravity kept
+         * off it — by a controller holding a hover, or by anything else — never lets its contacts push: the gap
+         * stays open because nothing closes it, and a support counted only from pushes answers NONE for a hull
+         * plainly standing on its pad. A contact is a contact within the step's skin (INV-VSK-33), so what the
+         * hull stands within is what touches it; and a hull closing on its support faster than the rest bound —
+         * falling onto it, lifting off it — stands on nothing here, exactly as before.</p>
+         */
+        public static Support standing(ContactSolve.Body body, List<ContactSolve.Contact> contacts,
+                                       Vector3dc gravity, double dt) {
+            double bound = restSpeed(gravity.length(), dt);
+            int count = 0;
+            Vector3d sum = new Vector3d();
+            Vector3d at = new Vector3d();
+            Vector3d relative = new Vector3d();
+            for (int i = 0; i < contacts.size(); i++) {
+                ContactSolve.Contact c = contacts.get(i);
+                boolean selfSide = c.self() == body;
+                if (!(selfSide || c.other() == body)) {
+                    continue;
+                }
+                if (selfSide ? c.axis.dot(gravity) <= 0.0D : -c.axis.dot(gravity) <= 0.0D) {
+                    continue;
+                }
+                if (selfSide) {
+                    body.velocityAt(c.inBody, relative);
+                    if (c.other != null) {
+                        c.other.velocityAt(c.inOther, at);
+                        relative.sub(at);
+                    } else {
+                        at.zero();
+                    }
+                } else {
+                    body.velocityAt(c.inOther, relative);
+                    c.self.velocityAt(c.inBody, at);
+                    relative.sub(at);
+                }
+                if (relative.lengthSquared() > bound * bound) {
+                    continue;
+                }
+                count++;
+                sum.add(at);
+            }
+            return count == 0 ? NONE : new Support(count, sum.x, sum.y, sum.z);
+        }
+
         /** Both supports together: their contacts, and their velocities averaged over all of them. */
         public Support plus(Support other) {
             return new Support(count + other.count, vx + other.vx, vy + other.vy, vz + other.vz);
@@ -405,6 +465,11 @@ public class WorldPhysicsCollider {
             return count == 0 ? new Vector3d() : new Vector3d(vx / count, vy / count, vz / count);
         }
 
+        /** holdsAtRest's own bound, blocks a second: two steps of free fall under a gravity of this magnitude. */
+        private static double restSpeed(double gravity, double dt) {
+            return 2.0D * Math.abs(gravity) * dt;
+        }
+
         /**
          * Whether a craft moving at {@code velocity} RESTS on this support under a gravity of magnitude
          * {@code gravity}, in a step of {@code dt}: it was carried, and it moves relative to the support by no more
@@ -415,7 +480,7 @@ public class WorldPhysicsCollider {
             if (count == 0) {
                 return false;
             }
-            double bound = 2.0D * Math.abs(gravity) * dt;
+            double bound = restSpeed(gravity, dt);
             double dx = velocity.x() - vx / count;
             double dy = velocity.y() - vy / count;
             double dz = velocity.z() - vz / count;

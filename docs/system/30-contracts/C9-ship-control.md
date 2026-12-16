@@ -195,7 +195,8 @@ pilot's own jump key pressed anywhere on the JUMP leg takes the craft back (SHIP
   the player may stay a requirement, but it must be cleaned up automatically), and the choice of the
   dummy-side check the same day (*"1"*).
 - **SHIPCTL-21** `[T][BEH]` **A craft resting on the ground asks nothing of its engines.** While the world
-  carried the craft in the last physics step (a floor under it pushed, `valkyrienskies` MECH-VSK-17), it
+  carried the craft in the last physics step (a floor under it pushed, or held it standing within the step's
+  skin while the craft moves with it by the rest bound — `valkyrienskies` MECH-VSK-17, INV-VSK-28), it
   moves no faster than two steps of free fall, and the command it flies asks for no velocity and no turn
   (exact zeros — the hold's zero setpoint, a released craft's attitude hold, a seated pilot's idle input),
   the controller applies no force and no torque, so a metered craft parked on its pad keeps its propellant —
@@ -205,7 +206,8 @@ pilot's own jump key pressed anywhere on the JUMP leg takes the craft back (SHIP
   bring-up command is flown exactly as written. Pinned by
   `TierTwoCraftFlightModelGroupTest#aParkedCraftWithNobodyAboardKeepsItsPropellant`,
   `TierTwoCraftFlightModelGroupTest#aParkedCraftWithAnIdlePilotKeepsItsPropellant`,
-  `TierTwoCraftFlightModelGroupTest#aParkedCraftToldToClimbSpendsPropellantAndLifts`.
+  `TierTwoCraftFlightModelGroupTest#aParkedCraftToldToClimbSpendsPropellantAndLifts`, and its substrate half by
+  `CollisionLawsTest#aHullHeldAtItsSupportsSurfaceIsCarriedAndOneFallingOntoItIsNot`.
   REGIONS: `nobody aboard`, `pilot seated idle`, `climb`.
 
   > **FOR (maintainer ruling 2026-10-19)** — the hold arms at the pilot's first command and disarms on

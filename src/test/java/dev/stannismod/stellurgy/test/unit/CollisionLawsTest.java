@@ -42,7 +42,9 @@ import static org.junit.Assert.assertTrue;
  * given, what supports a hull, and that a gap closes no faster than itself and hands an impact on to the step that
  * touches. The subject is {@link ContactSolve#solve} and {@link ContactSolve#restitutionThreshold}, called as the
  * collider calls them: the contacts of a step, each carrying over the push the same contact ended the previous step
- * with, visited in a shuffled order. What is NOT production here, and is the experiment's own: the hull (a box of
+ * with, visited in a shuffled order — and the support the collider counts a hull by, the pushes a solve left
+ * ({@link WorldPhysicsCollider.Support#of}) beside the stand a held hull keeps on its support
+ * ({@link WorldPhysicsCollider.Support#standing}). What is NOT production here, and is the experiment's own: the hull (a box of
  * declared mass and inertia), its contact points on its underside, and gravity added to its velocity once per step —
  * the stimulus. Positions are not integrated: the contacts keep the depth they were given, so a step is the same
  * question asked again with the answer the last one left behind — except in a {@link Flight} (INV-VSK-33, -34), whose
@@ -85,6 +87,12 @@ public class CollisionLawsTest {
      * a resting hull settles at (the engine's position correction pushes it out at twice its depth a second).
      */
     private static final double DEPTH = 0.002D;
+
+    /**
+     * A constant: how far a held hull's points stand above their support, blocks — an experiment input, within
+     * the step's skin (a contact at all, INV-VSK-33), of the order a hull held at its surface keeps.
+     */
+    private static final double HELD_GAP = 0.002D;
 
     /**
      * A constant: "does not creep", from the contract — under one texture pixel (1/16 block) of drift in an
@@ -191,6 +199,53 @@ public class CollisionLawsTest {
     @Test
     public void aHullNudgedOnItsSupportStopsInTheStep() {
         standAMinute("nudged", new Vector3d(NUDGE, 0.0D, 0.0D));
+    }
+
+    /**
+     * The contacts of a hull held over a support: the underside points, a {@code gap} still open along
+     * {@code axis} into it, bound to {@code body} and pushing nothing.
+     */
+    private static List<ContactSolve.Contact> heldContacts(ContactSolve.Body body, Vector3d axis, double gap) {
+        List<Vector3d> points = underside();
+        List<ContactSolve.Contact> step = new ArrayList<>();
+        for (int i = 0; i < points.size(); i++) {
+            step.add(new ContactSolve.Contact(new ContactSolve.Key(i, 0, ContactSolve.face(down())),
+                    new Vector3d(points.get(i)), axis, gap).between(body, null));
+        }
+        return step;
+    }
+
+    /**
+     * INV-VSK-28's resting half: a hull held at its support's surface — its contacts lying the way gravity
+     * pulls and pushing nothing, because whatever holds it keeps gravity off it — is carried by the stand: the
+     * support taken for such a step is the contacts it stands on, not NONE. The hold that keeps a craft
+     * motionless over its pad is this hull (SHIPCTL-21's idle hold), and its burn turns on exactly this count.
+     * A hull closing on its support faster than the rest bound — one engine second of free fall — stands on
+     * nothing, and a hull whose contacts lie across gravity (a wall it brushes) stands on nothing either,
+     * pushed or not.
+     */
+    @Pins("INV-VSK-28")
+    @Regions(of = "INV-VSK-28", value = {"held at the surface", "falling onto it", "brushing a wall"})
+    @RedWitness(member = "WorldPhysicsCollider.Support#standing",
+            at = "if (selfSide ? c.axis.dot(gravity) <= 0.0D : -c.axis.dot(gravity) <= 0.0D) {",
+            replacedBy = "if (Boolean.FALSE) {",
+            fails = "INV-VSK-28 brushing a wall", on = "2026-12-16")
+    @Test
+    public void aHullHeldAtItsSupportsSurfaceIsCarriedAndOneFallingOntoItIsNot() {
+        Vector3d gravity = new Vector3d(0.0D, -G, 0.0D);
+        ContactSolve.Body held = new ContactSolve.Body(new Vector3d(), new Vector3d(),
+                1.0D / MASS, invInertia(), 0.0D);
+        List<ContactSolve.Contact> floor = heldContacts(held, down(), -HELD_GAP);
+        List<ContactSolve.Contact> wall = heldContacts(held, east(), -HELD_GAP);
+        assertEquals("INV-VSK-28 held at the surface: every contact under gravity carries the hull", floor.size(),
+                WorldPhysicsCollider.Support.standing(held, floor, gravity, DT).count());
+        ContactSolve.Body falling = new ContactSolve.Body(new Vector3d(0.0D, -G, 0.0D), new Vector3d(),
+                1.0D / MASS, invInertia(), 0.0D);
+        List<ContactSolve.Contact> floorOfTheFalling = heldContacts(falling, down(), -HELD_GAP);
+        assertEquals("INV-VSK-28 falling onto it, one engine second of free fall: nothing carries", 0,
+                WorldPhysicsCollider.Support.standing(falling, floorOfTheFalling, gravity, DT).count());
+        assertEquals("INV-VSK-28 brushing a wall: nothing carries", 0,
+                WorldPhysicsCollider.Support.standing(held, wall, gravity, DT).count());
     }
 
     /** A minute of steps of the off-centre slab on its support from {@code v}, the law judged after every one. */

@@ -409,7 +409,7 @@ public final class Events {
      * taking every test scheduled after it with it. The freshest records are the diagnostic
      * half, the count is the other half, and the middle of a long stream is neither.</p>
      */
-    static String tail(String sinceReply, int keep) {
+    public static String tail(String sinceReply, int keep) {
         List<String> all = records(sinceReply);
         int hidden = all.size() - keep;
         if (hidden <= 0) {

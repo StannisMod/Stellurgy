@@ -307,9 +307,11 @@ many terrain blocks reach it (INV-VSK-16) [V] `ContactSolve.java` (`Key`, `StepC
 A contact takes part only when what it touches lies beyond its point as seen from the centre of mass (`axis · arm > 0`, the
 engine's own rule) — and, between two hulls, from both centres of mass, so a push acts on both hulls or on neither. Gravity for the
 threshold is asked of `StellurgyWorldGravity`, the function the integrator applies (MECH-VSK-09). After the solve the collider counts the
-contacts that **carried** the hull — pushed, against terrain or another hull lying the way gravity pulls — with the velocity of that
+contacts that **carried** the hull — pushed, against terrain or another hull lying the way gravity pulls, or merely stood on when the hull
+is held at its support's surface with gravity kept off it and moves with what it stands on by the rest bound (INV-VSK-28) — with the velocity of that
 support where it touched, as one immutable value for the ship's controller to take once per step (`takeSupportingContacts`, `Support`);
-a wall brushed sideways is not support, and nothing rests on anything without gravity (INV-VSK-28) [V]. The flight computer idles on
+a wall brushed sideways is not support, and nothing rests on anything without gravity (INV-VSK-28) [V] `WorldPhysicsCollider.java`
+(`settle`, `Support#of`, `Support#standing`). The flight computer idles on
 it when the craft moves relative to that support by no more than two steps of free fall (`Support#holdsAtRest`). The first step of an
 encounter in which two hulls touch — a point inside the other, or a gap the solve had to close — is a MEETING, queued and posted as
 `ShipCollisionEvent` by the manager's next game tick (INV-VSK-29) [V] `WorldServerShipManager.java` (`tick`).
@@ -532,10 +534,16 @@ hopped, rocked at 0.1–0.3 rad/s and walked 0.04–0.1 blocks in two seconds (m
 - **INV-VSK-28** `[T][SYS]` A contact that pushed SUPPORTS the hull it pushed when what it touches lies the way
   gravity pulls from it — terrain, or another hull's deck; seen from that other hull the same contact points against
   gravity and supports nothing. A support moves where it touches at its own velocity plus its turn there; terrain
-  stands still. A craft RESTS on its support when it was carried and moves relative to the support by no more than
+  stands still. A contact the hull merely STANDS on supports it too: one lying the way gravity pulls, within the
+  step's skin (a contact at all, INV-VSK-33), whose point the hull moves with by the rest bound — a hull held at its
+  support's surface, gravity kept off it by whatever holds it, is carried by that surface all the same
+  (`Support#standing`) [V] `WorldPhysicsCollider.java` (`settle`, `Support#standing`). A craft RESTS on its
+  support when it was carried and moves relative to the support by no more than
   two steps of free fall; on terrain that is the craft's own speed, as it always was. Nothing supports anything
-  without gravity. Pinned by `CollisionLawsTest#aDeckSupportsWhatStandsOnItAndRestIsRelativeToIt`. REGIONS:
-  `on terrain`, `on a deck`, `under a deck`, `on a moving deck`, `zero g`. FOR: maintainer rulings 2026-10-22,
+  without gravity. Pinned by `CollisionLawsTest#aDeckSupportsWhatStandsOnItAndRestIsRelativeToIt`,
+  `CollisionLawsTest#aHullHeldAtItsSupportsSurfaceIsCarriedAndOneFallingOntoItIsNot`. REGIONS:
+  `on terrain`, `on a deck`, `under a deck`, `on a moving deck`, `zero g`, `held at the surface`, `falling onto it`,
+  `brushing a wall`. FOR: maintainer rulings 2026-10-22,
   *"Палуба корабля да, считается"* and, on support and rest relative to the support, *"Пункты утверждаю"*.
 - **INV-VSK-29** `[T][SYS]` Two ships MEET once per encounter — from the step their world boxes, each grown by a
   block, first come within the pair's skin of each other to the step they no longer do — on the first step of it in

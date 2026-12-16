@@ -1160,9 +1160,25 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
         requireArranged("the overworld's field must be off for a motorless craft to stay in its plot: "
                 + planet, planet.number("gravity") == 0.0);
 
+        long parkMark = events.mark();
         AssembledCraft craft = assemble(site, "with-advanced-flight-computer",
                 "a craft whose motors will be worn out");
         removePad(site, "the worn-motor craft");
+        // The drive below demands the solver step this craft's controller, and a controller whose
+        // ship is still PARKED is never stepped - the birth park must have been lifted by the
+        // computer's own enable before any command can fly. Read from the flag census rather
+        // than assumed: a craft whose enabling never happened fails HERE, with its timeline in
+        // the message, instead of downstream as a steps:0 window nobody can attribute.
+        String parkLift = events.since(parkMark, "ship_physics_flag");
+        boolean lifted = false;
+        for (String record : Events.recordsWhereAll(parkLift, "vsShip", craft.durable)) {
+            if ("true".equals(Events.text(record, "to"))) {
+                lifted = true;
+                break;
+            }
+        }
+        requireArranged("the assembled craft's birth park must be lifted before the drive (its flag"
+                + " timeline: " + Events.tail(parkLift, 5) + ")", lifted);
 
         String unworn = drive(craft, "force-vel-by-id", 0.0, WEAR_CLIMB_COMMAND, 0.0, WEAR_CLIMB_TICKS,
                 "the unworn craft commanded to climb");
@@ -2934,9 +2950,11 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
             fails = "SHIPCTL-21 nobody aboard", on = "2026-10-23")
     @RedWitness(verdict = "SHIPCTL-21 touchdown", member = "TileAdvancedFlightComputer#onPhysicsTick",
             at = "touchedDown = true;", replacedBy = "", fails = "SHIPCTL-21 touchdown", on = "2026-10-19")
-    @Wait(shape = Wait.Shape.EXPERIMENT, at = "String window = watch(craft, PARKED_TICKS,",
-            why = "the dose: two seconds of the craft standing under its own law; the tank and the window are read"
-                    + " after it, and no record announces a burn that did not happen")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.server(), PARKED_TICKS);",
+            why = "the dose: the craft standing under its own law, windowed from BEFORE its flight is armed -"
+                    + " the fixture returns with the craft still taking up its laid pose, and what a hold armed"
+                    + " mid-adoption does is before any window opened at the command; the tank and the window are"
+                    + " read after it, and no record announces a burn that did not happen")
     @Test
     public void aParkedCraftWithNobodyAboardKeepsItsPropellant() throws Exception {
         try (ConfigFlag metered = ConfigFlag.set(commands(), "rocketRequireFuel", true)) {
@@ -2944,6 +2962,21 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
             AssembledCraft craft = parked.craft;
 
             long armMark = events.markInstrumented();
+            // Windowed from BEFORE the flight is armed, and the arming waits for the craft to stand on its
+            // pad: the fixture returns while the craft is still taking up its laid pose (assembled at its
+            // spawn pose, adopted a tick later), and a hold armed before the adoption holds the craft at
+            // that pose - aloft, no support, burning - until the adoption puts it on the pad. The contract
+            // measures a craft STANDING on its pad; the take census, visible through this window, names
+            // the step it first stands carried.
+            ServerWindow settling = ServerWindow.open(c -> read(c).raw(),
+                    "dev.stannismod.stellurgy.test.trace.PhysicsStepWindow", DIM,
+                    craft.afcX, craft.afcY, craft.afcZ);
+            events.awaitMatching(armMark, "support_taken",
+                    reply -> Events.recordsWhereAll(reply, "vsShip", craft.durable).stream()
+                            .anyMatch(r -> Events.number(r, "count") > 0),
+                    "for this craft, carried by its pad",
+                    "a flown craft parked on its pad with nobody aboard — the craft must be standing on its"
+                            + " pad before its flight is armed", LINK_BUDGET_TICKS);
             Reply assist = Reply.of(arrange("stellurgytest vs fa-by-id " + DIM + " " + craft.physicsId + " true").raw());
             // absence is the answer "not switched" / "not flown": a verb that resolves no flight computer
             // answers without these fields, and that is what both requirements refuse.
@@ -2954,7 +2987,17 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
             requireArranged("the craft must be flown — a zero cruise through its own computer: " + flown,
                     flown.boolOr("afcResolved", false));
             int before = storedMb(craft, parked.tank, "the full tank");
-            String window = watch(craft, PARKED_TICKS, "the craft parked with nobody aboard");
+            GameTicks.advance(client(), GameTicks.server(), PARKED_TICKS);
+            long closeMark = events.mark();
+            settling.close();
+            String reply = events.since(closeMark, "physics_step_window");
+            List<String> windowRecords = Events.records(reply);
+            requireArranged("the craft parked with nobody aboard — closing the window must write exactly its"
+                    + " one record: " + reply, windowRecords.size() == 1);
+            Events.assertInstrumentRan(reply, "server_flight_controller_physics_step",
+                    "the craft parked with nobody aboard — the controller's own steps are what the window"
+                            + " reads");
+            String window = windowRecords.get(0);
             int after = storedMb(craft, parked.tank, "the tank after standing");
             String modes = events.since(armMark, "unmanned_mode");
             measured("parked, nobody aboard", "before=" + before, "after=" + after, window, modes);
@@ -2988,8 +3031,10 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
     @RedWitness(member = "TileAdvancedFlightComputer#isIdle", at = "return isZero(vCmd) && isZero(wCmd);",
             replacedBy = "return vCmd == null && isZero(wCmd);", fails = "SHIPCTL-21 pilot seated idle",
             on = "2026-10-19")
-    @Wait(shape = Wait.Shape.EXPERIMENT, at = "String window = watch(craft, PARKED_TICKS,",
-            why = "the dose: two seconds of the craft standing under an idle pilot; the tank and the window are"
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.server(), PARKED_TICKS);",
+            why = "the dose: the craft standing under an idle pilot, windowed from BEFORE the pilot's command -"
+                    + " the fixture returns with the craft still settling onto its pad, and what a hold armed"
+                    + " mid-settle does is before any window opened at the command; the tank and the window are"
                     + " read after it, and no record announces a burn that did not happen")
     @Test
     public void aParkedCraftWithAnIdlePilotKeepsItsPropellant() throws Exception {
@@ -2997,15 +3042,79 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
             Parked parked = parkedFuelledCraft("a craft parked on its pad with an idle pilot");
             AssembledCraft craft = parked.craft;
             try {
+                long forceMark = events.mark();
+                // Windowed from BEFORE the pilot's command, and the command waits for the craft to stand on
+                // its pad: the fixture returns while the craft is still taking up its laid pose (assembled at
+                // its spawn pose, adopted a tick later), and a hold armed before the adoption holds the craft
+                // at that pose - aloft, no support, burning - until the adoption puts it on the pad. The
+                // contract measures a craft STANDING on its pad; the take census, visible through this
+                // window, names the step it first stands carried.
+                ServerWindow settling = ServerWindow.open(c -> read(c).raw(),
+                        "dev.stannismod.stellurgy.test.trace.PhysicsStepWindow", DIM,
+                        craft.afcX, craft.afcY, craft.afcZ);
+                events.awaitMatching(forceMark, "support_taken",
+                        reply -> Events.recordsWhereAll(reply, "vsShip", craft.durable).stream()
+                                .anyMatch(r -> Events.number(r, "count") > 0),
+                        "for this craft, carried by its pad",
+                        "a craft parked on its pad with an idle pilot — the craft must be standing on its pad"
+                                + " before its pilot is asked for input", LINK_BUDGET_TICKS);
                 pilotInput(craft, "0 0 0 0 0 0", "the seated pilot, idle");
                 int before = storedMb(craft, parked.tank, "the full tank");
-                String window = watch(craft, PARKED_TICKS, "the craft parked with an idle pilot");
+                GameTicks.advance(client(), GameTicks.server(), PARKED_TICKS);
+                long closeMark = events.mark();
+                settling.close();
+                String reply = events.since(closeMark, "physics_step_window");
+                List<String> records = Events.records(reply);
+                requireArranged("the craft parked with an idle pilot — closing the window must write exactly its"
+                        + " one record: " + reply, records.size() == 1);
+                Events.assertInstrumentRan(reply, "server_flight_controller_physics_step",
+                        "the craft parked with an idle pilot — the controller's own steps are what the window"
+                                + " reads");
+                String window = records.get(0);
                 int after = storedMb(craft, parked.tank, "the tank after standing");
                 measured("parked, pilot idle", "before=" + before, "after=" + after, window);
                 requireArranged("the pad must have carried the craft through the window: " + window,
                         Events.number(window, "colliderTicks") > 0 && Events.number(window, "contacts") > 0);
+                // The rest question's own operand, tallied: how many takes this craft's controller made
+                // that the solve had carried from below, and how many it took empty - the resting branch
+                // can only fire on a carried take, so the split names which operand of the rest condition
+                // the burn walked through.
+                String supportTaken = events.since(forceMark, "support_taken");
+                java.util.List<String> takes = Events.recordsWhereAll(supportTaken, "vsShip", craft.durable);
+                int carriedTakes = 0;
+                int emptyTakes = 0;
+                for (String take : takes) {
+                    if (Events.number(take, "count") == 0.0D) {
+                        emptyTakes++;
+                    } else {
+                        carriedTakes++;
+                    }
+                }
+                // And what the solved steps actually held for the craft: a settle whose island held none
+                // of the craft's contacts is a search drop, one that held contacts under gravity that did
+                // not push is an idle row - the two need opposite fixes, and these counts name which one
+                // the empty takes walked through.
+                String settles = events.since(forceMark, "collider_settle");
+                java.util.List<String> ofCraft = Events.recordsWhereAll(settles, "vsShip", craft.durable);
+                int noContacts = 0;
+                int idleRows = 0;
+                int pushedRows = 0;
+                for (String settleRecord : ofCraft) {
+                    if (Events.number(settleRecord, "own") == 0.0D) {
+                        noContacts++;
+                    } else if (Events.number(settleRecord, "pushedUnder") == 0.0D) {
+                        idleRows++;
+                    } else {
+                        pushedRows++;
+                    }
+                }
                 assertEquals("SHIPCTL-21 pilot seated idle: a craft standing on its pad under an idle pilot must keep"
-                        + " its propellant — " + window, before, after);
+                        + " its propellant — " + window + " | the force the solver was handed, world frame: "
+                        + Events.tail(events.since(forceMark, "ship_force_applied"), 5)
+                        + " | the craft's support takes: " + carriedTakes + " carried, " + emptyTakes
+                        + " empty (last: " + Events.tail(supportTaken, 5) + ")"
+                        + " | its solved steps: " + pushedRows + " pushed, " + idleRows + " with idle rows, "
+                        + noContacts + " without contacts (last: " + Events.tail(settles, 3) + ")", before, after);
             } finally {
                 pilotInput(craft, "", "the pilot gone");
             }
@@ -3030,6 +3139,7 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
             Parked parked = parkedFuelledCraft("a craft on its pad told to climb");
             AssembledCraft craft = parked.craft;
             try {
+                long forceMark = events.mark();
                 pilotInput(craft, "0 1 0 0 0 0", "the seated pilot, holding the climb");
                 int before = storedMb(craft, parked.tank, "the full tank");
                 String window = watch(craft, PARKED_TICKS, "the craft climbing off its pad");
@@ -3038,7 +3148,9 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
                 measured("climb", "before=" + before, "after=" + after, "rose=" + rose, window);
                 assertTrue("SHIPCTL-21 climb: told to climb, the craft must spend propellant (" + before + " -> "
                         + after + " mB) and rise off its pad at least " + LIFTED_BLOCKS + " blocks (rose " + rose
-                        + "): " + window, after < before && rose >= LIFTED_BLOCKS);
+                        + "): " + window + " | the force the solver was handed, world frame: "
+                        + Events.tail(events.since(forceMark, "ship_force_applied"), 5),
+                        after < before && rose >= LIFTED_BLOCKS);
             } finally {
                 pilotInput(craft, "", "the pilot gone");
             }
