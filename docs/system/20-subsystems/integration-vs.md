@@ -411,7 +411,8 @@ its own one teleport advances its remembered count. `[V]` `DeckHeld`, `DeckBoard
   step deep in the block (`Entity.move:884-949`) — the update is cut back to where its straight line first met
   a block (`DeckWorldCollision#cutAtWorldContact`); and the craft's own motion carries world blocks into a
   body the deck keeps still — before each update the body is pushed by them along their path, sliding along
-  the craft's own blocks, and let go `crushed` where those leave it inside (`#afterCarry`); and since the box keeps
+  the craft's own blocks no further than the push itself grants (a way out that needs more is walked over
+  the ticks the block keeps coming), and let go `crushed` where those leave it inside (`#afterCarry`); and since the box keeps
   the deck's axes while a turn rotates the world under it, a block the box overlaps now but did not as it stood in
   the world at the body's last update — turned about its feet — counts as carried in, not as already entered. `[V]`
   `DeckWorldCollision.java`, registered at `VSIntegration.init`. Pinned:

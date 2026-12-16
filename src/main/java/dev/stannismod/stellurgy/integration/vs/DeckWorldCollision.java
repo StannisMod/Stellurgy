@@ -88,7 +88,9 @@ public final class DeckWorldCollision {
         AxisAlignedBB box = end;
         double[] total = new double[3];
         // The craft's blocks may take a share of the push - the deck the body stands on takes the share into
-        // it - and the body then slides the way they leave open, as far as it takes to leave the block.
+        // it - and the body then slides the way they leave open, as far as the push itself grants: a way
+        // out that needs more is walked over the ticks the block keeps coming, and one still inside when
+        // the passes end is a body the world and the craft hold between them.
         for (int pass = 0; pass < PUSH_PASSES; pass++) {
             double[] moved = collide(own, box, push);
             box = box.offset(moved[0], moved[1], moved[2]);
@@ -112,7 +114,13 @@ public final class DeckWorldCollision {
             }
             double[] u = {moved[0] / m, moved[1] / m, moved[2] / m};
             double out = leave(inside, box, u);
-            push = new double[]{u[0] * out, u[1] * out, u[2] * out};
+            // The slide answers the push, so it may not grant more than the push itself: the intrusion
+            // drove this much displacement, no more. Unbounded, the way out is granted in one step
+            // however little drives it - measured 2026-12-16, a 1.65e-9 perpendicular residue of a
+            // squeeze's push selected the escape direction and was granted 0.7499, ninety times the
+            // intrusion, so every squeeze escaped sideways and the crush verdict never fired.
+            double grant = Math.min(out, length(push));
+            push = new double[]{u[0] * grant, u[1] * grant, u[2] * grant};
         }
         return null;
     }
