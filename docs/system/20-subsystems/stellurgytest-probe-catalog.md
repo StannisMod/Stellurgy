@@ -189,7 +189,7 @@ persistent state of its own; the NBT keys it touches (§State) are asserted thro
 
 `block set-spawner-at-point <dim> <blockX> <blockY> <blockZ> <mob-id> <spawnX> <spawnY> <spawnZ>`
 arranges a vanilla spawner with an explicit candidate point; normal spawner ticks perform spawning.
-`entity remove <dim> <id>` removes only the named entity and reports whether it was found.
+`entity remove <dim> <idOrUuid>` removes only the named entity, addressed by its current id or by the UUID that survives a chunk reload, and reports whether it was found; `found` is measured by a pass over the loaded entity list — the same pass a crew-mass read makes — not the world's uuid index.
 `vs drop-living` accepts explicit `ai` / `no-ai`; omission preserves its no-AI arrangement.
 Its reply reports `ok`, `found`, `dead`, `entityId`, not a separate spawn verdict.
 `block biome-at` includes positional `biomeTemperature` in Minecraft biome units; `block light-at`

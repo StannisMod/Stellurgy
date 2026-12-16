@@ -256,6 +256,7 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
     public void emptySkyAtStandardGravity() throws Exception {
         scenarioMark = events.mark();
         built.clear();
+        seated.clear();
         arrange("ar planet set " + DIM + " gravitationalMultiplier 1");
         Reply planet = Reply.of(read("stellurgytest planet info " + DIM).raw());
         requireArranged("the overworld must be at standard gravity, which every scenario here"
@@ -316,10 +317,30 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
     /** The mark taken before this scenario's first build, and the durable name of every craft it built. */
     private long scenarioMark;
     private final java.util.List<String> built = new java.util.ArrayList<>();
+    /**
+     * Every occupant this scenario seated, by the durable uuid the seating named — the identity
+     * that survives the entity-chunk churn around a live craft, where the entity id does not — for
+     * {@link #disposeOfTheBuiltCraft} to take off the board.
+     */
+    private final java.util.List<String> seated = new java.util.ArrayList<>();
 
     /** Every craft this scenario built goes when it ends, wherever its latest naming put it. */
     @After
     public void disposeOfTheBuiltCraft() throws Exception {
+        // Seated occupants go FIRST and their removal is required, not hoped for: while a craft is
+        // alive its claim keeps the seat's chunk loaded and the rider on it findable, but a
+        // discarded craft's claim can unload its chunks and leave him frozen beyond the loaded
+        // list — after the discard there is nothing left to find. And a rider left seated is
+        // carried into whatever craft the allocator hands the released claim, so every later mass
+        // comparison flickers on his 80 kg; an occupant this could not take off is therefore a
+        // named failure, never a silent found:false the run goes on from.
+        for (String occupant : seated) {
+            Reply removed = Reply.of(arrange("stellurgytest entity remove " + DIM + " " + occupant).raw());
+            requireArranged("the occupant " + occupant + " this scenario seated must be removed"
+                    + " before the craft it sits on is discarded: " + removed,
+                    removed.ok() && removed.bool("found"));
+        }
+        seated.clear();
         for (String durable : built) {
             OwnShip.disposeOf(c -> read(c).raw(), c -> arrange(c).raw(), events, scenarioMark, durable);
         }
@@ -332,6 +353,21 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
         if (durable != null) {
             built.add(durable);
         }
+    }
+
+    /**
+     * Seat a NON-PLAYER occupant on the seat at {@code x,y,z}, requiring that he actually sat, and
+     * keep his durable uuid: what a scenario seats, {@link #disposeOfTheBuiltCraft} takes off the
+     * board before the craft under him is discarded.
+     */
+    private void seatAnOccupant(int x, int y, int z, String what) throws Exception {
+        Reply occupied = Reply.of(arrange("stellurgytest vs seat-occupy " + DIM + " " + x + " " + y
+                + " " + z).raw());
+        // absence is the answer "refused": when the verb cannot seat anybody it answers an error
+        // object carrying neither spawned nor mounted — which is what this rejects.
+        requireArranged(what + ": " + occupied,
+                occupied.boolOr("spawned", false) && occupied.boolOr("mounted", false));
+        seated.add(occupied.text("occupantUuid"));
     }
 
     /**
@@ -3414,12 +3450,7 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
         requireArranged("the craft's physics record must answer its mass and centre: " + before,
                 before.has("massKg") && before.has("comX"));
 
-        Reply occupied = Reply.of(arrange("stellurgytest vs seat-occupy " + DIM + " " + seatX + " " + seatY
-                + " " + seatZ).raw());
-        // absence is the answer "refused": when the verb cannot seat anybody it answers an error
-        // object carrying neither field — which is what this rejects.
-        requireArranged("an occupant must be seated on the craft's pilot seat: " + occupied,
-                occupied.boolOr("spawned", false) && occupied.boolOr("mounted", false));
+        seatAnOccupant(seatX, seatY, seatZ, "an occupant must be seated on the craft's pilot seat");
         // Marked AFTER the occupant sits: a round run between the mark and the seating would be a
         // round of the craft without him.
         long mark = events.markInstrumented();
@@ -3497,10 +3528,8 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
         requireArranged("the first craft's physics record must answer its mass: " + empty, empty.has("massKg"));
         double hullKg = empty.number("massKg");
 
-        Reply occupied = Reply.of(arrange("stellurgytest vs seat-occupy " + DIM + " " + (first.afcX + seatOffset[0])
-                + " " + (first.afcY + seatOffset[1]) + " " + (first.afcZ + seatOffset[2])).raw());
-        requireArranged("an occupant must be seated on the first craft: " + occupied,
-                occupied.boolOr("spawned", false) && occupied.boolOr("mounted", false));
+        seatAnOccupant(first.afcX + seatOffset[0], first.afcY + seatOffset[1], first.afcZ + seatOffset[2],
+                "an occupant must be seated on the first craft");
         long seatedMark = events.markInstrumented();
         ArrangementFailure.arranged(() -> events.awaitRecordWithFields(seatedMark, "ship_mass_measured",
                 "a round of the first craft must run with its occupant seated", ROUND_BUDGET_TICKS,

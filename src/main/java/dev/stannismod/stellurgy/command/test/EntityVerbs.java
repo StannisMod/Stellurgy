@@ -127,22 +127,16 @@ final class EntityVerbs {
      * {@code /stellurgytest entity interact <dim> <entityId>} — right-clicks the entity with an empty
      * main hand as a fake player, through {@code Entity#processInitialInteract}.
      * <p>
+     * {@code /stellurgytest entity remove <dim> <entityIdOrUuid>} — marks one entity dead, addressed
+     * by its current id or by the UUID that survives a chunk reload (see {@link #handleEntityRemove}).
+     * <p>
      * {@code /stellurgytest entity registry} — round-trips every modded entity through the
      * resolution a receiving client performs, and reports the ones that come back as a
      * DIFFERENT entity (see {@link #handleEntityRegistry}).
      */
     void handleEntity(MinecraftServer server, ICommandSender sender, String[] args) {
         if (args.length == 3 && "remove".equalsIgnoreCase(args[0])) {
-            net.minecraft.world.WorldServer world = server.getWorld(Integer.parseInt(args[1]));
-            if (world == null) {
-                ProbeShared.send(sender, "{\"error\":\"world not loaded\"}");
-                return;
-            }
-            net.minecraft.entity.Entity body = world.getEntityByID(Integer.parseInt(args[2]));
-            if (body != null) {
-                body.setDead();
-            }
-            ProbeShared.send(sender, "{\"ok\":true,\"found\":" + (body != null) + "}");
+            handleEntityRemove(server, sender, args);
             return;
         }
         if (args.length >= 1 && "registry".equalsIgnoreCase(args[0])) {
@@ -840,6 +834,53 @@ final class EntityVerbs {
             return;
         }
         ProbeShared.send(sender, "{\"error\":\"unknown entity subcommand — try spawn <dim> <x> <y> <z> <name> [block-id] | info <dim> <entityId> | tick <dim> <entityId> [count] | set-motion <dim> <entityId> <mx> <my> <mz> | scan-items <dim> <cx> <cy> <cz> <radius> | capsule-state <dim> <id> | capsule-set-motion <dim> <id> <value> | capsule-set-dst <dim> <id> <dstDim> <x> <y> <z> | capsule-set-src <dim> <id> <srcDim> <x> <y> <z> | capsule-nbt-roundtrip <dim> <id> | rocket-nbt-roundtrip <dim> <id>\"}");
+    }
+
+    /**
+     * {@code /stellurgytest entity remove <dim> <target>} — marks one entity dead. {@code target}
+     * is the entity's current id, or its UUID: a token that is not an integer is read as a UUID.
+     *
+     * <p>The UUID form exists because an entity id is REASSIGNED when its chunk reloads, so a
+     * caller holding an id across a chunk save/load cycle — a rider seated on a craft whose claim
+     * churns — finds a stranger or nobody where the body stands, while the UUID is the identity
+     * that survives it. The UUID is resolved by scanning {@code loadedEntityList} rather than the
+     * world's uuid index, so {@code found} answers whether a pass over the loaded list (a
+     * crew-mass read, a near scan) could still see the body — the question a cleanup caller asks —
+     * and not merely whether the world remembers the uuid.</p>
+     *
+     * <p>Both forms only MARK the entity dead, as the id form always has; the world's own next
+     * tick takes it out of the loaded list.</p>
+     */
+    private void handleEntityRemove(MinecraftServer server, ICommandSender sender, String[] args) {
+        net.minecraft.world.WorldServer world = server.getWorld(Integer.parseInt(args[1]));
+        if (world == null) {
+            ProbeShared.send(sender, "{\"error\":\"world not loaded\"}");
+            return;
+        }
+        String target = args[2];
+        net.minecraft.entity.Entity body = null;
+        if (target.matches("-?\\d+")) {
+            body = world.getEntityByID(Integer.parseInt(target));
+        } else {
+            java.util.UUID uuid;
+            try {
+                uuid = java.util.UUID.fromString(target);
+            } catch (IllegalArgumentException notAnIdOrUuid) {
+                ProbeShared.send(sender, "{\"error\":\"not an entity id or uuid\",\"target\":\""
+                        + ProbeShared.escapeJson(target) + "\"}");
+                return;
+            }
+            for (net.minecraft.entity.Entity candidate : world.loadedEntityList) {
+                if (uuid.equals(candidate.getUniqueID())) {
+                    body = candidate;
+                    break;
+                }
+            }
+        }
+        if (body != null) {
+            body.setDead();
+        }
+        ProbeShared.send(sender, "{\"ok\":true,\"found\":" + (body != null) + "}");
     }
 
 
