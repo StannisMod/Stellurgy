@@ -176,6 +176,23 @@ public final class BodyFrameMove {
     }
 
     public static BlockPos floor(Entity body) {
+        // The floor cell the contact response names must be the cell of the surface the body
+        // actually rests on. A body leaning under a diagonal resultant points its own -Y sideways
+        // off a horizontal floor, and 0.2 down that axis lands in the cell ABOVE the floor's block,
+        // so the native onLanded answers with air while the body stands on stone. When a contact
+        // resolved a support, step into the floor along THAT support's normal (hostward through the
+        // body's frame — a horizontal floor's normal is the host vertical however the body leans);
+        // only a body with no support in hand falls back to its own axis, as the native move does.
+        Scope scope = scope(body);
+        java.util.Optional<Vec3d> support = scope != null && scope.contacts != null
+                ? scope.contacts.supportNormal() : java.util.Optional.<Vec3d>empty();
+        if (support.isPresent()) {
+            BodyFrame frame = WorldBodyFrameTick.atFeet(body);
+            Vec3d into = frame == null ? support.get() : frame.bodyDirectionInHost(support.get());
+            Vec3d feet = body.getPositionVector();
+            return new BlockPos(feet.x - 0.20000000298023224D * into.x,
+                    feet.y - 0.20000000298023224D * into.y, feet.z - 0.20000000298023224D * into.z);
+        }
         return new BlockPos(WorldBodyFrameTick.floorPointHostBlocks(body, 0.20000000298023224D));
     }
 }

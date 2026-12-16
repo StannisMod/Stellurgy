@@ -649,9 +649,9 @@ public class GravityFieldSourceTest extends AbstractSharedServerTest {
                     + (cx + INSIDE_FLOOR_END) + " " + floorY + " " + (cz + 1) + " minecraft:stone").requireOk();
             arrange("stellurgytest fill " + dim + " " + (cx + OUTSIDE_OFFSET - 1) + " " + floorY + " " + (cz - 1) + " "
                     + (cx + OUTSIDE_OFFSET + 2) + " " + floorY + " " + (cz + 1) + " minecraft:stone").requireOk();
-            int inside = act("stellurgytest entity spawn " + dim + " " + (cx + INSIDE_OFFSET + 0.5) + " "
+            int inside = arrange("stellurgytest entity spawn " + dim + " " + (cx + INSIDE_OFFSET + 0.5) + " "
                     + (floorY + 1) + " " + (cz + 0.5) + " minecraft:armor_stand").integer("entityId");
-            int outside = act("stellurgytest entity spawn " + dim + " " + (cx + OUTSIDE_OFFSET + 0.5) + " "
+            int outside = arrange("stellurgytest entity spawn " + dim + " " + (cx + OUTSIDE_OFFSET + 0.5) + " "
                     + (floorY + 1) + " " + (cz + 0.5) + " minecraft:armor_stand").integer("entityId");
 
             // Traverse the initial zero move, first gravity impulse, contact and one further
