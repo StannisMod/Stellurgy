@@ -431,7 +431,7 @@ final class EntityVerbs {
             return;
         }
         if (args.length >= 6 && "set-pos".equalsIgnoreCase(args[0])) {
-            // entity set-pos <dim> <entityId> <x> <y> <z>
+            // entity set-pos <dim> <entityIdOrUuid> <x> <y> <z>
             // relocate ANY entity the way a teleport does: through
             // setPositionAndUpdate, which writes the position and the
             // previous-tick position without routing through move(). That
@@ -442,8 +442,12 @@ final class EntityVerbs {
             // what a vanilla teleport does to a player too. Reports the
             // position it actually landed at, so a caller can tell a
             // relocation that took from one the world undid.
+            // The target takes the id OR the durable uuid, for the same reason `entity remove`
+            // does: an id is reassigned when its chunk reloads, and the churn around a
+            // discarded craft's claim is exactly when a scenario must reach a body it
+            // seated earlier.
             int dim = ProbeShared.parseIntOr(args[1], Integer.MIN_VALUE);
-            int id = ProbeShared.parseIntOr(args[2], -1);
+            String target = args[2];
             double px = ProbeShared.parseDoubleOr(args[3], 0);
             double py = ProbeShared.parseDoubleOr(args[4], 0);
             double pz = ProbeShared.parseDoubleOr(args[5], 0);
@@ -452,13 +456,32 @@ final class EntityVerbs {
                 ProbeShared.send(sender, "{\"error\":\"world not loaded\",\"dim\":" + dim + "}");
                 return;
             }
-            net.minecraft.entity.Entity entity = world.getEntityByID(id);
+            net.minecraft.entity.Entity entity = null;
+            if (target.matches("-?\\d+")) {
+                entity = world.getEntityByID(Integer.parseInt(target));
+            } else {
+                java.util.UUID uuid;
+                try {
+                    uuid = java.util.UUID.fromString(target);
+                } catch (IllegalArgumentException notAnIdOrUuid) {
+                    ProbeShared.send(sender, "{\"error\":\"not an entity id or uuid\",\"target\":\""
+                            + ProbeShared.escapeJson(target) + "\"}");
+                    return;
+                }
+                for (net.minecraft.entity.Entity candidate : world.loadedEntityList) {
+                    if (uuid.equals(candidate.getUniqueID())) {
+                        entity = candidate;
+                        break;
+                    }
+                }
+            }
             if (entity == null) {
-                ProbeShared.send(sender, "{\"error\":\"entity not found\",\"entityId\":" + id + "}");
+                ProbeShared.send(sender, "{\"error\":\"entity not found\",\"target\":\""
+                        + ProbeShared.escapeJson(target) + "\"}");
                 return;
             }
             entity.setPositionAndUpdate(px, py, pz);
-            ProbeShared.send(sender, "{\"ok\":true,\"entityId\":" + id
+            ProbeShared.send(sender, "{\"ok\":true,\"entityId\":" + entity.getEntityId()
                     + ",\"posX\":" + entity.posX
                     + ",\"posY\":" + entity.posY
                     + ",\"posZ\":" + entity.posZ + "}");

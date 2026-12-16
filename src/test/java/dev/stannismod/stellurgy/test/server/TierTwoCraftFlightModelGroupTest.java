@@ -357,17 +357,22 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
 
     /**
      * Seat a NON-PLAYER occupant on the seat at {@code x,y,z}, requiring that he actually sat, and
-     * keep his durable uuid: what a scenario seats, {@link #disposeOfTheBuiltCraft} takes off the
-     * board before the craft under him is discarded.
+     * answer his durable uuid: what a scenario seats, {@link #disposeOfTheBuiltCraft} takes off the
+     * board before the craft under him is discarded — and a scenario that must reach him again
+     * across the churn around a discarded craft's claim addresses him by that uuid, never by the id
+     * the seating reply also carried, for the reason {@code entity set-pos} takes both: an id is
+     * reassigned when its chunk reloads.
      */
-    private void seatAnOccupant(int x, int y, int z, String what) throws Exception {
+    private String seatAnOccupant(int x, int y, int z, String what) throws Exception {
         Reply occupied = Reply.of(arrange("stellurgytest vs seat-occupy " + DIM + " " + x + " " + y
                 + " " + z).raw());
         // absence is the answer "refused": when the verb cannot seat anybody it answers an error
         // object carrying neither spawned nor mounted — which is what this rejects.
         requireArranged(what + ": " + occupied,
                 occupied.boolOr("spawned", false) && occupied.boolOr("mounted", false));
-        seated.add(occupied.text("occupantUuid"));
+        String occupantUuid = occupied.text("occupantUuid");
+        seated.add(occupantUuid);
+        return occupantUuid;
     }
 
     /**
@@ -3498,23 +3503,48 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      * <p>Contract: this fails if production lets the mount of a ship that no longer exists keep its rider,
      * and so carries him onto whatever seat the next ship of that claim has at the same coordinate.</p>
      *
+     * <p>No single mutation witnesses that contract any more, and the witness that used to document the
+     * tick-side half of it was retired with the discard-side seam: the discard now reaches the mount
+     * first, a mount that thaws retires on its own next tick, and vanilla itself dismounts the rider of
+     * a dead mount — the rider only reaches the next craft's round if all three fail together, a
+     * composite no one mutation reproduces. What the arrange adds is its own discrimination: a rider
+     * still on his mount cannot be moved, the mount's passenger glue re-seats him every tick, so the
+     * move's own requirement — and the verdict behind it — fail exactly on the mount-carry.</p>
+     *
      * <p>The two craft are laid from one fixture on two sites. The first is assembled, an occupant is
      * seated on it, and a round of its own shows him weighed — the positive half that makes the later
-     * absence mean something. Then it is discarded, and the next craft is assembled; the allocator hands
-     * the released claim out first, and the arrangement requires that it did (the same flight-computer
-     * coordinate, hence the same seat coordinate). The verdict is the second craft's physics record after
-     * a round of its own, against the first craft's record before anybody sat: the round is where crew
-     * reaches the physics, so an earlier read could miss a rider who had not been weighed yet.</p>
+     * absence mean something. Then it is discarded, and the arrange MOVES the rider off the claim
+     * before the next craft is assembled: parked above the first craft's launchpad, back in the plot
+     * the scenario works in. The move is the arrange's declared act, not a rescue of the
+     * verdict — it can only take on a rider the discard has set down, because a rider still on his
+     * mount is re-seated by the mount's passenger glue every tick, so if production lets the mount
+     * keep him the move writes a position the mount overwrites and the rider rides on into the next
+     * craft and is weighed. What the pin is left testing is exactly its name, the mount-carry; a
+     * body merely STANDING on the next craft's deck is a world this contract cannot hold (the deck
+     * holds whatever stands on it, as its own weighing rules say), which is why the arrange, not the
+     * verdict, takes him out of it.</p>
      *
-     * <p>What it does not see: where the rider is set down, and a ship that crosses rather than being
-     * discarded (a crossing takes its crew off their mounts itself). It leaves the occupant standing where
-     * the first craft was, as {@link #aSeatedOccupantIsWeighedWhereItSits} does.</p>
+     * <p>Why the park sits on the launchpad and nowhere nearer the claim: the allocator keeps
+     * claims in a shipyard band millions of blocks out from the plot, and under that band is VOID —
+     * a body parked below the hull falls out of the world and no later removal can find him. The
+     * launchpad is solid, stands inside the plot the scenario keeps loaded, and is as far from the
+     * next craft's stay region as the world has room for.</p>
+     *
+     * <p>The rider's chunk is held for the move and released after it: a discarded craft's claim no
+     * longer keeps its chunks resident, and a rider frozen in an unloaded chunk is beyond the loaded
+     * list no verb can resolve.</p>
+     *
+     * <p>The verdict is the second craft's physics record after a round of its own, against the first
+     * craft's record before anybody sat: the round is where crew reaches the physics, so an earlier
+     * read could miss a rider who had not been weighed yet. Beside it the run reads the frame's own
+     * crew term on both craft and who stands in the seat's vicinity after the next craft's round —
+     * the numbers that say WHICH way a rider ever reaches the next craft, riding his mount or
+     * standing held on its deck — and prints them on a green run too.</p>
+     *
+     * <p>What it does not see: where the rider is set down before the move, and a ship that crosses
+     * rather than being discarded (a crossing takes its crew off their mounts itself).</p>
      */
     @Pins("SHIPCTL-20")
-    @RedWitness(member = "EntityDummy#onUpdate",
-            at = "(outlivedItsShip() || (getPassengers().isEmpty() && !seatStands()))",
-            replacedBy = "(getPassengers().isEmpty() && (!seatStands() || outlivedItsShip()))",
-            fails = "the next craft of the claim must weigh only its own hull", on = "2026-10-17")
     @Test
     public void aRiderOfADiscardedCraftIsNotCarriedIntoTheNextCraftOfItsClaim() throws Exception {
         FixtureSite firstSite = plot().siteAt(4, 4);
@@ -3527,18 +3557,55 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
         Reply empty = Reply.of(read("stellurgytest vs ship-info " + DIM + " id " + first.physicsId).raw());
         requireArranged("the first craft's physics record must answer its mass: " + empty, empty.has("massKg"));
         double hullKg = empty.number("massKg");
+        int seatX = first.afcX + seatOffset[0];
+        int seatY = first.afcY + seatOffset[1];
+        int seatZ = first.afcZ + seatOffset[2];
 
-        seatAnOccupant(first.afcX + seatOffset[0], first.afcY + seatOffset[1], first.afcZ + seatOffset[2],
-                "an occupant must be seated on the first craft");
+        String rider = seatAnOccupant(seatX, seatY, seatZ, "an occupant must be seated on the first craft");
+        // Marked AFTER the occupant sits, and the wait selects the round that WEIGHED him, not the
+        // first round after the seating: the pair is seated on the seat's raw subspace coordinate
+        // and only reaches the seat's live world position on the mount's next tick, so a round that
+        // fires inside that gap weighs an empty hull — measured 2026-12-16, when the first round
+        // after the seating answered the empty mass and the seating require failed on it.
         long seatedMark = events.markInstrumented();
+        events.awaitMatching(seatedMark, "flight_model_changed",
+                reply -> anyHeavier(reply, first.durable, hullKg),
+                "for the first craft, solved for more than the " + hullKg + " kg it weighed empty",
+                "the flight computer must weigh the rider seated aboard — the readout's mass must"
+                        + " GROW by him", LINK_BUDGET_TICKS);
         ArrangementFailure.arranged(() -> events.awaitRecordWithFields(seatedMark, "ship_mass_measured",
                 "a round of the first craft must run with its occupant seated", ROUND_BUDGET_TICKS,
                 "ship", first.physicsId, "path", "round"));
         Reply ridden = Reply.of(read("stellurgytest vs ship-info " + DIM + " id " + first.physicsId).raw());
         requireArranged("the occupant must be weighed aboard the first craft before it is discarded: " + ridden
                 + " against the empty " + hullKg + " kg", ridden.number("massKg") > hullKg + CREW_MASS_BAND);
+        double seatedCrewKg = Reply.of(readout(first, "the first craft with its rider aboard").object("mass"))
+                .number("crewKg");
 
         Disposal.ship(c -> arrange(c).raw(), events, DIM, first.physicsId);
+        // Hold the seat's chunk for the move: the discarded craft's claim no longer keeps it
+        // resident, and a rider frozen in an unloaded chunk is beyond the loaded list no verb can
+        // resolve.
+        Reply held = Reply.of(arrange("stellurgytest chunk forceload " + DIM + " " + (seatX >> 4) + " "
+                + (seatZ >> 4)).raw());
+        requireArranged("the seat's chunk must be held while the rider is taken off the claim: " + held,
+                held.ok());
+        Reply moved = Reply.of(arrange("stellurgytest entity set-pos " + DIM + " " + rider
+                + " " + (firstSite.x + 2.5) + " " + (firstSite.y + HEIGHT + 1) + " "
+                + (firstSite.z + 2.5)).raw());
+        requireArranged("the rider the discard set down must be moved off the claim: " + moved, moved.ok());
+        requireArranged("the rider must be parked above the first craft's launchpad at "
+                        + (firstSite.x + 2.5) + "," + (firstSite.y + HEIGHT + 1) + "," + (firstSite.z + 2.5)
+                        + " — a rider still on his mount is re-seated by the mount each tick, and a move the"
+                        + " mount overwrites is the mount-carry this pin exists for: " + moved,
+                Math.abs(moved.number("posX") - (firstSite.x + 2.5)) <= 1.0e-6
+                        && Math.abs(moved.number("posY") - (firstSite.y + HEIGHT + 1)) <= 1.0e-6
+                        && Math.abs(moved.number("posZ") - (firstSite.z + 2.5)) <= 1.0e-6);
+        Reply letGo = Reply.of(arrange("stellurgytest chunk release " + DIM + " " + (seatX >> 4) + " "
+                + (seatZ >> 4)).raw());
+        requireArranged("the seat chunk's hold must be released once the rider is off the claim: " + letGo,
+                letGo.ok());
+
         AssembledCraft next = assembleLaid(nextSite, lay(nextSite, "with-pilot-deck", "the claim's next craft"),
                 "the claim's next craft");
         requireArranged("the next craft must be handed the discarded craft's claim — its flight computer at "
@@ -3552,9 +3619,17 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
                 "ship", next.physicsId, "path", "round"));
         Reply weighed = Reply.of(read("stellurgytest vs ship-info " + DIM + " id " + next.physicsId).raw());
         requireArranged("the next craft's physics record must answer its mass: " + weighed, weighed.has("massKg"));
+        double nextCrewKg = Reply.of(readout(next, "the claim's next craft").object("mass")).number("crewKg");
+        Reply atSeat = Reply.of(read("stellurgytest entity near " + DIM + " " + seatX + " " + seatY + " "
+                + seatZ + " 4 ArmorStand").raw());
+        measured("rider of a discarded craft", "seatedCrewKg=" + seatedCrewKg, "nextCrewKg=" + nextCrewKg,
+                "armorStandsInSeatVicinity=" + atSeat.integer("count"), "move=" + moved,
+                "firstEmptyKg=" + hullKg, "nextRecordKg=" + weighed.number("massKg"));
         assertEquals("the next craft of the claim must weigh only its own hull (" + hullKg + " kg, its twin's"
                         + " before anybody sat); a rider left on the discarded craft's mount rides on into it."
-                        + " Its record after a round: " + weighed,
+                        + " Its record after a round: " + weighed + " — the frame's own crew term says "
+                        + nextCrewKg + " kg and the seat's vicinity holds " + atSeat.integer("count")
+                        + " armor stand(s)",
                 hullKg, weighed.number("massKg"), CREW_MASS_BAND);
     }
 

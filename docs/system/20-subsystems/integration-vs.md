@@ -491,6 +491,15 @@ timestamps and the announcer's memory are runtime state — on the entity, the w
 - **INV-VSI-14** — retired: the outer hull is the substrate's (C8 CREW-C11).
 - **INV-VSI-15 [V][BEH]** A seat bound to blocks a crossing cuts is retired with them, matched on the seat and
   never on where the dummy rides (`CutLeavesNothingBoundTest.java:38`, `:75`). `VSIntegration.java:678-682,1711-1718`.
+  The discard's twin: a seat bound to a ship a discard takes is retired with it AT the discard, before the mark —
+  `VSBridge#discardShip` retires every dummy whose binding names that ship (`EntityDummy#retireWithItsShip`: the
+  freshest seat glue, any open dismount window closed as `shipDiscarded`, riders set down where they sat, then
+  dead), so the retire does not depend on the dummy ever ticking: a dummy whose chunk unloads before its next
+  tick never reaches the tick-side retire, and one that reloads under the next ship handed the same claim would
+  re-glue to a seat it never belonged to, carrying its rider onto a ship he never boarded. [T]
+  `test/server/VSPilotSeatDummyReuseTest.java:80` (the riderless frozen twin) and
+  `test/server/TierTwoCraftFlightModelGroupTest.java:3549` (`aRiderOfADiscardedCraft…`: the next craft of the
+  claim weighs only its own hull, its arrange moving the rider off the claim first).
 - **INV-VSI-16 [V][SYS]** The one mutable static in the aboard code is the client look port: written once by
   `DeckBoarding#installClientLookSource` (`DeckBoarding.java:1029`), and a second install throws (caller
   `ClientProxy#preinit`). A null port therefore means "dedicated server" and nothing else. FOR: design decision, maintainer ruling 2026-10-01: «все static поля в моде обязаны быть effective final, не важно, final они там в коде или нет» (every static field in the mod must be effectively final, whether or not it is declared final).

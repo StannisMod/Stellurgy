@@ -494,6 +494,28 @@ public class EntityDummy extends Entity {
         }
     }
 
+    /**
+     * Retire this mount because the ship its seat stood on is being discarded — now, at the
+     * discard, with its riders set down where they sat, rather than on the next tick: a dummy
+     * whose chunk unloads before it ever ticks never reaches {@link #onUpdate}'s retire,
+     * occupied or not, and one that reloads under the next ship handed the same claim re-glues
+     * to a seat it never belonged to, carrying its rider onto a ship he never boarded. A dummy
+     * bound to no ship or to another one is left alone.
+     */
+    public void retireWithItsShip(java.util.UUID ship) {
+        if (world == null || world.isRemote || ship == null || !ship.equals(seatShip)) {
+            return;
+        }
+        // The freshest glue before the ship goes: the rider is set down at the seat's world
+        // position as the transform last held it, which is where he sat.
+        followSeat();
+        endWindow("void", "shipDiscarded");
+        for (Entity rider : new java.util.ArrayList<>(getPassengers())) {
+            rider.dismountRidingEntity();
+        }
+        setDead();
+    }
+
     @Override
     public void setDead() {
         endWindow("void", "removed");

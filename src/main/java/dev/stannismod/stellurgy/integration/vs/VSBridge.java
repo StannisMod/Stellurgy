@@ -2,6 +2,7 @@ package dev.stannismod.stellurgy.integration.vs;
 
 import dev.stannismod.stellurgy.api.FreeFlightPhysics;
 import dev.stannismod.stellurgy.api.event.ShipLifecycleEvent;
+import dev.stannismod.stellurgy.entity.EntityDummy;
 import net.minecraft.entity.Entity;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.math.AxisAlignedBB;
@@ -956,6 +957,17 @@ final class VSBridge {
         ShipData data = shipByUuid(world, uuid);
         if (data == null) {
             return false;
+        }
+        // The mounts whose seats stood on this ship go with it — here, at the discard, because
+        // their own retire runs only on a tick and a frozen dummy (its chunk unloaded before it
+        // ever ticked) never gets one: it would reload under the next ship handed the same claim
+        // and re-glue to a seat it never belonged to, carrying its rider onto a ship he never
+        // boarded. Riders are set down where they sat; the ship's transform still resolves here,
+        // before the mark.
+        for (Entity entity : world.loadedEntityList) {
+            if (entity instanceof EntityDummy) {
+                ((EntityDummy) entity).retireWithItsShip(uuid);
+            }
         }
         data.markDead();
         return true;
