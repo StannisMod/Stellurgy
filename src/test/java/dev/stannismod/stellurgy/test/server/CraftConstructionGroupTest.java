@@ -328,8 +328,15 @@ public class CraftConstructionGroupTest extends AbstractSharedServerTest {
             hardwareBlock(site, 4, 4, 1, "stellurgy:gunbarrel");
             hardwareBlock(site, 5, 4, 1, "stellurgy:gunammofeed");
             hardwareBlock(site, 6, 4, 1, "stellurgy:guncooling");
-            arrange("stellurgytest energy inject " + site.dim + " " + (site.x + 1) + " " + (site.y + 4) + " " + (site.z + 1) + " 1000")
-                    .requireOk("load the ordinary finite supply");
+            // The turret's own FE buffer is the reserve this scenario spends, and the hand-built
+            // reference has no generator to fill an output plug: an output plug's world-facing
+            // capability refuses intake by design (its generator path is acceptEnergy, behind the
+            // capability), so a world-side inject into it answers accepted:0 under ok:true. Charging
+            // the turret directly is the state the generated hull reaches through its authored
+            // supply part, which the output plug pushes to its neighbour before the survey reads.
+            Reply supply = arrange("stellurgytest energy inject " + site.dim + " " + (site.x + 2) + " " + (site.y + 4) + " " + (site.z + 1) + " 1000");
+            ArrangementFailure.requireArranged("the hand-built finite supply must be taken whole: " + supply.raw(),
+                    supply.integer("accepted") == 1000);
             arrange("stellurgytest craft-built " + site.dim + " " + site.x + " " + site.y + " " + site.z
                     + " " + (site.x + 8) + " " + (site.y + 4) + " " + (site.z + 6)).requireOk("arrange the hand-built reference hull");
         }
