@@ -190,8 +190,8 @@ public class ASensorAboardAShipTest extends AbstractSharedServerTest {
      * along world +X until the substrate's own containment test ({@code vs ship-contains}, the test the
      * sensor's aboard check makes) stops answering yes, and taking the last spot where it still did.
      * That it stands on nothing is measured, not assumed: the deck-support decision's own inputs
-     * ({@code vs deck-support}) count no ship block under its feet. The verdict is one sweep holding
-     * it.</p>
+     * ({@code vs deck-capture}'s {@code shipSupportObstacles}) count no ship block under its feet.
+     * The verdict is one sweep holding it.</p>
      */
     @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ShipFrameTravel#isOnShip",
             at = "shipId.equals(standingOnShipIdFor(entity))",
@@ -229,12 +229,11 @@ public class ASensorAboardAShipTest extends AbstractSharedServerTest {
 
         long mark = events.markInstrumented();
         Creeper near = drop(beside, "the creeper beside the hull");
-        Reply support = read("stellurgytest vs deck-support " + DIM + " " + near.entityId)
-                .requireOk("read the deck-support inputs for the creeper beside the hull");
+        DeckCapture support = DeckCapture.byId(c -> read(c).raw(), DIM, near.entityId);
         System.out.println("[sensor-aboard] beside the hull at " + java.util.Arrays.toString(beside)
                 + ", support " + support);
-        requireArranged("the creeper beside the hull stands on a block of it, so it is aboard: " + support,
-                support.integer("standing") == 0);
+        requireArranged("the creeper beside the hull stands on nothing of it, so its nearness is not"
+                + " standing support: " + support, support.shipSupportObstacles == 0);
 
         String pos = at[0] + "," + at[1] + "," + at[2];
         events.awaitMatching(mark, "sensor_swept",
