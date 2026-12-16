@@ -860,8 +860,9 @@ public class MotionIntentGroupTest extends AbstractSharedServerTest {
      * point, as INV-GDN-10 measures a landing.
      *
      * <p>The craft gets into space by its own take-off, onto the overworld's entry ring, and is then moved
-     * toward the body to {@link #OUTSIDE_THE_SHELL} blocks outside its shell — the ring is twice the shell
-     * out, some 26 000 blocks of a flight in space INV-GDN-01 measures, at a length no scenario affords.
+     * toward the body to {@link #OUTSIDE_THE_SHELL} blocks outside its shell — the entry ring stands just
+     * outside the shell (MECH-SPC-12: an entering ship never spawns inside the descent trigger), some
+     * 26 000 blocks of a flight in space INV-GDN-01 measures, at a length no scenario affords.
      * Where the body is from the craft is read off the ledger ({@code space bodies}), and asserted to put
      * the craft on the ring before it is trusted. The descent sets the craft down in the air over the
      * world's spawn; the platform it is sent to is in this scenario's plot, laid by the test so its height
@@ -935,8 +936,9 @@ public class MotionIntentGroupTest extends AbstractSharedServerTest {
             double[] bearing = {body.arrayNumber("bearing", 0), body.arrayNumber("bearing", 1),
                     body.arrayNumber("bearing", 2)};
             double range = Math.sqrt(bearing[0] * bearing[0] + bearing[1] * bearing[1] + bearing[2] * bearing[2]);
-            requireArranged("the body must read where the entry put the craft — its ring, twice its shell out: "
-                    + body, Math.abs(range - 2.0D * shell) <= RING_READ_WITHIN);
+            requireArranged("the body must read where the entry put the craft — its ring, just outside the shell: "
+                    + body, body.number("boundaryDistance") > 0.0D
+                    && body.number("boundaryDistance") < shell);
             ShipInfo onTheRing = ShipInfo.byId(c -> read(c).raw(), spaceDim, spaceId);
             double s = 1.0D - (shell + OUTSIDE_THE_SHELL) / range;
             Reply moved = arrange("stellurgytest vs teleport-ship-by-id " + spaceDim + " " + spaceId + " "
