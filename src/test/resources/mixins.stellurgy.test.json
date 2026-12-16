@@ -137,6 +137,8 @@
     "MixinWorldPhysicsColliderContacts",
     "MixinPhysicsObjectEvents",
     "MixinPhysicsObjectTeleportAdoption",
+    "MixinShipPhysicsFlagEvents",
+    "MixinShipPhysicsResumeEvents",
     "MixinPhysicsObjectReleasedTouch",
     "MixinSpaceEventHandlerEvents",
     "MixinCrewTransferEvents",

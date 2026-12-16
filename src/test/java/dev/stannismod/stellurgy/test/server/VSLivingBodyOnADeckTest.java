@@ -136,7 +136,7 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
                 assertTrue("every held update must retain the initially chosen eligible owner: " + update,
                         owner.equals(Events.text(update, "ship")));
             }
-            requireSharedSupport(before, first, peer);
+            requireSharedSupport(before, first, peer, assembly);
             java.util.List<String> releases = Events.recordsWhere(deckLog.since(overlap, "deck_released"),
                     "e", Integer.toString(body));
             java.util.List<String> entries = Events.recordsWhere(deckLog.since(overlap, "deck_entered"),
@@ -146,7 +146,7 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
             Reply after = read("stellurgytest vs player-ship-data 0 " + body + " " + first.shipId + " " + peerId);
             assertTrue("the body must keep its initially chosen field host: " + after,
                     owner.equals(after.text("deckHeldBy")));
-            requireSharedSupport(after, first, peer);
+            requireSharedSupport(after, first, peer, assembly);
             requireArranged("the subject must really update throughout the ownership window: " + after,
                     after.integer("ticksExisted") - before.integer("ticksExisted") >= 20);
         } finally {
@@ -164,6 +164,32 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
         // The fixture's floor spans seatX-2 through seatX+2, so five blocks puts the faces together.
         double[] wanted = toWorld(first, 5.0, 0, 0);
         double[] current = toWorld(peer, 0, 0, 0);
+        // The parked pose must REST on something. Production resumes a piloted craft's physics one
+        // tick after any teleport - TileAdvancedFlightComputer's unconditional enable, measured in
+        // the wave-8 flag census: the park lives exactly one tick - and a resumed craft obeys
+        // gravity. The first craft rests on the launchpad its fixture laid; the peer's park target
+        // reaches past that pad's edge into the gap between the two assembly sites, and a peer
+        // resumed over open air tips off and falls (measured: 26-52 blocks, rolled off the pad
+        // edge), so the shared edge this scenario is about never exists. One layer of world blocks
+        // level with that launchpad - the peer then rests on it exactly as the first rests on its
+        // own pad, and the straddle tolerances below keep their meaning.
+        double[] rest = toWorld(first, 0, 0, 0);
+        int deckY = (int) Math.floor(rest[1]);
+        int padTop = Integer.MIN_VALUE;
+        for (int y = deckY - 1; y >= deckY - 6 && padTop == Integer.MIN_VALUE; y--) {
+            Reply cell = read("stellurgytest block at 0 " + (int) Math.floor(rest[0]) + " " + y
+                    + " " + (int) Math.floor(rest[2]));
+            if (!"minecraft:air".equals(cell.textOr("block", "minecraft:air"))) {
+                padTop = y;
+            }
+        }
+        requireArranged("the first craft's launchpad must be locatable beneath its resting pose (scanned"
+                + " down from deck Y " + deckY + " at " + rest[0] + "," + rest[2] + ")", padTop != Integer.MIN_VALUE);
+        requireArranged("the shared edge must stand on support level with the first craft's launchpad"
+                        + " (one layer at Y " + padTop + " under the peer's parked footprint)",
+                arrange("stellurgytest fill 0 " + (int) Math.floor(wanted[0] - 3) + " " + padTop + " "
+                        + (int) Math.floor(wanted[2] - 3) + " " + (int) Math.floor(wanted[0] + 3) + " " + padTop
+                        + " " + (int) Math.floor(wanted[2] + 3) + " minecraft:iron_block").bool("ok"));
         ShipInfo pose = ShipInfo.byId(c -> read(c).raw(), 0, peer.shipId);
         requireArranged("the second parked deck must meet the first at their shared edge (the peer before the"
                         + " park " + pose.raw() + ", deck-up Y " + pose.upY() + ")",
@@ -193,7 +219,7 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
         }
     }
 
-    private void requireSharedSupport(Reply body, Craft first, Craft peer) throws Exception {
+    private void requireSharedSupport(Reply body, Craft first, Craft peer, long since) throws Exception {
         // Both decks' pose and attitude at the failing read: the straddle verdict maps the body into
         // BOTH frames, so which frame is off - and by position or by tilt - is what this evidence
         // names. Raw replies, never refused: a peer the world stopped holding is itself an answer.
@@ -204,11 +230,36 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
         // 0.25 is this actor's half-width; 0.05 is DeckBoarding.STANDING_TOLERANCE.
         requireArranged("the body's footprint must straddle both floor edges at standing height: " + body
                 + " (the first " + firstNow + ", deck-up Y " + ShipInfo.upYOrNaN(firstNow)
-                + "; the peer " + peerNow + ", deck-up Y " + ShipInfo.upYOrNaN(peerNow) + ")",
+                + "; the peer " + peerNow + ", deck-up Y " + ShipInfo.upYOrNaN(peerNow) + ")"
+                + " | " + physicsTimeline(since, first.shipId, peer.shipId),
                 Math.abs(body.number("bodyShipFrameX:" + first.shipId) - (first.seat.seatX + 3)) < 0.25
                         && Math.abs(body.number("bodyShipFrameX:" + peer.shipId) - (peer.seat.seatX - 2)) < 0.25
                         && Math.abs(body.number("bodyShipFrameY:" + first.shipId) - first.seat.seatY) < 0.05
                         && Math.abs(body.number("bodyShipFrameY:" + peer.shipId) - peer.seat.seatY) < 0.05);
+    }
+
+    /**
+     * The physics-flag timeline of the named ships since the mark: the teleport writes, the pose
+     * adoptions, every flag transition with the caller that made it, and the pose-and-velocity each
+     * ship carried on its first tick back under the solver. Raw records, never refused - an empty
+     * list for a type is itself an answer (nothing of that kind ran), and the four-causes preamble
+     * on the event log's reply tells an absent instrument from an absent event.
+     */
+    private String physicsTimeline(long since, String... shipIds) throws Exception {
+        StringBuilder out = new StringBuilder();
+        for (String type : new String[]{"ship_physics_flag", "ship_physics_resumed",
+                "ship_pose_adopted", "ship_teleport_adopted", "ship_pose_teleported"}) {
+            String all = deckLog.since(since, type);
+            java.util.List<String> ofShips = new java.util.ArrayList<>();
+            for (String shipId : shipIds) {
+                ofShips.addAll(Events.recordsWhereAll(all, "vsShip", shipId));
+            }
+            if (out.length() > 0) {
+                out.append("; ");
+            }
+            out.append(type).append(": ").append(ofShips);
+        }
+        return out.toString();
     }
 
     /** How long a body put a tenth of a block above the deck is given to land on it. */
@@ -818,6 +869,7 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
     private void assertGolemClimate(boolean hotWorld) throws Exception {
         Craft craft = buildCraft();
         railTheDeck(craft);
+        long settled = deckLog.mark();
         rollTo(craft, 5.0);
         double[] actual = toWorld(craft, 1.5, 0, 1.5);
         double[] columnZero = toWorld(craft, 1.5, -craft.seat.seatY, 1.5);
@@ -843,7 +895,7 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
                 + (int) Math.floor(actual[1]) + " " + (int) Math.floor(actual[2]));
         requireArranged("the body's world temperature must straddle the snow golem's 1.0 threshold: " + climate,
                 hotWorld ? climate.number("biomeTemperature") > 1.0 : climate.number("biomeTemperature") < 1.0);
-        observeGolemHeat(craft, hotWorld);
+        observeGolemHeat(craft, hotWorld, settled);
     }
 
     /** Savanna is cool above Y=184 by vanilla's lapse law, while the same biome at shipyard Y=128 is hot. */
@@ -856,6 +908,35 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
         Craft craft = buildCraft();
         railTheDeck(craft);
         ShipInfo pose = ShipInfo.byId(c -> read(c).raw(), 0, craft.shipId);
+        long park = deckLog.mark();
+        // The arrival pose at Y 200 must REST on something. Production resumes a piloted craft's
+        // physics one tick after any teleport (measured in the wave-8 flag census) and a craft
+        // resumed in mid-air falls - the last runs watched this one fall 130 blocks to the terrain
+        // while the golem it was to own fell beside it, never captured. One layer of world blocks
+        // at the height the craft's own launchpad would rest it on: the deck then holds the
+        // world-altitude band this scenario is about, level, for as long as the observation needs.
+        double[] rest = toWorld(craft, 0, 0, 0);
+        int deckY = (int) Math.floor(rest[1]);
+        int padTop = Integer.MIN_VALUE;
+        for (int y = deckY - 1; y >= deckY - 6 && padTop == Integer.MIN_VALUE; y--) {
+            Reply cell = read("stellurgytest block at 0 " + (int) Math.floor(rest[0]) + " " + y
+                    + " " + (int) Math.floor(rest[2]));
+            if (!"minecraft:air".equals(cell.textOr("block", "minecraft:air"))) {
+                padTop = y;
+            }
+        }
+        requireArranged("the craft's launchpad must be locatable beneath its resting pose (scanned down"
+                + " from deck Y " + deckY + " at " + rest[0] + "," + rest[2] + ")", padTop != Integer.MIN_VALUE);
+        // pose.y rests the craft's centre one half-hull above the pad's surface (padTop + 1); the
+        // teleport lifts the centre to 200, so the hull's bottom arrives at 200 - that half. The
+        // layer's top block sits one block below where the bottom arrives, and the craft settles
+        // the fraction onto it - never spawning inside the support.
+        int layerY = (int) Math.floor(200 - (pose.y - padTop - 1)) - 1;
+        requireArranged("the altitude-band pose must stand on support (one layer at Y " + layerY
+                        + " under the craft's parked footprint at " + pose.x + "," + pose.z + ")",
+                arrange("stellurgytest fill 0 " + (int) Math.floor(pose.x - 4) + " " + layerY + " "
+                        + (int) Math.floor(pose.z - 4) + " " + (int) Math.floor(pose.x + 4) + " " + layerY + " "
+                        + (int) Math.floor(pose.z + 4) + " minecraft:iron_block").bool("ok"));
         requireArranged("the craft must be placed in the cool world altitude band",
                 arrange("stellurgytest vs teleport-ship-by-id 0 " + craft.shipId + " "
                         + pose.x + " 200 " + pose.z).bool("ok"));
@@ -872,14 +953,14 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
                 + craft.seat.seatY + " " + (craft.seat.seatZ + 1));
         requireArranged("the same savanna must be cool in the world and hot in the shipyard: " + world + " / " + yard,
                 world.number("biomeTemperature") < 1.0 && yard.number("biomeTemperature") > 1.0);
-        observeGolemHeat(craft, false);
+        observeGolemHeat(craft, false, park);
     }
 
     /** Observes the whole heat-damage chain from birth, including a body that dies before a later read. */
     @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advance(client(), GameTicks.server(), 40);",
             why = "two seconds of per-tick temperature checks; the verdict reads the whole damage chain"
                     + " since creation, then requires that this body was simulated throughout")
-    private void observeGolemHeat(Craft craft, boolean hotWorld) throws Exception {
+    private void observeGolemHeat(Craft craft, boolean hotWorld, long since) throws Exception {
         int body = -1;
         try (Weather dry = clearNoon()) {
             long mark = deckLog.markInstrumented();
@@ -904,7 +985,8 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
                         "e", Integer.toString(body)).toString();
                 throw new AssertionError(neverOwned.getMessage() + "; at the closed window: the golem " + golem
                         + ", the craft " + craftNow + " (deck-up Y " + ShipInfo.upYOrNaN(craftNow) + ")"
-                        + ", its hurts " + hurts, neverOwned);
+                        + ", its hurts " + hurts
+                        + " | " + physicsTimeline(since, craft.shipId), neverOwned);
             }
             if (hotWorld) {
                 String hurt = deckLog.awaitRecordWithFields(mark, "living_hurt",
