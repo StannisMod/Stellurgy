@@ -354,6 +354,18 @@ public class VSItemOnADeckTest extends AbstractDeckBodyTest {
     /** How far above the deck's underside, in the world, the outer-hull item is released. */
     private static final double HULL_DROP_HEIGHT = 0.1;
 
+    /**
+     * How far an item resting on the craft's OUTER hull may read as moved, in the craft's frame,
+     * between two reads. The deck-top scenarios hold their items by Minecraft collision, which
+     * settles a body exactly on the block grid, and {@link #AT_REST} gates that; the outer hull of
+     * an inverted craft has no deck holding it — the physics substrate's own attachment carries
+     * the body, and reading its place back through the inverted, moving frame walks it by microns:
+     * measured 2.96e-4 blocks over a flying window (census 2026-12-15, the craft 15.5 blocks under
+     * it) and 1.29e-5 standing. A body that actually leaves the hull moves BLOCKS, so 1e-2
+     * separates the riding reading from the fallen one by two orders on each side.
+     */
+    private static final double HULL_REST_TOLERANCE = 1.0e-2;
+
     /** The sideways flight, world frame, blocks per second. */
     private static final String HULL_FLIGHT_VELOCITY = "3.0 0.0 0.0";
 
@@ -406,9 +418,9 @@ public class VSItemOnADeckTest extends AbstractDeckBodyTest {
         }
         arrange("stellurgytest vs force-clear-by-id 0 " + craft.shipId);
         assertTrue("an item on the outer hull must stay on it: " + across(landed, later)
-                + " blocks off;" + evidence, across(landed, later) <= AT_REST);
+                + " blocks off;" + evidence, across(landed, later) <= HULL_REST_TOLERANCE);
         assertTrue("an item on the outer hull must not slide along it: " + along(landed, later)
-                + " blocks;" + evidence, along(landed, later) <= AT_REST);
+                + " blocks;" + evidence, along(landed, later) <= HULL_REST_TOLERANCE);
     }
 
     // -- the scenario body shared by the static tilts --------------------------------------------
