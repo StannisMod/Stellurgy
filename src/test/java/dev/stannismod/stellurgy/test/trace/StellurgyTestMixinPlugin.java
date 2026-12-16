@@ -147,7 +147,7 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
             "MixinRidingPacketEvents",
             "MixinSleepClockWriteEvents", "MixinEngineHoldAccess", "MixinEnginePacketAccess", "MixinEngineHoldEvents",
             "MixinDeckBoardingEvents", "MixinDeckFramePlayerUpdate", "MixinDeckFrameReseatPass",
-            "MixinDeckFrameTickEvents", "MixinDeckPlayerClaim", "MixinDeclaredMotionPoseTrace", "MixinClientMovementExchange",
+            "MixinDeckFrameTickEvents", "MixinDeckWorldCollisionEvents", "MixinDeckPlayerClaim", "MixinDeclaredMotionPoseTrace", "MixinClientMovementExchange",
             "MixinClientMovementReportInputs",
             "MixinEntityDummyDismountWindow", "MixinEntityDummyGlueTrace", "MixinRiderMoveTrace", "MixinRiderGravityTrace", "MixinSeatRiderShownTrace", "MixinSeatRiderPlacedTrace","MixinGuiGameOverReady",
             "MixinPacketDeckCaptureEvents", "DeckHostPacketView", "MixinPlayHostPacketEvents", "MixinAreaGravityControllerEvents", "MixinPigSteeringEvents",

@@ -2620,12 +2620,24 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
                     String.valueOf(stand)).toString();
             String gates = Events.recordsWhereAll(deckLog.since(mark, "deck_crush_gate"), "e",
                     String.valueOf(stand)).toString();
+            // The decisions under the gates: a squeeze that never releases reads here as WHICH branch
+            // declined each tick, not as an unanswered question.
+            String carriesRaw = deckLog.since(mark, "after_carry");
+            String carryDecisions = "after_carry ran "
+                    + Events.recordsWhereAll(carriesRaw, "e", String.valueOf(stand)).size() + " times for it, crushing "
+                    + Events.recordsWhereAll(carriesRaw, "e", String.valueOf(stand), "out", "crushed")
+                    + ", moving " + Events.recordsWhereAll(carriesRaw, "e", String.valueOf(stand), "out", "moved")
+                    + ", the crossing question asked "
+                    + (Events.recordsWhereAll(deckLog.since(mark, "carry_entered"), "found", "no").size()
+                    + Events.recordsWhereAll(deckLog.since(mark, "carry_entered"), "found", "yes").size())
+                    + " times, found " + Events.recordsWhereAll(deckLog.since(mark, "carry_entered"), "found", "yes")
+                    + ", push passes " + deckLog.since(mark, "carry_pass");
             boolean crushed = !Events.recordsWhereAll(deckLog.since(mark, "deck_released"), "e",
                     String.valueOf(stand), "reason", "crushed").isEmpty();
             assertTrue("a stand a world block presses into the deck must be let go crushed: the stand's releases "
                     + released + ", its deck point " + java.util.Arrays.toString(deckPoint(craft, stand))
                     + ", the block's bottom at " + reached + ", world writes on it through the window " + writes
-                    + ", crush gates that ran for it " + gates, crushed);
+                    + ", crush gates that ran for it " + gates + ", " + carryDecisions, crushed);
 
             double[] after = deckPoint(craft, stand);
             requireArranged("the block must still be in the stand at the end (the stand's top at "
@@ -2870,10 +2882,22 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
                     String.valueOf(stand)).toString();
             String gates = Events.recordsWhereAll(deckLog.since(mark, "deck_crush_gate"), "e",
                     String.valueOf(stand)).toString();
+            // As in the deck-squeeze form: writes name the writer that mapped the stand in, gates
+            // say the crush branch itself ran, and the carry decisions say which branch declined.
+            String carriesRaw = deckLog.since(mark, "after_carry");
+            String carryDecisions = "after_carry ran "
+                    + Events.recordsWhereAll(carriesRaw, "e", String.valueOf(stand)).size() + " times for it, crushing "
+                    + Events.recordsWhereAll(carriesRaw, "e", String.valueOf(stand), "out", "crushed")
+                    + ", moving " + Events.recordsWhereAll(carriesRaw, "e", String.valueOf(stand), "out", "moved")
+                    + ", the crossing question asked "
+                    + (Events.recordsWhereAll(deckLog.since(mark, "carry_entered"), "found", "no").size()
+                    + Events.recordsWhereAll(deckLog.since(mark, "carry_entered"), "found", "yes").size())
+                    + " times, found " + Events.recordsWhereAll(deckLog.since(mark, "carry_entered"), "found", "yes")
+                    + ", push passes " + deckLog.since(mark, "carry_pass");
             assertTrue("a stand a world block presses against a chest on the deck must be let go crushed: the stand's"
                     + " releases " + releases + ", its deck point " + java.util.Arrays.toString(deckPoint(craft, stand))
                     + ", the block's face at " + face + ", world writes on it through the window " + writes
-                    + ", crush gates that ran for it " + gates, !releases.isEmpty()
+                    + ", crush gates that ran for it " + gates + ", " + carryDecisions, !releases.isEmpty()
                     && "crushed".equals(Events.text(releases.get(0), "reason")));
         }
     }
