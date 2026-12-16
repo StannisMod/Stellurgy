@@ -699,11 +699,14 @@ final class FixtureVerbs {
                 // hold its weight when it stands on its nose — so they take the upper layer there.
                 wheel = probe.arrange.placeTier2Actuators(world, rocketX, rocketY, rocketZ, includePilotDeck, includeRoofedDeck);
                 if (noReverseHull) {
-                    // The seat craft's Z pushers on the -Z side push the hull toward -Z, which is
-                    // backward for the helm (its forward is +Z, ControlFrame.HELM): take them away.
+                    // The seat craft's Z pushers on the +Z side stand nozzle-out along +Z, and a motor
+                    // thrusts AGAINST its nozzle (ChemicalMotor), so they push the hull toward -Z —
+                    // backward for the helm, whose forward is +Z (ControlFrame.HELM, identity basis).
+                    // Take the +Z-side pushers away; the -Z-side ones thrust toward +Z and stay as
+                    // the hull's only surge.
                     for (int dx = -1; dx <= 1; dx += 2) {
                         for (int dy = 1; dy <= 2; dy++) {
-                            world.setBlockToAir(new BlockPos(rocketX + dx, rocketY + dy, rocketZ - 1));
+                            world.setBlockToAir(new BlockPos(rocketX + dx, rocketY + dy, rocketZ + 1));
                         }
                     }
                 }

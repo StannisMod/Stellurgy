@@ -588,8 +588,9 @@ final class ArrangeVerbs {
         } else {
             for (int sx = -1; sx <= 1; sx += 2) {
                 int x = rocketX + 2 * sx;
-                // Against the column's end tank, which forces exactly this facing: nozzle toward the
-                // tank, push outward, +sx.
+                // Against the column's end tank, the motor's face to it: FACING sx>0?west:east. A
+                // horizontal FACING draws its nozzle opposite (ChemicalMotorActuators.facing), so the
+                // nozzle points outward along X and the thrust is inward, -sx.
                 placeMotor(world, motor, new BlockPos(x, rocketY + 1, rocketZ), sx > 0 ? west : east);
                 placeMotor(world, motor, new BlockPos(x, rocketY + 2, rocketZ), sx > 0 ? west : east);
                 // Beside no tank: nozzle up, push down.
@@ -598,7 +599,8 @@ final class ArrangeVerbs {
             for (int dx = -1; dx <= 1; dx += 2) {
                 for (int sz = -1; sz <= 1; sz += 2) {
                     for (int dy = 1; dy <= 2; dy++) {
-                        // Against a side tank, which forces this facing: push outward, +sz.
+                        // Against a side tank, the motor's face to it: FACING sz>0?north:south. The
+                        // nozzle is drawn outward along Z and the thrust is inward, -sz.
                         placeMotor(world, motor, new BlockPos(rocketX + dx, rocketY + dy, rocketZ + sz),
                                 sz > 0 ? north : south);
                     }
