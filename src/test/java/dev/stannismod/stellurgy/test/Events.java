@@ -396,6 +396,32 @@ public final class Events {
         return out;
     }
 
+    /** How many records a wait's timeout message shows of any one stream — the freshest, from the end. */
+    private static final int TIMEOUT_TAIL = 5;
+
+    /**
+     * The last {@code keep} records of a reply, with the hidden count named — a wait's timeout
+     * message describes the stream it watched; it does not become it.
+     *
+     * <p>Measured 2026-12-16: an arrival wait whose subject had stalled read a ring carrying
+     * eight records a tick for its whole budget, and the timeout message embedded that ring
+     * twice — twenty thousand records, 9.7 MB — and the build daemon died rendering the line,
+     * taking every test scheduled after it with it. The freshest records are the diagnostic
+     * half, the count is the other half, and the middle of a long stream is neither.</p>
+     */
+    static String tail(String sinceReply, int keep) {
+        List<String> all = records(sinceReply);
+        int hidden = all.size() - keep;
+        if (hidden <= 0) {
+            return sinceReply;
+        }
+        StringBuilder out = new StringBuilder("(+").append(hidden).append(" earlier records hidden) ");
+        for (int i = hidden; i < all.size(); i++) {
+            out.append(all.get(i));
+        }
+        return out.toString();
+    }
+
     /**
      * The records whose own JSON CONTAINS every one of {@code needles}, oldest first.
      *
@@ -972,8 +998,9 @@ public final class Events {
         }
         throw new AssertionError(what + " — no `" + type + "` " + matching + " was recorded"
                 + " within " + tickBudget + " ticks. What DID happen since the mark: "
-                + describe(since(mark)) + TRIAGE + " | `" + type + "` records: " + reply
-                + " | everything since the mark: " + since(mark));
+                + describe(since(mark)) + TRIAGE + " | `" + type + "` records ("
+                + records(reply).size() + "), the last: " + tail(reply, TIMEOUT_TAIL)
+                + " | the last of everything since the mark: " + tail(since(mark), TIMEOUT_TAIL));
     }
 
     /**
@@ -1005,8 +1032,9 @@ public final class Events {
         }
         throw new AssertionError(what + " — no `" + type + "` " + matching + " was recorded"
                 + " within " + tickBudget + " ticks. What DID happen since the mark: "
-                + describe(since(mark)) + TRIAGE + " | `" + type + "` records: " + reply
-                + " | everything since the mark: " + since(mark));
+                + describe(since(mark)) + TRIAGE + " | `" + type + "` records ("
+                + records(reply).size() + "), the last: " + tail(reply, TIMEOUT_TAIL)
+                + " | the last of everything since the mark: " + tail(since(mark), TIMEOUT_TAIL));
     }
 
     /**
