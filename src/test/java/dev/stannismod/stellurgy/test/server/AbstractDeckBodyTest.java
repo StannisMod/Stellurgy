@@ -170,11 +170,24 @@ public abstract class AbstractDeckBodyTest extends AbstractSharedServerTest {
     /**
      * The body's deck point, gated on its lying ON the deck's top face - within {@link #AT_REST} of
      * it, not merely somewhere above. A body hanging where it was put is a body that never landed,
-     * and every "it stayed put" read after that is about nothing.
+     * and every "it stayed put" read after that is about nothing. The tolerance is the deck frame's
+     * own: this form is for a body the deck holds, which the transform's round-trip error bounds.
      */
     protected double[] onTheDeckTop(Craft craft, int bodyId, String deck) throws Exception {
+        return onTheDeckTop(craft, bodyId, deck, AT_REST);
+    }
+
+    /**
+     * The same gate with the tolerance named by the caller. The tolerance says WHO landed the body:
+     * the deck frame's {@link #AT_REST} for a body it holds, and the physics substrate's declared
+     * significance for a body its collision landed on a deck the frame declined (a body standing over
+     * world terrain the deck refuses) - such a body rests with the substrate's own slop, not the
+     * transform's round-trip error, and gating it by {@code AT_REST} demands precision nobody
+     * promised.
+     */
+    protected double[] onTheDeckTop(Craft craft, int bodyId, String deck, double landedWithin) throws Exception {
         double[] p = deckPoint(craft, bodyId);
-        if (Math.abs(p[1] - craft.seat.seatY) > AT_REST) {
+        if (Math.abs(p[1] - craft.seat.seatY) > landedWithin) {
             Reply r = Reply.of(read("stellurgytest vs player-ship-data 0 " + bodyId + " " + craft.shipId).raw());
             // What it stands on, in the craft's subspace: a body grounded off the top face is standing
             // on SOMETHING, and a thin block (a snow layer is 0.125) is the first thing to rule out.

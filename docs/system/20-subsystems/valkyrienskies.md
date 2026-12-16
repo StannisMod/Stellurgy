@@ -223,7 +223,7 @@ same uuid) is composed by Stellurgy from these pieces (`integration-vs`); a dama
 Entity movement is intercepted: `move` is re-issued with a ship-adjusted delta and the ship touched is remembered on the entity; world queries
 (`getCollisionBoxes`, entity-in-AABB, ray-trace) are widened to ship space by `World` mixins [V] `VS/mixin/entity/MixinEntityIntrinsic.java:47-72`,
 `VS/mixin/world/MixinWorld.java:171`, `:281`, `:306`, `:374`. Which ships an entity may touch is the ships intersecting its box grown by 1 [V]
-`VS/mod/common/ships/entity_interaction/EntityCollisionInjector.java:377-380`. After the manager tick every loaded entity is offered the velocity of
+`VS/mod/common/ships/entity_interaction/EntityCollisionInjector.java:383-386`. After the manager tick every loaded entity is offered the velocity of
 the hull it last touched, **if** the touch timer has not run out (`ticksToStickToShip`, 20) **and** the body is still within 1 block of that hull's box,
 and **not** within 50 ticks of that ship being teleported [V] `VS/mod/common/ships/entity_interaction/EntityDraggable.java:73-77`, `:118-122`,
 `VS/mod/common/util/ValkyrienUtils.java:58`, `:325-327`, `VS/mod/common/ships/ship_world/PhysicsObject.java:53`. The "at the hull" boundary counts a body standing on the

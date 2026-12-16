@@ -300,4 +300,38 @@ public abstract class MixinDeckFrameTickEvents {
                 + TestTrace.json(reason) + "\",\"mode\":\"deckFrame\",\"y\":" + TestTrace.fmt(entity.posY)
                 + ",\"by\":\"deckFrame\"");
     }
+
+    /**
+     * A world position write reached a held body from outside the deck frame — the injection rides
+     * the exact branch that sets {@code worldWritten}, which the crush gate reads: a body the world
+     * wrote is mapped in, and the carry's crush check is skipped for that tick. The record carries
+     * the caller trail, so a writer that sets the flag every tick is NAMED rather than inferred.
+     * Production logs this trail to the game logger, which no booted run captures; this record is
+     * the same fact, in the stream the tests can read.
+     */
+    @Inject(method = "noteWrite", require = 1, at = @At(value = "INVOKE",
+            target = "Ldev/stannismod/stellurgy/integration/vs/DeckFrameTick;trace(Lnet/minecraft/entity/Entity;Ljava/lang/String;)V"))
+    private static void stellurgyTest$worldWrite(Entity entity, CallbackInfo ci) {
+        TestTrace.instrument(entity, INSTRUMENT);
+        TestTrace.record(entity, "deck_world_write", "\"e\":" + entity.getEntityId()
+                + ",\"who\":\"" + TestTrace.json(entity.getName()) + "\""
+                + ",\"y\":" + TestTrace.fmt(entity.posY)
+                + ",\"by\":\"" + TestTrace.json(TestTrace.callerTrail()) + "\"");
+    }
+
+    /**
+     * The crush gate's own firing: the branch that maps the body's last world place through the new
+     * pose and asks {@code DeckWorldCollision#afterCarry} whether the craft's own blocks stop the
+     * push. A crush verdict that never comes reads differently against this record — the gate ran
+     * and afterCarry declined, or the gate never ran at all (a world write mapped the body in, or
+     * it was never mapped out) — and those are different defects.
+     */
+    @Inject(method = "runInDeckFrame", require = 1, at = @At(value = "INVOKE",
+            target = "Ldev/stannismod/stellurgy/integration/vs/DeckWorldCollision;afterCarry(Lnet/minecraft/entity/Entity;Ljava/lang/String;[D[[D[D[D)[D"))
+    private static void stellurgyTest$crushGate(Entity entity, Runnable ownUpdate,
+                                                CallbackInfoReturnable<Boolean> cir) {
+        TestTrace.instrument(entity, INSTRUMENT);
+        TestTrace.record(entity, "deck_crush_gate", "\"e\":" + entity.getEntityId()
+                + ",\"who\":\"" + TestTrace.json(entity.getName()) + "\",\"by\":\"deckFrame\"");
+    }
 }

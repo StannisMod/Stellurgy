@@ -46,7 +46,13 @@ import java.util.List;
 import java.util.Optional;
 
 public class EntityCollisionInjector {
-    private static final double errorSignificance = 0.001;
+    /**
+     * The significance this collision declares for a position difference: differences below it are
+     * not worth correcting ({@code isDifSignificant}), so a body resting against a ship may lie this
+     * far off the surface that holds it. Tests of bodies no deck frame holds read this constant as
+     * their tolerance instead of inventing a tighter number the substrate does not promise.
+     */
+    public static final double errorSignificance = 0.001;
 
     // Returns false if game should use default collision
     @Nullable

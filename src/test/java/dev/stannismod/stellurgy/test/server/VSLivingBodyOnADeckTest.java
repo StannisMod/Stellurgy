@@ -16,6 +16,7 @@ import dev.stannismod.stellurgy.test.RocketFixture;
 import dev.stannismod.stellurgy.test.ShipBirth;
 
 import org.junit.Test;
+import org.valkyrienskies.mod.common.ships.entity_interaction.EntityCollisionInjector;
 
 import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
 import static org.junit.Assert.assertTrue;
@@ -163,15 +164,22 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
         double[] wanted = toWorld(first, 5.0, 0, 0);
         double[] current = toWorld(peer, 0, 0, 0);
         ShipInfo pose = ShipInfo.byId(c -> read(c).raw(), 0, peer.shipId);
-        requireArranged("the second parked deck must meet the first at their shared edge",
+        requireArranged("the second parked deck must meet the first at their shared edge (the peer before the"
+                        + " park " + pose.raw() + ", deck-up Y " + pose.upY() + ")",
                 arrange("stellurgytest vs teleport-ship-by-id 0 " + peer.shipId + " "
                         + (pose.x + wanted[0] - current[0]) + " " + (pose.y + wanted[1] - current[1]) + " "
                         + (pose.z + wanted[2] - current[2])).bool("ok"));
+        // The peer's landed pose and attitude after the park: the teleport's bridge write is exact by
+        // construction, so a peer that lands tilted or away from the commanded delta names the driver
+        // of every coplanarity failure below - static tilt at birth, or post-write motion through the
+        // physics pipeline's adoption of the transform.
+        String parked = read("stellurgytest vs ship-info 0 id " + peer.shipId).raw();
         Reply firstFloor = read("stellurgytest block at 0 " + (first.seat.seatX + 2) + " "
                 + (first.seat.seatY - 1) + " " + (first.seat.seatZ + 1));
         Reply peerFloor = read("stellurgytest block at 0 " + (peer.seat.seatX - 2) + " "
                 + (peer.seat.seatY - 1) + " " + (peer.seat.seatZ + 1));
-        requireArranged("both actual support blocks must exist, not merely their coordinate frames",
+        requireArranged("both actual support blocks must exist, not merely their coordinate frames (the peer"
+                + " after the park " + parked + ", deck-up Y " + ShipInfo.upYOrNaN(parked) + ")",
                 "minecraft:iron_block".equals(firstFloor.text("block"))
                         && "minecraft:iron_block".equals(peerFloor.text("block")));
         for (int dy = 0; dy < 2; dy++) {
@@ -184,11 +192,18 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
         }
     }
 
-    private void requireSharedSupport(Reply body, Craft first, Craft peer) {
+    private void requireSharedSupport(Reply body, Craft first, Craft peer) throws Exception {
+        // Both decks' pose and attitude at the failing read: the straddle verdict maps the body into
+        // BOTH frames, so which frame is off - and by position or by tilt - is what this evidence
+        // names. Raw replies, never refused: a peer the world stopped holding is itself an answer.
+        String firstNow = read("stellurgytest vs ship-info 0 id " + first.shipId).raw();
+        String peerNow = read("stellurgytest vs ship-info 0 id " + peer.shipId).raw();
         requireArranged("both named frames must resolve in the same body snapshot: " + body,
                 body.bool("shipResolved:" + first.shipId) && body.bool("shipResolved:" + peer.shipId));
         // 0.25 is this actor's half-width; 0.05 is DeckBoarding.STANDING_TOLERANCE.
-        requireArranged("the body's footprint must straddle both floor edges at standing height: " + body,
+        requireArranged("the body's footprint must straddle both floor edges at standing height: " + body
+                + " (the first " + firstNow + ", deck-up Y " + ShipInfo.upYOrNaN(firstNow)
+                + "; the peer " + peerNow + ", deck-up Y " + ShipInfo.upYOrNaN(peerNow) + ")",
                 Math.abs(body.number("bodyShipFrameX:" + first.shipId) - (first.seat.seatX + 3)) < 0.25
                         && Math.abs(body.number("bodyShipFrameX:" + peer.shipId) - (peer.seat.seatX - 2)) < 0.25
                         && Math.abs(body.number("bodyShipFrameY:" + first.shipId) - first.seat.seatY) < 0.05
@@ -863,8 +878,23 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
             requireArranged("the golem must be created with normal AI: " + born,
                     born.bool("ok") && born.bool("found") && !born.bool("dead"));
             body = born.integer("entityId");
-            deckLog.awaitRecordWithFields(mark, "deck_entered", "the deck must own this golem", 100,
-                    "e", Integer.toString(body), "ship", craft.shipId);
+            try {
+                deckLog.awaitRecordWithFields(mark, "deck_entered", "the deck must own this golem", 100,
+                        "e", Integer.toString(body), "ship", craft.shipId);
+            } catch (AssertionError neverOwned) {
+                // Read at the moment the window closed, not from memory: where the golem ended and
+                // whether it was simulated at all; the craft's pose and whether the world still held
+                // it (an unloaded craft has no physics object, so no hull collider stops a falling
+                // body at its image; parked alone does not unload); and the hurt it took - the three
+                // facts that discriminate why nothing stopped it at the deck's image.
+                Reply golem = read("stellurgytest entity info 0 " + body);
+                String craftNow = read("stellurgytest vs ship-info 0 id " + craft.shipId).raw();
+                String hurts = Events.recordsWhereAll(deckLog.since(mark, "living_hurt"),
+                        "e", Integer.toString(body)).toString();
+                throw new AssertionError(neverOwned.getMessage() + "; at the closed window: the golem " + golem
+                        + ", the craft " + craftNow + " (deck-up Y " + ShipInfo.upYOrNaN(craftNow) + ")"
+                        + ", its hurts " + hurts, neverOwned);
+            }
             if (hotWorld) {
                 String hurt = deckLog.awaitRecordWithFields(mark, "living_hurt",
                         "a golem in a hot world must melt on the rolled deck", 100,
@@ -967,12 +997,17 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
     /**
      * How far a stand lying still on the OUTER hull may move in a window, along the face or across it.
      * Not {@code AT_REST}: that bound is a deck's (the transform's round-trip error on a body the deck
-     * holds), and no deck holds a body on the outer hull — the physics substrate collides it, with its
-     * own noise. Measured 2026-10-07 on the substrate: along 7.8e-7 hovering and 1.56e-6 flying, across
-     * 3e-13; the smallest real defect, a stand crept along the hull by the since-deleted hull-stand,
-     * 0.0063. The bound sits about 60x above the first and 60x below the second.
+     * holds), and no deck holds a body on the outer hull — the physics substrate collides it, and the
+     * tolerance is the significance that substrate itself declares for position differences
+     * ({@code EntityCollisionInjector#errorSignificance}, read from it, never copied): a difference
+     * below it is not worth correcting, so a tighter bound demands precision the substrate's own
+     * contract does not promise. Measured 2026-10-07 on the substrate: along 7.8e-7 hovering and
+     * 1.56e-6 flying, across 3e-13; measured 2026-12-15 red: across 1.36e-4 hovering and 7.06e-4
+     * flying, both below the declared significance. The smallest real defect, a stand crept along the
+     * hull by the since-deleted hull-stand, 0.0063, and the old red witness 0.0096, both stay above
+     * the bound, so the gate still catches them.
      */
-    private static final double OUTER_HULL_STILL = 1.0e-4;
+    private static final double OUTER_HULL_STILL = EntityCollisionInjector.errorSignificance;
 
     /** Deck-up world Y below which the craft still counts as upside down. Measured 2026-10-07: -0.9999
      *  held at the commanded 180 deg roll. */
@@ -1063,6 +1098,16 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
      * is 1/8 high), so its top lies 0.09 to 0.21 below the deck.
      */
     private static final double SUPPORT_BELOW_DECK_TOP = 0.15;
+
+    /**
+     * How far off the deck's top face a body may lie when the SUBSTRATE's collision landed it — the
+     * world-support straddle's stand, half over the deck, half over a world block the deck frame
+     * declined it for (worldTerrain), so the deck's own measured {@code AT_REST} (1.9e-8 on bodies it
+     * holds) is not its tolerance. The substrate landed the stand 7.6e-6 above the face (measured
+     * 2026-12-15, red against {@code AT_REST}), below the significance its injector declares for
+     * position differences — read from it, never copied.
+     */
+    private static final double SUBSTRATE_LANDING_SLOP = EntityCollisionInjector.errorSignificance;
 
     /** How far a deck axis may lean off the world's for the craft to count as axis-aligned. */
     private static final double AXIS_ALIGNED = 1.0e-3;
@@ -1155,7 +1200,7 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
         String id = String.valueOf(standId);
         GameTicks.advance(client(), GameTicks.server(), LAND_TICKS);
         requireTicked(craft, standId);
-        onTheDeckTop(craft, standId, "the deck's edge");
+        onTheDeckTop(craft, standId, "the deck's edge", SUBSTRATE_LANDING_SLOP);
         String touches = carryLog.since(mark, "entity_touched_ship");
         Events.assertInstrumentRan(touches, "entity_ship_touch_events",
                 "the substrate associated the stand with the craft");
@@ -2557,11 +2602,19 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
                     + " above the deck, the stand's top at " + STAND_HEIGHT + ")", reached <= STAND_HEIGHT - 0.05);
             String released = Events.recordsWhereAll(deckLog.since(mark, "deck_released"), "e",
                     String.valueOf(stand)).toString();
+            // The two facts that tell the no-release apart: a world position write mapped the stand
+            // in (the crush branch is skipped for a written body, and the records name the writer),
+            // or the branch ran and afterCarry declined to crush - which is a different defect.
+            String writes = Events.recordsWhereAll(deckLog.since(mark, "deck_world_write"), "e",
+                    String.valueOf(stand)).toString();
+            String gates = Events.recordsWhereAll(deckLog.since(mark, "deck_crush_gate"), "e",
+                    String.valueOf(stand)).toString();
             boolean crushed = !Events.recordsWhereAll(deckLog.since(mark, "deck_released"), "e",
                     String.valueOf(stand), "reason", "crushed").isEmpty();
             assertTrue("a stand a world block presses into the deck must be let go crushed: the stand's releases "
                     + released + ", its deck point " + java.util.Arrays.toString(deckPoint(craft, stand))
-                    + ", the block's bottom at " + reached, crushed);
+                    + ", the block's bottom at " + reached + ", world writes on it through the window " + writes
+                    + ", crush gates that ran for it " + gates, crushed);
 
             double[] after = deckPoint(craft, stand);
             requireArranged("the block must still be in the stand at the end (the stand's top at "
@@ -2800,9 +2853,16 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
                     + face + ", that stand's near side at " + stopped + ")", face <= stopped - 0.05);
             java.util.List<String> releases = Events.recordsWhereAll(deckLog.since(mark, "deck_released"), "e",
                     String.valueOf(stand));
+            // As in the deck-squeeze form: writes name the writer that mapped the stand in, gates
+            // say the crush branch itself ran.
+            String writes = Events.recordsWhereAll(deckLog.since(mark, "deck_world_write"), "e",
+                    String.valueOf(stand)).toString();
+            String gates = Events.recordsWhereAll(deckLog.since(mark, "deck_crush_gate"), "e",
+                    String.valueOf(stand)).toString();
             assertTrue("a stand a world block presses against a chest on the deck must be let go crushed: the stand's"
                     + " releases " + releases + ", its deck point " + java.util.Arrays.toString(deckPoint(craft, stand))
-                    + ", the block's face at " + face, !releases.isEmpty()
+                    + ", the block's face at " + face + ", world writes on it through the window " + writes
+                    + ", crush gates that ran for it " + gates, !releases.isEmpty()
                     && "crushed".equals(Events.text(releases.get(0), "reason")));
         }
     }
