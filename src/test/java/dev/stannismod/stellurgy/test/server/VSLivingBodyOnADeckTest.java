@@ -3,6 +3,7 @@ package dev.stannismod.stellurgy.test.server;
 import dev.stannismod.stellurgy.api.FreeFlightPhysics;
 import dev.stannismod.stellurgy.test.ConfigFlag;
 import dev.stannismod.stellurgy.test.CraftGravityDevice;
+import dev.stannismod.stellurgy.test.ArrangementFailure;
 import dev.stannismod.stellurgy.test.Events;
 import dev.stannismod.stellurgy.test.Window;
 import dev.stannismod.stellurgy.test.GameTicks;
@@ -2938,12 +2939,12 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
     private static final int CARRY_STOP_TICKS = 120;
 
     /**
-     * The largest travel dose {@link #travelUntil} will advance, in server ticks. Derived, not
-     * chosen: the clearance it travels is {@link #SITE_CLEARANCE} = 3 blocks, and the slowest
-     * measured crawl (the railed turn-carry craft, 6.577e-4 blocks a tick — its hull's announced
-     * authority limit, not a defect) asks 3/6.577e-4 ≈ 4 560 ticks for it; the budget holds a
-     * third again. A travel that cannot finish inside it fails as an arrangement naming its
-     * measured rate.
+     * The largest stretch {@link #travelUntil}'s arrival link will wait over, in server ticks.
+     * Derived, not chosen: the clearance it travels is {@link #SITE_CLEARANCE} = 3 blocks, and the
+     * slowest measured crawl (the railed turn-carry craft, 6.577e-4 blocks a tick — its hull's
+     * announced authority limit, not a defect) asks 3/6.577e-4 ≈ 4 560 ticks for it; the budget
+     * holds a third again. A travel that cannot arrive inside it fails as an arrangement naming
+     * its measured rate.
      */
     private static final int TRAVEL_BUDGET_TICKS = 6000;
 
@@ -3020,16 +3021,23 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
 
     /**
      * Drive the craft, holding its pose, at {@link #CARRY_SPEED} along the deck's +{@code axis} until
-     * {@code falling} — a reading the travel lowers — is at {@code target}, and stop it. The travel after the
-     * acceleration is dosed by the rate {@code falling} was measured dropping at, not by the commanded speed;
-     * the stop's own run-on is not taken off it. {@code why} names what the measured rate is a premise of.
+     * {@code falling} — a reading the travel lowers — is at {@code target}, and stop it. The arrival is
+     * a LINK, not a dose: the ship moves on the substrate's own wall-clocked physics thread, so a
+     * stretch of game ticks advances it by however many physics steps happened to fit in the wall time
+     * those ticks took, and a dose computed from a window-measured rate gambles on that coupling —
+     * measured 2026-12-16, a class run's computed dose landed the carried block 0.32 blocks short of
+     * the verdict's own floor (0.82 short of the commanded target) while the hull reported full
+     * delivery. The wait links on the position the flight computer's own tick publishes
+     * ({@code afc_position}), carried into the caller's reading by the offset the held pose makes
+     * constant: a world-fixed block's deck-frame face falls exactly as the ship's datum rises along
+     * the carry axis, so {@code face + datum·dir} does not move while the block stands in the world,
+     * and the arrival {@code face <= target} is {@code datum·dir >= face + datum·dir - target}. The
+     * window before it stays for what it is for — the gate's floor and the message's named rate.
      */
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.server(), CARRY_ACCEL_TICKS);",
             why = "the dose of the craft's acceleration from rest; the rate is read after it")
     @Wait(shape = Wait.Shape.WINDOW, at = "Window<Double> moving = Window.over(",
             why = "the reading's rate, the change of two reads over the ticks that passed")
-    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.server(), dose);",
-            why = "the dose of the rest of the travel: the distance left over the measured rate")
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.server(), CARRY_STOP_TICKS);",
             why = "the dose that lets the craft come to rest after the stop; what is read after it is a finished travel")
     private void travelUntil(Craft craft, double[][] basis, int axis, Window.Read<Double> falling, double target,
@@ -3050,9 +3058,9 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
         // ~5% of the commanded speed in a class run while reporting FULL delivery (saturated
         // false): the drag was contact, not authority, and no flag announces the world pushing
         // back because nothing is degrading. What the arrange may demand is that the craft MOVES
-        // (this floor, with the falling read signing the direction) and that the travel finishes
-        // inside a budget; when the rate is slow, the message NAMES the hull's own delivery state
-        // beside it, so the slow travel is read, not guessed.
+        // (this floor, with the falling read signing the direction); when the rate is slow, the
+        // message NAMES the hull's own delivery state beside it, so the slow travel is read, not
+        // guessed, and the arrival link below bounds the travel's stretch.
         boolean saturated = Reply.of(read("stellurgytest vs flight-model-by-id 0 " + craft.shipId).raw())
                 .bool("saturated");
         System.out.println("[deck-living] travel rate=" + rate + " of the commanded "
@@ -3061,14 +3069,29 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
                 + (CARRY_SPEED * SECONDS_PER_TICK) + " commanded, " + moving + ", the hull reporting "
                 + (saturated ? "less than asked — its own announced authority limit" : "full delivery")
                 + ")", rate > 0.0);
-        double left = falling.read() - target;
-        if (left > 0) {
-            int dose = (int) Math.ceil(left / rate);
-            requireArranged(why + ", the travel must finish inside a bounded stretch (the " + left
-                    + " left at the measured " + rate + " a tick asks " + dose + " ticks, over the "
-                    + TRAVEL_BUDGET_TICKS + "-tick budget)", dose <= TRAVEL_BUDGET_TICKS);
-            GameTicks.advance(client(), GameTicks.server(), dose);
-        }
+        double faceNow = falling.read();
+        ShipInfo now = ShipInfo.byId(c -> read(c).raw(), 0, craft.shipId);
+        double[] dir = basis[axis];
+        double datumNow = now.x * dir[0] + now.y * dir[1] + now.z * dir[2];
+        double arriveAt = faceNow + datumNow - target;
+        Events positions = new Events(c -> read(c).raw(),
+                ticks -> GameTicks.advance(client(), GameTicks.server(), ticks), evictionReports());
+        long mark = positions.markInstrumented();
+        ArrangementFailure.arranged(() -> positions.awaitMatching(mark, "afc_position",
+                reply -> {
+                    for (String record : Events.recordsWhereAll(reply, "vsShip", craft.shipId, "via", "probe")) {
+                        double along = Events.number(record, "x") * dir[0]
+                                + Events.number(record, "y") * dir[1] + Events.number(record, "z") * dir[2];
+                        if (along >= arriveAt) {
+                            return true;
+                        }
+                    }
+                    return false;
+                },
+                "a probe-driven position of this ship with its datum at " + arriveAt + " along the carry axis",
+                why + ", the craft must arrive (its reading at " + faceNow + " falling to " + target
+                        + " at the measured " + rate + " a tick)",
+                TRAVEL_BUDGET_TICKS));
         stopTheCraft(craft);
         GameTicks.advance(client(), GameTicks.server(), CARRY_STOP_TICKS);
     }

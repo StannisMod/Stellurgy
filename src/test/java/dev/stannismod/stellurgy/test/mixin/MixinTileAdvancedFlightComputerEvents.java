@@ -309,6 +309,9 @@ public abstract class MixinTileAdvancedFlightComputerEvents {
     /** The attitude seam reports separately: its silence (nothing is turning) must not be vouched for. */
     private static final String INSTRUMENT_ATTITUDE = "flight_computer_attitude_events";
 
+    /** The position seam reports separately: its silence (nothing is moving) must not be vouched for. */
+    private static final String INSTRUMENT_POSITION = "flight_computer_position_events";
+
     /**
      * Where the ship stands, on every server tick its computer is flying a command that TURNS it -- a
      * probe's attitude hold, or a command with a rate in it (a pilot's stick off centre).
@@ -354,6 +357,53 @@ public abstract class MixinTileAdvancedFlightComputerEvents {
     @Unique
     private static boolean stellurgyTest$turns(double[] rate) {
         return rate != null && rate.length >= 3 && (rate[0] != 0.0 || rate[1] != 0.0 || rate[2] != 0.0);
+    }
+
+    /**
+     * Where the ship stands, on every server tick its computer is flying a command that MOVES it —
+     * a probe's cruise (a velocity with a held pose) or a pilot's stick off centre. The linear
+     * mirror of {@code afc_attitude}: a commanded translation has no end of its own (nothing in
+     * production announces "the hull is there"), and the ship's motion does not run on the game
+     * tick's clock — the substrate's physics thread steps it on its own wall clock, so a stretch
+     * of game ticks advances the ship by however many physics steps happened to fit in the wall
+     * time those ticks took. Measured 2026-12-16 on a carrying cruise: the dose a test computed
+     * from a window-measured rate landed the carried block 0.32 blocks short of the verdict's own
+     * floor — 0.82 short of the commanded target — while the hull reported full delivery, because
+     * the read-bracketed window had watched the physics thread run at a pace the pure advance
+     * loop did not keep. What a wait on a travel needs is therefore the position itself,
+     * published on the tick it is reached, which this is: the same transform position the
+     * ship-info probe reports, so a caller's threshold and this record's numbers are one
+     * quantity. SILENT while nothing commands a velocity (a hover holds its place; a free fall
+     * flies no command), and for a computer not on a ship.
+     */
+    @Inject(method = "update",
+            at = @At(value = "INVOKE",
+                    target = "Ldev/stannismod/stellurgy/tile/TileAdvancedFlightComputer;refreshHudDrive(J)V",
+                    shift = At.Shift.AFTER))
+    private void stellurgyTest$movingPosition(CallbackInfo ci) {
+        TestTrace.instrumentHere(INSTRUMENT_POSITION);
+        TileAdvancedFlightComputer self = (TileAdvancedFlightComputer) (Object) this;
+        dev.stannismod.stellurgy.ship.control.FlightCommand probe = self.probeCommand;
+        dev.stannismod.stellurgy.ship.control.FlightCommand flown = probe != null ? probe : self.flightCommand;
+        if (flown == null || !stellurgyTest$moves(flown.velocity())) {
+            return;
+        }
+        double[] p = VSIntegration.getShipWorldPosition(self.getWorld(), self.getPos());
+        if (p == null) {
+            return; // not on a ship: there is no hull to have moved
+        }
+        TestTrace.recordHere("afc_position", stellurgyTest$posAndShip()
+                + ",\"dim\":" + self.getWorld().provider.getDimension()
+                + ",\"vsShip\":\"" + VSIntegration.shipIdOfBlock(self.getWorld(), self.getPos()) + "\""
+                + ",\"via\":\"" + (probe != null ? "probe" : "pilot") + "\""
+                + ",\"x\":" + TestTrace.fmt(p[0]) + ",\"y\":" + TestTrace.fmt(p[1])
+                + ",\"z\":" + TestTrace.fmt(p[2]));
+    }
+
+    @Unique
+    private static boolean stellurgyTest$moves(double[] velocity) {
+        return velocity != null && velocity.length >= 3
+                && (velocity[0] != 0.0 || velocity[1] != 0.0 || velocity[2] != 0.0);
     }
 
     @Unique
