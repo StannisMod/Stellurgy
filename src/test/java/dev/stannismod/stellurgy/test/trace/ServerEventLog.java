@@ -149,7 +149,15 @@ public final class ServerEventLog {
      * packet decoded on a netty thread, a ledger write — and for the read verbs below.
      */
     static ServerEventLog current() {
-        MinecraftServer server = FMLCommonHandler.instance().getMinecraftServerInstance();
+        MinecraftServer server;
+        try {
+            server = FMLCommonHandler.instance().getMinecraftServerInstance();
+        } catch (NullPointerException fmlNeverBooted) {
+            // FML's sided delegate exists only while FML is loading, so a JVM that never booted it
+            // (the unit tier) runs no server at all — the "null when none runs" promised above,
+            // not a crash that reaches the caller as something else.
+            return null;
+        }
         return server instanceof SideTraceOwner ? of(server) : null;
     }
 

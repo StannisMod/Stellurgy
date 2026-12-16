@@ -92,15 +92,58 @@ public final class TestTrace {
      * field {@code "type":"SELF"} (the mover type of an entity's move) made every one of its records
      * read as type {@code SELF}, and a count of the real type answered 0 over a window holding one of
      * them every tick.</p>
+     *
+     * <p><b>Top-level keys only</b> (measured 2026-12-16, the CraftConstruction trio): the renderer
+     * merges the envelope with the payload's TOP level, so a key nested inside a payload object or
+     * array cannot shadow it — but a substring check refuses the four names ANYWHERE, and a survey
+     * dump nested {@code entities[].type} inside its {@code site} object, so every crewed archetype's
+     * preflight record was refused and its build aborted. A string token counts as a key only where
+     * it sits at depth 0 and is followed by a colon; value strings are skipped whole, so an envelope
+     * name quoted inside a value is not a declaration either.</p>
      */
     private static void requireOwnKeys(String type, String payload) {
-        for (String key : new String[] {"\"seq\":", "\"tick\":", "\"side\":", "\"type\":"}) {
-            if (payload != null && payload.contains(key)) {
+        if (payload == null) {
+            return;
+        }
+        int depth = 0;
+        for (int i = 0; i < payload.length(); i++) {
+            char c = payload.charAt(i);
+            if (c != '"') {
+                if (c == '{' || c == '[') {
+                    depth++;
+                } else if (c == '}' || c == ']') {
+                    depth--;
+                }
+                continue;
+            }
+            int end = i + 1;
+            while (end < payload.length()) {
+                char d = payload.charAt(end);
+                if (d == '\\') {
+                    end += 2;
+                } else if (d == '"') {
+                    break;
+                } else {
+                    end++;
+                }
+            }
+            int close = Math.min(end, payload.length());
+            String token = payload.substring(i + 1, close);
+            int after = Math.min(end + 1, payload.length());
+            while (after < payload.length() && payload.charAt(after) == ' ') {
+                after++;
+            }
+            if (depth == 0 && after < payload.length() && payload.charAt(after) == ':' && isEnvelopeKey(token)) {
                 throw new IllegalArgumentException("a `" + type + "` record's payload declares the envelope key "
-                        + key + " — the rendered record would carry it twice and read as something else: "
+                        + "\"" + token + "\": — the rendered record would carry it twice and read as something else: "
                         + payload);
             }
+            i = end;
         }
+    }
+
+    private static boolean isEnvelopeKey(String token) {
+        return "seq".equals(token) || "tick".equals(token) || "side".equals(token) || "type".equals(token);
     }
 
     private static void recordOnServer(ServerEventLog log, long tick, String type, String payload) {

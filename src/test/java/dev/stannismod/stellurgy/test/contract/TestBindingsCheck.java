@@ -524,6 +524,10 @@ public final class TestBindingsCheck {
             case "ForgeTestClientBootstrap#offTheSlider":
             case "ForgeTestClientBootstrap#inputNoHandProduces":
                 return true;
+            // The record write's payload-key refusal: which payload a record accepts at all. The rest
+            // of TestTrace is routing (an instrument, not a decision), so the member is named, not the class.
+            case "TestTrace#requireOwnKeys":
+                return true;
             default:
                 return false;
         }

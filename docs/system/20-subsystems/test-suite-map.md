@@ -273,7 +273,7 @@ tier-2 oracles are C8-C22 and `stellurgytest-probe-catalog`.
 | items | u:JackHammerContract, ItemUpgradeSlotEligibility(s) · c:Item*RightClick/Use E2E (see atmosphere/satellite rows) |
 | projectile-substrate | u:SweptSegment · s:ShotSubstrateE2E, ShotHitsShipHullE2E, DiagonalBoreE2E (shared with structural-damage: the traversal is) — the swept-traversal properties are pinned as GEOMETRY at the unit tier (nothing skipped, steps face-adjacent, parameters ordered); the server tier pins what only a running world can show: a flight that loads no chunks, a stated end reason, a fast round stopped by a one-block wall, and per-world isolation. The e2e asserts position against the shot's OWN age rather than a tick count — the harness server really ticks, so how many steps a shot has taken is not something a test gets to decide. `ShotHitsShipHullE2E` is the ship-frame leg and is the one test here that has been FALSIFIED rather than merely observed green: with the mapping-back-out disabled it goes red at the end-point assertion alone, with every earlier assertion still passing |
 | harness self-test | c:ClientConnectSmoke, ModCountParity. No test pins the harness's own seed, the flat dry ground the client tier's ground fixtures stand on, or the probe's reply shape: their subject is the harness or the world's terrain, not a decision of ours, so a change that breaks them is caught only by the e2e that stands on them. |
-| instrument calibration | u:TestEventLogRing — a chatty event type must not evict a rare one, and order must survive the per-type split; it builds its own `ServerEventLog` (`test/trace/ServerEventLog`). Not pinned: that the timeline every crossing e2e reads stays silent on ordinary motion, and that it can NAME the code that moved a player |
+| instrument calibration | u:TestEventLogRing — a chatty event type must not evict a rare one, and order must survive the per-type split; it builds its own `ServerEventLog` (`test/trace/ServerEventLog`). u:TestTracePayloadKeys pins INV-TST-19 — the payload-key refusal at the record write is top-level only. Not pinned: that the timeline every crossing e2e reads stays silent on ordinary motion, and that it can NAME the code that moved a player |
 
 ## State & persistence (contract-oracle role)
 
@@ -416,6 +416,17 @@ nothing about whether it triggers.
   `RedWitnessRecordFormTest#aWitnessLocatesTheMethodOfItsNamedDeclaringType` and the Python locator controls.
   REGIONS: `outer type`, `nested type`, `qualified nested type`, `other top-level type`.
   FOR: replay must invert the decision the witness actually names.
+
+- **INV-TST-19 [T][SYS]** A record payload may DECLARE no envelope key (`seq`, `tick`, `side`, `type`) at
+  its top level, and a key nested inside a payload object or array, or quoted inside a value string, is
+  not a declaration: the ring renders the envelope and the payload's top level as one object, so a
+  top-level restatement duplicates a key the reader resolves to the payload's and silently retypes the
+  record, while a nested name cannot shadow anything (`test/trace/TestTrace.java`, `requireOwnKeys`).
+  Pinned by `TestTracePayloadKeysTest#aTopLevelEnvelopeKeyIsRefusedAtTheWrite`,
+  `…#aNestedEnvelopeNameIsNotADeclaration` and `…#anEnvelopeNameInsideAValueStringIsNotADeclaration`.
+  FOR: the refusal is loud by design — measured 2026-10-16, a payload `"type"` silently retyped every
+  record it touched — but it read the payload as a flat substring, and measured 2026-12-16 a survey
+  dump's nested `entities[].type` refused every crewed preflight record and aborted its build.
 
 ## Failure modes & edge cases
 
