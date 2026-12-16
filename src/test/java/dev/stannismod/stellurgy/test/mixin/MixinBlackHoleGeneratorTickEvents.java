@@ -17,11 +17,15 @@ public abstract class MixinBlackHoleGeneratorTickEvents extends TileEntity {
     private void stellurgyTest$ticked(CallbackInfo ci) {
         if (getWorld().isRemote) return;
         TileBlackHoleGenerator generator = (TileBlackHoleGenerator) (Object) this;
-        TestTrace.instrumentHere("black_hole_generator_tick");
-        TestTrace.recordHere("black_hole_generator_tick", "\"dim\":" + getWorld().provider.getDimension()
+        TestTrace.instrument(getWorld(), "black_hole_generator_tick");
+        // World-routed, and no payload "tick": the record's envelope already carries this world's
+        // own clock, which is exactly the value the payload used to restate — and a payload key named
+        // "tick" is an envelope key, refused at the write. This generator lives in the space dim, so
+        // the world-routed form is not interchangeable with recordHere's overworld stamp.
+        TestTrace.record(getWorld(), "black_hole_generator_tick", "\"dim\":" + getWorld().provider.getDimension()
                 + ",\"x\":" + getPos().getX() + ",\"y\":" + getPos().getY() + ",\"z\":" + getPos().getZ()
                 + ",\"enabled\":" + generator.getMachineEnabled() + ",\"complete\":" + generator.isComplete()
-                + ",\"burnUntil\":" + last_usage + ",\"tick\":" + getWorld().getTotalWorldTime()
+                + ",\"burnUntil\":" + last_usage
                 + ",\"power\":" + generator.getPowerMadeLastTick());
     }
 }

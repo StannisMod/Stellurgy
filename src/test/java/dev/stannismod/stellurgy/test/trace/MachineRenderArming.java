@@ -29,7 +29,11 @@ public final class MachineRenderArming implements TraceWindow {
     public void part() { parts++; }
     public void finish(TileMultiBlock tile) {
         try {
-            TestTrace.recordHere("machine_render_snapshot", "\"handle\":" + handle + ",\"type\":\"" + tile.getClass().getSimpleName()
+            // "tileClass", never "type": the record's envelope already carries type, and a payload key
+            // named "type" is an envelope key — refused at the write, and before that refusal existed
+            // it silently retyped every machine_render_snapshot record to the tile's class name.
+            TestTrace.recordHere("machine_render_snapshot", "\"handle\":" + handle + ",\"tileClass\":\""
+                    + tile.getClass().getSimpleName()
                     + "\",\"ready\":" + tile.canRender() + ",\"complete\":" + tile.isComplete() + ",\"parts\":" + parts);
         } finally { ((MixinMachineRenderAccess) tile).stellurgyTest$setRenderable(true); }
     }
