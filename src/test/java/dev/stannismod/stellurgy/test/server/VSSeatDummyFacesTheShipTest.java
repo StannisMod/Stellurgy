@@ -2,7 +2,6 @@ package dev.stannismod.stellurgy.test.server;
 
 import dev.stannismod.stellurgy.api.FreeFlightPhysics;
 import dev.stannismod.stellurgy.test.*;
-import dev.stannismod.stellurgy.test.contract.Wait;
 import org.junit.After;
 import org.junit.Test;
 
@@ -42,36 +41,11 @@ public class VSSeatDummyFacesTheShipTest extends AbstractSharedServerTest {
     /** Quaternion for a ~90-degree yaw about world +Y: far from the fixture's own axis-aligned heading. */
     private static final double TURN_QW = 0.70711, TURN_QY = 0.70711;
 
-    /**
-     * The OBSERVATION WINDOW the ship is given to turn, in SERVER TICKS and not fork-scaled — and it
-     * is spent in full, because what it measures is a converging value rather than an event.
-     *
-     * <p>Its size is the ten seconds the old {@code 40 x 250 ms} meant on an idle box, and it is in
-     * ticks for the reason the whole sweep is: the slew advances by a fixed amount per tick of the
-     * attitude controller, so a window measured in that controller's own clock turns the ship the
-     * same distance on any machine, while one measured in seconds covers fewer of its ticks on a
-     * busy box and turns it less.</p>
-     */
-    private static final int SLEW_TICKS = 200;
-
     /** Degrees. Generous: what is under test is that the mount TURNS WITH the ship, not the controller's
      *  settling error, and a hovering attitude hold parks within a couple of degrees. */
     private static final double YAW_TOLERANCE_DEG = 6.0;
 
     @Test
-    @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advance(client(), GameTicks.server(), SLEW_TICKS);",
-            why = "not a wait, and the difference is what this line is for. A yaw slewing round is a converging"
-                    + " VALUE — nothing announces it and there is no edge to link on — so the shape it owes is"
-                    + " two reads with a stretch of the subject's own clock between them, and an assertion that"
-                    + " names both. The poll it replaces asked the same question the assertion below asks (`>"
-                    + " 45 degrees`) and exited the moment it was satisfied, which makes the budget a disguised"
-                    + " claim about how fast the box is: a slow one expires and reds, a fast one leaves early"
-                    + " and the assertion is a formality. The slew is driven by the attitude controller's own"
-                    + " tick at a fixed rate per tick, so a fixed stretch of that controller's world turns the"
-                    + " ship the same amount on every machine, and the window is spent on purpose. Overshoot"
-                    + " eases the lower-bound gate below, but only up to the commanded heading, where the hold"
-                    + " parks; the verdict itself is the mount-vs-ship agreement, which extra ticks cannot"
-                    + " loosen.")
     public void theSeatMountTurnsWithItsShip() throws Exception {
 
         int[] bp = placeFixture(FixtureSite.openAir(0, SRC_X, SRC_Z), "with-pilot-seat");
@@ -104,12 +78,19 @@ public class VSSeatDummyFacesTheShipTest extends AbstractSharedServerTest {
 
         // ── TURN THE SHIP ───────────────────────────────────────────────────────────────────────
         // Commanded on an UNMANNED ship: a seated pilot's own input would overwrite the attitude
-        // target every tick. The ship hovers while the controller slews it round.
+        // target every tick. The ship hovers while the controller slews it round — at the rate THIS
+        // hull slews (slewTo's computed stretch), not a fixed dose: the premise this test used to
+        // carry, that the controller turns a fixed amount per tick, holds only for a hull light
+        // enough to follow its command, and the gate below still reads how far the ship actually
+        // turned before the mount's agreement is asserted.
         assertTrue("the attitude hold must accept the yaw command",
                 Reply.of(arrange("stellurgytest vs point-by-id 0 " + shipId
                         + " " + TURN_QW + " 0.0 " + TURN_QY + " 0.0").raw()).bool("commanded"));
 
-        GameTicks.advance(client(), GameTicks.server(), SLEW_TICKS);
+        slewTo(shipId, q -> arcBetween(q, new FreeFlightPhysics.Quat(TURN_QW, 0.0, TURN_QY, 0.0))
+                        <= SLEW_ARRIVED_RAD,
+                "a probe-held yaw of this ship within " + SLEW_ARRIVED_RAD + " rad of the commanded heading",
+                "the yaw onto the commanded heading must be reached");
         double shipYawAfter = shipYawOf(ShipInfo.byId(c -> read(c).raw(), 0, shipId));
 
         // The gate: unless the SHIP really turned, "the mount agrees with the ship" is a comparison

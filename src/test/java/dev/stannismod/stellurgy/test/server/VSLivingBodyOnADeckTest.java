@@ -300,6 +300,16 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
     }
 
     /**
+     * An omega at or above this, in rad/s, counts as the craft still turning: three thousand times
+     * the |omega| a hull at rest under its hold reads (3.3e-7, measured 2026-12-16 off a hovering
+     * craft), forty times under the slowest measured crawl (0.044). The quarter of the COMMANDED
+     * rate this replaced promised what the control contract never does: the magnitude a hull
+     * delivers is its own authority, so a loaded hull spins slower than commanded and its readout
+     * says so.
+     */
+    private static final double TURNING_OMEGA_FLOOR = 1.0e-3;
+
+    /**
      * The craft keeps rolling at a steady rate under the stand; read while it is still turning.
      */
     @NotYetRed(prose = "neither verdict has been seen red against the current code. The old ALONG reading,"
@@ -325,7 +335,7 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
         ShipInfo turning = ShipInfo.byId(c -> read(c).raw(), 0, craft.shipId);
         simulatedBetween(landed, later, REST_WINDOW_TICKS);
         requireArranged("the craft must still be turning when the stand is read (omega "
-                + turning.omega + ")", turning.omega > ROLL_RATE / 4.0);
+                + turning.omega + ")", turning.omega > TURNING_OMEGA_FLOOR);
         requireArranged("the deck must have turned well away from level (deck-up world Y " + upBefore
                 + " -> " + deckUpY(craft) + ")", Math.abs(deckUpY(craft) - upBefore) > 0.5);
 
@@ -2651,9 +2661,6 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
     @Pins("ENT-10")
     @Regions(of = "ENT-10", value = {"carried block"})
     @Test
-    @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advance(client(), GameTicks.server(), SLEW_TICKS);",
-            why = "a slew converges and nothing announces its end, so the stretch is spent in full and the block's"
-                    + " place read once after it, as a premise")
     public void aWorldBlockACraftsTurnCarriesIntoAStandOnItsDeckPushesTheStandAhead() throws Exception {
         requireOneGOverworld();
         Craft craft = buildCraft();
@@ -2700,7 +2707,10 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
             long turning = deckLog.markInstrumented();
             requireArranged("the attitude hold must accept the yaw", arrange("stellurgytest vs point-by-id 0 "
                     + craft.shipId + " " + to.w + " " + to.x + " " + to.y + " " + to.z).bool("commanded"));
-            GameTicks.advance(client(), GameTicks.server(), SLEW_TICKS);
+            slewTo(craft.shipId, q -> arcBetween(q, to) <= SLEW_ARRIVED_RAD,
+                    "a probe-held yaw of this ship within " + SLEW_ARRIVED_RAD + " rad of the turn that"
+                            + " brings the block over where the stand began",
+                    "the yaw that brings the block over where the stand began must be reached");
 
             double[] o2 = toWorld(craft, 0, 0, 0);
             double[][] basis2 = deckBasis(craft, o2);
@@ -2928,6 +2938,16 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
     private static final int CARRY_STOP_TICKS = 120;
 
     /**
+     * The largest travel dose {@link #travelUntil} will advance, in server ticks. Derived, not
+     * chosen: the clearance it travels is {@link #SITE_CLEARANCE} = 3 blocks, and the slowest
+     * measured crawl (the railed turn-carry craft, 6.577e-4 blocks a tick — its hull's announced
+     * authority limit, not a defect) asks 3/6.577e-4 ≈ 4 560 ticks for it; the budget holds a
+     * third again. A travel that cannot finish inside it fails as an arrangement naming its
+     * measured rate.
+     */
+    private static final int TRAVEL_BUDGET_TICKS = 6000;
+
+    /**
      * How far above the deck the carried block's bottom is at least. Measured 2026-10-24: at 0.05 the craft
      * was knocked off its travel — its path turned upward and slowed twentyfold — the tick the block came wholly
      * over the deck, which is the substrate meeting a world block that close to the craft. Half a block keeps it
@@ -3008,7 +3028,7 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
             why = "the dose of the craft's acceleration from rest; the rate is read after it")
     @Wait(shape = Wait.Shape.WINDOW, at = "Window<Double> moving = Window.over(",
             why = "the reading's rate, the change of two reads over the ticks that passed")
-    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.server(), (int) Math.ceil(",
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.server(), dose);",
             why = "the dose of the rest of the travel: the distance left over the measured rate")
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.server(), CARRY_STOP_TICKS);",
             why = "the dose that lets the craft come to rest after the stop; what is read after it is a finished travel")
@@ -3023,11 +3043,31 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
         Window<Double> moving = Window.over(falling, client(), GameTicks.server(),
                 ticks -> GameTicks.advance(client(), GameTicks.server(), ticks), CARRY_RATE_TICKS);
         double rate = -moving.rate(f -> f);
-        requireArranged(why + ", at least a quarter of the commanded speed (" + rate + " a tick, " + moving + ")",
-                rate >= CARRY_SPEED * SECONDS_PER_TICK / 4);
+        // The gate the control contract leaves us (C9 SHIPCTL-2): the per-axis magnitude a hull
+        // delivers is its own clean authority in the signed direction, so a LOADED hull answers a
+        // commanded speed with whatever its actuators hold, and the world answers the hull with
+        // whatever it is pushing through — measured 2026-12-16, the turn-carry craft travelled at
+        // ~5% of the commanded speed in a class run while reporting FULL delivery (saturated
+        // false): the drag was contact, not authority, and no flag announces the world pushing
+        // back because nothing is degrading. What the arrange may demand is that the craft MOVES
+        // (this floor, with the falling read signing the direction) and that the travel finishes
+        // inside a budget; when the rate is slow, the message NAMES the hull's own delivery state
+        // beside it, so the slow travel is read, not guessed.
+        boolean saturated = Reply.of(read("stellurgytest vs flight-model-by-id 0 " + craft.shipId).raw())
+                .bool("saturated");
+        System.out.println("[deck-living] travel rate=" + rate + " of the commanded "
+                + (CARRY_SPEED * SECONDS_PER_TICK) + " a tick, saturated=" + saturated);
+        requireArranged(why + ", the craft must travel (its rate " + rate + " a tick against the "
+                + (CARRY_SPEED * SECONDS_PER_TICK) + " commanded, " + moving + ", the hull reporting "
+                + (saturated ? "less than asked — its own announced authority limit" : "full delivery")
+                + ")", rate > 0.0);
         double left = falling.read() - target;
         if (left > 0) {
-            GameTicks.advance(client(), GameTicks.server(), (int) Math.ceil(left / rate));
+            int dose = (int) Math.ceil(left / rate);
+            requireArranged(why + ", the travel must finish inside a bounded stretch (the " + left
+                    + " left at the measured " + rate + " a tick asks " + dose + " ticks, over the "
+                    + TRAVEL_BUDGET_TICKS + "-tick budget)", dose <= TRAVEL_BUDGET_TICKS);
+            GameTicks.advance(client(), GameTicks.server(), dose);
         }
         stopTheCraft(craft);
         GameTicks.advance(client(), GameTicks.server(), CARRY_STOP_TICKS);

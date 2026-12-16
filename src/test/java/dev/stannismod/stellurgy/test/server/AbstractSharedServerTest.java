@@ -6,6 +6,7 @@ import com.github.stannismod.forge.testing.junit.ClassScopeRunner;
 import com.github.stannismod.forge.testing.junit.ScopedTest;
 import com.github.stannismod.forge.testing.server.RealDedicatedServerHarness;
 import com.github.stannismod.forge.testing.server.TestClient;
+import dev.stannismod.stellurgy.api.FreeFlightPhysics;
 import dev.stannismod.stellurgy.test.*;
 import dev.stannismod.stellurgy.test.client.GameDirSeed;
 import org.junit.Rule;
@@ -202,6 +203,108 @@ public abstract class AbstractSharedServerTest implements ScopedTest<SharedServe
      */
     protected final long serverTick() throws Exception {
         return GameTicks.read(client(), GameTicks.server());
+    }
+
+    /**
+     * The largest stretch {@link #slewTo} will wait for a craft's attitude to arrive, in server
+     * ticks. Derived, not chosen: the slowest measured full inversion (a roofed cabin in a loaded
+     * class run, 25.2 degrees inside 200 ticks) needs about 1 430 ticks for 180, and the budget
+     * holds nearly three times that, because the wait is a link on the arrival itself and not a
+     * guess at the pace.
+     */
+    private static final int SLEW_BUDGET_TICKS = 4000;
+
+    /**
+     * An attitude at most this far from its target counts as arrived: above the couple of degrees
+     * a hovering attitude hold parks at, under every gate a caller of {@link #slewTo} reads off
+     * the arrived attitude.
+     */
+    protected static final double SLEW_ARRIVED_RAD = 0.05;
+
+    /**
+     * How long a trail of records must all sit inside the caller's arrival band before the
+     * attitude counts as SETTLED on its target, in server ticks. A slew brakes THROUGH its target
+     * and can swing past it (measured 2026-12-16: a roll to 180 was matched on its transit by a
+     * single-record condition and read back 28 degrees past); a transit spends fewer ticks inside
+     * the band than the fastest measured slew — 0.049 rad a tick — takes to cross the widest band
+     * a caller reads, about 8, so a trail this long cannot be one.
+     */
+    private static final int SLEW_SETTLE_TICKS = 100;
+
+    /**
+     * Wait for a craft's attitude to SETTLE where the caller has already commanded it, on the
+     * record the flight computer's own tick publishes. Nothing announces a slew's end — an
+     * attitude hold never decides it has arrived — and the slew does not run on any clock a wait
+     * could dose: the substrate's physics steps run on their own wall-clocked thread, so a
+     * stretch of game ticks advances the turn by however many physics steps happened to fit in
+     * the wall time those ticks took, and no rate measured in game ticks survives into a dose
+     * (measured 2026-12-16: across a window bracketed by reads the arc closed 21 times faster per
+     * tick than across a pure advance of the same length — the reads give the physics thread wall
+     * time the advance loop does not). The record is the computer's own per-tick attitude while a
+     * probe hold turns the ship ({@code afc_attitude}, carrying the live quaternion), so the wait
+     * links on the arrival itself, at whatever pace the physics actually turns — and the arrival
+     * it takes is the SETTLED one, a trail of records all inside the caller's band, because a
+     * braking slew crosses its target's band on the way past.
+     *
+     * @param arrived  tested against every attitude the record carries for THIS ship, normalized
+     */
+    protected final void slewTo(String shipId, java.util.function.Predicate<FreeFlightPhysics.Quat> arrived,
+                                String matching, String why) throws Exception {
+        Events attitude = new Events(c -> read(c).raw(),
+                ticks -> GameTicks.advance(client(), GameTicks.server(), ticks), evictionReports());
+        long mark = attitude.markInstrumented();
+        ArrangementFailure.arranged(() -> attitude.awaitMatching(mark, "afc_attitude",
+                reply -> settledWithin(reply, shipId, arrived),
+                matching, why + " (the hull turns at whatever pace its physics thread actually"
+                        + " runs, settles through its target rather than onto it, and the flight"
+                        + " computer's own tick publishes the attitude it holds)", SLEW_BUDGET_TICKS));
+    }
+
+    /**
+     * Whether the ship's probe-held attitudes have ALL been inside the caller's arrival band
+     * across the last {@link #SLEW_SETTLE_TICKS} of its records — the witness that the hull has
+     * settled on its target and is not merely passing through it.
+     */
+    private boolean settledWithin(String reply, String shipId,
+                                  java.util.function.Predicate<FreeFlightPhysics.Quat> arrived) {
+        java.util.List<String> mine = Events.recordsWhereAll(reply, "vsShip", shipId, "via", "probe");
+        if (mine.isEmpty()) {
+            return false;
+        }
+        long latest = Long.MIN_VALUE;
+        long earliest = Long.MAX_VALUE;
+        for (String record : mine) {
+            long tick = (long) Events.number(record, "tick");
+            latest = Math.max(latest, tick);
+            earliest = Math.min(earliest, tick);
+        }
+        if (latest - earliest < SLEW_SETTLE_TICKS) {
+            return false; // not enough of a trail yet to tell settled from passing through
+        }
+        for (String record : mine) {
+            if ((long) Events.number(record, "tick") > latest - SLEW_SETTLE_TICKS) {
+                FreeFlightPhysics.Quat q = new FreeFlightPhysics.Quat(
+                        Events.number(record, "qw"), Events.number(record, "qx"),
+                        Events.number(record, "qy"), Events.number(record, "qz")).normalized();
+                if (!arrived.test(q)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /**
+     * The shortest-arc angle, in radians, between two attitudes: sign-normalised, so the same
+     * rotation read as either of its two quaternions answers the same angle.
+     */
+    protected static double arcBetween(FreeFlightPhysics.Quat from, FreeFlightPhysics.Quat to) {
+        FreeFlightPhysics.Quat err = to.mul(
+                new FreeFlightPhysics.Quat(from.w, -from.x, -from.y, -from.z));
+        if (err.w < 0.0) {
+            err = new FreeFlightPhysics.Quat(-err.w, -err.x, -err.y, -err.z);
+        }
+        return 2.0 * Math.atan2(Math.sqrt(err.x * err.x + err.y * err.y + err.z * err.z), err.w);
     }
 
     /** Read an integer field out of {@code /stellurgytest planet info <dim>}

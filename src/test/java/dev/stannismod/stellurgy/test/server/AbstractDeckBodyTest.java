@@ -33,9 +33,11 @@ public abstract class AbstractDeckBodyTest extends AbstractSharedServerTest {
     protected static final double DECK_UP_Y_TOLERANCE = 0.02;
 
     /**
-     * The OBSERVATION WINDOW the craft is given to slew, in server ticks. A converging value with no
-     * announcement to link on, so it is spent in full and read once after; 200 is what the yaw slew
-     * in {@code VSSeatDummyFacesTheShipE2ETest} takes for a turn of 90 deg.
+     * The OBSERVATION WINDOW a body is watched across on a deck that holds a rolled attitude, in
+     * server ticks — the dose is the subject (does it stay put across that stretch), not a
+     * convergence wait for the roll itself, which is {@link #slewTo}'s. The name keeps its
+     * history: 200 is what the yaw slew in {@code VSSeatDummyFacesTheShipE2ETest} took for a turn
+     * of 90 deg when this was one constant doing both jobs.
      */
     protected static final int SLEW_TICKS = 200;
 
@@ -54,7 +56,13 @@ public abstract class AbstractDeckBodyTest extends AbstractSharedServerTest {
      */
     protected static final double AT_REST = 1.0e-6;
 
-    /** The steady roll rate, rad/s: 5 s of it turns the deck through about 143 deg, past inverted. */
+    /**
+     * The roll rate an arrange COMMANDS when it spins a deck on purpose, rad/s: 5 s of it would
+     * turn a deck through about 143 degrees, past inverted. What the hull DELIVERS is its own
+     * clean authority in the signed direction, load-dependent by design — a railed or roofed hull
+     * turns slower and its readout says so — so no wait may assume this rate is followed; the
+     * gates that read a turning deck read what the hull actually holds.
+     */
     protected static final double ROLL_RATE = 0.5;
 
     /**
@@ -129,19 +137,26 @@ public abstract class AbstractDeckBodyTest extends AbstractSharedServerTest {
         return new Craft(shipId, seat);
     }
 
-    /** Hold the craft at {@code rollDeg} about its X axis, and check it got there. */
-    @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advance(client(), GameTicks.server(), SLEW_TICKS);",
-            why = "a slew is a converging value and nothing announces its end, so the stretch is spent in full and"
-                    + " the attitude is read once after it; the gate names the reading, so a slow box that did"
-                    + " not finish fails as an arrangement, never as the subject.")
+    /**
+     * Hold the craft at {@code rollDeg} about its X axis, and check it got there. The wait is
+     * {@link #slewTo}'s — a link on the flight computer's own per-tick attitude record, not a
+     * stretch of game ticks: the turn runs on the physics thread's wall clock, which no tick dose
+     * measures (the fixed 200-tick stretch this replaced let a loaded class run's deck fail as an
+     * arrangement for no defect of the subject, and a rate read across one window does not
+     * survive into the next tick's dose).
+     */
     protected void rollTo(Craft craft, double rollDeg) throws Exception {
         double half = Math.toRadians(rollDeg) / 2.0;
         requireArranged("the attitude hold must accept the roll command",
                 Reply.of(arrange("stellurgytest vs point-by-id 0 " + craft.shipId + " "
                         + Math.cos(half) + " " + Math.sin(half) + " 0.0 0.0").raw()).bool("commanded"));
-        GameTicks.advance(client(), GameTicks.server(), SLEW_TICKS);
-        double upY = deckUpY(craft);
         double wanted = Math.cos(Math.toRadians(rollDeg));
+        slewTo(craft.shipId,
+                q -> Math.abs((1.0 - 2.0 * (q.x * q.x + q.z * q.z)) - wanted) <= DECK_UP_Y_TOLERANCE,
+                "a probe-held attitude of this ship with its deck-up world Y within "
+                        + DECK_UP_Y_TOLERANCE + " of " + wanted,
+                "the roll to " + rollDeg + " degrees must be reached");
+        double upY = deckUpY(craft);
         requireArranged("the deck must be held at " + rollDeg + " degrees of roll (deck-up world Y "
                 + upY + ", wanted " + wanted + ")", Math.abs(upY - wanted) <= DECK_UP_Y_TOLERANCE);
     }
