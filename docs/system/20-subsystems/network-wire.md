@@ -163,10 +163,14 @@ of its own, because only the server knows a body nobody has landed on; and it na
   sharing that signature would let an inventory's answer (often a bare `true`) answer this without a
   decision. The usual answer is `MachineReach#reaches` — vanilla's rule, distanceSq to the block
   centre ≤ 64.0 in the same world, still the tile there; for an entity, riding it or within 8 blocks of
-  its bounding box (`MachineReach.java:32,46`) [V]. A multiblock answers `isComplete()` AND reach to
+  its bounding box (`MachineReach.java:38,58`) [V]. A multiblock answers `isComplete()` AND reach to
   the controller (`TileMultiPowerConsumer.java:401`); the pilot seat answers "seated on THIS seat" AND
   reach (`TilePilotSeat.java:229`) [V]. On a VS ship the tile's position is a shipyard address and VS's
-  `MixinEntity#getDistanceSq(double,double,double)` measures to where the block really is [V].
+  `MixinEntity#getDistanceSq(double,double,double)` measures to where the block really is [V]. A tile
+  inside rocket storage has no address in the player's world, so `reaches` asks its owner instead:
+  `WorldDummy#canPlayerUseTile` resolves liveness, identity and range on the storage's rocket
+  (`MachineReach.java:42-44`), the same resolution `ContainerModular` applies before consulting the
+  tile's own condition [V].
   **A request for STATE is not a use, so there is none**: what a player needs to see a machine or an
   entity is pushed by the server when he starts seeing it — `EntityRocket#addTrackingPlayer` and
   `EntityElevatorCapsule#addTrackingPlayer` (called by vanilla's tracker after the spawn packet, on the

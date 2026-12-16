@@ -28,10 +28,21 @@ public final class MachineReach {
 	 * <p>The distance is {@code EntityPlayer#getDistanceSq(double, double, double)} on purpose: on a
 	 * Valkyrien Skies ship the tile's position is a shipyard address, and VS's overwrite of that method
 	 * measures to where the block really is.</p>
+	 *
+	 * <p>A tile inside rocket storage has no address in any world the player stands in: its world is
+	 * the storage's {@code WorldDummy}, and comparing worlds would refuse every machine aboard a
+	 * rocket. Such a tile is measured by its owner - the storage's rocket decides liveness, identity
+	 * and range through {@code WorldDummy#canPlayerUseTile} - exactly as the rocket-storage branch of
+	 * {@code ContainerModular#canInteractWith} already resolves the same question.</p>
 	 */
 	public static boolean reaches(EntityPlayer player, TileEntity tile) {
-		return player != null && tile.getWorld() != null && player.world == tile.getWorld()
-				&& !tile.isInvalid()
+		if (player == null || tile.getWorld() == null || tile.isInvalid()) {
+			return false;
+		}
+		if (tile.getWorld() instanceof dev.stannismod.stellurgy.world.util.WorldDummy) {
+			return ((dev.stannismod.stellurgy.world.util.WorldDummy) tile.getWorld()).canPlayerUseTile(player, tile);
+		}
+		return player.world == tile.getWorld()
 				&& player.getDistanceSq(tile.getPos().getX() + 0.5D, tile.getPos().getY() + 0.5D,
 				tile.getPos().getZ() + 0.5D) <= REACH_SQ
 				// Last: in reach, the chunk is loaded, so this lookup never loads one.
