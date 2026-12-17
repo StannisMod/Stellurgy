@@ -119,6 +119,10 @@ public class ClientPacketSenderServerGroupTest extends AbstractSharedServerTest 
     private static final int REDSTONE_PACKET = 2;
 
     private static final String ASSEMBLER = "stellurgy:rocketBuilder";
+    /** The pad an assembler builds over: {@code TileRocketAssemblingMachine#getRocketPadBounds} counts
+     * these (or landing pads) as the pad, and a structure tower beside it as the pad's height. */
+    private static final String LAUNCHPAD = "stellurgy:launchpad";
+    private static final String STRUCTURE_TOWER = "stellurgy:structureTower";
     /**
      * The assembler's packets ({@code TileRocketAssemblingMachine#readDataFromNetwork} and its screen's
      * buttons): 1 is the build button, 2 the stored energy and build progress (two ints).
@@ -540,6 +544,12 @@ public class ClientPacketSenderServerGroupTest extends AbstractSharedServerTest 
      * <p>Contract: fails if {@code TileRocketAssemblingMachine#useNetworkData} takes packet 2 (energy and
      * progress) from a client at all, or packet 1 (build) from a sender who does not have its screen
      * open.</p>
+     * <p>The positive control stands the assembler over a VALID pad (a 3-wide pad south of it and a
+     * 4-tall tower on the pad's edge, the smallest shapes {@code getRocketPadBounds} accepts): a taken
+     * build press cancels itself on a padless machine, so without the pad the control could not tell a
+     * taken press from a refused one. No energy source stands with it — an unpowered builder cannot
+     * move its build progress, so the building flag the control reads is frozen the moment the press
+     * sets it, whatever the machine's speed.</p>
      * <p>Not asserted: packet 3 (link a rocket to the assembler's infrastructure). Its effect needs an
      * infrastructure block and a rocket, neither of which stands here, so a taken packet 3 would change
      * nothing this scenario can read; it is refused by the same predicate as packet 2, and nothing here
@@ -567,9 +577,18 @@ public class ClientPacketSenderServerGroupTest extends AbstractSharedServerTest 
             fails = "a build press from a sender with the assembler's screen open must be taken", on = "2026-10-19")
     @Test
     public void anAssemblerTakesNoStateFromAClientAndItsButtonsOnlyFromItsScreen() throws Exception {
-        FixtureSite site = clearedSite(0, 1, "the assembler stands in this volume");
+        FixtureSite site = clearedSite(2, 4, "the assembler, the pad it builds over and the pad's tower"
+                + " stand in this volume");
         int[] p = {site.x, site.y + 1, site.z};
         arrange("stellurgytest place " + OVERWORLD + " " + p[0] + " " + p[1] + " " + p[2] + " " + ASSEMBLER);
+        // The pad the assembler faces: a placed builder looks north, so the pad it scans for starts one
+        // block south of it on the layer below and grows from there; the tower stands on the pad's west
+        // edge, the smallest shape that bounds a pad. This is the fixture rocket's own relationship,
+        // scaled down to the minimum the scan accepts.
+        arrange("stellurgytest fill " + OVERWORLD + " " + (p[0] - 2) + " " + site.y + " " + (p[2] + 1)
+                + " " + p[0] + " " + site.y + " " + (p[2] + 3) + " " + LAUNCHPAD);
+        arrange("stellurgytest fill " + OVERWORLD + " " + (p[0] - 2) + " " + site.y + " " + p[2]
+                + " " + (p[0] - 2) + " " + (site.y + 3) + " " + p[2] + " " + STRUCTURE_TOWER);
         standSenderAt(OVERWORLD, site.x, site.y + 1, site.z + NEAR);
 
         Map<String, Double> state = assemblerState(p);
