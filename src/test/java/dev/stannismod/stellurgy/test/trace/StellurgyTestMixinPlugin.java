@@ -53,7 +53,6 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
             "MixinCrystallizerAccrualEvents",
             "MixinTerraformerCompletionEvents",
             "MixinRocketLoaderTransferEvents",
-            "MixinServiceStationWorkEvents",
             "MixinStationBroadcastEncodingEvents",
             "MixinSatelliteTerminalPacketEvents", "MixinSatelliteTerminalStatusEvents",
             "MixinSatelliteTerminalAutoEvents",
