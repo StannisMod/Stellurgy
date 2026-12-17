@@ -323,9 +323,9 @@ public class M1PlanetToPlanetMilestoneE2ETest extends AbstractPlayerE2ETest {
             at = "for (dev.stannismod.stellurgy.universe.SystemBody b : reg.skyBodiesAt(shipCoord))",
             replacedBy = "for (dev.stannismod.stellurgy.universe.SystemBody b : reg.bodiesAt(shipCoord))",
             fails = "must be taken DOWN off the space cell", on = "2026-10-18")
-    @RedWitness(verdict = "the build", member = "TileRocketAssemblingMachine#assembleRocket",
-            at = "VSIntegration.assembleBuiltTier2Ship(world, rocketBB);", replacedBy = "",
-            fails = "the BUILD pass must add a ship to the registry", on = "2026-10-18")
+    @RedWitness(verdict = "the build", member = "dev.stannismod.stellurgy.ship.assembly.ShipAssembly#build",
+            at = "UUID assembled = VSIntegration.assembleBuiltTier2Ship(world, region);", replacedBy = "UUID assembled = null;",
+            fails = "the BUILD pass must add a ship to the registry", on = "2026-12-17")
     @RedWitness(verdict = "the crystal's addresses", member = "TileNavigationComputer#shipCrystal",
             at = "return ItemMemoryCrystal.memoryOf(getStackInSlot(SLOT_SHIP));",
             replacedBy = "return ItemMemoryCrystal.memoryOf(net.minecraft.item.ItemStack.EMPTY);",

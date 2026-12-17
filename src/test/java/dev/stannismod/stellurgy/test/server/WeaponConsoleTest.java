@@ -89,9 +89,9 @@ public class WeaponConsoleTest extends AbstractSharedServerTest {
             replacedBy = "if (!onTarget || (isHoldingFire() && world == null) || !canFireNow())",
             fails = "the battery kept firing while holding fire", on = "2026-10-18")
     @RedWitness(verdict = "holds", member = "TileTurret#isHoldingFire",
-            at = "return state != null && state.isHoldFire();",
-            replacedBy = "return state != null && state.isHoldFire() && world.getTotalWorldTime() % 7L != 0L;",
-            fails = "the gun stopped holding inside the hold window", on = "2026-10-18")
+            at = "return state.isHoldFire();",
+            replacedBy = "return state.isHoldFire() && world.getTotalWorldTime() % 7L != 0L;",
+            fails = "the gun stopped holding inside the hold window", on = "2026-12-17")
     @RedWitness(verdict = "keeps the target", member = "TileWeaponConsole#getTarget",
             at = "return state == null ? null : state.getTarget();",
             replacedBy = "return state == null || state.isHoldFire() ? null : state.getTarget();",

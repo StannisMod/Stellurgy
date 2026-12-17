@@ -306,9 +306,10 @@ public class BoundarySkyRendersInSlotCellTest extends AbstractSharedClientTest {
 
     @dev.stannismod.stellurgy.test.contract.Pins("CON-C14-16")
     @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "drawn LARGER", member = "BoundarySky#drawBody",
-            at = "float half = ApparentSize.halfSizeFor(body.radiusBlocks, len);",
-            replacedBy = "float half = ApparentSize.MAX_HALF_SIZE;",
-            fails = "the nearer body must be drawn LARGER than the far one", on = "2026-10-26")
+            at = "double angle = ApparentSize.halfAngleFor(body.radiusBlocks, len, SkySphere.markerHalfAngle());",
+            replacedBy = "double angle = len > 5.0E6D ? Math.toRadians(45.0D)"
+                    + " : ApparentSize.halfAngleFor(body.radiusBlocks, len, SkySphere.markerHalfAngle());",
+            fails = "the nearer body must be drawn LARGER than the far one", on = "2026-12-17")
     @Test
     public void aPilotInASlotCellSeesTheBodiesAndStars() throws Exception {
         // Command feedback must not reach the player's chat overlay: a chat line appearing between two

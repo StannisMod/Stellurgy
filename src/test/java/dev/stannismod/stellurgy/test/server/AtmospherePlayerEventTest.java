@@ -318,16 +318,16 @@ public class AtmospherePlayerEventTest extends AbstractSharedServerTest {
      * in the open every time — nor a biome where snow falls instead of rain.</p>
      */
     @Pins("INV-EVT-04")
-    @RedWitness(verdict = "bare in survival", member = "AcidRainHandler#playerTick",
-            at = "if (isExposedToAcidRain(player))", replacedBy = "if (isExposedToAcidRain(player) && Boolean.FALSE)",
-            fails = "a bare player in survival under acid rain must be hurt", on = "2026-10-26")
+    @RedWitness(verdict = "bare in survival", member = "AcidRainHandler#livingTick",
+            at = "if (isExposedToAcidRain(body))", replacedBy = "if (isExposedToAcidRain(body) && Boolean.FALSE)",
+            fails = "a bare player in survival under acid rain must be hurt", on = "2026-12-17")
     @RedWitness(verdict = "three slots", member = "AcidRainHandler#isProtected",
-            at = "&& hasProtectiveArmor(player, EntityEquipmentSlot.FEET)", replacedBy = "",
-            fails = "a player missing one protective piece must still be hurt", on = "2026-10-26")
+            at = "&& hasProtectiveArmor(body, EntityEquipmentSlot.FEET)", replacedBy = "",
+            fails = "a player missing one protective piece must still be hurt", on = "2026-12-17")
     @RedWitness(verdict = "full suit", member = "AcidRainHandler#isProtected",
-            at = "return hasProtectiveArmor(player, EntityEquipmentSlot.HEAD)",
-            replacedBy = "return Boolean.FALSE && hasProtectiveArmor(player, EntityEquipmentSlot.HEAD)",
-            fails = "a player in a protective piece in all four slots must be spared", on = "2026-10-26")
+            at = "return hasProtectiveArmor(body, EntityEquipmentSlot.HEAD)",
+            replacedBy = "return Boolean.FALSE && hasProtectiveArmor(body, EntityEquipmentSlot.HEAD)",
+            fails = "a player in a protective piece in all four slots must be spared", on = "2026-12-17")
     @RedWitness(verdict = "creative", member = "AcidRainHandler#isProtected",
             at = "player.capabilities.isCreativeMode || ", replacedBy = "",
             fails = "a player in creative must be spared", on = "2026-10-26")

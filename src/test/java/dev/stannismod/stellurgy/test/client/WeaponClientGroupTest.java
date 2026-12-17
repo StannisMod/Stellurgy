@@ -376,7 +376,7 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
     @Pins("INV-SHOT-09")
     @RedWitness(member = "ProximityBroadcast#sendNearSegment",
             at = "if (distanceSqToSegment(player.posX, player.posY, player.posZ, from, to) > radiusSq)",
-            replacedBy = "if (false)",
+            replacedBy = "if (Boolean.FALSE)",
             fails = "a beam burning four kilometres away was replicated to this client anyway",
             on = "2026-10-20")
     @Test
@@ -1075,7 +1075,7 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
     @Pins("INV-SHOT-10")
     @RedWitness(member = "ProximityBroadcast#sendNearSegment",
             at = "if (distanceSqToSegment(player.posX, player.posY, player.posZ, from, to) > radiusSq)",
-            replacedBy = "if (false)",
+            replacedBy = "if (Boolean.FALSE)",
             fails = "a round fired four kilometres away was replicated to this client anyway",
             on = "2026-10-20")
     @Test
@@ -1116,7 +1116,7 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
     @RedWitness(verdict = "the end reaches the client",
             member = "ShotReplication#announceEnd",
             at = "if (world == null || world.isRemote || point == null)",
-            replacedBy = "if (true)",
+            replacedBy = "if (Boolean.TRUE)",
             fails = "a round that stopped in a wall beside the player was never told to the client as over",
             on = "2026-10-20")
     @RedWitness(verdict = "the reason is the structure",
@@ -1181,7 +1181,7 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
     @RedWitness(verdict = "the use reaches the repair",
             member = "ItemRepairWelder#onItemUse",
             at = "if (world.isRemote) {",
-            replacedBy = "if (true) {",
+            replacedBy = "if (Boolean.TRUE) {",
             fails = "a charged welder in a player's hand, used on a damaged block with its materials in the"
                     + " inventory, repaired nothing",
             on = "2026-10-20")

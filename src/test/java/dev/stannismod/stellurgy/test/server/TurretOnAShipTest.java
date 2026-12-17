@@ -169,10 +169,10 @@ public class TurretOnAShipTest extends AbstractSharedServerTest {
      * compared with the hull's own displacement per tick, measured from its position over a window just
      * before the shot.</p>
      */
-    @RedWitness(member = "VSBridge#shipVelocityAtPointFor",
+    @RedWitness(member = "VSBridge#velocityAtPointFor",
             at = "(vLin.x() + (w.y() * rz - w.z() * ry)) * SECONDS_PER_TICK,",
             replacedBy = "(vLin.x() + (w.y() * rz - w.z() * ry)),",
-            fails = "a round from a moving hull does not carry the hull's motion", on = "2026-10-18")
+            fails = "a round from a moving hull does not carry the hull's motion", on = "2026-12-17")
     @Test
     @Wait(shape = Wait.Shape.STIMULUS, at = "GameTicks.advanceObserved(client(), GameTicks.server(), SETTLE_TICKS);",
             why = "how long the velocity command stands before the hull's motion is measured. No record announces"
