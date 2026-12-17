@@ -225,9 +225,10 @@ the climb itself is a vertical `GO_TO` an orbit flown by ship-guidance (MECH-GDN
 - **INV-SPC-19** [T][SYS] An entering ship is put in the cell its launch body's address names, on that body's OWN
   entry ring about where the body stands at that tick in that cell's frame — never at the ring of another body
   of its system (the entry reads the whole system, `systemBodiesAt`; the star's ring is millions of blocks), and never about the body's absolute position read as a cell
-  name plus an offset. FOR: C15 ADDR-16 (a placement is measured against a position, never a name) and ship-guidance
-  INV-GDN-16 (in space an orbit is the sphere at the ring an entry puts a craft on). Pinned by
-  `test/unit/ShipEntryControllerTest#anEntryIsPutOnItsLaunchBodysOwnRingInTheCellItEnters`.
+  name plus an offset. FOR: C15 ADDR-16 (a placement is measured against a position, never a name). Downstream,
+  ship-guidance INV-GDN-16 leans on this ring the other way (in space an orbit is the sphere at the ring an entry
+  puts a craft on). Pinned by
+  `test/unit/ShipEntryControllerTest#anEntryIsAimedIntoTheLaunchBodysOwnCellWhereverItsOrbitHasCarriedIt`.
 - **INV-SPC-20** [T][BEH] In the sky feed every moon points at the body it orbits: a moon's parent is the body whose
   cell its ZONE names, never a body sharing the moon's own cell (`SystemBodiesProducer.java:296-324`; MECH-SPC-20).
   Pinned by `MoonParentInTheSkyFeedTest#everyMoonInTheFeedPointsAtTheBodyItOrbits`.

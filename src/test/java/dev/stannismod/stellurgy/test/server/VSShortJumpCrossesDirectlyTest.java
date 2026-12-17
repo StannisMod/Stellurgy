@@ -98,10 +98,10 @@ public class VSShortJumpCrossesDirectlyTest extends AbstractSharedServerTest {
             at = "arrivalStandoff(shipId, target, useClock.getAsLong())",
             replacedBy = "target",
             fails = "a short jump aimed at a body must come out OFF it", on = "2026-10-18")
-    @RedWitness(verdict = "clear of the shells", member = "SpaceSubsystem#arrivalStandoff",
-            at = "ring = Math.max(ring, ShipEntryController.entryRingAround(body)); clearance = Math.max(clearance, DescentShell.radiusAround(body));",
-            replacedBy = "",
-            fails = "Tightest body", on = "2026-10-18")
+    @RedWitness(verdict = "clear of the shells", member = "SpaceSubsystem#arrivalAround",
+            at = "return StandoffRing.pointAround(target, ShipEntryController.entryRingAround(body), seed);",
+            replacedBy = "return StandoffRing.pointAround(target, ShipEntryController.ENTRY_RING_BLOCKS, seed);",
+            fails = "Tightest body", on = "2026-12-17")
     @Test
     @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advanceWorld(client(), slotDim, STANDOFF_WATCH_TICKS);",
             why = "from the arrival record to the ledger read below, STANDOFF_WATCH_TICKS of the arrival cell's"

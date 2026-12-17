@@ -215,7 +215,7 @@ public class ArmourBlocksAnswerForThemselvesTest extends AbstractSharedServerTes
      * the same thickness and the same declared material, with NO row of its own — so a difference in
      * price can come from exactly one place. Only the ORDERING is claimed.</p>
      */
-    @RedWitness(member = "WeightEngine#defaultToughnessByRegex", at = "m.put(\"stellurgy:mirrorplating.*\", 1.0);",
+    @RedWitness(member = "WeightTables#defaultToughnessByRegex", at = "m.put(\"stellurgy:mirrorplating.*\", 1.0);",
             replacedBy = "", fails = "a mirror film costs what the identically shaped plating beside it costs",
             on = "2026-10-17")
     @Test

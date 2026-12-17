@@ -272,7 +272,7 @@ public class ACraftsFieldHoldsItsCrewOnTheClientTest extends AbstractOwnBootClie
             fails = "a gravity device on the craft must make its deck hold the player on his client",
             on = "2026-10-21")
     @RedWitness(verdict = "the broken device lets him go", member = "DeckFrameTick#runInDeckFrame",
-            at = "if (!DeckBoarding.craftFieldReaches(entity, shipId, local)) {", replacedBy = "if (false) {",
+            at = "if (!DeckBoarding.craftFieldReaches(entity, shipId, local)) {", replacedBy = "if (Boolean.FALSE) {",
             fails = "a craft whose gravity device is broken must let the player go on his client",
             on = "2026-10-21")
     @Pins("CREW-C17")

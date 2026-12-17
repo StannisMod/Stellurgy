@@ -43,7 +43,7 @@ public class WeaponFireAsksBeforeItTakesTest extends AbstractSharedServerTest {
             at = "if (!mayRemove(world, pos, state))",
             replacedBy = "if (!mayRemove(world, pos, state) && state == null)",
             fails = "a guarded block was destroyed by weapon fire anyway", on = "2026-10-18")
-    @RedWitness(verdict = "stops the round", member = "Walk#visit",
+    @RedWitness(verdict = "stops the round", member = "StructureDamageEngine.Walk#visit",
             at = "if (axisRemovalRefused)",
             replacedBy = "if (axisRemovalRefused && result == null)",
             fails = "a claimed block let the round through", on = "2026-10-18")

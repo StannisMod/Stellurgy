@@ -226,7 +226,7 @@ public class ShotBoresOverTimeTest extends AbstractSharedServerTest {
      * three blocks of travel against the one block it has to cover to reach the column, so a round
      * that went through instead ends in open air past the far face, by expiry.</p>
      */
-    @RedWitness(verdict = "stopped at the near face", member = "Walk#armourHeld",
+    @RedWitness(verdict = "stopped at the near face", member = "StructureDamageEngine.Walk#armourHeld",
             at = "return world.isBlockLoaded(axis) && isStructure(world, axis, world.getBlockState(axis));",
             replacedBy = "return false;",
             fails = "a round with half a stage's worth was not stopped at the near face", on = "2026-10-18")

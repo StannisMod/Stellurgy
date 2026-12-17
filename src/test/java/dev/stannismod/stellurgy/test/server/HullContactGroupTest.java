@@ -145,12 +145,12 @@ public class HullContactGroupTest extends AbstractSharedServerTest {
     @Test
     @Pins({"INV-FCS-09", "INV-FCS-17"})
     @RedWitness(verdict = "the hull is the contact", member = "TacticalScan#hullTrackOf",
-            at = "if (mode != SensorMode.ACTIVE || extent == null) {", replacedBy = "if (true) {",
+            at = "if (mode != SensorMode.ACTIVE || extent == null) {", replacedBy = "if (Boolean.TRUE) {",
             fails = "INV-FCS-09 switched on, the sensor must hold the parked hull", on = "2026-10-20")
     @RedWitness(verdict = "it is published to the battery", member = "TileFireControlSensor#publishRecordedTo",
             at = "picture.publishRecorded(pos.toString(), projected, recordedSweep.tick, recordedSweep.expiry, currentTick);",
             replacedBy = "", fails = "INV-FCS-09 published", on = "2026-11-04")
-    @RedWitness(verdict = "the gun fires on it", member = "TileTurret#interceptOf",
+    @RedWitness(verdict = "the gun fires on it", member = "TileTurret#interceptOf(TargetTrack)",
             at = "return shipIntercept(track.getShip());", replacedBy = "return null;",
             fails = "INV-FCS-09 the gun must fire on the hull its sensor published", on = "2026-10-20")
     @RedWitness(verdict = "switched off, the sensor refuses", member = "TileFireControlSensor#update",
@@ -225,9 +225,9 @@ public class HullContactGroupTest extends AbstractSharedServerTest {
     @Test
     @Pins("INV-FCS-10")
     @RedWitness(verdict = "never its own", member = "TacticalScan#sweep", at = "if (shipId.equals(ownShipId)) {",
-            replacedBy = "if (false) {", fails = "INV-FCS-10 a sensor must never hold its own hull", on = "2026-10-20")
+            replacedBy = "if (Boolean.FALSE) {", fails = "INV-FCS-10 a sensor must never hold its own hull", on = "2026-10-20")
     @RedWitness(verdict = "it holds the other hull", member = "TacticalScan#hullTrackOf",
-            at = "if (mode != SensorMode.ACTIVE || extent == null) {", replacedBy = "if (true) {",
+            at = "if (mode != SensorMode.ACTIVE || extent == null) {", replacedBy = "if (Boolean.TRUE) {",
             fails = "INV-FCS-10 the ship's sensor must hold the other hull", on = "2026-10-20")
     public void aSensorNeverHoldsItsOwnHull() throws Exception {
         String what = "a sensor aboard a hull, with another hull nearby";
@@ -266,10 +266,10 @@ public class HullContactGroupTest extends AbstractSharedServerTest {
      */
     @Test
     @Pins("INV-FCS-11")
-    @RedWitness(verdict = "carrying our code, left out", member = "HullAllegianceRule#isFriend",
+    @RedWitness(verdict = "carrying our code, left out", member = "HullAllegianceRule.TRANSPONDER#isFriend",
             at = "ours.equals(transponder.getCarriedCode())", replacedBy = "false",
             fails = "INV-FCS-11 left out", on = "2026-10-20")
-    @RedWitness(verdict = "recoded away, held again", member = "HullAllegianceRule#isFriend",
+    @RedWitness(verdict = "recoded away, held again", member = "HullAllegianceRule.TRANSPONDER#isFriend",
             at = "ours.equals(transponder.getCarriedCode())", replacedBy = "true",
             fails = "INV-FCS-11 held again: recoded", on = "2026-10-20")
     @RedWitness(verdict = "taken out, held again", member = "TileHullTransponder#removeStackFromSlot",
@@ -324,7 +324,7 @@ public class HullContactGroupTest extends AbstractSharedServerTest {
                     + " pos.getZ() + 0.5D); return w != null && VSIntegration.shipIdsAt(world, w[0], w[1], w[2])"
                     + ".contains(shipId);",
             fails = "INV-FCS-12 the overlapping hull with no transponder must be held", on = "2026-10-20")
-    @RedWitness(verdict = "the vouched-for hull is left out", member = "HullAllegianceRule#isFriend",
+    @RedWitness(verdict = "the vouched-for hull is left out", member = "HullAllegianceRule.TRANSPONDER#isFriend",
             at = "ours.equals(transponder.getCarriedCode())", replacedBy = "false",
             fails = "INV-FCS-12 the hull whose own transponder carries our code must be left out", on = "2026-10-20")
     public void aTransponderVouchesOnlyForTheHullItIsAboard() throws Exception {
@@ -500,7 +500,7 @@ public class HullContactGroupTest extends AbstractSharedServerTest {
             at = "if (mode != SensorMode.ACTIVE || extent == null) {", replacedBy = "if (extent == null) {",
             fails = "INV-FCS-16 a listening sensor must hold no hull", on = "2026-10-20")
     @RedWitness(verdict = "illuminating, the hull", member = "TacticalScan#hullTrackOf",
-            at = "if (mode != SensorMode.ACTIVE || extent == null) {", replacedBy = "if (true) {",
+            at = "if (mode != SensorMode.ACTIVE || extent == null) {", replacedBy = "if (Boolean.TRUE) {",
             fails = "INV-FCS-16 the same sensor illuminating must hold the hull", on = "2026-10-20")
     public void aListeningSensorHoldsNoHullAndAnIlluminatingOneDoes() throws Exception {
         String what = "a hull beside a listening sensor";
@@ -580,7 +580,7 @@ public class HullContactGroupTest extends AbstractSharedServerTest {
      */
     @Test
     @Pins("INV-GUN-14")
-    @RedWitness(member = "TileTurret#interceptOf", at = "return shipIntercept(track.getShip());",
+    @RedWitness(member = "TileTurret#interceptOf(TargetTrack)", at = "return shipIntercept(track.getShip());",
             replacedBy = "return interceptOf(track.getPosition(), track.getVelocity());",
             fails = "INV-GUN-14 the gun must follow the hull by exactly its move", on = "2026-10-20")
     public void aGunFollowsAnAcquiredHullWhereItIsNotWhereTheSweepSawIt() throws Exception {
@@ -641,7 +641,7 @@ public class HullContactGroupTest extends AbstractSharedServerTest {
     @Test
     @Pins("INV-GUN-15")
     @RedWitness(verdict = "the trigger calls it a friend", member = "TileTurret#targetIsFriendly",
-            at = "if (acquired != null && acquired.isHull()) {", replacedBy = "if (false) {",
+            at = "if (acquired != null && acquired.isHull()) {", replacedBy = "if (Boolean.FALSE) {",
             fails = "INV-GUN-15 a credential put aboard must stop the gun at its next decision", on = "2026-10-20")
     @RedWitness(verdict = "and refuses, before any sweep", member = "TileTurret#canFireNow",
             at = "return !targetIsFriendly()", replacedBy = "return true",

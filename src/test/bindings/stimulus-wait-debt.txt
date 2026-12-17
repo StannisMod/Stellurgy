@@ -10,4 +10,3 @@ dev.stannismod.stellurgy.test.client.VSTransitCrewGroupTest#aCrewMemberLivesInHy
 dev.stannismod.stellurgy.test.client.VSTransitCrewGroupTest#standTheBotOnTheDeck 1
 dev.stannismod.stellurgy.test.milestone.M1PlanetToPlanetMilestoneE2ETest#openConsoleFromTheDeck 1
 dev.stannismod.stellurgy.test.milestone.M1PlanetToPlanetMilestoneE2ETest#openScreenByRealKeyPress 1
-dev.stannismod.stellurgy.test.server.AMirrorSendsTheBeamBackTest#aBeamHeldOnAMirrorComesBackToTheGunThatFiredIt 1

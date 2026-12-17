@@ -42,7 +42,7 @@ public class StructuralDamageContractTest extends AbstractSharedServerTest {
      * Pins INV-DMG-01 (an impact that meets structure spends into it and reports a depth and an entry point).
      */
     @Pins("INV-DMG-01")
-    @RedWitness(verdict = "entry point", member = "Walk#visit",
+    @RedWitness(verdict = "entry point", member = "StructureDamageEngine.Walk#visit",
             at = "result.entryPoint = here;",
             replacedBy = "",
             fails = "the report names no entry point", on = "2026-10-18")
@@ -75,7 +75,7 @@ public class StructuralDamageContractTest extends AbstractSharedServerTest {
      * Pins INV-DMG-02 (an impact whose budget outlasts what it struck exits carrying the remainder).
      */
     @Pins("INV-DMG-02")
-    @RedWitness(member = "Walk#exitedFarSide",
+    @RedWitness(member = "StructureDamageEngine.Walk#exitedFarSide",
             at = "return decide(DamageOutcome.EXITED, StopReason.EXITED_FAR_SIDE, lastSolidExit);",
             replacedBy = "return decide(DamageOutcome.ABSORBED, StopReason.BUDGET_EXHAUSTED, null);",
             fails = "a budget that dwarfs a single pane did not report exiting", on = "2026-10-18")
@@ -112,11 +112,11 @@ public class StructuralDamageContractTest extends AbstractSharedServerTest {
      * off the third block's stage: half a stage cannot stage it under either law, so that read could
      * not fail.</p>
      */
-    @RedWitness(verdict = "held", member = "Walk#armourHeld",
+    @RedWitness(verdict = "held", member = "StructureDamageEngine.Walk#armourHeld",
             at = "return world.isBlockLoaded(axis) && isStructure(world, axis, world.getBlockState(axis));",
             replacedBy = "return false;",
             fails = "the remainder of an impact that could not buy the next stage was handed back or carried on", on = "2026-10-18")
-    @RedWitness(verdict = "the reason", member = "Walk#visit",
+    @RedWitness(verdict = "the reason", member = "StructureDamageEngine.Walk#visit",
             at = "return decide(DamageOutcome.ABSORBED, StopReason.ARMOUR_HELD, null);",
             replacedBy = "return decide(DamageOutcome.ABSORBED, StopReason.BUDGET_EXHAUSTED, null);",
             fails = "an impact stopped by a block reported a different reason", on = "2026-10-18")
@@ -124,7 +124,7 @@ public class StructuralDamageContractTest extends AbstractSharedServerTest {
             at = "if (stage >= maxStage) {",
             replacedBy = "if (stage >= maxStage && state == null) {",
             fails = "the stages the impact paid for were not all taken", on = "2026-10-18")
-    @RedWitness(verdict = "one stage", member = "Walk#visit",
+    @RedWitness(verdict = "one stage", member = "StructureDamageEngine.Walk#visit",
             at = "result.distanceWalked = layer.tEnter * reach; return decide(DamageOutcome.ABSORBED, StopReason.ARMOUR_HELD, null);",
             replacedBy = "result.distanceWalked = layer.tEnter * reach; DamageState.setStage(world, layer.axis, 0); return decide(DamageOutcome.ABSORBED, StopReason.ARMOUR_HELD, null);",
             fails = "the block that held was not left with the one stage that was paid for", on = "2026-10-18")

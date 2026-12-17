@@ -183,16 +183,16 @@ public class VSShipExtremeCoordinatesTest extends AbstractSharedVsClientTest {
     /**
      * A seated pilot keeps control of his ship at an extreme Y, through two teleports.
      */
-    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the teleport", member = "VSShipCrossingOps#teleportShipAndEveryoneAboard",
-            at = "if (!teleportShipAndItsMounts(world, shipId, sx, sy, sz, px, py, pz)) {", replacedBy = "if (Boolean.TRUE) {",
-            fails = "teleport-ship to extreme Y must succeed", on = "2026-10-18")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the teleport", member = "VSShipCrossingOps#teleportShipAndItsMounts",
+            at = "if (shipId == null || hull == null) {", replacedBy = "if (Boolean.TRUE) {",
+            fails = "teleport-ship to extreme Y must succeed", on = "2026-12-17")
     @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the unpark", member = "VSBridge#unparkShip",
             at = "ship.setPhysicsEnabled(true); return true;", replacedBy = "return false;",
             fails = "the unpark must take", on = "2026-10-18")
-    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the second teleport", member = "VSShipCrossingOps#teleportShipAndEveryoneAboard",
-            at = "if (!teleportShipAndItsMounts(world, shipId, sx, sy, sz, px, py, pz)) {",
-            replacedBy = "if (Math.abs(px - sx) > 10000.0 || !teleportShipAndItsMounts(world, shipId, sx, sy, sz, px, py, pz)) {",
-            fails = "the second teleport must succeed", on = "2026-10-18")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the second teleport", member = "VSShipCrossingOps#teleportShipAndItsMounts",
+            at = "if (shipId == null || hull == null) {",
+            replacedBy = "if (Math.abs(px - sx) > 10000.0) {",
+            fails = "the second teleport must succeed", on = "2026-12-17")
     @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the second landing", member = "VSBridge#teleportShip",
             at = "ship.setPrevTickShipTransform(moved); ship.setShipTransform(moved);",
             replacedBy = "if (Math.abs(dx) < 10000.0) { ship.setPrevTickShipTransform(moved); ship.setShipTransform(moved); }",
@@ -215,8 +215,9 @@ public class VSShipExtremeCoordinatesTest extends AbstractSharedVsClientTest {
             + " of ForgeTestClient to within 3.0 of the ship's Y\". Each carrier alone was not measured. Since"
             + " 2026-10-07 {@code teleportShipAndEveryoneAboard} is deleted and the {@code teleport-ship} probe calls"
             + " {@code VSShipCrossingOps#teleportShipAndItsMounts} at {@code if (shipId == null || hull == null)}"
-            + " itself: the two TELEPORT witnesses above were taken on the pre-2026-10-07 form and are NOT"
-            + " re-taken at that refusal.")
+            + " itself: the two TELEPORT witnesses above were taken on the pre-2026-10-07 form and, since"
+            + " 2026-12-17, are re-taken at that refusal - the first as an always-refusal, the second as"
+            + " an X-delta refusal only the second relocation trips.")
     @Test
     public void aSeatedPilotKeepsControlAtExtremeY() throws Exception {
 

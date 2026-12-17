@@ -42,6 +42,10 @@ public class ShieldTwoBlockFloorTest extends AbstractSharedServerTest {
 
     /** Pins INV-SHD-02 (two adjacent shield blocks form a network with no cable and a one-block gap forms none). */
     @Pins("INV-SHD-02")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "SubsystemNetworkManager.WorldState#rebuild",
+            at = "if (allPositions.contains(next) && visited.add(next)) {",
+            replacedBy = "if (Boolean.FALSE) {",
+            fails = "adjacent generator+emitter (no cable) failed to power", on = "2026-12-17")
     @Test
     public void twoBlockShieldPowersWithoutCable() throws Exception {
         // Generator at G, emitter directly adjacent along +X. No cable, console or accumulator.
@@ -182,7 +186,7 @@ public class ShieldTwoBlockFloorTest extends AbstractSharedServerTest {
     @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "no coil spent on nothing",
             member = "TileEntityFieldGenerator#update",
             at = "if (VSIntegration.isShipyardRemnant(pos, VSIntegration.shipIdOfBlock(world, pos)))",
-            replacedBy = "if (false)",
+            replacedBy = "if (Boolean.FALSE)",
             fails = "an emitter in the shipyard that no ship claims spent its coil on a shell over nothing",
             on = "2026-10-15")
     @Test

@@ -86,10 +86,10 @@ public class VSShipIndexClientGroupTest extends AbstractSharedVsClientTest {
     @Pins("INV-VSK-42")
     @RedWitness(verdict = "an index addressed to another world unloaded a ship of the world the client is in",
             member = "ShipIndexDataMessageHandler#onMessage",
-            at = "if (world == null || world.provider.getDimension() != message.dimensionID)",
-            replacedBy = "if (world == null)",
+            at = "if (world == null || world.provider.getDimension() != message.dimensionID || Minecraft.getMinecraft().getConnection() != connection)",
+            replacedBy = "if (world == null || Minecraft.getMinecraft().getConnection() != connection)",
             fails = "an index addressed to another world unloaded a ship of the world the client is in",
-            on = "2026-10-19")
+            on = "2026-12-17")
     @RedWitness(verdict = "an index addressed to the client's own world must be applied",
             member = "ShipIndexDataMessageHandler#onMessage", at = "physObjectWorld.queueShipUnload(unloadID);",
             replacedBy = "", fails = "an index addressed to the client's own world must be applied",

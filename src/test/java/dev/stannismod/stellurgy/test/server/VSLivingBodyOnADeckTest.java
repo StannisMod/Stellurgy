@@ -407,7 +407,7 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
      * is the subject, so it is asserted, not gated.
      */
     @RedWitness(member = "GravityHandler#apply",
-            at = "if (dev.stannismod.stellurgy.integration.vs.DeckFrameTick.holds(entity))", replacedBy = "if (false)",
+            at = "if (dev.stannismod.stellurgy.integration.vs.DeckFrameTick.holds(entity))", replacedBy = "if (Boolean.FALSE)",
             fails = "an armor stand let go a tenth of a block above a deck, in a world without gravity, must fall"
                     + " onto the deck: it is", on = "2026-09-29")
     @Pins("ENT-3")
@@ -1115,7 +1115,7 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
      * question the readings printed beside the verdict answer.</p>
      */
     @RedWitness(verdict = "must come to rest on it", member = "EntityCollisionInjector#alterEntityMovement",
-            at = "final double origDx = dx;", replacedBy = "if (true) return null; final double origDx = dx;",
+            at = "final double origDx = dx;", replacedBy = "if (Boolean.TRUE) return null; final double origDx = dx;",
             fails = "a stand put on the hull's outer face must come to rest on it (ship-frame Y 128.0, face 127.0)",
             on = "2026-10-07")
     @NotYetRed(prose = "THE ALONG verdict has not been seen red against the current code, where the outer hull"
@@ -1135,7 +1135,7 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
      * As above, while the craft flies sideways under the stand.
      */
     @RedWitness(verdict = "must come to rest on it", member = "EntityCollisionInjector#alterEntityMovement",
-            at = "final double origDx = dx;", replacedBy = "if (true) return null; final double origDx = dx;",
+            at = "final double origDx = dx;", replacedBy = "if (Boolean.TRUE) return null; final double origDx = dx;",
             fails = "a stand put on the hull's outer face must come to rest on it (ship-frame Y 127.9999999999998,"
                     + " face 127.0)", on = "2026-10-07")
     @NotYetRed(prose = "THE ALONG verdict has not been seen red against the current code, where the outer hull"
@@ -1632,11 +1632,11 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
      * deck that the world's water reaches is let go to the world, reason {@code worldMedium}.
      */
     @RedWitness(verdict = "must be let go to the world", member = "DeckFrameTick#runInDeckFrame",
-            at = "if (DeckBoarding.worldMediumReaches(entity, shipId, local)) {", replacedBy = "if (false) {",
+            at = "if (DeckBoarding.worldMediumReaches(entity, shipId, local)) {", replacedBy = "if (Boolean.FALSE) {",
             fails = "a held body the world's water reaches on an open deck must be let go to the world (C30 ENT-1, R4)",
             on = "2026-10-19")
     @RedWitness(verdict = "must not be taken back", member = "DeckFrameTick#admissionFor",
-            at = "if (DeckBoarding.worldMediumReaches(entity, shipId, local)) {", replacedBy = "if (false) {",
+            at = "if (DeckBoarding.worldMediumReaches(entity, shipId, local)) {", replacedBy = "if (Boolean.FALSE) {",
             fails = "a body let go to the world's water must not be taken back while the water still reaches it:"
                     + " released 66 times, taken again 66 times", on = "2026-10-19")
     @Pins("ENT-1")
@@ -2660,10 +2660,10 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
      * what the world then does with a body inside its block (vanilla's), a player, or the client.</p>
      */
     @RedWitness(verdict = "must be let go crushed", member = "DeckWorldCollision#afterCarry",
-            at = "if (inside == null) {", replacedBy = "if (true) {",
+            at = "if (inside == null) {", replacedBy = "if (Boolean.TRUE) {",
             fails = "a stand a world block presses into the deck must be let go crushed", on = "2026-10-24")
     @RedWitness(verdict = "must not be taken back", member = "DeckFrameTick#admissionFor",
-            at = "if (!world.getCollisionBoxes(null, box).isEmpty()) {", replacedBy = "if (false) {",
+            at = "if (!world.getCollisionBoxes(null, box).isEmpty()) {", replacedBy = "if (Boolean.FALSE) {",
             fails = "a stand crushed into a world block must not be taken back by the deck", on = "2026-10-25")
     @Pins("ENT-10")
     @Regions(of = "ENT-10", value = {"squeezed", "inside a world block"})
@@ -3265,7 +3265,7 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
             at = "&& entry.getValue().coverage(subspacePoint) > 0", replacedBy = "&& false",
             fails = "a gravity block on a craft must hold the crew it covers", on = "2026-10-21")
     @RedWitness(verdict = "must let its crew go when the block goes", member = "DeckFrameTick#runInDeckFrame",
-            at = "if (!DeckBoarding.craftFieldReaches(entity, shipId, local)) {", replacedBy = "if (false) {",
+            at = "if (!DeckBoarding.craftFieldReaches(entity, shipId, local)) {", replacedBy = "if (Boolean.FALSE) {",
             fails = "a craft whose gravity block is broken must let its crew go", on = "2026-10-21")
     @Pins("CREW-C17")
     @Test

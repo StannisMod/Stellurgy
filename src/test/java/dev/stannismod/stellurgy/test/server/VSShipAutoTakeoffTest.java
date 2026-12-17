@@ -97,15 +97,16 @@ public class VSShipAutoTakeoffTest extends AbstractSharedServerTest {
     @RedWitness(verdict = "rides on", member = "GuidanceTarget#writeToNBT",
             at = "nbt.setString(NBT_KIND, KIND_ORBIT);", replacedBy = "nbt.setString(NBT_KIND, \"\");",
             fails = "in space the take-off's order arrives at the overworld's orbit", on = "2026-10-23")
-    @RedWitness(verdict = "arrives", member = "ShipEntryController#entryPoint",
-            at = "frames.positionInCell(cell, b.absoluteAt(tick), tick)",
-            replacedBy = "CellFrames.STATIC.positionInCell(cell, b.absoluteAt(tick), tick)",
-            fails = "in space the take-off's order arrives at the overworld's orbit", on = "2026-10-23")
-    @RedWitness(verdict = "arrives at its body's own ring", member = "ShipEntryController#entryPoint",
-            at = "entryRingAround(b), seed);",
-            replacedBy = "entryRingAround(java.util.Collections.max(systemBodies,"
-                    + " java.util.Comparator.comparingLong(ShipEntryController::entryRingAround))), seed);",
-            fails = "in space the take-off's order arrives at the overworld's orbit", on = "2026-10-23")
+    @RedWitness(verdict = "arrives", member = "WorldSurroundings#sphereAbout",
+            at = "BlockDelta fromHere = SpaceSubsystem.frames().positionInCell(cell, body.absoluteAt(clock), clock);",
+            replacedBy = "BlockDelta fromHere = dev.stannismod.stellurgy.space.CellFrames.STATIC.positionInCell(cell, body.absoluteAt(clock), clock);",
+            fails = "in space the take-off's order arrives at the overworld's orbit", on = "2026-12-17")
+    @RedWitness(verdict = "arrives at its body's own ring", member = "ShipEntryController#resolveEntryCoord",
+            at = "entryRingAround(launch),",
+            replacedBy = "entryRingAround(java.util.Collections.max(dev.stannismod.stellurgy.universe.UniverseRegistry"
+                    + ".bodiesAtOnServer(launch.addressAt(clock.getAsLong())),"
+                    + " java.util.Comparator.comparingLong(ShipEntryController::entryRingAround))),",
+            fails = "in space the take-off's order arrives at the overworld's orbit", on = "2026-12-17")
     @RedWitness(verdict = "issued", member = "TileAdvancedFlightComputer#toggleAutoTakeoff",
             at = "issueMotion(takeoff);", replacedBy = "",
             fails = "the take-off key must hand the craft's motion slot one GO_TO the orbit", on = "2026-10-23")

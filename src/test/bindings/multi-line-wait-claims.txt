@@ -1,4 +1,4 @@
-# Wait claims whose `at` crossed a line break when the one-line rule was set — debt, not a form.
+# Wait claims whose `at` crossed a line break when the one-line rule was set тАФ debt, not a form.
 # A claim names ONE line of its method, its words on that line, outside any comment (checkTestBindings ->
 # WaitLoops). A claim listed here may still cross line breaks, and names only the line its match STARTS on.
 # Each stands among identical lines (a repeated wait, a repeated loop header), so its one-line form needs the
@@ -30,7 +30,6 @@ dev.stannismod.stellurgy.test.client.VSGroundFlightGroupTest#assembledShipLoadsW
 dev.stannismod.stellurgy.test.client.VSGroundFlightGroupTest#assembledShipLoadsWithClientPresentAndFliesAndRotatesUnderForce @Wait for (int i = 0; i < FLIGHT_WINDOW_TICKS; i++) { advanceServerAndClient(1); ffClimb = readVec(shipInfoById(shipId))[1] - pBefore[1];
 dev.stannismod.stellurgy.test.client.VSJumpDriveFixtureBoardingTest#aJumpCraftAssemblesWholeAndBothItsConsolesAnswerARealKeyPress @Wait bot().waitWorldTicks(5); bot().setKey(KEY_USE_ITEM, false); events.assertChain(seatPressMark,
 dev.stannismod.stellurgy.test.client.VSJumpDriveFixtureBoardingTest#aJumpCraftAssemblesWholeAndBothItsConsolesAnswerARealKeyPress @Wait bot().waitWorldTicks(5); bot().setKey(KEY_USE_ITEM, false); events.await(navMark, "right_click_block", "the use press aimed at the NAVIGATION CONSOLE "
-dev.stannismod.stellurgy.test.client.VSShipExtremeCoordinatesTest#doesAShipAssembleLoadAndFlyFarFromTheOrigin @Wait for (int x : xLadder) { String arrangement = arrangeFarRung(x);
 dev.stannismod.stellurgy.test.client.VSTransitCrewGroupTest#aCrewMemberLivesInHyperspaceUntilHeStepsOffHisShip @Wait advanceServerAndClient(20); long cellTileTicksAfter = gameSeen(motionTrace(cellAfcKey));
 dev.stannismod.stellurgy.test.client.VSTransitCrewGroupTest#aCrewMemberLivesInHyperspaceUntilHeStepsOffHisShip @Wait advanceServerAndClient(20); long skyAfterInCell = skyFrames();
 dev.stannismod.stellurgy.test.client.VSTransitCrewGroupTest#aCrewMemberLivesInHyperspaceUntilHeStepsOffHisShip @Wait advanceServerAndClient(20); long skyAfterStanding = skyFrames();
