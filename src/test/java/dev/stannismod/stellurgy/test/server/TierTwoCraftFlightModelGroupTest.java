@@ -3136,25 +3136,58 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
     @RedWitness(member = "TileAdvancedFlightComputer#isIdle", at = "return isZero(vCmd) && isZero(thrustCmd) && isZero(wCmd);",
             replacedBy = "return true;", fails = "SHIPCTL-21 climb", on = "2026-10-19")
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "String window = watch(craft, PARKED_TICKS,",
-            why = "the dose: two seconds of the climb held; how far it rose is the window's own record, and the"
-                    + " tank is read after it")
+            why = "the dose: two seconds of the climb held, armed only once the craft stands carried on its pad"
+                    + " - the fixture returns with the craft still taking up its laid pose, and a climb armed"
+                    + " mid-adoption is measured against the spawn pose it peaks short of; how far it rose is"
+                    + " the window's own record, and the tank is read after it")
     @Test
     public void aParkedCraftToldToClimbSpendsPropellantAndLifts() throws Exception {
         try (ConfigFlag metered = ConfigFlag.set(commands(), "rocketRequireFuel", true)) {
             Parked parked = parkedFuelledCraft("a craft on its pad told to climb");
             AssembledCraft craft = parked.craft;
             try {
+                // The climb is armed only once the craft stands carried on its pad: the fixture returns
+                // with the craft still at its raw spawn pose, a block and a half above the pad, and the
+                // physics re-seats the hull only when it adopts it. A window opened before the adoption
+                // reads the SPAWN pose as its baseline, and a whole tank of climb from the pad peaks
+                // short of that - measured at class scale: the window opened at exactly the spawn pose
+                // with the craft motionless, the tank burned dry in the first quarter engine-second,
+                // and the craft ended on its pad risen nothing. The contract measures a craft STANDING
+                // on its pad, climbing off it. The take census the wait reads flows only while a
+                // physics-step window is open, so the settle is watched through one of its own.
+                ServerWindow settling = ServerWindow.open(c -> read(c).raw(),
+                        "dev.stannismod.stellurgy.test.trace.PhysicsStepWindow", DIM,
+                        craft.afcX, craft.afcY, craft.afcZ);
+                long standMark = events.mark();
+                events.awaitMatching(standMark, "support_taken",
+                        reply -> Events.recordsWhereAll(reply, "vsShip", craft.durable).stream()
+                                .anyMatch(r -> Events.number(r, "count") > 0),
+                        "for this craft, carried by its pad",
+                        "a craft on its pad told to climb — the craft must be standing on its pad before its"
+                                + " pilot is asked for input", LINK_BUDGET_TICKS);
+                settling.close();
                 long forceMark = events.mark();
                 pilotInput(craft, "0 1 0 0 0 0", "the seated pilot, holding the climb");
                 int before = storedMb(craft, parked.tank, "the full tank");
                 String window = watch(craft, PARKED_TICKS, "the craft climbing off its pad");
                 int after = storedMb(craft, parked.tank, "the tank after the climb");
                 double rose = Events.number(window, "maxY") - Events.number(window, "y0");
+                // The census this failure leans on, made per-craft: the raw tail can answer with
+                // another test's records in a class run, and the per-step fy,vy pairs name whether the
+                // allocation delivered while the window says the craft did not rise.
+                List<String> handed = Events.recordsWhereAll(events.since(forceMark, "ship_force_applied"),
+                        "vsShip", craft.durable);
+                StringBuilder forces = new StringBuilder();
+                for (String r : handed) {
+                    forces.append("fy=").append(Events.number(r, "fy")).append(",vy=")
+                            .append(Events.number(r, "vy")).append(';');
+                }
                 measured("climb", "before=" + before, "after=" + after, "rose=" + rose, window);
                 assertTrue("SHIPCTL-21 climb: told to climb, the craft must spend propellant (" + before + " -> "
                         + after + " mB) and rise off its pad at least " + LIFTED_BLOCKS + " blocks (rose " + rose
-                        + "): " + window + " | the force the solver was handed, world frame: "
-                        + Events.tail(events.since(forceMark, "ship_force_applied"), 5),
+                        + "): " + window + " | the force the solver was handed for this craft at " + handed.size()
+                        + " steps (last, world frame: " + Events.tail(events.since(forceMark, "ship_force_applied"), 5)
+                        + "), per-step fy,vy: " + forces,
                         after < before && rose >= LIFTED_BLOCKS);
             } finally {
                 pilotInput(craft, "", "the pilot gone");
