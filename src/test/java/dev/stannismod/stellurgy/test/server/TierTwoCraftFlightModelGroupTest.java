@@ -462,9 +462,14 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      * the experiment — and its record is read once. That it describes THIS craft is structural: it was
      * opened on this craft's flight computer's address.</p>
      */
-    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.server(), doseTicks);",
+    @Wait.List({@Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.server(), doseTicks);",
             why = "the dose of the drive: the window's record describes the physics steps these ticks held, and a"
-                    + " record of the drive ENDING would say only that the dose was over, which the close below says.")
+                    + " record of the drive ENDING would say only that the dose was over, which the close below says."),
+        @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advance(client(), GameTicks.server(), 20);",
+            why = "the gap between the two gate reads beside a window that caught no steps: their difference in the"
+                    + " computer's own step counter is the measurement, a solver still stepping this craft against"
+                    + " one that dropped it, and no record carries it because phys-diag force-loads the computer's"
+                    + " chunk - it is read at the failure only, never on the green path.")})
     private String drive(AssembledCraft craft, String verb, double x, double y, double z, int doseTicks,
                          String what) throws Exception {
         ServerWindow window = ServerWindow.open(c -> read(c).raw(),
@@ -481,8 +486,25 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
         Events.assertInstrumentRan(reply, "server_flight_controller_physics_step",
                 what + " — the controller's own steps are what the window reads");
         String record = records.get(0);
+        // A window that caught no steps is discriminated by the physics loop's own gates, read here
+        // and not before on purpose: phys-diag force-loads the computer's chunk, so a green path must
+        // not sample it. physicsReady/physicsEnabled/hasChunkCache — any false one means the ship's
+        // physics never runs at all; controllerTicks flat between the two reads means the loop dropped
+        // the ship, rising means the controller runs and only the window missed it.
+        String gatesWhy = "";
+        if (Events.number(record, "steps") <= 1) {
+            String diag = "stellurgytest vs phys-diag " + DIM + " " + craft.physicsId + " " + craft.afcX + " "
+                    + craft.afcY + " " + craft.afcZ;
+            Reply gates = Reply.of(read(diag).raw());
+            long stepped = gates.integerOr("controllerTicks", -1);
+            GameTicks.advance(client(), GameTicks.server(), 20);
+            Reply gatesAgain = Reply.of(read(diag).raw());
+            gatesWhy = " | its physics, read at the failure and 20 ticks later: " + gates.raw() + " then "
+                    + gatesAgain.raw() + " (controllerTicks " + stepped + " -> "
+                    + gatesAgain.integerOr("controllerTicks", -1) + ")";
+        }
         requireArranged(what + " — the physics solver must have stepped this craft's controller"
-                + " while the window was open: " + record, Events.number(record, "steps") > 1);
+                + " while the window was open: " + record + gatesWhy, Events.number(record, "steps") > 1);
         return record;
     }
 
