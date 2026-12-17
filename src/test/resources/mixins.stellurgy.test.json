@@ -136,6 +136,7 @@
     "MixinWorldPhysicsColliderContacts",
     "MixinPhysicsObjectEvents",
     "MixinPhysicsObjectTeleportAdoption",
+    "MixinPhysicsCalculationsTeleportAdoption",
     "MixinShipPhysicsFlagEvents",
     "MixinShipPhysicsResumeEvents",
     "MixinPhysicsForceAppliedEvents",
