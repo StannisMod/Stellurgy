@@ -93,6 +93,16 @@ source, an untranslated ru row is a visible-English row, not a break.
 | mission / itemGroup / enchantment | misc | fully translated |
 | warning | GUI warning | untranslated |
 
+**The shared tooltip hint keys** `tooltip.stellurgy.hold_shift` ("Hold Shift for details") and
+`tooltip.stellurgy.hold_alt` ("Hold Alt for advanced tips") are not bound through
+`TooltipInjector`'s registry map: item and block tooltip overrides call `I18n.hasKey` on them
+directly and append the formatted line (`BlockLinkedHorizontalTexture`, `ItemPressureTank`,
+`ItemData`, `ItemBlockFluidTank`, and `TooltipInjector`'s own fallback chain) `[V]` — the same
+guarded-lookup discipline, a second binding path. `tooltip.stellurgy.none` is asked about the same
+way but is defined in NO shipped locale, so its guarded fallback — the hardcoded string "None" —
+always answers (`TooltipInjector.java:358`) `[V]`; a key the code probes but no lang file defines,
+covered by the guard and therefore a translation gap, not a raw-key leak.
+
 ## Collisions & risks
 
 - **R1, R2, R3, R7** — retired (the numbers stay burned).

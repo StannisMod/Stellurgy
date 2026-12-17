@@ -89,7 +89,10 @@ field names (`minDimension`, `orbitHeight`, `lavaCentrifugePower/Time`, `station
 (`doDaylightCycle`, `doWeatherCycle`, `forge.test.client`), and packet-only fields
 (`pressure` — an int —, `breathable`, `warning`, `holds` in `PacketAtmSync`; `yLevel` — the
 holo-projector's layer choice, decoded into `PacketItemModifcation`'s payload compound and never
-persisted under that name → **C2**). They are excluded from the persistence
+persisted under that name → **C2**). It also
+matches the vendored AFFS `Configuration.getInt/getFloat` calls, whose names are config keys not
+NBT keys (`accumulatorBuffer`, `explosionImpactEnergyPerResistance`, `minimumImpactEnergyCost`,
+`projectileImpactEnergyPerVelocitySq` → **C4**). They are excluded from the persistence
 analysis but listed here so contract coverage counts them as owned.
 
 ## Disambiguation — the high-fanout keys
@@ -146,9 +149,12 @@ centred on; both classes write the triple into their own compound, `SpaceObjectB
 `SpaceStationObject.java:715-717` `[V]`),
 `rotationX`, `rotationY`, `rotationZ` (the station's orientation about each axis —
 `SpaceObjectBase.java:261-263` write, `:278-280` read, and `SpaceStationObject.java:726-728` write,
-`:792-794` read for the same keys), `deltaRotationX`/`Y`/`Z`, `launchposX`/`launchposY`, `isAnchored`,
+`:792-794` read for the same keys), `deltaRotationX`/`deltaRotationY`/`deltaRotationZ` (the station's angular
+velocity per axis, `SpaceObjectBase.java:265-266` and `SpaceStationObject.java:730-731`),
+`launchposX`/`launchposY`, `isAnchored`,
 `created`, `occupied`, `autoLand`, `direction`, `destinationDimId`, `fuel`, `orbitalDistance`,
-`targetOrbitalDistance`, `targetGravity`, `targetRotationX`/`Y`/`Z`, `knownPlanets`,
+`targetOrbitalDistance`, `targetGravity`, `targetRotationX`/`targetRotationY`/`targetRotationZ`
+(the commanded rotations per hour, `SpaceStationObject.java:724-725`), `knownPlanets`,
 `transitionEta`, `numPlayers`, `spawnPositions`, `warpCorePositions`, `dockingPositons`.
 `SpaceObjectManager` (**global-SavedData**): `spaceContents`, `expireTime`, `nextInt`, `numPlayers`,
 `nextStationTransitionTick`. `TileOrbitalRegistry`: `id`, `tab`, `anchored`, `buttonSat`,
@@ -183,7 +189,8 @@ station destination or an asteroid chip names, `TileGuidanceComputer.java:551-55
 `EntityHoverCraft`: `up`/`down`.
 
 **rocket-assembly** — `TileRocketAssemblingMachine`: `id`, `status`, `building`, `bb`, `bytes`(via),
-`minX`/`Y`/`Z`, `maxX`/`Y`/`Z`, `pwr`, `tik`, `scanTime`, `scanTotalBlocks`,
+`minX`/`minY`/`minZ`, `maxX`/`maxY`/`maxZ` (the scanned rocket's bounding box, doubles,
+`TileRocketAssemblingMachine.java:1075-1079` write, `:1120-1121` read), `pwr`, `tik`, `scanTime`, `scanTotalBlocks`,
 `infrastructureLocations`. `StorageChunk` (own compound + per-tile sub-tags): `id`, `mass` (kg),
 `xSize`/`ySize`/`zSize`, `idList`, `metaList`, `tiles`, `hasServiceMonitor`, `x`/`y`/`z` (cells),
 `damageLayer` (the blob's block-damage stages, written by `DamageLayer`; absent = an undamaged blob).
@@ -217,7 +224,9 @@ the structure is fully formed, and whether the formed machine renders as one
 (`libvulpes/tile/multiblock/TileMultiBlock.java:588-589`, read `:597-598`) `[V]`.
 Gravity/railgun: `state`, `redstoneState`, `radius`, `bytes`,
 `gravity`, `currGravity`, `progress`, `minTfrSize`/`minTransferSize`, `fireStatus`.
-Astrobody: `researchingAtmosphere`/`Distance`/`Mass`, `atmosphereProgress`/`distanceProgress`/
+Astrobody: `researchingAtmosphere`, `researchingDistance`, `researchingMass` (which researches the
+processor runs; **written to disk but read only from the network sync** — see the dead-key table),
+`atmosphereProgress`/`distanceProgress`/
 `massProgress`. Observatory: `io`, `lb`/`ls`/`pb`/`ps`, `button`/`lastButton`, `printedButtons`,
 `printedSetSeed`, `lastSeed`/`lastType`, `isOpen`/`openProgress`, `viewableDist`, `en`;
 region-survey half — `regionScan` (a nested `RegionScan`: `distCells`/`stride`/`start`/
@@ -343,8 +352,8 @@ not exposed to sided automation. Preparation frames are transient update type 2,
 not world state: `request`, `capturedTick`, `readiness`, `requested` (stack), optional
 `chassis`/`parts` [{`slot`, `stack`, `functioning`}], `occupiedModules`, configured
 `massKg`/`shieldMassKg`, `shielded`, `protonFactor`/`electronFactor`, the assembled hardware's
-budgets `generationFePerTick` and `dataCapacity` (power generation and data capacity; the FE-storage
-budget rides the same frame) and `workingDrawFePerTick` (the known operating draw — upkeep plus the
+budgets `generationFePerTick` and `dataCapacity` (power generation and data capacity), `storageFe`
+(the FE-storage budget, `ProbePreparation.java:65`) and `workingDrawFePerTick` (the known operating draw — upkeep plus the
 payload's own, written only when the assembled satellite type is known); `matches`, `unindexed`,
 `selectedRecipe`, `recipe`.
 A recipe contains `kind`, `draws`, optional `controller`/`timeTicks`/`powerFePerTick`/`gridWidth`/
@@ -373,7 +382,8 @@ probe outlived its record), and beside it `pack` {`notes` [string], `readings` [
 **api-public** — `StatsRocket` (`rocketStats` sub-tag): `thrust` (newtons, a LONG — one nuclear core rates
 4.9e7 N, so an int saturated at a few dozen cores), `mass` (kg), `drillingPower`,
 `passengerSeats`, `dynStats`, `engineLoc`, `workingFluid`, `fuelFluid`, `oxidizerFluid`,
-`playerXPos`/`YPos`/`ZPos`, the counted propellant pools `fuelMonopropellant`,
+`playerXPos`, `playerYPos`, `playerZPos` (the pilot seat's position in the rocket,
+`StatsRocket.java:881-882`, `:962-963`) `[V]`, the counted propellant pools `fuelMonopropellant`,
 `fuelBipropellant`, `fuelOxidizer`, `fuelNuclearWorkingFluid`, `fuelIon`, `fuelWarp`,
 `fuelImpulse` (mB of each tank role's propellant aboard) with the capacity twin of each —
 `fuelCapacityMonopropellant`, `fuelCapacityBipropellant`, `fuelCapacityOxidizer`,
@@ -429,7 +439,25 @@ the record — `MissionResourceCollection.java:198-200` write, `:226-228` read) 
 
 **util-core** — `ItemAirUtils` (**shared-stack-tag** stack): `air`. `SpacePosition`: `x`/`y`/`z`, `pitch`/
 `yaw`/`roll`, `star`, `world`, `spacePosition`, `isInInterplanetarySpace`. `NBTHelper` (generic
-helpers): `name`, `meta`, `minX`/`Y`/`Z`, `maxX`/`Y`/`Z`. `NBTStorableListList`: `list`, `dim`, `loc`.
+helpers): `name`, `meta`, `minX`/`minY`/`minZ`, `maxX`/`maxY`/`maxZ` (the AABB serializer,
+`NBTHelper.java:209-213` write, `:221-225` read). `NBTStorableListList`: `list`, `dim`, `loc`.
+
+**libvulpes** — `TileMultiblockMachine` (each machine's own compound): `inputItems`,
+`outputItems`, `outputFluids` — the mid-process buffers, `NBTTagList`s of vanilla
+`ItemStack`/`FluidStack` compounds, written only when the collection exists and read behind
+`hasKey`, so a reload neither loses a partly-produced batch nor invents one
+(`TileMultiblockMachine.java:629,642,654` write, `:664-696` read) `[V]`. `EmbeddedInventory` (a
+machine's own slot store) also writes `outputItems`, but KEYED: each entry carries a `Slot` byte and
+the size rides a separate key — same name, different compound, different shape; a reader that
+expects one shape silently mishandles the other (`EmbeddedInventory.java:57` write, `:83` read)
+`[V]`. The shared `UniversalBattery` writes `energy` and `maxEnergy` (the buffer's capacity) into
+every compound its owner saves — a satellite's own compound (`SatelliteBase.java:280,303`) and the
+power tiles' TE compounds (`TileEntityPowerMachine.java:20`, `TileEntityForgeProducer.java:102`,
+`TileEntityRFConsumer.java:81`); read with no `hasKey` guard, so an absent key reads as an empty,
+zero-capacity battery rather than being refused. The holo-projector's phantom block
+(`TileSchematic`, placed by `BlockPhantom`) persists `blockIds`/`blockMetas` — parallel int arrays
+of the vanilla block ids and metadata the projection cycles through (`TileSchematic.java:99-100`
+write, `:113-115` read) `[V]`.
 
 **libvulpes** — the vendored machine library's own tiles; the Stellurgy machines extending them add
 their keys under their own subsystems above. The multiblock base makes one writer serve disk AND
@@ -515,11 +543,12 @@ collides with a `DimensionProperties` key (`orbitalDistance`≠`orbitalDist`, `r
 
 | key(s) | owner | note |
 |--------|-------|------|
-| `researchingAtmosphere`/`Distance`/`Mass` | `TileAstrobodyDataProcessor` | `readFromNBT` omits them (only `readNetworkData` reads) → research toggles reset on restart |
+| `researchingAtmosphere`/`researchingDistance`/`researchingMass` | `TileAstrobodyDataProcessor` | `readFromNBT` omits them (only `readNetworkData` reads, `TileAstrobodyDataProcessor.java:501-506`) → research toggles reset on restart |
 | `peakInsolationMultiplier`(+`WithoutAtmosphere`) | `DimensionProperties` | written+read but both getters recompute+overwrite → dead-on-read |
 | `target_sea_level` | `DimensionProperties` | both read and write fully commented — a dead key |
 | `seatShip` | `EntityDummy` | UUID of the ship a pilot-seat dummy was bound under; read back as saved, never re-derived — an orphan loaded with its old chunk must not claim the ship given that claim since |
 | `plannedHarvestMb` | `EntityStationDeployedRocket` | `readMissionPersistentNBT` never reads it (harmless — entity `setDead()`s) |
+| `centerPos` / `claimedChunks` | `VSChunkClaim` (vendored VS) | the NBT write method has no caller anywhere in the compiled roots — a claim persists through the per-world ship-data JSON, where the same two names are Jackson constructor properties, so this NBT pair never reaches disk (`VSChunkClaim.java:52-63`; the only `.writeToNBT(` call sites in the vendored tree are tile-entity ones) |
 | `pitch`/`roll` | `SpacePosition` | `readFromNBT` writes them back into the tag it is reading (dead writes) |
 | `air` | `ItemSpaceChest` | all `air` int logic commented out; a test still pins an `air` key production never writes |
 | `fuelTime`, `maxFuelTime` | `TileEntityItemFueledMachine` | the abstract base has no subclass in any compiled root — no tile instantiates it, so no save ever carries these keys (`TileEntityItemFueledMachine.java:38-39`) |
@@ -572,6 +601,7 @@ resolved once at `populate` rather than guessed at read time.
 | `universeDerivationFingerprint` | `UniverseRegistry` root | 16 hex over `UniverseRegistry.derivationFingerprintOf(schema.bodyDerivation())` — what this world's schema answered about BODIES when it was made, measured by running fixed seeds, cells and one sun-like star through the real `IBodyDerivation` and hashing the profiles. The sibling of `universeLawsFingerprint`, which measures `laws()` alone and is blind to a re-derivation of the planets, so this one is what guards a released version against an in-place edit of its bodies. **Empty means NEVER MEASURED**, not "mismatch": a save without the key is adopted rather than refused |
 | `universeUpgradeArmed` | `UniverseRegistry` root | an operator's ONE-SHOT permission for the next load to accept a changed `galaxyConfigFingerprint`. It is persisted rather than held in memory because the load it authorises is in a different session by construction — a changed configuration refuses the boot, so the permission must be given by the session before it. Consumed only when the fingerprint actually differs; an unchanged boot leaves it standing |
 | `galaxyConfigFingerprint` | `UniverseRegistry` root | 16 hex chars of SHA-256 over the effective `GalaxyGenConfig` (`GalaxyGenConfig.fingerprint()`), or over `"none"` for an authored-anchors-only universe (a pack's `<galaxyGen procedural="false"/>`; no `<galaxyGen>` at all is the shipped configuration's fingerprint, not `"none"`). Stable across JVMs by construction: no `hashCode` anywhere, doubles via `doubleToLongBits`, lists in declared order. A difference at load refuses it — a retuned knob is not balance, it is a different universe, and every unpinned system moves with it |
+| `anchorsSeeded` | `UniverseRegistry` root | boolean: the authored galaxy anchors have been placed once. A load that finds it set does not place them again — re-placing would re-resolve each anchor's cell at the galaxy's CURRENT rotation angle and silently move every authored system. Absent reads as not seeded, so the anchors are placed and the flag written (`UniverseRegistry.java:1425-1440` the guarded placement, `:1965` read, `:2025` write) `[V]` |
 
 ## Planet generation keys
 
@@ -627,6 +657,7 @@ a flight that no longer exists.
 | `mount` | compound: `yaw`, `pitch`, `cmdYaw`, `cmdPitch`, `commanded`, `drive` (a `TurretDriveState` ORDINAL) |
 | `energy` / `energyMax` | the FE buffer's contents and its size. The size is saved because it is derived from the build, and a reload that resized it to the default would silently dump a big gun's reserve |
 | `heat` / `cooldown` | how hot it is, and ticks left before the next round |
+| `beamRecharging` | boolean: a beam gun whose FE feed fell behind has gone dark and is saving up one full firing quantum before re-lighting, rather than sputtering tick by tick (`TileTurret.java:272-279`; persisted `:1067`, restored `:1095`) `[V]` |
 | `shots` | how many rounds this gun has fired; diagnostics, and what the standalone tests read |
 | `hasTarget` + `targetX/Y/Z` | the gun's OWN target (the linker's), absent when it has none. The network's target is not saved here — it belongs to the network, not to the gun |
 | `targetEntity` | the entity this gun follows on its own (absent = none). The network's entity target is the network's, not saved here |
@@ -677,6 +708,23 @@ carries a code device matching it (`isAuthorized` → `CodeUtils.entityHasMatchi
 `affs/te/TileEntityContourInjector.java:213-215`) — the same credential family as the hull
 transponder's device code, held here by the field rather than by a device `[V]`.
 
+## The shield console and contour injector (AFFS)
+
+Both tiles persist the network solve's own answers beside their state, and each syncs the very
+compound it saves — its update tag is its `writeToNBT`.
+
+| key | where | meaning |
+|---|---|---|
+| `injectorCount` | `TileEntityShieldConsole` | how many contour injectors the console's network counts (the solve's sink count; shown beside cable and generator counts) (`TileEntityShieldConsole.java:439` write, `:467` read) `[V]` |
+| `generationPerTick` | `TileEntityShieldConsole` | the network's shield-energy generation per tick, as the last solve answered (`:445` write, `:473` read) `[V]` |
+| `rootX`, `rootY`, `rootZ` | `TileEntityShieldConsole` | the network solve's root position, where the solve stands (`:449-451` write, `:479-481` read) `[V]` |
+| `requestedShieldEnergy` | `TileEntityContourInjector` | the injector's declared shield-energy request — its free capacity, so the network knows what to feed it; clamped nonnegative on read (`TileEntityContourInjector.java:542` write, `:557` read) `[V]` |
+| `interiorCount` | `TileEntityContourInjector` | how many blocks the contour field encloses; the field's maintenance bill is this times the per-block cost (`:546` write, `:561` read, `:367` the bill) `[V]` |
+| `minY`, `minZ`, `maxY`, `maxZ` | each entry of the console's saved network-map marker list | an area marker's bounds, the box it highlights on the network map screen (a point marker writes the same keys collapsed onto its point; `NetworkMapMarker.java:159-164` write, `:175-179` read) `[V]` |
+
+`outputItems` also appears in the vendored libVulpes inventory block above — same key, two
+compounds, two entry shapes; see that block.
+
 ## Player-binding and moon-zone keys
 
 | Key | Where | What |
@@ -704,6 +752,8 @@ transponder's device code, held here by the field rather than by a device `[V]`.
 |---|---|---|
 | `hullRadius` | `stellurgy_shipledger` (`ShipLedgerData`, overworld MapStorage), in each `ships[]` compound | double, blocks: the radius of the smallest sphere about the ship's position holding its hull, as the ship last measured itself in its own world (space/hyperspace-and-persistence MECH-SPC-09). Written only for a ship that has measured itself; absent reads back as never measured, NaN. What a craft sent to that ship from beyond the next cell jumps out beside, whether or not the ship's world is loaded (ship-guidance MECH-GDN-08) `[V]`. |
 | `arrivalFailed` | `stellurgy_shipledger`, in each `ships[]` compound | boolean: an abandoned arrival remains a settled occupant, but guidance reports its failure instead of waiting. Written and read for every settled row; a measured hull report clears the flag, an unmeasured report preserves it (`ShipLedgerData.java:177,239-240,269`; space/hyperspace-and-persistence MECH-SPC-09) `[V]`. |
+| `cellVisits` | `stellurgy_shipledger`, root | a list of `{cell, visit}` compounds — each known cell's name with the space-clock tick it was last visited at. Persisted because without it every cell looks freshly visited after a restart and age-based GC never fires (`ShipLedgerData.java:245-252` read, `:279-286` write, handed to the subsystem by `loadVisits` `:183-189`) `[V]`. |
+| `travelled`, `tgt`, `hyperAnchor` | `stellurgy_shipledger`, in each `transits[]` compound (one `TransitRecord` per in-flight jump) | the record's progress triple: `travelled` is blocks flown so far of the distance the flight was priced at; `tgt` is the target cell as a `GalacticCoord` sub-compound (with `org` naming the origin — a mid-flight state is origin name, target name and progress, never a raw absolute); `hyperAnchor` is the packed `BlockPos` long of where the ship's blocks landed in their hyperspace lane, the position every later lookup about this ship is keyed on, absent when the transit holds no physical ship (`TransitRecord.java:94,102,119` write, `:138-140,147` read) `[V]`. |
 
 ## Tactical observer memory
 
@@ -745,7 +795,11 @@ own this symmetric format [V].
 
 The tactical readout's NBT is transient wire data, not another saved picture: `contacts` contains
 `key`, `x/y/z`, `class`, `quality`, `age` and `designation`; `designationLost`, `sensors` and
-`degraded` describe the instrument state. The console's tolerance editor is seeded from the same
+`degraded` describe the instrument state. The console's own status readout on the same wire adds
+`onTarget` — how many of the battery's guns are on their target, beside the totals for `guns` and
+the out-of-arc `saturated` — and `toleranceFirstPercent`/`toleranceSecondPercent`, the network's
+contact-tolerance steps written as percents for the screen's editable tolerance fields
+(`TileWeaponConsole.java:546-547,553` write; `:623-628,655-657` read) `[V]`. The console's tolerance editor is seeded from the same
 readout: `forgivenessPercentPerMinute` is the contact-tolerance policy's forgiveness rate converted to
 percent per minute for display, written by `TileWeaponConsole#readoutTag` and read once into the
 editor's fields (`TileWeaponConsole.java:548,658`) `[V]`. Its measured-only field boundary is owned by

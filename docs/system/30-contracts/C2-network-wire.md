@@ -96,6 +96,16 @@ reordering renumbers the tail.**
 Every S→C packet has an `executeClient` body and an empty `executeServer`, so a spoofed inbound copy on
 the server is inert (INV-NW-02).
 
+Two of these packets carry test-instrument keys when the shipped `/stellurgytest` gas-harvest fixture
+drives them; production gameplay never writes or reads them, and only the test corpus does. A
+re-sent native satellite packet (`PacketSatellite`, Reg#2) is marked `stellurgyTestIrregularInfrastructure`
+beside a synthetic irregular infrastructure list; a dimension-properties envelope (`PacketDimInfo`,
+Reg#1) is marked `stellurgyTestRepeatedMission` and `stellurgyTestMissionId` (which native satellite
+id the reuse is about), and its two competing satellite compounds are each tagged
+`stellurgyTestVariant` (`original`/`replacement`). They are named here rather than in C1 because
+they ride the wire and never reach disk; a client reading these packets simply carries the unknown
+keys (`command/test/GasHarvestFixtureProbe.java`) `[V]`.
+
 ## Auxiliary SimpleImpl channels (no PacketRegistry id)
 
 Three more netty channels ride beside the `PacketRegistry` channel, each a Forge `SimpleNetworkWrapper`

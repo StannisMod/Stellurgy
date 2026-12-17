@@ -114,7 +114,8 @@ acknowledges it.
 far-subspace spike passed at the same magnitude; the cause is unexplained. The allocator's cursor
 `lastChunkX`/`lastChunkZ` is serialized with the ship registry (VS's mapper serializes fields) while
 `CHUNK_X_START` is `static final`, so an existing world restores a cursor outside the current predicate
-and `VSChunkClaim.writeToNBT` stores absolute chunk coordinates; the constant therefore cannot move once
+and the ship registry's JSON serialization stores each claim's absolute chunk coordinates (the claim's
+Jackson properties; the claim's NBT writer has no caller); the constant therefore cannot move once
 a world exists `[V]`.
 
 ## 3. The bubble grid: grid cell + refcount
