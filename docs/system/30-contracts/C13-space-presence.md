@@ -54,7 +54,12 @@ Presence is the wider term: every aboard player has presence; not every present 
   ship-relative point is stored relative to the flight computer, never as a raw subspace
   coordinate. A VS id and a raw subspace point are what a re-assembly invalidates, so the crew system
   persists neither. The point half is pinned by
-  `ShipRelativePointTest#aStoredDeckPointIsMeasuredFromTheComputerAndSurvivesAnyReassembly`. FOR: PRES-4.
+  `ShipRelativePointTest#aStoredDeckPointIsMeasuredFromTheComputerAndSurvivesAnyReassembly`. The
+  record's own encoding names its axes: a SEATED record stores its seat as the `afcDx`/`afcDy`/`afcDz`
+  triple — the seat's flight-computer link offset, the same identity a crossing matches seats by —
+  and a STANDING record its deck point as the `standDx`/`standDy`/`standDz` triple relative to the
+  same computer, those keys written only for that posture (`ShipAboardTag.java:238-247` write,
+  `:284-286` read) `[V]`. FOR: PRES-4.
 - **PRES-6 (write cadence, ONE writer)** `[A][SYS]` The durable record has exactly ONE writer and is
   refreshed at most once a second (20 ticks), plus on the events that precede a read — logout and
   world save. It is NOT maintained per tick (R6). Ruling R9 (2026-07-26): the crew system has no deck

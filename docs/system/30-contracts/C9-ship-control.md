@@ -16,9 +16,15 @@ this mechanic names the clause it restores.**
 **seat position** = the seat's `BlockPos` in the frame it occupies: WORLD while UNASSEMBLED, ship
 SUBSPACE once ASSEMBLED. **mount dummy** = `EntityDummy`, the WORLD-frame entity the player rides.
 **the binding** = dummy→seat: `SEAT_POS` via `EntityDummy.setSeatPos` `[V]`; frame is implicit —
-whatever the seat had at bind time. **the link** = seat→computer: a relative offset on the seat tile
-(`TilePilotSeat.linkToFlightComputer`, resolved by `getFlightComputerPos`) `[V]`, written at assembly and by the
-build probe. **the linked computer** = the `TileAdvancedFlightComputer` at
+whatever the seat had at bind time. The binding's persisted form on the dummy's entity NBT is the
+`seatX`/`seatY`/`seatZ` triple — the bound seat's block position, written only while a seat is bound
+and restored on load as it was saved, never re-derived from the coordinate
+(`EntityDummy.java:590-592` write, `:578-581` read) `[V]`. **the link** = seat→computer: a relative
+offset on the seat tile (`TilePilotSeat.linkToFlightComputer`, resolved by `getFlightComputerPos`)
+`[V]`, written at assembly and by the build probe; its persisted form on the seat tile's own NBT is
+the `afcDx`/`afcDy`/`afcDz` triple — the linked computer's position minus the seat's, recorded on
+the pad and invariant under the rigid relocation a crossing applies
+(`TilePilotSeat.java:380-382` write, `:390-392` read) `[V]`. **the linked computer** = the `TileAdvancedFlightComputer` at
 `TilePilotSeat.getFlightComputerPos()` — the craft's sole command authority. ("The ticking computer"
 is retired: ALL AFCs tick, so the phrase denotes nothing on a multi-AFC craft.) **boarding paths**:
 P1 = world-frame right-click (`BlockPilotSeat.onBlockActivated`) `[V]`; P2 = probe/subspace

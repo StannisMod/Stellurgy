@@ -39,6 +39,11 @@ its current declarations plus that player's personal inventory. Explicit replies
 tile-update type 2 and echo the request; stale replies do not replace the current
 client view. Buttons 102/103 open preparation/return pages. No inventory is consumed
 by an inspection request and no periodic base scan is introduced.
+The guidance computer's release-status reply decodes its machine payload into a transient
+compound — `orbitLine` among its fields, the orbit line's altitude in km for a satellite release
+from that computer — written into the payload server-side (`TileGuidanceComputer.java:230-231`),
+decoded client-side (`:249`) and applied to the release readout (`:265`); it never reaches a disk
+save `[V]`.
 
 `PacketRegistry.registerAll` opens the channel with ONE ordered list (`PacketRegistry#declared`) during
 `Stellurgy#preInit`; the codec numbers the classes in list order — MECH-NW-01, INV-NW-01. The list

@@ -409,6 +409,7 @@ AFFS config (`affs/config/ModConfig.java`):
 | `emitterRadiusDamagePenaltyMax` | shield | `0.5` | Share of an emitter's radius lost one stage from destruction; still billed for the declared radius. `0` = no shrink |
 | `shieldStrikeReflectionRestitution` | `Weapons` | `1.0` | Share of a declared travelling body's relative speed kept on reflection off a shell. `0` = reflected bodies stop at the shell |
 | `contourMaintenanceEnergyPerFieldBlock` | contour | `4.0` | The contour field's per-tick upkeep while active: the drain is `max(1, ceil(interiorCount × this))` (`affs/te/TileEntityContourInjector.java:366-368`, drawn from the buffer at `:92-93`), scaled by the interior count the key's name does not mention. `0` is floored back to the minimum of 1 — an active field never costs nothing; loaded at `affs/config/ModConfig.java:229-236` `[V]` |
+| `entityImpactEnergyPerVelocitySq` | impact | `160.0` | Energy drained per unit of a non-projectile entity's inward speed-squared when it strikes a shell — the entity pricing multiplier, applied where an impact is priced (`affs/config/ModConfig.java:130-137` reads it from the config file; `affs/te/TileEntityFieldGenerator.java:776` and `affs/te/TileEntityContourInjector.java:478` apply it). `0` = an entity impact is priced at the per-impact base floor alone |
 
 **There is deliberately no flag that switches this off.** Damage and wear advance the same stage
 counter, so a switch here would be a switch that makes ships unkillable; `partsWearSystem`

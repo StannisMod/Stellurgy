@@ -137,7 +137,9 @@ additive over the global set).
 
 **space-stations** — `SpaceStationObject`/`SpaceObjectBase` (**delegated-co-write** compound, shared with
 DimensionProperties above): `id`, `posX`, `posY`, `posZ`, `altitude`, `spawnX`/`Y`/`Z`,
-`rotationX`/`Y`/`Z`, `deltaRotationX`/`Y`/`Z`, `launchposX`/`launchposY`, `isAnchored`,
+`rotationX`, `rotationY`, `rotationZ` (the station's orientation about each axis —
+`SpaceObjectBase.java:261-263` write, `:278-280` read, and `SpaceStationObject.java:726-728` write,
+`:792-794` read for the same keys), `deltaRotationX`/`Y`/`Z`, `launchposX`/`launchposY`, `isAnchored`,
 `created`, `occupied`, `autoLand`, `direction`, `destinationDimId`, `fuel`, `orbitalDistance`,
 `targetOrbitalDistance`, `targetGravity`, `targetRotationX`/`Y`/`Z`, `knownPlanets`,
 `transitionEta`, `numPlayers`, `spawnPositions`, `warpCorePositions`, `dockingPositons`.
@@ -150,13 +152,17 @@ DimensionProperties above): `id`, `posX`, `posY`, `posZ`, `altitude`, `spawnX`/`
 **rocket-entity** — `EntityRocket` (entity compound): `data`, `pos`, `loc`, `infrastructure`,
 `satallite`, `orbit`, `flight`, `selection`, `destinationDimId`, `lastDimensionFrom`,
 `drainOwedFuel`/`drainOwedOxidizer` (the fraction of a millibucket the drain still owes, C10 STAT-33),
-`inSpaceFlight`, `motionX`/`Y`/`Z`, `up`/`down`/`left`/`right`, `flightMode`, `DataType`,
+`inSpaceFlight`, `motionX`, `motionY`, `motionZ` (the entity's own velocity, restored on load so a
+coasting rocket resumes its flight instead of stopping — `EntityRocket.java:3301-3303` write,
+`:3226-3228` read) `[V]`, `up`/`down`/`left`/`right`, `flightMode`, `DataType`,
 `stellurgyRocketTransferGrace`, and Free-Flight v2 set (`flightAssistOn`, `ffHasLeftGround`,
 `ffLiftoffTargetY`, `ffQuatW`/`ffQuatX`/`ffQuatY`/`ffQuatZ` (the free-flight attitude quaternion —
 written unconditionally as the source of truth, the Euler angles being derived,
 `EntityRocket.java:3310-3313`; loaded as one unit behind the `ffQuatW` guard — absent means the
 upright identity, `EntityRocket.java:3234-3239` [V]), `ffFwd`/`ffStrafe`/`ffVert`/`ffPitch`/`ffYaw`/
-`ffRoll`/`ffBrake`/`ffCut`, `faSetpointFwd`/`Right`/`Up`, `rcs_mode`, `rcs_mode_cnt`).
+`ffRoll`/`ffBrake`/`ffCut`, `faSetpointFwd`, `faSetpointRight`, `faSetpointUp` (the FA velocity
+setpoint in the rocket's own forward/right/up axes; a missing key reads as zero, the hover intent —
+`EntityRocket.java:3318-3320` write, `:3257-3259` read) `[V]`, `rcs_mode`, `rcs_mode_cnt`).
 `EntityStationDeployedRocket`: `gas`, `fwd`, `launchX`/`Y`/`Z`, `AlaunchX`, `AlaunchY`,
 `AlaunchZ` — the departure position written twice: floored to an int triple, and exact as doubles
 (the point the coasting and hover motion is anchored to, set from the spawn position;
@@ -372,7 +378,9 @@ completes the link on reads it back as its master; sneak-use zeroes the compound
 (`libvulpes/items/ItemLinker.java:133-148`, reset `:165-174`) `[V]`.
 
 **mission** — `MissionResourceCollection`: `loc`, `duration`, `persist`, `rocketStats`,
-`rocketStorage`, `startDimid`, `launchDim`, `startWorldTime`, `launchPosX`/`Y`/`Z`,
+`rocketStorage`, `startDimid`, `launchDim`, `startWorldTime`, `launchPosX`, `launchPosY`,
+`launchPosZ` (where the mission's rocket lifted off from, captured at creation and read back into
+the record — `MissionResourceCollection.java:198-200` write, `:226-228` read) `[V]`,
 `plannedHarvestMb`. `MissionGasCollection`: `gas`, `plannedHarvestMb`. `MissionOreMining`:
 `asteroidType`, `asteroidUUID`.
 
@@ -477,6 +485,8 @@ All in private compounds — no collision with the tables above.
 | `navTarget` / `navHasTarget` | `TileNavigationComputer` | the coordinate the ship is aimed at (absent flag = no target) |
 | `afcOffset` | `TileNavigationComputer` | RELATIVE offset to the ship's flight computer (a long-packed `BlockPos`); relative because a ship's blocks move as a body |
 | `syncChannel` | `TileNavigationComputer` | which channel this computer syncs its crystal on; 0 = none |
+| `navSkyLabels` | `TileNavigationComputer` | whether this console's sky shows the body labels; an ABSENT key reads as ON — the label is a diagnostic before it is a player affordance (`TileNavigationComputer.java:1037` write, `:1059` read; rides the update tag, which is the whole wire for the toggle) `[V]` |
+| `navForecast` | `TileNavigationComputer` | the console's forecast text, recomputed about once a second; persisted and synced to the client through the same update tag (`TileNavigationComputer.java:1038` write, `:1065` read) `[V]` |
 
 ## Ship thermal keys
 
@@ -716,3 +726,23 @@ ordinary intent. A recycled dimension slot does not make a measurement valid in 
 | `name`, `motion`, `rangeBlocks`, `weapons`, `classification`, `maximumContactAgeTicks`, `sensors`, `route` | namespaced behaviour and explicit ordinary command slots; absent sensors means retain, route is required exactly for ROUTE motion |
 | `measuredX`, `measuredY`, `measuredZ`, `measuredRadius`, `measuredUntil`, `measuredCell` | held world geometry, observed envelope radius, inclusive expiry and optional logical space cell; region holding uses the same geometry representation |
 | `designationProvenance` | PLAYER or AUTONOMOUS for a saved explicit weapon designation; unknown values refuse the designation |
+
+## The vendored substrate's mountables
+
+The vendored physics tree ships its own seat family beside Stellurgy's pilot seat: a passenger-chair
+tile that spawns a mountable chair entity for its rider, and plain mountables that glue a body to a
+ship. Both are registered and player-reachable (`ValkyrienSkiesMod.java:225,232` registers the chair
+tile and block; `RegisterEvents.java:86,92` the entities), so their save keys are contractual here.
+
+| Key | Where | What |
+|---|---|---|
+| `vs_mount_pos_x`, `vs_mount_pos_y`, `vs_mount_pos_z` | `EntityMountable` entity compound (vendored substrate) | where this mountable holds its rider — the mount position, meaningful only together with `vs_coord_type` (`valkyrienskies/…/EntityMountable.java:153-155` write, `:137-138` read) `[V]` |
+| `vs_coord_type` | `EntityMountable` entity compound (vendored substrate) | which frame the mount-position triple is in: a `CoordinateSpaceType` ORDINAL, world-global or a ship's subspace. Ordinal-valued, so reordering the enum silently reinterprets every saved mount (`:157` write, `:139` read) `[V]` |
+| `vs_ref_pos_present`, `vs_ref_pos_x`, `vs_ref_pos_y`, `vs_ref_pos_z` | `EntityMountable` entity compound (vendored substrate) | whether the mountable names a parent ship, and a block position inside that ship it resolves the ship by — for a chair, the chair block itself. The position keys are written only when present (`:159-163` write, `:141-143` read) `[V]` |
+| `has_chair_entity`, `chair_entity_uuid` | `TileEntityPassengerChair` tile compound (vendored substrate) | whether the chair holds a mounting entity, and that entity's UUID — the chair re-finds the entity to decide emptiness and to remove it when the block breaks (`valkyrienskies/…/TileEntityPassengerChair.java:78,80` write, `:87-88` read) `[V]` |
+
+## The AFFS contour injector's scan reading
+
+| Key | Where | What |
+|---|---|---|
+| `frameCount` | `TileEntityContourInjector` tile compound | how many contour-frame blocks the injector's geometry scan last found (`affs/te/TileEntityContourInjector.java:85`); written `:545`, read back `:560`, and carried on the update tag (`getUpdateTag` → `writeToNBT`, `:567`) so a client's copy of the tile holds the same reading. The scan reruns every server tick; the saved value seeds the change test that decides whether the first post-load scan pushes a client update (`:55`, `:110-115`) `[V]` |
