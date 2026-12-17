@@ -87,7 +87,9 @@ field names (`minDimension`, `orbitHeight`, `lavaCentrifugePower/Time`, `station
 `transBodyInjection`, `resetPlanetsFromXML`, `ResetOnlyOnce` → **C4**), lang keys
 (`tooltip.stellurgy.*` → **C7**), vanilla/mixin gamerule + reflection names
 (`doDaylightCycle`, `doWeatherCycle`, `forge.test.client`), and packet-only fields
-(`pressure` — an int —, `breathable`, `warning`, `holds` in `PacketAtmSync` → **C2**). They are excluded from the persistence
+(`pressure` — an int —, `breathable`, `warning`, `holds` in `PacketAtmSync`; `yLevel` — the
+holo-projector's layer choice, decoded into `PacketItemModifcation`'s payload compound and never
+persisted under that name → **C2**). They are excluded from the persistence
 analysis but listed here so contract coverage counts them as owned.
 
 ## Disambiguation — the high-fanout keys
@@ -120,10 +122,12 @@ composition), `originalAtmosphereDensity`, `avgTemperature`, `gravitationalMulti
 `orbitPhi`, `orbitalDist`, `baseOrbitTheta`, `rotationalPeriod`, `rotationalPhi`, `sealevel`,
 `skyColor`, `fogColor`, `sunriseSunsetColors`, `colorOverride`, `starId`, `parentPlanet`,
 `childrenPlanets`, `satallites`, `isNative`, `isGasGiant`, `isRetrograde`,
-`hasRings`, `hasRivers`, `ringColor`, `ringAngle`, `genType`, `biomes`, `biomeNames`,
-`biomeIds`(via NBTHelper), `craterBiomes`, `craterWeights`, `craterOres`, `craterFrequencyMultiplier`,
+`hasRings`, `hasRivers`, `ringColor`, `ringAngle`, `genType`, `biomeNames`,
+`craterBiomeNames`, `craterWeights`, `craterOres`, `craterFrequencyMultiplier`,
 `geodeOres`, `geodeFrequencyMultiplier`, `volcanoFrequencyMultiplier`, `laserDrillOres`,
-`laserDrillOresRaw`, `canGenerateCraters`/`Geodes`/`Caves`/`Volcanos`/`Structures`,
+`laserDrillOresRaw`, `canGenerateCraters`, `canGenerateGeodes`, `canGenerateStructures`,
+`canGenerateVolcanos`, `canGenerateCaves`, `albedo`, `climateChanges`, `terrainSource`,
+`terrainWorldType`, `terrainTemplate`, `terrainGeneratorOptions`,
 `acidicRain`, `artifacts`, `beaconLocations`, `weights`, `icon`, `peakInsolationMultiplier`,
 `peakInsolationMultiplierWithoutAtmosphere`, `target_sea_level`(dead), `rainMarker`/`thunderMarker`,
 `rainStartLength`/`rainProlongationLength`/`thunderStartLength`/`thunderProlongationLength`,
@@ -390,7 +394,7 @@ engines: `engineFeed`, `exhaustVelocityFactor`, `coreThermalPower`, `coreTempera
 with the measured-channel/absence convention stated above. A satellite part's
 item: `radiationDose` (Gy), once it has taken any. `TileGuidanceComputer`: `releaseAltitude` (m, only when
 set) and `releaseInclination` (degrees). `EntitySatellite` is never saved. `StellarBody`: `id`, `name`, `posX`/`Y`/`Z`, `size`, `temperature`,
-`seperation`, `diskAngle`, `isBlackHole`, `subStars`.
+`seperation`, `diskAngle`, `isBlackHole`, `subStars`, `companionTheta`.
 
 **items** — `ItemStationChip` (stack): `name`, `dimid`, `x`/`y`/`z` (float).
 `ItemSatelliteIdentificationChip` (stack): `dimId`, `name`, `satelliteId`, `satelliteName`,
@@ -403,6 +407,11 @@ set) and `releaseInclination` (degrees). `EntitySatellite` is never saved. `Stel
 stamps its own position into the linker through `setMasterCoords`, and the machine the player
 completes the link on reads it back as its master; sneak-use zeroes the compound
 (`libvulpes/items/ItemLinker.java:133-148`, reset `:165-174`) `[V]`.
+`ItemProjector` (stack, libvulpes): `yOffset` — the cross-section layer of the registered machine
+prototype the projector previews (`-1` = every layer, `0..layers-1` = that y-slice; the scroll wraps
+at both ends). Written by accessors named `get/setYLevel`: the KEY name and the accessor name
+disagree, and the spelling is contractual. `items/ItemProjector.java:587` (write), `:593`
+(read) `[V]`.
 
 **mission** — `MissionResourceCollection`: `loc`, `duration`, `persist`, `rocketStats`,
 `rocketStorage`, `startDimid`, `launchDim`, `startWorldTime`, `launchPosX`, `launchPosY`,
@@ -456,6 +465,19 @@ persisted with the tank it belongs to (`:227-245`) [V].
 `visiblePlanets`. `TileHolographicPlanetSelector`: `state`, `scale`. `Stellurgy` root:
 `ResetOnlyOnce`, `resetPlanetsFromXML`.
 
+**shields** — `ShieldControlData` (overworld per-world `WorldSavedData` `affsShieldControl`):
+`domains`, an `NBTTagList` of per-domain config compounds (`ShieldControlData.java:90` write,
+`:75` read) `[V]`. Each entry is keyed by `domainId` — `ship:<durable craft id>` for a hull's
+blocks, `world:<dim>` for everything else (`ShieldDomains.forBlock`) — and an empty id refuses the
+whole entry on read rather than loading a domain nothing can address (`ShieldDomainConfig.java:91`
+write, `:104` read) `[V]`. The mechanic — consoles are stateless editors of one domain-level
+config — is MECH-SHD-18 ([shields](../20-subsystems/shields.md)), pinned by INV-SHD-10.
+`TileEntityShieldConsole` (tile compound): `mapMarkers`, the network-map snapshot the console's
+screen draws — one compound per network member (kind, position, and for field/contour markers an
+area bound; `NetworkMapMarker#writeToNBT` owns the row shape). Rebuilt from the live network state,
+then saved and REPLICATED through the update tag (`getUpdateTag` is `writeToNBT`) because the
+client cannot compute it. `TileEntityShieldConsole.java:452-456` (write), `:482-488` (read) `[V]`.
+
 **integration / non-owned** — `waila/*` and `theoneprobe/*` read foreign compounds
 (`stellurgy_data`, `stellurgy_transceiver`, `fuelType`, `dest`, `landing`, `stack`, `linked`, `extracting`,
 `networkId`, `nbt` fields) for HUD only — no independent persistence.
@@ -488,7 +510,6 @@ collides with a `DimensionProperties` key (`orbitalDistance`≠`orbitalDist`, `r
 | `networkID` | `TileWirelessTransceiver` | `getInteger` defaults 0, not the `-1` unlinked sentinel → missing key treated as linked network 0 |
 | `rocketStats` | `MissionResourceCollection` | read with no default/guard (vs guarded `rocketStorage`); malformed compound skips abandon path |
 | `status` (ErrorCodes) | `TileRocketAssemblingMachine` | missing key reads back ordinal 0 = `SUCCESS`; enum reorder reassigns verdicts |
-| `craterBiomes`/`craterWeights` | `DimensionProperties` | `getBiomeById` no null guard; integer biome-id drift across modpacks |
 
 ### Keys written but never (effectively) read
 
@@ -554,8 +575,9 @@ resolved once at `populate` rather than guessed at read time.
 
 ## Planet generation keys
 
-All in compounds this doc already covers; no new collision. **Every one is written only when
-non-default**, which keeps a catalogue that does not use them byte-identical (see INV-DIM-19).
+All in compounds this doc already covers; no new collision. **The bulk, albedo and terrain keys are
+written only when non-default**, which keeps a catalogue that does not use them byte-identical
+(see INV-DIM-19); the feature switches and the climate counter are always written.
 
 | key | compound | meaning |
 |---|---|---|
@@ -566,6 +588,13 @@ non-default**, which keeps a catalogue that does not use them byte-identical (se
 | `orbitalDist` | `SystemBody` sub-tag (inside `UniverseRegistry`'s pinned-system store) | how far a universe-layer body orbits its primary, in Stellurgy distance units (100 km), as a LONG (`SystemBody, 371`, like the `DimensionProperties` key and `StellarBody`'s `companionOrbit`). Distinct compound from the `DimensionProperties` key of the same name — a pinned body is not a dimension. It travels WITH the body because a pinned system's worlds are re-derived from it, and a cell is too coarse to recover it from |
 | `primaryKind` | pinned-system entry (`UniverseRegistry`'s `pinnedSystems` list) | the `SystemBodyKind` of what stands at this system's anchor. **Written only when it is NOT `STAR`**, so a stellar system's snapshot carries no key, and an absent key reads back as `STAR`. It is stored rather than inferred from a zero `temperature`: a cold star and a system with no star at all are different facts, and telling them apart by their arithmetic is exactly the confusion the kind exists to end. An unrecognised value reads back as `STAR` rather than throwing |
 | `radiusEarths` | `SystemBody` sub-tag (inside `UniverseRegistry`'s pinned-system store) | how big the body is, in EARTH radii. Written only when stated, so a body with no size of its own (a belt, a station slot) carries no key at all and reads back as `RADIUS_UNKNOWN`. It travels with the body for the same reason `orbitalDist` does: a procedural world has no dimension to look it up in, and the render feed reaches a client with no registry to ask — without it the sky sized every body by DISTANCE alone |
+| `albedo` | `DimensionProperties` | the fraction of incident light the surface reflects, `0..1` — the third input of the equilibrium-temperature derivation beside the star and the orbit, stated by a planet type's preset. Written only when it differs from Earth's `EARTH_ALBEDO`; an absent key reads back as that default, never as 0. `DimensionProperties.java:2348-2350` (write), `:2026` (read) `[V]` |
+| `terrainSource` | `DimensionProperties` | which machinery produces this dimension's terrain: a `TerrainSource` NAME (`NATIVE`, `MOD_WORLDTYPE`, `TEMPLATE` — never an ordinal, so the constants may be reordered; an unknown name reads back `NATIVE` with a warning). Written only when not `NATIVE`; absent reads as `NATIVE`. Stated by the planet file (authored) or drawn from the planet's type at realization (procedural) — the save owns it from then on (world-gen MECH-WGEN-29/30). `DimensionProperties.java:2388-2389` (write), `:2060` (read) `[V]`; the no-key half of the write condition is pinned by `DimensionPropertiesTest#nativeTerrainSourceEmitsNoNbtKeys` |
+| `terrainWorldType` / `terrainTemplate` / `terrainGeneratorOptions` | `DimensionProperties` | the `MOD_WORLDTYPE` source's foreign `WorldType` name, the `TEMPLATE` source's template folder, and the generator-options string the dimension publishes through its own `WorldInfo` (world-gen MECH-WGEN-28, INV-WGEN-22). Each written only when non-empty; each reads back as the empty string. `DimensionProperties.java:2390-2395` (write), `:2061-2063` (read) `[V]`; the published identity is pinned by `server/PlanetTerrainSourceTest` |
+| `craterBiomeNames` | `DimensionProperties` | the crater biome palette as an `NBTTagList` of registry NAMES, paired with `craterWeights` (a missing weight entry reads 30); written only for a native surface dim with a non-empty palette. A name that no longer resolves is skipped, never carried as a null biome (INV-DIM-12). `DimensionProperties.java:2293-2294` (write), `:1953-1956` (read) `[T]` (`PlanetCatalogueRestartTest#savedBiomeNamesReachAnotherBootAndUnavailableReferencesNeverBecomeBiomes`, `#nativeSavesDoNotCarryNumericBiomeIdentityAlongsideTheirNames`) |
+| `canGenerateCraters` / `canGenerateGeodes` / `canGenerateStructures` / `canGenerateVolcanos` / `canGenerateCaves` | `DimensionProperties` | the per-body feature switches for crater, geode, structure, volcano and cave generation. Always written; read unguarded, so an absent key reads as FALSE. Four of the five are defaulted from the body's climate by `initDefaultAttributes` (`DimensionProperties.java:1813-1822`; caves is never defaulted). The volcano key drops the field's final 'e' (`canGenerateVolcanoes`) — the spelling is contractual. `DimensionProperties.java:2396-2400` (write), `:2064-2068` (read) `[T]` (INV-DIM-04, `PlanetPropertiesClientGroupTest#generationConfigurationSurvivesTheActualNbtRoundTrip`) |
+| `climateChanges` | `DimensionProperties` | a monotonic LONG count of in-play atmosphere changes (every `atmosphereChanged()` increments it). The world's own `TerraformingRecord` keeps the count its progress was made under, and `load_terraforming_helper` retires that progress when the counts disagree — the counter lives with the body while the progress it dates lives with the world, so neither store's snapshot can bend the other's clock. Always written; read unguarded (absent = 0). `DimensionProperties.java:2379` (write), `:2050` (read), `:1192` (increment) `[T]` (`TerraformerPoweredCycleOnStellurgyPlanetTest#airChangedWhileThePlanetIsUnloadedRetiresItsTerraformingOnTheNextLoad`) |
+| `companionTheta` | `StellarBody` (star catalogue compound, `starSystems`) | a companion star's angle on its orbit about its primary at tick zero, in radians — the phase half of the barycentric geometry `companionOrbit` is the distance half of (`offsetFromSystemAu`). Unstated until bound (a NaN sentinel; binding spreads unbound companions by the golden angle), but WRITTEN UNCONDITIONALLY through the accessor that reads an unstated phase as 0, so a saved star always carries the key and an unstated phase round-trips as a stated 0. Distinct compound from a planet's `orbitTheta`/`baseOrbitTheta`. `StellarBody.java:385` (write), `:417` (read) `[V]` |
 
 ## Projectile substrate keys
 

@@ -197,7 +197,11 @@ identities, another world, or pending corrections whose data has not arrived.
   Stellurgy packet) is not under that check and needs not be: its client-supplied `dimId,x,y,z` are only
   MATCHED against the return context the server itself recorded
   (`RocketGuiNavigation.openRocketGuiFromReturnContext`, `ctx.matchesSourceTile`), never resolved.
-  Trust is delegated entirely to `RocketGuiNavigation`'s re-validation. FOR: INV-LVP-28.
+  Trust is delegated entirely to `RocketGuiNavigation`'s re-validation. The holo-projector's layer
+   choice rides `PacketItemModifcation` as an int under `yLevel` in the payload compound the decoder
+   fills; the server accepts it only within `-1..layers-1` of the machine the item holds (`-1` = every
+   layer) and refuses anything else, leaving the item as it was (`ItemProjector.java:706-718` decode,
+   `:739-753` judge) `[V]`. FOR: INV-LVP-28.
 
 - **CON-C2-06** — retired.
 
