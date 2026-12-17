@@ -194,7 +194,9 @@ This does not turn cache files into evidence of player-built region data.
 key before client world construction. `ServerView` replaces the identity map atomically, and the
 client World captures the pair once. DH's ordinary and server-keyed client wrappers read that same
 captured cache key: the latter cannot briefly use another cell's cached key while a native DH message
-is in flight. DH's configured namespace is preserved; the external DH jar is unchanged.
+is in flight. DH's configured namespace is preserved; the external DH jar is unchanged. The
+identity types, their construction and the DH seam itself are owned by
+[dh-integration](../dh-integration.md) (`MECH-DH-*`).
 
 ## Invariants
 

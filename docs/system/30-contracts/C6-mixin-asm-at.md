@@ -35,13 +35,20 @@ clauses that rest on them — C8, C11, C23, C30 — and mapped in `20-subsystems
 
 ## Consolidated seam table
 
-All targets are vanilla or Forge classes. Behaviour anchor = `MECH-MIX-*` in `mixins-asm-coremod`
-(`—` = described by the mixin's own javadoc and the subsystem doc's key-types table). Guard column:
+All targets are vanilla or Forge classes, except the five `@Pseudo` rows at the table's end, whose
+targets are Distant Horizons' own classes (under `com.seibel.distanthorizons.`) — an optional mod
+this project does not compile, named against the pinned DH 3.3.3 coordinate
+(`gradle/scripts/dependencies.gradle:125`). A `@Pseudo` mixin is skipped whole when DH is absent,
+so its `require = 1` bites only a DH-present run whose DH reshaped the target; those rows carry
+`remap = false` — mod classes, outside the SRG namespace, no refmap entry. Behaviour anchor =
+`MECH-MIX-*` in `mixins-asm-coremod` (`—` = described by the mixin's own javadoc and the subsystem
+doc's key-types table). Guard column:
 `req 1` = the injector carries `require = 1` and fails the load on a miss; `req 0` = `require = 0`
 explicitly; `cfg` = no explicit `require`, so the config default 0 applies and a miss is a silent no-op.
 
-> **The standing rule:** a mixin target must be a class this mod does NOT compile — vanilla Minecraft or
-> Forge. A target inside `src/` or `valkyrienskies/` is an edit waiting to be made, not an injection
+> **The standing rule:** a mixin target must be a class this mod does NOT compile — vanilla Minecraft,
+> Forge, or (as `@Pseudo` only, per the rows below) an optional soft dependency's classes. A target
+> inside `src/` or `valkyrienskies/` is an edit waiting to be made, not an injection
 > point. The flight-computer tile and the vendored physics tree are therefore changed in place, not
 > woven.
 
@@ -90,6 +97,11 @@ explicitly; `cfg` = no explicit `require`, so the config default 0 applies and a
 | MixinRenderLivingBaseShipRoll | RenderLivingBase | `@Inject applyRotations` HEAD + `@ModifyVariable` (yaw) — stands an aboard model on its deck | **client** | — | req 0 |
 | MixinRenderArmorStandShipRoll, MixinRenderSquidShipRoll | RenderArmorStand, RenderSquid | the same two hooks on each renderer's own `applyRotations(EntityArmorStand/EntitySquid;FFF)V` — vanilla's override of the method above calls no `super`, so the base hook never runs for these bodies (`build/rfg/minecraft-src/…/RenderArmorStand.java:52`). `RenderDragon` skips `super` too and is left: it turns by its own movement offsets, not `rotationYaw`, and no deck holds a dragon `[V]` | **client** | — | req 0 |
 | MixinEntityDeckLookTurn | Entity | `@Inject turn` HEAD, cancellable — raw mouse-look in the DECK frame for the local player resolved aboard | **client** | — | cfg |
+| MixinDhDataMigrator | DH `core.file.fullDatafile.V2.DataMigratorV1` | `@Redirect` `ThreadPoolExecutor.execute` in `<init>` wraps the queued V1→V2 migration in an `OwnedMigration` that releases the V1 provider in `finally`; `@Inject close` HEAD drains it — or retires the provider directly when the constructor never queued one (DH's missing-executor branch still constructs the repository) (`MixinDhDataMigrator.java:24-39`) `[V]` | common | dh-integration MECH-DH-06; INV-SPC-27 | req 1 (both) |
+| MixinDhFullDataProvider | DH `core.file.fullDatafile.V2.FullDataSourceProviderV2` | `@Inject close` HEAD — retires the migration before DH shuts down the updater it may still be using (`MixinDhFullDataProvider.java:18-21`) `[V]` | common | INV-SPC-27 | req 1 |
+| MixinDhServerLevelIdentity | DH `common.wrappers.world.ServerLevelWrapper` | `@Inject getDhIdentifier` HEAD, cancellable — a `WorldProviderPlanet` level is named by its captured logical identity instead of DH's own key (`MixinDhServerLevelIdentity.java:18-23`) `[V]` | common | dh-integration MECH-DH-03, MECH-DH-04; INV-SPC-25 | req 1 |
+| MixinDhClientLevelIdentity | DH `common.wrappers.world.ClientLevelWrapper` | `@Inject <init>` RETURN captures the client cache identity for a planet level; `@Inject getDhIdentifier` HEAD, cancellable answers with that captured key, so an old wrapper keeps the identity of the world it was built for (`MixinDhClientLevelIdentity.java:20-33`) `[V]` | **client** | dh-integration MECH-DH-04; INV-SPC-25 | req 1 (both) |
+| MixinDhServerKeyedClientIdentity | DH `common.wrappers.level.ServerKeyedClientLevelWrapper` | `@Inject getServerLevelKey` HEAD, cancellable — a native level-key message can lag Respawn; the pre-world metadata already names this exact store (`MixinDhServerKeyedClientIdentity.java:17-24`) `[V]` | **client** | dh-integration MECH-DH-04; INV-SPC-25 | req 1 |
 
 ### The vendored config `mixins.valkyrienskies.json` — the wire-path mixins
 
