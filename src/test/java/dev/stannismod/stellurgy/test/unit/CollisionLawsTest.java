@@ -179,7 +179,7 @@ public class CollisionLawsTest {
      */
     @Pins("INV-VSK-15")
     @Regions(of = "INV-VSK-15", value = {"at rest"})
-    @RedWitness(member = "ContactSolve#solve",
+    @RedWitness(member = "ContactSolve#solve(List,double,double,double,double,int,boolean)",
             at = "double pushed = Math.max(0.0D, c.pushed + (normal - c.target) / c.normalInvMass);",
             replacedBy = "double pushed = c.pushed + Math.max(0.0D, (normal - c.target) / c.normalInvMass);",
             fails = "INV-VSK-15 at rest", on = "2026-10-19")
@@ -194,7 +194,8 @@ public class CollisionLawsTest {
      */
     @Pins("INV-VSK-15")
     @Regions(of = "INV-VSK-15", value = {"nudged"})
-    @RedWitness(member = "ContactSolve#solve", at = "if (magnitude > STATIC_FRICTION_COEFFICIENT * c.pushed) {",
+    @RedWitness(member = "ContactSolve#solve(List,double,double,double,double,int,boolean)",
+            at = "if (magnitude > STATIC_FRICTION_COEFFICIENT * c.pushed) {",
             replacedBy = "if (magnitude > 0.0D) {", fails = "INV-VSK-15 nudged", on = "2026-10-19")
     @Test
     public void aHullNudgedOnItsSupportStopsInTheStep() {
@@ -286,7 +287,7 @@ public class CollisionLawsTest {
     @RedWitness(verdict = "INV-VSK-14 settling", member = "ContactSolve#restitutionThreshold",
             at = "3.0D * Math.abs(gravity) * dt", replacedBy = "0.0D", fails = "INV-VSK-14 settling",
             on = "2026-10-19")
-    @RedWitness(verdict = "INV-VSK-14 dropped", member = "ContactSolve#solve",
+    @RedWitness(verdict = "INV-VSK-14 dropped", member = "ContactSolve#solve(List,double,double,double,double,int,boolean)",
             at = "c.target = -POSITION_CORRECTION * sunk - restitution * closing;",
             replacedBy = "c.target = -POSITION_CORRECTION * sunk;", fails = "INV-VSK-14 dropped", on = "2026-10-23")
     @RedWitness(verdict = "INV-VSK-14 weak gravity", member = "ContactSolve#restitutionThreshold",
@@ -346,10 +347,10 @@ public class CollisionLawsTest {
      */
     @Pins("INV-VSK-16")
     @Regions(of = "INV-VSK-16", value = {"one depth", "several depths", "two faces"})
-    @RedWitness(verdict = "INV-VSK-16 merge", member = "ContactSolve$Key#equals",
+    @RedWitness(verdict = "INV-VSK-16 merge", member = "ContactSolve.Key#equals",
             at = "return hull == k.hull && corner == k.corner && face == k.face;", replacedBy = "return this == k;",
             fails = "INV-VSK-16 merge", on = "2026-10-21")
-    @RedWitness(verdict = "INV-VSK-16 equivalence", member = "ContactSolve$StepContacts#offer",
+    @RedWitness(verdict = "INV-VSK-16 equivalence", member = "ContactSolve.StepContacts#offer",
             at = "if (held == null || contact.depth > held.depth) {", replacedBy = "if (held == null) {",
             fails = "INV-VSK-16 equivalence", on = "2026-10-21")
     @Test
@@ -666,7 +667,7 @@ public class CollisionLawsTest {
             at = "Vector3dc arm = reverse ? c.inOther : c.inBody;", replacedBy = "Vector3dc arm = c.inBody;",
             fails = "reported world point", on = "2026-11-25")
     @RedWitness(verdict = "no transferred impulse", member = "ContactSolve#impulsePoint",
-            at = "if (c.pushed == 0.0D && c.friction.lengthSquared() == 0.0D) {", replacedBy = "if (false) {",
+            at = "if (c.pushed == 0.0D && c.friction.lengthSquared() == 0.0D) {", replacedBy = "if (Boolean.FALSE) {",
             fails = "no transferred impulse", on = "2026-11-25")
     @Test
     public void collisionImpulseReportsAccountForTheSolvedMomentum() {
@@ -747,10 +748,10 @@ public class CollisionLawsTest {
     /** INV-VSK-37: a publication owns its points; subsequent producer edits cannot rewrite an earlier step. */
     @Pins("INV-VSK-37")
     @Regions(of = "INV-VSK-37", value = {"later step"})
-    @RedWitness(verdict = "a later step cannot change", member = "ShipCollisionImpulseEvent$Report#Report",
+    @RedWitness(verdict = "a later step cannot change", member = "ShipCollisionImpulseEvent.Report#Report",
             at = "new java.util.ArrayList<>(points)", replacedBy = "points",
             fails = "a later step cannot change", on = "2026-11-25")
-    @RedWitness(verdict = "a later step cannot change", member = "ShipCollisionImpulseEvent$Report#Report",
+    @RedWitness(verdict = "a later step cannot change", member = "ShipCollisionImpulseEvent.Report#Report",
             at = "normal += Math.sqrt(p.normalX * p.normalX + p.normalY * p.normalY + p.normalZ * p.normalZ);",
             replacedBy = "normal += 0;", fails = "a later step cannot change", on = "2026-11-25")
     @Test
@@ -816,16 +817,17 @@ public class CollisionLawsTest {
      */
     @Pins({"INV-VSK-24", "INV-VSK-32"})
     @Regions(of = "INV-VSK-24", value = {"head-on", "glancing", "resting", "beyond a centre", "against terrain"})
-    @RedWitness(verdict = "INV-VSK-24 momentum", member = "ContactSolve#apply",
+    @RedWitness(verdict = "INV-VSK-24 momentum", member = "ContactSolve#apply(Contact,Vector3dc,Vector3d)",
             at = "c.other.v.fma(-c.other.invMass, impulse);", replacedBy = "",
             fails = "INV-VSK-24 momentum", on = "2026-10-23")
     @RedWitness(verdict = "INV-VSK-24 relative", member = "ContactSolve#relativeVelocity",
-            at = "if (c.other != null) {", replacedBy = "if (false) {",
+            at = "if (c.other != null) {", replacedBy = "if (Boolean.FALSE) {",
             fails = "INV-VSK-24 relative", on = "2026-10-23")
-    @RedWitness(verdict = "INV-VSK-24 both or neither", member = "ContactSolve#solve",
+    @RedWitness(verdict = "INV-VSK-24 both or neither", member = "ContactSolve#solve(List,double,double,double,double,int,boolean)",
             at = "&& (c.other == null || -c.axis.dot(c.inOther) > 0.0D)", replacedBy = "",
             fails = "INV-VSK-24 both or neither", on = "2026-10-23")
-    @RedWitness(verdict = "INV-VSK-24 terrain", member = "ContactSolve#invMass", at = "c.other == null ? self",
+    @RedWitness(verdict = "INV-VSK-24 terrain", member = "ContactSolve#invMass(Contact,Vector3dc,Vector3d)",
+            at = "c.other == null ? self",
             replacedBy = "c.other == null ? 2.0D * self", fails = "INV-VSK-24 terrain", on = "2026-10-23")
     @Test
     public void twoHullsPushEachOtherApartAndKeepTheirMomentum() {
@@ -1148,7 +1150,7 @@ public class CollisionLawsTest {
             at = "if (bodies.get(i).moved > SETTLED_SPEED) {", replacedBy = "if (bodies.get(i).moved > 1.0e9D * SETTLED_SPEED) {",
             fails = "INV-VSK-26 at rest", on = "2026-10-23")
     @RedWitness(verdict = "INV-VSK-26 work saved", member = "ContactSolve#settled",
-            at = "if (bodies.get(i).moved > SETTLED_SPEED) {", replacedBy = "if (true) {",
+            at = "if (bodies.get(i).moved > SETTLED_SPEED) {", replacedBy = "if (Boolean.TRUE) {",
             fails = "INV-VSK-26 work saved", on = "2026-10-23")
     @Test
     public void aSolveIsGivenThePassesItsMassRatioNeedsAndStopsWhenSettled() {
@@ -1243,14 +1245,14 @@ public class CollisionLawsTest {
      */
     @Pins("INV-VSK-28")
     @Regions(of = "INV-VSK-28", value = {"on terrain", "on a deck", "under a deck", "on a moving deck", "zero g"})
-    @RedWitness(verdict = "INV-VSK-28 counted", member = "WorldPhysicsCollider$Support#of",
+    @RedWitness(verdict = "INV-VSK-28 counted", member = "WorldPhysicsCollider.Support#of",
             at = "} else if (c.other() == body && -c.axis.dot(gravity) > 0.0D) {",
             replacedBy = "} else if (c.other() == body && c.axis.dot(gravity) > 0.0D) {",
             fails = "INV-VSK-28 counted", on = "2026-10-23")
-    @RedWitness(verdict = "INV-VSK-28 velocity", member = "WorldPhysicsCollider$Support#of",
+    @RedWitness(verdict = "INV-VSK-28 velocity", member = "WorldPhysicsCollider.Support#of",
             at = "sum.add(c.self().velocityAt(c.inBody, at));", replacedBy = "",
             fails = "INV-VSK-28 velocity", on = "2026-10-23")
-    @RedWitness(verdict = "INV-VSK-28 rest", member = "WorldPhysicsCollider$Support#holdsAtRest",
+    @RedWitness(verdict = "INV-VSK-28 rest", member = "WorldPhysicsCollider.Support#holdsAtRest",
             at = "double dx = velocity.x() - vx / count;", replacedBy = "double dx = velocity.x();",
             fails = "INV-VSK-28 rest", on = "2026-10-23")
     @Test
@@ -1435,11 +1437,11 @@ public class CollisionLawsTest {
             at = "if (!(d < skin) || gradient.lengthSquared() == 0.0D) {",
             replacedBy = "if (!(d < 0.0D) || gradient.lengthSquared() == 0.0D) {",
             fails = "INV-VSK-33 within the skin", on = "2026-10-23")
-    @RedWitness(verdict = "INV-VSK-33 not closing", member = "ContactSolve#solve",
+    @RedWitness(verdict = "INV-VSK-33 not closing", member = "ContactSolve#solve(List,double,double,double,double,int,boolean)",
             at = "c.target = c.depth < 0.0D ? -c.depth / dt : -POSITION_CORRECTION * c.depth;",
             replacedBy = "c.target = c.depth < 0.0D ? 0.0D : -POSITION_CORRECTION * c.depth;",
             fails = "INV-VSK-33 not closing", on = "2026-10-23")
-    @RedWitness(verdict = "INV-VSK-33 closing in the step", member = "ContactSolve#solve",
+    @RedWitness(verdict = "INV-VSK-33 closing in the step", member = "ContactSolve#solve(List,double,double,double,double,int,boolean)",
             at = "c.target = c.depth < 0.0D ? -c.depth / dt : -POSITION_CORRECTION * c.depth;",
             replacedBy = "c.target = c.depth < 0.0D ? -2.0D * c.depth / dt : -POSITION_CORRECTION * c.depth;",
             fails = "INV-VSK-33 closing in the step", on = "2026-10-23")
@@ -1540,13 +1542,14 @@ public class CollisionLawsTest {
      */
     @Pins("INV-VSK-34")
     @Regions(of = "INV-VSK-34", value = {"settling", "left open", "impact", "head-on"})
-    @RedWitness(verdict = "INV-VSK-34 settling", member = "ContactSolve#solve", at = "if (closing > restitutionThreshold) {",
+    @RedWitness(verdict = "INV-VSK-34 settling", member = "ContactSolve#solve(List,double,double,double,double,int,boolean)",
+            at = "if (closing > restitutionThreshold) {",
             replacedBy = "if (closing > 0.0D) {", fails = "INV-VSK-34 settling", on = "2026-10-23")
-    @RedWitness(verdict = "INV-VSK-34 left open", member = "ContactSolve$Contact#carryOver",
+    @RedWitness(verdict = "INV-VSK-34 left open", member = "ContactSolve.Contact#carryOver",
             at = "impact = previous.depth < 0.0D && previous.pushed > 0.0D ? previous.approach : 0.0D;",
             replacedBy = "impact = previous.depth < 0.0D ? previous.approach : 0.0D;",
             fails = "INV-VSK-34 left open", on = "2026-10-23")
-    @RedWitness(verdict = "INV-VSK-34 impact", member = "ContactSolve$Contact#carryOver",
+    @RedWitness(verdict = "INV-VSK-34 impact", member = "ContactSolve.Contact#carryOver",
             at = "impact = previous.depth < 0.0D && previous.pushed > 0.0D ? previous.approach : 0.0D;",
             replacedBy = "impact = 0.0D;", fails = "INV-VSK-34 impact", on = "2026-10-23")
     @RedWitness(verdict = "INV-VSK-34 head-on", member = "ContactSolve#skin",
@@ -1988,7 +1991,7 @@ public class CollisionLawsTest {
     /** The sample set must see a hull's extreme point for every support direction (INV-VSK-20/35). */
     @Pins("INV-VSK-20")
     @Regions(of = "INV-VSK-20", value = {"support angle"})
-    @RedWitness(verdict = "INV-VSK-20 support angle", member = "HullDistance#surface",
+    @RedWitness(verdict = "INV-VSK-20 support angle", member = "HullDistance#surface(int,int,int,int,int,int,boolean[])",
             at = "for (int corner = 0; corner < 4; corner++) {",
             replacedBy = "for (int corner = 0; corner < 0; corner++) {",
             fails = "INV-VSK-20 support angle", on = "2026-11-04")
@@ -2036,17 +2039,18 @@ public class CollisionLawsTest {
      */
     @Pins("INV-VSK-20")
     @Regions(of = "INV-VSK-20", value = {"exposed face", "face against the envelope", "enclosed air"})
-    @RedWitness(verdict = "INV-VSK-20 exposed face", member = "HullDistance#surface",
+    @RedWitness(verdict = "INV-VSK-20 exposed face", member = "HullDistance#surface(int,int,int,int,int,int,boolean[])",
             at = "for (int quarter = 0; quarter < 4; quarter++) {", replacedBy = "for (int quarter = 0; quarter < 3; quarter++) {",
             fails = "INV-VSK-20 exposed face", on = "2026-10-23")
-    @RedWitness(verdict = "INV-VSK-20 face against the envelope", member = "HullDistance#surface",
-            at = "if (neighbour) {", replacedBy = "if (false) {", fails = "INV-VSK-20 face against the envelope",
+    @RedWitness(verdict = "INV-VSK-20 face against the envelope",
+            member = "HullDistance#surface(int,int,int,int,int,int,boolean[])",
+            at = "if (neighbour) {", replacedBy = "if (Boolean.FALSE) {", fails = "INV-VSK-20 face against the envelope",
             on = "2026-10-23")
     @RedWitness(verdict = "INV-VSK-20 enclosed air", member = "HullDistance#envelope",
             at = "envelope[c] = solid[c] || !outside[((x + 1) * ey + y + 1) * ez + z + 1];",
             replacedBy = "envelope[c] = solid[c];", fails = "INV-VSK-20 enclosed air", on = "2026-10-23")
-    @RedWitness(verdict = "INV-VSK-20 shared vertex", member = "HullDistance#surface",
-            at = "if (!vertices[vertex]) {", replacedBy = "if (true) {",
+    @RedWitness(verdict = "INV-VSK-20 shared vertex", member = "HullDistance#surface(int,int,int,int,int,int,boolean[])",
+            at = "if (!vertices[vertex]) {", replacedBy = "if (Boolean.TRUE) {",
             fails = "INV-VSK-20 exposed face: shared vertices must be offered once", on = "2026-11-04")
     @Test
     public void surfacePointsCoverEveryExposedFaceAndNothingElse() {
@@ -2690,7 +2694,7 @@ public class CollisionLawsTest {
     @RedWitness(verdict = "INV-VSK-29 parted and back", member = "ShipPairCollider#beginStep",
             at = "encounters.clear();", replacedBy = "", fails = "INV-VSK-29 parted and back", on = "2026-10-23")
     @RedWitness(verdict = "INV-VSK-29 switched off", member = "ShipPairCollider#beginStep", at = "if (collide) {",
-            replacedBy = "if (true) {", fails = "INV-VSK-29 switched off", on = "2026-10-23")
+            replacedBy = "if (Boolean.TRUE) {", fails = "INV-VSK-29 switched off", on = "2026-10-23")
     @Test
     public void twoShipsMeetOncePerEncounter() {
         HullDistance slab = box(3, 1, 3);
@@ -2856,7 +2860,7 @@ public class CollisionLawsTest {
             at = "int[] changed = next.base == current ? next.changed : next.snapshot.changedFrom(current == null ? null : current.snapshot);",
             replacedBy = "int[] changed = next.changed;",
             fails = "INV-VSK-36 box [8,9]", on = "2026-11-04")
-    @RedWitness(member = "HullRebuild#step", at = "if (next.snapshot.isEmpty()) {", replacedBy = "if (false) {",
+    @RedWitness(member = "HullRebuild#step", at = "if (next.snapshot.isEmpty()) {", replacedBy = "if (Boolean.FALSE) {",
             fails = "a hull removed during a bake must not reappear", on = "2026-11-04")
     @Test
     public void aHullEditArrivingDuringABakeIsNotLost() {

@@ -460,7 +460,8 @@ hopped, rocked at 0.1–0.3 rad/s and walked 0.04–0.1 blocks in two seconds (m
   it, and it asks the hull for as much as the most any report asks: where the solve converges, it answers the merged step as it
   answers every report (a hull pressed into a floor and a wall at once is where it does not — Failure modes).
   Pinned by `CollisionLawsTest#aPointReportedByManyBlocksIsOneContact`. REGIONS: `one depth`, `several depths`, `two faces`.
-  FOR: INV-VSK-15 — a hull's rest must not depend on how many world blocks happen to report the same point under it.
+  FOR: maintainer ruling 2026-10-19, *"И починку в VS тогда"* — a hull's rest must not depend on how many world blocks
+  happen to report the same point under it; the rest bound is INV-VSK-15's.
 - **INV-VSK-17** `[T][SYS]` A hull's ENVELOPE is its blocks plus every air cell of its box that no six-connected path of air
   reaches from outside the box, and a hull's distance is signed to the envelope: below zero inside it, above zero outside.
   Pinned by `CollisionLawsTest#theDistanceIsSignedToTheEnvelope`. REGIONS: `solid`, `enclosed air`, `open cavity`, `outside`.
@@ -475,7 +476,8 @@ hopped, rocked at 0.1–0.3 rad/s and walked 0.04–0.1 blocks in two seconds (m
   `beyond the band`. FOR: the same ruling — a flat hull resting on a flat support must read its true gap.
 - **INV-VSK-19** `[T][SYS]` Where the distance is exact off a face (INV-VSK-18), the gradient of a hull's distance is that face's
   outward unit normal. Pinned by `CollisionLawsTest#offAFaceTheGradientIsItsNormal`. REGIONS: `six faces`.
-  FOR: INV-VSK-15 — a hull at rest is pushed along its support's normal, and a tilted normal walks it sideways.
+  FOR: maintainer ruling 2026-10-19, *"И починку в VS тогда"* — a hull at rest is pushed along its support's
+  normal, and a tilted normal walks it sideways; the rest bound is INV-VSK-15's.
 - **INV-VSK-20** `[T][SYS]` A hull's SURFACE POINTS include four quarter points on every exposed face of its envelope — a face whose
   neighbour across it is not envelope — and every vertex of those faces, each vertex once, and none elsewhere.
   Along every support-plane normal, the lowest sample reaches the envelope's lowest point within INV-VSK-35's
