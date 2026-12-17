@@ -16,18 +16,18 @@ import java.util.Map;
 import static org.junit.Assert.assertEquals;
 
 /**
- * Which of the four feature-flagged machines a server has, decided by the flags it boots with: the
- * terraformer, the gravity machine, the orbital laser drill and the orbital registry (INV-MISC-04).
+ * Which of the three feature-flagged machines a server has, decided by the flags it boots with: the
+ * terraformer, the orbital laser drill and the orbital registry (INV-MISC-04).
  *
  * <p>OWN BOOT: the flags are read once, while the mod registers its blocks, so the file the server starts
  * from IS the subject — two boots over two game directories, one as the game ships (every flag on) and one
- * with all four off. Each machine is asked of the live block registry by the name it registers under, and
+ * with all three off. Each machine is asked of the live block registry by the name it registers under, and
  * of the item registry for the block's item, which is what a player could ever hold.</p>
  *
- * <p>Not seen here: the tile-entity registrations, the clause's "+TE" half — with all four flags off, three
- * of the four tile classes are still registered (only the gravity machine's registration reads its flag), so
- * this class pins the blocks and items alone; and a world saved with a machine and booted with its flag
- * off.</p>
+ * <p>The gravity machine is not among them: nothing gates it, its block, item and tile register whatever
+ * the config says, so a config file has no decision about it to flip. Not seen here either: the
+ * tile-entity registrations — no flagged machine's tile reads its flag, the gates sit on the blocks and
+ * their items alone; and a world saved with a machine and booted with its flag off.</p>
  */
 @OwnBoot(reason = OwnBoot.Reason.STARTUP_FILE)
 public class FeatureFlaggedMachinesRegistrationTest extends AbstractMechanicsTest {
@@ -35,7 +35,6 @@ public class FeatureFlaggedMachinesRegistrationTest extends AbstractMechanicsTes
     /** Each flag's Forge spelling in {@code stellurgy.cfg}'s {@code general} section, and the block it gates. */
     private final String[][] flagged = {
             {"B:EnableTerraforming", "stellurgy:terraformer"},
-            {"B:enableGravityMachine", "stellurgy:gravitymachine"},
             {"B:EnableLaserDrill", "stellurgy:spacelaser"},
             {"B:EnableOrbitalRegistry", "stellurgy:orbitalregistry"},
     };
@@ -60,7 +59,7 @@ public class FeatureFlaggedMachinesRegistrationTest extends AbstractMechanicsTes
             expectedOn.put(flag[1], "block+item");
             expectedOff.put(flag[1], "none");
         }
-        // The positive half on the same instrument: as the game ships, every one of the four is there.
+        // The positive half on the same instrument: as the game ships, every one of the three is there.
         assertEquals("as the game ships, every flagged machine is registered", expectedOn, shipped);
         assertEquals("with its flag off, a flagged machine is in no registry", expectedOff, off);
     }

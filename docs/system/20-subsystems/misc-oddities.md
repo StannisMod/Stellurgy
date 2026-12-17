@@ -78,8 +78,10 @@ the packets it registers (`network-wire`); `DimensionManager`/`SpaceObjectManage
   `:1187-1194`; `serverStopped` releases the server's galaxy and stations
   (`endServerLifetime`, dimension-planets MECH-DIM-23) and clears the remaining server statics.
 - **MECH-MISC-04 Config-gated registration.** `enableTerraforming`/
-  `enableLaserDrill`/`enableOrbitalRegistry` gate whether the corresponding block *and* tile
-  entity are registered at all `:457,604,691-699,1116-1121`.
+  `enableLaserDrill`/`enableOrbitalRegistry` gate whether the corresponding block and its item are
+  constructed and registered at all `Stellurgy.java:1052-1054,1056-1059,1333-1334,1336-1337,1401-1402`.
+  No tile registration reads a flag — every machine's tile registers unconditionally, and the gravity
+  machine's block, item and tile register whatever the config says `:684,743,769,781,1055,1335`.
 - **MECH-MISC-05 Sided proxy dispatch.** `@SidedProxy proxy` picks `ClientProxy` on the
   client and `CommonProxy` (all-no-op) on the server, so common code can call rendering/UI
   freely `Stellurgy.java:166`, `CommonProxy.java:25`.
@@ -116,9 +118,12 @@ sit in the raw `stellurgy.cfg`, not in world NBT.
 - **INV-MISC-03 [V][BEH]** `serverStopped` clears wirelessdata `NetworkRegistry`, `AtmosphereHandler`,
   the pipe-seal map, saves `WeightEngine`, and last RELEASES the server's `DimensionManager` and
   `SpaceObjectManager` (`endServerLifetime`) `Stellurgy.java:1634`.
-- **INV-MISC-04 [V][BEH]** The terraformer / gravity-machine / orbital-laser / orbital-registry
-  block+TE pairs exist in the registries only when their feature flag is enabled
-  `Stellurgy.java:457,691-699`.
+- **INV-MISC-04 [T][BEH]** The terraformer / orbital-laser / orbital-registry block+item pairs
+  exist in the registries only when their feature flag is enabled
+  `Stellurgy.java:1052-1054,1056-1059,1333-1334,1336-1337,1401-1402`. Pinned by
+  `FeatureFlaggedMachinesRegistrationTest#aFlaggedMachineExistsOnlyWhenItsFlagIsOn`. The gravity
+  machine sits outside the invariant: no flag gates it (MECH-MISC-04), and no flagged machine's
+  tile registration reads its flag.
 - **INV-MISC-05** — retired.
 - **INV-MISC-06 [V][BEH]** `EnchantmentSpaceBreathing`: max level 1, `canApplyAtEnchantingTable`
   false, `isAllowedOnBooks` false, applies only to `ItemArmor`
