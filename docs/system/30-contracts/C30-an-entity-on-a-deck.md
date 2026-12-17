@@ -100,7 +100,12 @@ holds, and who may displace one. **The code is a snapshot; this document is the 
   body's collision with its neighbour, a lid, a hopper), measures the body in its own frame, and its
   `move` runs in the deck frame against S's blocks. `[V]` `DeckFrameTick#answerInDeckFrame` at the
   return of `World.getEntitiesInAABBexcluding` / `getEntitiesWithinAABB` (the substrate answers such a
-  query with the world's bodies at their WORLD positions, `valkyrienskies/…/MixinWorld`); the bodies go
+  query with the world's bodies at their WORLD positions, `valkyrienskies/…/MixinWorld`), woven by
+  `MixinWorldDeckFrameQueries` — `@Inject` HEAD and RETURN on both methods at `priority = 2100`, above
+  the substrate's replaced body (2018), so the HEAD takes the box the caller ASKED before the substrate
+  reassigns it to the translated world box and the RETURN splices the craft's held bodies into the
+  answer at their deck points
+  (`src/main/java/dev/stannismod/stellurgy/mixin/MixinWorldDeckFrameQueries.java:31-57`); the bodies go
   back to the world, cut at its blocks (ENT-10) and mapped out, at every point after which world-side
   code may read them (`DeckFrameTick#returnToWorld`: after each entity's and each ticking tile's update,
   before the entity loop, before any query in the world, before a held body's own update, and before
@@ -119,7 +124,12 @@ holds, and who may displace one. **The code is a snapshot; this document is the 
 
 - **ENT-7 (no split) — an entity is moved by exactly one mechanism per tick.** An entity no deck holds
   is the substrate's until it is admitted; nothing is resolved by the deck AND by the substrate in the
-  same tick. Selection among overlapping field hosts follows C31 HOLD-1.
+  same tick. Selection among overlapping field hosts follows C31 HOLD-1. The same exclusion is woven
+  for a body a WORLD field frames: the substrate's own entity-move injection
+  (`EntityMoveInjectionMethods.handleMove`) is cancelled at its head for the duration of the frame's
+  move resolution (`MixinBodyFrameSubstrateMove`, the generalised frame's counterpart of the deck's
+  claim on `Entity.move`) `[V]`
+  `src/main/java/dev/stannismod/stellurgy/mixin/MixinBodyFrameSubstrateMove.java:13-17`.
   **A rider is placed by his vehicle alone**: the substrate's carry of a body that touched a
   hull never moves the rider of a seat bound to a craft. **One gravity resolution per body** (ruled
   2026-10-06 as "one source", widened 2026-10-19): every gravity source — the craft's own device, an area
@@ -266,7 +276,7 @@ subspace, and breaking that ends the scenario before the reading.
 | ENT-1 (by class: XP orb) | an XP orb dropped on a level deck is taken by it, lands on its top face and stays where it landed, along and across, while the deck rolls to 60° (`VSNonLivingBodyOnADeckTest#anXpOrbDroppedOnADeckIsHeldAndStaysWhereItLandedWhileTheDeckRollsTo60Degrees`, witnessed against admission refusing every non-living body on the server: it lands on the deck through the substrate and nothing holds it; the rest verdict is unwitnessed). Not visited: the orb steering toward a held player, the client | server |
 | ENT-1 (by class: falling block) | sand falling onto a deck rolled 30° lands as a block of the craft, in the deck cell it fell into (`VSNonLivingBodyOnADeckTest#sandFallingOntoADeckRolled30DegreesBecomesABlockOfTheCraft`, witnessed against admission refusing every non-living body on the server: the deck cell stays air). Not visited: the client | server |
 | ENT-1 (by class: primed TNT) | primed TNT on a deck explodes aboard: a world stone standing two blocks above the deck survives it, and the craft's block under the TNT is broken (`VSNonLivingBodyOnADeckTest#primedTntOnADeckExplodesAboardAndLeavesTheWorldsStoneAboveItStanding`, the world verdict witnessed against admission refusing every non-living body on the server: the stone broken. The craft verdict is not red under that break — the substrate repeats every world explosion in the subspace of the crafts near it, `EventsCommon#onExplosionStart`). Not visited: the held bodies the explosion hurts | server |
-| ENT-1 (by class: minecart) | an empty minecart dropped on a level deck, off rails, is taken by it and stays where it landed while the deck rolls to 60° (`VSNonLivingBodyOnADeckTest#aMinecartDroppedOnADeckIsHeldAndStaysWhereItLandedWhileTheDeckRollsTo60Degrees`, witnessed against admission refusing every non-living body on the server: held by none; the rest verdict is unwitnessed). Held on the server only: a client moves a minecart by interpolating toward the server's world positions (`EntityMinecart#setPositionAndRotationDirect`), as it moves a mob. Not visited: a minecart on the craft's rails, one carrying a rider | server |
+| ENT-1 (by class: minecart) | an empty minecart dropped on a level deck, off rails, is taken by it and stays where it landed while the deck rolls to 60° (`VSNonLivingBodyOnADeckTest#aMinecartDroppedOnADeckIsHeldAndStaysWhereItLandedWhileTheDeckRollsTo60Degrees`, witnessed against admission refusing every non-living body on the server: held by none; the rest verdict is unwitnessed). Held on the server only: a client moves a minecart by interpolating toward the server's world positions (`EntityMinecart#setPositionAndRotationDirect`), as it moves a mob. The substrate carries its own railed-minecart handling beside the deck, config-gated and off by default (`MixinEntityMinecart`: with `VSConfig.minecartsOnShips` on, a minecart inside a loaded ship's AABB runs its `onUpdate` in subspace and returns to world coordinates before its block-collision and derailed phases, so rail physics meets the ship's axis-aligned blocks — `valkyrienskies/src/main/java/org/valkyrienskies/mixin/entity/MixinEntityMinecart.java:25-80` `[V]`). Not visited: a minecart on the craft's rails, one carrying a rider | server |
 | ENT-1 (by class: boat) | an empty boat dropped on a level deck, on dry land, is taken by it and stays where it landed while the deck rolls to 60° (`VSNonLivingBodyOnADeckTest#aBoatDroppedOnADeckIsHeldAndStaysWhereItLandedWhileTheDeckRollsTo60Degrees`, witnessed against admission refusing every non-living body on the server: held by none; the rest verdict is unwitnessed). Held on the server only, as the minecart (`EntityBoat#setPositionAndRotationDirect`). Not visited: a boat in the craft's water, one its rider steers | server |
 | ENT-1 (by state: a projectile) | an arrow falling onto a level deck sticks in it 0.05 above the face (vanilla's back-off from its hit point), is taken by it and stays where it stuck while the deck rolls to 60° (`VSNonLivingBodyOnADeckTest#anArrowFallingOntoADeckIsHeldAndStaysWhereItStuckWhileTheDeckRollsTo60Degrees`). Every non-living row above and this one witnessed together against admission refusing every non-living body on the server (2026-10-29: all six red, each with its own message). Not visited: an arrow shot along the deck, one stuck in a wall of the hull (the deck lets a body go with no deck below it), the client | server |
 | ENT-4 | `VSItemOnADeckTest#anItemPlacedElsewhereOnTheDeckStaysWhereItWasPut`; `VSCrewCaptureContractTest#aTeleportAlongTheDeckIsWhereTheDeckHoldsHimFromThen` | server; client |

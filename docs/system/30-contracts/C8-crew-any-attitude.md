@@ -318,7 +318,16 @@ reaches LOADED entities only. The pending dismount/boarding seed is per client w
   wherever any gravity field acts on it — S's own device, an area gravity block on S (which extends S's
   hold), or an area gravity block in the world, whose field gives the body a frame of its own (the deck
   frame generalised beyond crafts); what the body feels there is the coverage-weighted resultant of every
-  covering field (`C25` HYPER-33). Design, unbuilt. *Interim, until a device exists*: the field is always on and
+  covering field (`C25` HYPER-33). The world-host half is built for a body that is not a player, not
+  riding, not deck-held and not weightless `[V]`: `gravity/WorldBodyFrameTick` runs the body's own update
+  on axes aligned to the resultant, and the weaves that put vanilla's movement on those axes are
+  `MixinEntityBodyFrameMove` (vanilla `move` collides, steps, damps, lands and floors on the body's axes,
+  restoring world coordinates before chunk registration,
+  `src/main/java/dev/stannismod/stellurgy/mixin/MixinEntityBodyFrameMove.java:21-102`) and
+  `MixinLivingBodyFrame` (`travel`'s gravity, contact damping, ground friction and heading,
+  `src/main/java/dev/stannismod/stellurgy/mixin/MixinLivingBodyFrame.java:18-70`); the frame's mechanics
+  are gravity-field's (MECH-GRV-04). Not built: a player's own frame in a world field, and a body only
+  another craft's field covers. *Interim, until a device exists*: the field is always on and
   FIELD(S) = { p : d_S(p) ≤ R }, where d_S(p) is the distance, measured in S's frame
   (`VSIntegration.toShipFrameFor`), from p to the nearest block of S — a coarse SDF over S's block set —
   and **R = 2.0 blocks**: enough to cover a body jumping on a deck (apex ~1.25) and a narrow
@@ -399,8 +408,10 @@ reaches LOADED entities only. The pending dismount/boarding seed is per client w
   emitter S manages, read in S's subspace (`GravityResolution.craftFieldCovers:71`); feet covered by any
   of them at any magnitude are in it, and **a craft with no gravity device holds nobody** — its crew is the
   physics substrate's (ruled 2026-10-21, on the fork between that and a hold kept at zero felt gravity:
-  *"вот этот вариант"* — this option). A field in the world, or on another craft, is not S's field (it
-  gives a body a frame of its own, unbuilt). Still unfinished: boundary/availability verification and retirement of the
+  *"вот этот вариант"* — this option). A field in the world, or on another craft, is not S's field (a
+  world host's field gives a covered non-player body a frame of its own — built through the
+  `MixinEntityBodyFrameMove` / `MixinLivingBodyFrame` weaves above; a player in one, and another craft's
+  field covering a body no deck holds, are not built). Still unfinished: boundary/availability verification and retirement of the
   geometric terms, and with them the four cases above where a field's region and C4 / C11 / C12 disagree.
   Pinned: `VSLivingBodyOnADeckTest#aCraftWithNoGravityDeviceHoldsNobodyWithoutShipGravity` (a stand held
   under `true` is let go for want of a field when it turns off) and

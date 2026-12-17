@@ -182,7 +182,15 @@ may be loaded and ticking (PORT-16).
   by `WorldServerShipManager.getHeldShipChunks` — the claims of the loaded ships and of the ships
   loading in the background — out of the provider's unload set at the head of each tick; a ship that
   unloads queues its claim (`PhysicsObject.unload`) and leaves `loadedShips` in the same pass
-  (`WorldServerShipManager.java`), so the next tick no longer holds it. **And an unloaded ship's chunks
+  (`WorldServerShipManager.java`), so the next tick no longer holds it. The claim chunks also live in
+  the player chunk map — the substrate injects each into a `PlayerChunkMapEntry` held by the ship's
+  watchers (`ClaimedChunkCacheController`) — and vanilla's own chunk-distance decisions over those
+  entries (random-tick eligibility at 128 blocks through the chunk iterator, chunk-send ordering)
+  measure the watching player through `ChunkPos.getDistanceSq`, which `MixinChunkPos` overwrites
+  ship-aware: past a 100000 vanilla distance it transforms the player into subspace, so a watcher
+  aboard counts as near the ship's shipyard chunks and they tick as terrain
+  (`valkyrienskies/src/main/java/org/valkyrienskies/mixin/util/math/MixinChunkPos.java:37-70`) `[V]`.
+  **And an unloaded ship's chunks
   LEAVE.** One queueing does not unload a chunk: the provider unloads at most a hundred a tick, any
   access in between clears the chunk's mark, and a visited entry without its mark is dropped from the
   queue still loaded — so a ship released together with many others (their claims are 225 chunks
@@ -240,7 +248,10 @@ may be loaded and ticking (PORT-16).
   substrate without hull-against-hull collision lets ships pass through each other, which breaks nothing.
   Hull collision itself is a SUBSTRATE capability, solved inside the substrate's own physics step beside its
   terrain contacts (built: valkyrienskies MECH-VSK-17), so a backend swap brings its own and the port carries only
-  the query. FOR: design decision: VS is a swappable substrate behind a Stellurgy-owned port.
+  the query. The terrain solidity those contacts read is an octree seam on vanilla's own block storage:
+  `MixinBlockStateContainer` maintains a solid and a liquid bit octree on every
+  `BlockStateContainer.set` (`valkyrienskies/src/main/java/org/valkyrienskies/mixin/world/chunk/MixinBlockStateContainer.java:31-47`),
+  the octrees the collider's terrain contacts and the water tasks walk `[V]`. FOR: design decision: VS is a swappable substrate behind a Stellurgy-owned port.
 
 ## Known violated / residue
 
