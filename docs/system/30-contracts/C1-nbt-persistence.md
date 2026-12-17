@@ -442,23 +442,6 @@ the record — `MissionResourceCollection.java:198-200` write, `:226-228` read) 
 helpers): `name`, `meta`, `minX`/`minY`/`minZ`, `maxX`/`maxY`/`maxZ` (the AABB serializer,
 `NBTHelper.java:209-213` write, `:221-225` read). `NBTStorableListList`: `list`, `dim`, `loc`.
 
-**libvulpes** — `TileMultiblockMachine` (each machine's own compound): `inputItems`,
-`outputItems`, `outputFluids` — the mid-process buffers, `NBTTagList`s of vanilla
-`ItemStack`/`FluidStack` compounds, written only when the collection exists and read behind
-`hasKey`, so a reload neither loses a partly-produced batch nor invents one
-(`TileMultiblockMachine.java:629,642,654` write, `:664-696` read) `[V]`. `EmbeddedInventory` (a
-machine's own slot store) also writes `outputItems`, but KEYED: each entry carries a `Slot` byte and
-the size rides a separate key — same name, different compound, different shape; a reader that
-expects one shape silently mishandles the other (`EmbeddedInventory.java:57` write, `:83` read)
-`[V]`. The shared `UniversalBattery` writes `energy` and `maxEnergy` (the buffer's capacity) into
-every compound its owner saves — a satellite's own compound (`SatelliteBase.java:280,303`) and the
-power tiles' TE compounds (`TileEntityPowerMachine.java:20`, `TileEntityForgeProducer.java:102`,
-`TileEntityRFConsumer.java:81`); read with no `hasKey` guard, so an absent key reads as an empty,
-zero-capacity battery rather than being refused. The holo-projector's phantom block
-(`TileSchematic`, placed by `BlockPhantom`) persists `blockIds`/`blockMetas` — parallel int arrays
-of the vanilla block ids and metadata the projection cycles through (`TileSchematic.java:99-100`
-write, `:113-115` read) `[V]`.
-
 **libvulpes** — the vendored machine library's own tiles; the Stellurgy machines extending them add
 their keys under their own subsystems above. The multiblock base makes one writer serve disk AND
 wire: `TileMultiBlock#writeToNBT`/`#readFromNBT` call `writeNetworkData`/`readNetworkData`, and the
@@ -472,19 +455,33 @@ single-block `TileInventoriedForgePowerMachine` (the coal generator, the solar p
 operation in `timeRemaining` (the operation's TOTAL ticks — named as a countdown; the progress bar
 shows `timeRemaining − currentTime`) and `currentTime` again, the same key name in a different
 private compound (`TileInventoriedForgePowerMachine.java:68-83`). `TileSchematic` (a holo-projector
-ghost) ages in `timeAlive`, so a ghost whose chunk reloaded still fades on its own countdown
-(`TileSchematic.java:85-111`). An `EmbeddedInventory` (the backing of every item hatch) persists its
-per-slot permission flags as the byte arrays `slotInsert` and `slotExtract`, one byte per slot —
-the flags its capability path enforces — beside `size` and its `outputItems` stack list
-(`EmbeddedInventory.java:40-104`). `TileMultiblockMachine` (and so every recipe machine
-built on it): `hadPowerLastTick` — the power gate's client-visible half, added beside the built flag to
-the update tag and the update packet and read back on both client paths, so a client keeps advancing a
-machine's progress only while the machine still had power at the last sync
-(`TileMultiblockMachine.java:69-100`); never disk-persisted — the server re-derives it every tick, and
-it also crosses the GUI `POWERERROR` `PacketMachine` channel as the NBT half of its boolean payload
-(`TileMultiPowerConsumer.java:345-379`) [V]. `TileFluidHatch`: `outputOnly` — which side of the machine
-this hatch is: an output hatch refuses an external `fill` entirely (`TileFluidHatch.java:98-106`),
-persisted with the tank it belongs to (`:227-245`) [V].
+ghost, placed by `BlockPhantom`) ages in `timeAlive`, so a ghost whose chunk reloaded still fades
+on its own countdown (`TileSchematic.java:85-111`), and the same phantom persists
+`blockIds`/`blockMetas` — parallel int arrays of the vanilla block ids and metadata the projection
+cycles through (`TileSchematic.java:99-100` write, `:113-115` read) `[V]`. An `EmbeddedInventory`
+(the backing of every item hatch) persists its per-slot permission flags as the byte arrays
+`slotInsert` and `slotExtract`, one byte per slot — the flags its capability path enforces —
+beside `size` and its `outputItems` stack list (`EmbeddedInventory.java:40-104`); `outputItems`
+has a second shape there — each entry carries a `Slot` byte and the size rides a separate key —
+same name, different compound, different shape; a reader that expects one shape silently
+mishandles the other (`EmbeddedInventory.java:57` write, `:83` read) `[V]`.
+`TileMultiblockMachine` (each machine's own compound): `inputItems`, `outputItems`,
+`outputFluids` — the mid-process buffers, `NBTTagList`s of vanilla `ItemStack`/`FluidStack`
+compounds, written only when the collection exists and read behind `hasKey`, so a reload neither
+loses a partly-produced batch nor invents one (`TileMultiblockMachine.java:629,642,654` write,
+`:664-696` read) `[V]`; and `hadPowerLastTick` — the power gate's client-visible half, added
+beside the built flag to the update tag and the update packet and read back on both client paths,
+so a client keeps advancing a machine's progress only while the machine still had power at the
+last sync (`TileMultiblockMachine.java:69-100`); never disk-persisted — the server re-derives it
+every tick, and it also crosses the GUI `POWERERROR` `PacketMachine` channel as the NBT half of
+its boolean payload (`TileMultiPowerConsumer.java:345-379`) `[V]`. The shared `UniversalBattery`
+writes `energy` and `maxEnergy` (the buffer's capacity) into every compound its owner saves — a
+satellite's own compound (`SatelliteBase.java:280,303`) and the power tiles' TE compounds
+(`TileEntityPowerMachine.java:20`, `TileEntityForgeProducer.java:102`, `TileEntityRFConsumer.java:81`);
+read with no `hasKey` guard, so an absent key reads as an empty, zero-capacity battery rather than
+being refused. `TileFluidHatch`: `outputOnly` — which side of the machine this hatch is: an output
+hatch refuses an external `fill` entirely (`TileFluidHatch.java:98-106`), persisted with the tank
+it belongs to (`:227-245`) `[V]`.
 
 **misc / TE-misc** — `TileForceFieldProjector`: `ext`. `TilePump`: `tank`. `TileWearable`:
 `stage`, `maxStage`, `transitionProb`. `TileFuelTank` (a `TileWearable`, C10 STAT-44): `role` (its
