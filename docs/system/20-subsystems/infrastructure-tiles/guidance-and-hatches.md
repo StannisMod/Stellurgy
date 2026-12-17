@@ -55,10 +55,12 @@ is the same mask over the network (wire only, `readDataFromNetwork`); `TileDataB
   the rocket's guidance computer, returning `EMPTY`/false when unlinked.
   [V TileGuidanceComputerAccessHatch.java:106-170]
   `GuidanceHatchProxyAndEjectionTest#everySlotOperationUsesTheLinkedComputerAndAnUnlinkedHatchStoresNothing`
-  exercises linked and unlinked reads, writes, decrement/removal and admission. The wider inventory
-  `clear` path remains defective: it reaches `TileInventoryHatch.clear`, but the underlying
-  `EmbeddedInventory.clear` is empty, so the rocket's chip remains present. This is characterized,
-  not counted as satisfaction of an emptying promise.
+  exercises linked and unlinked reads, writes, decrement/removal, admission and clear. The clear
+  reaches `TileInventoryHatch.clear` and empties through `EmbeddedInventory.clear`, which sets
+  every occupied slot empty and publishes each change
+  [V EmbeddedInventory.java:268-278]
+  (`EmbeddedInventoryTest#clearingContentsRetainsTheContainerAndPublishesACompleteChange`), so a
+  linked hatch's clear empties the rocket's chip.
 - **INV-INFRA-18 [T][BEH]** Auto-eject fires at most once per link (`chipEjected` latch) and
   only for chip types whose per-type toggle is enabled.
   [V TileGuidanceComputerAccessHatch.java:236-247]

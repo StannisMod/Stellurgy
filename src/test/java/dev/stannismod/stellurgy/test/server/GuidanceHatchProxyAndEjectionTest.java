@@ -32,9 +32,9 @@ public class GuidanceHatchProxyAndEjectionTest extends AbstractSharedServerTest 
             replacedBy = "return ItemStack.EMPTY;", fails = "decrement must return the rocket's chip", on = "2026-11-27")
     @RedWitness(member = "TileGuidanceComputerAccessHatch#removeStackFromSlot", at = "return guidanceComputer.removeStackFromSlot(index);",
             replacedBy = "return ItemStack.EMPTY;", fails = "remove must return the rocket's chip", on = "2026-11-27")
-    @RedWitness(member = "TileInventoryHatch#clear", at = "inventory.clear();",
-            replacedBy = "for (int slot = 0; slot < inventory.getSizeInventory(); slot++) inventory.setInventorySlotContents(slot, ItemStack.EMPTY);",
-            fails = "known defect: the shared inventory clear currently retains its chip", on = "2026-11-27")
+    @RedWitness(member = "EmbeddedInventory#clear", at = "this.stacks.set(slot, ItemStack.EMPTY);",
+            replacedBy = "",
+            fails = "a hatch clear must empty the rocket's chip slot", on = "2026-12-17")
     @RedWitness(member = "TileGuidanceComputerAccessHatch#isItemValidForSlot", at = "return false;", replacedBy = "return true;",
             fails = "an unlinked hatch must reject slot admission", on = "2026-11-27")
     @RedWitness(member = "TileGuidanceComputerAccessHatch#isItemValidForSlot", at = "return guidanceComputer.isItemValidForSlot(index, stack);",
@@ -94,7 +94,7 @@ public class GuidanceHatchProxyAndEjectionTest extends AbstractSharedServerTest 
         assertTrue("remove must empty the rocket's chip slot", info(at, rocket, "minecraft:stone").bool("rocketEmpty"));
         arrange("stellurgytest infra guidance-rocket-chip " + rocket + " stellurgy:planetIdChip").requireOk();
         act("stellurgytest infra guidance-take " + at + " clear").requireOk();
-        assertFalse("known defect: the shared inventory clear currently retains its chip", info(at, rocket, "minecraft:stone").bool("rocketEmpty"));
+        assertTrue("a hatch clear must empty the rocket's chip slot", info(at, rocket, "minecraft:stone").bool("rocketEmpty"));
         act("stellurgytest infra guidance-start-link " + at).requireOk();
         assertTrue("an unlinked hatch must expose an empty slot", info(at, rocket, "minecraft:stone").bool("proxyEmpty"));
     }
