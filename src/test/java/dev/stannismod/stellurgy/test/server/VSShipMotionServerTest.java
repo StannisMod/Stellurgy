@@ -429,7 +429,7 @@ public class VSShipMotionServerTest extends AbstractSharedServerTest {
             replacedBy = "angularVelocity.lengthSquared() < 0.001",
             fails = "a hull turning at 0.01 rad/s must roll by that rate times each physics step's",
             on = "2026-10-23")
-    @Pins("INV-VSK-14")
+    @Pins({"INV-VSK-14", "INV-VSK-49"})
     @Wait(shape = Wait.Shape.STIMULUS, at = "GameTicks.advance(client(), GameTicks.server(), LIFT_TICKS);",
             why = "the lift is a dose: held for LIFT_TICKS, after which the height it reached is read and"
                     + " required, so a short dose fails as an arrangement saying how high the hull got.")

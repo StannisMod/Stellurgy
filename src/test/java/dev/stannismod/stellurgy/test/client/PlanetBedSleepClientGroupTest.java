@@ -274,7 +274,7 @@ public class PlanetBedSleepClientGroupTest extends AbstractSharedClientTest {
             at = "self.setWorldTime(StellurgyDimensionWorldInfo.computeSleepWakeTime(self.getWorldTime(), rotationalPeriod));",
             replacedBy = "self.setWorldTime(StellurgyDimensionWorldInfo.computeSleepWakeTime(self.getWorldTime(), rotationalPeriod) + 1L);",
             fails = "sleep rounding must write the exact next planetary dawn", on = "2026-11-04")
-    @Pins("CLOCK-7")
+    @Pins({"CLOCK-7", "INV-MIX-07"})
     @RedWitness(verdict = "the universe moved", member = "TimeSkip#nightEnds",
             at = "skip(server, skip.getAsLong());", replacedBy = "",
             fails = "CLOCK-7: the sleep moved the universe", on = "2026-10-24")

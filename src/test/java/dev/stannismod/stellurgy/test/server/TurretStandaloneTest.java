@@ -335,7 +335,7 @@ public class TurretStandaloneTest extends AbstractSharedServerTest {
             fails = "a gun in the shipyard that no ship owns was commanded onto a world target",
             on = "2026-10-15")
     @RedWitness(verdict = "FIRE", member = "TurretFireControl#muzzleOf",
-            at = "if (isRemnant(mountPos, shipId))", replacedBy = "if (false)",
+            at = "if (isRemnant(mountPos, shipId))", replacedBy = "if (Boolean.FALSE)",
             fails = "a gun in the shipyard that no ship owns put a round into the world",
             on = "2026-10-15")
     @RedWitness(verdict = "the shipyard gun runs", member = "TileTurret#update",

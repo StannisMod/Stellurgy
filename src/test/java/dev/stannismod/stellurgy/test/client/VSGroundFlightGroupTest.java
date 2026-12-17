@@ -856,9 +856,9 @@ public class VSGroundFlightGroupTest extends AbstractSharedVsClientTest {
      * world anchor", which is the guarantee the first {@code @Test} of this very class exists to
      * disprove. The identity-keyed form is {@code find-seat <dim> id <shipUuid>}.</p>
      */
-    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the rider climbs", member = "EntityDummy#onUpdate",
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the rider climbs", member = "EntityDummy#followSeat",
             at = "if (worldSeat != null) {", replacedBy = "if (worldSeat != null && !world.isRemote) {",
-            fails = "the client must keep the seat and its pilot where the ship it shows carries them", on = "2026-10-18")
+            fails = "the client must keep the seat and its pilot where the ship it shows carries them", on = "2026-12-17")
     @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the camera stays locked", member = "KeyBindings#handleShipPilotInput",
             at = "player.rotationYaw = euler[0]; player.prevRotationYaw = prevEuler[0];"
                     + " player.rotationPitch = euler[1]; player.prevRotationPitch = prevEuler[1];",

@@ -474,8 +474,12 @@ and vanilla `TileEntity.java:36-39` read; the resulting key was not printed in a
   lost in a branch merge; the generic 16-bit fold law survives under INV-RASM-14
   (`ShortWirePartsTest`), which does not drive `ModulePower`'s own encode/reconstruct pair.
 - **INV-LVP-16** — retired.
-- **INV-LVP-17 [T][BEH]** Slot acceptance is the `Slot` subclass's, never the inventory's `isItemValidForSlot`, for slots built by
-  `ModuleSlotArray` (quick-move included). `inventory/modules/ModuleSlotArray.java:61`.
+- **INV-LVP-17 [A][BEH]** Slot acceptance is the `Slot` subclass's, never the inventory's `isItemValidForSlot`, for slots built by
+  `ModuleSlotArray` (quick-move included). `inventory/modules/ModuleSlotArray.java:61`. No test pins
+  this: the only measurement touching it is a note in the witness of
+  `MachineGuiClientGroupTest#shiftClickingChipMovesItIntoTheGuidanceComputer` (INV-LVP-18's pinner) --
+  making `isItemValidForSlot` refuse the chip left that quick-move green, because the container's
+  quick-move never asks it -- an observation beside that method's own assertion, not a pin of this clause.
 - **INV-LVP-18 [T][BEH]** Shift-click from the player inventory moves a stack into a machine's module slot and the move is server state.
   `inventory/ContainerModular.java:116-150`. Pinned by `MachineGuiClientGroupTest#shiftClickingChipMovesItIntoTheGuidanceComputer`.
 - **INV-LVP-19** — retired.

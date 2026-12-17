@@ -260,10 +260,14 @@ public class FireControlSensorTest extends AbstractSharedServerTest {
             at = "if (!StellurgyConfiguration.getCurrentConfig().enableFireControlSensor)",
             replacedBy = "if (!StellurgyConfiguration.getCurrentConfig().enableFireControlSensor && world.getTotalWorldTime() < 0L)",
             fails = "the sensor went on running with acquisition switched off", on = "2026-10-17")
-    @RedWitness(verdict = "on an acquisition", member = "TileFireControlSensor#publish",
-            at = "state.setAcquiredTrack(contacts.get(0), world.getTotalWorldTime(), hold);",
-            replacedBy = "state.setTargetEntity(contacts.get(0).getEntity());",
-            fails = "the gun fired, but not on an acquisition", on = "2026-10-17")
+    @RedWitness(verdict = "on an acquisition", together = {
+            @RedWitness.Site(member = "TileFireControlSensor#publish",
+                    at = "publishRecordedTo(picture, dev.stannismod.stellurgy.sensor.TacticalPictures.clock(world));",
+                    replacedBy = "if (!contacts.isEmpty()) state.setTargetEntity(contacts.get(0).getEntity());"),
+            @RedWitness.Site(member = "TacticalPictures#bind",
+                    at = "((dev.stannismod.stellurgy.tile.sensor.TileFireControlSensor) tile).publishRecordedTo(picture, clock(world));",
+                    replacedBy = "")},
+            fails = "the gun fired, but not on an acquisition", on = "2026-12-17")
     @Test
     public void aSensorAcquiresAHostileThatNobodyNamed() throws Exception {
         int base = X;

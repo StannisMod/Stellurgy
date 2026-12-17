@@ -4,9 +4,4 @@
 # Each stands among identical lines (a repeated wait, a repeated loop header), so its one-line form needs the
 # code reshaped through the IDE. The list only shrinks, and a line absent at its base fails the build.
 # Line: <class>#<method> @Wait|@ServerOnly <at>
-dev.stannismod.stellurgy.test.client.FreeFlightModeTest#throttleCutKeyNeutralisesThrust @Wait advanceServerAndClient(12); double myClimb = rocketInfo(rocketId).motionY;
-dev.stannismod.stellurgy.test.client.FreeFlightModeTest#throttleCutKeyNeutralisesThrust @Wait advanceServerAndClient(12); double myCut = rocketInfo(rocketId).motionY;
-dev.stannismod.stellurgy.test.client.VSGroundFlightGroupTest#assembledShipLoadsWithClientPresentAndFliesAndRotatesUnderForce @Wait for (int i = 0; i < FLIGHT_WINDOW_TICKS; i++) { advanceServerAndClient(1); ShipInfo info = ShipInfo.of(shipInfoById(shipId));
-dev.stannismod.stellurgy.test.client.VSGroundFlightGroupTest#assembledShipLoadsWithClientPresentAndFliesAndRotatesUnderForce @Wait for (int i = 0; i < FLIGHT_WINDOW_TICKS; i++) { advanceServerAndClient(1); double[] qNow = readQuat(shipInfoById(shipId));
-dev.stannismod.stellurgy.test.client.VSGroundFlightGroupTest#assembledShipLoadsWithClientPresentAndFliesAndRotatesUnderForce @Wait for (int i = 0; i < FLIGHT_WINDOW_TICKS; i++) { advanceServerAndClient(1); ffClimb = readVec(shipInfoById(shipId))[1] - pBefore[1];
 dev.stannismod.stellurgy.test.server.TierTwoCraftFlightModelGroupTest#aCraftOverALowGravityBodyFallsInProportionToThatBodysGravity @Wait GameTicks.advanceObserved(client(), GameTicks.server(), COMPARISON_SAMPLE_TICKS); double earthHeldY = altitudeOf(earth), lowHeldY = altitudeOf(low);

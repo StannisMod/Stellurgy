@@ -845,7 +845,7 @@ public class RepairWelderTest extends AbstractSharedServerTest {
             replacedBy = "",
             fails = "the bay never restaged the worn engine",
             on = "2026-10-15")
-    @Pins("REPAIR-1")
+    @Pins({"REPAIR-1", "INV-DMG-11"})
     @Test
     public void aWornEngineAboardIsRestagedByTheBayOutOfOneSpare() throws Exception {
         Hull hull = hull("the hull with a worn engine");
@@ -1259,7 +1259,7 @@ public class RepairWelderTest extends AbstractSharedServerTest {
             replacedBy = "if (!lacked && !unpriced) { draw(1); } settle(lacked ? RepairOutcome.NO_MATERIALS",
             fails = "a station with nothing to repair spent something",
             on = "2026-10-15")
-    @Pins({"REPAIR-11", "INV-INFRA-09"})
+    @Pins({"REPAIR-11", "INV-INFRA-09", "INV-LVP-39"})
     @Wait(shape = Wait.Shape.WINDOW, at = "2 * look); Reply lackingAfter = readStation(station);",
             why = "two looks of a station that keeps refusing — no record is written while its answer stays the"
                     + " same, so the two reads ARE the observation.")

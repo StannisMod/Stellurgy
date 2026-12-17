@@ -86,7 +86,7 @@ public class ShipAwareDistanceTest {
             replacedBy = "return plain;",
             fails = "INV-VSK-20",
             on = "2026-10-29")
-    @Pins("INV-VSK-20")
+    @Pins({"INV-VSK-20", "INV-VSK-50"})
     @Test
     public void aDistanceToAPointIsVanillasOrTheNearerOneAShipGivesIt() {
         Random random = new Random(SEED);
@@ -107,7 +107,7 @@ public class ShipAwareDistanceTest {
             replacedBy = "double plain = Math.sqrt(squared(ex - pos.getX(), ey - pos.getY(), ez - pos.getZ()));",
             fails = "INV-VSK-20",
             on = "2026-10-29")
-    @Pins("INV-VSK-20")
+    @Pins({"INV-VSK-20", "INV-VSK-50"})
     @Test
     public void aDistanceToABlockIsVanillasOrTheNearerOneAShipGivesIt() {
         Random random = new Random(SEED + 1);

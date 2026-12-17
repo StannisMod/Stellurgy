@@ -236,7 +236,11 @@ holds the blob's block-damage stages (MECH-RASM-15), absent ⇒ an undamaged blo
 - **INV-RASM-05** — retired.
 - **INV-RASM-06 [T][BEH]** With `rocketRequireFuel=false` no fuel check runs at assembly (no tank
   check, no pair check, no forecast) so a valid structure still assembles (never collapses to `NOFUEL`).
-  `TileRocketAssemblingMachine#scanRocket`, `#forecastFullFromHere`; `RocketRequireFuelDisableAssemblesTest.java:77`. Pinned by `RocketRequireFuelDisableAssemblesTest#validRocketAssemblesWhenFuelNotRequired`.
+  `TileRocketAssemblingMachine#scanRocket`, `#forecastFullFromHere`. Pinned by
+  `RocketRequireFuelDisableAssemblesTest#validRocketAssemblesWhenFuelNotRequired` and
+  `RocketAssemblySmokeTest#bipropellantAssemblyNeedsBothTanksOnlyWhenFuelIsRequired` (the disabled-fuel
+  scans: every tank combination, none included, assembles with the flag off, and that admission's
+  witness breaks the early gate's own consultation of `rocketRequireFuel`).
 - **INV-RASM-07 [T][BEH]** Wear accrual is single-gated by `partsWearSystem`: system on ⇒
   `damageParts` raises breaking probability > 0; system off ⇒ probability stays 0.
   `StorageChunk.java:796`; `WearAccrualDisableTest.java:76,81`. Pinned by `WearAccrualDisableTest#wearAccruesOnlyWhenSystemEnabled`.
@@ -362,7 +366,7 @@ assembler's world's transfer line, `DimensionManager.transferLineOf` (`metric-bo
 | INV-RASM-02 | `RocketAssemblySmokeTest.java:56` |
 | INV-RASM-03 | `RocketAssemblySmokeTest.java:33` |
 | INV-RASM-04 | `UvAssemblerOutputEntityClassTest.java:59,81` |
-| INV-RASM-06 | `RocketRequireFuelDisableAssemblesTest.java:77` |
+| INV-RASM-06 | `RocketRequireFuelDisableAssemblesTest#validRocketAssemblesWhenFuelNotRequired`; `RocketAssemblySmokeTest#bipropellantAssemblyNeedsBothTanksOnlyWhenFuelIsRequired` (the disabled-fuel scans) |
 | INV-RASM-07 | `WearAccrualDisableTest.java:76,81` |
 | (stat/nbt) | `NuclearEngineRocketAssemblyTest`, `RocketAssemblerMiningDrillStatTest`, `ItemPackedStructureNbtRoundTripTest`, `RocketInfrastructureSmokeTest`, `ServiceStationFullRepairCycleTest` |
 

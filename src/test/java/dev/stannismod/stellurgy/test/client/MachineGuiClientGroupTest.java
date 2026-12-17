@@ -605,11 +605,11 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
      * and the result synced back. Slots are addressed by the container slot number the report gives,
      * never by guessed coordinates.
      */
-    @Pins("INV-LVP-18")
     @LegacyWitness(prose = "with {@code TileGuidanceComputer#setInventorySlotContents} at {@code super.setInventorySlotContents(slot, stack)} not storing what is put into its slot:"
             + " \"`slots` holds no element whose `item` is stellurgy:planetidchip — it holds 0\","
             + " 2026-09-28. Making {@code isItemValidForSlot} refuse the chip left this GREEN: the container's"
             + " quick-move never asks it.")
+    @Pins("INV-LVP-18")
     @Test
     public void shiftClickingChipMovesItIntoTheGuidanceComputer() throws Exception {
         int[] at = placeMachineAndStandOnIt("stellurgy:guidanceComputer");

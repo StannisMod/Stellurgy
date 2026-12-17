@@ -749,30 +749,50 @@ public class RocketAssemblySmokeTest extends AbstractSharedServerTest {
     /**
      * INV-RASM-11: each tank is necessary when fuel is required, and neither is an assembly
      * requirement when fuel is disabled. The actual pad scan reads placed engine/tank blocks.
-     * All four tank combinations and both fuel settings are visited. A zero propellant capacity
-     * also fails the climb calculation, because the legal orbit line cannot be below a buildable
-     * pad. These are different requirements: the capacity gate requires both reactants, while
-     * hasEnoughFuel prices the climb. Their joint controls must fail, each alone must pass.
-     * The effective line is measured and the world and flag are restored.
+     * All four tank combinations and both fuel settings are visited. With fuel required, the
+     * missing-propellant and no-tank crafts are refused by three gates — the scan's early
+     * both-tanks gate, the verdict ladder's copy of it, and the engine-feed gate (an engine
+     * with no tank of the role it feeds) — and the missing-oxidizer craft by the first two
+     * alone, because its engines still feed. No one gate alone is load-bearing: their joint
+     * controls must fail, each alone must pass. The disabled-fuel half also pins INV-RASM-06:
+     * with the flag off every combination, tanks or none, assembles, and that admission is
+     * broken on the early gate's own consultation of rocketRequireFuel. The effective line is
+     * measured and the world and flag are restored.
      */
-    @Pins("INV-RASM-11")
+    @Pins({"INV-RASM-11", "INV-RASM-06"})
     @RedWitness(together = {
             @RedWitness.Site(member = "TileRocketAssemblingMachine#scanRocket",
-                    at = "fuelCapacityBipropellant <= 0 || fuelCapacityOxidizer <= 0", replacedBy = "fuelCapacityOxidizer <= 0"),
-            @RedWitness.Site(member = "TileRocketAssemblingMachine#hasEnoughFuel", at = "return s_can > target_s;", replacedBy = "return true;")},
-            fails = "missing propellant must refuse assembly", on = "2026-12-07")
-    @RedWitness(member = "TileRocketAssemblingMachine#scanRocket",
-            at = "fuelCapacityBipropellant <= 0 || fuelCapacityOxidizer <= 0",
-            replacedBy = "fuelCapacityBipropellant <= 0", fails = "missing oxidizer must refuse assembly", on = "2026-12-07")
-    @RedWitness(member = "TileRocketAssemblingMachine#scanRocket",
-            at = "StellurgyConfiguration.getCurrentConfig().rocketRequireFuel && thrustBipropellant > 0",
-            replacedBy = "thrustBipropellant > 0", fails = "disabled fuel requirement must admit the same craft", on = "2026-12-07")
+                    at = "if (fuelCapacityBipropellant <= 0 || fuelCapacityOxidizer <= 0) {",
+                    replacedBy = "if (fuelCapacityOxidizer <= 0) {"),
+            @RedWitness.Site(member = "TileRocketAssemblingMachine#scanRocket",
+                    at = "&& (fuelCapacityBipropellant <= 0 || fuelCapacityOxidizer <= 0)) {",
+                    replacedBy = "&& fuelCapacityOxidizer <= 0) {"),
+            @RedWitness.Site(member = "TileRocketAssemblingMachine#scanRocket",
+                    at = "stats.getFuelCapacity(stats.getEngineFeed()) <= 0",
+                    replacedBy = "stats.getFuelCapacity(stats.getEngineFeed()) < 0")},
+            fails = "missing propellant must refuse assembly", on = "2026-12-17")
     @RedWitness(together = {
             @RedWitness.Site(member = "TileRocketAssemblingMachine#scanRocket",
-                    at = "fuelCapacityBipropellant <= 0 || fuelCapacityOxidizer <= 0",
-                    replacedBy = "(fuelCapacityBipropellant <= 0 || fuelCapacityOxidizer <= 0) && (fuelCapacityBipropellant > 0 || fuelCapacityOxidizer > 0)"),
-            @RedWitness.Site(member = "TileRocketAssemblingMachine#hasEnoughFuel", at = "return s_can > target_s;", replacedBy = "return true;")},
-            fails = "missing both tanks must refuse assembly", on = "2026-12-07")
+                    at = "if (fuelCapacityBipropellant <= 0 || fuelCapacityOxidizer <= 0) {",
+                    replacedBy = "if (fuelCapacityBipropellant <= 0) {"),
+            @RedWitness.Site(member = "TileRocketAssemblingMachine#scanRocket",
+                    at = "&& (fuelCapacityBipropellant <= 0 || fuelCapacityOxidizer <= 0)) {",
+                    replacedBy = "&& fuelCapacityBipropellant <= 0) {")},
+            fails = "missing oxidizer must refuse assembly", on = "2026-12-17")
+    @RedWitness(member = "TileRocketAssemblingMachine#scanRocket",
+            at = "StellurgyConfiguration.getCurrentConfig().rocketRequireFuel && thrustBipropellant > 0) {",
+            replacedBy = "thrustBipropellant > 0) {", fails = "disabled fuel requirement must admit the same craft", on = "2026-12-17")
+    @RedWitness(together = {
+            @RedWitness.Site(member = "TileRocketAssemblingMachine#scanRocket",
+                    at = "if (fuelCapacityBipropellant <= 0 || fuelCapacityOxidizer <= 0) {",
+                    replacedBy = "if ((fuelCapacityBipropellant <= 0 || fuelCapacityOxidizer <= 0) && (fuelCapacityBipropellant > 0 || fuelCapacityOxidizer > 0)) {"),
+            @RedWitness.Site(member = "TileRocketAssemblingMachine#scanRocket",
+                    at = "&& (fuelCapacityBipropellant <= 0 || fuelCapacityOxidizer <= 0)) {",
+                    replacedBy = "&& (fuelCapacityBipropellant <= 0 || fuelCapacityOxidizer <= 0) && (fuelCapacityBipropellant > 0 || fuelCapacityOxidizer > 0)) {"),
+            @RedWitness.Site(member = "TileRocketAssemblingMachine#scanRocket",
+                    at = "stats.getFuelCapacity(stats.getEngineFeed()) <= 0",
+                    replacedBy = "stats.getFuelCapacity(stats.getEngineFeed()) < 0")},
+            fails = "missing both tanks must refuse assembly", on = "2026-12-17")
     @RedWitness(member = "TileRocketAssemblingMachine#scanRocket",
             at = "fuelCapacityOxidizer += (((IFuelTank) block).getMaxFill(world, currBlockPos, state) * StellurgyConfiguration.getCurrentConfig().fuelCapacityMultiplier);",
             replacedBy = "", fails = "both tanks must admit required-fuel assembly", on = "2026-12-07")

@@ -715,7 +715,7 @@ nothing meets (MECH-VSK-17, INV-VSK-29, -30); terrain collision is not optional.
 | INV-VSK-35 | `test/server/TierTwoCraftFlightModelGroupTest.java` (`aCraftDroppedOntoTheGroundStopsAtItAndBounces`) |
 | INV-VSK-29, -30 | `test/server/TierTwoCraftFlightModelGroupTest.java` (`aCraftLetDownOnAnotherShipsDeckRestsThere`) |
 | INV-VSK-49 | `test/server/VSShipMotionServerTest#aSlowRotationTurnsTheHull` |
-| INV-VSK-50 | `test/unit/ShipAwareDistanceTest.java` |
+| INV-VSK-50 | `test/unit/ShipAwareDistanceTest#aDistanceToAPointIsVanillasOrTheNearerOneAShipGivesIt`, `#aDistanceToABlockIsVanillasOrTheNearerOneAShipGivesIt` |
 
 (All under `src/test/java/dev/stannismod/stellurgy/`.) `checkTestBindings` reports current anchor coverage
 from compiled tests; an observation alone is not a pin. **No test found** for: the pose-send watchdog —

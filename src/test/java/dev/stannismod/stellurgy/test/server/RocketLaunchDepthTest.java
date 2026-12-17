@@ -852,9 +852,9 @@ public class RocketLaunchDepthTest extends AbstractSharedServerTest {
      * is a prediction and not a tolerance.</p>
      */
     @RedWitness(verdict = "scaled", member = "StatsRocket#getThrust",
-            at = "(long) (thrust * StellurgyConfiguration.getCurrentConfig().rocketThrustMultiplier)",
-            replacedBy = "(long) thrust",
-            fails = "the thrust the gate compares must be the engines' thrust times the", on = "2026-10-17")
+            at = "double rated = thrust * StellurgyConfiguration.getCurrentConfig().rocketThrustMultiplier;",
+            replacedBy = "double rated = thrust;",
+            fails = "the thrust the gate compares must be the engines' thrust times the", on = "2026-12-17")
     @RedWitness(verdict = "let go", member = "StatsRocket#getThrustToWeightRatio",
             at = "thrustToWeightRatio(getThrust(),",
             replacedBy = "thrustToWeightRatio(thrust,",

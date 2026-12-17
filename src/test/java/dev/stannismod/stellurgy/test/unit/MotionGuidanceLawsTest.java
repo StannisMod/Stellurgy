@@ -318,7 +318,7 @@ public class MotionGuidanceLawsTest {
             at = "state = State.REFUSED;", replacedBy = "state = State.ACTIVE;",
             fails = "INV-GDN-05 exactly: the slot reads refused", on = "2026-10-21")
     @RedWitness(verdict = "reason", member = "Plan#of",
-            at = "if (!(close.reach > 0.0D)) {", replacedBy = "if (false) {",
+            at = "if (!(close.reach > 0.0D)) {", replacedBy = "if (Boolean.FALSE) {",
             fails = "INV-GDN-05 exactly: for want of thrust", on = "2026-10-21")
     @RedWitness(verdict = "still holds its intent", member = "MotionSlot#fly",
             at = "refusal = shortBy;", replacedBy = "refusal = shortBy; intent = null;",
@@ -444,7 +444,7 @@ public class MotionGuidanceLawsTest {
             at = "return new Step(rest(held), Event.ARRIVED);", replacedBy = "return new Step(command, Event.ARRIVED);",
             fails = "INV-GDN-11 surface: a landed craft is released", on = "2026-10-21")
     @RedWitness(verdict = "stays released", member = "MotionSlot#fly",
-            at = "if (arrived && intent.isLanding()) {", replacedBy = "if (false) {",
+            at = "if (arrived && intent.isLanding()) {", replacedBy = "if (Boolean.FALSE) {",
             fails = "INV-GDN-11 surface: and stays released", on = "2026-10-21")
     public void aGoToASurfacePointAimsAtTheGroundAndLetsTheCraftDown() {
         ShipCapability live = solve(ShipMotionCases.symmetricHull());
@@ -602,7 +602,7 @@ public class MotionGuidanceLawsTest {
     @Test
     @Pins("INV-GDN-11")
     @RedWitness(verdict = "itself", member = "GuidanceTarget#placeIn",
-            at = "if (ship.equals(craft.id)) {", replacedBy = "if (false) {",
+            at = "if (ship.equals(craft.id)) {", replacedBy = "if (Boolean.FALSE) {",
             fails = "INV-GDN-11 itself", on = "2026-10-21")
     public void theCraftItselfIsRefusedAsItsOwnTarget() {
         ShipCapability live = solve(ShipMotionCases.symmetricHull());
@@ -628,7 +628,7 @@ public class MotionGuidanceLawsTest {
             fails = "INV-GDN-27 waited for", on = "2026-10-25")
     @RedWitness(verdict = "held still", member = "MotionSlot#fly",
             at = "leg = Leg.WAITING_FOR_THE_TARGET;",
-            replacedBy = "leg = Leg.WAITING_FOR_THE_TARGET; if (true) { command = FlightCommand.of(new double[]{1.0D, 0.0D, 0.0D}, zeroRate(), quatArray(craft.attitude)); } else",
+            replacedBy = "leg = Leg.WAITING_FOR_THE_TARGET; if (Boolean.TRUE) { command = FlightCommand.of(new double[]{1.0D, 0.0D, 0.0D}, zeroRate(), quatArray(craft.attitude)); } else",
             fails = "INV-GDN-27 held still", on = "2026-10-25")
     @RedWitness(verdict = "the leg read", member = "MotionSlot#fly",
             at = "leg = Leg.WAITING_FOR_THE_TARGET;", replacedBy = "",
@@ -638,7 +638,7 @@ public class MotionGuidanceLawsTest {
             replacedBy = "leg = Leg.WAITING_FOR_THE_TARGET; around.jump(null);",
             fails = "INV-GDN-27 no jump asked", on = "2026-10-25")
     @RedWitness(verdict = "goes on", member = "GuidanceTarget#placeIn",
-            at = "if (seen.isArriving()) {", replacedBy = "if (true) {",
+            at = "if (seen.isArriving()) {", replacedBy = "if (Boolean.TRUE) {",
             fails = "INV-GDN-27 goes on", on = "2026-10-25")
     public void aShipOnItsWayIsWaitedForAndTheOrderGoesOnWhenItGetsThere() {
         ShipCapability live = solve(ShipMotionCases.symmetricHull());
@@ -724,7 +724,7 @@ public class MotionGuidanceLawsTest {
     @Pins("INV-GDN-19")
     @RedWitness(verdict = "a ship in space", member = "GuidanceTarget#placeIn",
             at = "if (seen.isInSpace()) {",
-            replacedBy = "if (seen.isInSpace()) { return Placement.unplaced(Unplaced.NOT_FOUND); } if (false) {",
+            replacedBy = "if (seen.isInSpace()) { return Placement.unplaced(Unplaced.NOT_FOUND); } if (Boolean.FALSE) {",
             fails = "INV-GDN-19 climbs: a ship in space", on = "2026-10-24")
     @RedWitness(verdict = "a ship on another planet", member = "GuidanceTarget#placeIn",
             at = "craft.cell != null ? intoTheShell(seen.planet(), craft, around) : climb(craft, around)",
@@ -1185,7 +1185,7 @@ public class MotionGuidanceLawsTest {
             at = "Lean lean = Lean.of(craft);", replacedBy = "Lean lean = null;",
             fails = "INV-GDN-12 flown, not refused", on = "2026-10-22")
     @RedWitness(verdict = "flown, not refused", member = "MotionSlot#weightFits",
-            at = "if (Math.abs(g) <= AXIS_EPSILON * field) {", replacedBy = "if (false) {",
+            at = "if (Math.abs(g) <= AXIS_EPSILON * field) {", replacedBy = "if (Boolean.FALSE) {",
             fails = "INV-GDN-12 flown, not refused", on = "2026-10-22")
     @RedWitness(verdict = "leans toward the aim", member = "Lean#toward",
             at = "double[] h = {across[0] / fh, across[1] / fh, across[2] / fh};",
@@ -1284,7 +1284,7 @@ public class MotionGuidanceLawsTest {
     @Pins("INV-GDN-13")
     @RedWitness(verdict = "approached", member = "GuidanceTarget#placeIn",
             at = "if (!seen.measured()) {",
-            replacedBy = "if (!seen.measured()) { return Placement.unplaced(Unplaced.NOT_MEASURED); } if (false) {",
+            replacedBy = "if (!seen.measured()) { return Placement.unplaced(Unplaced.NOT_MEASURED); } if (Boolean.FALSE) {",
             fails = "INV-GDN-13 approached", on = "2026-10-22")
     @RedWitness(verdict = "made for itself", member = "MotionSlot#fly",
             at = "double[] aim = placed.provisional() ? placed.position()",
@@ -1294,7 +1294,7 @@ public class MotionGuidanceLawsTest {
             at = "!placed.provisional() && ", replacedBy = "",
             fails = "INV-GDN-13 never arrived", on = "2026-10-22")
     @RedWitness(verdict = "measured", member = "GuidanceTarget#placeIn",
-            at = "if (!seen.measured()) {", replacedBy = "if (true) {",
+            at = "if (!seen.measured()) {", replacedBy = "if (Boolean.TRUE) {",
             fails = "INV-GDN-13 measured", on = "2026-10-22")
     @RedWitness(verdict = "gone", member = "MotionSlot#refusalFor",
             at = "return Refusal.TARGET_NOT_FOUND;", replacedBy = "return Refusal.TARGET_HAS_NO_FRAME;",

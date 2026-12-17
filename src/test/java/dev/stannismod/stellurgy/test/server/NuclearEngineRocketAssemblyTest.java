@@ -397,7 +397,7 @@ public class NuclearEngineRocketAssemblyTest extends AbstractSharedServerTest {
             fails = "STAT-35 an element short of its capacity stays fresh", on = "2026-10-18")
     @RedWitness(verdict = "STAT-35 an element that reached its capacity becomes spent fuel",
             member = "TileNuclearCore#produce", at = "if (after < ItemNuclearFuelElement.CAPACITY_JOULES) {",
-            replacedBy = "if (true) {",
+            replacedBy = "if (Boolean.TRUE) {",
             fails = "STAT-35 an element that reached its capacity becomes spent fuel", on = "2026-10-18")
     @RedWitness(verdict = "STAT-35 the spent element's core gives no power",
             member = "BlockNuclearCore#getThermalPower", at = "core != null && core.isFuelled()",
