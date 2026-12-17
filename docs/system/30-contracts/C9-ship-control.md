@@ -197,8 +197,9 @@ pilot's own jump key pressed anywhere on the JUMP leg takes the craft back (SHIP
 - **SHIPCTL-21** `[T][BEH]` **A craft resting on the ground asks nothing of its engines.** While the world
   carried the craft in the last physics step (a floor under it pushed, or held it standing within the step's
   skin while the craft moves with it by the rest bound — `valkyrienskies` MECH-VSK-17, INV-VSK-28), it
-  moves no faster than two steps of free fall, and the command it flies asks for no velocity and no turn
-  (exact zeros — the hold's zero setpoint, a released craft's attitude hold, a seated pilot's idle input),
+  moves no faster than two steps of free fall, and the command it flies asks for no velocity, no push and
+  no turn (exact zeros — the hold's zero setpoint, a released craft's attitude hold, a seated pilot's idle
+  input; a push carries no velocity — a throttle, not a speed — so idleness asks the thrust too),
   the controller applies no force and no torque, so a metered craft parked on its pad keeps its propellant —
   nobody aboard or a pilot seated with no throttle alike. That observation is also TOUCHDOWN: it disarms the
   unmanned hold (SHIPCTL-18), so a parked craft whose ground gives way falls instead of catching itself in
@@ -206,7 +207,9 @@ pilot's own jump key pressed anywhere on the JUMP leg takes the craft back (SHIP
   bring-up command is flown exactly as written. Pinned by
   `TierTwoCraftFlightModelGroupTest#aParkedCraftWithNobodyAboardKeepsItsPropellant`,
   `TierTwoCraftFlightModelGroupTest#aParkedCraftWithAnIdlePilotKeepsItsPropellant`,
-  `TierTwoCraftFlightModelGroupTest#aParkedCraftToldToClimbSpendsPropellantAndLifts`, and its substrate half by
+  `TierTwoCraftFlightModelGroupTest#aParkedCraftToldToClimbSpendsPropellantAndLifts` (the velocity half of
+  "asks for motion") and `TierTwoCraftFlightModelGroupTest#aCraftCarryingItsAscentBillCrossesTheLineAndOneShortOfItDoesNot`
+  (its push half — Flight Assist off, a held throttle), and its substrate half by
   `CollisionLawsTest#aHullHeldAtItsSupportsSurfaceIsCarriedAndOneFallingOntoItIsNot`.
   REGIONS: `nobody aboard`, `pilot seated idle`, `climb`.
 

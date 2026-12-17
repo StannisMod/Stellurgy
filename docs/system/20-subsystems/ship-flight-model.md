@@ -109,9 +109,10 @@ order with nobody at the stick (`ship/guidance/`, ship-guidance), which publishe
   SI ÷ `PhysicsUnits.ACCELERATION` → ship frame → `scheme.allocate(live, …)` → wrench ×
   factor → world → applied (`tile/TileAdvancedFlightComputer.java:2142-2291`) `[V]`. No model ⇒ no
   force, saturated. A craft the world carried in the last step (`WorldPhysicsCollider#takeSupportingContacts`),
-  moving no faster than two steps of free fall, under its own flight law's idle command (zero velocity and
-  zero turn) is asked for NOTHING — no force, no torque, no propellant — and that is touchdown, which
-  disarms the unmanned hold (C9 SHIPCTL-21) `[T]` (`TileAdvancedFlightComputer#onPhysicsTick`, `#isResting`).
+  moving no faster than two steps of free fall, under its own flight law's idle command (no velocity, no
+  push and no turn — a push carries no velocity, so idleness asks the thrust too) is asked for NOTHING — no
+  force, no torque, no propellant — and that is touchdown, which
+  disarms the unmanned hold (C9 SHIPCTL-21) `[T]` (`TileAdvancedFlightComputer#onPhysicsTick`, `#isIdle`).
 - **MECH-SFM-09 — readout channels.** Pilot-seat occupant and open-console viewers get
   `PacketShipReadout` on a new revision, and the live slice at most every `READOUT_PUSH_TICKS`
   (`tile/TileAdvancedFlightComputer.java:1701`) `[V]`; the assembler sends its scan readout to whoever pressed Scan/Build

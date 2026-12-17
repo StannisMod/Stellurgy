@@ -2127,11 +2127,13 @@ public class TileAdvancedFlightComputer extends TileEntity
     private volatile boolean touchedDown = false;
 
     /**
-     * Neither a velocity nor a turn is asked for — the hold's zero setpoint, or no linear command under an
-     * attitude hold. Exactly zero: an idle hold publishes literal zeros, and any input at all is a command.
+     * Neither a velocity, nor a push, nor a turn is asked for — the hold's zero setpoint, or no
+     * linear command under an attitude hold. Exactly zero: an idle hold publishes literal zeros,
+     * and any input at all is a command. A push carries no velocity (a throttle, not a speed), so
+     * idleness must ask the thrust too: velocity alone cannot tell a held throttle from hands off.
      */
-    private static boolean isIdle(double[] vCmd, double[] wCmd) {
-        return isZero(vCmd) && isZero(wCmd);
+    private static boolean isIdle(double[] vCmd, double[] thrustCmd, double[] wCmd) {
+        return isZero(vCmd) && isZero(thrustCmd) && isZero(wCmd);
     }
 
     private static boolean isZero(double[] c) {
@@ -2171,7 +2173,7 @@ public class TileAdvancedFlightComputer extends TileEntity
         // the last step, and moving relative to what carried it by no more than two steps of free fall.
         // Any command that asks for motion lifts it as before.
         // The flight law's own command only: a bring-up probe's is flown exactly as written.
-        if (flying != probeCommand && support.count() > 0 && isIdle(vCmd, wCmd) && support.holdsAtRest(
+        if (flying != probeCommand && support.count() > 0 && isIdle(vCmd, thrustCmd, wCmd) && support.holdsAtRest(
                 calc.getLinearVelocity(), dev.stannismod.stellurgy.integration.vs.StellurgyWorldGravity.of(world).length(),
                 dt)) {
             touchedDown = true;

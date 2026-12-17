@@ -2946,7 +2946,7 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
     @Pins("SHIPCTL-21")
     @Regions(of = "SHIPCTL-21", value = {"nobody aboard"})
     @RedWitness(verdict = "SHIPCTL-21 nobody aboard", member = "TileAdvancedFlightComputer#onPhysicsTick",
-            at = "support.count() > 0 && isIdle(vCmd, wCmd)", replacedBy = "support.count() < 0 && isIdle(vCmd, wCmd)",
+            at = "support.count() > 0 && isIdle(vCmd, thrustCmd, wCmd)", replacedBy = "support.count() < 0 && isIdle(vCmd, thrustCmd, wCmd)",
             fails = "SHIPCTL-21 nobody aboard", on = "2026-10-23")
     @RedWitness(verdict = "SHIPCTL-21 touchdown", member = "TileAdvancedFlightComputer#onPhysicsTick",
             at = "touchedDown = true;", replacedBy = "", fails = "SHIPCTL-21 touchdown", on = "2026-10-19")
@@ -3028,7 +3028,7 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      */
     @Pins("SHIPCTL-21")
     @Regions(of = "SHIPCTL-21", value = {"pilot seated idle"})
-    @RedWitness(member = "TileAdvancedFlightComputer#isIdle", at = "return isZero(vCmd) && isZero(wCmd);",
+    @RedWitness(member = "TileAdvancedFlightComputer#isIdle", at = "return isZero(vCmd) && isZero(thrustCmd) && isZero(wCmd);",
             replacedBy = "return vCmd == null && isZero(wCmd);", fails = "SHIPCTL-21 pilot seated idle",
             on = "2026-10-19")
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.server(), PARKED_TICKS);",
@@ -3128,7 +3128,7 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      */
     @Pins("SHIPCTL-21")
     @Regions(of = "SHIPCTL-21", value = {"climb"})
-    @RedWitness(member = "TileAdvancedFlightComputer#isIdle", at = "return isZero(vCmd) && isZero(wCmd);",
+    @RedWitness(member = "TileAdvancedFlightComputer#isIdle", at = "return isZero(vCmd) && isZero(thrustCmd) && isZero(wCmd);",
             replacedBy = "return true;", fails = "SHIPCTL-21 climb", on = "2026-10-19")
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "String window = watch(craft, PARKED_TICKS,",
             why = "the dose: two seconds of the climb held; how far it rose is the window's own record, and the"
@@ -3309,9 +3309,10 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      * pilot's key on its way to the computer (the input enters where the seat's packet handler puts it), a
      * console drawing the bill (`ShipReadoutText`), the landing and climb-back legs (`PropulsionLawsTest`).</p>
      */
-    @Pins({"STAT-49", "STAT-45"})
+    @Pins({"STAT-49", "STAT-45", "SHIPCTL-21"})
     @Regions(of = "STAT-49", value = {"reaches the line", "runs dry short of it"})
     @Regions(of = "STAT-45", value = {"monopropellant"})
+    @Regions(of = "SHIPCTL-21", value = {"climb"})
     @RedWitness(verdict = "STAT-45 on a real ship", member = "TileAdvancedFlightComputer#rebuildFlightModel",
             at = "survey.metered() ? survey.poolKg() : null",
             replacedBy = "survey.metered() ? java.util.Collections.singletonMap(\"hydrazine\", 1.0D) : null",
@@ -3325,6 +3326,10 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
     @RedWitness(verdict = "STAT-49 runs dry short of it", member = "TileAdvancedFlightComputer#rebuildFlightModel",
             at = "localGravity(world), entryCeiling());", replacedBy = "localGravity(world) * 2, entryCeiling());",
             fails = "STAT-49 runs dry short of it", on = "2026-10-19")
+    @RedWitness(member = "TileAdvancedFlightComputer#isIdle",
+            at = "return isZero(vCmd) && isZero(thrustCmd) && isZero(wCmd);",
+            replacedBy = "return isZero(vCmd) && isZero(wCmd);", fails = "STAT-49 reaches the line",
+            on = "2026-12-17")
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.server(), SHORT_CLIMB_DOSE_TICKS);",
             why = "the dose of the short craft's climb: the verdict is the highest altitude a window over it saw, and a"
                     + " craft that turns back below the line publishes nothing — the takeoff gate is asked only above it;"
@@ -3383,6 +3388,14 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
                         "STAT-49 reaches the line: the craft carrying its bill and a tenth must cross the line, where its"
                                 + " takeoff is asked", CLIMB_LINK_TICKS, "ship", full.durable);
                 measured("bill", "crossed=" + crossed);
+                // The verdict taken, the full craft's further flight is not this scenario's subject — and
+                // left flying it is not disposable either: dry in its cell it drifts, and where it drifts
+                // decides whether the disposal that follows the craft's latest naming meets a craft cut
+                // out of its cell with no arrival named. It goes here, named in the cell it entered.
+                events.awaitRecordWithFields(fullMark, "ship_lifecycle",
+                        "the full craft must be named in the cell it entered before the scenario disposes of it",
+                        LINK_BUDGET_TICKS, "durable", full.durable, "edge", "named");
+                OwnShip.disposeOf(c -> read(c).raw(), c -> arrange(c).raw(), events, fullMark, full.durable);
 
                 AssembledCraft shortOf = pouredCraft(plot.siteAt(44, 20),
                         (int) Math.floor(spends * (1 - BILL_TOLERANCE) / perMb), "the short craft");
