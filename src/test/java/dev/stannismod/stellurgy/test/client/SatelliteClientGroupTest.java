@@ -514,11 +514,11 @@ public class SatelliteClientGroupTest extends AbstractSharedClientTest {
             at = "return contact.broughtAnything() ? Outcome.RECEIVED : Outcome.NOTHING_NEW;",
             replacedBy = "return Outcome.RECEIVED;",
             fails = "a powered terminal in local contact with a fresh satellite must display nothing new", on = "2026-12-12")
-    @RedWitness(member = "TileSatelliteTerminal#useNetworkData",
+    @RedWitness(member = "TileSatelliteTerminal#erase",
             at = "removeSatellite(sat.getId())", replacedBy = "getSatellite(sat.getId())",
-            fails = "erasing must remove the addressed satellite from its dimension", on = "2026-11-27")
-    @RedWitness(member = "TileSatelliteTerminal#useNetworkData", at = "idchip.erase(stack);", replacedBy = "",
-            fails = "erasing must blank the chip identity", on = "2026-11-27")
+            fails = "erasing must remove the addressed satellite from its dimension", on = "2026-12-17")
+    @RedWitness(member = "TileSatelliteTerminal#erase", at = "idchip.erase(stack);", replacedBy = "",
+            fails = "erasing must blank the chip identity", on = "2026-12-17")
     @Test
     public void theRealTerminalDisplaysEveryLinkStateAndErasesItsOwnSatellite() throws Exception {
         dev.stannismod.stellurgy.test.FixtureSite site = site();

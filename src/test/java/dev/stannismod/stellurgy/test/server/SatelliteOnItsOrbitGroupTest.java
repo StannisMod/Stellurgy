@@ -509,7 +509,7 @@ public class SatelliteOnItsOrbitGroupTest extends AbstractSharedServerTest {
      */
     @Pins("INV-SAT-32")
     @RedWitness(verdict = "handoff", member = "SatelliteLife#bringUpTo", at = "if (doseOf(stack) != part.doseGy) {",
-            replacedBy = "if (false) {", fails = "INV-SAT-32: the panel's dose is not the field's", on = "2026-10-21")
+            replacedBy = "if (Boolean.FALSE) {", fails = "INV-SAT-32: the panel's dose is not the field's", on = "2026-12-17")
     @RedWitness(verdict = "switched off", member = "SatelliteLife#rules",
             at = "return new SatelliteAccrual.Rules(config.satelliteRadiationWear, config.satelliteRadiationWearScale);",
             replacedBy = "return new SatelliteAccrual.Rules(true, config.satelliteRadiationWearScale);",

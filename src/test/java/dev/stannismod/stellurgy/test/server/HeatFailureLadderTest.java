@@ -151,14 +151,17 @@ public class HeatFailureLadderTest extends AbstractSharedServerTest {
      * Pins INV-HEAT-25 (A drive whose loop is past the refusal threshold does not fire, says which refusal it is, and costs the pilot nothing).
      */
     @Pins("INV-HEAT-25")
-    @RedWitness(verdict = "not wound up", member = "JumpTrigger#press", at = "if (!verdict.allowed())",
-            replacedBy = "if (Boolean.FALSE)", fails = "a refused jump must not wind the drive up", on = "2026-10-19")
-    @RedWitness(verdict = "costs nothing", member = "JumpTrigger#press", at = "spool.clearWarning();",
+    @RedWitness(verdict = "not wound up", member = "JumpTrigger#press(World,BlockPos,UUID,JumpSpool,long,boolean)",
+            at = "if (!verdict.allowed())",
+            replacedBy = "if (Boolean.FALSE)", fails = "a refused jump must not wind the drive up", on = "2026-12-17")
+    @RedWitness(verdict = "costs nothing", member = "JumpTrigger#press(World,BlockPos,UUID,JumpSpool,long,boolean)",
+            at = "spool.clearWarning();",
             replacedBy = "nav.drive().fireBurst(now); spool.clearWarning();",
-            fails = "and must cost the pilot nothing", on = "2026-10-17")
-    @RedWitness(verdict = "remembers nothing", member = "JumpTrigger#press", at = "spool.clearWarning();",
+            fails = "and must cost the pilot nothing", on = "2026-12-17")
+    @RedWitness(verdict = "remembers nothing", member = "JumpTrigger#press(World,BlockPos,UUID,JumpSpool,long,boolean)",
+            at = "spool.clearWarning();",
             replacedBy = "spool.clearWarning(); computer.setTarget(null);",
-            fails = "cooling the ship is the whole of the fix", on = "2026-10-17")
+            fails = "cooling the ship is the whole of the fix", on = "2026-12-17")
     @RedWitness(verdict = "must not fire", member = "JumpGate#clauses",
             at = "return ship.driveCoolantKelvin() < refusalKelvin ? null",
             replacedBy = "return ship.driveCoolantKelvin() < refusalKelvin + 10000 ? null",

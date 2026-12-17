@@ -660,8 +660,8 @@ public class SatelliteLawsTest {
     @Pins("INV-SAT-25")
     @Regions(of = "INV-SAT-25", value = {"below budget", "at budget", "renewed", "data unit"})
     @RedWitness(verdict = "below budget", member = "SatelliteAccrual#advance",
-            at = "if (works && payload.readsDose && here.isPresent()) {", replacedBy = "if (false) {",
-            fails = "INV-SAT-25: below budget — a working dosimeter did not read", on = "2026-10-22")
+            at = "if (works && payload.readsDose && here.isPresent()) {", replacedBy = "if (Boolean.FALSE) {",
+            fails = "INV-SAT-25: below budget — a working dosimeter did not read", on = "2026-12-17")
     @RedWitness(verdict = "at budget", member = "RadiationWear#electronicsWork",
             at = "return doseGy < ELECTRONICS_BUDGET_GY;", replacedBy = "return true;",
             fails = "INV-SAT-25: at budget — the primary function works past its budget", on = "2026-10-21")

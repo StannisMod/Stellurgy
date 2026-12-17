@@ -92,8 +92,8 @@ public class ASensorAboardAShipTest extends AbstractSharedServerTest {
     }
 
     @RedWitness(verdict = "its own deck", member = "TacticalScan#trackOf",
-            at = "if (isAboard(world, ownShipId, candidate)) {", replacedBy = "if (false) {",
-            fails = "the sensor holds the creeper standing on its own deck", on = "2026-10-19")
+            at = "DeckBoarding.isOnShip(candidate, ownShipId)", replacedBy = "Boolean.FALSE",
+            fails = "the sensor holds the creeper standing on its own deck", on = "2026-12-17")
     @RedWitness(verdict = "held at all", member = "TileFireControlSensor#worldPosition",
             at = "TurretFireControl.worldPositionOf(world, pos, shipId())",
             replacedBy = "TurretFireControl.worldPositionOf(world, pos, null)",
@@ -193,11 +193,11 @@ public class ASensorAboardAShipTest extends AbstractSharedServerTest {
      * ({@code vs deck-capture}'s {@code shipSupportObstacles}) count no ship block under its feet.
      * The verdict is one sweep holding it.</p>
      */
-    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "ShipFrameTravel#isOnShip",
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "DeckBoarding#isOnShip",
             at = "shipId.equals(standingOnShipIdFor(entity))",
             replacedBy = "VSIntegration.shipIdsAt(entity.world, entity.posX, entity.posY, entity.posZ).contains(shipId)",
             fails = "the sensor never held the creeper beside its hull, standing on nothing of it",
-            on = "2026-10-18")
+            on = "2026-12-17")
     @dev.stannismod.stellurgy.test.contract.Pins("MECH-FCS-04")
     @Test
     public void aBodyBesideTheHullThatStandsOnNothingOfItIsAContact() throws Exception {

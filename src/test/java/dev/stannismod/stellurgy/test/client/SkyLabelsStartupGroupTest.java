@@ -236,8 +236,9 @@ public class SkyLabelsStartupGroupTest extends com.github.stannismod.forge.testi
             at = "nbt.setBoolean(NBT_SKY_LABELS, skyLabels);", replacedBy = "nbt.setBoolean(NBT_SKY_LABELS, true);",
             fails = "the console packet encodes the owner's actual label choice", on = "2026-12-07")
     @dev.stannismod.stellurgy.test.contract.RedWitness(member = "BoundarySky#drawBody",
-            at = "labels && drawLabel(body, half, len)", replacedBy = "drawLabel(body, half, len)",
-            fails = "each console-off frame must submit no label text", on = "2026-12-07")
+            at = "labels && drawLabel(body, (float) (centre * Math.tan(angle)), scale, len)",
+            replacedBy = "drawLabel(body, (float) (centre * Math.tan(angle)), scale, len)",
+            fails = "each console-off frame must submit no label text", on = "2026-12-17")
     @dev.stannismod.stellurgy.test.contract.RedWitness(member = "BoundarySky#drawLabel",
             at = "nameOf(body)", replacedBy = "\"wrong body\"",
             fails = "the submitted label names the body and gives its range to the shell in metres", on = "2026-12-07")

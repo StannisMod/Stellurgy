@@ -153,13 +153,14 @@ public class ClientPacketSenderServerGroupTest extends AbstractSharedServerTest 
     /**
      * A machine packet is applied for a sender within reach of the machine, and not for one beyond it.
      *
-     * <p>Contract: fails if {@code PacketMachine#executeServer} stops refusing a sender who is not within
-     * container reach of the addressed machine ({@code PacketSenderCheck#withinContainerReach}).</p>
+     * <p>Contract: fails if {@code PacketMachine#executeServer} stops refusing a sender the addressed
+     * machine will not allow the use of ({@code INetworkMachine#canBeUsedBy}, the machine's own reach
+     * decision).</p>
      */
     @Pins("INV-LVP-05")
     @RedWitness(member = "PacketMachine#executeServer",
-            at = "if (!PacketSenderCheck.withinContainerReach(player, pos))", replacedBy = "if (Boolean.FALSE)",
-            fails = "a priority packet from a sender 20 blocks away", on = "2026-10-19")
+            at = "if (!found.canBeUsedBy(player))", replacedBy = "if (!found.canBeUsedBy(player) && Boolean.FALSE)",
+            fails = "a priority packet from a sender 20 blocks away", on = "2026-12-17")
     @Test
     public void aMachinePacketFromBeyondReachIsNotApplied() throws Exception {
         FixtureSite site = clearedSite(0, 1, "the ventilation port stands in this volume");

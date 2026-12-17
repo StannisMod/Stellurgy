@@ -15,17 +15,16 @@ public class PowerPortPointerPersistenceTest extends AbstractSharedServerTest {
             replacedBy = "masterBlock = null;", fails = "a lazily resolved pointer must find the world master", on = "2026-11-27")
     @RedWitness(member = "TilePointer#getMasterBlock", at = "masterBlock == null || masterBlock.isInvalid()",
             replacedBy = "masterBlock == null", fails = "an invalid cached master must be replaced by the current world tile", on = "2026-11-27")
-    @RedWitness(member = "TilePointer#writeToNBTHelper", at = "nbtTagCompound.setInteger(\"masterX\", masterBlockPos.getX());", replacedBy = "",
-            fails = "the pointer must retain all master coordinates across reload", on = "2026-11-27")
-    @RedWitness(member = "TilePointer#writeToNBTHelper", at = "nbtTagCompound.setInteger(\"masterY\", masterBlockPos.getY());", replacedBy = "",
-            fails = "the pointer must retain all master coordinates across reload", on = "2026-11-27")
-    @RedWitness(member = "TilePointer#writeToNBTHelper", at = "nbtTagCompound.setInteger(\"masterZ\", masterBlockPos.getZ());", replacedBy = "",
-            fails = "the pointer must retain all master coordinates across reload", on = "2026-11-27")
-    @RedWitness(member = "TilePointer#readFromNBTHelper", at = "nbtTagCompound.getInteger(\"masterY\")", replacedBy = "0",
-            fails = "the pointer must retain all master coordinates across reload", on = "2026-11-27")
-    @RedWitness(member = "TilePointer#readFromNBTHelper", at = "nbtTagCompound.getInteger(\"masterZ\"));",
-            replacedBy = "nbtTagCompound.getInteger(\"masterZ\")); if (world != null) getMasterBlock();",
-            fails = "reading coordinates on a live tile must leave the master unresolved", on = "2026-11-27")
+    @RedWitness(member = "TilePointer#writeToNBTHelper",
+            at = "nbtTagCompound.setLong(\"masterOffset\", masterBlockPos.subtract(pos).toLong());", replacedBy = "",
+            fails = "the pointer must retain all master coordinates across reload", on = "2026-12-17")
+    @RedWitness(member = "TilePointer#readFromNBTHelper", at = "nbtTagCompound.getLong(\"masterOffset\")", replacedBy = "0L",
+            fails = "the pointer must retain all master coordinates across reload", on = "2026-12-17")
+    @RedWitness(member = "TilePointer#readFromNBTHelper",
+            at = "? pos.add(BlockPos.fromLong(nbtTagCompound.getLong(\"masterOffset\"))) : null;",
+            replacedBy = "? pos.add(BlockPos.fromLong(nbtTagCompound.getLong(\"masterOffset\"))) : null;"
+                    + " if (world != null) getMasterBlock();",
+            fails = "reading coordinates on a live tile must leave the master unresolved", on = "2026-12-17")
     @RedWitness(member = "TilePointer#writeToNBTHelper", at = "return nbtTagCompound;",
             replacedBy = "if (masterBlock != null) nbtTagCompound.setTag(\"masterPayload\", masterBlock.writeToNBT(new NBTTagCompound())); return nbtTagCompound;",
             fails = "the pointer must persist coordinates independently of the master's payload", on = "2026-11-27")

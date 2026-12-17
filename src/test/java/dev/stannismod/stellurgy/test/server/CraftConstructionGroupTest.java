@@ -39,10 +39,10 @@ public class CraftConstructionGroupTest extends AbstractSharedServerTest {
     @Test
     @Pins("INV-CRAFT-04")
     @Regions(of = "INV-CRAFT-04", value = {"crewed", "core"})
-    @RedWitness(member = "ShipAssembly#build",
+    @RedWitness(member = "dev.stannismod.stellurgy.ship.assembly.ShipAssembly#build",
             at = "if (component instanceof FlightComputerLinked) ((FlightComputerLinked) component).linkToFlightComputer(anchor);",
             replacedBy = "if (component instanceof FlightComputerLinked) { }",
-            fails = "Every generated driver must link to its actual hull", on = "2026-12-08")
+            fails = "Every generated driver must link to its actual hull", on = "2026-12-17")
     @RedWitness(member = "CraftConstruction#build",
             at = "if (entry.getValue().state.getBlock() == Blocks.AIR) continue;",
             replacedBy = "if (entry.getValue().state.getBlock() == Blocks.AIR || entry.getKey().equals(origin)) continue;",

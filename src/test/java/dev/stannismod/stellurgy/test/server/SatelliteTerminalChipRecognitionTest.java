@@ -194,8 +194,8 @@ public class SatelliteTerminalChipRecognitionTest extends AbstractSharedServerTe
     @Pins("INV-SAT-07")
     @Regions(of = "INV-SAT-07", value = {"silent"})
     @RedWitness(verdict = "silent", member = "TileSatelliteTerminal#tryContact",
-            at = "if (!SatelliteLife.functioning(sat)) {", replacedBy = "if (false) {",
-            fails = "INV-SAT-07: silent", on = "2026-10-21")
+            at = "if (!SatelliteLife.functioning(sat)) {", replacedBy = "if (Boolean.FALSE) {",
+            fails = "INV-SAT-07: silent", on = "2026-12-17")
     @Test
     public void aDeadSatelliteIsSilentInItsWindow() throws Exception {
         FixtureSite site = site();
