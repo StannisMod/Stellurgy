@@ -160,8 +160,17 @@ reaches LOADED entities only. The pending dismount/boarding seed is per client w
 - **CREW-C10 (interaction)** `[A]` The block outlined under the crosshair is the block
   interacted with: the raytrace originates from the SAME eye the camera renders. Unpinned: the method
   this cited, `theCrosshairPicksTheSameDeckBlockAtAnyAttitude`, carries no witness (measured
-  2026-10-17). Which code gives a deck-held body the property
-  is not named here: not read.
+  2026-10-17). Which code gives the property, read `[V]`: for a block a ship manages, BOTH halves
+  resolve through that ship's transform — the outline is drawn under the ship's render transform
+  (`MixinRenderGlobal#drawSelectionBox`,
+  `valkyrienskies/…/mixin/client/renderer/MixinRenderGlobal.java:158-197`), and the right-click's hit
+  vector is re-expressed in that ship's subspace before vanilla places
+  (`MixinMinecraft`, `valkyrienskies/…/mixin/client/MixinMinecraft.java:30-49`); the engine updates
+  its render transform to partialTick 1.0 at client-tick START precisely because the interaction
+  raytrace that follows reads it (`valkyrienskies/…/mod/client/EventsClient.java:80-87`). The eye the
+  raytrace starts from is CREW-C7's camera. The engine's own mount-time aim fix —
+  `MixinEntityPlayerSP`, a player riding an engine control seat — is NOT the deck frame's mechanism
+  (the deck never holds a body an `EntityMountable` moves); it is named in C6's vendored-client table.
 - **CREW-C11 (outer hull)** `[T]` The OUTER hull is walkable at ANY attitude with
   WORLD-frame semantics: no deck holds a body there — in S's frame that face has no floor beneath
   it, so the admission's standing probe never takes it (`DeckFrameTick.java:917`) and the keep test

@@ -1,6 +1,6 @@
 ---
 id: C6-mixin-asm-at
-covers: [mixins.stellurgy.json, stellurgy_at.cfg, StellurgyMixinPlugin, StellurgyPlugin]
+covers: [mixins.stellurgy.json, mixins.valkyrienskies.json, stellurgy_at.cfg, StellurgyMixinPlugin, StellurgyPlugin]
 confidence: high
 owner-subsystem: mixins-asm-coremod
 ---
@@ -10,9 +10,11 @@ owner-subsystem: mixins-asm-coremod
 The bytecode-weaving contract: what Stellurgy injects into vanilla classes, how the config is
 registered, and which fields it widens via AT. All behavioural mechanics are **owned by** the subsystem
 doc `mixins-asm-coremod` (`MECH-MIX-*`, `INV-MIX-*`); this contract is the consolidated seam table +
-the dev-vs-prod risk surface. Do not re-derive mechanics here — cite the anchors. The set of mixins is
-the `mixins` / `client` arrays of `mixins.stellurgy.json`; a mixin absent from the table below is
-unaudited, not non-existent.
+the dev-vs-prod risk surface. Do not re-derive mechanics here — cite the anchors. The set of Stellurgy's
+own mixins is the `mixins` / `client` arrays of `mixins.stellurgy.json`; a mixin absent from the table
+below is unaudited, not non-existent. The vendored physics engine's own `mixins.valkyrienskies.json` is
+tabulated in its own section below (its `client` array; the common array's mixins are named by the
+clauses that rest on them — C8, C11, C23, C30 — and mapped in `20-subsystems/valkyrienskies.md`).
 
 ## Registration path (single, no manifest fallback)
 
@@ -101,6 +103,34 @@ MECH-MIX-04 and util-core INV-HLP-02; ordinary containers retain their own check
 the redirect's refusal to vanilla's close and the client's displayed screen is pinned by
 `MachineGuiClientGroupTest#mixinRedirectKeepsContainerOpenAcrossDistance` and
 `MachineGuiClientGroupTest#aMachineScreenClosesWhenItsPlayerLeavesReach`.
+
+## Vendored engine client seams (`mixins.valkyrienskies.json`)
+
+The physics engine's own config — queued beside Stellurgy's at the early coremod point (MECH-MIX-01),
+`required: true` (`mixins.valkyrienskies.json:2`), no `plugin` and no `injectors` block, and it shares
+Stellurgy's refmap (`mixins.valkyrienskies.json:5`). Every injector below therefore carries the config
+default `require = 0`: a miss is a silent no-op, and none of these seams is gated by a config plugin —
+they are woven unconditionally on the client. Every target is a vanilla client class, so the standing
+rule (a target is a class this mod does not compile) holds for the whole array. The engine's
+`client` array is its render / camera / input seams; the mechanics behind them are
+`20-subsystems/valkyrienskies.md`'s, never re-derived here. Anchor column: the clause or subsystem
+invariant that owns the behaviour; `—` = the engine's own client seam with no Stellurgy-side clause.
+
+| Mixin (`valkyrienskies/…/mixin/`) | Target | Injector @ point | Side | Anchor | Guard |
+|---|---|---|---|---|---|
+| MixinMinecraft | Minecraft | `@Redirect` `PlayerControllerMP.processRightClickBlock` in `rightClickMouse` — a click whose block a ship manages gets its hit vector re-expressed in that ship's subspace, so placement that depends on hit geometry (slabs and the like) lands right on the moved hull (`client/MixinMinecraft.java:30-49`) `[V]` | **client** | C8 CREW-C10 | cfg |
+| MixinEntityPlayerSP | EntityPlayerSP | `@Overwrite getLook` — a player mounted on an engine control seat (riding an `EntityMountable`, which the vendored captain / passenger / boat chairs create) aims along his look rotated by the ship's RENDER transform, so ray-trace and interaction follow a rotating hull (`client/entity/MixinEntityPlayerSP.java:28-50`) `[V]` | **client** | — | cfg |
+| MixinsAbstractClientPlayer | AbstractClientPlayer | `@Unique` state implements `IShipPilotClient` — `onClientTick`, driven from `VSKeyHandler.playerTick` (`VSKeyHandler.java:77-93`), sends `PilotControlsMessage` with the seat's edge-key state while the player pilots an engine control seat, over the engine's `valkyrien_piloting` channel (`client/entity/MixinsAbstractClientPlayer.java:21-44`; declared deprecated — "replace with a capability") `[V]` | **client** | — | n/a |
+| MixinMovementInputFromOptions | MovementInputFromOptions | `@Inject updatePlayerMoveState` HEAD, cancellable — zeroes the walking input (strafe, forward, jump) of a player piloting a seat whose `ControllerInputType` locks player movement, so his keys reach the craft and not his legs (`util/MixinMovementInputFromOptions.java:22-36`; declared deprecated) `[V]` | **client** | — | cfg |
+| MixinActiveRenderInfo | ActiveRenderInfo | `@Inject getBlockStateAtEntityViewpoint` HEAD, cancellable — the camera's viewpoint block reads AIR while the viewer stands in a water pump's air pocket (`ticksInAirPocket`, set by the pump `TileEntityWaterPump.java:27`, decremented each client tick `EventsClient.java:90-93`, state on the entity `MixinEntity.java:58`), so the inside-block overlay and water fog do not engage inside a pumped pocket (`client/renderer/MixinActiveRenderInfo.java:17-23`) `[V]` | **client** | — | cfg |
+| MixinRenderGlobal | RenderGlobal | `@Overwrite drawBlockDamageTexture` — break progress on a ship's blocks drawn under the ship's render transform (`:76-151`); `@Overwrite drawSelectionBox` — the crosshair outline on a ship's blocks drawn the same way (`:158-197`); `@Inject renderBlockLayer` HEAD — every loaded ship's own layer rendered through its `ShipRenderer`, each with its own frustum (`:237-260`); `@Inject markBlocksForUpdate` HEAD — a re-render mark on a ship's blocks forwarded to that ship's renderer (`:262-282`) (`client/renderer/MixinRenderGlobal.java`) `[V]`. A `renderEntities` HEAD hook in the same class (`:231-235`) has an empty body | **client** | C8 CREW-C10 (outline) | cfg |
+| MixinTileEntityRendererDispatcher | TileEntityRendererDispatcher | `@Inject render(TileEntity;FI)` HEAD, cancellable — a tile on a ship is drawn under the ship's render transform, with the dispatcher's static player position swapped to the ship's render offset and the render batch flushed around it (`client/renderer/tileentity/MixinTileEntityRendererDispatcher.java:36-93`) `[V]` | **client** | valkyrienskies INV-VSK-39 | cfg |
+| MixinRenderManager | RenderManager | `@Inject renderEntity` HEAD, cancellable — an entity mounted on an engine control seat is drawn at its mount position in the ship's frame under the ship's render transform, its true position fields saved and restored around the draw (`client/renderer/entity/MixinRenderManager.java:25-85`) `[V]` | **client** | — | cfg |
+| MixinFrustum | Frustum | `@Overwrite isBoundingBoxInFrustum` — the query box is carried to world coordinates (the enclosing AABB of the ship's transform of it) before the frustum test, so culling sees ship content where it is drawn (`client/renderer/culling/MixinFrustum.java:25-34`) `[V]` | **client** | — | cfg |
+| MixinViewFrustum | ViewFrustum | `@Inject markBlocksForUpdate` HEAD — an empty body: registered, woven, changes nothing (`client/renderer/MixinViewFrustum.java:19-23`) `[V]` | **client** | — | cfg |
+| MixinParticleManager | ParticleManager | `@Inject addEffect` HEAD — a particle spawned inside a ship's blocks is moved to world coordinates with its velocity through the ship's current-tick transform, so torch smoke on a deck rises where the deck is; a null effect is dropped (`client/particle/MixinParticleManager.java:20-47`) `[V]` | **client** | — | cfg |
+| MixinWorldClient | WorldClient | `@Overwrite doVoidFogParticles` — ambient block particles also tick for the ship blocks around the viewer: each candidate point inside a ship's box is sampled at its subspace position, so torches aboard smoke (`client/multiplayer/MixinWorldClient.java:43-61`) `[V]` | **client** | — | cfg |
+| MixinClientWorld | World | `@Inject tick` HEAD clears a per-tick cache (`:42-45`); `@Overwrite getPrecipitationHeight` — rain height on a client world includes the ships above the column (config `accurateRain`, `FixAccurateRain.java:26`), cached per tick (`:52-74`); `@Inject getCombinedLight` HEAD, cancellable — the combined light at a position takes the light of the ship blocks around it, read in subspace (`:77-140`) (`world/MixinClientWorld.java`) `[V]`. Registered in the client array and self-guarded by `World.isRemote` — the class is `World`, and a server-side load of the rain path crashes (`FixAccurateRain.java:18-22`) | **client** | — | cfg |
 
 ## Config-plugin gate (StellurgyMixinPlugin)
 
