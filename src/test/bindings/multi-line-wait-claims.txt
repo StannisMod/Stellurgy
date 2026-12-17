@@ -1,3 +1,4 @@
+# Wait claims whose `at` crossed a line break when the one-line rule was set — debt, not a form.
 # A claim names ONE line of its method, its words on that line, outside any comment (checkTestBindings ->
 # WaitLoops). A claim listed here may still cross line breaks, and names only the line its match STARTS on.
 # Each stands among identical lines (a repeated wait, a repeated loop header), so its one-line form needs the
