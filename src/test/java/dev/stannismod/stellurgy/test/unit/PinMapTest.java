@@ -373,7 +373,7 @@ public class PinMapTest {
     @Test
     @dev.stannismod.stellurgy.test.contract.Pins("INV-TST-17")
     @RedWitness(member = "PinMap#whyNotPinned", at = "if (!wanted.isEmpty() && planned.containsAll(wanted)) {",
-            replacedBy = "if (false) {", fails = "INV-A-53 is PARTIAL", on = "2026-10-17")
+            replacedBy = "if (Boolean.FALSE) {", fails = "INV-A-53 is PARTIAL", on = "2026-10-17")
     public void aClauseWhoseEveryRegionIsPlannedIsNotPartial() {
         Map<String, PinMap.MethodFacts> methods = new HashMap<>();
         methods.put("none", method(set("INV-A-53"), 1, NO_REGIONS));

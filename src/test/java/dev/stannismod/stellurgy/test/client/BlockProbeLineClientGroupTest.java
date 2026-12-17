@@ -75,7 +75,7 @@ public class BlockProbeLineClientGroupTest extends AbstractSharedClientTest {
     @RedWitness(verdict = "no line when untouched",
             member = "DamageProbeProvider#addProbeInfo",
             at = "if (recorded == null && stage <= 0)",
-            replacedBy = "if (false)",
+            replacedBy = "if (Boolean.FALSE)",
             fails = "an undamaged block must be told about with NO damage line",
             on = "2026-10-07")
     @RedWitness(verdict = "the stage",
@@ -147,7 +147,7 @@ public class BlockProbeLineClientGroupTest extends AbstractSharedClientTest {
      */
     @RedWitness(member = "DamageProbeProvider#addProbeInfo",
             at = "if (recorded != null)",
-            replacedBy = "if (false)",
+            replacedBy = "if (Boolean.FALSE)",
             fails = "a block standing on a recorded destruction must be told the position was",
             on = "2026-10-07")
     @Pins("INV-IPW-08")

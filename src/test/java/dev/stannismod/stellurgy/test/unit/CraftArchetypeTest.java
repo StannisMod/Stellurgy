@@ -309,7 +309,7 @@ public class CraftArchetypeTest {
     @RedWitness(member = "CraftPopulation#bindShip", at = "sortie.shipId != null && !sortie.shipId.equals(shipId)",
             replacedBy = "false", fails = "A survivor cannot be given another UUID", on = "2026-12-08")
     @RedWitness(member = "CraftPopulation#bindShip", at = "if (shipId.equals(other.shipId))",
-            replacedBy = "if (false)", fails = "A folded survivor still owns its physical name", on = "2026-12-08")
+            replacedBy = "if (Boolean.FALSE)", fails = "A folded survivor still owns its physical name", on = "2026-12-08")
     @RedWitness(member = "CraftPopulation#shipNamed", at = "|| !Objects.equals(sortie.shipId, shipId)",
             replacedBy = "", fails = "Appearance must name exactly the queued ship", on = "2026-12-08")
     @RedWitness(member = "CraftPopulation#cancelDeparture", at = "sortie.physicalState == PhysicalState.NAMED",
@@ -579,11 +579,11 @@ public class CraftArchetypeTest {
     @Pins("INV-CRAFT-06")
     @Regions(of = "INV-CRAFT-06", value = {"invalid rule"})
     @RedWitness(member = "CraftLairRule#read", at = "if (!archetypes.get(id).isPresent())",
-            replacedBy = "if (false)", fails = "Malformed habitat or stock is refused", on = "2026-12-08")
+            replacedBy = "if (Boolean.FALSE)", fails = "Malformed habitat or stock is refused", on = "2026-12-08")
     @RedWitness(member = "CraftLairRule#CraftLairRule", at = "count <= 0",
             replacedBy = "count < 0", fails = "Malformed habitat or stock is refused", on = "2026-12-08")
     @RedWitness(member = "CraftLairRule#read", at = "if (!key.equals(\"minimumStellarDistanceUnits\") && !key.equals(\"maximumStellarIrradianceEarths\") && !key.equals(\"population\"))",
-            replacedBy = "if (false)", fails = "Malformed habitat or stock is refused", on = "2026-12-08")
+            replacedBy = "if (Boolean.FALSE)", fails = "Malformed habitat or stock is refused", on = "2026-12-08")
     public void malformedLairStockCannotChooseAReplacementCraft() {
         CraftArchetypes definitions = new CraftArchetypes();
         JsonObject craft = description(700);
@@ -632,7 +632,7 @@ public class CraftArchetypeTest {
     @RedWitness(member = "CraftLairData#readSite", at = "throw new IllegalArgumentException(\"invalid craft lair parent frame \" + zone);",
             replacedBy = "return GalacticCoord.ORIGIN;", fails = "Malformed named lair record is refused", on = "2026-12-08")
     @RedWitness(member = "CraftLairData#readSite", at = "if (!canonical.equals(site) || site.localX() != coord.getInteger(\"lx\") || site.localY() != coord.getInteger(\"ly\") || site.localZ() != coord.getInteger(\"lz\"))",
-            replacedBy = "if (false)", fails = "Malformed named lair record is refused", on = "2026-12-08")
+            replacedBy = "if (Boolean.FALSE)", fails = "Malformed named lair record is refused", on = "2026-12-08")
     @RedWitness(member = "CraftLairData#require", at = "if (!in.hasKey(key, type)) throw new IllegalArgumentException(\"missing or mistyped craft lair field \" + key);",
             replacedBy = "", fails = "Malformed named lair record is refused", on = "2026-12-08")
     public void lairRecordsPreserveRaidStateAndRefusePartialReloads() {
@@ -729,9 +729,9 @@ public class CraftArchetypeTest {
     @Test
     @Pins("INV-CRAFT-01")
     @Regions(of = "INV-CRAFT-01", value = {"valid description"})
-    @RedWitness(member = "Part#Part", at = "count = positive(json, \"count\");", replacedBy = "count = 1;",
+    @RedWitness(member = "CraftArchetype.Part#Part", at = "count = positive(json, \"count\");", replacedBy = "count = 1;",
             fails = "the authored mount count changed", on = "2026-12-08")
-    @RedWitness(member = "CraftArchetype#doctrine",
+    @RedWitness(member = "CraftArchetype#doctrine(JsonObject)",
             at = "rungs.add(new DecisionLadder.Rung(string(row, \"label\"), predicates, commands(object(row, \"commands\"))));",
             replacedBy = "rungs.add(0, new DecisionLadder.Rung(string(row, \"label\"), predicates, commands(object(row, \"commands\"))));",
             fails = "the authored first rung changed", on = "2026-12-08")
@@ -763,7 +763,7 @@ public class CraftArchetypeTest {
             replacedBy = "", fails = "unknown authoring field must be refused", on = "2026-12-08")
     @RedWitness(member = "CraftArchetype#positive", at = "if (value <= 0) throw new IllegalArgumentException(key + \" must be positive\");",
             replacedBy = "", fails = "invalid authoring quantity must be refused", on = "2026-12-08")
-    @RedWitness(member = "CraftArchetype#doctrine", at = "positive(json, \"minimumIntervalTicks\")",
+    @RedWitness(member = "CraftArchetype#doctrine(JsonObject)", at = "positive(json, \"minimumIntervalTicks\")",
             replacedBy = "Math.max(2, positive(json, \"minimumIntervalTicks\"))",
             fails = "invalid program must be refused", on = "2026-12-08")
     public void invalidInputsNeverTurnIntoAReplacementCraftOrPolicy() {

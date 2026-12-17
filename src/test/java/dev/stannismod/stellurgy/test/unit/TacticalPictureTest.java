@@ -58,7 +58,7 @@ public class TacticalPictureTest {
     @Test
     @Pins("INV-FCS-19")
     @RedWitness(member = "TacticalPicture#reconcile", at = "if (previous == null) {",
-            replacedBy = "if (true) {", fails = "INV-FCS-19 appearance", on = "2026-11-04")
+            replacedBy = "if (Boolean.TRUE) {", fails = "INV-FCS-19 appearance", on = "2026-11-04")
     public void refreshesPublishNoDuplicateEdges() {
         List<Event> edges = new ArrayList<>();
         TacticalPicture picture = picture(edges);
@@ -107,7 +107,7 @@ public class TacticalPictureTest {
     @Test
     @Pins("INV-FCS-21")
     @RedWitness(member = "TacticalPicture#applyKnowledge", at = "if (classify(measured, memory) != ContactClass.YELLOW\n                || memory.lossRank > 0 || memory.damage > 0.0D && memory.damage >= tolerance.firstStepFraction) {",
-            replacedBy = "if (false) {", fails = "INV-FCS-21 protected", on = "2026-11-04")
+            replacedBy = "if (Boolean.FALSE) {", fails = "INV-FCS-21 protected", on = "2026-11-04")
     public void receivedKnowledgeOnlyMovesYellowAndIsRequestedAtEdges() {
         for (ContactClass measured : new ContactClass[]{ContactClass.GREEN, ContactClass.YELLOW, ContactClass.WHITE}) {
             for (boolean conflict : new boolean[]{false, true}) {
@@ -237,7 +237,7 @@ public class TacticalPictureTest {
     @Test
     @Pins("INV-FCS-27")
     @RedWitness(member = "TacticalPicture#adoptTolerance", at = "if (stamp > toleranceStamp) {",
-            replacedBy = "if (true) {", fails = "INV-FCS-27 old policy", on = "2026-11-04")
+            replacedBy = "if (Boolean.TRUE) {", fails = "INV-FCS-27 old policy", on = "2026-11-04")
     public void anOlderNetworkCannotUndoANewerToleranceDecision() {
         TacticalPicture picture = picture(new ArrayList<>());
         picture.publishCurrent("s", Collections.singletonList(observation("h", ContactClass.GREEN, 0, 1)), 0, 100);

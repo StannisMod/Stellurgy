@@ -70,7 +70,7 @@ public class ProbeLawsTest {
     @Test
     @Pins("INV-PRB-01")
     @RedWitness(verdict = "never stops", member = "ProbeRecord#lived", at = "if (!dosimeter.works(rules)) {",
-            replacedBy = "if (false) {", fails = "INV-PRB-01: outlived its record though its dose", on = "2026-10-26")
+            replacedBy = "if (Boolean.FALSE) {", fails = "INV-PRB-01: outlived its record though its dose", on = "2026-10-26")
     @RedWitness(verdict = "stops a segment late", member = "ProbeRecord#lived",
             at = "(state.segmentsDone() - 1L) * step", replacedBy = "state.segmentsDone() * step",
             fails = "INV-PRB-01: died a segment late", on = "2026-10-26")

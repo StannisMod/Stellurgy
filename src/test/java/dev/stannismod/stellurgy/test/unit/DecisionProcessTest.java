@@ -45,7 +45,7 @@ public class DecisionProcessTest {
 
     @Test
     @Pins({"MECH-DEC-02", "MECH-DEC-04"})
-    @RedWitness(member = "DecisionPredicate#read", at = "value.isPresent() && comparison.accepts(value.getAsDouble(), threshold)",
+    @RedWitness(member = "DecisionPredicate#read(DecisionInput,PictureContact)", at = "value.isPresent() && comparison.accepts(value.getAsDouble(), threshold)",
             replacedBy = "value.isPresent()", fails = "poor resolution must withhold an attack",
             on = "2026-12-07", verdict = "A degraded observation changes selection and explains its rejected rung")
     public void poorResolutionWithholdsAttackAndAuditExplainsWhy() {
@@ -66,7 +66,7 @@ public class DecisionProcessTest {
     @Test
     @Pins("INV-DEC-02")
     @RedWitness(member = "DecisionLadder#wakesFor", at = "if (predicate.wakesFor(event)) return true;",
-            replacedBy = "if (false) return true;", fails = "the added condition predicate must wake without cadence",
+            replacedBy = "if (Boolean.FALSE) return true;", fails = "the added condition predicate must wake without cadence",
             on = "2026-12-07", verdict = "Predicate data supplies its event dependency without another registration")
     public void addingAConditionPredicateAddsItsWakeWithoutASecondRegistration() {
         DecisionProcess process = phaseZeroProcess(Arrays.asList(
@@ -111,7 +111,7 @@ public class DecisionProcessTest {
 
     @Test
     @Pins("MECH-DEC-02")
-    @RedWitness(member = "DecisionPredicate#read", at = "held == condition);",
+    @RedWitness(member = "DecisionPredicate#read(DecisionInput,PictureContact)", at = "held == condition);",
             replacedBy = "held == null || held == condition);", fails = "unknown power condition must not become lost",
             on = "2026-12-07", verdict = "Absence of own-state evidence cannot select the lost-power branch")
     public void missingOwnMeasurementsDoNotInventFailure() {
@@ -185,7 +185,7 @@ public class DecisionProcessTest {
 
     @Test
     @Pins("MECH-DEC-02")
-    @RedWitness(member = "DecisionPredicate#read", at = "(complete || comparison == Comparison.AT_LEAST || comparison == Comparison.GREATER)",
+    @RedWitness(member = "DecisionPredicate#read(DecisionInput,PictureContact)", at = "(complete || comparison == Comparison.AT_LEAST || comparison == Comparison.GREATER)",
             replacedBy = "true", fails = "an observation gap cannot prove zero hits", on = "2026-12-07",
             verdict = "Incomplete observation history proves positive evidence but cannot prove absence")
     public void historyGapsAreUnknownRatherThanZero() {

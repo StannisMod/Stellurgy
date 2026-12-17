@@ -151,7 +151,7 @@ public class PropulsionLawsTest {
      * depend on the power at all.
      */
     @Pins("STAT-30")
-    @RedWitness(member = "EngineRegime#thrust", at = "if (!powerLimited) {", replacedBy = "if (false) {",
+    @RedWitness(member = "EngineRegime#thrust", at = "if (!powerLimited) {", replacedBy = "if (Boolean.FALSE) {",
             fails = "STAT-30 chemistry", on = "2026-10-17")
     @Test
     public void atFixedPowerAPowerLimitedEngineLosesThrustAsItsExhaustQuickens() {
@@ -919,10 +919,10 @@ public class PropulsionLawsTest {
      */
     @Pins("STAT-45")
     @Regions(of = "STAT-45", value = {"monopropellant", "pair", "consumption off"})
-    @RedWitness(verdict = "STAT-45 monopropellant", member = "FlightBill#regimes",
+    @RedWitness(verdict = "STAT-45 monopropellant", member = "FlightBill#regimes(ShipCapability,Map)",
             at = "ve * Math.log(m0 / (m0 - usable))", replacedBy = "ve * usable / m0",
             fails = "STAT-45 monopropellant", on = "2026-10-19")
-    @RedWitness(verdict = "STAT-45 pair", member = "FlightBill#regimes",
+    @RedWitness(verdict = "STAT-45 pair", member = "FlightBill#regimes(ShipCapability,Map)",
             at = "poolKg.getOrDefault(share.getKey(), 0.0D) / share.getValue()",
             replacedBy = "poolKg.getOrDefault(share.getKey(), 0.0D)", fails = "STAT-45 pair", on = "2026-10-19")
     @RedWitness(verdict = "STAT-45 consumption off", member = "FlightBill#withoutBody",
@@ -1004,7 +1004,7 @@ public class PropulsionLawsTest {
     @RedWitness(verdict = "STAT-46 reaches the line", member = "FlightBill#burnFor",
             at = "double carried = v * body.retention;", replacedBy = "double carried = v;",
             fails = "STAT-46 reaches the line", on = "2026-10-19")
-    @RedWitness(verdict = "STAT-46 runs dry short of it", member = "FlightBill$Craft#thrust",
+    @RedWitness(verdict = "STAT-46 runs dry short of it", member = "FlightBill.Craft#thrust",
             at = "fraction *= lambda;", replacedBy = "", fails = "STAT-46 runs dry short of it", on = "2026-10-19")
     @RedWitness(verdict = "STAT-46 stalls", member = "FlightBill#climb",
             at = "craft.dry ? Outcome.RUNS_DRY : Outcome.STALLS", replacedBy = "Outcome.RUNS_DRY",
@@ -1096,7 +1096,7 @@ public class PropulsionLawsTest {
     @RedWitness(verdict = "STAT-46 stops at the surface", member = "FlightBill#descend", at = "lit = mid;",
             replacedBy = "late = mid;", fails = "STAT-46 stops at the surface", on = "2026-10-19")
     @RedWitness(verdict = "STAT-46 cannot stop", member = "FlightBill#brakeFrom",
-            at = "if (y <= body.surfaceY && v < 0) {", replacedBy = "if (false) {", fails = "STAT-46 cannot stop",
+            at = "if (y <= body.surfaceY && v < 0) {", replacedBy = "if (Boolean.FALSE) {", fails = "STAT-46 cannot stop",
             on = "2026-10-19")
     @Test
     public void aLandingBrakesAtTheLastStepThatStillStopsAboveTheSurface() {

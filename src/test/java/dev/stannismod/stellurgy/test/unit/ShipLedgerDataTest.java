@@ -284,7 +284,12 @@ public class ShipLedgerDataTest {
     }
 
 
+    /** JUMP-9: a jump survives a restart — every field of an in-flight transit record, crew and
+     * block snapshot included, crosses the store's own NBT round-trip, the same write and read a
+     * world save and the next start take; the two-boot witness holds the ship half end to end, this
+     * holds the persisted record a restart resumes the flight from. */
     @Test
+    @Pins("JUMP-9")
     public void transitRecordsSurviveWriteReadRoundTrip() {
         GalacticCoord org = coord(1, 0, 0, 500, 0, 0);
         GalacticCoord tgt = coord(2, 0, 0, 0, 0, 0);
@@ -320,22 +325,22 @@ public class ShipLedgerDataTest {
     }
 
     /**
-     * INV-SPC-20, across a save: through the store's production writer and reader — the live ledger's
+     * INV-SPC-23, across a save: through the store's production writer and reader — the live ledger's
      * snapshot into {@code replaceAll}, {@code writeToNBT}, a fresh store's {@code readFromNBT}, and
      * {@code loadInto} a fresh ledger, the path a world save and the next start take — a ship that measured
      * its hull comes back with that radius, and one that never did comes back with none. The radius is an
      * input, any finite number.
      */
     @Test
-    @Pins("INV-SPC-20")
+    @Pins("INV-SPC-23")
     @RedWitness(verdict = "comes back", member = "ShipLedgerData#loadInto",
             at = "live.restoreSettled(e.getKey(), en.coord, en.hullRadius, en.arrivalFailed);",
             replacedBy = "live.restoreSettled(e.getKey(), en.coord, Double.NaN, en.arrivalFailed);",
-            fails = "INV-SPC-20 comes back", on = "2026-10-25")
+            fails = "INV-SPC-23 comes back", on = "2026-10-25")
     @RedWitness(verdict = "stays unmeasured", member = "ShipLedgerData#readFromNBT",
             at = "c.hasKey(KEY_HULL_RADIUS) ? c.getDouble(KEY_HULL_RADIUS) : Double.NaN",
             replacedBy = "c.getDouble(KEY_HULL_RADIUS)",
-            fails = "INV-SPC-20 stays unmeasured", on = "2026-10-25")
+            fails = "INV-SPC-23 stays unmeasured", on = "2026-10-25")
     public void aMeasuredHullComesBackFromTheSaveAndAnUnmeasuredOneStaysUnmeasured() {
         double radius = 7.25D;
         UUID measured = UUID.randomUUID();
@@ -354,9 +359,9 @@ public class ShipLedgerDataTest {
 
         requireArranged("both ships must come back from the save: " + after.snapshot(),
                 after.get(measured) != null && after.get(never) != null);
-        assertEquals("INV-SPC-20 comes back: the radius the ship measured", radius, after.get(measured).hullRadius,
+        assertEquals("INV-SPC-23 comes back: the radius the ship measured", radius, after.get(measured).hullRadius,
                 0.0D);
-        assertTrue("INV-SPC-20 stays unmeasured: a ship that never measured itself, read back as "
+        assertTrue("INV-SPC-23 stays unmeasured: a ship that never measured itself, read back as "
                 + after.get(never).hullRadius, Double.isNaN(after.get(never).hullRadius));
     }
 }

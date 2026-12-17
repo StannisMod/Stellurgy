@@ -44,7 +44,7 @@ public class CraftArchetypeJointsTest {
     @RedWitness(member = "CraftLairData#physicalShipLost", at = "lair.population.releaseAsLoss(sortie.get().serial, now);",
             replacedBy = "", fails = "Terminal edge consumes only its own population", on = "2026-12-08")
     @RedWitness(member = "CraftLairData#bindShip", at = "for (CraftPopulation.Sortie sortie : other.population.activeSorties().values()) if (sortie.shipId().filter(shipId::equals).isPresent())",
-            replacedBy = "for (CraftPopulation.Sortie sortie : other.population.activeSorties().values()) if (false)",
+            replacedBy = "for (CraftPopulation.Sortie sortie : other.population.activeSorties().values()) if (Boolean.FALSE)",
             fails = "A physical UUID cannot join two lairs", on = "2026-12-08")
     @RedWitness(member = "CraftLairData#readFromNBT", at = "sortie.shipId().isPresent() && !ships.add(sortie.shipId().get())",
             replacedBy = "false", fails = "A saved physical alias must refuse the whole world load", on = "2026-12-08")
@@ -166,7 +166,7 @@ public class CraftArchetypeJointsTest {
             replacedBy = "if (chosen == null) continue;", fails = "An overflowing load must be refused", on = "2026-12-08")
     @RedWitness(member = "CraftConstruction#box",
             at = "if (existing != null && !(module.exteriorFace.isPresent() && existing == shell))",
-            replacedBy = "if (false)", fails = "An overflowing load must be refused", on = "2026-12-08")
+            replacedBy = "if (Boolean.FALSE)", fails = "An overflowing load must be refused", on = "2026-12-08")
     public void interiorPackingPreservesTheWholeLoadOrRefusesIt() {
         int empty = 0, partial = 0, full = 0, overflow = 0;
         for (int width = 3; width <= 7; width++) for (int height = 3; height <= 7; height++)

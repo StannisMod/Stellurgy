@@ -90,7 +90,7 @@ public class ShipMassFrameTest {
             replacedBy = "crewMass += m;", fails = "expected:<300.0> but was:<0.0>", on = "2026-10-17")
     @RedWitness(verdict = "crew", member = "ShipMassFrameBuilder#add", at = "crewMass += m;", replacedBy = "",
             fails = "expected:<80.0> but was:<0.0>", on = "2026-10-17")
-    @RedWitness(verdict = "total", member = "ShipMassFrame#getTotalMass", at = "return structuralMass + contentMass + crewMass;",
+    @RedWitness(verdict = "total", member = "ShipMassFrame#getTotalMass", at = "return structuralMass + contentMass + crewMass + reactionMass;",
             replacedBy = "return structuralMass + contentMass;", fails = "expected:<1380.0> but was:<1300.0>", on = "2026-10-17")
     @Test
     public void totalIsExactlyTheThreeCategories() {
@@ -163,7 +163,7 @@ public class ShipMassFrameTest {
     }
 
     @RedWitness(verdict = "more mass", member = "ShipMassFrame#getTotalMass",
-            at = "return structuralMass + contentMass + crewMass;", replacedBy = "return structuralMass + crewMass;",
+            at = "return structuralMass + contentMass + crewMass + reactionMass;", replacedBy = "return structuralMass + crewMass;",
             fails = "more cargo must mean more mass", on = "2026-10-17")
     @RedWitness(verdict = "structure untouched", member = "ShipMassFrameBuilder#add", at = "contentMass += m;",
             replacedBy = "structuralMass += m;", fails = "structure is untouched by what is loaded into the ship",

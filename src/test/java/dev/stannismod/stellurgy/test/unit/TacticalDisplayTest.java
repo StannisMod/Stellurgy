@@ -19,7 +19,7 @@ public class TacticalDisplayTest {
     @Test
     @Pins("MECH-FCS-31")
     @RedWitness(member = "WeaponNetworkState#designateContactFrom", at = "if (contact.subjectId.equals(key)) {",
-            replacedBy = "if (true) {", fails = "a forged or disappeared selection is refused", on = "2026-11-25")
+            replacedBy = "if (Boolean.TRUE) {", fails = "a forged or disappeared selection is refused", on = "2026-11-25")
     public void aSelectionCannotTurnIntoTheNextRowAndUsesOnlyHeldGeometry() {
         for (ContactClass classification : ContactClass.values()) {
             dev.stannismod.stellurgy.sensor.TacticalPicture picture = new dev.stannismod.stellurgy.sensor.TacticalPicture(

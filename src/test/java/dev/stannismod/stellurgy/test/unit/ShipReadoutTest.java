@@ -7,7 +7,6 @@ import dev.stannismod.stellurgy.ship.mass.MassContributor;
 import dev.stannismod.stellurgy.ship.mass.MassContributor.Kind;
 import dev.stannismod.stellurgy.ship.mass.ShipMassFrame;
 import dev.stannismod.stellurgy.ship.mass.ShipMassFrameBuilder;
-import dev.stannismod.stellurgy.test.contract.LegacyWitness;
 import dev.stannismod.stellurgy.test.contract.Pins;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.test.contract.Regions;
@@ -140,12 +139,18 @@ public class ShipReadoutTest {
      * endurance, survives encoding and decoding.
      */
     @Pins("INV-SFM-07")
-    @LegacyWitness(prose = "one break per verdict, 2026-09-30 — each by writing a zero in place of one"
-            + " field — {@code ShipReadout#write} at {@code out.writeLong(revision);} fails \"revision\"; {@code ShipReadout#write} at {@code out.writeDouble(structural);} fails \"mass\" with 1234 against"
-            + " 10234; {@code ShipReadout#write} at {@code out.writeDouble(gravity);} fails \"field\"; {@code ShipReadout#write} at {@code out.writeDouble(authority[v][e][d]);} fails \"every figure\" on DESIGN SURGE_POSITIVE;"
-            + " {@code ShipReadout#write} at {@code out.writeDouble(torque[v][e][d]);} fails \"every figure: torque\" on DESIGN ROLL_POSITIVE BURST (it was GREEN before the"
-            + " wheel was added — a hull with no rotation sends zeros there); {@code ShipReadout#write} at {@code out.writeDouble(seconds[v][d]);} fails \"endurance\" on"
-            + " an infinite figure.")
+    @RedWitness(verdict = "revision", member = "ShipReadout#write", at = "out.writeLong(revision);",
+            replacedBy = "out.writeLong(0);", fails = "revision", on = "2026-12-17")
+    @RedWitness(verdict = "mass", member = "ShipReadout#write", at = "out.writeDouble(structural);",
+            replacedBy = "out.writeDouble(0);", fails = "mass", on = "2026-12-17")
+    @RedWitness(verdict = "field", member = "ShipReadout#write", at = "out.writeDouble(gravity);",
+            replacedBy = "out.writeDouble(0);", fails = "field", on = "2026-12-17")
+    @RedWitness(verdict = "authority", member = "ShipReadout#write", at = "out.writeDouble(authority[v][e][d]);",
+            replacedBy = "out.writeDouble(0);", fails = "every figure: DESIGN SURGE_POSITIVE", on = "2026-12-17")
+    @RedWitness(verdict = "torque", member = "ShipReadout#write", at = "out.writeDouble(torque[v][e][d]);",
+            replacedBy = "out.writeDouble(0);", fails = "every figure: torque DESIGN ROLL_POSITIVE", on = "2026-12-17")
+    @RedWitness(verdict = "endurance", member = "ShipReadout#write", at = "out.writeDouble(seconds[v][d]);",
+            replacedBy = "out.writeDouble(0);", fails = "every figure: endurance", on = "2026-12-17")
     @Test
     public void theWireCarriesEveryFigure() throws IOException {
         // A wheel aboard, so the rotational figures, their torques and a finite endurance exist to be

@@ -83,7 +83,7 @@ public class SleepWakeTimeTest {
      */
     @Pins("MECH-WGEN-32")
     @RedWitness(verdict = "everyone", member = "TimeSkip#skipFor", at = "if (!part.allAsleep || !part.allowed) {",
-            replacedBy = "if (false) {", fails = "MECH-WGEN-32: server-wide, one awake", on = "2026-10-24")
+            replacedBy = "if (Boolean.FALSE) {", fails = "MECH-WGEN-32: server-wide, one awake", on = "2026-10-24")
     @RedWitness(verdict = "earliest", member = "TimeSkip#skipFor",
             at = "earliest = Math.min(earliest, part.dawn.getAsLong());",
             replacedBy = "earliest = earliest == Long.MAX_VALUE ? part.dawn.getAsLong() : Math.max(earliest, part.dawn.getAsLong());",

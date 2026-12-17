@@ -194,51 +194,51 @@ public class ShipLedgerTest {
     }
 
     /**
-     * INV-SPC-20: the hull radius the ledger holds for a ship is the last one the ship measured. A ship that
+     * INV-SPC-23: the hull radius the ledger holds for a ship is the last one the ship measured. A ship that
      * came into space (settled with no row before it) holds none; its first self-report with a measurement
      * gives it one; a report that measured nothing keeps it; a second measurement replaces it; a departure
      * into transit, a report while in transit, and the arrival's settle all carry it unchanged. The
      * radii are inputs, any two distinct finite numbers.
      */
     @Test
-    @Pins("INV-SPC-20")
+    @Pins("INV-SPC-23")
     @RedWitness(verdict = "measured", member = "ShipLedger#updatePosition",
             at = "Double.isNaN(hullRadius) ? e.hullRadius : hullRadius", replacedBy = "e.hullRadius",
-            fails = "INV-SPC-20 measured", on = "2026-10-25")
+            fails = "INV-SPC-23 measured", on = "2026-10-25")
     @RedWitness(verdict = "kept", member = "ShipLedger#updatePosition",
             at = "Double.isNaN(hullRadius) ? e.hullRadius : hullRadius", replacedBy = "hullRadius",
-            fails = "INV-SPC-20 kept", on = "2026-10-25")
+            fails = "INV-SPC-23 kept", on = "2026-10-25")
     @RedWitness(verdict = "carried into transit", member = "ShipLedger#beginTransit",
             at = "hullRadiusOf(shipId)", replacedBy = "Double.NaN",
-            fails = "INV-SPC-20 carried into transit", on = "2026-10-25")
+            fails = "INV-SPC-23 carried into transit", on = "2026-10-25")
     @RedWitness(verdict = "none yet", member = "ShipLedger#settle",
             at = "hullRadiusOf(shipId)", replacedBy = "0.0D",
-            fails = "INV-SPC-20 none yet", on = "2026-10-25")
+            fails = "INV-SPC-23 none yet", on = "2026-10-25")
     @RedWitness(verdict = "carried by the arrival", member = "ShipLedger#settle",
             at = "hullRadiusOf(shipId)", replacedBy = "Double.NaN",
-            fails = "INV-SPC-20 carried by the arrival", on = "2026-10-25")
+            fails = "INV-SPC-23 carried by the arrival", on = "2026-10-25")
     public void theHullAShipMeasuredIsTheLedgersUntilItMeasuresAnother() {
         double first = 7.25D;
         double second = 9.5D;
         ShipLedger ledger = new ShipLedger((shipId, coord) -> { });
         ledger.settle(SHIP, coord(3, 100));
-        assertTrue("INV-SPC-20 none yet: a ship that has not measured itself holds no radius",
+        assertTrue("INV-SPC-23 none yet: a ship that has not measured itself holds no radius",
                 Double.isNaN(ledger.get(SHIP).hullRadius));
 
         ledger.updatePosition(SHIP, coord(3, 110), first);
-        assertEquals("INV-SPC-20 measured: the self-report's measurement", first, ledger.get(SHIP).hullRadius, 0.0D);
+        assertEquals("INV-SPC-23 measured: the self-report's measurement", first, ledger.get(SHIP).hullRadius, 0.0D);
         ledger.updatePosition(SHIP, coord(3, 120), Double.NaN);
-        assertEquals("INV-SPC-20 kept: a report that measured nothing", first, ledger.get(SHIP).hullRadius, 0.0D);
+        assertEquals("INV-SPC-23 kept: a report that measured nothing", first, ledger.get(SHIP).hullRadius, 0.0D);
         ledger.updatePosition(SHIP, coord(3, 130), second);
-        assertEquals("INV-SPC-20 measured: a second measurement replaces the first", second,
+        assertEquals("INV-SPC-23 measured: a second measurement replaces the first", second,
                 ledger.get(SHIP).hullRadius, 0.0D);
 
         ledger.beginTransit(SHIP, coord(5, 0));
-        assertEquals("INV-SPC-20 carried into transit", second, ledger.get(SHIP).hullRadius, 0.0D);
+        assertEquals("INV-SPC-23 carried into transit", second, ledger.get(SHIP).hullRadius, 0.0D);
         ledger.updatePosition(SHIP, coord(1, 1), first);
-        assertEquals("INV-SPC-20 carried into transit: a report while parked changes nothing", second,
+        assertEquals("INV-SPC-23 carried into transit: a report while parked changes nothing", second,
                 ledger.get(SHIP).hullRadius, 0.0D);
         ledger.settle(SHIP, coord(5, 0));
-        assertEquals("INV-SPC-20 carried by the arrival", second, ledger.get(SHIP).hullRadius, 0.0D);
+        assertEquals("INV-SPC-23 carried by the arrival", second, ledger.get(SHIP).hullRadius, 0.0D);
     }
 }

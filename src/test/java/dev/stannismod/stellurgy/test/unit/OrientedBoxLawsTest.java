@@ -59,7 +59,7 @@ public class OrientedBoxLawsTest {
             replacedBy = "double r = bodyRadius(body, l) + boxRadius(l) + CONTACT;",
             fails = "INV-VSI-19: turned by right angle", on = "2026-10-21")
     @RedWitness(verdict = "answers as vanilla", member = "OrientedBox#clip",
-            at = "if (first < 0.0) {", replacedBy = "if (false) {",
+            at = "if (first < 0.0) {", replacedBy = "if (Boolean.FALSE) {",
             fails = "INV-VSI-19: turned by right angle", on = "2026-10-21")
     @Pins("INV-VSI-19")
     @Regions(of = "INV-VSI-19", value = {"right-angle turn", "touching", "already overlapping",
@@ -122,7 +122,7 @@ public class OrientedBoxLawsTest {
             replacedBy = "double len = 0;",
             fails = "INV-VSI-19: the body was stopped short of any overlap", on = "2026-10-21")
     @RedWitness(verdict = "must not be stopped by it", member = "OrientedBox#clip",
-            at = "if (first < 0.0) {", replacedBy = "if (false) {",
+            at = "if (first < 0.0) {", replacedBy = "if (Boolean.FALSE) {",
             fails = "INV-VSI-19: a body already inside a turned box must not be stopped by it", on = "2026-10-21")
     @Pins("INV-VSI-19")
     @Regions(of = "INV-VSI-19", value = {"any turn", "already overlapping"})
@@ -257,7 +257,7 @@ public class OrientedBoxLawsTest {
      * faces. Cases within {@link #RESTING_DEPTH} of contact are left out: there either answer is the rounding of
      * the allowance.
      */
-    @RedWitness(member = "OrientedBox#overlaps", at = "if (len >= 1.0e-9) {", replacedBy = "if (false) {",
+    @RedWitness(member = "OrientedBox#overlaps(OrientedBox)", at = "if (len >= 1.0e-9) {", replacedBy = "if (Boolean.FALSE) {",
             fails = "INV-VSI-19: two turned boxes", on = "2026-10-26")
     @Pins("INV-VSI-19")
     @Regions(of = "INV-VSI-19", value = {"two turned boxes"})

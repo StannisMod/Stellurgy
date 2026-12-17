@@ -15,10 +15,10 @@ import static org.junit.Assert.fail;
 
 /** The retirement law without Minecraft: queued/completed work, repeated closure, and failed work. */
 public class OwnedMigrationTest {
-    @Pins("INV-SPC-23")
+    @Pins("INV-SPC-27")
     @RedWitness(member = "OwnedMigration#close", at = "task.run();",
             replacedBy = "if (!task.isDone()) return;",
-            fails = "INV-SPC-23", on = "2026-11-04")
+            fails = "INV-SPC-27", on = "2026-11-04")
     @Test
     public void queuedAndCompletedWorkRetireExactlyOnce() {
         for (boolean alreadyRan : new boolean[] {false, true}) {
@@ -30,17 +30,17 @@ public class OwnedMigrationTest {
             }
             migration.close();
             migration.close();
-            assertEquals("INV-SPC-23: work precedes its one resource release; alreadyRan=" + alreadyRan,
+            assertEquals("INV-SPC-27: work precedes its one resource release; alreadyRan=" + alreadyRan,
                     Arrays.asList("migration", "release"), order);
             migration.run();
-            assertEquals("INV-SPC-23: an executor reaching retired work cannot repeat it",
+            assertEquals("INV-SPC-27: an executor reaching retired work cannot repeat it",
                     Arrays.asList("migration", "release"), order);
         }
     }
 
-    @Pins("INV-SPC-23")
+    @Pins("INV-SPC-27")
     @RedWitness(member = "OwnedMigration#OwnedMigration", at = "resource.close();", replacedBy = ";",
-            fails = "INV-SPC-23", on = "2026-11-04")
+            fails = "INV-SPC-27", on = "2026-11-04")
     @Test
     public void failedWorkReleasesItsResourceAndReportsFailure() {
         for (boolean alreadyRan : new boolean[] {false, true}) {
@@ -55,11 +55,11 @@ public class OwnedMigrationTest {
             }
             try {
                 migration.close();
-                fail("INV-SPC-23: failed migration must be reported");
+                fail("INV-SPC-27: failed migration must be reported");
             } catch (IllegalStateException expected) {
-                assertSame("INV-SPC-23: report the migration's cause", failure, expected.getCause());
+                assertSame("INV-SPC-27: report the migration's cause", failure, expected.getCause());
             }
-            assertEquals("INV-SPC-23: failed work releases its resource; alreadyRan=" + alreadyRan,
+            assertEquals("INV-SPC-27: failed work releases its resource; alreadyRan=" + alreadyRan,
                     Arrays.asList("migration", "release"), order);
         }
     }
