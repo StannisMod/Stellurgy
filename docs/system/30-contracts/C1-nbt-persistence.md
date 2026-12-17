@@ -152,7 +152,10 @@ DimensionProperties above): `id`, `posX`, `posY`, `posZ`, `altitude`, `spawnX`/`
 `drainOwedFuel`/`drainOwedOxidizer` (the fraction of a millibucket the drain still owes, C10 STAT-33),
 `inSpaceFlight`, `motionX`/`Y`/`Z`, `up`/`down`/`left`/`right`, `flightMode`, `DataType`,
 `stellurgyRocketTransferGrace`, and Free-Flight v2 set (`flightAssistOn`, `ffHasLeftGround`,
-`ffLiftoffTargetY`, `ffQuatW`/`X`/`Y`/`Z`, `ffFwd`/`ffStrafe`/`ffVert`/`ffPitch`/`ffYaw`/
+`ffLiftoffTargetY`, `ffQuatW`/`ffQuatX`/`ffQuatY`/`ffQuatZ` (the free-flight attitude quaternion —
+written unconditionally as the source of truth, the Euler angles being derived,
+`EntityRocket.java:3310-3313`; loaded as one unit behind the `ffQuatW` guard — absent means the
+upright identity, `EntityRocket.java:3234-3239` [V]), `ffFwd`/`ffStrafe`/`ffVert`/`ffPitch`/`ffYaw`/
 `ffRoll`/`ffBrake`/`ffCut`, `faSetpointFwd`/`Right`/`Up`, `rcs_mode`, `rcs_mode_cnt`).
 `EntityStationDeployedRocket`: `gas`, `fwd`, `launchX`/`Y`/`Z`, `AlaunchX`/`Y`/`Z`,
 `plannedHarvestMb`(dead). `EntityElevatorCapsule`: `x`/`y`/`z`, `dimid`, `dstDimid`, `srcDimid`,
@@ -223,6 +226,52 @@ mass for may not be undone by a chunk reload).
 `TileGasSeparator`: `combining` (direction of the mode toggle), `opTicks`. `TileAtmosphereDetector`: `assertion` (the STATEMENT about the air it watches, by enum name so that inserting one in the middle cannot re-point every detector already placed; an unknown one reads as "is it breathable", the harmless default a fresh detector starts on); a statement rather than an atmosphere name, so a player's wiring is not a function of the mod's vocabulary. `ItemSpaceArmor`/`ItemSpaceChest`
 (stack, **shared-stack-tag**): `display`, `color`, `air` (dead).
 
+**shields** — the vendored AFFS shield network (`20-subsystems/shields.md`). Every tile writes its own
+private compound, and most keys are REPLICATED rather than merely saved: each tile's `getUpdateTag`
+returns its own `writeToNBT` output, so the save keys double as the client-sync wire format
+(`TileEntityShieldConsole.java:491-499`, `TileEntityShieldCable.java:277-291`,
+`TileEntityFieldGenerator.java:932-940`, `TileEntityShieldGenerator.java:236-244`,
+`TileEntityContourInjector.java:566-580`, `TileEntityAdminEnergySource.java:86-95`) [V].
+`TileEntityFieldGenerator` (the emitter): `effectiveRadius` (the PROJECTED radius — the declared
+radius scaled by the emitter block's damage stage, shields MECH-SHD-21; replicated because the client
+cannot derive the shrink itself, read back clamped between the minimum and the declared radius, absent
+= the declared radius), `fieldPowered` (the hysteretic lit state, MECH-SHD-07), `shieldDrainPhase`
+(where in the 20-tick maintenance cycle the emitter is, clamped 0..19 on read),
+`shieldReceivedThisTick`, `shieldConsumedThisTick` (per-tick telemetry, floored at 0 on read)
+`TileEntityFieldGenerator.java:898-930` [V]. `TileEntityShieldGenerator`: `feReceivedThisTick`,
+`feConsumedThisTick` (raw-FE intake and conversion per tick), `shieldProducedThisTick`,
+`shieldExtractedThisTick` (shield energy produced into the generator's small buffer and pulled out of
+it by the solve) — all floored at 0 on read `TileEntityShieldGenerator.java:212-234` [V].
+`TileEntityShieldConsole`: the mirrored last-solve readout — `networkConnected`, `cableCount`,
+`generatorCount`, `sourceAvailable`, `sinkRequested`, `cableCapacity`, `deliveredFlow`,
+`saturatedCables`, `consumptionPerTick`, `bottleneckUtilizationPermille` — plus
+`shieldEnergyResistanceBias`, which is NOT a readout but this console's own setting: persisted here,
+re-seeded into the network on every rebuild (`ShieldNetworkManager.java:26-38`), read back clamped to
+0..1 with the config default when absent, and deliberately kept when the network goes away — every
+other field describes a network that is gone, while the bias must survive to seed the next one
+(`TileEntityShieldConsole.java:162-204`). `networkConnected` is asserted through the
+key itself by `ShieldConsoleReportsCollapseTest#aConsoleStopsReportingANetworkThatLostItsLastSource`
+(its `console-info` probe reads the tile's `writeToNBT` output, `CombatVerbs.java:1010-1019`) [T]; the
+rest `TileEntityShieldConsole.java:431-489` [V]. `TileEntityShieldCable`: the same solve report from the
+cable's side, `component`-prefixed — `componentConnected`, `componentStatus` (a status CODE, 0..5:
+disconnected / source-limited / sink-limited / cable-limited / balanced), `componentCableCount`,
+`componentSourceCount`, `componentSinkCount`, `componentSourceAvailable`, `componentSinkRequested`,
+`componentCableCapacity`, `componentDeliveredFlow`, `componentSaturatedCables`,
+`componentBottleneckUtilizationPermille`, `componentAnchorX`, `componentAnchorY`, `componentAnchorZ`
+(the solve's root; the ORIGIN sentinel when the network has none, `TileEntityShieldCable.java:126-128`)
+and `componentBottleneckX`,
+`componentBottleneckY`, `componentBottleneckZ` (the busiest cable). Unpacked into fields rather than
+kept as the state object because the client half of this tile has no network to read — only the
+fields it was sent. `TileEntityShieldCable.java:232-275` [V]. `TileEntityContourInjector` (the contour
+field — a closed frame of contour blocks around its own interior, not an emitter network):
+`shieldBuffer` (the injector's own shield-energy store, clamped to its 200 000 maximum on read),
+`fieldActive` (the contour field is up), `shieldReceivedThisTick`, `shieldConsumedThisTick` (per-tick
+telemetry — the same key names as the emitter's, in a different private compound)
+`TileEntityContourInjector.java:537-564` [V]. `TileEntityAdminEnergySource` (the creative FE source):
+`feTransferredThisTick` (how much it pushed into adjacent receivers this tick, floored at 0 on read)
+`TileEntityAdminEnergySource.java:73-84` [V]. The network topology itself is persisted nowhere — it is
+rebuilt from the world's blocks each session (shields, State & persistence) [V].
+
 **satellite** — `SatelliteData`: `data`, `maxData`, `lastActionTime`.
 `SatelliteBiomeChanger`: `biomeId`, `biomeList`, `posList`. `SatelliteWeatherController`/
 `ItemWeatherController` (**shared-stack-tag** stack): `floodlevel`, `mode_id`, `last_mode_id`.
@@ -248,10 +297,13 @@ inventory plus the chassis' seven-slot `inv`; the inaccessible pending position 
 not exposed to sided automation. Preparation frames are transient update type 2,
 not world state: `request`, `capturedTick`, `readiness`, `requested` (stack), optional
 `chassis`/`parts` [{`slot`, `stack`, `functioning`}], `occupiedModules`, configured
-`massKg`/`shieldMassKg`, `shielded`, `protonFactor`/`electronFactor`, generation/storage/data
-budgets and known operating draw; `matches`, `unindexed`, `selectedRecipe`, `recipe`.
-A recipe contains `kind`, `draws`, optional `controller`/`timeTicks`/`powerFePerTick`/grid
-dimensions/`batches`/`surplus`, `inputs` [{`emptySlot`?, `variants` [{`stack`, `matchTags`,
+`massKg`/`shieldMassKg`, `shielded`, `protonFactor`/`electronFactor`, the assembled hardware's
+budgets `generationFePerTick` and `dataCapacity` (power generation and data capacity; the FE-storage
+budget rides the same frame) and `workingDrawFePerTick` (the known operating draw — upkeep plus the
+payload's own, written only when the assembled satellite type is known); `matches`, `unindexed`,
+`selectedRecipe`, `recipe`.
+A recipe contains `kind`, `draws`, optional `controller`/`timeTicks`/`powerFePerTick`/`gridWidth`/
+`gridHeight` (a shaped recipe's grid; the ABSENCE of `gridWidth` is what says shapeless)/`batches`/`surplus`, `inputs` [{`emptySlot`?, `variants` [{`stack`, `matchTags`,
 `stockKnown`, `owned` when known, `needed` for a fixed-output request}]}], `fluids`,
 `outputs` [{`stack`, `probabilityPerDraw`?}], and an optional static crafting `recipe` id.
 Missing unknown quantities are not encoded as zero.
@@ -312,6 +364,17 @@ set) and `releaseInclination` (degrees). `EntitySatellite` is never saved. `Stel
 **util-core** — `ItemAirUtils` (**shared-stack-tag** stack): `air`. `SpacePosition`: `x`/`y`/`z`, `pitch`/
 `yaw`/`roll`, `star`, `world`, `spacePosition`, `isInInterplanetarySpace`. `NBTHelper` (generic
 helpers): `name`, `meta`, `minX`/`Y`/`Z`, `maxX`/`Y`/`Z`. `NBTStorableListList`: `list`, `dim`, `loc`.
+
+**libvulpes** — the vendored machine library's own tiles; the Stellurgy machines extending them add
+their keys under their own subsystems above. `TileMultiblockMachine` (and so every recipe machine
+built on it): `hadPowerLastTick` — the power gate's client-visible half, added beside the built flag to
+the update tag and the update packet and read back on both client paths, so a client keeps advancing a
+machine's progress only while the machine still had power at the last sync
+(`TileMultiblockMachine.java:69-100`); never disk-persisted — the server re-derives it every tick, and
+it also crosses the GUI `POWERERROR` `PacketMachine` channel as the NBT half of its boolean payload
+(`TileMultiPowerConsumer.java:345-379`) [V]. `TileFluidHatch`: `outputOnly` — which side of the machine
+this hatch is: an output hatch refuses an external `fill` entirely (`TileFluidHatch.java:98-106`),
+persisted with the tank it belongs to (`:227-245`) [V].
 
 **misc / TE-misc** — `TileForceFieldProjector`: `ext`. `TilePump`: `tank`. `TileWearable`:
 `stage`, `maxStage`, `transitionProb`. `TileFuelTank` (a `TileWearable`, C10 STAT-44): `role` (its
@@ -481,6 +544,7 @@ gun's failure. Same-version consistency only, per the 0.1.0 clean break.
 | `mode` | a `SensorMode` ORDINAL: listening or illuminating. Same append-only rule as `drive` above |
 | `energy` | the FE buffer's contents. The SIZE is a constant here, unlike a gun's, because a sensor is not built out of parts |
 | `accessCode` | this sensor's own credential, used when it is on no network or the network has none. The list-level friend/foe screen reads it |
+| `underpowered` | update tag only, never disk-persisted: the sensor is set to illuminate and cannot afford to, so its readout reports the degradation. Written `TileFireControlSensor.java:686`, read into the client copy `:712`; the server re-derives it every tick (`isUnderpowered`, `:363-365`) `[V]` |
 
 **Contacts are NOT saved.** A track is a statement about where something was a moment ago; a reloaded
 world that came back holding a contact would be asserting a fact about an entity that may have died,
@@ -563,7 +627,10 @@ own this symmetric format [V].
 
 The tactical readout's NBT is transient wire data, not another saved picture: `contacts` contains
 `key`, `x/y/z`, `class`, `quality`, `age` and `designation`; `designationLost`, `sensors` and
-`degraded` describe the instrument state. Its measured-only field boundary is owned by
+`degraded` describe the instrument state. The console's tolerance editor is seeded from the same
+readout: `forgivenessPercentPerMinute` is the contact-tolerance policy's forgiveness rate converted to
+percent per minute for display, written by `TileWeaponConsole#readoutTag` and read once into the
+editor's fields (`TileWeaponConsole.java:548,658`) `[V]`. Its measured-only field boundary is owned by
 `fire-control-sensor` INV-FCS-28. Only the order's `designatedContact` persists; no snapshot geometry
 is restored from this readout.
 

@@ -414,6 +414,32 @@ counter, so a switch here would be a switch that makes ships unkillable; `partsW
 gates wear where wear ACCRUES and may never gate a consequence. The ORDER of the two
 rungs is the mechanic and is not configurable; where they sit is balance.
 
+## Shields — the AFFS balance file
+
+The shield network's balance lives in the vendored mod's own Forge `Configuration` file, read by
+`ModConfig.load` at pre-init (`affs/config/ModConfig.java`, `AdvancedForceFieldSystem#preInit`) — not
+in `StellurgyConfiguration`, and never synced across the wire: each side reads its own local copy of
+the file. Every row is a tunable scalar with no disable semantics; the
+mechanics they price are `20-subsystems/shields.md` MECH-SHD-05..07, MECH-SHD-09 and MECH-SHD-14.
+
+| key | section | default | what OFF/zero does |
+|---|---|---|---|
+| `shieldActivationThreshold` | shield | `0.5` | Fraction of coil capacity a dark field must reach before it lights; once lit it stays lit until empty (MECH-SHD-07). `0` = the field lights on any charge |
+| `shieldEnergyResistanceBias` | shield | `0.5` | The network default of the energy-vs-physical resistance balance (MECH-SHD-16); a console's slider overrides and persists it per console |
+| `shieldTierEfficiencyStep` | shield | `0.2` | Energy-efficiency step per emitter tier above Tier 0 |
+| `emitterRechargeThroughputBase` | shield | `4000` | Per-tick shield-energy recharge of a Tier 0 emitter — the per-zone regeneration bottleneck no supply behind it can beat (MECH-SHD-05) |
+| `emitterThroughputTierStep` | shield | `0.5` | Fraction of the base recharge throughput each emitter tier above Tier 0 adds |
+| `emitterMaintenanceEnergyPerSurfaceArea` | shield | `12.0` | Passive holding cost — this × π × radius² per tick, the small draw of the two (MECH-SHD-06) |
+| `cableThroughputPerTick` | shield | `20000` | One cable's per-tick transport cap — the limiter of last resort, deliberately above a single emitter's recharge (INV-SHD-12) |
+| `generatorShieldBuffer` | buffers | `16000` | Shield-energy smoothing buffer inside a generator: a few ticks of FE→shield conversion, not a reserve |
+| `generatorFeBuffer` | buffers | `16000` | Raw-FE intake buffer inside a generator; small so a generator cannot hoard FE |
+| `emitterCoilBuffer` | buffers | `40000` | The emitter's field-hold coil; activation is a fraction of this value |
+| `shieldCollisionBaseEnergyCost` | impact | `12.0` | Base shield cost of an entity collision the field actually blocks. `0` = collisions cost the shield nothing |
+| `shieldCollisionMinDamageEnergy` | impact | `25.0` | Collision energy below this still blocks the entity but deals it no damage |
+| `shieldCollisionDamagePerEnergy` | impact | `0.02` | Damage dealt to the entity per collision-energy unit above that threshold |
+| `shieldStrikeAbsorptionRate` | weapons | `1.0` | Shield energy spent per unit of a cooperative strike's declared impact energy (MECH-SHD-14) |
+| `shieldStrikeDamageToEnergyFactor` | weapons | `500.0` | Converts a cooperating weapon's damage value into declared impact energy when the source reports damage rather than energy |
+
 ## Ship meeting, space registration
 
 | key | section | default | what OFF/zero does |
