@@ -90,7 +90,7 @@ public class VSShipAutoTakeoffTest extends AbstractSharedServerTest {
      * The take-off key issues ONE {@code GO_TO} the orbit of the overworld's body; the craft climbs, the
      * entry takes it into space onto that body's ring, and there the order has arrived and the slot holds it.
      */
-    @Pins({"INV-GDN-17", "SHIPCTL-22"})
+    @Pins({"INV-GDN-17", "SHIPCTL-22", "SHIPCTL-23"})
     @RedWitness(verdict = "enters", member = "GuidanceTarget#climb",
             at = "double top = line + CLIMB_PAST_THE_LINE;", replacedBy = "double top = line - CLIMB_PAST_THE_LINE;",
             fails = "the take-off must climb the craft across the entry line into space", on = "2026-10-24")
@@ -193,7 +193,7 @@ public class VSShipAutoTakeoffTest extends AbstractSharedServerTest {
      * A pilot's input mid-climb takes the craft back: the slot empties, and when he lets go nothing resumes
      * — the slot stays empty and the craft does not climb on.
      */
-    @Pins("SHIPCTL-21")
+    @Pins("SHIPCTL-22")
     @RedWitness(member = "TileAdvancedFlightComputer#setPilotInput",
             at = "handCommandTo(dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem.MOTION, dev.stannismod.stellurgy.api.sensor.OrderProvenance.PLAYER);",
             replacedBy = "", fails = "the pilot's input must take the craft back for good", on = "2026-12-08")

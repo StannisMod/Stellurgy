@@ -147,16 +147,16 @@ public class PlanetWorldOnTheClientGroupTest extends AbstractSharedClientTest {
         return state;
     }
 
-    /** INV-SPC-22: a real reconnect must not resurrect the space slot the server rejected at login. */
-    @Pins("INV-SPC-22")
+    /** INV-SPC-26: a real reconnect must not resurrect the space slot the server rejected at login. */
+    @Pins("INV-SPC-26")
     @RedWitness(member = "SpaceEventHandler#onConnectionFromClient",
             at = "PacketSlotDimSync.forLogin(joining.dimension)", replacedBy = "PacketSlotDimSync.current()",
-            fails = "INV-SPC-22", on = "2026-11-04")
+            fails = "INV-SPC-26", on = "2026-11-04")
     @Test
     public void anUnboundSpaceLoginBuildsTheWorldTheServerRestored() throws Exception {
         scenario().arranging("an ordinary reconnect is the control before leaving a saved space slot");
         reconnectWithFreshWorld("the ordinary-login control");
-        assertEquals("INV-SPC-22: an ordinary login starts in the ordinary world", 0,
+        assertEquals("INV-SPC-26: an ordinary login starts in the ordinary world", 0,
                 bot().reportWeather().get("dim").getAsInt());
         int cellX = plot().originX;
         int cellZ = plot().originZ;
@@ -171,7 +171,7 @@ public class PlanetWorldOnTheClientGroupTest extends AbstractSharedClientTest {
             reconnectWithFreshWorld("the saved space-slot login");
             JsonObject world = bot().reportWeather();
             System.out.println("restored client world: " + world);
-            assertEquals("INV-SPC-22: the client provider must use the restored world, not the saved slot: " + world,
+            assertEquals("INV-SPC-26: the client provider must use the restored world, not the saved slot: " + world,
                     0, world.get("dim").getAsInt());
         } finally {
             arrange("stellurgytest tp 0");

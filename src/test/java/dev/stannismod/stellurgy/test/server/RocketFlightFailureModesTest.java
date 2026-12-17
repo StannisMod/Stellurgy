@@ -105,7 +105,7 @@ public class RocketFlightFailureModesTest extends AbstractSharedServerTest {
      */
     @Pins("STAT-34")
     @RedWitness(member = "EntityRocket#warnIfShortOfOrbit",
-            at = "if (forecast != null && !forecast.reaches) {", replacedBy = "if (false) {", fails = "STAT-34 the launch must warn", on = "2026-10-17")
+            at = "if (forecast != null && !forecast.reaches) {", replacedBy = "if (Boolean.FALSE) {", fails = "STAT-34 the launch must warn", on = "2026-10-17")
     @Test
     public void launchWithZeroFuelStillTransitionsToInFlight() throws Exception {
         int destDim = firstNonOverworldStellurgyDimOrSkip();

@@ -38,7 +38,7 @@ import static org.junit.Assert.assertTrue;
  * the craft's own system with the ship's world unloaded and in the void alike; an order whose ship jumps
  * away waits for it and then goes on; the pilot's jump key during the order's wind-up takes the craft back;
  * and a way through the shell of a body the order does not lead into goes around it (ship-guidance
- * INV-GDN-01, -03, -07..10, -14, -20, -21, -24, -25, -28..30; C9 SHIPCTL-23).
+ * INV-GDN-01, -03, -07..10, -14, -20, -21, -24, -25, -28..30; C9 SHIPCTL-24).
  *
  * <p>NEW-GROUP: guidance — the flight computer flying an ORDER with nobody at the stick. No existing
  * group holds it: the flight-model group measures what a hull can do under a command a probe writes
@@ -196,7 +196,7 @@ public class MotionIntentGroupTest extends AbstractSharedServerTest {
     private static final long CELL_NO_THRUST = 40_027L;
 
     /**
-     * The cells of INV-GDN-28 and SHIPCTL-23, each with the one two along it (+2): sectors past the four
+     * The cells of INV-GDN-28 and SHIPCTL-24, each with the one two along it (+2): sectors past the four
      * above, in the same stretch of space far from every body, each asserted to hold no body before use.
      */
     private static final long CELL_WAITS = 40_041L;
@@ -343,7 +343,7 @@ public class MotionIntentGroupTest extends AbstractSharedServerTest {
             at = "} else if (step.event() == dev.stannismod.stellurgy.ship.guidance.MotionSlot.Event.REFUSED) {",
             replacedBy = "} else if (step.event() == null) {", fails = "INV-GDN-08 refused at all", on = "2026-10-21")
     @RedWitness(verdict = "reason", member = "Plan#of",
-            at = "if (!(close.reach > 0.0D)) {", replacedBy = "if (false) {",
+            at = "if (!(close.reach > 0.0D)) {", replacedBy = "if (Boolean.FALSE) {",
             fails = "INV-GDN-08 reason", on = "2026-10-21")
     @RedWitness(verdict = "within", member = "MotionSlot#fly",
             at = "shortTicks >= REFUSAL_WINDOW_TICKS", replacedBy = "shortTicks >= 10 * REFUSAL_WINDOW_TICKS",
@@ -422,7 +422,7 @@ public class MotionIntentGroupTest extends AbstractSharedServerTest {
             at = "JumpAnswer.declined(pressed.langKey());", replacedBy = "JumpAnswer.declined(\"msg.jumpgate.nodrive\");",
             fails = "INV-GDN-09 the clause", on = "2026-10-26")
     @RedWitness(verdict = "far off", member = "WorldSurroundings#sphereAbout",
-            at = "if (!connected.get()) {", replacedBy = "if (false) {",
+            at = "if (!connected.get()) {", replacedBy = "if (Boolean.FALSE) {",
             fails = "INV-GDN-09 refused at all", on = "2026-10-25")
     @RedWitness(verdict = "within", member = "MotionSlot#fly",
             at = "shortTicks >= REFUSAL_WINDOW_TICKS", replacedBy = "shortTicks >= 10 * REFUSAL_WINDOW_TICKS",
@@ -768,7 +768,7 @@ public class MotionIntentGroupTest extends AbstractSharedServerTest {
     @Pins("INV-GDN-20")
     @RedWitness(verdict = "enters", member = "GuidanceTarget#placeIn",
             at = "if (seen.isInSpace()) {",
-            replacedBy = "if (seen.isInSpace()) { return Placement.unplaced(Unplaced.NOT_FOUND); } if (false) {",
+            replacedBy = "if (seen.isInSpace()) { return Placement.unplaced(Unplaced.NOT_FOUND); } if (Boolean.FALSE) {",
             fails = "INV-GDN-20 enters", on = "2026-10-24")
     @RedWitness(verdict = "arrival", member = "TileAdvancedFlightComputer#writeToNBT",
             at = "nbt.setTag(NBT_MOTION, slot);", replacedBy = "",
@@ -1301,7 +1301,7 @@ public class MotionIntentGroupTest extends AbstractSharedServerTest {
     }
 
     /**
-     * SHIPCTL-23: the pilot's jump key pressed while the order's jump is winding up stops the wind-up and
+     * SHIPCTL-24: the pilot's jump key pressed while the order's jump is winding up stops the wind-up and
      * takes the craft back — the slot is empty — and the order asks for no jump again: no new wind-up starts
      * over a whole wind-up's length after the press. A cancelled spool never becoming ready is the law
      * pinned by JumpSpoolTest#abortingDuringTheWindUpLeavesNothingPending.
@@ -1312,13 +1312,13 @@ public class MotionIntentGroupTest extends AbstractSharedServerTest {
      * met that wind-up running. What this does NOT see: the seat's packet and its pilot check.</p>
      */
     @Test
-    @Pins("SHIPCTL-23")
+    @Pins("SHIPCTL-24")
     @RedWitness(verdict = "taken back", member = "TileAdvancedFlightComputer#onJumpKey",
-            at = "if (takingBackMotion) {", replacedBy = "if (false) {",
-            fails = "SHIPCTL-23 taken back", on = "2026-11-04")
-    @RedWitness(verdict = "spool stopped", member = "JumpTrigger#press",
+            at = "if (takingBackMotion) {", replacedBy = "if (Boolean.FALSE) {",
+            fails = "SHIPCTL-24 taken back", on = "2026-11-04")
+    @RedWitness(verdict = "spool stopped", member = "JumpTrigger#press(World,BlockPos,UUID,JumpSpool,long,boolean)",
             at = "spool.abort();", replacedBy = "",
-            fails = "SHIPCTL-23 the wind-up stops", on = "2026-11-04")
+            fails = "SHIPCTL-24 the wind-up stops", on = "2026-11-04")
     @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advance(client(), GameTicks.server(), dev.stannismod.stellurgy.hyperdrive.DriveTuning.SPOOL_TICKS);",
             why = "that the order asks for nothing more is an absence over time; the record a new ask would write is"
                     + " jump_spool_began, and its absence is read over a whole wind-up's length after the press")
@@ -1356,11 +1356,11 @@ public class MotionIntentGroupTest extends AbstractSharedServerTest {
             requireArranged("the press must meet the order's wind-up running: " + pressed, pressed.ok()
                     && pressed.bool("spoolingBefore") && "ACTIVE".equals(pressed.text("stateBefore"))
                     && "JUMP".equals(pressed.text("legBefore")));
-            org.junit.Assert.assertFalse("SHIPCTL-23 the wind-up stops on the pilot's press", pressed.bool("spooling"));
+            org.junit.Assert.assertFalse("SHIPCTL-24 the wind-up stops on the pilot's press", pressed.bool("spooling"));
             GameTicks.advance(client(), GameTicks.server(), dev.stannismod.stellurgy.hyperdrive.DriveTuning.SPOOL_TICKS);
             String after = events.since(pressMark);
             Events.assertInstrumentRan(after, "jump_spool_events", "no new wind-up after the press");
-            assertTrue("SHIPCTL-23 taken back: the slot must be empty after the press, and the order ask for no jump"
+            assertTrue("SHIPCTL-24 taken back: the slot must be empty after the press, and the order ask for no jump"
                             + " again — press " + pressed + ", then " + after,
                     "EMPTY".equals(pressed.text("state"))
                             && Events.recordsWhereAll(after, "type", "jump_spool_began", "ship", craft.durable).isEmpty());
@@ -1373,15 +1373,15 @@ public class MotionIntentGroupTest extends AbstractSharedServerTest {
     }
 
     /**
-     * SHIPCTL-23: the pilot takes back a JUMP leg whose gate declined before any spool began. The craft
+     * SHIPCTL-24: the pilot takes back a JUMP leg whose gate declined before any spool began. The craft
      * has no jump hardware: the refusal is a production outcome, not a state written by the test. The
      * press enters through the helm key's own entry point; this does not see the seat packet's admission.
      */
     @Test
-    @Pins("SHIPCTL-23")
+    @Pins("SHIPCTL-24")
     @RedWitness(verdict = "before the spool", member = "TileAdvancedFlightComputer#onJumpKey",
             at = "|| motion.reading().leg() == dev.stannismod.stellurgy.ship.guidance.MotionSlot.Leg.JUMP",
-            replacedBy = "", fails = "SHIPCTL-23 before the spool", on = "2026-11-04")
+            replacedBy = "", fails = "SHIPCTL-24 before the spool", on = "2026-11-04")
     public void thePilotsJumpKeyBeforeTheOrdersWindUpTakesTheCraftBack() throws Exception {
         long[] here = {CELL_PRESSES, 0L, 0L};
         long[] away = {CELL_PRESSES + 2L, 0L, 0L};
@@ -1407,7 +1407,7 @@ public class MotionIntentGroupTest extends AbstractSharedServerTest {
                     + craft.afcZ);
             requireArranged("the key meets a JUMP leg before any spool", pressed.ok()
                     && !pressed.bool("spoolingBefore") && "JUMP".equals(pressed.text("legBefore")));
-            assertEquals("SHIPCTL-23 before the spool: the pilot takes back the order", "EMPTY", pressed.text("state"));
+            assertEquals("SHIPCTL-24 before the spool: the pilot takes back the order", "EMPTY", pressed.text("state"));
         } finally {
             dispose(observed, builtAt, built);
             forget(built);
@@ -1433,14 +1433,14 @@ public class MotionIntentGroupTest extends AbstractSharedServerTest {
      */
     @Test
     @Pins("INV-GDN-31")
-    @RedWitness(verdict = "jumped", member = "JumpTrigger#press",
+    @RedWitness(verdict = "jumped", member = "JumpTrigger#press(World,BlockPos,UUID,JumpSpool,long,boolean)",
             at = "if (verdict.needsConfirmation() && attended && !spool.confirming(now)) {",
             replacedBy = "if (verdict.needsConfirmation() && !attended) {\n            return new Result(Outcome.REFUSED,"
                     + " verdict.firstMessage());\n        }\n        if (verdict.needsConfirmation() && attended"
                     + " && !spool.confirming(now)) {",
             fails = "INV-GDN-31 jumped", on = "2026-10-26")
     @RedWitness(verdict = "reported", member = "TileAdvancedFlightComputer#jumpForGuidance",
-            at = "if (!advisories.isEmpty()) {", replacedBy = "if (false) {",
+            at = "if (!advisories.isEmpty()) {", replacedBy = "if (Boolean.FALSE) {",
             fails = "INV-GDN-31 reported", on = "2026-10-26")
     @RedWitness(verdict = "the energy advisory", member = "JumpTrigger#advisoriesOf",
             at = "keys.add(objection.langKey());", replacedBy = "keys.add(MSG_SPOOLING);",

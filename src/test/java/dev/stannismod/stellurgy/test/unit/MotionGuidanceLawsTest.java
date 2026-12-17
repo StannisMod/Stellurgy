@@ -40,7 +40,7 @@ import static org.junit.Assert.assertTrue;
  * is (INV-GDN-04), when an intent it cannot fly is refused and what a refused craft is commanded
  * (INV-GDN-05), where a target puts the aim (INV-GDN-11), which leg a target in another world is flown as
  * (INV-GDN-19), that a ship on its way is waited for (INV-GDN-27), and the flight computer's own decision that a
- * pilot's input takes the craft back (C9 SHIPCTL-21).
+ * pilot's input takes the craft back (C9 SHIPCTL-22).
  *
  * <p>Every hull here is built from production's own devices through {@link ShipMotionCases}, and
  * solved by production's capability solve — the hull is the experiment's input, guidance's choice is
@@ -1395,16 +1395,16 @@ public class MotionGuidanceLawsTest {
     }
 
     @Test
-    @Pins("SHIPCTL-21")
+    @Pins("SHIPCTL-22")
     @RedWitness(verdict = "leaving", member = "TileAdvancedFlightComputer#setPilotInput",
             at = "input != null", replacedBy = "input == null",
-            fails = "SHIPCTL-21 leaving", on = "2026-12-08")
+            fails = "SHIPCTL-22 leaving", on = "2026-12-08")
     @RedWitness(verdict = "arriving", member = "TileAdvancedFlightComputer#setPilotInput",
             at = "handCommandTo(dev.stannismod.stellurgy.api.event.ShipConditionEvent.Subsystem.MOTION, dev.stannismod.stellurgy.api.sensor.OrderProvenance.PLAYER);",
-            replacedBy = "", fails = "SHIPCTL-21 arriving", on = "2026-12-08")
+            replacedBy = "", fails = "SHIPCTL-22 arriving", on = "2026-12-08")
     @RedWitness(verdict = "nothing to resume", member = "MotionSlot#reclaim",
             at = "intent = null;", replacedBy = "",
-            fails = "SHIPCTL-21 nothing to resume", on = "2026-10-21")
+            fails = "SHIPCTL-22 nothing to resume", on = "2026-10-21")
     public void aPilotsInputTakesTheCraftBackAndNothingResumes() {
         MinecraftBootstrap.ensure();
         TileAdvancedFlightComputer computer = new TileAdvancedFlightComputer();
@@ -1413,13 +1413,13 @@ public class MotionGuidanceLawsTest {
                 computer.motionReading().state() == MotionSlot.State.ACTIVE);
 
         computer.setPilotInput(null);
-        assertEquals("SHIPCTL-21 leaving: a pilot leaving the seat took the craft back",
+        assertEquals("SHIPCTL-22 leaving: a pilot leaving the seat took the craft back",
                 MotionSlot.State.ACTIVE, computer.motionReading().state());
 
         computer.setPilotInput(FreeFlightInput.zero());
-        assertEquals("SHIPCTL-21 arriving: a pilot's input reached the computer and the slot still flies",
+        assertEquals("SHIPCTL-22 arriving: a pilot's input reached the computer and the slot still flies",
                 MotionSlot.State.EMPTY, computer.motionReading().state());
-        assertNull("SHIPCTL-21 nothing to resume: the emptied slot still holds an order",
+        assertNull("SHIPCTL-22 nothing to resume: the emptied slot still holds an order",
                 computer.motionReading().intent());
     }
 

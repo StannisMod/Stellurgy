@@ -1330,7 +1330,7 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
             replacedBy = "",
             fails = "a press from the player standing on the console did not hold fire",
             on = "2026-10-15")
-    @Pins("INV-NW-08")
+    @Pins("INV-NW-13")
     @Test
     public void aWeaponConsolePressFromBeyondReachChangesNothing() throws Exception {
         int dim = plot().dim;
@@ -1432,7 +1432,7 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
             replacedBy = "",
             fails = "a press from the player standing on the sensor did not switch it",
             on = "2026-10-15")
-    @Pins("INV-NW-08")
+    @Pins("INV-NW-13")
     @Test
     public void aFireControlSensorPressFromBeyondReachChangesNothing() throws Exception {
         int dim = plot().dim;
@@ -1533,7 +1533,7 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
             @RedWitness.Site(member = "MachineReach#reaches(EntityPlayer,TileEntity)",
                     at = "tile.getPos().getZ() + 0.5D) <= REACH_SQ", replacedBy = "tile.getPos().getZ() + 0.5D) >= 0")},
             fails = "the server never closed the machine's screen after he walked", on = "2026-12-17")
-    @Pins("INV-NW-09")
+    @Pins("INV-NW-14")
     @Test
     public void aMachineScreenClosesWhenItsUserWalksOutOfReach() throws Exception {
         int dim = plot().dim;
@@ -1644,7 +1644,7 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
             replacedBy = "return dx * dx + dy * dy + dz * dz >= 0;",
             fails = "the rocket accepted a packet from a player beyond reach of it",
             on = "2026-12-17")
-    @Pins("INV-NW-08")
+    @Pins("INV-NW-13")
     @Test
     public void aRocketRefusesAPacketFromBeyondReach() throws Exception {
         int dim = plot().dim;

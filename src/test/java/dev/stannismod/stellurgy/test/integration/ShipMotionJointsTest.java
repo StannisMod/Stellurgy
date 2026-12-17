@@ -212,14 +212,14 @@ public class ShipMotionJointsTest {
      */
     @Pins("STAT-47")
     @Regions(of = "STAT-47", value = {"under authority", "at authority", "the budget bites"})
-    @RedWitness(verdict = "STAT-47 under authority", member = "FlightBill$Craft#Craft",
+    @RedWitness(verdict = "STAT-47 under authority", member = "FlightBill.Craft#Craft(ShipCapability,Map)",
             at = "PropellantBudget.ejected(live.actuators(), heave.throttles, 1.0D)",
             replacedBy = "PropellantBudget.ejected(live.actuators(), heave.throttles, 2.0D)",
             fails = "STAT-47 under authority", on = "2026-10-19")
-    @RedWitness(verdict = "STAT-47 at authority", member = "FlightBill$Craft#thrust",
+    @RedWitness(verdict = "STAT-47 at authority", member = "FlightBill.Craft#thrust",
             at = "double fraction = Math.min(1.0D, asked);", replacedBy = "double fraction = asked;",
             fails = "STAT-47 at authority", on = "2026-10-19")
-    @RedWitness(verdict = "STAT-47 the budget bites", member = "FlightBill$Craft#Craft",
+    @RedWitness(verdict = "STAT-47 the budget bites", member = "FlightBill.Craft#Craft(ShipCapability,Map)",
             at = "pool[i] = poolKg.getOrDefault(fluid.getKey(), 0.0D);",
             replacedBy = "pool[i] = 2 * poolKg.getOrDefault(fluid.getKey(), 0.0D);",
             fails = "STAT-47 the budget bites", on = "2026-10-19")

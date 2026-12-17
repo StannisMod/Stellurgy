@@ -526,11 +526,11 @@ public class HyperdriveTest extends AbstractSharedServerTest {
      * <p>Contract: this fails if production breaks the contract that only an armed jump is fired from
      * the helm.</p>
      */
-    @RedWitness(verdict = "unarmed", member = "JumpTrigger#press",
+    @RedWitness(verdict = "unarmed", member = "JumpTrigger#press(World,BlockPos,UUID,JumpSpool,long,boolean)",
             at = "if (!computer.isArmed())",
             replacedBy = "if (Boolean.FALSE)",
             fails = "with the console unarmed the press winds nothing up", on = "2026-10-19")
-    @RedWitness(verdict = "armed", member = "JumpTrigger#press",
+    @RedWitness(verdict = "armed", member = "JumpTrigger#press(World,BlockPos,UUID,JumpSpool,long,boolean)",
             at = "spool.begin(now);",
             replacedBy = "",
             fails = "and the same press, once the console is armed, does", on = "2026-10-17")
@@ -557,7 +557,7 @@ public class HyperdriveTest extends AbstractSharedServerTest {
             at = "armed = true;",
             replacedBy = "",
             fails = "the console is where the pilot commits to a destination", on = "2026-10-17")
-    @RedWitness(verdict = "the helm", member = "JumpTrigger#press",
+    @RedWitness(verdict = "the helm", member = "JumpTrigger#press(World,BlockPos,UUID,JumpSpool,long,boolean)",
             at = "spool.begin(now);",
             replacedBy = "",
             fails = "and the helm is where he commits to going", on = "2026-10-17")
@@ -579,11 +579,11 @@ public class HyperdriveTest extends AbstractSharedServerTest {
      * spent, and an aborted wind-up has not fired it.</p>
      */
     @Pins("HYPER-19")
-    @RedWitness(verdict = "aborts", member = "JumpTrigger#press",
+    @RedWitness(verdict = "aborts", member = "JumpTrigger#press(World,BlockPos,UUID,JumpSpool,long,boolean)",
             at = "spool.abort();",
             replacedBy = "",
             fails = "a second press during the wind-up stops it", on = "2026-10-17")
-    @RedWitness(verdict = "costs nothing", member = "JumpTrigger#press",
+    @RedWitness(verdict = "costs nothing", member = "JumpTrigger#press(World,BlockPos,UUID,JumpSpool,long,boolean)",
             at = "return new Result(Outcome.ABORTED, MSG_ABORTED);",
             replacedBy = "new ShipDrive(world, flightComputerPos).fireBurst(now); return new Result(Outcome.ABORTED, MSG_ABORTED);",
             fails = "and it costs the pilot nothing - the burst has not fired", on = "2026-10-17")
@@ -612,7 +612,7 @@ public class HyperdriveTest extends AbstractSharedServerTest {
      * Pins INV-HYP-01 (Asking the gate is free and side-effect free).
      */
     @Pins({"INV-HYP-01", "INV-HYP-02"})
-    @RedWitness(member = "JumpTrigger#press",
+    @RedWitness(member = "JumpTrigger#press(World,BlockPos,UUID,JumpSpool,long,boolean)",
             at = "ShipNavigation nav = new ShipNavigation(world, flightComputerPos, shipId);",
             replacedBy = "new ShipDrive(world, flightComputerPos).fireBurst(now); ShipNavigation nav = new ShipNavigation(world, flightComputerPos, shipId);",
             fails = "a refusal is never a loss", on = "2026-10-17")
