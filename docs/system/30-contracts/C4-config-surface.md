@@ -408,6 +408,7 @@ AFFS config (`affs/config/ModConfig.java`):
 | `shieldNodeDamagePenaltyMax` | shield | `0.75` | Share of a generator's conversion, a cable's transport or an accumulator's reserve lost one stage from destruction. `0` = battle damage costs these blocks nothing |
 | `emitterRadiusDamagePenaltyMax` | shield | `0.5` | Share of an emitter's radius lost one stage from destruction; still billed for the declared radius. `0` = no shrink |
 | `shieldStrikeReflectionRestitution` | `Weapons` | `1.0` | Share of a declared travelling body's relative speed kept on reflection off a shell. `0` = reflected bodies stop at the shell |
+| `contourMaintenanceEnergyPerFieldBlock` | contour | `4.0` | The contour field's per-tick upkeep while active: the drain is `max(1, ceil(interiorCount × this))` (`affs/te/TileEntityContourInjector.java:366-368`, drawn from the buffer at `:92-93`), scaled by the interior count the key's name does not mention. `0` is floored back to the minimum of 1 — an active field never costs nothing; loaded at `affs/config/ModConfig.java:229-236` `[V]` |
 
 **There is deliberately no flag that switches this off.** Damage and wear advance the same stage
 counter, so a switch here would be a switch that makes ships unkillable; `partsWearSystem`

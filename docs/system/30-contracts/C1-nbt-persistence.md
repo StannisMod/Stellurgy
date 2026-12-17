@@ -98,7 +98,7 @@ analysis but listed here so contract coverage counts them as owned.
 | `state` | 12 tiles (oxygen vent, fueling, fluid/rocket loader, monitoring, astrobody, railgun, altitude/gravity controllers, holographic selector, transceiver) each in own `writeToNBT` | **no clash** — 12 private tile compounds; semantics = "redstone/machine state" per tile |
 | `redstoneState` | 9 tiles, own compounds | **no clash**; enum-ordinal hazard → see risks |
 | `x` `y` `z` | `DimensionProperties` (sub-tags), `EntityElevatorCapsule` (entity), `ItemStationChip` (stack), `SpacePosition`/`StorageChunk` (sub-tags), `RocketEntityProvider` (waila render, not persisted) | **no clash** — coordinate triples inside separate compounds |
-| `dimId` | `SatelliteBase`/`ItemSatelliteIdentificationChip` (sat id-chip stack + props), `TileOrbitalRegistry` | related satellite domain; distinct compounds |
+| `dimId` | `SatelliteBase`/`ItemSatelliteIdentificationChip` (sat id-chip stack + props), `TileOrbitalRegistry`, `ItemLinker` (linker stack) | distinct compounds; the linker's names the bound master's dimension, `-1` = unset |
 | `dimid` (lower) | `EntityElevatorCapsule`, `ItemStationChip` | distinct from `dimId`; **casing SSOT smell** (see risks) |
 | `pos` | `EntityRocket` (entity), `SpaceStationObject` (list sub-tags), `TileGuidanceComputer`, `TileMicrowaveReciever` | no clash |
 | `name` | `DimensionProperties` **owns top-level** `name` in the delegated-co-write station compound; `StellarBody`, `ItemIdWithName`/`ItemStationChip` (stack), `TileLandingPad`/`SpaceStationObject` (list sub-tags `pos.getName()` at `:750`, not top-level), `NBTHelper` (generic) | no clash — station's own `name` writes are list-scoped, not top-level |
@@ -157,7 +157,10 @@ written unconditionally as the source of truth, the Euler angles being derived,
 `EntityRocket.java:3310-3313`; loaded as one unit behind the `ffQuatW` guard — absent means the
 upright identity, `EntityRocket.java:3234-3239` [V]), `ffFwd`/`ffStrafe`/`ffVert`/`ffPitch`/`ffYaw`/
 `ffRoll`/`ffBrake`/`ffCut`, `faSetpointFwd`/`Right`/`Up`, `rcs_mode`, `rcs_mode_cnt`).
-`EntityStationDeployedRocket`: `gas`, `fwd`, `launchX`/`Y`/`Z`, `AlaunchX`/`Y`/`Z`,
+`EntityStationDeployedRocket`: `gas`, `fwd`, `launchX`/`Y`/`Z`, `AlaunchX`, `AlaunchY`,
+`AlaunchZ` — the departure position written twice: floored to an int triple, and exact as doubles
+(the point the coasting and hover motion is anchored to, set from the spawn position;
+`EntityStationDeployedRocket.java:542-548` writes both, `:600-607` reads them) `[V]`.
 `plannedHarvestMb`(dead). `EntityElevatorCapsule`: `x`/`y`/`z`, `dimid`, `dstDimid`, `srcDimid`,
 `srcLoc`/`dstLoc`, `motionDir`. `EntityItemAbducted`: `Item`, `Age`, `Lifespan`.
 `TileGuidanceComputer`: `id`, `pos`, `landingx`/`y`/`z`, `destDimId`, `stationMapping`.
@@ -170,14 +173,28 @@ upright identity, `EntityRocket.java:3234-3239` [V]), `ffFwd`/`ffStrafe`/`ffVert
 `damageLayer` (the blob's block-damage stages, written by `DamageLayer`; absent = an undamaged blob).
 
 **infrastructure-tiles** — fueling/loader/monitor tiles: `state`, `redstoneState`,
-`inputRedstoneState`, `inputstate`, `bytes`, `masterPos`/`masterX`/`Y`/`Z`, `status`,
+`inputRedstoneState`, `inputstate`, `bytes`, `status`,
 `statuses`, `chipEjected`, `was_powered`, `abortReason`, `missionID`, `missionDimId`,
 `lastFuelCap`/`lastOxCap`, `lastStatusTick`, `uiStatus`, `repairInv`, `initialPartToRepairCount`,
 `assemblerPoses`/`partsProcessing`/`statesProcessing`.
+The master reference is written two ways: the fueling station persists it as the `masterPos` int
+array (`TileFuelingStation.java:666`, read `:678-681`), the monitoring station as the flat ints
+`masterX`, `masterY`, `masterZ` (`TileRocketMonitoringStation.java:718-720`, read back only when
+`masterY` is present and above `-1`, `:689-694`) — one concept, two encodings, distinct compounds
+`[V]`. The per-side selector state of the loaders and the gravity controller is `BDFstates`, a
+six-byte array indexed by `EnumFacing` ordinal holding the state each side's GUI button has cycled
+to; the libVulpes `BlockDirectionFunction` owns the codec (`libvulpes/util/BlockDirectionFunction.java:35`,
+`:39-40`), and it lands flat in each user's tile compound (`TileRocketLoader.java:388`,
+`TileRocketFluidLoader.java:359`, and the gravity controller through the `TileMultiBlock`
+`writeNetworkData` delegation, `TileAreaGravityController.java:463`) `[V]`.
 
-**multiblock-machines** — energy tiles: `amtPwr`, `canRender`, `numPanels`, `powerMadeLastTick`,
-`masterOffset` (native part pointers: packed BlockPos relative to the part; absent = no master),
-`slot`, `items`, `savedHatchInv`. Gravity/railgun: `state`, `redstoneState`, `radius`, `bytes`,
+**multiblock-machines** — energy tiles: `amtPwr`, `canRender`, `completeStructure`, `numPanels`,
+`powerMadeLastTick`, `masterOffset` (native part pointers: packed BlockPos relative to the part;
+absent = no master), `slot`, `items`, `savedHatchInv`. `completeStructure` and `canRender` are
+written into every multiblock machine's compound by the libVulpes `TileMultiBlock` base — whether
+the structure is fully formed, and whether the formed machine renders as one
+(`libvulpes/tile/multiblock/TileMultiBlock.java:588-589`, read `:597-598`) `[V]`.
+Gravity/railgun: `state`, `redstoneState`, `radius`, `bytes`,
 `gravity`, `currGravity`, `progress`, `minTfrSize`/`minTransferSize`, `fireStatus`.
 Astrobody: `researchingAtmosphere`/`Distance`/`Mass`, `atmosphereProgress`/`distanceProgress`/
 `massProgress`. Observatory: `io`, `lb`/`ls`/`pb`/`ps`, `button`/`lastButton`, `printedButtons`,
@@ -348,6 +365,11 @@ set) and `releaseInclination` (degrees). `EntitySatellite` is never saved. `Stel
 `ItemSatellite`: `inv`. `ItemBiomeChanger`: `biome`. `ItemData`/`ItemPressureTank` (lang only).
 `ItemOreScanner`: `id`. `ItemPackedStructure`: `chunk`. `ItemWeatherController`: `floodlevel`,
 `last_mode_id`, `mode_id`. `ItemIdWithName`: `name`.
+`ItemLinker` (libVulpes linker, stack): the `MasterPos` compound holding `MasterX`, `MasterY`,
+`MasterZ` — the position of the machine a link was STARTED on. Every `ILinkableTile#onLinkStart`
+stamps its own position into the linker through `setMasterCoords`, and the machine the player
+completes the link on reads it back as its master; sneak-use zeroes the compound
+(`libvulpes/items/ItemLinker.java:133-148`, reset `:165-174`) `[V]`.
 
 **mission** — `MissionResourceCollection`: `loc`, `duration`, `persist`, `rocketStats`,
 `rocketStorage`, `startDimid`, `launchDim`, `startWorldTime`, `launchPosX`/`Y`/`Z`,
@@ -562,6 +584,15 @@ sweeps within one interval, which is the only honest state to reload into.
 bring back a code the device no longer carries. The tile moves into a ship at assembly through this
 same writer and reader, which is how a transponder put in before assembly is aboard after it.
 
+## The contour injector's passage code
+
+The AFFS contour injector persists the credential its field screens arrivals against:
+`contourCode`, a code string normalized on both the apply and the read
+(`affs/te/TileEntityContourInjector.java:540`, `:555`). An entity passes the contour field when it
+carries a code device matching it (`isAuthorized` → `CodeUtils.entityHasMatchingCode`,
+`affs/te/TileEntityContourInjector.java:213-215`) — the same credential family as the hull
+transponder's device code, held here by the field rather than by a device `[V]`.
+
 ## Player-binding and moon-zone keys
 
 | Key | Where | What |
@@ -570,8 +601,11 @@ same writer and reader, which is how a transponder put in before assembly is abo
 | `stellurgyShipAboard` | inside the capability's compound | the aboard record, written through `ShipAboardTag.write` (`space/ShipAboardTag.java`) — NOT under ForgeData; a record under ForgeData is not read `[V]`. |
 | `graceUntil` | inside the capability's compound | a PLAYER's rocket-transfer suit grace deadline (`PlayerBindings.java:35`); written only when non-zero `[V]`. `stellurgyRocketTransferGrace` (the rocket-entity row above) survives only on NON-player entities' ForgeData (`RocketTransferGrace.java:39`) `[V]`. |
 | `zone`, `cw` | `galacticCoord` sub-tag | the zone a coordinate is counted in and that zone's cell width in blocks; written only for a zoned coordinate (a moon's cell), so a galactic coordinate's tag is byte-identical to before; absent `cw` reads back as `WIDTH_UNKNOWN` (`space/GalacticCoord.java`) `[V]`. |
+| `sx`, `sy`, `sz`, `lx`, `ly`, `lz` | `galacticCoord` sub-tag | the coordinate itself: the sector triple as LONGs and the in-cell local offsets as INTs. Every compound that stores a `GalacticCoord` — a memory-crystal address entry, a craft-lair site, a pinned body's name — holds these six (`space/GalacticCoord.java:456-469` writer, `:475-491` reader; the craft-lair read refuses a missing or non-canonical one, `ship/archetype/CraftLairData.java:201-227`) `[V]`. The same names `sx`/`sy`/`sz` also stage the navigation computer's typed-aim packet — wire only, a transient compound, never a save (`tile/TileNavigationComputer.java:819-829`) `[V]`. |
 | `massEarths` | `SystemBody` sub-tag (pinned-system store) | the body's mass in Earth masses; written only when known, absent reads as `MASS_UNKNOWN` (`universe/SystemBody.java:354-373`) `[V]`. Every zone in a system is sized against its primary's mass. |
 | `atmosphereLineY` | `SystemBody` sub-tag (pinned-system store) | the atmosphere line the body's world file states (`<orbitHeight>`, world Y); written only when stated, absent reads as `ATMOSPHERE_LINE_UNSTATED`, and it sets the body's descent shell (`universe/SystemBody.java`, `space/DescentShell.java`) `[V]`. |
+| `bsx`, `bsy`, `bsz`, `blx`, `bly`, `blz` | `frame` sub-tag (a pinned body's `SystemBody` compound) | the cell frame's static base — the system anchor — as a sector triple plus in-cell offsets, both LONG. A `parent` sub-tag recurses for a nested frame (a moon's), and the frame's own motion law rides beside it as the `ephemeris` sub-tag (`universe/CellFrame.java:91-111` writer, `:126-132` reader; embedded by `universe/SystemBody.java:386`) `[V]`. |
+| `fx`, `fy`, `fz` | `ephemeris` sub-tag (inside `frame`, and directly in a `SystemBody` compound for the body's own offset law) | the fixed point the orbital law is expressed from, absolute blocks as LONGs; the law's parameters (`d`, `th`, `phi`, `retro`, `period`, `unit`) ride in the same sub-tag (`universe/BodyEphemeris.java:182-194` writer, `:197-205` reader) `[V]`. |
 
 ## Ship flight model keys
 
