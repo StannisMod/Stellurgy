@@ -61,7 +61,7 @@ public class VSHeldPlayerMeetsTheWorldTest extends AbstractSharedVsClientTest {
      */
     @RedWitness(verdict = "must stop at it, and the deck keep him", member = "DeckFrameTick#runInDeckFrame",
             at = "DeckWorldCollision.cutAtWorldContact(entity, shipId, local[0], local[1], local[2]);",
-            replacedBy = "if (false) DeckWorldCollision.cutAtWorldContact(entity, shipId, local[0], local[1], local[2]);",
+            replacedBy = "if (Boolean.FALSE) DeckWorldCollision.cutAtWorldContact(entity, shipId, local[0], local[1], local[2]);",
             fails = "a player walking under a world block's overhang must stop at it, and the deck keep him",
             on = "2026-10-26")
     @RedWitness(verdict = "must stop at it, and the deck keep him", member = "DeckWorldCollision#enteredByTheTurn",

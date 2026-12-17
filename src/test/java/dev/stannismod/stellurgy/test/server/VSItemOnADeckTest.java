@@ -79,7 +79,7 @@ public class VSItemOnADeckTest extends AbstractDeckBodyTest {
      * the deck the item hangs where it was let go, which is exactly the failure this reads.</p>
      */
     @RedWitness(member = "GravityHandler#apply",
-            at = "if (dev.stannismod.stellurgy.integration.vs.DeckFrameTick.holds(entity))", replacedBy = "if (false)",
+            at = "if (dev.stannismod.stellurgy.integration.vs.DeckFrameTick.holds(entity))", replacedBy = "if (Boolean.FALSE)",
             fails = "an item let go a tenth of a block above a deck, in a world without gravity, must fall onto the"
                     + " deck and lie on it: it is", on = "2026-09-29")
     @Pins("ENT-3")

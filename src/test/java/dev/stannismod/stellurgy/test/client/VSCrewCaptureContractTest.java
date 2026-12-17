@@ -617,7 +617,7 @@ public class VSCrewCaptureContractTest extends AbstractSharedVsClientTest {
      * A player walking on world terrain beside a tilted, parked ship is never taken by its deck.
      */
     @RedWitness(verdict = "must have been ASKED about the walker", member = "DeckFrameTick#updateLocalPlayerLiving",
-            at = "if (!isLocalPlayer(body))", replacedBy = "if (true) return false; if (!isLocalPlayer(body))",
+            at = "if (!isLocalPlayer(body))", replacedBy = "if (Boolean.TRUE) return false; if (!isLocalPlayer(body))",
             fails = "the deck frame must have been ASKED about the walker, or \"never captured\" is a statement"
                     + " about the arrangement and not about the decision", on = "2026-10-07")
     @NotYetRed(prose = "the never-captured verdict, 2026-10-07: the admission inverted to take any containing"
@@ -1606,10 +1606,10 @@ public class VSCrewCaptureContractTest extends AbstractSharedVsClientTest {
                     + " floor under him: every deck capture of him since he was put there:", on = "2026-10-07")
     @RedWitness(verdict = "must have been ASKED about him in the encounter",
             member = "DeckFrameTick#updateLocalPlayerLiving",
-            at = "if (!isLocalPlayer(body))", replacedBy = "if (true) return false; if (!isLocalPlayer(body))",
+            at = "if (!isLocalPlayer(body))", replacedBy = "if (Boolean.TRUE) return false; if (!isLocalPlayer(body))",
             fails = "the deck frame must have been ASKED about him in the encounter", on = "2026-10-07")
     @RedWitness(verdict = "the camera hook must have been asked about his view",
-            member = "ClientProxy#registerEventHandlers",
+            member = "dev.stannismod.stellurgy.client.ClientProxy#registerEventHandlers",
             at = "MinecraftForge.EVENT_BUS.register(new RocketEventHandler())", replacedBy = "",
             fails = "the camera hook must have been asked about his view in the encounter", on = "2026-10-07")
     @NotYetRed(prose = "THE CAMERA verdict (\"the deck camera must never engage for a player on the outer"
@@ -2137,7 +2137,7 @@ public class VSCrewCaptureContractTest extends AbstractSharedVsClientTest {
      * The mouse turns a walking crew member's aim in the deck frame, and the aim rides the deck.
      */
     @RedWitness(verdict = "must not move the aim off its cone about the deck normal", member = "DeckLook#turn",
-            at = "if (!sync(player)) {", replacedBy = "if (true) {",
+            at = "if (!sync(player)) {", replacedBy = "if (Boolean.TRUE) {",
             fails = "a horizontal mouse move must not move the aim off its cone about the deck normal",
             on = "2026-10-18")
     @NotYetRed(prose = "the sweep and the two still-mouse verdicts on the further-rolled deck; the 2026-09-28"
@@ -2647,7 +2647,7 @@ public class VSCrewCaptureContractTest extends AbstractSharedVsClientTest {
      * the hull is not asserted in any of these scenarios; the reading beside each verdict names it.
      */
     @RedWitness(verdict = "must come to rest on it", member = "EntityCollisionInjector#alterEntityMovement",
-            at = "final double origDx = dx;", replacedBy = "if (true) return null; final double origDx = dx;",
+            at = "final double origDx = dx;", replacedBy = "if (Boolean.TRUE) return null; final double origDx = dx;",
             fails = "a player put on the hull's outer face must come to rest on it (ship-frame Y"
                     + " 128.00000000000034, face 127.0, expected 0.0 off it)", on = "2026-10-07")
     @NotYetRed(prose = "THE ACROSS AND ALONG verdicts, 2026-10-07: the break of"
@@ -2671,7 +2671,7 @@ public class VSCrewCaptureContractTest extends AbstractSharedVsClientTest {
      * As above, while the craft flies sideways under him.
      */
     @RedWitness(verdict = "must come to rest on it", member = "EntityCollisionInjector#alterEntityMovement",
-            at = "final double origDx = dx;", replacedBy = "if (true) return null; final double origDx = dx;",
+            at = "final double origDx = dx;", replacedBy = "if (Boolean.TRUE) return null; final double origDx = dx;",
             fails = "a player put on the hull's outer face must come to rest on it (ship-frame Y"
                     + " 128.0000000000008, face 127.0, expected 0.0 off it)", on = "2026-10-07")
     @NotYetRed(prose = "THE ALONG verdict has not been seen red against the current code, where the outer hull"
@@ -2723,7 +2723,7 @@ public class VSCrewCaptureContractTest extends AbstractSharedVsClientTest {
      * As above, while the inverted craft spins about world up under him.
      */
     @RedWitness(verdict = "must come to rest on it", member = "EntityCollisionInjector#alterEntityMovement",
-            at = "final double origDx = dx;", replacedBy = "if (true) return null; final double origDx = dx;",
+            at = "final double origDx = dx;", replacedBy = "if (Boolean.TRUE) return null; final double origDx = dx;",
             fails = "a player put on the hull's outer face must come to rest on it (ship-frame Y"
                     + " 128.00000000000006, face 127.0, expected 0.0 off it)", on = "2026-10-07")
     @NotYetRed(prose = "THE ALONG verdict has not been seen red against the current code, where the outer hull"
@@ -2749,7 +2749,7 @@ public class VSCrewCaptureContractTest extends AbstractSharedVsClientTest {
      * thick - ends ON its outer face, not on the far side of it.
      */
     @RedWitness(member = "EntityCollisionInjector#alterEntityMovement",
-            at = "final double origDx = dx;", replacedBy = "if (true) return null; final double origDx = dx;",
+            at = "final double origDx = dx;", replacedBy = "if (Boolean.TRUE) return null; final double origDx = dx;",
             fails = "a player falling fast onto the outer hull must land on its outer face, not pass through it;"
                     + " shipFrameY=131.0597092330113 face=127.0 gap=-4.05970923301129", on = "2026-10-07")
     @Pins("ENT-7")

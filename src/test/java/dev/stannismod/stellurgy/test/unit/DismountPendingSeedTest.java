@@ -126,7 +126,7 @@ public class DismountPendingSeedTest {
      * and never waited out either — a seed that waits through a mount applies the moment he gets off
      * it, on a deck he left.
      */
-    @RedWitness(member = "DeckBoarding#pendingSeedDecision", at = "if (voided)", replacedBy = "if (false)",
+    @RedWitness(member = "DeckBoarding#pendingSeedDecision", at = "if (voided)", replacedBy = "if (Boolean.FALSE)",
             fails = "expected:<VOID> but was:<APPLY>", on = "2026-10-07")
     @Pins({"HOLD-2", "HOLD-7"})
     @Test

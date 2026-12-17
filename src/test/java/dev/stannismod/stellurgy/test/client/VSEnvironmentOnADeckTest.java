@@ -35,7 +35,7 @@ public class VSEnvironmentOnADeckTest extends AbstractSharedClientTest {
             at = "Math.min(craftSky, world.getLightFor(net.minecraft.world.EnumSkyBlock.SKY, at))",
             replacedBy = "craftSky", fails = "the candidate must see the darker of world and craft sky", on = "2026-11-04")
     @RedWitness(member = "DeckFrameTick#canSpawnWithCraftEnvironment",
-            at = "String shipId = VSIntegration.isBlockInShipyard(pos) ? VSIntegration.shipIdOwningBlock(world, pos) : null;",
+            at = "String shipId = VSIntegration.isBlockInShipyard(pos) ? VSIntegration.shipIdManagingBlock(world, pos) : null;",
             replacedBy = "String shipId = null;", fails = "the candidate must see the darker of world and craft sky", on = "2026-11-04")
     @RedWitness(member = "MixinEntityMobSpawnLight#stellurgy$environmentSky",
             at = "return DeckFrameTick.environmentSkyLight(world, pos);", replacedBy = "return world.getLightFor(sky, pos);",

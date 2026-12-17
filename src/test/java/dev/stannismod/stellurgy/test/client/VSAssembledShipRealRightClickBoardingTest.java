@@ -495,7 +495,9 @@ public class VSAssembledShipRealRightClickBoardingTest extends AbstractSharedVsC
             @dev.stannismod.stellurgy.test.contract.RedWitness.Site(member = "org.valkyrienskies.mixin.network.play.client.MixinCPacketPlayerTryUseItemOnBlock#getPacketParent",
                     at = "if (physicsObject.isPresent()) {", replacedBy = "if (Boolean.FALSE) {"),
             @dev.stannismod.stellurgy.test.contract.RedWitness.Site(member = "org.valkyrienskies.mixin.entity.MixinEntity#getDistanceSq(double,double,double)",
-                    at = "if (vanilla < 64.0D) {", replacedBy = "if (Boolean.TRUE) {")},
+                    at = "return ShipAwareDistance.toPoint(posX, posY, posZ, x, y, z, this::shipPoseManaging);",
+                    replacedBy = "double dx = x - posX; double dy = y - posY; double dz = z - posZ;"
+                            + " return dx * dx + dy * dy + dz * dz;")},
             fails = "a real use-key press with a block in hand, aimed at an ASSEMBLED ship's deck, must"
                     + " place that block ON the ship", on = "2026-12-09")
     @Test

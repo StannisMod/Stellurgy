@@ -250,7 +250,7 @@ public class VSCrewRelogPersistenceTest extends AbstractSharedVsClientTest {
             at = "|| !DeckBoarding.craftFieldReaches(entity, shipId, new double[]{subX, subY, subZ})",
             replacedBy = "", fails = "the loaded client must refuse the out-of-field restore", on = "2026-11-27")
     @RedWitness(member = "DeckHold#onPlayerTick", at = "if (--hold.ticksLeft <= 0) {",
-            replacedBy = "if (false) {", fails = "the server must end the request its loaded client refused",
+            replacedBy = "if (Boolean.FALSE) {", fails = "the server must end the request its loaded client refused",
             on = "2026-11-27")
     @Test
     public void aLoadedClientRefusesAnOutOfFieldRestoreAndItsServerRequestEnds() throws Exception {
@@ -591,7 +591,7 @@ public class VSCrewRelogPersistenceTest extends AbstractSharedVsClientTest {
     @RedWitness(member = "DeckBoarding#onWorldUnload",
             at = "finishPendingSeed(body, slot, \"void-world-unloaded\");", replacedBy = "",
             fails = "world unload must record the pending restore's VOID outcome", on = "2026-11-27")
-    @RedWitness(member = "DeckBoarding#finishPendingSeed", at = "if (!slot.ended)", replacedBy = "if (true)",
+    @RedWitness(member = "DeckBoarding#finishPendingSeed", at = "if (!slot.ended)", replacedBy = "if (Boolean.TRUE)",
             fails = "an already expired request must not gain another terminal outcome on unload", on = "2026-11-27")
     @Test
     public void aPendingRestoreEndsOnceWhenItsWorldUnloads() throws Exception {
@@ -629,7 +629,7 @@ public class VSCrewRelogPersistenceTest extends AbstractSharedVsClientTest {
 
     @Pins("HOLD-2")
     @RedWitness(member = "MixinNetHandlerClientTeleportCount#stellurgy$countTeleport",
-            at = "if (automatic == null || !automatic)", replacedBy = "if (false)",
+            at = "if (automatic == null || !automatic)", replacedBy = "if (Boolean.FALSE)",
             fails = "a new foreign teleport to the previous client target must void its pending restore",
             on = "2026-11-27")
     @Test
@@ -729,7 +729,7 @@ public class VSCrewRelogPersistenceTest extends AbstractSharedVsClientTest {
     /** HOLD-2 applies while a crossing's departure intent has no ship to resolve against. */
     @Pins("HOLD-2")
     @RedWitness(member = "DeckHold#onPlayerTick", at = "if (!hold.stillFor(player))",
-            replacedBy = "if (false)", fails = "a foreign teleport must void the unresolved hold",
+            replacedBy = "if (Boolean.FALSE)", fails = "a foreign teleport must void the unresolved hold",
             on = "2026-11-27")
     @Test
     public void aForeignTeleportVoidsAnUnresolvedDeclaredHold() throws Exception {
@@ -775,7 +775,7 @@ public class VSCrewRelogPersistenceTest extends AbstractSharedVsClientTest {
 
     @Pins({"HOLD-2", "HOLD-7"})
     @RedWitness(member = "DeckHold#onPlayerTick", at = "if (!hold.stillFor(player))",
-            replacedBy = "if (false)", fails = "a new mount must void the unresolved hold",
+            replacedBy = "if (Boolean.FALSE)", fails = "a new mount must void the unresolved hold",
             on = "2026-11-27")
     @Test
     public void aNewMountVoidsAnUnresolvedDeclaredHold() throws Exception {
@@ -810,7 +810,7 @@ public class VSCrewRelogPersistenceTest extends AbstractSharedVsClientTest {
 
     @Pins("HOLD-2")
     @RedWitness(member = "DeckHold#onPlayerTick", at = "if (!hold.stillFor(player))",
-            replacedBy = "if (false)", fails = "death must void the unresolved hold",
+            replacedBy = "if (Boolean.FALSE)", fails = "death must void the unresolved hold",
             on = "2026-11-27")
     @Test
     public void deathVoidsAnUnresolvedDeclaredHold() throws Exception {
@@ -836,7 +836,7 @@ public class VSCrewRelogPersistenceTest extends AbstractSharedVsClientTest {
 
     @Pins("HOLD-2")
     @RedWitness(member = "DeckHold#onPlayerTick", at = "if (!hold.stillFor(player))",
-            replacedBy = "if (false)", fails = "a foreign dimension transfer must void the unresolved hold",
+            replacedBy = "if (Boolean.FALSE)", fails = "a foreign dimension transfer must void the unresolved hold",
             on = "2026-11-27")
     @Test
     public void aForeignDimensionTransferVoidsAnUnresolvedDeclaredHold() throws Exception {
@@ -869,7 +869,7 @@ public class VSCrewRelogPersistenceTest extends AbstractSharedVsClientTest {
 
     @Pins("HOLD-2")
     @RedWitness(member = "DeckHold#onPlayerTick", at = "if (!hold.stillFor(player))",
-            replacedBy = "if (false)", fails = "a foreign teleport before the first pin must void the resolved hold",
+            replacedBy = "if (Boolean.FALSE)", fails = "a foreign teleport before the first pin must void the resolved hold",
             on = "2026-11-27")
     @Test
     public void aForeignTeleportBeforeItsFirstPinVoidsAResolvedDeclaredHold() throws Exception {
@@ -2010,7 +2010,7 @@ public class VSCrewRelogPersistenceTest extends AbstractSharedVsClientTest {
      * already stopped asking.</p>
      */
     @RedWitness(verdict = "by one teleport", member = "DeckHold#onPlayerTick",
-            at = "if (!hold.pinned)", replacedBy = "if (true)",
+            at = "if (!hold.pinned)", replacedBy = "if (Boolean.TRUE)",
             fails = "a declared hold must put him on its deck point by one teleport, then only ask", on = "2026-11-27")
     @RedWitness(verdict = "his client must apply it once", member = "DeckBoarding#tryApplyPendingSeed",
             at = "boolean taken = DeckFrameTick.holdSeeded(body, slot.intentSequence, slot.shipId, slot.subX, slot.subY, slot.subZ, world);"

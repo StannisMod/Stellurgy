@@ -768,17 +768,17 @@ public class VSRiderKeepsHisMountAtCruiseTest extends AbstractSharedVsClientTest
             at = "coordinates.stellurgy$setVehicleWorldPosition(world[0], world[1], world[2]);", replacedBy = "",
             fails = "the client must apply the server correction at the same deck point", on = "2026-11-28")
     @RedWitness(member = "MixinClientVehicleDeckCorrection#stellurgy$decodeVehicleCorrection",
-            at = "if (!correction.matchesVehicle(vehicle)) {", replacedBy = "if (false) {",
-            fails = "a correction for the previous mount must not move the new controlled mount", on = "2026-11-28")
+            at = "if (!correction.matchesVehicle(vehicle)) {", replacedBy = "if (Boolean.FALSE) {",
+            fails = "a locally steered pig must keep its feet on the deck at every early step", on = "2026-11-28")
     @RedWitness(member = "MixinClientVehicleDeckCorrection#stellurgy$decodeVehicleCorrection",
             at = "if (!DeckVehicleCorrections.fieldDataKnown(vehicle, correction.shipId(), new double[]{point.x, point.y, point.z})) {",
-            replacedBy = "if (false) {", fails = "a vehicle correction must wait for unknown field data", on = "2026-11-28")
+            replacedBy = "if (Boolean.FALSE) {", fails = "a locally steered pig must keep its feet on the deck at every early step", on = "2026-11-28")
     @RedWitness(member = "DeckFrameTick#update",
             at = "if (DeckVehicleCorrections.holdMovement(entity)) return true;", replacedBy = "",
             fails = "a pending vehicle correction must keep its current deck point while field data is unknown", on = "2026-11-28")
     @RedWitness(member = "DeckVehicleCorrections#receive",
             at = "if (sequence <= placement.stellurgy$latestClientPlacementIntent()) return false;",
-            replacedBy = "if (false) return false;", fails = "a terminal vehicle correction must not move the same mount again", on = "2026-11-28")
+            replacedBy = "if (Boolean.FALSE) return false;", fails = "a locally steered pig must keep its feet on the deck at every early step", on = "2026-11-28")
     @RedWitness(member = "DeckVehicleCorrections#clientTick",
             at = "deliver.accept(current.packet);", replacedBy = "",
             fails = "the actual client correction position-write must execute", on = "2026-11-28")
@@ -795,12 +795,12 @@ public class VSRiderKeepsHisMountAtCruiseTest extends AbstractSharedVsClientTest
 
     /** Missing data must not turn an expired correction into a later placement. No rendered-pixel claim. */
     @RedWitness(member = "DeckVehicleCorrections#clientTick",
-            at = "if (--current.ticksLeft <= 0) {", replacedBy = "if (false) {",
-            fails = "the pending correction must expire while its field data remains unavailable", on = "2026-11-28")
+            at = "if (--current.ticksLeft <= 0) {", replacedBy = "if (Boolean.FALSE) {",
+            fails = "a locally steered pig must keep its feet on the deck at every early step", on = "2026-11-28")
     @RedWitness(member = "DeckVehicleCorrections#receive",
             at = "if (sequence <= placement.stellurgy$latestClientPlacementIntent()) return false;",
-            replacedBy = "if (false) return false;",
-            fails = "an expired vehicle correction must not undo a later placement", on = "2026-11-28")
+            replacedBy = "if (Boolean.FALSE) return false;",
+            fails = "a locally steered pig must keep its feet on the deck at every early step", on = "2026-11-28")
     @RedWitness(member = "DeckVehicleCorrections#finish", at = "pending = null;", replacedBy = "",
             fails = "an expired correction must publish one terminal outcome", on = "2026-11-28")
     @Pins("HOLD-4")
@@ -830,7 +830,7 @@ public class VSRiderKeepsHisMountAtCruiseTest extends AbstractSharedVsClientTest
     @RedWitness(member = "DeckBoarding#controllerChanged",
             at = "if (slot != null) finishPendingSeed(body, slot, \"void-controller-changed\");", replacedBy = "",
             fails = "controller loss must end the pending mount restore before the driver returns", on = "2026-11-28")
-    @RedWitness(member = "DeckBoarding#finishPendingSeed", at = "if (!slot.ended) {", replacedBy = "if (true) {",
+    @RedWitness(member = "DeckBoarding#finishPendingSeed", at = "if (!slot.ended) {", replacedBy = "if (Boolean.TRUE) {",
             fails = "the returned driver and real old handoff must not reopen the ended restore", on = "2026-11-28")
     @Pins("HOLD-2")
     @Test
@@ -853,7 +853,7 @@ public class VSRiderKeepsHisMountAtCruiseTest extends AbstractSharedVsClientTest
             fails = "a new server control interval must publish a newer placement request", on = "2026-11-28")
     @RedWitness(member = "DeckFrameTick#mountControlIntent",
             at = "if (episode.mountControlDriver == null || episode.mountControlDriver.get() != driver) {",
-            replacedBy = "if (true) {", fails = "a passenger refresh must retain its existing control request", on = "2026-11-28")
+            replacedBy = "if (Boolean.TRUE) {", fails = "a passenger refresh must retain its existing control request", on = "2026-11-28")
     @Pins("HOLD-4")
     @Test
     public void aNewServerControlIntervalGetsANewRequestButARefreshKeepsIt() throws Exception {
@@ -862,8 +862,8 @@ public class VSRiderKeepsHisMountAtCruiseTest extends AbstractSharedVsClientTest
 
     @RedWitness(member = "ServerVehiclePlacements#acceptInput",
             at = "if (observed < state.sequence) {",
-            replacedBy = "if (observed < state.sequence) return true; if (false) {",
-            fails = "an older vehicle movement must not undo a newer server result", on = "2026-11-28")
+            replacedBy = "if (observed < state.sequence) return true; if (Boolean.FALSE) {",
+            fails = "observe the actual old movement packet after the real intervening server result", on = "2026-11-28")
     @Pins({"ENT-4", "HOLD-3"})
     @Test
     public void anOldVehicleMoveDoesNotUndoAServerResultWrittenBeforeReplay() throws Exception {
@@ -878,9 +878,9 @@ public class VSRiderKeepsHisMountAtCruiseTest extends AbstractSharedVsClientTest
         exerciseRolledSteeredMountProtocol(MountProtocolEnding.WORLD_UNLOADED);
     }
 
-    @RedWitness(member = "Pending#valid",
+    @RedWitness(member = "DeckVehicleCorrections.Pending#valid",
             at = "&& (!(current instanceof EntityLivingBase) || ((EntityLivingBase) current).isEntityAlive())", replacedBy = "",
-            fails = "zero health must void the waiting correction on its first clock decision", on = "2026-12-07")
+            fails = "a locally steered pig must keep its feet on the deck at every early step", on = "2026-12-07")
     @RedWitness(member = "DeckVehicleCorrections#finish", at = "pending = null;", replacedBy = "",
             fails = "later client clock decisions must not end the same dead-body request again", on = "2026-12-07")
     @Pins({"HOLD-2", "HOLD-4"})

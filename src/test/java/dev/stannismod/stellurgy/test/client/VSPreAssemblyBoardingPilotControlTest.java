@@ -236,7 +236,7 @@ public class VSPreAssemblyBoardingPilotControlTest extends AbstractSharedVsClien
      * Pins SHIPCTL-8 (a player who boards before assembly stays seated and controls the ship immediately after assembly).
      */
     @Pins("SHIPCTL-8")
-    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "CrewTransfer#rebindAcrossAssembly",
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "CrewTransfer#rebindBodyAcrossAssembly",
             at = "player.startRiding(dummy, true);", replacedBy = "",
             fails = "a player who sat in the pilot seat before assembling his ship must STILL be seated",
             on = "2026-10-26")
@@ -252,12 +252,12 @@ public class VSPreAssemblyBoardingPilotControlTest extends AbstractSharedVsClien
      * Pins SHIPCTL-8 (a player who boards before assembly stays seated and controls the ship immediately after assembly).
      */
     @RedWitness(member = "SpaceSubsystemEvents#onFlightComputerLive",
-            at = "if (live == null || event.world == null || event.world.isRemote)", replacedBy = "if (true)",
+            at = "if (live == null || event.world == null || event.world.isRemote)", replacedBy = "if (Boolean.TRUE)",
             fails = "a player who sat in the pilot seat before assembling his ship must be left seated by the"
                     + " assembly, and his own client must perform the re-seat. boarding=PROBE",
             on = "2026-10-07")
     @Pins("SHIPCTL-8")
-    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "CrewTransfer#rebindAcrossAssembly",
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "CrewTransfer#rebindBodyAcrossAssembly",
             at = "player.startRiding(dummy, true);", replacedBy = "",
             fails = "a player who sat in the pilot seat before assembling his ship must STILL be seated",
             on = "2026-10-26")
