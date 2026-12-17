@@ -136,7 +136,10 @@ additive over the global set).
 `dimList`.
 
 **space-stations** — `SpaceStationObject`/`SpaceObjectBase` (**delegated-co-write** compound, shared with
-DimensionProperties above): `id`, `posX`, `posY`, `posZ`, `altitude`, `spawnX`/`Y`/`Z`,
+DimensionProperties above): `id`, `posX`, `posY`, `posZ`, `altitude`, `spawnX`, `spawnY`, `spawnZ`
+(the object's paste centre — the position its storage chunk pastes into the space dimension
+centred on; both classes write the triple into their own compound, `SpaceObjectBase.java:258-260`,
+`SpaceStationObject.java:715-717` `[V]`),
 `rotationX`, `rotationY`, `rotationZ` (the station's orientation about each axis —
 `SpaceObjectBase.java:261-263` write, `:278-280` read, and `SpaceStationObject.java:726-728` write,
 `:792-794` read for the same keys), `deltaRotationX`/`Y`/`Z`, `launchposX`/`launchposY`, `isAnchored`,
@@ -169,7 +172,10 @@ setpoint in the rocket's own forward/right/up axes; a missing key reads as zero,
 `EntityStationDeployedRocket.java:542-548` writes both, `:600-607` reads them) `[V]`.
 `plannedHarvestMb`(dead). `EntityElevatorCapsule`: `x`/`y`/`z`, `dimid`, `dstDimid`, `srcDimid`,
 `srcLoc`/`dstLoc`, `motionDir`. `EntityItemAbducted`: `Item`, `Age`, `Lifespan`.
-`TileGuidanceComputer`: `id`, `pos`, `landingx`/`y`/`z`, `destDimId`, `stationMapping`.
+`TileGuidanceComputer`: `id`, `pos`, `landingx`, `landingy`, `landingz` (floats, world
+coordinates — the landing point a rocket is aimed at in its destination dimension; the fallback a
+station destination or an asteroid chip names, `TileGuidanceComputer.java:551-553` `[V]`),
+`destDimId`, `stationMapping`.
 `EntityHoverCraft`: `up`/`down`.
 
 **rocket-assembly** — `TileRocketAssemblingMachine`: `id`, `status`, `building`, `bb`, `bytes`(via),
@@ -193,6 +199,11 @@ to; the libVulpes `BlockDirectionFunction` owns the codec (`libvulpes/util/Block
 `:39-40`), and it lands flat in each user's tile compound (`TileRocketLoader.java:388`,
 `TileRocketFluidLoader.java:359`, and the gravity controller through the `TileMultiBlock`
 `writeNetworkData` delegation, `TileAreaGravityController.java:463`) `[V]`.
+The jettison port (an item hatch) adds
+`ticksSinceAttempt` — ticks since it last tried to throw its slot overboard, its own counter rather
+than a world-clock modulo so ports aboard one ship do not all wake in the same tick — and
+`obstruction`, the distance in blocks to the first thing in the door's way, 0 meaning clear
+(`TileJettisonPort.java:103-113` `[V]`).
 
 **multiblock-machines** — energy tiles: `amtPwr`, `canRender`, `completeStructure`, `numPanels`,
 `powerMadeLastTick`, `masterOffset` (native part pointers: packed BlockPos relative to the part;
@@ -219,8 +230,15 @@ one step is worth in light years — derived server-side and synced, never persi
 flight must come back looking at the same region. `cone` persists because the survey is a POINTING
 rather than a box: a reloaded survey that had forgotten where it was aimed FROM would quietly
 resume over other sky.
-Orbital-laser-drill: `currentX`/`Z`, `newX`/`Z`, `laserX`/`Z`, `CenterX`/`Y`, `prevDir`,
-`isRunning`, `jammed`, `numSteps`, `terraformingstatus`, `voidCobble`. Terraformer/elevator:
+Orbital-laser-drill — persisted (`TileOrbitalLaserDrill#writeToNBT`/`#readFromNBT`,
+`TileOrbitalLaserDrill.java:618-660`): `laserX`, `laserZ` (the beam head's current column, X and Z),
+`CenterX`, `CenterY` (the pattern's centre), `mode`, `jammed`, `radius`, `numSteps`, `prevDir`,
+`voidCobble`. Its other names are wire decode keys that never reach disk:
+`readDataFromNetwork` builds them into a scratch tag from the packet's raw ints and
+`useNetworkData` reads them back — the beam head's live column (`currentX`, `currentZ`), the
+pattern centre a screen just asked for (`newX`, `newZ` — the request the persisted `CenterX`/`CenterY`
+then records), the running and terraforming flags (`isRunning`, `terraformingstatus`)
+(`TileOrbitalLaserDrill.java:239-262`, `:280-339`) `[V]`. Terraformer/elevator:
 `selected`, `oofluid`, `tether`, `dstDimId`, `dstPos`, `mode`, `radius`. Chemical reactor:
 `display`, `Lore`.
 
@@ -351,8 +369,17 @@ probe outlived its record), and beside it `pack` {`notes` [string], `readings` [
 **api-public** — `StatsRocket` (`rocketStats` sub-tag): `thrust` (newtons, a LONG — one nuclear core rates
 4.9e7 N, so an int saturated at a few dozen cores), `mass` (kg), `drillingPower`,
 `passengerSeats`, `dynStats`, `engineLoc`, `workingFluid`, `fuelFluid`, `oxidizerFluid`,
-`playerXPos`/`YPos`/`ZPos`, the `fuel*`/`fuelCapacity*` family per propellant type, and the engines:
-`engineFeed`, `exhaustVelocityFactor`, `coreThermalPower`, `coreTemperature`, `nuclearJetEfficiency`.
+`playerXPos`/`YPos`/`ZPos`, the counted propellant pools `fuelMonopropellant`,
+`fuelBipropellant`, `fuelOxidizer`, `fuelNuclearWorkingFluid`, `fuelIon`, `fuelWarp`,
+`fuelImpulse` (mB of each tank role's propellant aboard) with the capacity twin of each —
+`fuelCapacityMonopropellant`, `fuelCapacityBipropellant`, `fuelCapacityOxidizer`,
+`fuelCapacityNuclearWorkingFluid`, `fuelCapacityIon`, `fuelCapacityWarp`,
+`fuelCapacityImpulse` (mB; one int pair per `FuelType` tank role, so both the fill a fuelling
+station pours and the burn's drain of C10 STAT-33 are kept per role — this compound is where a
+tier-1 rocket's propellant lives, while a SHIP burns from its physical tanks instead, C10
+STAT-44) `[V]` (`StatsRocket.java:846-860` writes, `StatsRocket.java:924-938` reads), and the
+engines: `engineFeed`, `exhaustVelocityFactor`, `coreThermalPower`, `coreTemperature`,
+`nuclearJetEfficiency`.
 `TileNuclearCore`: `fuel` (an item-handler compound). `ItemNuclearFuelElement` (stack): `burnupJoules`. `SatelliteProperties`/`SatelliteRegistry`: `satId`, `dataType`,
 `maxData`, `weight`, `powerGeneration`, `powerStorage`, `satelliteId`, `satelliteName`.
 `DataStorage`: `Data`, `maxData`, `DataType`, `locked`. `SatelliteBase`: `dataType`, `item`,
@@ -396,7 +423,23 @@ the record — `MissionResourceCollection.java:198-200` write, `:226-228` read) 
 helpers): `name`, `meta`, `minX`/`Y`/`Z`, `maxX`/`Y`/`Z`. `NBTStorableListList`: `list`, `dim`, `loc`.
 
 **libvulpes** — the vendored machine library's own tiles; the Stellurgy machines extending them add
-their keys under their own subsystems above. `TileMultiblockMachine` (and so every recipe machine
+their keys under their own subsystems above. The multiblock base makes one writer serve disk AND
+wire: `TileMultiBlock#writeToNBT`/`#readFromNBT` call `writeNetworkData`/`readNetworkData`, and the
+update packet carries the same payload, so a subclass's keys are one format on both paths
+(`TileMultiBlock.java:585-596`, `:132-161`). `TileMultiPowerConsumer` (the controller under every
+multiblock machine): `completionTime` (the current operation's total ticks — also the running flag,
+`> 0` means a batch is in flight), `currentTime` (ticks of it done so far), `timeMult` (the
+structure's speed multiplier, written only when ≠ 1 and read only when present), with
+`powerPerTick` and `enabled` on the same payload (`TileMultiPowerConsumer.java:316-341`). The
+single-block `TileInventoriedForgePowerMachine` (the coal generator, the solar panel) keeps its own
+operation in `timeRemaining` (the operation's TOTAL ticks — named as a countdown; the progress bar
+shows `timeRemaining − currentTime`) and `currentTime` again, the same key name in a different
+private compound (`TileInventoriedForgePowerMachine.java:68-83`). `TileSchematic` (a holo-projector
+ghost) ages in `timeAlive`, so a ghost whose chunk reloaded still fades on its own countdown
+(`TileSchematic.java:85-111`). An `EmbeddedInventory` (the backing of every item hatch) persists its
+per-slot permission flags as the byte arrays `slotInsert` and `slotExtract`, one byte per slot —
+the flags its capability path enforces — beside `size` and its `outputItems` stack list
+(`EmbeddedInventory.java:40-104`). `TileMultiblockMachine` (and so every recipe machine
 built on it): `hadPowerLastTick` — the power gate's client-visible half, added beside the built flag to
 the update tag and the update packet and read back on both client paths, so a client keeps advancing a
 machine's progress only while the machine still had power at the last sync
@@ -458,6 +501,7 @@ collides with a `DimensionProperties` key (`orbitalDistance`≠`orbitalDist`, `r
 | `plannedHarvestMb` | `EntityStationDeployedRocket` | `readMissionPersistentNBT` never reads it (harmless — entity `setDead()`s) |
 | `pitch`/`roll` | `SpacePosition` | `readFromNBT` writes them back into the tag it is reading (dead writes) |
 | `air` | `ItemSpaceChest` | all `air` int logic commented out; a test still pins an `air` key production never writes |
+| `fuelTime`, `maxFuelTime` | `TileEntityItemFueledMachine` | the abstract base has no subclass in any compiled root — no tile instantiates it, so no save ever carries these keys (`TileEntityItemFueledMachine.java:38-39`) |
 
 ### Migration / drift hazards (contractual keys, no version gate)
 
@@ -574,6 +618,7 @@ gun's failure. Same-version consistency only, per the 0.1.0 clean break.
 | key | meaning |
 |---|---|
 | `mode` | a `SensorMode` ORDINAL: listening or illuminating. Same append-only rule as `drive` above |
+| `effMode` | NOT saved — the update tag's twin of `mode`: the ordinal of the mode the sensor is EFFECTIVELY in, a sensor set to illuminate but not powered for it reading PASSIVE. Written in `getUpdateTag`, read into the client readout (`TileFireControlSensor.java:685`, `:711`) `[V]` |
 | `energy` | the FE buffer's contents. The SIZE is a constant here, unlike a gun's, because a sensor is not built out of parts |
 | `accessCode` | this sensor's own credential, used when it is on no network or the network has none. The list-level friend/foe screen reads it |
 | `underpowered` | update tag only, never disk-persisted: the sensor is set to illuminate and cannot afford to, so its readout reports the degradation. Written `TileFireControlSensor.java:686`, read into the client copy `:712`; the server re-derives it every tick (`isUnderpowered`, `:363-365`) `[V]` |
