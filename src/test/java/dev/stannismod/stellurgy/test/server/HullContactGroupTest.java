@@ -131,6 +131,10 @@ public class HullContactGroupTest extends AbstractSharedServerTest {
             ship.dispose();
         }
         built.clear();
+        // The creatures' holds are spent with the scenario: dropped in bulk here, because
+        // nothing else in this class takes a hold, and one left standing past its scenario pins
+        // its chunk against every later sweep in this boot.
+        arrange("stellurgytest chunk release");
     }
 
     // =========================================================================== the scenarios
@@ -381,6 +385,16 @@ public class HullContactGroupTest extends AbstractSharedServerTest {
         Reply spawned = arrange("stellurgytest arrange held-target " + site().dim + " " + (cx + 0.5D) + " " + cy
                 + " " + (cz + 0.5D) + " 331 " + System.identityHashCode(this)).requireOk("the creature");
         String creature = String.valueOf(spawned.integer("entityId"));
+        // Hold the chunk the creature stands in for the rest of the scenario: he is a plain world
+        // entity in a chunk nobody holds, and the periodic save's unload pass carries him out
+        // alive. Nothing brings that chunk back — the hull's own collider reloads only the ground
+        // under the hull, and the twenty blocks out to him are past its reach — and even a reload
+        // would hand him a new entity id, the id the sweep's tracks know him by being runtime
+        // state the chunk's NBT does not carry. A probe ticket is the hold the site's machinery
+        // cannot give him, so the premise below stays about the contact and not about the chunk
+        // he happens to stand in.
+        arrange("stellurgytest chunk hold " + site().dim + " " + cx + " " + cy + " " + cz + " 0")
+                .requireOk("hold the creature's chunk");
         WarShip hull = build(site(), null, what);
         double[] box = parkEastOf(hull, origin, 50, what);
         requireArranged(what + " — the hull must be the farther: " + nearestDistance(origin, box),
@@ -972,8 +986,22 @@ public class HullContactGroupTest extends AbstractSharedServerTest {
      * — a link on the sensor's own record, named by its position.
      */
     private Sweep awaitSweep(long mark, String sensorPos, Predicate<Sweep> premise, String what) throws Exception {
-        String reply = log.awaitMatching(mark, "sensor_swept", r -> firstSweep(r, sensorPos, premise) != null,
-                "of the sensor at " + sensorPos + " meeting its premise", what, SWEEP_LINK_TICKS);
+        String reply;
+        try {
+            reply = log.awaitMatching(mark, "sensor_swept", r -> firstSweep(r, sensorPos, premise) != null,
+                    "of the sensor at " + sensorPos + " meeting its premise", what, SWEEP_LINK_TICKS);
+        } catch (AssertionError none) {
+            // The sensor's own last rows beside the expiry: sweeps that kept flowing while no row met
+            // the premise name the conjunct that failed — a hull that stopped closing, a creature the
+            // churn took, a track that lost its target — and the churn records beside them name which
+            // side took what the premise waited on.
+            java.util.List<String> rows = Events.recordsWhere(log.since(mark, "sensor_swept"), "pos", sensorPos);
+            throw new AssertionError(none.getMessage()
+                    + " | the sensor's own last swept rows: "
+                    + rows.subList(Math.max(0, rows.size() - 3), rows.size())
+                    + " | the chunks that cycled under the site: " + Events.tail(log.since(mark, "chunk_unloaded"), 3)
+                    + " | the entities the world removed: " + Events.tail(log.since(mark, "entity_removed"), 3), none);
+        }
         return firstSweep(reply, sensorPos, premise);
     }
 
