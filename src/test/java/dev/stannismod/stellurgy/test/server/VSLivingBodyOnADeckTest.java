@@ -14,6 +14,7 @@ import dev.stannismod.stellurgy.test.FixtureSite;
 import dev.stannismod.stellurgy.test.PilotSeat;
 import dev.stannismod.stellurgy.test.Plot;
 import dev.stannismod.stellurgy.test.RocketFixture;
+import dev.stannismod.stellurgy.test.ServerWindow;
 import dev.stannismod.stellurgy.test.ShipBirth;
 
 import org.junit.Test;
@@ -3032,6 +3033,23 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
     private static final double CARRY_SPEED = 0.25;
 
     /**
+     * The commanded speed of the lift that clears a hull of the world before a travel is armed, blocks a second.
+     * A pad's contact can only push a hull away from it, so any vertical command parts them however firmly the
+     * solve's friction held them; this speed sets only how long the parting takes, and with it the dose the lift
+     * commits before its gate names the hull free — a skin's depth plus the await's read cadence when the hull
+     * was touching, the command's latency alone when it was already clear — which stays far under the tightest
+     * margin a consuming arrange leaves (the climbing squeeze's block, 0.1 above the stand its crush comes to).
+     */
+    private static final double CARRY_LIFT_SPEED = 0.125;
+
+    /**
+     * Ticks the clearing lift's gate will wait over. A touching hull parts within a skin (0.05 blocks) at
+     * {@link #CARRY_LIFT_SPEED} in a handful of ticks, and the await reads every five; a hull that cannot part
+     * from the world inside this fails as an arrangement naming the settle chain that held it.
+     */
+    private static final int LIFT_CLEAR_BUDGET_TICKS = 100;
+
+    /**
      * Ticks given the craft to reach its speed before the block's rate is read. Measured 2026-10-24 at twice
      * this speed: a dose that assumed the commanded speed from the first tick fell about 0.75 blocks short, about
      * three seconds of acceleration's worth; this is that, at the slower speed, with room.
@@ -3146,60 +3164,135 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
             why = "the reading's rate, the change of two reads over the ticks that passed")
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.server(), CARRY_STOP_TICKS);",
             why = "the dose that lets the craft come to rest after the stop; what is read after it is a finished travel")
+    @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advance(client(), GameTicks.server(), 20);",
+            why = "the gap between the two phys-diag reads at a timed-out travel: their difference in the computer's"
+                    + " own step counter is the measurement, a solver still stepping the craft against one that"
+                    + " dropped it, and no record carries it because phys-diag cannot be sampled on the way - it"
+                    + " force-loads the computer's chunk, and the watcher must not be a load source in the very"
+                    + " travel it watches.")
     private void travelUntil(Craft craft, double[][] basis, int axis, Window.Read<Double> falling, double target,
                              String why) throws Exception {
         ShipInfo pose = ShipInfo.byId(c -> read(c).raw(), 0, craft.shipId);
-        requireArranged("the computer must take the travel at the held pose", arrange("stellurgytest vs"
-                + " force-vel-pose-by-id 0 " + craft.shipId + " " + (basis[axis][0] * CARRY_SPEED) + " "
-                + (basis[axis][1] * CARRY_SPEED) + " " + (basis[axis][2] * CARRY_SPEED) + " " + pose.qw + " "
-                + pose.qx + " " + pose.qy + " " + pose.qz).bool("commanded"));
-        GameTicks.advance(client(), GameTicks.server(), CARRY_ACCEL_TICKS);
-        Window<Double> moving = Window.over(falling, client(), GameTicks.server(),
-                ticks -> GameTicks.advance(client(), GameTicks.server(), ticks), CARRY_RATE_TICKS);
-        double rate = -moving.rate(f -> f);
-        // The gate the control contract leaves us (C9 SHIPCTL-2): the per-axis magnitude a hull
-        // delivers is its own clean authority in the signed direction, so a LOADED hull answers a
-        // commanded speed with whatever its actuators hold, and the world answers the hull with
-        // whatever it is pushing through — measured 2026-12-16, the turn-carry craft travelled at
-        // ~5% of the commanded speed in a class run while reporting FULL delivery (saturated
-        // false): the drag was contact, not authority, and no flag announces the world pushing
-        // back because nothing is degrading. What the arrange may demand is that the craft MOVES
-        // (this floor, with the falling read signing the direction); when the rate is slow, the
-        // message NAMES the hull's own delivery state beside it, so the slow travel is read, not
-        // guessed, and the arrival link below bounds the travel's stretch.
-        boolean saturated = Reply.of(read("stellurgytest vs flight-model-by-id 0 " + craft.shipId).raw())
-                .bool("saturated");
-        System.out.println("[deck-living] travel rate=" + rate + " of the commanded "
-                + (CARRY_SPEED * SECONDS_PER_TICK) + " a tick, saturated=" + saturated);
-        requireArranged(why + ", the craft must travel (its rate " + rate + " a tick against the "
-                + (CARRY_SPEED * SECONDS_PER_TICK) + " commanded, " + moving + ", the hull reporting "
-                + (saturated ? "less than asked — its own announced authority limit" : "full delivery")
-                + ")", rate > 0.0);
-        double faceNow = falling.read();
-        ShipInfo now = ShipInfo.byId(c -> read(c).raw(), 0, craft.shipId);
-        double[] dir = basis[axis];
-        double datumNow = now.x * dir[0] + now.y * dir[1] + now.z * dir[2];
-        double arriveAt = faceNow + datumNow - target;
+        // The travel runs under a physics-step window so the force census can flow: a craft that
+        // stalls mid-travel is told apart at the timeout between a solver that stopped stepping it
+        // (no force records at all) and a drive that stopped pushing (records whose force is zero),
+        // and those records flow only while a window is open on the world.
+        Reply watched = Reply.of(read("stellurgytest vs flight-model-by-id 0 " + craft.shipId).raw());
+        requireArranged(why + " — the travelling craft's flight computer must resolve to be watched: "
+                + watched, watched.boolOr("found", false));
+        ServerWindow forces = ServerWindow.open(c -> read(c).raw(),
+                "dev.stannismod.stellurgy.test.trace.PhysicsStepWindow", 0,
+                watched.integer("afcX"), watched.integer("afcY"), watched.integer("afcZ"));
         Events positions = new Events(c -> read(c).raw(),
                 ticks -> GameTicks.advance(client(), GameTicks.server(), ticks), evictionReports());
-        long mark = positions.markInstrumented();
-        ArrangementFailure.arranged(() -> positions.awaitMatching(mark, "afc_position",
-                reply -> {
-                    for (String record : Events.recordsWhereAll(reply, "vsShip", craft.shipId, "via", "probe")) {
-                        double along = Events.number(record, "x") * dir[0]
-                                + Events.number(record, "y") * dir[1] + Events.number(record, "z") * dir[2];
-                        if (along >= arriveAt) {
-                            return true;
-                        }
-                    }
-                    return false;
-                },
-                "a probe-driven position of this ship with its datum at " + arriveAt + " along the carry axis",
-                why + ", the craft must arrive (its reading at " + faceNow + " falling to " + target
-                        + " at the measured " + rate + " a tick)",
-                TRAVEL_BUDGET_TICKS));
-        stopTheCraft(craft);
-        GameTicks.advance(client(), GameTicks.server(), CARRY_STOP_TICKS);
+        try {
+            // The travel is armed only once the hull is CLEAR of the world, and the lift is what
+            // makes it so. A hull still touching its pad when the drive engages is held there by
+            // the contact solve's friction: measured 2026-12-17, a landed craft delivered the full
+            // surge every step against contacts that never opened (64983 of them over 35272
+            // collider ticks, the bottom edge unmoved) and never travelled, while an airborne one
+            // carried the same load at the commanded speed. A pad's contact can only push a hull
+            // away from it, so a vertical command always parts them; the travel's own velocity
+            // then takes over from the lift's.
+            long liftMark = positions.markInstrumented();
+            requireArranged("the computer must take the clearing lift at the held pose", arrange("stellurgytest vs"
+                    + " force-vel-pose-by-id 0 " + craft.shipId + " 0.0 " + CARRY_LIFT_SPEED + " 0.0 " + pose.qw
+                    + " " + pose.qx + " " + pose.qy + " " + pose.qz).bool("commanded"));
+            positions.awaitMatching(liftMark, "collider_settle",
+                    reply -> Events.recordsWhereAll(reply, "vsShip", craft.shipId).stream()
+                            .anyMatch(r -> Events.number(r, "own") == 0.0),
+                    "for this craft, a settled collider step holding none of its hull",
+                    why + " — the craft must lift clear of the world before the travel is armed: a hull"
+                            + " still touching its pad is held by the contact solve's friction against the"
+                            + " drive's whole authority",
+                    LIFT_CLEAR_BUDGET_TICKS);
+            requireArranged("the computer must take the travel at the held pose", arrange("stellurgytest vs"
+                    + " force-vel-pose-by-id 0 " + craft.shipId + " " + (basis[axis][0] * CARRY_SPEED) + " "
+                    + (basis[axis][1] * CARRY_SPEED) + " " + (basis[axis][2] * CARRY_SPEED) + " " + pose.qw + " "
+                    + pose.qx + " " + pose.qy + " " + pose.qz).bool("commanded"));
+            GameTicks.advance(client(), GameTicks.server(), CARRY_ACCEL_TICKS);
+            Window<Double> moving = Window.over(falling, client(), GameTicks.server(),
+                    ticks -> GameTicks.advance(client(), GameTicks.server(), ticks), CARRY_RATE_TICKS);
+            double rate = -moving.rate(f -> f);
+            // The gate the control contract leaves us (C9 SHIPCTL-2): the per-axis magnitude a hull
+            // delivers is its own clean authority in the signed direction, so a LOADED hull answers a
+            // commanded speed with whatever its actuators hold, and the world answers the hull with
+            // whatever it is pushing through — measured 2026-12-16, the turn-carry craft travelled at
+            // ~5% of the commanded speed in a class run while reporting FULL delivery (saturated
+            // false): the drag was contact, not authority, and no flag announces the world pushing
+            // back because nothing is degrading. What the arrange may demand is that the craft MOVES
+            // (this floor, with the falling read signing the direction); when the rate is slow, the
+            // message NAMES the hull's own delivery state beside it, so the slow travel is read, not
+            // guessed, and the arrival link below bounds the travel's stretch.
+            boolean saturated = Reply.of(read("stellurgytest vs flight-model-by-id 0 " + craft.shipId).raw())
+                    .bool("saturated");
+            System.out.println("[deck-living] travel rate=" + rate + " of the commanded "
+                    + (CARRY_SPEED * SECONDS_PER_TICK) + " a tick, saturated=" + saturated);
+            requireArranged(why + ", the craft must travel (its rate " + rate + " a tick against the "
+                    + (CARRY_SPEED * SECONDS_PER_TICK) + " commanded, " + moving + ", the hull reporting "
+                    + (saturated ? "less than asked — its own announced authority limit" : "full delivery")
+                    + ")", rate > 0.0);
+            double faceNow = falling.read();
+            ShipInfo now = ShipInfo.byId(c -> read(c).raw(), 0, craft.shipId);
+            double[] dir = basis[axis];
+            double datumNow = now.x * dir[0] + now.y * dir[1] + now.z * dir[2];
+            double arriveAt = faceNow + datumNow - target;
+            long mark = positions.markInstrumented();
+            try {
+                ArrangementFailure.arranged(() -> positions.awaitMatching(mark, "afc_position",
+                        reply -> {
+                            for (String record : Events.recordsWhereAll(reply, "vsShip", craft.shipId, "via", "probe")) {
+                                double along = Events.number(record, "x") * dir[0]
+                                        + Events.number(record, "y") * dir[1] + Events.number(record, "z") * dir[2];
+                                if (along >= arriveAt) {
+                                    return true;
+                                }
+                            }
+                            return false;
+                        },
+                        "a probe-driven position of this ship with its datum at " + arriveAt + " along the carry axis",
+                        why + ", the craft must arrive (its reading at " + faceNow + " falling to " + target
+                                + " at the measured " + rate + " a tick)",
+                        TRAVEL_BUDGET_TICKS));
+            } catch (ArrangementFailure stalled) {
+                // Read here and not inside the wait on purpose: phys-diag force-loads the computer's
+                // chunk, so sampling it along the way would make the watcher a load source in the very
+                // travel it watches. Two reads 20 ticks apart - controllerTicks rising between them
+                // means the solver kept stepping the craft and the drive stopped pushing; flat means
+                // the physics loop's own gates dropped the ship; and the force census the window made
+                // flow names which of the two the stall was.
+                //
+                // The window is CLOSED before anything else so its own summary joins the message: the
+                // velocity the solver carried at the window's FIRST step against its last (a craft
+                // born already held reads slow from the first sample; a craft that travelled and
+                // stopped reads fast then zero), the collider's steps against the ones that found
+                // contacts, and the underside's lowest standing - the three facts that separate a
+                // hull pinned by contact from one whose drive never reached it, which no force record
+                // can name because the census sees the push, not the pin. The finally's own close is
+                // idempotent, so closing here costs nothing.
+                forces.close();
+                String diag = "stellurgytest vs phys-diag 0 " + craft.shipId + " " + watched.integer("afcX") + " "
+                        + watched.integer("afcY") + " " + watched.integer("afcZ");
+                Reply gates = Reply.of(read(diag).raw());
+                long stepped = gates.integerOr("controllerTicks", -1);
+                GameTicks.advance(client(), GameTicks.server(), 20);
+                Reply gatesAgain = Reply.of(read(diag).raw());
+                throw new ArrangementFailure(stalled.getMessage()
+                        + " | the craft's physics, read at the timeout and 20 ticks later: " + gates.raw()
+                        + " then " + gatesAgain.raw() + " (controllerTicks " + stepped + " -> "
+                        + gatesAgain.integerOr("controllerTicks", -1) + ")"
+                        + " | the forces the solver was handed for this craft since the mark: "
+                        + Events.recordsWhereAll(positions.since(mark, "ship_force_applied"),
+                                "vsShip", craft.shipId)
+                        + " | the lift-and-travel's own window, written at the timeout: "
+                        + Events.recordsWhereAll(positions.since(mark, "physics_step_window"),
+                                "afcX", String.valueOf(watched.integer("afcX"))));
+            }
+            stopTheCraft(craft);
+            GameTicks.advance(client(), GameTicks.server(), CARRY_STOP_TICKS);
+        } finally {
+            forces.close();
+        }
     }
 
     /** The low face of {@code block} on the deck's {@code axis}, from the seat's corner, as the deck sees it now. */
