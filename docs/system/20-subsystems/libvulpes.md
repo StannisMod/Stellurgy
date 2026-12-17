@@ -468,12 +468,11 @@ and vanilla `TileEntity.java:36-39` read; the resulting key was not printed in a
   (a real recirculator computes its scaled cost once, admits the operation on that figure and
   debits the same figure), and the railgun's ordinary powered entry by
   `RailgunPoweredUpdateRegressionTest#aFundedOrdinaryUpdateMustDeliverCargoAndPayTheStartupScaledCost`.
-- **INV-LVP-15 [T][BEH]** Window-property values are 16 bits on the wire; a module sending more must split. `SPacketWindowProperty.java:52`,
-  `inventory/modules/ModulePower.java:66-104`.
-  Pinned by `MachineGuiClientGroupTest#windowPropertiesReconstructEnergyAcrossBothWordBoundaries`:
-  valid server battery values cross the signed-low-word and high-word boundaries in both directions.
-  The test links on delivery to the addressed window, then reads the reconstructed client energy;
-  both encoding and reconstruction have independent negative witnesses.
+- **INV-LVP-15 [A]** Window-property values are 16 bits on the wire; a module sending more must split. `SPacketWindowProperty.java:52`,
+  `inventory/modules/ModulePower.java:66-104`. No test pins it: the client test that pinned the energy
+  split across both word boundaries (`windowPropertiesReconstructEnergyAcrossBothWordBoundaries`) was
+  lost in a branch merge; the generic 16-bit fold law survives under INV-RASM-14
+  (`ShortWirePartsTest`), which does not drive `ModulePower`'s own encode/reconstruct pair.
 - **INV-LVP-16** — retired.
 - **INV-LVP-17 [T][BEH]** Slot acceptance is the `Slot` subclass's, never the inventory's `isItemValidForSlot`, for slots built by
   `ModuleSlotArray` (quick-move included). `inventory/modules/ModuleSlotArray.java:61`.

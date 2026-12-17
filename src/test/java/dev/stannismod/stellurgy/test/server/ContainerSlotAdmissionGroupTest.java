@@ -64,9 +64,9 @@ public class ContainerSlotAdmissionGroupTest extends AbstractSharedServerTest {
             at = "if (p == null) return false;", replacedBy = "if (p == null) return Boolean.TRUE;",
             fails = "the chassis slots admit exactly what the contract names", on = "2026-10-26")
     @RedWitness(member = "ItemSatellite.SatelliteModuleInventory#isItemValidForSlot",
-            at = "SatelliteProperties.Property.DATA.isOfType(f);",
-            replacedBy = "SatelliteProperties.Property.MAIN.isOfType(f);",
-            fails = "the chassis slots admit exactly what the contract names", on = "2026-10-26")
+            at = "SatelliteProperties.Property.DATA.isOfType(f)",
+            replacedBy = "SatelliteProperties.Property.MAIN.isOfType(f)",
+            fails = "the chassis slots admit exactly what the contract names", on = "2026-12-17")
     public void aSatelliteChassisSlotAdmitsOnlyThePartsItsRoleNames() throws Exception {
         FixtureSite site = clearedSite(1, 2, "the satellite builder");
         act("stellurgytest player ensure-fake " + site.dim + " " + site.x + " " + (site.y + 1) + " " + site.z)

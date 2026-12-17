@@ -131,13 +131,11 @@ No dedicated disable flags; these are gated by block presence and data availabil
 
 - **INV-MBM-16** [T][BEH] A powered analyser with data on its buses increments the chip's composition
   data from 0. `PlanetAnalyserResearchContractTest.java:54-127`. Pinned by `PlanetAnalyserResearchContractTest#poweredAnalyserIncrementsChipCompositionFromDataBus`.
-- **INV-MBM-17** [T][BEH] The observatory refuses to print the same selection twice per seed: the
+- **INV-MBM-17** [A] The observatory refuses to print the same selection twice per seed: the
   server `PROCESS_CHIP` path hard-blocks when `printedButtonsThisSeed.contains(lastButton)`.
-  `TileObservatory.java:1352-1384`. Pinned by
-  `MachineGuiClientGroupTest#anAsteroidSelectionCanBePrintedOnlyOnceUntilTheNextScan`: a duplicate
-  client request leaves the output empty and spends no blank chip; another selection and a new scan
-  each allow printing. The verdict observes the completed server request, independently of the
-  client's subsequent composition-pane rebuild.
+  `TileObservatory.java:1352-1384`. No test pins it: the client test that pinned the print-once
+  refusal (`anAsteroidSelectionCanBePrintedOnlyOnceUntilTheNextScan`) was lost in a branch merge,
+  and no other test drives the `PROCESS_CHIP` dedup path.
 - **INV-MBM-18** [T][BEH] View distance is a pure function of installed optics computed once at
   formation; its optics contribution resets to 0 on deconstruct, while `getMaxDistance` adds the
   base reach of 10. `TileObservatory.java:304-321,286-300,821-823`.
@@ -159,5 +157,5 @@ No dedicated disable flags; these are gated by block presence and data availabil
   therefore keeps a null template. Selecting it reaches the server, but the requested replacement
   screen calls `Asteroid.getHarvest` from `TileObservatory.getModules` and dereferences that null
   template (`Asteroid.java:74`, `TileObservatory.java:585`).
-  `MachineGuiClientGroupTest#anAsteroidSelectionCanBePrintedOnlyOnceUntilTheNextScan` characterizes
-  the missing client template separately from its server-side print verdicts.
+  No test characterizes the missing client template separately from the server-side print verdicts
+  (see INV-MBM-17).

@@ -112,8 +112,7 @@ Config: see `C4-config-surface`.
   target, and — for stations — a launched target. Refused writes return normally and preserve both
   slots. Accepted writes consume one chip and place a chip bound to the selected target in the output
   (`TileOrbitalRegistry.java:460-607`).
-  Pinned by `OrbitalRegistryWriteGroupTest#eachRegistryWriteRequiresOneCompatibleChipAnEmptyOutputAndAValidTarget`
-  and `MachineGuiClientGroupTest#aClientRegistryCannotProgramEvenACompatibleSelectedChip`.
+  Pinned by `OrbitalRegistryWriteGroupTest#eachRegistryWriteRequiresOneCompatibleChipAnEmptyOutputAndAValidTarget`.
 - **INV-STN-28 [T][BEH]** Module docking (`onModuleUnpack`, not first unpack) mates two ports only when
   a station port's stored id equals a module port's `targetId`, then clears both port blocks
   (`SpaceStationObject.java:646-696`).

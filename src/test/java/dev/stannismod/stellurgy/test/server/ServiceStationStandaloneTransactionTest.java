@@ -33,8 +33,8 @@ public class ServiceStationStandaloneTransactionTest extends AbstractSharedServe
     @RedWitness(together = {
             @RedWitness.Site(member = "TileRocketServiceStation#performFunction", at = "if (linkedRocket instanceof EntityRocket)", replacedBy = "if (Boolean.TRUE)"),
             @RedWitness.Site(member = "TileRocketServiceStation#performFunction", at = "getEquivalentPower() && linkedRocket != null", replacedBy = "getEquivalentPower()"),
-            @RedWitness.Site(member = "TileRocketServiceStation#tryStandaloneRepair", at = "if (partsToRepair.isEmpty()) { return false; }", replacedBy = "if (Boolean.FALSE) { return false; }")},
-            fails = "an unlinked powered station must finish without an error", on = "2026-11-27")
+            @RedWitness.Site(member = "TileRocketServiceStation#performFunction", at = "if (!was_powered) {", replacedBy = "if (Boolean.FALSE) {")},
+            fails = "an unlinked powered station must finish without an error", on = "2026-12-17")
     @RedWitness(member = "TileRocketServiceStation#unlinkRocket", at = "linkedRocket = null;", replacedBy = "",
             fails = "disconnecting must release the linked rocket", on = "2026-11-27")
     @RedWitness(member = "TileRocketServiceStation#unlinkRocket", at = "dropRepairStats();", replacedBy = "",

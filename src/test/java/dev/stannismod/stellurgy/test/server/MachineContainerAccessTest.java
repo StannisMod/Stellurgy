@@ -29,9 +29,12 @@ public class MachineContainerAccessTest extends AbstractSharedServerTest {
     }
 
     @Pins("INV-LVP-37")
-    @RedWitness(member = "ContainerModular#canInteractWith",
-            at = "if (modularInventory instanceof TileEntity) {", replacedBy = "if (false) {",
-            fails = "INV-LVP-37", on = "2026-11-04")
+    @RedWitness(together = {
+            @RedWitness.Site(member = "PacketSenderCheck#withinContainerReach",
+                    at = "pos.getZ() + 0.5D) <= CONTAINER_REACH_SQ", replacedBy = "pos.getZ() + 0.5D) >= 0"),
+            @RedWitness.Site(member = "MachineReach#reaches(EntityPlayer,TileEntity)",
+                    at = "tile.getPos().getZ() + 0.5D) <= REACH_SQ", replacedBy = "tile.getPos().getZ() + 0.5D) >= 0")},
+            fails = "INV-LVP-37: walking past machine reach refuses its screen", on = "2026-12-17")
     @Test
     public void aWorldMachineNeedsReachAndItsOriginalTile() throws Exception {
         FixtureSite s = site();

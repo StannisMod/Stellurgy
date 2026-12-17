@@ -485,11 +485,11 @@ public class RepairWelderTest extends AbstractSharedServerTest {
      * its record kept — by a bay that has the energy and the blocks to fill any other hole.
      */
     @RedWitness(verdict = "the record kept",
-            member = "Work#at",
+            member = "TileRepairBay.Work#at",
             at = "if (block == null) {",
             replacedBy = "if (block == null) { data.clear(pos);",
             fails = "the refused hole was filled or its record dropped",
-            on = "2026-10-15")
+            on = "2026-12-17")
     @RedWitness(verdict = "the reserve untouched",
             member = "TileRepairBay#look",
             at = "unfillable = true;",
@@ -885,11 +885,11 @@ public class RepairWelderTest extends AbstractSharedServerTest {
      * that is merely not on hand. Asked of a bay that is powered and stocked, so neither of the other
      * two refusals can be the answer.
      */
-    @RedWitness(member = "BayEngine#restage",
+    @RedWitness(member = "BayEngine.Step#restage",
             at = "return isFinishedBlock(price) ? Optional.of(new Step(price, maxStage)) : Optional.empty();",
             replacedBy = "return !price.isEmpty() ? Optional.of(new Step(price, maxStage)) : Optional.empty();",
             fails = "a bay meeting a block no finished block stands for never said it has no price",
-            on = "2026-10-06")
+            on = "2026-12-17")
     @Pins("REPAIR-7")
     @Test
     public void aDamagedBlockNoFinishedBlockStandsForIsRefusedAsUnpriced() throws Exception {

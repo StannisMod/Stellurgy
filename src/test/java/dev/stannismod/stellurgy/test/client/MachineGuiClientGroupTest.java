@@ -524,6 +524,7 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
      * the player-visible ones with a live client, so a client/server desync in the teleport path
      * would surface here where the server-only test is blind.</p>
      */
+    @Pins("INV-MBM-20")
     @Test
     public void cargoTransitsBetweenLinkedRailgunsClientSide() throws Exception {
         int dim = plot().dim;
@@ -604,6 +605,7 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
      * and the result synced back. Slots are addressed by the container slot number the report gives,
      * never by guessed coordinates.
      */
+    @Pins("INV-LVP-18")
     @LegacyWitness(prose = "with {@code TileGuidanceComputer#setInventorySlotContents} at {@code super.setInventorySlotContents(slot, stack)} not storing what is put into its slot:"
             + " \"`slots` holds no element whose `item` is stellurgy:planetidchip — it holds 0\","
             + " 2026-09-28. Making {@code isItemValidForSlot} refuse the chip left this GREEN: the container's"
@@ -1305,17 +1307,17 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
      * field is what is judged.</p>
      */
     @RedWitness(verdict = "the far press is judged out of reach",
-            member = "MachineReach#reaches",
+            member = "MachineReach#reaches(EntityPlayer,TileEntity)",
             at = "tile.getPos().getZ() + 0.5D) <= REACH_SQ",
             replacedBy = "tile.getPos().getZ() + 0.5D) >= 0",
             fails = "the console judged a press from 24 blocks away as within reach",
-            on = "2026-10-15")
+            on = "2026-12-17")
     @RedWitness(verdict = "the far press changes nothing",
             member = "PacketMachine#executeServer",
-            at = "player == null ? \"nobody\" : player.getName()); return;",
-            replacedBy = "player == null ? \"nobody\" : player.getName());",
+            at = "+ player.getPosition() + \")\"); return;",
+            replacedBy = "+ player.getPosition() + \")\");",
             fails = "a press from beyond reach held the battery's fire anyway",
-            on = "2026-10-15")
+            on = "2026-12-17")
     @RedWitness(verdict = "the near press is judged usable",
             member = "TileWeaponConsole#canBeUsedBy",
             at = "return MachineReach.reaches(player, this);",
@@ -1407,17 +1409,17 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
      * question whenever a press arrives, and its {@code usable} field is what is judged.</p>
      */
     @RedWitness(verdict = "the far press is judged out of reach",
-            member = "MachineReach#reaches",
+            member = "MachineReach#reaches(EntityPlayer,TileEntity)",
             at = "tile.getPos().getZ() + 0.5D) <= REACH_SQ",
             replacedBy = "tile.getPos().getZ() + 0.5D) >= 0",
             fails = "the sensor judged a press from 24 blocks away as within reach",
-            on = "2026-10-15")
+            on = "2026-12-17")
     @RedWitness(verdict = "the far press leaves the mode alone",
             member = "PacketMachine#executeServer",
-            at = "player == null ? \"nobody\" : player.getName()); return;",
-            replacedBy = "player == null ? \"nobody\" : player.getName());",
+            at = "+ player.getPosition() + \")\"); return;",
+            replacedBy = "+ player.getPosition() + \")\");",
             fails = "a press from beyond reach switched the sensor anyway",
-            on = "2026-10-15")
+            on = "2026-12-17")
     @RedWitness(verdict = "the near press is judged usable",
             member = "TileFireControlSensor#canBeUsedBy",
             at = "return MachineReach.reaches(player, this);",
@@ -1525,11 +1527,12 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
      * that answer and on nothing else this scenario does, so the close is the refusal's own effect),
      * and the client taking the screen down (vanilla's answer to the server's close packet).</p>
      */
-    @RedWitness(member = "MachineReach#reaches",
-            at = "tile.getPos().getZ() + 0.5D) <= REACH_SQ",
-            replacedBy = "tile.getPos().getZ() + 0.5D) >= 0",
-            fails = "the server never closed the machine's screen after he walked",
-            on = "2026-10-15")
+    @RedWitness(together = {
+            @RedWitness.Site(member = "PacketSenderCheck#withinContainerReach",
+                    at = "pos.getZ() + 0.5D) <= CONTAINER_REACH_SQ", replacedBy = "pos.getZ() + 0.5D) >= 0"),
+            @RedWitness.Site(member = "MachineReach#reaches(EntityPlayer,TileEntity)",
+                    at = "tile.getPos().getZ() + 0.5D) <= REACH_SQ", replacedBy = "tile.getPos().getZ() + 0.5D) >= 0")},
+            fails = "the server never closed the machine's screen after he walked", on = "2026-12-17")
     @Pins("INV-NW-09")
     @Test
     public void aMachineScreenClosesWhenItsUserWalksOutOfReach() throws Exception {
@@ -1581,9 +1584,9 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
     @RedWitness(verdict = "he is given the rocket",
             member = "EntityRocket#addTrackingPlayer",
             at = "if (storage != null)",
-            replacedBy = "if (false)",
+            replacedBy = "if (Boolean.FALSE)",
             fails = "a player who came within sight of the rocket was never given its blocks",
-            on = "2026-10-06")
+            on = "2026-12-17")
     @RedWitness(verdict = "his client holds its blocks",
             member = "EntityRocket#readDataFromNetwork",
             at = "storage = new StorageChunk(); //this re-loading makes the rocket not render for a tick or two"
@@ -1591,7 +1594,7 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
             replacedBy = "",
             fails = "the client was told about the rocket, but holds no blocks for it",
             on = "2026-10-15")
-    @Pins("INV-NW-10")
+    @Pins("INV-NW-15")
     @Test
     public void aRocketIsShownToAPlayerWhoSeesItFromBeyondReach() throws Exception {
         scenario().arranging("a rocket assembled while the player stands out of its sight");
@@ -1636,11 +1639,11 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
             fails = "the rocket refused a packet from the player standing beside it",
             on = "2026-10-06")
     @RedWitness(verdict = "a packet from beyond reach is refused",
-            member = "MachineReach#reaches",
+            member = "MachineReach#reaches(EntityPlayer,Entity)",
             at = "return dx * dx + dy * dy + dz * dz <= REACH_SQ;",
             replacedBy = "return dx * dx + dy * dy + dz * dz >= 0;",
             fails = "the rocket accepted a packet from a player beyond reach of it",
-            on = "2026-10-15")
+            on = "2026-12-17")
     @Pins("INV-NW-08")
     @Test
     public void aRocketRefusesAPacketFromBeyondReach() throws Exception {
@@ -1783,9 +1786,12 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
 
     /** INV-LVP-37: the machine's reach refusal closes the screen the client actually displayed. */
     @Pins("INV-LVP-37")
-    @RedWitness(member = "ContainerModular#canInteractWith",
-            at = "if (modularInventory instanceof TileEntity) {", replacedBy = "if (false) {",
-            fails = "INV-LVP-37", on = "2026-11-04")
+    @RedWitness(together = {
+            @RedWitness.Site(member = "PacketSenderCheck#withinContainerReach",
+                    at = "pos.getZ() + 0.5D) <= CONTAINER_REACH_SQ", replacedBy = "pos.getZ() + 0.5D) >= 0"),
+            @RedWitness.Site(member = "MachineReach#reaches(EntityPlayer,TileEntity)",
+                    at = "tile.getPos().getZ() + 0.5D) <= REACH_SQ", replacedBy = "tile.getPos().getZ() + 0.5D) >= 0")},
+            fails = "INV-LVP-37: the machine's refusal closes its container", on = "2026-12-17")
     @Test
     public void aMachineScreenClosesWhenItsPlayerLeavesReach() throws Exception {
         int[] machine = placeMachineAndStandOnIt("libvulpes:coalGenerator");

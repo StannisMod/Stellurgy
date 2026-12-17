@@ -120,17 +120,14 @@ properties** (int lanes) rebuilt every GUI session; a list's scroll position is 
 - **INV-IVC-04 [V][SYS]** `ModuleSatelliteTerminal` transports exactly 4 int lanes `{status,ppt,data,max}` and force-refreshes on each `PERIOD_TICKS=9` bucket edge (ModuleSatelliteTerminal.java:37-39,84,118-133). FOR: wire format: terminal lanes.
 - **INV-IVC-05 [T][BEH]** `SlotData` accepts only `IDataItem` stacks and caps both stack limits at 1 (SlotData.java:19-31). Pinned by `ContainerSlotAdmissionGroupTest#aDataSlotTakesOnlyADataStoreAndOnlyOneOfIt` (a click and a shift-click into a satellite terminal's data slot).
 - **INV-IVC-06 [V][SYS]** Terminal/data status is computed only under `!world.isRemote`; the client path only rebuilds display text (ModuleSatelliteTerminal.java:92,108,150-153). FOR: INV-SAT-07.
-- **INV-IVC-07 [T][BEH]** A scroll position belongs to the machine whose list it is: two machines never share one (each holds its own `ScrollMemory`), and it dies with the client copy of that machine (TileOrbitalRegistry.java:68; TileObservatory.java:71). There is no static slot shared by every GUI. `MachineGuiClientGroupTest#scrollingBelongsToEachMachineAndEndsWithItsClientCopy` exercises both machine types, reopening and replacement of the client world.
-  `MachineGuiClientGroupTest#aRegistryScrollStaysLocalAndCurrentlyCountsOneNotchTwice` covers registry
-  independence. The full reopen/new-client-copy scenario is ignored while the final-offset loss below
-  remains; that partial coverage does not promote the whole clause.
+- **INV-IVC-07 [A]** A scroll position belongs to the machine whose list it is: two machines never share one (each holds its own `ScrollMemory`), and it dies with the client copy of that machine (TileOrbitalRegistry.java:68; TileObservatory.java:71). There is no static slot shared by every GUI. No test pins it: the two client tests that pinned it (`scrollingBelongsToEachMachineAndEndsWithItsClientCopy`, `aRegistryScrollStaysLocalAndCurrentlyCountsOneNotchTwice`) were lost in a branch merge, and no replacement has been written.
 - **INV-IVC-08 [V][SYS]** `Constants.STAR_ID_OFFSET` partitions the selector id space: `currentSystem < STAR_ID_OFFSET` ⇒ planet dim, else star system; star buttons carry `id + STAR_ID_OFFSET` (ModulePlanetSelector.java:103,218,436-440). FOR: wire format: selector id space.
 
 ## Failure modes & edge cases
 
 - Cached lists save every changed offset immediately in `ScrollMemory`; closing the GUI needs no
-  delayed flush. `MachineGuiClientGroupTest#scrollingBelongsToEachMachineAndEndsWithItsClientCopy`
-  exercises reopening and replacement of the client world.
+  delayed flush. No test currently drives the reopen and client-world-replacement scenarios
+  (INV-IVC-07 is `[A]`).
 - Cached lists receive wheel input through `WheelRouter` only. Their `readsWheelDuringRender()`
   override disables the inherited accumulator path, so one notch moves the list by 20 pixels.
   Other `ModuleContainerPanYOnly` instances retain their render-time wheel handling.
