@@ -79,18 +79,22 @@ import static org.junit.Assert.assertTrue;
 public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
 
     /**
-     * INV-SFM-20: a mass read must finish when its crew-state query loads a saved entity chunk.
-     * This system law reads real chunks and entities and cannot run in a pure tier. The control
-     * keeps the chunk loaded. The stimulus uses normal chunk save/unload/load, not an injected
-     * entity-list mutation. It calls the mass source directly, so the trigger's catch cannot hide
-     * an exception; it does not exercise client presentation or the trigger's physics write.
+     * INV-SFM-20: a full mass read returns its frame and loads nothing. The crew pass is a pure
+     * lookup over bodies already in the loaded list — carried-ness is a stored fact, not a
+     * per-read deduction from the world — so a saved entity chunk at the hull's border stays on
+     * disk through the read. This system law reads real chunks and entities and cannot run in a
+     * pure tier. The control keeps the chunk loaded. The stimulus uses a normal chunk
+     * save/unload, not an injected entity-list mutation. It calls the mass source directly, so
+     * the trigger's catch cannot hide an exception; it does not exercise client presentation or
+     * the trigger's physics write.
      */
     @Pins("INV-SFM-20")
-    @RedWitness(member = "ShipHullMass#addCrew",
-            at = "new java.util.ArrayList<>(world.loadedEntityList)", replacedBy = "world.loadedEntityList",
-            fails = "INV-SFM-20", on = "2026-11-04")
+    @RedWitness(member = "ShipHullMass#isCarried",
+            at = "DeckFrameTick.holds(body)",
+            replacedBy = "body.isInLava() || DeckFrameTick.holds(body)",
+            fails = "INV-SFM-20: the reintroduced lava query aborts the read", on = "2026-12-17")
     @Test
-    public void aCrewMassReadSurvivesAnEntityChunkLoadingDuringTheRead() throws Exception {
+    public void aCrewMassReadLeavesASavedEntityChunkOnDisk() throws Exception {
         FixtureSite site = site();
         AssembledCraft craft = assemble(site, "with-pilot-deck", "a hull whose full mass can be read");
         int cx = (site.x >> 4) + 1;
@@ -107,17 +111,18 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
         long mark = events.mark();
         Reply reloaded = act(sample + " true").requireOk();
         System.out.println("mass reload stimulus: " + reloaded.raw());
-        requireArranged("the saved entity chunk must load DURING the mass read: " + reloaded,
-                !reloaded.bool("loadedBefore") && reloaded.bool("loadedAfter")
-                        && reloaded.bool("markerReloaded") && reloaded.integer("after") > reloaded.integer("before"));
-        assertTrue("INV-SFM-20: loading an entity chunk during the crew pass must not abort the mass frame: "
-                        + reloaded,
+        requireArranged("the saved entity chunk must be dropped before the mass read: " + reloaded,
+                !reloaded.bool("loadedBefore"));
+        assertTrue("INV-SFM-20: a full mass read next to a saved entity chunk must return its frame: " + reloaded,
                 reloaded.bool("completed") && reloaded.bool("hasFrame") && reloaded.number("massKg") > 0.0D);
+        assertTrue("INV-SFM-20: the crew pass is a pure lookup — it must leave the saved entity chunk"
+                        + " on disk: " + reloaded,
+                !reloaded.bool("loadedAfter") && !reloaded.bool("markerReloaded")
+                        && reloaded.integer("after") == reloaded.integer("before"));
         String additions = events.since(mark, "crew_mass_entity_loaded");
-        System.out.println("mass reload caller: " + additions);
-        assertTrue("INV-SFM-20: the saved marker must be added by the lava query's real chunk-load path: " + additions,
-                Events.anyRecordHasAll(additions, "entity", reloaded.text("marker"),
-                        "viaLava", "true", "chunkLoad", "true"));
+        System.out.println("mass reload loads: " + additions);
+        assertTrue("INV-SFM-20: no entity may load under the crew pass: " + additions,
+                !Events.anyRecordHasAll(additions, "chunkLoad", "true"));
     }
 
     private static final int DIM = 0;

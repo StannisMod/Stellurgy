@@ -272,12 +272,14 @@ order with nobody at the stick (`ship/guidance/`, ship-guidance), which publishe
   blocks per engine second, through the assist's ceiling and the substrate's former freeze; at zero
   gravity, in vacuum, heave only).
 
-- **INV-SFM-20 [T][SYS]** A full mass read of a loaded hull returns its frame even when a crew-state
-  query loads another chunk and thereby adds entities to the world. Newly loaded bodies need not
-  contribute until the next mass round. FOR:
+- **INV-SFM-20 [T][SYS]** A full mass read of a loaded hull returns its frame and loads nothing:
+  the crew pass is a pure lookup over bodies already in the loaded list — carried-ness is a stored
+  fact (a seat or a deck episode), never a per-read deduction from the world — so a saved entity
+  chunk at the hull's border stays on disk through the read. FOR:
   MECH-SFM-02's authoritative mass recompute must finish rather than leave the old physics mass in
-  place after a failed read. [V] `integration/vs/ShipHullMass.java:197-215`.
-  Pinned by `TierTwoCraftFlightModelGroupTest#aCrewMassReadSurvivesAnEntityChunkLoadingDuringTheRead`.
+  place after a failed read, and must not spend its round pulling disk chunks in. [V]
+  `integration/vs/ShipHullMass.java:228-268`.
+  Pinned by `TierTwoCraftFlightModelGroupTest#aCrewMassReadLeavesASavedEntityChunkOnDisk`.
 
 - **INV-SFM-21** `[T][SYS]` A round the flight computer runs on a period is phased by the ship's own
   identity and never by the shared clock: over any window of one period each ship's round fires on
@@ -315,9 +317,10 @@ gates the field.
 ## Test coverage
 
 INV-SFM-20 is pinned server-side by
-`TierTwoCraftFlightModelGroupTest#aCrewMassReadSurvivesAnEntityChunkLoadingDuringTheRead`: a real
-saved entity chunk is loaded during the mass source's crew pass, with an already-loaded control.
-It checks the world-dependent source law, not client presentation or the trigger's physics write.
+`TierTwoCraftFlightModelGroupTest#aCrewMassReadLeavesASavedEntityChunkOnDisk`: a saved entity
+chunk waits at the hull's border through the mass source's full read, with an already-loaded
+control. It checks the world-dependent source law, not client presentation or the trigger's
+physics write.
 
 `ShipMassFrameTest`, `ShipInertiaWriterTest`, `ShipReadoutTest`; **`ShipMotionLawsTest`** (unit — the
 owner's LAWS, one class: the capability solve's, each red-witnessed, and the scheme's over time on

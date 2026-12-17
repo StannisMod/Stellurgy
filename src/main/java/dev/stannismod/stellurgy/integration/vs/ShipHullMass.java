@@ -236,11 +236,11 @@ final class ShipHullMass {
         if (stay == null) {
             return; // no loaded ship to be aboard of; carrying nobody is the honest answer
         }
-        // A carried-state query can check lava through the body's block AABB. At an unloaded chunk
-        // edge that read loads persisted entities into this same list (Entity.isInLava ->
-        // World.isMaterialInBB -> Chunk.onLoad -> WorldServer.loadEntities). Bodies loaded during this
-        // pass can be weighed by the next round.
-        for (Entity body : new java.util.ArrayList<>(world.loadedEntityList)) {
+        // Carried-ness is a stored fact — a seat, or a deck episode — never a per-read deduction
+        // from the world, so the pass loads no chunk and no persisted body joins the list under
+        // it. The pass it replaced asked each body for its exclusion state, and that query
+        // (Entity.isInLava -> World.isMaterialInBB) loaded a border chunk mid-iteration.
+        for (Entity body : world.loadedEntityList) {
             if (body.isDead || !isCarried(body)) {
                 continue;
             }
