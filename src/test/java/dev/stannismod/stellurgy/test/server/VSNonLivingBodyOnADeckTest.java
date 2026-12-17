@@ -130,6 +130,149 @@ public class VSNonLivingBodyOnADeckTest extends AbstractDeckBodyTest {
         heldAndAtRestWhileTheDeckRolls("minecraft:minecart", "a minecart", 0.0, 0, 0.0);
     }
 
+    // -- a minecart written off its deck by a teleport keeps the write --------------------------------------------------
+
+    /**
+     * How far the write carries the cart past the craft, in blocks: many times past the stay
+     * region's margin, so a hold that answered the write by keeping the cart and one the write took
+     * are told apart by one coarse position read.
+     */
+    private static final int CARRY_DX = 4_500;
+
+    /**
+     * Where the write puts the cart down, in world Y: high enough that the released cart is still
+     * falling when the verdict reads it, so the read measures a fall and cannot mistake arrival for
+     * a landing.
+     */
+    private static final int WRITE_Y = 200;
+
+    /**
+     * The measuring window, in server ticks: long enough for the released cart's own fall to show
+     * any horizontal push a defective release gave it. A cart thrown does not come back.
+     */
+    private static final int FALL_WINDOW_TICKS = 20;
+
+    /**
+     * What the cart may wander horizontally in that window, in blocks: it is falling straight down
+     * in still air with no input, so anything past a block is something moving it.
+     */
+    private static final double ALLOWED_HORIZONTAL_DRIFT = 1.0;
+
+    /** The cart this scenario wrote off its deck, removed again when the scenario ends. */
+    private int writtenCart;
+
+    /**
+     * <b>A foreign position write on a held minecart reaches the deck's write admission</b>: a
+     * teleport that takes a cart standing on a craft past the stay region releases it, at the
+     * write's position.
+     *
+     * <p>A minecart is the one deck body whose {@code setPosition} is its own - the vanilla override
+     * writes position and bounding box without calling super, so the admission woven into
+     * {@code Entity.setPosition} never ran for a cart and the deck answered a teleport by re-seating
+     * it at its deck point while the write was gone, until {@code MixinEntityMinecartDeckWrite} ran
+     * the same admission on the override itself. The write is the verb's teleport shape (through
+     * {@code setPositionAndUpdate}, which goes around {@code move()} and leaves the ship association
+     * exactly as it was), and the deck answers it in the cart's OWN update, so the destination's
+     * chunk is force-loaded: the world simulates a non-player body only when its chunk is forced or
+     * its whole 32-block surround is loaded, and a cart written into an unticked chunk never runs
+     * that update - the write goes unanswered while the end-of-tick carry keeps standing the cart at
+     * its deck point, which is a trap this scenario is not about.</p>
+     *
+     * <p>What this scenario does NOT see: the input pipeline - the write enters through a verb, not
+     * a player's act; and the deck's answer on the client, which no client owns for a cart.</p>
+     */
+    @RedWitness(member = "MixinEntityMinecartDeckWrite#stellurgy$noteCartPositionWrite",
+            at = "DeckFrameTick.noteWrite((Entity) (Object) this);", replacedBy = "",
+            fails = "a minecart written off its deck must be released at the write", on = "2026-12-17")
+    @Pins({"HOLD-3", "ENT-4"})
+    @Test
+    @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advance(client(), GameTicks.server(), FALL_WINDOW_TICKS);",
+            why = "the cart's position was read where the write left it and is read again after this"
+                    + " stretch of the cart falling; the verdict is the horizontal distance between the"
+                    + " two reads, and its message names both. The bar is an UPPER bound, so overshoot"
+                    + " gives a thrown cart longer to travel and can only turn a green red.")
+    public void aMinecartWrittenOffItsDeckByATeleportKeepsTheWrite() throws Exception {
+        Craft craft = buildCraft();
+        Reply spot = deckCell(craft, 0);
+        requireArranged("the craft must have a free deck cell to drop the minecart on: " + spot, spot.ok());
+        Reply dropped = Reply.of(arrange("stellurgytest vs drop-entity 0 minecraft:minecart " + spot.number("x")
+                + " " + (spot.number("y") + DROP_HEIGHT) + " " + spot.number("z")).raw());
+        requireArranged("the minecart must be in the world: " + dropped, dropped.bool("found"));
+        writtenCart = dropped.integer("entityId");
+        try {
+            landingWindow();
+
+            // CONTROL 1 - the deck really did take the cart: a body nothing holds cannot be written
+            // off it, and everything below would measure nothing.
+            Reply taken = bodyData(craft, writtenCart);
+            assertEquals("a minecart dropped on a deck must be held by it before anything is written"
+                            + " off it: held by " + taken.textOr("deckHeldBy", "none"),
+                    craft.shipId, taken.textOr("deckHeldBy", "none"));
+
+            int srcX = (int) Math.floor(craft.seat.shipWorldX);
+            int srcZ = (int) Math.floor(craft.seat.shipWorldZ);
+            int dstX = srcX + CARRY_DX;
+            int dstZ = srcZ;
+            assertTrue("the destination chunk was not force-loaded, so the world would never simulate"
+                            + " the cart there and the write would never be answered",
+                    Reply.of(arrange("stellurgytest chunk forceload 0 " + (dstX >> 4) + " " + (dstZ >> 4)).raw()).ok());
+
+            // The write: the verb's teleport shape, which reaches the cart's own setPosition
+            // override through setPositionAndUpdate - around move(), so the association the deck
+            // must answer for is exactly the one it held. The reply names where the write landed, so
+            // a relocation the world refused is told apart from one that took.
+            Reply moved = Reply.of(arrange("stellurgytest entity set-pos 0 " + writtenCart + " " + dstX + " "
+                    + WRITE_Y + " " + dstZ).raw());
+            requireArranged("the position write itself failed, so the hold was never asked anything: "
+                    + moved, moved.ok());
+            requireArranged("the write must have landed the cart at its destination: it reports "
+                    + moved.number("posX") + " instead of " + dstX, Math.abs(moved.number("posX") - dstX) < 1.0);
+
+            // Read where the write left the cart, once the deck's next pass has answered it:
+            // consecutive probe commands are separated by a complete server pass, so this read
+            // follows the answer.
+            String afterWrite = read("stellurgytest vs player-ship-data 0 " + writtenCart).raw();
+            double writeX = Reply.of(afterWrite).number("playerX");
+            double writeZ = Reply.of(afterWrite).number("playerZ");
+            int tickedAt = Reply.of(afterWrite).integer("ticksExisted");
+
+            // CONTROL 2 - the hold really did end. A cart still held after a write that far past
+            // the stay region is a write the deck answered by keeping, and everything below would
+            // measure a carried cart, not a released one.
+            assertTrue("a minecart written off its deck must be released at the write: it is still held"
+                    + " (shipLoaded true, the write past the stay region kept it): " + afterWrite,
+                    !Reply.of(afterWrite).bool("shipLoaded"));
+            // CONTROL 3 - the write really did take: the cart stands in the destination's
+            // neighbourhood, not back on the deck's point. A hold that answered the write by
+            // re-seating the cart where it stood reads here as a cart at the craft.
+            assertTrue("the write did not take the minecart to its destination: it stands at " + writeX
+                    + " instead of near " + dstX + " (" + afterWrite + ")",
+                    Math.abs(writeX - dstX) < CARRY_DX / 2.0);
+
+            GameTicks.advance(client(), GameTicks.server(), FALL_WINDOW_TICKS);
+
+            // THE VERDICT: the release hands the cart to the world where the write put it, and the
+            // world's own fall is straight down. The ticked gate beside it is the stillness proof:
+            // a cart the world is not ticking reads perfectly still too.
+            String after = read("stellurgytest vs player-ship-data 0 " + writtenCart).raw();
+            double drift = Math.hypot(Reply.of(after).number("playerX") - writeX,
+                    Reply.of(after).number("playerZ") - writeZ);
+            int tickedAfter = Reply.of(after).integer("ticksExisted");
+            requireArranged("the world must have been simulating the cart across the window, or a"
+                    + " reading of \"it stayed put\" is about nothing (ticked " + (tickedAfter - tickedAt)
+                    + " of " + FALL_WINDOW_TICKS + ")", tickedAfter - tickedAt >= FALL_WINDOW_TICKS / 2.0);
+            assertTrue("a minecart written off its ship must stay where the write landed it, not be"
+                            + " thrown or written back: it drifted " + drift + " blocks horizontally in "
+                            + FALL_WINDOW_TICKS + " ticks of falling (allowed " + ALLOWED_HORIZONTAL_DRIFT
+                            + "); writeTargetX=" + dstX + " writeX=" + writeX + " afterWrite=" + afterWrite
+                            + " after=" + after,
+                    drift <= ALLOWED_HORIZONTAL_DRIFT);
+        } finally {
+            arrange("stellurgytest entity remove 0 " + writtenCart);
+            writtenCart = 0;
+        }
+    }
+
     // -- a boat on dry land rests on a deck as on the ground -----------------------------------------------------------
 
     @RedWitness(verdict = "must be held by the deck it landed on", member = "DeckFrameTick#admissible",

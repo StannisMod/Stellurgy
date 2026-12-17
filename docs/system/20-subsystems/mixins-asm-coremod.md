@@ -66,6 +66,7 @@ per-dim weather/time (`world/weather/*`, `dimension/`), FF camera
 | `MixinAcidRainRender` (client) | `@Redirect` `GlStateManager.color` in `renderRainSnow`, `require=0` → green acid tint |
 | `MixinNetHandlerFFCameraRepin` (client) | `@Inject(HEAD+RETURN)` `handlePlayerPosLook` → re-pin FF camera around the riding echo |
 | `MixinEntityDeckHeld` | Connects the body's lifecycle to its own `DeckHeld` state; [C6](../30-contracts/C6-mixin-asm-at.md) owns the exact injection sites and C31 the control/request lifecycle |
+| `MixinEntityMinecartDeckWrite` | `@Inject(HEAD)` `setPosition` on `EntityMinecart` — the base method's write admission on the one deck body whose override does not call super; [C6](../30-contracts/C6-mixin-asm-at.md) owns the exact site |
 | `MixinEntityShipLocalMove` | `@Inject(HEAD)` `move`, cancellable, `priority = 0` — runs before the physics mod's own callback; a body a deck holds is replayed against the deck's blocks in the deck frame, otherwise inert unless armed through `ShipLocalMoveControl` (`MixinEntityShipLocalMove.java:31-44`) |
 
 ## Mechanics

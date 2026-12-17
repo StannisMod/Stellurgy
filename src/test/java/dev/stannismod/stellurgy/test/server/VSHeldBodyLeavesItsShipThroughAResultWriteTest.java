@@ -25,12 +25,12 @@ import static org.junit.Assert.assertTrue;
  *
  * <p><b>The arrangement.</b> A dropped stone item is the subject: only the server tick moves it,
  * so the write and the hold are the only two authors any position below could have. It is an ITEM
- * on purpose, on ground this scenario measured: {@code EntityMinecart.setPosition} overrides
- * {@code Entity.setPosition} without calling super, so a foreign write on a held minecart never
- * reaches the mixin the deck's write admission hangs on — the deck simply re-seats the minecart
- * at its deck point and the write is gone (a gap of its own, ledgered, not this scenario's to
- * paper over). An item inherits {@code Entity.setPosition} whole, and the write reaches the
- * admission the way every vanilla result write does. Its chunk is force-loaded before the drop,
+ * on purpose: an item inherits {@code Entity.setPosition} whole, and the write reaches the
+ * admission the way every vanilla result write does. (A minecart was unavailable as a subject
+ * when this scenario was cut — its {@code setPosition} override skipped the base method, so a
+ * foreign write never reached the admission; that gap is closed on the override itself by
+ * {@code MixinEntityMinecartDeckWrite} and pinned by
+ * {@link VSNonLivingBodyOnADeckTest#aMinecartWrittenOffItsDeckByATeleportKeepsTheWrite}.) Its chunk is force-loaded before the drop,
  * because the world simulates a non-player body only when its chunk is forced or its whole
  * 32-block surround is loaded, and the build site holds only the 3x3 the fixture loader provided.
  * The destination is force-loaded too, for a reason this scenario measured: the deck answers a
@@ -132,9 +132,8 @@ public class VSHeldBodyLeavesItsShipThroughAResultWriteTest extends AbstractShar
                 Reply.of(arrange("stellurgytest chunk forceload 0 " + (dstX >> 4) + " " + (dstZ >> 4)).raw()).ok());
 
         // The subject: a stone item, dropped over the hull so it falls onto the deck. An ITEM, not
-        // a minecart, on the measured ground that EntityMinecart.setPosition overrides
-        // Entity.setPosition without calling super — a foreign write on a minecart never reaches
-        // the deck's write admission, and this scenario exists to exercise that admission. Only
+        // a minecart: the cart's own setPosition override needed its own admission (see the class
+        // javadoc) before a cart could carry this scenario. Only
         // the server tick moves the item — and the world only simulates a non-player body whose
         // chunk is forced or whose whole 32-block surround is loaded
         // (World.updateEntityWithOptionalForce), while the build site holds only the 3x3 the
