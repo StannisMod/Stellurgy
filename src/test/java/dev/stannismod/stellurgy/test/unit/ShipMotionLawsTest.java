@@ -100,10 +100,10 @@ public class ShipMotionLawsTest {
      * Pins INV-SFM-02 (a sign is not a symmetry: two aft and one fore engine give surge 2T to T).
      */
     @Pins("INV-SFM-02")
-    @RedWitness(verdict = "forward", member = "ShipCapability#solveOne", at = "java.util.Arrays.fill(upper, 1.0D);",
+    @RedWitness(verdict = "forward", member = "ShipCapability#solveOne(List,ShipMassFrame,ControlFrame,ControlDirection,boolean,boolean)", at = "java.util.Arrays.fill(upper, 1.0D);",
             replacedBy = "java.util.Arrays.fill(upper, 0.5D);", fails = "forward is twice the one braking engine",
             on = "2026-10-17")
-    @RedWitness(verdict = "braking", member = "ShipCapability#solveOne", at = "if (!direction.isPositive())",
+    @RedWitness(verdict = "braking", member = "ShipCapability#solveOne(List,ShipMassFrame,ControlFrame,ControlDirection,boolean,boolean)", at = "if (!direction.isPositive())",
             replacedBy = "if (Boolean.FALSE)", fails = "braking is the one forward engine", on = "2026-10-19")
     @Test
     public void aSignIsNotASymmetry() {
@@ -126,7 +126,7 @@ public class ShipMotionLawsTest {
      * Pins INV-SFM-03 (a bad build is weak, never spinny).
      */
     @Pins("INV-SFM-03")
-    @RedWitness(member = "Actuator#wrenchAbout", at = "Vector3d torque = arm.cross(maxForce, new Vector3d()).add(maxTorque);",
+    @RedWitness(member = "Actuator#wrenchOf", at = "Vector3d torque = arm.cross(force, new Vector3d()).add(maxTorque);",
             replacedBy = "Vector3d torque = new Vector3d(maxTorque);",
             fails = "only the centred engine delivers clean forward thrust", on = "2026-10-17")
     @Test
@@ -144,9 +144,9 @@ public class ShipMotionLawsTest {
      * right side and the centre of mass moves toward it, the left engine's lever arm grows, and clean
      * forward thrust falls to the pair's new balance: {@code u_L · 1.5 = u_R · 0.5}, so 4/3 T.
      */
-    @RedWitness(verdict = "centred", member = "ShipCapability#solveOne", at = "java.util.Arrays.fill(upper, 1.0D);",
+    @RedWitness(verdict = "centred", member = "ShipCapability#solveOne(List,ShipMassFrame,ControlFrame,ControlDirection,boolean,boolean)", at = "java.util.Arrays.fill(upper, 1.0D);",
             replacedBy = "java.util.Arrays.fill(upper, 0.5D);", fails = "centred, both engines push fully", on = "2026-10-17")
-    @RedWitness(verdict = "loaded right", member = "Actuator#wrenchAbout", at = "Vector3d arm = new Vector3d(position).sub(centre);",
+    @RedWitness(verdict = "loaded right", member = "Actuator#wrenchOf", at = "Vector3d arm = new Vector3d(position).sub(centre);",
             replacedBy = "Vector3d arm = new Vector3d(position);", fails = "loaded right, the balance is", on = "2026-10-17")
     @Test
     public void loadingOneSideMovesTheBalance() {
@@ -173,9 +173,9 @@ public class ShipMotionLawsTest {
      * Pins INV-SFM-04 (a wheel turns and never pushes, and a full wheel turns no more).
      */
     @Pins("INV-SFM-04")
-    @RedWitness(verdict = "pushes nowhere", member = "Actuator#wrenchAbout",
-            at = "Vector3d torque = arm.cross(maxForce, new Vector3d()).add(maxTorque);"
-                    + " return new double[] {maxForce.x(), maxForce.y(), maxForce.z(),",
+    @RedWitness(verdict = "pushes nowhere", member = "Actuator#wrenchOf",
+            at = "Vector3d torque = arm.cross(force, new Vector3d()).add(maxTorque);"
+                    + " return new double[] {force.x(), force.y(), force.z(),",
             replacedBy = "Vector3d torque = arm.cross(maxTorque, new Vector3d());"
                     + " return new double[] {maxTorque.x(), maxTorque.y(), maxTorque.z(),",
             fails = "a wheel pushes nowhere", on = "2026-10-17")
@@ -184,7 +184,7 @@ public class ShipMotionLawsTest {
     @RedWitness(verdict = "turns for a while", member = "ShipCapability#solve", at = ": solveOne(fixed, mass, frame, d, false);",
             replacedBy = ": solveOne(fixed, mass, frame, d, true);", fails = "but it turns the hull for a while",
             on = "2026-10-17")
-    @RedWitness(verdict = "endurance", member = "ShipCapability#solveOne",
+    @RedWitness(verdict = "endurance", member = "ShipCapability#solveOne(List,ShipMassFrame,ControlFrame,ControlDirection,boolean,boolean)",
             at = "double rate = Math.abs(throttles[i]) * act.maxTorque().length();",
             replacedBy = "double rate = Math.abs(throttles[i]);", fails = "yaw endurance is capacity / torque",
             on = "2026-10-17")
@@ -218,7 +218,7 @@ public class ShipMotionLawsTest {
     @RedWitness(verdict = "the full engine", member = "ShipCapability#solve", at = ": solveOne(fixed, mass, frame, d, false);",
             replacedBy = ": solveOne(fixed, mass, frame, d, true);", fails = "a wheel buys the full engine for a while",
             on = "2026-10-17")
-    @RedWitness(verdict = "for a while", member = "ShipCapability#solveOne",
+    @RedWitness(verdict = "for a while", member = "ShipCapability#solveOne(List,ShipMassFrame,ControlFrame,ControlDirection,boolean,boolean)",
             at = "double rate = Math.abs(throttles[i]) * act.maxTorque().length();",
             replacedBy = "double rate = Math.abs(throttles[i]);", fails = "for capacity over the moment it nulls",
             on = "2026-10-17")
@@ -240,7 +240,7 @@ public class ShipMotionLawsTest {
      * Rotation is an acceleration on THIS hull: the same devices turn a hull with twice the inertia
      * half as fast, while the torque behind it is the same.
      */
-    @RedWitness(verdict = "half as fast", member = "ShipCapability#solveOne",
+    @RedWitness(verdict = "half as fast", member = "ShipCapability#solveOne(List,ShipMassFrame,ControlFrame,ControlDirection,boolean,boolean)",
             at = "Vector3d t = mass.getInertia().transform(new Vector3d(axis));", replacedBy = "Vector3d t = new Vector3d(axis);",
             fails = "twice the inertia turns half as fast", on = "2026-10-17")
     @RedWitness(verdict = "the same torque", member = "ShipCapability#torque",
@@ -408,7 +408,7 @@ public class ShipMotionLawsTest {
             + " treating every hull as massless (zero authority everywhere, so every check above is skipped)"
             + " fails \"must not be an empty sample\" with 0 of 6000. Healthy, measured 2026-09-30: 3470 recipes"
             + " checked.")
-    @RedWitness(verdict = "never negative", member = "ShipCapability#solveOne", at = "return new Recipe(throttles, s, seconds);",
+    @RedWitness(verdict = "never negative", member = "ShipCapability#solveOne(List,ShipMassFrame,ControlFrame,ControlDirection,boolean,boolean)", at = "return new Recipe(throttles, s, seconds);",
             replacedBy = "return new Recipe(throttles, -s, seconds);", fails = "never negative", on = "2026-10-17")
     @RedWitness(verdict = "not an empty sample", member = "ShipCapability#solve",
             at = "boolean massless = !(mass.getTotalMass() > AllocationTolerances.MASS_EPSILON);",
@@ -1126,7 +1126,7 @@ public class ShipMotionLawsTest {
     @RedWitness(verdict = "linear", member = "ShipReadout#acceleration", at = "return m > 0.0D ? f / m : 0.0D;",
             replacedBy = "return f;", fails = "STAT-1: surge is the motors' force over this hull's mass",
             on = "2026-10-21")
-    @RedWitness(verdict = "angular", member = "ShipCapability#solveOne",
+    @RedWitness(verdict = "angular", member = "ShipCapability#solveOne(List,ShipMassFrame,ControlFrame,ControlDirection,boolean,boolean)",
             at = "Vector3d t = mass.getInertia().transform(new Vector3d(axis));", replacedBy = "Vector3d t = new Vector3d(axis);",
             fails = "STAT-1: yaw on a hull of k times the inertia is k times slower", on = "2026-10-21")
     @RedWitness(verdict = "torque", member = "ShipCapability#torque",
@@ -1181,7 +1181,7 @@ public class ShipMotionLawsTest {
      * of their thrust applied at their own points — and nothing else aboard grants it.
      */
     @Pins("STAT-7")
-    @RedWitness(member = "Actuator#wrenchAbout", at = "Vector3d torque = arm.cross(maxForce, new Vector3d()).add(maxTorque);",
+    @RedWitness(member = "Actuator#wrenchOf", at = "Vector3d torque = arm.cross(force, new Vector3d()).add(maxTorque);",
             replacedBy = "Vector3d torque = new Vector3d(maxTorque);",
             fails = "STAT-7: a couple of lever", on = "2026-10-21")
     @Test
@@ -1221,7 +1221,7 @@ public class ShipMotionLawsTest {
      * <p>Visits: the centre between the motors, and the centre beyond either one, each counted.</p>
      */
     @Pins("STAT-7")
-    @RedWitness(member = "Actuator#wrenchAbout", at = "Vector3d arm = new Vector3d(position).sub(centre);",
+    @RedWitness(member = "Actuator#wrenchOf", at = "Vector3d arm = new Vector3d(position).sub(centre);",
             replacedBy = "Vector3d arm = new Vector3d(position);",
             fails = "STAT-7: clean surge balances about the true centre of mass", on = "2026-10-21")
     @Test

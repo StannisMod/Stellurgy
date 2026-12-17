@@ -663,17 +663,17 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      * <p>Contract: this fails if production breaks the contract that cargo lowers a craft's
      * acceleration and never its force.</p>
      */
-    @RedWitness(verdict = "weighs the cargo", member = "ShipHullMass#addContents",
-            at = "double held = dev.stannismod.stellurgy.Stellurgy.weights().getTEWeight(tile);",
-            replacedBy = "double held = 0.0D;",
+    @RedWitness(verdict = "weighs the cargo", member = "ShipHullMass#addHeld",
+            at = "double cargo = table.cargoWeight(tile, ShipPropellant::isPropellant);",
+            replacedBy = "double cargo = 0.0D;",
             fails = "the flight computer must weigh the cargo that was stowed aboard", on = "2026-10-18")
     @RedWitness(verdict = "same force", member = "ShipReadout#of",
             at = "a[v][e.ordinal()][d.ordinal()] = views[v].authority(d, e);",
             replacedBy = "a[v][e.ordinal()][d.ordinal()] = views[v].authority(d, e) * views[v].mass().getStructuralMass() / views[v].mass().getTotalMass();",
             fails = "cargo must not change the craft's surge force", on = "2026-10-18")
-    @RedWitness(verdict = "by the mass ratio", member = "ShipHullMass#addContents",
-            at = "builder.add(MassContributor.ofBlock(x + 0.5 - ox, y + 0.5 - oy, z + 0.5 - oz,",
-            replacedBy = "builder.add(MassContributor.ofBlock(x + 10.5 - ox, y + 0.5 - oy, z + 0.5 - oz,",
+    @RedWitness(verdict = "by the mass ratio", member = "ShipHullMass#addHeld",
+            at = "builder.add(MassContributor.ofBlock(x, y, z, cargo, MassContributor.Kind.CONTENT));",
+            replacedBy = "builder.add(MassContributor.ofBlock(x + 10.0D, y, z, cargo, MassContributor.Kind.CONTENT));",
             fails = "laden, the craft must accelerate less by exactly the ratio of its masses", on = "2026-10-18")
     @Test
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "String emptyDrive = drive(craft,", why = DRIVE_IS_THE_DOSE)
@@ -773,8 +773,7 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
             + " controller) fails \"under a command to go forward and hold its altitude, the motorless hull must not"
             + " move forward or sideways, and must fall exactly as gravity takes it\", 2026-09-30")
     @Test
-    @Wait(shape = Wait.Shape.EXPERIMENT, at = "String controlDrive = drive(control,", why = DRIVE_IS_THE_DOSE)
-    @Wait(shape = Wait.Shape.EXPERIMENT, at = "String onPad = drive(bare,", why = DRIVE_IS_THE_DOSE)
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "controlDrive = drive(control,", why = DRIVE_IS_THE_DOSE)
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "String bareDrive = drive(bare,", why = DRIVE_IS_THE_DOSE)
     public void aHullWithNothingThatPushesDoesNotMoveUnderCommand() throws Exception {
         standInVacuum();
@@ -1023,7 +1022,7 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      * hull as it changes.</p>
      */
     @RedWitness(member = "TileAdvancedFlightComputer#tickFlightModel",
-            at = "boolean due = flightModel == null || loadRound || (hullChanged && now - lastSurveyTick >= SURVEY_MIN_TICKS);",
+            at = "boolean due = flightModel == null || loadRound || ((hullChanged || liveMoved) && now - lastSurveyTick >= SURVEY_MIN_TICKS);",
             replacedBy = "boolean due = flightModel == null;",
             fails = "with one forward motor gone, the craft's live forward authority must drop below", on = "2026-10-18")
     @Test
@@ -1800,8 +1799,8 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
             replacedBy = "",
             fails = "a second press on the SAME build must build it", on = "2026-10-18")
     @RedWitness(verdict = "a named ship", member = "TileRocketAssemblingMachine#assembleRocket",
-            at = "VSIntegration.assembleBuiltTier2Ship(world, rocketBB);",
-            replacedBy = "",
+            at = "if (dev.stannismod.stellurgy.ship.assembly.ShipAssembly.build(world, rocketBB) == null) {",
+            replacedBy = "if (Boolean.FALSE) {",
             fails = "the build the second press made must become a named ship", on = "2026-10-18")
     @Test
     public void theAssemblerAsksTwiceBeforeBuildingAShipThatCannotHover() throws Exception {
@@ -2324,9 +2323,9 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      * assembler's own entry point; the player's click on its button is not this tier's subject.</p>
      */
     @Pins("PORT-13")
-    @RedWitness(member = "VSBridge#assembleTier2Ship",
-            at = "ValkyrienUtils.createNewShip(world, afcPos, identity)",
-            replacedBy = "ValkyrienUtils.createNewShip(world, afcPos)",
+    @RedWitness(member = "TileAdvancedFlightComputer#shipIdOrNull",
+            at = "return shipId;",
+            replacedBy = "return java.util.UUID.randomUUID();",
             fails = "the physics must know the craft by the name its flight computer carries", on = "2026-10-27")
     @Test
     public void anAssembledCraftIsKnownToThePhysicsByTheNameItsFlightComputerCarries() throws Exception {
@@ -2510,7 +2509,7 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      */
     @Pins("INV-VSK-15")
     @Regions(of = "INV-VSK-15", value = {"at rest"})
-    @RedWitness(member = "ContactSolve#solve",
+    @RedWitness(member = "ContactSolve#solve(List,double,double,double,double,int,boolean)",
             at = "double pushed = Math.max(0.0D, c.pushed + (normal - c.target) / c.normalInvMass);",
             replacedBy = "double pushed = c.pushed + Math.max(0.0D, (normal - c.target) / c.normalInvMass);",
             fails = "a large hull built on its pad must rest there", on = "2026-10-21")
@@ -2669,8 +2668,8 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      * <p>Contract: this fails if production breaks the contract that the fluid a craft carries is part
      * of its mass.</p>
      */
-    @RedWitness(member = "WeightEngine#heldWeight",
-            at = "weight += (float) fluidMass(info.getContents().getFluid(), info.getContents().amount);",
+    @RedWitness(member = "WeightEngine#heldWeight(TileEntity,Predicate)",
+            at = "weight += fluidMass(info.getContents().getFluid(), info.getContents().amount);",
             replacedBy = "",
             fails = "the flight computer must weigh the water poured into the craft's tank", on = "2026-10-18")
     @Test
@@ -4691,7 +4690,7 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
             at = "gradient.negate(new Vector3d())", replacedBy = "new Vector3d(gradient)",
             fails = "a parked craft must stay where it stands, under 0.0625 blocks of drift an hour", on = "2026-10-23")
     @RedWitness(verdict = "simulated and standing on the terrain", member = "WorldPhysicsCollider#findContacts",
-            at = "if (exposedBlocks.isEmpty()) {", replacedBy = "if (true) {",
+            at = "if (exposedBlocks.isEmpty()) {", replacedBy = "if (Boolean.TRUE) {",
             fails = "the craft must be simulated and standing on the terrain while it is watched", on = "2026-10-23")
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.world(DIM), RESETTLE_TICKS);",
             why = "the dose that keeps the step in which the wall appeared out of the drift window; no record says"
@@ -4738,7 +4737,7 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
             at = "gradient.negate(new Vector3d())", replacedBy = "new Vector3d(gradient)",
             fails = "a parked craft must stay where it stands, under 0.0625 blocks of drift an hour", on = "2026-10-23")
     @RedWitness(verdict = "simulated and standing on the terrain", member = "WorldPhysicsCollider#findContacts",
-            at = "if (exposedBlocks.isEmpty()) {", replacedBy = "if (true) {",
+            at = "if (exposedBlocks.isEmpty()) {", replacedBy = "if (Boolean.TRUE) {",
             fails = "the craft must be simulated and standing on the terrain while it is watched", on = "2026-10-23")
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.world(DIM), RESETTLE_TICKS);",
             why = "the dose that keeps the step in which the support was cut out of the drift window; no record"
@@ -4780,9 +4779,9 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      */
     @Pins("INV-VSK-23")
     @Regions(of = "INV-VSK-23", value = {"past the edge"})
-    @RedWitness(member = "ContactSolve#solve",
-            at = "double pushed = Math.max(0.0D, c.pushed + (normal - c.target) / c.normalInvMass);",
-            replacedBy = "double pushed = c.pushed + (normal - c.target) / c.normalInvMass;",
+    @RedWitness(member = "PhysicsCalculations#integrateAngularVelocity",
+            at = "if (angularVelocity.lengthSquared() == 0.0D) {",
+            replacedBy = "if (Boolean.TRUE) {",
             fails = "it must tip OFF the edge", on = "2026-10-23")
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.observe(client(), GameTicks.world(DIM), TIP_SAMPLES, TIP_SAMPLE_GAP_TICKS,",
             why = "the number is the dose: the craft is let go over the edge and watched for a fixed number of"
@@ -4909,7 +4908,7 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
             at = "ContactSolve.skin(body, null, stepSeconds, hull.band())", replacedBy = "0.0D",
             fails = "a large craft dropped onto flat terrain — it must stop at the ground on the step it reaches it",
             on = "2026-11-04")
-    @RedWitness(verdict = "it must bounce back up", member = "ContactSolve$Contact#carryOver",
+    @RedWitness(verdict = "it must bounce back up", member = "ContactSolve.Contact#carryOver",
             at = "previous.depth < 0.0D && previous.pushed > 0.0D ? previous.approach : 0.0D", replacedBy = "0.0D",
             fails = "a large craft dropped onto flat terrain — having struck the ground at", on = "2026-11-04")
     @Wait(shape = Wait.Shape.EXPERIMENT,
@@ -5021,7 +5020,7 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      */
     @Pins("INV-VSK-35")
     @Regions(of = "INV-VSK-35", value = {"tilted"})
-    @RedWitness(verdict = "tilted corners stop at terrain", member = "HullDistance#surface",
+    @RedWitness(verdict = "tilted corners stop at terrain", member = "HullDistance#surface(int,int,int,int,int,int,boolean[])",
             at = "for (int corner = 0; corner < 4; corner++) {",
             replacedBy = "for (int corner = 0; corner < 0; corner++) {",
             fails = "a turning hull must stop its actual corners at terrain", on = "2026-11-04")
