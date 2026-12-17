@@ -197,6 +197,7 @@ would silently redefine what every magnitude-stated threshold means.
 |---|---|---|---|---|---|
 | breathingRequiresO2 | boolean | breathingRequiresO2 | living things need oxygen: respiration, a suit's tank, suffocation and oxygen toxicity (MECH-ATM-35) | `false` = none of those happen to anybody; zones and machines still run; vacuum, pressure, heat unaffected. No flag removes the atmosphere system | |
 | enableToxicity | boolean | enableToxicity | poison dose and poison harm (MECH-ATM-32/35) | `false` = no dose, no poison harm, no poison warning; the air still holds and reports its poisons | |
+| bypassEntity | LinkedList\<Class\> | entityAtmBypass | entity classes the atmosphere skips: no poison-dose tick and no hazard tick for a class on the list (`atmosphere/AtmosphereHandler.java:323-335`, the exemption read through `api/atmosphere/Atmosphere.java:82-83`), and a non-breathable dimension's spawn denial lets them spawn (`event/PlanetEventHandler.java:169-171`) `[V]`. Populated in `loadPostInit` from the `entityAtmBypass` string list (an entity registry name or a class name; an unresolvable entry is logged and skipped, `api/StellurgyConfiguration.java:1296-1316`), with the armour stand always on the list and MatterOverdrive's androids added when that mod is present | empty list = only the armour stand is exempt; every other living thing suffers the air it stands in | |
 | overrideGCAir | boolean | OverrideGCAir | replace Galacticraft air (Stellurgy, AtmosphereHandler) | `false` = defer to GC | |
 | oxygenVentConsumptionMult | double | oxygenVentConsumptionMultiplier | vent O2 use scale | identity `1.0`; tunable | |
 | oxygenVentPowerMultiplier | double | OxygenVentPowerMultiplier | vent power use scale | identity `1.0`; tunable | |
@@ -454,6 +455,17 @@ mechanics they price are `20-subsystems/shields.md` MECH-SHD-05..07, MECH-SHD-09
 `[V]`; a leftover key in a config file is not read. There is no way to boot a server with no space
 worlds: `spaceCellPoolSize` has a floor of 1 (`api/StellurgyConfiguration.java:959`), and hyperspace
 registers beside the pool `[V]`. See C16 CLOCK-5.1.
+
+The cell store's garbage collection and the entry anchor are server-only `PERFORMANCE` keys, read
+imperatively in `loadPreInit` where the disk key equals the field name
+(`api/StellurgyConfiguration.java:1041-1044`); none is `@ConfigProperty`, so none is network-synced.
+
+| key | section | default | meaning |
+|---|---|---|---|
+| `spaceCellGcPolicy` | PERFORMANCE, server only | `both` | which rule the on-disk store of modified space cells collects by: `age` \| `count` \| `both` \| `never`. Parsed into `SpaceManager.GcPolicy` once at subsystem build (`space/SpaceSubsystem.java:269-272`); an unknown value is warned and answered as `both` (`space/SpaceSubsystem.java:803-814`) `[V]`. A cell with a ship parked in it is never collected — the manager asks the ship ledger, so the protection is derived, not a second flag |
+| `spaceCellMaxAgeTicks` | PERFORMANCE, server only | `1728000` (tunable) | ticks since a stored cell's last visit before an `age`/`both` collection deletes it (`1728000` = 24 h at 20 tps); read into `SpaceManager.Config.maxAgeTicks` `[V]` |
+| `spaceMaxStoredCells` | PERFORMANCE, server only | `4096` (tunable) | how many modified cells the store may keep before a `count`/`both` collection trims it, oldest first; read into `SpaceManager.Config.maxStoredCells` `[V]` |
+| `spaceHomeSystemCoord` | PERFORMANCE, server only | `0,0,0` | the fallback home-system galactic anchor `sectorX,sectorY,sectorZ` a tier-2 entry uses when its launch planet has no placement in the universe registry; an absent or unparseable value answers the galactic origin (`space/ShipEntryController.java:355-362`) `[V]` |
 
 ## Craft lair population
 

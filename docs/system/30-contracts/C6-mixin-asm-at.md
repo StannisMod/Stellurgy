@@ -91,6 +91,29 @@ explicitly; `cfg` = no explicit `require`, so the config default 0 applies and a
 | MixinRenderArmorStandShipRoll, MixinRenderSquidShipRoll | RenderArmorStand, RenderSquid | the same two hooks on each renderer's own `applyRotations(EntityArmorStand/EntitySquid;FFF)V` — vanilla's override of the method above calls no `super`, so the base hook never runs for these bodies (`build/rfg/minecraft-src/…/RenderArmorStand.java:52`). `RenderDragon` skips `super` too and is left: it turns by its own movement offsets, not `rotationYaw`, and no deck holds a dragon `[V]` | **client** | — | req 0 |
 | MixinEntityDeckLookTurn | Entity | `@Inject turn` HEAD, cancellable — raw mouse-look in the DECK frame for the local player resolved aboard | **client** | — | cfg |
 
+### The vendored config `mixins.valkyrienskies.json` — the wire-path mixins
+
+The physics engine's own config (queued by the same loader, its `org.valkyrienskies.mixin` package)
+carries its own `mixins` / `client` arrays beside `mixins.stellurgy.json`'s. The rows below name its
+wire-path members — the two ways it touches the client↔server movement path; its other members are
+unaudited, not non-existent. None declares `require`, and that config has no `injectors` block, so a
+miss is a silent no-op for every one of them.
+
+| Mixin (`org.valkyrienskies.mixin.`) | Target | Injector @ point | Side | Anchor | Guard |
+|---|---|---|---|---|---|
+| MixinCPacketPlayer | CPacketPlayer | `@Inject readPacketData`/`writePacketData` HEAD — makes every player-movement packet carry the substrate's `PlayerMovementData` piggyback (C2's movement extension); implements `IHasPlayerMovementData` (`MixinCPacketPlayer.java:18-26`, registered `mixins.valkyrienskies.json:13`) `[V]` | common | C2; C23 DECKSYNC-7 | cfg |
+| MixinCPacketPlayerClient | CPacketPlayer | `@Inject <init>(Z)V` RETURN — stamps a freshly generated `PlayerMovementData` into the base packet at client construction (`MixinCPacketPlayerClient.java:15-19`, `mixins.valkyrienskies.json:38`) `[V]` | **client** | C2 | cfg |
+| MixinCPacketPlayerPosition | CPacketPlayer.Position | `@Inject <init>(DDDZ)V` RETURN — the same stamp for the position variant (`MixinCPacketPlayerPosition.java:15-19`, `mixins.valkyrienskies.json:39`) `[V]` | **client** | C2 | cfg |
+| MixinCPacketPlayerPositionRotation | CPacketPlayer.PositionRotation | `@Inject <init>(DDDFFZ)V` RETURN — the same stamp for the position+rotation variant (`MixinCPacketPlayerPositionRotation.java:15-19`, `mixins.valkyrienskies.json:40`) `[V]` | **client** | C2 | cfg |
+| MixinCPacketPlayerRotation | CPacketPlayer.Rotation | `@Inject <init>(FFZ)V` RETURN — the same stamp for the rotation variant (`MixinCPacketPlayerRotation.java:15-19`, `mixins.valkyrienskies.json:41`) `[V]` | **client** | C2 | cfg |
+| MixinCPacketPlayerDigging | CPacketPlayerDigging | `@Inject processPacket` HEAD + RETURN — wraps the vanilla handler in `ITransformablePacket` pre/post-processing, the interface's own fix for "a packet that must be transformed into ship space to work properly (Digging packets for example)": when the packet's target block is on a ship the player is backed up and teleported into the ship's subspace frame before the handler runs, then restored; `getPacketParent` resolves the ship managing the dug position (`MixinCPacketPlayerDigging.java:22-42`, `mixins.valkyrienskies.json:14`) `[V]` | common | — | cfg |
+| MixinCPacketPlayerTryUseItemOnBlock | CPacketPlayerTryUseItemOnBlock | the same HEAD + RETURN wrap of `processPacket` for block-use packets; `getPacketParent` resolves the ship managing the clicked position (`MixinCPacketPlayerTryUseItemOnBlock.java:23-43`, `mixins.valkyrienskies.json:15`) `[V]` | common | — | cfg |
+| MixinCPacketUpdateSign | CPacketUpdateSign | the same HEAD + RETURN wrap of `processPacket` for sign-edit packets; `getPacketParent` resolves the ship managing the sign's position (`MixinCPacketUpdateSign.java:22-42`, `mixins.valkyrienskies.json:16`) `[V]` | common | — | cfg |
+
+The pre/post pair is the substrate's own fix (`fixes/ITransformablePacket.java:34-64`): the backup is
+taken only when the packet's target block is on a ship, and the restore is driven by the backup's
+presence, not by the parent lookup repeating.
+
 Client/server split (`mixins.stellurgy.json`): `client` = the client mixins above (never woven on a
 dedicated server); `server: []`; the rest are in the common `mixins` array.
 

@@ -52,7 +52,8 @@ angular). *Carry* is the part of a body's velocity that comes from the deck rath
   player watches (`EventsCommon.sendShipTransformUpdates` over `PhysicsObject.getWatchingPlayers`),
   not every loaded craft to every client in the dimension (which would make DECKSYNC-3's six extra
   numbers per craft a cost every client paid for craft it cannot see). No new machinery: the watcher
-  set is the one the ship INDEX packet maintains from the watch/unwatch distance. FOR: DECKSYNC-5.
+  set is the one `ShipIndexDataMessage` maintains from the watch/unwatch distance
+  (`WorldShipLoadingController.sendUpdatesPackets`). FOR: DECKSYNC-5.
 
 - **DECKSYNC-3** `[T][SYS]` *(what crosses, and in what units)* Periodically — every N — the craft sends its
   **deck motion in 6DOF** together with the **current transform**. The two travel together because a
@@ -62,7 +63,7 @@ angular). *Carry* is the part of a body's velocity that comes from the deck rath
   pose is read (`PhysicsCalculations` publishes both in the same physics step) and stored on arrival
   into the client's `ShipPhysicsData`, which is where every consumer already looks.
   **`N = 1`**: the sender is the game tick (`EventsCommon.sendShipTransformUpdates`).
-  The ship INDEX packet updates transform, inertia and the physics flag and skips `ShipPhysicsData`,
+  `ShipIndexDataMessage` updates transform, inertia and the physics flag and skips `ShipPhysicsData`,
   so a client copy of a craft's velocity that only that packet fed would sit at the zero it was
   constructed with — which is why the client would otherwise reconstruct a rate at all. The wire half —
   every craft's six numbers arrive unchanged, in their roles, beside its own pose — is pinned through the

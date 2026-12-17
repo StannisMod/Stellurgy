@@ -1,6 +1,6 @@
 ---
 id: C2
-covers: network wire format — the Stellurgy BasePacket subclasses in network/ and their registration (discriminator) order
+covers: network wire format — the Stellurgy BasePacket subclasses in network/, the auxiliary SimpleImpl channels (the shield subsystem's, the vendored substrate's), and their registration (discriminator) order
 confidence: high
 owner-subsystem: network-wire
 see-also: [network-wire (MECH-NW-*, INV-NW-*), C1 (nbt), C4 (config)]
@@ -96,6 +96,45 @@ reordering renumbers the tail.**
 Every S→C packet has an `executeClient` body and an empty `executeServer`, so a spoofed inbound copy on
 the server is inert (INV-NW-02).
 
+## Auxiliary SimpleImpl channels (no PacketRegistry id)
+
+Three more netty channels ride beside the `PacketRegistry` channel, each a Forge `SimpleNetworkWrapper`
+with a discriminator space of its own: the shield subsystem's `affs` channel
+(`affs/AdvancedForceFieldSystem.java:133-139`) and the vendored substrate's `valkyrien_skies`,
+`valkyrien_piloting` and `vs_ship_transforms` channels (`ValkyrienSkiesMod.registerNetworks`,
+`ValkyrienSkiesMod.java:193-203`). CON-C2-03's same-build rule applies to each channel separately: the
+wire id is registration order within that channel, and inserting or reordering an entry renumbers its
+tail.
+
+### `affs` — the shield subsystem's channel
+
+| Reg# | class | dir | payload shape (wire) | meaning |
+|-----|-------|-----|----------------------|---------|
+| 0 | `PacketSetFieldRadius` | C→S | pos int ×3 + radius int | a generator's per-emitter radius (C27 FIELD-8) set from that generator's own screen; the server resolves the generator from the sender's OPEN `ContainerFieldGenerator` — the named position must match it, and is never looked up on its own — then validates the radius itself (`PacketSetFieldRadius.java:53-63`) `[V]` |
+| 1 | `PacketSyncCodeValue` | C→S | hand ordinal int + UTF-8 code | copies the access code onto the HELD code device; the server clamps the hand ordinal and writes only when the held item is one, else the packet is inert (`PacketSyncCodeValue.java:45-60`) `[V]` |
+| 2 | `PacketSyncActiveGenerators` | S→C | dim int + count int + per entry pos int ×3 + radius int | whole-dimension snapshot of the powered field generators, replacing the client's render cache (`PacketSyncActiveGenerators.java:26-36, 80-91`) `[V]` |
+| 3 | `PacketFieldTouchEffect` | S→C | dim int + generator pos int ×3 + touch point double ×3 | one field-touch effect point, broadcast in a 32-block target box around the generator (`PacketFieldTouchEffect.java:35-50`) `[V]` |
+| 4 | `PacketOpenGui` | C→S | guiId int + pos int ×3 | asks for the console's network-map screen; only that guiId is honoured and only from the sender's open `ContainerShieldConsole` (`PacketOpenGui.java:59-75`) `[V]` |
+| 5 | `PacketSetShieldResistanceBias` | C→S | pos int ×3 + bias double | the console screen's energy-resistance bias, under the same open-container admission (`PacketSetShieldResistanceBias.java:60-69`) `[V]` |
+
+The C→S half follows CON-C2-09's shape — the client names a target, the server resolves it against
+what it knows about the sender — with the open container as the check: the position a client names is
+MATCHED against the console or generator the sender's own screen shows while he can still use it
+(`ContainerShieldConsole.consoleAt`, `ContainerFieldGenerator.generatorAt`), never resolved by lookup,
+and a refusal is logged through `PacketSenderCheck.refuse`.
+
+### The vendored substrate's channels
+
+| channel | Reg# | class | dir | payload shape (wire) | meaning |
+|---|-----|-------|-----|----------------------|---------|
+| `valkyrien_piloting` | 0 | `PilotControlsMessage` | C→S | two packed key bytes (a SET bit = key up: up/down/forward/backward/left/right plus sprint on the first; press edges on the second, top bit ignored), `ControllerInputType` enum, ship UUID, `BlockPos` | the chair-pilot's key sample, press edges detected against the previous sample (`PilotControlsMessage.assignKeyBooleans`); the handler resolves the tile at the named position and delivers it only when the sender is that tile's recorded pilot (`PilotControlsMessageHandler.java:15-27`, `TileEntityPilotableImpl.java:40-44`) `[V]` |
+| `valkyrien_piloting` | 1 | `MessageStartPiloting` | S→C | pos int ×3 (absolute ints, deliberately not a packed `BlockPos`) + pilot-ship boolean + `ControllerInputType` enum | the server tells one client it is now piloting the tile at pos; sent when a pilotable tile's pilot changes (`TileEntityPilotableImpl.java:87-99`, `MessageStartPilotingHandler.java:20-43`) `[V]` |
+| `valkyrien_piloting` | 2 | `MessageStopPiloting` | S→C | pos int ×3 | tells that client to stop piloting; applied only when the position is the one it controls (`MessageStopPilotingHandler.java:14-27`) `[V]` |
+| `valkyrien_piloting` | 3 | `MessagePlayerStoppedPiloting` | C→S | pos int ×3 | the dismount key reports the pilot left; the server asks the tile, which releases only its own pilot (`VSKeyHandler.java:87-93`, `MessagePlayerStoppedPilotingHandler.java:16-29`) `[V]` |
+| `valkyrien_skies` | 0 | `ShipIndexDataMessage` | S→C | three counts, then per ship a length-prefixed Jackson blob of its `ShipData`, then the load-UUID list, then the unload-UUID list, then the dimension int | which crafts a client is told about and which to load or unload as physics objects; sent per world from the watch-distance diff (`WorldShipLoadingController.sendUpdatesPackets`) and by the port for one entry (`VSBridge.sendShipIndexEntry`, `integration/vs/VSBridge.java:265-276`); the client drops it when it is no longer in that dimension (`ShipIndexDataMessageHandler.java:24-66`) `[V]` |
+
+`vs_ship_transforms` (Reg#0, `ShipTransformUpdateMessage` S→C) is the pose channel C23 owns.
+
 ## Vanilla movement extension
 
 CPacketPlayer's base codec additionally carries `boolean deckOwnerPresent`, followed by a UUID when
@@ -109,6 +148,19 @@ in place. The server publishes that owner only after both vanilla and deck movem
 C31 owns its lifetime and cross-side convergence. A changed deck owner makes the ordinary movement
 report due even if position, look and ground state did not change; the client body remembers the
 owner actually handed to the sender. This uses the existing position-report timer and packet path.
+
+The substrate rides the same base codec with a piggyback of its own: `MixinCPacketPlayer` (the vendored
+config `mixins.valkyrienskies.json`, common array) implements `IHasPlayerMovementData` and HEAD-injects
+the same two codec methods, so every `CPacketPlayer` variant — and therefore every player-movement
+packet — carries a `PlayerMovementData` (the last ship the player touched, the ticks since and the
+ticks part of its ground, his position and look in that ship's subspace frame, ground state) ahead of
+the vanilla fields
+(`MixinCPacketPlayer.java:18-26`, `PlayerMovementData.java:25-49`). The client stamps the payload at
+packet construction through that config's client-array constructor mixins on each movement variant,
+and the server consumes it in `MixinNetHandlerPlayServer#preProcessPlayer` (C23 DECKSYNC-7, C8's widened
+movement bound). Two extensions now inject at the HEAD of the same codec; both sides run the write and
+the read through the same woven order, so the combined format cannot desynchronise between what a side
+writes and what it reads — the cross-side half rests on the same-build rule (CON-C2-03). `[V]`
 
 SPacketSetPassengers additionally appends a boolean handoff-present marker. A held mount whose
 controlling passenger is a server player and whose vanilla steering condition is active carries
