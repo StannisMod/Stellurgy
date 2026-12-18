@@ -3315,10 +3315,15 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
         events.awaitRecordWithFields(pourMark, "flight_model_changed", "the craft must be weighed loaded",
                 LINK_BUDGET_TICKS, "ship", fuel.durable);
         Reply fuelAtOne = Reply.of(readout(fuel, "the craft at scale one").object("mass"));
-        assertTrue("STAT-41 scale one: the hydrazine is reaction mass and not cargo — " + fuelAtOne,
-                fuelAtOne.number("reactionKg") > 0 && fuelAtOne.number("contentKg") == 0);
+        // The tank tile's own content, read beside the survey, and the chunk churn since the pour:
+        // a survey that reads dry beside a tile that holds its pour names a survey that raced the
+        // re-weigh, and a tile that lost its content names the chunk that carried it away.
         Reply heldAtOne = Reply.of(read("stellurgytest weight te " + DIM + " " + (fuel.afcX + tank[0]) + " "
                 + (fuel.afcY + tank[1]) + " " + (fuel.afcZ + tank[2])).raw());
+        assertTrue("STAT-41 scale one: the hydrazine is reaction mass and not cargo — " + fuelAtOne
+                + " | the tank tile beside the survey: " + heldAtOne
+                + " | the chunk churn since the pour: " + Events.tail(events.since(pourMark, "chunk_unloaded"), 5),
+                fuelAtOne.number("reactionKg") > 0 && fuelAtOne.number("contentKg") == 0);
         requireArranged("at scale one the tile's held content must weigh something: " + heldAtOne,
                 heldAtOne.number("content") > 0.0);
         try {
