@@ -3092,19 +3092,61 @@ public class VSCrewCaptureContractTest extends AbstractSharedVsClientTest {
         FixtureSite location = site();
         buildShip(location);
         Reply spot = Reply.of(read("stellurgytest vs deck-spot 0 id " + scenarioShipId).raw()).requireOk();
+        // The deck's west edge at the spot's row, read off the craft's own floor. The `at` offsets
+        // count from the subspace image of the ship's WORLD box, whose west face sits below the
+        // block grid by the craft's resting attitude, so a column picked by offset arithmetic
+        // alone - the image's column 0 - names a column WEST of the deck on any craft that is not
+        // perfectly level, and a craft resting on its pad never is. Walking west from the
+        // seat-adjacent cell until the floor stops being solid names the edge by the blocks.
         Reply edge = Reply.of(read("stellurgytest vs deck-spot 0 id " + scenarioShipId
-                + " at 0 " + spot.integer("offY") + " " + spot.integer("offZ")).raw()).requireOk();
-        scenario().requireArranged("the westmost deck column must have a loaded solid floor: " + edge,
-                edge.bool("cellLoaded") && edge.bool("floorSolid"));
+                + " at " + spot.integer("offX") + " " + spot.integer("offY") + " "
+                + spot.integer("offZ")).raw()).requireOk();
+        scenario().requireArranged("the seat-adjacent cell the survey named must have a loaded"
+                + " solid floor: " + edge, edge.bool("cellLoaded") && edge.bool("floorSolid"));
+        // The survey's own contract names a cell ADJACENT to the pilot seat, and this fixture's
+        // deck is five wide with the seat at its centre, so the floor must end within four
+        // columns west of wherever the walk starts; a floor still solid at the bound's edge is a
+        // deck shape this scenario does not know how to stage. The loaded guard comes before the
+        // floor read because the verb answers a floor on an unloaded chunk as "null", which
+        // parses as not-solid: an unloaded column must fail as unloaded, not pass as the end.
+        boolean floorEnded = false;
+        for (int west = 1; west <= 4 && !floorEnded; west++) {
+            Reply column = Reply.of(read("stellurgytest vs deck-spot 0 id " + scenarioShipId
+                    + " at " + (spot.integer("offX") - west) + " " + spot.integer("offY") + " "
+                    + spot.integer("offZ")).raw()).requireOk();
+            scenario().requireArranged("the columns walked west of the seat must stay loaded: " + column,
+                    column.bool("cellLoaded"));
+            if (column.bool("floorSolid")) {
+                edge = column;
+            } else {
+                floorEnded = true;
+            }
+        }
+        scenario().requireArranged("the deck must end within four columns west of the"
+                + " seat-adjacent cell: " + edge, floorEnded);
         int x = (int) Math.rint(edge.number("x") - 0.5);
-        int y = (int) Math.rint(edge.number("y"));
+        int y = (int) Math.ceil(edge.number("y"));
         int z = (int) Math.floor(edge.number("z"));
         int parkingX = location.x + 20;
         int parkingZ = location.z + 20;
-        double gridTolerance = 4 * Math.ulp(edge.number("subX"));
-        scenario().requireArranged("adjacent world and craft floors must share their voxel face: " + edge,
-                Math.abs(edge.number("x") - 0.5 - x) <= gridTolerance
-                        && Math.abs(edge.number("y") - y) <= gridTolerance);
+        // The world support's top face lands on the grid at y, while the deck surface sits where
+        // the craft settled: the body stands on the stone and falls that difference onto the deck
+        // when the support is removed. The fall must stay under vanilla's unchanged-position
+        // report threshold - displacement squared 9.0E-4, the same number the owner-change
+        // record's quiet check mirrors - or the movement report this scenario is about would come
+        // due for the fall alone. A craft resting on its pad sits a few thousandths below the
+        // grid, which is inside it; one settled a floor's worth off is not stageable here.
+        final double quietStraddleFallBlocks = Math.sqrt(9.0E-4);
+        scenario().requireArranged("the world support's face must sit flush enough above the deck"
+                + " for the straddle to stay quiet: " + edge,
+                y - edge.number("y") <= quietStraddleFallBlocks);
+        // The body is put at x + 0.125 with vanilla's 0.6-wide player box, so his deck-side foot
+        // reaches 0.425 into the column; the deck's edge cell must reach under that foot, or
+        // removing the support would drop him past the deck instead of onto it.
+        final double straddleDeckSideFoot = 0.125 + 0.6 / 2;
+        scenario().requireArranged("the deck's edge column must reach under the straddling body's"
+                + " deck-side foot: " + edge,
+                edge.number("x") - 0.5 - x <= straddleDeckSideFoot);
         scenario().requireArranged("both world supports must stay inside this scenario's plot",
                 plot().containsBox(Math.min(x - 1, parkingX), Math.min(z, parkingZ),
                         Math.max(x, parkingX), Math.max(z, parkingZ)));
