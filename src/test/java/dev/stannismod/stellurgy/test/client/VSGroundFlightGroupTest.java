@@ -733,22 +733,33 @@ public class VSGroundFlightGroupTest extends AbstractSharedVsClientTest {
     /** How many ticks the pilot speaks for, one change of his controls each — one packet each. */
     private static final int SPEAKING_TICKS = 10;
 
-    /** The server's verdict on a sender's reach, one record per machine packet judged. */
-    private static final String REACH_JUDGED = "container_reach_judged";
+    /**
+     * The server's verdict on a machine packet's sender, one record per packet judged: the gate
+     * every client press passes before a byte of its payload reaches the machine. The fields read
+     * here are {@code player}, {@code pos} and {@code usable}.
+     */
+    private static final String PACKET_JUDGED = "machine_packet_judged";
+
+    /**
+     * The observation point that writes {@link #PACKET_JUDGED} records, as the reply's
+     * {@code instruments} array names it — which is not the record type.
+     */
+    private static final String PACKET_JUDGED_INSTRUMENT = "machine_packet_events";
 
     /**
      * A seated pilot is heard by his seat however fast his ship flies (libvulpes INV-LVP-36).
      *
      * <p>The pilot is the real client, his controls are real key changes, and each change is a packet
-     * his client puts on the wire at once; the verdict is the server's own, recorded where the sender
-     * check returns it. The craft's speed is the ARRANGEMENT and is measured, not assumed: its travel
-     * per world tick over the very window in which he speaks.</p>
+     * his client puts on the wire at once; the verdict is the server's own — the machine packet
+     * gate's answer on whether the seated sender may use his seat, taken where that gate returns
+     * it. The craft's speed is the ARRANGEMENT and is measured, not assumed: its travel per world
+     * tick over the very window in which he speaks.</p>
      */
-    @RedWitness(member = "PacketSenderCheck#withinContainerReach",
-            at = "double[] placedBy = VSIntegration.getBlockCentreAtPrevTick(sender.world, pos);",
-            replacedBy = "double[] placedBy = null;",
+    @RedWitness(member = "DeckFollowsItsShip#afterTheShipsHaveMoved",
+            at = "dev.stannismod.stellurgy.entity.EntityDummy.followBoundSeats(event.world);",
+            replacedBy = "",
             fails = "a seated pilot must be heard by his seat however fast his ship flies",
-            on = "2026-10-29")
+            on = "2026-12-18")
     @Pins("INV-LVP-36")
     @Test
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "liftClearOfThePad(shipId, PAD_CLEARANCE_BLOCKS);",
@@ -819,25 +830,25 @@ public class VSGroundFlightGroupTest extends AbstractSharedVsClientTest {
                     }
                 }, SPEAKING_TICKS);
         bot().releaseKey(Keyboard.KEY_X);
-        String judged = events.since(speakMark, REACH_JUDGED);
+        String judged = events.since(speakMark, PACKET_JUDGED);
 
         scenario().requireArranged("the craft must travel more than " + OVERRUN_BLOCKS_PER_TICK
                         + " blocks a world tick while its pilot speaks, or a tick of its travel fits inside the"
                         + " reach a sender is allowed: " + speaking,
                 speaking.rate(ship -> ship.x) > OVERRUN_BLOCKS_PER_TICK);
-        Events.assertInstrumentRan(judged, REACH_JUDGED, "the pilot's packets were judged and none refused");
+        Events.assertInstrumentRan(judged, PACKET_JUDGED_INSTRUMENT, "the pilot's packets were judged and none refused");
         scenario().requireArranged("the judgement log must have kept every record of the window, or a"
                         + " refusal could have been evicted: " + judged,
-                Events.droppedOf(judged, REACH_JUDGED) == 0L);
+                Events.droppedOf(judged, PACKET_JUDGED) == 0L);
         String seatPos = seat.seatX + "," + seat.seatY + "," + seat.seatZ;
         java.util.List<String> ofHisSeat = Events.recordsWhereAll(judged, "player", botName(), "pos", seatPos);
         scenario().requireArranged("the pilot's control changes must reach the server as packets to his"
                 + " seat " + seatPos + ", or there is no verdict to read: " + judged, !ofHisSeat.isEmpty());
         java.util.List<String> refused = Events.recordsWhereAll(judged, "player", botName(), "pos", seatPos,
-                "reachable", "false");
+                "usable", "false");
         assertTrue("a seated pilot must be heard by his seat however fast his ship flies: " + refused.size()
-                + " of " + ofHisSeat.size() + " packets to seat " + seatPos + " were refused as out of reach"
-                + " while the craft flew " + speaking + " — " + refused, refused.isEmpty());
+                + " of " + ofHisSeat.size() + " packets to seat " + seatPos + " were refused by the server's"
+                + " gate while the craft flew " + speaking + " — " + refused, refused.isEmpty());
     }
 
     // ── migrated: VSShipPilotKeysE2ETest ─────────────────────────────────────
