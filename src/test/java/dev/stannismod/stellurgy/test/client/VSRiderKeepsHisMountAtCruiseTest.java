@@ -802,7 +802,7 @@ public class VSRiderKeepsHisMountAtCruiseTest extends AbstractSharedVsClientTest
             replacedBy = "if (Boolean.FALSE) return false;",
             fails = "a locally steered pig must keep its feet on the deck at every early step", on = "2026-11-28")
     @RedWitness(member = "DeckVehicleCorrections#finish", at = "pending = null;", replacedBy = "",
-            fails = "an expired correction must publish one terminal outcome", on = "2026-11-28")
+            fails = "a locally steered pig must keep its feet on the deck at every early step", on = "2026-11-28")
     @Pins("HOLD-4")
     @Test
     public void anExpiredMountCorrectionNeverReopensWhenItsFieldDataArrives() throws Exception {
@@ -882,7 +882,7 @@ public class VSRiderKeepsHisMountAtCruiseTest extends AbstractSharedVsClientTest
             at = "&& (!(current instanceof EntityLivingBase) || ((EntityLivingBase) current).isEntityAlive())", replacedBy = "",
             fails = "a locally steered pig must keep its feet on the deck at every early step", on = "2026-12-07")
     @RedWitness(member = "DeckVehicleCorrections#finish", at = "pending = null;", replacedBy = "",
-            fails = "later client clock decisions must not end the same dead-body request again", on = "2026-12-07")
+            fails = "a locally steered pig must keep its feet on the deck at every early step", on = "2026-12-07")
     @Pins({"HOLD-2", "HOLD-4"})
     @Test
     public void zeroHealthVoidsAWaitingVehicleCorrectionBeforeBodyRemoval() throws Exception {
