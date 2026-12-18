@@ -112,6 +112,31 @@ public class VSRemoteBodyModelGateTest extends AbstractSharedVsClientTest {
      */
     private static final int ROLL_WINDOW_TICKS = 120;
 
+    /**
+     * How many measured seating passes the peer's approach to the held body gets. The TEST'S OWN
+     * arrangement fact: a teleport's settle either repeats the same displacement every time, which
+     * one corrective pass cancels, or discharges only on the first pass, which the next pass then
+     * finds gone; three corrective passes plus the final measuring pass bound both measured cases.
+     */
+    private static final int PEER_SEATING_PASSES = 4;
+
+    /**
+     * The settle dose each seating pass gives the teleported peer before its geometry is read, in
+     * ticks. The TEST'S OWN: the settle is the craft's physics re-integrating its pose after the
+     * teleport's write, and no record announces its end, so the dose is the window between two
+     * reads. The settle this arrangement replaces spanned the observing client's whole arrival
+     * sequence, which the class's other sixty-tick windows bound.
+     */
+    private static final int PEER_SETTLE_TICKS = 60;
+
+    /**
+     * How far the body's measured seat in the peer's frame may sit from the aimed one, in blocks.
+     * The TEST'S OWN: the aimed seat computes to 1.71 blocks from the nearest deck cell against
+     * the field's two-block radius, so a tenth of a block consumes a third of that margin and
+     * leaves the rest for the client's own read of the same field.
+     */
+    private static final double PEER_SEATING_TOLERANCE = 0.1;
+
     // ---- Leg A: the bug - a body the ship does NOT carry must not be drawn ship-aligned --------
 
     @Pins("CREW-C17")
@@ -425,6 +450,9 @@ public class VSRemoteBodyModelGateTest extends AbstractSharedVsClientTest {
             why = "both field windows observe the same body's actual render decisions for three seconds after its first observation")
     @Wait(shape = Wait.Shape.WINDOW, at = "for (String outage : new String[]{",
             why = "a fixed set of three provider gaps each has its complete per-call window followed by a separate recovery window; no reading changes the loop bound")
+    @Wait(shape = Wait.Shape.STIMULUS, at = "for (int pass = 0; pass < PEER_SEATING_PASSES; pass++) {",
+            why = "each pass is one measured seating of the teleported peer, its dose how long the craft's physics is"
+                    + " given to re-settle before the read that shapes the next; no record publishes a settle's end")
     public void aLateObserverDrawsAnOverlappingBodyAlongTheHostThatAlreadyHoldsIt() throws Exception {
         Events server = serverEvents(), client = clientEvents();
         FixtureSite firstSite = site();
@@ -477,13 +505,67 @@ public class VSRemoteBodyModelGateTest extends AbstractSharedVsClientTest {
                     host.equals(standing.text("deckHeldBy")) && standing.bool("chunkForced") && standing.bool("updateAreaLoaded"));
             Reply peerEdge = modelHostPoint(peer, peerSeat.seatX - 2, peerSeat.seatY, peerSeat.seatZ + 1.5);
             peerPose = ShipInfo.byId(c -> read(c).raw(), 0, peer);
+            // The seat the approach must land the body in, read before anything moves. The two
+            // frames below are one snapshot of the peer's transform, and their difference is
+            // exactly the rotation that carries the hull's 1.75-block approach offset into the
+            // peer's frame, with no quaternion arithmetic of the test's own.
+            Reply bodyFrame = read("stellurgytest vs to-ship 0 id " + peer + " " + standing.number("playerX")
+                    + " " + standing.number("playerY") + " " + standing.number("playerZ"));
+            Reply approachFrame = read("stellurgytest vs to-ship 0 id " + peer + " "
+                    + (standing.number("playerX") + 1.75) + " " + standing.number("playerY")
+                    + " " + standing.number("playerZ"));
+            scenario().requireArranged("the peer must map the held body and its approach offset: "
+                    + bodyFrame + " / " + approachFrame, bodyFrame.bool("ok") && approachFrame.bool("ok"));
+            double seatX = peerSeat.seatX - 2 - (approachFrame.number("subX") - bodyFrame.number("subX"));
+            double seatY = peerSeat.seatY - (approachFrame.number("subY") - bodyFrame.number("subY"));
+            double seatZ = peerSeat.seatZ + 1.5 - (approachFrame.number("subZ") - bodyFrame.number("subZ"));
             // The original floor ends 1.5 blocks beyond these feet. Put the tilted floor's near
             // upper edge 1.75 away: a 0.25 hull gap, while the feet lie inside its two-block field.
-            arrange("stellurgytest vs teleport-ship-by-id 0 " + peer + " "
-                    + (peerPose.x + standing.number("playerX") + 1.75 - peerEdge.number("worldX")) + " "
-                    + (peerPose.y + standing.number("playerY") - peerEdge.number("worldY")) + " "
-                    + (peerPose.z + standing.number("playerZ") - peerEdge.number("worldZ")))
+            double aimX = peerPose.x + standing.number("playerX") + 1.75 - peerEdge.number("worldX");
+            double aimY = peerPose.y + standing.number("playerY") - peerEdge.number("worldY");
+            double aimZ = peerPose.z + standing.number("playerZ") - peerEdge.number("worldZ");
+            arrange("stellurgytest vs teleport-ship-by-id 0 " + peer + " " + aimX + " " + aimY + " " + aimZ)
                     .requireOk("bring only the peer's field to the already-held body");
+            // The teleport writes its destination exactly, but the craft's physics then re-settles
+            // the pose from its own state: measured on the arrangement this replaces, the settled
+            // body sat half a block off its aimed seat in the peer's frame, outside the two-block
+            // field by a hundredth, and no record announces the settle's end. So the approach is
+            // seated by measured passes: each pass lets the settle run out its dose, reads where
+            // the body actually sits in the peer's frame, and when that is off the seat, re-aims
+            // the teleport by the world displacement that closes the local error. That displacement
+            // is the body's distance to the seat mapped through the transform as it now stands --
+            // the same map whose round trip gave the seat above -- so a settle that repeats the
+            // same offset every teleport cancels in one pass, and one that discharged only on the
+            // first pass is gone by the next.
+            double seatError = Double.NaN;
+            for (int pass = 0; pass < PEER_SEATING_PASSES; pass++) {
+                advanceServerAndClient(PEER_SETTLE_TICKS);
+                Reply seated = read("stellurgytest vs player-ship-data 0 " + body + " " + peer);
+                scenario().requireArranged("the approaching peer must keep resolving the held body: " + seated,
+                        seated.bool("shipResolved") && host.equals(seated.text("deckHeldBy")));
+                double errX = seated.number("bodyShipFrameX") - seatX;
+                double errY = seated.number("bodyShipFrameY") - seatY;
+                double errZ = seated.number("bodyShipFrameZ") - seatZ;
+                seatError = Math.sqrt(errX * errX + errY * errY + errZ * errZ);
+                if (seatError > PEER_SEATING_TOLERANCE) {
+                    Reply mappedSeat = read("stellurgytest vs to-world 0 id " + peer + " " + seatX + " "
+                            + seatY + " " + seatZ);
+                    scenario().requireArranged("the approaching peer must map the aimed seat: " + mappedSeat,
+                            mappedSeat.bool("ok"));
+                    aimX += seated.number("playerX") - mappedSeat.number("worldX");
+                    aimY += seated.number("playerY") - mappedSeat.number("worldY");
+                    aimZ += seated.number("playerZ") - mappedSeat.number("worldZ");
+                    arrange("stellurgytest vs teleport-ship-by-id 0 " + peer + " " + aimX + " " + aimY + " " + aimZ)
+                            .requireOk("re-seat the peer's settled field onto the measured body");
+                }
+            }
+            Reply settledField = Reply.of(Reply.of(read("stellurgytest invoke-static "
+                    + "dev.stannismod.stellurgy.test.trace.CraftFieldReading serverPoint 0 " + peer
+                    + " " + seatX + " " + seatY + " " + seatZ).raw()).text("returned"));
+            scenario().requireArranged("the peer's settled field must hold the held body at its aimed seat: "
+                    + settledField + " (seat error " + seatError + ")",
+                    seatError <= PEER_SEATING_TOLERANCE && settledField.bool("pointMapped")
+                            && settledField.bool("fieldKnown") && settledField.bool("fieldCovered"));
             hostWindow = openModelField(body, host);
             peerWindow = openModelField(body, peer);
             int cameraX = (int) Math.floor(standing.number("playerX"));
