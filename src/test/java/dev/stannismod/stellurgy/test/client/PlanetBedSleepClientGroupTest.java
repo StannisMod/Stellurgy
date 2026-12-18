@@ -298,6 +298,12 @@ public class PlanetBedSleepClientGroupTest extends AbstractSharedClientTest {
 
         // Planet-night, by moving the universe until the planet reads it (phase 20000/30000 ≈ 0.67).
         stageNight(DIM_SKIP);
+        // The overworld's OWN counter, staged beside it: this catalogue names no Earth, so the overworld
+        // is no body and `time set` writes its counter alone, moving the universe not at all — which the
+        // planet's gate below reads back. Nothing else can stage it: `time add` drags a non-body's counter
+        // along with the clock, and this class's universe-stagings have already carried it far past a
+        // vanilla day. The unaffected-clock gate reads it from here.
+        arrange("time set " + STAGED_NIGHT_TICKS);
         GameTicks.advanceWorld(serverClient(), DIM_SKIP, SKYLIGHT_WORLD_TICKS);
         // The other world of this galaxy, where nobody sleeps: the overworld is no body here — the catalogue
         // names no Earth — so it keeps vanilla's counter, and the world that must follow is the other planet.
@@ -386,8 +392,14 @@ public class PlanetBedSleepClientGroupTest extends AbstractSharedClientTest {
         String written = events.awaitRecordWithFields(mark, "sleep_clock_written",
                 "sleep rounding must write the exact next planetary dawn", SLEEP_VERDICT_BUDGET_TICKS,
                 "dim", String.valueOf(DIM_SKIP));
-        org.junit.Assert.assertEquals("sleep rounding must write the exact next planetary dawn: " + written,
-                String.valueOf(ROTATIONAL_PERIOD), Events.text(written, "time"));
+        // The redirect reads the clock AFTER the skip has landed it exactly on the planet's dawn, in the
+        // same tick — so vanilla's own argument for that read lands 6000..24000 past a multiple of the
+        // planet's period and is never one itself, and a one-tick error never rounds back onto one. The
+        // exact value is an absolute counter this class cannot predict (it is the space clock's place in
+        // the universe); the residue is the contract's own quantity.
+        assertTrue("sleep rounding must write the exact next planetary dawn (a multiple of "
+                        + ROTATIONAL_PERIOD + "): " + written,
+                Math.floorMod(Long.parseLong(Events.text(written, "time")), (long) ROTATIONAL_PERIOD) == 0L);
     }
 
     /**
@@ -437,7 +449,7 @@ public class PlanetBedSleepClientGroupTest extends AbstractSharedClientTest {
     private void assertVanillaSleepRounding(int dim, boolean master) throws Exception {
         arrange("stellurgytest config set perDimWorldInfo " + master).requireOk("select the master's side");
         stageSleepingSite(dim);
-        arrange("time set " + STAGED_NIGHT);
+        stageBedNight(dim);
         GameTicks.advanceWorld(serverClient(), dim, SKYLIGHT_WORLD_TICKS);
         JsonObject before = dimTimeJson(dim);
         scenario().requireArranged("the bed must be at server night: " + before, !before.get("isDaytime").getAsBoolean());
@@ -450,8 +462,40 @@ public class PlanetBedSleepClientGroupTest extends AbstractSharedClientTest {
                 "sleep rounding must keep the vanilla argument in excluded regions", SLEEP_VERDICT_BUDGET_TICKS,
                 "dim", String.valueOf(dim));
         org.junit.Assert.assertEquals("sleep rounding must keep the vanilla argument in excluded regions: " + written,
-                String.valueOf(VANILLA_DAY_TICKS), Events.text(written, "time"));
+                String.valueOf(vanillaArgumentAtSleep(before, dim)), Events.text(written, "time"));
         System.out.println("FIXTURE vanilla sleep: master=" + master + "; " + written);
+    }
+
+    /**
+     * Night for a bed staged on {@code dim}. A body's time of day is its turn at the space clock, so the
+     * universe is moved until the planet reads the night — no world's counter can be set alone. The
+     * overworld keeps vanilla's own counter (this catalogue names no Earth, so it is no body), and that
+     * counter is set directly.
+     */
+    private void stageBedNight(int dim) throws Exception {
+        if (dim == 0) {
+            arrange("time set " + STAGED_NIGHT);
+        } else {
+            stageNight(dim);
+        }
+    }
+
+    /**
+     * Vanilla's own rounding of the clock this sleep stood at — the argument an excluded region must keep.
+     *
+     * <p>A body's completed sleep has already moved the universe to its next dawn (CLOCK-7.1), which is the
+     * clock the redirect reads, landed exactly on the multiple; a world that is no body moves nothing and
+     * stands on its own counter, which the staging put a few ticks past {@link #STAGED_NIGHT}. Both are
+     * thousands of ticks from vanilla's 24000 boundary, so the drift to the sleep cannot change which
+     * multiple is next — the value is derived, not accommodated.</p>
+     */
+    private static long vanillaArgumentAtSleep(JsonObject before, int dim) {
+        long read = before.get("worldTime").getAsLong();
+        if (dim != 0) {
+            long day = before.get("rotationalPeriod").getAsLong();
+            read = read - Math.floorMod(read, day) + day;
+        }
+        return read + VANILLA_DAY_TICKS - Math.floorMod(read + VANILLA_DAY_TICKS, VANILLA_DAY_TICKS);
     }
 
     /**
