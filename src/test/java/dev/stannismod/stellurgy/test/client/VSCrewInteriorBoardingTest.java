@@ -6,6 +6,7 @@ import org.junit.Test;
 import org.junit.runners.MethodSorters;
 
 
+import dev.stannismod.stellurgy.test.CraftGravityDevice;
 import dev.stannismod.stellurgy.test.DeckCapture;
 import dev.stannismod.stellurgy.test.Events;
 import dev.stannismod.stellurgy.test.GameTicks;
@@ -104,6 +105,29 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
      * more than that above the deck.</p>
      */
     private static final int FLY_ABOARD_DESCEND_TICKS = 4;
+
+    /**
+     * How far along the craft's +X from its seat the flying corridor's gravity controller stands,
+     * in blocks.
+     *
+     * <p>Derived from the two bounds the placement sits between. The multiblock's lowest-X structure
+     * cell stands one less than this off the seat and must clear the 5x5 deck's edge column two
+     * cells from the seat, so four is the least offset that builds at all; and the controller's
+     * field box - five blocks of radius around its cell - must reach back over the seat column the
+     * flyer climbs, so five is the greatest. Four keeps that column deeper inside the box.</p>
+     */
+    private static final int DEVICE_OFF_THE_SEAT_BLOCKS = 4;
+
+    /**
+     * The pull of the corridor's gravity device, in hundredths of a g.
+     *
+     * <p>The arrangement needs the device's COVERAGE, not its pull - the hold asks only whether the
+     * craft's field acts at the feet at all - so the pull is the least magnitude the field verb
+     * writes, keeping the scenario's own kinematics (the climb, which vanilla flight holds free of
+     * gravity, and the reseat under the built-in one-g) the subject. One hundredth of a g is one
+     * percent of that one-g.</p>
+     */
+    private static final int DEVICE_FIELD_HUNDREDTHS = 1;
 
     @Override
     protected String subsystem() {
@@ -739,6 +763,36 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
         // `gamemode` resends the abilities with flight OFF, and one landing after the double-tap
         // below would switch the flight it starts back off.
         buildAndBoardShip(site);
+        // The corridor this scenario flies through is the craft's FIELD's before it is the region's:
+        // the built-in field ends two blocks from the craft's nearest cell, and this open cockpit's
+        // highest cells are the seat and the flight computer one above the deck plane, so that field
+        // reaches only about two and a half blocks above the stand - less than the double-tap's own
+        // baseline plus the climb dose, whose four held ticks alone climb 1.01 from rest. The craft
+        // is therefore fitted with a gravity device whose coverage holds the whole seat column, the
+        // contract's own arrangement for a scenario needing a craft's field where its hull is not.
+        // The field a device emits turns with the craft its block stands in, so the roll below
+        // carries it, and the device is built before anything flies because the hold this test pins
+        // opens on the dismount below.
+        PilotSeat seat = PilotSeat.byId(c -> read(c).raw(), site.dim, scenarioShipId)
+                .requireFound("the flying corridor is this craft's own seat column, and the craft"
+                        + " must name its seat before anything is built beside it");
+        long deviceClientMark = clientEvents().mark();
+        CraftGravityDevice corridorField = CraftGravityDevice.offTheSeat(
+                c -> read(c).raw(), c -> arrange(c).raw(), c -> act(c).raw(),
+                serverEvents(), DECK_LINK_BUDGET_TICKS, site.dim,
+                seat.seatX, seat.seatY, seat.seatZ,
+                DEVICE_OFF_THE_SEAT_BLOCKS, DEVICE_FIELD_HUNDREDTHS);
+        // The client's resolver is the side this scenario pins, so the device's field must be among
+        // the CLIENT's sources before any flight: a source the server placed but this client has not
+        // received leaves the corridor uncovered on the side that decides the hold. The link is on
+        // the client's own publication of the source, naming this device's cell.
+        clientEvents().awaitRecordWithFields(deviceClientMark, "gravity_source_placed",
+                "the corridor's gravity device must publish its field to the client that will fly"
+                        + " through it",
+                DECK_LINK_BUDGET_TICKS,
+                "x", String.valueOf(corridorField.x),
+                "y", String.valueOf(corridorField.y),
+                "z", String.valueOf(corridorField.z));
         double h = Math.toRadians(60.0) / 2.0;
         double upBefore = ShipInfo.byId(c -> read(c).raw(), 0, scenarioShipId).upY();
         assertTrue("attitude hold must accept the roll",
@@ -772,9 +826,11 @@ public class VSCrewInteriorBoardingTest extends AbstractSharedVsClientTest {
 
         // The double-tap itself climbs a few blocks (a deck jump + held-space flight ticks), so
         // re-baseline AFTER flight is on: the pin measures the held-ascend phase alone. The hold
-        // is SHORT deliberately - the stay region ends ~4 blocks above the hull top, and a climb
-        // that exits it is a legitimate release (leaving the region ends the capture), not this
-        // pin's subject.
+        // is SHORT deliberately, and the exits a dose could legitimately take are TWO, nearest
+        // first: the craft's FIELD ends two blocks from its nearest cell, well inside the stay
+        // region, which ends ~4 blocks above the hull top - the gravity device arranged above
+        // exists so the dose's top stays inside the field's reach, and neither exit is this pin's
+        // subject.
         // UNFLOORED. The census's block position quantises a climb of 1.4 to 1 or 2 by where it
         // started — measured 2026-10-04, an exact 128.346 -> 129.729 read as 128 -> 129 and failed a
         // 1.2 bound the body had cleared.
