@@ -332,20 +332,33 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
     /** Every craft this scenario built goes when it ends, wherever its latest naming put it. */
     @After
     public void disposeOfTheBuiltCraft() throws Exception {
-        // Seated occupants go FIRST and their removal is required, not hoped for: while a craft is
-        // alive its claim keeps the seat's chunk loaded and the rider on it findable, but a
-        // discarded craft's claim can unload its chunks and leave him frozen beyond the loaded
-        // list — after the discard there is nothing left to find. And a rider left seated is
-        // carried into whatever craft the allocator hands the released claim, so every later mass
-        // comparison flickers on his 80 kg; an occupant this could not take off is therefore a
-        // named failure, never a silent found:false the run goes on from.
+        // Seated occupants go FIRST and their removal is required, not hoped for: what kept each
+        // rider findable is the hold his seating took — a realized craft's claim is a subspace
+        // shipyard far from its pose and never held the seat's chunk — and that hold comes out
+        // right under this loop, past which a sweep freezes him beyond the loaded list with
+        // nothing left to find him by. And a rider left seated is carried into whatever craft the
+        // allocator hands the released claim, so every later mass comparison flickers on his 80
+        // kg; an occupant this could not take off is therefore a named failure, never a silent
+        // found:false the run goes on from.
         for (String occupant : seated) {
             Reply removed = Reply.of(arrange("stellurgytest entity remove " + DIM + " " + occupant).raw());
+            // The churn records beside a not-found occupant name which side took him: entity_removed
+            // naming his uuid is the playerless GC, a chunk cycle with no removal is a chunk that
+            // froze him beyond the loaded list, and neither is the discard's own doing.
             requireArranged("the occupant " + occupant + " this scenario seated must be removed"
-                    + " before the craft it sits on is discarded: " + removed,
+                    + " before the craft it sits on is discarded: " + removed
+                    + " | the entities the world removed since this scenario's first build: "
+                    + Events.tail(events.since(scenarioMark, "entity_removed"), 5)
+                    + " | the chunks that cycled under the site since this scenario's first build: "
+                    + Events.tail(events.since(scenarioMark, "chunk_unloaded"), 3),
                     removed.ok() && removed.bool("found"));
         }
         seated.clear();
+        // The seatings' holds are spent — every rider they kept findable is off the board — so
+        // drop them in bulk before the discards: this scenario's seatings are the only thing
+        // here that takes a hold, and one left standing past its scenario pins its chunk against
+        // every later sweep in this boot.
+        arrange("stellurgytest chunk release");
         for (String durable : built) {
             OwnShip.disposeOf(c -> read(c).raw(), c -> arrange(c).raw(), events, scenarioMark, durable);
         }
@@ -376,6 +389,27 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
         requireArranged(what + ": " + occupied,
                 occupied.boolOr("spawned", false) && occupied.boolOr("mounted", false));
         String occupantUuid = occupied.text("occupantUuid");
+        // Hold the chunk the rider comes to stand in, for as long as he sits. The pair is seated
+        // at the seat's raw subspace coordinate and the mount's own update snaps it to the seat's
+        // live world position, so that update is run here and the hold is taken where it put the
+        // mount — not at the seating coordinate, which names a chunk in the subspace shipyard the
+        // rider leaves. The periodic save queues every chunk no player watches, the unload pass
+        // takes the queued ones, and a rider carried out alive is invisible to `entity remove`'s
+        // uuid scan while he still sits in the chunk's NBT — and comes back to whatever scenario
+        // touches that site next. A probe ticket is the hold the craft's claim cannot give him:
+        // the claim IS the shipyard. The removal below stays required, not hoped for.
+        Reply mountTookItsSeat = Reply.of(act("stellurgytest entity tick " + DIM + " "
+                + (int) occupied.number("dummyId") + " 1").raw());
+        requireArranged(what + " — the mount must take the seat's live position: " + mountTookItsSeat,
+                mountTookItsSeat.ok() && !mountTookItsSeat.boolOr("isDead", false));
+        Reply standing = Reply.of(read("stellurgytest entity info " + DIM + " "
+                + (int) occupied.number("dummyId")).raw());
+        requireArranged(what + " — the mount must stand where the world can still see it: "
+                + standing, standing.boolOr("isAlive", false));
+        Reply held = Reply.of(arrange("stellurgytest chunk hold " + DIM + " "
+                + (int) standing.number("posX") + " " + (int) standing.number("posY") + " "
+                + (int) standing.number("posZ") + " 0").raw());
+        requireArranged(what + " — the rider's chunk must be held while he sits: " + held, held.ok());
         seated.add(occupantUuid);
         return occupantUuid;
     }
@@ -462,9 +496,14 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      * the experiment — and its record is read once. That it describes THIS craft is structural: it was
      * opened on this craft's flight computer's address.</p>
      */
-    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.server(), doseTicks);",
+    @Wait.List({@Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.server(), doseTicks);",
             why = "the dose of the drive: the window's record describes the physics steps these ticks held, and a"
-                    + " record of the drive ENDING would say only that the dose was over, which the close below says.")
+                    + " record of the drive ENDING would say only that the dose was over, which the close below says."),
+        @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advance(client(), GameTicks.server(), 20);",
+            why = "the gap between the two gate reads beside a window that caught no steps: their difference in the"
+                    + " computer's own step counter is the measurement, a solver still stepping this craft against"
+                    + " one that dropped it, and no record carries it because phys-diag force-loads the computer's"
+                    + " chunk - it is read at the failure only, never on the green path.")})
     private String drive(AssembledCraft craft, String verb, double x, double y, double z, int doseTicks,
                          String what) throws Exception {
         ServerWindow window = ServerWindow.open(c -> read(c).raw(),
@@ -481,8 +520,25 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
         Events.assertInstrumentRan(reply, "server_flight_controller_physics_step",
                 what + " — the controller's own steps are what the window reads");
         String record = records.get(0);
+        // A window that caught no steps is discriminated by the physics loop's own gates, read here
+        // and not before on purpose: phys-diag force-loads the computer's chunk, so a green path must
+        // not sample it. physicsReady/physicsEnabled/hasChunkCache — any false one means the ship's
+        // physics never runs at all; controllerTicks flat between the two reads means the loop dropped
+        // the ship, rising means the controller runs and only the window missed it.
+        String gatesWhy = "";
+        if (Events.number(record, "steps") <= 1) {
+            String diag = "stellurgytest vs phys-diag " + DIM + " " + craft.physicsId + " " + craft.afcX + " "
+                    + craft.afcY + " " + craft.afcZ;
+            Reply gates = Reply.of(read(diag).raw());
+            long stepped = gates.integerOr("controllerTicks", -1);
+            GameTicks.advance(client(), GameTicks.server(), 20);
+            Reply gatesAgain = Reply.of(read(diag).raw());
+            gatesWhy = " | its physics, read at the failure and 20 ticks later: " + gates.raw() + " then "
+                    + gatesAgain.raw() + " (controllerTicks " + stepped + " -> "
+                    + gatesAgain.integerOr("controllerTicks", -1) + ")";
+        }
         requireArranged(what + " — the physics solver must have stepped this craft's controller"
-                + " while the window was open: " + record, Events.number(record, "steps") > 1);
+                + " while the window was open: " + record + gatesWhy, Events.number(record, "steps") > 1);
         return record;
     }
 
@@ -3135,25 +3191,58 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
     @RedWitness(member = "TileAdvancedFlightComputer#isIdle", at = "return isZero(vCmd) && isZero(thrustCmd) && isZero(wCmd);",
             replacedBy = "return true;", fails = "SHIPCTL-21 climb", on = "2026-10-19")
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "String window = watch(craft, PARKED_TICKS,",
-            why = "the dose: two seconds of the climb held; how far it rose is the window's own record, and the"
-                    + " tank is read after it")
+            why = "the dose: two seconds of the climb held, armed only once the craft stands carried on its pad"
+                    + " - the fixture returns with the craft still taking up its laid pose, and a climb armed"
+                    + " mid-adoption is measured against the spawn pose it peaks short of; how far it rose is"
+                    + " the window's own record, and the tank is read after it")
     @Test
     public void aParkedCraftToldToClimbSpendsPropellantAndLifts() throws Exception {
         try (ConfigFlag metered = ConfigFlag.set(commands(), "rocketRequireFuel", true)) {
             Parked parked = parkedFuelledCraft("a craft on its pad told to climb");
             AssembledCraft craft = parked.craft;
             try {
+                // The climb is armed only once the craft stands carried on its pad: the fixture returns
+                // with the craft still at its raw spawn pose, a block and a half above the pad, and the
+                // physics re-seats the hull only when it adopts it. A window opened before the adoption
+                // reads the SPAWN pose as its baseline, and a whole tank of climb from the pad peaks
+                // short of that - measured at class scale: the window opened at exactly the spawn pose
+                // with the craft motionless, the tank burned dry in the first quarter engine-second,
+                // and the craft ended on its pad risen nothing. The contract measures a craft STANDING
+                // on its pad, climbing off it. The take census the wait reads flows only while a
+                // physics-step window is open, so the settle is watched through one of its own.
+                ServerWindow settling = ServerWindow.open(c -> read(c).raw(),
+                        "dev.stannismod.stellurgy.test.trace.PhysicsStepWindow", DIM,
+                        craft.afcX, craft.afcY, craft.afcZ);
+                long standMark = events.mark();
+                events.awaitMatching(standMark, "support_taken",
+                        reply -> Events.recordsWhereAll(reply, "vsShip", craft.durable).stream()
+                                .anyMatch(r -> Events.number(r, "count") > 0),
+                        "for this craft, carried by its pad",
+                        "a craft on its pad told to climb — the craft must be standing on its pad before its"
+                                + " pilot is asked for input", LINK_BUDGET_TICKS);
+                settling.close();
                 long forceMark = events.mark();
                 pilotInput(craft, "0 1 0 0 0 0", "the seated pilot, holding the climb");
                 int before = storedMb(craft, parked.tank, "the full tank");
                 String window = watch(craft, PARKED_TICKS, "the craft climbing off its pad");
                 int after = storedMb(craft, parked.tank, "the tank after the climb");
                 double rose = Events.number(window, "maxY") - Events.number(window, "y0");
+                // The census this failure leans on, made per-craft: the raw tail can answer with
+                // another test's records in a class run, and the per-step fy,vy pairs name whether the
+                // allocation delivered while the window says the craft did not rise.
+                List<String> handed = Events.recordsWhereAll(events.since(forceMark, "ship_force_applied"),
+                        "vsShip", craft.durable);
+                StringBuilder forces = new StringBuilder();
+                for (String r : handed) {
+                    forces.append("fy=").append(Events.number(r, "fy")).append(",vy=")
+                            .append(Events.number(r, "vy")).append(';');
+                }
                 measured("climb", "before=" + before, "after=" + after, "rose=" + rose, window);
                 assertTrue("SHIPCTL-21 climb: told to climb, the craft must spend propellant (" + before + " -> "
                         + after + " mB) and rise off its pad at least " + LIFTED_BLOCKS + " blocks (rose " + rose
-                        + "): " + window + " | the force the solver was handed, world frame: "
-                        + Events.tail(events.since(forceMark, "ship_force_applied"), 5),
+                        + "): " + window + " | the force the solver was handed for this craft at " + handed.size()
+                        + " steps (last, world frame: " + Events.tail(events.since(forceMark, "ship_force_applied"), 5)
+                        + "), per-step fy,vy: " + forces,
                         after < before && rose >= LIFTED_BLOCKS);
             } finally {
                 pilotInput(craft, "", "the pilot gone");
@@ -3225,10 +3314,15 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
         events.awaitRecordWithFields(pourMark, "flight_model_changed", "the craft must be weighed loaded",
                 LINK_BUDGET_TICKS, "ship", fuel.durable);
         Reply fuelAtOne = Reply.of(readout(fuel, "the craft at scale one").object("mass"));
-        assertTrue("STAT-41 scale one: the hydrazine is reaction mass and not cargo — " + fuelAtOne,
-                fuelAtOne.number("reactionKg") > 0 && fuelAtOne.number("contentKg") == 0);
+        // The tank tile's own content, read beside the survey, and the chunk churn since the pour:
+        // a survey that reads dry beside a tile that holds its pour names a survey that raced the
+        // re-weigh, and a tile that lost its content names the chunk that carried it away.
         Reply heldAtOne = Reply.of(read("stellurgytest weight te " + DIM + " " + (fuel.afcX + tank[0]) + " "
                 + (fuel.afcY + tank[1]) + " " + (fuel.afcZ + tank[2])).raw());
+        assertTrue("STAT-41 scale one: the hydrazine is reaction mass and not cargo — " + fuelAtOne
+                + " | the tank tile beside the survey: " + heldAtOne
+                + " | the chunk churn since the pour: " + Events.tail(events.since(pourMark, "chunk_unloaded"), 5),
+                fuelAtOne.number("reactionKg") > 0 && fuelAtOne.number("contentKg") == 0);
         requireArranged("at scale one the tile's held content must weigh something: " + heldAtOne,
                 heldAtOne.number("content") > 0.0);
         try {

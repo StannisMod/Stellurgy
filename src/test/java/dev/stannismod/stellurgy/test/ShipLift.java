@@ -62,7 +62,8 @@ public final class ShipLift {
         Reply moved = commands.arrange("stellurgytest vs teleport-ship-by-id " + dim + " " + shipId
                 + " " + onThePad.x + " " + toY + " " + onThePad.z);
         requireArranged(what + " — the lift to y=" + toY + " must take: " + moved, moved.ok());
-        ArrangementFailure.arranged(() -> serverLog.awaitRecordWithFields(teleportMark, "ship_pose_adopted",
+        String adopted = ArrangementFailure.arranged(() -> serverLog.awaitRecordWithFields(teleportMark,
+                "ship_pose_adopted",
                 what + " — the game tick must adopt the lifted pose before the craft is unparked",
                 ADOPTION_LINK_TICKS, "vsShip", shipId, "dim", String.valueOf(dim)));
         Reply unparked = commands.arrange("stellurgytest vs unpark-by-id " + dim + " " + shipId);
@@ -72,8 +73,20 @@ public final class ShipLift {
         ShipInfo lifted = ShipInfo.byId(c -> commands.read(c).raw(), dim, shipId);
         System.out.println("[lift] dim " + dim + " sent to y=" + toY + ", reports y=" + lifted.y
                 + " after " + UNPARKED_TICKS + " ticks unparked (stood at y=" + onThePad.y + ")");
+        // The matched adoption's own pose is the discrimination a missed lift needs: an adoption at
+        // the PAD'S altitude names a stale or birth re-seat the wait matched, not the teleport's
+        // write; an adoption at the sent altitude names a craft that went up and came back down.
         requireArranged(what + " — the craft was sent to y=" + toY + " and reports y=" + lifted.y
-                + " (it stood at y=" + onThePad.y + ")", Math.abs(lifted.y - toY) < ARRIVED_WITHIN_BLOCKS);
+                + " (it stood at y=" + onThePad.y + ") | the pose adoption the unpark acted on: " + adopted
+                + " | the physics thread's own adoption of a written pose, this craft since the lift: "
+                + Events.tail(serverLog.since(teleportMark, "physics_teleport_adopted"), 3)
+                + " | the teleport write itself, this craft since the lift: "
+                + Events.tail(serverLog.since(teleportMark, "ship_pose_teleported"), 3)
+                + " | the craft's own load cycle, since the lift (an unload between the write and the"
+                + " read re-registers the stored pose): "
+                + Events.tail(serverLog.since(teleportMark, "ship_unloaded"), 3)
+                + Events.tail(serverLog.since(teleportMark, "ship_loaded"), 3),
+                Math.abs(lifted.y - toY) < ARRIVED_WITHIN_BLOCKS);
         return lifted;
     }
 }

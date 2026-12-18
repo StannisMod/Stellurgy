@@ -108,6 +108,7 @@ public abstract class MixinWorldEntityRemoval {
         }
         TestTrace.record(self, "entity_removed",
                 "\"e\":" + entity.getEntityId()
+                        + ",\"uuid\":\"" + entity.getUniqueID() + "\""
                         + ",\"cls\":\"" + TestTrace.json(entity.getClass().getSimpleName()) + "\""
                         + ",\"dead\":" + entity.isDead
                         + ",\"x\":" + TestTrace.fmt(entity.posX)

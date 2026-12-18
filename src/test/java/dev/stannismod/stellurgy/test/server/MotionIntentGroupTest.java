@@ -826,15 +826,57 @@ public class MotionIntentGroupTest extends AbstractSharedServerTest {
                     craftNaming != null && (int) Events.number(craftNaming, "dim") == spaceDim);
             String craftId = Events.text(craftNaming, "ship");
             ShipInfo there = ShipInfo.byId(c -> read(c).raw(), spaceDim, craftId);
+            // Stage the target OUTBOARD, along the craft's own radius from the body both craft left:
+            // this cell's primary — the launch body — sits at the slot world's origin, so the craft's
+            // own pose vector names the one direction the rendezvous can drift along without
+            // re-entering the atmosphere it just climbed out of. The entry ring stands only a fixed
+            // margin above the descent shell, and this staging offset is larger than that margin —
+            // pointed at the body (the old fixed +X, for half the ring's bearings) it swallows the
+            // margin whole, and the physical descent trigger carries the pair back to the planet,
+            // where the order then arrives in the launch dim.
+            double outboard = Math.sqrt(there.x * there.x + there.z * there.z);
             Reply moved = arrange("stellurgytest vs teleport-ship-by-id " + spaceDim + " " + targetId + " "
-                    + Math.round(there.x + BESIDE_THE_ENTRY) + " " + Math.round(there.y) + " " + Math.round(there.z));
-            requireArranged("the target must be moved beside where the craft entered: " + moved, moved.bool("ok"));
+                    + Math.round(there.x + there.x / outboard * BESIDE_THE_ENTRY) + " " + Math.round(there.y)
+                    + " " + Math.round(there.z + there.z / outboard * BESIDE_THE_ENTRY));
+            requireArranged("the target must be moved beside where the craft entered, further from the body"
+                    + " it left: " + moved, moved.bool("ok"));
             arrange("stellurgytest vs unpark-by-id " + spaceDim + " " + targetId);
 
             String arrived = events.awaitRecordWithFields(mark, "motion_arrived",
                     "INV-GDN-20 arrival — the craft must report it got alongside the ship in space",
                     CLIMB_LINK_TICKS + FLIGHT_LINK_TICKS, "ship", craft.durable);
-            assertEquals("INV-GDN-20 arrival in space: " + arrived, spaceDim, (int) Events.number(arrived, "dim"));
+            // The crossing this arrival flew there by, beside it: an arrival answering the launch
+            // site's frame while the crossing names the cell tells the order was answered in a
+            // frame it had already left; an arrival after a crossing into the right cell names an
+            // arrival bookkeeping that fired in the wrong world-frame.
+            try {
+                assertEquals("INV-GDN-20 arrival in space: " + arrived + " | the crossing it flew there by: "
+                        + entered, spaceDim, (int) Events.number(arrived, "dim"));
+            } catch (AssertionError wrongFrame) {
+                // The frames beside the wrong answer, each read where the record itself points:
+                // what is REGISTERED as managing the computer's spot in the world the arrival
+                // named and in the cell it should have named, and whether a computer block stands
+                // in each. An arrival naming the launch world with a ship still managing its spot
+                // there is a computer the crossing left behind reading that leftover; one naming
+                // it with nothing managed anywhere is a world field the crossing never rewrote.
+                // The launch claim the fixture built at and the churn since the order complete the
+                // picture: what the cut had to reach, and what could have carried it out first.
+                int namedDim = (int) Events.number(arrived, "dim");
+                int recX = (int) Events.number(arrived, "afcX");
+                int recY = (int) Events.number(arrived, "afcY");
+                int recZ = (int) Events.number(arrived, "afcZ");
+                throw new AssertionError(wrongFrame.getMessage()
+                        + " | the spot the record names, in the world it named: managed "
+                        + read("stellurgytest vs managed-by " + namedDim + " " + recX + " " + recY + " " + recZ).raw()
+                        + ", block " + read("stellurgytest block at " + namedDim + " " + recX + " " + recY + " " + recZ).raw()
+                        + " | the same spot in the cell: managed "
+                        + read("stellurgytest vs managed-by " + spaceDim + " " + recX + " " + recY + " " + recZ).raw()
+                        + ", block " + read("stellurgytest block at " + spaceDim + " " + recX + " " + recY + " " + recZ).raw()
+                        + " | the launch claim the fixture built at: "
+                        + read("stellurgytest block at " + craft.dim + " " + craft.afcX + " " + craft.afcY + " " + craft.afcZ).raw()
+                        + " | the chunks that cycled since the order: "
+                        + Events.tail(events.since(mark, "chunk_unloaded"), 3), wrongFrame);
+            }
             ShipInfo end = ShipInfo.byId(c -> read(c).raw(), spaceDim, craftId);
             ShipInfo them = ShipInfo.byId(c -> read(c).raw(), spaceDim, targetId);
             double apart = end.distanceTo(them.x, them.y, them.z);
