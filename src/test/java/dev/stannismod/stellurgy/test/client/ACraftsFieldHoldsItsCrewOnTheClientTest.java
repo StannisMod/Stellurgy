@@ -1,6 +1,8 @@
 package dev.stannismod.stellurgy.test.client;
 
 import com.github.stannismod.forge.testing.junit.AbstractOwnBootClientTest;
+import com.github.stannismod.forge.testing.server.StartFiles;
+import dev.stannismod.stellurgy.test.ArrangementFailure;
 import dev.stannismod.stellurgy.test.CraftGravityDevice;
 import dev.stannismod.stellurgy.test.Disposal;
 import dev.stannismod.stellurgy.test.EvictionReports;
@@ -34,7 +36,9 @@ import static org.junit.Assert.assertTrue;
  * <p>On a boot of its own because the config is a start value for the client: it is sent once, at login
  * ({@code PacketConfigSync}), and a runtime {@code stellurgytest config set} changes the server's copy alone.
  * The shared clients start with built-in ship gravity on, under which the predicate is true before anything
- * this class could see; this class runs the game as it ships, with it off.</p>
+ * this class could see; this class runs the game as it ships, with it off. The one other start value this
+ * boot writes is arrangement, not subject: fuel is not required to fly, so the fixture craft's never-filled
+ * tanks cannot ground the climbs two of its scenarios ride.</p>
  *
  * <p>Mechanics test: a probe arranges (the craft, the player put over its deck, the device built and broken);
  * what is asserted is the client's own deck decision, read off his client's log. Does not see: the input
@@ -45,6 +49,19 @@ public class ACraftsFieldHoldsItsCrewOnTheClientTest extends AbstractOwnBootClie
 
     private final EvictionReports evictions = new EvictionReports();
 
+    /**
+     * The one start value this boot writes beyond the game's own defaults: fuel is not required to fly.
+     * The fixture craft's tanks are never filled, and a live flight model under a fuel requirement gives
+     * a dry hull zero authority on every axis — a scenario whose subject is the deck's field must not
+     * stand or fall on whether those tanks would reach a climb. The gravity default this class exists to
+     * observe reaching the client is deliberately left unseeded: the game's own value is the subject.
+     */
+    @Override
+    protected StartFiles startFiles() {
+        return new GameDirSeed().config("rockets", "B:rocketsRequireFuel", false,
+                ACraftsFieldHoldsItsCrewOnTheClientTest.class);
+    }
+
     @RedWitness(member = "ServerVehiclePlacements#resultWritten",
             at = "|| state.temporaryPositionDepth > 0", replacedBy = "",
             fails = "temporary substrate calculations must not publish authoritative vehicle placements", on = "2026-12-07")
@@ -53,6 +70,7 @@ public class ACraftsFieldHoldsItsCrewOnTheClientTest extends AbstractOwnBootClie
     public void aWorldSteeredMountDoesNotPublishTheSubstratesTemporaryPositions() throws Exception {
         Events.Step clock = GameTicks.serverAndClient(serverClient(), GameTicks.server(), bot()::waitWorldTicks);
         Events server = new Events(command -> read(command).raw(), clock, evictions);
+        Events client = ClientEvents.of(bot(), clock, evictions);
         requireArranged("the substrate must carry this body without a built-in craft field",
                 "false".equals(read("stellurgytest config get shipGravityByDefault").text("value")));
         FixtureSite plot = Plot.forScenario(2, getClass().getSimpleName(), OVERWORLD, Plot.Lane.DEFAULT).site();
@@ -65,21 +83,47 @@ public class ACraftsFieldHoldsItsCrewOnTheClientTest extends AbstractOwnBootClie
             requireArranged("the fixture must assemble as a ship", assembly.madeNoRocket() && ship != null);
             PilotSeat seat = PilotSeat.byId(command -> read(command).raw(), OVERWORLD, ship)
                     .requireFound("locate the five-by-five fixture deck");
+            String owner = PlayerState.botName(command -> read(command).raw());
+            // The rider is brought to the deck BEFORE the pig is dropped, and before he is mounted on
+            // it: his client learns of a mount only from the pig's own tracking, which reaches him
+            // only in range of it, and only a client that has seated him sends the vehicle moves the
+            // window's accepted half is made of — a mount commanded at a body his client cannot see
+            // is a server-side fact his steering never follows. Standing there first also leaves the
+            // pig no unwitnessed stretch to wander off the deck in. He stands one cell off the seat
+            // on the side away from the pig, the carrot already in hand.
+            Reply stand = read("stellurgytest vs to-world 0 id " + ship + " " + (seat.seatX + 1.5)
+                    + " " + (seat.seatY + DROP_ABOVE) + " " + (seat.seatZ + 0.5))
+                    .requireOk("map where the rider stands over the deck");
+            long placed = client.mark();
+            arrange("tp " + owner + " " + stand.number("worldX") + " " + stand.number("worldY")
+                    + " " + stand.number("worldZ") + " 0 0");
+            ClientEvents.awaitPlacedNear(client, placed, stand.number("worldX"), stand.number("worldZ"),
+                    "the rider must arrive over the deck on his client before the mount can reach him", LINK_TICKS);
+            bot().selectHotbar(0);
+            arrange("replaceitem entity " + owner + " slot.hotbar.0 minecraft:carrot_on_a_stick");
             Reply position = read("stellurgytest vs to-world 0 id " + ship + " " + (seat.seatX + 1.5)
                     + " " + seat.seatY + " " + (seat.seatZ - 0.5)).requireOk("map a clear column beside the seat");
             pig = arrange("stellurgytest vs drop-living 0 minecraft:pig " + position.number("worldX")
                     + " " + position.number("worldY") + " " + position.number("worldZ")).integer("entityId");
-            String owner = PlayerState.botName(command -> read(command).raw());
-            bot().selectHotbar(0);
-            arrange("replaceitem entity " + owner + " slot.hotbar.0 minecraft:carrot_on_a_stick");
             long observation = server.markInstrumented();
             Reply opened = read("stellurgytest invoke-static dev.stannismod.stellurgy.test.trace.VehiclePositionCalculationWindow"
                     + " openServer 0 " + pig + " 6").requireOk("observe actual substrate calculations for this mount");
             window = Integer.parseInt(opened.text("returned"));
+            long mounting = client.mark();
             arrange("stellurgytest player mount-entity " + pig).requireOk("mount the observed WORLD body");
+            ClientEvents.awaitMounted(client, mounting,
+                    "the rider's client must seat him on the pig before his steering can be sent", LINK_TICKS);
             bot().setLook(0, 0);
-            Reply result = Reply.of(server.awaitRecordWithFields(observation, "vehicle_position_calculation_window",
-                    "link actual substrate calculations and accepted WORLD steering", LINK_TICKS, "e", String.valueOf(pig)));
+            Reply result;
+            // Forward held from the first seated tick: the mount must ADVANCE under WORLD steering
+            // for the window's afterZ, and a rider holding the carrot walks what he presses.
+            bot().holdKey(FORWARD_KEY);
+            try {
+                result = Reply.of(server.awaitRecordWithFields(observation, "vehicle_position_calculation_window",
+                        "link actual substrate calculations and accepted WORLD steering", LINK_TICKS, "e", String.valueOf(pig)));
+            } finally {
+                bot().releaseKey(FORWARD_KEY);
+            }
             requireArranged("the body must stay WORLD-owned through actual reversible calculations: " + result,
                     result.bool("allWorld") && result.bool("allRestored") && result.integer("calculations") >= 6
                             && result.integer("acceptedMoves") >= 6);
@@ -396,8 +440,6 @@ public class ACraftsFieldHoldsItsCrewOnTheClientTest extends AbstractOwnBootClie
             on = "2026-12-08")
     @Pins("CREW-C17")
     @Test
-    @Wait(shape = Wait.Shape.WINDOW, at = "step.ticks(ROLL_SLEW_TICKS);",
-            why = "the attitude hold's slew converges and announces nothing; the roll is read once after it")
     public void aBodyIsDrawnAlongTheDeckOnlyWhereTheCraftsFieldReachesIt() throws Exception {
         Events.Step step = GameTicks.serverAndClient(serverClient(), GameTicks.server(), bot()::waitWorldTicks);
         Events server = new Events(c -> read(c).raw(), step, evictions);
@@ -417,11 +459,49 @@ public class ACraftsFieldHoldsItsCrewOnTheClientTest extends AbstractOwnBootClie
         try {
             PilotSeat seat = PilotSeat.byId(c -> read(c).raw(), OVERWORLD, ship)
                     .requireFound("the seat locates the deck in the craft's subspace");
+            // The craft only flies where somebody is near it: the physics loop steps a ship whose
+            // surrounding world chunks are loaded, and no other body is at this site. The observer
+            // is brought onto the deck BEFORE the climb so his presence keeps those chunks loaded
+            // through the climb and the roll — he stands on the same cell the reading below seats
+            // him at, one off the seat along +X.
+            Reply aboard = read("stellurgytest vs to-world " + OVERWORLD + " id " + ship + " "
+                    + (seat.seatX + 1.5) + " " + (seat.seatY + DROP_ABOVE) + " " + (seat.seatZ + 0.5))
+                    .requireOk("map where the observer stands over the deck while the craft flies");
+            long aboardMark = client.mark();
+            arrange("tp " + player + " " + aboard.number("worldX") + " " + aboard.number("worldY")
+                    + " " + aboard.number("worldZ") + " 0 0");
+            ClientEvents.awaitPlacedNear(client, aboardMark, aboard.number("worldX"), aboard.number("worldZ"),
+                    "the observer must arrive over the deck before the craft flies — nothing else"
+                            + " keeps this site's chunks loaded for the physics that flies it", LINK_TICKS);
             double half = Math.toRadians(MODEL_ROLL_DEG) / 2.0;
+            // Rolled clear of the launchpad the fixture laid under the hull: a craft resting on it
+            // cannot take this roll in place — thirty degrees stays inside the cone a resting hull's
+            // ground contact cancels without tipping, so the commanded hold stands (the computer
+            // publishes its attitude every tick of it) while the hull never turns. Lifted by its own
+            // probe climb first, linked on the position that climb publishes, the roll is the
+            // controller's alone; the deck is read once the hold has brought it there.
+            double builtY = ShipInfo.byId(c -> read(c).raw(), OVERWORLD, ship).y;
+            long climbMark = server.markInstrumented();
+            requireArranged("the hull's own probe climb must be commanded before it is rolled",
+                    arrange("stellurgytest vs force-vel-by-id " + OVERWORLD + " " + ship + " 0.0 "
+                            + CLIMB_BLOCKS_PER_SECOND + " 0.0").bool("commanded"));
+            ArrangementFailure.arranged(() -> server.awaitMatching(climbMark, "afc_position",
+                    risen -> Events.recordsWhereAll(risen, "vsShip", ship, "via", "probe").stream()
+                            .anyMatch(record -> Events.number(record, "y")
+                                    >= builtY + LIFT_CLEARANCE_BLOCKS - 1.0),
+                    "this craft's own probe climb to " + (LIFT_CLEARANCE_BLOCKS - 1.0) + " blocks clear of its pad",
+                    "the hull must be lifted clear of the launchpad before the roll is commanded", LINK_TICKS));
+            long rollMark = server.markInstrumented();
             requireArranged("the attitude hold must accept the roll", arrange("stellurgytest vs point-by-id "
                     + OVERWORLD + " " + ship + " " + Math.cos(half) + " " + Math.sin(half) + " 0.0 0.0")
                     .bool("commanded"));
-            step.ticks(ROLL_SLEW_TICKS);
+            ArrangementFailure.arranged(() -> server.awaitMatching(rollMark, "afc_attitude",
+                    turned -> Events.recordsWhereAll(turned, "vsShip", ship, "via", "probe").stream()
+                            .anyMatch(record -> Events.number(record, "upY")
+                                    <= Math.cos(Math.toRadians(MODEL_ROLL_DEG)) + ROLL_HELD_UP_Y),
+                    "a probe-held attitude of this craft within " + ROLL_HELD_UP_Y + " of the commanded deck-up",
+                    "the commanded " + MODEL_ROLL_DEG + "-degree roll must bring the deck to its held attitude"
+                            + " before the cow is read on it", ROLL_SLEW_TICKS));
             ShipInfo pose = ShipInfo.byId(c -> read(c).raw(), OVERWORLD, ship);
             double upY = 1 - 2 * (pose.qx * pose.qx + pose.qz * pose.qz);
             requireArranged("the deck must be held at " + MODEL_ROLL_DEG + " degrees of roll (deck-up world Y "
@@ -483,8 +563,6 @@ public class ACraftsFieldHoldsItsCrewOnTheClientTest extends AbstractOwnBootClie
             at = "&& !((TileAreaGravityController) tile).hasResolvedFieldState()",
             replacedBy = "&& ((TileAreaGravityController) tile).hasResolvedFieldState()",
             fails = "an unresolved emitter must preserve the published host without selecting its known peer", on = "2026-12-08")
-    @Wait(shape = Wait.Shape.WINDOW, at = "step.ticks(ROLL_SLEW_TICKS);",
-            why = "the peer's real attitude controller slews before it approaches; its resulting roll is measured")
     @Wait(shape = Wait.Shape.WINDOW, at = "step.ticks(MODEL_WINDOW_TICKS);",
             why = "every rendered decision during the emitter-state gap is counted; an endpoint cannot detect a temporary peer selection")
     public void aRemoteHostSurvivesItsDevicesUnresolvedClientState() throws Exception {
@@ -506,13 +584,62 @@ public class ACraftsFieldHoldsItsCrewOnTheClientTest extends AbstractOwnBootClie
             ShipInfo original = ShipInfo.byId(c -> read(c).raw(), OVERWORLD, host);
             arrange("stellurgytest vs teleport-ship-by-id 0 " + host + " " + original.x + " "
                     + (original.y + HEIGHT) + " " + original.z).requireOk("separate the held body from the world launchpad");
+            // The peer only flies where somebody is near it, for the same reason the rolled craft's
+            // own scenario stands its observer on the deck: the physics loop steps a ship whose
+            // surrounding world chunks are loaded, and no other body is at these sites. The observer
+            // is stood on the HOST's deck — the host came out of that teleport PARKED (physics off,
+            // the state a teleported ship keeps until something re-enables it), so it is a frozen
+            // platform at the height it was carried to, and standing on it loads the chunks both
+            // craft sit in while the peer climbs and rolls.
+            Reply watch = read("stellurgytest vs to-world 0 id " + host + " " + (hostSeat.seatX + 1.5)
+                    + " " + (hostSeat.seatY + DROP_ABOVE) + " " + (hostSeat.seatZ + 0.5))
+                    .requireOk("map where the observer stands on the carried host");
+            long standing = client.mark();
+            arrange("tp @a " + watch.number("worldX") + " " + watch.number("worldY") + " "
+                    + watch.number("worldZ") + " 0 0");
+            ClientEvents.awaitPlacedNear(client, standing, watch.number("worldX"), watch.number("worldZ"),
+                    "the observer must arrive on the host before the peer flies — nothing else keeps"
+                            + " these sites' chunks loaded for the physics that flies the peer", LINK_TICKS);
             double halfRoll = Math.toRadians(MODEL_ROLL_DEG) / 2;
+            // The peer is lifted off its own launchpad for the same reason the host above was carried
+            // past the world's: a hull resting on a pad cannot take this roll in place — the pad's
+            // contact solve cancels thirty degrees inside its resting cone while the commanded hold
+            // stands unanswered. Its own probe climb, linked on the position that climb publishes,
+            // then the roll in the air, linked on the attitude the hold brings it to.
+            final String rolledPeer = peer;
+            double peerBuiltY = ShipInfo.byId(c -> read(c).raw(), OVERWORLD, rolledPeer).y;
+            long peerClimbMark = server.markInstrumented();
+            requireArranged("the peer's own probe climb must be commanded before it is rolled",
+                    arrange("stellurgytest vs force-vel-by-id " + OVERWORLD + " " + rolledPeer + " 0.0 "
+                            + CLIMB_BLOCKS_PER_SECOND + " 0.0").bool("commanded"));
+            ArrangementFailure.arranged(() -> server.awaitMatching(peerClimbMark, "afc_position",
+                    risen -> Events.recordsWhereAll(risen, "vsShip", rolledPeer, "via", "probe").stream()
+                            .anyMatch(record -> Events.number(record, "y")
+                                    >= peerBuiltY + LIFT_CLEARANCE_BLOCKS - 1.0),
+                    "the peer's own probe climb to " + (LIFT_CLEARANCE_BLOCKS - 1.0) + " blocks clear of its pad",
+                    "the peer must be lifted clear of its launchpad before its roll is commanded", LINK_TICKS));
+            long peerRollMark = server.markInstrumented();
             requireArranged("the peer must accept a real roll command", arrange("stellurgytest vs point-by-id 0 " + peer
                     + " " + Math.cos(halfRoll) + " " + Math.sin(halfRoll) + " 0 0").bool("commanded"));
-            step.ticks(ROLL_SLEW_TICKS);
+            ArrangementFailure.arranged(() -> server.awaitMatching(peerRollMark, "afc_attitude",
+                    turned -> Events.recordsWhereAll(turned, "vsShip", rolledPeer, "via", "probe").stream()
+                            .anyMatch(record -> Events.number(record, "upY")
+                                    <= Math.cos(Math.toRadians(MODEL_ROLL_DEG)) + ROLL_HELD_UP_Y),
+                    "the peer's probe-held attitude within " + ROLL_HELD_UP_Y + " of the commanded deck-up",
+                    "the peer's commanded roll must actually turn it before its pose is read", ROLL_SLEW_TICKS));
             ShipInfo peerPose = ShipInfo.byId(c -> read(c).raw(), OVERWORLD, peer);
             requireArranged("the peer's pose must distinguish a wrong host",
                     2 * Math.acos(Math.min(1, Math.abs(peerPose.qw))) > Math.toRadians(10));
+            // The observer leaves before the devices are built. The place he stood to keep the peer's
+            // physics fed is within sight of the chunk this scenario's camera later reads its floor
+            // through, and the world never re-sends a chunk a player already holds — a camera placed
+            // while he stood there would wait forever for an arrival that already happened. Taken
+            // far away, that chunk leaves his sight, and placing him at the camera brings it fresh.
+            long gone = client.mark();
+            arrange("tp @a " + (original.x + 600) + " 250 " + (original.z + 600) + " 0 0");
+            ClientEvents.awaitPlacedNear(client, gone, original.x + 600, original.z + 600,
+                    "the observer must be far from both craft before their devices are built — the"
+                            + " camera's own chunk must reach him fresh when he is placed there", LINK_TICKS);
             CraftGravityDevice.besideTheDeck(c -> read(c).raw(), c -> arrange(c).raw(), c -> act(c).raw(),
                     server, LINK_TICKS, OVERWORLD, hostSeat.seatX, hostSeat.seatY, hostSeat.seatZ, DEVICE_HUNDREDTHS);
             CraftGravityDevice.besideTheDeck(c -> read(c).raw(), c -> arrange(c).raw(), c -> act(c).raw(),
@@ -566,9 +693,15 @@ public class ACraftsFieldHoldsItsCrewOnTheClientTest extends AbstractOwnBootClie
             client.awaitRecordWithFields(arrived, "deck_host_publication_applied", "tracking must publish this body's existing host",
                     LINK_TICKS, "e", String.valueOf(body), "ship", host);
             Reply eye = Reply.of(bot().reportState().toString());
+            // A client standing beside flying craft is never left at an exact coordinate: the
+            // substrate's body visitors rewrite the positions of bodies near ships every tick, and
+            // each pass leaves double rounding behind — the drift measured here is billionths of a
+            // block. The contract is that he STANDS at the camera — a fall or a carry moves him by
+            // whole orders of magnitude more — so the positions are compared within that noise.
             requireArranged("the observer must be world-supported before looking: " + eye,
-                    eye.number("playerX") == cameraX + 0.5 && eye.number("playerY") == cameraY
-                            && eye.number("playerZ") == cameraZ + 0.5);
+                    Math.abs(eye.number("playerX") - (cameraX + 0.5)) <= 1.0E-4
+                            && Math.abs(eye.number("playerY") - cameraY) <= 1.0E-4
+                            && Math.abs(eye.number("playerZ") - (cameraZ + 0.5)) <= 1.0E-4);
             double dx = held.number("playerX") - eye.number("playerX");
             double dz = held.number("playerZ") - eye.number("playerZ");
             double dy = held.number("playerY") + 1 - eye.number("playerY") - eye.number("playerEyeHeightBlocks");
@@ -654,8 +787,27 @@ public class ACraftsFieldHoldsItsCrewOnTheClientTest extends AbstractOwnBootClie
     /** How far the held deck-up may sit from the commanded roll, as its world Y. */
     private static final double ROLL_HELD_UP_Y = 0.02;
 
-    /** The stretch the attitude hold is given to slew to the roll, in ticks: ten seconds for thirty degrees. */
+    /** The deadline the roll's link is given, in ticks: ten seconds for thirty degrees, far past the
+     *  handful a capped slew of that angle needs — a deadline, never an estimate of the slew. */
     private static final int ROLL_SLEW_TICKS = 200;
+
+    /** How high a craft is lifted off the launchpad it was assembled on before it is rolled, in
+     *  blocks. A hull resting on its pad cannot take a thirty-degree roll in place — the pad's
+     *  contact solve cancels the turn inside its resting cone while the commanded hold stands
+     *  unanswered — so the roll is flown in the air. Ten is past twice the ~4.3-block half-diagonal
+     *  of this fixture's hull (a 5x5 deck over a three-wide tank stack between corner motors: a
+     *  five-by-five-by-five bounding box), the bound a roll about any axis sweeps inside; the link
+     *  fires a block short of it, and nine clear is still twice that sweep. */
+    private static final double LIFT_CLEARANCE_BLOCKS = 10.0;
+
+    /** The climb's commanded world velocity, blocks per second. Four reaches the link's nine-block
+     *  clearance in under three seconds, a quarter of the budget that climb's link is given; the
+     *  coast the roll command spends stopping it rises into the room over the site (HEIGHT), not
+     *  against anything this number bounds. */
+    private static final double CLIMB_BLOCKS_PER_SECOND = 4.0;
+
+    /** Vanilla's default forward binding, W: the rider presses it to walk the mount whose carrot he holds. */
+    private static final int FORWARD_KEY = org.lwjgl.input.Keyboard.KEY_W;
 
     /** The stretch the model gate's decisions are summed over, once the body has been drawn. */
     private static final int MODEL_WINDOW_TICKS = 40;
