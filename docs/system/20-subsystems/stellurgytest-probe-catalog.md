@@ -1041,11 +1041,13 @@ counted within that pass, alongside the local player's posture. Its key-code rea
 sneak binding. The vanilla passenger-packet observer reports the applied result even if the client
 could not resolve the vehicle; waiting for that packet does not wait for successful mounting.
 
-`SkyFrameWindow`'s billboard observations distinguish attempted bodies from submitted quads: the
-size-law redirect delegates the original call unchanged and captures its inputs/output, vertex
-observers delegate native buffer writes, and the draw return records the actual submitted quad.
-Projection is read from the active GL matrices without changing GL state. Frame completion includes
-an explicit empty billboard array, so missing geometry remains observable.
+`SkyFrameWindow` publishes one completed native sky frame, bracketed by pure-recording insertions
+in the live boundary-sky mixin: frame begin clears the window's arrays, every `drawBody` attempt
+appends the identity production drew it under (`dimId`, `kindOrdinal`, the source position and
+radius in chart blocks), appearance classification appends its ordinal and dark verdict, and frame
+completion writes the `sky_frame_sample` record — the frame's counts and details, the
+classifications, and the `drawnBodies` array, empty when nothing was attempted, so missing
+geometry remains observable.
 
 `GasHarvestWindow` records one completed native flight update for its selected rocket, including
 absence of a timing call or mission. The law redirect calls the original once on unchanged inputs;

@@ -123,6 +123,9 @@ public abstract class MixinBoundarySkyEvents {
     private void stellurgyTest$frameBegun(float partialTicks, WorldClient world, Minecraft mc,
                                    CallbackInfo ci) {
         TestTrace.instrumentHere(INSTRUMENT);
+        if (world != null && world.provider != null) {
+            dev.stannismod.stellurgy.test.trace.SkyFrameWindow.beginFrame(world.provider.getDimension());
+        }
         stellurgyTest$bodiesThisFrame = 0;
         stellurgyTest$nebulaeThisFrame = 0;
         stellurgyTest$boundariesThisFrame = 0;
@@ -186,6 +189,7 @@ public abstract class MixinBoundarySkyEvents {
     private void stellurgyTest$bodyDrawn(BufferBuilder buffer,
                                   PacketSystemBodiesSync.RenderBody body, boolean labels,
                                   CallbackInfoReturnable<Boolean> cir) {
+        dev.stannismod.stellurgy.test.trace.SkyFrameWindow.drawn(body);
         stellurgyTest$bodiesThisFrame++;
         if (cir.getReturnValue()) {
             stellurgyTest$labelsThisFrame++;
