@@ -319,10 +319,12 @@ public class M1PlanetToPlanetMilestoneE2ETest extends AbstractPlayerE2ETest {
             + " {@code return originAt(zone, tick).plus(name.sectorX() * width, name.sectorY() * width,} placing a"
             + " moon-zone cell on the PLANET's origin — leg 7b, \"must keep station with it … range 15235 -> 76112"
             + " (drift 60877.0) while the moon travelled 60878\", 2026-09-30.")
-    @RedWitness(verdict = "leg 8: taken down", member = "TileAdvancedFlightComputer#descendTargetsIn",
+    @RedWitness(verdict = "leg 8: the approach stalls", member = "TileAdvancedFlightComputer#descendTargetsIn",
             at = "for (dev.stannismod.stellurgy.universe.SystemBody b : reg.skyBodiesAt(shipCoord))",
             replacedBy = "for (dev.stannismod.stellurgy.universe.SystemBody b : reg.bodiesAt(shipCoord))",
-            fails = "must be taken DOWN off the space cell", on = "2026-10-18")
+            fails = "must be able to FLY AT IT: he points at the largest part of the offset, holds a translation"
+                    + " key, and the range falls",
+            on = "2026-12-17")
     @RedWitness(verdict = "the build", member = "dev.stannismod.stellurgy.ship.assembly.ShipAssembly#build",
             at = "UUID assembled = VSIntegration.assembleBuiltTier2Ship(world, region);", replacedBy = "UUID assembled = null;",
             fails = "the BUILD pass must add a ship to the registry", on = "2026-12-17")

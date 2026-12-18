@@ -232,6 +232,19 @@ implementations `[V]`.
   server unable to boot (`TestBindingsCheck#recordProblem`) [V]
   [T `RedWitnessRecordFormTest#aLangKeyIsItsOwnLinesValue`, `#aPackageLedTypeNamesTheOneInItsPackage`,
   `#aConstantConditionIsRefusedAndTheSameDecisionThroughBooleanTrueIsNot`].
+- **MECH-TST-11 — how a red-witness record's health is judged, and what each gate cannot see.**
+  Three gates, none complete. `checkTestBindings` is FORM-fresh: it rewrites the bindings dump
+  and proves every record's member and `at` fragment locate in the compiled tree
+  (`test/contract/TestBindingsCheck.java:203-214`; `WitnessReplay.locateAll`,
+  `test/contract/WitnessReplay.java:221-235`) — it says nothing about whether the record's
+  sabotage still reddens its method, and a dead record passes it green (INV-TST-21). A REPLAY
+  is RUN-fresh: the record's replacement applied, its method run, its quoted failure required
+  (`build.gradle:472-479`, `replayHarnessWitnesses`) — the only gate that measures the record's
+  truth, at a booted tier per shard. Between them a REVIEW reads the record against the current
+  code — the quoted assert's order in the method, the sabotage against the scenario's
+  preconditions, the anchor against the mixin config — and is the default gate; a replay is
+  spent on an edited record, a sampled audit of a merge wave, or a structurally changed member.
+  [V]
 
 ## Subsystem → test coverage map
 
@@ -427,6 +440,24 @@ nothing about whether it triggers.
   FOR: the refusal is loud by design — measured 2026-10-16, a payload `"type"` silently retyped every
   record it touched — but it read the payload as a flat substring, and measured 2026-12-16 a survey
   dump's nested `entities[].type` refused every crewed preflight record and aborted its build.
+- **INV-TST-20 [V][SYS]** A replay reads the bindings dump as it stands on disk, never the
+  source tree: `replayHarnessWitnesses` resolves `build/reports/test-bindings/test-bindings.json`
+  (`test/contract/WitnessReplay.java:563`, stated at `:53-54`) and only `checkTestBindings`
+  rewrites that dump (`test/contract/TestBindingsCheck.java:203-208`). A record edited after the
+  last checker run is replayed in its OLD form — a healthy re-take reads NOT-RED, a removed
+  record matches nothing and reads `0 record(s)` — and nothing in the replay output names the
+  staleness. Regenerate the dump after any record edit, then replay.
+  FOR: the replay is the record's only run-fresh gate; a stale dump makes it measure a record
+  that no longer exists.
+- **INV-TST-21 [V][SYS]** `checkTestBindings` proves form-freshness only: every record's member
+  exists and its `at` fragment occurs exactly once in it (`WitnessReplay.locateAll`,
+  `test/contract/WitnessReplay.java:221-235`, run from `test/contract/TestBindingsCheck.java:209`).
+  It cannot see whether a record's sabotage still reddens its method — a record whose scenario
+  neutralizes the replacement, or whose member's decision moved to a second mechanism, passes
+  the checker green and is dead testimony until a replay or a review of the scenario catches it.
+  A green checker run is never record health.
+  FOR: a record-health claim must name the gate that produced it; the checker's green is
+  citable as form-fresh only.
 
 ## Failure modes & edge cases
 
