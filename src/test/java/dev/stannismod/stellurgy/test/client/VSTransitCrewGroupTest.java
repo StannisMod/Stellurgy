@@ -975,12 +975,21 @@ private String hud() throws Exception {
         // he lands: the drop is from above the ship, whatever edge he stepped off. A drop repeated
         // until a capture appeared would have hidden a deck that let a body fall through the first time.
         //
+        // How HIGH the drop is, is bounded by the craft's own gravity field: a deck hold begins and
+        // lasts only where that field reaches, and a craft with no gravity controller aboard is
+        // covered by the built-in field alone, 2.0 blocks from its nearest block (GravityResolution's
+        // builtInFieldRadiusBlocks). The seat this drops him over stands about 0.2 above the deck
+        // blocks, so a drop past about 1.8 holds his feet out of the field for the whole fall: the
+        // hold is released mid-air, the reason production's own trace logs as "noField", and the body
+        // is not taken again on its way down. 1.0 keeps his feet about 1.2 from the deck blocks and
+        // inside the field for the whole fall, while still clearing the seat he has just left.
+        //
         // The client's log, because the resolver that claims a body is the client's (the base's own
         // note on this family). Keyed on nothing but the type: this helper does not know the ship's
         // id, and the caller's assertions that follow name it.
         long captureMark = clientEvents().mark();
         try {
-            arrange("tp @a " + shipX + " " + (shipY + 4.0) + " " + shipZ + " 0 0");
+            arrange("tp @a " + shipX + " " + (shipY + 1.0) + " " + shipZ + " 0 0");
             clientEvents().awaitMatching(captureMark, "deck_carry",
                     reply -> !Events.records(reply).isEmpty(), "for any body",
                     "the deck never took the dropped body", 240);
@@ -1134,10 +1143,6 @@ private String hud() throws Exception {
                     + " take him back. Stopping at the release record would leave him at the deck's edge.")
     public void aCrewMemberLivesInHyperspaceUntilHeStepsOffHisShip() throws Exception {
 
-        // The void exempts creative and spectator on purpose, so the mode is SET rather than assumed:
-        // in either of them this scenario could only ever come back "he survived".
-        arrange("gamemode survival @a").raw();
-
         // Vanilla runs the sky pass only at renderDistanceChunks >= 4 and the harness pins the client
         // at 2, so without this the sky renderer never executes and every corridor reading below is
         // honestly zero for the wrong reason. Read back off the client's own field rather than
@@ -1151,6 +1156,20 @@ private String hud() throws Exception {
         int originDim = setup.originDim;
         awaitOwnShipUsable(setup);
         seatTheBot(originDim, setup.requireShipId());
+
+        // The void exempts creative and spectator on purpose, so the mode is SET rather than assumed:
+        // in either of them this scenario could only ever come back "he survived". It is set only
+        // NOW, with the seat holding him, and not before the boarding. The shared body reaches every
+        // scenario in free fall over the open-air plot — the between-scenario reset clears the fall
+        // distance once, at the plot, and the setup and seat search above add seconds more of it —
+        // and vanilla /tp carries what has accumulated into the origin cell (the reset's own note on
+        // CommandTP, which sets onGround and leaves fallDistance alone). In survival that
+        // inheritance landed on the ship's deck as lethal damage: the body died at the enter, the
+        // mount helper still seated the corpse (a probe mount checks no aliveness), the departure
+        // captured nobody, and the scenario reported a missing crew boarding 600 ticks later while
+        // every later scenario cascaded off the dead shared body. A seated pilot cannot fall, so
+        // from here the mode is safe to wear for the whole flight.
+        arrange("gamemode survival @a").raw();
 
         // ── CONTROL, in the origin cell ─────────────────────────────────────────────────────────
         // Two readings the hyperspace ones are read against. Without the first, "the corridor did not
@@ -1677,12 +1696,17 @@ private String hud() throws Exception {
         assertTrue("the sky pass gate must be open, read back off the client's own field: " + rd,
                 rd.get("skyPassEnabled").getAsBoolean());
 
-        arrange("gamemode survival @a");
-
         TransitSetup setup = TransitSetup.piloted(c -> arrange(c).raw());
         int originDim = setup.originDim;
         awaitOwnShipUsable(setup);
         seatTheBot(originDim, setup.requireShipId());
+
+        // Survival for the standing-on-deck readings, but only once the seat holds him: set before
+        // the boarding, the fall distance the plot's open air accumulates while this scenario sets
+        // up lands on the ship's deck at the enter and kills the shared body. The measurement and
+        // the full account sit at the livable-hyperspace scenario's own mode-set,
+        // {@link #aCrewMemberLivesInHyperspaceUntilHeStepsOffHisShip}.
+        arrange("gamemode survival @a");
 
         // ── READING 1, in an ordinary cell: no corridor ──────────────────────────────────────────
         long skyInCell = skyFrames();
@@ -1776,8 +1800,6 @@ private String hud() throws Exception {
     @Test
     public void aCrewMemberWhoStoodUpMidFlightArrivesOnHisFeet() throws Exception {
 
-        arrange("gamemode survival @a");
-
         TransitSetup setup = TransitSetup.piloted(c -> arrange(c).raw());
         int originDim = setup.originDim;
         awaitOwnShipUsable(setup);
@@ -1785,6 +1807,12 @@ private String hud() throws Exception {
         // Boards SEATED and jumps from the chair: that is what writes a SEATED departure record, and
         // the record is the subject here.
         seatTheBot(originDim, setup.requireShipId());
+
+        // Survival from the seat onward, never before it: in survival the fall distance the plot's
+        // open air adds while this scenario sets up lands on the ship's deck at the enter and kills
+        // the shared body — the measured death and its account are at
+        // {@link #aCrewMemberLivesInHyperspaceUntilHeStepsOffHisShip}'s mode-set.
+        arrange("gamemode survival @a");
         Events events = transitEvents(cmd -> read(cmd).raw());
         long mark = events.markInstrumented();
         long clientMark = clientEvents().mark();
