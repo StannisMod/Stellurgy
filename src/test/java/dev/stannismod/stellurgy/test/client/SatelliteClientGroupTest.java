@@ -621,8 +621,29 @@ public class SatelliteClientGroupTest extends AbstractSharedClientTest {
             standOnFloorTheClientHolds(site.x + 0.5, site.y, site.z + 2.5, 180, 0, "stand beside this region's terminal");
             int satelliteDim = condition == 2 ? 200 : site.dim;
             boolean dataSatellite = condition != 3;
-            String satellite = arrange("stellurgytest satellite create " + satelliteDim + " "
-                    + (dataSatellite ? "optical" : "solarEnergy") + " 0 0 100 1").text("id");
+            String satellite;
+            if (condition == 2) {
+                // The other world's satellite is asked only its range, a question the terminal
+                // answers before it asks about an orbit, so the create verb's orbit-less satellite
+                // serves that arm as it stands.
+                satellite = arrange("stellurgytest satellite create " + satelliteDim + " "
+                        + (dataSatellite ? "optical" : "solarEnergy") + " 0 0 100 1").text("id");
+            } else {
+                // Every other arm must get past the orbit gate, and the create verb never sets an
+                // orbit: the satellite is released through the rocket's own deployment, the one
+                // production path that does. Released equatorial at 10000 km it starts over
+                // meridian 0, in sight of this plot's sites for about 1400 ticks before the drift
+                // that then carries it past the horizon.
+                Reply launch = arrange("stellurgytest satellite rocket-with " + site.dim + " " + (site.x + 2)
+                        + " " + site.y + " " + (site.z + 2) + " 10000 0 "
+                        + (dataSatellite ? 0 : 3) + " 0 data").requireOk();
+                int rocket = launch.integer("rocketId");
+                disposeOfRocketAtEnd(rocket);
+                satellite = launch.text("satId");
+                act("stellurgytest satellite deploy " + rocket).requireOk();
+                scenario().requireArranged("the release must have put the satellite on an orbit: region " + region,
+                        read("stellurgytest satellite place " + satellite).bool("hasOrbit"));
+            }
             try {
                 if (dataSatellite) {
                     scenario().requireArranged("the owned optical satellite must hold the input data",
@@ -635,7 +656,15 @@ public class SatelliteClientGroupTest extends AbstractSharedClientTest {
                 openTerminalStatusAt(site, TileSatelliteTerminal.Outcome.NO_POWER,
                         "the chip's insertion is tried at once against the empty power store, so the"
                                 + " screen opens on the power refusal");
-                int cost = read("stellurgytest satellite-terminal info " + at).integer("powerPerOperation");
+                // No verb reads the terminal's price back, so the region asks one and reads the price
+                // off the settled refusal: the connect button against the still-empty store spends
+                // nothing, and the record the settled ask writes names what it would have charged.
+                long priced = serverEvents().mark();
+                bot().clickButtonById(0);
+                Reply ask = Reply.of(serverEvents().awaitRecordWithFields(priced, "satellite_terminal_request",
+                        "the refused connect ask must settle, naming its price", 200,
+                        "x", x, "y", y, "z", z));
+                int cost = ask.integer("powerPerOperation");
                 scenario().requireArranged("a positive operation cost must separate the power boundary", cost > 0);
                 // condition 1 parks the store below one try's cost; the other conditions hold headroom for
                 // the background polls the chip keeps running.
@@ -656,11 +685,13 @@ public class SatelliteClientGroupTest extends AbstractSharedClientTest {
                                 "the poll's cadence must keep refusing while it cannot pay", 200,
                                 "x", x, "y", y, "z", z, "outcome", "NO_POWER");
                         assertEquals("a poll the terminal cannot pay for must not run its body: "
-                                        + "no poll record may exist while the cadence refuses: region " + region,
-                                0, Events.records(serverEvents().since(requested, "satellite_auto_started")).size());
+                                        + "no poll record of this terminal may exist while its cadence refuses: region " + region,
+                                0, Events.recordsWhereAll(serverEvents().since(requested, "satellite_auto_started"),
+                                        "x", x, "y", y, "z", z).size());
                         assertEquals("a poll the terminal cannot pay for must not run its body: "
-                                        + "no finished poll record either: region " + region,
-                                0, Events.records(serverEvents().since(requested, "satellite_auto_finished")).size());
+                                        + "no finished poll record of this terminal either: region " + region,
+                                0, Events.recordsWhereAll(serverEvents().since(requested, "satellite_auto_finished"),
+                                        "x", x, "y", y, "z", z).size());
                         dataAfter = Reply.of(refusal).integer("terminalData");
                     } else {
                         Reply completed = Reply.of(serverEvents().awaitRecordWithFields(requested, "satellite_auto_finished",
@@ -711,6 +742,9 @@ public class SatelliteClientGroupTest extends AbstractSharedClientTest {
             } finally {
                 bot().closeScreen();
                 arrange("stellurgytest satellite set-dead " + satelliteDim + " " + satellite);
+                // A chip left in a paid terminal keeps polling for the rest of the class, so the
+                // store is drained to keep this region's terminal quiet behind its region.
+                arrange("stellurgytest machine stored-energy " + at + " 0");
             }
         }
     }
