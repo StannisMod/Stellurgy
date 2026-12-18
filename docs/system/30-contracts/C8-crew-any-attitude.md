@@ -232,8 +232,9 @@ reaches LOADED entities only. The pending dismount/boarding seed is per client w
   terrain); a flyer who LEAVES the stay region is released mid-flight and never yanked
   back (C4's region-exit release, unchanged).
   The clause is met by the DECK FRAME `[V]`: `DeckFrameTick` keeps a flyer in the same episode
-  (`admissible` does not refuse flight; a flying held body is let go only by leaving the stay region,
-  `DeckFrameTick.isFlying:483`), and runs his UNMODIFIED vanilla update in the deck's frame — where
+  (`admissible` does not refuse flight; a flying held body is let go by leaving the stay region or
+  the craft's FIELD — the `noField` release, C4's flyer clause, `DeckFrameTick.runInDeckFrame:1083-1085`),
+  and runs his UNMODIFIED vanilla update in the deck's frame — where
   subspace +Y is the deck normal, so vanilla's own creative flight IS variant A. Flight over the outer
   hull is world flight. No partial hold-without-deck-kinematics state exists (the forbidden split).
   Pinned: `VSCrewInteriorBoardingTest#aFlyingCrewMemberAscendsAlongTheDeckNormalAndReseatsOnFlightOff`

@@ -973,7 +973,8 @@ public final class DeckFrameTick {
      * A player in creative flight. Flying aboard is a MODE of the hold, not a reason to let go: his
      * own flight, run in the deck's frame, is the deck-axis flight the crew contract asks for — up is
      * the deck normal there, and vanilla adds no gravity while he flies. What it changes is when the
-     * deck lets him go: only by leaving the craft's region, never for want of a deck under his feet.
+     * deck lets him go: by leaving the craft's region or its field (the field law releases a flyer
+     * too), never for want of a deck under his feet.
      */
     private static boolean isFlying(Entity entity) {
         return entity instanceof EntityPlayer && ((EntityPlayer) entity).capabilities.isFlying;
