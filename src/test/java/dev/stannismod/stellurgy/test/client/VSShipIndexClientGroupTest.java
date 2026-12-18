@@ -250,11 +250,19 @@ public class VSShipIndexClientGroupTest extends AbstractSharedVsClientTest {
                 0, ClientShipRenderTiles.inClaim(bot(), centreX, centreZ));
     }
 
-    /** The shipyard claim, as {@code x,z} of its centre chunk, that {@code ship}'s spawn record names. */
+    /**
+     * The shipyard claim, as {@code x,z} of its centre chunk, that {@code ship}'s spawn record names.
+     * A record naming no claim REFUSES the scenario: the claim is what these scenarios stand on, and
+     * a null handed back would surface at the caller as a bare NullPointerException instead of as
+     * the absent instrument field it is.
+     */
     private String claimOf(long mark, String ship) throws Exception {
         String spawned = serverEvents().awaitRecordWithFields(mark, "ship_spawned",
                 "the spawn of " + ship + " must be recorded", LINK_TICKS, "vsShip", ship);
-        return Events.text(spawned, "claim");
+        String claim = Events.text(spawned, "claim");
+        scenario().requireArranged("the spawn record of " + ship + " must name its shipyard claim, or"
+                + " nothing here can say which claim the craft stands on: " + spawned, claim != null);
+        return claim;
     }
 
     /**
