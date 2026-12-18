@@ -68,7 +68,7 @@ public class SkyLabelsStartupGroupTest extends com.github.stannismod.forge.testi
                                 drawn, "sky_frame_sample", "the completed native sky, including an empty sky", 200,
                                 "handle", String.valueOf(handle)));
                         java.util.Set<String> bodyIds = new java.util.TreeSet<>();
-                        for (String encoded : observed.objectArray("billboards")) {
+                        for (String encoded : observed.objectArray("drawnBodies")) {
                             dev.stannismod.stellurgy.test.Reply body = dev.stannismod.stellurgy.test.Reply.of(encoded);
                             bodyIds.add(body.integer("kindOrdinal") + ":" + body.integer("dimId"));
                         }
