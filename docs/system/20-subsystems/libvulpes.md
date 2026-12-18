@@ -274,12 +274,19 @@ and C2. `BasePacket.idMap` is an empty map that nothing fills (the one put is co
 
 **Every decoder reads bytes only and touches no world**; everything a packet does happens on the game thread, and a C→S packet is first
 judged by ONE sender check, `PacketSenderCheck`: the address must be in the **sender's own world** (a client-sent
-dimension that is not his is refused, never looked up), a machine within **container reach** of him (distance² ≤ 64 to the block centre;
-VS-aware, because the physics mod overrides `getDistanceSq` for a player aboard a ship, and measured as well where
-the ship held the block the tick before, so the ship's own motion never takes it out of reach — INV-LVP-36), an item action within his **click reach** of what
+dimension that is not his is refused, never looked up), a machine within **container reach** of him, an item action within his **click reach** of what
 it touches, an entity one the server's tracker is **showing** him. A refusal is dropped and logged once per packet, never thrown
 [V][T] `network/PacketSenderCheck.java:26-110`, `ClientPacketSenderServerGroupTest` (beyond reach, another world, an undecodable payload,
-a packet naming no world). **`PacketMachine`** addresses an `INetworkMachine` tile by `(dimension, x, y, z, byte id)` plus a payload that
+a packet naming no world). The **machine-reach** leg is split by path: a packet asks the target's own gate,
+`INetworkMachine#canBeUsedBy` — usually `MachineReach.reaches` (`network/PacketEntity.java:149`, `INetworkMachine.java:24-30`,
+`util/MachineReach.java:38-49`: distance² ≤ 64 to the block centre, VS-aware because the physics mod overrides
+`getDistanceSq` for a player aboard a ship) — judged against the block's CURRENT pose, which is safe because each tick's END
+phase, after the physics tick moved the ships, re-seats a seated sender at his seat through the transform that tick just wrote
+(`integration/vs/DeckFollowsItsShip.java:26-30` at LOWEST priority, after `EventsCommon.java:248-250`, calling
+`entity/EntityDummy.java:484`): a ship's own motion never takes the block out of his reach (INV-LVP-36). The GUI path keeps
+`PacketSenderCheck#withinContainerReach`, which also measures where the ship held the block the tick before and lets the nearer
+count; the modular container is that check's sole remaining production caller (`inventory/ContainerModular.java:171`).
+**`PacketMachine`** addresses an `INetworkMachine` tile by `(dimension, x, y, z, byte id)` plus a payload that
 machine itself writes; the server half refuses a header short of `HEADER_BYTES`, another world and an address beyond reach, drops a
 missing block or tile, and treats anything the machine's own reader throws on the client's bytes as a refusal
 [V] `network/PacketMachine.java:83-160`. **`PacketEntity`** does the same for `INetworkEntity` by dimension + entity id, resolving the
@@ -560,11 +567,15 @@ and vanilla `TileEntity.java:36-39` read; the resulting key was not printed in a
   contract, simulate included, is the one every machine honours.
 - **INV-LVP-36 [T][BEH]** A ship's own motion never takes a block aboard it out of a sender's reach: a seated
   pilot's input reaches his seat however fast his ship flies. The physics mod moves a ship at the END of a world
-  tick, after the entities aboard it were placed by its previous pose (`EventsCommon.java:247`,
-  `entity/EntityDummy.java:443`), so a packet judged at the start of the next tick finds the block one tick of
-  travel away from where its sender was put; the sender is therefore judged against the block where the ship
-  held it when he was placed as well as where it holds it now, and the nearer counts
-  (`network/PacketSenderCheck.java`; MECH-LVP-12). Pinned by
+  tick (`EventsCommon.java:248-250`), and the same END phase at LOWEST priority — after the ships have moved —
+  re-seats every bound rider at his seat's live position through the transform that tick just wrote
+  (`integration/vs/DeckFollowsItsShip.java:26-30` → `entity/EntityDummy.java:484`; both sides read their own
+  synced transform, so client and server agree), so a packet judged at the start of the next tick is measured
+  by its machine gate (`INetworkMachine#canBeUsedBy` → `MachineReach.reaches`) against the pose the sender was
+  just re-seated at — a tick of the ship's travel never opens a gap (MECH-LVP-12). The GUI path keeps the older
+  double measurement — where the ship held the block the tick before as well as where it holds it now, the nearer
+  counting (`network/PacketSenderCheck.java:69`; the modular container is its sole remaining production caller,
+  `inventory/ContainerModular.java:171`). Pinned by
   `VSGroundFlightGroupTest#aSeatedPilotIsHeardAtAnySpeedOfHisShip`.
 
 Assumptions: one of 24 (`[A]` on the tile-id domain above) — within the 10 % bound of the methodology's P3.
