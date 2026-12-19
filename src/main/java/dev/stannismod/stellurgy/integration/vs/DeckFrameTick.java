@@ -1337,6 +1337,18 @@ public final class DeckFrameTick {
     private static final int MAPPING_NOISE_ULPS = 8;
 
     /**
+     * The worst embed a surface writer has been measured to leave, in blocks. Measured 2026-12-19
+     * at the mount handoff's capture point: seven seatings of the rider family's protocol left a
+     * held pig's foot 3.66e-5..4.03e-5 BELOW its floor top (the same point's green-era capture sat
+     * ABOVE it by 4.6e-12 - the writer can be exact, and nothing between the two scales has been
+     * observed). The tolerance sits at 2.5x the measured worst, inside the empty decade between it
+     * and the motion scale (~0.08 blocks a tick): an embed this shallow is seating precision, not a
+     * position claim, while vanilla's collision rest cannot fire from below the top at ANY depth -
+     * which is the ratchet this tolerance exists to close. Re-measure if a seating exceeds it.
+     */
+    private static final double SEATING_EMBED_TOLERANCE = 1e-4;
+
+    /**
      * Lift an entity out of any block its deck point overlaps by no more than the inconsistency
      * the mapping itself can have imparted - and nothing deeper.
      *
@@ -1350,8 +1362,12 @@ public final class DeckFrameTick {
      * floor top, which a plain numeric-error bound calls a real embed - and vanilla cannot recover
      * from below the top, so the pig sank through the deck and the episode released it. The lift
      * bound is the craft's DECLARED motion at that point over one tick, plus the transform's own
-     * numeric error; any overlap deeper than both is a real one - the writer put the entity inside
-     * a block - and is left to vanilla, as it would be on the ground.</p>
+     * numeric error, plus the worst precision a surface writer has been measured to leave
+     * ({@link #SEATING_EMBED_TOLERANCE} - the pig's 3.83e-5 is that term's own measured instance,
+     * and it needs it: at the arrival tick the declared motion's component on the embed axis can
+     * be under the embed while the pose pair that produced it was not); any overlap deeper than
+     * all three is a real one - the writer put the entity inside a block - and is left to vanilla,
+     * as it would be on the ground.</p>
      */
     private static void clearOfMappingNoise(Entity entity, double[] local) {
         double dust = MAPPING_NOISE_ULPS * Math.ulp(
@@ -1374,7 +1390,7 @@ public final class DeckFrameTick {
                     best = i;
                 }
             }
-            if (Math.abs(out[best]) > dust + Math.abs(carried[best / 2])) {
+            if (Math.abs(out[best]) > dust + SEATING_EMBED_TOLERANCE + Math.abs(carried[best / 2])) {
                 continue;
             }
             local[best / 2] += out[best];

@@ -78,8 +78,12 @@ holds, and who may displace one. **The code is a snapshot; this document is the 
 - **ENT-4 (results are adopted) — a result write sets the position; the deck re-derives its frame from
   it and never compares it against a held copy.** A position mapped in from the world is lifted out of
   any block it overlaps by no more than the deck's own motion at that point over one tick — its DECLARED
-  velocity there on the deck's axes (`DeckFrameTick.deckMotionSinceTheWriter:1369`) plus the transform's
-  own error (8 ulps of the largest coordinate, `DeckFrameTick.MAPPING_NOISE_ULPS`): every writer on the
+  velocity there on the deck's axes (`DeckFrameTick.deckMotionSinceTheWriter:1411`) plus the transform's
+  own error (8 ulps of the largest coordinate, `DeckFrameTick.MAPPING_NOISE_ULPS`) plus the worst
+  precision a surface writer has been measured to leave (`DeckFrameTick.SEATING_EMBED_TOLERANCE:1349`,
+  1e-4 blocks - the mount seating's capture point measured 3.66e-5..4.03e-5 below the floor top across
+  seven seatings; vanilla's collision rest cannot fire from below the top at any depth, so an unlifted
+  seating embed is a one-way sink): every writer on the
   surface — vanilla's collision rest, the substrate's drag, the deck's own mapOut — writes at tick
   granularity through the pose as it stood, and the read goes through the pose as it stands now, so
   what the arrival carries is the deck's motion between the two poses; a deeper overlap is the writer's.
