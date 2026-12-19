@@ -2738,10 +2738,43 @@ public class VSCrewCaptureContractTest extends AbstractSharedVsClientTest {
     public void aPlayerOnTheOuterHullOfASpinningCraftStaysWhereHeLanded() throws Exception {
         // R11-OK: the outer hull's carry of the player through a rotation; asserted in staysWhereHeLanded.
         PilotSeat seat = rollOver(180.0);
+        // The attitude pace capture, additive to every verdict below: the spin is recorded on both
+        // the physics step and the game tick, each sample stamped with the wall clock it was taken
+        // at, so which clock the precession followed is a question the records can answer.
+        long paceMark = serverEvents().markInstrumented();
+        Reply paceOpened = read("stellurgytest invoke-static "
+                + "dev.stannismod.stellurgy.test.trace.AttitudePaceWindow open 0 " + scenarioShipId);
+        scenario().requireArranged("the attitude pace window must open on this craft: " + paceOpened,
+                paceOpened.bool("ok"));
+        int paceHandle = Integer.parseInt(paceOpened.text("returned").trim());
         int playerId = putOnTheFace(seat, HULL_CELL_DX, HULL_CELL_DZ, 0.1, 0.0f);
         advanceServerAndClient(OUTER_HULL_LAND_TICKS);
-        staysWhereHeLanded(seat, playerId, "Spinning", 0.0,
-                "force-rot-by-id 0 " + scenarioShipId + " " + SPIN_RATE, HOLD_THE_ATTITUDE_REACHED);
+        try {
+            staysWhereHeLanded(seat, playerId, "Spinning", 0.0,
+                    "force-rot-by-id 0 " + scenarioShipId + " " + SPIN_RATE, HOLD_THE_ATTITUDE_REACHED);
+        } finally {
+            read("stellurgytest invoke-static "
+                    + "dev.stannismod.stellurgy.test.trace.AttitudePaceWindow close " + paceHandle);
+            reportAttitudePace(paceMark);
+        }
+    }
+
+    /**
+     * Every attitude pace sample the window wrote, printed as received — one line a physics step,
+     * one a game tick, each carrying its wall clock. The records are the measurement; turning them
+     * into a verdict is the reader's work, after the run.
+     */
+    private void reportAttitudePace(long paceMark) throws Exception {
+        String[][] dumps = {
+                {"paceStep", "attitude_pace_step"}, {"paceTick", "attitude_pace_tick"},
+                {"pacePre", "attitude_pace_pre"}, {"paceForce", "attitude_pace_force"},
+                {"pacePoint", "attitude_pace_pointforce"}, {"paceContact", "attitude_pace_contact"},
+                {"pacePlayer", "attitude_pace_player"}};
+        for (String[] dump : dumps) {
+            for (String record : Events.records(serverEvents().since(paceMark, dump[1]))) {
+                System.out.println("[crewcap] " + dump[0] + " " + record);
+            }
+        }
     }
 
     /**

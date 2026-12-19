@@ -74,7 +74,9 @@ enum MechanicsInstrument {
     SUBSYSTEM_TICK_CLOSE("dev.stannismod.stellurgy.test.trace.SubsystemTickWindow", "close", Kind.RECORDER),
     PLANET_NBT_WIRE_OPEN("dev.stannismod.stellurgy.test.trace.PlanetNbtWireWindow", "open", Kind.RECORDER),
     PLANET_NBT_WIRE_CLOSE("dev.stannismod.stellurgy.test.trace.PlanetNbtWireWindow", "close", Kind.RECORDER),
-    PLANET_NBT_WIRE_INCLUDE("dev.stannismod.stellurgy.test.trace.PlanetNbtWireWindow", "includeDimension", Kind.RECORDER);
+    PLANET_NBT_WIRE_INCLUDE("dev.stannismod.stellurgy.test.trace.PlanetNbtWireWindow", "includeDimension", Kind.RECORDER),
+    ATTITUDE_PACE_WINDOW_OPEN("dev.stannismod.stellurgy.test.trace.AttitudePaceWindow", "open", Kind.RECORDER),
+    ATTITUDE_PACE_WINDOW_CLOSE("dev.stannismod.stellurgy.test.trace.AttitudePaceWindow", "close", Kind.RECORDER);
 
     /** What an instrument does; the kind is the claim a reviewer checks against the body. */
     enum Kind {

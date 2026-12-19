@@ -137,7 +137,7 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
                 assertTrue("every held update must retain the initially chosen eligible owner: " + update,
                         owner.equals(Events.text(update, "ship")));
             }
-            requireSharedSupport(before, first, peer, assembly);
+            requireSharedSupport(before, first, peer, assembly, "the read before the ownership window");
             java.util.List<String> releases = Events.recordsWhere(deckLog.since(overlap, "deck_released"),
                     "e", Integer.toString(body));
             java.util.List<String> entries = Events.recordsWhere(deckLog.since(overlap, "deck_entered"),
@@ -147,7 +147,7 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
             Reply after = read("stellurgytest vs player-ship-data 0 " + body + " " + first.shipId + " " + peerId);
             assertTrue("the body must keep its initially chosen field host: " + after,
                     owner.equals(after.text("deckHeldBy")));
-            requireSharedSupport(after, first, peer, assembly);
+            requireSharedSupport(after, first, peer, assembly, "the read after the ownership window");
             requireArranged("the subject must really update throughout the ownership window: " + after,
                     after.integer("ticksExisted") - before.integer("ticksExisted") >= 20);
         } finally {
@@ -220,7 +220,8 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
         }
     }
 
-    private void requireSharedSupport(Reply body, Craft first, Craft peer, long since) throws Exception {
+    private void requireSharedSupport(Reply body, Craft first, Craft peer, long since, String when)
+            throws Exception {
         // Both decks' pose and attitude at the failing read: the straddle verdict maps the body into
         // BOTH frames, so which frame is off - and by position or by tilt - is what this evidence
         // names. Raw replies, never refused: a peer the world stopped holding is itself an answer.
@@ -228,8 +229,18 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
         String peerNow = read("stellurgytest vs ship-info 0 id " + peer.shipId).raw();
         requireArranged("both named frames must resolve in the same body snapshot: " + body,
                 body.bool("shipResolved:" + first.shipId) && body.bool("shipResolved:" + peer.shipId));
+        // The four deviations the conjunct below tests, spelled out beside the raw values: WHICH
+        // frame missed, and by how much, is the difference between a park that never put the two
+        // planes together (the pre-window read fails) and a body or deck that moved between the
+        // reads (the post-window one does).
+        String straddle = " (" + when + ": first-edge off "
+                + (body.number("bodyShipFrameX:" + first.shipId) - (first.seat.seatX + 3))
+                + ", peer-edge off " + (body.number("bodyShipFrameX:" + peer.shipId) - (peer.seat.seatX - 2))
+                + ", first-plane off " + (body.number("bodyShipFrameY:" + first.shipId) - first.seat.seatY)
+                + ", peer-plane off " + (body.number("bodyShipFrameY:" + peer.shipId) - peer.seat.seatY) + ")";
         // 0.25 is this actor's half-width; 0.05 is DeckBoarding.STANDING_TOLERANCE.
-        requireArranged("the body's footprint must straddle both floor edges at standing height: " + body
+        requireArranged("the body's footprint must straddle both floor edges at standing height" + straddle
+                + ": " + body
                 + " (the first " + firstNow + ", deck-up Y " + ShipInfo.upYOrNaN(firstNow)
                 + "; the peer " + peerNow + ", deck-up Y " + ShipInfo.upYOrNaN(peerNow) + ")"
                 + " | " + physicsTimeline(since, first.shipId, peer.shipId),
@@ -454,9 +465,9 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
         rollTo(craft, 60.0);
         int cowId = putOnDeck(craft, "minecraft:cow", 1.5, 1.5);
         double[] landed = onTheDeckTop(craft, cowId, "the tilted deck");
-        panic(cowId);
+        long burnedAt = panic(cowId);
         GameTicks.advance(client(), GameTicks.server(), COW_WINDOW_TICKS);
-        requireStillOnTheDeck(craft, cowId, landed, COW_WINDOW_TICKS, "tilted60");
+        requireStillOnTheDeck(craft, cowId, landed, COW_WINDOW_TICKS, "tilted60", burnedAt);
     }
 
     /**
@@ -474,11 +485,11 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
         railTheDeck(craft);
         int cowId = putOnDeck(craft, "minecraft:cow", 1.5, 1.5);
         double[] landed = onTheDeckTop(craft, cowId, "the level deck");
-        panic(cowId);
+        long burnedAt = panic(cowId);
         rollTo(craft, 150.0);
         requireArranged("the deck must have rolled past a right angle (deck-up world Y " + deckUpY(craft)
                 + ")", deckUpY(craft) < -0.5);
-        requireStillOnTheDeck(craft, cowId, landed, SLEW_TICKS, "rollover");
+        requireStillOnTheDeck(craft, cowId, landed, SLEW_TICKS, "rollover", burnedAt);
     }
 
     // -- the environment: the world's facts at the world point, the craft's at its own (ENT-9) ---------
@@ -1000,7 +1011,8 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
                 java.util.List<String> heat = Events.recordsWhereAll(deckLog.since(mark, "living_hurt"),
                         "e", Integer.toString(body), "damage", "onFire");
                 assertTrue("a cool world must not cause heat damage from a hot shipyard or zero-height column: "
-                        + heat, heat.isEmpty());
+                        + heat + (heat.isEmpty() ? "" : heatSourceAtTheClosedWindow(craft, body, mark, since)),
+                        heat.isEmpty());
                 Reply alive = read("stellurgytest entity info 0 " + body);
                 requireArranged("the golem must have been simulated across the cool window: " + alive,
                         alive.bool("isAlive") && alive.integer("ticksExisted") >= 40);
@@ -1011,6 +1023,44 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
                         arrange("stellurgytest entity remove 0 " + body).bool("ok"));
             }
         }
+    }
+
+    /**
+     * Where a golem that took heat damage in a cool world actually stood when the window closed, and
+     * what answers at the addresses its heat check reads: every hurt it took (a fall names a fall),
+     * the deck's own account of taking and releasing it, its position and motion, the craft's pose,
+     * the biome and temperature at its CURRENT world address, the same at its subspace address (the
+     * yard column the biome object comes from, and the altitude the check reads when the world point
+     * cannot be mapped), and the craft's physics timeline. Built only once the verdict is red, and
+     * every read in it is raw and ungated: a golem that burned to death is itself an answer, and a
+     * refusal raised inside a diagnostic would replace the failure it exists to name.
+     */
+    private String heatSourceAtTheClosedWindow(Craft craft, int body, long mark, long since) throws Exception {
+        String id = Integer.toString(body);
+        StringBuilder out = new StringBuilder("; at the closed window: every hurt "
+                + Events.recordsWhere(deckLog.since(mark, "living_hurt"), "e", id)
+                + ", the deck's holds " + Events.recordsWhere(deckLog.since(mark, "deck_entered"), "e", id)
+                + " and releases " + Events.recordsWhere(deckLog.since(mark, "deck_released"), "e", id));
+        Reply golem = Reply.of(read("stellurgytest entity info 0 " + body).raw());
+        out.append(", the golem ").append(golem)
+                .append(", the craft ").append(read("stellurgytest vs ship-info 0 id " + craft.shipId).raw());
+        if (golem.has("posX")) {
+            Reply hold = Reply.of(read("stellurgytest vs player-ship-data 0 " + body + " " + craft.shipId).raw());
+            out.append(", the hold ").append(hold)
+                    .append(", the world at the golem's address ")
+                    .append(read("stellurgytest block biome-at 0 " + (int) Math.floor(golem.number("posX"))
+                            + " " + (int) Math.floor(golem.number("posY")) + " "
+                            + (int) Math.floor(golem.number("posZ"))).raw());
+            if (hold.has("bodyShipFrameX")) {
+                out.append(", the yard at the golem's subspace address ")
+                        .append(read("stellurgytest block biome-at 0 "
+                                + (int) Math.floor(hold.number("bodyShipFrameX")) + " "
+                                + (int) Math.floor(hold.number("bodyShipFrameY")) + " "
+                                + (int) Math.floor(hold.number("bodyShipFrameZ"))).raw());
+            }
+        }
+        out.append(" | ").append(physicsTimeline(since, craft.shipId));
+        return out.toString();
     }
 
     // -- arrangement and the reading shared by the cow scenarios ------------------------------------
@@ -1040,8 +1090,8 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
      * Wherever the cow's AI took it, it stands on this craft's deck: on the ground, not below the
      * deck's top face and not far above it, and inside the deck's footprint. Its path is not read.
      */
-    private void requireStillOnTheDeck(Craft craft, int cowId, double[] landed, int window, String label)
-            throws Exception {
+    private void requireStillOnTheDeck(Craft craft, int cowId, double[] landed, int window, String label,
+            long burnedAt) throws Exception {
         double[] later = deckPoint(craft, cowId);
         simulatedBetween(landed, later, window);
         Reply r = Reply.of(read("stellurgytest vs player-ship-data 0 " + cowId + " " + craft.shipId).raw());
@@ -1049,7 +1099,8 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
         double offX = Math.abs(later[0] - (craft.seat.seatX + 0.5));
         double offZ = Math.abs(later[2] - (craft.seat.seatZ + 0.5));
         String evidence = evidence(landed, later, craft, cowId) + " onGround=" + r.bool("playerOnGround")
-                + " yaw=" + r.textOr("rotationYaw", "?") + " hasPath=" + r.textOr("hasPath", "?");
+                + " yaw=" + r.textOr("rotationYaw", "?") + " hasPath=" + r.textOr("hasPath", "?")
+                + cowPanicSince(burnedAt, cowId);
         System.out.println("[deck-living] cow" + label + " height=" + height + " offX=" + offX + " offZ="
                 + offZ + " along=" + along(landed, later) + evidence);
         requireArranged("the cow must have moved itself, or nothing here is about a mob's own movement"
@@ -1066,10 +1117,63 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
                 offX <= DECK_HALF_WIDTH && offZ <= DECK_HALF_WIDTH);
     }
 
-    /** Set the cow on fire, so that its own AI runs it about the deck. */
-    private void panic(int cowId) throws Exception {
+    /**
+     * The cow's own premise, read off the records since its burn began: how long the fire actually
+     * hurt it (a panic dose that ended early leaves the AI nothing to run from), whether the deck
+     * let it go during the window (with production's own reason), and whether its held position
+     * ever moved between two held ticks. The end read's {@code hasPath} cannot tell a path never
+     * granted from one finished; a trajectory whose widest step is float noise can, because a path
+     * that was ever followed moves the body that took it.
+     */
+    private String cowPanicSince(long since, int cowId) throws Exception {
+        String id = Integer.toString(cowId);
+        java.util.List<String> burns = Events.recordsWhereAll(deckLog.since(since, "living_hurt"),
+                "e", id, "damage", "onFire");
+        java.util.List<String> releases = Events.recordsWhere(deckLog.since(since, "deck_released"), "e", id);
+        java.util.List<String> carried = Events.recordsWhere(deckLog.since(since, "deck_carry"), "e", id);
+        double widest = 0.0;
+        for (int i = 1; i < carried.size(); i++) {
+            double[] a = localOf(carried.get(i - 1));
+            double[] b = localOf(carried.get(i));
+            if (a != null && b != null) {
+                widest = Math.max(widest, Math.hypot(Math.hypot(b[0] - a[0], b[1] - a[1]), b[2] - a[2]));
+            }
+        }
+        return " burns=" + burns + " releases=" + releases + " heldTicks=" + carried.size()
+                + " firstLocal=" + (carried.isEmpty() ? "none" : Events.text(carried.get(0), "local"))
+                + " lastLocal=" + (carried.isEmpty() ? "none" : Events.text(carried.get(carried.size() - 1), "local"))
+                + " widestHeldStep=" + widest;
+    }
+
+    /** One deck_carry record's {@code local} position as {x, y, z}, or null when it carries none readable. */
+    private static double[] localOf(String record) {
+        String local = Events.text(record, "local");
+        if (local == null) {
+            return null;
+        }
+        String[] parts = local.split(",");
+        if (parts.length != 3) {
+            return null;
+        }
+        try {
+            return new double[]{Double.parseDouble(parts[0]), Double.parseDouble(parts[1]),
+                    Double.parseDouble(parts[2])};
+        } catch (NumberFormatException notANumber) {
+            return null;
+        }
+    }
+
+    /**
+     * Set the cow on fire, so that its own AI runs it about the deck. The mark returned is from
+     * before the burn: the records since it are the burn's own account - how long the fire actually
+     * hurt the cow, and whether its held position ever changed - which is the premise the running
+     * verdicts below stand on.
+     */
+    private long panic(int cowId) throws Exception {
+        long mark = deckLog.markInstrumented();
         Reply lit = Reply.of(arrange("stellurgytest entity ignite 0 " + cowId + " " + PANIC_SECONDS).raw());
         requireArranged("the cow must be burning: " + lit, lit.bool("burning"));
+        return mark;
     }
 
     // -- a living body on the OUTER hull stays where it landed ------------------------------------
