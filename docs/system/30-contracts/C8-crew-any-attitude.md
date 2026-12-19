@@ -448,13 +448,22 @@ held point is re-imaged through the craft's current pose at tick end (`DeckFollo
   ask too. The same predicate is asked on admission and on every held update (a held body that
   enters one is released).
 - **The player, on the SERVER** `[T]`: his living update (from
-  `NetHandlerPlayServer.update`, not the world tick) runs in the deck frame (`DeckFrameTick.updatePlayer:221`)
+  `NetHandlerPlayServer.update`, not the world tick) runs in the deck frame (`DeckFrameTick.updatePlayer:384`)
   from the deck point his client's last packet DECLARED — taken onto the deck as the packet is handled
-  (`DeckFrameTick.claimArrived:338`, C23 DECKSYNC-7), held between packets, and re-derived from his world
-  position only after somebody else has written it (the network handler's own write of him back
-  after his update is the deck's bookkeeping, `DeckFrameTick.restoreAfterUpdate:317` — a write cannot be
-  told by its VALUE, since vanilla's teleports assign the position fields first and then write those
-  same values); his `move(PLAYER)` replay collides
+  (`DeckFrameTick.claimArrived:569`, C23 DECKSYNC-7), held between packets; at the end of every update the
+  deck writes him back out through the pose as it stands NOW and books that as its own write (`out*`,
+  `mappedOut`) — without this write his world position is only ever what his packets put there, and inside
+  VS's teleport pin (every movement packet for the 50 ticks after a ship teleport re-asserts one frozen
+  server position) the re-derive would run every tick through the moving pose and walk him out of the
+  region. He is re-derived from his world position only after somebody else has written it AND MOVED HIM
+  off the deck's own write — a write that re-asserts where the deck's own write left him carries no
+  position information (`DeckFrameTick.departsFromLastWrite:1420`; a write cannot be told by its VALUE,
+  since vanilla's teleports assign the position fields first and then write those same values); and the
+  network handler's write of him back after his update re-asserts THE DECK'S OWN WRITE, not vanilla's
+  captured packet position — vanilla captures that before the update and re-asserts it after
+  (`NetHandlerPlayServer.update:184-186`), so the captured one would erase the own write every tick, and
+  re-deriving a one-tick-stale own write through the advanced pose shifts him by exactly the per-tick
+  motion (`DeckFrameTick.restoreAfterUpdate:522`); his `move(PLAYER)` replay collides
   against the deck's blocks (`DeckFrameTick.moveHeld:367`) with his velocity rotated into the deck's frame
   for the move and both ends of the step cleared of the transform's noise; a flyer's too. That
   hook (`MixinEntityShipLocalMove`, priority 0) must run BEFORE the physics mod's own `move` HEAD

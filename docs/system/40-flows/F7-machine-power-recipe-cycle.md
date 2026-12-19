@@ -19,6 +19,10 @@ state is another's consumed input. Mechanics live in the owning docs and are cit
 **S1 — Formation (both machines), MECH-MBM-01.** Each controller's first server tick
 (`initialCheck` / `timeAlive == 0`) calls `attemptCompleteStructure`; libVulpes swaps structural blocks
 for hidden placeholders and wires hatch tiles into `batteries` (power), `itemInPorts`, `itemOutPorts`.
+A reloaded complete machine whose walk refuses on a part chunk absent from memory keeps its saved
+completeness — the verdict is NOT-KNOWN, not BROKEN — and the one-shot re-asks on later ticks until the
+walk can see every cell (`TileShipAiCore.java:151-160`, MECH-LVP-03's absent-part guard), so a
+chunk-cycled yard round-trips its core instead of bricking it.
 [V] The producer and the consumer form **independently** — neither knows the other exists; the only
 coupling is the RF buffer + the conduit between them.
 

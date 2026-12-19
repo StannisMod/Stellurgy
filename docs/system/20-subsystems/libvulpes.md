@@ -91,8 +91,12 @@ power out (Forge output plug) [V] `LibVulpes.java:385-424`; a second `addMapping
 
 ### MECH-LVP-03 — formation: validate everything, then mutate
 
-`attemptCompleteStructure(state)` sets `completeStructure` and `canRender` to the result of `completeStructure(state)`
-[V] `TileMultiBlock.java:279-283`. That method (a) **clears the port and battery caches first** [V] `:322`; (b) walks every non-null cell
+`attemptCompleteStructure(state)` sets `completeStructure` and `canRender` to the result of
+`completeStructure(state)`, and KEEPS the saved claim when the walk refused only because a part's chunk
+is absent from memory (`partChunkAbsent`, set at the `isBlockLoaded` refusal) — that verdict is
+NOT-KNOWN, not BROKEN: a chunk absent from memory is not evidence about the blocks behind it, so a
+reloaded complete machine survives a chunk cycle
+[V] `TileMultiBlock.java:314-325,392`. That method (a) **clears the port and battery caches first** [V] `:322`; (b) walks every non-null cell
 and returns `false` on the first of: a cell whose chunk is not in memory — asked with `isBlockLoaded(pos, false)`, which never loads
 or generates the chunk it asks about [V][T] `:350`, `MachineLibraryGroupTest` (forming does not load the part's chunk) —,
 a `blockPhantom` cell, or a block not in the cell's allowed list (the failing cell raises the `errorBox` particle, on the client's own

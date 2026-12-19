@@ -45,7 +45,11 @@ Unloading a world stops its hosts under ordinary Minecraft lifecycle rules.
 - **MECH-DRV-03** [A][BEH] An AI core admits commands only as a complete powered multiblock on its
   own assembled ship, linked to that ship's flight computer, with no competing control station.
   It spends its configured FE for loaded operating time, including idle time; insufficient energy
-  refuses new commands without destroying the hull. Restored power restores eligibility.
+  refuses new commands without destroying the hull. Restored power restores eligibility. A core that
+  loads back complete does not consume its first-tick re-bind while a part's chunk is absent from
+  memory — the re-ask repeats until the walk can see every cell, so a chunk-cycled replacement
+  re-forms instead of stranding complete:false on MECH-LVP-03's NOT-KNOWN verdict
+  [V] `TileShipAiCore.java:151-160`.
   Operation: `TileShipAiCore.java:96`. The loaded-idle/starvation/recharge region is exercised by
   `ShipDriversGroupTest#loadedIdleCorePaysAndCanRecoverFromStarvation`, including live-core refusal,
   seat capture after starvation, reservation after recharge and a real saved chunk reload.

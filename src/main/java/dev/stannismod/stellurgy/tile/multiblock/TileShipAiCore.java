@@ -149,8 +149,14 @@ public class TileShipAiCore extends TileMultiBlock implements ITickable, FlightC
     public void update() {
         if (world.isRemote) return;
         if (timeAlive == 0) {
-            timeAlive = 1;
-            if (isComplete()) attemptCompleteStructure(world.getBlockState(pos));
+            if (isComplete()) {
+                attemptCompleteStructure(world.getBlockState(pos));
+                // A part chunk absent from memory is not a verdict: the re-bind is not consumed
+                // and re-asks on a later tick, once the walk can see every cell.
+                if (!partChunkAbsent) timeAlive = 1;
+            } else {
+                timeAlive = 1;
+            }
         }
         payForThisTick();
         decisionBrain.update(world, computer(), this::isOperational, orders, "core:" + pos);

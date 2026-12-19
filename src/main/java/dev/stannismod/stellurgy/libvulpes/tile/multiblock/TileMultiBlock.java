@@ -42,6 +42,8 @@ public class TileMultiBlock extends TileEntity {
 	/*CanRender must be seperate from incomplete because some multiblocks must be completed on the client but
 	because chunks on the client.  It is also used to determine if the block on the server has ever been complete */
 	protected boolean completeStructure, canRender;
+	/** Set by the structure walk when it refused on a chunk absent from memory, not on a block it saw. */
+	protected boolean partChunkAbsent;
 	protected byte timeAlive = 0;
 
 	protected LinkedList<IInventory> itemInPorts = new LinkedList<>();
@@ -310,8 +312,16 @@ public class TileMultiBlock extends TileEntity {
 	}
 
 	public boolean attemptCompleteStructure(IBlockState state) {
-		//if(!completeStructure)
+		boolean wasComplete = completeStructure;
+		partChunkAbsent = false;
 		canRender = completeStructure = completeStructure(state);
+		if (!completeStructure && wasComplete && partChunkAbsent) {
+			// A chunk holding a part is not in memory; the structure behind it saved complete. The
+			// verdict is NOT-KNOWN, not BROKEN - the saved claim stands until the walk can see
+			// every cell, and the reload one-shot re-asks until it can.
+			completeStructure = wasComplete;
+			canRender = wasComplete;
+		}
 		return completeStructure;
 	}
 
@@ -378,8 +388,10 @@ public class TileMultiBlock extends TileEntity {
 					// Asked of what is in memory. A chunk lookup would load or generate the chunk on a
 					// server before answering; allowEmpty=false keeps the client refusing a chunk it was
 					// never sent, which it answers with an empty placeholder.
-					if(!world.isBlockLoaded(globalPos, false))
+					if(!world.isBlockLoaded(globalPos, false)) {
+						partChunkAbsent = true;
 						return false;
+					}
 
 					TileEntity tile = world.getTileEntity(globalPos);
 					IBlockState blockState = world.getBlockState(globalPos);

@@ -420,7 +420,7 @@ public final class DeckFrameTick {
         // laid down against the pose his packet was handled under, and the world tick has moved the
         // craft since. Measured 2026-10-05 at the onset of a roll: claims declared exactly on the floor
         // arrived here 0.08 to 0.15 above it, and his replayed update ended in the air.
-        boolean mappedIn = !episode.held || episode.worldWritten;
+        boolean mappedIn = !episode.held || departsFromLastWrite(player, episode);
         double[] local = mappedIn
                 ? VSIntegration.toShipFrameFor(world, shipId, player.posX, player.posY, player.posZ)
                 : new double[]{episode.localX, episode.localY, episode.localZ};
@@ -472,7 +472,26 @@ public final class DeckFrameTick {
                 aboard.pop();
                 double[] out = VSIntegration.rotateToWorldFrameFor(world, shipId,
                         player.motionX, player.motionY, player.motionZ);
-                player.setPosition(worldX, worldY, worldZ);
+                // The server half of the hold: his update's deck point, written out through the
+                // pose as it stands NOW and remembered as the deck's own write. Without it his
+                // world position is only ever what his packets put there, and inside a teleport
+                // pin that is one frozen value for the whole window - the re-derive reads it
+                // through the falling pose and the deck point drifts out of the region (measured:
+                // +37.3 local over a 30-tick fall, released leftShipRegion).
+                double postX = player.posX, postY = player.posY, postZ = player.posZ;
+                double[] written = VSIntegration.toWorldFrameFor(world, shipId, postX, postY, postZ);
+                if (written != null) {
+                    episode.localX = postX;
+                    episode.localY = postY;
+                    episode.localZ = postZ;
+                    episode.outX = written[0];
+                    episode.outY = written[1];
+                    episode.outZ = written[2];
+                    episode.mappedOut = true;
+                    player.setPosition(written[0], written[1], written[2]);
+                } else {
+                    player.setPosition(worldX, worldY, worldZ);
+                }
                 if (out != null) {
                     player.motionX = out[0];
                     player.motionY = out[1];
@@ -491,16 +510,23 @@ public final class DeckFrameTick {
     }
 
     /**
-     * The network handler's write of a server player back onto where his packet left him, right after
-     * his update - for a held player exactly the position {@link #updatePlayer} has just restored, so
-     * it is the deck's own bookkeeping and not a placement. Counted as one, it threw away his declared
-     * deck point every tick and his next update re-derived it from the world after the craft had moved.
-     * (A write cannot be told by its VALUE: vanilla's teleports assign the position fields first and
-     * then write those same values.)
+     * The network handler's write of a server player back onto where his packet was accepted, right
+     * after his update - vanilla captured that position BEFORE the update ran. For a held player the
+     * deck's own write is where he is: the captured packet position would erase it every tick, and
+     * inside a teleport pin the erase is one frozen value re-frozen per tick, which is the drift the
+     * departure gate exists to stop. The write is the deck's own bookkeeping either way, not a
+     * placement - counted as one, it threw away his declared deck point every tick and his next
+     * update re-derived it from the world after the craft had moved. (A write cannot be told by its
+     * VALUE: vanilla's teleports assign the position fields first and then write those same values.)
      */
     public static void restoreAfterUpdate(EntityPlayerMP player, double x, double y, double z,
                                           float yaw, float pitch) {
         Episode episode = episodeOf(player);
+        if (episode != null && episode.held && episode.mappedOut) {
+            x = episode.outX;
+            y = episode.outY;
+            z = episode.outZ;
+        }
         boolean own = episode != null && !episode.writing;
         if (own) {
             episode.writing = true;
@@ -1045,7 +1071,7 @@ public final class DeckFrameTick {
         // in 200 ticks when its deck point was re-derived here every tick, and 7e-9 when the held
         // point was used - the craft's pose moves between the end-of-tick re-image and this read,
         // and a re-derivation turns every such step into the entity moving.
-        boolean mappedIn = !episode.held || episode.worldWritten;
+        boolean mappedIn = !episode.held || departsFromLastWrite(entity, episode);
         boolean resultWrite = episode.held && episode.worldWritten;
         double[] local = mappedIn
                 ? VSIntegration.toShipFrameFor(world, shipId, entity.posX, entity.posY, entity.posZ)
@@ -1311,20 +1337,26 @@ public final class DeckFrameTick {
     private static final int MAPPING_NOISE_ULPS = 8;
 
     /**
-     * Lift an entity out of any block its deck point overlaps by no more than the transform's own
-     * error - and nothing deeper.
+     * Lift an entity out of any block its deck point overlaps by no more than the inconsistency
+     * the mapping itself can have imparted - and nothing deeper.
      *
-     * <p>A position that arrives from the world (a teleport, or the world position the entity had when
-     * the deck took it) is mapped into the deck's frame with that error in it. A write onto a surface
-     * therefore lands inside the surface as often as above it, and vanilla then treats the entity as
-     * embedded: an item placed exactly on a deck was ejected by {@code pushOutOfBlocks} and rolled
-     * 0.85 blocks, where the same write on the ground is exact and nothing moves. Any overlap deeper
-     * than the error is a real one - the writer put the entity inside a block - and is left to
-     * vanilla, as it would be on the ground.</p>
+     * <p>A position that arrives from the world (a teleport, or the world position the entity had
+     * when the deck took it) is mapped into the deck's frame carrying whatever happened between the
+     * write that produced it and this read. Every writer on the deck's surface - vanilla's
+     * collision rest, the substrate's drag, this class's own mapOut - writes at tick granularity
+     * ON the surface as of one pose; this read goes through the pose as it stands now, and what
+     * the arrival carries is the deck's motion between the two poses: a rolling deck drifts its
+     * points ~1e-4 blocks a tick, and a held pig's foot was measured arriving 3.83e-5 BELOW its
+     * floor top, which a plain numeric-error bound calls a real embed - and vanilla cannot recover
+     * from below the top, so the pig sank through the deck and the episode released it. The lift
+     * bound is the craft's DECLARED motion at that point over one tick, plus the transform's own
+     * numeric error; any overlap deeper than both is a real one - the writer put the entity inside
+     * a block - and is left to vanilla, as it would be on the ground.</p>
      */
     private static void clearOfMappingNoise(Entity entity, double[] local) {
-        double tolerance = MAPPING_NOISE_ULPS * Math.ulp(
+        double dust = MAPPING_NOISE_ULPS * Math.ulp(
                 Math.max(Math.abs(local[0]), Math.max(Math.abs(local[1]), Math.abs(local[2]))));
+        double[] carried = deckMotionSinceTheWriter(entity);
         double half = entity.width / 2.0;
         AxisAlignedBB box = new AxisAlignedBB(local[0] - half, local[1], local[2] - half,
                 local[0] + half, local[1] + entity.height, local[2] + half);
@@ -1342,13 +1374,59 @@ public final class DeckFrameTick {
                     best = i;
                 }
             }
-            if (Math.abs(out[best]) > tolerance) {
+            if (Math.abs(out[best]) > dust + Math.abs(carried[best / 2])) {
                 continue;
             }
             local[best / 2] += out[best];
             box = box.offset(best / 2 == 0 ? out[best] : 0.0, best / 2 == 1 ? out[best] : 0.0,
                     best / 2 == 2 ? out[best] : 0.0);
         }
+    }
+
+    /**
+     * How far the craft's own motion can have moved a point since the tick-granularity writer that
+     * produced the position being mapped in: the craft's DECLARED velocity at that point, on the
+     * subspace axes. Every writer on the deck's surface - vanilla's collision rest, the substrate's
+     * drag, this class's own mapOut - writes at tick granularity through the pose as it stood; the
+     * read goes through the pose as it stands now, and what the arrival carries is the deck's
+     * motion between the two poses. Zero where the craft's declared motion cannot be asked: the
+     * bound then collapses to the transform's numeric error alone, the pre-amendment behavior.
+     */
+    private static double[] deckMotionSinceTheWriter(Entity entity) {
+        String shipId = heldShipId(entity);
+        if (shipId == null) {
+            return new double[]{0.0, 0.0, 0.0};
+        }
+        double[] v = VSIntegration.declaredShipVelocityAtPointFor(entity.world, shipId,
+                entity.posX, entity.posY, entity.posZ);
+        if (v == null) {
+            return new double[]{0.0, 0.0, 0.0};
+        }
+        double[] onAxes = VSIntegration.rotateToShipFrameFor(entity.world, shipId, v[0], v[1], v[2]);
+        return onAxes == null ? new double[]{0.0, 0.0, 0.0} : onAxes;
+    }
+
+    /** A teleport pin's self-write is double-exact; anything real moves the body at motion scale. */
+    private static final double WORLD_WRITE_DEPARTURE = 1e-9;
+
+    /**
+     * A world write that did not move the body is not a position claim. VS's teleport pin
+     * re-asserts the player's current position in every movement packet for 50 ticks after a
+     * ship teleport - a self-write that must not force the episode to re-derive its deck point
+     * from a world position the craft has moved on from. A write that MOVED the body (a teleport
+     * onto the deck, a claim after the pin expires) departs from where the deck's own write left
+     * it, and is adopted.
+     */
+    private static boolean departsFromLastWrite(Entity entity, Episode episode) {
+        if (!episode.worldWritten) {
+            return false;
+        }
+        if (!episode.held || !episode.mappedOut) {
+            return true;
+        }
+        return Math.abs(entity.posX - episode.outX) > WORLD_WRITE_DEPARTURE
+                || Math.abs(entity.posY - episode.outY) > WORLD_WRITE_DEPARTURE
+                || Math.abs(entity.posZ - episode.outZ) > WORLD_WRITE_DEPARTURE;
     }
 
     /** One line per deck-episode edge, test mode only. */

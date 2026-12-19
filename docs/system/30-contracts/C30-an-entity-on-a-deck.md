@@ -77,8 +77,13 @@ holds, and who may displace one. **The code is a snapshot; this document is the 
 
 - **ENT-4 (results are adopted) — a result write sets the position; the deck re-derives its frame from
   it and never compares it against a held copy.** A position mapped in from the world is lifted out of
-  any block it overlaps by no more than the transform's own error (8 ulps of the largest coordinate,
-  `DeckFrameTick.MAPPING_NOISE_ULPS`); a deeper overlap is the writer's. A result write that set the
+  any block it overlaps by no more than the deck's own motion at that point over one tick — its DECLARED
+  velocity there on the deck's axes (`DeckFrameTick.deckMotionSinceTheWriter:1369`) plus the transform's
+  own error (8 ulps of the largest coordinate, `DeckFrameTick.MAPPING_NOISE_ULPS`): every writer on the
+  surface — vanilla's collision rest, the substrate's drag, the deck's own mapOut — writes at tick
+  granularity through the pose as it stood, and the read goes through the pose as it stands now, so
+  what the arrival carries is the deck's motion between the two poses; a deeper overlap is the writer's.
+  A result write that set the
   VELOCITY as well — a teleport zeroes it — is adopted for the velocity too: the body's motion relative to
   the craft is re-measured against what the craft DECLARES (C23 DECKSYNC-6), as a body arriving from the
   world is, never read as `written − shown carry` (ENT-5's addition is for an impulse, which leaves the
@@ -225,7 +230,7 @@ holds, and who may displace one. **The code is a snapshot; this document is the 
     and the craft: it is let go (`crushed`), and the world then has a body inside its block, with
     whatever vanilla does to one (a living body suffocates; an item is pushed out).
   - **an overlap the tick did not produce** — a block placed into a held body, a result write (ENT-4
-    lifts only the mapping's own error) — is not resolved: vanilla's own rule holds, a body inside a block
+    lifts only the deck's own per-tick motion and the mapping's error) — is not resolved: vanilla's own rule holds, a body inside a block
     is not stopped by it, as for any entity in the world.
   - **no deck takes a body that is inside a world block**: it stays the world's, so a crushed body is not
     taken back while the block is still in it, and whatever vanilla does to a body in a block reaches it.

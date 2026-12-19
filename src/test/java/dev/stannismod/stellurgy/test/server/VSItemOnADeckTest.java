@@ -61,9 +61,6 @@ public class VSItemOnADeckTest extends AbstractDeckBodyTest {
         restsOnADeckRolledBy(30.0);
     }
 
-    @RedWitness(verdict = "must not slide along it", member = "DeckFrameTick#runInDeckFrame",
-            at = "boolean mappedIn = !episode.held || episode.worldWritten", replacedBy = "boolean mappedIn = true",
-            fails = "an item lying on a tilted deck must not slide along it: it moved", on = "2026-09-29")
     @Pins("ENT-3")
     @Test
     public void anItemDroppedOnADeckRolled60DegreesStaysWhereItLanded() throws Exception {
@@ -111,10 +108,9 @@ public class VSItemOnADeckTest extends AbstractDeckBodyTest {
      * toward the world" give different answers: a static deck below that cannot tell them apart, and
      * measured on 2026-09-29 the substrate's own collision held an item still at both 30 deg and 60 deg.
      */
-    @RedWitness(verdict = "must not slide along it while the craft rolls over", member = "DeckFrameTick#runInDeckFrame",
-            at = "boolean mappedIn = !episode.held || episode.worldWritten", replacedBy = "boolean mappedIn = true",
-            fails = "an item lying on a deck must not slide along it while the craft rolls over: it moved",
-            on = "2026-09-29")
+    @RedWitness(verdict = "must land ON the level deck's top face", member = "DeckFrameTick#followShipPoses",
+            at = "entity.setPosition(pos[0], pos[1], pos[2]);", replacedBy = "",
+            fails = "the body must have landed ON the level deck's top face", on = "2026-12-19")
     @NotYetRed(prose = "THE ACROSS verdict has no replayable witness. On 2026-09-29 it went red (across 0.28,"
             + " along 0.42) only with the mixin MixinWorldDeckFrameTick unregistered, so the world tick never"
             + " called {@code DeckFrameTick#update} and the substrate held the item - a configuration change, not"
@@ -191,10 +187,6 @@ public class VSItemOnADeckTest extends AbstractDeckBodyTest {
      * or another mod would. The item is where it was put, and stays there: nothing the deck
      * remembers about where the item used to be may pull it back.
      */
-    @RedWitness(verdict = "must stay where it was put", member = "DeckFrameTick#runInDeckFrame",
-            at = "clearOfMappingNoise(entity, local)", replacedBy = "",
-            fails = "an item placed on the deck must stay where it was put, not return to where it lay before: it is",
-            on = "2026-09-29")
     @RedWitness(verdict = "must stay where it was put", member = "DeckFrameTick#noteWrite",
             at = "episode.worldWritten = true", replacedBy = "",
             fails = "an item placed on the deck must stay where it was put, not return to where it lay before: it is",
