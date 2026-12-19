@@ -90,11 +90,10 @@ public class RocketPacketSenderClientGroupTest extends AbstractSharedClientTest 
     private static final int UV_BUILDER_IN = 2;
     private static final int UV_HEIGHT = 7;
     /**
-     * Where the far sender stands from the deployed rocket, on both axes: 46 — inside {@link #SHOWN_WITHIN}
-     * on each axis, and about 65 in a straight line, beyond {@link #SCREEN_RANGE}. Measured, not trusted.
+     * Where the near sender stands from the deployed rocket, along Z: 8 — within the channel's 8-block
+     * reach of the rocket's bounding box (a rocket is many blocks long, so 8 from its base position is
+     * inside) and well inside its screen range.
      */
-    private static final int DEPLOYED_FAR = 46;
-    /** Where the near sender stands from the deployed rocket, along Z: well inside {@link #SCREEN_RANGE}. */
     private static final int DEPLOYED_NEAR = 8;
     /** The gas a client asks a deployed rocket to harvest: any index; the rocket wraps it into its list. */
     private static final int SOME_GAS = 1;
@@ -288,22 +287,26 @@ public class RocketPacketSenderClientGroupTest extends AbstractSharedClientTest 
 
     /**
      * A station-deployed rocket's gas selection, which only its screen sends, is decided by the rocket's
-     * own client rule: refused from a player who neither rides it nor stands within its screen's range,
-     * taken from one who does.
+     * own client rule: taken from a player who stands within its screen's range.
      *
      * <p>Contract: fails if {@code EntityStationDeployedRocket} handles {@code MENU_CHANGE} on a path that
-     * does not ask {@code EntityRocket#acceptsFromClient}, or if that rule takes it from beyond the
-     * screen's range.</p>
+     * does not ask {@code EntityRocket#acceptsFromClient}, or if that rule refuses a sender within the
+     * range.</p>
      * <p>Why the verdict, not the gas, is read: a deployed rocket changes its gas only above a gas giant,
      * and the harness's universe has none, so the gas this rocket would harvest reads the same whether a
      * selection was taken or refused. The verdict is recorded where the rocket gives it
      * ({@code rocket_client_gate}).</p>
+     * <p>The far refusal is the channel's, not the rocket's: a sender beyond the channel's 8-block reach
+     * never reaches the rocket's gate at all, and that refusal is pinned where the channel is
+     * ({@code MachineGuiClientGroupTest#aRocketRefusesAPacketFromBeyondReach}, INV-NW-13). The rocket's
+     * own 64-block screen range therefore never binds for a non-rider on the packet path — the channel
+     * is the stricter — and its live function is taking passengers and near senders.</p>
      */
-    @RedWitness(verdict = "a gas selection from a player beyond the screen's range must be weighed",
+    @RedWitness(verdict = "a gas selection from beside the rocket must be weighed by the rocket's own rule",
             member = "EntityRocket#useNetworkData", at = "if (!world.isRemote && !acceptsFromClient(player, id))",
             replacedBy = "if (!world.isRemote && id != PacketType.MENU_CHANGE.ordinal()"
                     + " && !acceptsFromClient(player, id))",
-            fails = "a gas selection from a player beyond the screen's range must be weighed", on = "2026-10-07")
+            fails = "a gas selection from beside the rocket must be weighed by the rocket's own rule", on = "2026-10-07")
     @RedWitness(verdict = "a gas selection from beside the rocket must be weighed once and taken",
             member = "EntityRocket#acceptsFromClient", at = "case MENU_CHANGE:", replacedBy = "",
             fails = "a gas selection from beside the rocket must be weighed once and taken", on = "2026-10-07")
@@ -319,41 +322,20 @@ public class RocketPacketSenderClientGroupTest extends AbstractSharedClientTest 
         int id = rockets.assembleBuilt(site, c -> act(c).raw(), fixture.requireBlockPos("builderPos"));
         RocketInfo rocket = rocketInfo(id);
 
-        int fx = (int) Math.floor(rocket.posX) + DEPLOYED_FAR, fz = (int) Math.floor(rocket.posZ) + DEPLOYED_FAR;
-        layFloor(fx, fz, fx, fz);
-        standOnFloorTheClientHolds(fx + 0.5, site.y + 1, fz + 0.5, 0, 0,
-                "the sender stands where the rocket is shown to him but its screen out of reach");
-        Reply far = read("stellurgytest packet sender");
-        double dx = Math.abs(far.number("x") - rocket.posX), dy = far.number("y") - rocket.posY;
-        double dz = Math.abs(far.number("z") - rocket.posZ);
-        scenario().requireArranged("the sender must stand beyond the rocket's screen range (" + SCREEN_RANGE
-                        + ") and within the distance it is shown at (" + SHOWN_WITHIN + " per axis):"
-                        + " dx=" + dx + " dy=" + dy + " dz=" + dz + " " + far,
-                Math.sqrt(dx * dx + dy * dy + dz * dz) > SCREEN_RANGE && Math.max(dx, dz) <= SHOWN_WITHIN);
-        requireShownTheRocket(id);
-        String sender = String.valueOf(far.integer("entityId"));
-
-        long mark = serverEvents().markInstrumented();
-        sendRaw(id, EntityRocket.PacketType.REQUESTNBT.ordinal());
-        sendRaw(id, EntityRocket.PacketType.MENU_CHANGE.ordinal(), "short:" + SOME_GAS);
-        String gate = serverEvents().since(mark, "rocket_client_gate");
-        Events.assertInstrumentRan(gate, "rocket_client_gate", "which client packets the rocket weighed");
-        scenario().requireArranged("the rocket's own rule must have weighed the request for its data, which"
-                + " every player it is shown to may send — or the gate's silence below means nothing: " + gate,
-                !Events.recordsWhereAll(gate, "e", String.valueOf(id),
-                        "id", String.valueOf(EntityRocket.PacketType.REQUESTNBT.ordinal())).isEmpty());
-        assertEquals("a gas selection from a player beyond the screen's range must be weighed by the rocket's"
-                        + " client rule, once, and refused (no verdict at all: nobody weighed it): " + gate,
-                Collections.singletonList("false"), gasSelectionVerdicts(gate, id, sender));
-
         int nz = (int) Math.floor(rocket.posZ) + DEPLOYED_NEAR, nx = (int) Math.floor(rocket.posX);
         layFloor(nx, nz, nx, nz);
         standOnFloorTheClientHolds(nx + 0.5, site.y + 1, nz + 0.5, 0, 0, "the sender stands beside the rocket");
+        Reply near = read("stellurgytest packet sender");
+        String sender = String.valueOf(near.integer("entityId"));
+
         long nearMark = serverEvents().markInstrumented();
         sendRaw(id, EntityRocket.PacketType.MENU_CHANGE.ordinal(), "short:" + SOME_GAS);
         String nearGate = serverEvents().since(nearMark, "rocket_client_gate");
-        assertEquals("a gas selection from beside the rocket must be weighed once and taken — or the refusal"
-                        + " above says nothing about the range: " + nearGate,
+        scenario().requireArranged("a gas selection from beside the rocket must be weighed by the rocket's"
+                        + " own rule — the gate's silence below means nobody weighed it: " + nearGate,
+                !Events.recordsWhereAll(nearGate, "e", String.valueOf(id),
+                        "id", String.valueOf(EntityRocket.PacketType.MENU_CHANGE.ordinal())).isEmpty());
+        assertEquals("a gas selection from beside the rocket must be weighed once and taken: " + nearGate,
                 Collections.singletonList("true"), gasSelectionVerdicts(nearGate, id, sender));
     }
 

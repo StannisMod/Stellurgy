@@ -385,8 +385,13 @@ final class SatelliteVerbs {
             }
             probe.rocketMission.initMissionPersistentNbtIfNeeded(sat);
             props.addSatellite(sat, dim, false);
+            // Honest about what was minted: a verb-minted satellite has NO orbit — the only
+            // production orbit setter is the rocket's hatch release (EntityRocket#deploySatelliteFromHatch),
+            // and a terminal's orbital gate answers NOT_IN_ORBIT before any visibility geometry.
+            // The answer says so, instead of letting a test discover it through that gate.
             ProbeShared.send(sender, "{\"ok\":true,\"id\":" + satId + ",\"type\":\"" + ProbeShared.escapeJson(typeId)
-                    + "\",\"dim\":" + dim + ",\"powerGen\":" + powerGen + "}");
+                    + "\",\"dim\":" + dim + ",\"powerGen\":" + powerGen
+                    + ",\"hasOrbit\":" + sat.getOrbit().isPresent() + "}");
             return;
         }
         if ("types".equalsIgnoreCase(args[0])) {
@@ -2186,6 +2191,7 @@ final class SatelliteVerbs {
             info.put("readings", last.readings);
             info.put("missed", last.missed);
             info.put("powerPerTick", last.powerPerTick);
+            info.put("powerPerOperation", terminal.getPowerPerOperation());
             info.put("aboard", last.aboard);
             info.put("capacity", last.capacity);
             info.put("rows", rows);

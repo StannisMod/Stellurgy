@@ -103,10 +103,14 @@ own private packet ids (0–4) not the `PacketType` enum `EntityElevatorCapsule.
 - **INV-RKT-15** — retired.
 - **INV-RKT-16 [V][T]** No sub-packet acts for a client the rocket's per-id table does not
   accept — passenger, screen range or hull reach as the id requires; an unlisted id is the
-  server's alone `EntityRocket.java:3367-3369,3565-3597`; `RocketPacketSenderClientGroupTest`. Pinned by
+  server's alone `EntityRocket.java:3491-3496,3681-3712`; `RocketPacketSenderClientGroupTest`. Pinned by
   `RocketPacketSenderClientGroupTest#aRocketTakesItsStateOnlyFromTheServer`,
   `RocketPacketSenderClientGroupTest#aRocketScreenPacketFromBeyondItsScreenRangeIsRefused`,
-  `RocketPacketSenderClientGroupTest#aDeployedRocketsGasSelectionIsWeighedByTheRocketsRule`.
+  `RocketPacketSenderClientGroupTest#aDeployedRocketsGasSelectionIsWeighedByTheRocketsRule`. The screen-range
+  axis (`CONTAINER_RANGE=64`, `EntityRocket.java:118,3716-3718`) never binds for a non-rider on the packet
+  path: the channel's 8-block reach (`MachineReach.reaches(EntityPlayer,Entity)`, INV-NW-13) drops a farther
+  sender before the rocket's gate is asked, so the branch's live function is taking passengers (any
+  distance) and near senders, and the far refusal is the channel's.
 - **INV-RKT-17 [T][SYS]** `flightMode` is written unconditionally (even for CLASSIC) so
   the field round-trips without "missing == default" ambiguity `:3094`; missing key
   still degrades safely to CLASSIC via `readFromNBT` `RocketFlightMode.java:29`. Pinned by

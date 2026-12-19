@@ -529,8 +529,25 @@ public class SatelliteClientGroupTest extends AbstractSharedClientTest {
         arrange("stellurgytest place " + at + " stellurgy:satelliteControlCenter").requireOk();
         standOnFloorTheClientHolds(site.x + 0.5, site.y, site.z + 2.5, 180, 0,
                 "the pilot must stand beside the terminal");
-        String local = arrange("stellurgytest satellite create " + site.dim + " optical 0 0 100 1").text("id");
-        String remote = arrange("stellurgytest satellite create 200 optical 0 0 100 1").text("id");
+        // The local satellite must get past the orbit gate, and the create verb never sets one: it is
+        // released through the rocket's own deployment, the one production path that does. Released
+        // equatorial at 10000 km it starts over meridian 0, in sight of this plot for about 1400
+        // ticks before the drift carries it past the horizon.
+        Reply launch = arrange("stellurgytest satellite rocket-with " + site.dim + " " + (site.x + 2)
+                + " " + site.y + " " + (site.z + 2) + " 10000 0 0 0 data").requireOk();
+        int rocket = launch.integer("rocketId");
+        disposeOfRocketAtEnd(rocket);
+        String local = launch.text("satId");
+        act("stellurgytest satellite deploy " + rocket).requireOk();
+        scenario().requireArranged("the release must have put the local satellite on an orbit",
+                read("stellurgytest satellite place " + local).bool("hasOrbit"));
+        // The remote stays verb-minted on purpose: its display outcome (OUT_OF_RANGE) is decided by
+        // the planetary-system range check BEFORE the orbit gate, and the create verb's answer says
+        // honestly what was minted — no orbit.
+        Reply remoteMinted = arrange("stellurgytest satellite create 200 optical 0 0 100 1");
+        scenario().requireArranged("the create verb must say its minted satellite has no orbit: " + remoteMinted,
+                remoteMinted.ok() && !remoteMinted.bool("hasOrbit"));
+        String remote = remoteMinted.text("id");
         try {
             openTerminalStatusAt(site, TileSatelliteTerminal.Outcome.NO_SATELLITE,
                     "an unchipped terminal must display no link");
@@ -551,9 +568,12 @@ public class SatelliteClientGroupTest extends AbstractSharedClientTest {
                     "a satellite in another planetary system must display out of range");
             long erased = serverEvents().mark();
             bot().clickButtonById(1);
-            serverEvents().awaitRecordWithFields(erased, "satellite_terminal_request",
+            Reply eraseAsk = Reply.of(serverEvents().awaitRecordWithFields(erased, "satellite_terminal_request",
                     "the server must finish this terminal's erase request", 200,
-                    "x", Integer.toString(site.x), "y", Integer.toString(site.y), "z", Integer.toString(site.z), "packet", "101");
+                    "x", Integer.toString(site.x), "y", Integer.toString(site.y), "z", Integer.toString(site.z), "packet", "101"));
+            assertEquals("the info verb must report the price the terminal itself charges, not a number of its own",
+                    eraseAsk.integer("powerPerOperation"),
+                    read("stellurgytest satellite-terminal info " + at).integer("powerPerOperation"));
             Reply removed = read("stellurgytest satellite info 200 " + remote);
             assertTrue("erasing must remove the addressed satellite from its dimension",
                     removed.refused() && "satellite not found".equals(removed.error()));
