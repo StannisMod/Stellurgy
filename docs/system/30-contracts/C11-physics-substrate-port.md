@@ -102,7 +102,16 @@ may be loaded and ticking (PORT-16).
   write-recipe, not compose it from public setters: a naive `setShipTransform` is silently overwritten
   by the physics loop in the same tick — the working recipe needs the force-transform guard flags,
   copied from the substrate's own `MainCommand.teleportShipToPosition` (`teleportShipToByUuid`,
-  `VSBridge.java`). Disassemble the upstream recipe before wrapping. FOR: design decision: VS is a swappable substrate behind a Stellurgy-owned port.
+  `VSBridge.java`). Disassemble the upstream recipe before wrapping. The write's own precision is a
+  TRANSFORM precision, not a pos precision: the substrate adopts the written transform exactly and
+  holds it through the first physics steps after the adoption `[T]` (measured 2026-12-19 through the
+  physics thread's own adoption records), then re-anchors the transform's centre onto the craft's
+  game-tick centre of mass at the first post-resume step — a re-parameterisation that leaves the
+  matrix, and every block placement it defines, exactly where the write put it and moves only the
+  reported pos, by the rotated difference of the two centres (`PhysicsCalculations.java:114-124`,
+  `:152-162`). A caller that needs sub-block placement after a hard teleport therefore computes
+  through the transform (`to-world`/`to-ship`), never by mixing a pos read from before the resume
+  with matrix reads after it. FOR: design decision: VS is a swappable substrate behind a Stellurgy-owned port.
 - **PORT-10** `[T][SYS]` Substrate physics runs **off the main thread**, and the substrate updates ship mass /
   centre-of-mass / MOI **incrementally on every block change** (`MixinChunk.java` →
   `ShipDataMethods.onSetBlockState` → `BasicCenterOfMassProvider`). Stellurgy keeps no second mass

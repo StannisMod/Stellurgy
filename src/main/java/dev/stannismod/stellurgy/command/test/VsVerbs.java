@@ -835,7 +835,13 @@ final class VsVerbs {
         // nearest the source point", which is exact only while the world holds one candidate — and a
         // scenario that teleports a ship is by definition one whose ship does not stay where it was.
         // The riders it carries are still gathered around the ship's CURRENT pose, because being
-        // aboard is a spatial fact and not an identity one.
+        // aboard is a spatial fact and not an identity one. The pose the write lands is exact in its
+        // transform (block placement, frames, fields: all read through the matrix and all measured
+        // to hold), but the transform's POS FIELD is not the dst you passed once physics resumes:
+        // the solver re-anchors it onto the craft's centre of mass, a matrix-neutral
+        // re-parameterisation that moves only the reported pos. Compute destinations through
+        // to-world/to-ship, never by mixing a pos read from before the resume with matrix reads
+        // after it.
         if (args.length >= 6 && "teleport-ship-by-id".equalsIgnoreCase(args[0])) {
             net.minecraft.world.WorldServer world = vsWorld(sender, ProbeShared.parseIntOr(args[1], Integer.MIN_VALUE));
             if (world == null) {
@@ -890,6 +896,55 @@ final class VsVerbs {
             } catch (IllegalArgumentException notAUuid) {
                 ProbeShared.send(sender, "{\"ok\":false,\"error\":\"shipId is not a uuid\"}");
             }
+            return;
+        }
+        // break-subspace-block <dim> id <shipId> <subX> <subY> <subZ> — remove the block at a
+        // craft's own SUBSPACE address, the frame `find-seat`'s afc* fields answer in: a ship's
+        // blocks live in its claimed chunks at exactly these addresses, so this is how a test
+        // removes one block of a live craft — e.g. a flight computer whose every-tick physics
+        // re-enable must not survive an arrangement that parks the craft. Refuses unless the
+        // block at that address belongs to the NAMED craft: a wrong coordinate must not punch a
+        // hole in the world or in a neighbour's hull.
+        if (args.length >= 7 && "break-subspace-block".equalsIgnoreCase(args[0])) {
+            net.minecraft.world.WorldServer world = vsWorld(sender, ProbeShared.parseIntOr(args[1], Integer.MIN_VALUE));
+            if (world == null) {
+                ProbeShared.send(sender, "{\"error\":\"world not loaded\"}");
+                return;
+            }
+            if (!"id".equalsIgnoreCase(args[2])) {
+                ProbeShared.send(sender, "{\"error\":\"break-subspace-block needs <dim> id <uuid> <x> <y> <z>\"}");
+                return;
+            }
+            java.util.UUID shipUuid;
+            try {
+                shipUuid = java.util.UUID.fromString(args[3]);
+            } catch (IllegalArgumentException notAUuid) {
+                ProbeShared.send(sender, "{\"ok\":false,\"error\":\"shipId is not a uuid\"}");
+                return;
+            }
+            net.minecraft.util.math.BlockPos at = new net.minecraft.util.math.BlockPos(
+                    ProbeShared.parseIntOr(args[4], Integer.MIN_VALUE),
+                    ProbeShared.parseIntOr(args[5], Integer.MIN_VALUE),
+                    ProbeShared.parseIntOr(args[6], Integer.MIN_VALUE));
+            String owner = dev.stannismod.stellurgy.integration.vs.VSIntegration.shipIdOfBlock(world, at);
+            if (!shipUuid.toString().equals(owner)) {
+                // null (no claim owns the address) and a stranger's id are the same refusal:
+                // neither block is the named craft's, and breaking either would act on
+                // something the caller never named.
+                ProbeShared.send(sender, "{\"ok\":false,\"error\":\"the addressed subspace block is not this craft's\",\"owner\":"
+                        + (owner == null ? "null" : "\"" + ProbeShared.escapeJson(owner) + "\"") + "}");
+                return;
+            }
+            net.minecraft.block.state.IBlockState was = world.getBlockState(at);
+            if (was.getBlock().isAir(was, world, at)) {
+                ProbeShared.send(sender, "{\"ok\":false,\"error\":\"nothing to break: the addressed block is air\"}");
+                return;
+            }
+            boolean hadTile = world.getTileEntity(at) != null;
+            world.setBlockToAir(at);
+            ProbeShared.send(sender, "{\"ok\":true,\"removed\":\""
+                    + ProbeShared.escapeJson(String.valueOf(was.getBlock().getRegistryName()))
+                    + "\",\"hadTile\":" + hadTile + "}");
             return;
         }
         // The positional `teleport-ship` and `unpark` ARE GONE: each moved "the ship nearest to
@@ -2437,6 +2492,7 @@ final class VsVerbs {
                 + "|seat-input-by-id <dim> <shipId> <fwd> <vert> <strafe> <yaw> <pitch> <roll>"
                 + "|teleport-ship-by-id <dim> <shipId> <dstX> <dstY> <dstZ>"
                 + "|unpark-by-id <dim> <shipId>|managed-by <dim> <x> <y> <z>"
+                + "|break-subspace-block <dim> id <shipId> <subX> <subY> <subZ>"
                 + "|ship-contains <dim> <shipId> <x> <y> <z>|ship-registered <dim> <shipId>"
                 + "|seat-mount <dim> id <shipId>|seat-mount-at <dim> <x> <y> <z>"
                 + "|seat-occupy <dim> <x> <y> <z>|arrival-trace"

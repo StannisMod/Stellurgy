@@ -192,6 +192,7 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
         rows.put("MixinShipReplicationTaskClock", "releases armed original replication jobs on a client tick or after actual world unload");
         rows.put("MixinShipPoseTaskInput", "retains armed original pose jobs after one unmodified calibration delivery, without changing packet values");
         rows.put("MixinOutboundQueueRaceInput", "runs explicitly armed detached real NetworkManager actors with controlled queue observations and a local Netty transport");
+        rows.put("MixinNetworkManagerConnectLiveness", "closes a client's stalled server connection once its connect has hung past the liveness budget, so a wedged boot fails fast with a named cause instead of ticking worldless to the ceiling");
         rows.put("MixinVehicleForeignResultInput", "writes one armed real server result after a genuine movement packet exists"
                 + " and before it is decoded, leaving the packet and acceptance decisions untouched");
         rows.put("MixinServerMountControlCycleInput", "stages a real server passenger loss/return within one update"
@@ -259,13 +260,28 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
         return null;
     }
 
+    /**
+     * Mixins whose injection points are {@code @SideOnly(CLIENT)} members of a class the dedicated
+     * server ALSO loads: FML strips those members server-side, so applying the mixin there is a
+     * hard mixin error, not an absence — it applies on the client child only. A constant: an
+     * unmodifiable set of strings over a backing set nothing else references.
+     */
+    private static final Set<String> CLIENT_ONLY = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+            "MixinNetworkManagerConnectLiveness")));
+
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+        String simple = mixinClassName.startsWith(MIXIN_PACKAGE)
+                ? mixinClassName.substring(MIXIN_PACKAGE.length()) : mixinClassName;
+        if (CLIENT_ONLY.contains(simple)
+                && !net.minecraftforge.fml.relauncher.FMLLaunchHandler.side().isClient()) {
+            System.out.println("[stellurgytest] server side: NOT applying " + mixinClassName + " to "
+                    + targetClassName + " (its injection points are client-only members)");
+            return false;
+        }
         if (!servesAnE2E) {
             return true;
         }
-        String simple = mixinClassName.startsWith(MIXIN_PACKAGE)
-                ? mixinClassName.substring(MIXIN_PACKAGE.length()) : mixinClassName;
         boolean applied = OBSERVATION.contains(simple);
         if (!applied) {
             System.out.println("[stellurgytest] e2e mode: NOT applying " + mixinClassName + " to " + targetClassName

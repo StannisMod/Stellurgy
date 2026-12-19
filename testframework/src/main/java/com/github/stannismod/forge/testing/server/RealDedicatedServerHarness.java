@@ -588,13 +588,21 @@ public final class RealDedicatedServerHarness implements AutoCloseable {
     private static void awaitBridge(TestClient client) throws InterruptedException, IOException {
         long budgetMillis = Math.max(1_000L,
                 Long.getLong(PROP_BRIDGE_WAIT_MILLIS, 15_000L).longValue());
-        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(budgetMillis);
+        long startedNanos = System.nanoTime();
+        long deadline = startedNanos + TimeUnit.MILLISECONDS.toNanos(budgetMillis);
         while (System.nanoTime() < deadline) {
             if (client.hasBridge()) {
+                // The timeline record for BOTH outcomes: the exception below is the failure a
+                // cascade can swallow, and the healthy dial-back timings printed here are the
+                // measurements a budget re-placement reads.
+                System.out.println("[harness] server control bridge dialled in "
+                        + TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos) + " ms");
                 return;
             }
             Thread.sleep(50L);
         }
+        System.out.println("[harness] server control bridge stalled: no dial-back within "
+                + budgetMillis + " ms (the child never reached its test-mode bridge registration)");
         throw new IOException("the server control bridge never dialled back within " + budgetMillis
                 + " ms. The console channel would still work, which is why this is thrown rather"
                 + " than warned about: it is the only command channel, so a run without it is not a"

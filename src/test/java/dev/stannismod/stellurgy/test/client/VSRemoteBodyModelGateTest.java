@@ -113,19 +113,26 @@ public class VSRemoteBodyModelGateTest extends AbstractSharedVsClientTest {
     private static final int ROLL_WINDOW_TICKS = 120;
 
     /**
-     * How many measured seating passes the peer's approach to the held body gets. The TEST'S OWN
-     * arrangement fact: a teleport's settle either repeats the same displacement every time, which
-     * one corrective pass cancels, or discharges only on the first pass, which the next pass then
-     * finds gone; three corrective passes plus the final measuring pass bound both measured cases.
+     * The window of measured seating passes a non-converging settle may consume before the gate
+     * fails. The TEST'S OWN bound, not the loop's control: the loop exits by the MEASURED seat
+     * error, so the count is spent only when the settle has not converged. A teleport's settle
+     * either repeats the same displacement every time, which one corrective pass cancels, or
+     * discharges only on the first pass, which the next pass then finds gone -- measured 2026-12-19
+     * the solo settle converges on the first pass (seat error 8.7e-7), while one census run under
+     * 6-fork contention still held 1.25 after the four passes the loop once ran unconditionally,
+     * which is the insufficiency this window exceeds threefold. A settle that converges at all
+     * never reaches the bound; one that does not fails the gate with the error it last measured.
      */
-    private static final int PEER_SEATING_PASSES = 4;
+    private static final int PEER_SEATING_PASSES = 12;
 
     /**
      * The settle dose each seating pass gives the teleported peer before its geometry is read, in
-     * ticks. The TEST'S OWN: the settle is the craft's physics re-integrating its pose after the
-     * teleport's write, and no record announces its end, so the dose is the window between two
-     * reads. The settle this arrangement replaces spanned the observing client's whole arrival
-     * sequence, which the class's other sixty-tick windows bound.
+     * ticks. The TEST'S OWN: the peer is parked by its broken computer, so what settles inside
+     * this dose is the write's adoption into the physics pose (one game tick, which runs for a
+     * parked craft too) and the host-held body's own position on its deck, and no record
+     * announces either's end, so the dose is the window between two reads. The settle this
+     * arrangement replaces spanned the observing client's whole arrival sequence, which the
+     * class's other sixty-tick windows bound.
      */
     private static final int PEER_SETTLE_TICKS = 60;
 
@@ -450,9 +457,12 @@ public class VSRemoteBodyModelGateTest extends AbstractSharedVsClientTest {
             why = "both field windows observe the same body's actual render decisions for three seconds after its first observation")
     @Wait(shape = Wait.Shape.WINDOW, at = "for (String outage : new String[]{",
             why = "a fixed set of three provider gaps each has its complete per-call window followed by a separate recovery window; no reading changes the loop bound")
-    @Wait(shape = Wait.Shape.STIMULUS, at = "for (int pass = 0; pass < PEER_SEATING_PASSES; pass++) {",
-            why = "each pass is one measured seating of the teleported peer, its dose how long the craft's physics is"
-                    + " given to re-settle before the read that shapes the next; no record publishes a settle's end")
+    @Wait(shape = Wait.Shape.STIMULUS, at = "while (passesUsed < PEER_SEATING_PASSES) {",
+            why = "each pass is one measured seating of the parked peer, its dose how long the write's adoption and"
+                    + " the host-held body's own settle are given before the read that shapes the next; no record"
+                    + " publishes either's end, so the loop's goal exit is the measured seat error, every pass that"
+                    + " continues steers the next teleport by what it read, and the pass count is only the window"
+                    + " bounding an error that does not converge")
     public void aLateObserverDrawsAnOverlappingBodyAlongTheHostThatAlreadyHoldsIt() throws Exception {
         Events server = serverEvents(), client = clientEvents();
         FixtureSite firstSite = site();
@@ -477,6 +487,27 @@ public class VSRemoteBodyModelGateTest extends AbstractSharedVsClientTest {
         ShipInfo peerPose = ShipInfo.byId(c -> read(c).raw(), 0, peer);
         scenario().requireArranged("the two hosts must have visibly distinct attitudes",
                 2 * Math.acos(Math.min(1, Math.abs(peerPose.qw))) > Math.toRadians(10));
+        // PARK THE PEER FOR ITS APPROACH by breaking its flight computer. The teleport parks a
+        // craft, but the computer's unmanned tick re-enables physics EVERY tick — measured
+        // 2026-12-19 reading TileAdvancedFlightComputer, the enable is unconditional ("a hull
+        // with a flight computer is a craft that should obey gravity") — so an intact computer
+        // un-parks this peer within a tick of every approach teleport, and its coasting hull is
+        // then what the seating below measures instead of the approach's own aim: measured
+        // sinking 0.01-0.08 blocks a tick and wobbling ±1-4 through the host's field, until one
+        // correction drove the hull into the host deck and the contact solver ejected the pair
+        // at 8.5 blocks a tick (solo 2026-12-19: seatError 510 after 12 passes). With the
+        // computer gone the parking HOLDS — nothing else in this scenario enables a loaded
+        // ship's physics — and a parked craft stays fully live for every read below: the game
+        // tick adopts each teleport's written transform into the physics pose whether the craft
+        // is parked or not, and the pose publisher sends that adopted transform. The computer
+        // is broken AFTER the roll above, because the roll is the controller's to produce; the
+        // seat reply already named the computer's subspace address when the fixture was read.
+        scenario().requireArranged("the peer's seat must name its linked flight computer: " + peerSeat,
+                peerSeat.hasAfc);
+        Reply brokeComputer = arrange("stellurgytest vs break-subspace-block 0 id " + peer + " "
+                + peerSeat.afcX + " " + peerSeat.afcY + " " + peerSeat.afcZ);
+        brokeComputer.requireOk("break the peer's flight computer so the approach's parking holds");
+        System.out.println("[seating] broke the peer's flight computer: " + brokeComputer.raw());
         Reply landing = modelHostPoint(host, hostSeat.seatX + 1.5, hostSeat.seatY + 0.1, hostSeat.seatZ + 1.5);
         // Vanilla living-entity tracking reaches far less than these 600 blocks. The body is born
         // only after the observer has really left, so no earlier render can seed his host choice.
@@ -524,21 +555,33 @@ public class VSRemoteBodyModelGateTest extends AbstractSharedVsClientTest {
             double aimX = peerPose.x + standing.number("playerX") + 1.75 - peerEdge.number("worldX");
             double aimY = peerPose.y + standing.number("playerY") - peerEdge.number("worldY");
             double aimZ = peerPose.z + standing.number("playerZ") - peerEdge.number("worldZ");
+            long seatingMark = server.mark();
             arrange("stellurgytest vs teleport-ship-by-id 0 " + peer + " " + aimX + " " + aimY + " " + aimZ)
                     .requireOk("bring only the peer's field to the already-held body");
-            // The teleport writes its destination exactly, but the craft's physics then re-settles
-            // the pose from its own state: measured on the arrangement this replaces, the settled
-            // body sat half a block off its aimed seat in the peer's frame, outside the two-block
-            // field by a hundredth, and no record announces the settle's end. So the approach is
-            // seated by measured passes: each pass lets the settle run out its dose, reads where
+            System.out.println("[seating] target seat " + seatX + "," + seatY + "," + seatZ
+                    + " initial aim " + aimX + "," + aimY + "," + aimZ);
+            // The teleport writes its destination exactly, and with the peer's computer broken
+            // the parking holds that write: the game tick adopts it into the physics pose
+            // whether the craft is parked or not, and nothing steps the craft again. What a
+            // pass can still find off the seat is the aim's own arithmetic — the reads that
+            // computed it were sampled before the write — and the host-held body's own settle
+            // on its deck, neither of which any record announces. So the approach is
+            // seated by measured passes: each pass runs out its dose, reads where
             // the body actually sits in the peer's frame, and when that is off the seat, re-aims
             // the teleport by the world displacement that closes the local error. That displacement
             // is the body's distance to the seat mapped through the transform as it now stands --
-            // the same map whose round trip gave the seat above -- so a settle that repeats the
-            // same offset every teleport cancels in one pass, and one that discharged only on the
-            // first pass is gone by the next.
+            // the same map whose round trip gave the seat above -- so an offset that repeats every
+            // teleport cancels in one pass, and one that discharged only on the first pass is gone
+            // by the next. The loop EXITS BY THAT MEASUREMENT: the pass count is only the window a
+            // non-converging error may consume before the gate below fails, not the control -- a
+            // fixed count that always runs is a machine-speed budget in disguise, and was measured
+            // as one (solo 2026-12-19: the aim converges on the first pass at 8.7e-7; census
+            // 2026-12-18: 1.25 still held after the four passes the loop once ran unconditionally
+            // -- that error was the un-parked hull's wobble, which the broken computer above
+            // removes, not a slow settle).
             double seatError = Double.NaN;
-            for (int pass = 0; pass < PEER_SEATING_PASSES; pass++) {
+            int passesUsed = 0;
+            while (passesUsed < PEER_SEATING_PASSES) {
                 advanceServerAndClient(PEER_SETTLE_TICKS);
                 Reply seated = read("stellurgytest vs player-ship-data 0 " + body + " " + peer);
                 scenario().requireArranged("the approaching peer must keep resolving the held body: " + seated,
@@ -547,23 +590,45 @@ public class VSRemoteBodyModelGateTest extends AbstractSharedVsClientTest {
                 double errY = seated.number("bodyShipFrameY") - seatY;
                 double errZ = seated.number("bodyShipFrameZ") - seatZ;
                 seatError = Math.sqrt(errX * errX + errY * errY + errZ * errZ);
-                if (seatError > PEER_SEATING_TOLERANCE) {
-                    Reply mappedSeat = read("stellurgytest vs to-world 0 id " + peer + " " + seatX + " "
-                            + seatY + " " + seatZ);
-                    scenario().requireArranged("the approaching peer must map the aimed seat: " + mappedSeat,
-                            mappedSeat.bool("ok"));
-                    aimX += seated.number("playerX") - mappedSeat.number("worldX");
-                    aimY += seated.number("playerY") - mappedSeat.number("worldY");
-                    aimZ += seated.number("playerZ") - mappedSeat.number("worldZ");
-                    arrange("stellurgytest vs teleport-ship-by-id 0 " + peer + " " + aimX + " " + aimY + " " + aimZ)
-                            .requireOk("re-seat the peer's settled field onto the measured body");
+                passesUsed++;
+                // The goal exit is taken in the BODY, so the only pass that comes round to the
+                // header is one that has re-seated the peer — a steering ARRANGE whose aim the
+                // read above computed. A pass that exits here sent no input, and never comes round.
+                if (seatError <= PEER_SEATING_TOLERANCE) {
+                    break;
                 }
+                Reply mappedSeat = read("stellurgytest vs to-world 0 id " + peer + " " + seatX + " "
+                        + seatY + " " + seatZ);
+                scenario().requireArranged("the approaching peer must map the aimed seat: " + mappedSeat,
+                        mappedSeat.bool("ok"));
+                System.out.println("[seating] pass " + passesUsed + " frameErr " + errX + "," + errY + "," + errZ
+                        + " bodyWorld " + seated.number("playerX") + "," + seated.number("playerY")
+                        + "," + seated.number("playerZ") + " seatWorld " + mappedSeat.number("worldX")
+                        + "," + mappedSeat.number("worldY") + "," + mappedSeat.number("worldZ"));
+                aimX += seated.number("playerX") - mappedSeat.number("worldX");
+                aimY += seated.number("playerY") - mappedSeat.number("worldY");
+                aimZ += seated.number("playerZ") - mappedSeat.number("worldZ");
+                arrange("stellurgytest vs teleport-ship-by-id 0 " + peer + " " + aimX + " " + aimY + " " + aimZ)
+                        .requireOk("re-seat the peer's settled field onto the measured body");
             }
+            // The settle diagnosis, printed in the passing path the way the lift log prints its own:
+            // the physics thread's adoption of each written pose (carrying the two centres that
+            // adoption sat between), every centre re-anchor the solver then performed, and the
+            // solver's own pose at the first steps after each adoption — the arithmetic that says
+            // whether a settle off the written pose is the centre re-parameterisation (a pos-only
+            // shift) or a real pose change.
+            System.out.println("[seating] adoptions: " + server.since(seatingMark, "physics_teleport_adopted"));
+            System.out.println("[seating] reanchors: " + server.since(seatingMark, "physics_com_reanchored"));
+            System.out.println("[seating] step poses: " + server.since(seatingMark, "physics_step_pose"));
+            ShipInfo settledPeer = ShipInfo.byId(c -> read(c).raw(), 0, peer);
+            System.out.println("[seating] settled peer " + settledPeer.x + "," + settledPeer.y + ","
+                    + settledPeer.z + " against final aim " + aimX + "," + aimY + "," + aimZ
+                    + ", seatError " + seatError + " after " + passesUsed + " passes");
             Reply settledField = Reply.of(Reply.of(read("stellurgytest invoke-static "
                     + "dev.stannismod.stellurgy.test.trace.CraftFieldReading serverPoint 0 " + peer
                     + " " + seatX + " " + seatY + " " + seatZ).raw()).text("returned"));
             scenario().requireArranged("the peer's settled field must hold the held body at its aimed seat: "
-                    + settledField + " (seat error " + seatError + ")",
+                    + settledField + " (seat error " + seatError + " after " + passesUsed + " measured passes)",
                     seatError <= PEER_SEATING_TOLERANCE && settledField.bool("pointMapped")
                             && settledField.bool("fieldKnown") && settledField.bool("fieldCovered"));
             hostWindow = openModelField(body, host);

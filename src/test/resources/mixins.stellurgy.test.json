@@ -190,6 +190,7 @@
     "MixinRocketInventoryHelperEvents",
     "MixinPlanetEventHandlerEvents",
     "MixinServerDisconnectEvents",
+    "MixinNetworkManagerConnectLiveness",
     "MixinSatelliteBiomeChangerEvents",
     "MixinSatelliteRegistryEvents",
     "MixinVSBridgeEvents",

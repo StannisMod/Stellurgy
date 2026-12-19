@@ -135,18 +135,26 @@ the generalised world-field host or a body frame aligned to the resultant field.
 `v + ω×r` from the craft's DECLARED motion (`ITransformInterpolator#getDeclaredVelocity` on the client;
 the physics state on the server, where the two are one number) — what a body's own velocity relative to
 the craft is measured against (C23 DECKSYNC-6). `[V]` An exception there is not swallowed silently: it logs
-once per cause per world and answers `null` (`VSBridge.java:1663-1675`, `:1695-1707`). `[V]`
+once per cause per world and answers `null` (`VSBridge.java:1831-1843`, `:1863-1875`). `[V]`
 
 **MECH-VSI-06 — Writes: park, unpark, rigid teleport, altitude band.** `parkShip`/`unparkShip` flip the
-engine's physics-enabled flag by id (`VSBridge.java:959-976`; positional twins `:939-956`).
+engine's physics-enabled flag by id (`VSBridge.java:1087-1112`; positional twins `:1067-1086`).
 `teleportShip` rewrites the transform position keeping rotation, and copies the engine's own teleport
-recipe — the three guard flags on a loaded physics object (`:1033-1035`) — because a plain transform write
+recipe — the three guard flags on a loaded physics object (`:1148-1150`) — because a plain transform write
 is overwritten by the physics step; the ship comes out **parked** and the caller re-enables it a tick
-later (`:1042-1049`). The world's altitude band is widened to cover the whole space-cell pose range before
+later (`:1155-1163`). The written pose is exact as a TRANSFORM and drifts as a POS FIELD: the solver
+re-anchors the transform's centre onto the craft's game-tick centre of mass at the first post-resume
+step, which leaves the matrix — block placement, frames, fields — exactly where the write put it and
+moves only the reported pos, by the rotated difference of the two centres `[T]` (measured 2026-12-19:
+the settled pos equals the written pos plus that shift to the digits; 1.4e-3 on a freshly synced
+craft, the half-block settle on one whose centre was stale — the arrangement the deck-seating loops
+were built to fight; `PhysicsCalculations.java:114-124`, `:152-162`). A caller computes destinations
+through `to-world`/`to-ship`, never by mixing a pos read from before the resume with matrix reads
+after it. The world's altitude band is widened to cover the whole space-cell pose range before
 the first ship arrives (`:320`, called from `SpaceSubsystemEvents.java:58`); `teleportShip` widens it
-again only for a destination outside the band (`VSBridge.java:1013-1017`) and never narrows an operator's setting.
+again only for a destination outside the band (`VSBridge.java:1124-1132`) and never narrows an operator's setting.
 A velocity write (`pushShipById`) is overwritten by the next physics step, so a setpoint must be re-said
-every tick (`VSBridge.java:1135-1162`). `[V]` C11 PORT-9.
+every tick (`VSBridge.java:1222`). `[V]` C11 PORT-9.
 
 **MECH-VSI-07 — The crossing recipe: cut a ship out of one world, paste and re-assemble it in another.**
 `crossShip(src…, srcShipUuid, dst…)` (`VSIntegration.java:495-655`) in order: resolve the shipyard box
