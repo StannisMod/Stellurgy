@@ -791,11 +791,11 @@ public class TileAdvancedFlightComputer extends TileEntity
             // playtest: stood up mid-hover, the ship dropped and took the pilot down with it).
             // The setpoint is deliberately NOT zeroed and NOT re-captured here: the dismounted pilot's
             // cruise setting is his to come back to, never a reset-from-live-velocity.
-            // Physics ON regardless of whether anyone has ever flown this craft. A hull with a flight
-            // computer is a craft that should obey gravity, and until this line ran only after a first
-            // flight, a newly built ship left at altitude did not fall - it simply hung there, because
-            // the solver steps only bodies whose physics has been switched on. That is not
-            // station-keeping; it is a craft that was never being simulated at all.
+            // Physics ON regardless of whether anyone has ever flown this craft: a hull with a flight
+            // computer should obey gravity, and until this line ran a newly built ship left at
+            // altitude simply hung there - the solver steps only bodies whose physics is on. ONE
+            // exception, owned in the bridge's enable: a deliberately PARKED craft (the handbrake)
+            // is refused there, so a transit's, a relocation's or an explicit park holds.
             VSIntegration.ensureShipPhysicsEnabled(world, getPos());
 
             // WITH Flight Assist, an unmanned craft holds: it keeps executing the setting its pilot

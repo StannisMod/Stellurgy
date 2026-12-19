@@ -2635,6 +2635,59 @@ public class VSCrewCaptureContractTest extends AbstractSharedVsClientTest {
     private static final String SPIN_RATE = "0.0 0.5 0.0";
 
     /**
+     * How high the spin member lifts its craft above the assembly site, in blocks. The TEST'S OWN
+     * answer to the #1105 flake: the hovering craft's rotating corner sweeps a circle over the
+     * terrain the seed generated, and where that terrain rises into the sweep the collision solver
+     * kicks the attitude (measured: omega (0, 0.5, 0) jumped to (0.021, 0.332, 0.094) in one step
+     * with the flight computer's force byte-identical to baseline) — a world-generation race
+     * against the assert's read, red in 4 of 5 measured boots. The lift clears the whole site's
+     * terrain band; the platform laid below the lifted craft then makes the nearest surface the
+     * solver can find one the ARRANGEMENT placed, not one the seed drew.
+     */
+    private static final int SPIN_LIFT_BLOCKS = 30;
+
+    /**
+     * The gap between the platform's top and the lifted craft's lowest point, in blocks. The
+     * TEST'S OWN: the corner paths stay at constant height through a world-up spin, so this is
+     * the whole margin the sweep runs on; three blocks dwarfs the AFC's start-of-spin wobble.
+     */
+    private static final int SPIN_PLATFORM_CLEARANCE_BLOCKS = 3;
+
+    /**
+     * How far the platform reaches beyond the craft's world bounds on each side, in blocks. The
+     * TEST'S OWN: the sweep circle is bounded by the craft's own corners, so the bounds plus this
+     * margin cover it with room for the bounds' own tick-to-tick re-cut.
+     */
+    private static final int SPIN_PLATFORM_MARGIN_BLOCKS = 3;
+
+    /**
+     * The settle the lifting teleport gets before its brake comes off, in ticks. The TEST'S OWN:
+     * the teleport's adoption propagates over one game tick (the flags the bridge sets), and the
+     * unpark below must not race it — enabling physics before the pipeline adopts the written pose
+     * would integrate from the stale one.
+     */
+    private static final int SPIN_LIFT_ADOPT_TICKS = 5;
+
+    /**
+     * The settle the craft gets after the unpark, before anything lands on it, in ticks. The
+     * TEST'S OWN: un-parking a teleported craft is a measured event — the physics re-integrates
+     * from the teleported state and the hold re-engages over its first controller steps, the same
+     * post-park settling the straddle family measured as a +0.856 rise — and a player landed on a
+     * face that is still settling records a landed position his window then "drifts" away from
+     * (measured 2026-12-19 on the first platform run: contact still 0.0216 off at the landed
+     * read, closed to 0.0002 by the later one, across 0.0214 against the 0.01 bound). Sixty ticks
+     * is the class's own settle currency for a controller re-engagement.
+     */
+    private static final int SPIN_HOLD_SETTLE_TICKS = 60;
+
+    /**
+     * How far the read-back hover height may sit from the commanded lift, in blocks. The TEST'S
+     * OWN: the teleport writes its destination exactly and the hold keeps it there; this absorbs
+     * the adoption's re-anchor and one controller step of gravity, nothing more.
+     */
+    private static final double SPIN_LIFT_HELD_Y = 1.0;
+
+    /**
      * The stop for a spin: hold the attitude the craft has reached. A commanded zero rate is shed
      * slowly - measured 2026-10-07, 0.5 rad/s fell only to 0.064 in 200 ticks - while an attitude hold
      * at the current pose has only a small error to close.
@@ -2738,6 +2791,12 @@ public class VSCrewCaptureContractTest extends AbstractSharedVsClientTest {
     public void aPlayerOnTheOuterHullOfASpinningCraftStaysWhereHeLanded() throws Exception {
         // R11-OK: the outer hull's carry of the player through a rotation; asserted in staysWhereHeLanded.
         PilotSeat seat = rollOver(180.0);
+        // Lifted off the site onto an aerial platform FIRST: the spin below sweeps the craft's
+        // corners over whatever surface is under them, and that surface must be one this
+        // arrangement placed (the #1105 attribution — see SPIN_LIFT_BLOCKS). The lift parks the
+        // craft through its teleport and takes the parking brake back off, so the spin starts
+        // from live physics held by the same probe command rollOver left in place.
+        liftOntoAnAerialPlatform();
         // The attitude pace capture, additive to every verdict below: the spin is recorded on both
         // the physics step and the game tick, each sample stamped with the wall clock it was taken
         // at, so which clock the precession followed is a question the records can answer.
@@ -2757,6 +2816,53 @@ public class VSCrewCaptureContractTest extends AbstractSharedVsClientTest {
                     + "dev.stannismod.stellurgy.test.trace.AttitudePaceWindow close " + paceHandle);
             reportAttitudePace(paceMark);
         }
+    }
+
+    /**
+     * Lift this scenario's craft high above the assembly site and lay a flat stone platform a set
+     * clearance below its lowest point, so the spinning corner sweep that follows meets only a
+     * surface the arrangement placed (the {@code SPIN_LIFT_BLOCKS} comment owns the why). The lift
+     * is a rigid teleport through production's own rider-carrying path, and it ends with the
+     * parking brake taken back off: the teleport parks the craft — the handbrake holds it against
+     * its own flight computer — and the spin needs the computer's controller live.
+     */
+    @Wait(shape = Wait.Shape.STIMULUS, at = "advanceServerAndClient(SPIN_LIFT_ADOPT_TICKS);",
+            why = "the teleport's adoption; the unpark below must not race it.")
+    @Wait(shape = Wait.Shape.WINDOW, at = "advanceServerAndClient(SPIN_HOLD_SETTLE_TICKS);",
+            why = "the craft's own post-unpark settle dying before anything lands on it — see"
+                    + " SPIN_HOLD_SETTLE_TICKS; the lift is read back after it.")
+    private void liftOntoAnAerialPlatform() throws Exception {
+        ShipInfo before = shipInfo();
+        arrange("stellurgytest vs teleport-ship-by-id 0 " + scenarioShipId + " " + before.x + " "
+                + (before.y + SPIN_LIFT_BLOCKS) + " " + before.z)
+                .requireOk("lift the spinning craft clear of the site's terrain band");
+        advanceServerAndClient(SPIN_LIFT_ADOPT_TICKS);
+        arrange("stellurgytest vs unpark-by-id 0 " + scenarioShipId)
+                .requireOk("take the parking brake back off after the lifting teleport");
+        advanceServerAndClient(SPIN_HOLD_SETTLE_TICKS);
+        ShipInfo lifted = shipInfo();
+        scenario().requireArranged("the lifted craft must hover at its commanded height (y " + lifted.y
+                + " against " + (before.y + SPIN_LIFT_BLOCKS) + ")", 
+                Math.abs(lifted.y - (before.y + SPIN_LIFT_BLOCKS)) <= SPIN_LIFT_HELD_Y);
+        Reply bounds = read("stellurgytest vs ship-bounds 0 " + scenarioShipId);
+        scenario().requireArranged("the lifted craft's world bounds must resolve: " + bounds,
+                bounds.bool("ok") && bounds.bool("known"));
+        int lowY = (int) Math.floor(bounds.number("minY"));
+        int platTop = lowY - SPIN_PLATFORM_CLEARANCE_BLOCKS;
+        int x1 = (int) Math.floor(bounds.number("minX")) - SPIN_PLATFORM_MARGIN_BLOCKS;
+        int x2 = (int) Math.ceil(bounds.number("maxX")) + SPIN_PLATFORM_MARGIN_BLOCKS;
+        int z1 = (int) Math.floor(bounds.number("minZ")) - SPIN_PLATFORM_MARGIN_BLOCKS;
+        int z2 = (int) Math.ceil(bounds.number("maxZ")) + SPIN_PLATFORM_MARGIN_BLOCKS;
+        // Clear the band between the platform and the craft's underside first: whatever the seed
+        // put there (a treetop, a hill shoulder) leaves with the air fill, so the platform is the
+        // ONLY surface within the sweep's reach. The fills sit at the site's coordinates, far from
+        // the ship's claimed chunks in the shipyard band, so no placed block can attach to a craft.
+        arrange("stellurgytest fill 0 " + x1 + " " + (platTop + 1) + " " + z1 + " " + x2 + " "
+                + (lowY - 1) + " " + z2 + " minecraft:air")
+                .requireOk("clear the band the sweep will turn through");
+        arrange("stellurgytest fill 0 " + x1 + " " + platTop + " " + z1 + " " + x2 + " " + platTop
+                + " " + z2 + " minecraft:stone")
+                .requireOk("lay the flat platform the sweep clears by construction");
     }
 
     /**

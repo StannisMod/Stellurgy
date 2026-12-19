@@ -170,6 +170,7 @@ public class QueryableShipData implements Iterable<ShipData> {
             }
             // old.get().setName(ship.getName());
             old.get().setPhysicsEnabled(ship.isPhysicsEnabled());
+            old.get().setParked(ship.isParked());
             // Update inertia data
             old.get().getInertiaData().setGameMoITensor(ship.getInertiaData().getGameMoITensor());
             old.get().getInertiaData().setGameTickMass(ship.getInertiaData().getGameTickMass());

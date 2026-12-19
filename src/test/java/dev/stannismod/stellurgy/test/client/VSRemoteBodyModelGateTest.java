@@ -127,7 +127,8 @@ public class VSRemoteBodyModelGateTest extends AbstractSharedVsClientTest {
 
     /**
      * The settle dose each seating pass gives the teleported peer before its geometry is read, in
-     * ticks. The TEST'S OWN: the peer is parked by its broken computer, so what settles inside
+     * ticks. The TEST'S OWN: the peer is parked by the approach's own teleport (held there by the
+     * parking handbrake, its computer alive), so what settles inside
      * this dose is the write's adoption into the physics pose (one game tick, which runs for a
      * parked craft too) and the host-held body's own position on its deck, and no record
      * announces either's end, so the dose is the window between two reads. The settle this
@@ -135,6 +136,15 @@ public class VSRemoteBodyModelGateTest extends AbstractSharedVsClientTest {
      * class's other sixty-tick windows bound.
      */
     private static final int PEER_SETTLE_TICKS = 60;
+
+    /**
+     * The window the parking handbrake is asserted across, in ticks: the peer sits parked at its
+     * aimed seat while its flight computer ticks beside it, and its physics clock must not move
+     * by one step over the whole window. The TEST'S OWN: long enough that the computer's
+     * every-tick enable — the un-park this law forbids — would have fired many times inside it,
+     * short enough to ride between the seating loop and the model-field reads.
+     */
+    private static final int PEER_PARK_HOLD_TICKS = 40;
 
     /**
      * How far the body's measured seat in the peer's frame may sit from the aimed one, in blocks.
@@ -463,6 +473,10 @@ public class VSRemoteBodyModelGateTest extends AbstractSharedVsClientTest {
                     + " publishes either's end, so the loop's goal exit is the measured seat error, every pass that"
                     + " continues steers the next teleport by what it read, and the pass count is only the window"
                     + " bounding an error that does not converge")
+    @Wait(shape = Wait.Shape.WINDOW, at = "advanceServerAndClient(PEER_PARK_HOLD_TICKS);",
+            why = "the parking handbrake's hold window: the peer sits parked at its aimed seat while its live"
+                    + " flight computer ticks beside it, and the physics clock read after it must equal the one"
+                    + " read before it - the window's two reads ARE the assertion, naming both ends")
     public void aLateObserverDrawsAnOverlappingBodyAlongTheHostThatAlreadyHoldsIt() throws Exception {
         Events server = serverEvents(), client = clientEvents();
         FixtureSite firstSite = site();
@@ -487,27 +501,22 @@ public class VSRemoteBodyModelGateTest extends AbstractSharedVsClientTest {
         ShipInfo peerPose = ShipInfo.byId(c -> read(c).raw(), 0, peer);
         scenario().requireArranged("the two hosts must have visibly distinct attitudes",
                 2 * Math.acos(Math.min(1, Math.abs(peerPose.qw))) > Math.toRadians(10));
-        // PARK THE PEER FOR ITS APPROACH by breaking its flight computer. The teleport parks a
-        // craft, but the computer's unmanned tick re-enables physics EVERY tick — measured
-        // 2026-12-19 reading TileAdvancedFlightComputer, the enable is unconditional ("a hull
-        // with a flight computer is a craft that should obey gravity") — so an intact computer
-        // un-parks this peer within a tick of every approach teleport, and its coasting hull is
-        // then what the seating below measures instead of the approach's own aim: measured
-        // sinking 0.01-0.08 blocks a tick and wobbling ±1-4 through the host's field, until one
-        // correction drove the hull into the host deck and the contact solver ejected the pair
-        // at 8.5 blocks a tick (solo 2026-12-19: seatError 510 after 12 passes). With the
-        // computer gone the parking HOLDS — nothing else in this scenario enables a loaded
-        // ship's physics — and a parked craft stays fully live for every read below: the game
-        // tick adopts each teleport's written transform into the physics pose whether the craft
-        // is parked or not, and the pose publisher sends that adopted transform. The computer
-        // is broken AFTER the roll above, because the roll is the controller's to produce; the
-        // seat reply already named the computer's subspace address when the fixture was read.
+        // PARK THE PEER FOR ITS APPROACH — and the parking must hold WITH the computer alive. The
+        // approach teleport parks a craft (physics off, parking handbrake set), and the computer's
+        // unmanned tick must respect that handbrake: until ShipData.parked existed, the computer's
+        // every-tick enable was unconditional ("a hull with a flight computer is a craft that
+        // should obey gravity") and un-parked this peer within a tick of every approach teleport,
+        // so its coasting hull was what the seating below measured instead of the approach's own
+        // aim — measured sinking 0.01-0.08 blocks a tick and wobbling ±1-4 through the host's
+        // field, until one correction drove the hull into the host deck and the contact solver
+        // ejected the pair at 8.5 blocks a tick (solo 2026-12-19: seatError 510 after 12 passes;
+        // the same seam lifted a parked deck +0.856 in the straddle family). This scenario used
+        // to break the peer's computer to make the parking hold; the handbrake makes that
+        // unnecessary, and the flag census after the seating loop pins the law where the
+        // workaround used to patch it. The computer must be intact and named, because a peer
+        // without one would make that pin vacuous.
         scenario().requireArranged("the peer's seat must name its linked flight computer: " + peerSeat,
                 peerSeat.hasAfc);
-        Reply brokeComputer = arrange("stellurgytest vs break-subspace-block 0 id " + peer + " "
-                + peerSeat.afcX + " " + peerSeat.afcY + " " + peerSeat.afcZ);
-        brokeComputer.requireOk("break the peer's flight computer so the approach's parking holds");
-        System.out.println("[seating] broke the peer's flight computer: " + brokeComputer.raw());
         Reply landing = modelHostPoint(host, hostSeat.seatX + 1.5, hostSeat.seatY + 0.1, hostSeat.seatZ + 1.5);
         // Vanilla living-entity tracking reaches far less than these 600 blocks. The body is born
         // only after the observer has really left, so no earlier render can seed his host choice.
@@ -560,8 +569,8 @@ public class VSRemoteBodyModelGateTest extends AbstractSharedVsClientTest {
                     .requireOk("bring only the peer's field to the already-held body");
             System.out.println("[seating] target seat " + seatX + "," + seatY + "," + seatZ
                     + " initial aim " + aimX + "," + aimY + "," + aimZ);
-            // The teleport writes its destination exactly, and with the peer's computer broken
-            // the parking holds that write: the game tick adopts it into the physics pose
+            // The teleport writes its destination exactly, and the parking handbrake holds that
+            // write against the peer's live computer: the game tick adopts it into the physics pose
             // whether the craft is parked or not, and nothing steps the craft again. What a
             // pass can still find off the seat is the aim's own arithmetic — the reads that
             // computed it were sampled before the write — and the host-held body's own settle
@@ -611,6 +620,35 @@ public class VSRemoteBodyModelGateTest extends AbstractSharedVsClientTest {
                 arrange("stellurgytest vs teleport-ship-by-id 0 " + peer + " " + aimX + " " + aimY + " " + aimZ)
                         .requireOk("re-seat the peer's settled field onto the measured body");
             }
+            // THE LAW the broken-computer workaround this scenario once carried used to enforce by
+            // demolition: a craft someone deliberately parked STAYS parked while its flight
+            // computer ticks beside it. Two independent reads. The flag census reads the setter's
+            // own transitions since the first approach teleport — for this peer the writes there
+            // are the approach's parks (to:false; the loop's later re-seats write the same value
+            // and record nothing), and the un-park this law forbids would appear as to:true one
+            // tick after a park, which is the measured red (#1107's ejection, the straddle
+            // family's +0.856 rise). The steps read then shows the same hold as a clock: the
+            // controller step counter the parked craft's computer must leave standing.
+            String flagCensus = server.since(seatingMark, "ship_physics_flag");
+            int parkWrites = 0;
+            boolean anyUnpark = false;
+            for (String record : Events.recordsWhereAll(flagCensus, "vsShip", peer)) {
+                if ("true".equals(Events.text(record, "to"))) {
+                    anyUnpark = true;
+                } else {
+                    parkWrites++;
+                }
+            }
+            scenario().requireArranged("the approach's park must be the only flag write this peer"
+                    + " sees while its computer ticks (flag census: " + Events.tail(flagCensus, 5) + ")",
+                    parkWrites > 0 && !anyUnpark);
+            Reply stepsAtPark = read("stellurgytest vs physics-steps-by-id 0 " + peer);
+            advanceServerAndClient(PEER_PARK_HOLD_TICKS);
+            Reply stepsStill = read("stellurgytest vs physics-steps-by-id 0 " + peer);
+            scenario().requireArranged("the parked peer's physics clock must stand still through"
+                    + " the hold window (" + stepsAtPark + " then " + stepsStill + ")",
+                    stepsAtPark.bool("afcResolved") && stepsStill.bool("afcResolved")
+                            && stepsStill.number("tick") == stepsAtPark.number("tick"));
             // The settle diagnosis, printed in the passing path the way the lift log prints its own:
             // the physics thread's adoption of each written pose (carrying the two centres that
             // adoption sat between), every centre re-anchor the solver then performed, and the

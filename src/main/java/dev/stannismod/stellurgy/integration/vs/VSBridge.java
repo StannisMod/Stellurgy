@@ -591,11 +591,19 @@ final class VSBridge {
     }
 
     /** Enable physics on the ship managing the block at {@code pos}, if any (a safe no-op
-     *  otherwise). Lets the Advanced Flight Computer tile activate its own ship's physics. */
+     *  otherwise). Lets the Advanced Flight Computer tile activate its own ship's physics.
+     *  THE PARKING HANDBRAKE: a craft someone deliberately parked (a transit, a relocation
+     *  teleport, an explicit park) is refused here — the computer's enable is what lets a
+     *  never-flown hull obey gravity, and without this check that same law un-parks a parked
+     *  craft one tick after every park, which is the seam that ejected transit pairs and lifted
+     *  parked decks. Un-parking is an explicit act ({@code unparkShip*}), never a side effect. */
     static void ensureShipPhysicsEnabled(World world, BlockPos pos) {
         Optional<PhysicsObject> managing = ValkyrienUtils.getPhysoManagingBlock(world, pos);
         if (managing.isPresent()) {
-            managing.get().getShipData().setPhysicsEnabled(true);
+            ShipData shipData = managing.get().getShipData();
+            if (!shipData.isParked()) {
+                shipData.setPhysicsEnabled(true);
+            }
         }
     }
 
@@ -747,7 +755,12 @@ final class VSBridge {
         if (ship == null) {
             return -1;
         }
-        ship.setPhysicsEnabled(true);
+        // The handbrake holds through a load: a parked ship loads FROZEN (chunks, physics object
+        // and all), and only an explicit unpark switches its physics back on. Loading is not a
+        // promise to simulate.
+        if (!ship.isParked()) {
+            ship.setPhysicsEnabled(true);
+        }
         WorldServerShipManager manager = ValkyrienUtils.getServerShipManager(world);
         if (manager.getPhysObjectFromUUID(uuid) != null) {
             return 0;
@@ -761,7 +774,11 @@ final class VSBridge {
         int requested = 0;
         int alreadyLoaded = 0;
         for (ShipData ship : ValkyrienUtils.getQueryableData(world).getShips()) {
-            ship.setPhysicsEnabled(true);
+            // The handbrake holds through a load-all too — see loadShip. A transit ship parked in
+            // hyperspace or a station parked at its berth loads frozen; nothing here may wake it.
+            if (!ship.isParked()) {
+                ship.setPhysicsEnabled(true);
+            }
             // Only what is not LOADED. Queueing a load for a ship that already has a PhysicsObject
             // is a request for work that is done — the manager no longer dies of it, but asking is
             // still wrong, and the count returned below would otherwise report the size of the
@@ -1070,6 +1087,7 @@ final class VSBridge {
             return false;
         }
         ship.setPhysicsEnabled(false);
+        ship.setParked(true);
         return true;
     }
 
@@ -1079,6 +1097,7 @@ final class VSBridge {
         if (ship == null) {
             return false;
         }
+        ship.setParked(false);
         ship.setPhysicsEnabled(true);
         return true;
     }
@@ -1094,6 +1113,7 @@ final class VSBridge {
             return false;
         }
         ship.setPhysicsEnabled(false);
+        ship.setParked(true);
         return true;
     }
 
@@ -1103,6 +1123,7 @@ final class VSBridge {
         if (ship == null) {
             return false;
         }
+        ship.setParked(false);
         ship.setPhysicsEnabled(true);
         return true;
     }
@@ -1152,9 +1173,14 @@ final class VSBridge {
         } catch (Exception ignored) {
             // unloaded physo: the ShipData transform is the durable truth already
         }
-        // Mirror VS's teleport: the ship comes out PARKED (physics disabled) — the caller re-enables
-        // once the adoption has propagated (a tick later), or keeps it parked (transit semantics).
+        // Mirror VS's teleport: the ship comes out PARKED (physics disabled, handbrake set) — the
+        // caller re-enables once the adoption has propagated (a tick later, via an explicit
+        // unpark), or keeps it parked (transit semantics). The handbrake is what makes the parking
+        // survive the flight computer's every-tick enable; before it, the parking lasted at most
+        // one AFC update and the un-parked hull coasted (the transit ejection and the parked-deck
+        // rise were both this seam).
         ship.setPhysicsEnabled(false);
+        ship.setParked(true);
         ship.setPrevTickShipTransform(moved);
         ship.setShipTransform(moved);
         AxisAlignedBB bb = ship.getShipBB();
@@ -1226,6 +1252,8 @@ final class VSBridge {
         }
         // A bare assembled ship is loaded but has physics disabled by default, so enable it (a flag,
         // not a load — it does not trip the spawn/proximity double-load) before writing anything.
+        // This is the RAW switch: it does not release the parking handbrake (a deliberately parked
+        // craft needs unpark-by-id first), for the same reason /vs physics does not.
         //
         // WHAT THIS DOES NOT DO, measured 2026-08-22: it does not drive the ship. The substrate
         // recomputes velocity from forces on every physics step and overwrites this write, so 25
@@ -1243,8 +1271,10 @@ final class VSBridge {
      * TEST-ONLY: set the world-frame angular velocity (rad/s) of the ship named by {@code shipId}
      * directly, bypassing the flight controller. Lets a test spin a ship to a truly inverted
      * attitude via free VS physics (a fresh, never-piloted ship has no controller torque, so it
-     * coasts) rather than via the attitude-hold, which stalls short of a full flip. Returns false
-     * when that id names no ship loaded here.
+     * coasts) rather than via the attitude-hold, which stalls short of a full flip. The physics
+     * enable beside the write is the RAW switch: it does not release the parking handbrake (a
+     * deliberately parked craft needs unpark-by-id first). Returns false when that id names no
+     * ship loaded here.
      */
     static boolean spinShipById(World world, String shipId, double wx, double wy, double wz) {
         PhysicsObject physo = shipById(world, shipId);
@@ -1258,7 +1288,9 @@ final class VSBridge {
 
     /**
      * Enable physics on the ship named by {@code shipId}; false when that id names no ship loaded
-     * here. A flag, not a load — it does not trip the spawn/proximity double-load.
+     * here. A flag, not a load — it does not trip the spawn/proximity double-load. The RAW switch:
+     * it does not release the parking handbrake (a deliberately parked craft needs unpark-by-id
+     * first), for the same reason /vs physics does not.
      *
      * <p>What the force probes need before they command anything: a bare assembled ship is loaded
      * with physics OFF, so its flight computer's controller is never stepped and a command to it

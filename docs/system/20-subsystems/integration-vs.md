@@ -137,12 +137,28 @@ the physics state on the server, where the two are one number) — what a body's
 the craft is measured against (C23 DECKSYNC-6). `[V]` An exception there is not swallowed silently: it logs
 once per cause per world and answers `null` (`VSBridge.java:1831-1843`, `:1863-1875`). `[V]`
 
-**MECH-VSI-06 — Writes: park, unpark, rigid teleport, altitude band.** `parkShip`/`unparkShip` flip the
-engine's physics-enabled flag by id (`VSBridge.java:1087-1112`; positional twins `:1067-1086`).
+**MECH-VSI-06 — Writes: park, unpark, rigid teleport, altitude band.** `parkShip`/`unparkShip` flip
+the engine's physics-enabled flag by id AND set/clear the **parking handbrake** `ShipData.parked`
+(`VSBridge.java:1106-1131`; positional twins `:1084-1103`). The handbrake exists because the
+engine's one flag carries two meanings — "deliberately parked" and "not simulated at all" (a fresh
+assembly loads with physics off; the engine itself disables physics as a failure safety) — and the
+flight computer's unmanned tick enables physics **every tick** as the law of falling
+(`TileAdvancedFlightComputer.java:799`): a computer that respected the flag alone would freeze
+every newly built hull at altitude, and a parking it did not respect lasted at most one AFC update
+(measured: a parked transit pair ejected at 8.5 blocks a tick; a parked deck rose +0.856 and tilted
+3.7° before a straddle read). So `parked == true` holds the parking against that tick — the enable
+path refuses a parked craft (`VSBridge.ensureShipPhysicsEnabled:600-606`, which the computer's
+unmanned, piloted and motion-intent enable sites all route through) — while `physicsEnabled ==
+false` without it still means "not simulated", which the computer may correct. `parked` is written
+only by the park/unpark pairs and the parking teleport, persists with the ship through the world's
+CBOR round-trip (field-level, `VSJacksonUtil.configureMapper`), and is copied with the rest on the
+client index merge (`QueryableShipData.java:172-173`); the raw substrate toggle (`/vs physics`) and
+the test force verbs do NOT release it — un-parking is an explicit act (a crossing's arrival leg,
+`VSShipCrossingOps.unpark:364-375`, or an `unparkShip` call), never a side effect.
 `teleportShip` rewrites the transform position keeping rotation, and copies the engine's own teleport
-recipe — the three guard flags on a loaded physics object (`:1148-1150`) — because a plain transform write
-is overwritten by the physics step; the ship comes out **parked** and the caller re-enables it a tick
-later (`:1155-1163`). The written pose is exact as a TRANSFORM and drifts as a POS FIELD: the solver
+recipe — the three guard flags on a loaded physics object (`:1168-1171`) — because a plain transform write
+is overwritten by the physics step; the ship comes out **parked (handbrake set)** and the caller
+UNPARKS it a tick later (`:1181-1185`). The written pose is exact as a TRANSFORM and drifts as a POS FIELD: the solver
 re-anchors the transform's centre onto the craft's game-tick centre of mass at the first post-resume
 step, which leaves the matrix — block placement, frames, fields — exactly where the write put it and
 moves only the reported pos, by the rotated difference of the two centres `[T]` (measured 2026-12-19:
@@ -152,9 +168,9 @@ were built to fight; `PhysicsCalculations.java:114-124`, `:152-162`). A caller c
 through `to-world`/`to-ship`, never by mixing a pos read from before the resume with matrix reads
 after it. The world's altitude band is widened to cover the whole space-cell pose range before
 the first ship arrives (`:320`, called from `SpaceSubsystemEvents.java:58`); `teleportShip` widens it
-again only for a destination outside the band (`VSBridge.java:1124-1132`) and never narrows an operator's setting.
+again only for a destination outside the band (`VSBridge.java:1146-1153`) and never narrows an operator's setting.
 A velocity write (`pushShipById`) is overwritten by the next physics step, so a setpoint must be re-said
-every tick (`VSBridge.java:1222`). `[V]` C11 PORT-9.
+every tick (`VSBridge.java:1248`). `[V]` C11 PORT-9.
 
 **MECH-VSI-07 — The crossing recipe: cut a ship out of one world, paste and re-assemble it in another.**
 `crossShip(src…, srcShipUuid, dst…)` (`VSIntegration.java:495-655`) in order: resolve the shipyard box

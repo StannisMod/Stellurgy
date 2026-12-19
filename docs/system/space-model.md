@@ -387,9 +387,8 @@ Parts and what pins them:
   once. Ships are **spaced ~128 chunks (2048 blocks) apart** by the `SpaceObjectManager` spiral
   allocator — beyond any render (~64-chunk modded max) and entity-tracking (~512-block) range, so
   passengers never see, collide with or track across ships on pure vanilla mechanics. Each ship is
-  **parked**: `ShipData.setPhysicsEnabled(false)` (`VSBridge.java:1047`) while `ShipTransit` advances its
-  `GalacticCoord` **logically** (the ship does not physically fly, else parked lanes would drift
-  together); the star tunnel is client animation. Spacing is near-free (the void between ships is never
+  **parked** (the handbrake bullet below owns the mechanics); the star tunnel is client animation.
+  Spacing is near-free (the void between ships is never
   chunk-loaded). Two sub-second crossings per jump (§3).
   **The lane allocator belongs to the WORLD, not to a transit manager:** the server's `HyperspaceWorld`
   (held by its `ServerState`) owns the one `HyperspaceTiles` every stack parks through, and the allocator
@@ -397,6 +396,19 @@ Parts and what pins them:
   promise is "no two ships in one lane", which it can only keep against every ship in the world — and a
   second manager over the same world would start at lane 0 and hand out an occupied lane, leaving two
   registered ships at one position and every position-keyed lookup at that anchor ambiguous.
+- **Transit parking = the handbrake.** Each ship is **parked** by the crossing that queues it:
+  `ShipData.setPhysicsEnabled(false)` **and** `ShipData.setParked(true)` (`VSBridge.java:1106-1117`,
+  the id-keyed pair; the teleport twin `:1183`) while `ShipTransit` advances its
+  `GalacticCoord` **logically** (the ship does not physically fly, else parked lanes would drift
+  together); the star tunnel is client animation. The `parked` bit is load-bearing: a hull with a
+  flight computer aboard is re-enabled **every tick** by the computer's unmanned law-of-falling
+  (`TileAdvancedFlightComputer.java:799`), and only the handbrake makes the transit's parking
+  survive that tick — before it, an in-transit ship with a live computer was un-parked within a
+  tick of parking and its coasting hull drifted the lane (measured as the transit ejection in the
+  bug ledger; the gate is `VSBridge.ensureShipPhysicsEnabled:600-606`). Un-parking is an explicit act — the
+  crossing's arrival leg (`VSShipCrossingOps.unpark:364-375`) or an `unparkShip` call — never a
+  side effect of loading, ticking or enabling. Spacing is near-free (the void between ships is never
+  chunk-loaded). Two sub-second crossings per jump (§3).
 - **Ship identity and the ledger.** Canonical ship identity = a **Stellurgy ship UUID in the AFC tile's
   NBT** (crossings carry TE NBT verbatim so it survives every jump; the VS UUID is re-minted per
   re-assembly and MUST NOT key anything durable). ONE **`ShipLedger`** owned by `SpaceSubsystem`

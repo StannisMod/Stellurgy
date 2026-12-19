@@ -111,7 +111,11 @@ may be loaded and ticking (PORT-16).
   reported pos, by the rotated difference of the two centres (`PhysicsCalculations.java:114-124`,
   `:152-162`). A caller that needs sub-block placement after a hard teleport therefore computes
   through the transform (`to-world`/`to-ship`), never by mixing a pos read from before the resume
-  with matrix reads after it. FOR: design decision: VS is a swappable substrate behind a Stellurgy-owned port.
+  with matrix reads after it. The ship also comes out **parked with the handbrake set** (`parked`,
+  `VSBridge.java:1183`) so the parking survives the flight computer's every-tick enable — the
+  enable path refuses a parked craft (`VSBridge.ensureShipPhysicsEnabled:600-606`; MECH-VSI-06
+  owns the law), which makes the recipe's "caller re-enables a tick later" an explicit UNPARK,
+  never a side effect of the computer ticking. FOR: design decision: VS is a swappable substrate behind a Stellurgy-owned port.
 - **PORT-10** `[T][SYS]` Substrate physics runs **off the main thread**, and the substrate updates ship mass /
   centre-of-mass / MOI **incrementally on every block change** (`MixinChunk.java` →
   `ShipDataMethods.onSetBlockState` → `BasicCenterOfMassProvider`). Stellurgy keeps no second mass

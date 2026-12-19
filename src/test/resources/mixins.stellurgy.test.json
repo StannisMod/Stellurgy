@@ -223,7 +223,6 @@
     "MixinEntityTraceMemory",
     "MixinArrivalSpawnMountRefusal",
     "MixinEntityRocketClientGateEvents",
-    "MixinPacketSenderReachEvents",
     "MixinTileOxygenVentScrubEvents",
     "MixinSealedZoneSealCheckEvents",
     "MixinEntityDummyDismountWindow",

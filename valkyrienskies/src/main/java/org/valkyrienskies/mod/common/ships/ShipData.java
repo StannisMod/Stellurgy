@@ -69,6 +69,29 @@ public class ShipData {
      */
     private boolean physicsEnabled;
     /**
+     * The PARKING HANDBRAKE: someone with authority over this craft deliberately parked it (a
+     * transit, a relocation teleport, an explicit park), and its flight computer must not switch
+     * physics back on underneath that decision.
+     *
+     * <p><b>Why a second bit beside {@link #physicsEnabled}.</b> The substrate's flag carries two
+     * meanings: "parked deliberately" and "not being simulated at all" — a fresh assembly loads
+     * with physics off, and the substrate itself switches physics off as a safety on a physics
+     * failure. A flight computer that respected that flag alone would freeze every newly built
+     * hull at altitude, which is exactly the fall-obeys-gravity law its unconditional enable
+     * exists for, so deliberate parking needs a bit of its own: {@code parked == true} holds the
+     * handbrake; {@code physicsEnabled == false} without it means "not being simulated", which
+     * the computer may still correct.</p>
+     *
+     * <p><b>Written only by the park/unpark pairs</b> in the Stellurgy bridge
+     * ({@code parkShip*}/{@code unparkShip*} and the parking teleport); the raw substrate toggle
+     * ({@code /vs physics}) does not touch it. <b>Persisted on purpose</b>: a parked craft must
+     * stay parked across a world reload — a transit ship parked in hyperspace that woke on reload
+     * would drift its lane — so unlike {@link #dead} this field is written out with the ship (the
+     * world's CBOR round-trip serializes every non-transient field; the client index copies it
+     * with the rest).</p>
+     */
+    private boolean parked;
+    /**
      * The chunks claimed by this physo
      */
     private final VSChunkClaim chunkClaim;
@@ -308,6 +331,17 @@ public class ShipData {
     @java.lang.SuppressWarnings("all")
     public void setPhysicsEnabled(final boolean physicsEnabled) {
         this.physicsEnabled = physicsEnabled;
+    }
+
+    /** See {@link #parked}. */
+    public boolean isParked() {
+        return this.parked;
+    }
+
+    /** See {@link #parked}. */
+    @java.lang.SuppressWarnings("all")
+    public void setParked(final boolean parked) {
+        this.parked = parked;
     }
     // endregion
 }
