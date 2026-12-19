@@ -443,6 +443,86 @@ public class VSLivingBodyOnADeckTest extends AbstractDeckBodyTest {
         });
     }
 
+    /**
+     * Pins C8 CREW-C17 (a deck holds where its field reaches): a stand is held on an active deck,
+     * relocated {@link #RELEASE_HEIGHT} blocks above it - outside the field, whose radius is two -
+     * and let go for want of one ({@code deck_released}, reason {@code noField}). Falling back under
+     * the field at two thirds of a block a tick it crosses the plain probe's whole window between
+     * two sweeps, so only the probe's motion-extended reach can take it: the take-back link must
+     * name the stand while its feet are still in flight above the surface, and the deck - not the
+     * world's collision, which would land a body the probe declined - lands it on its top face.
+     * First contact is the feet in the field (C17's C1(b)); the falling half of that term is this
+     * reach.
+     */
+    @RedWitness(member = "DeckFrameTick#admissionFor",
+            at = "double reach = SUPPORT_PROBE + Math.max(0.0, -motion[1]);",
+            replacedBy = "double reach = SUPPORT_PROBE;",
+            fails = "a stand falling back under the field must be taken in mid-fall, above the plain"
+                    + " probe's whole window: taken at",
+            on = "2026-12-19")
+    @Pins("CREW-C17")
+    @Test
+    @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advance(client(), GameTicks.server(), REST_WINDOW_TICKS);",
+            why = "the deck lands what it took in flight; the rest it lands at is read between two reads.")
+    public void anArmorStandLetGoOutsideTheFieldIsTakenAgainInMidFallWhenItFallsBackUnderIt()
+            throws Exception {
+        Craft craft = buildCraft();
+        int stand = standOnTheDeck(craft, 1.5, 0.5);
+        requireHeldBy(craft, stand, "CONTROL: the deck must hold the stand before it is relocated, or"
+                + " the release below is not the field's");
+
+        double[] releaseAt = toWorld(craft, 1.5, RELEASE_HEIGHT, 0.5);
+        long releaseMark = deckLog.markInstrumented();
+        Reply moved = arrange("stellurgytest entity set-pos 0 " + stand + " " + releaseAt[0] + " "
+                + releaseAt[1] + " " + releaseAt[2]);
+        requireArranged("the relocation must have found and moved the stand: " + moved, moved.bool("ok"));
+        deckLog.awaitRecordWithFields(releaseMark, "deck_released",
+                "a stand relocated outside the field must be let go for want of one",
+                RELEASE_LINK_TICKS, "e", String.valueOf(stand), "reason", "noField");
+
+        long refallMark = deckLog.markInstrumented();
+        String retaken = deckLog.awaitRecordWithFields(refallMark, "deck_entered",
+                "a stand falling back under the field must be taken again",
+                REFALL_LINK_TICKS, "e", String.valueOf(stand));
+        double takenAt = Events.number(retaken, "worldY");
+        double surface = toWorld(craft, 1.5, 0.0, 0.5)[1];
+        assertTrue("a stand falling back under the field must be taken in mid-fall, above the plain"
+                        + " probe's whole window: taken at worldY " + takenAt + " with the surface at "
+                        + surface + ", and " + IN_FLIGHT_MARGIN + " up is already a landed take",
+                takenAt > surface + IN_FLIGHT_MARGIN);
+
+        double[] first = deckPoint(craft, stand);
+        GameTicks.advance(client(), GameTicks.server(), REST_WINDOW_TICKS);
+        double[] later = deckPoint(craft, stand);
+        simulatedBetween(first, later, REST_WINDOW_TICKS);
+        System.out.println("[deck-living] standRefall takenAt=" + takenAt + " surface=" + surface
+                + " offTheFace=" + Math.abs(later[1] - craft.seat.seatY));
+        assertTrue("a stand taken back in mid-fall must be landed by the deck on its top face: it"
+                        + " rests " + Math.abs(later[1] - craft.seat.seatY) + " blocks off it",
+                Math.abs(later[1] - craft.seat.seatY) <= AT_REST);
+    }
+
+    /**
+     * How high above the deck's top face the stand is relocated before the deck lets it go, in
+     * blocks: outside the field, whose radius is two (C17), with room for the fall back in to
+     * reach two thirds of a block a tick - fast enough that the plain probe's window is crossed
+     * between two sweeps.
+     */
+    private static final double RELEASE_HEIGHT = 4.0;
+
+    /**
+     * How high above the surface the take-back link must still find the stand, in blocks: one plain
+     * probe ({@code DeckFrameTick}'s support probe is 0.30). A take at or below it cannot be told
+     * from a landed take; above it, only the falling extension reached.
+     */
+    private static final double IN_FLIGHT_MARGIN = 0.30;
+
+    /**
+     * Deadline for the take-back link, in server ticks: the fall from {@link #RELEASE_HEIGHT} at
+     * one g reaches the deck in about eleven. A link, not a dose.
+     */
+    private static final int REFALL_LINK_TICKS = 60;
+
     // -- a mob's own movement keeps it on the deck ---------------------------------------------
 
     /**

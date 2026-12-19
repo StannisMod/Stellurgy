@@ -391,8 +391,11 @@ reaches LOADED entities only. The pending dismount/boarding seed is per client w
      is a question about the field's SHAPE, which the coarse SDF does not answer.
   Falsifiable: feet at d_S = 1.9 → held and drawn ship-aligned; 2.1 → neither; a held body over world
   ground with no deck beneath it in S's frame stands on the ground. Code: a shared radius-2 block-cell
-  coverage query exists, but first contact is still support-based (`DeckFrameTick.admissionFor`), so
-  the full region rule is not yet implemented. The held sweep meets
+  coverage query exists, but first contact is still support-based (`DeckFrameTick.admissionFor`) -
+  though its probe is motion-extended for a falling body (`DeckFrameTick.java:1701`, the fall speed
+  added to the support probe, taking one about a tick before contact [T]:
+  `VSLivingBodyOnADeckTest#anArmorStandLetGoOutsideTheFieldIsTakenAgainInMidFallWhenItFallsBackUnderIt`)
+  - so the full region rule is not yet implemented. The held sweep meets
   the world's blocks (integration-vs MECH-VSI-23).
   **Built field term; radius query written, reconciliation unfinished.** Every hold of S begins and lasts only while S's gravity
   acts at the body's feet, one predicate (`DeckBoarding.craftFieldReaches:769`) asked by the deck's
