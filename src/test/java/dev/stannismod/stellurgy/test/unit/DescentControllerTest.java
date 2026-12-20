@@ -23,7 +23,8 @@ import static org.junit.Assert.*;
  * (the entry-controller test discipline). Pins the decisions: only a ship genuinely in space (a SETTLED
  * ledger entry) may descend (the INVERSE of entry's guard); a successful cut releases the source cell
  * and drops the ledger entry; an arrival that cannot be resolved at all REFUSES the descent (message +
- * cooldown, ship stays in space); a failed crossing leaves the ship in space.
+ * cooldown, ship stays in space); a failed crossing leaves the ship in space. The pure trigger law
+ * itself ({@link DescentTrigger}) is pinned here beside the controller that acts on it.
  */
 public class DescentControllerTest {
 
@@ -430,13 +431,13 @@ public class DescentControllerTest {
     public void triggerPredicateGatesOnWorldAndRadiusOnly() {
         long r = ShipEntryController.DESCENT_RADIUS_BLOCKS;
         assertTrue("in space, inside the radius",
-                DescentController.shouldTriggerDescent(true, r - 1.0, r));
+                DescentTrigger.shouldTriggerDescent(true, r - 1.0, r));
         assertTrue("exactly on the radius still triggers",
-                DescentController.shouldTriggerDescent(true, r, r));
+                DescentTrigger.shouldTriggerDescent(true, r, r));
         assertFalse("outside the radius",
-                DescentController.shouldTriggerDescent(true, r + 1.0, r));
+                DescentTrigger.shouldTriggerDescent(true, r + 1.0, r));
         assertFalse("never from a planet-side world",
-                DescentController.shouldTriggerDescent(false, 0.0, r));
+                DescentTrigger.shouldTriggerDescent(false, 0.0, r));
     }
 
     /**
@@ -455,7 +456,7 @@ public class DescentControllerTest {
      * where Luna is a long way from its parent — so a reading that took the two as sharing a frame,
      * or that compared cell names, gets the wrong answer rather than an unlucky one.</p>
      */
-    @RedWitness(member = "DescentController#nearestDescentTarget",
+    @RedWitness(member = "DescentTrigger#nearestDescentTarget",
             at = "double distance = craftAt.distanceTo(body.absoluteAt(tick));",
             replacedBy = "double distance = craftAt.distanceTo(body.absoluteAt(0L));",
             fails = "a craft a third of a moon's shell from it must find the MOON", on = "2026-10-17")
@@ -481,11 +482,11 @@ public class DescentControllerTest {
 
         AbsolutePos nearLuna = luna.absoluteAt(tick).plus(lunaShell / 3L, 0L, 0L);
         assertSame("a craft a third of a moon's shell from it must find the MOON",
-                luna, DescentController.nearestDescentTarget(system, nearLuna, tick));
+                luna, DescentTrigger.nearestDescentTarget(system, nearLuna, tick));
 
         AbsolutePos nearEarth = earth.absoluteAt(tick).plus(earthShell / 3L, 0L, 0L);
         assertSame("and one inside the planet's shell must still find the PLANET",
-                earth, DescentController.nearestDescentTarget(system, nearEarth, tick));
+                earth, DescentTrigger.nearestDescentTarget(system, nearEarth, tick));
 
         // The negative leg, without which "it found something" is satisfiable by a method that
         // always answers with the first candidate.
@@ -493,7 +494,7 @@ public class DescentControllerTest {
         assertTrue("arrangement: the far point must be outside the planet's shell as well",
                 outside.distanceTo(earth.absoluteAt(tick)) > earthShell);
         assertNull("nothing is in range out there",
-                DescentController.nearestDescentTarget(system, outside, tick));
+                DescentTrigger.nearestDescentTarget(system, outside, tick));
     }
 
     /**
@@ -508,7 +509,7 @@ public class DescentControllerTest {
      * <p>The craft stands between the flat radius and the shell, on both sides of the shell, for a
      * planet and for its moon — the shells differ, so a single radius cannot get all four right.</p>
      */
-    @RedWitness(member = "DescentController#nearestDescentTarget",
+    @RedWitness(member = "DescentTrigger#nearestDescentTarget",
             at = "shouldTriggerDescent(true, distance, DescentShell.radiusAround(body))",
             replacedBy = "shouldTriggerDescent(true, distance,"
                     + " dev.stannismod.stellurgy.space.ShipEntryController.DESCENT_RADIUS_BLOCKS)",
@@ -528,16 +529,16 @@ public class DescentControllerTest {
                 lunaShell > ShipEntryController.DESCENT_RADIUS_BLOCKS * 4L);
 
         assertSame("inside the planet's shell but far outside the old flat radius, the PLANET",
-                earth, DescentController.nearestDescentTarget(system,
+                earth, DescentTrigger.nearestDescentTarget(system,
                         earth.absoluteAt(tick).plus(earthShell - 100L, 0L, 0L), tick));
         assertNull("just outside the planet's shell, nothing",
-                DescentController.nearestDescentTarget(system,
+                DescentTrigger.nearestDescentTarget(system,
                         earth.absoluteAt(tick).plus(earthShell + 100L, 0L, 0L), tick));
         assertSame("inside the moon's shell, the MOON",
-                luna, DescentController.nearestDescentTarget(system,
+                luna, DescentTrigger.nearestDescentTarget(system,
                         luna.absoluteAt(tick).plus(lunaShell - 100L, 0L, 0L), tick));
         assertNull("just outside the moon's shell, nothing",
-                DescentController.nearestDescentTarget(system,
+                DescentTrigger.nearestDescentTarget(system,
                         luna.absoluteAt(tick).plus(lunaShell + 100L, 0L, 0L), tick));
     }
 
@@ -551,7 +552,7 @@ public class DescentControllerTest {
      * is the pair built here — a moon 600 blocks from its planet, both 512-block spheres, with the
      * craft in the lens where both reach.</p>
      */
-    @RedWitness(member = "DescentController#nearestDescentTarget", at = "|| distance >= nearestDistance)",
+    @RedWitness(member = "DescentTrigger#nearestDescentTarget", at = "|| distance >= nearestDistance)",
             replacedBy = "|| nearest != null)", fails = "nearer the moon, the moon expected same:", on = "2026-10-17")
     @Test
     public void insideTwoShellsTheNearestBodyWins() {
@@ -580,14 +581,14 @@ public class DescentControllerTest {
         }
 
         assertSame("nearer the moon, the moon", moon,
-                DescentController.nearestDescentTarget(system, nearerMoon, tick));
+                DescentTrigger.nearestDescentTarget(system, nearerMoon, tick));
         assertSame("nearer the planet, the planet", planet,
-                DescentController.nearestDescentTarget(system, nearerPlanet, tick));
+                DescentTrigger.nearestDescentTarget(system, nearerPlanet, tick));
 
         // A body nobody can stand on is never the answer, however near: the star is at the anchor.
         AbsolutePos atTheAnchor = sol().absoluteAt(tick);
         assertNull("a star is not a descent target at any distance",
-                DescentController.nearestDescentTarget(
+                DescentTrigger.nearestDescentTarget(
                         java.util.Collections.singletonList(sol()), atTheAnchor, tick));
     }
 
