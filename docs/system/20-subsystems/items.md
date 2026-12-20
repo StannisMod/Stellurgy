@@ -1,6 +1,6 @@
 ---
 id: items
-owns: [item/]
+owns: [item/, !item/IMeasurementCarrier.java, !item/MeasurementTooltips.java]
 entrypoints: [ItemSatellite#setSatellite, ItemStationChip#useNetworkData, ItemJetpack#onTick, ItemData#getDataStorage, ItemBasicLaserGun#onUsingTick]
 depends-on: [api-public, dimension-planets, satellite, util-core, atmosphere-oxygen, rocket-entity, network-wire, client-render]
 depended-by: [inventory-containers, multiblock-machines, infrastructure-tiles, rocket-assembly, commands-gameplay, misc-oddities]

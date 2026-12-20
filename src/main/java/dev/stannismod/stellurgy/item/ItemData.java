@@ -2,6 +2,8 @@ package dev.stannismod.stellurgy.item;
 
 import dev.stannismod.stellurgy.api.DataStorage;
 import dev.stannismod.stellurgy.libvulpes.items.ItemIngredient;
+import dev.stannismod.stellurgy.measurement.MeasurementLog;
+import dev.stannismod.stellurgy.measurement.MeasurementRecord;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.client.util.ITooltipFlag;
 import net.minecraft.item.ItemStack;
@@ -15,7 +17,7 @@ import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.List;
 
-public class ItemData extends ItemIngredient implements IDataItem {
+public class ItemData extends ItemIngredient implements IDataItem, IMeasurementCarrier {
 
     public ItemData() {
         super(1);
@@ -73,9 +75,7 @@ public class ItemData extends ItemIngredient implements IDataItem {
 
         int amt = data.addData(amount, dataType, true);
 
-        NBTTagCompound nbt = new NBTTagCompound();
-        data.writeToNBT(nbt);
-        item.setTagCompound(nbt);
+        writeStoragePreservingOthers(item, data);
 
         return amt;
     }
@@ -86,9 +86,7 @@ public class ItemData extends ItemIngredient implements IDataItem {
 
         int amt = data.removeData(amount, true);
 
-        NBTTagCompound nbt = new NBTTagCompound();
-        data.writeToNBT(nbt);
-        item.setTagCompound(nbt);
+        writeStoragePreservingOthers(item, data);
 
         return amt;
     }
@@ -99,9 +97,36 @@ public class ItemData extends ItemIngredient implements IDataItem {
 
         data.setData(amount, dataType);
 
-        NBTTagCompound nbt = new NBTTagCompound();
+        writeStoragePreservingOthers(item, data);
+    }
+
+    /**
+     * Writes the count storage into the stack's tag compound without discarding the other keys the
+     * stack carries — a data stick also holds raw measurement records under their own key, and a count
+     * transfer (the data bus moves counts through these methods) must not cost a player his evidence.
+     */
+    private void writeStoragePreservingOthers(@Nonnull ItemStack item, @Nonnull DataStorage data) {
+        NBTTagCompound nbt = item.hasTagCompound() ? item.getTagCompound() : new NBTTagCompound();
         data.writeToNBT(nbt);
         item.setTagCompound(nbt);
+    }
+
+    // ---- Held measurements ----
+
+    @Override
+    @Nonnull
+    public MeasurementLog measurementsOf(@Nonnull ItemStack stack) {
+        if (!stack.hasTagCompound()) {
+            return new MeasurementLog();
+        }
+        return MeasurementLog.readFromNBT(stack.getTagCompound());
+    }
+
+    @Override
+    public void writeMeasurements(@Nonnull ItemStack stack, @Nonnull MeasurementLog log) {
+        NBTTagCompound nbt = stack.hasTagCompound() ? stack.getTagCompound() : new NBTTagCompound();
+        log.writeToNBT(nbt);
+        stack.setTagCompound(nbt);
     }
 
     @Override
@@ -123,11 +148,17 @@ public class ItemData extends ItemIngredient implements IDataItem {
                 + TextFormatting.WHITE + " / "
                 + TextFormatting.GOLD + data.getMaxData());
 
-        // Hold Shift:
+        // Held measurements — the same records a gate or a reduction reads, listed by the shared readout.
+        MeasurementLog held = measurementsOf(stack);
+        MeasurementTooltips.addLines(list, held);
+
+        // Hold Shift: the item's own usage note, as before. The hold-shift hint is the measurement
+        // readout's line whenever it lists something, so an empty stick shows the hint from here and
+        // a carrying stick shows it from the readout — one hint, never two.
         if (net.minecraft.client.gui.GuiScreen.isShiftKeyDown()) {
             list.add(TextFormatting.GRAY +
                     I18n.format("tooltip.stellurgy.itemdataunit.shift.1"));
-        } else if (I18n.hasKey("tooltip.stellurgy.hold_shift")) {
+        } else if (held.isEmpty() && I18n.hasKey("tooltip.stellurgy.hold_shift")) {
             list.add(TextFormatting.DARK_GRAY.toString() +
                     TextFormatting.ITALIC +
                     I18n.format("tooltip.stellurgy.hold_shift"));
