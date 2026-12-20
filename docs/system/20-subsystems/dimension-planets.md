@@ -270,7 +270,8 @@ set of planets a tier-1 launch pad standing on THAT body may be aimed at, beyond
 `discoverPlanet(int)` teaches it, `isPlanetKnownHere(int)` asks it, and it is persisted as an int
 array under `locallyKnownPlanets` only when non-empty. `readFromNBT` CLEARS before reading: these
 objects are reused across loads, and a merge would make a body remember what a previous save taught
-it (`DimensionProperties.java`, pinned by `LocalKnowledgeBelongsToABodyTest`).
+it (`DimensionProperties.java`, pinned by `LocalKnowledgeBelongsToABodyTest` for the empty write and
+`LocalKnowledgeSurvivesARestartTest` for the teach→save→load round trip).
 
 **The observatory is the writer, and WHERE it stands is what it teaches** `[V]`. A survey batch
 reports every body it actually made out (`TelescopeScan.characterise` takes an optional `IntConsumer`
@@ -359,6 +360,13 @@ offers a different list than the pad on the planet below. The shape is `SpaceSta
 - **INV-DIM-20 [V][SYS]** A per-planet ore table is never the shared climate object: `getOreGenProperties`
   returns either the planet's own `oreProperties`, the shared table unchanged (metallicity 1), or a
   **copy** with metals scaled. Nothing mutates a table another world is reading. FOR: INV-WGEN-07.
+- **INV-DIM-21 [T][SYS]** What one body has learned (`discoverPlanet` into its own
+  `locallyKnownPlanets`) is still known to THAT body — and to no global set — after the galaxy save
+  written by one server is read back by another. Pinned by
+  `LocalKnowledgeSurvivesARestartTest#whatOneBodyLearnedIsStillKnownToItOnTheNextServer`: a first
+  server teaches an authored body its neighbour, native shutdown writes the save, and a second server
+  over the same world directory answers the local half and only it.
+  FOR: save format: a dimension survives a world reload.
 - **INV-DIM-17 [V][BEH]** `orbitTheta` is deterministic for a fixed world time (celestial angle stable) —
   asserted at world level by `celestialAngleProgressesAcrossDifferentWorldTimes` (`PlanetDimensionLoadTest.java:58-75`, a soft assertion that three world times do not collapse to one angle — not a determinism check; no test pins stability across the same world time). `BodyPassport.java:686-696` (entered through `DimensionProperties.java:2248-2258`), `AstronomicalBodyHelper.java:382-389,410-419`: a pure function of the tick and the body's own fields.
 
@@ -404,7 +412,9 @@ side's galaxy). INV-DIM-02..05 use the actual `PacketDimInfo` writer and indepen
 observed by `PlanetPropertiesClientGroupTest`. This pins the populated format, not filesystem I/O;
 INV-DIM-08's empty-input defaults remain unpinned. INV-DIM-07, 09 and 18 →
 `test/server/PlanetDefsAuthoringTest.java` (read off an authored `planetDefs.xml`). INV-DIM-16 → `test/server/PlanetDimensionLoadTest.java` (provider
-class only). INV-DIM-17 → same (celestial angle, soft).
+class only). INV-DIM-17 → same (celestial angle, soft). INV-DIM-21 →
+`test/server/LocalKnowledgeSurvivesARestartTest.java` (teach on a first server, native shutdown,
+read on a second over the same world directory).
 Additional oracles: `XMLPlanetLoaderTest`, `PacketSerializationTest`, `PlanetaryTravelHelperTest`,
 `AsteroidDimensionContainsAsteroidsTest`, `TerraformerMultiblockTest`, `BeaconEnableCycleTest`.
 The invariant tags and named methods above own current coverage; `checkTestBindings`
