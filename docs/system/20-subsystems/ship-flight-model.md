@@ -227,12 +227,17 @@ order with nobody at the stick (`ship/guidance/`, ship-guidance), which publishe
   `#probeCommand`, which outranks it while set), and read once per step at the top of
   `TileAdvancedFlightComputer#onPhysicsTick`, which flies that object alone. The flight model crosses the
   same way (`#flightModel`). FOR: a pilot's command does what it names and nothing else (C9 ship
-  control) — a half-updated command is one nobody gave. **Pinned half**: the value cannot change after it
-  is published — nothing its publisher still holds and nothing a reader is handed reaches inside it
-  (`test/unit/ShipMotionLawsTest#aPublishedCommandCannotChangeUnderItsReader`). **Read, not tested** `[V]`:
-  the one reference and the single read — no tier stages a publication between two reads of the
-  controller today; that needs a seam into it (or a test mixin between the reads).
-- **INV-SFM-16** `[V][SYS]` No physics step books a wheel while its momentum is being seeded. The physics
+  control) — a half-updated command is one nobody gave. **Pinned half — the value**: the value cannot
+  change after it is published — nothing its publisher still holds and nothing a reader is handed
+  reaches inside it (`test/unit/ShipMotionLawsTest#aPublishedCommandCannotChangeUnderItsReader`).
+  **Pinned half — the read** `[T]`: the step flies the one object it captured at its top, not what the
+  reference holds at each use — pinned through the seam a test mixin built between the capture and
+  the first use, which stages one mid-step publication of a hover command over the computer's own
+  reference while the window reads the velocity change across the staged step
+  (`test/server/TierTwoCraftFlightModelGroupTest#aPhysicsStepFliesTheCommandItReadAtItsTop`, witnessed
+  by the controller re-reading its reference at the velocity use — the staged step then flies the
+  velocity of one command with the attitude of another).
+- **INV-SFM-16** `[T][V][SYS]` No physics step books a wheel while its momentum is being seeded. The physics
   step books what each wheel gives (`MomentumStore#absorb`, a read-modify-write) on the physics thread,
   and the game thread seeds a newly surveyed wheel from its tile (`MomentumStore#restore`); the map is
   concurrent, which makes each read and write safe but not the pair. The two never meet on one wheel
@@ -240,8 +245,12 @@ order with nobody at the stick (`ship/guidance/`, ship-guidance), which publishe
   (`TileAdvancedFlightComputer#rebuildFlightModel`: the seeding loop, then `ShipFlightModel.solve`, then
   `flightModel = model`), and a step books only the wheels of the model it read. A change that seeds
   after publishing, or books a wheel absent from its model, breaks it. FOR: INV-SFM-11 (a wheel's
-  momentum is conserved — given back, never invented or lost). Not pinned: no tier can play the seed
-  against a step today; it needs a seam into the survey.
+  momentum is conserved — given back, never invented or lost). Pinned through the seam a test mixin
+  built at the publication itself — the write of the solved model into the published reference, after
+  the seeding stretch — reading the published model's listed wheels against the seeded set
+  (`test/server/TierTwoCraftFlightModelGroupTest#aWheelIsSeededBeforeTheModelListingItIsPublished`,
+  witnessed by the survey's seeding call dropped: the publication then lists a wheel with no seed
+  landed under it).
 - **INV-SFM-17** `[T][SYS]` An omnidirectional thruster pushes away from each free nozzle it is given and
   from nothing else: one force per free nozzle, at its block's centre, against that nozzle's direction, of
   `THRUST_PER_NOZZLE_N`; its mounting face never pushes, even when it is listed free; and no two of its

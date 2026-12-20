@@ -1822,6 +1822,183 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
         return r.number("wheelFill");
     }
 
+    // ---- 6d. one publication per unit across the physics thread ------------------------------------
+
+    /**
+     * LINK: the deadline of the staged step's verdict. The record is written at the entry of the
+     * SECOND physics step after the window opens, and the physics clock steps a loaded ship at its
+     * own wall rate — the drop family's span waits measure about 400 game ticks per physics second
+     * (three physics seconds waited on 1 200), so two steps is under ten game ticks. A hundred is
+     * ten times that, so an expiry means the solver never stepped this craft at all, never that it
+     * stepped it slowly.
+     */
+    private static final int STEP_PAIR_LINK_TICKS = 100;
+
+    /**
+     * The share of one step of gravity that the staged step's fall must reach, for the step to count
+     * as flying the command it captured. Green is the WHOLE step: the captured released command
+     * holds no velocity, so a step flying it applies no linear force and the craft falls exactly one
+     * step of gravity. The staged hover, flown instead by a step that re-read its reference, is held:
+     * a hover-capable craft (the assembler's own first-press gate) delivers at least its weight, so
+     * its velocity change is at worst zero. Half separates an exact whole from an exact nothing with
+     * room on neither side for integrator rounding.
+     */
+    private static final double FREE_FALL_SHARE = 0.5;
+
+    /**
+     * INV-SFM-15's read-once half: a physics step flies the command it captured at its top, whole —
+     * a publication staged under it MID-STEP changes nothing the step flies.
+     *
+     * <p>The seam: a test mixin inside the controller, between its capture of the command and its
+     * first use of it, publishes one hover command over the computer's own reference — the
+     * publication a loaded box lands there only by luck, placed on purpose. The scenario stands the
+     * craft in vacuum, takes the pad out from under it and leaves Flight Assist off, so the standing
+     * command is the RELEASED one (an attitude to hold, no velocity): a step flying it applies no
+     * linear force and the craft falls a full step of gravity, while a step flying the staged hover
+     * is held to zero or better. The verdict is the velocity change across the staged step, read off
+     * the solver's own entries into the staged step and the one after it — a LINK on the window's
+     * record, not a budget.</p>
+     *
+     * <p>Three controls hold the verdict's meaning open: the computer's own release branch must have
+     * run for this craft ({@code unmanned_mode}, production's verdict, not the flag a probe set);
+     * the command standing at the staged step's capture must have asked for something (a step with
+     * nothing to fly cannot show which command it flew — the record says which); and the staged step
+     * must not be entered while rising (a rise is a bounce, and a bounce's reversal is the collider's
+     * answer, not the command's — a craft held by anything fails the verdict itself, which demands
+     * half a step of gravity). What this does not cover: the probe channel (which outranks the
+     * pilot's — a different reader), and the flight model's own publication (INV-SFM-16's, below).</p>
+     */
+    @Pins("INV-SFM-15")
+    @RedWitness(member = "TileAdvancedFlightComputer#onPhysicsTick",
+            at = "double[] vCmd = flying.velocity();",
+            replacedBy = "double[] vCmd = (probeCommand != null ? probeCommand : flightCommand).velocity();",
+            fails = "INV-SFM-15: the staged step must fly the command it captured at its top", on = "2026-12-20")
+    @Test
+    public void aPhysicsStepFliesTheCommandItReadAtItsTop() throws Exception {
+        String what = "a physics step flying the command it read at its top";
+        standInVacuum();
+        FixtureSite site = site();
+        AssembledCraft craft = assemble(site, "with-pilot-deck", what);
+        Reply assist = arrange("stellurgytest vs fa-by-id " + DIM + " " + craft.physicsId + " false");
+        requireArranged(what + " — Flight Assist must be off, so the standing command is the released"
+                + " one: " + assist, assist.boolOr("afcResolved", false) && !assist.bool("flightAssist"));
+        String modes = events.since(scenarioMark, "unmanned_mode");
+        requireArranged(what + " — the computer's own verdict must say the RELEASED branch is what"
+                        + " publishes its command: " + modes,
+                Events.anyRecordHasAll(modes, "mode", "released",
+                        "afcX", String.valueOf(craft.afcX), "afcY", String.valueOf(craft.afcY),
+                        "afcZ", String.valueOf(craft.afcZ)));
+        removePad(site, what);
+        long mark = events.mark();
+        ServerWindow window = ServerWindow.open(c -> read(c).raw(),
+                "dev.stannismod.stellurgy.test.trace.MidStepPublicationWindow",
+                DIM, craft.afcX, craft.afcY, craft.afcZ);
+        String verdict;
+        try {
+            verdict = events.awaitRecordWithFields(mark, "mid_step_publication",
+                    what + " — the staged step's verdict must be written", STEP_PAIR_LINK_TICKS,
+                    "afcX", String.valueOf(craft.afcX), "afcY", String.valueOf(craft.afcY),
+                    "afcZ", String.valueOf(craft.afcZ), "state", "measured");
+        } finally {
+            window.close();
+        }
+        Events.assertInstrumentRan(events.since(mark, "mid_step_publication"),
+                "server_flight_controller_mid_step_stage",
+                what + " — the staging point between the capture and the use must have run");
+        double g = PhysicsUnits.ENGINE_GRAVITY;
+        double dt = Events.number(verdict, "dtArmed");
+        double dvY = Events.number(verdict, "dvY");
+        double entryVy = Events.number(verdict, "v0Y");
+        requireArranged(what + " — the command standing at the staged step's capture must have asked"
+                + " for something, or the step cannot show which command it flew: " + verdict,
+                "asked".equals(Events.text(verdict, "standing")));
+        requireArranged(what + " — the staged step must not be entered while rising, at " + entryVy
+                + " blocks a second: a rise is a bounce, and a bounce's reversal is the collider's"
+                + " answer, not the command's: " + verdict,
+                entryVy <= 0.0);
+        measured(what, "fell=" + dvY, "dt=" + dt, "gravityStep=" + (-g * dt),
+                "entryVy=" + entryVy, "standing=" + Events.text(verdict, "standing"));
+        assertTrue("INV-SFM-15: the staged step must fly the command it captured at its top — the"
+                        + " released command holds no velocity, so a craft flying it falls a full step of"
+                        + " gravity (" + (-g * dt) + "), and it fell " + dvY + ": " + verdict,
+                dvY <= -FREE_FALL_SHARE * g * dt);
+    }
+
+    /**
+     * INV-SFM-16: every wheel the published flight model lists has its seed landed BEFORE the
+     * publication — the order that keeps a physics step's booking from ever meeting a wheel's
+     * seeding on the same wheel.
+     *
+     * <p>The seam: a test mixin at the model's publication itself (the write of the solved model
+     * into the computer's published reference, inside {@code rebuildFlightModel}, which the seeding
+     * stretch must have finished before), counting the model's momentum-storing actuators against
+     * the seeded set. The scenario lays the wheel-only hull — one reaction wheel, no motor — and
+     * opens the window before the ship exists, so the record is the FIRST publication: the moment a
+     * freshly built craft's wheel enters its model, seeded and listed together. The window watches
+     * the dimension, not an address, because the computer's address aboard its ship is the ship's
+     * own subspace one, not knowable before the ship spawns; the record carries it, and the await
+     * ties it to the craft the same assembly's first {@code flight_model_changed} resolved — which
+     * rides the very publication the record rides. The wheel-only hull cannot hover, so the
+     * assembler warns on the first press and builds on the second — the instrument's own two-press
+     * path, as a player builds one.</p>
+     *
+     * <p>The verdict is a LINK on the window's record, waited on the first-model deadline, and the
+     * wheel-only hull's own ONE wheel — three axis devices at one address — is the vacuity guard: a
+     * verdict listing wheels at any other number of addresses is about no wheel of this scenario.
+     * Nothing here needs the air: the craft stays on its pad, and no motion is measured. What this
+     * does not cover: later publications (load rounds and hull changes re-list an already seeded
+     * wheel, and a wheel ADDED to a flying craft is a hull-change survey the same seam would read),
+     * and the booking side's own discipline (a step booking a wheel absent from its model — the
+     * invariant's other half, which no production change today performs).</p>
+     */
+    @Pins("INV-SFM-16")
+    @RedWitness(member = "TileAdvancedFlightComputer#rebuildFlightModel",
+            at = "reconcileWheel(a.id());",
+            replacedBy = "",
+            fails = "INV-SFM-16: every wheel the published model lists must have its seed landed before the publication",
+            on = "2026-12-20")
+    @Test
+    public void aWheelIsSeededBeforeTheModelListingItIsPublished() throws Exception {
+        String what = "a wheel seeded before the model listing it is published";
+        FixtureSite site = site();
+        Reply fixture = lay(site, "wheel-only-hull", what);
+        long mark = events.mark();
+        ServerWindow window = ServerWindow.open(c -> read(c).raw(),
+                "dev.stannismod.stellurgy.test.trace.WheelSeedPublicationWindow", DIM);
+        AssembledCraft craft;
+        String verdict;
+        try {
+            craft = assembleLaid(site, fixture, what);
+            verdict = events.awaitRecordWithFields(mark, "wheel_seed_publication",
+                    what + " — the first publication's seed verdict must be written", LINK_BUDGET_TICKS,
+                    "afcX", String.valueOf(craft.afcX), "afcY", String.valueOf(craft.afcY),
+                    "afcZ", String.valueOf(craft.afcZ), "state", "published");
+        } finally {
+            window.close();
+        }
+        Events.assertInstrumentRan(events.since(mark, "wheel_seed_publication"),
+                "server_flight_model_wheel_seed",
+                what + " — the publication point the seed verdict is read at must have run");
+        java.util.Set<String> aboard = new java.util.TreeSet<>();
+        for (String entry : Events.text(verdict, "wheels").split(";")) {
+            String[] at = entry.split(",");
+            aboard.add(at[0] + "," + at[1] + "," + at[2]);
+        }
+        requireArranged(what + " — the wheel-only hull carries exactly one wheel (three axis"
+                + " devices at one address), so a verdict listing wheels at " + aboard.size()
+                + " addresses is about no wheel of this scenario: " + verdict,
+                aboard.size() == 1);
+        measured(what, "listed=" + Events.number(verdict, "wheelsListed"),
+                "seeded=" + Events.number(verdict, "wheelsSeeded"),
+                "unseeded=" + Events.text(verdict, "unseeded"));
+        assertTrue("INV-SFM-16: every wheel the published model lists must have its seed landed"
+                        + " before the publication — listed " + Events.number(verdict, "wheelsListed")
+                        + ", seeded " + Events.number(verdict, "wheelsSeeded") + ", unseeded "
+                        + Events.text(verdict, "unseeded") + ": " + verdict,
+                Events.number(verdict, "wheelsSeeded") == Events.number(verdict, "wheelsListed")
+                        && "".equals(Events.text(verdict, "unseeded")));
+    }
+
     // ---- 7. the assembler's thrust-to-weight gate ---------------------------------------------------
 
     /**
