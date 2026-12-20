@@ -294,6 +294,17 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
      */
     private static final int FLY_IN_AWAY_BLOCKS = 32;
 
+    /**
+     * The double-tap that toggles creative flight, in client ticks: press, gap, press. Three parts
+     * of one input, each its own number; their sum must stay inside vanilla's seven-tick
+     * {@code EntityPlayerSP.flyToggleTimer} window for the second press to toggle flight.
+     */
+    private static final int FLIGHT_TOGGLE_FIRST_PRESS_TICKS = 2;
+    /** The gap between the two presses of the double-tap, client ticks. */
+    private static final int FLIGHT_TOGGLE_GAP_TICKS = 2;
+    /** The second press of the double-tap, client ticks. */
+    private static final int FLIGHT_TOGGLE_SECOND_PRESS_TICKS = 2;
+
     // The bugs this class exists for are all CLIENT facts — a player falls through a deck on his OWN
     // client while the server holds him on it, which is exactly why an armour stand read through a
     // server probe could never reproduce them. So every wait below reads the base's
@@ -970,13 +981,14 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
             + " 2026-10-07, the fly-in's \"not held on a deck\" verdict (rewritten that day from the hull-stand"
             + " form) — with {@code DeckFrameTick#admissionFor} at {@code candidates.add(0, declared);} followed by"
             + " returning the first containing craft: \"setup: the fly-in point must be inside the ship's AABB,"
-            + " off any deck block, and the player must not be held on a deck\".")
+            + " off any deck block, and the player must not be held on a deck\"."
+            + " 2026-12-20, the fly-in became a HELD HOVER (creative flight started with the double-tap) — the"
+            + " fall that let the FIRST sabot redden at the arrangement premise no longer runs, so that sabot"
+            + " now bites where its subject lives: the positive leg's camera-on verdict, the client take it"
+            + " removes. The SECOND sabot reddens the same \"not held on a deck\" premise as before, and"
+            + " deterministically — the hovering body is contained, and an admission that takes by containment"
+            + " takes it with nothing to race.")
     @Test
-    @Wait(shape = Wait.Shape.EXPERIMENT, at = "bot().waitWorldTicks(1);",
-            why = "one client tick counted FROM the placement's own record. The record is taken while the client"
-                    + " drains its task queue, and a read queued behind it could run before the client ticks or"
-                    + " draws at the new point at all — describing the old one. One tick is one pass there; he"
-                    + " has fallen about a tenth of a block by then.")
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "bot().waitWorldTicks(DECK_LANDING_TICKS);",
             why = "the reading is DEFINED forty client ticks after the put-down reached the client. He is dropped"
                     + " five blocks, which vanilla gravity covers in about thirteen ticks, and it is the"
@@ -1022,6 +1034,26 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
         awaitClientPlacedNear(awayMark, sx + FLY_IN_AWAY_BLOCKS, sz + FLY_IN_AWAY_BLOCKS,
                 "the negative leg needs a body this deck is not holding — buildShip stood him on it,"
                         + " and this distance is past its stay margin");
+        // He is IN FLIGHT for the whole negative leg. Creative flight started here, with the
+        // double-tap — creative IS the harness default (the shared base restores it before every
+        // scenario), so nothing is switched, and no `gamemode` command may follow the toggle: it
+        // re-sends abilities with the server's `isFlying=false` and would switch the flight off
+        // again. Why flight and not a mere placement: the fly-in point is 1.21 blocks over the deck
+        // top, and a body merely placed there falls onto the deck within a handful of ticks — the
+        // scenario's own arrangement then legitimately engages the walking camera (the positive
+        // control below depends on exactly that landing), and every read of the negative leg raced
+        // it (measured twice, 2026-12-19 and 2026-12-20, both at the 3-class boundary: the static
+        // reads came back clean, the edge read arrived past the fall's engage). A body the flight
+        // HOLDS at the point is the subject this leg's own words name — a player FLYING through the
+        // airspace — and it is a STABLE state, not a sprint: production's admission probes
+        // SUPPORT_PROBE (0.30) under the feet and grows that reach only by downward motion, so a
+        // hovering body 1.21 over an open deck is never taken, and nothing legitimate can engage
+        // the camera while he hovers.
+        toggleCreativeFlight();
+        DeckCapture atTheToggle = DeckCapture.read(c -> read(c).raw());
+        scenario().requireArranged("the negative leg needs a body IN FLIGHT at the fly-in point — the"
+                + " double-tap must have started creative flight: " + atTheToggle.raw(),
+                atTheToggle.flying);
         // THE FLY-IN POINT IS PLACED RELATIVE TO THE DECK, not to the pose. The pose is the centre of
         // mass, and where that sits under the deck is a property of the hull: the with-pilot-deck
         // craft hangs its motors under the deck and has it about 1.6 below the deck top, so 3 blocks
@@ -1039,15 +1071,13 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
         Events clientEvents = clientEvents();
         long flyInMark = clientEvents.mark();
         arrange("tp @a " + fx + " " + (sy + flyIn[1]) + " " + fz + " 0 0");
-        // The reads below must describe him AT the off-deck point, and he starts falling onto the
-        // deck the tick his client applies it — so the placement is linked, read every tick rather
-        // than every five. A read that followed the link ran after at least one client pass there.
-        clientEvents.awaitMatchingEvery(flyInMark, "client_pos_look_applied",
+        // The reads below must describe him AT the off-deck point; the flight holds him there, so
+        // they are reads of a state that stays put, and the placement link is the standard one.
+        clientEvents.awaitMatching(flyInMark, "client_pos_look_applied",
                 reply -> ClientEvents.appliedNear(reply, fx, fz),
                 "placing the client at the fly-in point",
                 "the fly-in teleport must reach the client before its view there can be read",
-                DECK_LINK_BUDGET_TICKS, 1);
-        bot().waitWorldTicks(1);
+                DECK_LINK_BUDGET_TICKS);
         DeckCapture flyInCap = DeckCapture.read(c -> read(c).raw());
         boolean inAABB = flyInCap.aboardByContainment;
         boolean onShipBlock = flyInCap.supportedByShip;
@@ -1067,7 +1097,9 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
         // The negative, as an ABSENCE in the log as well as a static read: the renderer records the
         // camera's ENGAGE edge, so "it did not hijack his view" is "no `deck_camera_changed` with
         // active:true since the mark" — and the instrument says out loud it was listening, or the
-        // silence would mean nothing.
+        // silence would mean nothing. Both halves are reads of a body the flight holds in place off
+        // the deck: nothing legitimate can engage the camera while he hovers there, so neither half
+        // races anything.
         String flyInCamEdges = clientEvents.since(flyInMark, "deck_camera_changed");
         Events.assertInstrumentRan(flyInCamEdges, "deck_camera_events",
                 "the deck camera stayed out of a fly-in player's view");
@@ -1088,21 +1120,12 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
                         + " him on its deck: upY " + upBeforeLevel + " -> " + lvl.upY() + " over "
                         + levelledOver + " server ticks",
                 lvl.upY() > Math.cos(Math.toRadians(15.0)));
-        // The control is the camera's STATE, and it may NOT be its engage edge — a fact about the
-        // recorder, not a preference. `deck_camera_changed` is written at
-        // {@code ShipFrameCamera.recordCamera} only when `active` differs from what the last frame
-        // left in the field, production's two release branches set `shipCamActive = false` directly
-        // without passing that seam, and every production caller of `recordCamera` passes `true`. So
-        // an engage edge exists only where the flag had actually DROPPED — and the negative leg
-        // above has already left the bot standing on this deck with the camera engaged, so
-        // levelling the ship and putting him down again produces no edge at all. Awaiting one reds a
-        // client whose camera is engaged, which is the opposite of what this control asserts.
-        //
-        // The discrimination the negative leg needs survives intact and is still made of two
-        // measurements of the same flag: OFF while he is in the airspace off the deck, ON while he
-        // stands on it. The edges since the mark stay in the message — one recorded HERE would say
-        // the camera had been released and came back, which is a different and interesting story
-        // from one that never dropped.
+        // The control is the camera's STATE, and not its engage edge. The negative leg above ends
+        // with the bot HOVERING off the deck and the camera OFF, so the put-down's landing will
+        // record exactly one engage edge — but an edge says the flag FLIPPED, not that it stays
+        // flipped, and the subject here is the standing state. The camera is downstream of the
+        // capture, so the state alone would blame the renderer for something that usually happened
+        // one link earlier: the capture verdict is read below and splits the two.
         long onDeckMark = clientEvents.mark();
         arrange("tp @a " + lvl.x + " " + (lvl.y + 5) + " " + lvl.z + " 0 0");
         clientEvents.awaitMatching(onDeckMark, "client_pos_look_applied",
@@ -1110,6 +1133,13 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
                 "placing the client over the level deck",
                 "the put-down over the level deck must reach the client before its landing can be"
                         + " read", DECK_LINK_BUDGET_TICKS);
+        // The same double-tap, toggling flight OFF: he falls the five blocks onto the level deck,
+        // and that landing is the capture the control below asserts.
+        toggleCreativeFlight();
+        DeckCapture atTheLanding = DeckCapture.read(c -> read(c).raw());
+        scenario().requireArranged("the positive control needs the flight ENDED before the landing"
+                + " can be read — the double-tap must have switched it off: " + atTheLanding.raw(),
+                !atTheLanding.flying);
         bot().waitWorldTicks(DECK_LANDING_TICKS);
         String engaged = clientEvents.since(onDeckMark, "deck_camera_changed");
         boolean onDeckCam = Boolean.parseBoolean(deckCameraText("active"));
@@ -1128,6 +1158,31 @@ public class VSDeckCaptureAndDismountTest extends AbstractSharedVsClientTest {
                         + " cameraEdgesSincePutDown=" + engaged
                         + " playerY=" + bot().reportState().get("playerY").getAsDouble(),
                 onDeckCam);
+    }
+
+    /**
+     * Toggle creative flight with vanilla's double-tap: press, gap, press, each paced in client
+     * ticks. Called twice by the fly-in scenario above — to START the flight its negative leg
+     * hovers on, and to END it so the positive control's put-down can land him.
+     */
+    @Wait(shape = Wait.Shape.STIMULUS, at = "bot().waitWorldTicks(FLIGHT_TOGGLE_FIRST_PRESS_TICKS);",
+            why = "the first press of the double-tap that toggles creative flight. Vanilla's"
+                    + " `EntityPlayerSP.flyToggleTimer` fires on a second jump press within seven client"
+                    + " ticks of the first, so the press/gap/press pacing IS the input and no published"
+                    + " record answers it — the toggle's effect is the flight state itself, read at the"
+                    + " call site after the whole input has run.")
+    @Wait(shape = Wait.Shape.STIMULUS, at = "bot().waitWorldTicks(FLIGHT_TOGGLE_GAP_TICKS);",
+            why = "the gap between the two presses of the double-tap")
+    @Wait(shape = Wait.Shape.STIMULUS, at = "bot().waitWorldTicks(FLIGHT_TOGGLE_SECOND_PRESS_TICKS);",
+            why = "the second press of the double-tap — the one vanilla's `flyToggleTimer` fires on")
+    private void toggleCreativeFlight() throws Exception {
+        bot().holdKey(Keyboard.KEY_SPACE);
+        bot().waitWorldTicks(FLIGHT_TOGGLE_FIRST_PRESS_TICKS);
+        bot().releaseKey(Keyboard.KEY_SPACE);
+        bot().waitWorldTicks(FLIGHT_TOGGLE_GAP_TICKS);
+        bot().holdKey(Keyboard.KEY_SPACE);
+        bot().waitWorldTicks(FLIGHT_TOGGLE_SECOND_PRESS_TICKS);
+        bot().releaseKey(Keyboard.KEY_SPACE);
     }
 
     // ---- Bug: a hovering ship falls (and tumbles inverted) after a world reload -----------------

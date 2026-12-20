@@ -352,12 +352,43 @@ public abstract class AbstractSharedClientTest implements ScopedTest<SharedClien
      */
     @org.junit.After
     public final void disposeOfOwnCrafts() throws Exception {
+        disposeOfDeclaredCrafts();
+    }
+
+    /**
+     * The same disposal, run NOW — for a scenario whose own arrangement restore (a
+     * {@code try}-with-resources closeable, which all run before any {@code @After}) changes what the
+     * server will do to a craft still registered: measured on the crew-boarding orbit crossing, an
+     * orbit line restored while the flown ship still stands on the entry ring sized for the SHRUNK
+     * line re-widens that planet's descent shell past the parked ship (ring 25577 = surface 25513 +
+     * margin 64 under the shrunk line; the restored shell 25913 = surface + 400 of stated
+     * atmosphere), the descent crossing fires about two seconds after the restore, and the
+     * {@code @After} disposal then races a ship that is mid-crossing. Disposing here, before the
+     * arrangement is dismantled, is the order the scenario's own contract wants anyway.
+     *
+     * <p>On success the declarations are consumed, so the {@code @After} that follows finds nothing
+     * and the scope's census still judges a clean world. A disposal that THROWS propagates as this
+     * scenario's failure and leaves the undisposed remainder declared: rockets are consumed as each
+     * is removed, and the ships' standing computation drops a craft whose DESTROYED edge the log
+     * now carries, so the {@code @After}'s retry follows rather than repeats.</p>
+     */
+    protected final void disposeOfDeclaredCraftsNow() throws Exception {
+        disposeOfDeclaredCrafts();
+        ownShips.clear();
+        ownRockets.clear();
+    }
+
+    private void disposeOfDeclaredCrafts() throws Exception {
         if (shared == null || shared.harnessDead || (ownShips.isEmpty() && ownRockets.isEmpty())) {
             return;
         }
         Events.Probe arrangeProbe = c -> arrange(c).raw();
-        for (int rocket : ownRockets) {
+        // Consumed as they are disposed: a throw further down must not leave an already-removed
+        // rocket declared for a retry, whose second removal is an error and not a no-op.
+        for (java.util.Iterator<Integer> rockets = ownRockets.iterator(); rockets.hasNext();) {
+            int rocket = rockets.next();
             Disposal.rocket(arrangeProbe, rocket);
+            rockets.remove();
         }
         if (ownShips.isEmpty()) {
             return;
