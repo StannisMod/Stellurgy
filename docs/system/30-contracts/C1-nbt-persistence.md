@@ -588,6 +588,23 @@ All in private compounds — no collision with the tables above.
 | `navSkyLabels` | `TileNavigationComputer` | whether this console's sky shows the body labels; an ABSENT key reads as ON — the label is a diagnostic before it is a player affordance (`TileNavigationComputer.java:1037` write, `:1059` read; rides the update tag, which is the whole wire for the toggle) `[V]` |
 | `navForecast` | `TileNavigationComputer` | the console's forecast text, recomputed about once a second; persisted and synced to the client through the same update tag (`TileNavigationComputer.java:1038` write, `:1065` read) `[V]` |
 
+## Held-measurement keys
+
+All in the carrier item stack's ROOT compound — beside `navAddresses` on a crystal and beside the
+count keys on a data stick, never inside either (owned by `held-measurements.md`). The carriers are
+traded between players, so this is a same-version wire contract as well as a save one.
+
+| key | compound | meaning |
+|---|---|---|
+| `heldMeasurements` | memory-crystal / data-stick item stack | `NBTTagList` of measurement records; a missing key is an empty holder |
+| `quantity` / `unit` / `staleness` | record tag | the measured quantity's identity; `staleness` is the staleness-class `name()` (GEOMETRIC / CYCLIC / STOCHASTIC), never an ordinal |
+| `kind` | record tag | RAW_READING or DERIVED_COEFFICIENT, as `name()` |
+| `value` / `uncertainty` | record tag | the reading and its stated uncertainty, in the quantity's unit |
+| `observedTick` | record tag | the tick of the observation — the record's freshness measure |
+| `origin` | record tag | what produced the record; written only when stated |
+| `conditions` | record tag | `NBTTagList` of condition tags, written only when non-empty |
+| `key` / `unit` / `value` / `uncertainty` | condition tag | the condition's identity and stated value; `value`/`uncertainty` are written ONLY when present, so an absent `value` is the none-here fact and an absent `uncertainty` is unstated — never zero (read through `hasKey`) |
+
 ## Ship thermal keys
 
 - **`stellurgyHeatCharge`** (`long`, ITEM stack NBT) — how much heat a charged slug is carrying, written by

@@ -5,9 +5,13 @@ import dev.stannismod.stellurgy.item.ItemData;
 import dev.stannismod.stellurgy.item.ItemMultiData;
 import dev.stannismod.stellurgy.item.ItemSpaceElevatorChip;
 import dev.stannismod.stellurgy.libvulpes.util.HashedBlockPosition;
+import dev.stannismod.stellurgy.measurement.HyperphysicsQuantities;
+import dev.stannismod.stellurgy.measurement.MeasurementCondition;
+import dev.stannismod.stellurgy.measurement.MeasurementRecord;
 import dev.stannismod.stellurgy.test.MinecraftBootstrap;
 import dev.stannismod.stellurgy.test.contract.Pins;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
+import dev.stannismod.stellurgy.test.contract.Regions;
 import dev.stannismod.stellurgy.util.DimensionBlockPosition;
 import net.minecraft.item.ItemStack;
 import org.junit.BeforeClass;
@@ -148,6 +152,42 @@ public class ItemDataCarrierNBTRoundTripTest {
                 0, item.getMaxData(1));
         assertEquals("any non-zero damage -> max data 0",
                 0, item.getMaxData(99));
+    }
+
+    /**
+     * Pins INV-MSR-06 (a count write never costs the data stick its held measurements). The data
+     * bus moves survey-data counts through addData/removeData/setData, and the stick carries raw
+     * measurement records in the same stack tag under their own key — a count transfer that
+     * replaced the whole tag compound, as the count write did before the measurement compartment
+     * existed, would cost a player his evidence for the price of moving a number.
+     */
+    @Pins("INV-MSR-06")
+    @Regions(of = "INV-MSR-06", value = {"add", "remove", "set"})
+    @RedWitness(member = "ItemData#writeStoragePreservingOthers",
+            at = "NBTTagCompound nbt = item.hasTagCompound() ? item.getTagCompound() : new NBTTagCompound();",
+            replacedBy = "NBTTagCompound nbt = new NBTTagCompound();",
+            fails = "a count transfer never costs the stick its held measurements", on = "2026-12-20")
+    @Test
+    public void dataStickCountWritesNeverWipeHeldMeasurements() {
+        ItemData item = new ItemData();
+        ItemStack s = new ItemStack(item, 1);
+        item.recordMeasurement(s, new MeasurementRecord(
+                HyperphysicsQuantities.GRAVITY_GRADIENT, MeasurementRecord.Kind.RAW_READING,
+                3.1e-9D, 2.0e-10D, 1200L, "gradiometer",
+                Arrays.asList(MeasurementCondition.exact("baseline", "m", 10D))));
+        assertEquals("precondition: the stick carries one held measurement",
+                1, item.measurementsOf(s).size());
+
+        item.addData(s, 500, DataStorage.DataType.MASS);
+        item.removeData(s, 200, DataStorage.DataType.MASS);
+        item.setData(s, 300, DataStorage.DataType.MASS);
+
+        assertEquals("a count transfer never costs the stick its held measurements",
+                1, item.measurementsOf(s).size());
+        assertEquals("the record itself survives with every field",
+                3.1e-9D, item.measurementsOf(s).list().get(0).value(), 0D);
+        assertEquals("the counts moved too: both compartments live in one stack",
+                300, item.getData(s));
     }
 
     // ────────────────────── ItemMultiData ───────────────────────────────

@@ -1,6 +1,7 @@
 package dev.stannismod.stellurgy.item;
 
 import dev.stannismod.stellurgy.libvulpes.LibVulpes;
+import dev.stannismod.stellurgy.measurement.MeasurementLog;
 import dev.stannismod.stellurgy.navigation.CrystalEntry;
 import dev.stannismod.stellurgy.navigation.CrystalMemory;
 import net.minecraft.client.util.ITooltipFlag;
@@ -11,6 +12,7 @@ import net.minecraft.world.World;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
+import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.List;
 
@@ -20,8 +22,14 @@ import java.util.List;
  * <p>Its capacity is effectively unlimited: a crystal records at enormous density, so a single one can
  * hold every address a campaign will ever discover. Crystals are copied and carried because knowledge
  * is worth trading and worth losing, not because any of them fills up.</p>
+ *
+ * <p>Beside its addresses the crystal carries <b>held measurements</b> — raw records and derived
+ * coefficients in a compartment of their own that never touches the navigation one: an address is
+ * where a body stood, a measurement is what an instrument read, and neither is ever reinterpreted as
+ * the other. A measurement on a crystal is a permanent key like an address: reading and copying it
+ * never consumes one.</p>
  */
-public class ItemMemoryCrystal extends Item {
+public class ItemMemoryCrystal extends Item implements IMeasurementCarrier {
 
     /** Marks a crystal that has already been given its starter addresses. */
     private static final String KEY_SEEDED = "navSeeded";
@@ -88,11 +96,34 @@ public class ItemMemoryCrystal extends Item {
         return true;
     }
 
+    // ---- Held measurements ----
+    // No isCrystal guard here, unlike the static address API above: these are instance methods of
+    // this item, reached through the carrier interface with this item's own stack, and a foreign
+    // stack reaching them is caller error the same way it is for ItemData's count methods.
+
+    @Override
+    @Nonnull
+    public MeasurementLog measurementsOf(@Nonnull ItemStack stack) {
+        if (!stack.hasTagCompound()) {
+            return new MeasurementLog();
+        }
+        return MeasurementLog.readFromNBT(stack.getTagCompound());
+    }
+
+    @Override
+    public void writeMeasurements(@Nonnull ItemStack stack, @Nonnull MeasurementLog log) {
+        NBTTagCompound nbt = stack.hasTagCompound() ? stack.getTagCompound() : new NBTTagCompound();
+        log.writeToNBT(nbt);
+        stack.setTagCompound(nbt);
+    }
+
     @Override
     @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World world, List<String> tooltip,
                                ITooltipFlag flag) {
         int count = memoryOf(stack).size();
         tooltip.add(LibVulpes.proxy.getLocalizedString("msg.memorycrystal.addresses") + " " + count);
+        // The same records a gate or a reduction reads, listed by the shared readout — never a second truth.
+        MeasurementTooltips.addLines(tooltip, measurementsOf(stack));
     }
 }
