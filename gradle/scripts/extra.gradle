@@ -51,3 +51,27 @@ def errorproneCheck = tasks.register('errorproneCheck', JavaCompile) {
 tasks.named('check') {
     dependsOn errorproneCheck
 }
+
+// Runs one measurement spike's main class on the test classpath — the same surface checkTestBindings
+// and the witness replays use, so a spike reaches every production class the tests reach. A spike is
+// an instrument, not a test: it carries no @Test and pins nothing, so nothing runs it unless its main
+// is named. The -P name is deliberately not the task's name: project.property falls back to a task of
+// the same name, which would hand the task object itself to mainClass.
+//   ./gradlew spikeMain -PspikeMainClass=<fully.qualified.Main> [-PspikeArgs="arg arg"]
+tasks.register('spikeMain', JavaExec) {
+    group = 'verification'
+    description = "Runs one spike's main on the test classpath; -PspikeMainClass=<class> [-PspikeArgs='<args>']"
+    classpath = sourceSets.test.runtimeClasspath
+    javaLauncher.set(javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(8)
+    })
+    workingDir = projectDir
+    dependsOn testClasses
+    onlyIf { project.hasProperty('spikeMainClass') }
+    if (project.hasProperty('spikeMainClass')) {
+        mainClass = (project.property('spikeMainClass') as String)
+        if (project.hasProperty('spikeArgs')) {
+            args((project.property('spikeArgs') as String).split(' ').toList().findAll { !it.empty })
+        }
+    }
+}
