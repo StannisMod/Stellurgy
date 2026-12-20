@@ -1,7 +1,5 @@
 package dev.stannismod.stellurgy.universe;
 
-import dev.stannismod.stellurgy.dimension.DimensionProperties;
-import dev.stannismod.stellurgy.util.AstronomicalBodyHelper;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -52,11 +50,28 @@ public final class PlanetTypes {
      */
     public static final String UNCLASSIFIED = "unclassified";
 
+    /**
+     * The ceiling on a planet's atmospheric pressure, in hundredths of an atmosphere.
+     * <p>
+     * <b>It is a property of the TYPE, not a statement about worlds.</b> The old value said 16
+     * atmospheres, which quietly declared Venus (92) unrepresentable and a gas giant absurd — a
+     * balance opinion wearing a constant's clothes. What a ceiling is legitimately for is keeping the
+     * arithmetic that reads this from overflowing, so it is derived from `int` with three orders of
+     * magnitude of headroom: every consumer either divides, compares, or widens to double, and the
+     * largest scaling any of them applies is nowhere near a thousand.
+     * <p>
+     * It exists at all only while pressure is an authored integer. Once a planet carries a
+     * composition and its pressure is the SUM of what is in it, there is nothing here to clamp.
+     */
+    public static final int MAX_ATM_PRESSURE = Integer.MAX_VALUE / 1000;
+
     private final List<PlanetTypePreset> presets;
 
     /**
-     * Whether a foreign {@code WorldType} of this name exists in the running modset. Production
-     * resolves it against {@code WorldType.parseWorldType}; a unit test hands in its own.
+     * Whether a foreign {@code WorldType} of this name exists in the running modset. This class is
+     * boot-independent and cannot ask: the default answers as a headless derivation must — no
+     * foreign generator exists — and production wraps the table with the registry-resolving probe
+     * from the main-side wiring; a unit test hands in its own.
      */
     private final Predicate<String> worldTypeAvailable;
 
@@ -67,24 +82,35 @@ public final class PlanetTypes {
 
     // ─── The catalogue ─────────────────────────────────────────────────────────
 
-    /** The code-shipped table. */
+    /**
+     * The code-shipped table. Its availability probe is the headless answer — no foreign generator
+     * exists — which the stock presets never consult (every stock entry names Stellurgy's own
+     * generator); a running modset gets its table from the main-side {@code PlanetTypesWiring}
+     * factory, which wraps this one with the registry-resolving probe.
+     */
     public static PlanetTypes stock() {
-        return new PlanetTypes(stockPresets(), PlanetTypes::worldTypeIsRegistered);
+        return new PlanetTypes(stockPresets(), PlanetTypes::noForeignWorldType);
     }
 
     /**
      * The table a planet file authors (its {@code <planetType>} elements). {@code null} or empty means
      * the file states none, and the code-shipped table is in force.
+     *
+     * <p><b>The availability probe is the headless answer: no foreign generator exists.</b> An
+     * authored table whose entries name other mods' {@code WorldType}s must be wrapped
+     * ({@link #withWorldTypeAvailability}) before those entries can draw — production does that in
+     * the main-side {@code PlanetTypesWiring} factory, which resolves names against the running
+     * modset. Unwrapped, every foreign entry is dropped exactly as if its mod were absent.</p>
      */
     public static PlanetTypes authored(List<PlanetTypePreset> authored) {
         if (authored == null || authored.isEmpty()) {
             return stock();
         }
         return new PlanetTypes(Collections.unmodifiableList(new ArrayList<>(authored)),
-                PlanetTypes::worldTypeIsRegistered);
+                PlanetTypes::noForeignWorldType);
     }
 
-    /** This table, judging terrain availability by {@code probe} instead of the running modset. */
+    /** This table, judging terrain availability by {@code probe} instead of this table's current answer. */
     public PlanetTypes withWorldTypeAvailability(Predicate<String> probe) {
         return new PlanetTypes(presets, probe);
     }
@@ -157,7 +183,7 @@ public final class PlanetTypes {
             // Reported at the NEUTRAL reading, which is the one number that describes the world rather
             // than one of the types that declined it — an author widening a range needs to know where
             // the world actually sits, not where the last candidate would have put it.
-            int neutral = temperatureForAlbedo.applyAsInt(AstronomicalBodyHelper.EARTH_ALBEDO);
+            int neutral = temperatureForAlbedo.applyAsInt(PlanetTypePreset.EARTH_ALBEDO);
             if (reports.first("noPlanetType:" + gasGiant + ':' + pressure / 50 + ':'
                     + neutral / 25 + ':' + gravityPercent / 25)) {
                 LOGGER.warn("no planet type admits a world at pressure {}, {} K, gravity {}% (gasGiant={})"
@@ -228,7 +254,7 @@ public final class PlanetTypes {
      * <p>Astronomy on the left of each comment, the Stellurgy lever it is expressed through on
      * the right. Every number here is a balance knob and none of them is a contract.</p>
      *
-     * <p>A band that ends at {@link DimensionProperties#MAX_ATM_PRESSURE} means UNBOUNDED ABOVE and is
+     * <p>A band that ends at {@link #MAX_ATM_PRESSURE} means UNBOUNDED ABOVE and is
      * written that way on purpose. These ceilings used to be the literal value that constant then had,
      * which made every band a silent bet on it: the day the ceiling moved, worlds denser than the old
      * figure stopped matching any preset at all and were generated with no type. A band whose upper
@@ -250,7 +276,7 @@ public final class PlanetTypes {
         // Everything past the snow line, thin-aired or thick: Europa and Titan are the same class of
         // world, and which of the two you get is how much nitrogen the gravity managed to keep.
         l.add(PlanetTypePreset.builder("ice").albedo(0.60d).weight(22)
-                .pressure(0, DimensionProperties.MAX_ATM_PRESSURE).temperature(0, 200).gravity(1, 400)
+                .pressure(0, MAX_ATM_PRESSURE).temperature(0, 200).gravity(1, 400)
                 .biomes("stellurgy:moondark;10,minecraft:ice_flats;30,minecraft:ice_mountains;20")
                 .terrain(TerrainOption.ofNative(0, 1))
                 .build());
@@ -258,7 +284,7 @@ public final class PlanetTypes {
         // Tight inner orbits, common around M dwarfs. A molten surface under whatever the rock itself
         // boiled off, which can be a great deal — hence no pressure ceiling.
         l.add(PlanetTypePreset.builder("lava").albedo(0.10d).weight(12)
-                .pressure(0, DimensionProperties.MAX_ATM_PRESSURE).temperature(700, 6000).gravity(5, 400)
+                .pressure(0, MAX_ATM_PRESSURE).temperature(700, 6000).gravity(5, 400)
                 .biomes("stellurgy:volcanic;30,stellurgy:volcanicbarren;20,"
                         + "stellurgy:hotdryrock;10")
                 .terrain(TerrainOption.ofNative(0, 1))
@@ -267,7 +293,7 @@ public final class PlanetTypes {
         // Venus-like, and likely common in the hot zone: a thick atmosphere doing the warming, which is
         // why the band is keyed on the PRESSURE floor rather than on where the world orbits.
         l.add(PlanetTypePreset.builder("greenhouse").albedo(0.75d).weight(14)
-                .pressure(150, DimensionProperties.MAX_ATM_PRESSURE).temperature(275, 1000).gravity(20, 400)
+                .pressure(150, MAX_ATM_PRESSURE).temperature(275, 1000).gravity(20, 400)
                 .biomes("stellurgy:hotdryrock;30,stellurgy:volcanicbarren;10")
                 .terrain(TerrainOption.ofNative(0, 1))
                 .build());
@@ -275,7 +301,7 @@ public final class PlanetTypes {
         // The commonest planet class in the galaxy, and absent from the Solar System entirely. Defined
         // by MASS, not by climate: a super-Earth is one whether it is frozen or baked.
         l.add(PlanetTypePreset.builder("superearth").albedo(0.30d).weight(16)
-                .pressure(0, DimensionProperties.MAX_ATM_PRESSURE).temperature(0, 900).gravity(160, 400)
+                .pressure(0, MAX_ATM_PRESSURE).temperature(0, 900).gravity(160, 400)
                 .biomes("stellurgy:stormland;30,stellurgy:hotdryrock;10")
                 .terrain(TerrainOption.ofNative(0, 1))
                 .build());
@@ -298,7 +324,7 @@ public final class PlanetTypes {
         // Life without oxygen — the crystal / stormland / alien-forest biomes, all written and nearly
         // unused today. Deliberately narrow: a find, not a background.
         l.add(PlanetTypePreset.builder("exotic").albedo(0.30d).weight(5)
-                .pressure(40, DimensionProperties.MAX_ATM_PRESSURE).temperature(200, 430).gravity(10, 220)
+                .pressure(40, MAX_ATM_PRESSURE).temperature(200, 430).gravity(10, 220)
                 .biomes("stellurgy:crystalchasms;30,stellurgy:stormland;20,"
                         + "stellurgy:alien_forest;10")
                 .terrain(TerrainOption.ofNative(0, 1))
@@ -316,13 +342,13 @@ public final class PlanetTypes {
         // Its bands are deliberately the widest in the table: a giant is a giant, and nothing else in
         // this list will ever admit one, so a gap here would leave a whole body class untyped.
         l.add(PlanetTypePreset.builder("gasgiant").albedo(0.50d).weight(14).gasGiant(true).tidallyLockable(false)
-                .pressure(0, DimensionProperties.MAX_ATM_PRESSURE).temperature(0, 1500).gravity(1, 400)
+                .pressure(0, MAX_ATM_PRESSURE).temperature(0, 1500).gravity(1, 400)
                 .terrain(TerrainOption.ofNative(0, 1))
                 .build());
 
         // Neptune and Uranus: the same, further out and colder.
         l.add(PlanetTypePreset.builder("icegiant").albedo(0.50d).weight(9).gasGiant(true).tidallyLockable(false)
-                .pressure(0, DimensionProperties.MAX_ATM_PRESSURE).temperature(0, 250).gravity(1, 300)
+                .pressure(0, MAX_ATM_PRESSURE).temperature(0, 250).gravity(1, 300)
                 .terrain(TerrainOption.ofNative(0, 1))
                 .build());
 
@@ -330,21 +356,11 @@ public final class PlanetTypes {
     }
 
     /**
-     * Production availability probe. Kept out of the field initialiser so that a unit test which never
-     * declares a foreign generator never loads a Minecraft registry class.
+     * The availability answer when there is no registry to ask: nothing foreign exists. The stock
+     * presets never consult it (every stock entry is native); an authored table that names foreign
+     * generators must be wrapped with a real probe first — see {@link #authored}.
      */
-    private static boolean worldTypeIsRegistered(String name) {
-        if (name == null || name.trim().isEmpty()) {
-            return false;
-        }
-        try {
-            // The SAME resolver TerrainResolution uses when it actually installs the generator — a
-            // filter that admitted a name the installer then rejects would be worse than no filter.
-            return net.minecraft.world.WorldType.parseWorldType(name.trim()) != null;
-        } catch (Throwable t) {
-            // No registry in this context (a headless derivation) — treat the generator as absent
-            // rather than pretending it is there and handing a realized world a name nothing answers.
-            return false;
-        }
+    private static boolean noForeignWorldType(String name) {
+        return false;
     }
 }

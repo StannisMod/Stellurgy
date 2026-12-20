@@ -18,7 +18,7 @@ restores. The failure modes known to violate it are listed under **Failure modes
 - **holder** — anything that keys bodies by id. Three are in scope: the dimension registry
   (`DimensionManager.dimensionList`, `DimensionManager.java:440-452` `[V]`), a star's body map
   (`StellarBody#addPlanet`, `planets.put(planet.getId(), planet)`, `StellarBody.java:245-249` `[V]`),
-  and a parent's child list (`DimensionProperties#addChildPlanet`, `DimensionProperties.java:1313`
+  and a parent's child list (`DimensionProperties#addChildPlanet`, `DimensionProperties.java:1299`
   `[V]`). The universe registry's recorded names (`namesByDim`) are a fourth, outside the load path.
 - **stated id** — a `DIMID` attribute a body's own `<planet>` element carries in planetDefs.xml.
 - **allocated id** — an id the game chooses for a body that states none.

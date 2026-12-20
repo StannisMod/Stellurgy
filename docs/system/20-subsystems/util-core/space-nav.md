@@ -82,7 +82,9 @@ small state carriers.
     `DimensionProperties.recalculateTemperature`, `XMLPlanetLoader`) reads the configured bound
     where it stands.
   - **Albedo comes from the planet's TYPE** (`PlanetTypePreset.albedo()`, defaulting to
-    `EARTH_ALBEDO = 0.3`), applied through `DimensionProperties.getAlbedo()`. It was hard-coded at 0.3
+    `PlanetTypePreset.EARTH_ALBEDO = 0.3`, `PlanetTypePreset.java:76` — the default moved onto the
+    type with the preset table; the temperature law reads it from there), applied through
+    `DimensionProperties.getAlbedo()`. It was hard-coded at 0.3
     for every surface, so an ice world and a lava world at one distance were the same temperature.
     Self-closing: high albedo → colder → the ice stays ice. `[T]`
   - **Zoning still selects a type using Earth's albedo**, because the type is what states the albedo —
@@ -141,7 +143,7 @@ keys). `GravityHandler` keeps an INSTANCE `WeakHashMap<Entity,Double>` of custom
   for black holes. `test/unit/AstronomicalBodyHelperTest.java:41,47,63,74,81`; orbital
   theta pinned by `test/integration/AstronomicalBodyHelperOrbitalThetaTest.java`. Pinned by `AstronomicalBodyHelperTest#orbitalPeriodGrowsWithDistance`, `AstronomicalBodyHelperTest#orbitalPeriodAtEarthDistanceIsBaseline`, `AstronomicalBodyHelperTest#stellarBrightnessMonotonicWithDistance`, `AstronomicalBodyHelperTest#stellarBrightnessAtEarthBaselineEqualsOne`, `AstronomicalBodyHelperTest#blackHoleStarReducesBrightness`.
 - **INV-NAV-04 [T][SYS]** `getStellarBrightness` never returns 0, NaN or ∞ (floored to `1e-9`).
-  `AstronomicalBodyHelper.java:511-547`. Pinned by `AstronomicalBodyHelperTest#noStarAndNoOrbitCanMakeTheInsolationZeroOrNotANumber`, `AstronomicalBodyHelperTest#anOrdinaryStarsLightIsTheInverseSquareOfItsDistanceAndTheFloorDoesNotTouchIt`. FOR: INV-NAV-03.
+  `AstronomicalBodyHelper.java:505-541`. Pinned by `AstronomicalBodyHelperTest#noStarAndNoOrbitCanMakeTheInsolationZeroOrNotANumber`, `AstronomicalBodyHelperTest#anOrdinaryStarsLightIsTheInverseSquareOfItsDistanceAndTheFloorDoesNotTouchIt`. FOR: INV-NAV-03.
 - **INV-NAV-07 [T][BEH]** Every star lights the world: two identical stars give exactly twice one star's
   brightness, and a black hole with an ordinary companion is lit by both on their own terms
   (`0.25·L_hole + L_companion`) — never as though the hole had stopped being one.

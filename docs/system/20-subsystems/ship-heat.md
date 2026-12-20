@@ -222,7 +222,7 @@ supplies one number and one clause to it.
   rather than one shared constant: a planet's `averageTemperature` is an average over a globe with
   cold latitudes in it, while a zone's is the air a person is standing in. Sharing the number would
   either make a 50 °C cabin harmless or make every warm desert planet demand a suit.
-  `dimension/DimensionProperties.java:854-879` `[V]`
+  `dimension/DimensionProperties.java:840-865` `[V]`
 - **MECH-HEAT-27 a material's thermal worth is three real properties, and everything else is derived**
   — density, specific heat and a CEILING temperature (melting for a metal, boiling for water,
   sublimation for graphite: what they share is that past it there is no solid object left). A slug's

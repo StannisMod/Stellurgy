@@ -1,6 +1,5 @@
 package dev.stannismod.stellurgy.universe;
 
-import dev.stannismod.stellurgy.util.AstronomicalBodyHelper;
 import dev.stannismod.stellurgy.util.OreGenProperties;
 
 import java.util.ArrayList;
@@ -68,6 +67,13 @@ public final class PlanetTypePreset {
         this.oreProperties = b.oreProperties;
         this.albedo = Math.min(Math.max(b.albedo, 0d), 1d);
     }
+
+    /**
+     * Earth's albedo — the reflectivity a world is assumed to have when its type has not stated one.
+     * It was hard-coded into the temperature formula with a comment saying it could not easily be
+     * calculated; a planet's TYPE knows what its surface is made of, so most callers can do better.
+     */
+    public static final double EARTH_ALBEDO = 0.3d;
 
     /**
      * The fraction of incident light this kind of world reflects, 0..1 — what its temperature is
@@ -219,7 +225,7 @@ public final class PlanetTypePreset {
         private final List<TerrainOption> terrain = new ArrayList<>();
         private String biomes = "";
         private OreGenProperties oreProperties;
-        private double albedo = AstronomicalBodyHelper.EARTH_ALBEDO;
+        private double albedo = EARTH_ALBEDO;
 
         private Builder(String name) {
             this.name = name == null ? "" : name.trim();

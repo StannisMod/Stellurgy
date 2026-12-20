@@ -159,7 +159,7 @@ public class PlanetDerivationTest {
             StellarBody s = c % 2 == 0 ? sol() : star(45, 0.7f);
             for (BodyProfile profile : system(SEED + c, anchor, s, 6)) {
                 double albedo = profile.preset() == null
-                        ? dev.stannismod.stellurgy.util.AstronomicalBodyHelper.EARTH_ALBEDO
+                        ? dev.stannismod.stellurgy.universe.PlanetTypePreset.EARTH_ALBEDO
                         : profile.preset().albedo();
                 albedosSeen.add(Double.toString(albedo));
                 // Exactly the call DimensionProperties.recalculateTemperature makes on a world

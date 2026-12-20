@@ -1,8 +1,9 @@
 # util-core / XML config loaders
 
 Parent: [00-overview.md](./00-overview.md) · Files: `XMLPlanetLoader.java` (1213),
-`XMLOreLoader.java` (328), `XMLAsteroidLoader.java` (235), `OreGenProperties.java` (94),
-`Asteroid.java` (141), `SpawnListEntryNBT.java` (50)
+`XMLOreLoader.java` (328), `XMLAsteroidLoader.java` (235), `OreGenProperties.java` (94, in the
+boot-independent root — it is the ore half a `PlanetTypePreset` holds, so it lives where the
+type table does), `Asteroid.java` (141), `SpawnListEntryNBT.java` (50)
 
 Boot-time parsers that turn the mod's XML/DOM config files into in-memory data objects:
 the galaxy/planet tree, per-atmosphere ore tables, and asteroid-field definitions. All

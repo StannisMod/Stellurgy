@@ -20,7 +20,7 @@ public final class BodyDerivationV0 implements IBodyDerivation {
      * Effectively final, client/dedicated-server lifetime: built at class initialisation from the
      * code-shipped table, which is immutable, and never written again.
      */
-    public static final BodyDerivationV0 INSTANCE = new BodyDerivationV0(PlanetTypes.stock());
+    public static final BodyDerivationV0 INSTANCE = new BodyDerivationV0(PlanetTypesWiring.stock());
 
     /** Effectively final, process lifetime: set once when the object is built. */
     private final PlanetTypes types;

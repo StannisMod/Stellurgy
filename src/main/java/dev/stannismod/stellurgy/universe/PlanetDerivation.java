@@ -369,7 +369,7 @@ public final class PlanetDerivation {
         PlanetTypePreset preset = types.drawType(pressure, temperatureForAlbedo, gravityPercent,
                 giant, CellHash.ofBody(seed, key, variant, SALT_TYPE), reports);
         int temperature = temperatureForAlbedo.applyAsInt(
-                preset == null ? AstronomicalBodyHelper.EARTH_ALBEDO : preset.albedo());
+                preset == null ? PlanetTypePreset.EARTH_ALBEDO : preset.albedo());
         boolean oxygen = preset != null && preset.allowsOxygen()
                 && CellHash.norm(CellHash.ofBody(seed, key, variant, SALT_OXYGEN)) < OXYGEN_CHANCE;
 
@@ -391,7 +391,7 @@ public final class PlanetDerivation {
                         CellHash.ofBody(seed, key, variant, SALT_TYPE), reports);
             }
             temperature = airless.applyAsInt(
-                    preset == null ? AstronomicalBodyHelper.EARTH_ALBEDO : preset.albedo());
+                    preset == null ? PlanetTypePreset.EARTH_ALBEDO : preset.albedo());
         }
         TerrainOption terrain = types.drawTerrain(preset,
                 CellHash.ofBody(seed, key, variant, SALT_TERRAIN), reports);
@@ -556,7 +556,7 @@ public final class PlanetDerivation {
             return DimensionProperties.MIN_ATM_PRESSURE;
         }
         return (int) clamp(Math.round(raw), DimensionProperties.MIN_ATM_PRESSURE,
-                DimensionProperties.MAX_ATM_PRESSURE);
+                PlanetTypes.MAX_ATM_PRESSURE);
     }
 
     private static double clamp(double v, double lo, double hi) {
