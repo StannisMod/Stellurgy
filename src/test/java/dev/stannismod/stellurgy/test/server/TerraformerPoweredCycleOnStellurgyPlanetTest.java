@@ -521,12 +521,12 @@ public class TerraformerPoweredCycleOnStellurgyPlanetTest extends AbstractShared
      */
     @RedWitness(verdict = "the terraforming done under the old air must be retired on the next load",
             member = "DimensionProperties#load_terraforming_helper",
-            at = "if (reset || record.climate() != climateChanges)", replacedBy = "if (reset)",
+            at = "if (reset || record.climate() != passport.climateChanges)", replacedBy = "if (reset)",
             fails = "the terraforming done under the old air must be retired on the next load", on = "2026-10-07")
     @RedWitness(verdict = "a reload with the air untouched must keep the terraforming done",
             member = "DimensionProperties#load_terraforming_helper",
-            at = "if (reset || record.climate() != climateChanges)",
-            replacedBy = "if (reset || record.climate() != climateChanges + 1)",
+            at = "if (reset || record.climate() != passport.climateChanges)",
+            replacedBy = "if (reset || record.climate() != passport.climateChanges + 1)",
             fails = "a reload with the air untouched must keep the terraforming done", on = "2026-10-07")
     @RedWitness(verdict = "a change to the air of a planet nobody is on must be taken",
             member = "DimensionProperties#atmosphereChanged",

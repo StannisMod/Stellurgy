@@ -74,7 +74,7 @@ public class ATraceOfOxygenOutdoorsReadsAsTooLittleTest extends AbstractMechanic
         if (harness != null) harness.close();
     }
 
-    @RedWitness(verdict = "too little, not none", member = "DimensionProperties#hasOxygen",
+    @RedWitness(verdict = "too little, not none", member = "BodyPassport#hasOxygen",
             at = "return air.getOxygen() > 0L;", replacedBy = "return false;",
             fails = "a trace of oxygen outdoors must read as too little oxygen, not as none", on = "2026-10-17")
     @Test

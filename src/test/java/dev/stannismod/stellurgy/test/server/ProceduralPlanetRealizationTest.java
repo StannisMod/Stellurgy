@@ -228,7 +228,7 @@ public class ProceduralPlanetRealizationTest extends AbstractHeadlessServerTest 
         // — MIN_DISTANCE differs from the parent's number too. This one names the floor.
         assertTrue("a moon realized at the minimum distance has lost its own orbit and sits inside "
                         + "its parent: " + moon.raw(),
-                moon.orbitalDist > DimensionProperties.MIN_DISTANCE);
+                moon.orbitalDist > dev.stannismod.stellurgy.dimension.BodyPassport.MIN_DISTANCE);
     }
 
     /**

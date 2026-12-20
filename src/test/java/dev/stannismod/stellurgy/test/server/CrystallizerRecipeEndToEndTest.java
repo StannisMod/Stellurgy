@@ -15,8 +15,8 @@ public class CrystallizerRecipeEndToEndTest extends AbstractSharedServerTest {
     @RedWitness(member = "TileCrystallizer#onRunningPoweredTick", at = "super.onRunningPoweredTick();",
             replacedBy = "", fails = "gravity must permit accrual", on = "2026-11-27")
     @RedWitness(member = "TileCrystallizer#isGravityWithinBounds",
-            at = "return StellurgyConfiguration.getCurrentConfig().crystalliserMaximumGravity > DimensionManager.getInstance().getDimensionProperties(world.provider.getDimension()).gravitationalMultiplier;",
-            replacedBy = "return StellurgyConfiguration.getCurrentConfig().crystalliserMaximumGravity >= DimensionManager.getInstance().getDimensionProperties(world.provider.getDimension()).gravitationalMultiplier;",
+            at = "return StellurgyConfiguration.getCurrentConfig().crystalliserMaximumGravity > DimensionManager.getInstance().getDimensionProperties(world.provider.getDimension()).getGravitationalMultiplier();",
+            replacedBy = "return StellurgyConfiguration.getCurrentConfig().crystalliserMaximumGravity >= DimensionManager.getInstance().getDimensionProperties(world.provider.getDimension()).getGravitationalMultiplier();",
             fails = "gravity must block accrual", on = "2026-11-27")
     @RedWitness(member = "TileCrystallizer#isGravityWithinBounds", at = "return true;",
             replacedBy = "return false;", fails = "gravity must permit accrual", on = "2026-11-27")

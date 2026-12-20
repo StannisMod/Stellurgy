@@ -140,8 +140,8 @@ public class DimensionManager implements IGalaxy {
         DimensionProperties space = new DimensionProperties(SpaceObjectManager.WARPDIMID, false);
         space.realizeAtmosphere(false, 0);
         space.setAverageTemp(0);
-        space.gravitationalMultiplier = 0.1f;
-        space.orbitalDist = AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU;
+        space.setGravitationalMultiplierUnauthored(0.1f);
+        space.setParentOrbitalDistance(AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU);
         space.skyColor = new float[]{0f, 0f, 0f};
         space.setName("Space");
         space.fogColor = new float[]{0f, 0f, 0f};
@@ -248,7 +248,7 @@ public class DimensionManager implements IGalaxy {
 
         //Temperature in Kelvin, 286 is 13 Degrees C
         earth.setAverageTemp(286);
-        earth.gravitationalMultiplier = 1f;
+        earth.setGravitationalMultiplierUnauthored(1f);
         // Earth's bulk, and it is a DEFINITION rather than a choice: the Earth mass and the Earth
         // radius are the units the whole catalogue is stated in, so this body is 1.0 of each.
         // Without it nothing ever states one — the only writers of bulk are the procedural realizer
@@ -262,7 +262,7 @@ public class DimensionManager implements IGalaxy {
         earth.realizeAtmosphere(true, 100);
         // ONE AU, stated as one: the field is a count of 100 km units, so a literal 100 would
         // put Earth 10 000 km from the Sun.
-        earth.orbitalDist = AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU;
+        earth.setParentOrbitalDistance(AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU);
         earth.skyColor = new float[]{1f, 1f, 1f};
         earth.setName("Earth");
         earth.isNativeDimension = false;
@@ -1090,7 +1090,7 @@ public class DimensionManager implements IGalaxy {
                     DimensionProperties dimensionProperties = new DimensionProperties(moonId);
                     dimensionProperties.realizeAtmosphere(false, 0);
                     dimensionProperties.setAverageTemp(20);
-                    dimensionProperties.gravitationalMultiplier = .166f; //Actual moon value
+                    dimensionProperties.setGravitationalMultiplierUnauthored(.166f); //Actual moon value
                     // The Moon's measured bulk, in the same units: 7.342e22 kg is 0.0123 Earth
                     // masses and 1 737.4 km is 0.2727 Earth radii. The gravity above is the stated
                     // one and stays stated — deriving it from these would give 0.1654 and silently
@@ -1103,8 +1103,8 @@ public class DimensionManager implements IGalaxy {
                     // too small, close enough to Earth's own 6 378 km radius that the two bodies'
                     // neighbourhoods overlapped, which is why "which body is this craft's frame" had
                     // no answer worth giving.
-                    dimensionProperties.orbitalDist =
-                            dev.stannismod.stellurgy.util.AstronomicalBodyHelper.MOON_REFERENCE_UNITS;
+                    dimensionProperties.setParentOrbitalDistance(
+                            dev.stannismod.stellurgy.util.AstronomicalBodyHelper.MOON_REFERENCE_UNITS);
                     dimensionProperties.addBiome(StellurgyBiomes.moonBiome);
                     dimensionProperties.addBiome(StellurgyBiomes.moonBiomeDark);
 
@@ -1118,13 +1118,13 @@ public class DimensionManager implements IGalaxy {
                     // ~63 days, not the real 29.5).
                     double lunarOrbitTicks = dev.stannismod.stellurgy.util.AstronomicalBodyHelper.TICKS_PER_DAY
                             * dev.stannismod.stellurgy.util.AstronomicalBodyHelper.getMoonOrbitalPeriod(
-                            dimensionProperties.orbitalDist, (float) overworldProperties.getOrbitalMass());
+                            dimensionProperties.getOrbitalDist(), (float) overworldProperties.getOrbitalMass());
                     double earthYearTicks = dev.stannismod.stellurgy.util.AstronomicalBodyHelper.TICKS_PER_DAY
                             * dev.stannismod.stellurgy.util.AstronomicalBodyHelper.getOrbitalPeriod(
-                            overworldProperties.orbitalDist, this.getStar(0).getMass());
-                    dimensionProperties.rotationalPeriod = (int) Math.round(
+                            overworldProperties.getOrbitalDist(), this.getStar(0).getMass());
+                    dimensionProperties.setRotationalPeriod((int) Math.round(
                             dev.stannismod.stellurgy.environment.SolarDay.solarDayOfAMoonFacingItsPlanet(
-                                    lunarOrbitTicks, earthYearTicks));
+                                    lunarOrbitTicks, earthYearTicks)));
                     dimensionProperties.isNativeDimension = !Loader.isModLoaded("GalacticraftCore");
                     dimensionProperties.initDefaultAttributes();
 

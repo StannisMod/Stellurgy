@@ -80,7 +80,7 @@ public class PlanetXmlConfigIntegrationTest extends AbstractSharedServerTest {
     }
 
     @dev.stannismod.stellurgy.test.contract.Pins("CON-C21-11")
-    @RedWitness(member = "DimensionProperties#realizeAtmosphere",
+    @RedWitness(member = "BodyPassport#realizeAtmosphere",
             at = "BodyAtmosphere.derive(mass, radius, getAverageTemp(), isGasGiant, oxygenated,",
             replacedBy = "BodyAtmosphere.derive(1.0, 1.0, getAverageTemp(), isGasGiant, oxygenated,",
             fails = "server-start derivation keeps the low-mass world airless", on = "2026-11-27")

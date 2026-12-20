@@ -3,6 +3,7 @@ package dev.stannismod.stellurgy.client.render.planet;
 import dev.stannismod.stellurgy.api.IPlanetaryProvider;
 import dev.stannismod.stellurgy.api.StellurgyConfiguration;
 import dev.stannismod.stellurgy.api.dimension.solar.StellarBody;
+import dev.stannismod.stellurgy.dimension.BodyPassport;
 import dev.stannismod.stellurgy.dimension.DimensionManager;
 import dev.stannismod.stellurgy.dimension.DimensionProperties;
 import dev.stannismod.stellurgy.inventory.TextureResources;
@@ -298,10 +299,10 @@ public class RenderAsteroidSky extends IRenderHandler {
             axis.y = (float) dir.getFrontOffsetY();
             axis.z = (float) dir.getFrontOffsetZ();
 
-            myPhi = properties.orbitalPhi;
-            myTheta = properties.orbitTheta;
-            myRotationalPhi = properties.rotationalPhi;
-            myPrevOrbitalTheta = properties.prevOrbitalTheta;
+            myPhi = properties.getOrbitalPhi();
+            myTheta = properties.getOrbitTheta();
+            myRotationalPhi = properties.getRotationalPhi();
+            myPrevOrbitalTheta = properties.getPrevOrbitalTheta();
             hasRings = properties.hasRings();
             ringColor = properties.ringColor;
 
@@ -345,10 +346,10 @@ public class RenderAsteroidSky extends IRenderHandler {
             axis.y = (float) dir.getFrontOffsetY();
             axis.z = (float) dir.getFrontOffsetZ();
 
-            myPhi = properties.orbitalPhi;
-            myTheta = properties.orbitTheta;
-            myRotationalPhi = properties.rotationalPhi;
-            myPrevOrbitalTheta = properties.prevOrbitalTheta;
+            myPhi = properties.getOrbitalPhi();
+            myTheta = properties.getOrbitTheta();
+            myRotationalPhi = properties.getRotationalPhi();
+            myPrevOrbitalTheta = properties.getPrevOrbitalTheta();
             hasRings = properties.hasRings();
             ringColor = properties.ringColor;
 
@@ -391,7 +392,7 @@ public class RenderAsteroidSky extends IRenderHandler {
             children = childrenBuf;
             isMoon = false;
             atmosphere = DimensionManager.getInstance().getOverworldProperties().getAtmosphereDensityAtHeight(mc.getRenderViewEntity().posY);
-            solarOrbitalDistance = DimensionManager.getInstance().getOverworldProperties().orbitalDist;
+            solarOrbitalDistance = DimensionManager.getInstance().getOverworldProperties().getOrbitalDist();
             sunColor = new Vec3d(1, 1, 1);
             primaryStar = DimensionManager.getInstance().getOverworldProperties().getStar();
             properties = DimensionManager.getInstance().getOverworldProperties();
@@ -580,15 +581,15 @@ public class RenderAsteroidSky extends IRenderHandler {
         }
 
         // Moons/parent planets (unchanged logic)
-        if (DimensionProperties.AtmosphereTypes.SUPERHIGHPRESSURE.denserThan(
-                DimensionProperties.AtmosphereTypes.getAtmosphereTypeFromValue((int) (100 * atmosphere)))) {
+        if (BodyPassport.AtmosphereTypes.SUPERHIGHPRESSURE.denserThan(
+                BodyPassport.AtmosphereTypes.getAtmosphereTypeFromValue((int) (100 * atmosphere)))) {
 
             if (isMoon && parentProperties != null) {
                 GL11.glPushMatrix();
 
                 float planetPositionTheta = AstronomicalBodyHelper.getParentPlanetThetaFromMoon(
-                        properties.siderealPeriodTicks(), properties.orbitalDist, (float) parentProperties.getOrbitalMass(),
-                        myTheta, properties.baseOrbitTheta);
+                        properties.siderealPeriodTicks(), properties.getOrbitalDist(), (float) parentProperties.getOrbitalMass(),
+                        myTheta, properties.getBaseOrbitTheta());
 
                 GL11.glRotatef((float) myPhi, 0f, 0f, 1f);
                 GL11.glRotatef(planetPositionTheta, 1f, 0f, 0f);
@@ -618,15 +619,15 @@ public class RenderAsteroidSky extends IRenderHandler {
             for (DimensionProperties moons : children) {
                 GL11.glPushMatrix();
 
-                float planetPositionTheta = (float) ((partialTicks * moons.orbitTheta + ((1 - partialTicks) * moons.prevOrbitalTheta)) * 180F / Math.PI);
+                float planetPositionTheta = (float) ((partialTicks * moons.getOrbitTheta() + ((1 - partialTicks) * moons.getPrevOrbitalTheta())) * 180F / Math.PI);
 
-                GL11.glRotatef((float) moons.orbitalPhi, 0f, 0f, 1f);
+                GL11.glRotatef((float) moons.getOrbitalPhi(), 0f, 0f, 1f);
                 GL11.glRotated(planetPositionTheta, 1f, 0f, 0f);
 
-                float phiAngle = (float) (moons.orbitalPhi * Math.PI / 180f);
-                double x = -MathHelper.sin(phiAngle) * MathHelper.cos((float) moons.orbitTheta);
-                double y = MathHelper.sin((float) moons.orbitTheta);
-                double rotation = (-Math.PI / 2f + Math.atan2(x, y) - (moons.orbitTheta - Math.PI) * MathHelper.sin(phiAngle)) + Math.PI;
+                float phiAngle = (float) (moons.getOrbitalPhi() * Math.PI / 180f);
+                double x = -MathHelper.sin(phiAngle) * MathHelper.cos((float) moons.getOrbitTheta());
+                double y = MathHelper.sin((float) moons.getOrbitTheta());
+                double rotation = (-Math.PI / 2f + Math.atan2(x, y) - (moons.getOrbitTheta() - Math.PI) * MathHelper.sin(phiAngle)) + Math.PI;
 
                 shadowColorTmp[0] = f1;
                 shadowColorTmp[1] = f2;

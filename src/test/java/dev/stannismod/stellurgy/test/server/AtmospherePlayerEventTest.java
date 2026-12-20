@@ -195,9 +195,9 @@ public class AtmospherePlayerEventTest extends AbstractSharedServerTest {
     @NotYetRed(prose = "{@code AtmosphereHandler#getAtmosphereType(BlockPos)} at"
             + " {@code HashedBlockPosition pos = new HashedBlockPosition(pos2);} -> preceded by `if (dimId == 0) { return"
             + " Atmosphere.VACUUM; }`: the verdict stayed green -- the player gate reads the Entity overload, which the"
-            + " replay cannot address; the verdict is witnessed through DimensionProperties#getAtmosphere below, 2026-10-17")
-    @RedWitness(verdict = "the world's own air", member = "DimensionProperties#getAtmosphere",
-            at = "if (!hasAtmosphere())", replacedBy = "if (getId() == 0 || !hasAtmosphere())",
+            + " replay cannot address; the verdict is witnessed through BodyPassport#getAtmosphere below, 2026-10-17")
+    @RedWitness(verdict = "the world's own air", member = "BodyPassport#getAtmosphere",
+            at = "if (!hasAtmosphere())", replacedBy = "if (Boolean.TRUE)",
             fails = "the overworld must resolve as breathable for a player standing in it", on = "2026-10-17")
     @Test
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.server(), OVERWORLD_UPDATES +"
@@ -253,7 +253,7 @@ public class AtmospherePlayerEventTest extends AbstractSharedServerTest {
             at = "return DimensionManager.getInstance().getDimensionProperties(dimId).getAtmosphere();",
             replacedBy = DECLARED_OR_BREATHABLE,
             fails = "the airless planet must resolve as unbreathable before the move", on = "2026-10-19")
-    @RedWitness(verdict = "breathable after", member = "DimensionProperties#getAtmosphere",
+    @RedWitness(verdict = "breathable after", member = "BodyPassport#getAtmosphere",
             at = "boolean oxygen = hasOxygen();", replacedBy = "boolean oxygen = false;",
             fails = "the breathable planet must resolve as breathable after the move", on = "2026-10-17")
     @Test

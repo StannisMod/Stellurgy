@@ -438,14 +438,14 @@ public class WorldProviderPlanet extends WorldProvider implements IPlanetaryProv
 
     private float eclipseValue(@Nonnull DimensionProperties properties, float lightValue, double partialTicks) {
 
-        double currentTheta = (((partialTicks * properties.orbitTheta + ((1 - partialTicks) * properties.prevOrbitalTheta)) * 180 / Math.PI) % 360d);
+        double currentTheta = (((partialTicks * properties.getOrbitTheta() + ((1 - partialTicks) * properties.getPrevOrbitalTheta())) * 180 / Math.PI) % 360d);
         long solarDistance = properties.getSolarOrbitalDistance();
         float planetaryDistance = properties.getParentOrbitalDistance();
 
         float difference = solarDistance / (200 - planetaryDistance + 0.00001f);
 
 
-        float phiMultiplier = Math.max(Math.abs(MathHelper.cos((float) (properties.orbitalPhi * Math.PI / 180))) - 0.95f, 0) * 20;
+        float phiMultiplier = Math.max(Math.abs(MathHelper.cos((float) (properties.getOrbitalPhi() * Math.PI / 180))) - 0.95f, 0) * 20;
 
         int offset = (int) ((200 - planetaryDistance) / 2f);
 
@@ -556,7 +556,7 @@ public class WorldProviderPlanet extends WorldProvider implements IPlanetaryProv
 
     @Override
     public double getGravitationalMultiplier(@Nullable BlockPos pos) {
-        return getDimensionProperties(pos).gravitationalMultiplier;
+        return getDimensionProperties(pos).getGravitationalMultiplier();
     }
 
     @Override
@@ -573,7 +573,7 @@ public class WorldProviderPlanet extends WorldProvider implements IPlanetaryProv
 
     @Override
     public long getOrbitalDistance(@Nullable BlockPos pos) {
-        return getDimensionProperties(pos).orbitalDist;
+        return getDimensionProperties(pos).getOrbitalDist();
     }
 
     @Override
@@ -598,7 +598,7 @@ public class WorldProviderPlanet extends WorldProvider implements IPlanetaryProv
 
     @Override
     public int getRotationalPeriod(@Nullable BlockPos pos) {
-        return getDimensionProperties(new BlockPos(0, 0, 0)).rotationalPeriod;
+        return getDimensionProperties(new BlockPos(0, 0, 0)).getRotationalPeriod();
     }
 
     @Override

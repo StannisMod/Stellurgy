@@ -60,8 +60,8 @@ public class SelectorServerSmokeTest extends AbstractSharedServerTest {
      * the same {@code getTotalProgress} the client's bar is drawn from.</p>
      */
     @RedWitness(member = "TilePlanetSelector#distanceGauge",
-            at = "return (int) (body.orbitalDist / (double) AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU * DISTANCE_GAUGE_PER_AU);",
-            replacedBy = "return (int) (body.orbitalDist / 16);",
+            at = "return (int) (body.getOrbitalDist() / (double) AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU * DISTANCE_GAUGE_PER_AU);",
+            replacedBy = "return (int) (body.getOrbitalDist() / 16);",
             fails = "each planet must read floor(orbitAU x 100 / 16) on the distance gauge", on = "2026-10-18")
     @Test
     public void theDistanceGaugeReadsAnOrbitAtItsScalePerAu() throws Exception {
@@ -118,8 +118,8 @@ public class SelectorServerSmokeTest extends AbstractSharedServerTest {
      * was tightened to the derived one on 2026-09-30, after the first greens.</p>
      */
     @RedWitness(member = "TileHolographicPlanetSelector#projectionRadius",
-            at = "return PROJECTION_INNER_RADIUS + body.orbitalDist / (double) AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU;",
-            replacedBy = "return PROJECTION_INNER_RADIUS + body.orbitalDist / 100d;",
+            at = "return PROJECTION_INNER_RADIUS + body.getOrbitalDist() / (double) AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU;",
+            replacedBy = "return PROJECTION_INNER_RADIUS + body.getOrbitalDist() / 100d;",
             fails = "each planet of Sol must be projected 0.1 + its orbit in AU out", on = "2026-10-18")
     @Test
     public void theHologramProjectsAPlanetOneHologramBlockPerAu() throws Exception {

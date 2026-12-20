@@ -90,14 +90,14 @@ public class AtmosphereModelContractTest {
     }
 
     @Pins("CON-C21-11")
-    @RedWitness(member = "DimensionProperties#realizeAtmosphere",
+    @RedWitness(member = "BodyPassport#realizeAtmosphere",
             at = "getAverageTemp(), isGasGiant, oxygenated,", replacedBy = "288, isGasGiant, oxygenated,",
             fails = "warming the same body changes which unauthored gases it can retain", on = "2026-11-27")
-    @RedWitness(member = "DimensionProperties#realizeAtmosphere",
+    @RedWitness(member = "BodyPassport#realizeAtmosphere",
             at = "BodyAtmosphere.derive(mass, radius, getAverageTemp(), isGasGiant, oxygenated,",
             replacedBy = "BodyAtmosphere.derive(radius, mass, getAverageTemp(), isGasGiant, oxygenated,",
             fails = "shrinking the same mass strengthens retention", on = "2026-11-27")
-    @RedWitness(member = "DimensionProperties#realizeAtmosphere",
+    @RedWitness(member = "BodyPassport#realizeAtmosphere",
             at = "statedDensity * CENTI_ATM);", replacedBy = "0L);",
             fails = "a temperate massive rocky body keeps its outgassed atmosphere", on = "2026-11-27")
     @Test
@@ -124,7 +124,7 @@ public class AtmosphereModelContractTest {
     @RedWitness(member = "XMLPlanetLoader#applyPlanet",
             at = "properties.realizeAtmosphere(oxygenated, statedDensity);", replacedBy = "properties.realizeAtmosphere(true, statedDensity);",
             fails = "the loaded rocky body retains outgassed heavy gases, not an oxygen default", on = "2026-11-27")
-    @RedWitness(member = "DimensionProperties#realizeAtmosphere",
+    @RedWitness(member = "BodyPassport#realizeAtmosphere",
             at = "BodyAtmosphere.derive(mass, radius, getAverageTemp(), isGasGiant, oxygenated,",
             replacedBy = "BodyAtmosphere.derive(1.0, 1.0, getAverageTemp(), isGasGiant, oxygenated,",
             fails = "the loaded low-mass body's unauthored gas escapes", on = "2026-11-27")
@@ -464,7 +464,7 @@ public class AtmosphereModelContractTest {
      * carried is the SAVED air, not the file's.
      */
     @Pins("CON-C21-11b")
-    @RedWitness(member = "DimensionProperties#copyData", at = "this.air = props.air.copy();", replacedBy = "",
+    @RedWitness(member = "DimensionProperties#copyData", at = "this.passport.air = props.passport.air.copy();", replacedBy = "",
             fails = "CON-C21-11b saved air:", on = "2026-10-21")
     @Test
     public void aSavedWorldsAirOutlivesTheFileItIsReReadFrom() {

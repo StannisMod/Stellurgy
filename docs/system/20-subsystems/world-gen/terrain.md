@@ -202,13 +202,13 @@ what consumes the result.
 - `ChunkProviderPlanet.generateChunk2` (`:378-389`) is dead duplicate of
   `generateChunk`.
 - `OreGenerator.dilithiumTargetOre` static field is declared but never assigned
-  or read (`world/ore/OreGenerator.java:28`).
+  or read (`world/ore/OreGenerator.java:29`).
 - Vanilla lakes are permanently disabled by `if (false && …)`
   (`ChunkProviderPlanet.java:533,541`).
 
 ## Config surface
 
-Config: see `C4-config-surface`. `generateVanillaStructures` false ⇒ `mapFeaturesEnabled` false (no mineshaft/village/stronghold/temple/monument); each `generate*` flag false ⇒ that generator is null or that material's global ore pass is skipped (`OreGenerator.java:50-80`).
+Config: see `C4-config-surface`. `generateVanillaStructures` false ⇒ `mapFeaturesEnabled` false (no mineshaft/village/stronghold/temple/monument); each `generate*` flag false ⇒ that generator is null or that material's global ore pass is skipped (`OreGenerator.java:51-81`).
 
 ## Test coverage
 

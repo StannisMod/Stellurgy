@@ -24,7 +24,7 @@ public abstract class MixinCrystallizerAccrualEvents {
                         + ",\"z\":" + self.getPos().getZ()
                         + ",\"before\":" + stellurgyTest$progressBefore + ",\"after\":" + self.getProgress(0)
                         + ",\"gravity\":" + dev.stannismod.stellurgy.dimension.DimensionManager.getInstance()
-                        .getDimensionProperties(world.provider.getDimension()).gravitationalMultiplier
+                        .getDimensionProperties(world.provider.getDimension()).getGravitationalMultiplier()
                         + ",\"limit\":" + dev.stannismod.stellurgy.api.StellurgyConfiguration.getCurrentConfig().crystalliserMaximumGravity);
     }
 }

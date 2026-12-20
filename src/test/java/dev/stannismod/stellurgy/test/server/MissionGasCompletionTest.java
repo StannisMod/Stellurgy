@@ -181,10 +181,10 @@ public class MissionGasCompletionTest extends AbstractSharedServerTest {
      *  the offer they both read. Hydrogen and oxygen are used because Stellurgy itself registers their
      *  fluids; a gas no mod has bottled is measured and not offered, and that half is unpinned here.</p>
      */
-    @RedWitness(verdict = "nothing to offer", member = "DimensionProperties#getHarvestableGases",
+    @RedWitness(verdict = "nothing to offer", member = "BodyPassport#getHarvestableGases",
             at = "air.partialPressure(gas) > 0L", replacedBy = "air.partialPressure(gas) >= 0L",
             fails = "air emptied, so nothing is there to offer", on = "2026-10-17")
-    @RedWitness(verdict = "the trace is offered", member = "DimensionProperties#getHarvestableGases",
+    @RedWitness(verdict = "the trace is offered", member = "BodyPassport#getHarvestableGases",
             at = "return offered;", replacedBy = "return new ArrayList<>();",
             fails = "one nano-atmosphere of hydrogen is in the air, so hydrogen is offered", on = "2026-10-17")
     @Test

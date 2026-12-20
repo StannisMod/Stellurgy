@@ -131,7 +131,7 @@ row `PacketNavBodyInfo`), so the channel has no visible effect yet. [V]
 (not stars/belts/slots; landability irrelevant) it adds atmosphere density and presence, average
 temperature, the body's mass in Earth masses under `MASS` — absent when nobody stated one, never its surface gravity
 under that label — and biome count. A field nobody can supply is absent, not blank. [V][T]
-`NavBodyView.java:26-54`; `NavigationReadoutServerTest.java:42`.
+`NavBodyView.java:27-55`; `NavigationReadoutServerTest.java:42`.
 
 ### MECH-NVG-12 — A ship answers the gate from its own console and ledger
 `ShipNavigation` is a thin per-call view: the nav computer is the loaded `TileNavigationComputer` whose own
@@ -214,7 +214,7 @@ a rolled-back clock.
   the chosen console's link and has independent refusal and successful-lookup witnesses.
 - **INV-NVG-10** `[V][SYS]` Crystal mutation requests are honoured on the server only. `TileNavigationComputer.java:841-844`. FOR: INV-NVG-02.
 - **INV-NVG-11** `[T][BEH]` The readout's MASS line carries the body's mass in Earth masses, never its surface
-  gravity, and a body nobody stated a mass for has no MASS line (`NavBodyView.java:46-51`; MECH-NVG-11). Pinned by
+  gravity, and a body nobody stated a mass for has no MASS line (`NavBodyView.java:47-52`; MECH-NVG-11). Pinned by
   `NavigationReadoutServerTest#theMassLineCarriesTheBodysMassNotItsGravity`.
 
 ## Failure modes & edge cases

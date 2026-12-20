@@ -80,7 +80,7 @@ public class VSShipEntryTest extends AbstractSharedServerTest {
      * overworld is read as the server holds it (its radius from the reply, never assumed), then given a
      * stated line, then cleared again so the body's own applies.</p>
      */
-    @RedWitness(member = "DimensionProperties#orbitLine",
+    @RedWitness(member = "BodyPassport#orbitLine",
             at = "if (orbitHeight != ORBIT_HEIGHT_UNSET)",
             replacedBy = "if (orbitHeight != ORBIT_HEIGHT_UNSET && radius <= BULK_UNSET)",
             fails = "a stated line must be the line the world answers", on = "2026-10-18")

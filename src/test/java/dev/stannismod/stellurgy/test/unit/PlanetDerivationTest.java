@@ -452,10 +452,10 @@ public class PlanetDerivationTest {
 
     @Test
     public void doublingMassDoublesGravityAndDoublingRadiusQuartersIt() {
-        assertEquals(2d * dev.stannismod.stellurgy.dimension.DimensionProperties.derivedGravity(1d, 1d),
-                dev.stannismod.stellurgy.dimension.DimensionProperties.derivedGravity(2d, 1d), 1e-9d);
-        assertEquals(dev.stannismod.stellurgy.dimension.DimensionProperties.derivedGravity(1d, 1d) / 4d,
-                dev.stannismod.stellurgy.dimension.DimensionProperties.derivedGravity(1d, 2d), 1e-9d);
+        assertEquals(2d * dev.stannismod.stellurgy.dimension.BodyPassport.derivedGravity(1d, 1d),
+                dev.stannismod.stellurgy.dimension.BodyPassport.derivedGravity(2d, 1d), 1e-9d);
+        assertEquals(dev.stannismod.stellurgy.dimension.BodyPassport.derivedGravity(1d, 1d) / 4d,
+                dev.stannismod.stellurgy.dimension.BodyPassport.derivedGravity(1d, 2d), 1e-9d);
     }
 
     // ─── Atmosphere retention ──────────────────────────────────────────────────

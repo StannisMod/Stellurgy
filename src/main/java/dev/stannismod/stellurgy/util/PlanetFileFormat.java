@@ -5,6 +5,7 @@ import dev.stannismod.stellurgy.api.dimension.solar.StellarBody;
 import dev.stannismod.stellurgy.atmosphere.AirState;
 import dev.stannismod.stellurgy.atmosphere.gas.Gas;
 import dev.stannismod.stellurgy.atmosphere.gas.GasRegistry;
+import dev.stannismod.stellurgy.dimension.BodyPassport;
 import dev.stannismod.stellurgy.dimension.DimensionProperties;
 import dev.stannismod.stellurgy.dimension.TerrainSource;
 import dev.stannismod.stellurgy.universe.GalaxyGenConfig;
@@ -423,13 +424,13 @@ final class PlanetFileFormat {
             Node child = children.item(i);
             String tag = child.getNodeName();
             if (ELEMENT_TYPE_PRESSURE.equalsIgnoreCase(tag)) {
-                b.pressure(attrInt(child, ATTR_MIN, DimensionProperties.MIN_ATM_PRESSURE),
+                b.pressure(attrInt(child, ATTR_MIN, BodyPassport.MIN_ATM_PRESSURE),
                         attrInt(child, ATTR_MAX, PlanetTypes.MAX_ATM_PRESSURE));
             } else if (ELEMENT_TYPE_TEMPERATURE.equalsIgnoreCase(tag)) {
                 b.temperature(attrInt(child, ATTR_MIN, 0), attrInt(child, ATTR_MAX, 5000));
             } else if (ELEMENT_TYPE_GRAVITY.equalsIgnoreCase(tag)) {
-                b.gravity(attrInt(child, ATTR_MIN, DimensionProperties.MIN_GRAVITY),
-                        attrInt(child, ATTR_MAX, DimensionProperties.MAX_GRAVITY));
+                b.gravity(attrInt(child, ATTR_MIN, BodyPassport.MIN_GRAVITY),
+                        attrInt(child, ATTR_MAX, BodyPassport.MAX_GRAVITY));
             } else if (ELEMENT_TYPE_TERRAIN.equalsIgnoreCase(tag)) {
                 NodeList gens = child.getChildNodes();
                 for (int j = 0; j < gens.getLength(); j++) {
@@ -908,7 +909,7 @@ final class PlanetFileFormat {
             else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_ATMDENSITY)) {
 
                 try {
-                    decl.statedDensity = Math.min(Math.max(Integer.parseInt(planetPropertyNode.getTextContent()), DimensionProperties.MIN_ATM_PRESSURE), PlanetTypes.MAX_ATM_PRESSURE);
+                    decl.statedDensity = Math.min(Math.max(Integer.parseInt(planetPropertyNode.getTextContent()), BodyPassport.MIN_ATM_PRESSURE), PlanetTypes.MAX_ATM_PRESSURE);
                     decl.totalStated = true;
                 } catch (NumberFormatException e) {
                     Stellurgy.logger.warn("Invalid atmosphereDensity specified"); //TODO: more detailed error msg
@@ -916,7 +917,7 @@ final class PlanetFileFormat {
             } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_GRAVITY)) {
 
                 try {
-                    decl.gravityMultiplier = Math.min(Math.max(Integer.parseInt(planetPropertyNode.getTextContent()), DimensionProperties.MIN_GRAVITY), DimensionProperties.MAX_GRAVITY) / 100f;
+                    decl.gravityMultiplier = Math.min(Math.max(Integer.parseInt(planetPropertyNode.getTextContent()), BodyPassport.MIN_GRAVITY), BodyPassport.MAX_GRAVITY) / 100f;
                 } catch (NumberFormatException e) {
                     Stellurgy.logger.warn("Invalid gravitationalMultiplier specified"); //TODO: more detailed error msg
                 }
@@ -931,7 +932,7 @@ final class PlanetFileFormat {
             } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_DISTANCE)) {
 
                 try {
-                    decl.orbitalDist = Math.max(Long.parseLong(planetPropertyNode.getTextContent()), DimensionProperties.MIN_DISTANCE);
+                    decl.orbitalDist = Math.max(Long.parseLong(planetPropertyNode.getTextContent()), BodyPassport.MIN_DISTANCE);
                 } catch (NumberFormatException e) {
                     Stellurgy.logger.warn("Invalid orbitalDist specified"); //TODO: more detailed error msg
                 }

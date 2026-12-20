@@ -2,6 +2,7 @@ package dev.stannismod.stellurgy.universe;
 
 import dev.stannismod.stellurgy.api.Constants;
 import dev.stannismod.stellurgy.api.dimension.solar.StellarBody;
+import dev.stannismod.stellurgy.dimension.BodyPassport;
 import dev.stannismod.stellurgy.dimension.DimensionManager;
 import dev.stannismod.stellurgy.dimension.DimensionProperties;
 import dev.stannismod.stellurgy.space.GalacticCoord;
@@ -307,7 +308,7 @@ public final class PlanetRealizer {
         DimensionProperties props = new DimensionProperties(dimId);
         props.setName(star.getName() + " " + dimId);
 
-        props.orbitalDist = Math.max(DimensionProperties.MIN_DISTANCE, profile.orbitalDistance());
+        props.setParentOrbitalDistance(Math.max(BodyPassport.MIN_DISTANCE, profile.orbitalDistance()));
         // A MOON must be realized as a moon. Without this it became a planet standing at its parent's
         // exact orbit forever, and every moon-specific path — the parent-mass period law, the moon sky,
         // the moon branch of orbitThetaAt — was dead for it, because isMoon() answered false.
@@ -323,7 +324,7 @@ public final class PlanetRealizer {
                     DimensionManager.getInstance().getDimensionProperties(parentBody.dimId());
             if (parentProps != null) {
                 long localOrbit = Math.round(body.frame().law().distUnits());
-                props.orbitalDist = Math.max(DimensionProperties.MIN_DISTANCE, localOrbit);
+                props.setParentOrbitalDistance(Math.max(BodyPassport.MIN_DISTANCE, localOrbit));
                 props.setParentPlanet(parentProps);
             } else {
                 LOGGER.warn("[UNIVERSE] moon {} realized without a parent: dim {} has no properties",
@@ -341,8 +342,8 @@ public final class PlanetRealizer {
         // have handed the moon its parent's angle; the branch had one answer once a moon got a cell
         // of its own, and keeping it would have handed every moon an angle of zero.
         BodyEphemeris ownLaw = body.frame().law();
-        props.baseOrbitTheta = ownLaw.baseTheta();
-        props.orbitTheta = props.baseOrbitTheta;
+        props.setBaseOrbitTheta(ownLaw.baseTheta());
+        props.setOrbitTheta(props.getBaseOrbitTheta());
 
         // STATED, never recomputed: the profile's number is the one a telescope already reported, and
         // materialization is the moment it becomes the world's. The albedo is applied below, and after
@@ -357,7 +358,7 @@ public final class PlanetRealizer {
         // Last of the body's facts, because the air is decided by all of them. The profile already
         // states only what the body keeps, so the total realized here is the total its scan reported.
         props.realizeAtmosphere(profile.hasOxygen(), profile.pressure());
-        props.rotationalPeriod = rotationalPeriodOf(profile, star);
+        props.setRotationalPeriod(rotationalPeriodOf(profile, star));
 
         applyTerrain(props, profile.terrain());
 

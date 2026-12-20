@@ -51,9 +51,9 @@ public class TilePlanetSelector extends TilePointer implements ISelectionNotify,
      */
     public static int distanceGauge(DimensionProperties body) {
         if (body.isMoon()) {
-            return (int) (AstronomicalBodyHelper.moonViewUnits(body.orbitalDist) * DISTANCE_GAUGE_PER_MOON_VIEW_UNIT);
+            return (int) (AstronomicalBodyHelper.moonViewUnits(body.getOrbitalDist()) * DISTANCE_GAUGE_PER_MOON_VIEW_UNIT);
         }
-        return (int) (body.orbitalDist / (double) AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU
+        return (int) (body.getOrbitalDist() / (double) AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU
                 * DISTANCE_GAUGE_PER_AU);
     }
     protected ModulePlanetSelector container;
@@ -176,7 +176,7 @@ public class TilePlanetSelector extends TilePointer implements ISelectionNotify,
         else if (id == 1)
             return distanceGauge(dimCache);
         else //if(id == 2)
-            return (int) (dimCache.gravitationalMultiplier * 50);
+            return (int) (dimCache.getGravitationalMultiplier() * 50);
     }
 
     @Override

@@ -279,8 +279,8 @@ public final class SystemContent {
         double periodTicks = star == null ? 0d
                 : TICKS_PER_DAY * AstronomicalBodyHelper.getOrbitalPeriod(planet.getOrbitalDist(),
                         star.getMass());
-        return BodyEphemeris.orbit(planet.getOrbitalDist(), planet.baseOrbitTheta, planet.orbitalPhi,
-                planet.isRetrograde, periodTicks, ORBIT_UNIT_BLOCKS);
+        return BodyEphemeris.orbit(planet.getOrbitalDist(), planet.getBaseOrbitTheta(), planet.getOrbitalPhi(),
+                planet.isRetrograde(), periodTicks, ORBIT_UNIT_BLOCKS);
     }
 
     /**
@@ -331,8 +331,8 @@ public final class SystemContent {
         // anchored on the real Moon, as a body that failed to come back after one of its own periods.
         double periodTicks = TICKS_PER_DAY * AstronomicalBodyHelper.getMoonOrbitalPeriod(
                 orbit, (float) parent.getOrbitalMass());
-        return BodyEphemeris.orbit(orbit, moon.baseOrbitTheta, moon.orbitalPhi,
-                moon.isRetrograde, periodTicks, ORBIT_UNIT_BLOCKS);
+        return BodyEphemeris.orbit(orbit, moon.getBaseOrbitTheta(), moon.getOrbitalPhi(),
+                moon.isRetrograde(), periodTicks, ORBIT_UNIT_BLOCKS);
     }
 
     /**

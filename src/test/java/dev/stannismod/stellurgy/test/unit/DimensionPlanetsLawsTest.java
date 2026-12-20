@@ -72,25 +72,25 @@ public class DimensionPlanetsLawsTest {
      */
     @Pins("INV-DIM-19")
     @RedWitness(verdict = "silence: mass", member = "DimensionProperties#writeToNBT",
-            at = "if (mass > BULK_UNSET) {", replacedBy = "if (Boolean.TRUE) {",
+            at = "if (passport.mass > BULK_UNSET) {", replacedBy = "if (Boolean.TRUE) {",
             fails = "INV-DIM-19 silence: a planet that states nothing wrote [mass]", on = "2026-10-21")
     @RedWitness(verdict = "silence: radius", member = "DimensionProperties#writeToNBT",
-            at = "if (radius > BULK_UNSET) {", replacedBy = "if (Boolean.TRUE) {",
+            at = "if (passport.radius > BULK_UNSET) {", replacedBy = "if (Boolean.TRUE) {",
             fails = "INV-DIM-19 silence: a planet that states nothing wrote [radius]", on = "2026-10-21")
     @RedWitness(verdict = "silence: gravityAuthored", member = "DimensionProperties#writeToNBT",
-            at = "if (gravityAuthored) {", replacedBy = "if (Boolean.TRUE) {",
+            at = "if (passport.gravityAuthored) {", replacedBy = "if (Boolean.TRUE) {",
             fails = "INV-DIM-19 silence: a planet that states nothing wrote [gravityAuthored]", on = "2026-10-21")
     @RedWitness(verdict = "silence: tidallyLocked", member = "DimensionProperties#writeToNBT",
-            at = "if (tidallyLocked) {", replacedBy = "if (Boolean.TRUE) {",
+            at = "if (passport.tidallyLocked) {", replacedBy = "if (Boolean.TRUE) {",
             fails = "INV-DIM-19 silence: a planet that states nothing wrote [tidallyLocked]", on = "2026-10-21")
     @RedWitness(verdict = "silence: metallicity", member = "DimensionProperties#writeToNBT",
-            at = "if (metallicity != 1d) {", replacedBy = "if (Boolean.TRUE) {",
+            at = "if (passport.metallicity != 1d) {", replacedBy = "if (Boolean.TRUE) {",
             fails = "INV-DIM-19 silence: a planet that states nothing wrote [metallicity]", on = "2026-10-21")
     @RedWitness(verdict = "liveness: mass", member = "DimensionProperties#writeToNBT",
-            at = "nbt.setDouble(\"mass\", mass);", replacedBy = "",
+            at = "nbt.setDouble(\"mass\", passport.mass);", replacedBy = "",
             fails = "INV-DIM-19 liveness: stating a mass wrote", on = "2026-10-21")
     @RedWitness(verdict = "liveness: radius", member = "DimensionProperties#writeToNBT",
-            at = "nbt.setDouble(\"radius\", radius);", replacedBy = "",
+            at = "nbt.setDouble(\"radius\", passport.radius);", replacedBy = "",
             fails = "INV-DIM-19 liveness: stating a radius wrote", on = "2026-10-21")
     @RedWitness(verdict = "liveness: gravityAuthored", member = "DimensionProperties#writeToNBT",
             at = "nbt.setBoolean(\"gravityAuthored\", true);", replacedBy = "",
@@ -99,13 +99,13 @@ public class DimensionPlanetsLawsTest {
             at = "nbt.setBoolean(\"tidallyLocked\", true);", replacedBy = "",
             fails = "INV-DIM-19 liveness: a tidal lock wrote", on = "2026-10-21")
     @RedWitness(verdict = "liveness: metallicity", member = "DimensionProperties#writeToNBT",
-            at = "nbt.setDouble(\"metallicity\", metallicity);", replacedBy = "",
+            at = "nbt.setDouble(\"metallicity\", passport.metallicity);", replacedBy = "",
             fails = "INV-DIM-19 liveness: a metallicity wrote", on = "2026-10-21")
     @RedWitness(verdict = "value: mass", member = "DimensionProperties#writeToNBT",
-            at = "nbt.setDouble(\"mass\", mass);", replacedBy = "nbt.setDouble(\"mass\", radius);",
+            at = "nbt.setDouble(\"mass\", passport.mass);", replacedBy = "nbt.setDouble(\"mass\", passport.radius);",
             fails = "INV-DIM-19 liveness: the mass written", on = "2026-10-21")
     @RedWitness(verdict = "value: radius", member = "DimensionProperties#writeToNBT",
-            at = "nbt.setDouble(\"radius\", radius);", replacedBy = "nbt.setDouble(\"radius\", mass);",
+            at = "nbt.setDouble(\"radius\", passport.radius);", replacedBy = "nbt.setDouble(\"radius\", passport.mass);",
             fails = "INV-DIM-19 liveness: the radius written", on = "2026-10-21")
     @RedWitness(verdict = "value: gravityAuthored", member = "DimensionProperties#writeToNBT",
             at = "nbt.setBoolean(\"gravityAuthored\", true);",
@@ -115,7 +115,7 @@ public class DimensionPlanetsLawsTest {
             at = "nbt.setBoolean(\"tidallyLocked\", true);", replacedBy = "nbt.setBoolean(\"tidallyLocked\", false);",
             fails = "INV-DIM-19 liveness: the lock written", on = "2026-10-21")
     @RedWitness(verdict = "value: metallicity", member = "DimensionProperties#writeToNBT",
-            at = "nbt.setDouble(\"metallicity\", metallicity);", replacedBy = "nbt.setDouble(\"metallicity\", 1d);",
+            at = "nbt.setDouble(\"metallicity\", passport.metallicity);", replacedBy = "nbt.setDouble(\"metallicity\", 1d);",
             fails = "INV-DIM-19 liveness: the metallicity written", on = "2026-10-21")
     @Test
     public void aPlanetWritesTheOptionalKeysItStatesAndNoneItDoesNot() {
@@ -274,11 +274,11 @@ public class DimensionPlanetsLawsTest {
      * inputs are the two the law names.</p>
      */
     @Pins("INV-DIM-13")
-    @RedWitness(verdict = "kept", member = "DimensionProperties#clampFeatureFrequencyMultiplier",
+    @RedWitness(verdict = "kept", member = "BodyPassport#clampFeatureFrequencyMultiplier",
             at = "return Math.max(multiplier, MIN_FEATURE_FREQUENCY_MULTIPLIER);",
             replacedBy = "return Math.min(Math.max(multiplier, MIN_FEATURE_FREQUENCY_MULTIPLIER), 10f);",
             fails = "INV-DIM-13 kept:", on = "2026-10-25")
-    @RedWitness(verdict = "positive", member = "DimensionProperties#clampFeatureFrequencyMultiplier",
+    @RedWitness(verdict = "positive", member = "BodyPassport#clampFeatureFrequencyMultiplier",
             at = "return Math.max(multiplier, MIN_FEATURE_FREQUENCY_MULTIPLIER);",
             replacedBy = "return multiplier;",
             fails = "INV-DIM-13 positive:", on = "2026-10-25")

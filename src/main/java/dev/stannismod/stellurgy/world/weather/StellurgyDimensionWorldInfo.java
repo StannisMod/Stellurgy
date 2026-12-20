@@ -74,7 +74,7 @@ public final class StellurgyDimensionWorldInfo extends WorldInfo {
      */
     public static long computeSleepWakeTime(long current, int rotationalPeriod) {
         if (rotationalPeriod <= 0) {
-            rotationalPeriod = dev.stannismod.stellurgy.dimension.DimensionProperties.DEFAULT_ROTATIONAL_PERIOD;
+            rotationalPeriod = dev.stannismod.stellurgy.dimension.BodyPassport.DEFAULT_ROTATIONAL_PERIOD;
         }
         long next = current + rotationalPeriod;
         return next - Math.floorMod(next, (long) rotationalPeriod);

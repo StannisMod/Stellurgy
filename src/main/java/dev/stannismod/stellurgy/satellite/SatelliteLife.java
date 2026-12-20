@@ -259,7 +259,7 @@ public final class SatelliteLife {
                 progress.refusalReported = true;
                 Stellurgy.logger.warn("Satellite {}: no environment for world {} — mass {}, radius {}, rotation {}, "
                                 + "distance {} AU cannot describe a body; its parts take no dose and a dosimeter reads nothing",
-                        satellite.getId(), props.getId(), body.massEarths(), body.radiusEarths(), props.rotationalPeriod,
+                        satellite.getId(), props.getId(), body.massEarths(), body.radiusEarths(), props.getRotationalPeriod(),
                         distanceAu(props));
             }
             return Optional.empty();
@@ -277,7 +277,7 @@ public final class SatelliteLife {
     public static Optional<PlanetEnvironment> bodyEnvironment(DimensionProperties props, SystemBody body,
                                                               UniverseRegistry reg) {
         double distanceAu = distanceAu(props);
-        if (!(body.massEarths() > 0d) || !(body.radiusEarths() > 0d) || props.rotationalPeriod <= 0 || !(distanceAu > 0d)) {
+        if (!(body.massEarths() > 0d) || !(body.radiusEarths() > 0d) || props.getRotationalPeriod() <= 0 || !(distanceAu > 0d)) {
             return Optional.empty();
         }
         BodyRotation rotation = SatellitePlacement.rotationOf(props);
@@ -298,7 +298,7 @@ public final class SatelliteLife {
     }
 
     private static String environmentInputs(DimensionProperties props, SystemBody body, UniverseRegistry reg) {
-        return body.massEarths() + "/" + body.radiusEarths() + "/" + props.rotationalPeriod + "/"
+        return body.massEarths() + "/" + body.radiusEarths() + "/" + props.getRotationalPeriod() + "/"
                 + props.isGasGiant() + "/" + props.hasAtmosphere() + "/" + distanceAu(props) + "/"
                 + environmentSeed(props, reg);
     }

@@ -62,9 +62,9 @@ public final class GroundContact {
             return noPlace("the universe names no body for world " + terminalDim);
         }
         double groundRadiusM = radiusM(ground.get());
-        if (!(groundRadiusM > 0d) || here.rotationalPeriod <= 0) {
+        if (!(groundRadiusM > 0d) || here.getRotationalPeriod() <= 0) {
             return noPlace("the body of world " + terminalDim + " has no size or does not turn (radius "
-                    + ground.get().radiusEarths() + " Earths, rotational period " + here.rotationalPeriod + ")");
+                    + ground.get().radiusEarths() + " Earths, rotational period " + here.getRotationalPeriod() + ")");
         }
         Vector3d terminal = Downlink.surfacePoint(pos.getX() + 0.5d, pos.getZ() + 0.5d, groundRadiusM,
                 SatellitePlacement.rotationOf(here), tick);

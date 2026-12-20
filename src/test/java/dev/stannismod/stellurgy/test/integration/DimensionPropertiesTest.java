@@ -1,7 +1,7 @@
 package dev.stannismod.stellurgy.test.integration;
 
 import dev.stannismod.stellurgy.dimension.DimensionProperties;
-import dev.stannismod.stellurgy.dimension.DimensionProperties.AtmosphereTypes;
+import dev.stannismod.stellurgy.dimension.BodyPassport.AtmosphereTypes;
 import dev.stannismod.stellurgy.dimension.TerrainSource;
 import dev.stannismod.stellurgy.test.MinecraftBootstrap;
 import dev.stannismod.stellurgy.test.contract.Pins;
@@ -23,13 +23,13 @@ import static org.junit.Assert.*;
 public class DimensionPropertiesTest {
 
     @Pins("INV-DIM-04")
-    @RedWitness(member = "DimensionProperties#getGeodeMultiplier", at = "return geodeFrequencyMultiplier;",
+    @RedWitness(member = "BodyPassport#getGeodeMultiplier", at = "return geodeFrequencyMultiplier;",
             replacedBy = "return volcanoFrequencyMultiplier;", fails = "each feature reads its own multiplier",
             on = "2026-12-08")
-    @RedWitness(member = "DimensionProperties#getCraterMultiplier", at = "return craterFrequencyMultiplier;",
+    @RedWitness(member = "BodyPassport#getCraterMultiplier", at = "return craterFrequencyMultiplier;",
             replacedBy = "return volcanoFrequencyMultiplier;", fails = "each feature reads its own multiplier",
             on = "2026-12-08")
-    @RedWitness(member = "DimensionProperties#getVolcanoMultiplier", at = "return volcanoFrequencyMultiplier;",
+    @RedWitness(member = "BodyPassport#getVolcanoMultiplier", at = "return volcanoFrequencyMultiplier;",
             replacedBy = "return geodeFrequencyMultiplier;", fails = "each feature reads its own multiplier",
             on = "2026-12-08")
     @Test public void eachFeatureMultiplierReadsTheValueItsOwnSetterWasGiven() {
@@ -76,7 +76,7 @@ public class DimensionPropertiesTest {
 
     /** Pins INV-DIM-06 (realizeAtmosphere yields an air whose density is the stated one). */
     @Pins("INV-DIM-06")
-    @RedWitness(member = "DimensionProperties#realizeAtmosphere", at = "statedDensity <= 0 ? AirState.vacuum()",
+    @RedWitness(member = "BodyPassport#realizeAtmosphere", at = "statedDensity <= 0 ? AirState.vacuum()",
             replacedBy = "true ? AirState.vacuum()", fails = "the derived air must read the stated density",
             on = "2026-10-19")
     @Test
@@ -156,17 +156,17 @@ public class DimensionPropertiesTest {
      * {@link #theFreeFlightMapLaysAMoonOutAsItDidWhenLunaStoodAt150}.</p>
      */
     @RedWitness(member = "DimensionProperties#getSpacePosition",
-            at = "orbitalDist / (double) AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU * AstronomicalBodyHelper.SPACE_MAP_UNITS_PER_AU",
-            replacedBy = "100f * orbitalDist", fails = "(x, z) at angle 0, then at a quarter turn:", on = "2026-10-17")
+            at = "passport.orbitalDist / (double) AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU * AstronomicalBodyHelper.SPACE_MAP_UNITS_PER_AU",
+            replacedBy = "100f * passport.orbitalDist", fails = "(x, z) at angle 0, then at a quarter turn:", on = "2026-10-17")
     @Test
     public void theFreeFlightMapLaysAPlanetOutTenThousandUnitsPerAu() {
         DimensionProperties planet = new DimensionProperties(9002, "TwoAuOut");
         planet.setStar(new dev.stannismod.stellurgy.api.dimension.solar.StellarBody());
-        planet.orbitalDist = 2L * dev.stannismod.stellurgy.util.AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU;
+        planet.setParentOrbitalDistance(2L * dev.stannismod.stellurgy.util.AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU);
 
-        planet.orbitTheta = 0d;
+        planet.setOrbitTheta(0d);
         dev.stannismod.stellurgy.util.SpacePosition atZero = planet.getSpacePosition();
-        planet.orbitTheta = Math.PI / 2;
+        planet.setOrbitTheta(Math.PI / 2);
         dev.stannismod.stellurgy.util.SpacePosition atQuarter = planet.getSpacePosition();
 
         // One verdict over both placements. The radius is exact (2.0 AU x 10 000); the only inexact

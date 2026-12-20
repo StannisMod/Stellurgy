@@ -11,19 +11,22 @@ confidence: high
 ## Purpose
 
 Owns the **planet/star model**: every Stellurgy celestial body is a `DimensionProperties`
-(stats, atmosphere, gravity, orbit, biome list, ores, weather, satellites) keyed by Minecraft
-dimension id. `DimensionManager` is the galaxy registry — ONE PER SIDE AND LIFETIME (MECH-DIM-23):
+(identity, hierarchy, satellites, biome palette, ores) keyed by Minecraft dimension id, holding
+one `BodyPassport` — the body's law half (bulk, atmosphere, orbit, climate and weather state with
+the derivation laws over them). `DimensionManager` is the galaxy registry — ONE PER SIDE AND LIFETIME (MECH-DIM-23):
 the running server's, and each client connection's — that creates, registers, ticks, and persists
 all bodies plus the stat/version bookkeeping. This subsystem is the single
 source of truth other subsystems query for "what is dimension N like".
 
 ## Responsibility boundary
 
-**Owns**: the `DimensionProperties` value type and its NBT round-trip; the `DimensionManager`
+**Owns**: the `DimensionProperties` value type (identity, structure, NBT codecs) with its law
+half `BodyPassport`; the `DimensionManager`
 registry, planet/star generation, `temp.dat` + `planetDefs.xml` save/load, dimension
 registration with Forge, the satellite-tick pump, and the `hasReachedMoon`/`hasReachedWarp`
 progression flags. Owns three Forge `DimensionType`s (planet/space/asteroid). Owns the
-`Temps`/`AtmosphereTypes`/`PlanetIcons` enums and the `PropLookup` reflection helper used by
+`PlanetIcons` enum, the `Temps`/`AtmosphereTypes` band enums (nested on `BodyPassport`) and the
+`PropLookup` reflection helper used by
 the `/planet` commands.
 
 **Does NOT own**: `StellarBody` and the solar/orbital math (→ api-public
@@ -40,18 +43,19 @@ implementations (→ satellite); space-station objects (→ space-stations); the
 |------|------|
 | `DimensionManager` | One side's galaxy (`IGalaxy`); dim/star registry, gen, tick, persistence. Not a singleton: `getInstance()` answers the caller's side (MECH-DIM-23) |
 | `TerraformingRecord` | `WorldSavedData` of one planet world: terraformed / biome-changed chunks, protecting blocks (util-core terraforming) |
-| `DimensionProperties` | Per-body value type; all planet stats + NBT + satellite bag |
-| `DimensionProperties.Temps` | Kelvin band enum (TOOHOT…SNOWBALL); `getTempFromValue` |
-| `DimensionProperties.AtmosphereTypes` | Pressure band enum (SUPERHIGHPRESSURE…NONE) |
+| `DimensionProperties` | Per-body value type: identity, hierarchy, satellites, biome palette, NBT codecs; holds one `BodyPassport` |
+| `BodyPassport` | The law half a body holds: bulk/atmosphere/orbit/climate/weather state + the derivation laws (same package) |
+| `BodyPassport.Temps` | Kelvin band enum (TOOHOT…SNOWBALL); `getTempFromValue` |
+| `BodyPassport.AtmosphereTypes` | Pressure band enum (SUPERHIGHPRESSURE…NONE) |
 | `DimensionProperties.PlanetIcons` | Enum of orbit-view icon `ResourceLocation`s (+ LEO variant) |
-| `DimensionProperties.PropLookup` | Reflection get/set of non-static/non-final fields, for commands |
+| `DimensionProperties.PropLookup` | Reflection get/set of non-static/non-final fields of both halves, for commands |
 | `watersourcelocked` | Tiny holder: a `HashedBlockPosition` + countdown timer (terraforming water lock) |
 
 ## Mechanics
 
 - **MECH-DIM-01 — Body persistence round-trip.** `writeToNBT` serialises every planet stat;
   `readFromNBT` restores it, `createFromNBT` wraps construct+read. Colors are float lists;
-  ints/doubles/booleans by key. `DimensionProperties.java:1878`, `:1469`, `:373`.
+  ints/doubles/booleans by key. `DimensionProperties.java:1889`, `:1582`, `:342`.
 - **MECH-DIM-02 — Galaxy save.** `saveDimensions` writes `starSystems`, `nextSatelliteId`,
   per-dim `dimList` (each = `writeToNBT`), `stat`, `spaceObjects`
   to a gzipped `temp.dat` via **tmp-file + atomic move** (fsync, `ATOMIC_MOVE` with non-atomic
@@ -90,8 +94,8 @@ implementations (→ satellite); space-station objects (→ space-stations); the
   `getEffectiveBodyOrNull`. [T]
 - **MECH-DIM-08 — Planet hierarchy.** `setParentPlanet`/`addChildPlanet`/`removeChild` maintain
   a bidirectional parent↔`childPlanets` graph and inherit the star; `isMoon` = has a valid
-  non-warp parent; moons recurse to a parent's solar distance/theta. `DimensionProperties.java:742`,
-  `:791`, `:734`.
+  non-warp parent; moons recurse to a parent's solar distance/theta. `DimensionProperties.java:773`,
+  `:1018`, `:1033`.
 - **MECH-DIM-09 — The planet's air is a COMPOSITION, and the label is read off it** .
   One field, `air` (an `AirState`), is the authority; `getAtmosphereDensity` (its
   total, ROUNDED to centi-atm) and `hasOxygen()` (any free O2) are readouts, nothing stores either
@@ -99,13 +103,13 @@ implementations (→ satellite); space-station objects (→ space-stations); the
   ≥900 K, TOOHOT, SUPERHIGH/HIGH pressure — each in its O2/NoO2 variant by `hasOxygen()`; then no O2
   ⇒ `NOO2`; else `AirState.oxygenRung(AIR)`, the SAME band a zone is judged by (`lowO2` / `air` /
   `highO2`). Consequences: an oxygen world at density 143..200 reads `highO2`, at 76
-  `lowO2`. `DimensionProperties.java:1106-1121`, `:1201`; `AirState.java:549`. `[T]`
+  `lowO2`. `BodyPassport.java:431-451`, `:414`; `AirState.java:549`. `[T]`
   `ATraceOfOxygenOutdoorsReadsAsTooLittleTest` (the `lowO2` side). The `highO2` side is unpinned (a pin
   has to set the band in the configuration).
 - **MECH-DIM-10 — The air is realized ONCE, then changed only by exchanges.**
   `realizeAtmosphere(oxygenated, statedDensity)` is the one creation door — called LAST, after
-  mass, radius, temperature and giant-ness, by every creator (`PlanetRealizer:301`, the XML loader
-  `:1637`, Earth `DimensionManager:176`, Luna/space/stations with density 0); a positive density
+  mass, radius, temperature and giant-ness, by every creator (`PlanetRealizer:360`, the XML loader
+  `:1795`, Earth `DimensionManager:262`, Luna/space/stations with density 0); a positive density
   routes through `BodyAtmosphere.derive` (C21-11), zero is vacuum and needs no bulk. In play:
   `addToAtmosphere(portion)` adds real gas (the terraformer's step-up), and
   `setAtmosphereDensity(int)` rescales the whole mix proportionally — REFUSING
@@ -120,25 +124,29 @@ implementations (→ satellite); space-station objects (→ space-stations); the
   `setAtmosphereDensityDirect` is GONE. An AUTHORED body enters by the second door,
   `authorAtmosphere(stated)` — the planet file's `<atmosphere>` gases, or a `copyOf` resolved by the
   loader's second pass (`PlanetFileFormat#resolveAtmosphereCopies`) — which consults nothing about the
-  body (CON-C21-11: authoring overrides derivation). `DimensionProperties.java:1110-1122`.
+  body (CON-C21-11: authoring overrides derivation). The creation and exchange doors are
+  `BodyPassport.java:493-521`; the in-play orchestration around them is
+  `DimensionProperties.java:916-955`; the authored door itself sits at `DimensionProperties.java:1110-1122`
+  (delegating to `BodyPassport#authorAtmosphere`, `BodyPassport.java:505`).
 - **MECH-DIM-11 — Orbit tick.** `DimensionManager.tickDimensions` calls `prop.tick()` per loaded
   dim (server) and pushes `PacketSatellitesUpdate` every 100 ticks; `prop.tick()` ticks
   satellites, `updateOrbit()` (θ from orbital dist + gravity, retrograde sign), expires
   water-source locks, and drains up to 5 terraforming-decoration blocks. Client uses
-  `tickDimensionsClient` (orbit only). `DimensionManager.java:205`, `DimensionProperties.java:1042`, `:1101`.
+  `tickDimensionsClient` (orbit only). `DimensionManager.java:393`, `DimensionProperties.java:1144`, `:1215`.
 - **MECH-DIM-12 — Satellite bag.** `addSatellite`/`removeSatellite`/`getSatellite` keep
   `satellites` + `tickingSatellites` maps; server adds broadcast `PacketSatellite`. Persisted
-  under `satallites` [sic]. `DimensionProperties.java:943`, `:1007`, `:1759`.
+  under `satallites` [sic]. `DimensionProperties.java:1092`, `:1122`, `:1871`.
 - **MECH-DIM-13 — Viable-biome selection.** `getViableBiomes(notTerraforming)` picks biomes by
   temperature band + atmosphere, honoring `BiomeDictionary` types, the Stellurgy blacklist, the
   `allowNonStellurgyBiomesInTerraforming` gate, and a `maxBiomesPerPlanet` cap; may random-pick a single
-  biome. `DimensionProperties.java:1162`. Biome lists are stored as Forge `BiomeEntry` weights
-  (`allowedBiomes`, `craterBiomeWeights`). `DimensionProperties.java:1252`, `:1272`.
+  biome. `DimensionProperties.java:1272`. Biome lists are stored as Forge `BiomeEntry` weights
+  (`allowedBiomes`, `craterBiomeWeights`). `DimensionProperties.java:106-107`, `:1362`.
 - **MECH-DIM-14 — Feature-frequency floor.** Crater/geode/volcano multipliers are floored at `0.01` on
-  every set (INV-DIM-13). `DimensionProperties.java:89-97`, `:2723`, `:2739`, `:2755`.
+  every set (INV-DIM-13). `BodyPassport.java:59`, `:779`, `:795`, `:811`.
 - **MECH-DIM-15 — Custom weather.** Rain/thunder start+prolongation lengths and −1/0/1 markers
   plus `acidicRain`; `updateCustomWorldInfo` flags a body as non-default; markers clamped to
-  `[-1,1]` and lengths sanity-clamped to defaults on load. `DimensionProperties.java:2302`, `:1666`.
+  `[-1,1]` and lengths sanity-clamped to defaults on load. `BodyPassport.java:106-112`, `:849-910`;
+  `DimensionProperties.java:1802` (load clamp), `:2557`.
 - **MECH-DIM-16 — Dimension deletion.** `deleteDimension` detaches from star/parent, recursively
   deletes children (broadcasting `PacketDimInfo(child,null)`), unloads+unregisters the Forge dim
   (native only), removes from list, and deletes the `DIM<n>` world folder.
@@ -152,15 +160,15 @@ implementations (→ satellite); space-station objects (→ space-stations); the
   client is always remote, so the single-player branch is unpinned). `[T]`
 - **MECH-DIM-17 — Beacon registry.** `addBeaconLocation`/`removeBeaconLocation` maintain
   `beaconLocations` and toggle `knownPlanets`; on removal the planet stays known if it is in
-  the manager's `getInitiallyKnownPlanets()` (filled by the planet load; was a config field). Broadcasts `PacketDimInfo` (server). `DimensionProperties.java:522`, `:536`.
+  the manager's `getInitiallyKnownPlanets()` (filled by the planet load; was a config field). Broadcasts `PacketDimInfo` (server). `DimensionProperties.java:590`, `:657`.
 - **MECH-DIM-18 — Command reflection surface.** `PropLookup` exposes get/set `MethodHandle`s over
   non-static non-final fields (set restricted to primitives/Strings/arrays), driving `/planet`
-  get/set commands. `DimensionProperties.java:2525`.
+  get/set commands. `DimensionProperties.java:2708`.
 
 - **MECH-DIM-19 — Bulk properties: mass and radius are PRIMARY, gravity is derived.** `setBulk(m, r)`
   states a body's mass (Earth masses) and radius (Earth radii) and writes
   `gravitationalMultiplier = derivedGravity(m, r) = clamp(M/R², 0.05, MAX_GRAVITY/100)` —
-  `DimensionProperties.java` `setBulk`/`derivedGravity`. `[T]` `PlanetDerivationTest`.
+  `BodyPassport.java` `setBulk`/`derivedGravity`. `[T]` `PlanetDerivationTest`.
   **The derivation only fills in a gravity nobody stated**: `gravityAuthored` is set by the
   `<gravitationalMultiplier>` XML element and by `setGravitationalMultiplier`, and while it is set
   `setBulk` leaves the gravity alone. That is what makes the whole mechanic additive — an authored
@@ -257,7 +265,7 @@ NBT), `stat`{`hasReachedMoon`,`hasReachedWarp`} (instance booleans), `spaceObjec
 `prevVersion` (string; nothing reads it, the upgrade path is commented out). Registry ids: `DimensionType` `planet`(2)/`space`(3)/`asteroid`(4),
 `GASGIANT_DIMID_OFFSET`=0x100. **C3**: `DimensionManager.java:55`.
 
-**Local knowledge is a property of the BODY** `[V]`. `DimensionProperties.locallyKnownPlanets` is the
+**Local knowledge is a property of the BODY** `[V]`. `BodyPassport.locallyKnownPlanets` is the
 set of planets a tier-1 launch pad standing on THAT body may be aimed at, beyond the global floor.
 `discoverPlanet(int)` teaches it, `isPlanetKnownHere(int)` asks it, and it is persisted as an int
 array under `locallyKnownPlanets` only when non-empty. `readFromNBT` CLEARS before reading: these
@@ -284,7 +292,7 @@ offers a different list than the pad on the planet below. The shape is `SpaceSta
 **DimensionProperties per-dim keys**: listed in `C1-nbt-persistence` (dimension-planets). Behaviour that is not obvious from the list:
 
 - `air` is the planet's composition (`AirState.writeToNBT`: `gases` by substance name + `airK`); the density and the oxygen flag are readouts of it.
-- `avgTemperature`: what is persisted is what is read. The field is private, `getAverageTemp` is a pure read, and the recompute happens in `recalculateTemperature()` off `setAtmosphereDensity` — the one input that changes while a world is in play. It is never reassigned on an accessor call, so the restored value survives the first read after a load.
+- `avgTemperature`: what is persisted is what is read. The field is reachable only through its getter and setter, `getAverageTemp` is a pure read, and the recompute happens in `recalculateTemperature()` off `setAtmosphereDensity` — the one input that changes while a world is in play. It is never reassigned on an accessor call, so the restored value survives the first read after a load.
 - `orbitalDist` is a `long` (100 km units); `getLong` also reads an int tag. `originalAtmosphereDensity` is the total at realization, which the climate ore table and rivers read.
 - `ring*` colours are written only if `hasRings`. `peakInsolationMultiplier*` are persisted but recomputed on read.
 - `mass` / `radius` (Earth units) are **written only when stated** — a planet that never declared one writes no key, so existing catalogues round-trip byte-identically. `gravityAuthored` is written only when true (the bit that keeps an XML-stated `gravitationalMultiplier` an OVERRIDE, MECH-DIM-19); `tidallyLocked` only when true (MECH-DIM-20); `metallicity` only when ≠ 1.0 (the star's metal content, scaling the metal fraction of this world's ore, MECH-DIM-21).
@@ -311,14 +319,14 @@ offers a different list than the pad on the planet below. The shape is `SpaceSta
   `PlanetPropertiesClientGroupTest#palettesSurviveTheActualNbtRoundTrip` (non-default sunrise colors and
   distinct component values). FOR: save format: a dimension survives a world reload.
 - **INV-DIM-06 [T][SYS]** `realizeAtmosphere(oxygenated, d)` derives an air whose density reads `d`
-  (`DimensionProperties.java:1125-1129`). `DimensionPropertiesTest#realizingTheAtmosphereYieldsTheStatedDensity`. FOR: save format: a dimension survives a world reload.
-- **INV-DIM-07 [T][BEH]** Parent↔child links are bidirectional (`DimensionProperties.java:1319-1326`,
-  `addChildPlanet` sets both ends); a moon inherits its parent's solar distance (`:1045-1053`). Pinned by
+  (`BodyPassport.java:493-503`). `DimensionPropertiesTest#realizingTheAtmosphereYieldsTheStatedDensity`. FOR: save format: a dimension survives a world reload.
+- **INV-DIM-07 [T][BEH]** Parent↔child links are bidirectional (`DimensionProperties.java:1018-1026`,
+  `addChildPlanet` sets both ends); a moon inherits its parent's solar distance (`:825-848`). Pinned by
   `PlanetDefsAuthoringTest#aNestedPlanetIsMadeAChildOfTheBodyItIsWrittenInside` (a moon written inside a
   planet in `planetDefs.xml`: both ends of the link, and the moon's distance from the star read as the
   parent's stated distance, not its own).
 - **INV-DIM-08 [V][SYS]** Empty-NBT round-trip yields post-constructor defaults (no NPE / partial state):
-  `readFromNBT` guards every optional key with `hasKey` (`DimensionProperties.java:1866-2076`). FOR: save format: a dimension survives a world reload.
+  `readFromNBT` guards every optional key with `hasKey` (`DimensionProperties.java:1582-1888`). FOR: save format: a dimension survives a world reload.
 - **INV-DIM-09 [T][BEH]** A dimension is registered with Forge **iff** `hasSurface()` (gas giants and
   stars never get a Forge dim). `DimensionManager.java:446`. A star is never a body of the dimension list
   at all — its id is answered with a proxy kept nowhere (`DimensionManager.java:645-651`) — so the gate
@@ -328,7 +336,7 @@ offers a different list than the pad on the planet below. The shape is `SpaceSta
 - **INV-DIM-10** — retired.
 - **INV-DIM-11** — retired.
 - **INV-DIM-12 [T][BEH]** A planet's biome lists persist as registry names only (`biomeNames`, `craterBiomeNames`); a name that no longer resolves is skipped, never carried as a null biome. The writer emits the name lists for native surface dims. Pinned by `PlanetCatalogueRestartTest#savedBiomeNamesReachAnotherBootAndUnavailableReferencesNeverBecomeBiomes` and `PlanetCatalogueRestartTest#nativeSavesDoNotCarryNumericBiomeIdentityAlongsideTheirNames`: actual saved NBT, live palettes after restart, native binary-load results with mixed/all-unavailable names, and absence of legacy numeric identity fields. The binary-load observation is distinct from the live catalogue palette; one cannot substitute for the other.
-- **INV-DIM-13 [T][SYS]** A feature-frequency multiplier (crater, geode, volcano) is always greater than zero: it is floored at `0.01` on every set. World generation divides a base chance by it, `max(1, round(base / multiplier))` in `ChunkProviderPlanet#frequencyMultiplierToChance`, so zero divides by zero and a negative inverts the chance. A large multiplier needs no ceiling, because the chance already floors at one in every chunk; an upper cap on the multiplier is a defect. `DimensionProperties.java:89-99`, `ChunkProviderPlanet.java:203-205`. Pinned by
+- **INV-DIM-13 [T][SYS]** A feature-frequency multiplier (crater, geode, volcano) is always greater than zero: it is floored at `0.01` on every set. World generation divides a base chance by it, `max(1, round(base / multiplier))` in `ChunkProviderPlanet#frequencyMultiplierToChance`, so zero divides by zero and a negative inverts the chance. A large multiplier needs no ceiling, because the chance already floors at one in every chunk; an upper cap on the multiplier is a defect. `BodyPassport.java:55-64`, `ChunkProviderPlanet.java:203-205`. Pinned by
   `DimensionPlanetsLawsTest#aFeatureFrequencyIsKeptHoweverLargeAndNeverAtOrBelowZero`. FOR: MECH-DIM-14 (a
   planet's craters, geodes and volcanoes generate at the frequency it states).
 - **INV-DIM-14 [V][SYS]** `temp.dat`/`planetDefs.xml` writes are crash-atomic: fsync'd tmp file then
@@ -339,7 +347,7 @@ offers a different list than the pad on the planet below. The shape is `SpaceSta
   outside the overworld uses `WorldProviderPlanet`:
   `PlanetDimensionLoadTest#providerClassIsWorldProviderPlanet`. Asteroids use their
   separate provider; registration alone does not promise eager world loading.
-- **INV-DIM-18 [T][BEH]** An authored gravity always wins (`DimensionProperties.java:630-636`): with `gravityAuthored` set, `setBulk` may change
+- **INV-DIM-18 [T][BEH]** An authored gravity always wins (`BodyPassport.java:306-312`): with `gravityAuthored` set, `setBulk` may change
   `mass`/`radius` but never `gravitationalMultiplier`. This is the compatibility guarantee of MECH-DIM-19
   — no planet in an existing catalogue changes when bulk properties arrive. Pinned by
   `PlanetDefsAuthoringTest#aStatedGravityOutlivesTheMassAndRadiusStatedAfterIt` (a file stating a gravity
@@ -347,19 +355,20 @@ offers a different list than the pad on the planet below. The shape is `SpaceSta
 - **INV-DIM-19 [T][SYS]** `mass`, `radius`, `gravityAuthored`, `tidallyLocked` and `metallicity` are written
   **only when non-default**, so a planet that states none of them produces byte-identical NBT to the
   one it produced before these keys existed (the `terrainSource` / `originalAtmosphereDensity` idiom;
-  `DimensionProperties.java:2407-2424`). Pinned by `DimensionPlanetsLawsTest#aPlanetWritesTheOptionalKeysItStatesAndNoneItDoesNot`. FOR: maintainer ruling 2026-09-30 (0.1.0 clean break): no marker, byte-identical NBT when nothing is stated.
+  `DimensionProperties.java:2030-2054`). Pinned by `DimensionPlanetsLawsTest#aPlanetWritesTheOptionalKeysItStatesAndNoneItDoesNot`. FOR: maintainer ruling 2026-09-30 (0.1.0 clean break): no marker, byte-identical NBT when nothing is stated.
 - **INV-DIM-20 [V][SYS]** A per-planet ore table is never the shared climate object: `getOreGenProperties`
   returns either the planet's own `oreProperties`, the shared table unchanged (metallicity 1), or a
   **copy** with metals scaled. Nothing mutates a table another world is reading. FOR: INV-WGEN-07.
 - **INV-DIM-17 [V][BEH]** `orbitTheta` is deterministic for a fixed world time (celestial angle stable) —
-  asserted at world level by `celestialAngleProgressesAcrossDifferentWorldTimes` (`PlanetDimensionLoadTest.java:58-75`, a soft assertion that three world times do not collapse to one angle — not a determinism check; no test pins stability across the same world time). `DimensionProperties.java:2608-2620`, `AstronomicalBodyHelper.java:382-389,410-419`: a pure function of the tick and the body's own fields.
+  asserted at world level by `celestialAngleProgressesAcrossDifferentWorldTimes` (`PlanetDimensionLoadTest.java:58-75`, a soft assertion that three world times do not collapse to one angle — not a determinism check; no test pins stability across the same world time). `BodyPassport.java:686-696` (entered through `DimensionProperties.java:2248-2258`), `AstronomicalBodyHelper.java:382-389,410-419`: a pure function of the tick and the body's own fields.
 
 ## Failure modes & edge cases
 
-- `updateOrbit` (non-moon) dereferences `getStar().getSize()`; a null star (missing `starId`) NPEs
-  inside the tick loop. `DimensionProperties.java:1106`.
+- `orbitThetaAt` guards a null star (`DimensionProperties.java:2253-2257`): a body with a missing
+  `starId` keeps its base angle instead of failing inside the tick loop — `updateOrbit` routes
+  through it (`:1217`).
 - `getViableBiomes` seeds `new Random(System.nanoTime())` and can short-circuit to a single random
-  biome — biome sets are **non-deterministic** across regenerations. `DimensionProperties.java:1169`.
+  biome — biome sets are **non-deterministic** across regenerations. `DimensionProperties.java:1279`.
 - `loadDimensions` swallows `EOFException` and returns an empty galaxy silently (deliberate, to
   dodge early-JEI loads) — a truncated `temp.dat` looks like "no planets". `DimensionManager.java:1006`.
 - `getDimensionProperties` for a star id allocates a fresh `DimensionProperties` every call; this is
@@ -369,14 +378,14 @@ offers a different list than the pad on the planet below. The shape is `SpaceSta
 ## Integration seams
 
 - **Packets (C2, network-wire)** broadcast from here: `PacketDimInfo` (register/mutate/delete/beacon
-  — `DimensionManager.java:414`, `DimensionProperties.java:528,544,796`), `PacketSatellite`
-  (`DimensionProperties.java:958`), `PacketSatellitesUpdate` (`DimensionManager.java:213`). All guarded
+  — `DimensionManager.java:461`, `DimensionProperties.java:596,598,665,933`), `PacketSatellite`
+  (`DimensionProperties.java:1060,1084`), `PacketSatellitesUpdate` (`DimensionManager.java:401`). All guarded
   by `!world.isRemote`/`!isRemote` except `setAtmosphereDensity`.
 - **Forge (C3)**: registers `DimensionType`s and forwards to `net.minecraftforge.common.DimensionManager`
   for register/unregister/unload and save-dir resolution. `DimensionManager.java:55`, `:431`.
 - **Terraforming (util-core terraforming)**: `TerraformingRecord.of(world)` (persisted with the planet
   world) and `TerraformingHelper.of(world)` (a `WorldRuntime` part); this subsystem builds the helper
-  in `load_terraforming_helper` and pumps decoration in `tick()`. `DimensionProperties.java:315`.
+  in `load_terraforming_helper` and pumps decoration in `tick()`. `DimensionProperties.java:209`, `:1178`.
 - **Consumers**: `SpaceObjectManager` (effective-dim + space objects), `AstronomicalBodyHelper`
   (temperature/orbit), `XMLPlanetLoader` (XML ↔ props coupling), `SatelliteRegistry` (satellite NBT).
 

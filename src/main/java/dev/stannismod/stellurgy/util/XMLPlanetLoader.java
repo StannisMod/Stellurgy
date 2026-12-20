@@ -344,11 +344,11 @@ public class XMLPlanetLoader {
         // authored inputs a body's durable CELL NAME is derived from, and one degree at a large
         // orbital radius is more than a cell across. A whole-degree round-trip could therefore rename
         // a body on a reload. Integer-valued files parse unchanged.
-        nodePlanet.appendChild(createTextNode(doc, ELEMENT_BASEORBITTHETA, Math.toDegrees(properties.baseOrbitTheta)));
-        nodePlanet.appendChild(createTextNode(doc, ELEMENT_PHI, properties.orbitalPhi));
-        nodePlanet.appendChild(createTextNode(doc, ELEMENT_RETROGRADE, properties.isRetrograde));
+        nodePlanet.appendChild(createTextNode(doc, ELEMENT_BASEORBITTHETA, Math.toDegrees(properties.getBaseOrbitTheta())));
+        nodePlanet.appendChild(createTextNode(doc, ELEMENT_PHI, properties.getOrbitalPhi()));
+        nodePlanet.appendChild(createTextNode(doc, ELEMENT_RETROGRADE, properties.isRetrograde()));
         nodePlanet.appendChild(createTextNode(doc, AVG_TEMPERATURE, properties.getAverageTemp()));
-        nodePlanet.appendChild(createTextNode(doc, ELEMENT_PERIOD, properties.rotationalPeriod));
+        nodePlanet.appendChild(createTextNode(doc, ELEMENT_PERIOD, properties.getRotationalPeriod()));
         nodePlanet.appendChild(createTextNode(doc, ELEMENT_ATMDENSITY, properties.getAtmosphereDensity()));
         // Custom weather properties
         nodePlanet.appendChild(createTextNode(doc, ELEMENT_RAIN_START_LENGTH, properties.getRainStartLength()));
@@ -699,7 +699,7 @@ public class XMLPlanetLoader {
             properties.setAcidicRain(decl.acidicRain);
         }
         if (decl.gravityMultiplier != null) {
-            properties.gravitationalMultiplier = decl.gravityMultiplier;
+            properties.setGravitationalMultiplierUnauthored(decl.gravityMultiplier);
             // Stating a gravity makes it an OVERRIDE: a planet that also declares a mass and a
             // radius keeps the gravity its author wrote, so adding bulk properties to an
             // existing planet cannot change how it plays.
@@ -733,20 +733,20 @@ public class XMLPlanetLoader {
             }
         }
         if (decl.orbitalDist != null) {
-            properties.orbitalDist = decl.orbitalDist;
+            properties.setParentOrbitalDistance(decl.orbitalDist);
         }
         if (decl.baseOrbitTheta != null) {
-            properties.baseOrbitTheta = decl.baseOrbitTheta;
+            properties.setBaseOrbitTheta(decl.baseOrbitTheta);
         }
         if (decl.orbitalPhiDeg != null) {
-            properties.orbitalPhi = decl.orbitalPhiDeg;
+            properties.setOrbitalPhi(decl.orbitalPhiDeg);
         }
         if (decl.retrograde) {
-            properties.isRetrograde = true;
+            properties.setRetrograde(true);
         }
         if (decl.rotationalPeriod != null) {
             if (decl.rotationalPeriod > 0)
-                properties.rotationalPeriod = decl.rotationalPeriod;
+                properties.setRotationalPeriod(decl.rotationalPeriod);
             else
                 Stellurgy.logger.warn("rotational Period must be greater than 0 for dimension " + properties.getId()); //TODO: more detailed error msg
         }
