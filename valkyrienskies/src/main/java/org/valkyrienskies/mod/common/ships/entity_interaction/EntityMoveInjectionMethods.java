@@ -1,5 +1,6 @@
 package org.valkyrienskies.mod.common.ships.entity_interaction;
 
+import dev.stannismod.stellurgy.gravity.BodyFrameMove;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.MoverType;
 import net.minecraft.entity.player.EntityPlayer;
@@ -21,6 +22,17 @@ public class EntityMoveInjectionMethods {
 
     public static IntermediateMovementVariableStorage handleMove(MoverType type, double dx,
         double dy, double dz, Entity this_) {
+        // While a world field's frame resolves this body's move, the body's collision box stands in
+        // the frame's own coordinates around the origin, not in the world; resolving ship collision
+        // for that box would read the world at the frame's origin and could re-issue the move with
+        // ship-adjusted deltas. One body is moved by one mechanism per tick: the frame finishes its
+        // resolution and restores the world position (BodyFrameMove.restorePosition), and the
+        // body's next move is the substrate's again. Null is this method's own "no alteration"
+        // answer — the same one it gives a spectator — because a frame resolution in flight is a
+        // legitimate state, enforced here rather than asserted.
+        if (BodyFrameMove.colliding(this_)) {
+            return null;
+        }
         if (this_ instanceof EntityPlayer && ((EntityPlayer) this_).isSpectator()) {
             return null;
         }

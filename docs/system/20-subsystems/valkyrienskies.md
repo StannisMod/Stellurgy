@@ -53,7 +53,7 @@ and compiled into the mod; the module's external manager API is not carried [V].
 | `collision/ShipPairCollider` | ship-vs-ship: the encounters of a world's ships, their contacts both ways (INV-VSK-27), and their meetings (INV-VSK-29) |
 | `collision/ContactIslands` | which ships are solved together in a step, and their one solve each (INV-VSK-25, -26) |
 | `collision/ContactSolve` | the contact solve itself, one body or two per contact (INV-VSK-14..16, -24, -26) |
-| `entity_interaction/EntityDraggable` | carries entities with the hull they stand on |
+| `entity_interaction/EntityDraggable` | carries entities with the hull they stand on; its displacement measurement and the position restoration that ends it run inside the body-owned publication guard, so no vehicle correction is sent for an intermediate position (C31 HOLD-3) `[V]` `EntityDraggable.java:145-153` |
 | `EventsCommon` | Forge-bus glue: manager creation, the world-tick drive, pose send, shipyard guards |
 | `mixin/**` (`mixins.valkyrienskies.json`) | the vanilla seams: `World`, `Chunk`, `Entity`, `ChunkProviderServer`, `WorldBorder`, net handlers, rendering |
 

@@ -133,12 +133,11 @@ holds, and who may displace one. **The code is a snapshot; this document is the 
 
 - **ENT-7 (no split) — an entity is moved by exactly one mechanism per tick.** An entity no deck holds
   is the substrate's until it is admitted; nothing is resolved by the deck AND by the substrate in the
-  same tick. Selection among overlapping field hosts follows C31 HOLD-1. The same exclusion is woven
-  for a body a WORLD field frames: the substrate's own entity-move injection
-  (`EntityMoveInjectionMethods.handleMove`) is cancelled at its head for the duration of the frame's
-  move resolution (`MixinBodyFrameSubstrateMove`, the generalised frame's counterpart of the deck's
-  claim on `Entity.move`) `[V]`
-  `src/main/java/dev/stannismod/stellurgy/mixin/MixinBodyFrameSubstrateMove.java:13-17`.
+  same tick. Selection among overlapping field hosts follows C31 HOLD-1. The same exclusion is
+  enforced for a body a WORLD field frames: the substrate's own entity-move
+  (`EntityMoveInjectionMethods.handleMove`) returns null at its head for the duration of the frame's
+  move resolution — the generalised frame's counterpart of the deck's claim on `Entity.move` `[V]`
+  `valkyrienskies/src/main/java/org/valkyrienskies/mod/common/ships/entity_interaction/EntityMoveInjectionMethods.java:33-35`.
   **A rider is placed by his vehicle alone**: the substrate's carry of a body that touched a
   hull never moves the rider of a seat bound to a craft. **One gravity resolution per body** (ruled
   2026-10-06 as "one source", widened 2026-10-19): every gravity source — the craft's own device, an area
@@ -267,7 +266,7 @@ the reverse (a raytrace through subspace both ways).
 
 The substrate's `move` HEAD (priority 1) still runs inside the deck frame's swap for a held body's own
 `move`, and it is inert there by construction: it asks for the ships whose world box meets the body's own
-box (`EntityCollisionInjector.alterEntityMovement:78`, through `EntityMoveInjectionMethods.handleMove:53`),
+box (`EntityCollisionInjector.alterEntityMovement:78`, through `EntityMoveInjectionMethods.handleMove:66`),
 and during a held body's update that box stands at its SUBSPACE point, in the shipyard, where no craft's
 world box reaches. Measured 2026-10-25 at the substrate's decision itself: over a quarter turn of a craft
 under a held stand it altered none of the stand's moves, and before the deck took the same stand it

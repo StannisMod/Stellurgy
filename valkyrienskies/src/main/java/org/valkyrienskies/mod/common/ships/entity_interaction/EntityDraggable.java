@@ -19,6 +19,8 @@ import org.valkyrienskies.mod.common.util.VSMath;
 import org.valkyrienskies.mod.common.ships.ship_world.PhysicsObject;
 import org.valkyrienskies.mod.common.util.ValkyrienUtils;
 
+import dev.stannismod.stellurgy.integration.vs.ServerVehiclePlacements;
+
 import java.util.List;
 
 /**
@@ -135,13 +137,20 @@ public class EntityDraggable {
             final Matrix4d betweenTransform = ShipTransform.createTransform(
                     lastShipTouchedPlayer.getPrevTickShipTransform(), lastShipTouchedPlayer.getShipTransform());
 
-            ValkyrienUtils.transformEntity(betweenTransform, entity, false);
+            // The transform below and the restoration after it are one measurement: the body is
+            // moved to read the hull's between-tick displacement and put straight back, so both
+            // position writes are intermediate values rather than placements. They run inside the
+            // body-owned publication guard, which keeps the vehicle-correction sender from
+            // publishing a position the carry is about to recompute.
+            ServerVehiclePlacements.calculateWithoutPublishingPosition(entity,
+                    () -> ValkyrienUtils.transformEntity(betweenTransform, entity, false));
 
             final Vector3dc newPos = new Vector3d(entity.posX, entity.posY, entity.posZ);
 
             // Move the entity back to its old position, the added velocity will be used
             // afterwards
-            entity.setPosition(oldPos.x(), oldPos.y(), oldPos.z());
+            ServerVehiclePlacements.calculateWithoutPublishingPosition(entity,
+                    () -> entity.setPosition(oldPos.x(), oldPos.y(), oldPos.z()));
             final Vector3dc addedVel = newPos.sub(oldPos, new Vector3d());
 
             // Now compute the added yaw velocity

@@ -45,13 +45,15 @@ import org.valkyrienskies.mod.common.ships.entity_interaction.IDraggable;
 public abstract class MixinSubstrateCarryEvents {
 
     @Inject(method = "addEntityVelocityFromShipBelow", at = @At(value = "INVOKE",
-            target = "Lorg/valkyrienskies/mod/common/util/ValkyrienUtils;transformEntity(Lorg/joml/Matrix4dc;Lnet/minecraft/entity/Entity;Z)V"), require = 1)
+            target = "Ldev/stannismod/stellurgy/integration/vs/ServerVehiclePlacements;calculateWithoutPublishingPosition(Lnet/minecraft/entity/Entity;Ljava/lang/Runnable;)V",
+            ordinal = 0), require = 1)
     private static void stellurgyTest$beginPositionCalculation(Entity entity, CallbackInfo ci) {
         dev.stannismod.stellurgy.test.trace.VehiclePositionCalculationWindow.begin(entity);
     }
 
     @Inject(method = "addEntityVelocityFromShipBelow", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/entity/Entity;setPosition(DDD)V", shift = At.Shift.AFTER, remap = true), require = 1)
+            target = "Ldev/stannismod/stellurgy/integration/vs/ServerVehiclePlacements;calculateWithoutPublishingPosition(Lnet/minecraft/entity/Entity;Ljava/lang/Runnable;)V",
+            ordinal = 1, shift = At.Shift.AFTER), require = 1)
     private static void stellurgyTest$positionCalculationRestored(Entity entity, CallbackInfo ci) {
         dev.stannismod.stellurgy.test.trace.VehiclePositionCalculationWindow.restored(entity);
     }
