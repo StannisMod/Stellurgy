@@ -28,10 +28,16 @@ P2 SEAM COVERAGE. Every seam identifier below appears, verbatim, somewhere in 30
 
 P3 INVARIANT TAGS. Every `**INV-...**` definition carries a confidence tag ([V], [T] or [A]); at most
 10 % of them are [A] (assumed); a doc that defines a MECH- anchor defines at least one INV- anchor.
+An INV- is defined either as a bold list item (the tag sits right after the anchor, inside or outside
+the bold; a tag further along the line is prose) or as a heading whose text opens with the anchor
+(PinMap's heading form): there the heading line's text after the anchor is read in full for its tags,
+wherever on the line they sit, because a heading has no bold to bound the tag position. An anchor the
+same doc already defines as a list item is not counted again from a heading.
 
 WHAT THIS DOES NOT SEE: whether a doc's prose is TRUE; seams of kinds not listed above (Forge events,
 capabilities, recipes, lang keys); an NBT key built at run time rather than written as a literal; a
-contract that mentions a key only to say it is unused.
+contract that mentions a key only to say it is unused; the SECTION body under a heading clause (only
+its heading line is read); whether a heading clause's tag matches what PinMap judges for it.
 
 Usage: python docs/system/tools/check-coverage.py [--list] [--only P1|P2|P3] [--self-test]
 Exit 0 = every check clean, 1 = something uncovered. ASCII-only output.
@@ -72,6 +78,11 @@ STRING_RE = re.compile(r"\"([^\"]+)\"")
 # Anything between the anchor and the closing bold is read, so a malformed tag (`[T/A]`) cannot make
 # the whole definition invisible to P3 -- it is reported instead.
 INV_DEF_RE = re.compile(r"^[ \t]*-[ \t]*\*\*(INV-[\w-]+)([^*\n]*)\*\*(.*)$", re.MULTILINE)
+# A heading-form definition, the same form PinMap's HEADING knows: the heading's text opens with the
+# anchor, followed by whitespace or the end of the line. A heading whose anchor runs on into a longer
+# token (`INV-TWO-07..9`, a range) matches nothing here -- the `[\w-]+` run would have to be followed
+# by whitespace, and the range's `.` is not.
+INV_HEADING_RE = re.compile(r"^#{1,6}[ \t]*(INV-[\w-]+)(?:[ \t]+(.*))?$", re.MULTILINE)
 MECH_DEF_RE = re.compile(r"^[ \t]*-[ \t]*\*\*(MECH-[\w-]+)", re.MULTILINE)
 LEADING_TAGS_RE = re.compile(r"^[ \t]*`?((?:\[[^\]\n]*\])+)`?")
 BRACKET_RE = re.compile(r"\[([^\]\n]*)\]")
@@ -197,6 +208,7 @@ def p3(sysroot):
     for doc in docs(sysroot):
         text = read(doc)
         invs = INV_DEF_RE.findall(text)
+        heads = INV_HEADING_RE.findall(text)
         for anchor, inside, rest in invs:
             if re.match(r"^[ \t]*(?:—|-)?[ \t]*retired\b", rest):
                 continue
@@ -211,7 +223,26 @@ def p3(sysroot):
                 untagged.append("%s %s" % (os.path.relpath(doc, sysroot), anchor))
             elif tags == {"A"}:
                 assumed += 1
-        if MECH_DEF_RE.search(text) and not invs:
+        # The heading form has no bold and no leading position, so its tag rule is PinMap's: the
+        # title after the anchor is read IN FULL, wherever on the line the tag sits. An anchor this
+        # doc already defined as a list item above is not counted twice.
+        listed = {anchor for anchor, _inside, _rest in invs}
+        for anchor, rest in heads:
+            if anchor in listed:
+                continue
+            if re.match(r"^[ \t]*(?:—|-)?[ \t]*retired\b", rest):
+                continue
+            total += 1
+            tokens = BRACKET_RE.findall(rest)
+            bad = [t for t in tokens if t not in CONFIDENCE | LEVELS]
+            tags = {t for t in tokens if t in CONFIDENCE}
+            if bad:
+                untagged.append("%s %s (malformed tag %s)" % (os.path.relpath(doc, sysroot), anchor, bad))
+            elif not tags:
+                untagged.append("%s %s" % (os.path.relpath(doc, sysroot), anchor))
+            elif tags == {"A"}:
+                assumed += 1
+        if MECH_DEF_RE.search(text) and not invs and not heads:
             mech_without_inv.append(os.path.relpath(doc, sysroot))
     return total, assumed, untagged, mech_without_inv
 
@@ -279,7 +310,11 @@ def self_test():
                 "---\nowns: [a/Special.java]\n---\n- **INV-TWO-01** z, a [V] in prose is no tag\n"
                 "- **INV-TWO-02 [A]** assumed, tag inside the bold\n"
                 "- **INV-TWO-03 [T/A]** a malformed tag is reported, not skipped\n"
-                "- **INV-TWO-04** `[T][SYS]` a level beside the confidence is fine\n",
+                "- **INV-TWO-04** `[T][SYS]` a level beside the confidence is fine\n"
+                "## INV-TWO-05 — a heading clause, its tag at the end of the title `[T]`\n"
+                "## INV-TWO-06 — a heading with no tag\n"
+                "## INV-TWO-07..09 — a range heading names no clause\n"
+                "## INV-TWO-01 — the same anchor as the list item above, not a second clause `[T]`\n",
             os.path.join(tmp, "docs", "system", "30-contracts", "c.md"): "keys: `covered`, `PacketX`\n",
         }
         for path, text in files.items():
@@ -297,8 +332,9 @@ def self_test():
             ("named packet not reported", missing["packets"] == []),
             ("untagged and malformed INV found",
              untagged == [os.path.join("20-subsystems", "two.md") + " INV-TWO-01",
-                          os.path.join("20-subsystems", "two.md") + " INV-TWO-03 (malformed tag ['T/A'])"]),
-            ("both tag positions read", total == 5 and assumed == 1 and mech == []),
+                          os.path.join("20-subsystems", "two.md") + " INV-TWO-03 (malformed tag ['T/A'])",
+                          os.path.join("20-subsystems", "two.md") + " INV-TWO-06"]),
+            ("both tag positions read", total == 7 and assumed == 1 and mech == []),
         ]
         ok = all(c for _, c in checks)
         for name, c in checks:
