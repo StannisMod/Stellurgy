@@ -1,7 +1,7 @@
 package dev.stannismod.stellurgy.test.unit;
 
-import dev.stannismod.stellurgy.dimension.DimensionProperties.AtmosphereTypes;
-import dev.stannismod.stellurgy.dimension.DimensionProperties.Temps;
+import dev.stannismod.stellurgy.dimension.BodyPassport.AtmosphereTypes;
+import dev.stannismod.stellurgy.dimension.BodyPassport.Temps;
 import dev.stannismod.stellurgy.test.MinecraftBootstrap;
 import dev.stannismod.stellurgy.util.OreGenProperties;
 import dev.stannismod.stellurgy.util.OreGenTable;

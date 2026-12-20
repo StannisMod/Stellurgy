@@ -57,7 +57,7 @@ public class SystemContentTest {
     /** A moon of these fixtures: {@link #planet}'s body, at the fixtures' moon distance. */
     private static DimensionProperties moon(int dimId) {
         DimensionProperties m = planet(dimId, 0, 0.9);
-        m.orbitalDist = MOON_DISTANCE_UNITS;
+        m.setParentOrbitalDistance(MOON_DISTANCE_UNITS);
         return m;
     }
 
@@ -84,11 +84,11 @@ public class SystemContentTest {
         // when a distance unit WAS one. A distance unit is a length now (100 km), so the
         // conversion happens here rather than at twenty call sites — and stating it once
         // is what keeps the cases readable as "one AU", "two AU", "a quarter further out".
-        p.orbitalDist = (int) ((long) orbitCentiAu
-                * AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU / 100L);
-        p.baseOrbitTheta = theta;
-        p.orbitTheta = theta + 1.0; // the body has moved since; a NAME must not notice
-        p.orbitalPhi = 0;
+        p.setParentOrbitalDistance((int) ((long) orbitCentiAu
+                * AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU / 100L));
+        p.setBaseOrbitTheta(theta);
+        p.setOrbitTheta(theta + 1.0); // the body has moved since; a NAME must not notice
+        p.setOrbitalPhi(0);
         return p;
     }
 
@@ -96,8 +96,8 @@ public class SystemContentTest {
      * Pins ADDR-3 (every body's name lies inside its own system's box).
      */
     @Pins("ADDR-3")
-    @RedWitness(member = "SystemContent#orbitLawOf", at = "planet.isRetrograde, periodTicks, ORBIT_UNIT_BLOCKS)",
-            replacedBy = "planet.isRetrograde, periodTicks, ORBIT_UNIT_BLOCKS / 1000)",
+    @RedWitness(member = "SystemContent#orbitLawOf", at = "planet.isRetrograde(), periodTicks, ORBIT_UNIT_BLOCKS)",
+            replacedBy = "planet.isRetrograde(), periodTicks, ORBIT_UNIT_BLOCKS / 1000)",
             fails = "a planet sits in its OWN cell, not in the star's anchor cell", on = "2026-10-17")
     @Test
     public void authoredPlanetsGetTheirOwnCellsInsideTheSuperCellBox() {
@@ -154,8 +154,8 @@ public class SystemContentTest {
         }
     }
 
-    @RedWitness(member = "SystemContent#orbitLawOf", at = "planet.isRetrograde, periodTicks, ORBIT_UNIT_BLOCKS)",
-            replacedBy = "planet.isRetrograde, periodTicks, ORBIT_UNIT_BLOCKS / 1000)",
+    @RedWitness(member = "SystemContent#orbitLawOf", at = "planet.isRetrograde(), periodTicks, ORBIT_UNIT_BLOCKS)",
+            replacedBy = "planet.isRetrograde(), periodTicks, ORBIT_UNIT_BLOCKS / 1000)",
             fails = "one orbit unit must be one distance in both families", on = "2026-10-17")
     @Test
     public void oneOrbitalDistanceMeansOneDistanceInBothFamilies() {
@@ -230,8 +230,8 @@ public class SystemContentTest {
      * cell apart, each against a cell boundary, so their addresses flipped under the slightest motion
      * and two bodies could share one.
      */
-    @RedWitness(member = "SystemContent#orbitLawOf", at = "planet.isRetrograde, periodTicks, ORBIT_UNIT_BLOCKS)",
-            replacedBy = "planet.isRetrograde, periodTicks, ORBIT_UNIT_BLOCKS / 1000)",
+    @RedWitness(member = "SystemContent#orbitLawOf", at = "planet.isRetrograde(), periodTicks, ORBIT_UNIT_BLOCKS)",
+            replacedBy = "planet.isRetrograde(), periodTicks, ORBIT_UNIT_BLOCKS / 1000)",
             fails = "...and puts the whole orbital radius along +Z", on = "2026-10-17")
     @Test
     public void aQuarterTurnPutsTheBodyAQuarterTurnRound() {
@@ -351,8 +351,8 @@ public class SystemContentTest {
      * Pins ADDR-2 (a cell name is derived from the layout and a recorded name beats a later derivation).
      */
     @Pins("ADDR-2")
-    @RedWitness(member = "SystemContent#orbitLawOf", at = "planet.isRetrograde, periodTicks, ORBIT_UNIT_BLOCKS)",
-            replacedBy = "planet.isRetrograde, periodTicks, ORBIT_UNIT_BLOCKS / 1000)",
+    @RedWitness(member = "SystemContent#orbitLawOf", at = "planet.isRetrograde(), periodTicks, ORBIT_UNIT_BLOCKS)",
+            replacedBy = "planet.isRetrograde(), periodTicks, ORBIT_UNIT_BLOCKS / 1000)",
             fails = "two bodies authored on opposite sides of one star are not one address", on = "2026-10-17")
     @Test
     public void aDifferentAuthoredOrbitIsADifferentCell() {

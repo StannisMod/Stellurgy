@@ -1498,11 +1498,11 @@ public class VacuumAndSuitClientGroupTest extends AbstractSharedClientTest {
             long max = read("stellurgytest config get lifeSupportMaxPartialO2").requireOk().longInteger("value");
             scenario().requireArranged("the loaded oxygen band admits breathable fixture air", min > 0 && max > min);
             long atm = dev.stannismod.stellurgy.atmosphere.AirState.ONE_ATM;
-            long deep = (dev.stannismod.stellurgy.dimension.DimensionProperties.AtmosphereTypes.SUPERHIGHPRESSURE.getAtmosphereValue() + 1L) * atm / 100;
+            long deep = (dev.stannismod.stellurgy.dimension.BodyPassport.AtmosphereTypes.SUPERHIGHPRESSURE.getAtmosphereValue() + 1L) * atm / 100;
             long[] nitrogen = {atm, atm, 0, deep};
             long[] oxygen = {min + (max - min) / 2, 0, 0, 0};
-            int normal = dev.stannismod.stellurgy.dimension.DimensionProperties.Temps.NORMAL.getTemp();
-            int hot = dev.stannismod.stellurgy.dimension.DimensionProperties.Temps.TOOHOT.getTemp();
+            int normal = dev.stannismod.stellurgy.dimension.BodyPassport.Temps.NORMAL.getTemp();
+            int hot = dev.stannismod.stellurgy.dimension.BodyPassport.Temps.TOOHOT.getTemp();
             int[] temperature = {hot, hot, normal, normal};
             dev.stannismod.stellurgy.api.atmosphere.Atmosphere[] types = {
                     dev.stannismod.stellurgy.api.atmosphere.Atmosphere.VERYHOT,

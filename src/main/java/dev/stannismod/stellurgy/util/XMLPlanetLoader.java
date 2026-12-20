@@ -8,6 +8,7 @@ import dev.stannismod.stellurgy.api.dimension.solar.StellarBody;
 import dev.stannismod.stellurgy.atmosphere.AirState;
 import dev.stannismod.stellurgy.atmosphere.gas.Gas;
 import dev.stannismod.stellurgy.atmosphere.gas.GasRegistry;
+import dev.stannismod.stellurgy.dimension.BodyPassport;
 import dev.stannismod.stellurgy.dimension.DimensionManager;
 import dev.stannismod.stellurgy.dimension.DimensionProperties;
 import dev.stannismod.stellurgy.dimension.TerrainSource;
@@ -480,13 +481,13 @@ public class XMLPlanetLoader {
             Node child = children.item(i);
             String tag = child.getNodeName();
             if (ELEMENT_TYPE_PRESSURE.equalsIgnoreCase(tag)) {
-                b.pressure(attrInt(child, ATTR_MIN, DimensionProperties.MIN_ATM_PRESSURE),
+                b.pressure(attrInt(child, ATTR_MIN, BodyPassport.MIN_ATM_PRESSURE),
                         attrInt(child, ATTR_MAX, DimensionProperties.MAX_ATM_PRESSURE));
             } else if (ELEMENT_TYPE_TEMPERATURE.equalsIgnoreCase(tag)) {
                 b.temperature(attrInt(child, ATTR_MIN, 0), attrInt(child, ATTR_MAX, 5000));
             } else if (ELEMENT_TYPE_GRAVITY.equalsIgnoreCase(tag)) {
-                b.gravity(attrInt(child, ATTR_MIN, DimensionProperties.MIN_GRAVITY),
-                        attrInt(child, ATTR_MAX, DimensionProperties.MAX_GRAVITY));
+                b.gravity(attrInt(child, ATTR_MIN, BodyPassport.MIN_GRAVITY),
+                        attrInt(child, ATTR_MAX, BodyPassport.MAX_GRAVITY));
             } else if (ELEMENT_TYPE_TERRAIN.equalsIgnoreCase(tag)) {
                 NodeList gens = child.getChildNodes();
                 for (int j = 0; j < gens.getLength(); j++) {
@@ -920,11 +921,11 @@ public class XMLPlanetLoader {
         // authored inputs a body's durable CELL NAME is derived from, and one degree at a large
         // orbital radius is more than a cell across. A whole-degree round-trip could therefore rename
         // a body on a reload. Integer-valued files parse unchanged.
-        nodePlanet.appendChild(createTextNode(doc, ELEMENT_BASEORBITTHETA, Math.toDegrees(properties.baseOrbitTheta)));
-        nodePlanet.appendChild(createTextNode(doc, ELEMENT_PHI, properties.orbitalPhi));
-        nodePlanet.appendChild(createTextNode(doc, ELEMENT_RETROGRADE, properties.isRetrograde));
+        nodePlanet.appendChild(createTextNode(doc, ELEMENT_BASEORBITTHETA, Math.toDegrees(properties.getBaseOrbitTheta())));
+        nodePlanet.appendChild(createTextNode(doc, ELEMENT_PHI, properties.getOrbitalPhi()));
+        nodePlanet.appendChild(createTextNode(doc, ELEMENT_RETROGRADE, properties.isRetrograde()));
         nodePlanet.appendChild(createTextNode(doc, AVG_TEMPERATURE, properties.getAverageTemp()));
-        nodePlanet.appendChild(createTextNode(doc, ELEMENT_PERIOD, properties.rotationalPeriod));
+        nodePlanet.appendChild(createTextNode(doc, ELEMENT_PERIOD, properties.getRotationalPeriod()));
         nodePlanet.appendChild(createTextNode(doc, ELEMENT_ATMDENSITY, properties.getAtmosphereDensity()));
         // Custom weather properties
         nodePlanet.appendChild(createTextNode(doc, ELEMENT_RAIN_START_LENGTH, properties.getRainStartLength()));
@@ -1367,7 +1368,7 @@ public class XMLPlanetLoader {
             else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_ATMDENSITY)) {
 
                 try {
-                    statedDensity = Math.min(Math.max(Integer.parseInt(planetPropertyNode.getTextContent()), DimensionProperties.MIN_ATM_PRESSURE), DimensionProperties.MAX_ATM_PRESSURE);
+                    statedDensity = Math.min(Math.max(Integer.parseInt(planetPropertyNode.getTextContent()), BodyPassport.MIN_ATM_PRESSURE), DimensionProperties.MAX_ATM_PRESSURE);
                     totalStated = true;
                 } catch (NumberFormatException e) {
                     Stellurgy.logger.warn("Invalid atmosphereDensity specified"); //TODO: more detailed error msg
@@ -1375,7 +1376,7 @@ public class XMLPlanetLoader {
             } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_GRAVITY)) {
 
                 try {
-                    properties.gravitationalMultiplier = Math.min(Math.max(Integer.parseInt(planetPropertyNode.getTextContent()), DimensionProperties.MIN_GRAVITY), DimensionProperties.MAX_GRAVITY) / 100f;
+                    properties.setGravitationalMultiplierUnauthored(Math.min(Math.max(Integer.parseInt(planetPropertyNode.getTextContent()), BodyPassport.MIN_GRAVITY), BodyPassport.MAX_GRAVITY) / 100f);
                     // Stating a gravity makes it an OVERRIDE: a planet that also declares a mass and a
                     // radius keeps the gravity its author wrote, so adding bulk properties to an
                     // existing planet cannot change how it plays.
@@ -1409,7 +1410,7 @@ public class XMLPlanetLoader {
             } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_DISTANCE)) {
 
                 try {
-                    properties.orbitalDist = Math.max(Long.parseLong(planetPropertyNode.getTextContent()), DimensionProperties.MIN_DISTANCE);
+                    properties.setParentOrbitalDistance(Math.max(Long.parseLong(planetPropertyNode.getTextContent()), BodyPassport.MIN_DISTANCE));
                 } catch (NumberFormatException e) {
                     Stellurgy.logger.warn("Invalid orbitalDist specified"); //TODO: more detailed error msg
                 }
@@ -1418,20 +1419,20 @@ public class XMLPlanetLoader {
                 try {
                     // Fractional degrees accepted, so the angle survives a save/load round-trip; a
                     // whole-degree file from an older world parses to exactly the same value.
-                    properties.baseOrbitTheta = Math.toRadians(
-                            Double.parseDouble(planetPropertyNode.getTextContent()) % 360d);
+                    properties.setBaseOrbitTheta(Math.toRadians(
+                            Double.parseDouble(planetPropertyNode.getTextContent()) % 360d));
                 } catch (NumberFormatException e) {
                     Stellurgy.logger.warn("Invalid orbitalTheta specified"); //TODO: more detailed error msg
                 }
             } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_RETROGRADE)) {
                 String text = planetPropertyNode.getTextContent();
                 if (text != null && text.equalsIgnoreCase("true"))
-                    properties.isRetrograde = true;
+                    properties.setRetrograde(true);
             } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_PERIOD)) {
                 try {
                     int rotationalPeriod = Integer.parseInt(planetPropertyNode.getTextContent());
                     if (rotationalPeriod > 0)
-                        properties.rotationalPeriod = rotationalPeriod;
+                        properties.setRotationalPeriod(rotationalPeriod);
                     else
                         Stellurgy.logger.warn("rotational Period must be greater than 0 for dimension " + properties.getId()); //TODO: more detailed error msg
                 } catch (NumberFormatException e) {
@@ -1584,7 +1585,7 @@ public class XMLPlanetLoader {
                 }
             } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_PHI)) {
                 try {
-                    properties.orbitalPhi = Double.parseDouble(planetPropertyNode.getTextContent()) % 360d;
+                    properties.setOrbitalPhi(Double.parseDouble(planetPropertyNode.getTextContent()) % 360d);
                 } catch (NumberFormatException e) {
                     Stellurgy.logger.warn("Invalid orbitalPhi specified"); //TODO: more detailed error msg
                 }

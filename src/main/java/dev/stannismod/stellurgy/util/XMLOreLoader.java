@@ -1,8 +1,8 @@
 package dev.stannismod.stellurgy.util;
 
 import dev.stannismod.stellurgy.Stellurgy;
-import dev.stannismod.stellurgy.dimension.DimensionProperties.AtmosphereTypes;
-import dev.stannismod.stellurgy.dimension.DimensionProperties.Temps;
+import dev.stannismod.stellurgy.dimension.BodyPassport.AtmosphereTypes;
+import dev.stannismod.stellurgy.dimension.BodyPassport.Temps;
 import dev.stannismod.stellurgy.libvulpes.util.HashedBlockPosition;
 import dev.stannismod.stellurgy.libvulpes.util.SingleEntry;
 import dev.stannismod.stellurgy.util.OreGenProperties.OreEntry;

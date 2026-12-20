@@ -149,9 +149,9 @@ public final class SatellitePlacement {
         if (!bounds.isPresent()) {
             return Answer.refused(bounds.refusal());
         }
-        if (props.rotationalPeriod <= 0) {
+        if (props.getRotationalPeriod() <= 0) {
             return Answer.refused("world " + props.getId() + " does not turn (rotational period "
-                    + props.rotationalPeriod + ")");
+                    + props.getRotationalPeriod() + ")");
         }
         double altitudeM = statedAltitudeM.isPresent() ? statedAltitudeM.getAsDouble() : bounds.get().orbitLineM;
         if (!bounds.get().admits(altitudeM)) {

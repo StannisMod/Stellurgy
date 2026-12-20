@@ -357,7 +357,7 @@ public class ModulePlanetSelector extends ModuleContainerPan implements IButtonI
     @SideOnly(Side.CLIENT)
     private void renderPlanetarySystem(DimensionProperties planet, int posX, int posY, float distanceZoomMultiplier, float planetSizeMultiplier) {
 
-        int displaySize = Math.max((int) (planetSizeMultiplier * planet.gravitationalMultiplier / .02f), 1);
+        int displaySize = Math.max((int) (planetSizeMultiplier * planet.getGravitationalMultiplier() / .02f), 1);
         //displaySize *= distanceZoomMultiplier;
 
         int offsetX = (int) (1 * posX) - displaySize / 2;
@@ -378,7 +378,7 @@ public class ModulePlanetSelector extends ModuleContainerPan implements IButtonI
                 continue;
 
             renderPlanets(properties, offsetX + displaySize / 2, offsetY + displaySize / 2, displaySize,
-                    AstronomicalBodyHelper.moonViewUnits(properties.orbitalDist) * MAP_PIXELS_PER_MOON_VIEW_UNIT
+                    AstronomicalBodyHelper.moonViewUnits(properties.getOrbitalDist()) * MAP_PIXELS_PER_MOON_VIEW_UNIT
                             * distanceZoomMultiplier, planetSizeMultiplier);
         }
 
@@ -392,13 +392,13 @@ public class ModulePlanetSelector extends ModuleContainerPan implements IButtonI
         if (Objects.equals(planet.customIcon, "void")){
 
         }else{
-         displaySize = Math.max((int) (planetSizeMultiplier * planet.gravitationalMultiplier / .02f), 1);
+         displaySize = Math.max((int) (planetSizeMultiplier * planet.getGravitationalMultiplier() / .02f), 1);
         }
 
 
 
-        int offsetX = parentOffsetX + (int) (Math.cos(planet.orbitTheta) * (orbitPx + parentRadius)) - displaySize / 2;
-        int offsetY = parentOffsetY + (int) (Math.sin(planet.orbitTheta) * (orbitPx + parentRadius)) - displaySize / 2;
+        int offsetX = parentOffsetX + (int) (Math.cos(planet.getOrbitTheta()) * (orbitPx + parentRadius)) - displaySize / 2;
+        int offsetY = parentOffsetY + (int) (Math.sin(planet.getOrbitTheta()) * (orbitPx + parentRadius)) - displaySize / 2;
 
         ModuleButton button;
 

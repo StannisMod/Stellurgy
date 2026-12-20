@@ -37,7 +37,7 @@ public class CommandsSmokeTest extends AbstractSharedServerTest {
     @dev.stannismod.stellurgy.test.contract.RedWitness(member = "PlanetSetCommand#execute",
             at = "props.setAtmosphereDensity(atmosphereDensity);", replacedBy = "",
             fails = "the density command rescales the actual gas inventory", on = "2026-11-27")
-    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "DimensionProperties#setAtmosphereDensity",
+    @dev.stannismod.stellurgy.test.contract.RedWitness(member = "BodyPassport#setAtmosphereDensity",
             at = "Math.round(entry.getValue() * ((double) target / total))",
             replacedBy = "Math.round((double) target / air.composition().size())",
             fails = "the density command rescales the actual gas inventory", on = "2026-11-27")

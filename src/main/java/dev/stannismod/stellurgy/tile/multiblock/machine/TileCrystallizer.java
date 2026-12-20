@@ -54,7 +54,7 @@ public class TileCrystallizer extends TileWasteHeatMachine implements IModularIn
 
     public boolean isGravityWithinBounds() {
         if (!(StellurgyConfiguration.getCurrentConfig().crystalliserMaximumGravity == 0)) {
-            return StellurgyConfiguration.getCurrentConfig().crystalliserMaximumGravity > DimensionManager.getInstance().getDimensionProperties(world.provider.getDimension()).gravitationalMultiplier;
+            return StellurgyConfiguration.getCurrentConfig().crystalliserMaximumGravity > DimensionManager.getInstance().getDimensionProperties(world.provider.getDimension()).getGravitationalMultiplier();
         }
         return true;
     }

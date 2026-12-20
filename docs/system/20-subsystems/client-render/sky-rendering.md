@@ -37,7 +37,7 @@ owned here, cited for the seam.)
 
 **MECH-CLR-17 — Star display-list precompile.** The `RenderPlanetarySky` constructor allocates 4
 GL display lists via `GLAllocation.generateDisplayLists(4)` and compiles the random starfield
-(`renderStars`, `renderStarsSmall`) plus two sky quads once, reused every frame. `RenderPlanetarySky.java:53-83`.
+(`renderStars`, `renderStarsSmall`) plus two sky quads once, reused every frame. `RenderPlanetarySky.java:54-84`.
 
 **MECH-CLR-18 — Planetary sky render.** `render(partialTicks, world, mc)` selects the property
 source in three branches — `IPlanetaryProvider` (per-position props), a created dimension
@@ -45,7 +45,7 @@ source in three branches — `IPlanetaryProvider` (per-position props), a create
 (`orbitalPhi/orbitTheta/rotationalPhi/prevOrbitalTheta`), rings, ring colour, child planets, solar
 distance, moon parent, star, and sun colour. It paints the sky colour, rotates by the celestial
 angle about a per-position rotation axis (`getRotationAxis`), and draws stars, sun, moons, rings,
-and (for a black-hole star) a screen tint. `RenderPlanetarySky.java:485-624,1018-1147`. Balance sizes/
+and (for a black-hole star) a screen tint. `RenderPlanetarySky.java:486-625,1019-1148`. Balance sizes/
 angles `tunable`; the geometry contract is `DimensionProperties` (dimension-planets).
 
 **MECH-CLR-32 — Every sky draws a body as a sphere at the ANGLE it truly subtends.** One law,
@@ -80,7 +80,7 @@ it are no longer what any sky draws with; MECH-CLR-32's true angle replaced all 
 
 **MECH-CLR-19 — Warp / space-dimension detection.** When the dimension id equals config
 `spaceDimId`, the renderer checks `properties.getParentPlanet() == SpaceObjectManager.WARPDIMID`
-and, if warping, reads the station's forward direction to orient travel visuals. `RenderPlanetarySky.java:554-560,601-607`.
+and, if warping, reads the station's forward direction to orient travel visuals. `RenderPlanetarySky.java:555-561,602-608`.
 C4 (`spaceDimId`), edge into space-stations.
 
 **MECH-CLR-20 — Space-station sky.** `RenderSpaceSky.renderPlanet2` renders the world below the
@@ -93,9 +93,9 @@ planet (`renderPlanet(props, SpacePosition, playerPosition, sizeOverride)`) and 
 (`renderStar(StellarBody, …)`) at its real relative `SpacePosition`, so travelling between planets
 shows them shrink/grow with distance. `RenderSpaceTravelSky.java:226-321,735`. The map is
 `DimensionProperties.getSpacePosition`'s — a planet at 10 000 map units per AU
-(`DimensionProperties.java:2894-2912`, [T] `test/integration/DimensionPropertiesTest.java`
+(`DimensionProperties.java:2539-2558`, [T] `test/integration/DimensionPropertiesTest.java`
 `theFreeFlightMapLaysAPlanetOutTenThousandUnitsPerAu`), a moon at `75 × moonViewUnits + 100` about its
-planet, so Luna stands where she stood at 150 (`DimensionProperties.java:2894-2914`, [T]
+planet, so Luna stands where she stood at 150 (`DimensionProperties.java:2546-2548`, [T]
 `theFreeFlightMapLaysAMoonOutAsItDidWhenLunaStoodAt150`; the rocket's moon capture and landing compare
 against this position, `EntityRocket.java:2022`) — and a companion star is laid `4 000` per AU off its
 primary; the local sun is drawn as every sky draws it (MECH-CLR-32). Only under
@@ -105,16 +105,16 @@ The renderer's own `COMPANION_MAP_UNITS_PER_AU` (4 000, drawn under a ×4 GL sca
 placement and was not reconciled [V].
 
 **MECH-CLR-22 — Asteroid sky.** `RenderAsteroidSky.render` draws the asteroid-belt sky and bodies
-(`renderSphere`), branching on `spaceDimId`. `RenderAsteroidSky.java:227-343,709`.
+(`renderSphere`), branching on `spaceDimId`. `RenderAsteroidSky.java:228-344,710`.
 
 ## State & persistence
 
 No NBT and no config *owned* here. Reads: `spaceDimId` (C4). All render state is derived per-frame
 from `DimensionProperties`; the only long-lived state is the GL display-list ids and three scratch fields
 (`xrotangle`, `skycolor`, `currentplanetphi`) thread ring/black-hole params through
-vanilla-shaped method signatures — INSTANCE fields of each sky renderer (never statics), one set per renderer: `RenderPlanetarySky.java:46-48`, `RenderAsteroidSky.java:58-60`.
+vanilla-shaped method signatures — INSTANCE fields of each sky renderer (never statics), one set per renderer: `RenderPlanetarySky.java:47-49`, `RenderAsteroidSky.java:59-61`.
 The ring/disk draw takes its angles as parameters (`ringPhiDeg` / `ringXRotDeg`) and each caller passes
-its OWN (`RenderPlanetarySky.java:112`, `RenderAsteroidSky.java:710`), so an asteroid-field sky never
+its OWN (`RenderPlanetarySky.java:113`, `RenderAsteroidSky.java:711`), so an asteroid-field sky never
 rotates a ring by the last planetary sky's angles.
 
 ## Integration seams
@@ -131,12 +131,12 @@ rotates a ring by the last planetary sky's angles.
 
 - **INV-CLR-13** — retired.
 - **INV-CLR-14 [V][BEH]** Sky rendering never assumes a created dimension: absent
-  `DimensionProperties` it falls back to the connection galaxy's `getOverworldProperties()`. `RenderPlanetarySky.java:622-630`.
+  `DimensionProperties` it falls back to the connection galaxy's `getOverworldProperties()`. `RenderPlanetarySky.java:623-631`.
   This defensive branch has no native coverage: the normal overworld is present in the client's
   catalogue, while Nether and End retain their own skies. A test needs an actual planetary draw with
   absent properties, rather than assuming that a vanilla world is missing from the catalogue.
 - **INV-CLR-15 [T][BEH]** Warp visuals are gated on both `spaceDimId` **and** parent == `WARPDIMID`, so
-  a normal space station does not render travel motion. `RenderPlanetarySky.java:568-574`.
+  a normal space station does not render travel motion. `RenderPlanetarySky.java:569-575`.
   Pinned by `SkyOwnershipClientGroupTest#warpStreaksRequireBothClassicSpaceAndTheWarpParent`:
   all combinations of classic-space/terrain world and warp/ordinary parent, observing actual star
   streak draws and the ordinary celestial rotation call. This is a renderer gate, not the remote
@@ -147,7 +147,7 @@ rotates a ring by the last planetary sky's angles.
 
 - The scratch fields (`xrotangle`/`skycolor`/`currentplanetphi`) are per-renderer instance fields (not
   statics shared across skies); the ring/disk helper receives the caller's angles as
-  parameters, which is what prevents a cross-sky leak (`RenderPlanetarySky.java:112`).
+  parameters, which is what prevents a cross-sky leak (`RenderPlanetarySky.java:113`).
 - Sky renderers dereference `mc.player`/`SpaceObjectManager` results; null runs are absorbed
   upstream (`ClientProxy.calculateCelestialAngleSpaceStation`) or by the provider fallback branch.
 

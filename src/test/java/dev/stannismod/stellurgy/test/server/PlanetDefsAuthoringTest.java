@@ -101,7 +101,7 @@ public class PlanetDefsAuthoringTest implements ScopedTest<PlanetDefsAuthoringTe
 
     /**
      * The distances the file states for {@link #PRIMUS} (from its star) and {@link #PRIMUS_MOON} (from
-     * Primus): two values that differ, both above the loader's floor ({@code DimensionProperties.MIN_DISTANCE}),
+     * Primus): two values that differ, both above the loader's floor ({@code BodyPassport.MIN_DISTANCE}),
      * so a moon answering its own distance cannot pass for one answering its parent's.
      */
     private static final long PRIMUS_DISTANCE = 150;
@@ -372,7 +372,7 @@ public class PlanetDefsAuthoringTest implements ScopedTest<PlanetDefsAuthoringTe
     @RedWitness(verdict = "a moon must be as far from the star as its parent",
             member = "DimensionProperties#getSolarOrbitalDistance",
             at = "return getParentProperties().getSolarOrbitalDistance();",
-            replacedBy = "return orbitalDist;",
+            replacedBy = "return passport.orbitalDist;",
             fails = "a moon must be as far from the star as its parent", on = "2026-10-26")
     @Test
     public void aNestedPlanetIsMadeAChildOfTheBodyItIsWrittenInside() throws Exception {
@@ -439,7 +439,7 @@ public class PlanetDefsAuthoringTest implements ScopedTest<PlanetDefsAuthoringTe
      */
     @Pins("INV-DIM-18")
     @RedWitness(verdict = "a stated gravity must survive the mass and radius stated after it",
-            member = "DimensionProperties#setBulk",
+            member = "BodyPassport#setBulk",
             at = "if (!gravityAuthored && hasBulkProperties())",
             replacedBy = "if (hasBulkProperties())",
             fails = "a stated gravity must survive the mass and radius stated after it", on = "2026-10-26")
@@ -621,10 +621,10 @@ public class PlanetDefsAuthoringTest implements ScopedTest<PlanetDefsAuthoringTe
      */
     @LegacyWitness(prose = "2026-10-02, two runs. With {@code XMLPlanetLoader#readPlanetFromNode} at"
             + " {@code Math.min(Math.max(Integer.parseInt(planetPropertyNode.getTextContent()),"
-            + " DimensionProperties.MIN_ATM_PRESSURE), DimensionProperties.MAX_ATM_PRESSURE)} losing its"
+            + " BodyPassport.MIN_ATM_PRESSURE), DimensionProperties.MAX_ATM_PRESSURE)} losing its"
             + " ceiling and {@code XMLPlanetLoader#readPlanetFromNode} at"
             + " {@code Math.min(Math.max(Integer.parseInt(planetPropertyNode.getTextContent()),"
-            + " DimensionProperties.MIN_GRAVITY), DimensionProperties.MAX_GRAVITY)} losing its floor, this"
+            + " BodyPassport.MIN_GRAVITY), BodyPassport.MAX_GRAVITY)} losing its floor, this"
             + " fails showing {@code Heavy.atmosphereDensity=5000.0} and {@code Light.gravity=-0.2}; with the"
             + " atmosphere's floor and the gravity's ceiling dropped instead, showing"
             + " {@code Light.atmosphereDensity=-50.0} and {@code Heavy.gravity=9.0}.")
@@ -638,9 +638,9 @@ public class PlanetDefsAuthoringTest implements ScopedTest<PlanetDefsAuthoringTe
         Reply light = authored(LIGHT);
         Map<String, Double> expected = new LinkedHashMap<>();
         expected.put("Heavy.atmosphereDensity", (double) DimensionProperties.MAX_ATM_PRESSURE);
-        expected.put("Heavy.gravity", (double) (DimensionProperties.MAX_GRAVITY / 100f));
-        expected.put("Light.atmosphereDensity", (double) DimensionProperties.MIN_ATM_PRESSURE);
-        expected.put("Light.gravity", (double) (DimensionProperties.MIN_GRAVITY / 100f));
+        expected.put("Heavy.gravity", (double) (dev.stannismod.stellurgy.dimension.BodyPassport.MAX_GRAVITY / 100f));
+        expected.put("Light.atmosphereDensity", (double) dev.stannismod.stellurgy.dimension.BodyPassport.MIN_ATM_PRESSURE);
+        expected.put("Light.gravity", (double) (dev.stannismod.stellurgy.dimension.BodyPassport.MIN_GRAVITY / 100f));
         Map<String, Double> actual = new LinkedHashMap<>();
         actual.put("Heavy.atmosphereDensity", heavy.number("atmosphereDensity"));
         actual.put("Heavy.gravity", heavy.number("gravity"));
@@ -768,11 +768,11 @@ public class PlanetDefsAuthoringTest implements ScopedTest<PlanetDefsAuthoringTe
      * keeps the shared one. The flag read is the one {@code WorldProviderPlanet#updateWeather}
      * branches on.
      */
-    @RedWitness(verdict = "engages", member = "DimensionProperties#updateCustomWorldInfo",
+    @RedWitness(verdict = "engages", member = "BodyPassport#updateCustomWorldInfo",
             at = "customWorldInfo = !isDefault;",
             replacedBy = "customWorldInfo = isDefault;",
             fails = "a stated rainStartLength must engage the planet's own cycle", on = "2026-10-17")
-    @RedWitness(verdict = "none shared", member = "DimensionProperties#usesCustomWorldInfo",
+    @RedWitness(verdict = "none shared", member = "BodyPassport#usesCustomWorldInfo",
             at = "return customWorldInfo;",
             replacedBy = "return true;",
             fails = "a stated rainStartLength must engage the planet's own cycle", on = "2026-10-17")

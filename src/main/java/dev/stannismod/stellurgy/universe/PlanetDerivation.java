@@ -4,6 +4,7 @@ import dev.stannismod.stellurgy.api.StellurgyConfiguration;
 import dev.stannismod.stellurgy.api.dimension.solar.StellarBody;
 import dev.stannismod.stellurgy.atmosphere.AirState;
 import dev.stannismod.stellurgy.atmosphere.BodyAtmosphere;
+import dev.stannismod.stellurgy.dimension.BodyPassport;
 import dev.stannismod.stellurgy.dimension.DimensionProperties;
 import dev.stannismod.stellurgy.space.GalacticCoord;
 import dev.stannismod.stellurgy.util.AstronomicalBodyHelper;
@@ -230,7 +231,7 @@ public final class PlanetDerivation {
         // every star from a red dwarf to a blue giant saturated at the same reference distance and
         // their zones came out identical. A bound on a physical quantity is written as that
         // quantity.
-        return (long) clamp(ref, DimensionProperties.MIN_DISTANCE,
+        return (long) clamp(ref, BodyPassport.MIN_DISTANCE,
                 1_000d * AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU);
     }
 
@@ -261,7 +262,7 @@ public final class PlanetDerivation {
         // hundredth of one, and the change of unit turned it into a 0.67 AU cap on every procedural
         // orbit in the galaxy without a line of it moving. What bounds a generated orbit is the
         // system's own clear space, applied by the caller.
-        return (long) Math.max(DimensionProperties.MIN_DISTANCE, distance);
+        return (long) Math.max(BodyPassport.MIN_DISTANCE, distance);
     }
 
     /**
@@ -277,7 +278,7 @@ public final class PlanetDerivation {
      */
     public static double innerOrbit(StellarBody star) {
         return Math.max(
-                Math.max(DimensionProperties.MIN_DISTANCE,
+                Math.max(BodyPassport.MIN_DISTANCE,
                         AstronomicalBodyHelper.MIN_ADDRESSABLE_ORBIT_UNITS),
                 referenceDistance(star) * INNER_ORBIT_FACTOR);
     }
@@ -381,7 +382,7 @@ public final class PlanetDerivation {
         int keptPressure = pressure;
         if (pressure > 0 && BodyAtmosphere.derive(mass, radius, temperature, giant, oxygen,
                 pressure * (AirState.ONE_ATM / 100L)).getTotalPressure() <= 0L) {
-            keptPressure = DimensionProperties.MIN_ATM_PRESSURE;
+            keptPressure = BodyPassport.MIN_ATM_PRESSURE;
             DoubleToIntFunction airless =
                     albedo -> AstronomicalBodyHelper.getAverageTemperature(star, orbit, 0, albedo,
                             greenhouseCeilingAtm());
@@ -454,7 +455,7 @@ public final class PlanetDerivation {
         double radius = radiusOf(seed, key, variant, bulky, false);
         double mass = massOf(seed, key, variant, radius, bulky);
         int gravityPercent = gravityPercentOf(mass, radius);
-        int pressure = bulky ? GIANT_ATM_PRESSURE : DimensionProperties.MIN_ATM_PRESSURE;
+        int pressure = bulky ? GIANT_ATM_PRESSURE : BodyPassport.MIN_ATM_PRESSURE;
         int temperature = residualTemperature(mass, radius);
 
         // Albedo does not enter here, and that is a statement rather than a shortcut: albedo is the
@@ -509,7 +510,7 @@ public final class PlanetDerivation {
         double hi = giant ? SPIN_GIANT_MAX : SPIN_ROCKY_MAX;
         double u = CellHash.norm(CellHash.ofBody(seed, key, variant, SALT_SPIN));
         double factor = lo * Math.pow(hi / lo, u);
-        long ticks = Math.round(factor * DimensionProperties.DEFAULT_ROTATIONAL_PERIOD);
+        long ticks = Math.round(factor * BodyPassport.DEFAULT_ROTATIONAL_PERIOD);
         return (int) Math.max(1L, Math.min(ticks, Integer.MAX_VALUE));
     }
 
@@ -537,7 +538,7 @@ public final class PlanetDerivation {
 
     private static int gravityPercentOf(double mass, double radius) {
         double g = mass / Math.max(1e-6d, radius * radius);
-        double clamped = clamp(g, MIN_GRAVITY_G, DimensionProperties.MAX_GRAVITY / 100d);
+        double clamped = clamp(g, MIN_GRAVITY_G, BodyPassport.MAX_GRAVITY / 100d);
         return (int) Math.round(clamped * 100d);
     }
 
@@ -553,9 +554,9 @@ public final class PlanetDerivation {
         double raw = AstronomicalBodyHelper.ATM_PRESSURE_UNITS_PER_ATMOSPHERE
                 * Math.pow(retention / EARTH_RETENTION, RETENTION_EXPONENT) * scatter;
         if (!(raw > 0d) || Double.isNaN(raw)) {
-            return DimensionProperties.MIN_ATM_PRESSURE;
+            return BodyPassport.MIN_ATM_PRESSURE;
         }
-        return (int) clamp(Math.round(raw), DimensionProperties.MIN_ATM_PRESSURE,
+        return (int) clamp(Math.round(raw), BodyPassport.MIN_ATM_PRESSURE,
                 DimensionProperties.MAX_ATM_PRESSURE);
     }
 

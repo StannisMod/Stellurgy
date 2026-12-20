@@ -55,9 +55,9 @@ public final class PlanetNbtWireWindow implements TraceWindow {
         core.addProperty("id", p.getId());
         core.addProperty("name", p.getName());
         core.addProperty("star", p.getStarId());
-        core.addProperty("gravity", p.gravitationalMultiplier);
-        core.addProperty("distance", p.orbitalDist);
-        core.addProperty("period", p.rotationalPeriod);
+        core.addProperty("gravity", p.getGravitationalMultiplier());
+        core.addProperty("distance", p.getOrbitalDist());
+        core.addProperty("period", p.getRotationalPeriod());
         core.addProperty("atmosphere", p.getAtmosphereDensity());
         record.add("core", core);
         com.google.gson.JsonObject weather = new com.google.gson.JsonObject();

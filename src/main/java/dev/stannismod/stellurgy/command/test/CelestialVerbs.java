@@ -6,6 +6,7 @@ import dev.stannismod.stellurgy.api.fuel.FuelRegistry;
 import dev.stannismod.stellurgy.api.satellite.SatelliteBase;
 import dev.stannismod.stellurgy.api.stations.ISpaceObject;
 import dev.stannismod.stellurgy.atmosphere.AtmosphereHandler;
+import dev.stannismod.stellurgy.dimension.BodyPassport;
 import dev.stannismod.stellurgy.dimension.DimensionManager;
 import dev.stannismod.stellurgy.dimension.DimensionProperties;
 import dev.stannismod.stellurgy.entity.EntityRocket;
@@ -310,10 +311,10 @@ final class CelestialVerbs {
             if (props != null) {
                 info.put("name", props.getName());
                 info.put("terrainSource", props.getTerrainSource().name());
-                info.put("rotationalPeriod", props.rotationalPeriod);
+                info.put("rotationalPeriod", props.getRotationalPeriod());
                 info.put("atmosphereDensity", props.getAtmosphereDensity());
                 info.put("gravity", props.getGravitationalMultiplier());
-                info.put("orbitalDistance", props.orbitalDist);
+                info.put("orbitalDistance", props.getOrbitalDist());
             }
             ProbeShared.send(sender, ProbeShared.jsonMap(info));
             return;
@@ -577,12 +578,12 @@ final class CelestialVerbs {
             // name, gravity and pressure all read exactly as they should.
             info.put("mass", props.getMass());
             info.put("radius", props.getRadius());
-            info.put("orbitalDistance", props.orbitalDist);
+                info.put("orbitalDistance", props.getOrbitalDist());
             // The body's LIVE angle on its orbit, in radians — the field the orbit tick advances and
             // every in-plane geometry (a warp's price, a map's placement) is computed from. Read at
             // the moment of this reply; it moves every tick.
-            info.put("orbitTheta", props.orbitTheta);
-            info.put("rotationalPeriod", props.rotationalPeriod);
+            info.put("orbitTheta", props.getOrbitTheta());
+            info.put("rotationalPeriod", props.getRotationalPeriod());
             info.put("hasRings", props.hasRings);
             info.put("hasOxygen", props.hasOxygen());
             // What the outdoor air is made of, by substance, in the composition's own unit.
@@ -756,7 +757,7 @@ final class CelestialVerbs {
                 return;
             }
             if (stating) {
-                int stated = "unset".equalsIgnoreCase(args[2]) ? DimensionProperties.ORBIT_HEIGHT_UNSET
+                int stated = "unset".equalsIgnoreCase(args[2]) ? BodyPassport.ORBIT_HEIGHT_UNSET
                         : ProbeShared.parseIntOr(args[2], Integer.MIN_VALUE);
                 if (stated == Integer.MIN_VALUE) {
                     ProbeShared.send(sender, "{\"error\":\"the line is a whole number of blocks or 'unset'\",\"dim\":"

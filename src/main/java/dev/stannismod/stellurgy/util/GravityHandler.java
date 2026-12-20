@@ -150,7 +150,7 @@ public class GravityHandler implements IGravityManager {
                 if (entity.world.provider instanceof IPlanetaryProvider)
                     gravMult = ((IPlanetaryProvider) entity.world.provider).getGravitationalMultiplier(entity.getPosition());
                 else
-                    gravMult = DimensionManager.getInstance().getDimensionProperties(entity.world.provider.getDimension()).gravitationalMultiplier;
+                    gravMult = DimensionManager.getInstance().getDimensionProperties(entity.world.provider.getDimension()).getGravitationalMultiplier();
 
                 entity.motionY -= gravMult * pull - pull;
 
@@ -258,7 +258,7 @@ public class GravityHandler implements IGravityManager {
             return ((IPlanetaryProvider) entity.world.provider).getGravitationalMultiplier(entity.getPosition());
         }
         if (DimensionManager.getInstance().isDimensionCreated(entity.world.provider.getDimension())) {
-            return DimensionManager.getInstance().getDimensionProperties(entity.world.provider.getDimension()).gravitationalMultiplier;
+            return DimensionManager.getInstance().getDimensionProperties(entity.world.provider.getDimension()).getGravitationalMultiplier();
         }
         if (gcWorldProvider != null && gcWorldProvider.isAssignableFrom(entity.world.provider.getClass())) {
             try {

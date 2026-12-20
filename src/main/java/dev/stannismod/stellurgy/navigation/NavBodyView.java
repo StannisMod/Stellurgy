@@ -1,5 +1,6 @@
 package dev.stannismod.stellurgy.navigation;
 
+import dev.stannismod.stellurgy.dimension.BodyPassport;
 import dev.stannismod.stellurgy.dimension.DimensionManager;
 import dev.stannismod.stellurgy.dimension.DimensionProperties;
 import dev.stannismod.stellurgy.space.GalacticCoord;
@@ -46,7 +47,7 @@ public final class NavBodyView {
             // MASS is the body's mass in Earth masses. A body nobody stated one for has no MASS line:
             // its surface gravity is a different quantity, and printing it here would label one as
             // the other.
-            if (props.getMass() > DimensionProperties.BULK_UNSET) {
+            if (props.getMass() > BodyPassport.BULK_UNSET) {
                 view.put(PlanetInfoField.MASS, Double.toString(props.getMass()));
             }
             view.put(PlanetInfoField.BIOMES, Integer.toString(props.getBiomes().size()));

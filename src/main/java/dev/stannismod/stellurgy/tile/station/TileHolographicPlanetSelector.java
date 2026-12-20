@@ -113,7 +113,7 @@ public class TileHolographicPlanetSelector extends TileEntity implements ITickab
                     for (EntityUIPlanet entity : entities) {
                         DimensionProperties properties = entity.getProperties();
                         if (entity != centeredEntity)
-                            entity.setPositionPolar(this.pos.getX() + .5, this.pos.getY() + 1, this.pos.getZ() + .5, getInterpHologramSize() * projectionRadius(properties), properties.orbitTheta);
+                            entity.setPositionPolar(this.pos.getX() + .5, this.pos.getY() + 1, this.pos.getZ() + .5, getInterpHologramSize() * projectionRadius(properties), properties.getOrbitTheta());
                         entity.setScale(getInterpHologramSize());
                     }
 
@@ -303,7 +303,7 @@ public class TileHolographicPlanetSelector extends TileEntity implements ITickab
 
             for (IDimensionProperties properties : planetList) {
                 EntityUIPlanet entity = new EntityUIPlanet(world, (DimensionProperties) properties, this, this.pos.getX() + .5, this.pos.getY() + 1, this.pos.getZ() + .5);
-                //entity.setPositionPolar(this.pos.getX() + .5, this.pos.getY() + 10, this.pos.getZ() + .5,  ((DimensionProperties)properties).orbitalDist/100f, ( (DimensionProperties)properties).orbitTheta);
+                //entity.setPositionPolar(this.pos.getX() + .5, this.pos.getY() + 10, this.pos.getZ() + .5,  ((DimensionProperties)properties).getOrbitalDist()/100f, ( (DimensionProperties)properties).getOrbitTheta());
                 this.getWorld().spawnEntity(entity);
                 entities.add(entity);
 
@@ -376,9 +376,9 @@ public class TileHolographicPlanetSelector extends TileEntity implements ITickab
     private static double projectionRadius(DimensionProperties body) {
         if (body.isMoon()) {
             return PROJECTION_INNER_RADIUS
-                    + AstronomicalBodyHelper.moonViewUnits(body.orbitalDist) / MOON_VIEW_UNITS_PER_HOLOGRAM_BLOCK;
+                    + AstronomicalBodyHelper.moonViewUnits(body.getOrbitalDist()) / MOON_VIEW_UNITS_PER_HOLOGRAM_BLOCK;
         }
-        return PROJECTION_INNER_RADIUS + body.orbitalDist / (double) AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU;
+        return PROJECTION_INNER_RADIUS + body.getOrbitalDist() / (double) AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU;
     }
 
     private float getHologramSize() {

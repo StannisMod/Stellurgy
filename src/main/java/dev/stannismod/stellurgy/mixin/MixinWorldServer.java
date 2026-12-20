@@ -70,7 +70,7 @@ public abstract class MixinWorldServer {
     private void ar$tellSleepersWhenDawnIs(WorldServer self) {
         int rotationalPeriod = self.provider instanceof IPlanetaryProvider
                 ? ((IPlanetaryProvider) self.provider).getRotationalPeriod(null)
-                : dev.stannismod.stellurgy.dimension.DimensionProperties.DEFAULT_ROTATIONAL_PERIOD;
+                : dev.stannismod.stellurgy.dimension.BodyPassport.DEFAULT_ROTATIONAL_PERIOD;
         long ticksToDawn = StellurgyDimensionWorldInfo.computeSleepWakeTime(self.getWorldTime(), rotationalPeriod)
                 - self.getWorldTime();
         // Real minutes, rounded up and never zero: "in 0 minutes" reads as a bug, and the player

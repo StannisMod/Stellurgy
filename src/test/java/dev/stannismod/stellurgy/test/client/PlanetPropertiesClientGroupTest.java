@@ -45,12 +45,12 @@ public class PlanetPropertiesClientGroupTest extends AbstractSharedClientTest {
 
     @dev.stannismod.stellurgy.test.contract.Pins("INV-DIM-04")
     @dev.stannismod.stellurgy.test.contract.RedWitness(member = "DimensionProperties#writeToNBT",
-            at = "nbt.setFloat(\"craterFrequencyMultiplier\", craterFrequencyMultiplier);",
-            replacedBy = "nbt.setFloat(\"craterFrequencyMultiplier\", craterFrequencyMultiplier + 1f);",
+            at = "nbt.setFloat(\"craterFrequencyMultiplier\", passport.craterFrequencyMultiplier);",
+            replacedBy = "nbt.setFloat(\"craterFrequencyMultiplier\", passport.craterFrequencyMultiplier + 1f);",
             fails = "planet generation configuration survives the actual NBT wire round trip", on = "2026-12-08")
     @dev.stannismod.stellurgy.test.contract.RedWitness(member = "DimensionProperties#writeToNBT",
-            at = "nbt.setBoolean(\"canGenerateCaves\", canGenerateCaves);",
-            replacedBy = "nbt.setBoolean(\"canGenerateCaves\", canGenerateGeodes);",
+            at = "nbt.setBoolean(\"canGenerateCaves\", passport.canGenerateCaves);",
+            replacedBy = "nbt.setBoolean(\"canGenerateCaves\", passport.canGenerateGeodes);",
             fails = "planet generation configuration survives the actual NBT wire round trip", on = "2026-12-08")
     @org.junit.Test public void generationConfigurationSurvivesTheActualNbtRoundTrip() throws Exception {
         compare("generation", "planet generation configuration survives the actual NBT wire round trip");

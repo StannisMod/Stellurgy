@@ -26,21 +26,21 @@ node, never abort the whole file).
 - **MECH-XML-01 — planet load entrypoint.** `loadPlanetsOrThrow(File, DimensionManager into)` =
   `loadFile` then `readAllPlanets(into)`; a structural failure (unparseable XML, missing `<galaxy>`
   root) throws `RuntimeException` (→ Forge crash report) rather than killing the JVM.
-  `XMLPlanetLoader.java:2121`. `into` is the galaxy the file is read FOR — it allocates unstated ids
+  `XMLPlanetLoader.java:2122`. `into` is the galaxy the file is read FOR — it allocates unstated ids
   and keeps the `isKnown` bodies; the loader reaches no running server's galaxy, and production passes
   the server's own manager (`DimensionManager.java:914`). [V] The read path never asks
   `DimensionManager.getInstance()`, so a read needs no running server.
 - **MECH-XML-02 — per-planet fault isolation.** `readAllPlanets` walks `<galaxy>`→
   `<star>`→(`<planet>`|nested `<star>` substar); each planet parse is wrapped in
   try/catch so one malformed `<planet>` (e.g. an ore from an uninstalled mod) is
-  logged-and-skipped, not fatal. `XMLPlanetLoader.java:1135-1183`.
+  logged-and-skipped, not fatal. `XMLPlanetLoader.java:1136-1184`.
 - **MECH-XML-03 — dim-id allocation** (contract: [C29](../../30-contracts/C29-dimension-ids.md)
   DIMID-2/3). Before any body is read, `readAllPlanets` collects every `DIMID` a `<planet>`
-  states, at any depth (`claimStatedDims`, `XMLPlanetLoader.java:1093`, called `:1842`). A body
+  states, at any depth (`claimStatedDims`, `XMLPlanetLoader.java:1094`, called `:1843`). A body
   that states an id takes it; only a body that states none is allocated one
-  (`XMLPlanetLoader.java:1133`), by `allocateUnstatedDim` (`:1116`): `getNextFreeDim(offset)`,
+  (`XMLPlanetLoader.java:1134`), by `allocateUnstatedDim` (`:1117`): `getNextFreeDim(offset)`,
   stepped past every stated id and every id this parse already gave out. `offset` is still seeded
-  from the `dimOffset` of the galaxy read into (`XMLPlanetLoader.java:2035`) and advanced per body, so ids stay contiguous where nothing is
+  from the `dimOffset` of the galaxy read into (`XMLPlanetLoader.java:2036`) and advanced per body, so ids stay contiguous where nothing is
   stated in between. [V] No body is allocated at parse time before the
   file's later `DIMID`s are known.
 - **MECH-XML-04 — ore-table keying.** `XMLOreLoader.loadPropertyFile` requires root
@@ -74,7 +74,7 @@ world NBT themselves. `OreGenProperties` keeps a process-wide static
   galaxy still loads. `test/server/PlanetDefsFaultToleranceTest.java`,
   `test/integration/XMLPlanetLoaderTest.java`, `test/unit/XMLPlanetLoaderTest.java`. Pinned by `PlanetDefsFaultToleranceTest#serverBootsWithMalformedPlanetSkipped`.
 - **INV-XML-02 [T][SYS]** `readAllPlanets` throws if `<galaxy>` is absent.
-  `XMLPlanetLoader.java:1139-1141`. FOR: public API: planetDefs.xml schema read by pack authors.
+  `XMLPlanetLoader.java:1140-1142`. FOR: public API: planetDefs.xml schema read by pack authors.
   Pinned by `XMLLoadersTest#aPlanetFileWithoutAGalaxyIsRefusedByName` (the refusal names the element).
 - **INV-XML-03 [T][SYS]** Ore `<oreGen>` with neither `pressure` nor `temp` is skipped.
   `XMLOreLoader.java:303-307`. FOR: public API: planetDefs.xml schema read by pack authors.
@@ -106,7 +106,7 @@ world NBT themselves. `OreGenProperties` keeps a process-wide static
 - `XMLAsteroidLoader.getStack` declares `size` but never parses the third
   (`size`) field, so item/block stacks from `name;meta;size` always get count 1
   (`XMLPlanetLoader.getStack` *does* parse size). `XMLAsteroidLoader.java:34-53` vs
-  `XMLPlanetLoader.java:397-421`.
+  `XMLPlanetLoader.java:398-422`.
 - Shared static `Asteroid.rand` is not thread-safe; concurrent `getHarvest` calls could
   interleave seeds (single-threaded in practice).
 

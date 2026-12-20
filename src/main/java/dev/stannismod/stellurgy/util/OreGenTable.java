@@ -1,7 +1,7 @@
 package dev.stannismod.stellurgy.util;
 
-import dev.stannismod.stellurgy.dimension.DimensionProperties.AtmosphereTypes;
-import dev.stannismod.stellurgy.dimension.DimensionProperties.Temps;
+import dev.stannismod.stellurgy.dimension.BodyPassport.AtmosphereTypes;
+import dev.stannismod.stellurgy.dimension.BodyPassport.Temps;
 
 /**
  * The ore palette of each climate cell, [pressure][temperature]. One per server

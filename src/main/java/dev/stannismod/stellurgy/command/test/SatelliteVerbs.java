@@ -1621,7 +1621,7 @@ final class SatelliteVerbs {
         // a fact of the world for a test's geometry the way the radius is.
         dev.stannismod.stellurgy.dimension.DimensionProperties satWorld =
                 DimensionManager.getInstance().getDimensionPropertiesOrNull(sat.getDimensionId());
-        double sidereal = satWorld != null && satWorld.rotationalPeriod > 0
+        double sidereal = satWorld != null && satWorld.getRotationalPeriod() > 0
                 ? dev.stannismod.stellurgy.satellite.SatellitePlacement.rotationOf(satWorld).siderealTicks()
                 : Double.NaN;
         if (!Double.isNaN(sidereal) && !Double.isInfinite(sidereal)) {

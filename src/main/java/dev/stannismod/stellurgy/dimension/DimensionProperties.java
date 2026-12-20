@@ -14,6 +14,8 @@ import dev.stannismod.stellurgy.atmosphere.AirState;
 import dev.stannismod.stellurgy.atmosphere.BodyAtmosphere;
 import dev.stannismod.stellurgy.atmosphere.gas.Gas;
 import dev.stannismod.stellurgy.atmosphere.gas.GasRegistry;
+import dev.stannismod.stellurgy.dimension.BodyPassport.AtmosphereTypes;
+import dev.stannismod.stellurgy.dimension.BodyPassport.Temps;
 import dev.stannismod.stellurgy.inventory.TextureResources;
 import dev.stannismod.stellurgy.libvulpes.network.PacketHandler;
 import dev.stannismod.stellurgy.libvulpes.util.HashedBlockPosition;
@@ -42,6 +44,11 @@ import net.minecraftforge.common.BiomeManager;
 import net.minecraftforge.common.BiomeManager.BiomeEntry;
 import net.minecraftforge.common.util.Constants.NBT;
 import org.apache.commons.lang3.ArrayUtils;
+
+import static dev.stannismod.stellurgy.dimension.BodyPassport.BULK_UNSET;
+import static dev.stannismod.stellurgy.dimension.BodyPassport.ORBIT_HEIGHT_UNSET;
+import static dev.stannismod.stellurgy.dimension.BodyPassport.WEATHER_PROLONGATION_LENGTH;
+import static dev.stannismod.stellurgy.dimension.BodyPassport.WEATHER_START_LENGTH;
 
 import javax.annotation.Nullable;
 import java.lang.invoke.MethodHandle;
@@ -85,31 +92,7 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
      * composition and its pressure is the SUM of what is in it, there is nothing here to clamp.
      */
     public static final int MAX_ATM_PRESSURE = Integer.MAX_VALUE / 1000;
-    public static final int MIN_ATM_PRESSURE = 0;
-    public static final int MIN_DISTANCE = 1;
-    public static final int MAX_GRAVITY = 400;
-    public static final int MIN_GRAVITY = 0;
-    /**
-     * A planet's rotational period when nothing else determines it: the default day length, and the
-     * scale the gravity-derived period is expressed in. Numerically equal to
-     * {@link dev.stannismod.stellurgy.util.AstronomicalBodyHelper#TICKS_PER_DAY} but a DIFFERENT
-     * quantity — that one is the platform's tick rate, this one is a per-planet property that most
-     * planets do not keep. Do not collapse them.
-     */
-    public static final int DEFAULT_ROTATIONAL_PERIOD = 24000;
-    public static final int WEATHER_START_LENGTH = 168000;
-    public static final int WEATHER_PROLONGATION_LENGTH = 12000;
 
-    /**
-     * The floor of a geode / volcano / crater frequency multiplier. World generation divides a base chance
-     * by it ({@code ChunkProviderPlanet#frequencyMultiplierToChance}), so it must stay above zero; a large
-     * one needs no ceiling, because that chance already floors at one in every chunk.
-     */
-    private static final float MIN_FEATURE_FREQUENCY_MULTIPLIER = 0.01f;
-
-    private static float clampFeatureFrequencyMultiplier(float multiplier) {
-        return Math.max(multiplier, MIN_FEATURE_FREQUENCY_MULTIPLIER);
-    }
     //True if dimension is managed and created by Stellurgy (false otherwise)
     public boolean isNativeDimension;
     public boolean skyRenderOverride;
@@ -117,31 +100,7 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
     public float[] skyColor;
     public float[] fogColor;
     public float[] ringColor;
-    public float gravitationalMultiplier;
-    public long orbitalDist;
     public boolean colorOverride;
-    //Used in solar panels
-    public double peakInsolationMultiplier;
-    public double peakInsolationMultiplierWithoutAtmosphere;
-    /**
-     * This world's surface temperature in KELVIN — a DERIVED quantity, cached here.
-     *
-     * <p><b>Private, and it is the point.</b> It used to be a public field that
-     * {@link #getAverageTemp()} ASSIGNED on every call, while a dozen readers inside this class took
-     * the field directly — so what any of them saw depended on whether anything had happened to call
-     * the accessor first, and the value NBT had faithfully restored was discarded by the first read
-     * after a load. One door in ({@link #setAverageTemp}), one door out, and the recompute now happens
-     * where an INPUT changes rather than where the answer is asked for.</p>
-     */
-    private int averageTemperature;
-    public int rotationalPeriod;
-    //Stored in radians
-    public double orbitTheta;
-    public double baseOrbitTheta;
-    public double prevOrbitalTheta;
-    public double orbitalPhi;
-    public double rotationalPhi;
-    public boolean isRetrograde;
     public OreGenProperties oreProperties = null;
     public List<ItemStack> laserDrillOres;
     public List<String> geodeOres;
@@ -153,30 +112,10 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
     public boolean hasRings;
     public int ringAngle;
     public boolean hasRivers;
-    public List<ItemStack> requiredArtifacts;
-
-    // Custom weather properties
-    private boolean customWorldInfo = false;
-    private int rainStartLength = WEATHER_START_LENGTH;
-    private int thunderStartLength = WEATHER_START_LENGTH;
-    private int rainProlongationLength = WEATHER_PROLONGATION_LENGTH;
-    private int thunderProlongationLength = WEATHER_PROLONGATION_LENGTH;
-    private int rainMarker;  // -1 - never rain, 1 - always rain, 0 - regular weather
-    private int thunderMarker;  // -1 - never thunder, 1 - always thunder, 0 - regular weather
-    private boolean acidicRain;  // rain on this planet harms unprotected players under open sky
 
     Atmosphere atmosphereType;
     StellarBody star;
     int starId;
-    private int originalAtmosphereDensity;
-    /**
-     * What this world's outdoor air is made of — the one authority on it. The pressure and whether
-     * there is oxygen are READ from it ({@link #getAtmosphereDensity}, {@link #hasOxygen}); nothing
-     * stores either beside it. Realized once, at creation ({@link #realizeAtmosphere}), and after that
-     * changed only by exchanges that move real gas ({@link #addToAtmosphere},
-     * {@link #setAtmosphereDensity}).
-     */
-    private AirState air;
     private String name;
     //public ExtendedBiomeProperties biomeProperties;
     private LinkedList<BiomeEntry> allowedBiomes;
@@ -188,23 +127,8 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
     private int parentPlanet;
     private int planetId;
     private boolean isStation;
-    private boolean isGasGiant;
-    /**
-     * How many times this body's air has changed in play. The world's terraforming progress records
-     * the count it was made under ({@link TerraformingRecord#climate}), so a change made while the world
-     * was not loaded — when that record cannot be reached — still retires the progress on its next load.
-     */
-    private long climateChanges;
-    private boolean canGenerateCraters;
-    private boolean canGenerateGeodes;
-    private boolean canGenerateVolcanoes;
-    private boolean canGenerateStructures;
-    private boolean canGenerateCaves;
     private boolean canDecorate; //Should the button draw shadows, etc.  Clientside
     private boolean overrideDecoration;
-    private float craterFrequencyMultiplier;
-    private float volcanoFrequencyMultiplier;
-    private float geodeFrequencyMultiplier;
     //Satellites
     private HashMap<Long, SatelliteBase> satellites;
     private HashMap<Long, SatelliteBase> tickingSatellites;
@@ -212,17 +136,8 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
     private HashSet<HashedBlockPosition> beaconLocations;
     private IBlockState oceanBlock;
     private IBlockState fillerBlock;
-    private int seaLevel;
-    /**
-     * The planet file's own atmosphere&harr;orbit line (world Y), or {@link #ORBIT_HEIGHT_UNSET} when
-     * the file states none and the line is the body's ({@link #orbitLine}). The 256..456
-     * atmosphere-density taper ({@link #getAtmosphereDensityAtHeight}) is visual-only and never a gate.
-     */
-    private int orbitHeight;
     private int generatorType;
 
-    /** Sentinel for {@link #orbitHeight}: the file states no line, so the body's own is used. */
-    public static final int ORBIT_HEIGHT_UNSET = -1;
     // How terrain is produced (orthogonal to generatorType, which stays the NATIVE sub-flavour selector).
     private TerrainSource terrainSource = TerrainSource.NATIVE;
     private String terrainWorldType = ""; // foreign WorldType name for MOD_WORLDTYPE
@@ -235,56 +150,6 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
      */
     private String terrainGeneratorOptions = "";
 
-    // ─── Bulk properties: mass and radius are PRIMARY, gravity is derived from them ────────────────
-    /**
-     * This body's mass in Earth masses, or {@link #BULK_UNSET} when nothing has stated one.
-     *
-     * <p>Mass and radius are the PRIMARY bulk properties and surface gravity is what falls out of them
-     * ({@code g = M/R²}) — not the other way round. That ordering is what lets a scan advertise a
-     * planet's mass ({@code PlanetInfoField.MASS} is promised at telescope tier, for every planet,
-     * authored ones included) and what makes the zoning of a procedural system physical rather than
-     * tabulated: a big cold body accretes gas and becomes a giant, a small hot one cannot hold air.</p>
-     *
-     * <p>{@link #gravitationalMultiplier} REMAINS an explicit override. A planet whose XML states a
-     * gravity keeps exactly that gravity, whatever its mass and radius say, so no authored world moves
-     * when this arrives; the derivation only fills in a gravity nobody stated.</p>
-     */
-    private double mass = BULK_UNSET;
-    /** This body's radius in Earth radii, or {@link #BULK_UNSET}. See {@link #mass}. */
-    private double radius = BULK_UNSET;
-    /**
-     * The fraction of incident light this world's surface reflects, 0..1 — stated by its TYPE and
-     * used to derive its temperature. Defaults to Earth's, so a world whose type says nothing keeps
-     * exactly the temperature it had when 0.3 was hard-coded into the formula.
-     */
-    private double albedo = AstronomicalBodyHelper.EARTH_ALBEDO;
-    /**
-     * Whether {@link #gravitationalMultiplier} was STATED rather than derived. The single bit that keeps
-     * "authored planets are unchanged" true: it is set by the XML element, by the public setter and by
-     * anything that assigns the field directly through the legacy path, and it makes
-     * {@link #setBulk} leave the gravity alone.
-     */
-    private boolean gravityAuthored;
-    /**
-     * Whether this world keeps one face permanently to its star.
-     *
-     * <p>An explicit flag and not a {@code rotationalPeriod} of zero: zero is mapped back to a full day
-     * by the sleep arithmetic, so it would silently mean "an ordinary planet" — the one value that
-     * cannot express this. A locked world has no day/night cycle at all, which is a different statement
-     * from "its day is long".</p>
-     */
-    private boolean tidallyLocked;
-    /**
-     * The parent star's metal content relative to Sol, and therefore how metal-rich this world's ore is.
-     *
-     * <p>It scales the METALLIC entries of whatever ore palette this world's climate earns it; it does
-     * not decide which kinds of deposit are possible. Climate answers "what sort of deposits", the star
-     * answers "how much metal is in them", and the two multiply rather than compete.</p>
-     */
-    private double metallicity = 1d;
-    /** Lazily-built, never persisted: this world's own scaled copy of the shared climate ore table. */
-    private transient OreGenProperties scaledOreCache;
-    private transient double scaledOreCacheFor = Double.NaN;
     /** Whether {@link TerrainResolution} has already said this planet's authored terrain is unusable. */
     private transient boolean terrainFallbackWarned;
 
@@ -297,14 +162,19 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
         return true;
     }
 
-    /** Sentinel for {@link #mass} / {@link #radius}: nobody has stated one. */
-    public static final double BULK_UNSET = 0d;
     //public int target_sea_level;
 
     public List<ChunkPos> terraformingChunksAlreadyAdded;
 
     //class
     public List<watersourcelocked> water_source_locked_positions;
+
+    /**
+     * The law half of this body: its physical state and the derivations over that state alone
+     * ({@link BodyPassport}). Assigned here and re-created in {@link #clone()}; everything else
+     * reaches it through this class's public surface, the NBT codec, or this package.
+     */
+    private BodyPassport passport = new BodyPassport();
 
     //public boolean water_can_exist;
     public DimensionProperties(int id) {
@@ -314,8 +184,6 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
         planetId = id;
         parentPlanet = Constants.INVALID_PLANET;
         childPlanets = new HashSet<>();
-        orbitalPhi = 0;
-        isRetrograde = false;
         ringColor = new float[]{.4f, .4f, .7f};
         oceanBlock = null;
         fillerBlock = null;
@@ -327,30 +195,17 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
         allowedBiomes = new LinkedList<>();
         craterBiomeWeights = new LinkedList<>();
         satellites = new HashMap<>();
-        requiredArtifacts = new LinkedList<>();
         tickingSatellites = new HashMap<>();
         isNativeDimension = true;
         skyRenderOverride = false;
         colorOverride = false;
-        peakInsolationMultiplier = -1;
-        peakInsolationMultiplierWithoutAtmosphere = -1;
-        isGasGiant = false;
         hasRings = false;
-        canGenerateCraters = true;
-        canGenerateGeodes = true;
-        canGenerateStructures = true;
-        canGenerateVolcanoes = false;
-        canGenerateCaves = true;
         hasRivers = true;
-        craterFrequencyMultiplier = 1f;
-        volcanoFrequencyMultiplier = 1f;
-        geodeFrequencyMultiplier = 1f;
         canDecorate = true;
 
         customIcon = "";
         spawnableEntities = new LinkedList<>();
         beaconLocations = new HashSet<>();
-        seaLevel = 63;
         generatorType = 0;
         terrainSource = TerrainSource.NATIVE;
         terrainWorldType = "";
@@ -376,8 +231,8 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
 
             getAverageTemp();
             getViableBiomes(false);
-            if (reset || record.climate() != climateChanges) {
-                record.forgetProgress(climateChanges);
+            if (reset || record.climate() != passport.climateChanges) {
+                record.forgetProgress(passport.climateChanges);
                 terraformingChunksAlreadyAdded.clear();
             }
 
@@ -513,15 +368,17 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
         // The air is authored once, at creation, and the SAVED state is its authority ever after: a
         // world re-read from its planet file would otherwise be re-derived from a flag and a total, and
         // every gas an exchange put in or took out since would be lost on the next load.
-        this.air = props.air.copy();
-        this.originalAtmosphereDensity = props.originalAtmosphereDensity;
+        this.passport.air = props.passport.air.copy();
+        this.passport.originalAtmosphereDensity = props.passport.originalAtmosphereDensity;
     }
 
 
     @Override
     public Object clone() {
         try {
-            return super.clone();
+            DimensionProperties cloned = (DimensionProperties) super.clone();
+            cloned.passport = passport.clone();
+            return cloned;
         } catch (CloneNotSupportedException e) {
             return null;
         }
@@ -535,18 +392,18 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
         if (oreProperties != null)
             return oreProperties;
         OreGenProperties climate = dev.stannismod.stellurgy.Stellurgy.serverState().oreTable.getOresForPressure(
-                AtmosphereTypes.getAtmosphereTypeFromValue(originalAtmosphereDensity),
+                AtmosphereTypes.getAtmosphereTypeFromValue(passport.originalAtmosphereDensity),
                 Temps.getTempFromValue(getAverageTemp()));
-        if (climate == null || metallicity == 1d)
+        if (climate == null || passport.metallicity == 1d)
             return climate;
         // The climate table is a SHARED object — one instance per (pressure, temperature) cell,
         // handed to every world that lands in it — so a per-planet scaling must never mutate it. This
         // world gets its own copy instead, cached because ore generation asks per chunk.
-        if (scaledOreCache == null || scaledOreCacheFor != metallicity) {
-            scaledOreCache = climate.withMetalsScaled(metallicity);
-            scaledOreCacheFor = metallicity;
+        if (passport.scaledOreCache == null || passport.scaledOreCacheFor != passport.metallicity) {
+            passport.scaledOreCache = climate.withMetalsScaled(passport.metallicity);
+            passport.scaledOreCacheFor = passport.metallicity;
         }
-        return scaledOreCache;
+        return passport.scaledOreCache;
     }
 
     /**
@@ -557,25 +414,12 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
         skyColor = new float[]{1f, 1f, 1f};
         sunriseSunsetColors = new float[]{.7f, .2f, .2f, 1};
         ringColor = new float[]{.4f, .4f, .7f};
-        gravitationalMultiplier = 1;
-        rotationalPeriod = DEFAULT_ROTATIONAL_PERIOD;
-        // One AU. The two 100s that used to sit here were NOT the same quantity — a distance
-        // and an atmosphere density — and only one of them is a distance unit.
-        orbitalDist = dev.stannismod.stellurgy.util.AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU;
-        // Sea-level Earth air: what this constructor has always meant by a world nobody described —
-        // one atmosphere with oxygen — now stated as the gases it is made of.
-        air = AirState.earthLike();
-        originalAtmosphereDensity = getAtmosphereDensity();
         childPlanets = new HashSet<>();
-        requiredArtifacts = new LinkedList<>();
         parentPlanet = Constants.INVALID_PLANET;
         starId = 0;
-        averageTemperature = 100;
         hasRings = false;
         spawnableEntities = new LinkedList<>();
         beaconLocations = new HashSet<>();
-        seaLevel = 63;
-        orbitHeight = ORBIT_HEIGHT_UNSET;
         oceanBlock = null;
         fillerBlock = null;
         generatorType = 0;
@@ -584,149 +428,103 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
         terrainTemplate = "";
         terrainGeneratorOptions = "";
         laserDrillOres = new ArrayList<>();
-        mass = BULK_UNSET;
-        radius = BULK_UNSET;
-        albedo = AstronomicalBodyHelper.EARTH_ALBEDO;
-        gravityAuthored = false;
-        tidallyLocked = false;
-        metallicity = 1d;
-        scaledOreCache = null;
-        scaledOreCacheFor = Double.NaN;
+        passport.reset();
     }
 
     // ─── Bulk properties ───────────────────────────────────────────────────────
+    // The law lives in BodyPassport; these keep the public surface. Where a derivation needs the
+    // star, the orbit or the configuration, it resolves them here and passes them in.
 
-    /** This body's mass in Earth masses, or {@link #BULK_UNSET} when nobody has stated one. */
+    /** This body's mass in Earth masses, or {@link BodyPassport#BULK_UNSET} when nobody has stated one. */
     public double getMass() {
-        return mass;
+        return passport.getMass();
     }
 
-    /** This body's radius in Earth radii, or {@link #BULK_UNSET}. */
+    /** This body's radius in Earth radii, or {@link BodyPassport#BULK_UNSET}. */
     public double getRadius() {
-        return radius;
+        return passport.getRadius();
     }
 
     /** The fraction of incident light this world reflects, 0..1. */
     public double getAlbedo() {
-        return albedo;
+        return passport.getAlbedo();
     }
 
     /** State this world's albedo; clamped to 0..1. */
     public void setAlbedo(double a) {
-        this.albedo = Math.min(Math.max(a, 0d), 1d);
+        passport.setAlbedo(a);
     }
 
     public boolean hasBulkProperties() {
-        return mass > BULK_UNSET && radius > BULK_UNSET;
+        return passport.hasBulkProperties();
     }
 
-    /**
-     * The mass, in Earth masses, to use in a two-body orbital law about this body — what a moon's
-     * period is derived from.
-     *
-     * <p>Falls back to surface gravity when nothing has stated a mass, and that is not a fudge:
-     * {@code g = M/R²}, so gravity and mass are the same number at one Earth radius, and a body with
-     * no stated bulk is precisely a body nobody has given a radius. What it replaces IS the fudge —
-     * every caller used to pass gravity unconditionally, which is exact for Earth and off by
-     * {@code sqrt(M/g)} for everything else.</p>
-     */
+    /** The mass a two-body orbital law about this body uses — see {@link BodyPassport#getOrbitalMass}. */
     public double getOrbitalMass() {
-        return mass > BULK_UNSET ? mass : gravitationalMultiplier;
+        return passport.getOrbitalMass();
     }
 
-    /**
-     * State this body's mass and radius, deriving surface gravity from them unless a gravity was
-     * explicitly authored.
-     *
-     * @param massEarths   mass in Earth masses
-     * @param radiusEarths radius in Earth radii
-     */
+    /** State this body's mass and radius — see {@link BodyPassport#setBulk}. */
     public void setBulk(double massEarths, double radiusEarths) {
-        this.mass = Math.max(0d, massEarths);
-        this.radius = Math.max(0d, radiusEarths);
-        if (!gravityAuthored && hasBulkProperties()) {
-            gravitationalMultiplier = (float) derivedGravity(this.mass, this.radius);
-        }
-    }
-
-    /**
-     * Surface gravity in Earth gravities from mass and radius — {@code g = M/R²} — clamped to the range
-     * the game can actually run a player in. The floor is the same one the legacy random generator has
-     * always used; the ceiling is {@link #MAX_GRAVITY}.
-     */
-    public static double derivedGravity(double massEarths, double radiusEarths) {
-        double g = massEarths / Math.max(1e-6d, radiusEarths * radiusEarths);
-        double lo = 0.05d;
-        double hi = MAX_GRAVITY / 100d;
-        if (Double.isNaN(g) || g < lo) {
-            return lo;
-        }
-        return g > hi ? hi : g;
+        passport.setBulk(massEarths, radiusEarths);
     }
 
     /** Whether a gravity was STATED for this body rather than derived from its bulk. */
     public boolean isGravityAuthored() {
-        return gravityAuthored;
+        return passport.isGravityAuthored();
     }
 
-    /** Mark this body's {@link #gravitationalMultiplier} as authored — the XML/override path. */
+    /** Mark this body's gravity as authored — the XML/override path. */
     public void setGravityAuthored(boolean authored) {
-        this.gravityAuthored = authored;
+        passport.setGravityAuthored(authored);
     }
 
     /**
      * Whether this world keeps one face to its star: no day/night cycle at all, rather than a long day.
      */
     public boolean isTidallyLocked() {
-        return tidallyLocked;
+        return passport.isTidallyLocked();
     }
 
     public void setTidallyLocked(boolean locked) {
-        this.tidallyLocked = locked;
+        passport.setTidallyLocked(locked);
     }
 
-    /** The parent star's metal content relative to Sol — see {@link #metallicity}. */
+    /** The parent star's metal content relative to Sol — see {@link BodyPassport#setMetallicity}. */
     public double getMetallicity() {
-        return metallicity;
+        return passport.getMetallicity();
     }
 
     public void setMetallicity(double value) {
-        this.metallicity = (Double.isNaN(value) || value <= 0d) ? 1d : value;
-        this.scaledOreCache = null;
-        this.scaledOreCacheFor = Double.NaN;
+        passport.setMetallicity(value);
     }
 
-    /**
-     * What can be taken out of this world's air: every gas present in it that something has bottled
-     * as a fluid, in registry order. Presence is availability — there is no second list, so a gas the
-     * air gains is offered and a gas it loses is withdrawn, with nothing to keep in step. A gas with
-     * no registered fluid is measured but not offered: nothing could hold it.
-     */
+    /** What can be taken out of this world's air — see {@link BodyPassport#getHarvestableGases}. */
     public List<Gas> getHarvestableGases() {
-        List<Gas> offered = new ArrayList<>();
-        for (Gas gas : GasRegistry.all()) {
-            if (air.partialPressure(gas) > 0L && gas.fluid() != null) {
-                offered.add(gas);
-            }
-        }
-        return offered;
+        return passport.getHarvestableGases();
     }
 
     public List<ItemStack> getRequiredArtifacts() {
-        return requiredArtifacts;
+        return passport.getRequiredArtifacts();
     }
 
     @Override
     public float getGravitationalMultiplier() {
-        return gravitationalMultiplier;
+        return passport.getGravitationalMultiplier();
     }
 
     @Override
     public void setGravitationalMultiplier(float mult) {
-        gravitationalMultiplier = mult;
-        // Stating a gravity is what makes it an override: from here on the mass/radius derivation must
-        // not touch it, or an authored planet would silently change the moment it gained a mass.
-        gravityAuthored = true;
+        passport.setGravitationalMultiplier(mult);
+    }
+
+    /**
+     * Write the surface gravity as a plain value, leaving the authored mark exactly as it was — the
+     * field assignment the bootstrap paths used to make. See
+     * {@link BodyPassport#setGravitationalMultiplierUnauthored}.
+     */
+    public void setGravitationalMultiplierUnauthored(float mult) {
+        passport.setGravitationalMultiplierUnauthored(mult);
     }
 
     public List<SpawnListEntryNBT> getSpawnListEntries() {
@@ -757,11 +555,11 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
     }
 
     public boolean isGasGiant() {
-        return isGasGiant;
+        return passport.isGasGiant();
     }
 
     public void setGasGiant(boolean gas) {
-        this.isGasGiant = gas;
+        passport.setGasGiant(gas);
     }
 
     public boolean isStar() {
@@ -1005,12 +803,12 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
      * in {@code AstronomicalBodyHelper.METRES_PER_DISTANCE_UNIT} units
      */
     public long getParentOrbitalDistance() {
-        return orbitalDist;
+        return passport.orbitalDist;
     }
 
     @Override
     public void setParentOrbitalDistance(long distance) {
-        this.orbitalDist = distance;
+        passport.orbitalDist = distance;
 
     }
 
@@ -1023,14 +821,14 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
         }
         if (parentPlanet != Constants.INVALID_PLANET)
             return getParentProperties().getSolarOrbitalDistance();
-        return orbitalDist;
+        return passport.orbitalDist;
 
     }
 
     public double getSolarTheta() {
         if (parentPlanet != Constants.INVALID_PLANET)
             return getParentProperties().getSolarTheta();
-        return orbitTheta;
+        return passport.orbitTheta;
     }
 
     /**
@@ -1079,109 +877,63 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
     }
 
 
-    /** One hundredth of an atmosphere in the composition's unit: the step of the density readout. */
-    private static final long CENTI_ATM = AirState.ONE_ATM / 100L;
-
     /**
-     * The surface pressure, 100 = 1 atm — the SUM of what the air holds.
-     * <p>
-     * Rounded rather than truncated: a derived composition shares its total between gases by rounding
-     * each share, so the parts can sum to a few billionths under the total they were cut from, and a
-     * truncating readout would report such a world one step thinner than it was made.
+     * The surface pressure, 100 = 1 atm — the SUM of what the air holds. See
+     * {@link BodyPassport#getAtmosphereDensity} for why it is rounded.
      */
     public int getAtmosphereDensity() {
-        return (int) Math.min(Integer.MAX_VALUE, Math.round(air.getTotalPressure() / (double) CENTI_ATM));
+        return passport.getAtmosphereDensity();
     }
 
     /** Whether this world's air holds any free oxygen at all — read from the air, never stored. */
     public boolean hasOxygen() {
-        return air.getOxygen() > 0L;
+        return passport.hasOxygen();
     }
 
     /** What this world's outdoor air is made of, as an independent copy: editing it changes nothing. */
     public AirState getAir() {
-        return air.copy();
+        return passport.getAir();
     }
 
-    /**
-     * Give this world its air, from its finished facts — the ONE way a world's composition comes into
-     * being. Call it after the mass, the radius, the temperature and giant-ness are final: the gases
-     * that stay are decided by all four ({@link BodyAtmosphere#derive}).
-     *
-     * @param oxygenated    whether this world's own roll gave it free oxygen
-     * @param statedDensity the total its source states, 100 = 1 atm; zero or less is an airless world,
-     *                      and needs no bulk
-     * @throws IllegalArgumentException for a positive density on a body with no mass or radius: what
-     *                                  such a body could hold has no answer
-     */
+    /** Give this world its air from its finished facts — see {@link BodyPassport#realizeAtmosphere}. */
     public void realizeAtmosphere(boolean oxygenated, int statedDensity) {
-        air = statedDensity <= 0 ? AirState.vacuum()
-                : BodyAtmosphere.derive(mass, radius, getAverageTemp(), isGasGiant, oxygenated,
-                statedDensity * CENTI_ATM);
-        originalAtmosphereDensity = getAtmosphereDensity();
+        passport.realizeAtmosphere(oxygenated, statedDensity);
     }
 
-    /**
-     * Give this world exactly the air its author stated — the creation door for an authored body,
-     * beside {@link #realizeAtmosphere} for a derived one. Authoring overrides derivation, so nothing
-     * about the body is consulted; the gases arrive at this world's temperature, so set that first.
-     */
+    /** Give this world exactly the air its author stated — see {@link BodyPassport#authorAtmosphere}. */
     public void authorAtmosphere(AirState stated) {
-        AirState authored = AirState.vacuum();
-        for (Map.Entry<Gas, Long> entry : stated.composition().entrySet()) {
-            authored.add(entry.getKey(), entry.getValue(), getAverageTemp());
-        }
-        air = authored;
-        originalAtmosphereDensity = getAtmosphereDensity();
+        passport.authorAtmosphere(stated);
     }
 
     /**
-     * Put gas into this world's air — an exchange that moves real substance, so the pressure rises by
-     * exactly what came in and a gas the air did not hold before is now part of it. The portion
-     * arrives at this world's temperature.
+     * Put gas into this world's air — an exchange that moves real substance. The scaling half is
+     * {@link BodyPassport#addToAtmosphere}; everything that follows the change while the world is in
+     * play happens here.
      */
     public void addToAtmosphere(AirState portion) {
-        for (Map.Entry<Gas, Long> entry : portion.composition().entrySet()) {
-            air.add(entry.getKey(), entry.getValue(), getAverageTemp());
-        }
+        passport.addToAtmosphere(portion);
         atmosphereChanged();
     }
 
     /**
-     * Thicken or thin the whole mix to this total, every gas in its own proportion.
-     * <p>
-     * Scaling cannot create a gas, so an airless world has nothing to scale: asking one for air is
-     * refused rather than answered with a composition nobody chose. Gas reaches such a world through
-     * {@link #addToAtmosphere}, which says WHICH.
-     *
-     * @throws IllegalStateException for a positive total asked of a world whose air holds nothing
+     * Thicken or thin the whole mix to this total, every gas in its own proportion. The scaling half
+     * is {@link BodyPassport#setAtmosphereDensity}; everything that follows the change while the world
+     * is in play happens here.
      */
     public void setAtmosphereDensity(int atmosphereDensity) {
-        long target = Math.max(0, atmosphereDensity) * CENTI_ATM;
-        long total = air.getTotalPressure();
-        if (total <= 0L && target > 0L) {
-            throw new IllegalStateException("dimension " + getId() + " holds no gas to thicken to "
-                    + atmosphereDensity + "; add a named gas instead");
-        }
-        AirState scaled = new AirState(0L, 0L, 0L, air.getTemperatureMilliK());
-        if (target > 0L) {
-            for (Map.Entry<Gas, Long> entry : air.composition().entrySet()) {
-                scaled.add(entry.getKey(), Math.round(entry.getValue() * ((double) target / total)),
-                        air.getTemperatureKelvin());
-            }
-        }
-        air = scaled;
+        passport.setAtmosphereDensity(atmosphereDensity, getId());
         atmosphereChanged();
     }
 
     /** Everything that follows a change of the air while the world is in play. */
     private void atmosphereChanged() {
-        // The ONE input that changes while a world is in play — the terraformer thickens or thins the
-        // air, and the greenhouse term moves with it. Everything else a temperature is derived from
+        // The air is the ONE input that changes while a world is in play — the terraformer thickens or
+        // thins it, and the greenhouse term moves with it. Everything else a temperature is derived from
         // (the stars, the orbit, the albedo) is fixed when the world is materialized, and is STATED
         // through setAverageTemp rather than recomputed here: a load path that recomputed would be
         // running before its own inputs had all been read.
-        recalculateTemperature();
+        passport.climateChanged(getStar(), getSolarOrbitalDistance(),
+                StellurgyConfiguration.getCurrentConfig().planetGreenhouseCeilingAtm);
 
         // The new climate retires the progress terraforming made under the old one. That progress
         // lives in the world's own record, so it is retired now only if the world is loaded; otherwise
@@ -1189,7 +941,6 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
         // with no surface never has a world at all. The helper refuses a world that is not loaded, and
         // used to be asked here regardless — after the air above had already changed, so the change
         // landed while the caller was told it failed.
-        climateChanges++;
         if (hasSurface() && net.minecraftforge.common.DimensionManager.getWorld(getId()) != null) {
             load_terraforming_helper(true);
         }
@@ -1208,54 +959,28 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
      * @return the default atmosphere of this dimension
      */
     public Atmosphere getAtmosphere() {
-        if (!hasAtmosphere())
-            return Atmosphere.VACUUM;
-        // Heat and pressure are the PLANET's rungs, and whether oxygen is present only picks the
-        // variant on them. Below them the air answers for itself, against the same band a room is
-        // judged by — so a trace of oxygen reads as too little oxygen, not as none, and a dense
-        // oxygen world can be one a person cannot breathe for the oxygen alone.
-        boolean oxygen = hasOxygen();
-        if (averageTemperature >= 900)
-            return oxygen ? Atmosphere.SUPERHEATED : Atmosphere.SUPERHEATEDNOO2;
-        if (Temps.getTempFromValue(averageTemperature) == Temps.TOOHOT)
-            return oxygen ? Atmosphere.VERYHOT : Atmosphere.VERYHOTNOO2;
-        AtmosphereTypes band = AtmosphereTypes.getAtmosphereTypeFromValue(getAtmosphereDensity());
-        if (band == AtmosphereTypes.SUPERHIGHPRESSURE)
-            return oxygen ? Atmosphere.SUPERHIGHPRESSURE : Atmosphere.SUPERHIGHPRESSURENOO2;
-        if (band == AtmosphereTypes.HIGHPRESSURE)
-            return oxygen ? Atmosphere.HIGHPRESSURE : Atmosphere.HIGHPRESSURENOO2;
-        if (!oxygen)
-            return Atmosphere.NOO2;
-        return air.oxygenRung(Atmosphere.AIR);
+        return passport.getAtmosphere();
     }
 
     /**
      * @return true if the planet has an atmosphere
      */
     public boolean hasAtmosphere() {
-        return AtmosphereTypes.getAtmosphereTypeFromValue(getAtmosphereDensity()).compareTo(AtmosphereTypes.NONE) < 0;
+        return passport.hasAtmosphere();
     }
 
     /**
      * @return the multiplier compared to Earth(1040W) for peak insolation of the body
      */
     public double getPeakInsolationMultiplier() {
-        //Set peak insolation multiplier --  we do this here because I've had problems with it in the past in the XML loader, and people keep asking to change it
-        //Assumes that a 16 atmosphere is 16x the partial pressure but not thicker, because I don't want to deal with that and this is fairly simple right now
-        //Get what it would be relative to LEO, this gives ~0.76 for Earth at the surface
-        double insolationRelativeToLEO = AstronomicalBodyHelper.getStellarBrightness(getStar(), getSolarOrbitalDistance()) * Math.pow(Math.E, -(0.0026899d * getAtmosphereDensity()));
-        //Multiply by Earth LEO/Earth Surface for ratio relative to Earth surface (1360/1040)
-        peakInsolationMultiplier = insolationRelativeToLEO * 1.308d;
-        return peakInsolationMultiplier;
+        return passport.peakInsolationMultiplier(getStar(), getSolarOrbitalDistance());
     }
 
     /**
      * @return the multiplier compared to Earth(1040W) for peak insolation of the body, ignoring the atmosphere
      */
     public double getPeakInsolationMultiplierWithoutAtmosphere() {
-        //Set peak insolation multiplier without atmosphere --  we do this here because I've had problems with it in the past in the XML loader, and people keep asking to change it
-        peakInsolationMultiplierWithoutAtmosphere = AstronomicalBodyHelper.getStellarBrightness(getStar(), getSolarOrbitalDistance()) * 1.308d;
-        return peakInsolationMultiplierWithoutAtmosphere;
+        return passport.peakInsolationMultiplierWithoutAtmosphere(getStar(), getSolarOrbitalDistance());
     }
 
 
@@ -1503,15 +1228,15 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
      * read the one clock rather than two that happen to match.</p>
      */
     public void updateOrbit() {
-        this.prevOrbitalTheta = this.orbitTheta;
-        this.orbitTheta = orbitThetaAt(dev.stannismod.stellurgy.space.SpaceSubsystem.spaceClock());
+        passport.prevOrbitalTheta = passport.orbitTheta;
+        passport.orbitTheta = orbitThetaAt(dev.stannismod.stellurgy.space.SpaceSubsystem.spaceClock());
     }
 
     /**
      * @return true if this dimension is allowed to have rivers
      */
     public boolean hasRivers() {
-        return hasRivers || (AtmosphereTypes.getAtmosphereTypeFromValue(originalAtmosphereDensity).compareTo(AtmosphereTypes.LOW) <= 0 && Temps.getTempFromValue(getAverageTemp()).isInRange(Temps.COLD, Temps.HOT));
+        return hasRivers || (AtmosphereTypes.getAtmosphereTypeFromValue(passport.originalAtmosphereDensity).compareTo(AtmosphereTypes.LOW) <= 0 && Temps.getTempFromValue(getAverageTemp()).isInRange(Temps.COLD, Temps.HOT));
     }
 
 
@@ -1573,7 +1298,7 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
 
             while (list.size() > 1) {
                 Biome biome = list.get(random.nextInt(list.size()));
-                Temps temp = Temps.getTempFromValue(averageTemperature);
+                Temps temp = Temps.getTempFromValue(passport.averageTemperature);
                 if ((biome.getTempCategory() == TempCategory.COLD && temp.isInRange(Temps.FRIGID, Temps.NORMAL)) ||
                         ((biome.getTempCategory() == TempCategory.MEDIUM || biome.getTempCategory() == TempCategory.OCEAN) &&
                                 temp.isInRange(Temps.COLD, Temps.HOT)) ||
@@ -1589,19 +1314,19 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
         if (getAtmosphereDensity() <= AtmosphereTypes.LOW.value) {
             viableBiomes.add(StellurgyBiomes.moonBiome);
             viableBiomes.add(StellurgyBiomes.moonBiomeDark);
-        } else if (Temps.getTempFromValue(averageTemperature).hotterOrEquals(Temps.TOOHOT)) {
+        } else if (Temps.getTempFromValue(passport.averageTemperature).hotterOrEquals(Temps.TOOHOT)) {
             viableBiomes.add(StellurgyBiomes.hotDryBiome);
             viableBiomes.add(StellurgyBiomes.volcanic);
             viableBiomes.add(StellurgyBiomes.volcanicBarren);
 //            viableBiomes.add(Biomes.HELL);
-        } else if (Temps.getTempFromValue(averageTemperature).hotterOrEquals(Temps.HOT)) {
+        } else if (Temps.getTempFromValue(passport.averageTemperature).hotterOrEquals(Temps.HOT)) {
 
             for (Biome biome : Biome.REGISTRY) {
                 if (biome != null && (BiomeDictionary.getTypes(biome).contains(BiomeDictionary.Type.HOT) || BiomeDictionary.getTypes(biome).contains(BiomeDictionary.Type.OCEAN)) && !isBiomeblackListed(biome, not_terraforming)) {
                     viableBiomes.add(biome);
                 }
             }
-        } else if (Temps.getTempFromValue(averageTemperature).hotterOrEquals(Temps.NORMAL)) {
+        } else if (Temps.getTempFromValue(passport.averageTemperature).hotterOrEquals(Temps.NORMAL)) {
             for (Biome biome : Biome.REGISTRY) {
                 if (biome != null && !BiomeDictionary.getTypes(biome).contains(BiomeDictionary.Type.COLD) && !isBiomeblackListed(biome, not_terraforming)) {
                     viableBiomes.add(biome);
@@ -1609,7 +1334,7 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
             }
             //if (not_terraforming)
             //viableBiomes.addAll(BiomeDictionary.getBiomes(BiomeDictionary.Type.OCEAN));
-        } else if (Temps.getTempFromValue(averageTemperature).hotterOrEquals(Temps.COLD)) {
+        } else if (Temps.getTempFromValue(passport.averageTemperature).hotterOrEquals(Temps.COLD)) {
             for (Biome biome : Biome.REGISTRY) {
                 if (biome != null && !BiomeDictionary.getTypes(biome).contains(BiomeDictionary.Type.HOT) && !isBiomeblackListed(biome, not_terraforming)) {
                     viableBiomes.add(biome);
@@ -1617,7 +1342,7 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
             }
             //if (not_terraforming)
             //viableBiomes.addAll(BiomeDictionary.getBiomes(BiomeDictionary.Type.OCEAN));
-        } else if (Temps.getTempFromValue(averageTemperature).hotterOrEquals(Temps.FRIGID)) {
+        } else if (Temps.getTempFromValue(passport.averageTemperature).hotterOrEquals(Temps.FRIGID)) {
 
             for (Biome biome : Biome.REGISTRY) {
                 if (biome != null && BiomeDictionary.getTypes(biome).contains(BiomeDictionary.Type.COLD) && !isBiomeblackListed(biome, not_terraforming)) {
@@ -1637,7 +1362,7 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
             viableBiomes = ZUtils.copyRandomElements(viableBiomes, maxBiomesPerPlanet);
         }
 
-        if (getAtmosphereDensity() > AtmosphereTypes.HIGHPRESSURE.value && Temps.getTempFromValue(averageTemperature).isInRange(Temps.NORMAL, Temps.HOT))
+        if (getAtmosphereDensity() > AtmosphereTypes.HIGHPRESSURE.value && Temps.getTempFromValue(passport.averageTemperature).isInRange(Temps.NORMAL, Temps.HOT))
             viableBiomes.addAll(StellurgyBiomes.instance.getHighPressureBiomes());
 
         return viableBiomes;
@@ -1811,14 +1536,11 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
     }
 
     public void initDefaultAttributes() {
-        if (Temps.getTempFromValue(averageTemperature).hotterOrEquals(Temps.TOOHOT))
+        if (Temps.getTempFromValue(getAverageTemp()).hotterOrEquals(Temps.TOOHOT))
             setOceanBlock(Blocks.LAVA.getDefaultState());
 
         //Add planet Properties
-        setGenerateCraters(AtmosphereTypes.getAtmosphereTypeFromValue(getAtmosphereDensity()).lessDenseThan(AtmosphereTypes.NORMAL));
-        setGenerateVolcanos(Temps.getTempFromValue(averageTemperature).hotterOrEquals(DimensionProperties.Temps.HOT));
-        setGenerateStructures(isHabitable());
-        setGenerateGeodes(getAtmosphereDensity() > 125);
+        passport.initDefaultGenFlags();
     }
 
 
@@ -1878,9 +1600,9 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
 
         // Cleared first: this object is reused across loads, and a merge would make a body remember
         // what a previous save taught it.
-        locallyKnownPlanets.clear();
+        passport.locallyKnownPlanets.clear();
         for (int dimId : nbt.getIntArray("locallyKnownPlanets")) {
-            locallyKnownPlanets.add(dimId);
+            passport.locallyKnownPlanets.add(dimId);
         }
 
         if (nbt.hasKey("skyColor")) {
@@ -2010,50 +1732,50 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
         }
 
         if (nbt.hasKey("artifacts")) {
-            requiredArtifacts.clear();
+            passport.requiredArtifacts.clear();
             list = nbt.getTagList("artifacts", NBT.TAG_COMPOUND);
             for (NBTBase entry : list) {
                 assert entry instanceof NBTTagCompound;
-                requiredArtifacts.add(new ItemStack((NBTTagCompound) entry));
+                passport.requiredArtifacts.add(new ItemStack((NBTTagCompound) entry));
             }
         }
 
-        gravitationalMultiplier = nbt.getFloat("gravitationalMultiplier");
+        passport.gravitationalMultiplier = nbt.getFloat("gravitationalMultiplier");
         // Bulk properties, written only when stated: an absent key leaves the sentinel, so a world
         // saved before planets had a mass reloads with exactly the gravity it already had.
-        mass = nbt.hasKey("mass") ? nbt.getDouble("mass") : BULK_UNSET;
-        radius = nbt.hasKey("radius") ? nbt.getDouble("radius") : BULK_UNSET;
-        albedo = nbt.hasKey("albedo") ? nbt.getDouble("albedo") : AstronomicalBodyHelper.EARTH_ALBEDO;
-        gravityAuthored = nbt.getBoolean("gravityAuthored");
-        tidallyLocked = nbt.getBoolean("tidallyLocked");
-        metallicity = nbt.hasKey("metallicity") ? nbt.getDouble("metallicity") : 1d;
-        scaledOreCache = null;
-        scaledOreCacheFor = Double.NaN;
-        orbitalDist = nbt.getLong("orbitalDist");
-        orbitTheta = nbt.getDouble("orbitTheta");
-        baseOrbitTheta = nbt.getDouble("baseOrbitTheta");
-        orbitalPhi = nbt.getDouble("orbitPhi");
-        rotationalPhi = nbt.getDouble("rotationalPhi");
-        isRetrograde = nbt.getBoolean("isRetrograde");
+        passport.mass = nbt.hasKey("mass") ? nbt.getDouble("mass") : BULK_UNSET;
+        passport.radius = nbt.hasKey("radius") ? nbt.getDouble("radius") : BULK_UNSET;
+        passport.albedo = nbt.hasKey("albedo") ? nbt.getDouble("albedo") : AstronomicalBodyHelper.EARTH_ALBEDO;
+        passport.gravityAuthored = nbt.getBoolean("gravityAuthored");
+        passport.tidallyLocked = nbt.getBoolean("tidallyLocked");
+        passport.metallicity = nbt.hasKey("metallicity") ? nbt.getDouble("metallicity") : 1d;
+        passport.scaledOreCache = null;
+        passport.scaledOreCacheFor = Double.NaN;
+        passport.orbitalDist = nbt.getLong("orbitalDist");
+        passport.orbitTheta = nbt.getDouble("orbitTheta");
+        passport.baseOrbitTheta = nbt.getDouble("baseOrbitTheta");
+        passport.orbitalPhi = nbt.getDouble("orbitPhi");
+        passport.rotationalPhi = nbt.getDouble("rotationalPhi");
+        passport.isRetrograde = nbt.getBoolean("isRetrograde");
         colorOverride = nbt.getBoolean("colorOverride");
-        air = AirState.readFromNBT(nbt.getCompoundTag("air"));
-        originalAtmosphereDensity = nbt.getInteger("originalAtmosphereDensity");
+        passport.air = AirState.readFromNBT(nbt.getCompoundTag("air"));
+        passport.originalAtmosphereDensity = nbt.getInteger("originalAtmosphereDensity");
 
-        peakInsolationMultiplier = nbt.getDouble("peakInsolationMultiplier");
-        peakInsolationMultiplierWithoutAtmosphere = nbt.getDouble("peakInsolationMultiplierWithoutAtmosphere");
-        averageTemperature = nbt.getInteger("avgTemperature");
-        rotationalPeriod = nbt.getInteger("rotationalPeriod");
+        passport.peakInsolationMultiplier = nbt.getDouble("peakInsolationMultiplier");
+        passport.peakInsolationMultiplierWithoutAtmosphere = nbt.getDouble("peakInsolationMultiplierWithoutAtmosphere");
+        passport.averageTemperature = nbt.getInteger("avgTemperature");
+        passport.rotationalPeriod = nbt.getInteger("rotationalPeriod");
         name = nbt.getString("name");
         customIcon = nbt.getString("icon");
         isNativeDimension = nbt.getBoolean("isNative");
-        isGasGiant = nbt.getBoolean("isGasGiant");
-        climateChanges = nbt.getLong("climateChanges");
+        passport.isGasGiant = nbt.getBoolean("isGasGiant");
+        passport.climateChanges = nbt.getLong("climateChanges");
         hasRings = nbt.getBoolean("hasRings");
         ringAngle = nbt.getInteger("ringAngle");
-        seaLevel = nbt.getInteger("sealevel");
+        passport.seaLevel = nbt.getInteger("sealevel");
         // Absent key -> no per-dim override (fall back to the global config), so default planets
         // round-trip unchanged (the originalAtmosphereDensity guarded-read pattern).
-        orbitHeight = nbt.hasKey("orbitHeight", NBT.TAG_INT)
+        passport.orbitHeight = nbt.hasKey("orbitHeight", NBT.TAG_INT)
                 ? nbt.getInteger("orbitHeight") : ORBIT_HEIGHT_UNSET;
         //target_sea_level = nbt.getInteger("target_sea_level");
         generatorType = nbt.getInteger("genType");
@@ -2061,11 +1783,11 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
         terrainWorldType = nbt.getString("terrainWorldType");
         terrainTemplate = nbt.getString("terrainTemplate");
         terrainGeneratorOptions = nbt.getString("terrainGeneratorOptions");
-        canGenerateCraters = nbt.getBoolean("canGenerateCraters");
-        canGenerateGeodes = nbt.getBoolean("canGenerateGeodes");
-        canGenerateStructures = nbt.getBoolean("canGenerateStructures");
-        canGenerateVolcanoes = nbt.getBoolean("canGenerateVolcanos");
-        canGenerateCaves = nbt.getBoolean("canGenerateCaves");
+        passport.canGenerateCraters = nbt.getBoolean("canGenerateCraters");
+        passport.canGenerateGeodes = nbt.getBoolean("canGenerateGeodes");
+        passport.canGenerateStructures = nbt.getBoolean("canGenerateStructures");
+        passport.canGenerateVolcanoes = nbt.getBoolean("canGenerateVolcanos");
+        passport.canGenerateCaves = nbt.getBoolean("canGenerateCaves");
         hasRivers = nbt.getBoolean("hasRivers");
         //also clamp nbt load
         if (nbt.hasKey("geodeFrequencyMultiplier", NBT.TAG_FLOAT))
@@ -2164,45 +1886,28 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
             nbt.setTag("satallites", allSatelliteNBT);
         }   }
 
-    /**
-     * What is known ON this body: the planets a launch pad standing here may be aimed at, beyond the
-     * ones everybody knows.
-     *
-     * <p><b>Knowledge belongs to a place.</b> An observatory built here teaches THIS body; a beacon
-     * teaches the bodies of its own system; a memory crystal uploaded here deposits what somebody
-     * carried in. None of that reaches the global set, and none of it reaches a neighbouring world -
-     * a launch pad on a moon offers a different list than the pad on the planet below it.</p>
-     *
-     * <p>It is ADDITIVE over the global set rather than a replacement for it, so a pack that authors
-     * {@code <isKnown>} keeps authoring exactly as it did: the global set is the floor everyone
-     * stands on, this is what a particular world has learned since.</p>
-     *
-     * <p>Communal per world, not per player: two players on the same body see the same list.</p>
-     */
-    private final Set<Integer> locallyKnownPlanets = new HashSet<>();
-
     /** Teach this body about {@code dimId}. Idempotent. */
     public void discoverPlanet(int dimId) {
-        locallyKnownPlanets.add(dimId);
+        passport.discoverPlanet(dimId);
     }
 
     /** Whether THIS body knows {@code dimId} - the local half of the gate, with no global fallback. */
     public boolean isPlanetKnownHere(int dimId) {
-        return locallyKnownPlanets.contains(dimId);
+        return passport.isPlanetKnownHere(dimId);
     }
 
     /** What this body knows, for readers that need the whole set (GUI, sync, tests). */
     public Set<Integer> getLocallyKnownPlanets() {
-        return Collections.unmodifiableSet(locallyKnownPlanets);
+        return passport.getLocallyKnownPlanets();
     }
 
     public void writeToNBT(NBTTagCompound nbt) {
         NBTTagList list;
 
-        if (!locallyKnownPlanets.isEmpty()) {
-            int[] known = new int[locallyKnownPlanets.size()];
+        if (!passport.locallyKnownPlanets.isEmpty()) {
+            int[] known = new int[passport.locallyKnownPlanets.size()];
             int k = 0;
-            for (int dimId : locallyKnownPlanets) {
+            for (int dimId : passport.locallyKnownPlanets) {
                 known[k++] = dimId;
             }
             nbt.setIntArray("locallyKnownPlanets", known);
@@ -2325,9 +2030,9 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
             nbt.setTag("craterOres", list);
         }
 
-        if (!requiredArtifacts.isEmpty()) {
+        if (!passport.requiredArtifacts.isEmpty()) {
             list = new NBTTagList();
-            for (ItemStack ore : requiredArtifacts) {
+            for (ItemStack ore : passport.requiredArtifacts) {
                 NBTTagCompound entry = new NBTTagCompound();
                 ore.writeToNBT(entry);
                 list.appendTag(entry);
@@ -2336,53 +2041,53 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
         }
 
         nbt.setInteger("starId", starId);
-        nbt.setFloat("gravitationalMultiplier", gravitationalMultiplier);
+        nbt.setFloat("gravitationalMultiplier", passport.gravitationalMultiplier);
         // Non-default-only, the terrainSource idiom: a planet that never stated a mass writes no mass
         // key, so its NBT stays byte-identical to what it wrote before bulk properties existed.
-        if (mass > BULK_UNSET) {
-            nbt.setDouble("mass", mass);
+        if (passport.mass > BULK_UNSET) {
+            nbt.setDouble("mass", passport.mass);
         }
-        if (radius > BULK_UNSET) {
-            nbt.setDouble("radius", radius);
+        if (passport.radius > BULK_UNSET) {
+            nbt.setDouble("radius", passport.radius);
         }
-        if (albedo != AstronomicalBodyHelper.EARTH_ALBEDO) {
-            nbt.setDouble("albedo", albedo);
+        if (passport.albedo != AstronomicalBodyHelper.EARTH_ALBEDO) {
+            nbt.setDouble("albedo", passport.albedo);
         }
-        if (gravityAuthored) {
+        if (passport.gravityAuthored) {
             nbt.setBoolean("gravityAuthored", true);
         }
-        if (tidallyLocked) {
+        if (passport.tidallyLocked) {
             nbt.setBoolean("tidallyLocked", true);
         }
-        if (metallicity != 1d) {
-            nbt.setDouble("metallicity", metallicity);
+        if (passport.metallicity != 1d) {
+            nbt.setDouble("metallicity", passport.metallicity);
         }
-        nbt.setLong("orbitalDist", orbitalDist);
-        nbt.setDouble("orbitTheta", orbitTheta);
-        nbt.setDouble("baseOrbitTheta", baseOrbitTheta);
-        nbt.setDouble("orbitPhi", orbitalPhi);
-        nbt.setDouble("rotationalPhi", rotationalPhi);
-        nbt.setBoolean("isRetrograde", isRetrograde);
+        nbt.setLong("orbitalDist", passport.orbitalDist);
+        nbt.setDouble("orbitTheta", passport.orbitTheta);
+        nbt.setDouble("baseOrbitTheta", passport.baseOrbitTheta);
+        nbt.setDouble("orbitPhi", passport.orbitalPhi);
+        nbt.setDouble("rotationalPhi", passport.rotationalPhi);
+        nbt.setBoolean("isRetrograde", passport.isRetrograde);
         nbt.setBoolean("colorOverride", colorOverride);
         NBTTagCompound airTag = new NBTTagCompound();
-        air.writeToNBT(airTag);
+        passport.air.writeToNBT(airTag);
         nbt.setTag("air", airTag);
-        nbt.setInteger("originalAtmosphereDensity", originalAtmosphereDensity);
-        nbt.setDouble("peakInsolationMultiplier", peakInsolationMultiplier);
-        nbt.setDouble("peakInsolationMultiplierWithoutAtmosphere", peakInsolationMultiplierWithoutAtmosphere);
-        nbt.setInteger("avgTemperature", averageTemperature);
-        nbt.setInteger("rotationalPeriod", rotationalPeriod);
+        nbt.setInteger("originalAtmosphereDensity", passport.originalAtmosphereDensity);
+        nbt.setDouble("peakInsolationMultiplier", passport.peakInsolationMultiplier);
+        nbt.setDouble("peakInsolationMultiplierWithoutAtmosphere", passport.peakInsolationMultiplierWithoutAtmosphere);
+        nbt.setInteger("avgTemperature", passport.averageTemperature);
+        nbt.setInteger("rotationalPeriod", passport.rotationalPeriod);
         nbt.setString("name", name);
         nbt.setString("icon", customIcon);
         nbt.setBoolean("isNative", isNativeDimension);
-        nbt.setBoolean("isGasGiant", isGasGiant);
-        nbt.setLong("climateChanges", climateChanges);
+        nbt.setBoolean("isGasGiant", passport.isGasGiant);
+        nbt.setLong("climateChanges", passport.climateChanges);
         nbt.setBoolean("hasRings", hasRings);
-        nbt.setInteger("sealevel", seaLevel);
+        nbt.setInteger("sealevel", passport.seaLevel);
         //nbt.setInteger("target_sea_level", target_sea_level);
         // Emit only when overridden so a default planet serialises unchanged (terrainSource pattern).
-        if (orbitHeight != ORBIT_HEIGHT_UNSET)
-            nbt.setInteger("orbitHeight", orbitHeight);
+        if (passport.orbitHeight != ORBIT_HEIGHT_UNSET)
+            nbt.setInteger("orbitHeight", passport.orbitHeight);
         nbt.setInteger("genType", generatorType);
         // Emit terrain-source keys only when non-default so a NATIVE planet serialises unchanged.
         if (terrainSource != TerrainSource.NATIVE)
@@ -2393,15 +2098,15 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
             nbt.setString("terrainTemplate", terrainTemplate);
         if (!terrainGeneratorOptions.isEmpty())
             nbt.setString("terrainGeneratorOptions", terrainGeneratorOptions);
-        nbt.setBoolean("canGenerateCraters", canGenerateCraters);
-        nbt.setBoolean("canGenerateGeodes", canGenerateGeodes);
-        nbt.setBoolean("canGenerateStructures", canGenerateStructures);
-        nbt.setBoolean("canGenerateVolcanos", canGenerateVolcanoes);
-        nbt.setBoolean("canGenerateCaves", canGenerateCaves);
+        nbt.setBoolean("canGenerateCraters", passport.canGenerateCraters);
+        nbt.setBoolean("canGenerateGeodes", passport.canGenerateGeodes);
+        nbt.setBoolean("canGenerateStructures", passport.canGenerateStructures);
+        nbt.setBoolean("canGenerateVolcanos", passport.canGenerateVolcanoes);
+        nbt.setBoolean("canGenerateCaves", passport.canGenerateCaves);
         nbt.setBoolean("hasRivers", hasRivers);
-        nbt.setFloat("geodeFrequencyMultiplier", geodeFrequencyMultiplier);
-        nbt.setFloat("craterFrequencyMultiplier", craterFrequencyMultiplier);
-        nbt.setFloat("volcanoFrequencyMultiplier", volcanoFrequencyMultiplier);
+        nbt.setFloat("geodeFrequencyMultiplier", passport.geodeFrequencyMultiplier);
+        nbt.setFloat("craterFrequencyMultiplier", passport.craterFrequencyMultiplier);
+        nbt.setFloat("volcanoFrequencyMultiplier", passport.volcanoFrequencyMultiplier);
 
         // Custom weather data
         nbt.setInteger("rainStartLength", getRainStartLength());
@@ -2442,34 +2147,23 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
      */
     @Override
     public int getAverageTemp() {
-        return averageTemperature;
+        return passport.getAverageTemp();
     }
 
     /**
-     * State this world's surface temperature, in KELVIN.
-     *
-     * <p>The one door in. A caller that MATERIALIZES a world — realization from a derived profile, an
-     * XML load, a probe fixture — states the number it already has; everything else changes an INPUT
-     * and lets {@link #recalculateTemperature()} follow.</p>
+     * State this world's surface temperature, in KELVIN — see {@link BodyPassport#setAverageTemp}.
      */
     public void setAverageTemp(int kelvin) {
-        this.averageTemperature = kelvin;
+        passport.setAverageTemp(kelvin);
     }
 
     /**
      * Recompute the surface temperature from this world's current inputs — its stars, its orbit, its
-     * atmosphere and its albedo.
-     *
-     * <p>Called where an input CHANGES, never where the answer is read. On a world that was
-     * materialized from a derived profile this is a no-op by construction: {@code PlanetDerivation}
-     * ends on this same call with this same albedo, so a recompute reproduces the number a telescope
-     * already reported. That equality is the contract, and it is what stopped a scanned world from
-     * cooling down on the way there.</p>
+     * atmosphere and its albedo. See {@link BodyPassport#recalculateTemperature}.
      */
     public void recalculateTemperature() {
-        setAverageTemp(AstronomicalBodyHelper.getAverageTemperature(getStar(),
-                getSolarOrbitalDistance(), getAtmosphereDensity(), albedo,
-                StellurgyConfiguration.getCurrentConfig().planetGreenhouseCeilingAtm));
+        passport.recalculateTemperature(getStar(), getSolarOrbitalDistance(),
+                StellurgyConfiguration.getCurrentConfig().planetGreenhouseCeilingAtm);
     }
 
     public IBlockState getOceanBlock() {
@@ -2495,7 +2189,7 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
      * @return the density of the atmosphere at the given height
      */
     public float getAtmosphereDensityAtHeight(double y) {
-        return getAtmosphereDensity() * MathHelper.clamp((float) (1 + (256 - y) / 200f), 0f, 1f) / 100f;
+        return passport.getAtmosphereDensityAtHeight(y);
     }
 
     /**
@@ -2506,13 +2200,11 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
      * @return
      */
     public float[] getFogColorAtHeight(double y, Vec3d fogColor) {
-        float atmDensity = getAtmosphereDensityAtHeight(y);
-        return new float[]{(float) (atmDensity * fogColor.x), (float) (atmDensity * fogColor.y), (float) (atmDensity * fogColor.z)};
+        return passport.getFogColorAtHeight(y, fogColor);
     }
 
     public boolean isHabitable() {
-        return this.getAtmosphere().isBreathable()
-                && Temps.getTempFromValue(this.averageTemperature).isInRange(Temps.COLD, Temps.HOT);
+        return passport.isHabitable();
     }
 
     /**
@@ -2521,47 +2213,23 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
      * Same formula and same units as {@link #getPlanetPositionAt} — see there for both.
      */
     public double[] getPlanetPosition() {
-        return positionFor(this.orbitTheta);
+        return passport.getPlanetPosition();
     }
 
     /**
      * Where this body sits at world tick {@code worldTick}, in orbit-units — the ephemeris the
      * navigation computer extrapolates with, and what {@code SystemContent} turns into the body's
-     * addressable CELL.
-     *
-     * <p><b>Units.</b> {@code orbitTheta} and {@code baseOrbitTheta} are RADIANS —
-     * {@link #updateOrbit()} writes {@link AstronomicalBodyHelper#getOrbitalThetaAt} straight into the
-     * field, and the XML loader converts its degrees-valued {@code <orbitalTheta>} element on the way
-     * in. {@code orbitalPhi} is DEGREES (the loader stores it verbatim). So exactly ONE of the two
-     * angles is converted here. Running theta through {@code Math.toRadians} as well — which this
-     * did — squeezed a whole orbit into 6.3&deg;, so every body in a system sat within a thin wedge
-     * of its anchor's +X axis at {@code x ≈ orbitalDist}. Since generation only guarantees neighbours
-     * 4 orbit-units apart, and a cell IS 4 orbit-units wide, that put consecutive planets exactly one
-     * cell apart with each one parked against a cell boundary: a body's address then flipped cells
-     * under the slightest orbital motion, and two bodies could share one address outright.</p>
+     * addressable CELL. Formula and units: {@link BodyPassport#positionFor}.
      */
     public double[] getPlanetPositionAt(long worldTick) {
-        return positionFor(orbitThetaAt(worldTick));
+        return passport.positionFor(orbitThetaAt(worldTick));
     }
 
-    /** The orbit-unit position this body has at orbital angle {@code theta} (radians). */
-    private double[] positionFor(double theta) {
-        double orbitalDistance = this.orbitalDist;
-        double phi = Math.toRadians(this.orbitalPhi);
-
-        return new double[]{orbitalDistance * Math.cos(theta), orbitalDistance * Math.sin(phi), orbitalDistance * Math.sin(theta)};
-    }
-
-    /**
-     * This body's orbital angle (radians) at world tick {@code worldTick} — the same law
-     * {@link #updateOrbit()} applies to the live field, evaluated at an arbitrary time instead of
-     * now. This is what lets a navigation computer aim at where a body WILL BE when the ship leaves
-     * hyperspace rather than where it was when the pilot pressed the button.
-     */
     /**
      * This body's day: its {@code rotationalPeriod} as the solar day, against the orbit that carries it round
      * its star — its own for a planet, its planet's for a moon. A body with no star to go round has a solar
-     * day equal to its sidereal turn.
+     * day equal to its sidereal turn. The turn itself is {@link BodyPassport#solarDay}; the carrier whose
+     * orbit it is measured against is this class's to resolve.
      */
     public dev.stannismod.stellurgy.environment.SolarDay solarDay() {
         DimensionProperties carrier = this;
@@ -2570,10 +2238,9 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
         }
         StellarBody host = carrier.getStar();
         double starOrbitTicks = host == null ? Double.POSITIVE_INFINITY
-                : AstronomicalBodyHelper.TICKS_PER_DAY * AstronomicalBodyHelper.getOrbitalPeriod(carrier.orbitalDist,
+                : AstronomicalBodyHelper.TICKS_PER_DAY * AstronomicalBodyHelper.getOrbitalPeriod(carrier.passport.orbitalDist,
                         host.getMass());
-        return dev.stannismod.stellurgy.environment.SolarDay.of(rotationalPeriod, tidallyLocked, starOrbitTicks,
-                carrier.isRetrograde, carrier.orbitThetaAt(0L));
+        return passport.solarDay(starOrbitTicks, carrier.passport.isRetrograde, carrier.orbitThetaAt(0L));
     }
 
     /**
@@ -2585,18 +2252,24 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
         return sidereal >= Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) Math.round(sidereal);
     }
 
+    /**
+     * This body's orbital angle (radians) at world tick {@code worldTick} — the same law
+     * {@link #updateOrbit()} applies to the live field, evaluated at an arbitrary time instead of
+     * now. This is what lets a navigation computer aim at where a body WILL BE when the ship leaves
+     * hyperspace rather than where it was when the pilot pressed the button. The angle law itself is
+     * {@link BodyPassport#orbitThetaAt}; the masses it is evaluated against are this class's to
+     * resolve.
+     */
     public double orbitThetaAt(long worldTick) {
-        double theta = 0d;
         if (isMoon() && getParentProperties() != null) {
-            theta = AstronomicalBodyHelper.getMoonOrbitalThetaAt(orbitalDist,
-                    (float) getParentProperties().getOrbitalMass(), worldTick);
-        } else {
-            StellarBody host = getStar();
-            if (host != null) {
-                theta = AstronomicalBodyHelper.getOrbitalThetaAt(orbitalDist, host.getMass(), worldTick);
-            }
+            return passport.moonOrbitThetaAt(worldTick,
+                    (float) getParentProperties().getOrbitalMass());
         }
-        return (theta + baseOrbitTheta) * (isRetrograde ? -1 : 1);
+        StellarBody host = getStar();
+        if (host != null) {
+            return passport.orbitThetaAt(worldTick, host.getMass());
+        }
+        return passport.orbitThetaFromRaw(0d);
     }
 
     public int getStarId() {
@@ -2610,53 +2283,85 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
 
     @Override
     public double getOrbitTheta() {
-        return orbitTheta;
+        return passport.orbitTheta;
     }
 
     @Override
     public long getOrbitalDist() {
-        return orbitalDist;
+        return passport.orbitalDist;
+    }
+
+    // Raw reads and writes of the passport's orbital numbers, for the callers that used to reach the
+    // fields directly. Plain stores, exactly the semantics those fields had.
+
+    public double getPrevOrbitalTheta() {
+        return passport.prevOrbitalTheta;
+    }
+
+    public double getOrbitalPhi() {
+        return passport.orbitalPhi;
+    }
+
+    public double getRotationalPhi() {
+        return passport.rotationalPhi;
+    }
+
+    public double getBaseOrbitTheta() {
+        return passport.baseOrbitTheta;
+    }
+
+    public boolean isRetrograde() {
+        return passport.isRetrograde;
+    }
+
+    public int getRotationalPeriod() {
+        return passport.rotationalPeriod;
+    }
+
+    public void setBaseOrbitTheta(double baseOrbitTheta) {
+        passport.baseOrbitTheta = baseOrbitTheta;
+    }
+
+    public void setOrbitTheta(double orbitTheta) {
+        passport.orbitTheta = orbitTheta;
+    }
+
+    public void setOrbitalPhi(double orbitalPhi) {
+        passport.orbitalPhi = orbitalPhi;
+    }
+
+    public void setRetrograde(boolean retrograde) {
+        passport.isRetrograde = retrograde;
+    }
+
+    public void setRotationalPeriod(int rotationalPeriod) {
+        passport.rotationalPeriod = rotationalPeriod;
     }
 
     public int getSeaLevel() {
-        return seaLevel;
+        return passport.getSeaLevel();
     }
 
     public void setSeaLevel(int sealevel) {
-        this.seaLevel = MathHelper.clamp(sealevel, 0, 255);
+        passport.setSeaLevel(sealevel);
     }
 
     /**
-     * The atmosphere&harr;orbit line of this dimension (blocks of world Y): the planet file's
-     * {@code <orbitHeight>} when it states one, else the line the BODY's radius puts there
-     * ({@link dev.stannismod.stellurgy.space.DescentShell#orbitLineWorldY}) — the same surface a
-     * descent crosses from outside. Read by a ship's takeoff, a descent's arrival height and a
-     * rocket's climb alike.
-     *
-     * <p><b>Empty for a dimension that is not a body with a size</b> — a world of another mod, the
-     * station and warp dimensions — unless its file states a line. There is no atmosphere to end
-     * there, and a number standing in for one would be a takeoff line nobody chose; the reader
-     * refuses instead and says why.</p>
+     * The atmosphere&harr;orbit line of this dimension (blocks of world Y) — see
+     * {@link BodyPassport#orbitLine} for the contract.
      */
     public OptionalInt orbitLine() {
-        if (orbitHeight != ORBIT_HEIGHT_UNSET) {
-            return OptionalInt.of(orbitHeight);
-        }
-        if (radius > BULK_UNSET) {
-            return OptionalInt.of(dev.stannismod.stellurgy.space.DescentShell.orbitLineWorldY(radius));
-        }
-        return OptionalInt.empty();
+        return passport.orbitLine();
     }
 
-    /** Set the per-dim orbit height, or {@link #ORBIT_HEIGHT_UNSET} to derive it from the body. */
+    /** Set the per-dim orbit height, or {@link BodyPassport#ORBIT_HEIGHT_UNSET} to derive it from the body. */
     public void setOrbitHeight(int height) {
-        this.orbitHeight = height < 0 ? ORBIT_HEIGHT_UNSET
-                : Math.max(dev.stannismod.stellurgy.space.TerrainHeightFinder.MAX_BUILD_Y, height);
+        passport.setOrbitHeight(height);
     }
 
     /** Whether an explicit per-dim orbit height is set (drives conditional XML/NBT export). */
     public boolean hasCustomOrbitHeight() {
-        return orbitHeight != ORBIT_HEIGHT_UNSET;
+        return passport.hasCustomOrbitHeight();
     }
 /*
     public int getTargetSeaLevel() {
@@ -2723,67 +2428,67 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
     }
 
     public void setGenerateCraters(boolean canGenerateCraters) {
-        this.canGenerateCraters = canGenerateCraters;
+        passport.setGenerateCraters(canGenerateCraters);
     }
 
     public boolean canGenerateCraters() {
-        return this.canGenerateCraters;
+        return passport.canGenerateCraters();
     }
 
     public float getCraterMultiplier() {
-        return craterFrequencyMultiplier;
+        return passport.getCraterMultiplier();
     }
 
     public void setCraterMultiplier(float craterFrequencyMultiplier) {
-        this.craterFrequencyMultiplier = clampFeatureFrequencyMultiplier(craterFrequencyMultiplier);
+        passport.setCraterMultiplier(craterFrequencyMultiplier);
     }
 
     public void setGenerateGeodes(boolean canGenerateGeodes) {
-        this.canGenerateGeodes = canGenerateGeodes;
+        passport.setGenerateGeodes(canGenerateGeodes);
     }
 
     public boolean canGenerateGeodes() {
-        return this.canGenerateGeodes;
+        return passport.canGenerateGeodes();
     }
 
     public float getGeodeMultiplier() {
-        return geodeFrequencyMultiplier;
+        return passport.getGeodeMultiplier();
     }
 
     public void setGeodeMultiplier(float geodeFrequencyMultiplier) {
-        this.geodeFrequencyMultiplier = clampFeatureFrequencyMultiplier(geodeFrequencyMultiplier);
+        passport.setGeodeMultiplier(geodeFrequencyMultiplier);
     }
 
     public void setGenerateVolcanos(boolean canGenerateVolcanos) {
-        this.canGenerateVolcanoes = canGenerateVolcanos;
+        passport.setGenerateVolcanos(canGenerateVolcanos);
     }
 
     public boolean canGenerateVolcanos() {
-        return this.canGenerateVolcanoes;
+        return passport.canGenerateVolcanos();
     }
 
     public float getVolcanoMultiplier() {
-        return volcanoFrequencyMultiplier;
+        return passport.getVolcanoMultiplier();
     }
 
     public void setVolcanoMultiplier(float volcanoFrequencyMultiplier) {
-        this.volcanoFrequencyMultiplier = clampFeatureFrequencyMultiplier(volcanoFrequencyMultiplier);
+        passport.setVolcanoMultiplier(volcanoFrequencyMultiplier);
     }
 
     public void setGenerateStructures(boolean canGenerateStructures) {
-        this.canGenerateStructures = canGenerateStructures;
+        passport.setGenerateStructures(canGenerateStructures);
     }
 
     public boolean canGenerateStructures() {
-        return canGenerateStructures;
+        return passport.canGenerateStructures();
     }
 
     public void setGenerateCaves(boolean canGenerateCaves) {
-        this.canGenerateCaves = canGenerateCaves;
+        passport.setGenerateCaves(canGenerateCaves);
     }
 
     public boolean canGenerateCaves() {
-        return this.canGenerateCaves;
+        return passport.canGenerateCaves();
     }
 
     /**
@@ -2841,11 +2546,11 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
         spacePosition.yaw = 0;
 
         double radius = isMoon()
-                ? MOON_SPACE_MAP_UNITS_PER_VIEW_UNIT * AstronomicalBodyHelper.moonViewUnits(orbitalDist)
+                ? MOON_SPACE_MAP_UNITS_PER_VIEW_UNIT * AstronomicalBodyHelper.moonViewUnits(passport.orbitalDist)
                         + MOON_SPACE_MAP_OFFSET
-                : orbitalDist / (double) AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU
+                : passport.orbitalDist / (double) AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU
                         * AstronomicalBodyHelper.SPACE_MAP_UNITS_PER_AU;
-        spacePosition = spacePosition.getFromSpherical(radius, orbitTheta);
+        spacePosition = spacePosition.getFromSpherical(radius, passport.orbitTheta);
 
         return spacePosition;
     }
@@ -2861,185 +2566,78 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
     }
 
     public boolean usesCustomWorldInfo() {
-        return customWorldInfo;
+        return passport.usesCustomWorldInfo();
     }
 
     public void updateCustomWorldInfo() {
-        boolean isDefault = getRainStartLength() == getThunderStartLength() && getRainStartLength() == WEATHER_START_LENGTH
-                && getRainProlongationLength() == getThunderProlongationLength() && getRainProlongationLength() == WEATHER_PROLONGATION_LENGTH
-                && getRainMarker() == 0 && getThunderMarker() == 0;
-        customWorldInfo = !isDefault;
+        passport.updateCustomWorldInfo();
     }
 
     //<editor-fold desc="Custom weather">
     public int getRainStartLength()
     {
-        return rainStartLength;
+        return passport.getRainStartLength();
     }
 
     public void setRainStartLength(int rainStartLength)
     {
-        this.rainStartLength = rainStartLength;
-        updateCustomWorldInfo();
+        passport.setRainStartLength(rainStartLength);
     }
 
     public int getThunderStartLength()
     {
-        return thunderStartLength;
+        return passport.getThunderStartLength();
     }
 
     public void setThunderStartLength(int thunderStartLength)
     {
-        this.thunderStartLength = thunderStartLength;
-        updateCustomWorldInfo();
+        passport.setThunderStartLength(thunderStartLength);
     }
 
     public int getRainProlongationLength()
     {
-        return rainProlongationLength;
+        return passport.getRainProlongationLength();
     }
 
     public void setRainProlongationLength(int rainProlongationLength)
     {
-        this.rainProlongationLength = rainProlongationLength;
-        updateCustomWorldInfo();
+        passport.setRainProlongationLength(rainProlongationLength);
     }
 
     public int getThunderProlongationLength()
     {
-        return thunderProlongationLength;
+        return passport.getThunderProlongationLength();
     }
 
     public void setThunderProlongationLength(int thunderProlongationLength)
     {
-        this.thunderProlongationLength = thunderProlongationLength;
-        updateCustomWorldInfo();
+        passport.setThunderProlongationLength(thunderProlongationLength);
     }
 
     public int getRainMarker() {
-        return rainMarker;
+        return passport.getRainMarker();
     }
 
     public int getThunderMarker() {
-        return thunderMarker;
+        return passport.getThunderMarker();
     }
 
     public void setRainMarker(int marker) {
-        this.rainMarker = marker;
-        updateCustomWorldInfo();
+        passport.setRainMarker(marker);
     }
 
     public void setThunderMarker(int marker) {
-        this.thunderMarker = marker;
-        updateCustomWorldInfo();
+        passport.setThunderMarker(marker);
     }
 
     public boolean isAcidicRain() {
-        return acidicRain;
+        return passport.isAcidicRain();
     }
 
     public void setAcidicRain(boolean acidicRain) {
-        this.acidicRain = acidicRain;
+        passport.setAcidicRain(acidicRain);
     }
     //</editor-fold>
-
-    /**
-     * Temperatures are stored in Kelvin
-     * This facilitates precise temperature calculations and specifications
-     * 286 is Earthlike (13 C), Hot is 52 C, Cold is -23 C. Snowball is absolute zero
-     */
-    public enum Temps {
-        TOOHOT(450),
-        HOT(325),
-        NORMAL(275),
-        COLD(250),
-        FRIGID(175),
-        SNOWBALL(0);
-
-        /** Effectively final, process lifetime: set once when the object is built. */
-        private final int temp;
-
-        Temps(int i) {
-            temp = i;
-        }
-
-        /**
-         * @return a temperature that refers to the supplied value
-         */
-
-        public static Temps getTempFromValue(int value) {
-            for (Temps type : Temps.values()) {
-                if (value >= type.temp)
-                    return type;
-            }
-            return SNOWBALL;
-        }
-
-        @Deprecated
-        public int getTemp() {
-            return temp;
-        }
-
-        public boolean hotterThan(Temps type) {
-            return this.compareTo(type) < 0;
-        }
-
-        public boolean hotterOrEquals(Temps type) {
-            return this.compareTo(type) <= 0;
-        }
-
-        public boolean colderThan(Temps type) {
-            return this.compareTo(type) > 0;
-        }
-
-        /**
-         * @param lowerBound lower Bound (inclusive)
-         * @param upperBound upper Bound (inclusive)
-         * @return true if this resides between the to bounds
-         */
-        public boolean isInRange(Temps lowerBound, Temps upperBound) {
-            return this.compareTo(lowerBound) <= 0 && this.compareTo(upperBound) >= 0;
-        }
-    }
-
-    /**
-     * Contains standardized pressure ranges for planets
-     * where 100 is earthlike, largers values are higher pressure
-     */
-    public enum AtmosphereTypes {
-        SUPERHIGHPRESSURE(800),
-        HIGHPRESSURE(200),
-        NORMAL(75),
-        LOW(25),
-        NONE(0);
-
-        /** Effectively final, process lifetime: set once when the object is built. */
-        private final int value;
-
-        AtmosphereTypes(int value) {
-            this.value = value;
-        }
-
-        public static AtmosphereTypes getAtmosphereTypeFromValue(int value) {
-            for (AtmosphereTypes type : AtmosphereTypes.values()) {
-                if (value > type.value)
-                    return type;
-            }
-            return NONE;
-        }
-
-        public int getAtmosphereValue() {
-            return value;
-        }
-
-        public boolean denserThan(AtmosphereTypes type) {
-            return this.compareTo(type) < 0;
-        }
-
-        public boolean lessDenseThan(AtmosphereTypes type) {
-            return this.compareTo(type) > 0;
-        }
-    }
 
     /**
      * Every field of this object is effectively final, process lifetime: set once when the object is built.
@@ -3129,36 +2727,54 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
             this.props = props;
         }
 
+        // The passport itself is plumbing, not a planet property; everything else non-static and
+        // non-final on either half is reachable by name.
+        private static boolean isLookupField(Field f) {
+            return !Modifier.isStatic(f.getModifiers()) && !Modifier.isFinal(f.getModifiers())
+                    && !f.getName().equals("passport");
+        }
+
+        // A passport field's handle is bound to the passport and drops the DimensionProperties the
+        // commands pass as the receiver, so every handle handed out here has the same shape as a
+        // main-field one: (DimensionProperties) -> value, (DimensionProperties, value) -> void.
         @Nullable
         public MethodHandle getPropertyGetter(String name) throws IllegalAccessException {
-            Optional<Field> field = Arrays.stream(props.getClass().getDeclaredFields())
-                    .filter(f -> !Modifier.isStatic(f.getModifiers()))
-                    .filter(f -> !Modifier.isFinal(f.getModifiers()))
-                    .filter(f -> f.getName().equalsIgnoreCase(name))
-                    .findFirst();
-            if (!field.isPresent()) {
-                return null;
+            Optional<Field> field = findField(name);
+            if (field.isPresent()) {
+                MethodHandle getter = LOOKUP.unreflectGetter(field.get());
+                if (field.get().getDeclaringClass() == BodyPassport.class) {
+                    return MethodHandles.dropArguments(getter.bindTo(props.passport), 0, DimensionProperties.class);
+                }
+                return getter;
             }
-            return LOOKUP.unreflectGetter(field.get());
+            return null;
         }
 
         @Nullable
         public MethodHandle getPropertySetter(String name) throws IllegalAccessException {
-            Optional<Field> field = Arrays.stream(props.getClass().getDeclaredFields())
-                    .filter(f -> !Modifier.isStatic(f.getModifiers()))
-                    .filter(f -> !Modifier.isFinal(f.getModifiers()))
+            Optional<Field> field = findField(name);
+            if (field.isPresent()) {
+                MethodHandle setter = LOOKUP.unreflectSetter(field.get());
+                if (field.get().getDeclaringClass() == BodyPassport.class) {
+                    return MethodHandles.dropArguments(setter.bindTo(props.passport), 0, DimensionProperties.class);
+                }
+                return setter;
+            }
+            return null;
+        }
+
+        private static Optional<Field> findField(String name) {
+            return Arrays.stream(new Class<?>[]{DimensionProperties.class, BodyPassport.class})
+                    .flatMap(c -> Arrays.stream(c.getDeclaredFields()))
+                    .filter(PropLookup::isLookupField)
                     .filter(f -> f.getName().equalsIgnoreCase(name))
                     .findFirst();
-            if (!field.isPresent()) {
-                return null;
-            }
-            return LOOKUP.unreflectSetter(field.get());
         }
 
         public static List<String> getPropertyNames(boolean fromSet) {
-            return Arrays.stream(DimensionProperties.class.getDeclaredFields())
-                    .filter(f -> !Modifier.isStatic(f.getModifiers()))
-                    .filter(f -> !Modifier.isFinal(f.getModifiers()))
+            return Arrays.stream(new Class<?>[]{DimensionProperties.class, BodyPassport.class})
+                    .flatMap(c -> Arrays.stream(c.getDeclaredFields()))
+                    .filter(PropLookup::isLookupField)
                     .filter(f -> {
                         // Only primitives or Strings (and array variants) can be set by command
                         if (fromSet) {

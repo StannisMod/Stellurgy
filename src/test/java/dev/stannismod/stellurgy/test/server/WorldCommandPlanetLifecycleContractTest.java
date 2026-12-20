@@ -177,11 +177,11 @@ public class WorldCommandPlanetLifecycleContractTest extends AbstractSharedServe
     @Test
     @Pins("INV-CMD-04")
     @RedWitness(verdict = "the overworld's density must become the one the operator set",
-            member = "DimensionProperties#setAtmosphereDensity",
+            member = "BodyPassport#setAtmosphereDensity",
             at = "Math.round(entry.getValue() * ((double) target / total))", replacedBy = "entry.getValue()",
             fails = "the overworld's density must become the one the operator set", on = "2026-10-26")
     @RedWitness(verdict = "every gas must keep its share of the air",
-            member = "DimensionProperties#setAtmosphereDensity",
+            member = "BodyPassport#setAtmosphereDensity",
             at = "Math.round(entry.getValue() * ((double) target / total))",
             replacedBy = "Math.round((double) target / air.composition().size())",
             fails = "every gas must keep its share of the air", on = "2026-10-26")

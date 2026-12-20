@@ -146,7 +146,7 @@ system makes the caller decide, instead of receiving a 30 K zero-radius "star" (
 `appendRetinue` (`ClusteredGalaxyGenerator.java:553`) walks `count` bodies; `retinueSize` is a shifted exponential, 3 + tail,
 hard-capped at 24 because the derivation runs on every query (`ClusteredGalaxyGenerator.java:148-155, 663`). For each body the
 **orbit is drawn first** (log-uniform over the star's own zone, a slot per body so order never swaps:
-`PlanetDerivation.java:241`) and the cell **follows from the orbit** by evaluating the body's own law at `NAME_TICK`
+`PlanetDerivation.java:242`) and the cell **follows from the orbit** by evaluating the body's own law at `NAME_TICK`
 (`ClusteredGalaxyGenerator.java:710`). A body whose orbit lies past the system's clear space is **dropped, never moved
 inward**, and one inside an unstable band around a companion (⅓–3× its separation) is dropped too
 (`ClusteredGalaxyGenerator.java:573-577, 1553`); a body whose first cell is taken is walked round its ring by the golden angle
@@ -229,7 +229,7 @@ A **touch** pins the procedural system whose neighbourhood holds the cell (`Univ
 properties and its full body list are snapshotted into `pinnedSystems`, keyed by anchor cell, immune to later seed / config /
 XML edits; a pin is placed into `byCell` / `byStar` like an authored placement (`UniverseRegistry.java:1348`). Triggers:
 `addPoi` (`UniverseRegistry.java:964`), every telescope `characterise` (`TelescopeScan.java:253`), the realizer
-(`PlanetRealizer.java:82`), and the upgrade command's crystal sweep (`command/sub/universe/UniverseUpgradeCommand.java:87`). A
+(`PlanetRealizer.java:83`), and the upgrade command's crystal sweep (`command/sub/universe/UniverseUpgradeCommand.java:87`). A
 starless system pins as a `ROGUE_PLANET` primary (`UniverseRegistry.java:1004-1006`). Within a cell the only identity a
 realizable body has is its **variant** = its index among `realizableBodiesAt(cell)` (stars, station slots and belts
 excluded, `UniverseRegistry.java:1105-1120`); `variantOf` matches by cell, kind, orbit, offset law AND frame (siblings share
@@ -242,16 +242,16 @@ system is frozen against a later retune), `TelescopeRegionScanTest.java:605` (a 
 `PlanetRealizationTest.java:373` (an unpinned system refuses the rewrite), `PlanetRealizationTest.java:343, 154`.
 
 ### MECH-UNI-12 — A body's physics is derived in a fixed order
-`PlanetDerivation.derive` (`PlanetDerivation.java:330`) draws, from `(seed, body cell, variant)` and the star: metallicity (a
-property of the STAR, keyed on the anchor, `PlanetDerivation.java:196`), the orbit's bare temperature, giant-or-not (chance by
-snow line, `PlanetDerivation.java:85, 301`), radius, mass (rock `M=ρR^3.7`, giant from Jupiter), gravity `M/R²` (derived,
-clamped), pressure from atmospheric retention (`PlanetDerivation.java:529`), then **type = a weighted draw among every preset
+`PlanetDerivation.derive` (`PlanetDerivation.java:331`) draws, from `(seed, body cell, variant)` and the star: metallicity (a
+property of the STAR, keyed on the anchor, `PlanetDerivation.java:197`), the orbit's bare temperature, giant-or-not (chance by
+snow line, `PlanetDerivation.java:86, 302`), radius, mass (rock `M=ρR^3.7`, giant from Jupiter), gravity `M/R²` (derived,
+clamped), pressure from atmospheric retention (`PlanetDerivation.java:530`), then **type = a weighted draw among every preset
 that admits the world, each tested at the temperature it would have if it were that type** (albedo is the type's;
-`PlanetTypes.java:129, 151`), then what air the world actually KEEPS (`PlanetDerivation.java:368` — a world that keeps none
+`PlanetTypes.java:129, 151`), then what air the world actually KEEPS (`PlanetDerivation.java:369` — a world that keeps none
 reports pressure 0 and its bare temperature, type kept if it admits that, else redrawn among airless types), terrain from the
-type's list, oxygen as an independent rare biology roll, rings, a drawn (not gravity-derived) day (`PlanetDerivation.java:492`).
-**Zoning emerges; nothing is placed by hand.** `deriveRogue` (`PlanetDerivation.java:428`) drops everything that needs a star:
-one kind `ROGUE_PLANET`, residual temperature `35 K·g^¼` (`PlanetDerivation.java:471`), no oxygen, no lock. No type admitting a
+type's list, oxygen as an independent rare biology roll, rings, a drawn (not gravity-derived) day (`PlanetDerivation.java:493`).
+**Zoning emerges; nothing is placed by hand.** `deriveRogue` (`PlanetDerivation.java:429`) drops everything that needs a star:
+one kind `ROGUE_PLANET`, residual temperature `35 K·g^¼` (`PlanetDerivation.java:472`), no oxygen, no lock. No type admitting a
 world yields `null` → `unclassified`, **reported, never substituted** (`PlanetTypes.java:151-168`). Overlap is by weight, never
 first match; the terrain draw drops entries naming a `WorldType` the modset lacks BEFORE drawing (`PlanetTypes.java:189-207`).
 Every constant is `tunable` and unpinned; relations are pinned. `[V]` `[T]` `PlanetDerivationTest.java:660` (an unadmitted
@@ -259,25 +259,25 @@ world is reported, not substituted), `PlanetDerivationTest.java:681` (a scanned 
 `PlanetDerivationTest.java:263` (a moon is not a copy of its planet).
 
 ### MECH-UNI-13 — Realization: an arrival materializes, never rolls
-Two entries, one per kind of arrival, both ending in `materializeVariant` (`PlanetRealizer.java:258`). **A gas giant is realized
+Two entries, one per kind of arrival, both ending in `materializeVariant` (`PlanetRealizer.java:259`). **A gas giant is realized
 when a craft is recorded in its ZONE** (ruling 2026-10-05): `ShipLedger#settle` tells its observer
 (`ShipLedger.java:103-105`), which `SpaceSubsystem` wires (`SpaceSubsystem.java:103`) to hand the body whose zone the address names —
 the craft's own galactic cell, or the cell its zone key names (`SpaceSubsystem.java:554-557`, the same reading C19's membership
-uses) — to `PlanetRealizer.realizeOnZoneEntry` (`PlanetRealizer.java:205`), which answers `INVALID_PLANET` for every kind but
+uses) — to `PlanetRealizer.realizeOnZoneEntry` (`PlanetRealizer.java:206`), which answers `INVALID_PLANET` for every kind but
 `GAS_GIANT`, pins, and materializes properties with no Forge world (INV-DIM-09). Every way into a cell ends in that `settle`
 (seam and zone crossings, hyperspace and short-jump arrivals, entry, restore), so none needs a hook of its own; idempotent, so
 every settle may report. Before it a moonless giant never became a place and the gas-harvest loop could not start over it.
 `[V]` `[T]` `ProceduralPlanetRealizationTest#aGasGiantBecomesAPlaceWhenACraftIsRecordedInItsZone`.
-**A descent realizes everything else**: `PlanetRealizer.realize` (`PlanetRealizer.java:73`). Order: **pin first**; refuse a
-kind that cannot descend (`PlanetRealizer.java:91`); find the variant (`PlanetRealizer.java:92`); return the existing dimension
-if the body has one (`PlanetRealizer.java:98-101`); a moon reached before its parent first realizes its parent — a gas giant's
-moons always take this path (`PlanetRealizer.java:162-185`); else allocate a dimension id, derive the profile through
-`UniverseRegistry#derivedProfileOf` (`PlanetRealizer.java:222`),
+**A descent realizes everything else**: `PlanetRealizer.realize` (`PlanetRealizer.java:74`). Order: **pin first**; refuse a
+kind that cannot descend (`PlanetRealizer.java:92`); find the variant (`PlanetRealizer.java:93`); return the existing dimension
+if the body has one (`PlanetRealizer.java:99-102`); a moon reached before its parent first realizes its parent — a gas giant's
+moons always take this path (`PlanetRealizer.java:163-186`); else allocate a dimension id, derive the profile through
+`UniverseRegistry#derivedProfileOf` (`PlanetRealizer.java:223`),
 `materialize` it into `DimensionProperties` (profile numbers STATED, never recomputed; the type's albedo, biomes, sea level, ore
 table and terrain fixed here — from then on the SAVE owns how the world generates), register it, and write the dimension onto
-the pinned body (`PlanetRealizer.java:216-237`). A moon's orbital distance comes from the law its cell rides, its star-distance
-stays the parent's (`PlanetRealizer.java:264-271`). A procedural star keeps its synthetic negative id and is added to the
-catalogue on first realization (`PlanetRealizer.java:207-214`). There is no un-realize path. `[V]` `[T]`
+the pinned body (`PlanetRealizer.java:217-238`). A moon's orbital distance comes from the law its cell rides, its star-distance
+stays the parent's (`PlanetRealizer.java:265-272`). A procedural star keeps its synthetic negative id and is added to the
+catalogue on first realization (`PlanetRealizer.java:208-215`). There is no un-realize path. `[V]` `[T]`
 `ProceduralPlanetRealizationTest.java:77` (a realized planet matches `derived`, field by field — Open questions for the moon
 case), `ProceduralPlanetRealizationTest.java:175` (a moon realized before its parent is still a moon).
 
@@ -366,12 +366,12 @@ server in one JVM never sees another's model.
 ## Invariants
 
 - **INV-UNI-01 — at most one REAL body per cell** `[V][BEH]` (locked 2026-07-28, [universe-model](../universe-model.md) §4, C15 ADDR-4). Every real body, a moon included, owns its own cell; a zone-qualified key never equals a galactic one, so moons are compared against siblings of their zone only. The generator enforces it by claiming cells (`ClusteredGalaxyGenerator.java:437, 721`); for authored systems it is only AUDITED and reported, never repaired (`SystemContent.java:397-420`). `[V]` `[T]` `SystemRetinueTest.java:155` (procedural; moons skipped there).
-- **INV-UNI-02 — every procedural answer is a pure function of (seed, config, schema).** `[V][BEH]` No `Random`, no clock, no registry read inside the generator or `PlanetDerivation`; a body's profile is keyed on its CELL, not its list index, so it survives a pin. `[V]` `PlanetDerivation.java:312-320` `[T]` `ClusteredGalaxyGeneratorTest.java:179, 1084`. **Qualification**: `PlanetTypes.drawTerrain` consults the running modset (`PlanetTypes.java:196`), so the *terrain* leg holds only for a fixed modset (Open questions).
+- **INV-UNI-02 — every procedural answer is a pure function of (seed, config, schema).** `[V][BEH]` No `Random`, no clock, no registry read inside the generator or `PlanetDerivation`; a body's profile is keyed on its CELL, not its list index, so it survives a pin. `[V]` `PlanetDerivation.java:313-321` `[T]` `ClusteredGalaxyGeneratorTest.java:179, 1084`. **Qualification**: `PlanetTypes.drawTerrain` consults the running modset (`PlanetTypes.java:196`), so the *terrain* leg holds only for a fixed modset (Open questions).
 - **INV-UNI-03 — a name never depends on time; where a body IS does.** `[V][BEH]` A cell name is derived at `NAME_TICK = 0`, then recorded; position is a law evaluated at a stated tick, never stored as an absolute. `[V]` `SystemContent.java:97`, `SystemBody.java:268-279` `[T]` `UniverseRegistryTest.java:120`, `SystemContentTest.java:391`. C15 ADDR-1, ADDR-2, ADDR-12.
 - **INV-UNI-04 — a body's name lies inside its system's neighbourhood, and every body attributes back to its anchor.** `[V][BEH]` Authored names are clamped into `min(s/2, SEAT_MARGIN) − 2` cells of the anchor (`SystemContent.java:474-478, 495-502`); procedural names into the seat's own lattice cell (`ClusteredGalaxyGenerator.java:1007-1025`); a recorded name outside its box is re-derived. `[V]` `[T]` `ClusteredGalaxyGeneratorTest.java:636`, `UniverseRegistryTest.java:580`.
 - **INV-UNI-05 — a point is inside at most one galaxy, and a galaxy never leaves its cube.** `[V][BEH]` Satellites are ≥ 1 primary diameter out and ≤ 0.3 R across; the seat margin is the whole retinue's reach, not the primary's radius; the drift is clamped. `[V]` `GalaxyField.java:196-214, 662-684` `[T]` `GalaxyFieldTest.java:503, 709`.
 - **INV-UNI-06 — nothing procedural stands inside an authored neighbourhood; a pin clears nothing.** `[V][BEH]` One predicate (`UniverseRegistry.java:408`) serves attribution, survey territory and region. `[V]` `[T]` `AuthoredNeighbourhoodTest.java:85, 153`. C15 ADDR-23. (ADDR-25's pinned-box clause is KNOWN OPEN — Open questions.)
-- **INV-UNI-07 — a touched system is frozen, a realized body is never un-realized, realization writes only into a pin.** `[V][BEH]` Pinned by `ProceduralPlanetRealizationTest#aProceduralBodyBecomesTheWorldTheScanDescribed`. `realizeBody` refuses an unpinned system; a second descent into the same cell reuses the world. `[V]` `UniverseRegistry.java:1056-1064`, `PlanetRealizer.java:98-101` `[T]` `PlanetRealizationTest.java:373, 343`.
+- **INV-UNI-07 — a touched system is frozen, a realized body is never un-realized, realization writes only into a pin.** `[V][BEH]` Pinned by `ProceduralPlanetRealizationTest#aProceduralBodyBecomesTheWorldTheScanDescribed`. `realizeBody` refuses an unpinned system; a second descent into the same cell reuses the world. `[V]` `UniverseRegistry.java:1056-1064`, `PlanetRealizer.java:99-102` `[T]` `PlanetRealizationTest.java:373, 343`.
 - **INV-UNI-08 — a stamped save is never opened under a different universe.** `[V][SYS]` An unknown schema version, a changed `<galaxyGen>` fingerprint (unless armed), an edited released metric, an edited released derivation: each throws `UniverseSchemaMismatchException` and aborts the load. `[V]` `UniverseRegistry.java:1657-1732` `[T]` `UniverseRegistryTest.java:782, 805, 977, 1026` (the derivation refusal has no test). FOR: INV-UNI-02.
 - **INV-UNI-09 — a body cannot be built with an offset outside its own cell.** `[V][SYS]` Refused at construction, never clamped. `[V]` `SystemBody.java:154-173` `[T]` `SystemBodyTest.java:210`. FOR: INV-UNI-04.
 - **INV-UNI-10 — an unwalkable survey is refused, not clamped; a pointing that merely exceeds the look budget is shortened.** `[V][BEH]` `ConeWalk.java:147-166`, `RegionScan.java:109-118, 540-566` `[T]` `TelescopeRegionScanTest.java:304`, `TelescopeReachTest.java:50`.
@@ -384,7 +384,7 @@ server in one JVM never sees another's model.
 - **INV-UNI-17** [T][BEH] A cloud is read wherever it reaches, past its own cluster's ball: a density reading and a sight line's column both gather every cloud that can reach them (`cloudsReaching`, `NebulaField.java:177-183, 204-222`; MECH-UNI-15). Pinned by `NebulaReachesPastItsClusterTest#aPointOutsideTheClusterButInsideItsCloudHasMatter`, `…#aLineThroughACloudOutsideItsClusterCrossesMatter`.
 - **INV-UNI-18** [T][BEH] A galaxy table with no type large enough to hold authored content promises authored content no more reach than its smallest type holds, `(1 − HOME_GALAXY_ORIGIN_FRACTION)` of that type's smallest radius, so an anchor past it is reported to the pack author at load (`GalaxyField.java:713-722`, `UniverseRegistry.java:1438-1445`). Pinned by `AuthoredReachGuaranteeTest#aTableOfDwarfsIsPromisedNoMoreThanItsSmallestDwarfHolds`.
 - **INV-UNI-19** [T][SYS] A survey of a sky whose generator states no star table is ranged against the stock table, and its tuning says so (`reachAssumesStockSky`, `RegionScan.java:484-505, 517-519`); a sky that states its own table is not marked. FOR: MECH-UNI-16, a pointing's reach is derived from the brightest star the sky can produce. Pinned by `ASurveyReachSaysWhoseSkyItWasMeasuredAgainstTest#aSkyWithNoStarTableIsSurveyedAgainstTheStockOneAndSaysSo`.
-- **INV-UNI-20** [T][BEH] A gas giant becomes a place — properties of its own — when a craft is recorded in its zone: every recording of a craft in a cell tells the ledger's observer, which hands the body whose zone the address names to the realizer (`ShipLedger.java:103-105`, `SpaceSubsystem.java:572-579`, `PlanetRealizer.java:205-211`; MECH-UNI-13). Pinned by `ProceduralPlanetRealizationTest#aGasGiantBecomesAPlaceWhenACraftIsRecordedInItsZone`.
+- **INV-UNI-20** [T][BEH] A gas giant becomes a place — properties of its own — when a craft is recorded in its zone: every recording of a craft in a cell tells the ledger's observer, which hands the body whose zone the address names to the realizer (`ShipLedger.java:103-105`, `SpaceSubsystem.java:572-579`, `PlanetRealizer.java:206-212`; MECH-UNI-13). Pinned by `ProceduralPlanetRealizationTest#aGasGiantBecomesAPlaceWhenACraftIsRecordedInItsZone`.
 
 ## Failure modes & edge cases
 
@@ -394,13 +394,13 @@ server in one JVM never sees another's model.
 - **Bounded work, not bounded fiction**: region queries cap at 20 000 systems and LOG the cap (`ClusteredGalaxyGenerator.java:205, 386-390`); retinue ≤ 24, nebula column ≤ 512 samples, ≤ 96 seat retries, ≤ 10⁶ shells (`ConeWalk.java:51`) — all stated as bounds on WORK.
 - **Per-query cost**: `allSystemBodies` runs on every registry query; `ReportOnce` exists because an unguarded report floods the log (28 061 clamp warnings in one playtest: `ReportOnce.java:10-14`).
 - **A zoned cell cannot be placed without its lattice width** (`AbsolutePos.ofCellName` throws); hence `addPoisOf` resolves a frame only when a POI exists (`UniverseRegistry.java:666-675`) and `zoneLatticeBlocks` READS the width from bodies' names rather than recomputing it (`UniverseRegistry.java:733-745`).
-- **Starless primaries cannot descend yet** (`SystemBodyKind.java:42-48`); `materializeVariant` also refuses a system with no star (`PlanetRealizer.java:200-204`).
+- **Starless primaries cannot descend yet** (`SystemBodyKind.java:42-48`); `materializeVariant` also refuses a system with no star (`PlanetRealizer.java:201-205`).
 - **No server / no registry**: `UniverseRegistry.get` returns `null`; `bodiesAtOnServer` returns an empty list when Forge is not bootstrapped (`UniverseRegistry.java:885-900`) — the caller's own fallback (the flat ring) is the contract.
 
 ## Integration seams
 
 - **Boot**: `Stellurgy#serverStarted` → `UniverseRegistry.populate` (`Stellurgy.java:1715`); `DimensionManager` stages the pack's `<galaxyGen>` and authored anchors and owns the `ReportOnce` (`dimension/DimensionManager.java:94`; `dimension/DimensionManager.java:586` forgets a deleted dimension's name).
-- **XML**: `XMLPlanetLoader` reads and writes `<galaxyGen>` (`util/XMLPlanetLoader.java:68, 335, 2085, 2150` — the last folds declared galaxies into the config).
+- **XML**: `XMLPlanetLoader` reads and writes `<galaxyGen>` (`util/XMLPlanetLoader.java:69, 336, 2086, 2151` — the last folds declared galaxies into the config).
 - **Zone entry**: `space/SpaceSubsystem.java:566,579` (the ledger's settle observer) calls `PlanetRealizer.realizeOnZoneEntry`.
 - **Descent**: `tile/TileAdvancedFlightComputer.java:698-699` calls `PlanetRealizer.realize`; `space/ShipEntryController.java:331` reads `bodiesAtOnServer`.
 - **Survey**: `tile/multiblock/TileObservatory.java:1156` → `TelescopeScan.resolveBatch`; crystals are `navigation/` types (`CrystalEntry`, `ItemMemoryCrystal`).
@@ -439,5 +439,5 @@ server in one JVM never sees another's model.
 Leads only (reported to the caller; no `FIND-` filed from this pass).
 
 5. **Pinned neighbours misattribute (named in C15 ADDR-25).** The stored-anchor index holds one anchor per super-cell (`UniverseRegistry.java:511-533`) while a territory holds up to `k³ = 27` seats under the shipped abundance, so pinning two seats of one territory attributes the second system's *other* cells to the first. The warning it prints tells the author to "fix the XML anchors" even when the colliding anchors are pins (`UniverseRegistry.java:524-526`).
-7. **Terrain is not a pure function of the seed — and is not promised to be.** `PlanetTypes.drawTerrain` filters by the live modset (`PlanetTypes.java:189-207`) and is not part of `derivationFingerprintOf`, so removing a mod changes which terrain a never-realized body will get; realized worlds are fixed (`PlanetRealizer.java:337`). `<planetType>` edits are likewise outside every fingerprint. **Contract: nothing about a body's terrain is promised before it is landed on**; the realization is what fixes it. Not established: whether a graded-discovery reading (`PlanetInfoField` terrain at `APPROACH`, MECH-UNI-16) shows terrain before a landing, which this contract would make a reading of a draw rather than of the world.
+7. **Terrain is not a pure function of the seed — and is not promised to be.** `PlanetTypes.drawTerrain` filters by the live modset (`PlanetTypes.java:189-207`) and is not part of `derivationFingerprintOf`, so removing a mod changes which terrain a never-realized body will get; realized worlds are fixed (`PlanetRealizer.java:338`). `<planetType>` edits are likewise outside every fingerprint. **Contract: nothing about a body's terrain is promised before it is landed on**; the realization is what fixes it. Not established: whether a graded-discovery reading (`PlanetInfoField` terrain at `APPROACH`, MECH-UNI-16) shows terrain before a landing, which this contract would make a reading of a draw rather than of the world.
 9. **Stale citations in neighbouring docs** (recorded here because this doc now owns the source root): C15 ADDR-23 / ADDR-24 cite `UniverseRegistry#clearOfAuthored:398`, `anchorForCell:309`, `anchorsInTerritory:544`, `systemsInRegion:581`, `authoredBySuperIndex:449`, `neighbourhoodReach:377`, `storedAnchorNear:347`, `withDerivedRetinue:2024` and `IGalaxyGenerator#neighbourhoodOf:131` — now `UniverseRegistry.java:408, 319, 554, 591, 459, 387, 357, 2135` and `IGalaxyGenerator.java:133`; `universe-model.md` §7.1 cites lines 158-164, 1534-1570 and 167-190 of `UniverseRegistry.java` for the instance-field model, the populate pairing and `bindReports` — they are now at `UniverseRegistry.java:173-181` (fields), `UniverseRegistry.java:1800-1834` (populate) and `UniverseRegistry.java:183-206` (bind); and its "two refusals" count is four in the code (`UniverseRegistry.java:1674, 1688, 1702, 1722`). C15 ADDR-3 states the box as `minSpacing/2 − BOX_MARGIN_CELLS`, but the clamp is `min(s/2, SEAT_MARGIN_CELLS) − 2` (`SystemContent.java:474-478`) while attribution uses the un-reduced `s/2` (`UniverseRegistry.java:387-389`); `00-index.md:15` counts `universe/` as 45 files / 12 568 loc (now 47 / 13 104).

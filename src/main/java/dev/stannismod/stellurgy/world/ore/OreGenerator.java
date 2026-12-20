@@ -1,6 +1,7 @@
 package dev.stannismod.stellurgy.world.ore;
 
 import dev.stannismod.stellurgy.api.StellurgyConfiguration;
+import dev.stannismod.stellurgy.dimension.BodyPassport;
 import dev.stannismod.stellurgy.dimension.DimensionManager;
 import dev.stannismod.stellurgy.dimension.DimensionProperties;
 import dev.stannismod.stellurgy.libvulpes.api.material.AllowedProducts;
@@ -65,7 +66,7 @@ public class OreGenerator extends WorldGenerator implements IWorldGenerator {
             if (StellurgyConfiguration.getCurrentConfig().generateDilithium) {
                 int dilithiumChance = StellurgyConfiguration.getCurrentConfig().dilithiumPerChunk;
                 if (world.provider instanceof WorldProviderPlanet) {
-                    dilithiumChance = DimensionProperties.AtmosphereTypes.getAtmosphereTypeFromValue(DimensionManager.getInstance().getDimensionProperties(world.provider.getDimension()).getAtmosphereDensity()) == DimensionProperties.AtmosphereTypes.NONE ? StellurgyConfiguration.getCurrentConfig().dilithiumPerChunkMoon : StellurgyConfiguration.getCurrentConfig().dilithiumPerChunk;
+                    dilithiumChance = BodyPassport.AtmosphereTypes.getAtmosphereTypeFromValue(DimensionManager.getInstance().getDimensionProperties(world.provider.getDimension()).getAtmosphereDensity()) == BodyPassport.AtmosphereTypes.NONE ? StellurgyConfiguration.getCurrentConfig().dilithiumPerChunkMoon : StellurgyConfiguration.getCurrentConfig().dilithiumPerChunk;
                 }
 
                 for (int i = 0; i < dilithiumChance; i++) {

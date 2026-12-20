@@ -42,7 +42,7 @@ public final class TimeOfDay {
         if (props == null || props.isTidallyLocked()) {
             return OptionalLong.empty();
         }
-        long day = props.rotationalPeriod;
+        long day = props.getRotationalPeriod();
         long now = props.solarDay().timeOfDayAt(SpaceSubsystem.spaceClock(), 0d);
         return OptionalLong.of(day - Math.floorMod(now, day));
     }
@@ -56,7 +56,7 @@ public final class TimeOfDay {
         if (props == null || props.isTidallyLocked()) {
             return OptionalLong.empty();
         }
-        long day = props.rotationalPeriod;
+        long day = props.getRotationalPeriod();
         long now = props.solarDay().timeOfDayAt(SpaceSubsystem.spaceClock(), 0d);
         return OptionalLong.of(Math.floorMod(timeOfDay - now, day));
     }
@@ -75,6 +75,6 @@ public final class TimeOfDay {
             return null;
         }
         DimensionProperties props = DimensionManager.getInstance().getDimensionPropertiesOrNull(dim);
-        return props == null || props.rotationalPeriod <= 0 ? null : props;
+        return props == null || props.getRotationalPeriod() <= 0 ? null : props;
     }
 }

@@ -79,7 +79,7 @@ public class PlanetFileStatesItsAirTest {
         return null;
     }
 
-    @RedWitness(member = "DimensionProperties#authorAtmosphere", at = "air = authored;",
+    @RedWitness(member = "BodyPassport#authorAtmosphere", at = "air = authored;",
             replacedBy = "air = AirState.vacuum();", fails = "the carbon dioxide stated expected:<965000000> but was:<0>",
             on = "2026-10-17")
     @Test

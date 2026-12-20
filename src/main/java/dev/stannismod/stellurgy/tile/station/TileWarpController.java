@@ -145,10 +145,10 @@ public class TileWarpController extends TileEntity implements ITickable, IModula
     /** The fuel a warp between two planets of one system costs: their separation, never below 1. */
     private static int intraSystemCost(DimensionProperties from, DimensionProperties to) {
         double auPerUnit = 1d / AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU;
-        double x1 = from.orbitalDist * auPerUnit * MathHelper.cos((float) from.orbitTheta);
-        double y1 = from.orbitalDist * auPerUnit * MathHelper.sin((float) from.orbitTheta);
-        double x2 = to.orbitalDist * auPerUnit * MathHelper.cos((float) to.orbitTheta);
-        double y2 = to.orbitalDist * auPerUnit * MathHelper.sin((float) to.orbitTheta);
+        double x1 = from.getOrbitalDist() * auPerUnit * MathHelper.cos((float) from.getOrbitTheta());
+        double y1 = from.getOrbitalDist() * auPerUnit * MathHelper.sin((float) from.getOrbitTheta());
+        double x2 = to.getOrbitalDist() * auPerUnit * MathHelper.cos((float) to.getOrbitTheta());
+        double y2 = to.getOrbitalDist() * auPerUnit * MathHelper.sin((float) to.getOrbitTheta());
         double separationAu = Math.sqrt(Math.pow((x1 - x2), 2) + Math.pow((y1 - y2), 2));
         return Math.max((int) (separationAu * WARP_FUEL_PER_AU), 1);
     }
@@ -690,12 +690,12 @@ public class TileWarpController extends TileEntity implements ITickable, IModula
         if (id == 0)
             return dimCache.getAtmosphereDensity() / 2;
         else if (id == 1 && dimCache.isMoon())
-            return (int) (AstronomicalBodyHelper.moonViewUnits(dimCache.orbitalDist) * DISTANCE_GAUGE_PER_MOON_VIEW_UNIT);
+            return (int) (AstronomicalBodyHelper.moonViewUnits(dimCache.getOrbitalDist()) * DISTANCE_GAUGE_PER_MOON_VIEW_UNIT);
         else if (id == 1)
-            return (int) (dimCache.orbitalDist / (double) AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU
+            return (int) (dimCache.getOrbitalDist() / (double) AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU
                     * DISTANCE_GAUGE_PER_AU);
         else if (id == 2)
-            return (int) (dimCache.gravitationalMultiplier * 50);
+            return (int) (dimCache.getGravitationalMultiplier() * 50);
         else if (id == 3) {
             return MAX_PROGRESS;
         }

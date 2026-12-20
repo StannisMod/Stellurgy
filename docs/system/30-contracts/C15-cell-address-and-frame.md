@@ -72,7 +72,7 @@ splits **cell** in three; a clause that conflates the three is a bug in the clau
   naming tick (`SystemContent.java:306-314`), so with `HALF_CELL / BLOCKS_PER_DISTANCE_UNIT` =
   16 000 000 / 400 = 40 000 units (`GalacticCoord.java:56`, `AstronomicalBodyHelper.java:113`) any orbit
   of radius under 40 000 units (about 0.027 AU) is named into its star's cell, and an authored orbit may be
-  as small as `DimensionProperties.MIN_DISTANCE` = 1 (`XMLPlanetLoader.java:1411`) `[V]`. Whether a
+  as small as `BodyPassport.MIN_DISTANCE` = 1 (`XMLPlanetLoader.java:1413`) `[V]`. Whether a
   shipped or default galaxy holds such an orbit is unverified `[A]`. POIs are never audited. FOR: ADDR-15.
 - **ADDR-5** — retired. (Superseded by ADDR-17: a moon has a name of its own.)
 

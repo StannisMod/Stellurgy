@@ -120,9 +120,9 @@ public class UniverseRegistryTest {
         // derivation to answer differently. At the 12 000 km this literal used to be (a distance
         // unit is a LENGTH now, not a hundredth of an AU) every angle lands in the same cell, so the
         // re-derivation agrees by accident and the leg proves nothing.
-        body.orbitalDist = AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU * 6 / 5;
-        body.baseOrbitTheta = 0.4;
-        body.orbitalPhi = 0;
+        body.setParentOrbitalDistance(AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU * 6 / 5);
+        body.setBaseOrbitTheta(0.4);
+        body.setOrbitalPhi(0);
         body.setStar(host);
         testUniverse.setStarLookup(id -> id == 4321 ? host : null);
 
@@ -136,7 +136,7 @@ public class UniverseRegistryTest {
 
         // The authored orbit changes under it — a re-save of the world's XML, an author's edit, a
         // change to this arithmetic. A recorded name must not notice.
-        body.baseOrbitTheta = 2.9;
+        body.setBaseOrbitTheta(2.9);
 
         UniverseRegistry round = testUniverse.newRegistry();
         round.readFromNBT(tag);
@@ -488,9 +488,9 @@ public class UniverseRegistryTest {
     /** A catalogued star's authored planet, wired through the lookup seam. */
     private static DimensionProperties bodyOfStar(StellarBody host, int dimId, int dist, double theta) {
         DimensionProperties body = new DimensionProperties(dimId);
-        body.orbitalDist = dist;
-        body.baseOrbitTheta = theta;
-        body.orbitalPhi = 0;
+        body.setParentOrbitalDistance(dist);
+        body.setBaseOrbitTheta(theta);
+        body.setOrbitalPhi(0);
         body.setStar(host);
         return body;
     }
