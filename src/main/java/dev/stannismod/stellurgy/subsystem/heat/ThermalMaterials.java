@@ -478,6 +478,7 @@ public final class ThermalMaterials {
         put(m, new ThermalMaterial("steel", 7850, 466, 1700));
         put(m, new ThermalMaterial("nickel", 8908, 444, 1728));
         put(m, new ThermalMaterial("titanium", 4506, 523, 1941));
+        put(m, new ThermalMaterial("titaniumaluminide", 3900, 700, 1733)); // gamma-TiAl; handbook physics
         put(m, new ThermalMaterial("tungsten", 19300, 134, 3695));
         put(m, new ThermalMaterial("carbon", 2260, 709, 3900));     // graphite sublimes
         put(m, new ThermalMaterial("graphite", 2260, 709, 3900));

@@ -670,6 +670,8 @@ public class Stellurgy {
         //TileEntity Registration ---------------------------------------------------------------------------------------------
         GameRegistry.registerTileEntity(TileBrokenPart.class, "ARbrokenPart");
         GameRegistry.registerTileEntity(dev.stannismod.stellurgy.tile.TileNuclearCore.class, "ARnuclearCore");
+        GameRegistry.registerTileEntity(dev.stannismod.stellurgy.tile.TilePlasmaTorchPart.class, "ARplasmaTorchPart");
+        GameRegistry.registerTileEntity(dev.stannismod.stellurgy.tile.heat.TilePlasmaChamber.class, "ARplasmaChamber");
         GameRegistry.registerTileEntity(dev.stannismod.stellurgy.probe.TileProbeWreck.class, "ARprobeWreck");
         GameRegistry.registerTileEntity(dev.stannismod.stellurgy.tile.TileWearable.class, "ARwearablePart");
         GameRegistry.registerTileEntity(dev.stannismod.stellurgy.tile.TileFuelTank.class, "ARfuelTank");
@@ -984,6 +986,11 @@ public class Stellurgy {
         Item.getItemFromBlock(StellurgyBlocks.blockBipropellantEngine).setMaxDamage(10);
         Item.getItemFromBlock(StellurgyBlocks.blockAdvBipropellantEngine).setMaxDamage(10);
         Item.getItemFromBlock(StellurgyBlocks.blockNuclearEngine).setMaxDamage(10);
+        Item.getItemFromBlock(StellurgyBlocks.blockPlasmaTorchMotor).setMaxDamage(10);
+        // The chamber block's melt ceiling resolves through the ore dictionary like every other
+        // substance: naming it here puts it in the thermal table's reach, and the dictionary is a
+        // registry we do not namespace — joining it is the point.
+        OreDictionary.registerOre("blockTitaniumAluminide", new ItemStack(StellurgyBlocks.blockPlasmaChamber));
     }
 
     @SubscribeEvent(priority = EventPriority.HIGH)
@@ -1072,6 +1079,8 @@ public class Stellurgy {
         StellurgyBlocks.blockAdvEngine = new BlockAdvancedRocketMotor(Material.IRON).setUnlocalizedName("advRocket").setCreativeTab(tabAdvRocketry).setHardness(2f);
         StellurgyBlocks.blockAdvBipropellantEngine = new BlockAdvancedBipropellantRocketMotor(Material.IRON).setUnlocalizedName("advbipropellantRocket").setCreativeTab(tabAdvRocketry).setHardness(2f);
         StellurgyBlocks.blockNuclearEngine = new BlockNuclearRocketMotor(Material.IRON).setUnlocalizedName("nuclearrocket").setCreativeTab(tabAdvRocketry).setHardness(2f);
+        StellurgyBlocks.blockPlasmaTorchMotor = new dev.stannismod.stellurgy.block.BlockPlasmaTorchMotor(Material.IRON).setUnlocalizedName("plasmatorchmotor").setCreativeTab(tabAdvRocketry).setHardness(2f);
+        StellurgyBlocks.blockPlasmaChamber = new dev.stannismod.stellurgy.block.BlockPlasmaChamber().setUnlocalizedName("plasmachamber").setCreativeTab(tabAdvRocketry).setHardness(3f);
         StellurgyBlocks.blockFuelTank = new BlockFuelTank(Material.IRON).setUnlocalizedName("fuelTank").setCreativeTab(tabAdvRocketry).setHardness(2f);
         StellurgyBlocks.blockBipropellantFuelTank = new BlockBipropellantFuelTank(Material.IRON).setUnlocalizedName("bipropellantfueltank").setCreativeTab(tabAdvRocketry).setHardness(2f);
         StellurgyBlocks.blockOxidizerFuelTank = new BlockOxidizerFuelTank(Material.IRON).setUnlocalizedName("oxidizerfueltank").setCreativeTab(tabAdvRocketry).setHardness(2f);
@@ -1347,6 +1356,8 @@ public class Stellurgy {
         LibVulpesBlocks.registerBlock(StellurgyBlocks.blockAdvEngine.setRegistryName("advRocketmotor"));
         LibVulpesBlocks.registerBlock(StellurgyBlocks.blockAdvBipropellantEngine.setRegistryName("advbipropellantRocketmotor"));
         LibVulpesBlocks.registerBlock(StellurgyBlocks.blockNuclearEngine.setRegistryName("nuclearrocketmotor"));
+        LibVulpesBlocks.registerBlock(StellurgyBlocks.blockPlasmaTorchMotor.setRegistryName("plasmatorchmotor"));
+        LibVulpesBlocks.registerBlock(StellurgyBlocks.blockPlasmaChamber.setRegistryName("plasmachamber"));
         LibVulpesBlocks.registerBlock(StellurgyBlocks.blockFuelTank.setRegistryName("fuelTank"));
         LibVulpesBlocks.registerBlock(StellurgyBlocks.blockBipropellantFuelTank.setRegistryName("bipropellantfueltank"));
         LibVulpesBlocks.registerBlock(StellurgyBlocks.blockOxidizerFuelTank.setRegistryName("oxidizerfueltank"));

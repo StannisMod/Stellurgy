@@ -252,6 +252,7 @@ would silently redefine what every magnitude-stated threshold means.
 | shipHeatDumpThroughput | int | shipHeatDumpThroughput | heat one dump pushes into its slug per second (MECH-HEAT-30) | `0` ⇒ the dump does nothing; tunable, and kept below a radiator array by design (C12 HEAT-17) | |
 | lifeSupportCombustionMinPartialO2 | long | lifeSupportCombustionMinPartialO2 | oxidiser partial pressure below which nothing burns; AUTHORED in millionths of an atm, HELD in the composition's own unit (C21 CON-C21-07, MECH-ATM-16b) | tunable; `0` ⇒ nothing burns anywhere. **Deliberately NOT the breathing threshold**: a room can be too thin to breathe and still light a torch, and tying the two would make combustion follow the breathing band | |
 | shipHeatHullSkinFraction | int | shipHeatHullSkinFraction | how much of the gap between the air a ship encloses and the outside reaches its outer skin, thousandths (MECH-HEAT-33) | tunable; clamped above zero where it is READ (ship-heat MECH-HEAT-33, INV-HEAT-31) | |
+| shipHeatPlasmaChamberCapacity | int | shipHeatPlasmaChamberCapacity | thermal mass of one plasma-chamber wall block, heat units per K — what the torch's absorbed share lands in while the containment wall holds, and what the incident share cooks once it does not (ship-heat MECH-HEAT-36, C32-6) | `0` ⇒ a massless wall; tunable | |
 | dropExTorches | boolean | dropExtinguishedTorches | drop extinguished torch | `false` = vanilla torch | |
 | torchBlocks | List<Block> | torchBlocks | torch-like blocks in non-combustible atmos (postInit) | empty = none | |
 | atmosphereHandleBitMask | int | atmosphereCalculationMethod (PERFORMANCE) | threading/volume calc method; read live into the blob search radius by `AtmosphereHandler.maxBlobRadius()` | tunable | |
@@ -428,7 +429,8 @@ The shield network's balance lives in the vendored mod's own Forge `Configuratio
 `ModConfig.load` at pre-init (`affs/config/ModConfig.java`, `AdvancedForceFieldSystem#preInit`) — not
 in `StellurgyConfiguration`, and never synced across the wire: each side reads its own local copy of
 the file. Every row is a tunable scalar with no disable semantics; the
-mechanics they price are `20-subsystems/shields.md` MECH-SHD-05..07, MECH-SHD-09 and MECH-SHD-14.
+mechanics they price are `20-subsystems/shields.md` MECH-SHD-05..07, MECH-SHD-09, MECH-SHD-14,
+MECH-SHD-25 and the energy-containment unit's C32.
 
 | key | section | default | what OFF/zero does |
 |---|---|---|---|
@@ -447,6 +449,17 @@ mechanics they price are `20-subsystems/shields.md` MECH-SHD-05..07, MECH-SHD-09
 | `shieldCollisionDamagePerEnergy` | impact | `0.02` | Damage dealt to the entity per collision-energy unit above that threshold |
 | `shieldStrikeAbsorptionRate` | weapons | `1.0` | Shield energy spent per unit of a cooperative strike's declared impact energy (MECH-SHD-14) |
 | `shieldStrikeDamageToEnergyFactor` | weapons | `500.0` | Converts a cooperating weapon's damage value into declared impact energy when the source reports damage rather than energy |
+| `containmentCoveragePerUnit` | containment | `18.0` | Square metres of chamber wall one tier-1 unit coherently supports — coverage is a count a player can place (C32-1); floor 1.0, so no config makes the estimate divide by it. The tier ladder runs through `emitterThroughputTierStep` above: one law, one owner |
+| `containmentWallCapacityPerSquareMetre` | containment | `6780000.0` | Absorbed loading per square metre a tier-1 unit's wall holds; the chamber's cap is its WEAKEST unit's (C32-2). Calibrated so a one-core torch's rated absorbed share sits at 60% of it |
+| `containmentMaintenancePerSquareMetre` | containment | `3.0` | Per-tick holding draw per square metre of field — tier-blind, the family's maintenance shape; `0` ⇒ holding is free |
+| `containmentRecoveryPerUnit` | containment | `24000.0` | Per-tick shield-energy recovery of one unit at FULL loading, scaled by loading fraction and tier (C32-4); `0` ⇒ the store only drains |
+| `containmentConversionPerTick` | containment | `16000` | FE→shield-energy conversion per tick — the FE-side leg of the draw; `0` ⇒ no FE becomes store |
+| `containmentStorePerUnit` | containment | `500000` | The unit's own store, tier-scaled; the wall raises at `containmentActivationThreshold` of it and dies at zero |
+| `containmentFeBuffer` | containment | `16000` | Raw-FE intake buffer — one tick of conversion, kept small so a unit cannot hoard FE |
+| `containmentActivationThreshold` | containment | `0.5` | Fraction of the store the wall raises at — the family's activation hysteresis (MECH-SHD-07's shape) |
+| `containmentWarningLoadingFraction` | containment | `0.9` | Loading fraction past which the unit argues (C32-5) |
+| `containmentWarningStoreFraction` | containment | `0.25` | Store fraction below which the unit argues |
+| `containmentWarningIntervalTicks` | containment | `200` | Chat cadence of the warning rung — it argues and never refuses |
 
 ## Ship meeting, space registration
 

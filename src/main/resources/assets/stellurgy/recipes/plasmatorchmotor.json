@@ -1,0 +1,32 @@
+{
+    "type": "minecraft:crafting_shaped",
+    "pattern":
+    [
+	"ttt",
+	"mdm",
+	"t t"
+    ],
+    "key":
+    {
+        "t":
+        {
+            "type": "forge:ore_dict",
+            "ore": "plateTitaniumAluminide"
+        },
+        "m":
+        {
+            "type": "forge:ore_dict",
+            "ore": "stickTitaniumIridium"
+        },
+        "d":
+        {
+            "type": "forge:ore_dict",
+            "ore": "gemDilithium"
+        }
+    },
+    "result":
+    {
+        "item": "stellurgy:plasmatorchmotor",
+        "count": 1
+    }
+}

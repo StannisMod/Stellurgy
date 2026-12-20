@@ -69,6 +69,7 @@ loaded into an `orbitRing` instance field of
 | `TilePrecisionLaserEtcher` | `RendererPrecisionLaserEtcher` | progress-driven |
 | `TileSolarArray` | `RendererSolarArray` | |
 | `TileBrokenPart` | `RendererBrokenPart` | renders the broken multiblock part model |
+| `TilePlasmaTorchPart` | `RendererBrokenPart` | the torch motor's tile — a `TileBrokenPart` subclass, so the exact-class TESR dispatch needs its own binding beside the base's (`ClientProxy#init`) |
 
 `RenderLaser` is a shared helper (also an entity renderer for `EntityLaserNode`, see
 entity-armour-renderers) used by beam-drawing TESRs like `RenderBeacon`. `ClientDynamicTexture`

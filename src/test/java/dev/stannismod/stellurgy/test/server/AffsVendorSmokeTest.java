@@ -39,6 +39,7 @@ public class AffsVendorSmokeTest extends AbstractSharedServerTest {
         blocks.put("affs:admin_energy_source", 8);
         blocks.put("affs:contour_frame", 10);
         blocks.put("affs:contour_injector", 12);
+        blocks.put("affs:containment_unit", 14);
 
         StringBuilder failures = new StringBuilder();
         for (Map.Entry<String, Integer> e : blocks.entrySet()) {

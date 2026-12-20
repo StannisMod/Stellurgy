@@ -85,6 +85,12 @@ order with nobody at the stick (`ship/guidance/`, ship-guidance), which publishe
   are free is the world's: the face it was placed against is its support, and every other face whose
   neighbour cell is air is free (`block/BlockOmniThruster.java`) `[V]`. The device definitions live in
   the physics system, so the kernel is tested with production's own devices and no world.
+  A plasma torch is a containment-capped divertor: its cruise column and boost twin
+  (`Actuator.reactionDrive` + `Actuator.boostOf`, the STAT-42 shape) are emitted only while its
+  chamber's containment wall holds, and each regime's mass flow is the chamber's density cap through
+  the throat — the one engine family whose flow the containment fixes rather than the structure
+  (C32-3, C32-7; `block/ChemicalMotorActuators#addPlasmaTorch`, `block/BlockPlasmaTorchMotor#addActuators`)
+  `[V]` — the pure laws `[T ContainmentLawsTest]`.
 - **MECH-SFM-05 — clean authority.** Per signed direction and endurance: maximise `s` subject to
   `W u = s t` (t = unit force, or `I·axis` for a rotation), each throttle in range; sustained solves
   over sustained devices only; burst over all, and IS the sustained recipe when no better

@@ -57,16 +57,20 @@ the packets it registers (`network-wire`); `DimensionManager`/`SpaceObjectManage
 
 ## Mechanics
 
-- **MECH-MISC-01 Registration pipeline.** The `@Mod` class registers *everything* across
-  Forge `RegistryEvent` handlers (`register` biomes `:187`, `registerEnchants` `:501`,
-  `registerItems` `:509`, `registerBlocks` `:640`, `registerRecipes` `:976`) and
-  `@EventHandler` phases (`preInit` `:288` → `load`/init `:984` → `postInit` `:1082`). Blocks
-  and items are instantiated then `setRegistryName`d and handed to `LibVulpesBlocks`; TEs via
-  `GameRegistry.registerTileEntity` `:389+`; entities via `EntityRegistry.registerModEntity`
-  `:371+`; packets via `PacketHandler.addDiscriminator` `:334+`; satellite types `:358+`.
-  The physical crew entity uses the existing `EntityNetworkIds` sequence, and the AI controller
-  block/tile uses the same main-mod registration phases (`Stellurgy.java:649`, `:673`, `:1343`)
-  `[V]`. Their canonical registry names are specified by C3; their physical operation is in
+- **MECH-MISC-01 Registration pipeline.** The `@Mod` class registers *everything* the mod owns
+  across Forge `RegistryEvent` handlers (`registerEnchants` `:834`, `registerItems` `:842`,
+  `registerBlocks` `:997`, `registerRecipes` `:1496`) and `@EventHandler` phases (`preInit`
+  `:563` → `load`/init `:1504` → `postInit` `:1614`). Inside `preInit`: satellite types
+  (`SatelliteRegistry.registerSatellite` `:630-640`), entities through the shared packet-id space
+  (`EntityNetworkIds.register` `:649-668`), and tile entities (`GameRegistry.registerTileEntity`
+  `:671+`); packets are registered by the vendored `libvulpes/network/PacketHandler`
+  (`addDiscriminator`, `PacketHandler.java:59`), not here. Blocks and items are instantiated then
+  `setRegistryName`d and handed to `LibVulpesBlocks` — the plasma torch and chamber ride the same
+  phases (`:1082-1083`, `:1359-1360`), the torch's item carrying its wear ceiling through
+  `setMaxDamage` (`:989`). The physical crew entity uses the existing `EntityNetworkIds` sequence
+  (`:650`), and the AI controller
+  block/tile uses the same main-mod registration phases (`Stellurgy.java:1133`, `:1384`, TE
+  `:680`) `[V]`. Their canonical registry names are specified by C3; their physical operation is in
   [Ship drivers](ship-drivers.md).
 - **MECH-MISC-02 One-shot XML reset.** `preInit` reads `resetPlanetsFromXML`; if
   `ResetOnlyOnce` is true it immediately writes the flag back to false and saves, so an XML

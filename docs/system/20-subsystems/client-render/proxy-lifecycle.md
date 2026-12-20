@@ -85,7 +85,10 @@ panels are placed by `client/HudLayout`, a pure function of the screen size each
   the one renderer that loaded broken-part models keeps them as its own instance field
   (`RendererBrokenPart.models`), loaded in its constructor — one per `IBrokenPartBlock` in the block
   registry — which is why `ClientProxy.init` binds that TESR and not `registerRenderers` (pre-init,
-  before the blocks exist).
+  before the blocks exist). The same init block binds the renderer a second time, by the torch
+  tile's own class: the dispatch keys on the exact class and `TilePlasmaTorchPart` — the motor's
+  shape plus the chamber's memory — is a subclass, so without its own entry the torch's motor shape
+  would not render.
 
 ## Integration seams
 

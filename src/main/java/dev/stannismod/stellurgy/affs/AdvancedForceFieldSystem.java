@@ -60,6 +60,7 @@ public class AdvancedForceFieldSystem {
     public static final int GUI_SHIELD_NETWORK = 5;
     public static final int GUI_SHIELD_CONSOLE = 6;
     public static final int GUI_NETWORK_MAP = 8;
+    public static final int GUI_CONTAINMENT_UNIT = 9;
     /** The AFFS packet channel. Effectively final, process lifetime: created, and its messages
      *  registered, only by {@link #preInit}. */
     public SimpleNetworkWrapper network;
@@ -81,6 +82,8 @@ public class AdvancedForceFieldSystem {
     public static Item itemContourFrame;
     /** Effectively final, process lifetime: written only by AdvancedForceFieldSystem.cacheRegisteredItem. */
     public static Item itemContourInjector;
+    /** Effectively final, process lifetime: written only by AdvancedForceFieldSystem.cacheRegisteredItem. */
+    public static Item itemContainmentUnit;
     /**
      * Effectively final, process lifetime: written only by AdvancedForceFieldSystem.initContent,
      * AdvancedForceFieldSystem.cacheRegisteredItem.
@@ -105,6 +108,8 @@ public class AdvancedForceFieldSystem {
     public static BlockContourFrame BLOCK_CONTOUR_FRAME;
     /** Effectively final, process lifetime: written only by AdvancedForceFieldSystem.initContent. */
     public static BlockContourInjector BLOCK_CONTOUR_INJECTOR;
+    /** Effectively final, process lifetime: written only by AdvancedForceFieldSystem.initContent. */
+    public static BlockContainmentUnit BLOCK_CONTAINMENT_UNIT;
     /** Effectively final, process lifetime: built with this object. */
     public final CreativeTabs tabAffs = new CreativeTabs("tabAffs") {
         @Override
@@ -147,6 +152,7 @@ public class AdvancedForceFieldSystem {
         GameRegistry.registerTileEntity(TileEntityShieldConsole.class, new ResourceLocation(MODID, "shield_console"));
         GameRegistry.registerTileEntity(TileEntityAdminEnergySource.class, new ResourceLocation(MODID, "admin_energy_source"));
         GameRegistry.registerTileEntity(TileEntityContourInjector.class, new ResourceLocation(MODID, "contour_injector"));
+        GameRegistry.registerTileEntity(TileEntityContainmentUnit.class, new ResourceLocation(MODID, "containment_unit"));
         // Owner is Stellurgy's mod instance (the guest is folded into Stellurgy's container), so this entity lives
         // in the host's one container-wide network id space and takes its id from the space's owner
         // instead of a number chosen here. Declare a new entity there before registering it.
@@ -187,6 +193,7 @@ public class AdvancedForceFieldSystem {
         BLOCK_ADMIN_ENERGY_SOURCE = new BlockAdminEnergySource("admin_energy_source", Material.IRON);
         BLOCK_CONTOUR_FRAME = new BlockContourFrame("contour_frame", Material.IRON);
         BLOCK_CONTOUR_INJECTOR = new BlockContourInjector("contour_injector", Material.IRON);
+        BLOCK_CONTAINMENT_UNIT = new BlockContainmentUnit("containment_unit", Material.IRON);
         ITEM_CODE_DEVICE = new ItemCodeDevice();
         itemLaserGun = new ItemLaserGun();
 
@@ -199,6 +206,7 @@ public class AdvancedForceFieldSystem {
         content.add(BLOCK_ADMIN_ENERGY_SOURCE);
         content.add(BLOCK_CONTOUR_FRAME);
         content.add(BLOCK_CONTOUR_INJECTOR);
+        content.add(BLOCK_CONTAINMENT_UNIT);
         blocks = Collections.unmodifiableList(content);
     }
 
@@ -276,6 +284,9 @@ public class AdvancedForceFieldSystem {
             case "contour_injector":
                 itemContourInjector = item;
                 break;
+            case "containment_unit":
+                itemContainmentUnit = item;
+                break;
             case "laser_gun":
                 itemLaserGun = item;
                 break;
@@ -343,7 +354,8 @@ public class AdvancedForceFieldSystem {
     private static boolean isTieredBlock(Block block) {
         return block == BLOCK_FIELD_GENERATOR
                 || block == BLOCK_SHIELD_GENERATOR
-                || block == BLOCK_SHIELD_CABLE;
+                || block == BLOCK_SHIELD_CABLE
+                || block == BLOCK_CONTAINMENT_UNIT;
     }
 
     public static String resourcePath(@Nullable ResourceLocation location) {

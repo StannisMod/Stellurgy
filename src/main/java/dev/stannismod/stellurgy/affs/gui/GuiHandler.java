@@ -55,6 +55,11 @@ public class GuiHandler implements IGuiHandler {
             if (stack.getItem() instanceof ItemCodeDevice) {
                 return new ContainerCodeDevice(hand, CodeUtils.getCode(stack));
             }
+        } else if (ID == AdvancedForceFieldSystem.GUI_CONTAINMENT_UNIT) {
+            TileEntity te = world.getTileEntity(new BlockPos(x, y, z));
+            if (te instanceof TileEntityContainmentUnit) {
+                return new ContainerContainmentUnit(player, (TileEntityContainmentUnit) te);
+            }
         }
         return null;
     }
@@ -97,6 +102,12 @@ public class GuiHandler implements IGuiHandler {
             ItemStack stack = player.getHeldItem(hand);
             if (stack.getItem() instanceof ItemCodeDevice) {
                 return new GuiCodeDevice(new ContainerCodeDevice(hand, CodeUtils.getCode(stack)));
+            }
+        } else if (ID == AdvancedForceFieldSystem.GUI_CONTAINMENT_UNIT) {
+            TileEntity te = world.getTileEntity(new BlockPos(x, y, z));
+            if (te instanceof TileEntityContainmentUnit) {
+                return new GuiContainmentUnit(new ContainerContainmentUnit(player, (TileEntityContainmentUnit) te),
+                        (TileEntityContainmentUnit) te);
             }
         }
         return null;

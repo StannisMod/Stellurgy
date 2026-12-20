@@ -11,10 +11,13 @@ The registry ids the mod mints. **The exhaustive list of ids is computed from th
 inventory that decays in one direction (the source gains a member and nothing goes red). This contract
 keeps what the source cannot say — where ids are minted, the naming rules, and the hazards.
 
-**Where ids are minted.** Every id is minted in `Stellurgy.java` (subsystem `misc-oddities`): entities
-via `EntityNetworkIds.register` (`Stellurgy.java:648-665`), tile entities via
+**Where ids are minted.** Almost every id is minted in `Stellurgy.java` (subsystem `misc-oddities`): entities
+via `EntityNetworkIds.register` (`Stellurgy.java:649-668`), tile entities via
 `GameRegistry.registerTileEntity` in `preInit`, items in `registerItems`, blocks and fluid blocks in
-`registerBlocks`, biomes in `registerBiomes`. The block / item / biome classes are owned by their
+`registerBlocks`. The one other minting site is the vendored AFFS line: its blocks, items and tile ids
+are registered in `affs/AdvancedForceFieldSystem#initContent` under the explicit `affs:` namespace
+(`new ResourceLocation(MODID, …)`), outside the active mod container and its auto-namespacing rule
+below. The block / item / biome classes are owned by their
 behavioural subsystem (blocks → `blocks`, items → `items`, …); the **id string** and its namespace are
 owned here.
 
@@ -114,3 +117,9 @@ entity packet-id space. Its entry is appended after the existing physics-engine 
 the previous ids are renumbered. `stellurgy:shipaicore` is the AI multiblock controller block and
 its tile mapping. The block holder is written during `Stellurgy.registerBlocks`; every world owns
 its own tile and energy state. These registrations add no recipes or natural-spawn rule.
+
+The containment line lands in both namespaces: `stellurgy:plasmatorchmotor` and
+`stellurgy:plasmachamber` (blocks, `Stellurgy.java:1359-1360`) with the string-form tile ids
+`ARplasmaTorchPart` / `ARplasmaChamber` (`:673-674` — R7's easy-to-miss form), and
+`affs:containment_unit` (block and tile, `AdvancedForceFieldSystem.java:155,196`) — the first
+craftable `affs:` block. Their mechanics are C32's.

@@ -145,6 +145,10 @@ public class ClientProxy extends CommonProxy {
         // In init, not with the other renderers in pre-init: it loads one model per broken-part block,
         // and the blocks are registered only after pre-init.
         ClientRegistry.bindTileEntitySpecialRenderer(TileBrokenPart.class, new RendererBrokenPart());
+        // The dispatch table keys on the tile's exact class, so the torch's subclass — which is the
+        // motor shape plus the chamber's memory — needs the motor's own renderer bound by its own name.
+        ClientRegistry.bindTileEntitySpecialRenderer(dev.stannismod.stellurgy.tile.TilePlasmaTorchPart.class,
+                new RendererBrokenPart());
     }
 
     @Override

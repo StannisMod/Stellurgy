@@ -61,6 +61,7 @@ the geometry.
 | `ShieldStrike` / `ShieldStrikeKind` / `ShieldStrikeResult` / `ShieldStrikeService` | the cooperative strike interface |
 | `ShieldCoverage` | "is this block under the field?" for subsystems that are not the shield — frame conversion and the volume-vs-membrane distinction kept on this side. A geometry READ: nothing is absorbed and no shield energy is spent, so a caller that needs the shield to pay declares a strike instead |
 | `ShieldDomains` / `ShieldDomainConfig` / `ShieldPriorityGroup` / `ShieldControlData` / `ShieldControl` | the domain-level control layer |
+| `TileEntityContainmentUnit` | the **energy-containment unit** — emitters, generator and accumulator of this line folded into one machine, standing IN the wall of a plasma chamber it contains. A component, not a node: it never joins a shield network. Its laws are C32's, not this subsystem's; what is shield-specific about it is only that it is the family's tier law and hysteresis applied to a wall instead of a shell |
 
 ## Mechanics
 
@@ -224,11 +225,22 @@ filter) and a block there is covered by none. The frame seam must not answer the
 which would put a live, world-framed shell millions of blocks from any ship. The remnant decision is
 `VSIntegration#isShipyardRemnant`, the one the weapons layer asks too (MECH-GUN-46). *(It once read "a ship that is
 not named yet", the window a ship's chunks were believed to load in before its record; PORT-16 shows
-that window does not occur, and the state the pin builds is exactly a remnant.)* `TileEntityFieldGenerator#update`, `FieldFrames#forBlock`, `VSIntegration#isShipyardRemnant` [V]
+that window does not occur, and the state the pin builds is exactly a remnant.)* `TileEntityFieldGenerator#update`, `FieldFrames.forBlock`, `VSIntegration#isShipyardRemnant` [V]
 [T `ShieldTwoBlockFloorTest#anEmitterInTheShipyardThatNoShipClaimsProjectsNothing`]. The other shield
 tiles (generator, console, accumulator, cable) keep running `[A]`: their work is network energy and
 configuration between blocks of one ship, all in one shipyard frame — not read at source, in particular
 what `ShieldDomains.forBlock` answers for an unnamed ship's block (not pinned).
+
+**MECH-SHD-25 — The energy-containment unit is the shield line's component form, priced by
+construction estimate.** One block holds what the network split across three — a tier of emitters, the
+FE→shield-energy conversion, a bulk store — and stands IN the wall of a plasma chamber, holding a
+wall-mode field around the chamber's interior rather than a sphere around itself. It never joins a
+shield network, reads no access code, and holds no priority: its wall is priced once at assembly and on
+structural change by the chamber's construction estimate, never per tick, and at runtime it is a store,
+a draw and the failure ladder C32 owns — including the family's own activation hysteresis (MECH-SHD-07's
+shape) and the emitter tier law's step (MECH-SHD-05's ladder). One failed unit breaches the chamber's
+wall: a wall is a chain. `affs/block/BlockContainmentUnit`, `affs/te/TileEntityContainmentUnit#update`
+[V] — the pure laws it runs are C32-2..C32-5 [T `ContainmentLawsTest`].
 
 ## State & persistence
 
@@ -367,7 +379,9 @@ throughput, and the two damage-consequence coefficients — `shieldNodeDamagePen
 nodes, `emitterRadiusDamagePenaltyMax` for the emitter's radius; either at 0 makes battle damage free
 for that component and nothing else changes), `buffers` (generator / coil / accumulator capacities), `weapons` (strike absorption rate,
 damage→energy factor, reflection restitution — clamped `[0, 1]`, default 1.0 = the entity path's perfect
-mirror, and it scales the reflected speed only, never the cost).
+mirror, and it scales the reflected speed only, never the cost), `containment` (the energy-containment
+unit's own knobs, C32's Configuration section; its tier ladder reuses `shield`'s emitter throughput tier
+step — one law, one owner).
 
 **Full-disable path**: there is no master off-switch — a shield is disabled by not building one, which is
 the construction-derived design intent rather than a config gap.
@@ -378,7 +392,7 @@ the construction-derived design intent rather than a config gap.
 `ShieldZoneThroughputTest` · `ShieldPriorityRedistributionTest` · `ShieldStrikeAbsorptionTest` ·
 `ShieldPriorityGroupControlTest` · `ShieldLimiterBalanceTest` · `ShieldDamageDegradesTest` ·
 `VSShipFrameShieldTest` (client) · `ShieldMembraneClientGroupTest` (client) · `FieldZoneMathTest`, `FieldFrameTest`, `FieldStrikeMathTest`,
-`ShieldConditionTest` (unit) · `AffsVendorSmokeTest`.
+`ShieldConditionTest` (unit) · `ContainmentLawsTest` (unit — the containment unit's pure laws, C32) · `AffsVendorSmokeTest`.
 
 ## Open questions
 
@@ -387,8 +401,9 @@ the construction-derived design intent rather than a config gap.
   unverified. Needs a playtest.
 - Solve cost on a large multi-emitter hull is unmeasured.
 - **No shield block is craftable, so none is repairable.** A repair is priced out of the block's own
-  crafting recipe (`structural-damage` MECH-DMG-16) and no `affs:` block has one, so the welder answers
-  `NO_RECIPE` for every block in this subsystem — a shield damaged in a fight stays damaged, and the
-  subsystem is unobtainable outside creative.
+  crafting recipe (`structural-damage` MECH-DMG-16) and, of the `affs:` blocks, only the containment
+  unit has one — every network block (generator, cable, accumulator, console, emitter) still answers
+  `NO_RECIPE` at the welder, so a network shield damaged in a fight stays damaged, and the network
+  itself is unobtainable outside creative.
   The shrink's own "repair restores it" law is pinned one tier down instead (INV-SHD-22).
 - Console **GUI** widgets for the group editor do not exist yet; the editing API and its data layer do.
