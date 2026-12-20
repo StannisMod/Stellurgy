@@ -6,8 +6,6 @@ import dev.stannismod.stellurgy.api.dimension.IDimensionProperties;
 import dev.stannismod.stellurgy.api.dimension.solar.IGalaxy;
 import dev.stannismod.stellurgy.api.dimension.solar.StellarBody;
 import dev.stannismod.stellurgy.atmosphere.AirState;
-import dev.stannismod.stellurgy.atmosphere.gas.Gas;
-import dev.stannismod.stellurgy.atmosphere.gas.GasRegistry;
 import dev.stannismod.stellurgy.dimension.DimensionManager;
 import dev.stannismod.stellurgy.dimension.DimensionProperties;
 import dev.stannismod.stellurgy.dimension.TerrainSource;
@@ -44,140 +42,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.stream.Collectors;
 
+import static dev.stannismod.stellurgy.util.PlanetFileFormat.*;
+
 public class XMLPlanetLoader {
 
-
-    private static final String ATTR_TEMP = "temp";
-    private static final String GENERATEGEODES = "generateGeodes";
-    private static final String GENERATESTRUCTURES = "generateStructures";
-    private static final String GENERATEVOLCANOS = "generateVolcanos";
-    private static final String GENERATECRATERS = "generateCraters";
-    private static final String GENERATECAVES = "generateCaves";
-    private static final String ELEMENT_GALAXY = "galaxy";
-    private static final String ELEMENT_STAR = "star";
-    // Optional procedural-galaxy generation. Present -> a clustered generator fills the void
-    // between authored anchors; absent -> authored anchors only. All attrs are balance knobs with defaults.
-    private static final String ELEMENT_GALAXYGEN = "galaxyGen";
-    private static final String ELEMENT_STARTYPE = "starType";
-    private static final String ELEMENT_GALAXYTYPE = "galaxyType";
-    private static final String ATTR_PROFILE = "profile";
-    private static final String ATTR_MINRADIUS = "minRadius";
-    private static final String ATTR_MAXRADIUS = "maxRadius";
-    private static final String ATTR_THICKNESS = "thickness";
-    private static final String ATTR_ARMS = "arms";
-    private static final String ATTR_ROTATIONSPEED = "rotationSpeed";
-    private static final String ATTR_COREFRACTION = "coreFraction";
-    private static final String ATTR_MINSATELLITES = "minSatellites";
-    private static final String ATTR_MAXSATELLITES = "maxSatellites";
-    // A planet TYPE preset: the named region of parameter space a world can land in, plus everything
-    // that follows from being that kind of world. Present -> replaces the whole stock table.
-    private static final String ELEMENT_PLANETTYPE = "planetType";
-    private static final String ELEMENT_TYPE_PRESSURE = "pressure";
-    private static final String ELEMENT_TYPE_TEMPERATURE = "temperature";
-    private static final String ELEMENT_TYPE_GRAVITY = "gravity";
-    private static final String ELEMENT_TYPE_TERRAIN = "terrain";
-    private static final String ELEMENT_TYPE_GEN = "gen";
-    private static final String ATTR_MIN = "min";
-    private static final String ATTR_MAX = "max";
-    private static final String ATTR_SOURCE = "source";
-    private static final String ATTR_WORLDTYPE = "worldType";
-    private static final String ATTR_TEMPLATE_PATH = "path";
-    private static final String ATTR_GENTYPE = "genType";
-    private static final String ATTR_OPTIONS = "options";
-    private static final String ATTR_GASGIANT = "gasGiant";
-    private static final String ATTR_ALLOWS_OXYGEN = "allowsOxygen";
-    private static final String ATTR_TIDALLY_LOCKABLE = "tidallyLockable";
-    private static final String ATTR_DENSITY = "density";
-    private static final String ATTR_PROCEDURAL = "procedural";
-    private static final String ATTR_MINSPACING = "minSpacing";
-    private static final String ATTR_GALAXYSPACING = "galaxySpacing";
-    private static final String ATTR_GALAXYDENSITY = "galaxyDensity";
-    private static final String ATTR_ROGUEABUNDANCE = "rogueAbundance";
-    private static final String ATTR_ROGUEGIANTFRACTION = "rogueGiantFraction";
-    private static final String ATTR_EJECTAFALLOFF = "ejectaFalloff";
-    private static final String ATTR_MINSIZE = "minSize";
-    private static final String ATTR_MAXSIZE = "maxSize";
-    private static final String ELEMENT_PLANET = "planet";
-    private static final String ATTR_BLACKHOLE = "blackHole";
-    private static final String ATTR_BLACKHOLE_DISK_ANGLE = "diskAngle";
-    private static final String ATTR_NAME = "name";
-    private static final String ATTR_X = "x";
-    private static final String ATTR_Y = "y";
-    // Explicit galactic address of an authored anchor system: "sectorX,sectorY,sectorZ" (cell indices).
-    // Absent -> the system falls back to a deterministic cell (Sol -> origin). See UniverseRegistry.
-    private static final String ATTR_GALACTIC_COORD = "galacticCoord";
-    private static final String ATTR_GALAXY = "galaxy";
-    private static final String ATTR_SIZE = "size";
-    private static final String ATTR_NUMPLANETS = "numPlanets";
-    private static final String ATTR_NUMGASPLANETS = "numGasGiants";
-    private static final String ATTR_COMPANION_ORBIT = "orbitalDistance";
-    private static final String ATTR_COMPANION_THETA = "orbitalTheta";
-    private static final String ATTR_DIMID = "DIMID";
-    private static final String ATTR_NATIVEDIM = "dimMapping";
-    private static final String ATTR_ICON = "customIcon";
-    private static final String ELEMENT_ISKNOWN = "isKnown";
-    private static final String ELEMENT_HASRINGS = "hasRings";
-    private static final String ELEMENT_RING_ANGLE = "ringAngle";
-    private static final String ELEMENT_RINGCOLOR = "ringColor";
-    private static final String ELEMENT_GASGIANT = "GasGiant";
-    private static final String ELEMENT_GAS = "gas";
-    private static final String ELEMENT_FOGCOLOR = "fogColor";
-    private static final String ELEMENT_SKYCOLOR = "skyColor";
-    private static final String ELEMENT_GRAVITY = "gravitationalMultiplier";
-    private static final String ELEMENT_MASS = "mass";
-    private static final String ELEMENT_RADIUS = "radius";
-    private static final String ELEMENT_TIDALLY_LOCKED = "tidallyLocked";
-    private static final String ELEMENT_METALLICITY = "metallicity";
-    private static final String ELEMENT_DISTANCE = "orbitalDistance";
-    private static final String ELEMENT_BASEORBITTHETA = "orbitalTheta";
-    private static final String ELEMENT_PHI = "orbitalPhi";
-    private static final String ELEMENT_RETROGRADE = "retrograde";
-    private static final String AVG_TEMPERATURE = "avgTemperature";
-    private static final String ELEMENT_PERIOD = "rotationalPeriod";
-    private static final String ELEMENT_HASOXYGEN = "hasOxygen";
-    private static final String ELEMENT_ATMDENSITY = "atmosphereDensity";
-    /** A body's air stated outright: {@code <gas name=… ppm=…/>} children, or {@code copyOf="<body>"}. */
-    private static final String ELEMENT_ATMOSPHERE = "atmosphere";
-    private static final String ATTR_GAS_NAME = "name";
-    private static final String ATTR_GAS_PPM = "ppm";
-    private static final String ATTR_COPY_OF = "copyOf";
-    private static final String ELEMENT_SEALEVEL = "seaLevel";
-    private static final String ELEMENT_ORBIT_HEIGHT = "orbitHeight";
-    //private static final String ELEMENT_TARGETSEALEVEL = "targetseaLevel";
-    private static final String ELEMENT_GENTYPE = "genType";
-    private static final String ELEMENT_TERRAIN_SOURCE = "terrainSource";
-    private static final String ELEMENT_TERRAIN_WORLDTYPE = "terrainWorldType";
-    private static final String ELEMENT_TERRAIN_TEMPLATE = "terrainTemplate";
-    private static final String ELEMENT_TERRAIN_GENERATOR_OPTIONS = "terrainGeneratorOptions";
-    private static final String ELEMENT_RIVER_OVERRIDE = "forceRiverGeneration";
-    private static final String ELEMENT_OREGEN = "oreGen";
-    private static final String ELEMENT_LASER_DRILL_ORES = "laserDrillOres";
-    private static final String ELEMENT_GEODE_ORES = "geodeOres";
-    private static final String ELEMENT_CRATER_ORES = "craterOres";
-    private static final String ELEMENT_BIOMEIDS = "biomeIds";
-    private static final String ELEMENT_CRATER_BIOMEIDS = "craterBiomeWeights";
-    private static final String ELEMENT_ARTIFACT = "artifact";
-    private static final String ELEMENT_OCEANBLOCK = "oceanBlock";
-    private static final String ELEMENT_FILLERBLOCK = "fillerBlock";
-    private static final String ELEMENT_SPAWNABLE = "spawnable";
-    private static final String ELEMENT_CRATER_MULTIPLIER = "craterFrequencyMultiplier";
-    private static final String ELEMENT_VOLCANO_MULTIPLIER = "volcanoFrequencyMultiplier";
-    private static final String ELEMENT_GEODE_MULTIPLIER = "geodeFrequencyMultiplier";
-    private static final String ELEMENT_CAN_DECORATE = "hasShading";
-    private static final String ELEMENT_COLOR_OVERRIDE = "hasColorOverride";
-    private static final String ELEMENT_SKYOVERRIDE = "skyRenderOverride";
-    private static final String ATTR_WEIGHT = "weight";
-    private static final String ATTR_GROUPMIN = "groupMin";
-    private static final String ATTR_GROUPMAX = "groupMax";
-    private static final String ATTR_NBT = "nbt";
-    // Weather
-    private static final String ELEMENT_RAIN_START_LENGTH = "rainStartLength";
-    private static final String ELEMENT_THUNDER_START_LENGTH = "thunderStartLength";
-    private static final String ELEMENT_RAIN_PROLONGATION_LENGTH = "rainProlongationLength";
-    private static final String ELEMENT_THUNDER_PROLONGATION_LENGTH = "thunderProlongationLength";
-    private static final String ELEMENT_RAIN_MARKER = "rainMarker";
-    private static final String ELEMENT_THUNDER_MARKER = "thunderMarker";
-    private static final String ELEMENT_ACIDIC_RAIN = "acidicRain";
 
     NodeList currentList;
     private Document doc;
@@ -189,20 +57,7 @@ public class XMLPlanetLoader {
      * body named may come later in the file, or be another copy. Filled and drained by one
      * {@link #readAllPlanets(DimensionManager)}.
      */
-    private final List<AtmosphereCopy> atmosphereCopies = new ArrayList<>();
-
-    /** One {@code <atmosphere copyOf=…/>}: who copies, from whom, and the star that warms it. */
-    private static final class AtmosphereCopy {
-        final DimensionProperties body;
-        final StellarBody star;
-        final String exemplar;
-
-        AtmosphereCopy(DimensionProperties body, StellarBody star, String exemplar) {
-            this.body = body;
-            this.star = star;
-            this.exemplar = exemplar;
-        }
-    }
+    private final List<PlanetFileFormat.AtmosphereCopy> atmosphereCopies = new ArrayList<>();
 
     /**
      * Every dimension id this parse may not hand to a body that states none: each id a {@code <planet>}
@@ -256,262 +111,6 @@ public class XMLPlanetLoader {
         }
         GalacticCoord placed = registry.coordForSystem(starId).orElse(null);
         return placed == null ? null : GalacticAnchor.inHome(placed);
-    }
-
-    private static String attr(Node node, String name) {
-        if (node == null || !node.hasAttributes()) {
-            return null;
-        }
-        Node a = node.getAttributes().getNamedItem(name);
-        return a == null ? null : a.getNodeValue();
-    }
-
-    private static int attrInt(Node node, String name, int def) {
-        String v = attr(node, name);
-        if (v == null || v.trim().isEmpty()) {
-            return def;
-        }
-        try {
-            return Integer.parseInt(v.trim());
-        } catch (NumberFormatException e) {
-            Stellurgy.logger.warn("Invalid " + name + " in <galaxyGen>: " + v);
-            return def;
-        }
-    }
-
-    private static long attrLong(Node node, String name, long def) {
-        String v = attr(node, name);
-        if (v == null || v.trim().isEmpty()) {
-            return def;
-        }
-        try {
-            return Long.parseLong(v.trim());
-        } catch (NumberFormatException e) {
-            Stellurgy.logger.warn("Invalid " + name + " in <galaxyGen>: " + v);
-            return def;
-        }
-    }
-
-    private static double attrDouble(Node node, String name, double def) {
-        String v = attr(node, name);
-        if (v == null || v.trim().isEmpty()) {
-            return def;
-        }
-        try {
-            return Double.parseDouble(v.trim());
-        } catch (NumberFormatException e) {
-            Stellurgy.logger.warn("Invalid " + name + " in <galaxyGen>: " + v);
-            return def;
-        }
-    }
-
-    /**
-     * The galaxy an authored anchor is declared against — {@code home} when unstated, which is what a
-     * pack that never thinks about galaxies gets and is always the right answer for it.
-     */
-    private static GalaxyKey readGalaxyKey(Node node, String starName) {
-        String raw = attr(node, ATTR_GALAXY);
-        if (raw == null || raw.trim().isEmpty()) {
-            return GalaxyKey.HOME;
-        }
-        GalaxyKey key = GalaxyKey.parse(raw);
-        if (key == null) {
-            Stellurgy.logger.warn("star '" + starName + "' names galaxy \"" + raw
-                    + "\", which is neither \"" + GalaxyKey.HOME_NAME + "\" nor a \"gx,gy,gz\" lattice"
-                    + " index. Placing it in the home galaxy.");
-            return GalaxyKey.HOME;
-        }
-        return key;
-    }
-
-    /** Parse a {@code <galaxyGen>} element (attrs + {@code <starType>} children) into a config. */
-    private GalaxyGenConfig readGalaxyGen(Node node) {
-        String procedural = attr(node, ATTR_PROCEDURAL);
-        if (procedural != null) {
-            String value = procedural.trim();
-            if ("false".equalsIgnoreCase(value)) {
-                return nonProcedural(node);
-            }
-            if (!"true".equalsIgnoreCase(value)) {
-                throw new RuntimeException("<galaxyGen procedural=\"" + procedural + "\">: procedural is "
-                        + "\"true\" or \"false\"");
-            }
-        }
-        GalaxyGenConfig defaults = GalaxyGenConfig.defaults();
-        double density = attrDouble(node, ATTR_DENSITY, defaults.density);
-        int minSpacing = attrInt(node, ATTR_MINSPACING, defaults.minSpacing);
-        long galaxySpacing = attrLong(node, ATTR_GALAXYSPACING, defaults.galaxySpacing);
-        double galaxyDensity = attrDouble(node, ATTR_GALAXYDENSITY, defaults.galaxyDensity);
-
-        List<GalaxyGenConfig.StarType> types = new ArrayList<>();
-        NodeList children = node.getChildNodes();
-        for (int i = 0; i < children.getLength(); i++) {
-            Node child = children.item(i);
-            if (ELEMENT_STARTYPE.equalsIgnoreCase(child.getNodeName())) {
-                types.add(new GalaxyGenConfig.StarType(
-                        attrInt(child, ATTR_TEMP, 100),
-                        (float) attrDouble(child, ATTR_MINSIZE, 0.8d),
-                        (float) attrDouble(child, ATTR_MAXSIZE, 1.2d),
-                        attrInt(child, ATTR_WEIGHT, 1)));
-            }
-        }
-        List<GalaxyGenConfig.GalaxyType> galaxyTypes = new ArrayList<>();
-        for (int i = 0; i < children.getLength(); i++) {
-            Node child = children.item(i);
-            if (ELEMENT_GALAXYTYPE.equalsIgnoreCase(child.getNodeName())) {
-                galaxyTypes.add(readGalaxyType(child));
-            }
-        }
-        // The UNBOUND population. Its defaults are measured quantities rather than balance picks, so
-        // an element that says nothing about rogues gets the sky as it is observed to be.
-        GalaxyGenConfig.RogueTuning rogueDefaults = defaults.rogue;
-        GalaxyGenConfig.RogueTuning rogue = new GalaxyGenConfig.RogueTuning(
-                attrDouble(node, ATTR_ROGUEABUNDANCE, rogueDefaults.abundance),
-                attrDouble(node, ATTR_ROGUEGIANTFRACTION, rogueDefaults.giantFraction),
-                attrDouble(node, ATTR_EJECTAFALLOFF, rogueDefaults.ejectaFalloff),
-                rogueDefaults.types);
-        // Empty <starType> / <galaxyType> lists fall back to the stock archetypes (config ctor).
-        return new GalaxyGenConfig(minSpacing, density, galaxySpacing, galaxyDensity, types,
-                galaxyTypes).withRogueTuning(rogue);
-    }
-
-    /**
-     * A pack's {@code <galaxyGen procedural="false"/>}. Every other knob of the element tunes the
-     * population this asks not to have, so one beside it is refused rather than ignored: the pack
-     * author would otherwise read a density into a universe that has none.
-     */
-    private static GalaxyGenConfig nonProcedural(Node node) {
-        java.util.List<String> knobs = new ArrayList<>();
-        org.w3c.dom.NamedNodeMap attrs = node.getAttributes();
-        for (int i = 0; attrs != null && i < attrs.getLength(); i++) {
-            String name = attrs.item(i).getNodeName();
-            if (!ATTR_PROCEDURAL.equals(name)) {
-                knobs.add(name);
-            }
-        }
-        NodeList children = node.getChildNodes();
-        for (int i = 0; i < children.getLength(); i++) {
-            if (children.item(i).getNodeType() == Node.ELEMENT_NODE) {
-                knobs.add("<" + children.item(i).getNodeName() + ">");
-            }
-        }
-        if (!knobs.isEmpty()) {
-            throw new RuntimeException("<galaxyGen procedural=\"false\"> asks for no procedural population,"
-                    + " so it takes no other setting; remove " + knobs);
-        }
-        return GalaxyGenConfig.nonProcedural();
-    }
-
-    /**
-     * Parse one {@code <galaxyType>} element into a galaxy archetype.
-     *
-     * <pre>{@code
-     * <galaxyType name="Spiral" profile="DISC" minRadius="15000" maxRadius="60000"
-     *             thickness="0.02" arms="2" rotationSpeed="220" coreFraction="0.08"
-     *             minSatellites="1" maxSatellites="3" weight="7"/>
-     * }</pre>
-     *
-     * <p>Every SHAPE attribute defaults to the stock spiral's value, so a pack that wants to change
-     * only how flat a disc is writes only {@code thickness}. Those defaults are READ OFF
-     * {@link GalaxyGenConfig#stockSpiral()} rather than written here: they were literals once, and the
-     * copy went stale the moment the galaxy scale moved. {@code weight} is the deliberate exception —
-     * it defaults to {@code 1}, the rarest, because a type a pack did not weight should not silently
-     * inherit a spiral's abundance.</p>
-     */
-    private static GalaxyGenConfig.GalaxyType readGalaxyType(Node node) {
-        String profileName = attr(node, ATTR_PROFILE);
-        GalaxyGenConfig.GalaxyProfile profile = GalaxyGenConfig.GalaxyProfile.DISC;
-        if (profileName != null && !profileName.trim().isEmpty()) {
-            try {
-                profile = GalaxyGenConfig.GalaxyProfile.valueOf(profileName.trim().toUpperCase());
-            } catch (IllegalArgumentException bad) {
-                Stellurgy.logger.warn("Unknown galaxy profile \"" + profileName
-                        + "\" in <galaxyType>; using DISC");
-            }
-        }
-        String name = attr(node, ATTR_NAME);
-        GalaxyGenConfig.GalaxyType stock = GalaxyGenConfig.stockSpiral();
-        return new GalaxyGenConfig.GalaxyType(
-                (name == null || name.trim().isEmpty()) ? "Galaxy" : name.trim(),
-                profile,
-                attrDouble(node, ATTR_MINRADIUS, stock.minRadiusLy),
-                attrDouble(node, ATTR_MAXRADIUS, stock.maxRadiusLy),
-                attrDouble(node, ATTR_THICKNESS, stock.scaleHeightRatio),
-                attrInt(node, ATTR_ARMS, stock.armCount),
-                attrDouble(node, ATTR_ROTATIONSPEED, stock.rotationSpeedKmS),
-                attrDouble(node, ATTR_COREFRACTION, stock.coreRadiusFraction),
-                attrInt(node, ATTR_MINSATELLITES, stock.minSatellites),
-                attrInt(node, ATTR_MAXSATELLITES, stock.maxSatellites),
-                attrInt(node, ATTR_WEIGHT, 1));
-    }
-
-    /**
-     * Parse one {@code <planetType>} element into a preset.
-     *
-     * <pre>{@code
-     * <planetType name="ice" weight="20" allowsOxygen="false">
-     *   <pressure    min="0"  max="80"/>
-     *   <temperature min="0"  max="175"/>
-     *   <gravity     min="10" max="140"/>
-     *   <terrain>
-     *     <gen source="MOD_WORLDTYPE" worldType="RTG" options="" weight="3"/>
-     *     <gen source="NATIVE"        genType="0"                weight="2"/>
-     *     <gen source="TEMPLATE"      path="frozen_ruins"        weight="1"/>
-     *   </terrain>
-     *   <biomeIds>stellurgy:moondark;10,minecraft:ice_flats;30</biomeIds>
-     *   <oreGen>...</oreGen>
-     * </planetType>
-     * }</pre>
-     *
-     * <p>Ranges are in the game's own units: pressure in atmosphere-density units (100 = 1 atm),
-     * temperature in KELVIN, gravity in percent of Earth's. Every attribute has a default, so a
-     * {@code <planetType name="x"/>} with nothing else is a valid (if very greedy) preset.</p>
-     */
-    private PlanetTypePreset readPlanetType(Node node) {
-        String name = attr(node, ATTR_NAME);
-        PlanetTypePreset.Builder b = PlanetTypePreset.builder(name == null ? "" : name)
-                .weight(attrInt(node, ATTR_WEIGHT, 10))
-                .gasGiant(attrBool(node, ATTR_GASGIANT, false))
-                .allowsOxygen(attrBool(node, ATTR_ALLOWS_OXYGEN, false))
-                .tidallyLockable(attrBool(node, ATTR_TIDALLY_LOCKABLE, true));
-
-        NodeList children = node.getChildNodes();
-        for (int i = 0; i < children.getLength(); i++) {
-            Node child = children.item(i);
-            String tag = child.getNodeName();
-            if (ELEMENT_TYPE_PRESSURE.equalsIgnoreCase(tag)) {
-                b.pressure(attrInt(child, ATTR_MIN, DimensionProperties.MIN_ATM_PRESSURE),
-                        attrInt(child, ATTR_MAX, PlanetTypes.MAX_ATM_PRESSURE));
-            } else if (ELEMENT_TYPE_TEMPERATURE.equalsIgnoreCase(tag)) {
-                b.temperature(attrInt(child, ATTR_MIN, 0), attrInt(child, ATTR_MAX, 5000));
-            } else if (ELEMENT_TYPE_GRAVITY.equalsIgnoreCase(tag)) {
-                b.gravity(attrInt(child, ATTR_MIN, DimensionProperties.MIN_GRAVITY),
-                        attrInt(child, ATTR_MAX, DimensionProperties.MAX_GRAVITY));
-            } else if (ELEMENT_TYPE_TERRAIN.equalsIgnoreCase(tag)) {
-                NodeList gens = child.getChildNodes();
-                for (int j = 0; j < gens.getLength(); j++) {
-                    Node gen = gens.item(j);
-                    if (ELEMENT_TYPE_GEN.equalsIgnoreCase(gen.getNodeName())) {
-                        b.terrain(new TerrainOption(
-                                TerrainSource.byName(attr(gen, ATTR_SOURCE)),
-                                attr(gen, ATTR_WORLDTYPE),
-                                attr(gen, ATTR_TEMPLATE_PATH),
-                                attrInt(gen, ATTR_GENTYPE, 0),
-                                attr(gen, ATTR_OPTIONS),
-                                attrInt(gen, ATTR_WEIGHT, 1)));
-                    }
-                }
-            } else if (ELEMENT_BIOMEIDS.equalsIgnoreCase(tag)) {
-                b.biomes(child.getTextContent());
-            } else if (ELEMENT_OREGEN.equalsIgnoreCase(tag)) {
-                b.ores(XMLOreLoader.loadOre(child));
-            } else if (ELEMENT_SEALEVEL.equalsIgnoreCase(tag)) {
-                b.seaLevel(parseIntOr(child.getTextContent(), PlanetTypePreset.SEA_LEVEL_UNSET));
-            } else if (ELEMENT_OCEANBLOCK.equalsIgnoreCase(tag)) {
-                b.oceanBlock(child.getTextContent());
-            }
-        }
-        return b.build();
     }
 
     /**
@@ -571,156 +170,6 @@ public class XMLPlanetLoader {
             }
         }
     }
-
-    private static boolean attrBool(Node node, String name, boolean def) {
-        String v = attr(node, name);
-        if (v == null || v.trim().isEmpty()) {
-            return def;
-        }
-        return Boolean.parseBoolean(v.trim());
-    }
-
-    private static int parseIntOr(String text, int def) {
-        if (text == null || text.trim().isEmpty()) {
-            return def;
-        }
-        try {
-            return Integer.parseInt(text.trim());
-        } catch (NumberFormatException e) {
-            return def;
-        }
-    }
-
-    /** Emit a preset so a re-read round-trips the authored table. */
-    private static Element writePlanetType(Document doc, PlanetTypePreset preset) {
-        Element e = doc.createElement(ELEMENT_PLANETTYPE);
-        e.setAttribute(ATTR_NAME, preset.name());
-        e.setAttribute(ATTR_WEIGHT, Integer.toString(preset.weight()));
-        if (preset.gasGiant()) {
-            e.setAttribute(ATTR_GASGIANT, "true");
-        }
-        if (preset.allowsOxygen()) {
-            e.setAttribute(ATTR_ALLOWS_OXYGEN, "true");
-        }
-        if (!preset.tidallyLockable()) {
-            e.setAttribute(ATTR_TIDALLY_LOCKABLE, "false");
-        }
-        e.appendChild(range(doc, ELEMENT_TYPE_PRESSURE, preset.minPressure(), preset.maxPressure()));
-        e.appendChild(range(doc, ELEMENT_TYPE_TEMPERATURE, preset.minTemperature(), preset.maxTemperature()));
-        e.appendChild(range(doc, ELEMENT_TYPE_GRAVITY, preset.minGravity(), preset.maxGravity()));
-        Element terrain = doc.createElement(ELEMENT_TYPE_TERRAIN);
-        for (TerrainOption option : preset.terrain()) {
-            Element gen = doc.createElement(ELEMENT_TYPE_GEN);
-            gen.setAttribute(ATTR_SOURCE, option.source().name());
-            if (!option.worldType().isEmpty()) {
-                gen.setAttribute(ATTR_WORLDTYPE, option.worldType());
-            }
-            if (!option.template().isEmpty()) {
-                gen.setAttribute(ATTR_TEMPLATE_PATH, option.template());
-            }
-            if (option.source() == TerrainSource.NATIVE) {
-                gen.setAttribute(ATTR_GENTYPE, Integer.toString(option.genType()));
-            }
-            if (!option.options().isEmpty()) {
-                gen.setAttribute(ATTR_OPTIONS, option.options());
-            }
-            gen.setAttribute(ATTR_WEIGHT, Integer.toString(option.weight()));
-            terrain.appendChild(gen);
-        }
-        e.appendChild(terrain);
-        if (!preset.biomes().isEmpty()) {
-            e.appendChild(createTextNode(doc, ELEMENT_BIOMEIDS, preset.biomes()));
-        }
-        if (preset.seaLevel() != PlanetTypePreset.SEA_LEVEL_UNSET) {
-            e.appendChild(createTextNode(doc, ELEMENT_SEALEVEL, Integer.toString(preset.seaLevel())));
-        }
-        if (!preset.oceanBlock().isEmpty()) {
-            e.appendChild(createTextNode(doc, ELEMENT_OCEANBLOCK, preset.oceanBlock()));
-        }
-        return e;
-    }
-
-    private static Element range(Document doc, String tag, int min, int max) {
-        Element e = doc.createElement(tag);
-        e.setAttribute(ATTR_MIN, Integer.toString(min));
-        e.setAttribute(ATTR_MAX, Integer.toString(max));
-        return e;
-    }
-
-    private static Element writeGalaxyGen(Document doc, GalaxyGenConfig cfg) {
-        Element e = doc.createElement(ELEMENT_GALAXYGEN);
-        e.setAttribute(ATTR_DENSITY, Double.toString(cfg.density));
-        e.setAttribute(ATTR_MINSPACING, Integer.toString(cfg.minSpacing));
-        e.setAttribute(ATTR_GALAXYSPACING, Long.toString(cfg.galaxySpacing));
-        e.setAttribute(ATTR_GALAXYDENSITY, Double.toString(cfg.galaxyDensity));
-        // Written back for the same reason the tables are: this file is REWRITTEN on every world save,
-        // so anything the reader did not turn into model state is silently lost on the first one.
-        e.setAttribute(ATTR_ROGUEABUNDANCE, Double.toString(cfg.rogue.abundance));
-        e.setAttribute(ATTR_ROGUEGIANTFRACTION, Double.toString(cfg.rogue.giantFraction));
-        e.setAttribute(ATTR_EJECTAFALLOFF, Double.toString(cfg.rogue.ejectaFalloff));
-        for (GalaxyGenConfig.StarType t : cfg.starTypes) {
-            Element st = doc.createElement(ELEMENT_STARTYPE);
-            st.setAttribute(ATTR_TEMP, Integer.toString(t.temperature));
-            st.setAttribute(ATTR_MINSIZE, Float.toString(t.minSize));
-            st.setAttribute(ATTR_MAXSIZE, Float.toString(t.maxSize));
-            st.setAttribute(ATTR_WEIGHT, Integer.toString(t.weight));
-            e.appendChild(st);
-        }
-        // The galaxy table is written back for the same reason the star table is: this file is
-        // REWRITTEN on every world save, so anything the reader did not turn into model state is lost.
-        // A pack that flattened its discs would silently get the stock ones back on the first save.
-        for (GalaxyGenConfig.GalaxyType t : cfg.galaxyTypes) {
-            Element gt = doc.createElement(ELEMENT_GALAXYTYPE);
-            gt.setAttribute(ATTR_NAME, t.name);
-            gt.setAttribute(ATTR_PROFILE, t.profile.name());
-            gt.setAttribute(ATTR_MINRADIUS, Double.toString(t.minRadiusLy));
-            gt.setAttribute(ATTR_MAXRADIUS, Double.toString(t.maxRadiusLy));
-            gt.setAttribute(ATTR_THICKNESS, Double.toString(t.scaleHeightRatio));
-            gt.setAttribute(ATTR_ARMS, Integer.toString(t.armCount));
-            gt.setAttribute(ATTR_ROTATIONSPEED, Double.toString(t.rotationSpeedKmS));
-            gt.setAttribute(ATTR_COREFRACTION, Double.toString(t.coreRadiusFraction));
-            gt.setAttribute(ATTR_MINSATELLITES, Integer.toString(t.minSatellites));
-            gt.setAttribute(ATTR_MAXSATELLITES, Integer.toString(t.maxSatellites));
-            gt.setAttribute(ATTR_WEIGHT, Integer.toString(t.weight));
-            e.appendChild(gt);
-        }
-        return e;
-    }
-
-    /**
-     * The two things a pack author has to know BEFORE the first save, written into the file itself.
-     *
-     * <p>Both are discoverable only from source otherwise, and by the time either is discovered the
-     * damage is done: the author has already placed a system in intergalactic space, or has already
-     * rerolled a universe that had a save attached to it. This file is rewritten on every world save,
-     * so the notice is emitted by the WRITER rather than shipped in a template that the first save
-     * would replace.</p>
-     */
-    private static final String AUTHORING_NOTICE = "\n"
-            + "  READ BEFORE EDITING\n"
-            + "\n"
-            + "  1. A star's galacticCoord is GALAXY-LOCAL, not absolute. It is an offset in cells\n"
-            + "     from the centre of the galaxy named by the star's `galaxy` attribute, which\n"
-            + "     defaults to \"home\". The home galaxy is centred on the origin and always exists,\n"
-            + "     whatever the world seed, and it is always at least 800 light years in radius, so\n"
-            + "     anything you place inside that radius is valid on every seed. Beyond it your\n"
-            + "     system may land in intergalactic space on some seeds; you get a loud error in the\n"
-            + "     log if it does. Naming another galaxy (`galaxy=\"4,-1,2\"`) forces that lattice\n"
-            + "     cell to hold one.\n"
-            + "\n"
-            + "     Why: a galaxy fills about three thousandths of a percent of its own lattice cell,\n"
-            + "     so a hand-picked absolute coordinate is in the void with probability 99.997%.\n"
-            + "\n"
-            + "  2. CHANGING ANY <galaxyGen> PARAMETER MID-SAVE IS UNDEFINED BEHAVIOUR. Nothing about\n"
-            + "     a procedural system is stored: every star, planet and generated name is derived\n"
-            + "     from (seed, coordinate) on every query. Change density, minSpacing, galaxySpacing,\n"
-            + "     galaxyDensity or the archetype tables and you get a DIFFERENT UNIVERSE, in which\n"
-            + "     every coordinate a player wrote down, every memory crystal and every route points\n"
-            + "     at nothing. There is no migration and there cannot be one, because there is no old\n"
-            + "     universe on disk to migrate. If you change these, start a new world.\n"
-            + "\n"
-            + "  Comments you add to this file do not survive a world save; this one is regenerated.\n"
-            + "  Full reference: docs/README_PLANETDEFS.md\n";
 
     /**
      * @param galaxyGen the {@code <galaxyGen>} configuration in force, written back so a re-read
@@ -841,31 +290,6 @@ public class XMLPlanetLoader {
         }
 
         return new String(stream.toByteArray(), StandardCharsets.UTF_8);
-    }
-
-    private static Node createTextNode(Document doc, String nodeName, double nodeText) {
-        return createTextNode(doc, nodeName, Double.toString(nodeText));
-    }
-
-    private static Node createTextNode(Document doc, String nodeName, boolean nodeText) {
-        return createTextNode(doc, nodeName, Boolean.toString(nodeText));
-    }
-
-    private static Node createTextNode(Document doc, String nodeName, int nodeText) {
-        return createTextNode(doc, nodeName, Integer.toString(nodeText));
-    }
-
-    // Without it a long resolves to the double overload and writes "1495979.0", which the integer
-    // reader then rejects.
-    private static Node createTextNode(Document doc, String nodeName, long nodeText) {
-        return createTextNode(doc, nodeName, Long.toString(nodeText));
-    }
-
-    private static Node createTextNode(Document doc, String nodeName, String nodeText) {
-        Element element = doc.createElement(nodeName);
-        element.appendChild(doc.createTextNode(nodeText));
-
-        return element;
     }
 
     private static Node writePlanet(Document doc, DimensionProperties properties) {
@@ -1133,12 +557,6 @@ public class XMLPlanetLoader {
         return maxGasPlanetNumber.get(body);
     }
 
-    /** Whether this {@code <planet>} element carries a non-empty {@code DIMID} attribute of its own. */
-    private static boolean statesADimId(Node planetNode) {
-        String stated = attr(planetNode, ATTR_DIMID);
-        return stated != null && !stated.isEmpty();
-    }
-
     /**
      * Every id a {@code <planet>} below {@code node} states, at any depth — a moon's included, and an
      * element of any letter case, since the reader matches {@code planet} without regard to case. A
@@ -1155,7 +573,7 @@ public class XMLPlanetLoader {
                 try {
                     claimedDims.add(Integer.parseInt(attr(child, ATTR_DIMID)));
                 } catch (NumberFormatException notAnId) {
-                    // reserves nothing — readPlanetFromNode warns and drops this body
+                    // reserves nothing — applyPlanet warns and drops this body
                 }
             }
             claimStatedDims(child);
@@ -1178,583 +596,406 @@ public class XMLPlanetLoader {
         return id;
     }
 
-    private List<DimensionProperties> readPlanetFromNode(Node planetNode, StellarBody star, DimensionManager into) {
+    /**
+     * Build the bodies one parsed {@link PlanetDeclaration} declares, for one star of one galaxy:
+     * the half of the old element walk that touches a world — ids allocated out of {@code into},
+     * names resolved against the live registries, the greenhouse ceiling read from the
+     * configuration in force. Reading the file is {@link PlanetFileFormat#parsePlanet}'s half.
+     *
+     * <p>Every refusal the element walk made is made here, at the points that keep its claims:
+     * the unguarded weather and ring-angle parses still throw past this body's claimed id into the
+     * per-planet guard of {@link #readAllPlanets}, the sizeless refusal still fires after a body's
+     * moons are built, and the ids a dropped body burned stay burned, exactly as they did when one
+     * walk did both halves.</p>
+     */
+    private List<DimensionProperties> applyPlanet(PlanetDeclaration decl, StellarBody star, DimensionManager into) {
         List<DimensionProperties> list = new ArrayList<>();
-        Node planetPropertyNode = planetNode.getFirstChild();
-
 
         // A body that states its id takes that id below; only a body that states none is given one.
-        DimensionProperties properties = new DimensionProperties(statesADimId(planetNode)
+        DimensionProperties properties = new DimensionProperties(decl.dimIdStated
                 ? dev.stannismod.stellurgy.api.Constants.INVALID_PLANET : allocateUnstatedDim(into));
         list.add(properties);
         offset++;//Increment for dealing with child planets
 
+        properties.setName(decl.name);
 
-        //Set name for dimension if exists
-        if (planetNode.hasAttributes()) {
-            Node nameNode = planetNode.getAttributes().getNamedItem("name");
-            if (nameNode != null && !nameNode.getNodeValue().isEmpty()) {
-                properties.setName(nameNode.getNodeValue());
-            }
+        if (decl.dimIdInvalid) {
+            Stellurgy.logger.warn("Invalid DIMID specified for planet " + properties.getName()); //TODO: more detailed error msg
+            list.remove(properties);
+            offset--;
+            return list;
+        }
+        if (decl.dimIdStated) {
+            properties.setId(decl.dimId);
+            //We're not using the offset so decrement to prepare for next planet
+            offset--;
+        }
 
-            nameNode = planetNode.getAttributes().getNamedItem(ATTR_DIMID);
-            if (nameNode != null && !nameNode.getNodeValue().isEmpty()) {
-                try {
-                    if (nameNode.getTextContent().isEmpty()) throw new NumberFormatException();
-                    properties.setId(Integer.parseInt(nameNode.getTextContent()));
-                    //We're not using the offset so decrement to prepare for next planet
-                    offset--;
-                } catch (NumberFormatException e) {
-                    Stellurgy.logger.warn("Invalid DIMID specified for planet " + properties.getName()); //TODO: more detailed error msg
-                    list.remove(properties);
-                    offset--;
-                    return list;
-                }
-            }
+        if (decl.notNativeDimension) {
+            properties.isNativeDimension = false;
+        }
 
-            nameNode = planetNode.getAttributes().getNamedItem(ATTR_NATIVEDIM);
-            if (nameNode != null) {
-                properties.isNativeDimension = false;
-            }
-
-            nameNode = planetNode.getAttributes().getNamedItem(ATTR_ICON);
-            if (nameNode != null) {
-                properties.customIcon = nameNode.getTextContent();
-            }
+        if (decl.customIcon != null) {
+            properties.customIcon = decl.customIcon;
         }
 
         // What the file says about the air, held until every other fact is read: the composition is
         // realized from all of them at once. Unstated, a body is the sea-level oxygen world a
         // planetDefs entry has always meant by saying nothing.
-        boolean oxygenated = true;
-        int statedDensity = 100;
+        boolean oxygenated = decl.oxygenated;
+        int statedDensity = decl.statedDensity;
         // ...or the air itself, stated whole or named as a copy. Either one excludes the two
         // elements above: a composition is the sum of its parts, so a total beside it is a second
         // answer to the same question.
-        boolean totalStated = false;
-        AirState statedAir = null;
-        String airCopyOf = null;
+        boolean totalStated = decl.totalStated;
+        AirState statedAir = decl.atmosphereNode != null
+                ? PlanetFileFormat.readComposition(decl.atmosphereNode, properties.getName()) : null;
+        String airCopyOf = decl.airCopyOf;
 
-        while (planetPropertyNode != null) {
-            if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_FOGCOLOR)) {
-                String[] colors = planetPropertyNode.getTextContent().split(",");
-                try {
-                    if (colors.length >= 3) {
-                        float[] rgb = new float[3];
+        if (decl.fogColor != null) {
+            properties.fogColor = decl.fogColor;
+        }
+        if (decl.skyColor != null) {
+            properties.skyColor = decl.skyColor;
+        }
+        if (decl.ringColor != null) {
+            properties.ringColor = decl.ringColor;
+        }
+        if (decl.hasRings != null) {
+            properties.hasRings = decl.hasRings;
+        }
+        if (decl.ringAngle != null) {
+            properties.ringAngle = Integer.parseInt(decl.ringAngle);
+        }
+        if (decl.colorOverride != null) {
+            properties.colorOverride = decl.colorOverride;
+        }
+        if (decl.skyRenderOverride != null) {
+            properties.skyRenderOverride = decl.skyRenderOverride;
+        }
+        if (decl.hasRivers != null) {
+            properties.hasRivers = decl.hasRivers;
+        }
+        if (decl.rainStartLength != null) {
+            properties.setRainStartLength(Integer.parseInt(decl.rainStartLength));
+        }
+        // TODO Create default values for new fields
+        if (decl.rainProlongationLength != null) {
+            properties.setRainProlongationLength(Integer.parseInt(decl.rainProlongationLength));
+        }
+        if (decl.thunderStartLength != null) {
+            properties.setThunderStartLength(Integer.parseInt(decl.thunderStartLength));
+        }
+        if (decl.thunderProlongationLength != null) {
+            properties.setThunderProlongationLength(Integer.parseInt(decl.thunderProlongationLength));
+        }
+        if (decl.rainMarker != null) {
+            properties.setRainMarker(Integer.parseInt(decl.rainMarker));
+        }
+        if (decl.thunderMarker != null) {
+            properties.setThunderMarker(Integer.parseInt(decl.thunderMarker));
+        }
+        if (decl.acidicRain != null) {
+            properties.setAcidicRain(decl.acidicRain);
+        }
+        if (decl.gravityMultiplier != null) {
+            properties.gravitationalMultiplier = decl.gravityMultiplier;
+            // Stating a gravity makes it an OVERRIDE: a planet that also declares a mass and a
+            // radius keeps the gravity its author wrote, so adding bulk properties to an
+            // existing planet cannot change how it plays.
+            properties.setGravityAuthored(true);
+        }
+        if (decl.mass != null) {
+            try {
+                properties.setBulk(Double.parseDouble(decl.mass),
+                        properties.getRadius());
+            } catch (NumberFormatException e) {
+                Stellurgy.logger.warn("Invalid mass specified for dimension " + properties.getId());
+            }
+        }
+        if (decl.radius != null) {
+            try {
+                properties.setBulk(properties.getMass(),
+                        Double.parseDouble(decl.radius));
+            } catch (NumberFormatException e) {
+                Stellurgy.logger.warn("Invalid radius specified for dimension " + properties.getId());
+            }
+        }
+        if (decl.tidallyLocked != null) {
+            properties.setTidallyLocked(decl.tidallyLocked);
+        }
+        if (decl.metallicity != null) {
+            try {
+                properties.setMetallicity(Double.parseDouble(decl.metallicity));
+            } catch (NumberFormatException e) {
+                Stellurgy.logger.warn("Invalid metallicity specified for dimension "
+                        + properties.getId());
+            }
+        }
+        if (decl.orbitalDist != null) {
+            properties.orbitalDist = decl.orbitalDist;
+        }
+        if (decl.baseOrbitTheta != null) {
+            properties.baseOrbitTheta = decl.baseOrbitTheta;
+        }
+        if (decl.orbitalPhiDeg != null) {
+            properties.orbitalPhi = decl.orbitalPhiDeg;
+        }
+        if (decl.retrograde) {
+            properties.isRetrograde = true;
+        }
+        if (decl.rotationalPeriod != null) {
+            if (decl.rotationalPeriod > 0)
+                properties.rotationalPeriod = decl.rotationalPeriod;
+            else
+                Stellurgy.logger.warn("rotational Period must be greater than 0 for dimension " + properties.getId()); //TODO: more detailed error msg
+        }
+        if (decl.seaLevel != null) {
+            properties.setSeaLevel(decl.seaLevel);
+        }
+        if (decl.orbitHeight != null) {
+            try {
+                properties.setOrbitHeight(Integer.parseInt(decl.orbitHeight));
+            } catch (NumberFormatException e) {
+                Stellurgy.logger.warn("Invalid orbitHeight specified for dimension "
+                        + properties.getId() + "; its line stays the one its body's radius gives");
+            }
+        }
+        if (decl.genType != null) {
+            properties.setGenType(decl.genType);
+        }
+        if (decl.terrainSource != null) {
+            properties.setTerrainSource(TerrainSource.byName(decl.terrainSource));
+        }
+        if (decl.terrainWorldType != null) {
+            properties.setTerrainWorldType(decl.terrainWorldType);
+        }
+        if (decl.terrainTemplate != null) {
+            properties.setTerrainTemplate(decl.terrainTemplate);
+        }
+        if (decl.terrainGeneratorOptions != null) {
+            properties.setTerrainGeneratorOptions(decl.terrainGeneratorOptions);
+        }
+        if (decl.generateCraters != null) {
+            properties.setGenerateCraters(decl.generateCraters);
+        }
+        if (decl.generateCaves != null) {
+            properties.setGenerateCaves(decl.generateCaves);
+        }
+        if (decl.generateVolcanos != null) {
+            properties.setGenerateVolcanos(decl.generateVolcanos);
+        }
+        if (decl.generateStructures != null) {
+            properties.setGenerateStructures(decl.generateStructures);
+        }
+        if (decl.generateGeodes != null) {
+            properties.setGenerateGeodes(decl.generateGeodes);
+        }
+        if (decl.craterMultiplier != null) {
+            properties.setCraterMultiplier(decl.craterMultiplier);
+        }
+        if (decl.volcanoMultiplier != null) {
+            properties.setVolcanoMultiplier(decl.volcanoMultiplier);
+        }
+        if (decl.geodeMultiplier != null) {
+            properties.setGeodeMultiplier(decl.geodeMultiplier);
+        }
+        if (decl.canDecorate != null) {
+            properties.setDecoratoration(decl.canDecorate);
+        }
+        if (decl.gasGiant) {
+            properties.setGasGiant(true);
+        }
+        if (decl.oceanBlock != null) {
+            String blockName = decl.oceanBlock;
+            Block block = Block.REGISTRY.getObject(new ResourceLocation(blockName));
 
+            if (block == Blocks.AIR)
+                Stellurgy.logger.warn("Invalid ocean block: " + blockName); //TODO: more detailed error msg
 
-                        for (int j = 0; j < 3; j++)
-                            rgb[j] = Float.parseFloat(colors[j]);
-                        properties.fogColor = rgb;
+            properties.setOceanBlock(block.getDefaultState());
+        }
+        if (decl.fillerBlock != null) {
+            String blockName = decl.fillerBlock;
+            String[] splitBlockName = blockName.split(":");
 
-                    } else if (colors.length == 1) {
-                        int cols = Integer.parseUnsignedInt(colors[0].substring(2), 16);
-                        float[] rgb = new float[3];
+            if (splitBlockName.length < 2) {
+                Stellurgy.logger.warn("Invalid resource location for fillerBlock: " + blockName);
+            } else {
+                Block block = Block.REGISTRY.getObject(new ResourceLocation(splitBlockName[0], splitBlockName[1]));
+                int metaValue = 0;
 
-                        rgb[0] = ((cols >>> 16) & 0xff) / 255f;
-                        rgb[1] = ((cols >>> 8) & 0xff) / 255f;
-                        rgb[2] = (cols & 0xff) / 255f;
-
-                        properties.fogColor = rgb;
-                    } else
-                        Stellurgy.logger.warn("Invalid number of floats specified for fog color (Required 3, comma sperated)"); //TODO: more detailed error msg
-                } catch (NumberFormatException e) {
-                    Stellurgy.logger.warn("Invalid fog color specified"); //TODO: more detailed error msg
+                if (splitBlockName.length > 2) {
+                    try {
+                        metaValue = Integer.parseInt(splitBlockName[2]);
+                    } catch (NumberFormatException e) {
+                        Stellurgy.logger.warn("Invalid meta value location for fillerBlock: " + blockName + " using " + splitBlockName[2]);
+                    }
                 }
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_GAS)) {
-                // A planet-level <gas> once listed what could be harvested here. What can be harvested
-                // is now what the air holds, so this element would be silently meaningless; refused,
-                // so an older file says what it lost instead of losing it quietly.
-                throw new IllegalArgumentException("planet '" + properties.getName() + "' lists a <"
-                        + ELEMENT_GAS + "> of its own; what can be harvested is what its air holds, so"
-                        + " state the gas inside <" + ELEMENT_ATMOSPHERE + "> instead");
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_OCEANBLOCK)) {
-                String blockName = planetPropertyNode.getTextContent();
-                Block block = Block.REGISTRY.getObject(new ResourceLocation(blockName));
 
                 if (block == Blocks.AIR)
-                    Stellurgy.logger.warn("Invalid ocean block: " + blockName); //TODO: more detailed error msg
+                    Stellurgy.logger.warn("Invalid filler block: " + blockName); //TODO: more detailed error msg
 
-                properties.setOceanBlock(block.getDefaultState());
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_FILLERBLOCK)) {
-                String blockName = planetPropertyNode.getTextContent();
-                String[] splitBlockName = blockName.split(":");
+                properties.setStoneBlock(block.getStateFromMeta(metaValue));
+            }
+        }
+        if (decl.biomeIds != null) {
+            applyBiomeList(properties, decl.biomeIds);
+        }
+        if (decl.craterBiomeWeights != null) {
 
-                if (splitBlockName.length < 2) {
-                    Stellurgy.logger.warn("Invalid resource location for fillerBlock: " + blockName);
-                } else {
-                    Block block = Block.REGISTRY.getObject(new ResourceLocation(splitBlockName[0], splitBlockName[1]));
-                    int metaValue = 0;
+            String[] biomeList = decl.craterBiomeWeights.split(",");
+            for (String s : biomeList) {
 
-                    if (splitBlockName.length > 2) {
-                        try {
-                            metaValue = Integer.parseInt(splitBlockName[2]);
-                        } catch (NumberFormatException e) {
-                            Stellurgy.logger.warn("Invalid meta value location for fillerBlock: " + blockName + " using " + splitBlockName[2]);
-                        }
-                    }
+                int biomeFrequency = 100;
+                String[] frequencySplit = s.split(";");
 
-                    if (block == Blocks.AIR)
-                        Stellurgy.logger.warn("Invalid filler block: " + blockName); //TODO: more detailed error msg
-
-                    properties.setStoneBlock(block.getStateFromMeta(metaValue));
-                }
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_SKYCOLOR)) {
-                String[] colors = planetPropertyNode.getTextContent().split(",");
-                try {
-
-                    if (colors.length >= 3) {
-                        float[] rgb = new float[3];
-
-                        for (int j = 0; j < 3; j++)
-                            rgb[j] = Float.parseFloat(colors[j]);
-                        properties.skyColor = rgb;
-
-                    } else if (colors.length == 1) {
-                        int cols = Integer.parseUnsignedInt(colors[0].substring(2), 16);
-                        float[] rgb = new float[3];
-
-                        rgb[0] = ((cols >>> 16) & 0xff) / 255f;
-                        rgb[1] = ((cols >>> 8) & 0xff) / 255f;
-                        rgb[2] = (cols & 0xff) / 255f;
-
-                        properties.skyColor = rgb;
-                    } else
-                        Stellurgy.logger.warn("Invalid number of floats specified for sky color (Required 3, comma sperated)"); //TODO: more detailed error msg
-
-                } catch (NumberFormatException e) {
-                    Stellurgy.logger.warn("Invalid sky color specified"); //TODO: more detailed error msg
-                }
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_HASOXYGEN)) {
-                oxygenated = Boolean.parseBoolean(planetPropertyNode.getTextContent());
-                totalStated = true;
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_ATMOSPHERE)) {
-                if (statedAir != null || airCopyOf != null) {
-                    throw new IllegalArgumentException("planet '" + properties.getName()
-                            + "' states <" + ELEMENT_ATMOSPHERE + "> twice");
-                }
-                Node copyOf = planetPropertyNode.getAttributes() == null ? null
-                        : planetPropertyNode.getAttributes().getNamedItem(ATTR_COPY_OF);
-                if (copyOf != null) {
-                    airCopyOf = copyOf.getNodeValue().trim();
-                    if (airCopyOf.isEmpty() || hasElementChildren(planetPropertyNode)) {
-                        throw new IllegalArgumentException("planet '" + properties.getName() + "': <"
-                                + ELEMENT_ATMOSPHERE + " " + ATTR_COPY_OF + "> names one body and states"
-                                + " no gases of its own");
+                //Try to get a weight out of the semicolon separator
+                if (frequencySplit.length > 1) {
+                    try {
+                        biomeFrequency = Integer.parseInt(frequencySplit[1]);
+                    } catch (NumberFormatException e) {
+                        biomeFrequency = 100;
+                        Stellurgy.logger.warn(frequencySplit[1] + " is not a valid crater frequency");
                     }
                 } else {
-                    statedAir = readComposition(planetPropertyNode, properties.getName());
+                    Stellurgy.logger.warn("Crater frequency term must exist for all biomes, setting frequency to default 100");
                 }
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_COLOR_OVERRIDE))
-                properties.colorOverride = Boolean.parseBoolean(planetPropertyNode.getTextContent());
-            else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_SKYOVERRIDE))
-                properties.skyRenderOverride = Boolean.parseBoolean(planetPropertyNode.getTextContent());
-            else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_RAIN_START_LENGTH))
-                properties.setRainStartLength(Integer.parseInt(planetPropertyNode.getTextContent()));
-            // TODO Create default values for new fields
-            else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_RAIN_PROLONGATION_LENGTH))
-                properties.setRainProlongationLength(Integer.parseInt(planetPropertyNode.getTextContent()));
-            else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_THUNDER_START_LENGTH))
-                properties.setThunderStartLength(Integer.parseInt(planetPropertyNode.getTextContent()));
-            else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_THUNDER_PROLONGATION_LENGTH))
-                properties.setThunderProlongationLength(Integer.parseInt(planetPropertyNode.getTextContent()));
-            else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_RAIN_MARKER))
-                properties.setRainMarker(Integer.parseInt(planetPropertyNode.getTextContent()));
-            else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_THUNDER_MARKER))
-                properties.setThunderMarker(Integer.parseInt(planetPropertyNode.getTextContent()));
-            else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_ACIDIC_RAIN))
-                properties.setAcidicRain(Boolean.parseBoolean(planetPropertyNode.getTextContent()));
-            else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_ATMDENSITY)) {
 
-                try {
-                    statedDensity = Math.min(Math.max(Integer.parseInt(planetPropertyNode.getTextContent()), DimensionProperties.MIN_ATM_PRESSURE), PlanetTypes.MAX_ATM_PRESSURE);
-                    totalStated = true;
-                } catch (NumberFormatException e) {
-                    Stellurgy.logger.warn("Invalid atmosphereDensity specified"); //TODO: more detailed error msg
-                }
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_GRAVITY)) {
-
-                try {
-                    properties.gravitationalMultiplier = Math.min(Math.max(Integer.parseInt(planetPropertyNode.getTextContent()), DimensionProperties.MIN_GRAVITY), DimensionProperties.MAX_GRAVITY) / 100f;
-                    // Stating a gravity makes it an OVERRIDE: a planet that also declares a mass and a
-                    // radius keeps the gravity its author wrote, so adding bulk properties to an
-                    // existing planet cannot change how it plays.
-                    properties.setGravityAuthored(true);
-                } catch (NumberFormatException e) {
-                    Stellurgy.logger.warn("Invalid gravitationalMultiplier specified"); //TODO: more detailed error msg
-                }
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_MASS)) {
-                try {
-                    properties.setBulk(Double.parseDouble(planetPropertyNode.getTextContent()),
-                            properties.getRadius());
-                } catch (NumberFormatException e) {
-                    Stellurgy.logger.warn("Invalid mass specified for dimension " + properties.getId());
-                }
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_RADIUS)) {
-                try {
-                    properties.setBulk(properties.getMass(),
-                            Double.parseDouble(planetPropertyNode.getTextContent()));
-                } catch (NumberFormatException e) {
-                    Stellurgy.logger.warn("Invalid radius specified for dimension " + properties.getId());
-                }
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_TIDALLY_LOCKED)) {
-                properties.setTidallyLocked(Boolean.parseBoolean(planetPropertyNode.getTextContent()));
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_METALLICITY)) {
-                try {
-                    properties.setMetallicity(Double.parseDouble(planetPropertyNode.getTextContent()));
-                } catch (NumberFormatException e) {
-                    Stellurgy.logger.warn("Invalid metallicity specified for dimension "
-                            + properties.getId());
-                }
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_DISTANCE)) {
-
-                try {
-                    properties.orbitalDist = Math.max(Long.parseLong(planetPropertyNode.getTextContent()), DimensionProperties.MIN_DISTANCE);
-                } catch (NumberFormatException e) {
-                    Stellurgy.logger.warn("Invalid orbitalDist specified"); //TODO: more detailed error msg
-                }
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_BASEORBITTHETA)) {
-
-                try {
-                    // Fractional degrees accepted, so the angle survives a save/load round-trip; a
-                    // whole-degree file from an older world parses to exactly the same value.
-                    properties.baseOrbitTheta = Math.toRadians(
-                            Double.parseDouble(planetPropertyNode.getTextContent()) % 360d);
-                } catch (NumberFormatException e) {
-                    Stellurgy.logger.warn("Invalid orbitalTheta specified"); //TODO: more detailed error msg
-                }
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_RETROGRADE)) {
-                String text = planetPropertyNode.getTextContent();
-                if (text != null && text.equalsIgnoreCase("true"))
-                    properties.isRetrograde = true;
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_PERIOD)) {
-                try {
-                    int rotationalPeriod = Integer.parseInt(planetPropertyNode.getTextContent());
-                    if (rotationalPeriod > 0)
-                        properties.rotationalPeriod = rotationalPeriod;
+                //Check whether we have numeric IDs (bad!) or RL ids
+                ResourceLocation location = new ResourceLocation(frequencySplit[0]);
+                if (Biome.REGISTRY.containsKey(location)) {
+                    Biome biome = Biome.REGISTRY.getObject(location);
+                    if (biome == null)
+                        Stellurgy.logger.warn("Error adding " + frequencySplit[0] + ", biome is null");
                     else
-                        Stellurgy.logger.warn("rotational Period must be greater than 0 for dimension " + properties.getId()); //TODO: more detailed error msg
-                } catch (NumberFormatException e) {
-                    Stellurgy.logger.warn("Invalid rotational period specified"); //TODO: more detailed error msg
-                }
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_SEALEVEL)) {
-                try {
-                    properties.setSeaLevel(Integer.parseInt(planetPropertyNode.getTextContent()));
-                } catch (NumberFormatException e) {
-                    Stellurgy.logger.warn("Invalid sealeve specified"); //TODO: more detailed error msg
-                }
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_ORBIT_HEIGHT)) {
-                try {
-                    properties.setOrbitHeight(Integer.parseInt(planetPropertyNode.getTextContent()));
-                } catch (NumberFormatException e) {
-                    Stellurgy.logger.warn("Invalid orbitHeight specified for dimension "
-                            + properties.getId() + "; its line stays the one its body's radius gives");
+                        properties.addCraterBiomeWeight(biome, biomeFrequency);
+                } else {
+                    Stellurgy.logger.warn("Error adding " + frequencySplit[0] + ", it is not a biome resource location");
                 }
             }
-            /*
-            else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_TARGETSEALEVEL)) {
-                try {
-                    properties.setTargetSeaLevel(Integer.parseInt(planetPropertyNode.getTextContent()));
-                } catch (NumberFormatException e) {
-                    Stellurgy.logger.warn("Invalid targetsealeve specified"); //TODO: more detailed error msg
-                }
-            }
-             */
-            else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_RIVER_OVERRIDE))
-                properties.hasRivers = Boolean.parseBoolean(planetPropertyNode.getTextContent());
-            else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_BIOMEIDS)) {
-                applyBiomeList(properties, planetPropertyNode.getTextContent());
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_CRATER_BIOMEIDS)) {
+        }
+        if (decl.oreGenNode != null) {
+            properties.oreProperties = XMLOreLoader.loadOre(decl.oreGenNode);
+        }
+        if (decl.laserDrillOresRaw != null) {
 
-                String[] biomeList = planetPropertyNode.getTextContent().split(",");
-                for (String s : biomeList) {
+            properties.laserDrillOresRaw = decl.laserDrillOresRaw;
 
-                    int biomeFrequency = 100;
-                    String[] frequencySplit = s.split(";");
+            String[] entries = properties.laserDrillOresRaw.split(",");
+            for (String entry : entries) {
 
-                    //Try to get a weight out of the semicolon separator
-                    if (frequencySplit.length > 1) {
-                        try {
-                            biomeFrequency = Integer.parseInt(frequencySplit[1]);
-                        } catch (NumberFormatException e) {
-                            biomeFrequency = 100;
-                            Stellurgy.logger.warn(frequencySplit[1] + " is not a valid crater frequency");
-                        }
+                String[] parts = entry.split(";");
+                String oreName = parts[0].trim();
+
+                if (OreDictionary.doesOreNameExist(oreName)) {
+                    // doesOreNameExist returns true for any *reserved* ore name even
+                    // when no items are registered under it (e.g. the providing mod
+                    // isn't installed), so getOres can hand back an empty list.
+                    List<ItemStack> ores = OreDictionary.getOres(oreName);
+                    if (ores.isEmpty()) {
+                        Stellurgy.logger.warn(oreName + " is a known ore dictionary name but has no "
+                                + "registered items (providing mod not installed?); skipping laser drill ore entry");
                     } else {
-                        Stellurgy.logger.warn("Crater frequency term must exist for all biomes, setting frequency to default 100");
-                    }
-
-                    //Check whether we have numeric IDs (bad!) or RL ids
-                    ResourceLocation location = new ResourceLocation(frequencySplit[0]);
-                    if (Biome.REGISTRY.containsKey(location)) {
-                        Biome biome = Biome.REGISTRY.getObject(location);
-                        if (biome == null)
-                            Stellurgy.logger.warn("Error adding " + frequencySplit[0] + ", biome is null");
-                        else
-                            properties.addCraterBiomeWeight(biome, biomeFrequency);
-                    } else {
-                        Stellurgy.logger.warn("Error adding " + frequencySplit[0] + ", it is not a biome resource location");
-                    }
-                }
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_SPAWNABLE)) {
-                int weight = 100;
-                int groupMin = 1, groupMax = 1;
-                String nbtString = "";
-                Node weightNode = planetPropertyNode.getAttributes().getNamedItem(ATTR_WEIGHT);
-                Node groupMinNode = planetPropertyNode.getAttributes().getNamedItem(ATTR_GROUPMIN);
-                Node groupMaxNode = planetPropertyNode.getAttributes().getNamedItem(ATTR_GROUPMAX);
-                Node nbtNode = planetPropertyNode.getAttributes().getNamedItem(ATTR_NBT);
-
-                //Get spawn properties
-                if (weightNode != null) {
-                    try {
-                        weight = Integer.parseInt(weightNode.getTextContent());
-                        weight = Math.max(1, weight);
-                    } catch (NumberFormatException ignored) {
-                    }
-                }
-                if (groupMinNode != null) {
-                    try {
-                        groupMin = Integer.parseInt(groupMinNode.getTextContent());
-                        groupMin = Math.max(1, groupMin);
-                    } catch (NumberFormatException ignored) {
-                    }
-                }
-                if (groupMaxNode != null) {
-                    try {
-                        groupMax = Integer.parseInt(groupMaxNode.getTextContent());
-                        groupMax = Math.max(1, groupMax);
-                    } catch (NumberFormatException ignored) {
-                    }
-                }
-
-                if (nbtNode != null) {
-                    nbtString = nbtNode.getTextContent();
-                }
-
-                if (groupMax < groupMin) {
-                    groupMax = groupMin;
-                }
-
-                Class clazz = EntityList.getClass(new ResourceLocation(planetPropertyNode.getTextContent()));
-
-                //If not using string name maybe it's a class name?
-                if (clazz == null) {
-                    try {
-                        clazz = Class.forName(planetPropertyNode.getTextContent());
-                        if (!Entity.class.isAssignableFrom(clazz))
-                            clazz = null;
-
-                    } catch (Exception e) {
-                        //Fail silently
-                    }
-                }
-
-                if (clazz != null) {
-                    SpawnListEntryNBT entry = new SpawnListEntryNBT(clazz, weight, groupMin, groupMax);
-                    if (!nbtString.isEmpty())
-                        try {
-                            entry.setNbt(nbtString);
-                        } catch (DOMException e) {
-                            Stellurgy.logger.fatal("===== Configuration Error!  Please check your save's planetDefs.xml config file =====\n"
-                                    + e.getLocalizedMessage()
-                                    + "\nThe following is not valid JSON:\n" + nbtString);
-                        } catch (NBTException e) {
-                            Stellurgy.logger.fatal("===== Configuration Error!  Please check your save's planetDefs.xml config file =====\n"
-                                    + e.getLocalizedMessage()
-                                    + "\nThe following is not valid NBT data:\n" + nbtString);
-                        }
-
-                    properties.getSpawnListEntries().add(entry);
-                } else
-                    Stellurgy.logger.warn("Cannot find " + planetPropertyNode.getTextContent() + " while registering entity for planet spawn");
-
-
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_ARTIFACT)) {
-                ItemStack stack = XMLPlanetLoader.getStack(planetPropertyNode.getTextContent());
-
-                if (!stack.isEmpty())
-                    properties.getRequiredArtifacts().add(stack);
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_PLANET)) {
-                List<DimensionProperties> childList = readPlanetFromNode(planetPropertyNode, star, into);
-                if (childList.size() > 0) {
-                    DimensionProperties child = childList.get(0); // First entry in the list is the child planet
-                    properties.addChildPlanet(child);
-                    list.addAll(childList);
-                }
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_PHI)) {
-                try {
-                    properties.orbitalPhi = Double.parseDouble(planetPropertyNode.getTextContent()) % 360d;
-                } catch (NumberFormatException e) {
-                    Stellurgy.logger.warn("Invalid orbitalPhi specified"); //TODO: more detailed error msg
-                }
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_OREGEN)) {
-                properties.oreProperties = XMLOreLoader.loadOre(planetPropertyNode);
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_LASER_DRILL_ORES) && !properties.isGasGiant()) {
-
-                properties.laserDrillOresRaw = planetPropertyNode.getTextContent();
-
-                String[] entries = properties.laserDrillOresRaw.split(",");
-                for (String entry : entries) {
-
-                    String[] parts = entry.split(";");
-                    String oreName = parts[0].trim();
-
-                    if (OreDictionary.doesOreNameExist(oreName)) {
-                        // doesOreNameExist returns true for any *reserved* ore name even
-                        // when no items are registered under it (e.g. the providing mod
-                        // isn't installed), so getOres can hand back an empty list.
-                        List<ItemStack> ores = OreDictionary.getOres(oreName);
-                        if (ores.isEmpty()) {
-                            Stellurgy.logger.warn(oreName + " is a known ore dictionary name but has no "
-                                    + "registered items (providing mod not installed?); skipping laser drill ore entry");
-                        } else {
-                            ItemStack item = ores.get(0).copy();
-                            if (parts.length > 1) {
-                                try {
-                                    item.setCount(Integer.parseInt(parts[1].trim()));
-                                } catch (NumberFormatException ignored) {
-                                }
-                            }
-                            properties.laserDrillOres.add(item);
-                        }
-                    } else if (Item.getByNameOrId(oreName) != null) {
-                        int quantity = 1;
-                        int damage = 0;
+                        ItemStack item = ores.get(0).copy();
                         if (parts.length > 1) {
                             try {
-                                quantity = Integer.parseInt(parts[1]);
+                                item.setCount(Integer.parseInt(parts[1].trim()));
                             } catch (NumberFormatException ignored) {
                             }
-                            if (parts.length > 2) {
-                                try {
-                                    damage = Integer.parseInt(parts[2]);
-                                } catch (NumberFormatException ignored) {
-                                }
+                        }
+                        properties.laserDrillOres.add(item);
+                    }
+                } else if (Item.getByNameOrId(oreName) != null) {
+                    int quantity = 1;
+                    int damage = 0;
+                    if (parts.length > 1) {
+                        try {
+                            quantity = Integer.parseInt(parts[1]);
+                        } catch (NumberFormatException ignored) {
+                        }
+                        if (parts.length > 2) {
+                            try {
+                                damage = Integer.parseInt(parts[2]);
+                            } catch (NumberFormatException ignored) {
                             }
                         }
-                        properties.laserDrillOres.add(new ItemStack(Objects.requireNonNull(Item.getByNameOrId(oreName)), quantity, damage));
-                    } else {
-                        Stellurgy.logger.warn(oreName + " is not a valid OreDictionary name or item ID");
                     }
-                }
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_GEODE_ORES)) {
-                String[] entries = planetPropertyNode.getTextContent().split(",");
-                properties.geodeOres.addAll(Arrays.stream(entries)
-                        .filter(e -> OreDictionary.doesOreNameExist(e.trim()))
-                        .collect(Collectors.toSet())
-                );
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_CRATER_ORES)) {
-                String[] entries = planetPropertyNode.getTextContent().split(",");
-                properties.craterOres.addAll(Arrays.stream(entries)
-                        .filter(e -> OreDictionary.doesOreNameExist(e.trim()))
-                        .collect(Collectors.toSet())
-                );
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_GENTYPE)) {
-                try {
-                    properties.setGenType(Integer.parseInt(planetPropertyNode.getTextContent()));
-                } catch (NumberFormatException e) {
-                    Stellurgy.logger.warn("Invalid generator type specified"); //TODO: more detailed error msg
-                }
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_TERRAIN_SOURCE)) {
-                properties.setTerrainSource(TerrainSource.byName(planetPropertyNode.getTextContent().trim()));
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_TERRAIN_WORLDTYPE)) {
-                properties.setTerrainWorldType(planetPropertyNode.getTextContent().trim());
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_TERRAIN_TEMPLATE)) {
-                properties.setTerrainTemplate(planetPropertyNode.getTextContent().trim());
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_TERRAIN_GENERATOR_OPTIONS)) {
-                // NOT trimmed: a generator settings string is opaque to us and may be whitespace-significant.
-                properties.setTerrainGeneratorOptions(planetPropertyNode.getTextContent());
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_HASRINGS))
-                properties.hasRings = Boolean.parseBoolean(planetPropertyNode.getTextContent());
-            else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_CAN_DECORATE))
-                properties.setDecoratoration(Boolean.parseBoolean(planetPropertyNode.getTextContent()));
-            else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_RING_ANGLE)) {
-                properties.ringAngle = Integer.parseInt(planetPropertyNode.getTextContent());
-            }
-            else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_RINGCOLOR)) {
-                String[] colors = planetPropertyNode.getTextContent().split(",");
-                try {
-
-                    if (colors.length >= 3) {
-                        float[] rgb = new float[3];
-
-                        for (int j = 0; j < 3; j++)
-                            rgb[j] = Float.parseFloat(colors[j]);
-                        properties.ringColor = rgb;
-
-                    } else if (colors.length == 1) {
-                        int cols = Integer.parseUnsignedInt(colors[0].substring(2), 16);
-                        float[] rgb = new float[3];
-
-                        rgb[0] = ((cols >>> 16) & 0xff) / 255f;
-                        rgb[1] = ((cols >>> 8) & 0xff) / 255f;
-                        rgb[2] = (cols & 0xff) / 255f;
-
-                        properties.ringColor = rgb;
-                    } else
-                        Stellurgy.logger.warn("Invalid number of floats specified for ring color (Required 3, comma sperated)"); //TODO: more detailed error msg
-
-                } catch (NumberFormatException e) {
-                    Stellurgy.logger.warn("Invalid sky color specified"); //TODO: more detailed error msg
-                }
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_GASGIANT)) {
-                String text = planetPropertyNode.getTextContent();
-                if (text != null && text.equalsIgnoreCase("true"))
-                    properties.setGasGiant(true);
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_ISKNOWN)) {
-                String text = planetPropertyNode.getTextContent();
-                if (text != null && text.equalsIgnoreCase("true")) {
-                    into.getInitiallyKnownPlanets().add(properties.getId());
-                }
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(GENERATECRATERS)) {
-                String text = planetPropertyNode.getTextContent();
-                if (text != null && !text.isEmpty()) {
-                    properties.setGenerateCraters(text.equalsIgnoreCase("true"));
-                }
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_CRATER_MULTIPLIER)) {
-                try {
-                    properties.setCraterMultiplier(Float.parseFloat(planetPropertyNode.getTextContent()));
-                } catch (NumberFormatException e) {
-                    Stellurgy.logger.warn("Invalid crater multiplier specified, must be a number");
-                }
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_VOLCANO_MULTIPLIER)) {
-                try {
-                    properties.setVolcanoMultiplier(Float.parseFloat(planetPropertyNode.getTextContent()));
-                } catch (NumberFormatException e) {
-                    Stellurgy.logger.warn("Invalid volcano multiplier specified, must be a number");
-                }
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_GEODE_MULTIPLIER)) {
-                try {
-                    properties.setGeodeMultiplier(Float.parseFloat(planetPropertyNode.getTextContent()));
-                } catch (NumberFormatException e) {
-                    Stellurgy.logger.warn("Invalid geode multiplier specified, must be a number");
-                }
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(GENERATEGEODES)) {
-                String text = planetPropertyNode.getTextContent();
-                if (text != null && !text.isEmpty()) {
-                    properties.setGenerateGeodes(text.equalsIgnoreCase("true"));
-                }
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(GENERATEVOLCANOS)) {
-                String text = planetPropertyNode.getTextContent();
-                if (text != null && !text.isEmpty()) {
-                    properties.setGenerateVolcanos(text.equalsIgnoreCase("true"));
-                }
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(GENERATESTRUCTURES)) {
-                String text = planetPropertyNode.getTextContent();
-                if (text != null && !text.isEmpty()) {
-                    properties.setGenerateStructures(text.equalsIgnoreCase("true"));
-                }
-            } else if (planetPropertyNode.getNodeName().equalsIgnoreCase(GENERATECAVES)) {
-                String text = planetPropertyNode.getTextContent();
-                if (text != null && !text.isEmpty()) {
-                    properties.setGenerateCaves(text.equalsIgnoreCase("true"));
+                    properties.laserDrillOres.add(new ItemStack(Objects.requireNonNull(Item.getByNameOrId(oreName)), quantity, damage));
+                } else {
+                    Stellurgy.logger.warn(oreName + " is not a valid OreDictionary name or item ID");
                 }
             }
-
-
-            planetPropertyNode = planetPropertyNode.getNextSibling();
         }
+        if (decl.geodeOresRaw != null) {
+            String[] entries = decl.geodeOresRaw.split(",");
+            properties.geodeOres.addAll(Arrays.stream(entries)
+                    .filter(e -> OreDictionary.doesOreNameExist(e.trim()))
+                    .collect(Collectors.toSet())
+            );
+        }
+        if (decl.craterOresRaw != null) {
+            String[] entries = decl.craterOresRaw.split(",");
+            properties.craterOres.addAll(Arrays.stream(entries)
+                    .filter(e -> OreDictionary.doesOreNameExist(e.trim()))
+                    .collect(Collectors.toSet())
+            );
+        }
+        for (PlanetDeclaration.Spawnable spawnable : decl.spawnables) {
+            Class clazz = EntityList.getClass(new ResourceLocation(spawnable.entity));
+
+            //If not using string name maybe it's a class name?
+            if (clazz == null) {
+                try {
+                    clazz = Class.forName(spawnable.entity);
+                    if (!Entity.class.isAssignableFrom(clazz))
+                        clazz = null;
+
+                } catch (Exception e) {
+                    //Fail silently
+                }
+            }
+
+            if (clazz != null) {
+                SpawnListEntryNBT entry = new SpawnListEntryNBT(clazz, spawnable.weight, spawnable.groupMin, spawnable.groupMax);
+                if (!spawnable.nbt.isEmpty())
+                    try {
+                        entry.setNbt(spawnable.nbt);
+                    } catch (DOMException e) {
+                        Stellurgy.logger.fatal("===== Configuration Error!  Please check your save's planetDefs.xml config file =====\n"
+                                + e.getLocalizedMessage()
+                                + "\nThe following is not valid JSON:\n" + spawnable.nbt);
+                    } catch (NBTException e) {
+                        Stellurgy.logger.fatal("===== Configuration Error!  Please check your save's planetDefs.xml config file =====\n"
+                                + e.getLocalizedMessage()
+                                + "\nThe following is not valid NBT data:\n" + spawnable.nbt);
+                    }
+
+                properties.getSpawnListEntries().add(entry);
+            } else
+                Stellurgy.logger.warn("Cannot find " + spawnable.entity + " while registering entity for planet spawn");
+
+
+        }
+        for (String artifact : decl.artifacts) {
+            ItemStack stack = XMLPlanetLoader.getStack(artifact);
+
+            if (!stack.isEmpty())
+                properties.getRequiredArtifacts().add(stack);
+        }
+        if (decl.isKnown) {
+            into.getInitiallyKnownPlanets().add(properties.getId());
+        }
+        for (PlanetDeclaration childDecl : decl.children) {
+            List<DimensionProperties> childList = applyPlanet(childDecl, star, into);
+            if (childList.size() > 0) {
+                DimensionProperties child = childList.get(0); // First entry in the list is the child planet
+                properties.addChildPlanet(child);
+                list.addAll(childList);
+            }
+        }
+
+
 
         // Every body in this file states its bulk, whatever else it says: the air it keeps is decided
         // by its mass and size, and one rule for the whole file is simpler than a rule that depends on
@@ -1937,124 +1178,6 @@ public class XMLPlanetLoader {
     }
 
     /**
-     * The gases an {@code <atmosphere>} element states, each in parts per million of an atmosphere.
-     * Refuses an unknown gas, a repeated one, a missing or negative amount and any child that is not a
-     * gas: each is a typo whose silent reading would be a different world.
-     */
-    private static AirState readComposition(Node atmosphere, String planet) {
-        AirState air = AirState.vacuum();
-        Set<Gas> seen = new HashSet<>();
-        for (Node child = atmosphere.getFirstChild(); child != null; child = child.getNextSibling()) {
-            if (child.getNodeType() != Node.ELEMENT_NODE) {
-                continue;
-            }
-            if (!child.getNodeName().equalsIgnoreCase(ELEMENT_GAS)) {
-                throw new IllegalArgumentException("planet '" + planet + "': <" + ELEMENT_ATMOSPHERE
-                        + "> holds only <" + ELEMENT_GAS + "> elements, not <" + child.getNodeName() + ">");
-            }
-            Node nameAttr = child.getAttributes().getNamedItem(ATTR_GAS_NAME);
-            Node ppmAttr = child.getAttributes().getNamedItem(ATTR_GAS_PPM);
-            Gas gas = nameAttr == null ? null : GasRegistry.byName(nameAttr.getNodeValue().trim());
-            if (gas == null) {
-                throw new IllegalArgumentException("planet '" + planet + "': no gas named '"
-                        + (nameAttr == null ? "" : nameAttr.getNodeValue()) + "'");
-            }
-            if (!seen.add(gas)) {
-                throw new IllegalArgumentException("planet '" + planet + "' states " + gas.name() + " twice");
-            }
-            long ppm;
-            try {
-                ppm = ppmAttr == null ? -1L : Long.parseLong(ppmAttr.getNodeValue().trim());
-            } catch (NumberFormatException e) {
-                ppm = -1L;
-            }
-            if (ppm < 0L) {
-                throw new IllegalArgumentException("planet '" + planet + "': " + gas.name()
-                        + " needs a " + ATTR_GAS_PPM + " of zero or more");
-            }
-            air.add(gas, ppm * AirState.PER_PPM, AirState.ambientKelvin());
-        }
-        return air;
-    }
-
-    private static boolean hasElementChildren(Node node) {
-        for (Node child = node.getFirstChild(); child != null; child = child.getNextSibling()) {
-            if (child.getNodeType() == Node.ELEMENT_NODE) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /** A composition's total, in the density readout's unit (100 = 1 atm), rounded as the readout is. */
-    private static int centiAtm(AirState air) {
-        return (int) Math.min(Integer.MAX_VALUE,
-                Math.round(air.getTotalPressure() / (double) (AirState.ONE_ATM / 100L)));
-    }
-
-    /**
-     * Give every {@code copyOf} body the air of the body it names — once the whole file is read, so the
-     * name may point forward, and through other copies.
-     * <p>
-     * A name that matches no body, matches more than one, or leads back to itself refuses the WHOLE
-     * load: the error is only visible once every body is known, by which time a single body can no
-     * longer be taken out cleanly, and a load that went on would hand the copying body the air it
-     * started with — a default, not what its author wrote.
-     */
-    private void resolveAtmosphereCopies(DimensionPropertyCoupling coupling) {
-        Map<String, List<DimensionProperties>> byName = new HashMap<>();
-        for (DimensionProperties body : coupling.dims) {
-            byName.computeIfAbsent(body.getName(), k -> new ArrayList<>()).add(body);
-        }
-        Map<DimensionProperties, AtmosphereCopy> pending = new IdentityHashMap<>();
-        for (AtmosphereCopy copy : atmosphereCopies) {
-            if (coupling.dims.contains(copy.body)) {
-                pending.put(copy.body, copy);
-            }
-        }
-        Set<DimensionProperties> resolved = Collections.newSetFromMap(new IdentityHashMap<>());
-        for (AtmosphereCopy copy : new ArrayList<>(pending.values())) {
-            resolveCopy(copy, byName, pending, resolved, new ArrayList<>());
-        }
-        atmosphereCopies.clear();
-    }
-
-    private static void resolveCopy(AtmosphereCopy copy, Map<String, List<DimensionProperties>> byName,
-                                    Map<DimensionProperties, AtmosphereCopy> pending,
-                                    Set<DimensionProperties> resolved, List<String> chain) {
-        if (resolved.contains(copy.body)) {
-            return;
-        }
-        String self = copy.body.getName();
-        if (chain.contains(self)) {
-            chain.add(self);
-            throw new RuntimeException("planetDefs: <" + ELEMENT_ATMOSPHERE + " " + ATTR_COPY_OF
-                    + "> runs in a circle: " + String.join(" -> ", chain));
-        }
-        chain.add(self);
-        List<DimensionProperties> named = byName.get(copy.exemplar);
-        if (named == null || named.isEmpty()) {
-            throw new RuntimeException("planetDefs: planet '" + self + "' copies the air of '"
-                    + copy.exemplar + "', and no body in the file has that name");
-        }
-        if (named.size() > 1) {
-            throw new RuntimeException("planetDefs: planet '" + self + "' copies the air of '"
-                    + copy.exemplar + "', and " + named.size() + " bodies in the file have that name");
-        }
-        DimensionProperties exemplar = named.get(0);
-        AtmosphereCopy exemplarCopy = pending.get(exemplar);
-        if (exemplarCopy != null) {
-            resolveCopy(exemplarCopy, byName, pending, resolved, chain);
-        }
-        AirState air = exemplar.getAir();
-        copy.body.setAverageTemp(AstronomicalBodyHelper.getAverageTemperature(copy.star,
-                copy.body.getSolarOrbitalDistance(), centiAtm(air), copy.body.getAlbedo(),
-                StellurgyConfiguration.getCurrentConfig().planetGreenhouseCeilingAtm));
-        copy.body.authorAtmosphere(air);
-        resolved.add(copy.body);
-    }
-
-    /**
      * Every body and star of the loaded file, read for {@code into}: the galaxy the file is being
      * loaded into allocates the id of a body that states none, and keeps the bodies the file marks as
      * known from the start.
@@ -2069,7 +1192,7 @@ public class XMLPlanetLoader {
         }
         Node masterNode = galaxyNodes.item(0).getFirstChild();
 
-        //readPlanetFromNode changes value
+        //applyPlanet changes value
         //Yes it's hacky but that's another reason why it's private
 
         offset = into.getDimOffset();
@@ -2123,7 +1246,7 @@ public class XMLPlanetLoader {
                     // from a mod that isn't installed) is logged and skipped rather
                     // than aborting the whole config load. See issue #77.
                     try {
-                        coupling.dims.addAll(readPlanetFromNode(planetNode, star, into));
+                        coupling.dims.addAll(applyPlanet(PlanetFileFormat.parsePlanet(planetNode), star, into));
                     } catch (RuntimeException e) {
                         Stellurgy.logger.warn("Skipping malformed planet definition under star '"
                                 + star.getName() + "' — check your planetDefs.xml: " + e, e);
@@ -2145,7 +1268,8 @@ public class XMLPlanetLoader {
             coupling.galaxyGenConfig =
                     coupling.galaxyGenConfig.withReservedGalaxies(coupling.declaredGalaxies);
         }
-        resolveAtmosphereCopies(coupling);
+        PlanetFileFormat.resolveAtmosphereCopies(atmosphereCopies, coupling,
+                StellurgyConfiguration.getCurrentConfig().planetGreenhouseCeilingAtm);
         return coupling;
     }
 

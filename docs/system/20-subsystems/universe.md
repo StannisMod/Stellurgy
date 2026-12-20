@@ -414,7 +414,7 @@ server in one JVM never sees another's model.
 ## Integration seams
 
 - **Boot**: `Stellurgy#serverStarted` → `UniverseRegistry.populate` (`Stellurgy.java:1715`); `DimensionManager` stages the pack's `<galaxyGen>` and authored anchors and owns the `ReportOnce` (`dimension/DimensionManager.java:94`; `dimension/DimensionManager.java:586` forgets a deleted dimension's name).
-- **XML**: `XMLPlanetLoader` reads and writes `<galaxyGen>` (`util/XMLPlanetLoader.java:68, 335, 2085, 2150` — the last folds declared galaxies into the config).
+- **XML**: `XMLPlanetLoader` reads and writes `<galaxyGen>` (`util/PlanetFileFormat.java:62, 270, 515` for vocabulary, reader and writer, called at `util/XMLPlanetLoader.java:1203, 259`; `util/XMLPlanetLoader.java:1268` folds declared galaxies into the config).
 - **Zone entry**: `space/SpaceSubsystem.java:566,579` (the ledger's settle observer) calls `PlanetRealizer.realizeOnZoneEntry`.
 - **Descent**: `tile/TileAdvancedFlightComputer.java:698-699` calls `PlanetRealizer.realize`; `space/ShipEntryController.java:331` reads `bodiesAtOnServer`.
 - **Survey**: `tile/multiblock/TileObservatory.java:1156` → `TelescopeScan.resolveBatch`; crystals are `navigation/` types (`CrystalEntry`, `ItemMemoryCrystal`).

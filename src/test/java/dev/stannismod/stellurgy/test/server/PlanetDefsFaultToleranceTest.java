@@ -24,7 +24,7 @@ import static org.junit.Assert.assertTrue;
  * planet is skipped, and the well-formed planets around it survive.</p>
  *
  * <p>The malformed trigger mirrors the integration fixture: a non-numeric
- * {@code <rainMarker>} throws deep inside {@code readPlanetFromNode}, which
+ * {@code <rainMarker>} throws deep inside the loader's applier, which
  * the per-planet isolation must catch-and-skip.</p>
  *
  * <p>One server for the class, booted once over the galaxy {@link Galaxy} declares.</p>

@@ -121,14 +121,14 @@ public class AtmosphereModelContractTest {
     }
 
     @Pins("CON-C21-11")
-    @RedWitness(member = "XMLPlanetLoader#readPlanetFromNode",
+    @RedWitness(member = "XMLPlanetLoader#applyPlanet",
             at = "properties.realizeAtmosphere(oxygenated, statedDensity);", replacedBy = "properties.realizeAtmosphere(true, statedDensity);",
             fails = "the loaded rocky body retains outgassed heavy gases, not an oxygen default", on = "2026-11-27")
     @RedWitness(member = "DimensionProperties#realizeAtmosphere",
             at = "BodyAtmosphere.derive(mass, radius, getAverageTemp(), isGasGiant, oxygenated,",
             replacedBy = "BodyAtmosphere.derive(1.0, 1.0, getAverageTemp(), isGasGiant, oxygenated,",
             fails = "the loaded low-mass body's unauthored gas escapes", on = "2026-11-27")
-    @RedWitness(member = "XMLPlanetLoader#readPlanetFromNode",
+    @RedWitness(member = "XMLPlanetLoader#applyPlanet",
             at = "properties.authorAtmosphere(statedAir);", replacedBy = "properties.realizeAtmosphere(false, 100);",
             fails = "authored hydrogen survives even on the low-mass body", on = "2026-11-27")
     @Test
@@ -492,7 +492,7 @@ public class AtmosphereModelContractTest {
      * file is read and through another copy.
      */
     @Pins("CON-C21-11b")
-    @RedWitness(member = "XMLPlanetLoader#resolveCopy", at = "copy.body.authorAtmosphere(air);", replacedBy = "",
+    @RedWitness(member = "PlanetFileFormat#resolveCopy", at = "copy.body.authorAtmosphere(air);", replacedBy = "",
             fails = "CON-C21-11b copy:", on = "2026-10-21")
     @Test
     public void aBodyNamingAnotherTakesItsWholeComposition() throws IOException {
@@ -514,7 +514,7 @@ public class AtmosphereModelContractTest {
 
     /** CON-C21-11b: copies that lead back to themselves are a load error, never a silent default. */
     @Pins("CON-C21-11b")
-    @RedWitness(member = "XMLPlanetLoader#resolveCopy",
+    @RedWitness(member = "PlanetFileFormat#resolveCopy",
             at = "throw new RuntimeException(\"planetDefs: <\" + ELEMENT_ATMOSPHERE + \" \" + ATTR_COPY_OF"
                     + " + \"> runs in a circle: \" + String.join(\" -> \", chain));",
             replacedBy = "return;",
@@ -532,7 +532,7 @@ public class AtmosphereModelContractTest {
 
     /** CON-C21-11b: a copy naming no body of the file is a load error, never a silent default. */
     @Pins("CON-C21-11b")
-    @RedWitness(member = "XMLPlanetLoader#resolveCopy",
+    @RedWitness(member = "PlanetFileFormat#resolveCopy",
             at = "throw new RuntimeException(\"planetDefs: planet '\" + self + \"' copies the air of '\""
                     + " + copy.exemplar + \"', and no body in the file has that name\");",
             replacedBy = "return;",
@@ -550,7 +550,7 @@ public class AtmosphereModelContractTest {
 
     /** CON-C21-11b: a copy whose name fits two bodies is a load error, never a pick of one of them. */
     @Pins("CON-C21-11b")
-    @RedWitness(member = "XMLPlanetLoader#resolveCopy", at = "if (named.size() > 1)",
+    @RedWitness(member = "PlanetFileFormat#resolveCopy", at = "if (named.size() > 1)",
             replacedBy = "if (Boolean.FALSE)",
             fails = "CON-C21-11b ambiguous:", on = "2026-10-21")
     @Test
@@ -571,7 +571,7 @@ public class AtmosphereModelContractTest {
      * is refused — it does not load as the exemplar's air with some gases changed.
      */
     @Pins("CON-C21-11b")
-    @RedWitness(member = "XMLPlanetLoader#readPlanetFromNode",
+    @RedWitness(member = "PlanetFileFormat#parsePlanet",
             at = "if (airCopyOf.isEmpty() || hasElementChildren(planetPropertyNode))",
             replacedBy = "if (airCopyOf.isEmpty())",
             fails = "CON-C21-11b partial:", on = "2026-10-21")

@@ -66,7 +66,7 @@ channel by `MixinPhysicsCalculationsMotionSample`, never by production code in t
 mixin. Its reading is owned by [stellurgytest-probe-catalog.md](../stellurgytest-probe-catalog.md) and
 by the harness. Ship lifecycle announcements are
 `ship_lifecycle` event-log records, written by the test source set's `ServerEventRecorder`; production keeps no recorder for them.
-| XML config loaders | [xml-loaders.md](./xml-loaders.md) | MECH-XML-01..07 | `XMLPlanetLoader`, `XMLOreLoader`, `XMLAsteroidLoader`, `OreGenProperties`, `Asteroid`, `SpawnListEntryNBT` |
+| XML config loaders | [xml-loaders.md](./xml-loaders.md) | MECH-XML-01..08 | `XMLPlanetLoader`, `PlanetFileFormat`, `PlanetDeclaration`, `XMLOreLoader`, `XMLAsteroidLoader`, `OreGenProperties`, `Asteroid`, `SpawnListEntryNBT` |
 | Terraforming pipeline | [terraforming.md](./terraforming.md) | MECH-TERRA-01..07 | `TerraformingHelper`, `BiomeHandler`, `chunkdata` |
 | Sealing & atmosphere blob | [sealing-atmosphere.md](./sealing-atmosphere.md) | MECH-SEAL-01..05 | `SealableBlockHandler`, `AtmosphereBlob` |
 | Space navigation & physics | [space-nav.md](./space-nav.md) | MECH-NAV-01..09 | `SpacePosition`, `AstronomicalBodyHelper`, `GravityHandler`, `PlanetaryTravelHelper`, `SpaceTravelInteraction`, `MobileAABB`, `StationLandingLocation`, `DimensionBlockPosition`, `TransitionEntity` |

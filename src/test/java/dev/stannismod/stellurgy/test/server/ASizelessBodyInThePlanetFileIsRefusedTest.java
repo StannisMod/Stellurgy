@@ -92,7 +92,7 @@ public class ASizelessBodyInThePlanetFileIsRefusedTest extends AbstractMechanics
         if (harness != null) harness.close();
     }
 
-    @RedWitness(member = "XMLPlanetLoader#readPlanetFromNode", at = "if (!properties.hasBulkProperties())",
+    @RedWitness(member = "XMLPlanetLoader#applyPlanet", at = "if (!properties.hasBulkProperties())",
             replacedBy = "if (Boolean.FALSE)",
             fails = "a planet that states no mass and radius must be refused, not given a size", on = "2026-10-19")
     @Test

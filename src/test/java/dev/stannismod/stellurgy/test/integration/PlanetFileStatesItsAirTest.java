@@ -93,7 +93,7 @@ public class PlanetFileStatesItsAirTest {
         assertEquals("nothing but what was stated", 2, air.composition().size());
     }
 
-    @RedWitness(member = "XMLPlanetLoader#resolveCopy", at = "copy.body.authorAtmosphere(air);", replacedBy = "",
+    @RedWitness(member = "PlanetFileFormat#resolveCopy", at = "copy.body.authorAtmosphere(air);", replacedBy = "",
             fails = "a forward copy holds the exemplar's air", on = "2026-10-17")
     @Test
     public void aCopyTakesTheNamedBodysAirForwardAndThroughAnotherCopy() throws Exception {
@@ -110,7 +110,7 @@ public class PlanetFileStatesItsAirTest {
                 exemplar.getAir().composition(), named(read, "Second").getAir().composition());
     }
 
-    @RedWitness(member = "XMLPlanetLoader#resolveCopy", at = "if (chain.contains(self)) {",
+    @RedWitness(member = "PlanetFileFormat#resolveCopy", at = "if (chain.contains(self)) {",
             replacedBy = "if (chain.contains(self)) { if (Boolean.TRUE) return;",
             fails = "the load must be refused, not completed with a default air for 'Ping'", on = "2026-10-19")
     @Test
@@ -118,7 +118,7 @@ public class PlanetFileStatesItsAirTest {
         assertRefused(planet("Ping", copyOf("Pong")) + planet("Pong", copyOf("Ping")), "Ping");
     }
 
-    @RedWitness(member = "XMLPlanetLoader#resolveCopy", at = "if (named == null || named.isEmpty())",
+    @RedWitness(member = "PlanetFileFormat#resolveCopy", at = "if (named == null || named.isEmpty())",
             replacedBy = "if (Boolean.FALSE)", fails = "the refusal must name the body whose air could not be resolved: null",
             on = "2026-10-19")
     @Test
@@ -126,7 +126,7 @@ public class PlanetFileStatesItsAirTest {
         assertRefused(planet("Orphan", copyOf("Nowhere")), "Orphan");
     }
 
-    @RedWitness(member = "XMLPlanetLoader#resolveCopy", at = "if (named.size() > 1)", replacedBy = "if (Boolean.FALSE)",
+    @RedWitness(member = "PlanetFileFormat#resolveCopy", at = "if (named.size() > 1)", replacedBy = "if (Boolean.FALSE)",
             fails = "the load must be refused, not completed with a default air for 'Reader'", on = "2026-10-19")
     @Test
     public void aCopyOfANameTwoBodiesShareRefusesTheLoad() throws Exception {
@@ -134,7 +134,7 @@ public class PlanetFileStatesItsAirTest {
                 + planet("Reader", copyOf("Twin")), "Reader");
     }
 
-    @RedWitness(member = "XMLPlanetLoader#readPlanetFromNode",
+    @RedWitness(member = "XMLPlanetLoader#applyPlanet",
             at = "if ((statedAir != null || airCopyOf != null) && totalStated)", replacedBy = "if (Boolean.FALSE)",
             fails = "a body stating a composition AND a total must be refused", on = "2026-10-19")
     @Test
@@ -153,7 +153,7 @@ public class PlanetFileStatesItsAirTest {
      * list a file once kept beside the air — would mean nothing; the body that carries one is refused
      * rather than loaded with the list quietly dropped.
      */
-    @RedWitness(member = "XMLPlanetLoader#readPlanetFromNode", at = "equalsIgnoreCase(ELEMENT_GAS))",
+    @RedWitness(member = "PlanetFileFormat#parsePlanet", at = "equalsIgnoreCase(ELEMENT_GAS))",
             replacedBy = "equalsIgnoreCase(ELEMENT_GAS) && false)",
             fails = "a body listing harvestable gases of its own must be refused", on = "2026-10-17")
     @Test
