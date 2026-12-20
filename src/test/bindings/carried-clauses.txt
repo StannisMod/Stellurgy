@@ -1,0 +1,16 @@
+# The [T] clauses whose pin evidence was missing when the clause map learned the heading definition
+# form (2026-12-20), one anchor per line. A carried clause is CARRIED debt -- reported, never a failure
+# -- while its anchor is held here; pinned, ruled unpinned, retagged, retired or gone, its line is
+# deleted. This list only SHRINKS: never add a line; a [T] clause without pin evidence that is not held
+# here is BROKEN, as any other.
+STAT-14
+STAT-15
+STAT-16
+STAT-17
+STAT-18
+STAT-20
+STAT-25
+STAT-26
+STAT-27
+STAT-28
+STAT-29
