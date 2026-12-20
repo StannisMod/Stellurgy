@@ -88,7 +88,7 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
             "MixinShipInertiaWriterEvents", "MixinBeaconRegistryEvents", "MixinBeaconRegistryWrites",
             "MixinSpaceCellClaims", "MixinTimeSkipPolicyEvents", "MixinJumpTriggerEvents",
             "MixinQueryableShipDataEvents", "MixinTileAdvancedFlightComputerEvents",
-            "MixinFlightComputerPhysicsStepWindow", "MixinWorldPhysicsColliderContacts", "MixinWorldPhysicsColliderAttitudePace", "MixinCollisionImpulsePublication",
+            "MixinFlightComputerPhysicsStepWindow", "MixinFlightComputerWheelSeedPublication", "MixinWorldPhysicsColliderContacts", "MixinWorldPhysicsColliderAttitudePace", "MixinCollisionImpulsePublication",
             "MixinPhysicsObjectEvents", "MixinPhysicsObjectTeleportAdoption",
             "MixinPhysicsCalculationsTeleportAdoption", "MixinPhysicsCalculationsAttitudePace",
             "MixinEventsCommonAttitudePace", "MixinShipPhysicsFlagEvents",
@@ -239,6 +239,10 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
         rows.put("MixinShownVelocitySkew", "holds an error open in every craft's shown velocity while a test arms"
                 + " it: the client retiring a mispredicted pose, which happens in play only in a window no"
                 + " scenario controls");
+        rows.put("MixinFlightComputerMidStepPublication", "publishes one armed hover command over a flight"
+                + " computer's own reference between the controller's capture and its first use, when a"
+                + " publication-race window a scenario opened asks for it: the publication a loaded box"
+                + " lands there only by luck, which the read-once contract's verdict needs on purpose");
         return rows;
     }
 

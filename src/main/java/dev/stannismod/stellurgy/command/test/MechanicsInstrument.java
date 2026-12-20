@@ -76,7 +76,13 @@ enum MechanicsInstrument {
     PLANET_NBT_WIRE_CLOSE("dev.stannismod.stellurgy.test.trace.PlanetNbtWireWindow", "close", Kind.RECORDER),
     PLANET_NBT_WIRE_INCLUDE("dev.stannismod.stellurgy.test.trace.PlanetNbtWireWindow", "includeDimension", Kind.RECORDER),
     ATTITUDE_PACE_WINDOW_OPEN("dev.stannismod.stellurgy.test.trace.AttitudePaceWindow", "open", Kind.RECORDER),
-    ATTITUDE_PACE_WINDOW_CLOSE("dev.stannismod.stellurgy.test.trace.AttitudePaceWindow", "close", Kind.RECORDER);
+    ATTITUDE_PACE_WINDOW_CLOSE("dev.stannismod.stellurgy.test.trace.AttitudePaceWindow", "close", Kind.RECORDER),
+    // A window the behaviour mixin MixinFlightComputerMidStepPublication reads to stage one mid-step command
+    // publication on the flight computer it watches; open and close write only the window's own pairing state.
+    MID_STEP_PUBLICATION_OPEN("dev.stannismod.stellurgy.test.trace.MidStepPublicationWindow", "open", Kind.RECORDER),
+    MID_STEP_PUBLICATION_CLOSE("dev.stannismod.stellurgy.test.trace.MidStepPublicationWindow", "close", Kind.RECORDER),
+    WHEEL_SEED_PUBLICATION_OPEN("dev.stannismod.stellurgy.test.trace.WheelSeedPublicationWindow", "open", Kind.RECORDER),
+    WHEEL_SEED_PUBLICATION_CLOSE("dev.stannismod.stellurgy.test.trace.WheelSeedPublicationWindow", "close", Kind.RECORDER);
 
     /** What an instrument does; the kind is the claim a reviewer checks against the body. */
     enum Kind {

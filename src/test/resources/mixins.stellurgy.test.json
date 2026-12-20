@@ -133,6 +133,8 @@
     "MixinQueryableShipDataEvents",
     "MixinTileAdvancedFlightComputerEvents",
     "MixinFlightComputerPhysicsStepWindow",
+    "MixinFlightComputerWheelSeedPublication",
+    "MixinFlightComputerMidStepPublication",
     "MixinWorldPhysicsColliderContacts",
     "MixinWorldPhysicsColliderAttitudePace",
     "MixinPhysicsObjectEvents",
