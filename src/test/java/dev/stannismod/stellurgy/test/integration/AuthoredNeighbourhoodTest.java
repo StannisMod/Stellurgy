@@ -27,7 +27,7 @@ import static org.junit.Assert.assertTrue;
  *
  * <p>An authored system's neighbourhood is the box half a territory to each side of its anchor — the
  * box its bodies are clamped into and its member cells attribute by
- * ({@code UniverseRegistry#storedAnchorNear}); a procedural seat's is what the generator says it owns
+ * ({@code CellAttribution#storedAnchorNear}); a procedural seat's is what the generator says it owns
  * ({@link ClusteredGalaxyGenerator#neighbourhoodOf}).</p>
  */
 public class AuthoredNeighbourhoodTest {
@@ -76,8 +76,8 @@ public class AuthoredNeighbourhoodTest {
             at = "if (clearOfAuthored(seat))", replacedBy = "if (Boolean.TRUE)",
             fails = "a survey's territory may not offer a seat that reaches the authored neighbourhood",
             on = "2026-10-19")
-    @RedWitness(verdict = "no cell is attributed to a reaching seat", member = "UniverseRegistry#anchorForCell",
-            at = "return seat.isPresent() && clearOfAuthored(seat.get()) ? seat : Optional.<GalacticCoord>empty();",
+    @RedWitness(verdict = "no cell is attributed to a reaching seat", member = "CellAttribution#anchorForCell",
+            at = "return seat.isPresent() && clearOfAuthored(generator, worldSeed, seat.get()) ? seat : Optional.<GalacticCoord>empty();",
             replacedBy = "return seat;",
             fails = "no cell may be attributed to a seat that reaches the authored neighbourhood", on = "2026-10-17")
     @RedWitness(verdict = "the generator names its seat's neighbourhood",
@@ -136,9 +136,9 @@ public class AuthoredNeighbourhoodTest {
      * A PINNED procedural system is not authored, and clears nothing around it: a sibling seat whose
      * neighbourhood reaches the pinned system's box is still offered for a look outside that box.
      *
-     * <p>Fails if {@code UniverseRegistry#clearOfAuthored} stops telling a pin from an authored
-     * placement — the index it reads ({@code UniverseRegistry#authoredBySuperIndex}) at
-     * {@code if (pinnedSystems.containsKey(anchor.cellKey()))} skipping pins.</p>
+     * <p>Fails if {@code CellAttribution#clearOfAuthored} stops telling a pin from an authored
+     * placement — the index it reads ({@code CellAttribution#authoredBySuperIndex}) at
+     * {@code if (pinnedAnchorKeys.contains(anchor.cellKey()))} skipping pins.</p>
      *
      * <p>The pin is written the way a touch writes one ({@link UniverseRegistry#pinSystem}), on a seat
      * the field offers; the sibling and the look are chosen from the field before the pin, and the look
@@ -151,8 +151,8 @@ public class AuthoredNeighbourhoodTest {
      * Pins ADDR-23 (no procedural seat whose neighbourhood reaches an authored one is a system; a pin clears nothing).
      */
     @Pins("ADDR-23")
-    @RedWitness(verdict = "a pin clears nothing", member = "UniverseRegistry#authoredBySuperIndex",
-            at = "if (pinnedSystems.containsKey(anchor.cellKey()))", replacedBy = "if (Boolean.FALSE)",
+    @RedWitness(verdict = "a pin clears nothing", member = "CellAttribution#authoredBySuperIndex",
+            at = "if (pinnedAnchorKeys.contains(anchor.cellKey()))", replacedBy = "if (Boolean.FALSE)",
             fails = "a pinned system is not authored and must not clear its sibling", on = "2026-10-19")
     @RedWitness(verdict = "the generator names its seat's neighbourhood",
             member = "ClusteredGalaxyGenerator#neighbourhoodOf",

@@ -32,7 +32,8 @@ import java.util.function.IntFunction;
  * <p>Placement is keyed by the ANCHOR cell (one system per anchor; every coord snaps to its
  * {@link GalacticCoord#cellCentre() cell centre} before use). Per amendment A#1a a system is an anchored
  * NEIGHBOURHOOD: the star holds the anchor cell, every planet/belt its own cell — a MEMBER cell attributes
- * back to its system via {@link #anchorForCell} (super-cell partition; derive-don't-store). The persistent
+ * back to its system through the {@link CellAttribution} law this registry hands its placements to
+ * (super-cell partition; derive-don't-store). The persistent
  * override store holds authored (XML anchor) placements, player POIs and {@code pin-on-touch} snapshots of
  * touched procedural systems; untouched procedural space is re-derived on demand from {@code (seed, coord)}
  * through the {@link IGalaxyGenerator} seam, which holds {@link EmptyGalaxyGenerator} until {@link #populate}
@@ -144,14 +145,11 @@ public final class UniverseRegistry extends WorldSavedData implements CellFrames
     /** The world seed fed to the generator; set by {@link #bindWorldSeed}, never persisted. */
     private long worldSeed = 0L;
     /**
-     * Derived super-cell &rarr; authored/pinned anchor index for member-cell attribution (A#1a). Rebuilt lazily
-     * from {@code byStar} — never persisted, so it cannot drift (derive-don't-store).
+     * The attribution law over this store's placements — a snapshot rebuilt on every store change
+     * (derive-don't-store). Holds the super-cell indices the old inline fields held, keyed by the
+     * generator's spacing exactly as before.
      */
-    private transient Map<String, GalacticCoord> anchorsBySuper = null;
-    private transient int anchorsBySuperSpacing = -1;
-    /** Super-cell &rarr; the AUTHORED anchors in it; see {@link #authoredBySuperIndex}. */
-    private transient Map<String, List<GalacticCoord>> authoredBySuper = null;
-    private transient int authoredBySuperSpacing = -1;
+    private transient CellAttribution attribution = null;
 
     // ─── The model in force for this save, re-resolved per load ───────────────
     //
@@ -304,180 +302,30 @@ public final class UniverseRegistry extends WorldSavedData implements CellFrames
      * The ANCHOR cell of the system whose neighbourhood contains {@code coord}'s cell, or empty for void
      * space. This is the member&rarr;anchor attribution every system-semantics read goes through (A#1a
      * sub-decision d): authored/pinned anchors win over the procedural generator inside one super-cell.
+     *
+     * <p>The law lives on {@link CellAttribution}, over a snapshot of this store's placements; this is
+     * the store's delegating surface, asking with the generator and world seed currently in force.</p>
      */
     public Optional<GalacticCoord> anchorForCell(GalacticCoord coord) {
-        // Attribution is a GALACTIC question: which system's clear space this sits in. A zoned cell —
-        // a moon's, or anything named inside a zone's lattice — asks it through the galactic cell its
-        // zone is in, because its own triple counts cells thousands of times smaller and would land
-        // the query in an unrelated part of the sky while looking perfectly well-formed.
-        GalacticCoord cell = coord.galacticCell().cellCentre();
-        if (byCell.containsKey(cell.cellKey())) {
-            return Optional.of(cell);
-        }
-        GalacticCoord stored = storedAnchorNear(cell);
-        if (stored != null) {
-            return Optional.of(stored);
-        }
-        // A seat whose neighbourhood reaches an authored one is not a system (clearOfAuthored), so the
-        // cells it would have owned outside the authored box are void.
-        Optional<GalacticCoord> seat = generator.anchorAt(worldSeed, cell);
-        return seat.isPresent() && clearOfAuthored(seat.get()) ? seat : Optional.<GalacticCoord>empty();
+        return attribution().anchorForCell(generator, worldSeed, coord);
     }
 
-    /**
-     * The stored anchor whose NEIGHBOURHOOD contains {@code cell}, or {@code null}.
-     *
-     * <p>A system's neighbourhood is the box CENTRED on its anchor, {@code minSpacing/2} cells to each
-     * side — that is where {@code SystemContent} clamps every body, and what {@link IGalaxyGenerator}
-     * documents. Attribution has to ask the same question. Looking the cell up in a fixed
-     * {@code floorDiv} GRID of super-cells asks a different one, and the two answers differ for every
-     * body that sits on the far side of a grid line from its own anchor: the home system's anchor is at
-     * sector 0, so the entire negative half of every one of its orbits fell into the neighbouring grid
-     * cube and could not be attributed to any system at all. Those bodies then had no
-     * {@link #bodiesAt}, no {@link #systemBodiesAt} and no {@link #isSystemKnown} — the console offered
-     * addresses with nothing at them, the slot sky drew nothing, and a descent could never fire.</p>
-     *
-     * <p>The index stays keyed by super-cell for speed; only the QUERY widens, to the 27 super-cells
-     * around the cell. It cannot need more: a body is at most {@code minSpacing/2} cells from its
-     * anchor, so the anchor is never more than one super-cell away on any axis. Ties (anchors closer
-     * together than the spacing guarantee — already warned about when the index is built) go to the
-     * nearest, then to the lowest cell key, so attribution is deterministic.</p>
-     */
+    /** The attribution law over this store's placements, rebuilt lazily after every store change. */
+    private CellAttribution attribution() {
+        if (attribution == null) {
+            attribution = CellAttribution.of(byStar, pinnedSystems.keySet());
+        }
+        return attribution;
+    }
+
+    /** {@link CellAttribution#storedAnchorNear}, asked with the generator in force. */
     private GalacticCoord storedAnchorNear(GalacticCoord cell) {
-        int s = generator.minSpacingCells();
-        long reach = neighbourhoodReach();
-        Map<String, GalacticCoord> index = anchorsBySuperIndex();
-        GalacticCoord best = null;
-        double bestDistance = Double.MAX_VALUE;
-        for (int dx = -1; dx <= 1; dx++) {
-            for (int dy = -1; dy <= 1; dy++) {
-                for (int dz = -1; dz <= 1; dz++) {
-                    GalacticCoord candidate = index.get(neighbourSuperKey(cell, s, dx, dy, dz));
-                    if (candidate == null || !withinNeighbourhood(cell, candidate, reach)) {
-                        continue;
-                    }
-                    double distance = cell.staticFrameDistanceSqTo(candidate);
-                    if (best == null || distance < bestDistance
-                            || (distance == bestDistance
-                                && candidate.cellKey().compareTo(best.cellKey()) < 0)) {
-                        best = candidate;
-                        bestDistance = distance;
-                    }
-                }
-            }
-        }
-        return best;
+        return attribution().storedAnchorNear(generator, cell);
     }
 
-    /**
-     * How far a STORED anchor's neighbourhood reaches on each axis, in sectors: half a territory — the
-     * box authored bodies are clamped into ({@code SystemContent}) and member cells attribute by.
-     */
-    private long neighbourhoodReach() {
-        return Math.max(1L, generator.minSpacingCells()) / 2L;
-    }
-
-    /**
-     * Whether the procedural seat {@code seat} stands as a system: whether its own neighbourhood stays
-     * clear of every AUTHORED one.
-     *
-     * <p>An authored star's pack says what is around it, and procedural content is not part of what it
-     * said — a seat whose neighbourhood reaches the authored box is therefore no system at all, for
-     * every question: attribution, a survey's territory, a region. The NEIGHBOURHOOD and not the seat
-     * alone, because a seat outside the box whose cells cross into it would hand the authored system
-     * its bodies.</p>
-     *
-     * <p>A PINNED procedural system is not authored and does not clear the field around it; it is what
-     * the generator put there, frozen.</p>
-     *
-     * <p>Every seat the generator hands out must be able to say what it owns
-     * ({@link IGalaxyGenerator#neighbourhoodOf}); one that cannot is a generator breaking its own
-     * contract, and is refused rather than guessed at.</p>
-     */
+    /** {@link CellAttribution#clearOfAuthored}, asked with the generator and seed in force. */
     private boolean clearOfAuthored(GalacticCoord seat) {
-        List<GalacticCoord> near = authoredNear(seat);
-        if (near.isEmpty()) {
-            return true;
-        }
-        Optional<SectorBox> owns = generator.neighbourhoodOf(worldSeed, seat);
-        if (!owns.isPresent()) {
-            throw new IllegalStateException("generator " + generator.getClass().getName() + " handed out the"
-                    + " seat " + seat.cellKey() + " and cannot say which cells it owns");
-        }
-        long reach = neighbourhoodReach();
-        for (GalacticCoord authored : near) {
-            if (SectorBox.around(authored, reach).intersects(owns.get())) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /**
-     * The authored anchors whose neighbourhood could reach {@code seat}'s territory: those in the 27
-     * territories around it. A generator's seat owns cells inside its own territory only, and an
-     * authored neighbourhood is half a territory to each side, so nothing farther can touch it.
-     */
-    private List<GalacticCoord> authoredNear(GalacticCoord seat) {
-        int s = generator.minSpacingCells();
-        Map<String, List<GalacticCoord>> index = authoredBySuperIndex();
-        if (index.isEmpty()) {
-            return Collections.emptyList();
-        }
-        GalacticCoord cell = seat.galacticCell().cellCentre();
-        List<GalacticCoord> out = new ArrayList<>();
-        for (int dx = -1; dx <= 1; dx++) {
-            for (int dy = -1; dy <= 1; dy++) {
-                for (int dz = -1; dz <= 1; dz++) {
-                    List<GalacticCoord> here = index.get(neighbourSuperKey(cell, s, dx, dy, dz));
-                    if (here != null) {
-                        out.addAll(here);
-                    }
-                }
-            }
-        }
-        return out;
-    }
-
-    /**
-     * Super-cell &rarr; every AUTHORED anchor in it: the stored placements that are not pins. Kept apart
-     * from {@link #anchorsBySuperIndex}, which holds one anchor per super-cell and pins as well — a
-     * pin sharing an authored anchor's super-cell must not hide the authored neighbourhood from the
-     * mask. Rebuilt lazily from the store, never persisted.
-     */
-    private Map<String, List<GalacticCoord>> authoredBySuperIndex() {
-        int s = generator.minSpacingCells();
-        if (authoredBySuper == null || authoredBySuperSpacing != s) {
-            Map<String, List<GalacticCoord>> index = new HashMap<>();
-            for (GalacticCoord anchor : byStar.values()) {
-                if (pinnedSystems.containsKey(anchor.cellKey())) {
-                    continue;
-                }
-                String key = superKey(anchor, s);
-                List<GalacticCoord> list = index.get(key);
-                if (list == null) {
-                    list = new ArrayList<>();
-                    index.put(key, list);
-                }
-                list.add(anchor);
-            }
-            authoredBySuper = index;
-            authoredBySuperSpacing = s;
-        }
-        return authoredBySuper;
-    }
-
-    private static boolean withinNeighbourhood(GalacticCoord cell, GalacticCoord anchor, long reach) {
-        return Math.abs(cell.sectorX() - anchor.sectorX()) <= reach
-                && Math.abs(cell.sectorY() - anchor.sectorY()) <= reach
-                && Math.abs(cell.sectorZ() - anchor.sectorZ()) <= reach;
-    }
-
-    private static String neighbourSuperKey(GalacticCoord cell, int spacing, int dx, int dy, int dz) {
-        long s = Math.max(1, spacing);
-        return (Math.floorDiv(cell.sectorX(), s) + dx) + "_"
-                + (Math.floorDiv(cell.sectorY(), s) + dy) + "_"
-                + (Math.floorDiv(cell.sectorZ(), s) + dz);
+        return attribution().clearOfAuthored(generator, worldSeed, seat);
     }
 
     /** The system AT a known anchor cell: pinned content &rarr; catalogued star &rarr; procedural generator. */
@@ -494,37 +342,6 @@ public final class UniverseRegistry extends WorldSavedData implements CellFrames
                     : Optional.of(PlanetarySystem.ofStar(star));
         }
         return generator.systemAt(worldSeed, anchor);
-    }
-
-    /** Lazily (re)build the super-cell &rarr; stored-anchor index; invalidated on store change / spacing change. */
-    private Map<String, GalacticCoord> anchorsBySuperIndex() {
-        int s = generator.minSpacingCells();
-        if (anchorsBySuper == null || anchorsBySuperSpacing != s) {
-            Map<String, GalacticCoord> index = new HashMap<>();
-            List<Integer> ids = new ArrayList<>(byStar.keySet());
-            Collections.sort(ids); // deterministic winner on collision
-            for (Integer id : ids) {
-                GalacticCoord anchor = byStar.get(id);
-                String key = superKey(anchor, s);
-                GalacticCoord prev = index.get(key);
-                if (prev == null) {
-                    index.put(key, anchor);
-                } else if (!prev.sameCell(anchor)) {
-                    LOGGER.warn("authored anchors {} and {} share one {}-cell super-cell — closer than the "
-                            + "spacing guarantee; member cells attribute to the first (fix the XML anchors)",
-                            prev, anchor, s);
-                }
-            }
-            anchorsBySuper = index;
-            anchorsBySuperSpacing = s;
-        }
-        return anchorsBySuper;
-    }
-
-    private static String superKey(GalacticCoord cell, int spacing) {
-        long s = Math.max(1, spacing);
-        return Math.floorDiv(cell.sectorX(), s) + "_" + Math.floorDiv(cell.sectorY(), s) + "_"
-                + Math.floorDiv(cell.sectorZ(), s);
     }
 
     /** The stored (registered) system's star-id at this cell, or empty. Ignores the procedural generator. */
@@ -775,7 +592,8 @@ public final class UniverseRegistry extends WorldSavedData implements CellFrames
                 return new ArrayList<SystemBody>();
             }
             List<SystemBody> authored = SystemContent.bodiesOf(star, anchor,
-                    generator.minSpacingCells(), this::durableName, reports());
+                    generator.minSpacingCells(), this::durableName,
+                    moonId -> DimensionManager.getInstance().getDimensionProperties(moonId), reports());
             return withDerivedRetinue(anchor, star, id, authored);
         }
         return new ArrayList<>(generator.bodiesFor(worldSeed, anchor));
@@ -800,7 +618,7 @@ public final class UniverseRegistry extends WorldSavedData implements CellFrames
      *       audit compares them. The owning star id is therefore recorded with the name and checked
      *       here.</li>
      *   <li>It must still lie inside its system's neighbourhood box. Containment is what makes
-     *       member&rarr;anchor attribution work ({@link #withinNeighbourhood}); a name outside the
+     *       member&rarr;anchor attribution work ({@link CellAttribution#withinNeighbourhood}); a name outside the
      *       box attributes to nothing, so its body is listed by the console, jumpable, and impossible
      *       to arrive at. Moving a star's anchor or shrinking {@code minSpacing} does exactly that to
      *       every name already recorded under the old layout.</li>
@@ -994,7 +812,7 @@ public final class UniverseRegistry extends WorldSavedData implements CellFrames
                 ? PinnedSystem.ofStar(system.systemId(), system.star().get(), bodies)
                 : PinnedSystem.ofRogue(system.systemId(), system.name(), bodies);
         pinnedSystems.put(key, snapshot);
-        authoredBySuper = null; // a pin is not authored: an index built before this line would say it is
+        attribution = null; // a pin is not authored: an attribution built before this line would say it is
         markDirty();
         return true;
     }
@@ -1383,8 +1201,7 @@ public final class UniverseRegistry extends WorldSavedData implements CellFrames
         }
         byCell.put(key, starId);
         byStar.put(starId, cell);
-        anchorsBySuper = null; // derived indices follow the store
-        authoredBySuper = null;
+        attribution = null; // the derived law follows the store
         markDirty();
     }
 
@@ -1397,8 +1214,7 @@ public final class UniverseRegistry extends WorldSavedData implements CellFrames
         }
         byStar.remove(id);
         pinnedSystems.remove(key);
-        anchorsBySuper = null;
-        authoredBySuper = null;
+        attribution = null;
         markDirty();
         return true;
     }
@@ -1541,115 +1357,12 @@ public final class UniverseRegistry extends WorldSavedData implements CellFrames
     }
 
     /**
-     * The identity of a set of laws, taken by MEASURING them rather than by listing their constants.
-     *
-     * <p>Fixed inputs through every conversion, plus the expansion at fixed ticks, hashed. Two reasons
-     * it is done this way. It works for any implementation, so a schema version 2 with its own metric
-     * needs no fingerprinting code of its own. And it catches what a declaration cannot: an
-     * implementation whose internal constant moved while whatever list it publishes stayed the same.
+     * The identity of a set of laws, measured rather than declared —
+     * {@link UniverseFingerprints#lawsFingerprintOf}. What THIS build's newest schema measures with —
+     * what a fresh world is stamped against.
      */
-    public static String lawsFingerprintOf(IUniverseLaws laws) {
-        StringBuilder sb = new StringBuilder(256);
-        sb.append("laws1;");
-        double[] lightYears = {0.1d, 1d, 4.23d, 100d, 50_000d};
-        for (double ly : lightYears) {
-            sb.append(laws.cellsForLightYears(ly)).append(',').append(laws.cellsAt(ly)).append(';');
-        }
-        long[] cells = {1L, 1_000_000L, 5_002_361L};
-        for (long c : cells) {
-            sb.append(Fingerprint.bits(laws.lightYearsForCells(c))).append(',')
-                    .append(Fingerprint.bits(laws.orbitUnitsForCells(c))).append(',')
-                    .append(laws.seatMarginCells(c)).append(';');
-        }
-        sb.append(Fingerprint.bits(laws.lightYearsPerTick(1d))).append(';');
-        sb.append(laws.cellsForOrbitUnits(1d)).append(';');
-        sb.append(Fingerprint.bits(laws.retinueReachLy(1d))).append(';');
-        for (long tick : new long[]{0L, 24_000L, 24_000_000L}) {
-            sb.append(Fingerprint.bits(laws.scaleFactorAt(tick))).append(';');
-        }
-        sb.append(laws.driftHorizonTicks());
-        return Fingerprint.hex16(sb.toString());
-    }
-
-    /** What THIS build's newest schema measures with — what a fresh world is stamped against. */
     public String currentLawsFingerprint() {
-        return lawsFingerprintOf(schemas().current().laws());
-    }
-
-    /**
-     * What a version's BODY DERIVATION answers, measured the same way its laws are: fixed inputs
-     * through the real implementation, hashed.
-     *
-     * <p><b>Why this exists.</b> {@link #lawsFingerprintOf} measures {@code IUniverseLaws} — cells,
-     * light years, orbit units, the drift horizon. A {@link UniverseSchema} has TWO halves, and a
-     * world's BODIES come through the other one: {@code generator(config)}, which reaches
-     * {@link IBodyDerivation}. So a version whose planets were re-derived — a different pressure, a
-     * different type, a different temperature — left the laws fingerprint byte-identical, and the
-     * guard built to refuse "a released schema edited in place" had nothing to say about the edit
-     * that actually happened.
-     *
-     * <p>Rogue derivation is the probe because it needs no star: it exercises radius, mass, gravity,
-     * pressure, temperature, type and terrain from a seed and a cell alone, which is the whole of
-     * what moved. The residual-temperature and metallicity laws are added because they are pure and
-     * cheap and a change to either moves every world.
-     */
-    public static String derivationFingerprintOf(IBodyDerivation derivation) {
-        // The probe's own report sink: what it derives is not this galaxy's, so neither are its reports.
-        ReportOnce probeReports = new ReportOnce();
-        StringBuilder sb = new StringBuilder(256);
-        sb.append("derive1;");
-        long[] seeds = {1L, 987654321L};
-        long[] cells = {0L, 5_002_361L};
-        for (long seed : seeds) {
-            for (long cell : cells) {
-                GalacticCoord at = GalacticCoord.ofSectorLocal(cell, -cell, cell / 2L, 0, 0, 0);
-                sb.append(Fingerprint.bits(derivation.metallicityOf(seed, at))).append(',');
-                for (int variant = 0; variant < 3; variant++) {
-                    for (double giantFraction : new double[]{0.0d, 1.0d}) {
-                        BodyProfile p = derivation.deriveRogue(seed, at, variant, giantFraction, probeReports);
-                        sb.append(p.typeName()).append(',')
-                                .append(Fingerprint.bits(p.massEarths())).append(',')
-                                .append(Fingerprint.bits(p.radiusEarths())).append(',')
-                                .append(p.gravityPercent()).append(',')
-                                .append(p.pressure()).append(',')
-                                .append(p.temperatureKelvin()).append(',')
-                                .append(p.hasOxygen()).append(',')
-                                .append(p.tidallyLocked()).append(',')
-                                .append(p.hasRings()).append(';');
-                    }
-                }
-            }
-        }
-        for (double[] body : new double[][]{{1.0d, 1.0d}, {318.0d, 11.0d}, {0.1d, 0.3d}}) {
-            sb.append(derivation.residualTemperature(body[0], body[1])).append(';');
-        }
-        // A BOUND body as well as a rogue one. The rogue path takes its temperature from
-        // `residualTemperature` and never touches the greenhouse correlation, so a probe made only of
-        // rogues would leave the whole star-warmed half of the derivation unmeasured — which is the
-        // same mistake one level down as measuring `laws()` and calling it the schema.
-        StellarBody sun = new StellarBody();
-        sun.setTemperature(5778);
-        sun.setSize(1.0f);
-        sun.setMass(1.0f);
-        for (int orbit : new int[]{25, 100, 400, 1600}) {
-            sb.append(derivation.bareTemperature(sun, orbit)).append(',')
-                    .append(derivation.tidallyLockedAt(sun, orbit)).append(';');
-            BodyProfile p = derivation.derive(4242L, GalacticCoord.ORIGIN,
-                    GalacticCoord.ofSectorLocal(7L, 7L, 7L, 0, 0, 0), 0, sun, false, orbit, probeReports);
-            sb.append(p.typeName()).append(',')
-                    .append(p.pressure()).append(',')
-                    .append(p.temperatureKelvin()).append(',')
-                    .append(p.hasOxygen()).append(';');
-        }
-        sb.append(derivation.referenceDistance(sun)).append(';')
-                .append(Fingerprint.bits(derivation.innerOrbit(sun))).append(',')
-                .append(Fingerprint.bits(derivation.outerOrbit(sun))).append(';');
-        return Fingerprint.hex16(sb.toString());
-    }
-
-    /** What THIS build's newest schema derives bodies with. */
-    public static String currentDerivationFingerprint() {
-        return derivationFingerprintOf(UniverseSchemas.builtIn().current().bodyDerivation());
+        return UniverseFingerprints.lawsFingerprintOf(schemas().current().laws());
     }
 
     /**
@@ -1677,7 +1390,7 @@ public final class UniverseRegistry extends WorldSavedData implements CellFrames
      * @throws UniverseSchemaMismatchException when the save cannot be honoured by this build
      */
     public UniverseSchema reconcileSchema(GalaxyGenConfig config) {
-        String fingerprint = fingerprintOf(config);
+        String fingerprint = UniverseFingerprints.fingerprintOf(config);
         if (schemaVersion == UNSTAMPED) {
             UniverseSchema schema = schemas().current();
             if (!byCell.isEmpty() || !pinnedSystems.isEmpty()) {
@@ -1705,7 +1418,7 @@ public final class UniverseRegistry extends WorldSavedData implements CellFrames
         // %d's laws in this jar are not the ones that made this world, i.e. a released version was
         // edited in place. That is a developer error, and there is nothing a player or an operator can
         // do about it, so it is not something an upgrade may accept.
-        String laws = lawsFingerprintOf(saved.get().laws());
+        String laws = UniverseFingerprints.lawsFingerprintOf(saved.get().laws());
         if (!lawsFingerprint.isEmpty() && !lawsFingerprint.equals(laws)) {
             throw new UniverseSchemaMismatchException(
                     "Universe schema " + schemaVersion + " in this build does not measure the way it did "
@@ -1719,7 +1432,7 @@ public final class UniverseRegistry extends WorldSavedData implements CellFrames
         // The other half of the same question, and the half that was unwatched: a released version
         // whose BODIES were re-derived. Compared only when the world carries a measurement to compare
         // against, so a save written before this key existed is adopted rather than refused.
-        String derived = derivationFingerprintOf(saved.get().bodyDerivation());
+        String derived = UniverseFingerprints.derivationFingerprintOf(saved.get().bodyDerivation());
         if (!derivationFingerprint.isEmpty() && !derivationFingerprint.equals(derived)) {
             throw new UniverseSchemaMismatchException(
                     "Universe schema " + schemaVersion + " in this build does not DERIVE BODIES the way "
@@ -1782,21 +1495,13 @@ public final class UniverseRegistry extends WorldSavedData implements CellFrames
 
     public UniverseSchema adoptSchema(GalaxyGenConfig config) {
         UniverseSchema schema = schemas().current();
-        stampSchema(schema.version(), fingerprintOf(config));
+        stampSchema(schema.version(), UniverseFingerprints.fingerprintOf(config));
         return schema;
-    }
-
-    public static String fingerprintOf(GalaxyGenConfig config) {
-        if (config == null) {
-            throw new IllegalArgumentException("a galaxy configuration is required: a pack with no "
-                    + "<galaxyGen> is given GalaxyGenConfig.defaults()");
-        }
-        return config.fingerprint();
     }
 
     private void stampSchema(int version, String fingerprint) {
         String laws = currentLawsFingerprint();
-        String derived = currentDerivationFingerprint();
+        String derived = UniverseFingerprints.currentDerivationFingerprint();
         if (schemaVersion == version && configFingerprint.equals(fingerprint)
                 && lawsFingerprint.equals(laws) && derivationFingerprint.equals(derived)) {
             return;
@@ -1918,39 +1623,6 @@ public final class UniverseRegistry extends WorldSavedData implements CellFrames
         starLookup = (lookup == null) ? UniverseRegistry::lookupCatalogueStar : lookup;
     }
 
-    // ─── XML authoring format helpers (sector triple; anchors sit at cell centre) ──────────────────────────
-
-    /**
-     * Parse {@code "sx,sy,sz"} into a cell-centre coord. A blank/absent value defaults silently to the
-     * origin (the Sol default); a NON-blank value that fails to parse is a config mistake — it is warned
-     * and defaults to the origin rather than silently misplacing the system.
-     */
-    public static GalacticCoord parseAnchor(String attr) {
-        if (attr == null || attr.trim().isEmpty()) {
-            return GalacticCoord.ORIGIN;
-        }
-        String[] parts = attr.split(",");
-        if (parts.length == 3) {
-            try {
-                long sx = Long.parseLong(parts[0].trim());
-                long sy = Long.parseLong(parts[1].trim());
-                long sz = Long.parseLong(parts[2].trim());
-                return GalacticCoord.ofSectorLocal(sx, sy, sz, 0L, 0L, 0L);
-            } catch (NumberFormatException e) {
-                // fall through to the warn + origin default
-            }
-        }
-        LOGGER.warn("malformed galactic anchor \"{}\" (expected \"sectorX,sectorY,sectorZ\"); defaulting to origin",
-                attr);
-        return GalacticCoord.ORIGIN;
-    }
-
-    /** Format a coord's cell as {@code "sx,sy,sz"} for the {@code <star galacticCoord>} attribute. */
-    public static String formatAnchor(GalacticCoord coord) {
-        GalacticCoord cell = coord.cellCentre();
-        return cell.sectorX() + "," + cell.sectorY() + "," + cell.sectorZ();
-    }
-
     // ─── Persistence ───────────────────────────────────────────────────────────
 
     @Override
@@ -1960,8 +1632,7 @@ public final class UniverseRegistry extends WorldSavedData implements CellFrames
         poiOverrides.clear();
         pinnedSystems.clear();
         namesByDim.clear();
-        anchorsBySuper = null;
-        authoredBySuper = null;
+        attribution = null;
         anchorsSeeded = nbt.getBoolean("anchorsSeeded");
         // Read through hasKey, NEVER through the value alone. NBT answers 0 for an absent integer, and
         // 0 is a real version number — the alpha — so taking the default would report every stampless

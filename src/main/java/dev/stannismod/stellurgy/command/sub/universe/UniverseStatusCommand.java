@@ -2,6 +2,7 @@ package dev.stannismod.stellurgy.command.sub.universe;
 
 import dev.stannismod.stellurgy.command.sub.StellurgyCommand;
 import dev.stannismod.stellurgy.universe.GalaxyGenConfig;
+import dev.stannismod.stellurgy.universe.UniverseFingerprints;
 import dev.stannismod.stellurgy.universe.UniverseRegistry;
 import dev.stannismod.stellurgy.universe.UniverseSchemas;
 import net.minecraft.command.CommandException;
@@ -41,7 +42,7 @@ public class UniverseStatusCommand extends StellurgyCommand {
             throw new CommandException("commands.stellurgy.universe.unavailable");
         }
         GalaxyGenConfig pack = dev.stannismod.stellurgy.Stellurgy.serverDimensions().getPackGalaxyConfig();
-        String packFingerprint = UniverseRegistry.fingerprintOf(pack);
+        String packFingerprint = UniverseFingerprints.fingerprintOf(pack);
 
         sender.sendMessage(new TextComponentTranslation(
                 "commands.stellurgy.universe.status.schema",

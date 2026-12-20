@@ -24,7 +24,7 @@ package dev.stannismod.stellurgy.universe;
  * world is supposed to keep receiving.
  *
  * <p><b>The stamp that remains is a tripwire, not a barrier.</b>
- * {@code UniverseRegistry.lawsFingerprintOf} measures a version's laws — fixed inputs through every
+ * {@code UniverseFingerprints.lawsFingerprintOf} measures a version's laws — fixed inputs through every
  * conversion — and the save records what its own version measured when the world was made. A mismatch
  * therefore no longer means "the mod moved on"; it means a RELEASED version was edited in place, which
  * is a developer error nobody downstream can accept away.

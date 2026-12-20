@@ -411,16 +411,16 @@ public class UniverseRegistryTest {
     @Test
     public void anchorFormatRoundTrips() {
         GalacticCoord c = GalacticCoord.ofSectorLocal(12, -34, 56, 0, 0, 0);
-        assertEquals(c, UniverseRegistry.parseAnchor(UniverseRegistry.formatAnchor(c)));
-        assertEquals("12,-34,56", UniverseRegistry.formatAnchor(c));
+        assertEquals(c, CellAttribution.parseAnchor(CellAttribution.formatAnchor(c)));
+        assertEquals("12,-34,56", CellAttribution.formatAnchor(c));
         // A local-carrying coord formats to its cell centre.
         GalacticCoord withLocal = GalacticCoord.ofSectorLocal(12, -34, 56, 111, 222, 333);
-        assertEquals("12,-34,56", UniverseRegistry.formatAnchor(withLocal));
+        assertEquals("12,-34,56", CellAttribution.formatAnchor(withLocal));
         // Blank / malformed defaults to the origin (Sol default).
-        assertEquals(GalacticCoord.ORIGIN, UniverseRegistry.parseAnchor(null));
-        assertEquals(GalacticCoord.ORIGIN, UniverseRegistry.parseAnchor(""));
-        assertEquals(GalacticCoord.ORIGIN, UniverseRegistry.parseAnchor("not,a,number"));
-        assertEquals(GalacticCoord.ORIGIN, UniverseRegistry.parseAnchor("1,2"));
+        assertEquals(GalacticCoord.ORIGIN, CellAttribution.parseAnchor(null));
+        assertEquals(GalacticCoord.ORIGIN, CellAttribution.parseAnchor(""));
+        assertEquals(GalacticCoord.ORIGIN, CellAttribution.parseAnchor("not,a,number"));
+        assertEquals(GalacticCoord.ORIGIN, CellAttribution.parseAnchor("1,2"));
     }
 
     @Test
@@ -911,7 +911,7 @@ public class UniverseRegistryTest {
                 v1.laws(), v1.generator(packConfig(), dev.stannismod.stellurgy.universe.PlanetTypes.stock(),
                         new dev.stannismod.stellurgy.universe.ReportOnce()).laws());
         assertEquals("and the stamp is that schema's laws, measured",
-                UniverseRegistry.lawsFingerprintOf(v1.laws()),
+                UniverseFingerprints.lawsFingerprintOf(v1.laws()),
                 testUniverse.newRegistry().currentLawsFingerprint());
     }
 
@@ -922,8 +922,8 @@ public class UniverseRegistryTest {
         IUniverseLaws shifted = new ShiftedLaws();
 
         assertNotEquals("one cell of difference in one conversion must change the identity",
-                UniverseRegistry.lawsFingerprintOf(UniverseLawsV0.INSTANCE),
-                UniverseRegistry.lawsFingerprintOf(shifted));
+                UniverseFingerprints.lawsFingerprintOf(UniverseLawsV0.INSTANCE),
+                UniverseFingerprints.lawsFingerprintOf(shifted));
     }
 
     /** Version 1's laws with a single conversion moved — a stand-in for a version that measures anew. */

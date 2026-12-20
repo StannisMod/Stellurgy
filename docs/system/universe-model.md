@@ -121,7 +121,7 @@ explicit `<galaxyGen procedural="false"/>` (`GalaxyGenConfig#procedural`, read b
 `XMLPlanetLoader#readGalaxyGen`; any other knob beside it, or a value other than `true` / `false`, is a
 load error); `UniverseSchemaV0#generator` answers it with `EmptyGalaxyGenerator` — the pack states the
 property, the version picks the class. A `null` configuration is not a meaning anywhere: the schema and
-`UniverseRegistry#fingerprintOf` refuse it, and `writeXML` writes the opt-out back. Pinned:
+`UniverseFingerprints#fingerprintOf` refuse it, and `writeXML` writes the opt-out back. Pinned:
 `integration/XMLPlanetLoaderTest`, `unit/UniverseSchemaGeneratorChoiceTest`,
 `server/PlanetXmlConfigIntegrationTest`, `server/TheShippedGalaxyTest`. `[T]`
 
@@ -548,7 +548,7 @@ save file. `[V]`
   - **What stays global:** the lattice DEFAULTS (`DEFAULT_SPACING_CELLS`, `DEFAULT_GALAXY_SPACING_CELLS`)
     decide only what a NEW world is given (an existing one carries its own numbers in its
     `GalaxyGenConfig`), and `DriveTier`'s band ratio prices a machine rather than measures space.
-  - **The laws stamp is a TRIPWIRE, not a barrier.** `UniverseRegistry.lawsFingerprintOf` measures a
+  - **The laws stamp is a TRIPWIRE, not a barrier.** `UniverseFingerprints.lawsFingerprintOf` measures a
     version's laws (fixed inputs through every conversion, the expansion at fixed ticks) rather than
     listing constants, so it covers any implementation and catches an internal constant that moved while a
     declaration did not. A mismatch means a RELEASED version was edited in place — a developer error,
