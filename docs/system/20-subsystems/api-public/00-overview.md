@@ -126,6 +126,13 @@ Detail (with `file:line` citations) lives in the cluster docs.
   [`projectile-substrate`](../projectile-substrate.md), and every key is catalogued in
   [C4](../../30-contracts/C4-config-surface.md). The `api/damage`, `api/projectile`,
   `api/sensor` and `api/weapon` packages are owned by those subsystems' rows in `00-index.md`.
+- **Containment/torch handles** (the energy-containment system). `StellurgyBlocks` carries the
+  `blockPlasmaTorchMotor` / `blockPlasmaChamber` holders and `StellurgyConfiguration` one key,
+  `shipHeatPlasmaChamberCapacity` (HEAT). This doc owns only the CONTAINERS: the torch's drive law
+  is [ship-flight-model](../ship-flight-model.md)'s and C32's, the wall's thermal mass
+  [ship-heat](../ship-heat.md)'s, the containment unit [shields](../shields.md)'s (the AFFS family's
+  component form); the key is catalogued in [C4](../../30-contracts/C4-config-surface.md), and the
+  unit's own knobs live in the AFFS balance file C4 also catalogues.
 
 ## Dependency edges
 

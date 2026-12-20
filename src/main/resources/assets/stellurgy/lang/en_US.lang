@@ -52,6 +52,8 @@ tile.satelliteBuilder.name=Satellite Builder
 tile.rocket.name=Monopropellant Rocket Engine
 tile.bipropellantrocket.name=Bipropellant Rocket Engine
 tile.nuclearrocket.name=Nuclear Thermal Rocket Engine
+tile.plasmatorchmotor.name=Plasma Torch Motor
+tile.plasmachamber.name=Plasma Chamber Wall
 tile.fuelTank.name=Monopropellant Fuel Tank
 tile.bipropellantfueltank.name=Bipropellant Fuel Tank
 tile.oxidizerfueltank.name=Oxidizer Fuel Tank
@@ -794,6 +796,8 @@ msg.rocketbuilder.multiplepilotseats=Only one Pilot Seat per ship!
 msg.rocketbuilder.shiptoolarge=Ship too large to assemble
 msg.rocketbuilder.unknownpropellantpair=No data for a fuel/oxidizer pair (weights.json propellantPairs)
 msg.rocketbuilder.fluidinfueltanks=Empty the fuel tanks: a rocket is fuelled at the fuelling station
+msg.rocketbuilder.nocontainment=The plasma torch needs an enclosed chamber whose containment units cover its wall
+msg.rocketbuilder.plasmatorchneedsship=A plasma torch flies only with a Flight Computer: it is a power-limited, containment-capped drive
 tooltip.stellurgy.fueltank.carried=Holds %d mB of %s
 msg.rocketbuilder.shortoforbit=Short of orbit: climbs to Y %d of %d
 error.rocket.shortOfOrbit=Not enough propellant to reach orbit: this climb tops out at Y %d, the line is at Y %d
@@ -1173,6 +1177,11 @@ tooltip.stellurgy.nuclearfueltank.alt.1=§fRequires §bNuclear Core§f and §bNu
 tooltip.stellurgy.monopropmotor=§cPart of Rocket
 tooltip.stellurgy.monopropmotor.shift.1=§fUses §bMonopropellant Fuel
 tooltip.stellurgy.monopropmotor.alt.1=Check Fueling Station JEI-page
+
+# Plasma Torch Motor
+tooltip.stellurgy.plasmatorchmotor=§cPart of Rocket
+tooltip.stellurgy.plasmatorchmotor.shift.1=§fPlasma from §bNuclear Core§f column, contained by §bContainment Units
+tooltip.stellurgy.plasmatorchmotor.shift.2=§fFlies only with a Flight Computer
 
 # Nuclear Core
 tooltip.stellurgy.nuclearcore=§cPart of Rocket

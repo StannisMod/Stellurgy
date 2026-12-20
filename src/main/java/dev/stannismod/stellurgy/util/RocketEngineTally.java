@@ -50,6 +50,11 @@ public final class RocketEngineTally {
         if (block instanceof BlockNuclearRocketMotor) {
             return FuelType.NUCLEAR_WORKING_FLUID;
         }
+        if (block instanceof dev.stannismod.stellurgy.block.BlockPlasmaTorchMotor) {
+            // The torch drinks the same tanks a nuclear nozzle does: its plasma is hydrogen, and its
+            // boost regime dilutes with more of it.
+            return FuelType.NUCLEAR_WORKING_FLUID;
+        }
         if (block instanceof BlockBipropellantRocketMotor) {
             return FuelType.LIQUID_BIPROPELLANT;
         }

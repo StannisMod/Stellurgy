@@ -12,7 +12,9 @@ import java.util.List;
  * <p>A chemical or nuclear-thermal design takes its exhaust velocity from the PROPELLANT
  * ({@link #regimeFor}); an electric or divertor design has its exhaust velocities fixed by the build
  * ({@link #builtRegimes}). In both, {@code ṁ_max = F_max / v_e}: an engine's rated thrust is what it
- * gives at full flow, so the propellant decides how much it eats for it.</p>
+ * gives at full flow, so the propellant decides how much it eats for it — except a
+ * {@link #containmentCappedDivertor}, whose flow the chamber's density cap fixes and whose
+ * {@code F_max} is a ceiling the flow leg may never reach.</p>
  */
 public final class EngineDesign {
 
@@ -25,12 +27,22 @@ public final class EngineDesign {
     private final double jetEfficiency;
     private final double exitArea;
     private final List<Double> builtExhaustVelocities;
+    /**
+     * The mass flows the build fixes for {@link #builtExhaustVelocities()}, or {@code null} when they
+     * follow the structural identity {@code ṁ_max = F_max / v_e}. A containment-capped design states
+     * them; every other design derives them.
+     */
+    private final List<Double> builtMaxMassFlows;
 
     private EngineDesign(EngineFamily family, double maxThrust, double cycleEfficiency, double jetEfficiency,
-                         double exitArea, List<Double> builtExhaustVelocities) {
+                         double exitArea, List<Double> builtExhaustVelocities, List<Double> builtMaxMassFlows) {
         if (!(maxThrust >= 0) || !(cycleEfficiency > 0 && cycleEfficiency <= 1) || !(exitArea >= 0)) {
             throw new IllegalArgumentException("not a design: F_max=" + maxThrust + " cycle=" + cycleEfficiency
                     + " A_exit=" + exitArea);
+        }
+        if (builtMaxMassFlows != null && builtMaxMassFlows.size() != builtExhaustVelocities.size()) {
+            throw new IllegalArgumentException("one mass flow per built exhaust velocity: "
+                    + builtExhaustVelocities.size() + " velocities, " + builtMaxMassFlows.size() + " flows");
         }
         this.family = family;
         this.maxThrust = maxThrust;
@@ -38,6 +50,8 @@ public final class EngineDesign {
         this.jetEfficiency = jetEfficiency;
         this.exitArea = exitArea;
         this.builtExhaustVelocities = Collections.unmodifiableList(new ArrayList<>(builtExhaustVelocities));
+        this.builtMaxMassFlows = builtMaxMassFlows == null ? null
+                : Collections.unmodifiableList(new ArrayList<>(builtMaxMassFlows));
     }
 
     /**
@@ -54,20 +68,20 @@ public final class EngineDesign {
     /** An engine whose energy is in its propellant. */
     public static EngineDesign chemical(double maxThrust, double cycleEfficiency, double seaLevelFraction) {
         return new EngineDesign(EngineFamily.CHEMICAL, maxThrust, cycleEfficiency, 1,
-                bellExitArea(maxThrust, seaLevelFraction), Collections.<Double>emptyList());
+                bellExitArea(maxThrust, seaLevelFraction), Collections.<Double>emptyList(), null);
     }
 
     /** A nozzle a reactor feeds; its exhaust velocity comes from the core temperature and the working fluid. */
     public static EngineDesign nuclearThermal(double maxThrust, double jetEfficiency, double seaLevelFraction) {
         return new EngineDesign(EngineFamily.NUCLEAR_THERMAL, maxThrust, 1, jetEfficiency,
-                bellExitArea(maxThrust, seaLevelFraction), Collections.<Double>emptyList());
+                bellExitArea(maxThrust, seaLevelFraction), Collections.<Double>emptyList(), null);
     }
 
     /** An electric thruster: one exhaust velocity, set by its accelerating voltage. */
     public static EngineDesign electric(double maxThrust, double jetEfficiency, double exhaustVelocity,
                                         double exitArea) {
         return new EngineDesign(EngineFamily.ELECTRIC, maxThrust, 1, jetEfficiency, exitArea,
-                Collections.singletonList(exhaustVelocity));
+                Collections.singletonList(exhaustVelocity), null);
     }
 
     /** A divertor: two regimes, at the two ends of its exhaust-velocity range (cruise high, boost low). */
@@ -76,7 +90,31 @@ public final class EngineDesign {
         List<Double> ends = new ArrayList<>();
         ends.add(cruiseExhaustVelocity);
         ends.add(boostExhaustVelocity);
-        return new EngineDesign(EngineFamily.DIVERTOR, maxThrust, 1, jetEfficiency, exitArea, ends);
+        return new EngineDesign(EngineFamily.DIVERTOR, maxThrust, 1, jetEfficiency, exitArea, ends, null);
+    }
+
+    /**
+     * A divertor whose mass flow its CONTAINMENT caps rather than its structure: the same two regimes
+     * as {@link #divertor}, with each regime's {@code ṁ_max} stated by the caller — the chamber's
+     * density cap times the throat area times that regime's exhaust velocity (C32). The structural
+     * identity {@code ṁ_max = F_max / v_e} does not hold for this family: the plasma density the
+     * chamber wall holds is the first leg, and {@code F_max} is a ceiling the flow leg may never
+     * reach.
+     *
+     * @param cruiseMaxMassFlow kg/s the chamber's density allows through the throat at cruise
+     * @param boostMaxMassFlow  kg/s at boost — the same plasma flow plus its diluent
+     */
+    public static EngineDesign containmentCappedDivertor(double maxThrust, double jetEfficiency,
+                                                         double cruiseExhaustVelocity, double boostExhaustVelocity,
+                                                         double exitArea, double cruiseMaxMassFlow,
+                                                         double boostMaxMassFlow) {
+        List<Double> ends = new ArrayList<>();
+        ends.add(cruiseExhaustVelocity);
+        ends.add(boostExhaustVelocity);
+        List<Double> flows = new ArrayList<>();
+        flows.add(Math.max(0, cruiseMaxMassFlow));
+        flows.add(Math.max(0, boostMaxMassFlow));
+        return new EngineDesign(EngineFamily.DIVERTOR, maxThrust, 1, jetEfficiency, exitArea, ends, flows);
     }
 
     public EngineFamily family() {
@@ -118,8 +156,10 @@ public final class EngineDesign {
     /** The regimes the build fixes; empty for a design that takes its exhaust velocity from its propellant. */
     public List<EngineRegime> builtRegimes() {
         List<EngineRegime> out = new ArrayList<>();
-        for (double ve : builtExhaustVelocities) {
-            out.add(new EngineRegime(family.isPowerLimited(), ve, maxThrust / ve, maxThrust, jetEfficiency, exitArea));
+        for (int i = 0; i < builtExhaustVelocities.size(); i++) {
+            double ve = builtExhaustVelocities.get(i);
+            double massFlow = builtMaxMassFlows == null ? maxThrust / ve : builtMaxMassFlows.get(i);
+            out.add(new EngineRegime(family.isPowerLimited(), ve, massFlow, maxThrust, jetEfficiency, exitArea));
         }
         return out;
     }

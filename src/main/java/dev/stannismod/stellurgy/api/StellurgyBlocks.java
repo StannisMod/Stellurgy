@@ -11,6 +11,8 @@ import net.minecraft.block.Block;
 public class StellurgyBlocks {
     public static Block blockTerraformingTerminal;
     public static Block blockNuclearEngine;
+    public static Block blockPlasmaTorchMotor;
+    public static Block blockPlasmaChamber;
     public static Block blockSpaceLaser;
     public static Block blockPrecisionAssembler;
     public static Block blockArcFurnace;

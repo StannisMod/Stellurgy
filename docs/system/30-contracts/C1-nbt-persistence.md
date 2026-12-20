@@ -53,6 +53,15 @@ callers; it refuses an empty replacement `[V]` (`CraftLairData.java:43`). The na
 `CraftLairPersistenceTest#generatedLairsUseNoExtraSlotAndSurviveARealRestartWithTheirLosses`
 enters this handoff through the real compressed file and a new server boot.
 
+The energy-containment unit persists one private compound — `seStore`, `wallUp` and the five
+`gauge*` reads the GUI shows — and the SAME compound doubles as its client update tag
+(`getUpdateTag` returns `writeToNBT`), so the gauges cross the wire with the store they read
+from; the read clamps the store and every gauge at zero rather than trusting a hand-edited
+save. The torch's tile and the chamber's wall block persist nothing of the chamber at all: a
+chamber IS blocks, so the scan re-reads the world on load, and the torch's uncollected heat is
+dropped at save with a debug line — heat the loop never collected was never the loop's.
+`affs/te/TileEntityContainmentUnit#writeToNBT`/`#readFromNBT`, `tile/TilePlasmaTorchPart#readFromNBT` `[V]`.
+
 Minecraft hands every persistence root its **own private `NBTTagCompound`**: one per
 `TileEntity` (`writeToNBT`), one per `Entity` (`writeEntityToNBT`), one per `ItemStack`
 (the stack tag), one per `WorldSavedData`, one per nested sub-tag a class allocates. Two

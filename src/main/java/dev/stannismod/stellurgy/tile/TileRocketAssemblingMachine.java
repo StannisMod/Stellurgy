@@ -384,6 +384,40 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
         return null;
     }
 
+    /**
+     * The first plasma torch among {@code torchMotors} whose chamber's containment does not hold as
+     * a BUILD, with the reason named in the log: {@code null} when every torch is contained. The
+     * refusal is the estimate's own — no enclosed chamber to price, two throats sharing one plasma
+     * volume, or units short of the coverage the chamber's field surface demands.
+     */
+    @Nullable
+    static String torchContainmentRefusal(World world, java.util.List<BlockPos> torchMotors) {
+        for (BlockPos torch : torchMotors) {
+            dev.stannismod.stellurgy.block.PlasmaChamber chamber =
+                    dev.stannismod.stellurgy.block.PlasmaChamber.scan(world, torch);
+            if (chamber == null) {
+                dev.stannismod.stellurgy.Stellurgy.logger.warn("[RocketAssembler] refused a plasma torch at {}: "
+                        + "its throat opens into no enclosed chamber", torch);
+                return "no chamber";
+            }
+            if (chamber.motorsInWall() != 1) {
+                dev.stannismod.stellurgy.Stellurgy.logger.warn("[RocketAssembler] refused a plasma torch at {}: "
+                        + "{} throats share one plasma volume; a chamber has exactly one", torch,
+                        chamber.motorsInWall());
+                return "two throats";
+            }
+            dev.stannismod.stellurgy.api.propulsion.ContainmentEstimate estimate = chamber.estimate();
+            if (!estimate.isCovered()) {
+                dev.stannismod.stellurgy.Stellurgy.logger.warn("[RocketAssembler] refused a plasma torch at {}: "
+                        + "containment covers {} of {} m² of chamber wall — {} containment unit(s) short",
+                        torch, chamber.units().size(), (int) estimate.fieldArea(),
+                        estimate.coverageShortfallUnits());
+                return "shortfall";
+            }
+        }
+        return null;
+    }
+
     public float getGravityMultiplier() {
         return DimensionManager.getInstance().getDimensionProperties(world.provider.getDimension()).getGravitationalMultiplier();
     }
@@ -545,6 +579,9 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
         boolean hasGuidance = false;
         boolean invalidBlock = false;
         boolean fluidInFuelTanks = false;
+        // A plasma torch's chamber is priced at assembly: the torches found in the walk are asked,
+        // after it, whether their containment covers them.
+        java.util.List<BlockPos> torchMotors = new java.util.ArrayList<>();
         // Tier-2 control blocks are counted, not just located: a craft may carry at most ONE
         // Advanced Flight Computer and ONE pilot seat (the "last scanned wins" slot assignment
         // below would otherwise silently pick one and leave the others as live hazards — a second
@@ -589,6 +626,10 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
                             if (block instanceof IRocketEngine && (world.getBlockState(belowPos).getBlock().isAir(world.getBlockState(belowPos), world, belowPos) || world.getBlockState(belowPos).getBlock() instanceof BlockLandingPad || world.getBlockState(belowPos).getBlock() == StellurgyBlocks.blockLaunchpad)) {
                                 engines.addEngine(block, world, currBlockPos, 1f);
                                 stats.addEngineLocation(x + 0.5f, yCurr - actualMinY + 0.5f, z + 0.5f);
+                            }
+
+                            if (block instanceof dev.stannismod.stellurgy.block.BlockPlasmaTorchMotor) {
+                                torchMotors.add(currBlockPos);
                             }
 
                             if (block instanceof IFuelTank) {
@@ -686,6 +727,18 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
                     || (fuelCapacityNuclearWorkingFluid > 0 && totalFuel > fuelCapacityNuclearWorkingFluid))
                     || engines.rolesWithThrust() > 1)) {
                 status = ErrorCodes.COMBINEDTHRUST;
+
+            } else if (!torchMotors.isEmpty() && scannedFlightComputerPos == null) {
+                // A plasma torch is a power-limited drive with two regimes and a containment-capped
+                // flow: only the ship flight model can price that. The classic rocket model would
+                // fly it on numbers nobody derived, which is a wrong answer wearing a thrust readout.
+                status = ErrorCodes.PLASMATORCHNEEDSFLIGHTCOMPUTER;
+
+            } else if (!torchMotors.isEmpty() && torchContainmentRefusal(world, torchMotors) != null) {
+                // The torch does not assemble without a containment system. The refusal names the
+                // shortfall in the log, in units a player can place — the same refusal shape as the
+                // pair refusal: refusing the impossible is not refusing the unwise.
+                status = ErrorCodes.NOCONTAINMENT;
 
             } else if (scannedFlightComputerPos != null
                     && (craftRefusal = ShipAssembly.componentRefusal(world, bb)) != null) {
@@ -1670,7 +1723,9 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
         // Appended, never inserted: the status travels and saves as its ordinal.
         SHIP_TOO_LARGE("msg.rocketbuilder.shiptoolarge"),
         UNKNOWNPROPELLANTPAIR("msg.rocketbuilder.unknownpropellantpair"),
-        FLUIDINFUELTANKS("msg.rocketbuilder.fluidinfueltanks");
+        FLUIDINFUELTANKS("msg.rocketbuilder.fluidinfueltanks"),
+        NOCONTAINMENT("msg.rocketbuilder.nocontainment"),
+        PLASMATORCHNEEDSFLIGHTCOMPUTER("msg.rocketbuilder.plasmatorchneedsship");
 
         /** Effectively final, process lifetime: set once when the object is built. */
         private final String translationKey;

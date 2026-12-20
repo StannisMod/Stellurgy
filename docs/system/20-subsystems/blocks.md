@@ -1,6 +1,6 @@
 ---
 id: blocks
-owns: [block/, tile/TileNuclearCore.java, tile/TileFuelTank.java]
+owns: [block/, tile/TileNuclearCore.java, tile/TileFuelTank.java, tile/TilePlasmaTorchPart.java]
 entrypoints: [Stellurgy#registerBlocks (owner: misc-oddities), Block#createTileEntity, Block#onBlockActivated, Block#getStateFromMeta]
 depends-on: [atmosphere-oxygen, dimension-planets, space-stations, rocket-assembly, api-public, client-render, world-gen]
 depended-by: [rocket-assembly, multiblock-machines, infrastructure-tiles, satellite, client-render]
@@ -109,6 +109,8 @@ sealing math (atmosphere-oxygen), station/dimension bookkeeping (space-stations,
 | 57 | BlockLightwoodLeaves | BlockLeaves | light 8; drops sapling; flammable 50; delegates render to vanilla LEAVES | MECH-BLK-28 |
 | 58 | BlockLightwoodWood | BlockLog | alien log; flammable 50 | MECH-BLK-28 |
 | 59 | BlockLightwoodPlanks | Block | light 4; single `ALIEN` variant | MECH-BLK-28 |
+| 60 | BlockPlasmaTorchMotor | ↳ BlockRocketMotor | the plasma torch — a containment-capped divertor (C32): F_max 4 905 000 N ceiling, η 0.75, two fixed regimes (cruise 5·10⁵ K hydrogen, boost ÷4 with 15:1 dilution) whose ṁ the CHAMBER's density cap fixes, never `F_max/v_e`; `getActualState` faces `IRocketNuclearCore`; `TilePlasmaTorchPart(10,4×wearProb)` owns the chamber-scan cache, the tap read and the radiation load; `addActuators` emits nothing while the chamber's wall does not hold; wear ×4 | C32 |
+| 61 | BlockPlasmaChamber | BlockHeatLoop | one block of a plasma chamber's wall — plasma-facing structure the containment field shields and, once the field is gone, the structure the radiation cooks (C32-6); a coolant-loop member like a pipe: titanium-aluminide thermal mass `shipHeatPlasmaChamberCapacity` heat/K, `TilePlasmaChamber`; one of the three wall-member identities the chamber scan walks | C32 |
 
 ## Mechanics (trigger → state → effect; each cites code)
 - **MECH-BLK-01 Broken-part engine.** Place → `TileBrokenPart(10,k×increaseWearIntensityProb)` seeded with

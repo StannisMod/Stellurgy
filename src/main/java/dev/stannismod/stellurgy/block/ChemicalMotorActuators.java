@@ -12,8 +12,10 @@ import dev.stannismod.stellurgy.api.propulsion.EngineRegime;
 import dev.stannismod.stellurgy.api.propulsion.NuclearThermal;
 import dev.stannismod.stellurgy.libvulpes.block.BlockFullyRotatable;
 import dev.stannismod.stellurgy.ship.control.Actuator;
+import dev.stannismod.stellurgy.ship.control.ActuatorId;
 import dev.stannismod.stellurgy.ship.control.ChemicalMotor;
 import dev.stannismod.stellurgy.ship.control.Propellant;
+import dev.stannismod.stellurgy.ship.control.PropellantDemand;
 import dev.stannismod.stellurgy.util.WeightEngine;
 import net.minecraft.block.Block;
 import net.minecraft.block.state.IBlockState;
@@ -23,7 +25,9 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3i;
 import net.minecraft.world.World;
 import net.minecraftforge.fluids.Fluid;
+import org.joml.Vector3d;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -103,12 +107,50 @@ final class ChemicalMotorActuators {
     }
 
     /**
+     * A plasma torch: a divertor whose regimes' mass flows the chamber's containment caps, fed
+     * {@code powerWatts} — the tap stand-in is the core column behind its throat, read by the
+     * motor's own tile. The caller has already gated this on the chamber's wall holding: no wall,
+     * no plasma, and no actuator at all.
+     */
+    static void addPlasmaTorch(World world, BlockPos pos, IBlockState state, EngineDesign design,
+                               String plasmaFluid, double powerWatts, List<Actuator> out) {
+        if (!working(world, pos)) {
+            return;
+        }
+        EnumFacing nozzle = facing(world, pos, state);
+        List<EngineRegime> regimes = design.builtRegimes();
+        Propellant propellant = Propellant.of(plasmaFluid);
+        double ambientPascals = AtmosphereDensity.pascals(world);
+        Vector3d position = new Vector3d(pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D);
+        Vec3i d = nozzle.getDirectionVec();
+        Vector3d push = new Vector3d(-d.getX(), -d.getY(), -d.getZ());
+
+        List<PropellantDemand> cruise = new ArrayList<>();
+        List<PropellantDemand> boost = new ArrayList<>();
+        for (int i = 0; i < regimes.size(); i++) {
+            EngineRegime regime = regimes.get(i);
+            double vacuum = regime.thrust(powerWatts);
+            PropellantDemand demand = new PropellantDemand(propellant, vacuum, regime.exitArea(),
+                    regime.massFlow(vacuum), regime.powerDrawn(vacuum));
+            if (i == 0) {
+                cruise.add(demand);
+            } else {
+                boost.add(demand);
+            }
+        }
+        Actuator cruiseColumn = Actuator.reactionDrive(new ActuatorId(pos.getX(), pos.getY(), pos.getZ(), 0),
+                position, push, cruise, ambientPascals);
+        out.add(cruiseColumn);
+        out.add(Actuator.boostOf(cruiseColumn, boost));
+    }
+
+    /**
      * Where the nozzle points as DRAWN. The motor model's nozzle points down unrotated, and its
      * blockstates turn it with an x-rotation of 90° for every horizontal facing (180° for up), which
      * lands the nozzle on the side OPPOSITE the facing (`facing=east` draws it pointing west, away from
      * a tank to the east). So the facing is the nozzle for up and down and its opposite sideways.
      */
-    private static EnumFacing facing(World world, BlockPos pos, IBlockState state) {
+    static EnumFacing facing(World world, BlockPos pos, IBlockState state) {
         EnumFacing facing = state.getBlock().getActualState(state, world, pos).getValue(BlockFullyRotatable.FACING);
         return facing.getAxis() == EnumFacing.Axis.Y ? facing : facing.getOpposite();
     }

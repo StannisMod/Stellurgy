@@ -330,6 +330,17 @@ supplies one number and one clause to it.
   this body when it runs through a compartment the anchor's loop also runs through: two installations
   enclosing different air are two bodies, and a loop in the open is a body by itself.
   `ThermalBody.at` `[V][T]`
+- **MECH-HEAT-36 the plasma torch is a heat source the loop reaches through the WALL it cooks** - the
+  torch's tile accrues the chamber's radiation as pending heat on the emitter capability, the same
+  collection-by-adjacency seam every other machine's waste heat uses (MECH-HEAT-02): no new
+  heat-connection kind. What it accrues is C32-6's accounting, not a spent-energy share (MECH-HEAT-06
+  does not apply): the ABSORBED share `a·(1−η)·P` while the containment wall holds, the whole INCIDENT
+  share `(1−η)·P` once it collapses — which is why a collapsed wall heats the ship FASTER, not slower.
+  The wall block itself is a loop member like a pipe — titanium aluminide, thermal mass
+  `shipHeatPlasmaChamberCapacity` heat/K — so the melting rung (MECH-HEAT-29) reaches the wall through
+  the loop it is already a member of, and a loop that cools the wall anywhere holds the whole wall.
+  `tile/TilePlasmaTorchPart#accrueRadiationLoad`, `tile/heat/TilePlasmaChamber#getHeatCapacity`,
+  `subsystem/heat/ThermalMaterials` (the `titaniumaluminide` row) `[V]`
 - **MECH-HEAT-27c a block the ore dictionary never named still knows what it is made of** — the
   substance chain is ore dictionary FIRST, then the block's own vanilla `Material`, then nothing. The
   order is the whole of it: the ore dictionary is specific (`blockGold` says gold), while a vanilla

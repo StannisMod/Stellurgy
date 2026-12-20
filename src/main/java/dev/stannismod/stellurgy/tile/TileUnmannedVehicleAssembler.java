@@ -235,6 +235,7 @@ public class TileUnmannedVehicleAssembler extends TileRocketAssemblingMachine {
         boolean foundFluidTank = false;
         boolean fluidInFuelTanks = false;
         int fluidCapacity = 0;
+        java.util.List<BlockPos> torchMotors = new java.util.ArrayList<>();
 
         if (verifyScan(bb, world)) {
             for (int yCurr = (int) bb.minY; yCurr <= bb.maxY; yCurr++) {
@@ -280,6 +281,10 @@ public class TileUnmannedVehicleAssembler extends TileRocketAssemblingMachine {
                             final float ey = (yCurr - actualMinY); // <- no +0.5 here
 
                             stats.addEngineLocation(ex, ey, ez);
+                        }
+
+                        if (block instanceof dev.stannismod.stellurgy.block.BlockPlasmaTorchMotor) {
+                            torchMotors.add(currPos);
                         }
 
                         // Fuel tanks (family-specific capacities)
@@ -345,6 +350,11 @@ public class TileUnmannedVehicleAssembler extends TileRocketAssemblingMachine {
 
             if (invalidBlock) {
                 status = ErrorCodes.INVALIDBLOCK;
+            } else if (!torchMotors.isEmpty()) {
+                // An unmanned vehicle flies on the classic model, which cannot price a
+                // power-limited two-regime drive any more than a tier-1 rocket can. Refused by
+                // name rather than flown on numbers nobody derived.
+                status = ErrorCodes.PLASMATORCHNEEDSFLIGHTCOMPUTER;
             } else if (fluidInFuelTanks) {
                 status = ErrorCodes.FLUIDINFUELTANKS;
             } else if (((fuelCapacityBipropellant > 0 && totalFuel > fuelCapacityBipropellant)

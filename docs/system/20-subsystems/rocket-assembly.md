@@ -201,6 +201,16 @@ and the `ship-1` fixture command calls the older `ship/ShipAssembly#assemble`, w
 refusal door around its own hand-over. `ship/assembly/ShipAssembly.java`, `ship/ShipAssembly.java`,
 `TileRocketAssemblingMachine#assembleRocket` `[V]`.
 
+**MECH-RASM-17 — the torch carries the containment's gates.** A scanned build holding a plasma
+torch motor is refused `PLASMATORCHNEEDSFLIGHTCOMPUTER` when it has no flight computer — the torch
+is a power-limited divertor with a containment-capped flow, a drive only the ship flight model can
+price — and, in the pad builder, `NOCONTAINMENT` when the chamber the torch's tile reads does not
+close its coverage shortfall, the log naming the shortfall in units a player can place. The
+station-deployed assembler refuses any torch outright: it flies the classic model. Both verdicts
+are appended at the enum's tail, so no saved ordinal moves (State & persistence).
+`TileRocketAssemblingMachine.java:731-741`, `TileUnmannedVehicleAssembler.java:353-357` `[V]`. The
+chamber's geometry and coverage law is C32's, not this subsystem's.
+
 ## State & persistence
 
 Assembler-tile keys (`TileRocketAssemblingMachine.writeToNBT` / `readFromNBT`, `:812` / `:850`) and `StorageChunk` blob keys

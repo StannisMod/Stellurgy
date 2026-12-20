@@ -1,0 +1,32 @@
+{
+    "type": "minecraft:crafting_shaped",
+    "pattern":
+    [
+        "ppp",
+        "cgc",
+        "ppp"
+    ],
+    "key":
+    {
+        "p":
+        {
+            "type": "forge:ore_dict",
+            "ore": "plateTitaniumAluminide"
+        },
+        "c":
+        {
+            "type": "forge:ore_dict",
+            "ore": "gemDilithium"
+        },
+        "g":
+        {
+            "type": "forge:ore_dict",
+            "ore": "gearTitaniumIridium"
+        }
+    },
+    "result":
+    {
+        "item": "affs:containment_unit",
+        "count": 1
+    }
+}

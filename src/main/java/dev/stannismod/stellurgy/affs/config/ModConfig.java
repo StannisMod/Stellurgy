@@ -11,6 +11,7 @@ public final class ModConfig {
     private static final String CATEGORY_CONTOUR = "contour";
     private static final String CATEGORY_BUFFERS = "buffers";
     private static final String CATEGORY_WEAPONS = "weapons";
+    private static final String CATEGORY_CONTAINMENT = "containment";
 
     // Distinct roles for the three shield-energy buffers (each tunable):
     //  - generatorShieldBuffer: small conversion-smoothing store in the shield generator (a few ticks
@@ -111,6 +112,35 @@ public final class ModConfig {
     public static double shieldStrikeDamageToEnergyFactor = 500.0D;
     /** Effectively final, process lifetime: written only by ModConfig.sync. */
     public static double shieldStrikeReflectionRestitution = 1.0D;
+
+    // The energy-containment system's own knobs (C32). The unit is a component, not a station: it
+    // never joins a shield network, holds a wall-mode wall around a working volume by construction
+    // estimate, and its failure ladder is its store's own physics. Every default below is the
+    // ratified design's number; the tier ladder (x (1 + 0.5 x tier), the emitter law's own step)
+    // scales the capacity and draw knobs but not the per-maintenance coefficient, which is the
+    // same law and the same coefficient for every tier.
+    /** Effectively final, process lifetime: written only by ModConfig.sync. */
+    public static double containmentCoveragePerUnit = 18.0D;
+    /** Effectively final, process lifetime: written only by ModConfig.sync. */
+    public static double containmentWallCapacityPerSquareMetre = 6_780_000.0D;
+    /** Effectively final, process lifetime: written only by ModConfig.sync. */
+    public static double containmentMaintenancePerSquareMetre = 3.0D;
+    /** Effectively final, process lifetime: written only by ModConfig.sync. */
+    public static double containmentRecoveryPerUnit = 24_000.0D;
+    /** Effectively final, process lifetime: written only by ModConfig.sync. */
+    public static int containmentConversionPerTick = 16_000;
+    /** Effectively final, process lifetime: written only by ModConfig.sync. */
+    public static int containmentStorePerUnit = 500_000;
+    /** Effectively final, process lifetime: written only by ModConfig.sync. */
+    public static int containmentFeBuffer = 16_000;
+    /** Effectively final, process lifetime: written only by ModConfig.sync. */
+    public static double containmentActivationThreshold = 0.5D;
+    /** Effectively final, process lifetime: written only by ModConfig.sync. */
+    public static double containmentWarningLoadingFraction = 0.9D;
+    /** Effectively final, process lifetime: written only by ModConfig.sync. */
+    public static double containmentWarningStoreFraction = 0.25D;
+    /** Effectively final, process lifetime: written only by ModConfig.sync. */
+    public static int containmentWarningIntervalTicks = 200;
 
     private ModConfig() {
     }
@@ -367,6 +397,124 @@ public final class ModConfig {
                         + "shell. 1.0 is a perfect mirror (what the per-tick entity scan does). Scales speed "
                         + "only — the absorption cost is unaffected. Applies to declared strikes that carry a "
                         + "body; the entity scan is never affected."
+        );
+
+        containmentCoveragePerUnit = configuration.getFloat(
+                "containmentCoveragePerUnit",
+                CATEGORY_CONTAINMENT,
+                18.0F,
+                1.0F,
+                Float.MAX_VALUE,
+                "Square metres of chamber wall one Tier I containment unit coherently supports. The build-"
+                        + "granularity knob: higher means fewer units per chamber, lower means finer scaling and "
+                        + "more visibly several emitters. An assembly whose units do not sum to its chamber's "
+                        + "field surface is refused, naming how many units it is short."
+        );
+
+        containmentWallCapacityPerSquareMetre = configuration.getFloat(
+                "containmentWallCapacityPerSquareMetre",
+                CATEGORY_CONTAINMENT,
+                6_780_000.0F,
+                0.0F,
+                Float.MAX_VALUE,
+                "Watts per square metre of absorbed loading a Tier I unit's wall holds (w_cap). Calibrated "
+                        + "so a one-core torch's rated absorbed share sits at 60% of it: the headroom is the "
+                        + "transient margin. The chamber's own cap is its WEAKEST unit's — one weak section is "
+                        + "where a wall yields."
+        );
+
+        containmentMaintenancePerSquareMetre = configuration.getFloat(
+                "containmentMaintenancePerSquareMetre",
+                CATEGORY_CONTAINMENT,
+                3.0F,
+                0.0F,
+                Float.MAX_VALUE,
+                "Shield energy per tick one unit pays per square metre of field surface it holds. The sphere "
+                        + "law's own per-surface cost at the same coefficient, for a wall instead of a shell; "
+                        + "not tier-scaled, because the emitter family's maintenance coefficient never is."
+        );
+
+        containmentRecoveryPerUnit = configuration.getFloat(
+                "containmentRecoveryPerUnit",
+                CATEGORY_CONTAINMENT,
+                24_000.0F,
+                0.0F,
+                Float.MAX_VALUE,
+                "Shield energy per tick one Tier I unit pays to re-coherence the wall at FULL loading. The "
+                        + "unit's re-coherence budget — four emitter-equivalents' throughput — paid as the "
+                        + "fraction of capacity actually in use."
+        );
+
+        containmentConversionPerTick = configuration.getInt(
+                "containmentConversionPerTick",
+                CATEGORY_CONTAINMENT,
+                16_000,
+                0,
+                Integer.MAX_VALUE,
+                "Shield energy per tick the unit's own generator converts from FE, 1:1, at Tier I. Sized so "
+                        + "the rated point is sustainable with margin while excursions toward full loading "
+                        + "draw the internal store down — the burst ceiling."
+        );
+
+        containmentStorePerUnit = configuration.getInt(
+                "containmentStorePerUnit",
+                CATEGORY_CONTAINMENT,
+                500_000,
+                1,
+                Integer.MAX_VALUE,
+                "Shield energy the unit's internal store holds at Tier I — one bulk accumulator's worth. The "
+                        + "wall raises at containmentActivationThreshold of this and dies at zero."
+        );
+
+        containmentFeBuffer = configuration.getInt(
+                "containmentFeBuffer",
+                CATEGORY_CONTAINMENT,
+                16_000,
+                1,
+                Integer.MAX_VALUE,
+                "Raw-FE intake buffer inside a containment unit. One tick of conversion, kept small so the "
+                        + "unit hoards nothing."
+        );
+
+        containmentActivationThreshold = configuration.getFloat(
+                "containmentActivationThreshold",
+                CATEGORY_CONTAINMENT,
+                0.5F,
+                0.0F,
+                1.0F,
+                "Fraction of the store that must be held before the wall raises. Once up, the wall holds "
+                        + "until the store is empty — the same hysteresis the shield family's own activation "
+                        + "runs."
+        );
+
+        containmentWarningLoadingFraction = configuration.getFloat(
+                "containmentWarningLoadingFraction",
+                CATEGORY_CONTAINMENT,
+                0.9F,
+                0.0F,
+                Float.MAX_VALUE,
+                "Wall loading, as a fraction of the chamber's w_cap, past which the unit argues at the crew "
+                        + "(chat and GUI) but never refuses. The pilot can keep pushing; the wall answers."
+        );
+
+        containmentWarningStoreFraction = configuration.getFloat(
+                "containmentWarningStoreFraction",
+                CATEGORY_CONTAINMENT,
+                0.25F,
+                0.0F,
+                1.0F,
+                "Store level, as a fraction of capacity, below which — while falling — the unit warns. The "
+                        + "second warning cause: the burst the store is buying is nearly spent."
+        );
+
+        containmentWarningIntervalTicks = configuration.getInt(
+                "containmentWarningIntervalTicks",
+                CATEGORY_CONTAINMENT,
+                200,
+                1,
+                Integer.MAX_VALUE,
+                "Ticks between repeats of a sustained warning, and the window a condition must hold before "
+                        + "it warns at all — the warning rung reads SUSTAINED states, not blips."
         );
 
         if (configuration.hasChanged()) {
