@@ -49,7 +49,7 @@ it too (INV-MET-03).
 ## MECH-MET-02 — takeoff and descent cross ONE surface, read in two metrics `[V]`
 
 The shell is crossed at the same place in both directions. From outside, a descent fires when a craft is
-within `DescentShell.radiusAround(body)` CHART blocks of the body (`DescentController.nearestDescentTarget`;
+within `DescentShell.radiusAround(body)` CHART blocks of the body (`DescentTrigger.nearestDescentTarget`;
 each body its own shell, never one flat radius). From inside, a ship's takeoff fires above
 `DimensionProperties.orbitLine()` world Y, which is the planet file's `<orbitHeight>` when stated and
 otherwise `DescentShell.orbitLineWorldY(radius)`: the shell's depth above the surface

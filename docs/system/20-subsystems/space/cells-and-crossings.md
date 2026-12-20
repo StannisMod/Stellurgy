@@ -141,17 +141,17 @@ the static grid, which names a cell no zone body stands in once the body has dri
 inside the cell (`ShipEntryController.java:60-70`; `StandoffRing.java:38-43,90-100`) [V][T]
 `ShipEntryControllerTest.java:500`. On settle the ledger takes the entry coordinate
 (`ShipEntryController.java:290`). After a descent the entry latch holds until the ship has been below the line
-(`DescentController.java:230`) [T] `DescentControllerTest.java:358`. Contract: C15 ADDR-16.
+(`DescentController.java:162`) [T] `DescentControllerTest.java:358`. Contract: C15 ADDR-16.
 
 ### MECH-SPC-13 — Descent: the nearest body whose own atmosphere shell has been crossed
 Each flight-computer tick a SETTLED ship's ledger coordinate becomes an absolute position at the space clock;
 `nearestDescentTarget` picks the nearest `canDescend()` body whose `DescentShell.radiusAround` contains it
-(`DescentController.java:144-167`) [V][T] `DescentControllerTest.java:486,539,581`. Shell = `R·(1 + 100/6371)` chart
+(`DescentTrigger.java:60-83`) [V][T] `DescentControllerTest.java:486,539,581`. Shell = `R·(1 + 100/6371)` chart
 blocks, floored at 512 (`DescentShell.java:48-64`) [V][T] `DescentShellTest.java:33,184`; the in-world takeoff line is
 the same surface seen from inside, never inside the block band (`DescentShell.java:84-94`) [T]
 `DescentShellTest.java:149,172`. `requestDescent` pins the destination dimension, resolves the landing (blocks
 pasted just under `MAX_BUILD_Y`, pose far above), latches entry, captures crew, cuts — and **only then** marks the
-source dirty, dematerializes it and `ledger.remove`s the ship (`DescentController.java:175-293`) [V][T]
+source dirty, dematerializes it and `ledger.remove`s the ship (`DescentController.java:107-226`) [V][T]
 `DescentControllerTest.java:190,262,282,312`. Arrival altitude is `max(entry line − 100, 255 + 100)`
 (`VSDescentPasteResolver.java:54,71-76`) [T] `DescentControllerTest.java:401,431`; the resolver measures the hull *by
 durable name or refuses* (`VSDescentPasteResolver.java:107-116`) [V]. A procedural body gets its dimension minted by

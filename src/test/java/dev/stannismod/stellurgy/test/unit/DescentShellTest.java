@@ -12,7 +12,7 @@ import static org.junit.Assert.*;
  *
  * <p>The contract is not "subtract a constant" — it is that <b>the number reaches zero exactly when
  * the crossing happens</b>. That is why the legs below do not check arithmetic against itself: they
- * check the readout against {@link dev.stannismod.stellurgy.space.DescentController} the mechanic,
+ * check the readout against {@link dev.stannismod.stellurgy.space.DescentTrigger} the mechanic,
  * so a change to either that leaves them disagreeing is red. A test that only asserted
  * {@code max(0, d - R)} would pass just as happily on a build where the trigger fired at some other
  * radius, and the defect this exists for is precisely a readout describing a different surface from
@@ -24,7 +24,7 @@ public class DescentShellTest {
     private static final long R = ShipEntryController.DESCENT_RADIUS_BLOCKS;
 
     private static boolean triggers(double distanceToCentre) {
-        return dev.stannismod.stellurgy.space.DescentController
+        return dev.stannismod.stellurgy.space.DescentTrigger
                 .shouldTriggerDescent(true, distanceToCentre, R);
     }
 

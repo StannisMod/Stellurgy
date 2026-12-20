@@ -684,7 +684,7 @@ public class TileAdvancedFlightComputer extends TileEntity
                         // refusal is transient (already crossing, or cooling down), so the right
                         // answer is to try the same body again next tick.
                         dev.stannismod.stellurgy.universe.SystemBody body =
-                                dev.stannismod.stellurgy.space.DescentController
+                                dev.stannismod.stellurgy.space.DescentTrigger
                                         .nearestDescentTarget(descendTargetsIn(reg, shipCoord),
                                                 craftAt, clock);
                         if (body != null) {
@@ -918,7 +918,7 @@ public class TileAdvancedFlightComputer extends TileEntity
      * different cell from it for the whole approach; filtering the candidates by the craft's cell
      * therefore returned a list that could never contain a moon, and flying to a moon did nothing
      * at all. Which of these is actually in range is the proximity test's business
-     * ({@link dev.stannismod.stellurgy.space.DescentController#nearestDescentTarget}), and it
+     * ({@link dev.stannismod.stellurgy.space.DescentTrigger#nearestDescentTarget}), and it
      * reads absolute positions, so being handed a candidate on the far side of the system costs a
      * comparison and decides nothing.</p>
      *

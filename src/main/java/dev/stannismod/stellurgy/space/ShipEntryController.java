@@ -189,7 +189,7 @@ public final class ShipEntryController {
      * the dimension's orbit line.
      *
      * <p><b>It does not ask who is at the controls</b> — see the same note on
-     * {@code DescentController.shouldTriggerDescent}. Leaving an atmosphere is as physical as
+     * {@code DescentTrigger.shouldTriggerDescent}. Leaving an atmosphere is as physical as
      * entering one, and the {@code pilotPresent} conjunct this carried until 2026-08-11 was passed
      * as a literal {@code true} by every production call site. The case its call-site gate was
      * documented to protect — an unmanned hulk drifting up and launching itself — is not a state

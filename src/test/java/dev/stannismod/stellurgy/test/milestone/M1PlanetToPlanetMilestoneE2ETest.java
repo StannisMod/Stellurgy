@@ -2040,7 +2040,7 @@ public class M1PlanetToPlanetMilestoneE2ETest extends AbstractPlayerE2ETest {
      * The dimension of the NEAREST body in the pilot's sky the ship may descend onto, or MIN_VALUE.
      *
      * <p>Nearest because that is production's own choice: the flight computer hands its sky's
-     * descend targets to {@code DescentController.nearestDescentTarget} (checked 2026-09-30, called
+     * descend targets to {@code DescentTrigger.nearestDescentTarget} (checked 2026-09-30, called
      * from {@code TileAdvancedFlightComputer:613}), so the world loaded here is the one the trigger
      * will pick.</p>
      */

@@ -150,7 +150,7 @@ behaviour and quietly becomes fiction.
   stand on except a ship. Written for the cell content that is coming.
 - **PRES-8 has no trigger today**: there is no dismantle path (C9 records disassembly as conditional,
   "WHEN disassembly exists"), and a descent carries its crew down with the hull rather than putting them
-  out — it captures them before the cut and re-seats them at the arrival (`DescentController.java:231-240`)
+  out — it captures them before the cut and re-seats them at the arrival (`DescentController.java:164-173`)
   `[V]`, which C9 SHIPCTL-17 pins. Both halves therefore disagree with a neighbour: the landing half with
   the descent as built, and the dismantle half with C9 SHIPCTL-13, whose ruling keeps a seated pilot SEATED
   on the loose seat when a ship is disassembled. Which side moves is open.

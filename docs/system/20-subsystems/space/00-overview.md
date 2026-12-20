@@ -58,7 +58,7 @@ parking a ship (`integration/vs`, `VSIntegration.crossShip`); the flight compute
 | `HyperspaceWorld`, `HyperspaceTiles`, `HyperspaceVoid` | the one shared parking world, its lane allocator, the lethal-void rule |
 | `ShipCrossingService`, `VSShipCrossingOps` | shared pin → cut → settle (pose, re-seat, unpark) machine and its production seam |
 | `ShipEntryController`, `DescentController`, `CellCrossingController`, `VSDescentPasteResolver` | planet→cell, cell→planet, cell→cell (seam carry / direct jump) |
-| `DescentShell`, `StandoffRing`, `TerrainHeightFinder`, `AutoTakeoffPlanner` | atmosphere shell geometry, placement off a body, build-band constant, the take-off column check (the climb is ship-guidance's) |
+| `DescentShell`, `DescentTrigger`, `StandoffRing`, `TerrainHeightFinder`, `AutoTakeoffPlanner` | atmosphere shell geometry, the descent trigger law (when a crossing fires, which body), placement off a body, build-band constant, the take-off column check (the climb is ship-guidance's) |
 | `CrewTransfer`, `AboardBodies`, `ShipRelativePoint`, `ArrivalSpawn`, `AssemblyCrewRebind` | carry crew and loose bodies across a cut by flight-computer-relative point |
 | `ShipAboardTag`, `AboardRecord`, `LoginRestore`, `SpaceEventHandler` | per-player durable "aboard ship X" record, its one deriver, the pure restore decision, the Forge wiring |
 | `SpaceSubsystemEvents`, `SpaceClockSync`, `SystemBodiesProducer`, `SkyNebulaeProducer` | tick/save subscriptions, client clock copy, server-side sky feed |
@@ -93,7 +93,7 @@ anchor (`SpaceSubsystem.java:357-377`) [V].
 
 - **Events** (`api/event`): `ShipCrossingEvent` `LeftCell`/`EnteredCell` (`CellCrossingController.java:372-420`),
   `TransitBegan`/`TransitEnded` with `Route.HYPERSPACE` (`ShipTransitManager.java:1366-1397`) or `Route.DIRECT`,
-  `LeftPlanet` (`ShipEntryController.java:285-289`), `EnteredPlanet` (`DescentController.java:254-258`);
+  `LeftPlanet` (`ShipEntryController.java:285-289`), `EnteredPlanet` (`DescentController.java:186-190`);
   `SpaceCellEvent.CollectPre` (veto, `SpaceManager.java:461-467`).
 - **Packets**: `PacketSlotDimSync`, `PacketSpaceClockSync`, `PacketSystemBodiesSync` (its `parentIndex` is produced and
   never read, Open question 3).
