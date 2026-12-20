@@ -93,9 +93,9 @@ planet (`renderPlanet(props, SpacePosition, playerPosition, sizeOverride)`) and 
 (`renderStar(StellarBody, …)`) at its real relative `SpacePosition`, so travelling between planets
 shows them shrink/grow with distance. `RenderSpaceTravelSky.java:226-321,735`. The map is
 `DimensionProperties.getSpacePosition`'s — a planet at 10 000 map units per AU
-(`DimensionProperties.java:2894-2912`, [T] `test/integration/DimensionPropertiesTest.java`
+(`DimensionProperties.java:2880-2898`, [T] `test/integration/DimensionPropertiesTest.java`
 `theFreeFlightMapLaysAPlanetOutTenThousandUnitsPerAu`), a moon at `75 × moonViewUnits + 100` about its
-planet, so Luna stands where she stood at 150 (`DimensionProperties.java:2894-2914`, [T]
+planet, so Luna stands where she stood at 150 (`DimensionProperties.java:2880-2900`, [T]
 `theFreeFlightMapLaysAMoonOutAsItDidWhenLunaStoodAt150`; the rocket's moon capture and landing compare
 against this position, `EntityRocket.java:2022`) — and a companion star is laid `4 000` per AU off its
 primary; the local sun is drawn as every sky draws it (MECH-CLR-32). Only under

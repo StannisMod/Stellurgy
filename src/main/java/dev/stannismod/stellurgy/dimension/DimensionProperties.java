@@ -71,20 +71,6 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
     public static final ResourceLocation shadow = new ResourceLocation("stellurgy:textures/planets/shadow.png");
     public static final ResourceLocation shadow3 = new ResourceLocation("stellurgy:textures/planets/shadow3.png");
 
-    /**
-     * The ceiling on a planet's atmospheric pressure, in hundredths of an atmosphere.
-     * <p>
-     * <b>It is a property of the TYPE, not a statement about worlds.</b> The old value said 16
-     * atmospheres, which quietly declared Venus (92) unrepresentable and a gas giant absurd — a
-     * balance opinion wearing a constant's clothes. What a ceiling is legitimately for is keeping the
-     * arithmetic that reads this from overflowing, so it is derived from `int` with three orders of
-     * magnitude of headroom: every consumer either divides, compares, or widens to double, and the
-     * largest scaling any of them applies is nowhere near a thousand.
-     * <p>
-     * It exists at all only while pressure is an authored integer. Once a planet carries a
-     * composition and its pressure is the SUM of what is in it, there is nothing here to clamp.
-     */
-    public static final int MAX_ATM_PRESSURE = Integer.MAX_VALUE / 1000;
     public static final int MIN_ATM_PRESSURE = 0;
     public static final int MIN_DISTANCE = 1;
     public static final int MAX_GRAVITY = 400;
@@ -257,7 +243,7 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
      * used to derive its temperature. Defaults to Earth's, so a world whose type says nothing keeps
      * exactly the temperature it had when 0.3 was hard-coded into the formula.
      */
-    private double albedo = AstronomicalBodyHelper.EARTH_ALBEDO;
+    private double albedo = dev.stannismod.stellurgy.universe.PlanetTypePreset.EARTH_ALBEDO;
     /**
      * Whether {@link #gravitationalMultiplier} was STATED rather than derived. The single bit that keeps
      * "authored planets are unchanged" true: it is set by the XML element, by the public setter and by
@@ -586,7 +572,7 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
         laserDrillOres = new ArrayList<>();
         mass = BULK_UNSET;
         radius = BULK_UNSET;
-        albedo = AstronomicalBodyHelper.EARTH_ALBEDO;
+        albedo = dev.stannismod.stellurgy.universe.PlanetTypePreset.EARTH_ALBEDO;
         gravityAuthored = false;
         tidallyLocked = false;
         metallicity = 1d;
@@ -2023,7 +2009,7 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
         // saved before planets had a mass reloads with exactly the gravity it already had.
         mass = nbt.hasKey("mass") ? nbt.getDouble("mass") : BULK_UNSET;
         radius = nbt.hasKey("radius") ? nbt.getDouble("radius") : BULK_UNSET;
-        albedo = nbt.hasKey("albedo") ? nbt.getDouble("albedo") : AstronomicalBodyHelper.EARTH_ALBEDO;
+        albedo = nbt.hasKey("albedo") ? nbt.getDouble("albedo") : dev.stannismod.stellurgy.universe.PlanetTypePreset.EARTH_ALBEDO;
         gravityAuthored = nbt.getBoolean("gravityAuthored");
         tidallyLocked = nbt.getBoolean("tidallyLocked");
         metallicity = nbt.hasKey("metallicity") ? nbt.getDouble("metallicity") : 1d;
@@ -2345,7 +2331,7 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
         if (radius > BULK_UNSET) {
             nbt.setDouble("radius", radius);
         }
-        if (albedo != AstronomicalBodyHelper.EARTH_ALBEDO) {
+        if (albedo != dev.stannismod.stellurgy.universe.PlanetTypePreset.EARTH_ALBEDO) {
             nbt.setDouble("albedo", albedo);
         }
         if (gravityAuthored) {

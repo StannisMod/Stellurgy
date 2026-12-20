@@ -193,12 +193,6 @@ public class AstronomicalBodyHelper {
     /** Earth's radius in chart blocks: what one unit of a body's radius is worth on the chart. */
     public static final double EARTH_RADIUS_BLOCKS = EARTH_RADIUS_METRES / METRES_PER_CHART_BLOCK;
     /**
-     * Earth's albedo — the reflectivity a world is assumed to have when its type has not stated one.
-     * It was hard-coded into the temperature formula with a comment saying it could not easily be
-     * calculated; a planet's TYPE knows what its surface is made of, so most callers can do better.
-     */
-    public static final double EARTH_ALBEDO = 0.3d;
-    /**
      * The bare (zero-albedo) equilibrium temperature at one AU from Sol, in Kelvin — the anchor the
      * flux form scales from. DERIVED from the constants above rather than written as a literal, so it
      * cannot drift away from them: {@code T☉ · sqrt(R☉ / 2 AU)}.
@@ -406,7 +400,8 @@ public class AstronomicalBodyHelper {
      */
     public static int getAverageTemperature(StellarBody star, long orbitalDistance, int atmPressure,
                                             int greenhouseCeilingAtm) {
-        return getAverageTemperature(star, orbitalDistance, atmPressure, EARTH_ALBEDO, greenhouseCeilingAtm);
+        return getAverageTemperature(star, orbitalDistance, atmPressure,
+                dev.stannismod.stellurgy.universe.PlanetTypePreset.EARTH_ALBEDO, greenhouseCeilingAtm);
     }
 
     /**

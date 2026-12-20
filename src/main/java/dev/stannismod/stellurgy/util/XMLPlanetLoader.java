@@ -481,7 +481,7 @@ public class XMLPlanetLoader {
             String tag = child.getNodeName();
             if (ELEMENT_TYPE_PRESSURE.equalsIgnoreCase(tag)) {
                 b.pressure(attrInt(child, ATTR_MIN, DimensionProperties.MIN_ATM_PRESSURE),
-                        attrInt(child, ATTR_MAX, DimensionProperties.MAX_ATM_PRESSURE));
+                        attrInt(child, ATTR_MAX, PlanetTypes.MAX_ATM_PRESSURE));
             } else if (ELEMENT_TYPE_TEMPERATURE.equalsIgnoreCase(tag)) {
                 b.temperature(attrInt(child, ATTR_MIN, 0), attrInt(child, ATTR_MAX, 5000));
             } else if (ELEMENT_TYPE_GRAVITY.equalsIgnoreCase(tag)) {
@@ -1367,7 +1367,7 @@ public class XMLPlanetLoader {
             else if (planetPropertyNode.getNodeName().equalsIgnoreCase(ELEMENT_ATMDENSITY)) {
 
                 try {
-                    statedDensity = Math.min(Math.max(Integer.parseInt(planetPropertyNode.getTextContent()), DimensionProperties.MIN_ATM_PRESSURE), DimensionProperties.MAX_ATM_PRESSURE);
+                    statedDensity = Math.min(Math.max(Integer.parseInt(planetPropertyNode.getTextContent()), DimensionProperties.MIN_ATM_PRESSURE), PlanetTypes.MAX_ATM_PRESSURE);
                     totalStated = true;
                 } catch (NumberFormatException e) {
                     Stellurgy.logger.warn("Invalid atmosphereDensity specified"); //TODO: more detailed error msg

@@ -87,7 +87,7 @@ public class DimensionManager implements IGalaxy {
      */
     private int moonId = Constants.INVALID_PLANET;
     /** The planet types this save's worlds are typed from: its planet file's, or the code-shipped set. */
-    private dev.stannismod.stellurgy.universe.PlanetTypes planetTypes = dev.stannismod.stellurgy.universe.PlanetTypes.stock();
+    private dev.stannismod.stellurgy.universe.PlanetTypes planetTypes = dev.stannismod.stellurgy.universe.PlanetTypesWiring.stock();
     /**
      * The planet file's authored galactic anchors, read while dimensions load — before the universe
      * registry is reachable, since worlds are not loaded yet — and drained into it once by
@@ -1320,7 +1320,7 @@ public class DimensionManager implements IGalaxy {
 
         // The save's planet-type table: its file's <planetType> section, or the code-shipped set when
         // the file states none.
-        planetTypes = dev.stannismod.stellurgy.universe.PlanetTypes.authored(
+        planetTypes = dev.stannismod.stellurgy.universe.PlanetTypesWiring.authored(
                 dimCouplingList == null ? null : dimCouplingList.planetTypes);
 
         // make sure to set dim offset back to original to make things consistant

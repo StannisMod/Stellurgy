@@ -277,7 +277,7 @@ public class PlanetDefsAuthoringTest implements ScopedTest<PlanetDefsAuthoringTe
                 + "            <radius>1.0</radius>\n"
                 // Computed from the ceiling: a written-out number stops being "above the maximum"
                 // the moment the maximum moves.
-                + "            <atmosphereDensity>" + (DimensionProperties.MAX_ATM_PRESSURE + 1)
+                + "            <atmosphereDensity>" + (dev.stannismod.stellurgy.universe.PlanetTypes.MAX_ATM_PRESSURE + 1)
                 + "</atmosphereDensity>\n"
                 + "            <gravitationalMultiplier>900</gravitationalMultiplier>\n"
                 + "        </planet>\n"
@@ -637,7 +637,7 @@ public class PlanetDefsAuthoringTest implements ScopedTest<PlanetDefsAuthoringTe
         Reply heavy = authored(HEAVY);
         Reply light = authored(LIGHT);
         Map<String, Double> expected = new LinkedHashMap<>();
-        expected.put("Heavy.atmosphereDensity", (double) DimensionProperties.MAX_ATM_PRESSURE);
+        expected.put("Heavy.atmosphereDensity", (double) dev.stannismod.stellurgy.universe.PlanetTypes.MAX_ATM_PRESSURE);
         expected.put("Heavy.gravity", (double) (DimensionProperties.MAX_GRAVITY / 100f));
         expected.put("Light.atmosphereDensity", (double) DimensionProperties.MIN_ATM_PRESSURE);
         expected.put("Light.gravity", (double) (DimensionProperties.MIN_GRAVITY / 100f));
