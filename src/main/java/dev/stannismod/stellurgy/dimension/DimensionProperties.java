@@ -98,7 +98,6 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
     public int ringAngle;
     public boolean hasRivers;
 
-    Atmosphere atmosphereType;
     StellarBody star;
     int starId;
     private String name;
