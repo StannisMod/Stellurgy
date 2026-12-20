@@ -753,7 +753,7 @@ public class XMLPlanetLoader {
             GalacticAnchor starAnchor = anchorForWrite(star.getId());
             if (starAnchor != null) {
                 nodeStar.setAttribute(ATTR_GALACTIC_COORD,
-                        UniverseRegistry.formatAnchor(starAnchor.local()));
+                        CellAttribution.formatAnchor(starAnchor.local()));
                 if (!starAnchor.galaxy().isHome()) {
                     nodeStar.setAttribute(ATTR_GALAXY, starAnchor.galaxy().toString());
                 }
@@ -2106,7 +2106,7 @@ public class XMLPlanetLoader {
                 if (coordNode != null && !coordNode.getNodeValue().isEmpty()) {
                     GalaxyKey key = readGalaxyKey(masterNode, star.getName());
                     coupling.anchorCoords.put(star.getId(), GalacticAnchor.of(key,
-                            UniverseRegistry.parseAnchor(coordNode.getNodeValue())));
+                            CellAttribution.parseAnchor(coordNode.getNodeValue())));
                     if (!key.isHome() && !coupling.declaredGalaxies.contains(key)) {
                         coupling.declaredGalaxies.add(key);
                     }

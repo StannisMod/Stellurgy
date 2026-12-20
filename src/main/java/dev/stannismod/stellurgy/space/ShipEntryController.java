@@ -357,7 +357,7 @@ public final class ShipEntryController {
         dev.stannismod.stellurgy.api.StellurgyConfiguration cfg =
                 dev.stannismod.stellurgy.api.StellurgyConfiguration.getCurrentConfig();
         GalacticCoord anchor = cfg == null ? null
-                : dev.stannismod.stellurgy.universe.UniverseRegistry.parseAnchor(cfg.spaceHomeSystemCoord);
+                : dev.stannismod.stellurgy.universe.CellAttribution.parseAnchor(cfg.spaceHomeSystemCoord);
         return anchor == null ? GalacticCoord.ORIGIN : anchor;
     }
 

@@ -247,7 +247,7 @@ public class ShipEntryControllerTest {
         dev.stannismod.stellurgy.api.StellurgyConfiguration cfg =
                 dev.stannismod.stellurgy.api.StellurgyConfiguration.getCurrentConfig();
         GalacticCoord parsed = cfg == null ? null
-                : dev.stannismod.stellurgy.universe.UniverseRegistry.parseAnchor(cfg.spaceHomeSystemCoord);
+                : dev.stannismod.stellurgy.universe.CellAttribution.parseAnchor(cfg.spaceHomeSystemCoord);
         GalacticCoord anchor = parsed == null ? GalacticCoord.ORIGIN : parsed;
 
         double distance = settledEntryFrom(null, 0L).staticFrameDistanceTo(anchor);

@@ -4,6 +4,7 @@ import dev.stannismod.stellurgy.command.sub.StellurgyCommand;
 import dev.stannismod.stellurgy.item.ItemMemoryCrystal;
 import dev.stannismod.stellurgy.navigation.CrystalEntry;
 import dev.stannismod.stellurgy.universe.GalaxyGenConfig;
+import dev.stannismod.stellurgy.universe.UniverseFingerprints;
 import dev.stannismod.stellurgy.universe.UniverseRegistry;
 import dev.stannismod.stellurgy.universe.UniverseSchema;
 import net.minecraft.command.CommandException;
@@ -59,7 +60,7 @@ public class UniverseUpgradeCommand extends StellurgyCommand {
             throw new CommandException("commands.stellurgy.universe.unavailable");
         }
         GalaxyGenConfig pack = dev.stannismod.stellurgy.Stellurgy.serverDimensions().getPackGalaxyConfig();
-        String target = UniverseRegistry.fingerprintOf(pack);
+        String target = UniverseFingerprints.fingerprintOf(pack);
 
         if (args.length == 0) {
             sender.sendMessage(new TextComponentTranslation(

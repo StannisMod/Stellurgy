@@ -3,7 +3,6 @@ package dev.stannismod.stellurgy.universe;
 import dev.stannismod.stellurgy.api.Constants;
 import dev.stannismod.stellurgy.api.dimension.IDimensionProperties;
 import dev.stannismod.stellurgy.api.dimension.solar.StellarBody;
-import dev.stannismod.stellurgy.dimension.DimensionManager;
 import dev.stannismod.stellurgy.dimension.DimensionProperties;
 import dev.stannismod.stellurgy.space.AbsolutePos;
 import dev.stannismod.stellurgy.space.BlockDelta;
@@ -133,7 +132,35 @@ public final class SystemContent {
         }
     };
 
-    /** Legacy-spacing overload: derives with the default super-cell edge. */
+    /**
+     * Where a moon's {@link DimensionProperties} come from. An authored planet names its moons by
+     * DIMENSION ID alone, and the object behind that id lives in the dimension registry — a singleton
+     * this derivation must not reach for, so the caller hands the lookup in (the {@link CellNames}
+     * pattern one question over). The registry-side caller passes the dimension registry's own
+     * lookup; anything else says what it has.
+     */
+    public interface MoonProperties {
+        /**
+         * The properties of {@code moonId}, or {@code null} when no such moon exists — the same
+         * contract the dimension registry's lookup has, so a caller may hand that lookup straight
+         * through.
+         */
+        DimensionProperties propertiesFor(int moonId);
+    }
+
+    /**
+     * The no-moons resolver: no planet of this derivation has a child to name apart. NOT a fallback
+     * for a caller whose planets do carry children — those must hand the real lookup, or their moons
+     * are silently absent from the system's content.
+     */
+    public static final MoonProperties NO_MOONS = new MoonProperties() {
+        @Override
+        public DimensionProperties propertiesFor(int moonId) {
+            return null;
+        }
+    };
+
+    /** Legacy-spacing overload: derives with the default super-cell edge and no moons to name apart. */
     public static List<SystemBody> bodiesOf(StellarBody star, GalacticCoord systemCoord,
                                             ReportOnce reports) {
         return bodiesOf(star, systemCoord, GalaxyGenConfig.DEFAULT_MIN_SPACING, reports);
@@ -141,16 +168,27 @@ public final class SystemContent {
 
     /**
      * The system's bodies, per-body-cell (A#1a). {@code minSpacingCells} is the active generator's
-     * super-cell edge — the box every body cell is clamped into.
+     * super-cell edge — the box every body cell is clamped into. No moons are named apart; a system
+     * whose planets carry children needs the full form.
      */
     public static List<SystemBody> bodiesOf(StellarBody star, GalacticCoord systemCoord, int minSpacingCells,
                                             ReportOnce reports) {
-        return bodiesOf(star, systemCoord, minSpacingCells, DERIVED_NAMES, reports);
+        return bodiesOf(star, systemCoord, minSpacingCells, DERIVED_NAMES, NO_MOONS, reports);
     }
 
     /**
      * The system's bodies, with each body's cell name taken from {@code names} rather than from this
-     * derivation alone.
+     * derivation alone. No moons are named apart; a system whose planets carry children needs the
+     * full form (see the six-argument overload for the derivation's contract).
+     */
+    public static List<SystemBody> bodiesOf(StellarBody star, GalacticCoord systemCoord, int minSpacingCells,
+                                            CellNames names, ReportOnce reports) {
+        return bodiesOf(star, systemCoord, minSpacingCells, names, NO_MOONS, reports);
+    }
+
+    /**
+     * The system's bodies, with each body's cell name taken from {@code names} and each moon's
+     * properties from {@code moons}.
      *
      * <p>No tick is taken and none is needed: a body's NAME is a function of the authored elements
      * only, and where it stands is answered by the accessor that asks — {@code inCellOffsetAt},
@@ -161,7 +199,7 @@ public final class SystemContent {
      * @param reports the deriving galaxy's memory of what it has already reported
      */
     public static List<SystemBody> bodiesOf(StellarBody star, GalacticCoord systemCoord, int minSpacingCells,
-                                            CellNames names, ReportOnce reports) {
+                                            CellNames names, MoonProperties moons, ReportOnce reports) {
         List<SystemBody> bodies = new ArrayList<>();
         if (star == null) {
             return bodies;
@@ -199,10 +237,10 @@ public final class SystemContent {
             // The lattice of a planet's zone is decided by its INNERMOST moon, so it is settled
             // before any moon is named — a name derived against a lattice that a later sibling then
             // changes is a name that moves, which is the one thing a name may not do.
-            long tightestMoon = tightestMoonOffsetOf(planet);
+            long tightestMoon = tightestMoonOffsetOf(planet, moons);
 
             for (int moonId : planet.getChildPlanets()) {
-                DimensionProperties moon = DimensionManager.getInstance().getDimensionProperties(moonId);
+                DimensionProperties moon = moons.propertiesFor(moonId);
                 if (moon == null) {
                     continue;
                 }
@@ -258,10 +296,10 @@ public final class SystemContent {
      * when a later sibling is reached. A recorded name survives a lattice change; a freshly derived
      * one would not, and the two would then disagree about the same body.</p>
      */
-    private static long tightestMoonOffsetOf(DimensionProperties planet) {
+    private static long tightestMoonOffsetOf(DimensionProperties planet, MoonProperties moons) {
         long tightest = 0L;
         for (int moonId : planet.getChildPlanets()) {
-            DimensionProperties moon = DimensionManager.getInstance().getDimensionProperties(moonId);
+            DimensionProperties moon = moons.propertiesFor(moonId);
             if (moon == null) {
                 continue;
             }

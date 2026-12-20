@@ -416,7 +416,7 @@ public class SystemContentTest {
      * lands in the neighbouring cube and resolves to NO system: an address the console will happily
      * offer, with nothing at it, that a ship can fly to and never descend from.</p>
      */
-    @RedWitness(member = "UniverseRegistry#anchorForCell", at = "GalacticCoord stored = storedAnchorNear(cell);",
+    @RedWitness(member = "CellAttribution#anchorForCell", at = "GalacticCoord stored = storedAnchorNear(generator, cell);",
             replacedBy = "GalacticCoord stored = null;", fails = "its own cell must attribute back to its system",
             on = "2026-10-17")
     @Test
