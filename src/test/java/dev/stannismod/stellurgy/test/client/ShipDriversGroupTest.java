@@ -205,6 +205,14 @@ public class ShipDriversGroupTest extends AbstractSharedClientTest {
         long[] assemblyMark = {-1}, clientAssemblyMark = {-1};
         boolean previousNpcs = arrange("stellurgytest driver allow-npcs true").requireOk().bool("previous");
         Reply originalOrbit = read("stellurgytest planet orbit-line 0").requireOk();
+        // disposeCraft is declared LAST so it closes FIRST — before restoreOrbit re-widens the
+        // planet's descent shell. The ship this scenario flies is parked on the entry ring sized
+        // for the SHRUNK orbit line (surface + margin), and the restored line's shell reaches past
+        // that ring, so a disposal left to @After races the descent crossing the restored shell
+        // triggers about two seconds after the restore — measured both ways: the destroy answered
+        // found:false (the crossing had already cut the ship out of the slot world) and found:true
+        // with the crossing carrying the ship out before the DESTROYED announcement. Unconditional:
+        // a scenario that fails mid-crossing has declared its ship too, and owes it the same order.
         try (AutoCloseable restoreOrbit = () -> {
             arrange("stellurgytest planet state-orbit-line 0 "
                     + (originalOrbit.bool("stated") ? originalOrbit.integer("line") : "unset")).requireOk();
@@ -212,7 +220,7 @@ public class ShipDriversGroupTest extends AbstractSharedClientTest {
             arrange("stellurgytest driver allow-npcs " + previousNpcs).requireOk();
         }; AutoCloseable removeBody = () -> {
             if (identity[0] != null) arrange("kill " + identity[0]);
-        }) {
+        }; AutoCloseable disposeCraft = () -> disposeOfDeclaredCraftsNow()) {
         WarShip ship = buildThroughAssemblerControls(site, builder -> {
             int sx = site.x + 3, sy = site.y + 5, sz = site.z + 3;
             // A two-block lead reach beside the fixture's existing seat; floor is arrangement.
