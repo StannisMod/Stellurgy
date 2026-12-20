@@ -9,7 +9,8 @@ import java.util.regex.Pattern;
  * both directions.
  *
  * <p>A CLAUSE is an {@code INV-} invariant or a contract clause ({@code HEAT-7}, {@code CON-C14-11}),
- * defined as a list item that opens with its bold anchor; a {@code MECH-} entry is counted, never owed.
+ * defined as a list item that opens with its bold anchor or as a heading whose text opens with the
+ * anchor followed by whitespace or the end of the line; a {@code MECH-} entry is counted, never owed.
  * Each clause is in one state:</p>
  * <ul>
  *   <li>PINNED -- tagged {@code [T]}, names test METHODS ({@code ClassTest#method}, or
@@ -26,7 +27,10 @@ import java.util.regex.Pattern;
  *   <li>BROKEN -- the evidence does not hold (a missing test or method, no pin, no witness, an
  *       unvisited or misspelt region, a malformed region list, a reason off the closed list, or a
  *       {@code FOR:} anchor not committed before the clause).</li>
- *   <li>OWED -- none of the above: debt, reported, never a failure. PLANNED -- tagged {@code [PLANNED]}
+ *   <li>OWED -- none of the above: debt, reported, never a failure. CARRIED -- a {@code [T]} clause
+ *       whose pin evidence is missing while its anchor is held by the carried list: the debt of the
+ *       rebase that taught the map its definition form, reported as its own state so it shrinks
+ *       visibly as it is disposed. PLANNED -- tagged {@code [PLANNED]}
  *       for a mechanic not built yet. RETIRED, MECH -- counted.</li>
  * </ul>
  *
@@ -36,12 +40,12 @@ import java.util.regex.Pattern;
  * <p>WHAT THIS DOES NOT SEE: whether a test really guards the clause it names (the red witness is that
  * evidence, and replaying it is a tool's job); whether a clause with a quantifier lists its regions at
  * all; the age of a {@code FOR:} that cites a ruling or a design document rather than an anchor; a
- * clause defined other than as a bold list item.</p>
+ * clause defined in any form other than a bold list item or a heading that opens with its anchor.</p>
  */
 public final class PinMap {
 
     /** The state of one clause. */
-    public enum State { PINNED, PARTIAL, UNPINNED, BROKEN, OWED, PLANNED, RETIRED, MECH }
+    public enum State { PINNED, PARTIAL, UNPINNED, BROKEN, OWED, CARRIED, PLANNED, RETIRED, MECH }
 
     /**
      * An anchor: a prefix, any middle segments, and a final segment of digits — which may open with ONE
@@ -53,6 +57,14 @@ public final class PinMap {
     static final String ANCHOR = "[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-[A-Z]?[0-9]+[a-zA-Z]?";
     /** A constant: a compiled {@link Pattern} is immutable (every matcher holds its own state). */
     private static final Pattern DEF = Pattern.compile("^[ \\t]*-[ \\t]*\\*\\*(" + ANCHOR + ")\\b(.*)$");
+    /**
+     * A clause defined as a heading: its text opens with the anchor, followed by whitespace or the end
+     * of the line. The trailing shape is the definition's, not the anchor's -- a heading whose anchor
+     * runs on into a longer token ({@code CLOCK-6..9}, a range) names no clause, and reading it as one
+     * would mint a clause the doc never wrote.
+     * A constant: a compiled {@link Pattern} is immutable.
+     */
+    private static final Pattern HEADING = Pattern.compile("^#{1,6}[ \\t]*(" + ANCHOR + ")(?:[ \\t]+(.*))?$");
     /** A constant: a compiled {@link Pattern} is immutable. */
     private static final Pattern TAGS = Pattern.compile("\\[([^\\]\\n]*)\\]");
     /** A constant: a compiled {@link Pattern} is immutable. */
@@ -184,36 +196,64 @@ public final class PinMap {
         }
     }
 
-    /** Parses every bold list-item definition; the first definition of an anchor wins. */
+    /**
+     * Parses every clause definition -- a bold list item, or a heading whose text opens with its
+     * anchor -- the first definition of an anchor winning. A list item owns its item, up to a blank
+     * line; a heading owns its whole SECTION, blank lines included, up to the next heading of any
+     * level or the next clause definition, because the prose under a heading is the clause's, and a
+     * definition nested in the section begins a clause of its own.
+     */
     public static Map<String, Clause> parse(Map<String, String> docs) {
         Map<String, Clause> out = new LinkedHashMap<>();
         for (Map.Entry<String, String> doc : docs.entrySet()) {
             String[] lines = doc.getValue().split("\n", -1);
             int i = 0;
             while (i < lines.length) {
-                Matcher m = DEF.matcher(lines[i]);
-                if (!m.matches()) {
+                Matcher item = DEF.matcher(lines[i]);
+                Matcher head = HEADING.matcher(lines[i]);
+                if (item.matches()) {
+                    StringBuilder block = new StringBuilder(item.group(2));
+                    int j = i + 1;
+                    while (j < lines.length && !lines[j].trim().isEmpty() && !DEF.matcher(lines[j]).matches()
+                            && !lines[j].replaceAll("^\\s+", "").startsWith("#")) {
+                        block.append('\n').append(lines[j]);
+                        j++;
+                    }
+                    String text = block.toString();
+                    int bold = text.indexOf("**");
+                    String inside = bold < 0 ? text : text.substring(0, bold);
+                    String body = bold < 0 ? "" : text.substring(bold + 2);
+                    if (!out.containsKey(item.group(1))) {
+                        out.put(item.group(1), new Clause(item.group(1), doc.getKey(), inside, body));
+                    }
+                    i = j;
+                } else if (head.matches()) {
+                    String rest = head.group(2) == null ? "" : head.group(2);
+                    StringBuilder block = new StringBuilder(rest);
+                    int j = i + 1;
+                    while (j < lines.length && !DEF.matcher(lines[j]).matches()
+                            && !isHeading(lines[j])) {
+                        block.append('\n').append(lines[j]);
+                        j++;
+                    }
+                    // The heading has no bold to split at, so its definition line is the title (read in
+                    // full for its tags, wherever on the line they sit) and opens the body, exactly as
+                    // an item's text after its closing bold opens the body of a list item.
+                    if (!out.containsKey(head.group(1))) {
+                        out.put(head.group(1), new Clause(head.group(1), doc.getKey(), rest, block.toString()));
+                    }
+                    i = j;
+                } else {
                     i++;
-                    continue;
                 }
-                StringBuilder block = new StringBuilder(m.group(2));
-                int j = i + 1;
-                while (j < lines.length && !lines[j].trim().isEmpty() && !DEF.matcher(lines[j]).matches()
-                        && !lines[j].replaceAll("^\\s+", "").startsWith("#")) {
-                    block.append('\n').append(lines[j]);
-                    j++;
-                }
-                String text = block.toString();
-                int bold = text.indexOf("**");
-                String inside = bold < 0 ? text : text.substring(0, bold);
-                String body = bold < 0 ? "" : text.substring(bold + 2);
-                if (!out.containsKey(m.group(1))) {
-                    out.put(m.group(1), new Clause(m.group(1), doc.getKey(), inside, body));
-                }
-                i = j;
             }
         }
         return out;
+    }
+
+    /** Any line that opens a markdown heading, of any level, whether or not it defines a clause. */
+    private static boolean isHeading(String line) {
+        return line.replaceAll("^\\s+", "").startsWith("#");
     }
 
     /**
@@ -314,17 +354,23 @@ public final class PinMap {
     /**
      * Classifies every clause.
      *
-     * @param ages per anchor, the index of the commit that first defined it (0 = the commit that published
-     *             the docs, whose internal order is not recorded; absent = not committed). Required: a map
+     * @param ages per anchor, the index of the commit that first defined it (0 = the oldest such commit,
+     *             whose internal order is not recorded; absent = not committed). Required: a map
      *             of the clause order that could not be read is a failure of the caller, never a skip.
+     * @param carried the anchors held by the committed carried list: the [T] clauses whose pin evidence
+     *                was missing when the map learned their definition form, whose debt that rebase
+     *                carries. Required for the same reason -- a list that could not be read is a
+     *                failure of the caller, never a silent empty one.
      */
-    public static Map<String, Verdict> classify(Map<String, Clause> defs, Tests tests, Map<String, Integer> ages) {
-        if (ages == null) {
-            throw new IllegalArgumentException("the age of every clause is required; an unread order is a failure");
+    public static Map<String, Verdict> classify(Map<String, Clause> defs, Tests tests, Map<String, Integer> ages,
+            Set<String> carried) {
+        if (ages == null || carried == null) {
+            throw new IllegalArgumentException("the age of every clause and the carried list are required;"
+                    + " an input that could not be read is a failure, never a skip");
         }
         Map<String, Verdict> state = new LinkedHashMap<>();
         for (Clause c : defs.values()) {
-            state.put(c.anchor, judgeOwn(c, defs, tests, ages));
+            state.put(c.anchor, judgeOwn(c, defs, tests, ages, carried));
         }
         for (Clause c : defs.values()) {
             if (state.get(c.anchor) == null) {
@@ -334,7 +380,8 @@ public final class PinMap {
         return state;
     }
 
-    private static Verdict judgeOwn(Clause c, Map<String, Clause> defs, Tests tests, Map<String, Integer> ages) {
+    private static Verdict judgeOwn(Clause c, Map<String, Clause> defs, Tests tests, Map<String, Integer> ages,
+            Set<String> carried) {
         if (c.anchor.startsWith("MECH-")) {
             return new Verdict(State.MECH, c.doc, null);
         }
@@ -362,17 +409,36 @@ public final class PinMap {
         if (!tags.contains("T")) {
             return null;
         }
-        String why = whyNotPinned(c, tests);
-        if (why != null) {
-            return new Verdict(State.BROKEN, c.doc, why);
+        NoPin no = whyNotPinned(c, tests);
+        if (no != null) {
+            if (no.missingEvidence && carried.contains(c.anchor)) {
+                return new Verdict(State.CARRIED, c.doc, no.why);
+            }
+            return new Verdict(State.BROKEN, c.doc, no.why);
         }
         return new Verdict(planned(c.body).isEmpty() ? State.PINNED : State.PARTIAL, c.doc, null);
     }
 
-    private static String whyNotPinned(Clause c, Tests tests) {
+    /**
+     * Why a [T] clause's evidence does not hold: the refusal, and whether all that is missing is the
+     * pin itself -- the one debt a rebase can carry. A refusal about the SHAPE of the evidence (a class
+     * or method that is not there, a method no task runs, a region list that does not hold) is never
+     * carriable: carrying it would forgive a breakage, not a gap.
+     */
+    private static final class NoPin {
+        final String why;
+        final boolean missingEvidence;
+
+        NoPin(String why, boolean missingEvidence) {
+            this.why = why;
+            this.missingEvidence = missingEvidence;
+        }
+    }
+
+    private static NoPin whyNotPinned(Clause c, Tests tests) {
         List<String[]> refs = testRefs(c.body);
         if (refs.isEmpty()) {
-            return "tagged [T] but names no test";
+            return new NoPin("tagged [T] but names no test", true);
         }
         boolean evidence = false;
         boolean pinnedButNotRun = false;
@@ -382,14 +448,14 @@ public final class PinMap {
             String[] qualified = new String[1];
             String unresolved = oneClass(tests, ref[0], ref[2], qualified);
             if (unresolved != null) {
-                return unresolved;
+                return new NoPin(unresolved, false);
             }
             if (ref[1] == null) {
                 continue;
             }
             List<MethodFacts> methods = tests.methods(qualified[0], ref[1]);
             if (methods.isEmpty()) {
-                return "names " + ref[0] + "#" + ref[1] + ", which has no such method";
+                return new NoPin("names " + ref[0] + "#" + ref[1] + ", which has no such method", false);
             }
             for (MethodFacts f : methods) {
                 Set<String> regions = f.regions.get(c.anchor);
@@ -410,35 +476,36 @@ public final class PinMap {
         }
         if (!evidence) {
             return pinnedButNotRun
-                    ? "the named method carries @Pins(\"" + c.anchor + "\") and a witness, but no test task"
-                            + " runs it as a test (not a @Test, @Ignore'd, or in a class no task includes)"
-                    : "no named method carries @Pins(\"" + c.anchor + "\") together with a witness"
-                            + " (@RedWitness or @LegacyWitness)";
+                    ? new NoPin("the named method carries @Pins(\"" + c.anchor + "\") and a witness, but no test task"
+                            + " runs it as a test (not a @Test, @Ignore'd, or in a class no task includes)", false)
+                    : new NoPin("no named method carries @Pins(\"" + c.anchor + "\") together with a witness"
+                            + " (@RedWitness or @LegacyWitness)", true);
         }
         Set<String> wanted = regions(c.body);
         if (wanted == null) {
-            return "REGIONS: is not a list of code spans (`a`, `b`, `c`)";
+            return new NoPin("REGIONS: is not a list of code spans (`a`, `b`, `c`)", false);
         }
         Set<String> unknown = new TreeSet<>(named);
         unknown.removeAll(wanted);
         if (!unknown.isEmpty()) {
-            return "@Regions names regions the clause does not list: " + String.join(", ", unknown);
+            return new NoPin("@Regions names regions the clause does not list: " + String.join(", ", unknown), false);
         }
         Set<String> planned = planned(c.body);
         if (!wanted.isEmpty() && planned.containsAll(wanted)) {
-            return "every region is PLANNED: nothing of it is built, so the clause is [PLANNED], not [T]";
+            return new NoPin("every region is PLANNED: nothing of it is built, so the clause is [PLANNED], not [T]",
+                    false);
         }
         Set<String> built = new TreeSet<>(planned);
         built.retainAll(visited);
         if (!built.isEmpty()) {
-            return "regions marked PLANNED are visited by its named methods, so they are built: "
-                    + String.join(", ", built);
+            return new NoPin("regions marked PLANNED are visited by its named methods, so they are built: "
+                    + String.join(", ", built), false);
         }
         Set<String> missing = new TreeSet<>(wanted);
         missing.removeAll(visited);
         missing.removeAll(planned);
         if (!missing.isEmpty()) {
-            return "regions not visited by its named methods: " + String.join(", ", missing);
+            return new NoPin("regions not visited by its named methods: " + String.join(", ", missing), false);
         }
         return null;
     }

@@ -3,6 +3,7 @@ package dev.stannismod.stellurgy.test.unit;
 import dev.stannismod.stellurgy.test.contract.PinMap;
 import dev.stannismod.stellurgy.test.contract.Pins;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
+import dev.stannismod.stellurgy.test.contract.Regions;
 import org.junit.Test;
 
 import java.util.*;
@@ -13,10 +14,12 @@ import static org.junit.Assert.*;
  * How the build judges a contract clause from what the compiled tests carry: a clause is pinned only
  * through a method it NAMES that itself carries the anchor and a red witness, its listed regions are a
  * closed list nothing inside a region can cut short, and the order of the clauses is required, never
- * skipped. Each scenario is one of the forms an adversarial reading found the javadoc checker letting
- * through (a neighbour's anchor, a "not yet red" record, a region list cut at its first full stop, an
- * age check dropped when git could not answer), stated as facts about methods -- which is all
- * {@link PinMap} is ever given.
+ * skipped. A clause is defined by its list item or by the heading that opens with its anchor -- the
+ * heading owning its whole section -- and a [T] clause whose pin is missing is debt the rebase carried,
+ * held by a list that only shrinks. Each scenario is one of the forms an adversarial reading found the
+ * javadoc checker letting through (a neighbour's anchor, a "not yet red" record, a region list cut at
+ * its first full stop, an age check dropped when git could not answer), stated as facts about methods
+ * -- which is all {@link PinMap} is ever given.
  */
 public class PinMapTest {
 
@@ -69,6 +72,12 @@ public class PinMapTest {
 
     /** Every clause of one doc, judged against the corpus, each defined in the publishing commit. */
     private static Map<String, PinMap.Verdict> judge(String doc, Map<String, PinMap.MethodFacts> methods) {
+        return judge(doc, methods, Collections.<String>emptySet());
+    }
+
+    /** The same, with the anchors the carried list holds: the [T] debt a rebase carried. */
+    private static Map<String, PinMap.Verdict> judge(String doc, Map<String, PinMap.MethodFacts> methods,
+            Set<String> carried) {
         Map<String, String> docs = new LinkedHashMap<>();
         docs.put("a.md", doc);
         Map<String, PinMap.Clause> defs = PinMap.parse(docs);
@@ -76,7 +85,7 @@ public class PinMapTest {
         for (String anchor : defs.keySet()) {
             ages.put(anchor, 0);
         }
-        return PinMap.classify(defs, corpus(methods), ages);
+        return PinMap.classify(defs, corpus(methods), ages, carried);
     }
 
     private static PinMap.Verdict assertState(Map<String, PinMap.Verdict> state, String anchor, PinMap.State expected) {
@@ -200,11 +209,12 @@ public class PinMapTest {
         ages.put("INV-A-10", 2);
         ages.put("INV-A-11", 2);
         ages.put("INV-A-13", 3);
-        Map<String, PinMap.Verdict> state = PinMap.classify(defs, corpus(new HashMap<>()), ages);
+        Map<String, PinMap.Verdict> state = PinMap.classify(defs, corpus(new HashMap<>()), ages,
+                Collections.<String>emptySet());
         assertState(state, "INV-A-10", PinMap.State.OWED);
         assertState(state, "INV-A-11", PinMap.State.BROKEN);
         try {
-            PinMap.classify(defs, corpus(new HashMap<>()), null);
+            PinMap.classify(defs, corpus(new HashMap<>()), null, Collections.<String>emptySet());
             fail("a clause order that could not be read was skipped instead of refused");
         } catch (IllegalArgumentException expected) {
             assertTrue("the refusal must say the order is required: " + expected.getMessage(),
@@ -284,8 +294,8 @@ public class PinMapTest {
         Map<String, Integer> ages = new HashMap<>();
         ages.put("INV-A-41", 0);
         PinMap.Verdict v = assertState(PinMap.classify(defs, corpus(methods, Arrays.asList(
-                        PACKAGE + WITNESSED, "dev.stannismod.stellurgy.test.integration." + WITNESSED)), ages),
-                "INV-A-41", PinMap.State.BROKEN);
+                        PACKAGE + WITNESSED, "dev.stannismod.stellurgy.test.integration." + WITNESSED)), ages,
+                Collections.<String>emptySet()), "INV-A-41", PinMap.State.BROKEN);
         assertTrue("the refusal must name both classes: " + v.why,
                 v.why.contains("2 compiled test classes"));
     }
@@ -309,7 +319,8 @@ public class PinMapTest {
         ages.put("INV-A-42", 0);
         ages.put("INV-A-43", 0);
         Map<String, PinMap.Verdict> state = PinMap.classify(defs, corpus(methods, Arrays.asList(
-                PACKAGE + WITNESSED, "dev.stannismod.stellurgy.test.integration." + WITNESSED)), ages);
+                PACKAGE + WITNESSED, "dev.stannismod.stellurgy.test.integration." + WITNESSED)), ages,
+                Collections.<String>emptySet());
         assertState(state, "INV-A-42", PinMap.State.PINNED);
         assertState(state, "INV-A-43", PinMap.State.BROKEN);
     }
@@ -379,5 +390,121 @@ public class PinMapTest {
         methods.put("none", method(set("INV-A-53"), 1, NO_REGIONS));
         assertState(judge("- **INV-A-53** `[T]` every rider. REGIONS: `held mount` PLANNED. (`AlphaTest#none`).\n",
                 methods), "INV-A-53", PinMap.State.BROKEN);
+    }
+
+    // --- a clause defined as a heading is a clause of the map -------------------------------------------------
+
+    @Test
+    @Pins("INV-TST-22")
+    @Regions(of = "INV-TST-22", value = {"tag-led heading", "title-led heading"})
+    @RedWitness(member = "PinMap#parse", at = "else if (head.matches()) {", replacedBy = "else if (Boolean.FALSE) {",
+            fails = "INV-H-01 was not judged at all", on = "2026-12-20")
+    public void aHeadingThatOpensWithItsAnchorIsAClause() {
+        Map<String, PinMap.MethodFacts> methods = new HashMap<>();
+        methods.put("pinsIt", method(set("INV-H-01"), 1, NO_REGIONS));
+        Map<String, PinMap.Verdict> state = judge(
+                "### INV-H-01 `[V]``[T]` — Gravity is a per-world field.\n"
+                        + "\n"
+                        + "Prose of the section, naming its pin (`AlphaTest#pinsIt`).\n"
+                        + "## MECH-H-01 — a counted mechanic `[V]`\n",
+                methods);
+        assertState(state, "INV-H-01", PinMap.State.PINNED);
+        assertState(state, "MECH-H-01", PinMap.State.MECH);
+    }
+
+    @Test
+    @Pins("INV-TST-22")
+    @Regions(of = "INV-TST-22", value = {"runs on into a longer token"})
+    @RedWitness(member = "PinMap#HEADING", at = "(?:[ \\\\t]+(.*))?$", replacedBy = "(.*)$",
+            fails = "CLOCK-H-6 was judged as a clause", on = "2026-12-20")
+    public void aHeadingWhoseAnchorRunsOnIntoALargerTokenIsNotAClause() {
+        Map<String, PinMap.Verdict> state = judge(
+                "## CLOCK-H-6..9 — the distance from the code (design stage)\n"
+                        + "\n"
+                        + "Prose under a range heading, which belongs to no clause.\n",
+                new HashMap<>());
+        assertTrue("CLOCK-H-6 was judged as a clause", state.get("CLOCK-H-6") == null);
+    }
+
+    @Test
+    @Pins("INV-TST-22")
+    @Regions(of = "INV-TST-22", value = {"title-led heading"})
+    @RedWitness(member = "PinMap#tags", at = "Matcher m = TAGS.matcher(c.inside);",
+            replacedBy = "Matcher m = TAGS.matcher(\"\");", fails = "INV-H-02 is OWED", on = "2026-12-20")
+    public void aTagAtTheEndOfALongHeadingTitleIsRead() {
+        Map<String, PinMap.MethodFacts> methods = new HashMap<>();
+        methods.put("pinsIt", method(set("INV-H-02"), 1, NO_REGIONS));
+        assertState(judge("## INV-H-02 — a title long enough to push its tag past the fortieth character `[T]`\n"
+                + "(`AlphaTest#pinsIt`).\n", methods), "INV-H-02", PinMap.State.PINNED);
+    }
+
+    @Test
+    @Pins("INV-TST-22")
+    @Regions(of = "INV-TST-22", value = {"blank line inside the section"})
+    @RedWitness(member = "PinMap#parse", at = "&& !isHeading(lines[j])) {",
+            replacedBy = "&& !lines[j].trim().isEmpty() && !isHeading(lines[j])) {",
+            fails = "INV-H-03 is BROKEN", on = "2026-12-20")
+    public void aHeadingClauseOwnsItsSectionThroughBlankLines() {
+        Map<String, PinMap.MethodFacts> methods = new HashMap<>();
+        methods.put("pinsIt", method(set("INV-H-03"), 1, NO_REGIONS));
+        assertState(judge("### INV-H-03 `[T]` — a clause whose witness sits a paragraph down.\n"
+                + "\n"
+                + "A paragraph of prose.\n"
+                + "\n"
+                + "Witnessed (`AlphaTest#pinsIt`).\n"
+                + "## The next section\n", methods), "INV-H-03", PinMap.State.PINNED);
+    }
+
+    @Test
+    @Pins("INV-TST-22")
+    @Regions(of = "INV-TST-22", value = {"nested clause definition"})
+    @RedWitness(member = "PinMap#parse", at = "while (j < lines.length && !DEF.matcher(lines[j]).matches()",
+            replacedBy = "while (j < lines.length", fails = "INV-H-05 is BROKEN", on = "2026-12-20")
+    public void aHeadingSectionEndsAtANestedClauseDefinition() {
+        Map<String, PinMap.MethodFacts> methods = new HashMap<>();
+        methods.put("pinsIt", method(set("INV-H-05"), 1, NO_REGIONS));
+        Map<String, PinMap.Verdict> state = judge(
+                "## INV-H-05 `[T]` — a section that ends at a nested clause (`AlphaTest#pinsIt`).\n"
+                        + "Intro prose.\n"
+                        + "- **INV-H-06** `[V]` a nested clause. REGIONS: `a`, `b`.\n"
+                        + "## The next section\n",
+                methods);
+        assertState(state, "INV-H-05", PinMap.State.PINNED);
+        assertState(state, "INV-H-06", PinMap.State.OWED);
+    }
+
+    // --- a [T] clause whose pin is missing: carried debt, held by a list that only shrinks ---------------------
+
+    @Test
+    @Pins("INV-TST-23")
+    @Regions(of = "INV-TST-23", value = {"held by the list", "not held"})
+    @RedWitness(member = "PinMap#judgeOwn", at = "if (no.missingEvidence && carried.contains(c.anchor)) {",
+            replacedBy = "if (Boolean.FALSE) {", fails = "INV-H-07 is BROKEN", on = "2026-12-20")
+    @RedWitness(member = "PinMap#classify", at = "if (ages == null || carried == null) {",
+            replacedBy = "if (carried == null) { carried = new java.util.HashSet<String>(); } if (ages == null) {",
+            fails = "an unread carried list was skipped instead of refused", on = "2026-12-20")
+    public void aCarriedClauseIsReportedDebtNotABrokenOne() {
+        Map<String, PinMap.MethodFacts> methods = new HashMap<>();
+        methods.put("pinsIt", method(set("INV-H-08"), 1, NO_REGIONS));
+        Map<String, PinMap.Verdict> held = judge(
+                "- **INV-H-07** `[T]` names no test.\n"
+                        + "- **INV-H-08** `[T]` (`AlphaTest#pinsIt`).\n",
+                methods, set("INV-H-07"));
+        assertState(held, "INV-H-07", PinMap.State.CARRIED);
+        assertState(held, "INV-H-08", PinMap.State.PINNED);
+        assertState(judge("- **INV-H-07** `[T]` names no test.\n", methods),
+                "INV-H-07", PinMap.State.BROKEN);
+        Map<String, String> docs = new LinkedHashMap<>();
+        docs.put("a.md", "- **INV-H-07** `[T]` names no test.\n");
+        Map<String, PinMap.Clause> defs = PinMap.parse(docs);
+        Map<String, Integer> ages = new HashMap<>();
+        ages.put("INV-H-07", 0);
+        try {
+            PinMap.classify(defs, corpus(methods), ages, null);
+            fail("an unread carried list was skipped instead of refused");
+        } catch (IllegalArgumentException expected) {
+            assertTrue("the refusal must say the list is required: " + expected.getMessage(),
+                    expected.getMessage().contains("required"));
+        }
     }
 }

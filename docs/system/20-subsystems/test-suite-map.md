@@ -459,6 +459,32 @@ nothing about whether it triggers.
   FOR: a record-health claim must name the gate that produced it; the checker's green is
   citable as form-fresh only.
 
+- **INV-TST-22 [T][SYS]** A clause defined as a heading is a clause of the map: a markdown heading of
+  any level whose text opens with the anchor followed by whitespace or the end of the line. The shape
+  after the anchor is the definition's, not the anchor's — a heading whose anchor runs on into a longer
+  token (`CLOCK-6..9`, a range; `CLOCK-5.1`, a sub-number) names no clause. The clause owns its whole
+  section — every line to the next heading of any level or the next clause definition, blank lines
+  included — and its tags are read from its definition line, wherever on that line they sit
+  (`test/contract/PinMap.java`, `HEADING`, `parse`). REGIONS: `tag-led heading`, `title-led heading`,
+  `runs on into a longer token`, `blank line inside the section`, `nested clause definition`.
+  FOR: maintainer ruling 2026-12-20, staged: a clause form outside the map is neither pinned, owed nor
+  refused, and 12% of the clause corpus stood there. Pinned by
+  `PinMapTest#aHeadingThatOpensWithItsAnchorIsAClause`,
+  `…#aHeadingWhoseAnchorRunsOnIntoALargerTokenIsNotAClause`, `…#aTagAtTheEndOfALongHeadingTitleIsRead`,
+  `…#aHeadingClauseOwnsItsSectionThroughBlankLines` and `…#aHeadingSectionEndsAtANestedClauseDefinition`.
+- **INV-TST-23 [T][SYS]** A `[T]` clause whose pin evidence is missing — it names no test, or no named
+  method carries its anchor together with a witness — is BROKEN, unless its anchor is held by the
+  carried list `src/test/bindings/carried-clauses.txt`, when it is CARRIED: debt, reported as its own
+  state, never a failure. The refusal is carried only for a missing pin: a refusal about the SHAPE of
+  the evidence (a class or method that is not there, a method no task runs, a region list that does not
+  hold) stays BROKEN even for a held anchor, because carrying it would forgive a breakage, not a gap.
+  The list only shrinks, and a list that cannot be read is a failure, never a skip (`test/contract/PinMap.java`,
+  `judgeOwn`, `classify`; `test/contract/TestBindingsCheck.java`, `readCarriedClauses`,
+  `checkCarriedClauses`). REGIONS: `held by the list`, `not held`.
+  FOR: the same ruling's seeding clause — the extension that taught the map a definition form made a
+  pre-existing gap honest at the cost of a one-time accounting, which the rebase carries so the growth
+  gates read carried, not grown. Pinned by `PinMapTest#aCarriedClauseIsReportedDebtNotABrokenOne`.
+
 ## Failure modes & edge cases
 
 - Shared harness: one method's server-JVM crash cascades — JUnit reports all remaining

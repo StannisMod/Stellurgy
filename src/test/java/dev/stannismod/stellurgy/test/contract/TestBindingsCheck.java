@@ -50,6 +50,9 @@ import java.util.stream.Stream;
  *       tests in {@code test.milestone} that does not (a milestone is a player's whole loop);</li>
  *   <li>A DEBT LIST THAT GREW: a line of a ratchet list the list did not hold at this branch's base
  *       ({@link #checkDebtGrowth});</li>
+ *   <li>A CARRIED LINE THAT NO LONGER CARRIES: a [T] clause the carried list holds that is no longer
+ *       CARRIED (pinned, ruled, retagged, retired or gone) -- the line is deleted, and the list only
+ *       shrinks ({@link #checkCarriedClauses});</li>
  *   <li>A BOOT NOT DECLARED WHERE IT IS TAKEN: a class of an own-boot base without {@link OwnBoot} that
  *       the committed debt list does not hold (the list only shrinks), an e2e without {@link NewPath}, and
  *       either on a class that does not take that boot;</li>
@@ -60,8 +63,9 @@ import java.util.stream.Stream;
  *   <li>a compiled test class it cannot read, and a clause order git cannot give -- each is a failure,
  *       never a skip.</li>
  * </ul>
- * <p>It reports, never fails on: OWED clauses. An {@code @Test} that pins no anchor fails only when it is
- * missing from the shrink-only unpinned list.</p>
+ * <p>It reports, never fails on: OWED clauses, and CARRIED clauses -- a [T] whose missing pin the
+ * rebase that taught the map its definition form carries ({@link PinMap.State#CARRIED}). An {@code @Test}
+ * that pins no anchor fails only when it is missing from the shrink-only unpinned list.</p>
  *
  * <p>It writes every record and pin, with the method and source file it belongs to, to
  * {@code build/reports/test-bindings/test-bindings.json}: the tools that resolve and replay red
@@ -83,7 +87,14 @@ public final class TestBindingsCheck {
      */
     private static final Pattern CONSTANT_CONDITION = Pattern.compile("\\b(?:if|while)\\s*\\(\\s*!?\\s*(?:true|false)\\s*\\)");
     /** A constant: a compiled {@link Pattern} is immutable. */
-    private static final Pattern ADDED_DEF = Pattern.compile("^\\+[ \\t]*-[ \\t]*\\*\\*(" + PinMap.ANCHOR + ")\\b");
+    /**
+     * A clause definition as it appears ADDED in a git diff: a bold list item, or a heading whose text
+     * opens with the anchor followed by whitespace or the end of the line (a heading whose anchor runs
+     * on into a longer token adds no clause, so it gives no age either).
+     * A constant: a compiled {@link Pattern} is immutable.
+     */
+    private static final Pattern ADDED_DEF = Pattern.compile("^\\+(?:[ \\t]*-[ \\t]*\\*\\*(" + PinMap.ANCHOR
+            + ")\\b.*|#{1,6}[ \\t]*(" + PinMap.ANCHOR + ")(?:[ \\t]+.*)?)$");
     private static final String E2E_NAME = "E2ETest";
 
     private TestBindingsCheck() {
@@ -159,14 +170,16 @@ public final class TestBindingsCheck {
             failures.add("the order of the clauses could not be read from git (" + gitProblem + "); a FOR: "
                     + "that cites a younger clause cannot be told apart -- run inside the repository's checkout");
         }
-        Map<String, PinMap.Verdict> state = gitProblem == null
-                ? PinMap.classify(defs, corpus, ages) : Collections.<String, PinMap.Verdict>emptyMap();
+        Set<String> carried = new TreeSet<>();
+        String carriedProblem = readCarriedClauses(root, carried, failures);
+        Map<String, PinMap.Verdict> state = gitProblem == null && carriedProblem == null
+                ? PinMap.classify(defs, corpus, ages, carried) : Collections.<String, PinMap.Verdict>emptyMap();
 
         Map<PinMap.State, Integer> counts = new TreeMap<>();
         for (PinMap.Verdict v : state.values()) {
             counts.merge(v.state, 1, Integer::sum);
         }
-        if (gitProblem != null) {
+        if (gitProblem != null || carriedProblem != null) {
             System.out.println("clauses: NOT CLASSIFIED, so there is no state to count");
         } else {
             for (PinMap.State s : PinMap.State.values()) {
@@ -178,8 +191,11 @@ public final class TestBindingsCheck {
         System.out.println(checkUnpinnedBaseline(root, corpus.unpinned, failures));
         System.out.println(checkOwnBootDebt(root, corpus.ownBootWithoutReason, failures));
         System.out.println(checkLegacyWitnessDebt(root, corpus.legacyWitnessed, failures));
-        for (String debtList : new String[]{UNPINNED_BASELINE, OWN_BOOT_DEBT, LEGACY_WITNESS_DEBT, WaitLoops.DEBT,
-                WaitLoops.SPANNING_DEBT, WaitLoops.STRAIGHT_DEBT, WaitLoops.STIMULUS_DEBT}) {
+        System.out.println(gitProblem == null && carriedProblem == null
+                ? checkCarriedClauses(state, carried, failures)
+                : "carried clauses: NOT CHECKED, there is no state to check them against");
+        for (String debtList : new String[]{UNPINNED_BASELINE, OWN_BOOT_DEBT, LEGACY_WITNESS_DEBT, CARRIED_CLAUSES,
+                WaitLoops.DEBT, WaitLoops.SPANNING_DEBT, WaitLoops.STRAIGHT_DEBT, WaitLoops.STIMULUS_DEBT}) {
             System.out.println(checkDebtGrowth(root, classesRoot(), debtList, failures));
         }
         checkWitnessMembers(root, corpus.witnessMembers, failures);
@@ -341,6 +357,58 @@ public final class TestBindingsCheck {
             }
         }
         return String.format("legacy-witness debt: %d listed, %d carrying one now", debt.size(), carrying.size());
+    }
+
+    /** The committed list of the [T] clauses whose missing pin the rebase carried, one anchor per line. */
+    static final String CARRIED_CLAUSES = "src/test/bindings/carried-clauses.txt";
+
+    /**
+     * The carried list, read before the judgement: the [T] clauses whose pin evidence was missing when
+     * the map learned their definition form (the rebase that seeded this list), held as a RATCHET that
+     * only shrinks. A carried anchor is the one debt a [T] clause without pin evidence may be; every
+     * other is BROKEN, as it is for a clause the map always saw. Answers why not, when the list cannot
+     * be read -- which is a failure, never a silent empty list.
+     */
+    static String readCarriedClauses(Path root, Set<String> carried, List<String> failures) throws IOException {
+        Path file = root.resolve(CARRIED_CLAUSES);
+        if (!Files.isRegularFile(file)) {
+            failures.add("the carried-clauses list " + CARRIED_CLAUSES + " is missing -- without it every [T]"
+                    + " clause without pin evidence is new debt; the list is seeded at the rebase that"
+                    + " teaches the map a definition form, and only shrinks after that");
+            return "missing";
+        }
+        for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+            String entry = line.trim();
+            if (!entry.isEmpty() && !entry.startsWith("#") && !carried.add(entry)) {
+                failures.add(CARRIED_CLAUSES + " lists " + entry + " twice");
+            }
+        }
+        return null;
+    }
+
+    /**
+     * A carried line is live only while its clause is CARRIED: once the clause is pinned, ruled
+     * unpinned, retagged, retired or gone from the docs, the line is deleted -- the list only shrinks,
+     * and its growth against the branch base is {@link #checkDebtGrowth}'s to refuse. Answers the line
+     * it prints.
+     */
+    static String checkCarriedClauses(Map<String, PinMap.Verdict> state, Set<String> listed,
+            List<String> failures) {
+        int carriedNow = 0;
+        for (PinMap.Verdict v : state.values()) {
+            if (v.state == PinMap.State.CARRIED) {
+                carriedNow++;
+            }
+        }
+        for (String anchor : listed) {
+            PinMap.Verdict v = state.get(anchor);
+            if (v == null || v.state != PinMap.State.CARRIED) {
+                failures.add(CARRIED_CLAUSES + " lists " + anchor + ", which is no longer carried (pinned, ruled"
+                        + " unpinned, retagged, retired, or gone from the docs) -- delete the line; the list"
+                        + " only shrinks");
+            }
+        }
+        return String.format("carried clauses: %d listed, %d carried now", listed.size(), carriedNow);
     }
 
     /** The branch every debt list's base is taken against: the line the work merges into. */
@@ -629,7 +697,7 @@ public final class TestBindingsCheck {
                     }
                     Matcher m = ADDED_DEF.matcher(line);
                     if (m.find()) {
-                        ages.putIfAbsent(m.group(1), index);
+                        ages.putIfAbsent(m.group(1) != null ? m.group(1) : m.group(2), index);
                     }
                 }
             }
