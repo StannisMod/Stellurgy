@@ -119,7 +119,7 @@ implementations (→ satellite); space-station objects (→ space-stations); the
   `TerraformerPoweredCycleOnStellurgyPlanetTest#airChangedWhileThePlanetIsUnloadedRetiresItsTerraformingOnTheNextLoad`.
   `setAtmosphereDensityDirect` is GONE. An AUTHORED body enters by the second door,
   `authorAtmosphere(stated)` — the planet file's `<atmosphere>` gases, or a `copyOf` resolved by the
-  loader's second pass (`XMLPlanetLoader#resolveAtmosphereCopies`) — which consults nothing about the
+  loader's second pass (`PlanetFileFormat#resolveAtmosphereCopies`) — which consults nothing about the
   body (CON-C21-11: authoring overrides derivation). `DimensionProperties.java:1145-1200`.
 - **MECH-DIM-11 — Orbit tick.** `DimensionManager.tickDimensions` calls `prop.tick()` per loaded
   dim (server) and pushes `PacketSatellitesUpdate` every 100 ticks; `prop.tick()` ticks
@@ -182,8 +182,8 @@ implementations (→ satellite); space-station objects (→ space-stations); the
   radius. `repairOverworldBulk` gives dim 0 the unit bulk when its SAVED state holds none, and WARNs
   (`DimensionManager.java:128`, called at the end of `createAndLoadDimensions`). **The planet-file
   route does not reach it**: every `<planet>` must state `<mass>` and
-  `<radius>` — airless, oxygen and `DIMID="0"` alike — or `readPlanetFromNode` throws and the
-  per-planet guard skips it with its nested moons (`XMLPlanetLoader.java:1621`). `[T]`
+  `<radius>` — airless, oxygen and `DIMID="0"` alike — or the loader's applier throws and the
+  per-planet guard skips it with its nested moons (`XMLPlanetLoader.java:1009`). `[T]`
   `ASizelessBodyInThePlanetFileIsRefusedTest`.
 - **MECH-DIM-22 — A star's RETINUE SIZE is the only thing that says a system has unauthored content,
   and it crosses the save boundary.** `StellarBody.setMaxRetinueBodies` bounds what

@@ -51,8 +51,8 @@ splits **cell** in three; a clause that conflates the three is a bug in the clau
   `positionFor(−baseOrbitTheta)`. `orbitTheta` and world time may not reach a name.
   **The first derivation is PERSISTED and thereafter authoritative**: a name that
   is only ever re-derived is hostage to the precision of its inputs and to every change of
-  the layout maths (`baseOrbitTheta` is persisted as integer degrees — `XMLPlanetLoader.java`
-  (read and write) `[V]` — and `orbitalPhi` truncates on the first save; one degree is `d/57.3`
+  the layout maths (`baseOrbitTheta` is persisted as integer degrees — `PlanetFileFormat.java:942`
+  (read) and `XMLPlanetLoader.java:347` (write) `[V]` — and `orbitalPhi` truncates on the first save; one degree is `d/57.3`
   orbit-units against a 4-unit cell, so `orbitalDist ≥ 229` flips a cell on a save round-trip).
   The XML carries fractional angles (authority for a NEW world) and the derived name is persisted
   in `UniverseRegistry` on first derivation (authority for an EXISTING one), as star anchors are. Pinned by `SystemContentTest#aDifferentAuthoredOrbitIsADifferentCell`, `UniverseRegistryTest#cellNamesRoundTripThroughNbtAndBeatALaterDerivation`. FOR: ADDR-11.
@@ -72,7 +72,7 @@ splits **cell** in three; a clause that conflates the three is a bug in the clau
   naming tick (`SystemContent.java:306-314`), so with `HALF_CELL / BLOCKS_PER_DISTANCE_UNIT` =
   16 000 000 / 400 = 40 000 units (`GalacticCoord.java:56`, `AstronomicalBodyHelper.java:113`) any orbit
   of radius under 40 000 units (about 0.027 AU) is named into its star's cell, and an authored orbit may be
-  as small as `DimensionProperties.MIN_DISTANCE` = 1 (`XMLPlanetLoader.java:1411`) `[V]`. Whether a
+  as small as `DimensionProperties.MIN_DISTANCE` = 1 (`PlanetFileFormat.java:933`) `[V]`. Whether a
   shipped or default galaxy holds such an orbit is unverified `[A]`. POIs are never audited. FOR: ADDR-15.
 - **ADDR-5** — retired. (Superseded by ADDR-17: a moon has a name of its own.)
 

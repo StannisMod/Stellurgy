@@ -118,7 +118,7 @@ synthetic NEGATIVE id (a durable save key); planet CONTENT is §4.
 **The procedural galaxy is ON by default.** A pack with no `<galaxyGen>`, and a server with no
 `planetDefs.xml`, is given `GalaxyGenConfig.defaults()`. An authored-anchors-only universe is the pack's
 explicit `<galaxyGen procedural="false"/>` (`GalaxyGenConfig#procedural`, read by
-`XMLPlanetLoader#readGalaxyGen`; any other knob beside it, or a value other than `true` / `false`, is a
+`PlanetFileFormat#readGalaxyGen`; any other knob beside it, or a value other than `true` / `false`, is a
 load error); `UniverseSchemaV0#generator` answers it with `EmptyGalaxyGenerator` — the pack states the
 property, the version picks the class. A `null` configuration is not a meaning anywhere: the schema and
 `UniverseRegistry#fingerprintOf` refuse it, and `writeXML` writes the opt-out back. Pinned:

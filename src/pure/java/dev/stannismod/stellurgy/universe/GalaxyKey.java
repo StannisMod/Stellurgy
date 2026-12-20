@@ -52,7 +52,7 @@ public final class GalaxyKey {
             return null;
         }
         String trimmed = text.trim();
-        if (trimmed.isEmpty() || HOME_NAME.equalsIgnoreCase(trimmed)) {
+        if (HOME_NAME.equalsIgnoreCase(trimmed)) {
             return HOME;
         }
         String[] parts = trimmed.split(",");

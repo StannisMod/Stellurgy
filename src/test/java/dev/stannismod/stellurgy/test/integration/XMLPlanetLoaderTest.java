@@ -143,7 +143,7 @@ public class XMLPlanetLoaderTest {
                 GalaxyGenConfig.defaults().fingerprint(), read.galaxyGenConfig.fingerprint());
     }
 
-    @RedWitness(member = "XMLPlanetLoader#readGalaxyGen", at = "return nonProcedural(node);",
+    @RedWitness(member = "PlanetFileFormat#readGalaxyGen", at = "return nonProcedural(node);",
             replacedBy = "value = \"true\";",
             fails = "procedural=\"false\" must be read as a galaxy with nothing between its anchors", on = "2026-10-17")
     @Test
@@ -155,11 +155,11 @@ public class XMLPlanetLoaderTest {
                 read.galaxyGenConfig.procedural);
     }
 
-    @RedWitness(verdict = "refused", member = "XMLPlanetLoader#nonProcedural", at = "if (!knobs.isEmpty())",
+    @RedWitness(verdict = "refused", member = "PlanetFileFormat#nonProcedural", at = "if (!knobs.isEmpty())",
             replacedBy = "if (Boolean.FALSE)",
             fails = "a density beside procedural=\"false\" tunes a population the pack asked not to have",
             on = "2026-10-19")
-    @RedWitness(verdict = "the knob named", member = "XMLPlanetLoader#nonProcedural",
+    @RedWitness(verdict = "the knob named", member = "PlanetFileFormat#nonProcedural",
             at = "setting; remove \" + knobs", replacedBy = "setting\"",
             fails = "the refusal must name the knob the pack must remove", on = "2026-10-17")
     @Test
@@ -175,10 +175,10 @@ public class XMLPlanetLoaderTest {
         }
     }
 
-    @RedWitness(verdict = "refused", member = "XMLPlanetLoader#readGalaxyGen",
+    @RedWitness(verdict = "refused", member = "PlanetFileFormat#readGalaxyGen",
             at = "if (!\"true\".equalsIgnoreCase(value))", replacedBy = "if (Boolean.FALSE)",
             fails = "procedural=\"no\" is neither answer", on = "2026-10-19")
-    @RedWitness(verdict = "the attribute named", member = "XMLPlanetLoader#readGalaxyGen",
+    @RedWitness(verdict = "the attribute named", member = "PlanetFileFormat#readGalaxyGen",
             at = "throw new RuntimeException(\"<galaxyGen procedural=\\\"\" + procedural + \"\\\">: procedural is \"",
             replacedBy = "throw new RuntimeException(\"value \" + value + \" is neither \"",
             fails = "the refusal must name the attribute", on = "2026-10-17")

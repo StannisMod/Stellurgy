@@ -84,10 +84,10 @@ public class PlanetXmlConfigIntegrationTest extends AbstractSharedServerTest {
             at = "BodyAtmosphere.derive(mass, radius, getAverageTemp(), isGasGiant, oxygenated,",
             replacedBy = "BodyAtmosphere.derive(1.0, 1.0, getAverageTemp(), isGasGiant, oxygenated,",
             fails = "server-start derivation keeps the low-mass world airless", on = "2026-11-27")
-    @RedWitness(member = "XMLPlanetLoader#readPlanetFromNode",
+    @RedWitness(member = "XMLPlanetLoader#applyPlanet",
             at = "properties.realizeAtmosphere(oxygenated, statedDensity);", replacedBy = "properties.realizeAtmosphere(true, statedDensity);",
             fails = "server-start derivation retains the heavy rocky gases instead of default oxygen", on = "2026-11-27")
-    @RedWitness(member = "XMLPlanetLoader#readPlanetFromNode",
+    @RedWitness(member = "XMLPlanetLoader#applyPlanet",
             at = "properties.authorAtmosphere(statedAir);", replacedBy = "properties.realizeAtmosphere(false, 100);",
             fails = "server-start authoring preserves the hydrogen that derivation would lose", on = "2026-11-27")
     @Test

@@ -360,7 +360,7 @@ public class PlanetDefsAuthoringTest implements ScopedTest<PlanetDefsAuthoringTe
      */
     @Pins("INV-DIM-07")
     @RedWitness(verdict = "a nested <planet> must be its parent's child AND name the parent",
-            member = "XMLPlanetLoader#readPlanetFromNode",
+            member = "XMLPlanetLoader#applyPlanet",
             at = "properties.addChildPlanet(child);",
             replacedBy = "",
             fails = "a nested <planet> must be its parent's child AND name the parent", on = "2026-10-17")
@@ -475,8 +475,8 @@ public class PlanetDefsAuthoringTest implements ScopedTest<PlanetDefsAuthoringTe
      * Pins DIMID-3 (an allocated id is never a stated one).
      */
     @Pins({"DIMID-1", "DIMID-2", "DIMID-3"})
-    @RedWitness(member = "XMLPlanetLoader#readPlanetFromNode",
-            at = "statesADimId(planetNode) ? dev.stannismod.stellurgy.api.Constants.INVALID_PLANET : allocateUnstatedDim(into)",
+    @RedWitness(member = "XMLPlanetLoader#applyPlanet",
+            at = "decl.dimIdStated ? dev.stannismod.stellurgy.api.Constants.INVALID_PLANET : allocateUnstatedDim(into)",
             replacedBy = "into.getNextFreeDim(offset)",
             fails = "a body the pack gave no DIMID must be ONE world under an id no other body states", on = "2026-10-17")
     @Test
@@ -656,15 +656,15 @@ public class PlanetDefsAuthoringTest implements ScopedTest<PlanetDefsAuthoringTe
      * stack — what every other reader of {@code oreIron} receives — keeps the count it was
      * registered with.
      */
-    @RedWitness(verdict = "the name trimmed", member = "XMLPlanetLoader#readPlanetFromNode",
+    @RedWitness(verdict = "the name trimmed", member = "XMLPlanetLoader#applyPlanet",
             at = "String oreName = parts[0].trim();",
             replacedBy = "String oreName = parts[0];",
             fails = "' oreIron ; 3 ' must resolve to oreIron x3 without touching the dictionary's", on = "2026-10-17")
-    @RedWitness(verdict = "the count trimmed", member = "XMLPlanetLoader#readPlanetFromNode",
+    @RedWitness(verdict = "the count trimmed", member = "XMLPlanetLoader#applyPlanet",
             at = "item.setCount(Integer.parseInt(parts[1].trim()));",
             replacedBy = "item.setCount(Integer.parseInt(parts[1]));",
             fails = "' oreIron ; 3 ' must resolve to oreIron x3 without touching the dictionary's", on = "2026-10-17")
-    @RedWitness(verdict = "copied", member = "XMLPlanetLoader#readPlanetFromNode",
+    @RedWitness(verdict = "copied", member = "XMLPlanetLoader#applyPlanet",
             at = "ItemStack item = ores.get(0).copy();",
             replacedBy = "ItemStack item = ores.get(0);",
             fails = "' oreIron ; 3 ' must resolve to oreIron x3 without touching the dictionary's", on = "2026-10-17")
@@ -698,7 +698,7 @@ public class PlanetDefsAuthoringTest implements ScopedTest<PlanetDefsAuthoringTe
      * other entries still resolve. (Before this was decided, the empty lookup threw, and the per-planet
      * isolation dropped the whole planet.)
      */
-    @RedWitness(member = "XMLPlanetLoader#readPlanetFromNode",
+    @RedWitness(member = "XMLPlanetLoader#applyPlanet",
             at = "if (ores.isEmpty())",
             replacedBy = "if (Boolean.FALSE)",
             fails = "a body naming an unresolvable ore must stay a world", on = "2026-10-19")
@@ -733,13 +733,13 @@ public class PlanetDefsAuthoringTest implements ScopedTest<PlanetDefsAuthoringTe
      * type without the whitespace around it; a value the game does not know does not cost the pack
      * its planet — the body is kept and generates natively.
      */
-    @RedWitness(verdict = "tolerant", member = "XMLPlanetLoader#readPlanetFromNode",
-            at = "properties.setTerrainSource(TerrainSource.byName(planetPropertyNode.getTextContent().trim()));",
-            replacedBy = "properties.setTerrainSource(TerrainSource.valueOf(planetPropertyNode.getTextContent().trim()));",
+    @RedWitness(verdict = "tolerant", member = "XMLPlanetLoader#applyPlanet",
+            at = "properties.setTerrainSource(TerrainSource.byName(decl.terrainSource));",
+            replacedBy = "properties.setTerrainSource(TerrainSource.valueOf(decl.terrainSource));",
             fails = "' mod_worldtype ' / ' flat ' must read as MOD_WORLDTYPE / flat", on = "2026-10-17")
-    @RedWitness(verdict = "trimmed", member = "XMLPlanetLoader#readPlanetFromNode",
-            at = "properties.setTerrainWorldType(planetPropertyNode.getTextContent().trim());",
-            replacedBy = "properties.setTerrainWorldType(planetPropertyNode.getTextContent());",
+    @RedWitness(verdict = "trimmed", member = "PlanetFileFormat#parsePlanet",
+            at = "decl.terrainWorldType = planetPropertyNode.getTextContent().trim();",
+            replacedBy = "decl.terrainWorldType = planetPropertyNode.getTextContent();",
             fails = "' mod_worldtype ' / ' flat ' must read as MOD_WORLDTYPE / flat", on = "2026-10-17")
     @Test
     public void aTerrainSourceIsReadTolerantlyAndAnUnknownOneKeepsThePlanet() throws Exception {
@@ -861,7 +861,7 @@ public class PlanetDefsAuthoringTest implements ScopedTest<PlanetDefsAuthoringTe
      * another, and every other galaxy an anchor names is RESERVED in the generator's configuration —
      * its cell holds a galaxy under every seed, so the authored system has somewhere to be.
      */
-    @RedWitness(verdict = "home", member = "XMLPlanetLoader#readGalaxyKey",
+    @RedWitness(verdict = "home", member = "PlanetFileFormat#readGalaxyKey",
             at = "if (raw == null || raw.trim().isEmpty()) { return GalaxyKey.HOME; }",
             replacedBy = "if (raw == null || raw.trim().isEmpty()) { return GalaxyKey.parse(\"1,0,0\"); }",
             fails = "an unqualified anchor must be the home galaxy's", on = "2026-10-17")
