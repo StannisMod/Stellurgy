@@ -30,7 +30,7 @@ node, never abort the whole file).
 - **MECH-XML-01 — planet load entrypoint.** `loadPlanetsOrThrow(File, DimensionManager into)` =
   `loadFile` then `readAllPlanets(into)`; a structural failure (unparseable XML, missing `<galaxy>`
   root) throws `RuntimeException` (→ Forge crash report) rather than killing the JVM.
-  `XMLPlanetLoader.java:1285-1295, 1189-1192`. `into` is the galaxy the file is read FOR — it allocates unstated ids
+  `XMLPlanetLoader.java:1301-1312, 1200-1203`. `into` is the galaxy the file is read FOR — it allocates unstated ids
   and keeps the `isKnown` bodies; the loader reaches no running server's galaxy, and production passes
   the server's own manager (`DimensionManager.java:1013`). [V] The read path asks
   `DimensionManager.getInstance()` at one point: linking a moon to its parent resolves the parent's
@@ -40,14 +40,14 @@ node, never abort the whole file).
 - **MECH-XML-02 — per-planet fault isolation.** `readAllPlanets` walks `<galaxy>`→
   `<star>`→(`<planet>`|nested `<star>` substar); each planet's parse and apply are wrapped in
   try/catch so one malformed `<planet>` (e.g. an ore from an uninstalled mod) is
-  logged-and-skipped, not fatal. `XMLPlanetLoader.java:1243-1253`.
+  logged-and-skipped, not fatal. `XMLPlanetLoader.java:1263-1269`.
 - **MECH-XML-03 — dim-id allocation** (contract: [C29](../../30-contracts/C29-dimension-ids.md)
   DIMID-2/3). Before any body is read, `readAllPlanets` collects every `DIMID` a `<planet>`
-  states, at any depth (`claimStatedDims`, `XMLPlanetLoader.java:565`, called `:1200`). A body
+  states, at any depth (`claimStatedDims`, `XMLPlanetLoader.java:565`, called `:1211`). A body
   that states an id takes it; only a body that states none is allocated one
-  (`XMLPlanetLoader.java:615`), by `allocateUnstatedDim` (`:588`): `getNextFreeDim(offset)`,
+  (`XMLPlanetLoader.java:621`), by `allocateUnstatedDim` (`:588`): `getNextFreeDim(offset)`,
   stepped past every stated id and every id this parse already gave out. `offset` is still seeded
-  from the `dimOffset` of the galaxy read into (`XMLPlanetLoader.java:1198`) and advanced per body, so ids stay contiguous where nothing is
+  from the `dimOffset` of the galaxy read into (`XMLPlanetLoader.java:1209`) and advanced per body, so ids stay contiguous where nothing is
   stated in between. [V] No body is allocated at parse time before the
   file's later `DIMID`s are known.
 - **MECH-XML-04 — ore-table keying.** `XMLOreLoader.loadPropertyFile` requires root
@@ -75,11 +75,14 @@ node, never abort the whole file).
   own). `XMLPlanetLoader#applyPlanet` builds the bodies the declaration names: ids out of `into`,
   blocks, biomes and entities against the live registries, the greenhouse ceiling from the
   configuration in force, and the unguarded weather / mass / radius / orbitHeight parses that
-  refuse a body past its claimed id. `PlanetFileFormat.java:772`, `XMLPlanetLoader.java:611`. The
-  whole subtree parses before the applier claims anything (`XMLPlanetLoader.java:1249` — the parse
+  refuse a body past its claimed id. `PlanetFileFormat.java:772`, `XMLPlanetLoader.java:616`. The
+  whole subtree parses before the applier claims anything (`XMLPlanetLoader.java:1264` — the parse
   is the applier's argument), so a shape refusal fires with nothing of that subtree written: no id
   claimed, no body registered, nothing marked known. A value refusal is the other way round on
-  purpose: it fires past the claim, and the ids its subtree already took stay taken. The applier
+  purpose: it fires past the claim, and the ids its subtree already took stay taken — but the
+  initially-known marks that subtree wrote are released by the guard that skips it
+  (`XMLPlanetLoader.java:1266`), so a refused body leaves no mark answering "known" for an id
+  with no body behind it. The applier
   walks a declaration in one fixed order — air locals, the sky, ring and weather facts, gravity,
   bulk, the tidal, metallicity, orbit and terrain facts, the blocks, biomes, ore, spawn and
   artifact lists, the isKnown mark, the moons, the air-total conflict, sizelessness, `setStar`,
@@ -100,7 +103,7 @@ world NBT themselves. `OreGenProperties` keeps a process-wide static
   galaxy still loads. `test/server/PlanetDefsFaultToleranceTest.java`,
   `test/integration/XMLPlanetLoaderTest.java`, `test/unit/XMLPlanetLoaderTest.java`. Pinned by `PlanetDefsFaultToleranceTest#serverBootsWithMalformedPlanetSkipped`.
 - **INV-XML-02 [T][SYS]** `readAllPlanets` throws if `<galaxy>` is absent.
-  `XMLPlanetLoader.java:1189-1192`. FOR: public API: planetDefs.xml schema read by pack authors.
+  `XMLPlanetLoader.java:1200-1203`. FOR: public API: planetDefs.xml schema read by pack authors.
   Pinned by `XMLLoadersTest#aPlanetFileWithoutAGalaxyIsRefusedByName` (the refusal names the element).
 - **INV-XML-03 [T][SYS]** Ore `<oreGen>` with neither `pressure` nor `temp` is skipped.
   `XMLOreLoader.java:303-307`. FOR: public API: planetDefs.xml schema read by pack authors.
@@ -126,21 +129,27 @@ world NBT themselves. `OreGenProperties` keeps a process-wide static
 - **INV-XML-08 [T][SYS]** A body the parse half refuses (MECH-XML-08's shape faults) consumes no
   dimension id: the id a later body of the same file receives is the id it would receive with the
   refused body absent from the file — the refusal releases what it never took.
-  `XMLPlanetLoader.java:1249`. FOR: public API: planetDefs.xml schema read by pack authors.
+  `XMLPlanetLoader.java:1264`. FOR: public API: planetDefs.xml schema read by pack authors.
   Pinned by `integration/XMLPlanetLoaderTest#aBodyRefusedByItsShapeConsumesNoDimensionId`.
 - **INV-XML-09 [T][SYS]** A parent's shape fault refuses its whole subtree before any body in it —
   a moon written ahead of the fault included — claims an id or marks itself known: no id the
   subtree would have taken is taken, and the galaxy's initially-known set gains nothing from it.
-  `XMLPlanetLoader.java:1249`. FOR: public API: planetDefs.xml schema read by pack authors.
+  `XMLPlanetLoader.java:1264`. FOR: public API: planetDefs.xml schema read by pack authors.
   Pinned by `integration/XMLPlanetLoaderTest#aShapeFaultAfterTheMoonRefusesTheMoonBeforeItClaims`.
+- **INV-XML-10 [T][SYS]** A definition the per-planet guard refuses releases every initially-known
+  mark its subtree introduced — its own and its already-applied children's — so no id is left
+  answering "known" with no body behind it: the marks are recorded as they are written
+  (`XMLPlanetLoader.java:996-998`) and cleared by the guard (`:1266`). A mark the definition
+  merely RESTATED (an id the galaxy already knew, the overworld's 0) is not its to release and
+  stands. FOR: public API: planetDefs.xml schema read by pack authors.
+  Pinned by `integration/XMLPlanetLoaderTest#aRefusedDefinitionReleasesTheKnownMarksItWrote`.
 
 ## Failure modes & edge cases
 
-- A body refused AFTER the isKnown write — by the air-total conflict, by sizelessness, or by a
-  faulted moon under it — leaves its id in the galaxy's initially-known set with no body behind it
-  (`XMLPlanetLoader.java:986-988` runs before `:1004-1013`); a parse-phase shape refusal cannot,
-  because nothing of its subtree is written. The entry is dangling: membership checks answer
-  "known" for an id that resolves to no body.
+- A body that restates an id the galaxy already knows (the overworld's 0) and is then refused
+  strips nothing: the refusal's clearing releases only marks the refused definition INTRODUCED
+  (`XMLPlanetLoader.java:996-998` records a mark only when the write changes the set), so a
+  pre-existing mark outlives the refusal that discards its restater.
 - `XMLAsteroidLoader.loadPropertyFile` does `doc.getFirstChild().getFirstChild()`
   with no null guard (unlike `XMLOreLoader`/`XMLPlanetLoader` which check the root) —
   NPE on an empty/rootless asteroid file. `XMLAsteroidLoader.java:82`.
@@ -165,7 +174,8 @@ these run unconditionally at boot.
 ## Test coverage
 
 `XMLLoadersTest` (unit: INV-XML-02, -03, -04, -06), `XMLPlanetLoaderTest` (unit+integration; the
-integration class also pins INV-XML-08/-09, the refusal-before-the-claim law),
+integration class also pins INV-XML-08/-09, the refusal-before-the-claim law, and INV-XML-10, the
+refusal's release of the known marks it wrote),
 `PlanetDefsFaultToleranceTest`,
 `AsteroidDimensionContainsAsteroidsTest`, and mission tests exercising asteroid harvest.
 
