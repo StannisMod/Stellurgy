@@ -107,6 +107,7 @@ public final class Magnetotail {
         double plasmaDensityPerCm3 = lobeDensityPerCm3
                 + (sheetDensityPerCm3 - lobeDensityPerCm3) * sechSquared;
         return Optional.of(LocalMagnetotail.of(field, plasmaDensityPerCm3,
-                sheetFlowKmPerS * sechSquared, fieldVariability, lengthM, eventDurationS));
+                sheetFlowKmPerS * sechSquared, fieldVariability, lengthM, eventDurationS,
+                sheetHalfThicknessM));
     }
 }

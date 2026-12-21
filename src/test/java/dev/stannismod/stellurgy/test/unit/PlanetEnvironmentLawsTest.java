@@ -12,8 +12,10 @@ import dev.stannismod.stellurgy.environment.LocalMagnetotail;
 import dev.stannismod.stellurgy.environment.MagnetosphereDerivation;
 import dev.stannismod.stellurgy.environment.Magnetotail;
 import dev.stannismod.stellurgy.environment.MagnetotailDerivation;
+import dev.stannismod.stellurgy.environment.MagnetotailPredicate;
 import dev.stannismod.stellurgy.environment.PlanetEnvironment;
 import dev.stannismod.stellurgy.environment.PlanetaryDipole;
+import dev.stannismod.stellurgy.environment.SaddlePredicate;
 import dev.stannismod.stellurgy.environment.SolarDay;
 import dev.stannismod.stellurgy.environment.Trajectory;
 import dev.stannismod.stellurgy.environment.TwoBodySaddle;
@@ -505,7 +507,8 @@ public class PlanetEnvironmentLawsTest {
 
     /**
      * DE440: Earth's and Luna's gravitational parameters, m³/s², and their mean separation, m — the
-     * configuration the E2 environment checkpoint states its saddle numbers on. Distinct from
+     * configuration the environment subsystem's saddle anchor (MECH-ENV-09) states its numbers
+     * on. Distinct from
      * {@link #EARTH_GM} (the orbit subsystem's IERS value) on purpose: a pin quotes its own source.
      */
     private static final double MU_EARTH_DE440 = 398600.435507e9d;
@@ -1072,5 +1075,306 @@ public class PlanetEnvironmentLawsTest {
         double r2 = d.lengthSquared();
         double r = Math.sqrt(r2);
         sum.fma(-mu / (r2 * r), d);
+    }
+
+    // ---- MECH-ENV-13..14, BODY-15..16: the site predicates -----------------------------------------
+
+    /** The environment of a family with no field and no tail: gravity is all it reports. */
+    private static PlanetEnvironment gravityOnly(GravityFamily family) {
+        return PlanetEnvironment.of(Optional.empty(), Optional.of(family), Optional.empty(),
+                DAY_TICKS, 0d);
+    }
+
+    /**
+     * MECH-ENV-13, BODY-15: the saddle predicate qualifies the checkpoint's Earth–Luna force-zero
+     * and refuses what is beside it. Ten kilometres off the zero the net pull is a million times
+     * the differential across a 0.5 m baseline — low common-mode force is a REGION, not a point —
+     * and a wide faint pair's own force-zero, whose tidal structure stands UNDER the one-hour
+     * floor, is refused by the structure leg: a force-zero alone is not a saddle site.
+     *
+     * <p>Fails if production stops reading the gradient against the reference-window floor — the
+     * leg that separates tidal structure from empty space.</p>
+     */
+    @Pins({"MECH-ENV-13", "BODY-15"})
+    @Regions(of = "MECH-ENV-13", value = {"the checkpoint saddle"})
+    @RedWitness(member = "GradiometerNoise#floorOverS2",
+            at = "return ASD_S2_PER_SQRT_HZ / Math.sqrt(windowS);", replacedBy = "return 1d;",
+            fails = "MECH-ENV-13: the checkpoint saddle qualifies", on = "2026-12-21")
+    @Test
+    public void theSaddlePredicateQualifiesTheCheckpointSaddleAndRefusesWhatIsBesideIt() {
+        PlanetEnvironment env = gravityOnly(earthLunaFamily());
+        Vector3d saddle = new Vector3d(SADDLE_X_M, 0d, 0d);
+        LocalEnvironment here = env.sample(saddle, 0L);
+        double floor = 20e-12d / Math.sqrt(3600d);
+        assertTrue("arrangement: the saddle's tidal gradient stands far above the one-hour floor",
+                here.gravity().get().tidalGradientMagnitude() > 100d * floor);
+        assertTrue("MECH-ENV-13: the checkpoint saddle qualifies", SaddlePredicate.qualifies(here, 0.5d));
+
+        LocalEnvironment beside = env.sample(new Vector3d(saddle).add(new Vector3d(10e3d, 0d, 0d)), 0L);
+        assertTrue("arrangement: ten kilometres off the zero the tidal gradient is still visible",
+                beside.gravity().get().tidalGradientMagnitude() > floor);
+        assertTrue("arrangement: ten kilometres off the zero the net pull dwarfs the differential"
+                        + " across a baseline (" + beside.gravity().get().accelerationMagnitude() + " m/s²)",
+                beside.gravity().get().accelerationMagnitude()
+                        > beside.gravity().get().tidalGradientMagnitude() * 0.5d);
+        assertTrue("MECH-ENV-13: beside the zero, no saddle site",
+                !SaddlePredicate.qualifies(beside, 0.5d));
+
+        // A wide faint pair: equal masses of mu = 5e6 m³/s² one 1e7 m apart. Its force-zero sits
+        // midway; its tidal structure is under the floor, so the structure leg refuses it.
+        GravityFamily faint = GravityFamily.of(5e6d, Collections.singletonList(
+                GravityCompanion.fixed(5e6d, new Vector3d(1e7d, 0d, 0d))));
+        LocalEnvironment faintZero = gravityOnly(faint).sample(new Vector3d(5e6d, 0d, 0d), 0L);
+        assertTrue("arrangement: the faint pair's force-zero is a force-zero",
+                faintZero.gravity().get().accelerationMagnitude() < 1e-9d);
+        assertTrue("arrangement: the faint pair's tidal structure is under the one-hour floor",
+                faintZero.gravity().get().tidalGradientMagnitude() < floor);
+        assertTrue("MECH-ENV-13: a force-zero without visible tidal structure is no saddle site",
+                !SaddlePredicate.qualifies(faintZero, 0.5d));
+    }
+
+    /**
+     * MECH-ENV-13, BODY-15: any two masses, anywhere. Two pairs nobody authored — a balanced
+     * binary (mu 2e14 and 6e13, 5e8 m apart) and a lopsided one (mu 2e14 and 2e10) — put their
+     * force-zeros where this test's own arithmetic says, and the same three legs qualify both.
+     *
+     * <p>Fails if the family stops summing the companion — the second mass is what makes the pair
+     * a pair, and without it there is no force-zero to find.</p>
+     */
+    @Pins({"MECH-ENV-13", "BODY-15"})
+    @Regions(of = "MECH-ENV-13", value = {"an unauthored pair"})
+    @RedWitness(member = "GravityFamily#at",
+            at = "accumulate(companion.mu(), new Vector3d(position).sub(companion.positionAt(tick)),"
+                    + "\n                    acceleration, tidal);",
+            replacedBy = ";", fails = "arrangement: the pair's force-zero is a force-zero", on = "2026-12-21")
+    @Test
+    public void anUnauthoredBinaryPairIsASaddleSiteByTheSameLegs() {
+        for (double[] pair : new double[][]{{2e14d, 6e13d}, {2e14d, 2e10d}}) {
+            double separation = 5e8d;
+            // The force-zero of two point masses, this test's own arithmetic.
+            double zero = separation / (1d + Math.sqrt(pair[1] / pair[0]));
+            GravityFamily family = GravityFamily.of(pair[0], Collections.singletonList(
+                    GravityCompanion.fixed(pair[1], new Vector3d(separation, 0d, 0d))));
+            LocalEnvironment here = gravityOnly(family).sample(new Vector3d(zero, 0d, 0d), 0L);
+            assertTrue("arrangement: the pair's force-zero is a force-zero (mu " + pair[0] + ", "
+                    + pair[1] + ")", here.gravity().get().accelerationMagnitude() < 1e-9d);
+            assertTrue("MECH-ENV-13: an unauthored pair's saddle qualifies (mu " + pair[0] + ", "
+                    + pair[1] + ")", SaddlePredicate.qualifies(here, 0.5d));
+        }
+    }
+
+    /**
+     * MECH-ENV-13, BODY-15: the qualifying region moves with the masses — nothing stores where it
+     * was. Luna receding at 500 m/s carries the force-zero about 1.6 km per tick; the fixed point
+     * that qualified at tick zero is 1.6 km from the zero one tick later, its net pull a million
+     * times the differential across the baseline, and the same predicate refuses it. The tidal
+     * gradient still stands above the floor there, so it is the force-zero leg that moved.
+     *
+     * <p>Fails if production stops holding the sample's net pull against the differential across
+     * the baseline — the leg that ties the region to where the masses have put the zero this
+     * tick.</p>
+     */
+    @Pins({"MECH-ENV-13", "BODY-15"})
+    @Regions(of = "MECH-ENV-13", value = {"a moving pair"})
+    @RedWitness(member = "SaddlePredicate#qualifies",
+            at = "if (!(g.accelerationMagnitude() <= g.tidalGradientMagnitude() * baselineM)) {",
+            replacedBy = "if (Boolean.FALSE) {",
+            fails = "MECH-ENV-13: the saddle region moves with its masses", on = "2026-12-21")
+    @Test
+    public void theSaddleRegionMovesWithItsMassesAndNothingStoresIt() {
+        GravityFamily receding = GravityFamily.of(MU_EARTH_DE440, Collections.singletonList(
+                GravityCompanion.of(MU_LUNA_DE440, tick -> new Vector3d(
+                        EARTH_LUNA_SEPARATION_M + 500d * SECONDS_PER_TICK * tick, 0d, 0d))));
+        PlanetEnvironment env = gravityOnly(receding);
+        Vector3d point = new Vector3d(SADDLE_X_M, 0d, 0d);
+        assertTrue("MECH-ENV-13: the saddle qualifies at tick zero",
+                SaddlePredicate.qualifies(env.sample(point, 0L), 0.5d));
+
+        LocalEnvironment later = env.sample(point, 1L);
+        assertTrue("arrangement: one tick on, the tidal gradient at the fixed point is still"
+                + " visible", later.gravity().get().tidalGradientMagnitude()
+                > 20e-12d / Math.sqrt(3600d));
+        assertTrue("arrangement: one tick on, the zero has moved away from the fixed point"
+                + " (" + later.gravity().get().accelerationMagnitude() + " m/s² of net pull)",
+                later.gravity().get().accelerationMagnitude()
+                        > later.gravity().get().tidalGradientMagnitude() * 0.5d);
+        assertTrue("MECH-ENV-13: the saddle region moves with its masses — the fixed point that"
+                        + " qualified at tick zero does not qualify one tick later",
+                !SaddlePredicate.qualifies(later, 0.5d));
+    }
+
+    /**
+     * BODY-16, INV-ENV-09, MECH-ENV-13: one predicate, two inputs. A mirror arrangement — Luna
+     * reflected to the anti-sunward side, so the force-zero sits 54 Earth radii down the tail, at
+     * the sheet's centre — is handed to the predicate twice: as the truth environment (the tail
+     * present) and as a knowledge model that reports no tail member there. The legs of gravity
+     * pass at that point on both sides; the predicate refuses the truth side and qualifies the
+     * knowledge side, each by the members that side reports. There are not two predicate sets,
+     * and no verdict is computed anywhere but from the sample.
+     *
+     * <p>Fails if production stops refusing a saddle inside a tail the sampler reports — the leg
+     * that keeps the electromagnetic term of the law suppressible at this arm.</p>
+     */
+    @Pins({"BODY-16", "INV-ENV-09", "MECH-ENV-13"})
+    @Regions(of = "MECH-ENV-13", value = {"inside a tail"})
+    @RedWitness(member = "SaddlePredicate#qualifies",
+            at = "return !environment.magnetotail().isPresent();", replacedBy = "return true;",
+            fails = "BODY-16: the truth side, carrying a tail member, is refused", on = "2026-12-21")
+    @Test
+    public void onePredicateAnswersBothSidesItIsGiven() {
+        PlanetaryDipole dipole = PlanetaryDipole.of(7.72e22d, new Vector3d(0d, 0d, 1d), new Vector3d(),
+                EARTH_RADIUS_M, 0d, 2e-9d);
+        Optional<Magnetotail> tail = MagnetotailDerivation.derive(dipole, starOneAuAlongX());
+        assertTrue("arrangement: the dipole rises above its surface", tail.isPresent());
+        GravityFamily mirrored = GravityFamily.of(MU_EARTH_DE440, Collections.singletonList(
+                GravityCompanion.fixed(MU_LUNA_DE440, new Vector3d(-EARTH_LUNA_SEPARATION_M, 0d, 0d))));
+        Vector3d mirrorSaddle = new Vector3d(-SADDLE_X_M, 0d, 0d);
+
+        PlanetEnvironment truth = PlanetEnvironment.of(Optional.of(dipole), Optional.of(mirrored),
+                Optional.of(tail.get()), DAY_TICKS, 0d);
+        LocalEnvironment asItIs = truth.sample(mirrorSaddle, 0L);
+        assertTrue("arrangement: the mirror force-zero is inside the tail",
+                asItIs.magnetotail().isPresent());
+        assertTrue("arrangement: the mirror force-zero passes the gravity legs",
+                asItIs.gravity().get().accelerationMagnitude()
+                        < asItIs.gravity().get().tidalGradientMagnitude() * 0.5d
+                        && asItIs.gravity().get().tidalGradientMagnitude() > 20e-12d / Math.sqrt(3600d));
+        assertTrue("BODY-16: the truth side, carrying a tail member, is refused",
+                !SaddlePredicate.qualifies(asItIs, 0.5d));
+
+        PlanetEnvironment knowledge = PlanetEnvironment.of(Optional.of(dipole), Optional.of(mirrored),
+                Optional.empty(), DAY_TICKS, 0d);
+        assertTrue("BODY-16: the knowledge side, reporting no tail member there, qualifies by the"
+                        + " same legs",
+                SaddlePredicate.qualifies(knowledge.sample(mirrorSaddle, 0L), 0.5d));
+    }
+
+    /**
+     * MECH-ENV-14, BODY-15: the tail predicate takes the sheet's neighbourhood, not the lobes. The
+     * sheet column twenty Earth radii down the home tail qualifies — its derived event duration is
+     * exactly the reference window, ON the inclusive boundary the ruling states, which is the
+     * arrangement this pin exists to hold; four half-thicknesses up, in the lobes, every leg but
+     * the density leg passes and the density leg refuses: 0.051 cm⁻³ against the profile's
+     * halfway 0.275.
+     *
+     * <p>Fails if production rounds the home tail's event duration off the qualifying side — the
+     * boundary the inclusive comparison exists to hold.</p>
+     */
+    @Pins({"MECH-ENV-14", "BODY-15"})
+    @Regions(of = "MECH-ENV-14", value = {"the home sheet column", "the home lobes"})
+    @RedWitness(member = "MagnetotailPredicate#qualifies",
+            at = "if (!(tail.eventDurationS() >= GradiometerNoise.REFERENCE_WINDOW_S)) {",
+            replacedBy = "if (!(tail.eventDurationS() > GradiometerNoise.REFERENCE_WINDOW_S)) {",
+            fails = "MECH-ENV-14: the home sheet column qualifies", on = "2026-12-21")
+    @Test
+    public void theTailPredicateTakesTheSheetsNeighbourhoodNotTheLobes() {
+        PlanetaryDipole dipole = PlanetaryDipole.of(7.72e22d, new Vector3d(0d, 0d, 1d), new Vector3d(),
+                EARTH_RADIUS_M, 0d, 2e-9d);
+        Optional<Magnetotail> tail = MagnetotailDerivation.derive(dipole, starOneAuAlongX());
+        assertTrue("arrangement: the dipole rises above its surface", tail.isPresent());
+        PlanetEnvironment env = PlanetEnvironment.of(Optional.of(dipole), Optional.empty(),
+                Optional.of(tail.get()), DAY_TICKS, 0d);
+
+        LocalMagnetotail column = tailMember(tail.get(), 20d * EARTH_RADIUS_M);
+        assertEquals("arrangement: the home tail's event duration sits exactly on the reference"
+                + " window", 3600d, column.eventDurationS(), 1e-9d);
+        assertTrue("MECH-ENV-14: the home sheet column qualifies",
+                MagnetotailPredicate.qualifies(env.sample(new Vector3d(-20d * EARTH_RADIUS_M, 0d, 0d), 0L), 0.5d));
+
+        double nose = 9.44343186116869d * EARTH_RADIUS_M;
+        double halfThickness = 0.16d * nose;
+        LocalEnvironment lobe = env.sample(
+                new Vector3d(-20d * EARTH_RADIUS_M, 0d, 4d * halfThickness), 0L);
+        assertTrue("arrangement: the lobe point is in the tail", lobe.magnetotail().isPresent());
+        assertTrue("arrangement: the lobes pass the scale and event legs",
+                lobe.magnetotail().get().coherentRegionScaleM() >= 0.5d
+                        && lobe.magnetotail().get().eventDurationS() >= 3600d
+                        && lobe.magnetotail().get().fieldVariability() > 0d);
+        assertTrue("arrangement: the lobe density is under the profile's halfway point",
+                lobe.magnetotail().get().plasmaDensityPerCm3() < 0.275d);
+        assertTrue("MECH-ENV-14: the lobes do not qualify",
+                !MagnetotailPredicate.qualifies(lobe, 0.5d));
+    }
+
+    /**
+     * MECH-ENV-14, BODY-15: the sheet moves with the body's turn. A dipole tilted 45° from the
+     * spin axis, on a body turning once a day: a point one sheet half-thickness above the tail
+     * axis is a full half-thickness from the sheet's centre at tick zero (density 0.239 cm⁻³,
+     * under the halfway point — refused) and 0.71 half-thicknesses from it a quarter turn later
+     * (density 0.287 cm⁻³ — qualified). The same fixed point, the same legs, the body's own turn
+     * carrying the site past it; nothing stores where the sheet was.
+     *
+     * <p>Fails if production stops reading the density against the profile's halfway point — the
+     * leg that separates the sheet's neighbourhood from the lobes it blends into.</p>
+     */
+    @Pins({"MECH-ENV-14", "BODY-15"})
+    @Regions(of = "MECH-ENV-14", value = {"a flapping sheet"})
+    @RedWitness(member = "MagnetotailPredicate#qualifies",
+            at = "return tail.plasmaDensityPerCm3() >= SHEET_NEIGHBOURHOOD_DENSITY_PER_CM3;",
+            replacedBy = "return true;",
+            fails = "MECH-ENV-14: the point above the sheet at tick zero is refused", on = "2026-12-21")
+    @Test
+    public void theTailSiteMovesWithTheBodysTurn() {
+        PlanetaryDipole tilted = PlanetaryDipole.of(7.72e22d, direction(45d, 0d), new Vector3d(),
+                EARTH_RADIUS_M, 0d, 2e-9d);
+        Optional<Magnetotail> tail = MagnetotailDerivation.derive(tilted, starOneAuAlongX());
+        assertTrue("arrangement: the tilted dipole rises above its surface", tail.isPresent());
+        PlanetEnvironment env = PlanetEnvironment.of(Optional.of(tilted), Optional.empty(),
+                Optional.of(tail.get()), DAY_TICKS, 0d);
+
+        double nose = 9.44343186116869d * EARTH_RADIUS_M;
+        double halfThickness = 0.16d * nose;
+        Vector3d point = new Vector3d(-20d * EARTH_RADIUS_M, 0d, halfThickness);
+        LocalEnvironment atZero = env.sample(point, 0L);
+        assertTrue("arrangement: the point is in the tail at tick zero", atZero.magnetotail().isPresent());
+        // One half-thickness from the centre: sech²(1) = 0.420, density 0.05 + 0.45·0.420 = 0.239.
+        assertEquals("arrangement: the point's density at tick zero, this test's own Harris"
+                + " arithmetic", 0.05d + 0.45d * (1d - Math.pow(Math.tanh(1d), 2d)),
+                atZero.magnetotail().get().plasmaDensityPerCm3(), 1e-9d);
+        assertTrue("MECH-ENV-14: the point above the sheet at tick zero is refused",
+                !MagnetotailPredicate.qualifies(atZero, 0.5d));
+
+        LocalEnvironment atQuarter = env.sample(point, DAY_TICKS / 4L);
+        assertTrue("arrangement: the point is still in the tail a quarter turn later",
+                atQuarter.magnetotail().isPresent());
+        // The sheet normal has turned with the dipole: the point is now cos(45°) half-thicknesses
+        // from the centre — sech²(0.707) = 0.528, density 0.287, past the halfway point.
+        assertTrue("MECH-ENV-14: the same point, a quarter turn later, is in the sheet's"
+                + " neighbourhood and qualifies",
+                MagnetotailPredicate.qualifies(atQuarter, 0.5d));
+    }
+
+    /**
+     * MECH-ENV-14, BODY-15: a giant's sheet column qualifies by the same legs — the ranking the
+     * ruled thresholds produce, never a body type. The Jupiter-like anchor's tail carries
+     * three-day events, seventy-two reference windows, and its sheet column qualifies with the
+     * margin home does not have.
+     *
+     * <p>Fails against a threshold no ruled body may impose — a hundred reference windows would
+     * refuse the giant the same legs accept.</p>
+     */
+    @Pins({"MECH-ENV-14", "BODY-15"})
+    @Regions(of = "MECH-ENV-14", value = {"a giant's sheet column"})
+    @RedWitness(member = "MagnetotailPredicate#qualifies",
+            at = "if (!(tail.eventDurationS() >= GradiometerNoise.REFERENCE_WINDOW_S)) {",
+            replacedBy = "if (!(tail.eventDurationS() >= 100d * GradiometerNoise.REFERENCE_WINDOW_S)) {",
+            fails = "MECH-ENV-14: a giant's sheet column qualifies", on = "2026-12-21")
+    @Test
+    public void aGiantTailQualifiesByTheSameLegs() {
+        Optional<PlanetaryDipole> jupiterlike = MagnetosphereDerivation.derive(318d, 11.2d, 9_840L,
+                true, true, 5.2d, 1L);
+        assertTrue("arrangement: the Jupiter-like bulk derives a dipole", jupiterlike.isPresent());
+        Optional<Magnetotail> tail = MagnetotailDerivation.derive(jupiterlike.get(), starOneAuAlongX());
+        assertTrue("arrangement: the Jupiter-like dipole rises above its surface", tail.isPresent());
+        double jupiterRadiusM = 11.2d * EARTH_RADIUS_M;
+        PlanetEnvironment env = PlanetEnvironment.of(Optional.of(jupiterlike.get()), Optional.empty(),
+                Optional.of(tail.get()), DAY_TICKS, 0d);
+
+        LocalMagnetotail column = tailMember(tail.get(), 100d * jupiterRadiusM);
+        assertEquals("arrangement: the giant's events are seventy-two reference windows",
+                259200d, column.eventDurationS(), 259200d * 1e-9d);
+        assertTrue("MECH-ENV-14: a giant's sheet column qualifies",
+                MagnetotailPredicate.qualifies(env.sample(
+                        new Vector3d(-100d * jupiterRadiusM, 0d, 0d), 0L), 0.5d));
     }
 }
