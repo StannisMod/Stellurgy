@@ -306,7 +306,7 @@ packets (network-wire), `BiomeHandler`/`TerraformingHelper`/`WeightEngine`/
   beside the satellite's, whole, on the same time axis, each of its rows marked as the probe's and placed
   under the probe on its own orbit, its aggregates folded under its own key; a probe reading's
   expectation is drawn from the probe's readings only; taken out, the recorder takes its rows with it
-  (first-probe MECH-PRB-07; `TerminalReadout.java`, `holdRecord`). The readout contract is **C34**
+  (first-probe MECH-PRB-07; `TerminalReadout.java`, `holdRecord`). The readout contract is **C35**
   (SEG-1..SEG-5). Readings, never a conclusion. The client draws both pages from the
   terminal's own copy, which the server sends whenever the outcome changes or a contact brings anything;
   after each update the copy holds the outcome, the last contact, the rows and the aggregates the
@@ -345,7 +345,7 @@ absence remains unknown. The parts' doses and the bounded dated journal/readings
 The terminal writes `outcome` and `readout` beside its `data` (keys in `C1-nbt-persistence`): its last try,
 how far into its satellite's journal and readings it has read, by entry number, its rows (each reading
 row carrying its `mode` byte), both sources' aggregates — `aggregates` and `probeAggregates`, lists of
-{`region`, `mode`, `n`, `sum`, `squares`}, the per-region folds the picture is drawn from (C34 SEG-3) —
+{`region`, `mode`, `n`, `sum`, `squares`}, the per-region folds the picture is drawn from (C35 SEG-3) -
 its dropped-row count and its last contact. A series window's save drops the probe's two halves, keeping
 the satellite's own. Live state and archive identity/version ride routine updates; the bounded saved-series
 archive is fetched explicitly by its viewer. Its snapshots hold active observations and equipment
@@ -656,7 +656,7 @@ parameters (unit vectors as `Rotations`); its satellite id rides the spawn data.
   capacity of zero holds no row at all, counting every row dropped — while the per-region aggregates
   never slide: readings an early contact folded in still shape their region's aggregate after later
   contacts pushed the tail past its bound many times over. The capacity the terminal states is the
-  configuration's `terminalReadoutTailRows`, read live at each contact (C34 SEG-4; a shrunken knob
+  configuration's `terminalReadoutTailRows`, read live at each contact (C35 SEG-4; a shrunken knob
   re-asserts itself on the next contact, and a loaded save is trusted as it stands until then).
   REGIONS: `zero capacity`, `past the bound`, `exactly the bound`, `ample`. Pinned by
   `SatelliteLawsTest#theTailIsBoundedAndTheAggregatesNeverSlide`. FOR: MECH-SAT-32 — the raw tail is
@@ -681,7 +681,7 @@ parameters (unit vectors as `Rotations`); its satellite id rides the spawn data.
   Its uncertainty is the standard error of that mean, given behind two readings or more; its residual is
   the reading less the expectation. The reading judged is never among the readings that judge it, and
   "absent here" readings are not readings of a value; a reading taken in calibration or transfer never
-  enters an expectation, its own or another's (C34 SEG-2). The mean and its error are computed from the
+  enters an expectation, its own or another's (C35 SEG-2). The mean and its error are computed from the
   region's tally — count, sum and sum of squares — so the fold is exact whatever order or contact split
   the readings arrived in (`HeldModel#expect`, `HeldModel#meanOf`, `TerminalReadout#expectationOf`).
   Pinned by
@@ -775,7 +775,7 @@ terraforming chip recognition → `TerraformingTerminalChipRecognitionTest`,
 `SatelliteLawsTest` (unit); the downlink: INV-SAT-35..37 → `SatelliteLawsTest` (unit), the readout's tail
 and never-sliding aggregates, INV-SAT-40 → `SatelliteLawsTest`
 (unit), a row's region and a reading's expectation, INV-SAT-41, -42 → `SatelliteLawsTest` (unit; the readout
-contract's store clauses, C34 SEG-1..3 → `SatelliteLawsTest` (unit); MECH-SAT-33's screen is walked by
+contract's store clauses, C35 SEG-1..3 → `SatelliteLawsTest` (unit); MECH-SAT-33's screen is walked by
 `SatelliteClientGroupTest` (client — the Journal button opens the picture page), its colouring is render
 appearance, not pinned), INV-SAT-07, -38 →
 `SatelliteTerminalChipRecognitionTest` (server); INV-SAT-39 → `SatelliteTerminalChipRecognitionTest`

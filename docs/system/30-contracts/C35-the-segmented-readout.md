@@ -1,12 +1,12 @@
 ---
-id: C34
+id: C35
 covers: the segmented readout — the two ways a terminal holds what it downloaded (never-sliding per-region aggregates and a config-bounded raw tail), the mode split that keeps controls out of expectations, the save that carries both halves and the series window that carries one, and the full-screen page that draws the band as a picture with the log pinned right
 confidence: BUILT — the store clauses (SEG-1..3) are pinned by fast tests (`SatelliteLawsTest`); the wiring clause (SEG-4) is read in code and exercised end-to-end at the default knob (`SatelliteClientGroupTest`, E1); the page clause (SEG-5) is render appearance, walked by the client group test, its colouring left to human acceptance
 owner-subsystem: satellite — the store, the terminal tile and the page live in `src/main/java/dev/stannismod/stellurgy/tile/satellite/` and `.../inventory/modules/`; the fold and the expectation live in `src/main/java/dev/stannismod/stellurgy/satellite/HeldModel.java`
 see-also: [C4 (terminalReadoutTailRows — the tail's knob in the config surface), satellite.md (INV-SAT-40 the tail law, INV-SAT-42 the expectation, MECH-SAT-32/33 the terminal's pages), C22 (the series archive the window save feeds)]
 ---
 
-# C34 — The segmented readout, clauses SEG-1..SEG-5
+# C35 - The segmented readout, clauses SEG-1..SEG-5
 
 satellite.md's INV-SAT-40 states the tail's bound and INV-SAT-42 the expectation a held reading
 earns. Neither states what the terminal DOES with them: how a contact's readings persist into a map

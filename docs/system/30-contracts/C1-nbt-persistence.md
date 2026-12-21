@@ -342,12 +342,12 @@ rebuilt from the world's blocks each session (shields, State & persistence) [V].
 `sat_power_per_tick`, `randomblocks_per_tick`, `was_enabled_last_tick`. `TileSatelliteTerminal`: `data`,
 `outcome` (byte, the ordinal of its last try's outcome), `readout` {`satellite`, `journalNext`,
 `readingsNext`, `dropped`, `rows` [{`tick`, `phase`, `kind`, `count`, `slot`, `rate` — absent for a failure
-or "absent here", `mode` — byte, a reading's instrument mode, absent for a failure (readout C34 SEG-2),
+or "absent here", `mode` - byte, a reading's instrument mode, absent for a failure (readout C35 SEG-2),
 `protonRate`, `electronRate` — present together for measured components,
 `north`, `east` — radians, the place under the satellite at `tick` (satellite INV-SAT-41)}], `probeRows` [the
 same row shape, the first probe's record from a flight recorder in the data slot], `aggregates` and
 `probeAggregates` [{`region`, `mode`, `n`, `sum`, `squares`} — one source's never-sliding per-region folds,
-the satellite's and the probe's each (readout C34 SEG-3)], `last` {`received`, `lost`,
+the satellite's and the probe's each (readout C35 SEG-3)], `last` {`received`, `lost`,
 `parts`, `readings`, `missed`, `power`, `aboard`, `capacity`}}.
 The terminal also holds `equipment` from its last valid contact: `satellite`, `confirmed`,
 `body`, `bodyName` when known, `orbit`, `stepTicks`, `since` when known, `shielded` when known and `parts`
