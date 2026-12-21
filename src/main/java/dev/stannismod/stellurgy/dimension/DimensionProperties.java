@@ -354,6 +354,13 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
         // every gas an exchange put in or took out since would be lost on the next load.
         this.passport.air = props.passport.air.copy();
         this.passport.originalAtmosphereDensity = props.passport.originalAtmosphereDensity;
+        // The taught set is runtime learning with no authored carrier: planetDefs.xml states
+        // identity, the save states what was learned, and the object that goes live on a reload
+        // is the XML-parsed one. Without this carry every restart of an authored world forgets
+        // what every body had been taught. Cleared before filling, as the NBT reader does: the
+        // saved state replaces, it never merges.
+        this.passport.locallyKnownPlanets.clear();
+        this.passport.locallyKnownPlanets.addAll(props.passport.locallyKnownPlanets);
     }
 
 

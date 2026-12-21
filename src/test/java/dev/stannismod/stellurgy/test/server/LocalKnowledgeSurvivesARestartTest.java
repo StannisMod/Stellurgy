@@ -9,6 +9,7 @@ import dev.stannismod.stellurgy.test.Reply;
 import dev.stannismod.stellurgy.test.client.GameDirSeed;
 import dev.stannismod.stellurgy.test.contract.OwnBoot;
 import dev.stannismod.stellurgy.test.contract.Pins;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import org.junit.After;
 import org.junit.Assume;
 import org.junit.Before;
@@ -24,7 +25,9 @@ import static org.junit.Assert.assertTrue;
  * clears before filling. The fast tiers pin the writer's empty case and the set's ownership; what only
  * a real save can answer is the HANDOFF — whether the set one server taught is the set the next server
  * answers from, and whether the load keeps it local instead of promoting it to the pack's global
- * floor.</p>
+ * floor. Asked twice: of an authored body, and of the overworld itself — a pack that authors no
+ * DIMID 0 leaves Earth out of the registry unless the load registers it, and an unregistered body
+ * has no set any save could carry.</p>
  *
  * <p><b>Why this boots its own servers.</b> The reader resolves its star through the side's galaxy
  * ({@code DimensionProperties.readFromNBT} asks the dimension manager, which a plain JVM does not
@@ -32,7 +35,7 @@ import static org.junit.Assert.assertTrue;
  * ({@code WorldEvent.Save} on the overworld). A shared server cannot be stopped under its siblings,
  * so the restart is the subject.</p>
  *
- * <p>SEPARATE-BOOT: a server restart that is the subject. The one scenario here boots a server,
+ * <p>SEPARATE-BOOT: a server restart that is the subject. Each scenario here boots a server,
  * stops it, and boots a second one over the same world directory to read what the save carried
  * across.</p>
  */
@@ -46,6 +49,9 @@ public class LocalKnowledgeSurvivesARestartTest extends AbstractMechanicsTest {
      * promoted it to the global set would show.
      */
     private static final int LEARNER = 480, LEARNED_ABOUT = 481;
+
+    /** The overworld's own dimension — the body a pack that authors no DIMID 0 never states. */
+    private static final int OVERWORLD = 0;
 
     private ServerRoot workDir;
     private RealDedicatedServerHarness firstBoot;
@@ -121,6 +127,11 @@ public class LocalKnowledgeSurvivesARestartTest extends AbstractMechanicsTest {
      */
     @Test
     @Pins("INV-DIM-21")
+    @RedWitness(member = "DimensionProperties#writeToNBT",
+            at = "nbt.setIntArray(\"locallyKnownPlanets\", known);",
+            replacedBy = "nbt.setIntArray(\"locallyKnownPlanets\", new int[0]);",
+            fails = "what one body learned must still be known to it on the next server",
+            on = "2026-12-21")
     public void whatOneBodyLearnedIsStillKnownToItOnTheNextServer() throws Exception {
         firstBoot = RealDedicatedServerHarness.startWith(harnessBoot(), workDir, /*cleanupOnClose=*/false);
 
@@ -157,6 +168,60 @@ public class LocalKnowledgeSurvivesARestartTest extends AbstractMechanicsTest {
         assertTrue("what one body learned must still be known to it on the next server"
                 + " (before=" + before + " after=" + after + ")", Reply.of(after).bool("local"));
         assertTrue("the load must not promote one body's learning into the global floor"
+                + " (before=" + before + " after=" + after + ")", !Reply.of(after).bool("global"));
+    }
+
+    /**
+     * This test fails if production breaks the contract that the overworld is a body of an authored
+     * galaxy — dim 0 in the registry the save writes — so what a pad standing on EARTH may be aimed
+     * at after a restart is what the first server taught it, and only that.
+     */
+    @Test
+    @Pins("INV-DIM-22")
+    @RedWitness(member = "DimensionManager#createAndLoadDimensions",
+            at = "// The overworld is a body of an authored galaxy too. A pack that states no DIMID 0\n"
+                    + "// still has an Earth, and what Earth learns is carried by the save only while dim 0\n"
+                    + "// sits in the registry the save writes; a reload then registers the SAVED dim 0\n"
+                    + "// through the reconcile loop below, carrying that learning back in. A pack that\n"
+                    + "// DOES state a DIMID 0 has it registered above, this call is refused, and the\n"
+                    + "// authored body stays the one.\n"
+                    + "this.registerDimNoUpdate(overworldProperties, false);",
+            replacedBy = "",
+            fails = "the overworld must be a body an authored galaxy registers",
+            on = "2026-12-21")
+    public void whatTheOverworldLearnedIsStillKnownToItOnTheNextServer() throws Exception {
+        firstBoot = RealDedicatedServerHarness.startWith(harnessBoot(), workDir, /*cleanupOnClose=*/false);
+
+        // ARRANGEMENT, stated as premises so a fixture failure cannot read as a handoff failure:
+        // the pack authors no DIMID 0, so Earth is in the registry only through the registration
+        // under test; the production setter taught it, and the taught address sits in ITS set
+        // alone. Earth's world is the server's own overworld, always up — there is no dim load to
+        // do before asking either verb of it.
+        String taught = String.join("\n", firstBoot.client().arrange(
+                "stellurgytest arrange planet-teach " + OVERWORLD + " " + LEARNED_ABOUT));
+        ArrangementFailure.requireArranged(
+                "the overworld must be a body an authored galaxy registers: " + taught,
+                Reply.of(taught).ok() && Reply.of(taught).bool("local"));
+        String before = String.join("\n", firstBoot.client().read(
+                "stellurgytest planet knowledge " + OVERWORLD + " " + LEARNED_ABOUT));
+        ArrangementFailure.requireArranged(
+                "the taught address must sit in the overworld's own set and in no global one: " + before,
+                Reply.of(before).bool("local") && !Reply.of(before).bool("global"));
+
+        firstBoot.close();
+        firstBoot = null;
+
+        secondBoot = RealDedicatedServerHarness.startWith(harnessBoot(), workDir, /*cleanupOnClose=*/false);
+        String after = String.join("\n", secondBoot.client().read(
+                "stellurgytest planet knowledge " + OVERWORLD + " " + LEARNED_ABOUT));
+
+        // THE HANDOFF. The pack authors no body at dim 0, so Earth crosses the restart through the
+        // save alone, and what it learned must come back on the body that learned it — a load that
+        // promoted Earth's finding to the pack's global floor would put it in every pad's list in
+        // the galaxy.
+        assertTrue("what the overworld learned must still be known to it on the next server"
+                + " (before=" + before + " after=" + after + ")", Reply.of(after).bool("local"));
+        assertTrue("the load must not promote the overworld's learning into the global floor"
                 + " (before=" + before + " after=" + after + ")", !Reply.of(after).bool("global"));
     }
 }
