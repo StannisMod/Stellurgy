@@ -134,7 +134,7 @@ final class PlayerChatVerbs {
             boolean wantConnected = args.length >= 6 && "connected".equalsIgnoreCase(args[5]);
             boolean hasRecorder = SentPacketRecorder.of(probe.fakePlayer) != null;
             if (wantConnected && !hasRecorder) {
-                SentPacketRecorder.connect(server, probe.fakePlayer);
+                SentPacketRecorder.connect(server, probe.fakePlayer, this::readSPacketChatComponent);
             } else if (!wantConnected && hasRecorder) {
                 SentPacketRecorder.disconnect(probe.fakePlayer);
             }

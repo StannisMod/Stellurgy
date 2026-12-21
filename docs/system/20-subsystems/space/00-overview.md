@@ -87,7 +87,9 @@ MECH-SPC-21, the subsystem's composition and lifecycle, is below because both ha
 "already built in this JVM" (`SpaceSubsystem.java:237, 202-204`) [V]. Per-tick order is clock, transit, entry, descent,
 cell crossings, crew rebind, sky producer, GC (`SpaceSubsystemEvents.java:76-101`) [V]. `launchBody` resolves a
 launch dimension to the ONE body a ship leaving it leaves, or `null` — then the entry uses the configured home
-anchor (`SpaceSubsystem.java:357-377`) [V].
+anchor (`SpaceSubsystem.java:357-377`) [V]. `frameBodyAt` answers the body whose frame a cell rides, or `null`
+for a void cell (`SpaceSubsystem.java:700-704`) [V] — public for the ship-side satellite release (C34), which
+resolves a craft's frame body through that one rule instead of a second copy of it.
 
 ## Integration seams
 

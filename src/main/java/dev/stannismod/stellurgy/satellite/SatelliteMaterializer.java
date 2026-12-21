@@ -97,8 +97,9 @@ public final class SatelliteMaterializer {
         world.spawnEntity(new EntitySatellite(world, satellite.getId(), pos[0], pos[1], pos[2]));
     }
 
-    /** The cell a slot world is bound to, or empty for one bound to none. */
-    private static Optional<GalacticCoord> cellOf(int slotDim) {
+    /** The cell a slot world is bound to, or empty for one bound to none. Public: the ship-side
+     *  satellite release asks the same question of the acting tile's world. */
+    public static Optional<GalacticCoord> cellOf(int slotDim) {
         SpaceSubsystem stack = Stellurgy.spaceSubsystem();
         if (stack == null) {
             return Optional.empty();

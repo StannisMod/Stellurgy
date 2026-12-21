@@ -1,17 +1,35 @@
 package dev.stannismod.stellurgy.tile;
 
+import dev.stannismod.stellurgy.Stellurgy;
 import dev.stannismod.stellurgy.api.FreeFlightInput;
 import dev.stannismod.stellurgy.api.FreeFlightPhysics;
 import dev.stannismod.stellurgy.api.StellurgyBlocks;
+import dev.stannismod.stellurgy.api.satellite.ReleaseWant;
+import dev.stannismod.stellurgy.api.satellite.SatelliteBase;
 import dev.stannismod.stellurgy.integration.vs.VSIntegration;
+import dev.stannismod.stellurgy.inventory.TextureResources;
+import dev.stannismod.stellurgy.satellite.SatellitePlacement;
+import dev.stannismod.stellurgy.satellite.SatelliteRelease;
+import dev.stannismod.stellurgy.tile.hatch.TileSatelliteHatch;
+import dev.stannismod.stellurgy.libvulpes.LibVulpes;
+import dev.stannismod.stellurgy.libvulpes.inventory.GuiHandler;
+import dev.stannismod.stellurgy.libvulpes.inventory.modules.IButtonInventory;
+import dev.stannismod.stellurgy.libvulpes.inventory.modules.IGuiCallback;
 import dev.stannismod.stellurgy.libvulpes.inventory.modules.IModularInventory;
 import dev.stannismod.stellurgy.libvulpes.inventory.modules.ModuleBase;
+import dev.stannismod.stellurgy.libvulpes.inventory.modules.ModuleButton;
+import dev.stannismod.stellurgy.libvulpes.inventory.modules.ModuleNumericTextbox;
+import dev.stannismod.stellurgy.libvulpes.inventory.modules.ModuleTab;
+import dev.stannismod.stellurgy.libvulpes.inventory.modules.ModuleText;
+import dev.stannismod.stellurgy.libvulpes.network.PacketHandler;
+import dev.stannismod.stellurgy.libvulpes.util.INetworkMachine;
 import dev.stannismod.stellurgy.libvulpes.util.MachineReach;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.ITickable;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.ResourceLocation;
 import org.joml.AxisAngle4d;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
@@ -23,8 +41,13 @@ import org.valkyrienskies.mod.common.ships.ship_transform.ShipTransform;
 import org.valkyrienskies.mod.common.ships.ship_world.PhysicsObject;
 import org.valkyrienskies.api.TransformType;
 
+import io.netty.buffer.ByteBuf;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Locale;
+import java.util.OptionalDouble;
 
 /**
  * Advanced Flight Computer — the block that marks an assembled craft as a
@@ -52,7 +75,8 @@ import java.util.List;
  */
 public class TileAdvancedFlightComputer extends TileEntity
         implements IModularInventory, ITickable, IPhysicsBlockController,
-        dev.stannismod.stellurgy.network.IShipReadoutReceiver {
+        dev.stannismod.stellurgy.network.IShipReadoutReceiver,
+        INetworkMachine, IGuiCallback, IButtonInventory {
 
     private static final String NBT_FLIGHT_ASSIST = "faEnabled";
     private static final String NBT_STATION_KEEPING = "stationKeeping";
@@ -60,6 +84,64 @@ public class TileAdvancedFlightComputer extends TileEntity
     private static final String NBT_ENTRY_LATCHED = "entryLatched";
     private static final String NBT_CRUISE = "cruiseSetpoint";
     private static final String NBT_MOTION = "motionSlot";
+    private static final String NBT_RELEASE_INCLINATION = "releaseInclination";
+
+    // ---- The release tab ------------------------------------------------------------------------
+    //
+    // The ship-side satellite release's panel: the numbers are COMPUTED from where this craft
+    // stands, never typed — the tab is the ship-side analogue of the rocket's guidance-computer
+    // release screen with the redirect's difference. Its net ids are this tile's own space: the
+    // computer extends no machine, so they start at zero.
+
+    private static final byte NET_TAB_SWITCH = 0;
+    private static final byte NET_RELEASE_INCLINATION = 1;
+    private static final byte NET_RELEASE_CONFIRM = 2;
+    private static final byte NET_RELEASE_PLAN = 3;
+
+    private static final int TAB_FLIGHT = 0;
+    private static final int TAB_RELEASE = 1;
+    /**
+     * Hatch rows the tab shows; a ship with more is told the count and served by the bay's own
+     * button, which needs no manifest to name its hatch. The GUI is a fixed sheet, not a scroller.
+     */
+    private static final int MANIFEST_ROWS = 5;
+    /** Confirm button ids start here, clear of the tab button ids (0 and 1) in this GUI. */
+    private static final int BUTTON_CONFIRM = 100;
+
+    /**
+     * The GUI's tab row: flight readout (0) or the release panel (1). Transient screen state, and
+     * per side — each side's own tile instance carries its own selection, the client's across the
+     * re-opens a tab switch causes. Built LAZILY by {@link #tabRow()}: the row's names are read
+     * through the mod's sided proxy, which Forge assigns at mod load, so a tile constructed outside
+     * a loaded mod — a bare construction, as tests build one — must not build its GUI yet.
+     */
+    private ModuleTab tabModule;
+
+    /**
+     * The inclination stated on the release tab, degrees, with {@link #releaseInclinationStated}
+     * false while the box is blank — blank means the purpose's default, whatever the hatch holds.
+     * PERSISTED beside the flight settings for the same reason the guidance computer persists its
+     * own: a typed course survives the screen closing.
+     */
+    private boolean releaseInclinationStated;
+    private double releaseInclinationDeg;
+
+    private ModuleNumericTextbox inclinationBox;
+    /** What the server last said a release from here would get; {@link ReleasePlan#unknown()} until it has. */
+    private ReleasePlan releasePlan = ReleasePlan.unknown();
+    /** The hatch the pressed confirm button names, held only between the press and its packet. */
+    private BlockPos confirmingHatch;
+
+    /** The tab row, built on first ask — always from a GUI context, where the proxy is long assigned. */
+    private ModuleTab tabRow() {
+        if (tabModule == null) {
+            tabModule = new ModuleTab(4, 0, 0, this, 2, new String[]{
+                    LibVulpes.proxy.getLocalizedString("msg.afc.tab.flight"),
+                    LibVulpes.proxy.getLocalizedString("msg.afc.tab.release")},
+                    new ResourceLocation[][]{TextureResources.tabPlanetTracking, TextureResources.tabAsteroid});
+        }
+        return tabModule;
+    }
 
     /**
      * The craft's MOTION slot: the one motion intent this computer flies when it is given one, its
@@ -2018,6 +2100,11 @@ public class TileAdvancedFlightComputer extends TileEntity
         NBTTagCompound slot = new NBTTagCompound();
         motion.writeToNBT(slot);
         nbt.setTag(NBT_MOTION, slot);
+        // The release tab's typed inclination; absent means the box was left blank, which is the
+        // purpose's default, so a fresh computer starts there too.
+        if (releaseInclinationStated) {
+            nbt.setDouble(NBT_RELEASE_INCLINATION, releaseInclinationDeg);
+        }
         return nbt;
     }
 
@@ -2073,15 +2160,481 @@ public class TileAdvancedFlightComputer extends TileEntity
                     + "motion order that could not be read back ({}); the slot is EMPTY, so the craft is "
                     + "not flying it — it was not carried out, it was lost", getPos(), nbt.getTag(NBT_MOTION));
         }
+        // Absent key -> the release tab's box is blank: the purpose's default.
+        releaseInclinationStated = nbt.hasKey(NBT_RELEASE_INCLINATION);
+        releaseInclinationDeg = releaseInclinationStated ? nbt.getDouble(NBT_RELEASE_INCLINATION) : 0d;
     }
 
     @Override
     public List<ModuleBase> getModules(int ID, EntityPlayer player) {
+        List<ModuleBase> modules = new LinkedList<>();
+        modules.add(tabRow());
+        if (tabRow().getTab() == TAB_RELEASE) {
+            // The release panel. Only the server knows the universe, so the open screen is told what
+            // a release from here would get (NET_RELEASE_PLAN) and renders what it was told.
+            if (world.isRemote) {
+                buildReleaseTab(modules);
+            } else {
+                sendReleasePlan(player);
+            }
+            return modules;
+        }
         // The ship's readout. Anyone who opens the console reads it, own ship or not: the audience is
         // the container itself, which the server tick finds and sends to (see pushReadouts).
-        List<ModuleBase> modules = new LinkedList<>();
         modules.add(new dev.stannismod.stellurgy.inventory.ModuleShipReadout(8, 18, this));
         return modules;
+    }
+
+    // ---- The release tab's wiring --------------------------------------------------------------
+
+    /**
+     * The satellite hatches this computer's own craft carries, as the ship's blocks are visited:
+     * {@code null} when the craft is named but its hull cannot be surveyed — an unknown that must not
+     * read as "none", or a five-hatch ship would show an empty manifest and nothing would say so. An
+     * acting tile riding no craft carries none, which is a true empty list.
+     */
+    private List<TileSatelliteHatch> shipHatches() {
+        List<TileSatelliteHatch> hatches = new LinkedList<>();
+        if (world == null) {
+            return hatches;
+        }
+        String ship = VSIntegration.shipIdOfBlock(world, pos);
+        if (ship == null) {
+            return hatches;
+        }
+        boolean surveyed = VSIntegration.visitShipBlocks(world, java.util.UUID.fromString(ship), block -> {
+            if (!world.isBlockLoaded(block)) {
+                return;
+            }
+            TileEntity tile = world.getTileEntity(block);
+            if (tile instanceof TileSatelliteHatch) {
+                hatches.add((TileSatelliteHatch) tile);
+            }
+        });
+        return surveyed ? hatches : null;
+    }
+
+    /** Tell the opening player what a release from where this craft stands would get. */
+    private void sendReleasePlan(EntityPlayer player) {
+        releasePlan = computeReleasePlan();
+        PacketHandler.sendToPlayer(new dev.stannismod.stellurgy.libvulpes.network.PacketMachine(this, NET_RELEASE_PLAN), player);
+    }
+
+    private ReleasePlan computeReleasePlan() {
+        SatellitePlacement.Answer<SatelliteRelease.Site> site = SatelliteRelease.siteOf(this);
+        if (!site.isPresent()) {
+            return ReleasePlan.refused(site.refusal());
+        }
+        SatelliteRelease.Site where = site.get();
+        SatellitePlacement.Answer<SatellitePlacement.AltitudeBounds> bounds =
+                SatellitePlacement.boundsAbout(where.reg, where.body, where.props, where.tick);
+        if (!bounds.isPresent()) {
+            return ReleasePlan.refused(bounds.refusal());
+        }
+        List<TileSatelliteHatch> hatches = shipHatches();
+        boolean manifestKnown = hatches != null;
+        if (!manifestKnown) {
+            hatches = new LinkedList<>();
+        }
+        hatches.removeIf(hatch -> hatch.getStackInSlot(0).isEmpty());
+        ReleasePlan.Row[] rows = new ReleasePlan.Row[Math.min(hatches.size(), MANIFEST_ROWS)];
+        for (int i = 0; i < rows.length; i++) {
+            rows[i] = rowOf(hatches.get(i));
+        }
+        double latitudeRad = SatellitePlacement.latitudeOf(where.positionM);
+        double[] range = SatellitePlacement.admissibleInclinations(latitudeRad);
+        return new ReleasePlan(true, null, where.altitudeM() / 1000d, where.periodTicks(),
+                Math.toDegrees(latitudeRad), Math.toDegrees(range[0]), Math.toDegrees(range[1]),
+                bounds.get().lowestM / 1000d, bounds.get().highestM / 1000d,
+                rows, hatches.size() - rows.length, manifestKnown);
+    }
+
+    private ReleasePlan.Row rowOf(TileSatelliteHatch hatch) {
+        SatelliteBase satellite = hatch.getSatellite();
+        if (satellite != null) {
+            return new ReleasePlan.Row(hatch.getPos(), satellite.getName(), satellite.releaseWant());
+        }
+        net.minecraft.item.ItemStack stack = hatch.getStackInSlot(0);
+        String holds = stack.getItem() == dev.stannismod.stellurgy.api.StellurgyItems.itemSpaceStation
+                ? LibVulpes.proxy.getLocalizedString("msg.afc.releaseStation")
+                : LibVulpes.proxy.getLocalizedString("msg.afc.releaseUnresolvable");
+        return new ReleasePlan.Row(hatch.getPos(), holds, ReleaseWant.of(ReleaseWant.Optimand.NONE));
+    }
+
+    /** The inclination stated on the release tab, radians; empty while the box is blank. */
+    private OptionalDouble statedInclination() {
+        return releaseInclinationStated ? OptionalDouble.of(Math.toRadians(releaseInclinationDeg))
+                : OptionalDouble.empty();
+    }
+
+    private void confirmRelease(EntityPlayer player, BlockPos hatchPos) {
+        TileEntity tile = world.getTileEntity(hatchPos);
+        if (!(tile instanceof TileSatelliteHatch)) {
+            player.sendMessage(new net.minecraft.util.text.TextComponentTranslation("msg.afc.releaseGone"));
+            return;
+        }
+        SatellitePlacement.Answer<String> outcome =
+                SatelliteRelease.releaseAt(this, (TileSatelliteHatch) tile, statedInclination());
+        if (!outcome.isPresent()) {
+            // Refuse-and-stay: the hatch keeps what it holds and the actor is told the reason, never
+            // a silent press.
+            Stellurgy.logger.warn("[RELEASE] a release from the computer at " + pos + " was refused: "
+                    + outcome.refusal());
+            player.sendMessage(new net.minecraft.util.text.TextComponentTranslation(
+                    "msg.afc.releaseRefused", outcome.refusal()));
+            return;
+        }
+        Stellurgy.logger.info("[RELEASE] " + outcome.get());
+        // Re-open on the release tab: the manifest the player just acted on, as it now is.
+        player.openGui(Stellurgy.instance, GuiHandler.guiId.MODULARNOINV.ordinal(),
+                getWorld(), pos.getX(), pos.getY(), pos.getZ());
+    }
+
+    // ---- The release tab's client face ---------------------------------------------------------
+
+    private void buildReleaseTab(List<ModuleBase> modules) {
+        modules.add(new ModuleText(8, 18, LibVulpes.proxy.getLocalizedString("msg.afc.releaseInclination"), 0x2a2a2a));
+        inclinationBox = new ModuleNumericTextbox(this, 120, 16, 48, 12, 3);
+        inclinationBox.setText(releaseInclinationStated
+                ? String.valueOf(Math.round(releaseInclinationDeg)) : "");
+        modules.add(inclinationBox);
+        modules.add(new ModuleText(8, 34, rangeLine(), 0x2a2a2a));
+        modules.add(new ModuleText(8, 46, planLine(), 0x2a2a2a));
+        int y = 58;
+        if (!releasePlan.manifestKnown) {
+            // The hull could not be surveyed: an unknown, shown as one — the bay's own button needs
+            // no manifest, so it stays the way to act.
+            modules.add(new ModuleText(8, y, LibVulpes.proxy.getLocalizedString("msg.afc.releaseManifestUnavailable"), 0x2a2a2a));
+            return;
+        }
+        for (int i = 0; i < releasePlan.rows.length; i++, y += 22) {
+            ReleasePlan.Row row = releasePlan.rows[i];
+            modules.add(new ModuleText(8, y, row.holds, 0x2a2a2a));
+            modules.add(new ModuleText(8, y + 10, wantLine(row), 0x2a2a2a));
+            modules.add(new ModuleButton(124, y, BUTTON_CONFIRM + i,
+                    LibVulpes.proxy.getLocalizedString("msg.afc.releaseConfirm"), this,
+                    dev.stannismod.stellurgy.libvulpes.inventory.TextureResources.buttonBuild,
+                    wantTooltip(row), 48, 16));
+        }
+        if (releasePlan.overflow > 0) {
+            modules.add(new ModuleText(8, y, String.format(Locale.ROOT, "+%d — %s", releasePlan.overflow,
+                    LibVulpes.proxy.getLocalizedString("msg.afc.releaseAtTheBay")), 0x2a2a2a));
+        }
+    }
+
+    /** The inclinations a release from here admits, rounded OUTWARD so every degree shown is one. */
+    private String rangeLine() {
+        if (!releasePlan.known || releasePlan.refusal != null) {
+            return "";
+        }
+        return String.format(Locale.ROOT, "%s %.0f°–%.0f° (%.0f°%s)",
+                LibVulpes.proxy.getLocalizedString("msg.afc.releaseRange"),
+                Math.ceil(releasePlan.lowDeg), Math.floor(releasePlan.highDeg),
+                Math.abs(releasePlan.latitudeDeg), releasePlan.latitudeDeg >= 0d ? "N" : "S");
+    }
+
+    private String planLine() {
+        if (!releasePlan.known) {
+            return "";
+        }
+        if (releasePlan.refusal != null) {
+            return releasePlan.refusal;
+        }
+        return String.format(Locale.ROOT, "%s %.0f km · %.0f min",
+                LibVulpes.proxy.getLocalizedString("msg.afc.releaseHere"),
+                releasePlan.altitudeKm, releasePlan.periodTicks / 1200d);
+    }
+
+    /** The row's want phrase: what the type optimizes, the inclination it prefers, and — shown,
+     *  never enforced — how the typed one differs. */
+    private String wantLine(ReleasePlan.Row row) {
+        ReleaseWant want = row.want;
+        StringBuilder line = new StringBuilder(LibVulpes.proxy.getLocalizedString(wantKey(want.optimand())));
+        if (want.preferredInclinationRad().isPresent()) {
+            long preferred = Math.round(Math.toDegrees(want.preferredInclinationRad().getAsDouble()));
+            line.append(' ').append(preferred).append("°");
+            if (releaseInclinationStated && Math.round(releaseInclinationDeg) != preferred) {
+                line.append(" / ").append(Math.round(releaseInclinationDeg)).append("°");
+            }
+        }
+        return line.toString();
+    }
+
+    private String wantTooltip(ReleasePlan.Row row) {
+        ReleaseWant want = row.want;
+        String tip = row.holds + "\n" + LibVulpes.proxy.getLocalizedString(wantSentenceKey(want.optimand()));
+        if (want.preferredInclinationRad().isPresent()) {
+            long preferred = Math.round(Math.toDegrees(want.preferredInclinationRad().getAsDouble()));
+            tip += "\n" + String.format(Locale.ROOT, "%s %d°",
+                    LibVulpes.proxy.getLocalizedString("msg.afc.releasePrefers"), preferred);
+            if (preferred < Math.ceil(releasePlan.lowDeg) || preferred > Math.floor(releasePlan.highDeg)) {
+                tip += " — " + LibVulpes.proxy.getLocalizedString("msg.afc.releaseNotFromHere");
+            }
+            if (releaseInclinationStated && Math.round(releaseInclinationDeg) != preferred) {
+                tip += "\n" + String.format(Locale.ROOT, "%s %d°",
+                        LibVulpes.proxy.getLocalizedString("msg.afc.releaseTyped"), Math.round(releaseInclinationDeg));
+            }
+        }
+        return tip;
+    }
+
+    private static String wantKey(ReleaseWant.Optimand optimand) {
+        switch (optimand) {
+            case COVERAGE: return "msg.afc.want.coverage";
+            case WINDOWS: return "msg.afc.want.windows";
+            case POWER: return "msg.afc.want.power";
+            case OVER_TARGET: return "msg.afc.want.overTarget";
+            default: return "msg.afc.want.none";
+        }
+    }
+
+    private static String wantSentenceKey(ReleaseWant.Optimand optimand) {
+        switch (optimand) {
+            case COVERAGE: return "msg.afc.wantSentence.coverage";
+            case WINDOWS: return "msg.afc.wantSentence.windows";
+            case POWER: return "msg.afc.wantSentence.power";
+            case OVER_TARGET: return "msg.afc.wantSentence.overTarget";
+            default: return "msg.afc.wantSentence.none";
+        }
+    }
+
+    // ---- IGuiCallback / IButtonInventory -------------------------------------------------------
+
+    @Override
+    public void onModuleUpdated(ModuleBase module) {
+        if (module == tabModule) {
+            PacketHandler.sendToServer(new dev.stannismod.stellurgy.libvulpes.network.PacketMachine(this, NET_TAB_SWITCH));
+        } else if (module == inclinationBox) {
+            String text = inclinationBox.getText();
+            releaseInclinationStated = !text.isEmpty() && !"-".equals(text);
+            try {
+                releaseInclinationDeg = releaseInclinationStated ? Long.parseLong(text) : 0d;
+            } catch (NumberFormatException tooLong) {
+                releaseInclinationStated = false;
+            }
+            PacketHandler.sendToServer(new dev.stannismod.stellurgy.libvulpes.network.PacketMachine(this, NET_RELEASE_INCLINATION));
+        }
+    }
+
+    @Override
+    @SideOnly(Side.CLIENT)
+    public void onInventoryButtonPressed(int buttonId) {
+        if (buttonId >= BUTTON_CONFIRM && buttonId < BUTTON_CONFIRM + releasePlan.rows.length) {
+            confirmingHatch = releasePlan.rows[buttonId - BUTTON_CONFIRM].hatch;
+            PacketHandler.sendToServer(new dev.stannismod.stellurgy.libvulpes.network.PacketMachine(this, NET_RELEASE_CONFIRM));
+        }
+    }
+
+    // ---- INetworkMachine -----------------------------------------------------------------------
+
+    @Override
+    public boolean canBeUsedBy(EntityPlayer player) {
+        return MachineReach.reaches(player, this);
+    }
+
+    @Override
+    public void writeDataToNetwork(ByteBuf out, byte id) {
+        if (id == NET_TAB_SWITCH) {
+            out.writeShort(tabRow().getTab());
+        } else if (id == NET_RELEASE_INCLINATION) {
+            out.writeBoolean(releaseInclinationStated);
+            out.writeDouble(releaseInclinationDeg);
+        } else if (id == NET_RELEASE_CONFIRM) {
+            out.writeInt(confirmingHatch.getX());
+            out.writeInt(confirmingHatch.getY());
+            out.writeInt(confirmingHatch.getZ());
+        } else if (id == NET_RELEASE_PLAN) {
+            releasePlan.write(out);
+        }
+    }
+
+    @Override
+    public void readDataFromNetwork(ByteBuf in, byte packetId, NBTTagCompound nbt) {
+        if (packetId == NET_TAB_SWITCH) {
+            nbt.setShort("tab", in.readShort());
+        } else if (packetId == NET_RELEASE_INCLINATION) {
+            nbt.setBoolean("stated", in.readBoolean());
+            nbt.setDouble("inclination", in.readDouble());
+        } else if (packetId == NET_RELEASE_CONFIRM) {
+            nbt.setInteger("hx", in.readInt());
+            nbt.setInteger("hy", in.readInt());
+            nbt.setInteger("hz", in.readInt());
+        } else if (packetId == NET_RELEASE_PLAN) {
+            ReleasePlan.readInto(in, nbt);
+        }
+    }
+
+    @Override
+    public void useNetworkData(EntityPlayer player, Side side, byte id, NBTTagCompound nbt) {
+        if (side.isServer()) {
+            if (id == NET_TAB_SWITCH) {
+                tabRow().setTab(nbt.getShort("tab"));
+                player.openGui(Stellurgy.instance, GuiHandler.guiId.MODULARNOINV.ordinal(),
+                        getWorld(), pos.getX(), pos.getY(), pos.getZ());
+            } else if (id == NET_RELEASE_INCLINATION) {
+                releaseInclinationStated = nbt.getBoolean("stated");
+                releaseInclinationDeg = nbt.getDouble("inclination");
+                markDirty();
+            } else if (id == NET_RELEASE_CONFIRM) {
+                confirmRelease(player, new BlockPos(nbt.getInteger("hx"), nbt.getInteger("hy"),
+                        nbt.getInteger("hz")));
+            }
+        } else if (id == NET_RELEASE_PLAN) {
+            releasePlan = ReleasePlan.read(nbt);
+        }
+    }
+
+    /** What the server last said a release from here would get, as the open screen renders it. */
+    private static final class ReleasePlan {
+        static ReleasePlan unknown() {
+            return new ReleasePlan(false, null, 0d, 0L, 0d, 0d, 0d, 0d, 0d, new Row[0], 0, true);
+        }
+
+        static ReleasePlan refused(String why) {
+            return new ReleasePlan(true, why, 0d, 0L, 0d, 0d, 0d, 0d, 0d, new Row[0], 0, true);
+        }
+
+        final boolean known;
+        /** Why no release can be computed from here; {@code null} when one can. */
+        final String refusal;
+        final double altitudeKm;
+        final long periodTicks;
+        final double latitudeDeg;
+        final double lowDeg;
+        final double highDeg;
+        final double boundsLowKm;
+        final double boundsHighKm;
+        final Row[] rows;
+        final int overflow;
+        /** Whether the manifest rows are the craft's hatches; false means the hull could not be surveyed. */
+        final boolean manifestKnown;
+
+        ReleasePlan(boolean known, String refusal, double altitudeKm, long periodTicks,
+                    double latitudeDeg, double lowDeg, double highDeg, double boundsLowKm,
+                    double boundsHighKm, Row[] rows, int overflow, boolean manifestKnown) {
+            this.known = known;
+            this.refusal = refusal;
+            this.altitudeKm = altitudeKm;
+            this.periodTicks = periodTicks;
+            this.latitudeDeg = latitudeDeg;
+            this.lowDeg = lowDeg;
+            this.highDeg = highDeg;
+            this.boundsLowKm = boundsLowKm;
+            this.boundsHighKm = boundsHighKm;
+            this.rows = rows;
+            this.overflow = overflow;
+            this.manifestKnown = manifestKnown;
+        }
+
+        void write(ByteBuf out) {
+            out.writeBoolean(known);
+            if (!known) {
+                return;
+            }
+            out.writeBoolean(refusal != null);
+            if (refusal != null) {
+                new net.minecraft.network.PacketBuffer(out).writeString(refusal);
+                return;
+            }
+            out.writeDouble(altitudeKm);
+            out.writeLong(periodTicks);
+            out.writeDouble(latitudeDeg);
+            out.writeDouble(lowDeg);
+            out.writeDouble(highDeg);
+            out.writeDouble(boundsLowKm);
+            out.writeDouble(boundsHighKm);
+            out.writeByte(rows.length);
+            net.minecraft.network.PacketBuffer strings = new net.minecraft.network.PacketBuffer(out);
+            for (Row row : rows) {
+                out.writeInt(row.hatch.getX());
+                out.writeInt(row.hatch.getY());
+                out.writeInt(row.hatch.getZ());
+                strings.writeString(row.holds);
+                out.writeByte(row.want.optimand().ordinal());
+                if (row.want.preferredInclinationRad().isPresent()) {
+                    out.writeBoolean(true);
+                    out.writeDouble(row.want.preferredInclinationRad().getAsDouble());
+                } else {
+                    out.writeBoolean(false);
+                }
+            }
+            out.writeInt(overflow);
+            out.writeBoolean(manifestKnown);
+        }
+
+        static void readInto(ByteBuf in, NBTTagCompound nbt) {
+            nbt.setBoolean("pKnown", in.readBoolean());
+            if (!nbt.getBoolean("pKnown")) {
+                return;
+            }
+            if (in.readBoolean()) {
+                nbt.setString("pRefusal", new net.minecraft.network.PacketBuffer(in).readString(32767));
+                return;
+            }
+            nbt.setDouble("pAlt", in.readDouble());
+            nbt.setLong("pPer", in.readLong());
+            nbt.setDouble("pLat", in.readDouble());
+            nbt.setDouble("pLow", in.readDouble());
+            nbt.setDouble("pHigh", in.readDouble());
+            nbt.setDouble("pBLo", in.readDouble());
+            nbt.setDouble("pBHi", in.readDouble());
+            int count = in.readUnsignedByte();
+            net.minecraft.network.PacketBuffer strings = new net.minecraft.network.PacketBuffer(in);
+            net.minecraft.nbt.NBTTagList rowList = new net.minecraft.nbt.NBTTagList();
+            for (int i = 0; i < count; i++) {
+                NBTTagCompound row = new NBTTagCompound();
+                row.setInteger("hx", in.readInt());
+                row.setInteger("hy", in.readInt());
+                row.setInteger("hz", in.readInt());
+                row.setString("holds", strings.readString(32767));
+                row.setInteger("wOpt", in.readUnsignedByte());
+                boolean has = in.readBoolean();
+                row.setBoolean("wHas", has);
+                if (has) {
+                    row.setDouble("wDeg", in.readDouble());
+                }
+                rowList.appendTag(row);
+            }
+            nbt.setTag("pRows", rowList);
+            nbt.setInteger("pOver", in.readInt());
+            nbt.setBoolean("pMan", in.readBoolean());
+        }
+
+        static ReleasePlan read(NBTTagCompound nbt) {
+            if (!nbt.getBoolean("pKnown")) {
+                return unknown();
+            }
+            if (nbt.hasKey("pRefusal")) {
+                return refused(nbt.getString("pRefusal"));
+            }
+            net.minecraft.nbt.NBTTagList rowList = nbt.getTagList("pRows", 10);
+            Row[] rows = new Row[rowList.tagCount()];
+            for (int i = 0; i < rows.length; i++) {
+                NBTTagCompound row = rowList.getCompoundTagAt(i);
+                ReleaseWant want = row.getBoolean("wHas")
+                        ? ReleaseWant.of(ReleaseWant.Optimand.values()[row.getInteger("wOpt")],
+                                row.getDouble("wDeg"))
+                        : ReleaseWant.of(ReleaseWant.Optimand.values()[row.getInteger("wOpt")]);
+                rows[i] = new Row(new BlockPos(row.getInteger("hx"), row.getInteger("hy"),
+                        row.getInteger("hz")), row.getString("holds"), want);
+            }
+            return new ReleasePlan(true, null, nbt.getDouble("pAlt"), nbt.getLong("pPer"),
+                    nbt.getDouble("pLat"), nbt.getDouble("pLow"), nbt.getDouble("pHigh"),
+                    nbt.getDouble("pBLo"), nbt.getDouble("pBHi"), rows, nbt.getInteger("pOver"),
+                    nbt.getBoolean("pMan"));
+        }
+
+        static final class Row {
+            final BlockPos hatch;
+            final String holds;
+            final ReleaseWant want;
+
+            Row(BlockPos hatch, String holds, ReleaseWant want) {
+                this.hatch = hatch;
+                this.holds = holds;
+                this.want = want;
+            }
+        }
     }
 
     @Override

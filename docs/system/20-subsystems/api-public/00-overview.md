@@ -92,8 +92,9 @@ plain numbers — the law half the stat block delegates to), and `propulsion/Cla
 | `EntityRocketBase` | abstract rocket entity: infrastructure links, fuel abstract API, orbit/dismantle events |
 | `SatelliteRegistry` | static: name→class, itemstack→properties, id lookup from chip/chassis NBT (key asked of the `ISatelliteIdItem`; the live-satellite lookup itself is `DimensionManager.getSatellite(stack)`) |
 | `FuelRegistry` | static singleton: 7 `FuelType`s, each a set of fluid/item `FuelEntry` + multiplier |
-| `SatelliteBase` | abstract satellite: properties, battery, tick, orbit, dated equipment epoch, NBT, GUI-sync hooks |
+| `SatelliteBase` | abstract satellite: properties, battery, tick, orbit, dated equipment epoch, NBT, GUI-sync hooks, per-type release want |
 | `SatelliteProperties` | persisted satellite spec: power gen/storage, maxData, type, weight, id |
+| `ReleaseWant` | a type's release want: the `Optimand` its purpose serves + the inclination it prefers; derived from the type, never stored |
 | `DataStorage` | typed data buffer (`DataType` enum) with lock/adopt/wildcard semantics |
 | `StellarBody` | star/black-hole node: sub-stars, planets map, temperature→RGB, NBT |
 | `IDimensionProperties` | read/write contract for a planet dimension (impl in dimension-planets) |

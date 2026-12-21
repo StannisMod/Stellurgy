@@ -48,8 +48,10 @@ keeping their packages; the `checkModuleBoundary` build task holds that line.
 
 **Does NOT own**: the transit itself (`ShipTransitManager` — this subsystem is its first production
 caller), where a target comes from (the navigation computer and its crystals), what happens on the way
-(path hazards, misjumps, emergency exits — planned), how a hull is damaged (planned), or how much a
-hull weighs (a named seam, see MECH-HYP-09).
+(path hazards, misjumps, emergency exits — planned), how a hull is damaged (planned), how much a
+hull weighs (a named seam, see MECH-HYP-09), or the satellite release tab the computer's GUI and
+machine ids also carry — a satellite-subsystem surface on this same tile, owned by C34 and
+[Satellite](satellite.md).
 
 ## Key types
 

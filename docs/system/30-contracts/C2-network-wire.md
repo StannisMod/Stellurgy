@@ -44,6 +44,13 @@ compound — `orbitLine` among its fields, the orbit line's altitude in km for a
 from that computer — written into the payload server-side (`TileGuidanceComputer.java:230-231`),
 decoded client-side (`:249`) and applied to the release readout (`:265`); it never reaches a disk
 save `[V]`.
+The flight computer's release tab rides the same channel on that tile's own machine ids (0 tab
+switch, 1 the stated inclination, 2 a confirm naming its hatch by position ints, 3 the computed
+plan). The plan reply decodes its machine payload into a transient compound — `pKnown`, `pRefusal`,
+`pAlt`, `pPer`, `pLat`, `pLow`, `pHigh`, `pBLo`, `pBHi`, `pOver`, and `pRows`, the per-hatch rows
+(`hx`/`hy`/`hz`, `holds`, `wOpt`, `wHas`, `wDeg`) — computed server-side from where the craft stands
+and applied to the open release tab (C34-10); it never reaches a disk save. The satellite hatch's
+own release button rides that tile's machine id 0 with an empty payload `[V]`.
 
 `PacketRegistry.registerAll` opens the channel with ONE ordered list (`PacketRegistry#declared`) during
 `Stellurgy#preInit`; the codec numbers the classes in list order — MECH-NW-01, INV-NW-01. The list

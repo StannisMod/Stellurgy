@@ -697,10 +697,12 @@ public final class SpaceSubsystem {
         return ZoneScale.extentRadiusBlocks(zoneBody, primaryOf(reg, zoneCell), tick);
     }
 
-    /** The body whose frame {@code cell} rides, or {@code null} when the cell is void. Read by the
-     *  crossing's frame math and by the slot pool's bind-time gravity capture, which needs the same
-     *  single answer to "whose frame is this cell". */
-    static dev.stannismod.stellurgy.universe.SystemBody frameBodyAt(
+    /** The body whose frame {@code cell} rides, or {@code null} when the cell is void. Public for the
+     *  same reason {@link #launchBody(int)} is: the ship-side satellite release resolves the body a
+     *  craft's cell orbits through this same rule, not a second copy of it. In-package, the crossing's
+     *  frame math and the slot pool's bind-time gravity capture read it too — one answer to "whose
+     *  frame is this cell" for all of them. */
+    public static dev.stannismod.stellurgy.universe.SystemBody frameBodyAt(
             dev.stannismod.stellurgy.universe.UniverseRegistry reg, GalacticCoord cell) {
         if (reg == null || cell == null) {
             return null;

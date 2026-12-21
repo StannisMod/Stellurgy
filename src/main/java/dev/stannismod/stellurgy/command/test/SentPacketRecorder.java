@@ -9,6 +9,7 @@ import net.minecraft.network.EnumConnectionState;
 import net.minecraft.network.EnumPacketDirection;
 import net.minecraft.network.NetHandlerPlayServer;
 import net.minecraft.network.NetworkManager;
+import dev.stannismod.stellurgy.Stellurgy;
 import net.minecraft.server.MinecraftServer;
 import net.minecraftforge.fml.common.network.handshake.NetworkDispatcher;
 import net.minecraftforge.fml.common.network.internal.FMLProxyPacket;
@@ -42,22 +43,46 @@ final class SentPacketRecorder extends ChannelOutboundHandlerAdapter {
     private final Map<String, Integer> byKind = new LinkedHashMap<>();
     /** Written by this connection's outbound handler; released with this recorder or by clear. */
     private final Map<String, String> lastPayloadByKind = new LinkedHashMap<>();
+    /** The text of the last chat packet, so a refusal's REASON is observable, not just its count. */
+    private String lastChat;
+    /**
+     * Why the last recording failed, when the recorder itself threw. A recorder that lets a
+     * recording error escape is killed by the pipeline — the connection's own {@code
+     * exceptionCaught} closes the channel — so one packet it cannot serialize takes the
+     * connection it records with it, and every later read answers "no recording connection".
+     * The failure is caught, logged, and reported as data instead; the connection outlives it.
+     */
+    private String writeError;
+    /**
+     * How an SPacketChat's component is read on the runtime this recorder lives in. The MCP getter is
+     * {@code @SideOnly(CLIENT)} — a dedicated server's SideTransformer strips it, so a direct call
+     * compiles and then throws NoSuchMethodError — and the client harness runs SRG names. The probe's
+     * reflective reader (handed over at {@code connect}) resolves either name, falling back to the field.
+     */
+    private final java.util.function.Function<net.minecraft.network.play.server.SPacketChat,
+            net.minecraft.util.text.ITextComponent> componentReader;
     private int total;
 
-    private SentPacketRecorder() {
+    private SentPacketRecorder(java.util.function.Function<net.minecraft.network.play.server.SPacketChat,
+            net.minecraft.util.text.ITextComponent> componentReader) {
+        this.componentReader = componentReader;
     }
 
     /**
      * Give {@code player} a recording connection: the embedded channel, the network manager on it in the PLAY
      * state, FML's server dispatcher, and the play handler, which sets {@code player.connection} itself.
+     * {@code componentReader} is how the recorder reads an SPacketChat's component on this runtime — see
+     * the field of that name for why it cannot be a plain getter call.
      */
-    static void connect(MinecraftServer server, EntityPlayerMP player) {
+    static void connect(MinecraftServer server, EntityPlayerMP player,
+                        java.util.function.Function<net.minecraft.network.play.server.SPacketChat,
+                                net.minecraft.util.text.ITextComponent> componentReader) {
         NetworkManager manager = new NetworkManager(EnumPacketDirection.SERVERBOUND);
         // Head first: an outbound write travels tail to head, so every handler added later (the chat tap)
         // sees a packet before this one swallows it. Registering the channel fires channelActive, which is
         // where the manager takes the channel as its own.
         EmbeddedChannel channel = new EmbeddedChannel();
-        channel.pipeline().addLast(NAME, new SentPacketRecorder());
+        channel.pipeline().addLast(NAME, new SentPacketRecorder(componentReader));
         channel.pipeline().addLast("packet_handler", manager);
         channel.pipeline().fireChannelActive();
         manager.setConnectionState(EnumConnectionState.PLAY);
@@ -72,7 +97,6 @@ final class SentPacketRecorder extends ChannelOutboundHandlerAdapter {
         }
         player.connection = null;
     }
-
     /** The recorder on {@code player}'s connection, or null when he has none or it is not a recording one. */
     static SentPacketRecorder of(EntityPlayerMP player) {
         if (player.connection == null || player.connection.netManager.channel() == null) {
@@ -85,13 +109,32 @@ final class SentPacketRecorder extends ChannelOutboundHandlerAdapter {
     public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) {
         String kind = kindOf(msg);
         synchronized (this) {
-            byKind.merge(kind, 1, Integer::sum);
-            total++;
-            if (msg instanceof FMLProxyPacket) {
-                io.netty.buffer.ByteBuf payload = ((FMLProxyPacket) msg).payload();
-                byte[] bytes = new byte[payload.readableBytes()];
-                payload.getBytes(payload.readerIndex(), bytes);
-                lastPayloadByKind.put(kind, java.util.Base64.getEncoder().encodeToString(bytes));
+            try {
+                byKind.merge(kind, 1, Integer::sum);
+                total++;
+                if (msg instanceof FMLProxyPacket) {
+                    io.netty.buffer.ByteBuf payload = ((FMLProxyPacket) msg).payload();
+                    byte[] bytes = new byte[payload.readableBytes()];
+                    payload.getBytes(payload.readerIndex(), bytes);
+                    lastPayloadByKind.put(kind, java.util.Base64.getEncoder().encodeToString(bytes));
+                }
+                // A chat packet's component, serialized as the wire carries it: the translation key and
+                // its `with` arguments verbatim. A server resolves no mod translations — its language
+                // map holds vanilla keys only — so a player-facing REASON rides the arguments, the half
+                // of the line no unformatted-text read reaches; this is the exact JSON a client would
+                // have translated for the player.
+                if (msg instanceof net.minecraft.network.play.server.SPacketChat) {
+                    net.minecraft.util.text.ITextComponent component =
+                            componentReader.apply((net.minecraft.network.play.server.SPacketChat) msg);
+                    if (component != null) {
+                        lastChat = net.minecraft.util.text.ITextComponent.Serializer.componentToJson(component);
+                    } else {
+                        writeError = "an SPacketChat's component could not be read on this runtime";
+                    }
+                }
+            } catch (Throwable t) {
+                writeError = t.toString();
+                Stellurgy.logger.warn("[stellurgytest] the sent-recorder failed to record an outbound " + kind, t);
             }
         }
         // Delivered nowhere: the write is complete as far as the sender is concerned.
@@ -122,10 +165,16 @@ final class SentPacketRecorder extends ChannelOutboundHandlerAdapter {
                     .append(e.getValue());
         }
         b.append("},\"lastPayloadByKind\":").append(new com.google.gson.Gson().toJson(lastPayloadByKind))
+                .append(",\"lastChat\":").append(lastChat == null ? null : "\"" + lastChat
+                        .replace("\\", "\\\\").replace("\"", "\\\"") + "\"")
+                .append(",\"writeError\":").append(writeError == null ? null : "\"" + writeError
+                        .replace("\\", "\\\\").replace("\"", "\\\"") + "\"")
                 .append(",\"cleared\":").append(clear).append('}');
         if (clear) {
             byKind.clear();
             lastPayloadByKind.clear();
+            lastChat = null;
+            writeError = null;
             total = 0;
         }
         return b.toString();

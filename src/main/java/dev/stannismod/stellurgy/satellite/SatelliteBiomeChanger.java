@@ -1,6 +1,7 @@
 package dev.stannismod.stellurgy.satellite;
 
 import dev.stannismod.stellurgy.api.StellurgyBiomes;
+import dev.stannismod.stellurgy.api.satellite.ReleaseWant;
 import dev.stannismod.stellurgy.api.satellite.SatelliteBase;
 import dev.stannismod.stellurgy.api.satellite.SatelliteProperties;
 import dev.stannismod.stellurgy.item.ItemBiomeChanger;
@@ -40,6 +41,13 @@ private int noise_val;
 
     public Biome getBiome() {
         return biomeId;
+    }
+
+    @Override
+    public ReleaseWant releaseWant() {
+        // It acts on the world below its target: the track must cross the target's band and revisit
+        // it, and where that band is the target's owner's to say, not the type's.
+        return ReleaseWant.of(ReleaseWant.Optimand.OVER_TARGET);
     }
 
     public void setBiome(Biome biomeId) {

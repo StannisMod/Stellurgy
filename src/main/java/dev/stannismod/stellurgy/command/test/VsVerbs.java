@@ -1946,6 +1946,19 @@ final class VsVerbs {
                         .append(",\"shipWorldY\":").append(shipWorld[1])
                         .append(",\"shipWorldZ\":").append(shipWorld[2]);
             }
+            // The craft's own POSE — the transform position of the ship managing the seat's block —
+            // read through the same production call the ship-side satellite release resolves its
+            // place by, so a test's expected standing point and the release's actual input are one
+            // quantity, not two readings of it. Absent when no ship manages the seat (a loose seat).
+            if (seatSub != null) {
+                double[] pose = dev.stannismod.stellurgy.integration.vs.VSIntegration
+                        .getShipWorldPosition(world, seatSub);
+                if (pose != null) {
+                    sb.append(",\"poseX\":").append(pose[0])
+                            .append(",\"poseY\":").append(pose[1])
+                            .append(",\"poseZ\":").append(pose[2]);
+                }
+            }
             sb.append("}");
             ProbeShared.send(sender, sb.toString());
             return;

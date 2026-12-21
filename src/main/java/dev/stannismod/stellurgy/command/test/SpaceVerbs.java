@@ -920,6 +920,36 @@ final class SpaceVerbs {
                 return;
             }
             ((dev.stannismod.stellurgy.tile.TilePilotSeat) seatTe).linkToFlightComputer(afcBuild);
+            // An optional satellite hatch on the same deck — `hatch <primaryMeta>`: the ship-side
+            // release's acting surfaces need a hatch ABOARD the craft, inside the footprint the cut
+            // takes, so the flight computer's manifest can find it and a confirm packet can name it.
+            // It sits at (2,65,0), two blocks off the computer, and rides the assembly like the seat
+            // does; the reply carries its offset FROM THE COMPUTER, which is the invariant under the
+            // relocation, so a caller never has to assume a coordinate.
+            long hatchSatId = -1L;
+            boolean withHatch = args.length >= 3 && "hatch".equalsIgnoreCase(args[1]);
+            if (withHatch) {
+                net.minecraft.item.ItemStack hatchPrimary = new net.minecraft.item.ItemStack(
+                        dev.stannismod.stellurgy.api.StellurgyItems.itemSatellitePrimaryFunction, 1,
+                        ProbeShared.parseIntOr(args[2], Integer.MIN_VALUE));
+                if (dev.stannismod.stellurgy.api.SatelliteRegistry.getSatelliteProperty(hatchPrimary) == null) {
+                    ProbeShared.send(sender, "{\"error\":\"no primary function registered at that metadata\",\"mode\":\""
+                            + ProbeShared.escapeJson(args[2]) + "\"}");
+                    return;
+                }
+                net.minecraft.util.math.BlockPos hatchBuild = new net.minecraft.util.math.BlockPos(2, 65, 0);
+                w.setBlockState(hatchBuild, dev.stannismod.stellurgy.api.StellurgyBlocks.blockLoader.getStateFromMeta(1));
+                net.minecraft.tileentity.TileEntity hatchTe = w.getTileEntity(hatchBuild);
+                if (!(hatchTe instanceof dev.stannismod.stellurgy.tile.hatch.TileSatelliteHatch)) {
+                    ProbeShared.send(sender, "{\"error\":\"satellite hatch tile missing after placement\"}");
+                    return;
+                }
+                net.minecraft.item.ItemStack hatchChassis = dev.stannismod.stellurgy.command.test.SatelliteVerbs
+                        .armedChassis(hatchPrimary, net.minecraft.item.ItemStack.EMPTY, java.util.Collections.emptyList());
+                ((dev.stannismod.stellurgy.tile.hatch.TileSatelliteHatch) hatchTe)
+                        .setInventorySlotContents(0, hatchChassis);
+                hatchSatId = dev.stannismod.stellurgy.api.SatelliteRegistry.getSatelliteProperties(hatchChassis).getId();
+            }
             // Mint the ship's DURABLE id here, on the pad, before the assembler moves the computer into
             // a shipyard - so the jump below has a name for this craft instead of a position.
             net.minecraft.tileentity.TileEntity afcTe = w.getTileEntity(afcBuild);
@@ -968,7 +998,9 @@ final class SpaceVerbs {
             ProbeShared.send(sender, "{\"ok\":true,\"originDim\":" + originDim
                     + ",\"anchorX\":1,\"anchorY\":64,\"anchorZ\":1"
                     + ",\"shipId\":\"" + (pilotedShip == null ? "" : pilotedShip) + "\""
-                    + ",\"durableId\":\"" + (probe.transitDurableId == null ? "" : probe.transitDurableId) + "\"}");
+                    + ",\"durableId\":\"" + (probe.transitDurableId == null ? "" : probe.transitDurableId) + "\""
+                    + (withHatch ? ",\"hatchDX\":2,\"hatchDY\":0,\"hatchDZ\":0,\"hatchSatId\":" + hatchSatId : "")
+                    + "}");
             return;
         }
         // transit-begin <originDim> <ax> <ay> <az> <speedBlocksPerTick> [body <dim>]: start the jump —

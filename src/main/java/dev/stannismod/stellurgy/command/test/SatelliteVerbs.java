@@ -179,6 +179,45 @@ final class SatelliteVerbs {
             ProbeShared.send(sender, "{\"ok\":true,\"hatches\":[" + held + "]}");
             return;
         }
+        if (args.length >= 6 && "hatch-at".equalsIgnoreCase(args[0])) {
+            // satellite hatch-at <dim> <x> <y> <z> <primaryMeta|unresolved|empty> [powerMeta]: place a
+            // satellite hatch block at the address, holding what the mode names — a chassis of that
+            // primary function, a bare chassis no type resolves, or nothing. The block stays in the
+            // world riding no craft, which is the loose-tile arrangement the ship-side release's own
+            // clause names; the rocket fixtures cannot make one, because their assembly lifts the
+            // source blocks away.
+            handleHatchAt(server, sender, args);
+            return;
+        }
+        if (args.length >= 6 && "hatch-load".equalsIgnoreCase(args[0])) {
+            // satellite hatch-load <dim> <x> <y> <z> <primaryMeta|unresolved|empty> [powerMeta]: put
+            // what the mode names into an EXISTING hatch's slot — the reload between one scenario's
+            // presses, so one hatch can serve a release and the press that follows it.
+            handleHatchLoad(server, sender, args);
+            return;
+        }
+        if (args.length >= 5 && "hatch-holds".equalsIgnoreCase(args[0])) {
+            // satellite hatch-holds <dim> <x> <y> <z>: READS what the hatch tile at the address holds
+            // now, through the tile's own inventory — the observable of refuse-and-stay and of a
+            // release that took what it held.
+            net.minecraft.world.WorldServer world = server.getWorld(ProbeShared.parseIntOr(args[1], Integer.MIN_VALUE));
+            net.minecraft.tileentity.TileEntity tile = world == null ? null : world.getTileEntity(new BlockPos(
+                    ProbeShared.parseIntOr(args[2], 0), ProbeShared.parseIntOr(args[3], 0), ProbeShared.parseIntOr(args[4], 0)));
+            if (!(tile instanceof dev.stannismod.stellurgy.tile.hatch.TileSatelliteHatch)) {
+                ProbeShared.send(sender, "{\"error\":\"no satellite hatch at this address\",\"tile\":"
+                        + (tile == null ? "null" : "\"" + tile.getClass().getSimpleName() + "\"") + "}");
+                return;
+            }
+            net.minecraft.item.ItemStack stack = ((dev.stannismod.stellurgy.tile.hatch.TileSatelliteHatch) tile).getStackInSlot(0);
+            dev.stannismod.stellurgy.api.satellite.SatelliteProperties held = stack.isEmpty() ? null
+                    : dev.stannismod.stellurgy.api.SatelliteRegistry.getSatelliteProperties(stack);
+            ProbeShared.send(sender, "{\"ok\":true,\"occupied\":" + !stack.isEmpty()
+                    + ",\"satId\":" + (held == null ? -1L : held.getId())
+                    + ",\"count\":" + stack.getCount()
+                    + ",\"item\":\"" + (stack.isEmpty() || stack.getItem().getRegistryName() == null ? ""
+                    : stack.getItem().getRegistryName().toString()) + "\"}");
+            return;
+        }
         if (args.length >= 2 && "place".equalsIgnoreCase(args[0])) {
             handleSatellitePlace(server, sender, ProbeShared.parseLongOr(args[1], Long.MIN_VALUE));
             return;
@@ -1414,6 +1453,121 @@ final class SatelliteVerbs {
      * source of the given metadata, summed into properties by the builder's own sum, with an id minted as the
      * builder mints one. The two blocks are laid, copied into the rocket's storage and removed again.
      */
+    /** Place a satellite hatch block at the address and load it as the mode names. */
+    private void handleHatchAt(MinecraftServer server, ICommandSender sender, String[] args) {
+        int dim = ProbeShared.parseIntOr(args[1], Integer.MIN_VALUE);
+        net.minecraft.world.WorldServer world = server.getWorld(dim);
+        if (world == null && dim != Integer.MIN_VALUE
+                && net.minecraftforge.common.DimensionManager.isDimensionRegistered(dim)) {
+            // A registered-but-unloaded dimension (hyperspace until a flight opens it) is a legal
+            // place for a loose hatch — the no-cell refusal's subject — so the verb brings the
+            // dimension up rather than answering that it cannot.
+            net.minecraftforge.common.DimensionManager.keepDimensionLoaded(dim, true);
+            net.minecraftforge.common.DimensionManager.initDimension(dim);
+            world = server.getWorld(dim);
+        }
+        if (world == null) {
+            ProbeShared.send(sender, "{\"error\":\"world not loaded\",\"dim\":" + args[1] + "}");
+            return;
+        }
+        BlockPos at = new BlockPos(ProbeShared.parseIntOr(args[2], 0), ProbeShared.parseIntOr(args[3], 0),
+                ProbeShared.parseIntOr(args[4], 0));
+        world.setBlockState(at, dev.stannismod.stellurgy.api.StellurgyBlocks.blockLoader.getStateFromMeta(1));
+        net.minecraft.tileentity.TileEntity placed = world.getTileEntity(at);
+        if (!(placed instanceof dev.stannismod.stellurgy.tile.hatch.TileSatelliteHatch)) {
+            ProbeShared.send(sender, "{\"error\":\"no satellite hatch tile came up at the address\",\"tile\":"
+                    + (placed == null ? "null" : "\"" + placed.getClass().getSimpleName() + "\"") + "}");
+            return;
+        }
+        loadHatch((dev.stannismod.stellurgy.tile.hatch.TileSatelliteHatch) placed, sender, args, 5);
+    }
+
+    /** Load an existing satellite hatch's slot as the mode names. */
+    private void handleHatchLoad(MinecraftServer server, ICommandSender sender, String[] args) {
+        net.minecraft.world.WorldServer world = server.getWorld(ProbeShared.parseIntOr(args[1], Integer.MIN_VALUE));
+        net.minecraft.tileentity.TileEntity tile = world == null ? null : world.getTileEntity(new BlockPos(
+                ProbeShared.parseIntOr(args[2], 0), ProbeShared.parseIntOr(args[3], 0), ProbeShared.parseIntOr(args[4], 0)));
+        if (!(tile instanceof dev.stannismod.stellurgy.tile.hatch.TileSatelliteHatch)) {
+            ProbeShared.send(sender, "{\"error\":\"no satellite hatch at this address\",\"tile\":"
+                    + (tile == null ? "null" : "\"" + tile.getClass().getSimpleName() + "\"") + "}");
+            return;
+        }
+        loadHatch((dev.stannismod.stellurgy.tile.hatch.TileSatelliteHatch) tile, sender, args, 5);
+    }
+
+    /**
+     * Put what {@code args[modeArg]} names into {@code hatch}'s slot — a chassis of that primary
+     * function, a bare chassis no type resolves ({@code unresolved}), or nothing ({@code empty}) —
+     * and answer the reply. The satellite id is read back through the registry the hatch itself
+     * reads, so the caller arms and observes through one resolution.
+     */
+    private void loadHatch(dev.stannismod.stellurgy.tile.hatch.TileSatelliteHatch hatch, ICommandSender sender,
+                           String[] args, int modeArg) {
+        String mode = args[modeArg];
+        if ("empty".equalsIgnoreCase(mode)) {
+            hatch.setInventorySlotContents(0, net.minecraft.item.ItemStack.EMPTY);
+            ProbeShared.send(sender, "{\"ok\":true,\"satId\":-1}");
+            return;
+        }
+        if ("unresolved".equalsIgnoreCase(mode)) {
+            // A bare chassis: no stored properties, so the hatch's own getSatellite() answers null —
+            // the type that no longer resolves, exactly the refusal's subject.
+            hatch.setInventorySlotContents(0, new net.minecraft.item.ItemStack(
+                    dev.stannismod.stellurgy.api.StellurgyItems.itemSatellite));
+            ProbeShared.send(sender, "{\"ok\":true,\"satId\":-1}");
+            return;
+        }
+        net.minecraft.item.ItemStack primary = new net.minecraft.item.ItemStack(
+                dev.stannismod.stellurgy.api.StellurgyItems.itemSatellitePrimaryFunction, 1,
+                ProbeShared.parseIntOr(mode, Integer.MIN_VALUE));
+        if (dev.stannismod.stellurgy.api.SatelliteRegistry.getSatelliteProperty(primary) == null) {
+            ProbeShared.send(sender, "{\"error\":\"no primary function registered at that metadata\",\"mode\":\""
+                    + ProbeShared.escapeJson(mode) + "\"}");
+            return;
+        }
+        net.minecraft.item.ItemStack power = args.length > modeArg + 1
+                ? new net.minecraft.item.ItemStack(
+                dev.stannismod.stellurgy.api.StellurgyItems.itemSatellitePowerSource, 1,
+                ProbeShared.parseIntOr(args[modeArg + 1], 0))
+                : net.minecraft.item.ItemStack.EMPTY;
+        net.minecraft.item.ItemStack chassis = armedChassis(primary, power, java.util.Collections.emptyList());
+        hatch.setInventorySlotContents(0, chassis);
+        ProbeShared.send(sender, "{\"ok\":true,\"satId\":"
+                + dev.stannismod.stellurgy.api.SatelliteRegistry.getSatelliteProperties(chassis).getId() + "}");
+    }
+
+    /**
+     * One armed satellite chassis — {@code primary} in the function slot, {@code power} in the power
+     * slot when not empty, each of {@code extraParts} in the next free slot from 2 — with its
+     * properties assembled and a fresh id allocated: the stack every fixture that arms a hatch packs,
+     * built in one place so a hatch-loaded chassis and a rocket-packed one cannot drift apart. The
+     * caller checks the primary's metadata resolves before asking for this.
+     */
+    static net.minecraft.item.ItemStack armedChassis(net.minecraft.item.ItemStack primary,
+                                                     net.minecraft.item.ItemStack power,
+                                                     java.util.List<net.minecraft.item.ItemStack> extraParts) {
+        net.minecraft.item.ItemStack chassis = new net.minecraft.item.ItemStack(
+                dev.stannismod.stellurgy.api.StellurgyItems.itemSatellite);
+        dev.stannismod.stellurgy.item.ItemSatellite item =
+                (dev.stannismod.stellurgy.item.ItemSatellite) chassis.getItem();
+        dev.stannismod.stellurgy.libvulpes.util.EmbeddedInventory parts = item.readInvFromNBT(chassis);
+        parts.setInventorySlotContents(0, primary);
+        if (!power.isEmpty()) {
+            parts.setInventorySlotContents(1, power);
+        }
+        for (int i = 0; i < extraParts.size(); i++) {
+            parts.setInventorySlotContents(2 + i, extraParts.get(i));
+        }
+        item.writeInvToNBT(chassis, parts);
+        dev.stannismod.stellurgy.api.satellite.SatelliteProperties props =
+                dev.stannismod.stellurgy.satellite.SatelliteAssembly.assembledPropertiesOf(parts,
+                        dev.stannismod.stellurgy.api.SatelliteRegistry.getSatelliteProperty(primary).getSatelliteType(),
+                        chassis);
+        props.setId(DimensionManager.getInstance().getNextSatelliteId());
+        item.setSatellite(chassis, props);
+        return chassis;
+    }
+
     private void handleSatelliteRocketWith(MinecraftServer server, ICommandSender sender, String[] args) {
         int dim = ProbeShared.parseIntOr(args[1], Integer.MIN_VALUE);
         net.minecraft.world.WorldServer world = server.getWorld(dim);
@@ -1448,37 +1602,27 @@ final class SatelliteVerbs {
                 : java.util.OptionalDouble.of(Double.parseDouble(args[5]) * 1000d));
         computer.setReleaseInclinationDeg(Double.parseDouble(args[6]));
 
-        net.minecraft.item.ItemStack chassis = new net.minecraft.item.ItemStack(
-                dev.stannismod.stellurgy.api.StellurgyItems.itemSatellite);
-        dev.stannismod.stellurgy.item.ItemSatellite item = (dev.stannismod.stellurgy.item.ItemSatellite) chassis.getItem();
-        dev.stannismod.stellurgy.libvulpes.util.EmbeddedInventory parts = item.readInvFromNBT(chassis);
         net.minecraft.item.ItemStack primary = new net.minecraft.item.ItemStack(
                 dev.stannismod.stellurgy.api.StellurgyItems.itemSatellitePrimaryFunction, 1, ProbeShared.parseIntOr(args[7], 0));
-        parts.setInventorySlotContents(0, primary);
-        if (args.length >= 9) {
-            parts.setInventorySlotContents(1, new net.minecraft.item.ItemStack(
-                    dev.stannismod.stellurgy.api.StellurgyItems.itemSatellitePowerSource, 1, ProbeShared.parseIntOr(args[8], 0)));
+        if (dev.stannismod.stellurgy.api.SatelliteRegistry.getSatelliteProperty(primary) == null) {
+            ProbeShared.send(sender, "{\"error\":\"no primary function registered at that metadata\"}");
+            return;
         }
         // Further parts, each into the next free slot from 2: `shield`, `data`, `battery`.
-        for (int i = 9, slot = 2; i < args.length; i++, slot++) {
+        java.util.List<net.minecraft.item.ItemStack> extraParts = new java.util.ArrayList<>();
+        for (int i = 9; i < args.length; i++) {
             net.minecraft.item.ItemStack part = satellitePart(args[i]);
             if (part.isEmpty()) {
                 ProbeShared.send(sender, "{\"error\":\"unknown part\",\"part\":\"" + ProbeShared.escapeJson(args[i]) + "\"}");
                 return;
             }
-            parts.setInventorySlotContents(slot, part);
+            extraParts.add(part);
         }
-        item.writeInvToNBT(chassis, parts);
-        dev.stannismod.stellurgy.api.satellite.SatelliteProperties primaryProps =
-                dev.stannismod.stellurgy.api.SatelliteRegistry.getSatelliteProperty(primary);
-        if (primaryProps == null) {
-            ProbeShared.send(sender, "{\"error\":\"no primary function registered at that metadata\"}");
-            return;
-        }
+        net.minecraft.item.ItemStack chassis = armedChassis(primary, args.length >= 9
+                ? new net.minecraft.item.ItemStack(dev.stannismod.stellurgy.api.StellurgyItems.itemSatellitePowerSource, 1, ProbeShared.parseIntOr(args[8], 0))
+                : net.minecraft.item.ItemStack.EMPTY, extraParts);
         dev.stannismod.stellurgy.api.satellite.SatelliteProperties props =
-                dev.stannismod.stellurgy.satellite.SatelliteAssembly.assembledPropertiesOf(parts, primaryProps.getSatelliteType(), chassis);
-        props.setId(DimensionManager.getInstance().getNextSatelliteId());
-        item.setSatellite(chassis, props);
+                dev.stannismod.stellurgy.api.SatelliteRegistry.getSatelliteProperties(chassis);
         hatches.get(0).setInventorySlotContents(0, chassis);
 
         EntityRocket rocket = new EntityRocket(world, storage, new dev.stannismod.stellurgy.api.StatsRocket(),

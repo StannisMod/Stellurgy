@@ -10,6 +10,7 @@ import dev.stannismod.stellurgy.space.SpaceSubsystem;
 import dev.stannismod.stellurgy.universe.SystemBody;
 import dev.stannismod.stellurgy.universe.UniverseRegistry;
 import dev.stannismod.stellurgy.util.AstronomicalBodyHelper;
+import org.joml.Vector3d;
 import org.joml.Vector3dc;
 
 import java.util.Optional;
@@ -165,6 +166,74 @@ public final class SatellitePlacement {
     }
 
     /**
+     * The orbit a satellite released THROUGH a position is put on: the plane inclined by
+     * {@code inclinationRad} that contains {@code positionM} — metres from the body's centre, z along
+     * the spin axis, the acting craft's place — the satellite starting at that position. Refused, with
+     * the reason, when the body admits no orbit at that distance, its world does not turn, the
+     * position's latitude is outside what the inclination admits, or the inclination is outside
+     * 0–180°. The altitude is not the caller's to state: it IS the position's distance.
+     */
+    public static Answer<SatelliteOrbit> orbitThrough(UniverseRegistry reg, SystemBody body,
+                                                      DimensionProperties props, Vector3dc positionM,
+                                                      double inclinationRad, long tick) {
+        Answer<AltitudeBounds> bounds = boundsAbout(reg, body, props, tick);
+        if (!bounds.isPresent()) {
+            return Answer.refused(bounds.refusal());
+        }
+        if (props.getRotationalPeriod() <= 0) {
+            return Answer.refused("world " + props.getId() + " does not turn (rotational period "
+                    + props.getRotationalPeriod() + ")");
+        }
+        double altitudeM = positionM.length() - radiusM(body);
+        if (!bounds.get().admits(altitudeM)) {
+            return Answer.refused("an altitude of " + Math.round(altitudeM / 1000d) + " km is outside the "
+                    + Math.round(bounds.get().lowestM / 1000d) + "–" + Math.round(bounds.get().highestM / 1000d)
+                    + " km the body admits");
+        }
+        double mu = SatelliteOrbit.EARTH_MU_M3_S2 * body.massEarths();
+        try {
+            return Answer.of(SatelliteOrbit.releasedThrough(positionM, inclinationRad, mu,
+                    rotationOf(props), tick));
+        } catch (IllegalArgumentException inadmissible) {
+            // The factory's refusal is already in words a log and a player can be shown; the answer
+            // carries it rather than paraphrasing it.
+            return Answer.refused(inadmissible.getMessage());
+        }
+    }
+
+    /**
+     * A body-centred position, metres from the body's centre with z along the spin axis, realizing
+     * the displacement {@code (dx, dy, dz)} BLOCKS from the body's address in its cell's slot world —
+     * the inverse of {@link #cellOffsetBlocks}: a chart block is
+     * {@link AstronomicalBodyHelper#METRES_PER_CHART_BLOCK} metres, the world's Y is the spin axis,
+     * and the world's Z is the frame's −y, which keeps the turn proper. The round trip through a
+     * release rounds each axis to whole blocks, so a pose offset in whole blocks comes back exactly.
+     */
+    public static Vector3dc positionThrough(double dx, double dy, double dz) {
+        double perBlock = AstronomicalBodyHelper.METRES_PER_CHART_BLOCK;
+        return new Vector3d(dx * perBlock, -dz * perBlock, dy * perBlock);
+    }
+
+    /**
+     * The latitude of a body-centred position, radians, north positive — the frame
+     * {@code Downlink.under} measures latitude in, where north is −z.
+     */
+    public static double latitudeOf(Vector3dc positionM) {
+        return Math.asin(Math.max(-1d, Math.min(1d, -positionM.z() / positionM.length())));
+    }
+
+    /**
+     * The inclinations, radians, a release from {@code latitudeRad} admits: the orbit plane must
+     * contain the release position, and its normal makes an angle with the spin axis in exactly
+     * {@code [|φ|, 180°−|φ|]}. The two ends are the planes that graze the latitude — the release
+     * point on the node — and every inclination between them has two planes through the point.
+     */
+    public static double[] admissibleInclinations(double latitudeRad) {
+        double abs = Math.abs(latitudeRad);
+        return new double[]{abs, Math.PI - abs};
+    }
+
+    /**
      * How {@code props}' body turns: the sidereal turn its solar day implies ({@link DimensionProperties#solarDay}),
      * meridian 0 along the frame's x axis at tick zero — the convention every body-fixed reading shares.
      */
@@ -205,7 +274,8 @@ public final class SatellitePlacement {
                 Math.round(-metres.y() / perBlock)};
     }
 
-    private static double radiusM(SystemBody body) {
+    /** The body's radius in metres. */
+    public static double radiusM(SystemBody body) {
         return body.radiusEarths() * AstronomicalBodyHelper.EARTH_RADIUS_METRES;
     }
 }

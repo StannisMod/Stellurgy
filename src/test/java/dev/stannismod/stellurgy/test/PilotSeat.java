@@ -60,6 +60,17 @@ public final class PilotSeat {
     public final double shipWorldY;
     public final double shipWorldZ;
     /**
+     * The craft's own POSE — the transform position of the ship managing the seat — read through
+     * the same production call the ship-side satellite release resolves its acting place by, so an
+     * expected release point and the release's actual input are one quantity, not two readings of
+     * it. World-frame like {@link #shipWorldX}, but the CRAFT's point rather than the seat block's:
+     * one per craft, and the quantity a release aboard the craft goes through. NaN when unreported
+     * — a seat no ship manages, the loose-tile case, answers none.
+     */
+    public final double poseX;
+    public final double poseY;
+    public final double poseZ;
+    /**
      * The box that was searched, as the probe reported it, or {@code null} when the craft resolved
      * no chunk claim. This is the discriminator described above; it is here to be PRINTED.
      */
@@ -87,6 +98,12 @@ public final class PilotSeat {
         this.shipWorldX = reply.numberOr("shipWorldX", Double.NaN);
         this.shipWorldY = reply.numberOr("shipWorldY", Double.NaN);
         this.shipWorldZ = reply.numberOr("shipWorldZ", Double.NaN);
+        // The pose rides the same absence rule: a craft with a seat and a claim but no managing
+        // ship yet — or a seat no ship manages at all — answers none, and NaN cannot be read as a
+        // coordinate.
+        this.poseX = reply.numberOr("poseX", Double.NaN);
+        this.poseY = reply.numberOr("poseY", Double.NaN);
+        this.poseZ = reply.numberOr("poseZ", Double.NaN);
         this.yard = reply.has("yard") ? reply.intArray("yard") : null;
     }
 

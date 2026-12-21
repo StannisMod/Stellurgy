@@ -78,6 +78,16 @@ public abstract class SatelliteBase {
         return java.util.Optional.of(InstrumentSubject.BODY);
     }
 
+    /**
+     * What this type's purpose wants of the orbit it is released on: the quantity its function
+     * optimizes and the inclination it prefers, if it has one. Derived from the type, never stored;
+     * shown beside what the release position admits, never enforced — a release onto an orbit the
+     * purpose did not want is the player's mismatch to see, not the game's to refuse.
+     */
+    public ReleaseWant releaseWant() {
+        return ReleaseWant.of(ReleaseWant.Optimand.NONE);
+    }
+
     /** The orbit this satellite was released onto; empty while it has no place on one. */
     public java.util.Optional<SatelliteOrbit> getOrbit() {
         return java.util.Optional.ofNullable(orbit);

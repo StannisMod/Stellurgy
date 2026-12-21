@@ -2,6 +2,7 @@ package dev.stannismod.stellurgy.satellite;
 
 import dev.stannismod.stellurgy.api.SatelliteRegistry;
 import dev.stannismod.stellurgy.api.StellurgyItems;
+import dev.stannismod.stellurgy.api.satellite.ReleaseWant;
 import dev.stannismod.stellurgy.api.satellite.SatelliteBase;
 import dev.stannismod.stellurgy.api.satellite.SatelliteProperties;
 import dev.stannismod.stellurgy.item.ItemOreScanner;
@@ -24,6 +25,13 @@ public class SatelliteOreMapping extends SatelliteBase {
 
     public SatelliteOreMapping() {
         super();
+    }
+
+    @Override
+    public ReleaseWant releaseWant() {
+        // The scan is driven by the handheld scanner in a player's hand — the satellite is the power
+        // source and the zoom bound, not the eye: no place on the body it serves better.
+        return ReleaseWant.of(ReleaseWant.Optimand.POWER);
     }
 
     public int getSelectedSlot() {
