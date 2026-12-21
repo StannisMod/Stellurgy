@@ -87,7 +87,7 @@ public class ProbeLawsTest {
             long seed = draw.nextLong();
             PlanetEnvironment env = PlanetEnvironment.of(
                     MagnetosphereDerivation.derive(massEarths, radiusEarths, rotationTicks, false, true, 1d, seed),
-                    rotationTicks, 0d);
+                    Optional.empty(), Optional.empty(), rotationTicks, 0d);
             double radiusM = radiusEarths * EARTH_RADIUS_M;
             SatelliteOrbit orbit = FirstProbe.orbit(seed, radiusM, SatelliteOrbit.EARTH_MU_M3_S2 * massEarths,
                     BodyRotation.of(rotationTicks, 0d));

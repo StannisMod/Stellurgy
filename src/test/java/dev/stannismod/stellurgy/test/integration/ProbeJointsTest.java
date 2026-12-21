@@ -60,7 +60,7 @@ public class ProbeJointsTest {
             long seed = draw.nextLong();
             PlanetEnvironment env = PlanetEnvironment.of(
                     MagnetosphereDerivation.derive(massEarths, radiusEarths, rotationTicks, false, true, 1d, seed),
-                    rotationTicks, 0d);
+                    Optional.empty(), Optional.empty(), rotationTicks, 0d);
             double radiusM = radiusEarths * EARTH_RADIUS_M;
             SatelliteOrbit orbit = FirstProbe.orbit(seed, radiusM, SatelliteOrbit.EARTH_MU_M3_S2 * massEarths,
                     BodyRotation.of(rotationTicks, 0d));
@@ -103,7 +103,8 @@ public class ProbeJointsTest {
     public void aPackOnlyAddsToTheRecord() {
         double radiusM = EARTH_RADIUS_M;
         PlanetEnvironment env = PlanetEnvironment.of(
-                MagnetosphereDerivation.derive(1d, 1d, 23_934L, false, true, 1d, 6303L), 23_934d, 0d);
+                MagnetosphereDerivation.derive(1d, 1d, 23_934L, false, true, 1d, 6303L),
+                Optional.empty(), Optional.empty(), 23_934d, 0d);
         BodyRotation turn = BodyRotation.of(23_934d, 0d);
         SatelliteOrbit orbit = FirstProbe.orbit(6303L, radiusM, SatelliteOrbit.EARTH_MU_M3_S2, turn);
         ProbeRecord record = ProbeRecord.lived(new SatelliteAccrual.Body(orbit, Optional.of(env),
