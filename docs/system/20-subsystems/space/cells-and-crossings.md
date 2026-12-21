@@ -84,7 +84,12 @@ optional GalacticCoord}`; a scratch binding names a store and *no cell* (`SlotBi
 `WorldProviderSpaceSlot.getSaveFolder`: bound → `advRocketry/spacepool/cell_<key>`, hyperspace →
 `advRocketry/hyperspace`, otherwise `slot<dim>` (`WorldProviderSpaceSlot.java:37-52`) [V]. `load` = bind +
 `initDimension` + keep-loaded; `unload` = synchronous flush + remove; `discard` = remove + delete the folder
-(`SpaceSlotPool.java:229-299`) [V][T] `SpaceSlotPoolRebindTest.java:22`. "Stored" means a non-empty region file,
+(`SpaceSlotPool.java:300-395`) [V][T] `SpaceSlotPoolRebindTest.java:22`. A load also CAPTURES the framing
+body's gravity law into the world it builds — the body's own surface gravity and radius, from its realized
+dimension when it has one, from its bulk otherwise (`cellLawOf`, `SpaceSlotPool.java:231-264`; installed
+per world `:273-286`, clients told as one whole snapshot `:293`); `unload` and `discard` take the law with
+the world (`:370`, `:393`). A cell with no framing body, or one that is not a sphere, captures no law —
+weightless by absence (C24 BODY-19) [V][T] `SpaceCellGravityGroupTest`. "Stored" means a non-empty region file,
 **not** a folder (a load `mkdirs` one) (`SpaceSlotPool.java:341-381`) [V]. The slot-dim list reaches a client
 before anything can move a player into a slot (`SpaceSlotPool.java:205-223`; `SpaceSubsystemEvents.java:30-44`;
 `SpaceEventHandler.java:133-139`) [V].

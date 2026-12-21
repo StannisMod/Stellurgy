@@ -109,7 +109,51 @@ public class WorldProviderSpace extends WorldProviderPlanet {
     }
 
     public ISpaceObject getSpaceObject(BlockPos pos) {
+        // Stations live only in the station dimension. Slot worlds share this provider through
+        // WorldProviderSpaceSlot and their block coords are CELL coords, so a position whose cell
+        // happens to match a station's spiral grid cell resolved to that station here — handing a
+        // loose body in an empty cell the station's device gravity and brightness, because the
+        // lookup was world-blind. Asking from any other dimension answers no station.
+        if (getDimension() != StellurgyConfiguration.getCurrentConfig().spaceDimId) {
+            return null;
+        }
         return SpaceObjectManager.getSpaceManager().getSpaceStationFromBlockCoords(pos);
+    }
+
+    @Override
+    public double getGravitationalMultiplier(@Nullable BlockPos pos) {
+        boolean stationDim = getDimension() == StellurgyConfiguration.getCurrentConfig().spaceDimId;
+        if (!stationDim) {
+            // A slot world — this provider or its WorldProviderSpaceSlot subclass, on a pool dim:
+            // the framing body's captured law (C24 BODY-19), radial about the world's origin, where
+            // the body sits, so the world's block coords ARE the distance from it, one chart block
+            // (250 m) at a time. A cell with no law is weightless by absence: void, hyperspace, a
+            // scratch store, a body that is not a sphere.
+            dev.stannismod.stellurgy.environment.PointMassGravity law =
+                    dev.stannismod.stellurgy.space.CellGravity.lawFor(world);
+            if (law == null) {
+                return 0.0d;
+            }
+            if (pos == null) {
+                // The position-less baseline read: the law's surface value, the strongest gravity
+                // the dimension offers — the convention a planet's dimension baseline keeps.
+                return law.surfacePerG();
+            }
+            double distanceBlocks = Math.sqrt(pos.getX() * (double) pos.getX()
+                    + pos.getY() * (double) pos.getY()
+                    + pos.getZ() * (double) pos.getZ());
+            return law.perGAt(distanceBlocks * AstronomicalBodyHelper.METRES_PER_CHART_BLOCK);
+        }
+        // The station dimension: a station's own device gravity inside its footprint, nothing
+        // outside it. The flat tenth-of-a-gee open space used to answer here was a stand-in — open
+        // space is not a body, and there is nothing to fall towards.
+        if (pos != null) {
+            ISpaceObject station = getSpaceObject(pos);
+            if (station != null) {
+                return station.getProperties().getGravitationalMultiplier();
+            }
+        }
+        return 0.0d;
     }
 
     @Override

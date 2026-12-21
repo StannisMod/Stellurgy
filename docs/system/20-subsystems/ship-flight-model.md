@@ -67,8 +67,14 @@ order with nobody at the stick (`ship/guidance/`, ship-guidance), which publishe
   `ShipMassSource` (`integration/vs/FlightComputerMassSource.java`): a craft WITHOUT a flight computer
   is answered `null` and keeps the physics engine's own mass (ruled 2026-08-17) `[A]` — no test
   weighs a computer-less hull, because every tier-2 fixture carries a computer.
-- **MECH-SFM-03 — gravity field.** Space cell 0; a registered Stellurgy world the configured vector ×
-  its multiplier; anything else the configured vector (`integration/vs/StellurgyWorldGravity.java`) `[T]`.
+- **MECH-SFM-03 — gravity field.** A space cell: the framing body's captured law, felt radially
+  about the cell's origin where the body sits — the surface value at and below the body's radius,
+  the inverse square above it, one g the engine's own in the world's own blocks, so a craft's
+  thrust-to-weight reads the same in a cell as on the body itself (C24 BODY-19;
+  `integration/vs/StellurgyWorldGravity.java:93-115`); a registered Stellurgy world: the configured
+  vector × that body's law at the asked position, its stated surface multiplier at a null position
+  falling off with altitude (`:120-133`); anything else — a null world, vanilla, foreign — the
+  configured vector unchanged (`:89-91,122-124`) `[T]`.
 - **MECH-SFM-04 — actuators.** A chemical motor is one force at its block centre pushing AWAY from its
   nozzle (`ship/control/ChemicalMotor.java`) `[T]`; the nozzle is where the motor is DRAWN pointing — the
   ACTUAL-state facing (which follows the feeding tank) for up and down, its opposite sideways (blocks

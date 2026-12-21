@@ -52,24 +52,32 @@ public final class ClassicAscent {
      * coasts, losing {@code 0.08·fallGravity} blocks/tick of motion a tick, until it reaches
      * {@code lineY} or stops rising. A craft that cannot climb while burning stops at once.
      *
-     * @param weightGravity the gravity its weight is taken at (the launch gate's), standard gravities
-     * @param fallGravity   the gravity it coasts under, standard gravities
+     * <p>The gravity is read PER HEIGHT: at every tick the weight is taken at the height the craft
+     * is then, and the coast falls at the height it is then — so a world whose gravity falls off
+     * with altitude is forecast exactly as the flight will feel it. The constant form below is the
+     * same loop under a world that states one gravity everywhere.</p>
+     *
+     * @param weightGravityAtY the gravity its weight is taken at, at each height it burns, standard
+     *                         gravities
+     * @param fallGravityAtY   the gravity it coasts under, at each height it coasts, standard
+     *                         gravities
      */
     public static Forecast run(double fromY, double lineY, double thrust, double exhaustVelocity,
-                               double massKg, double propellantKg, double weightGravity, double fallGravity) {
+                               double massKg, double propellantKg,
+                               java.util.function.DoubleUnaryOperator weightGravityAtY,
+                               java.util.function.DoubleUnaryOperator fallGravityAtY) {
         double perTick = RocketPhysics.ejectedMassPerTick(thrust, exhaustVelocity);
         double propellant = Math.max(0, propellantKg);
         double mass = massKg;
         double y = fromY;
         double motion = 0;
         double burnout = -1;
-        double fall = RocketPhysics.GRAVITY_BLOCKS_PER_TICK_SQUARED * fallGravity;
         while (y < lineY) {
             if (propellant > 0 && perTick > 0) {
                 double burnt = Math.min(propellant, perTick);
                 propellant -= burnt;
                 mass -= burnt;
-                motion += climbPerTick(thrust, mass, weightGravity);
+                motion += climbPerTick(thrust, mass, weightGravityAtY.applyAsDouble(y));
                 if (motion <= 0) {
                     return new Forecast(false, y, lineY, 0);
                 }
@@ -77,6 +85,7 @@ public final class ClassicAscent {
                 if (burnout < 0) {
                     burnout = motion / RocketPhysics.TICK_SECONDS;
                 }
+                double fall = RocketPhysics.GRAVITY_BLOCKS_PER_TICK_SQUARED * fallGravityAtY.applyAsDouble(y);
                 motion -= fall;
                 if (motion <= 0) {
                     return new Forecast(false, y, lineY, burnout);
@@ -89,5 +98,12 @@ public final class ClassicAscent {
             y += motion;
         }
         return new Forecast(true, lineY, lineY, burnout < 0 ? motion / RocketPhysics.TICK_SECONDS : burnout);
+    }
+
+    /** The same climb under constants — the law of a world that states one gravity everywhere. */
+    public static Forecast run(double fromY, double lineY, double thrust, double exhaustVelocity,
+                               double massKg, double propellantKg, double weightGravity, double fallGravity) {
+        return run(fromY, lineY, thrust, exhaustVelocity, massKg, propellantKg,
+                y -> weightGravity, y -> fallGravity);
     }
 }

@@ -359,7 +359,7 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
         if (!line.isPresent()) {
             return null;
         }
-        return stats.withTanksFull().forecastAscent(this.getPos().getY(), line.getAsInt(), getGravityMultiplier());
+        return stats.withTanksFull().forecastAscent(this.getPos().getY(), line.getAsInt(), this::gravityAtY);
     }
 
     /** The forecast of the last scan; {@code null} when there is none to show. */
@@ -420,6 +420,22 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
 
     public float getGravityMultiplier() {
         return DimensionManager.getInstance().getDimensionProperties(world.provider.getDimension()).getGravitationalMultiplier();
+    }
+
+    /**
+     * The world's gravitational law at world height {@code y}, along the column this assembler
+     * stands in (C24 BODY-19): the provider's position-aware read when the world is one of ours,
+     * the dimension's stated law otherwise. The gate and the readouts stay at the pad's own value
+     * ({@link #getGravityMultiplier()}); only the climb, which passes through the heights, is read
+     * per height.
+     */
+    private double gravityAtY(double y) {
+        if (world.provider instanceof dev.stannismod.stellurgy.api.IPlanetaryProvider) {
+            return ((dev.stannismod.stellurgy.api.IPlanetaryProvider) world.provider)
+                    .getGravitationalMultiplier(new BlockPos(this.getPos().getX(), y, this.getPos().getZ()));
+        }
+        return DimensionManager.getInstance().getDimensionProperties(world.provider.getDimension())
+                .gravityMultiplierAtAltitude(y);
     }
 
     public int getFuel(@Nullable FuelType fuelType) {
@@ -814,7 +830,7 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
                 tier2Readout = dev.stannismod.stellurgy.ship.control.ShipFlightModel.solve(0L,
                         full, survey.design(), survey.live(),
                         dev.stannismod.stellurgy.ship.control.ControlFrame.HELM)
-                        .readout(TileAdvancedFlightComputer.localGravity(world))
+                        .readout(TileAdvancedFlightComputer.localGravity(world, scannedFlightComputerPos))
                         .withPropellant(survey.poolKg(), survey.starved());
                 sendTier2Readout();
             }

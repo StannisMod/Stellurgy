@@ -175,6 +175,10 @@ implementations (→ satellite); space-station objects (→ space-stations); the
   `<gravitationalMultiplier>` XML element and by `setGravitationalMultiplier`, and while it is set
   `setBulk` leaves the gravity alone. That is what makes the whole mechanic additive — an authored
   planet that gains a mass keeps exactly the gravity its author wrote.
+  **The stated or derived gravity is the body's SURFACE value**: above the surface a position-aware
+  read falls off as the point-mass law — `DimensionProperties#gravityMultiplierAtAltitude:448`,
+  from the stated multiplier and the bulk `radiusEarths` — the descriptor-side half of the one law
+  of a body's gravity (C24 BODY-19; [environment](./environment.md) MECH-ENV-20).
   **Who calls it.** The writers are
   `PlanetRealizer.realize` (procedural bodies), `PlanetGenerateCommand` (admin) and `XMLPlanetLoader`
   (reading a `<radius>` that must already be in the file). **The two bodies Stellurgy ships built itself —

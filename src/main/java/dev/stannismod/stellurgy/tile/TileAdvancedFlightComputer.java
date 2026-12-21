@@ -1164,8 +1164,10 @@ public class TileAdvancedFlightComputer extends TileEntity
         double[] gravity = new double[]{0.0, 0.0, 0.0};
         if (VSConfig.doGravity) {
             // The field the law's feed-forward cancels, through the same function: guidance plans the
-            // stop on the authority left after holding the craft's weight in it.
-            Vector3dc g = dev.stannismod.stellurgy.integration.vs.StellurgyWorldGravity.of(world);
+            // stop on the authority left after holding the craft's weight in it — at the craft's own
+            // position, the pose this method already read.
+            Vector3dc g = dev.stannismod.stellurgy.integration.vs.StellurgyWorldGravity.of(world,
+                    new net.minecraft.util.math.Vec3d(pose[0], pose[1], pose[2]));
             gravity = new double[]{g.x(), g.y(), g.z()};
         }
         dev.stannismod.stellurgy.ship.control.ShipFlightModel model = flightModel;
@@ -1542,7 +1544,7 @@ public class TileAdvancedFlightComputer extends TileEntity
                         dev.stannismod.stellurgy.ship.control.ControlFrame.HELM);
         flightModel = model;
         surveyedBill = dev.stannismod.stellurgy.integration.vs.FlightBillSurvey.of(world, uuid, getPos(),
-                model.live(), survey.metered() ? survey.poolKg() : null, localGravity(world), entryCeiling());
+                model.live(), survey.metered() ? survey.poolKg() : null, localGravity(world, getPos()), entryCeiling());
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(
                 new dev.stannismod.stellurgy.api.event.ShipEvent.FlightModelChangedEvent(world,
                         shipId == null ? null : shipId.toString(), getPos(),
@@ -1615,7 +1617,7 @@ public class TileAdvancedFlightComputer extends TileEntity
     /** The readout of {@code model} with what is aboard now, what idles for want of it, and the model's bill. */
     private dev.stannismod.stellurgy.ship.control.ShipReadout readoutOf(
             dev.stannismod.stellurgy.ship.control.ShipFlightModel model) {
-        return model.readout(localGravity(world)).withPropellant(propellantLedger.aboard(), surveyedStarved)
+        return model.readout(localGravity(world, getPos())).withPropellant(propellantLedger.aboard(), surveyedStarved)
                 .withBill(surveyedBill);
     }
 
@@ -1683,13 +1685,15 @@ public class TileAdvancedFlightComputer extends TileEntity
 
     /**
      * The magnitude of {@code world}'s field in m/s², through the same port the physics loop asks, so
-     * a readout's thrust-to-weight is about the gravity the craft will actually feel.
+     * a readout's thrust-to-weight is about the gravity the craft will actually feel — read at
+     * {@code at}, the place the craft stands.
      */
-    static double localGravity(net.minecraft.world.World world) {
+    static double localGravity(net.minecraft.world.World world, net.minecraft.util.math.BlockPos at) {
         if (!VSConfig.doGravity) {
             return 0.0D;
         }
-        Vector3dc g = dev.stannismod.stellurgy.integration.vs.StellurgyWorldGravity.of(world);
+        Vector3dc g = dev.stannismod.stellurgy.integration.vs.StellurgyWorldGravity.of(world,
+                new net.minecraft.util.math.Vec3d(at));
         return g.length() / dev.stannismod.stellurgy.integration.vs.PhysicsUnits.ACCELERATION;
     }
 
@@ -2163,6 +2167,10 @@ public class TileAdvancedFlightComputer extends TileEntity
         if (flying == null || flying.asksNothing()) {
             return;
         }
+        // Where this craft is, in its world's own blocks: the gravity it is asked about is the law
+        // AT that position — in a cell the field is radial about the world's origin.
+        net.minecraft.util.math.Vec3d shipAt = physo.getShipTransformationManager()
+                .getCurrentPhysicsTransform().getShipPositionVec3d();
         double[] vCmd = flying.velocity();
         double[] thrustCmd = flying.thrust();
         double[] wCmd = flying.angularVelocity();
@@ -2174,7 +2182,7 @@ public class TileAdvancedFlightComputer extends TileEntity
         // Any command that asks for motion lifts it as before.
         // The flight law's own command only: a bring-up probe's is flown exactly as written.
         if (flying != probeCommand && support.count() > 0 && isIdle(vCmd, thrustCmd, wCmd) && support.holdsAtRest(
-                calc.getLinearVelocity(), dev.stannismod.stellurgy.integration.vs.StellurgyWorldGravity.of(world).length(),
+                calc.getLinearVelocity(), dev.stannismod.stellurgy.integration.vs.StellurgyWorldGravity.of(world, shipAt).length(),
                 dt)) {
             touchedDown = true;
             return;
@@ -2200,8 +2208,8 @@ public class TileAdvancedFlightComputer extends TileEntity
                 // THIS world's gravity, through the same function the solver uses. The feed-forward
                 // cancels what the solver is about to add, so two answers would leave a craft told to
                 // hover climbing or sinking by their difference - and on a low-gravity body that
-                // difference is most of the field.
-                Vector3dc g = dev.stannismod.stellurgy.integration.vs.StellurgyWorldGravity.of(world);
+                // difference is most of the field. Both ask at the craft's own position.
+                Vector3dc g = dev.stannismod.stellurgy.integration.vs.StellurgyWorldGravity.of(world, shipAt);
                 gx = g.x(); gy = g.y(); gz = g.z();
             }
             wantLinear = FreeFlightPhysics.shipControlAccel(vCmd[0], vCmd[1], vCmd[2],

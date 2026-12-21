@@ -71,6 +71,7 @@ public final class PacketRegistry {
             PacketDeckHost.class,
             PacketProbeFall.class,
             PacketTransmitters.class,
+            PacketCellGravitySync.class,
         };
     }
 

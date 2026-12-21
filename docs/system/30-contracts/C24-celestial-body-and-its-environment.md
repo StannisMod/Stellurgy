@@ -6,7 +6,7 @@ owner-subsystem: universe (StellarBody, GalaxyGenConfig, DimensionProperties) + 
 see-also: [C21 (atmosphere — the same "one model, predicates over it" shape, and its EXTENT clause), C14 (which sky a world draws), C15 (cell address vs position), C19 (reference frames)]
 ---
 
-# C24 — A celestial body and its environment, clauses BODY-1..BODY-18
+# C24 — A celestial body and its environment, clauses BODY-1..BODY-19
 
 Ratified 2026-09-02: the composition axes, and the environment as a query returning one bundle, with
 the descriptor rules below.
@@ -116,6 +116,20 @@ layers **above** and **below** it are missing.
   shipped number is a reading stated in its own unit, defaulted into a tunable, with its derivation
   attached — and a number stated in cells, ticks or blocks instead of a physical unit is the failure
   this rule prevents.
+- **BODY-19** `[T]` **A body's own gravity is one law, and every consumer reads it.**
+  {@code |g|(r) = surface × min(1, (R/r)²)} — the surface value in standard gravities held flat at
+  and below the surface, GM/r² above it — computed in ONE place, the environment descriptor layer
+  (`PointMassGravity`), and read by every consumer of a body's own pull: the entity mixin's
+  dimension baseline, the space cells' loose bodies, the ships' physics and the rocket ascent.
+  At Earth's own orbit line the law reads 0.969 g — there is no parking in the atmosphere. A body
+  that is not a sphere (a belt, a POI) defines no law: the cell it frames is weightless by absence,
+  and the law refuses to construct for one. A dimension that states a gravity without a radius
+  keeps that value flat — a device's own gravity, not a body's. Pinned by
+  `PointMassGravityTest#theSurfaceValueIsHeldFlatAtAndBelowTheSurface`,
+  `PointMassGravityTest#gravityAboveTheSurfaceFallsAsTheInverseSquareOfDistance`,
+  `PointMassGravityTest#atEarthsOwnLineACraftStillWeighsMostOfItsSurfaceWeight`,
+  `PointMassGravityTest#aBodyThatIsNotASphereDefinesNoLaw` — MECH-ENV-20 carries the subsystem
+  side of the same law.
 
 ## Status — ratified DESIGN-STAGE 2026-09-02
 
@@ -132,6 +146,7 @@ re-create:
 | BODY-11..13 | **the query is written for the first providers**: `PlanetEnvironment#sample` returns one bundle — field (dipole and tail together), trapped dose, gravity and the tail's plasma — all analytic, nothing voxelised, the one representation; `MagnetosphereDerivation`, `MagnetotailDerivation` and `SatelliteLife#bodyEnvironment` are its only construction sites |
 | BODY-14, BODY-17, BODY-18 | **not written** — no descriptor vocabulary exists yet; the predicates below read the sample's members directly |
 | BODY-15, BODY-16 | **the shape is written and pinned for the first two site predicates** — `SaddlePredicate` and `MagnetotailPredicate` (MECH-ENV-13/14, C33's DIFF-2/3): conjunctions over one sample, time-dependent, finding unauthored sites, one predicate answering truth and knowledge by the members each reports. More predicates extend the set; the descriptor vocabulary they will draw from is BODY-18's, still unwritten |
+| BODY-19 | **written and pinned** — `PointMassGravity` is the one law, read through `DimensionProperties#gravityMultiplierAtAltitude` on the dimension side and captured per space cell on the cells side |
 
 **The shape this contract shares with `C21`**: C21 states what an atmosphere's EXTENT is (the holder's), so
 a reader cannot fill the silence with an assumption. BODY-11 states the query's shape and BODY-13 its

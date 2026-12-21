@@ -173,13 +173,21 @@ whose `ShipData.getUuid()` Stellurgy owns; **foreign ship** = any other physo.
 
 A planet's `gravitationalMultiplier` reaches the physics loop: a tier-2 ship must not feel Earth gravity
 on the Moon, on a gas giant and in a space cell alike. The physics loop asks Stellurgy for the world's
-gravity vector through a port, edited in place in the vendored tree — `PhysicsCalculations.applyGravity`
-calls `integration/vs/StellurgyWorldGravity#of(World)` (`PhysicsCalculations.java:252`), and the flight
-computer's feed-forward calls the SAME function (`tile/TileAdvancedFlightComputer.java:2202`),
+gravity vector AT THE CRAFT'S POSITION through a port, edited in place in the vendored tree —
+`PhysicsCalculations.applyGravity` calls `integration/vs/StellurgyWorldGravity#of(World, Vec3d)`
+(`PhysicsCalculations.java:258`), and the flight computer's feed-forward calls the SAME function at the
+craft's own position (`tile/TileAdvancedFlightComputer.java:2212`),
 because the controller cancels what the solver adds and two answers would make a hovering craft climb or
-sink by their difference. Three cases (`StellurgyWorldGravity.java:65-90`): a space cell gets **zero**; a
-registered Stellurgy world gets the CONFIGURED vector scaled by its own multiplier; anything else —
-vanilla, foreign, or a dimension Stellurgy does not know — gets the configured vector unchanged, which is
+sink by their difference. Three cases (`StellurgyWorldGravity.java:89-134`): a space cell gets the
+framing body's CAPTURED law, felt radially about the cell's origin where the body sits — the surface
+value at and below the body's radius, the inverse square of the distance above it, one g the engine's
+own in the world's own blocks, so a craft's thrust-to-weight reads the same in a cell as on the body
+itself (C24 BODY-19); a cell with no law — void, hyperspace, a body that is not a sphere — is
+weightless, and a cell WITH a law refuses a position-less read, because a radial field has no vector
+without a place; a registered Stellurgy world gets the CONFIGURED vector scaled by that body's own law
+at the asked position — its stated surface multiplier at a null position, falling off with altitude as
+its radius says; anything else — vanilla, foreign, or a dimension Stellurgy does not know — gets the
+configured vector unchanged, which is
 what makes this safe to apply to every craft rather than only ours. The lookup is the null-returning one
 on purpose: the lenient form answers with Earth's properties for an unknown dimension and would hand a
 foreign mod's world our idea of gravity. The entity half keeps its own mechanism
@@ -187,7 +195,7 @@ foreign mod's world our idea of gravity. The entity half keeps its own mechanism
 CONFIGURED vector rather than a constant of its own, so the vanilla derivation under STAT-6 stays the
 single source for what one standard gravity is worth.
 
-**Witnessed, both halves**:
+**Witnessed, three halves**:
 - that a craft falls at all when released —
   `TierTwoCraftFlightModelGroupTest#flightAssistDecidesWhetherAnUnpilotedCraftHoldsOrFalls`, which
   asserts the HOLD first as a control;
@@ -195,10 +203,21 @@ single source for what one standard gravity is worth.
   `TierTwoCraftFlightModelGroupTest#aCraftOverALowGravityBodyFallsInProportionToThatBodysGravity`: two craft
   released in the same window in two worlds, Earth and an authored quarter-gravity body. Measured:
   **57.84 blocks against 15.04 in 40 ticks, a ratio of 0.260** where the body's multiplier is 0.25.
-  Falsified by making the port ignore the multiplier: **ratio 1.041** (58.61 against 56.30).
+  Falsified by making the port ignore the multiplier: **ratio 1.041** (58.61 against 56.30);
+- that a CELL answers its framing body's law and not a stand-in — the provider read the entity half
+  scales by, witnessed standing in a live cell at two heights and at the coords where a
+  dimension-blind station lookup once answered somebody else's gravity
+  (`SpaceCellGravityGroupTest#aBodyStandingInACellReadsTheFramingBodysLawAtItsOwnDistance`), and the
+  lawless edge — a released craft in an empty cell keeps its altitude
+  (`TierTwoCraftFlightModelGroupTest#aReleasedCraftInACellKeepsItsAltitude`). NOT witnessed at the
+  booted tier: the port's own radial magnitude in a LAWFUL cell — every booted rig that drives the
+  port stages either a planet world or a lawless cell, and staging a craft inside a body's own cell
+  needs the crossing rig; the term is the same `perGAt` the provider read is pinned on, scaled by the
+  configured vector's length (`StellurgyWorldGravity.java:112-114`).
 
-Player form: the Moon stops being Earth; hovering stops being free; a cell stops being a place where
-ships fall unnoticed (the configured field is `-32` blocks/s²).
+Player form: the Moon stops being Earth; hovering stops being free; a cell stops being weightless by
+fiat — a craft in a body's own cell falls towards that body as it always should have, and a cell with
+no body in it holds still.
 
 ### STAT-15 `[T]` — Authority is TWELVE signed directions, each SUSTAINED or BURST
 
@@ -544,14 +563,21 @@ bell and the retired knobs (2026-10-17).
   no force drains nothing. `rocketsRequireFuel` off drains nothing. REGIONS: `monopropellant`, `pair`,
   `less than a millibucket a tick`, `no force`. FOR: STAT-24; maintainer ruling 2026-10-17
   ("По рекомендациям"). Pinned by `PropulsionLawsTest#theDrainTakesWhatTheBurnEjectedToWithinAMillibucket` (the law); the free flight's wiring of it — a full burn drains `F·τ/v_e` a flight tick with τ = 90.3 ms, a half-throttle burn half of that — by `FreeFlightCycleTest#aFreeFlightBurnDrainsThePropellantOfTheForceItApplied`; the classic ascent's wiring — the per-tick draw at the rated thrust, **196.66 mB/tick within ±0.5** (the rebalance's ratified stated figure, the same on either body) — by `RocketAscentPricingGroupTest#theClassicAscentDrainsTheStatedFigurePerTickOnEitherBody`.
-- **STAT-34** `[T][BEH]` **The fuel check is the rocket equation run through the flight's own law, and
-  it warns.** Before a tier-1 launch, and at the assembler, the craft's ascent is run tick by tick
-  through the same per-tick climb, drain and coast as the flight, from where it stands to the
-  transfer line; a craft that would not reach the line is TOLD so — how high it would get against the
+- **STAT-34** `[T][BEH]` **The fuel check is the rocket equation run through the flight's own law,
+  read at the HEIGHT each step is at, and it warns.** Before a tier-1 launch, and at the assembler,
+  the craft's ascent is run tick by tick through the same per-tick climb, drain and coast as the
+  flight, from where it stands to the transfer line, taking the world's gravity as a FUNCTION of
+  height (`ClassicAscent#run`'s per-height pair, `api/propulsion/ClassicAscent.java:67-68`;
+  `StatsRocket#forecastAscent`, `api/StatsRocket.java:540`): the burn's weight at the height the
+  burn is then — pinned through `effectiveGravityMultiplier`, as every weight is — and the coast's
+  fall at the height it coasts at, raw; the assembler's own gates and readouts stay at the pad's
+  value, the one height its question is asked at (`tile/TileRocketAssemblingMachine.java:362,432`).
+  A craft that would not reach the line is TOLD so — how high it would get against the
   line — and still launches or builds. So the propellant a rocket needs to reach a height grows with
-  its loaded mass as the rocket equation says. The TWR gate (STAT-26..29) is unaffected and still
+  its loaded mass as the rocket equation says, and falls as the climb outruns the body's field. The
+  TWR gate (STAT-26..29) is unaffected and still
   refuses. REGIONS: `reaches the line`, `runs dry short of it`. FOR: STAT-25; maintainer ruling
-  2026-10-17 ("По рекомендациям"). Pinned on the law, which is pure (`api/propulsion/ClassicAscent`), by `PropulsionLawsTest#thePropellantAClimbNeedsGrowsWithTheLoadAsTheRocketEquationSays`, `PropulsionLawsTest#aClimbReachesTheLineExactlyWhenItsPropellantCanBuyIt`; the launch's wiring by `RocketFlightFailureModesTest#launchWithZeroFuelStillTransitionsToInFlight`, the assembler's (a rocket's only) by `RocketRequireFuelDisableAssemblesTest#aShipIsNotHeldToTheClimbToOrbitThatARocketIs`. The flight's own pricing — a heavier body at one stated line strictly more propellant AND ticks, a higher stated line strictly more up to the tank floor, where the whole tank buys the crossing and the craft still crosses on momentum — by `RocketAscentPricingGroupTest#theHeavierBodyCostsMorePropellantAndTicksAtOneStatedLine`, `RocketAscentPricingGroupTest#aHigherStatedLineCostsMorePropellantUpToTheTankFloor`.
+  2026-10-17 ("По рекомендациям"). Pinned on the law, which is pure (`api/propulsion/ClassicAscent`), by `PropulsionLawsTest#thePropellantAClimbNeedsGrowsWithTheLoadAsTheRocketEquationSays`, `PropulsionLawsTest#aClimbReachesTheLineExactlyWhenItsPropellantCanBuyIt`; the launch's wiring by `RocketFlightFailureModesTest#launchWithZeroFuelStillTransitionsToInFlight`, the assembler's (a rocket's only) by `RocketRequireFuelDisableAssemblesTest#aShipIsNotHeldToTheClimbToOrbitThatARocketIs`. The flight's own pricing — a heavier body at one stated line strictly more propellant AND ticks, a higher stated line strictly more up to the tank floor, where the whole tank buys the crossing and the craft still crosses on momentum — by `RocketAscentPricingGroupTest#theHeavierBodyCostsMorePropellantAndTicksAtOneStatedLine`, `RocketAscentPricingGroupTest#aHigherStatedLineCostsMorePropellantUpToTheTankFloor`; the per-height law itself — that the constant form is the per-height form under a world that states one gravity, that the coast falls at the height it is at and not the height it left, that the weight is taken at the height the burn is then — by `PropulsionLawsTest#theConstantFormIsThePerHeightFormUnderAWorldThatStatesOneGravity`, `PropulsionLawsTest#theCoastFallsAtTheHeightItIsAtNotTheHeightItLeft`, `PropulsionLawsTest#theWeightIsTakenAtTheHeightTheBurnIsThen`.
 - **STAT-35** `[T][SYS]` **A nuclear core is rated in thermal power and temperature, and its fuel is
   consumed.** A core delivers its rated power (× `nuclearCorePowerRatio`) at its rated temperature
   while it holds a fuel element with burn-up left, and NO power otherwise. Energy produced advances

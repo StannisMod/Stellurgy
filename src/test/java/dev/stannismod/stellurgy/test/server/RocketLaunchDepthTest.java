@@ -940,8 +940,7 @@ public class RocketLaunchDepthTest extends AbstractSharedServerTest {
             replacedBy = "getWeightNewtons(1f)",
             fails = "a craft whose ratio at the moon's gravity (", on = "2026-10-17")
     @RedWitness(verdict = "the gate's gravity", member = "EntityRocket#launch",
-            at = "this.stats.canLaunch(DimensionManager.getInstance()"
-                    + " .getDimensionProperties(this.world.provider.getDimension()) .getGravitationalMultiplier())",
+            at = "this.stats.canLaunch(flightGravity())",
             replacedBy = "this.stats.canLaunch(1f)",
             fails = "a craft whose ratio at the moon's gravity (", on = "2026-10-19")
     @Test
@@ -1104,10 +1103,12 @@ public class RocketLaunchDepthTest extends AbstractSharedServerTest {
             fails = "a craft that cannot launch with its tanks full from the world it is", on = "2026-10-17")
     @NotYetRed(prose = "NOT YET for the agreement verdict on the fixed form — once the refusal verdict"
             + " above holds, it can only go red by a launch-side break the measured ratios do not see, and the"
-            + " one attempted, {@code EntityRocket#launch} at {@code this.stats.canLaunch(DimensionManager.getInstance()}"
-            + " handed {@code 0f}, let the measuring launches go and failed at the arrangement"
-            + " (2026-10-03, {@code logs/bugs-a-601-red5.log}). It was red on the pre-fix form, the defect"
-            + " itself (2026-10-02, {@code logs/bugs-a-repro-final.log}).")
+            + " one attempted — the launch's own gate read, {@code EntityRocket#launch} at"
+            + " {@code this.stats.canLaunch(flightGravity())} on today's form (the 2026-10-03 attempt broke the"
+            + " pre-gravity-law form, which read the multiplier straight from"
+            + " {@code DimensionManager.getInstance()}) — handed {@code 0f}, let the measuring launches go and"
+            + " failed at the arrangement (2026-10-03, {@code logs/bugs-a-601-red5.log}). It was red on the"
+            + " pre-fix form, the defect itself (2026-10-02, {@code logs/bugs-a-repro-final.log}).")
     @Test
     public void theAssemblerAndTheWeightGateGiveOneVerdictOnOneCraft() throws Exception {
         String weightSystemWas = configValue("advancedWeightSystem");

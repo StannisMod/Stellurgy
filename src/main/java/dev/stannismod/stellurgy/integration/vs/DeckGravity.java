@@ -34,7 +34,7 @@ public final class DeckGravity {
         }
         World world = body.world;
         String craft = DeckFrameTick.heldShipId(body);
-        Vector3dc gravity = StellurgyWorldGravity.of(world);
+        Vector3dc gravity = StellurgyWorldGravity.of(world, body.getPositionVector());
         double x = gravity.x() / PhysicsUnits.ENGINE_GRAVITY;
         double y = gravity.y() / PhysicsUnits.ENGINE_GRAVITY;
         double z = gravity.z() / PhysicsUnits.ENGINE_GRAVITY;

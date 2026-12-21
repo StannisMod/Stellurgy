@@ -380,7 +380,7 @@ public class PropulsionLawsTest {
      * only what is left, still climbs a whole tick — as the flight does.
      */
     @Pins("STAT-34")
-    @RedWitness(member = "dev.stannismod.stellurgy.api.propulsion.ClassicAscent#run", at = "double perTick = RocketPhysics.ejectedMassPerTick(thrust, exhaustVelocity);",
+    @RedWitness(member = "dev.stannismod.stellurgy.api.propulsion.ClassicAscent#run(double,double,double,double,double,double,DoubleUnaryOperator,DoubleUnaryOperator)", at = "double perTick = RocketPhysics.ejectedMassPerTick(thrust, exhaustVelocity);",
             replacedBy = "double perTick = 50.0;", fails = "STAT-34 rocket equation", on = "2026-10-17")
     @Test
     public void thePropellantAClimbNeedsGrowsWithTheLoadAsTheRocketEquationSays() {
@@ -414,7 +414,7 @@ public class PropulsionLawsTest {
      */
     @Pins("STAT-34")
     @Regions(of = "STAT-34", value = {"reaches the line", "runs dry short of it"})
-    @RedWitness(member = "dev.stannismod.stellurgy.api.propulsion.ClassicAscent#run", at = "motion -= fall;", replacedBy = "motion -= 0;",
+    @RedWitness(member = "dev.stannismod.stellurgy.api.propulsion.ClassicAscent#run(double,double,double,double,double,double,DoubleUnaryOperator,DoubleUnaryOperator)", at = "motion -= fall;", replacedBy = "motion -= 0;",
             fails = "STAT-34 safety", on = "2026-10-17")
     @Test
     public void aClimbReachesTheLineExactlyWhenItsPropellantCanBuyIt() {
@@ -452,6 +452,98 @@ public class PropulsionLawsTest {
             }
         }
         assertTrue("arrangement: both regions visited", reached == 200 && short_ == 200);
+    }
+
+    /**
+     * The per-height entry is the SAME loop as the constant entry: a world that states one gravity
+     * everywhere answers, through the per-height form, exactly what the constant form answers. One
+     * law in two spellings, not two laws that agree by effort — the constant form delegates, it
+     * does not re-implement.
+     */
+    @Pins("STAT-34")
+    @RedWitness(member = "dev.stannismod.stellurgy.api.propulsion.ClassicAscent#run(double,double,double,double,double,double,double,double)",
+            at = "y -> weightGravity, y -> fallGravity);",
+            replacedBy = "y -> weightGravity * 2, y -> fallGravity);",
+            fails = "the constant form is the per-height form under constants", on = "2026-12-21")
+    @Test
+    public void theConstantFormIsThePerHeightFormUnderAWorldThatStatesOneGravity() {
+        double dry = 4_000, propellant = 1_500, ve = 2_500;
+        double thrust = 2 * (dry + propellant) * StatsRocket.STANDARD_GRAVITY;
+        double line = 5_000, gravity = 1.0;
+        ClassicAscent.Forecast constant = ClassicAscent.run(0, line, thrust, ve, dry + propellant,
+                propellant, gravity, gravity);
+        ClassicAscent.Forecast perHeight = ClassicAscent.run(0, line, thrust, ve, dry + propellant,
+                propellant, y -> gravity, y -> gravity);
+        assertEquals("reaches", constant.reaches, perHeight.reaches);
+        assertEquals("apex", constant.apexY, perHeight.apexY, 0d);
+        assertEquals("burnout speed", constant.burnoutSpeed, perHeight.burnoutSpeed, 0d);
+    }
+
+    /**
+     * STAT-34 with the height in it, the coast's half: over a small body — radius 2 000, surface one
+     * gee, this test's own blocks-as-metres as the ascent's Y always is — the same craft reaches a
+     * line the flat reading of that body's surface gravity refuses. The coast decelerates by the
+     * gravity of the height it is AT, and over a small body that is a sixth of what it left the
+     * surface with; the flat reading spends it at the surface rate the whole way.
+     *
+     * <p>The burn is deliberately short and hard (thrust-to-weight ten) so it spends its fuel near
+     * the surface, where the two readings agree: the verdict turns on the COAST alone, which is the
+     * term the old flat forecast got wrong. Ideal Δv 260 m/s; the line's own bounds are 158 m/s
+     * under the falling law and 337 under the flat one.</p>
+     */
+    @Pins("STAT-34")
+    @RedWitness(member = "dev.stannismod.stellurgy.api.propulsion.ClassicAscent#run(double,double,double,double,double,double,DoubleUnaryOperator,DoubleUnaryOperator)",
+            at = "double fall = RocketPhysics.GRAVITY_BLOCKS_PER_TICK_SQUARED * fallGravityAtY.applyAsDouble(y);",
+            replacedBy = "double fall = RocketPhysics.GRAVITY_BLOCKS_PER_TICK_SQUARED * fallGravityAtY.applyAsDouble(0d);",
+            fails = "the coast falls at the height it is at", on = "2026-12-21")
+    @Test
+    public void theCoastFallsAtTheHeightItIsAtNotTheHeightItLeft() {
+        double radius = 2_000;
+        java.util.function.DoubleUnaryOperator law =
+                y -> dev.stannismod.stellurgy.environment.PointMassGravity.perGAt(1d, radius, radius + y);
+        double dry = 1_000, ve = 1_500, idealDv = 260;
+        double propellant = dry * (Math.exp(idealDv / ve) - 1);
+        double thrust = 10 * (dry + propellant) * StatsRocket.STANDARD_GRAVITY;
+        double line = 6_000;
+        ClassicAscent.Forecast falling = ClassicAscent.run(0, line, thrust, ve, dry + propellant,
+                propellant, law, law);
+        ClassicAscent.Forecast flat = ClassicAscent.run(0, line, thrust, ve, dry + propellant,
+                propellant, y -> 1d, y -> 1d);
+        assertTrue("the falling law's coast buys the line: apex " + falling.apexY, falling.reaches);
+        assertFalse("the flat reading of the surface gravity refuses it: apex " + flat.apexY, flat.reaches);
+    }
+
+    /**
+     * STAT-34 with the height in it, the weight's half: the same craft, the same falling coast in
+     * both runs, and only the WEIGHT read differing — taken at the height the burn is then, or
+     * pinned flat at the surface value. Over the small body the burning craft climbs out of most of
+     * the field while it still has fuel, so the per-height weight leaves it two and a half times
+     * the net Δv the flat one does: the first reaches the line, the second runs dry short of it.
+     *
+     * <p>Thrust-to-weight 1.3 at the surface, ideal Δv 335 m/s: a long burn whose whole point is to
+     * pass through the heights — the short hot burn of the coast test above would leave the two
+     * readings indistinguishable, which is exactly why this one burns long and low.</p>
+     */
+    @Pins("STAT-34")
+    @RedWitness(member = "dev.stannismod.stellurgy.api.propulsion.ClassicAscent#run(double,double,double,double,double,double,DoubleUnaryOperator,DoubleUnaryOperator)",
+            at = "motion += climbPerTick(thrust, mass, weightGravityAtY.applyAsDouble(y));",
+            replacedBy = "motion += climbPerTick(thrust, mass, weightGravityAtY.applyAsDouble(0d));",
+            fails = "the weight is taken at the height the burn is then", on = "2026-12-21")
+    @Test
+    public void theWeightIsTakenAtTheHeightTheBurnIsThen() {
+        double radius = 2_000;
+        java.util.function.DoubleUnaryOperator law =
+                y -> dev.stannismod.stellurgy.environment.PointMassGravity.perGAt(1d, radius, radius + y);
+        double dry = 1_000, ve = 1_500, propellant = 250;
+        double thrust = 1.3 * (dry + propellant) * StatsRocket.STANDARD_GRAVITY;
+        double line = 30_000;
+        ClassicAscent.Forecast atTheHeight = ClassicAscent.run(0, line, thrust, ve, dry + propellant,
+                propellant, law, law);
+        ClassicAscent.Forecast pinnedFlat = ClassicAscent.run(0, line, thrust, ve, dry + propellant,
+                propellant, y -> 1d, law);
+        assertTrue("the weight read per height buys the line: apex " + atTheHeight.apexY, atTheHeight.reaches);
+        assertFalse("the weight pinned at the surface value runs dry short: apex " + pinnedFlat.apexY,
+                pinnedFlat.reaches);
     }
 
     // ─── Tier-2 consumption, boost columns and pressure bands: STAT-38..43 ───────────────────────

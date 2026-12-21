@@ -528,15 +528,21 @@ public class StatsRocket {
     /**
      * The classic ascent from world Y {@code fromY} to {@code lineY} with the propellant aboard, run by
      * the flight's own law ({@link dev.stannismod.stellurgy.api.propulsion.ClassicAscent}): its rated
-     * thrust, its exhaust velocity, its wet mass, and the gravity the flight reads (C10 STAT-34).
+     * thrust, its exhaust velocity, its wet mass, and the gravity the flight reads at every height it
+     * passes (C10 STAT-34).
      *
-     * @param gravity the world's gravitational multiplier, as the flight reads it
+     * <p>The weight term is pinned by {@code gravityAffectsFuel} exactly as the flat form's was: with
+     * the flag off every height's weight reads one gee, while the coast falls at the raw law — the
+     * flag is about fuel, not about motion.</p>
+     *
+     * @param gravityAtY the world's gravitational multiplier at world Y, as the flight reads it
      */
     public dev.stannismod.stellurgy.api.propulsion.ClassicAscent.Forecast forecastAscent(double fromY, double lineY,
-                                                                                         float gravity) {
+                                                                                         java.util.function.DoubleUnaryOperator gravityAtY) {
         return dev.stannismod.stellurgy.api.propulsion.ClassicAscent.run(fromY, lineY, getThrust(),
                 getExhaustVelocity().orElse(0), getMass(), getUsablePropellantMass(),
-                effectiveGravityMultiplier(gravity), gravity);
+                y -> effectiveGravityMultiplier((float) gravityAtY.applyAsDouble(y)),
+                gravityAtY);
     }
 
     public void setSeatLocation(int x, int y, int z) {
