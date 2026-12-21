@@ -69,7 +69,7 @@ crossing of a stated line — the crossings rise with the stated lines, the body
 tank's powered reach crossed on momentum —
 `RocketAscentPricingGroupTest.aHigherStatedLineCostsMorePropellantUpToTheTankFloor`.
 
-## INV-MET-01 — a length carries its metric, and the two are never added `[V]`
+## INV-MET-01 — a length carries its metric, and the two are never added `[T]`
 
 A galactic position is `sector·CELL + local`: `sector·CELL` places a cell among the stars — CHART — and
 `local` is a position inside that cell, which is CHART too, so the sum is legal **only because this
@@ -80,12 +80,23 @@ overflows at 2.9·10¹¹ while the sector itself reaches 9.2·10¹⁸ (the range
 7.8·10¹² light years, the observable universe 168 times over, so no further addressing tier is needed).
 Distances come from `(Δsector, Δlocal)` — `AbsolutePos.distanceTo`, which never clamps; the one place a
 separation IS three block `long`s is `BlockDelta`, which reports `isSaturated()` (universe-model §3).
+Pinned by `AbsolutePosTest#aDistanceIsTheTrueSectorAndLocalSeparationAtAnyMagnitude`: the separation is
+the true `(Δsector·CELL + Δlocal)` Euclidean distance at every magnitude the lattice names — one block
+across a cell face, and past 2.9·10¹¹ sectors where a materialised absolute would wrap and a clamped
+vector saturates.
 
 ## INV-MET-02 — `CELL` is two quantities wearing one name `[V]`
 
 `GalacticCoord.CELL = 32_000_000` is used as **the spacing between cell origins** (CHART) and as **the
 size of a cell's loaded world**. They are equal today and need not stay equal; two constants that merely
 happen to be equal are never merged.
+
+UNPINNED: maintainer ruling 2026-12-21, *"делаем все волны, конечно. Максимально адекватной
+параллельностью, это же тесты"* (ratifying the disposition program that ruled this clause unpinned) —
+no honest observable exists while both uses read the one constant: a test comparing them would read
+storage back, pinning the container rather than a decision, and the only failure it could witness is
+the quantities being SPLIT, which this clause explicitly permits. Until they separate, this is a
+constraint on future refactors, not a runtime decision.
 
 ## INV-MET-03 — anything mined, built or walked on is WORLD, therefore materialized `[A]`
 
@@ -111,11 +122,13 @@ distances desynchronises silently. A render multiplier is reversible and cannot 
 so one scale yields the true sky: the Sun 0.53° across at 1 AU, Jupiter 47″ at opposition, Earth 17.6″
 from 1 AU. Telescopes, scans and the navigation computer are what make that sky playable.
 
-## CON-MET-02 — proximity is decided by GEOMETRY, never by cell membership `[V]`
+## CON-MET-02 — proximity is decided by GEOMETRY, never by cell membership `[T]`
 
 A body in CHART is exactly `(name, centre at tick t, radius)`. Drawing it, testing proximity, testing
 whether a craft is inside it, and triggering its descent shell all need those three and nothing else —
-in particular none of them needs the body to be in the observer's cell.
+in particular none of them needs the body to be in the observer's cell. Pinned by
+`DescentControllerTest#aCraftClosedOnAMoonFindsItEvenThoughItIsInAnotherCell` — a craft a third of a
+moon's descent shell from the moon finds it, from a cell that is not the moon's.
 
 **So no consumer may filter candidate bodies by cell name.** The tempting shortcut — *"I am in cell X,
 so only bodies named in X can matter"* — is wrong even for small bodies, because a craft near a cell
@@ -136,7 +149,7 @@ the cell, which is why the conclusions rest on it.
 **A body may span many CELLS; it never leaves its SYSTEM.** A hypergiant is a fifth of its neighbourhood
 and 0.004 % of the way to the next star. So feeding a consumer the whole system is always enough, and
 feeding it one cell is always wrong. The cell sky's feed already does this
-(`UniverseRegistry.java:748` — *"the whole SYSTEM, never just the cell"*).
+(`UniverseRegistry.java:554` — *"the whole SYSTEM, never just the cell"*).
 
 **Named versus nameless matter.** `ADDR-3` requires that no two systems' neighbourhoods overlap, and
 attribution (`anchorAt`) rests on it. A system's **named** bodies — planets, moons, belts — stay inside

@@ -1,6 +1,7 @@
 package dev.stannismod.stellurgy.test.unit;
 
 import dev.stannismod.stellurgy.space.*;
+import dev.stannismod.stellurgy.test.contract.Pins;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.universe.BodyEphemeris;
 import dev.stannismod.stellurgy.universe.CellFrame;
@@ -455,7 +456,12 @@ public class DescentControllerTest {
      * <p>The craft is placed in EARTH's cell, a third of Luna's own descent shell from Luna, at a tick
      * where Luna is a long way from its parent — so a reading that took the two as sharing a frame,
      * or that compared cell names, gets the wrong answer rather than an unlucky one.</p>
+     *
+     * <p>Pins CON-MET-02 (metric-boundary): proximity is decided by GEOMETRY — the body's centre at
+     * the tick and its radius — never by cell membership, which is exactly what this arrangement
+     * makes observable.</p>
      */
+    @Pins("CON-MET-02")
     @RedWitness(member = "DescentTrigger#nearestDescentTarget",
             at = "double distance = craftAt.distanceTo(body.absoluteAt(tick));",
             replacedBy = "double distance = craftAt.distanceTo(body.absoluteAt(0L));",
