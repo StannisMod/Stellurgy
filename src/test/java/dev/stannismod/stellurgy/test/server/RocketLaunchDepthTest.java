@@ -741,7 +741,11 @@ public class RocketLaunchDepthTest extends AbstractSharedServerTest {
      * <p>That the gate compared the measured ratio again on the second and third calls is a premise
      * of the placement, not a verdict: a ratio that moved between calls means the threshold was set
      * against a number the gate no longer reads, and the scenario says so as an arrangement failure.</p>
+     *
+     * Pins STAT-27 (the gate's boundary is inclusive: a ratio equal to minLaunchTWR launches, the next
+     * number above refuses).
      */
+    @Pins("STAT-27")
     @RedWitness(verdict = "just above", member = "StatsRocket#canLaunch",
             at = "return getThrustToWeightRatio(gravitationalMultiplier) >= StellurgyConfiguration.getCurrentConfig().minLaunchTWR;",
             replacedBy = "return getThrustToWeightRatio(gravitationalMultiplier) >= StellurgyConfiguration.getCurrentConfig().minLaunchTWR - 1e-3;",
@@ -804,8 +808,10 @@ public class RocketLaunchDepthTest extends AbstractSharedServerTest {
      * acceptance cannot be a craft the gate would have let go anyway.</p>
      *
      * Pins INV-API-08 (canLaunch is true whenever the weight system is off and judges weight at the gravity it is handed).
+     * Pins STAT-28 (with advancedWeightSystem off there is no weight gate anywhere — the same craft,
+     * under the same threshold, is let go).
      */
-    @Pins("INV-API-08")
+    @Pins({"INV-API-08", "STAT-28"})
     @RedWitness(verdict = "system on", member = "StatsRocket#canLaunch",
             at = "return getThrustToWeightRatio(gravitationalMultiplier) >= StellurgyConfiguration.getCurrentConfig().minLaunchTWR;",
             replacedBy = "return true;",
@@ -925,8 +931,10 @@ public class RocketLaunchDepthTest extends AbstractSharedServerTest {
      * below the local ratio 84.25 on a body of g 0.166).</p>
      *
      * Pins INV-API-08 (canLaunch is true whenever the weight system is off and judges weight at the gravity it is handed).
+     * Pins STAT-26 (the gate's ratio is thrust over the weight at LOCAL gravity — the gravity of the
+     * world the craft stands in, not one gee).
      */
-    @Pins("INV-API-08")
+    @Pins({"INV-API-08", "STAT-26"})
     @RedWitness(verdict = "the ratio's weight", member = "StatsRocket#getThrustToWeightRatio",
             at = "getWeightNewtons(gravitationalMultiplier)",
             replacedBy = "getWeightNewtons(1f)",
@@ -1084,7 +1092,12 @@ public class RocketLaunchDepthTest extends AbstractSharedServerTest {
      * <p>Before the fix it failed at the agreement verdict, the assembler having built the craft and
      * the gate refusing it as too heavy (2026-10-02, {@code logs/bugs-a-repro-final.log}: dry ratio
      * 13.986 (weight 7.15), wet ratio 7.605 (weight 13.15), threshold at their midpoint 10.795).</p>
+     *
+     * Pins STAT-29 (one decision: every surface that judges launchability asks the gate — here the
+     * assembler asks it of the scanned craft full, at its own world's gravity; the refusal verdict is
+     * witnessed, the agreement verdict is NOT YET).
      */
+    @Pins("STAT-29")
     @RedWitness(member = "TileRocketAssemblingMachine#canLaunchFullFromHere",
             at = "return stats.withTanksFull().canLaunch(getGravityMultiplier());",
             replacedBy = "return stats.canLaunch(getGravityMultiplier());",
