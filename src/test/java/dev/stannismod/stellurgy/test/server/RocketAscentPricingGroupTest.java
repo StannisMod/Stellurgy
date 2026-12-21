@@ -22,7 +22,7 @@ import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
 import static org.junit.Assert.assertTrue;
 
 /**
- * What a tier-1 launch PAYS to leave a body, as TASK-524's two ratified acceptance clauses state it:
+ * What a tier-1 launch PAYS to leave a body, as the tier-1 rebalance's two acceptance clauses state it:
  * the gravity term (a heavier body at one stated line costs strictly more propellant AND strictly
  * more ticks) and the line term (a higher stated line costs strictly more propellant, up to the tank
  * floor) — plus the classic ascent's per-tick drain, which C10 STAT-33 declares has no test in that
@@ -58,7 +58,7 @@ public class RocketAscentPricingGroupTest extends AbstractSharedServerTest {
     private static final int HIGHER_STATED_LINE = 3000;
 
     /**
-     * The drain figure TASK-524's ratification stated for the classic ascent — millibuckets of the
+     * The drain figure the tier-1 rebalance stated for the classic ascent — millibuckets of the
      * rocket's primary propellant per POWERED flight tick, body-independent — and the tolerance this
      * pin allows it. BOTH numbers were written here BEFORE any run of this class: the tolerance is
      * wide enough for the fraction the drain carries between ticks (C10 STAT-33: a leftover fraction
@@ -130,7 +130,7 @@ public class RocketAscentPricingGroupTest extends AbstractSharedServerTest {
     }
 
     /**
-     * GRAVITY, TASK-524's first ratified clause, pinned on C10 STAT-34's per-tick climb law: at ONE
+     * GRAVITY, the tier-1 rebalance's first acceptance clause, pinned on C10 STAT-34's per-tick climb law: at ONE
      * stated line the same craft on the heavier body spends strictly more propellant AND strictly
      * more ticks. Gravity reaches the price only through the climb's net acceleration — the drain
      * rate itself is body-independent (STAT-33) — so the ordering breaks exactly when the climb law
@@ -164,7 +164,7 @@ public class RocketAscentPricingGroupTest extends AbstractSharedServerTest {
                     + "about one body wearing two names",
                     heavy.gravityAtGate > light.gravityAtGate);
 
-            assertTrue("GRAVITY (TASK-524's ratified clause; C10 STAT-34's climb law prices the "
+            assertTrue("GRAVITY (the tier-1 rebalance's acceptance clause; C10 STAT-34's climb law prices the "
                     + "ascent by the body's gravity): at one stated line (" + heavyLine + " on both "
                     + "bodies) the heavier body must spend STRICTLY more propellant AND STRICTLY "
                     + "more ticks — heavy spent " + heavy.spentMillibuckets + " mB of a "
@@ -178,7 +178,7 @@ public class RocketAscentPricingGroupTest extends AbstractSharedServerTest {
     }
 
     /**
-     * LINE HEIGHT, TASK-524's second ratified clause: on ONE body a higher stated line costs
+     * LINE HEIGHT, the tier-1 rebalance's second acceptance clause: on ONE body a higher stated line costs
      * strictly more propellant, and the relation holds to the TANK FLOOR — a line beyond the
      * powered climb costs exactly the whole tank, and the craft still crosses it on momentum. The
      * stated line is the surface MECH-MET-02 names (a stated {@code <orbitHeight>} moves the
@@ -230,7 +230,7 @@ public class RocketAscentPricingGroupTest extends AbstractSharedServerTest {
                     + atHigh.remainingMillibuckets + " mB); a launch that ran dry is priced by the "
                     + "tank already and says nothing about the line",
                     atLow.remainingMillibuckets > 0 && atHigh.remainingMillibuckets > 0);
-            assertTrue("LINE HEIGHT (TASK-524's ratified clause; MECH-MET-02 moves the boundary, "
+            assertTrue("LINE HEIGHT (the tier-1 rebalance's acceptance clause; MECH-MET-02 moves the boundary, "
                     + "STAT-34 prices the climb to it): a higher stated line must cost STRICTLY more "
                     + "propellant AND cross STRICTLY higher on the same body — " + highLine + " cost "
                     + atHigh.spentMillibuckets + " mB and crossed at Y " + atHigh.arrivalY
@@ -257,7 +257,7 @@ public class RocketAscentPricingGroupTest extends AbstractSharedServerTest {
      * The classic ascent's per-tick drain — the wiring C10 STAT-33 declares has no test. The
      * launch's own numbers — the tank the launch filled, what remained at the arrival this scenario
      * links, and the flight ticks between the launch edge and that arrival — must divide to the
-     * figure TASK-524's ratification stated, on EITHER body, because gravity prices the climb and
+     * figure the tier-1 rebalance stated, on EITHER body, because gravity prices the climb and
      * never the drain rate.
      */
     @Test
@@ -425,7 +425,7 @@ public class RocketAscentPricingGroupTest extends AbstractSharedServerTest {
     }
 
     /**
-     * The per-tick draw against the figure TASK-524's ratification stated, within the tolerance
+     * The per-tick draw against the figure the tier-1 rebalance stated, within the tolerance
      * this class declared before any of its runs. A rate of 0 is the drain wiring never firing; a
      * rate near double is a force counted twice; anything inside is the law's own arithmetic.
      */
