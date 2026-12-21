@@ -308,7 +308,7 @@ change) [V] `util/InputSyncHandler.java:18-80`, `MixinEntityPlayerJetpackKeys.ja
 
 ### MECH-LVP-13 — the modular GUI
 
-**Opening.** One handler serves four ids (`MODULAR`, `MODULARNOINV`, `MODULARCENTEREDFULLSCREEN`, `MODULARFULLSCREEN` = 0..3); the
+**Opening.** One handler serves five ids (`MODULAR`, `MODULARNOINV`, `MODULARCENTEREDFULLSCREEN`, `MODULARFULLSCREEN`, `MODULARREADOUT` = 0..4); the
 target is addressed as `y > -1` → tile at `(x,y,z)`; else `x == -1` → the **held main-hand item** (must implement
 `IModularInventory`); else → entity id in `x`. Both sides build `getModules(id, player)` from the target and wrap it in a
 `ContainerModular` (server) / `GuiModular` (client); the player-inventory/hotbar flags per id are the same on both sides

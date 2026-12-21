@@ -151,6 +151,9 @@ final class WorldAdminVerbs {
                     // How long after the save's first login the first probe may fall. A test sets it to
                     // zero so the first night decides alone, on a server that runs no day of play.
                     "firstProbeDelayTicks",
+                    // How many raw rows the terminal's readout keeps beside its aggregates. A test sets it
+                    // to zero to pin that the map keeps its aggregates while the log loses its rows.
+                    "terminalReadoutTailRows",
                     // Disableability-contract tests: toggle each opt-in
                     // mechanic and its tuning knobs from the test JVM.
                     "advancedWeightSystem",

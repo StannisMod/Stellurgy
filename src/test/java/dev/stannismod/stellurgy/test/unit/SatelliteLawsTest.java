@@ -28,6 +28,7 @@ import dev.stannismod.stellurgy.test.contract.Regions;
 import dev.stannismod.stellurgy.tile.satellite.TerminalReadout;
 import dev.stannismod.stellurgy.util.WeightEngine;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
 import org.junit.BeforeClass;
@@ -1144,13 +1145,13 @@ public class SatelliteLawsTest {
         long[][] lossAt10 = {{10L, FailureJournal.Kind.DATA_LOST.ordinal(), 3, -1}};
         DoseReadings readings = readingsOf(new long[]{15L, 25L}, new double[]{1e-5d, Double.NaN});
 
-        TerminalReadout.Contact first = readout.take(7L, journalOf(0L, lossAt10), readings, 5, 0, 0, 0, atOnePlace());
+        TerminalReadout.Contact first = readout.take(7L, journalOf(0L, lossAt10), readings, 5, 0, 0, 0, atOnePlace(), 256);
         assertEquals("INV-SAT-37: first contact — the rows, by tick",
                 "10 DATA_LOST 3 | 15 DOSE_RATE 1.0E-5 | 25 DOSE_RATE absent", rowsOf(readout));
         assertEquals("INV-SAT-37: first contact — received, lost aboard, parts, readings, missed",
                 "5 3 0 2 0", countsOf(first));
 
-        TerminalReadout.Contact again = readout.take(7L, journalOf(0L, lossAt10), readings, 0, 0, 0, 0, atOnePlace());
+        TerminalReadout.Contact again = readout.take(7L, journalOf(0L, lossAt10), readings, 0, 0, 0, 0, atOnePlace(), 256);
         assertEquals("INV-SAT-37: nothing new — the rows", "10 DATA_LOST 3 | 15 DOSE_RATE 1.0E-5 | 25 DOSE_RATE absent",
                 rowsOf(readout));
         assertEquals("INV-SAT-37: nothing new — the counts", "0 0 0 0 0", countsOf(again));
@@ -1159,7 +1160,7 @@ public class SatelliteLawsTest {
 
         long[][] withTwoMore = {lossAt10[0], {30L, FailureJournal.Kind.PART_FAILED.ordinal(), 1, 2},
                 {40L, FailureJournal.Kind.DATA_OVERFLOWED.ordinal(), 4, -1}};
-        TerminalReadout.Contact more = readout.take(7L, journalOf(0L, withTwoMore), readings, 0, 0, 0, 0, atOnePlace());
+        TerminalReadout.Contact more = readout.take(7L, journalOf(0L, withTwoMore), readings, 0, 0, 0, 0, atOnePlace(), 256);
         assertEquals("INV-SAT-37: new failures — received, lost aboard, parts, readings, missed",
                 "0 4 1 0 0", countsOf(more));
         assertEquals("INV-SAT-37: new failures — the rows",
@@ -1167,12 +1168,12 @@ public class SatelliteLawsTest {
                 rowsOf(readout));
 
         long[][] afterSevenDropped = {{90L, FailureJournal.Kind.DATA_LOST.ordinal(), 1, -1}};
-        TerminalReadout.Contact overran = readout.take(7L, journalOf(7L, afterSevenDropped), readings, 0, 0, 0, 0, atOnePlace());
+        TerminalReadout.Contact overran = readout.take(7L, journalOf(7L, afterSevenDropped), readings, 0, 0, 0, 0, atOnePlace(), 256);
         assertEquals("INV-SAT-37: journal overran — received, lost aboard, parts, readings, missed (entries 3..6 gone)",
                 "0 1 0 0 4", countsOf(overran));
 
         long[][] otherPart = {{5L, FailureJournal.Kind.PART_FAILED.ordinal(), 1, 1}};
-        readout.take(8L, journalOf(0L, otherPart), null, 0, 0, 0, 0, atOnePlace());
+        readout.take(8L, journalOf(0L, otherPart), null, 0, 0, 0, 0, atOnePlace(), 256);
         assertEquals("INV-SAT-37: another satellite — the rows", "5 PART_FAILED slot 1", rowsOf(readout));
     }
 
@@ -1235,89 +1236,117 @@ public class SatelliteLawsTest {
     }
 
     /**
-     * INV-SAT-40: with N rows to a page, page p holds the rows from the newest minus pN back N rows, newest
-     * first; the pages hold every row once; their number is the rows over N rounded up, at least one; a page
-     * past the last is empty. Swept over table sizes on every side of a page boundary — empty, one row, one
-     * short of a page, a page, one over, two pages and one over, the capacity — and page sizes from one row to
-     * more than the capacity. Each row's tick is its place in the table, so the expected page is the test's own
-     * arithmetic on that place.
-     *
-     * <p>The rows are put in through the terminal's own reader ({@code TerminalReadout#readFromNBT}); a
-     * contact's ordering of its rows by time is INV-SAT-37's, not this law's.</p>
+     * Pins INV-SAT-40: the readout holds each reading two ways, and only one of them slides. The raw
+     * tail holds at most the capacity the contact stated — the rows past it are the OLDEST, dropped and
+     * counted in {@code droppedRows}, and a capacity of zero holds no row at all, counting every row
+     * dropped — while the per-region aggregates never slide: readings an early contact folded in still
+     * shape their region's aggregate after a later contact pushed the tail past its bound many times
+     * over. Swept over capacities on every side of the 36 rows two contacts bring: zero, less than the
+     * first contact alone, less than the two together, exactly the two, ample for all. Each reading's
+     * value is a multiple of 2⁻²⁰ and every fold a sum of such multiples well inside a double's
+     * mantissa, so the tallies the aggregates hold are exact and the expected tally is the test's own
+     * arithmetic, not a tolerance.
      */
     @Pins("INV-SAT-40")
-    @RedWitness(verdict = "newest first", member = "TerminalReadout#page", at = "out.add(held.get(i));",
-            replacedBy = "out.add(0, held.get(i));", fails = "INV-SAT-40: page", on = "2026-10-23")
-    @RedWitness(verdict = "page size", member = "TerminalReadout#page",
-            at = "i > newest - rowsPerPage && i >= 0", replacedBy = "i > newest - rowsPerPage - 1 && i >= 0",
-            fails = "INV-SAT-40: page", on = "2026-10-23")
-    @RedWitness(verdict = "page count", member = "TerminalReadout#pages",
-            at = "return Math.max(1, (rows.size() + rowsPerPage - 1) / rowsPerPage);",
-            replacedBy = "return Math.max(1, rows.size() / rowsPerPage);", fails = "INV-SAT-40: pages", on = "2026-10-23")
+    @Regions(of = "INV-SAT-40", value = {"zero capacity", "past the bound", "exactly the bound", "ample"})
+    @RedWitness(verdict = "the tail's bound", member = "TerminalReadout#hold",
+            at = "Math.max(tailCapacity, 1)", replacedBy = "Integer.MAX_VALUE",
+            fails = "INV-SAT-40: the tail's bound", on = "2026-12-21")
+    @RedWitness(verdict = "the oldest dropped", member = "TerminalReadout#hold",
+            at = "rows.removeFirst();", replacedBy = "rows.removeLast();",
+            fails = "INV-SAT-40: the tail holds the newest rows", on = "2026-12-21")
+    @RedWitness(verdict = "aggregates never slide", member = "TerminalReadout#hold",
+            at = "fold(row);", replacedBy = "",
+            fails = "INV-SAT-40: the first contact's reading still folds its region's aggregate", on = "2026-12-21")
     @Test
-    public void theReadoutsPagesHoldEveryRowOnceNewestFirst() {
-        int cap = TerminalReadout.CAPACITY;
-        int[] perPages = {1, 3, 10, cap, cap + 44};
-        int empty = 0, partial = 0, exact = 0, multi = 0;
-        for (int perPage : perPages) {
-            int[] sizes = {0, 1, perPage - 1, perPage, perPage + 1, 2 * perPage + 1, cap};
-            for (int n : sizes) {
-                if (n < 0 || n > cap) {
-                    continue;
-                }
-                TerminalReadout readout = readoutOf(n);
-                int expectedPages = n == 0 ? 1 : (n + perPage - 1) / perPage;
-                assertEquals("INV-SAT-40: pages — " + n + " rows, " + perPage + " to a page", expectedPages,
-                        readout.pages(perPage));
-                for (int p = 0; p <= expectedPages; p++) {
-                    List<Long> expected = new ArrayList<>();
-                    for (int place = n - 1 - p * perPage; place > n - 1 - (p + 1) * perPage && place >= 0; place--) {
-                        expected.add((long) place);
-                    }
-                    List<Long> got = new ArrayList<>();
-                    for (TerminalReadout.Row row : readout.page(p, perPage)) {
-                        got.add(row.tick);
-                    }
-                    assertEquals("INV-SAT-40: page " + p + " — " + n + " rows, " + perPage + " to a page", expected, got);
-                }
-                if (n == 0) {
-                    empty++;
-                } else if (n % perPage == 0) {
-                    exact++;
-                } else {
-                    partial++;
-                }
-                if (expectedPages > 1) {
-                    multi++;
-                }
+    public void theTailIsBoundedAndTheAggregatesNeverSlide() {
+        // Six places, each unambiguously inside its own region cell: a place at a whole multiple of the
+        // cell's side in latitude sits on a cell centre (regionOf rounds to the nearest cell), and the
+        // half-cell offset in longitude keeps it off the wrap at 180° west.
+        Downlink.GroundPoint[] at = new Downlink.GroundPoint[6];
+        for (int place = 0; place < at.length; place++) {
+            at[place] = placeOf(place);
+        }
+        // Two contacts: the first brings one reading at each place, the second thirty more at the last.
+        long[] ticks = new long[36];
+        double[] rates = new double[36];
+        for (int i = 0; i < ticks.length; i++) {
+            ticks[i] = 100L + 10L * i;
+            rates[i] = (i + 1) / 1048576.0d;
+        }
+        int zero = 0, overran = 0, exact = 0, ample = 0;
+        for (int cap : new int[]{0, 1, 3, 10, 36, 100}) {
+            TerminalReadout readout = new TerminalReadout();
+            readout.take(1L, journalOf(0L, new long[0][]), readingsOf(Arrays.copyOf(ticks, 6),
+                    Arrays.copyOf(rates, 6)), 0, 0, 0, 0, overPlaces(at), cap);
+            readout.take(1L, journalOf(0L, new long[0][]), readingsOf(ticks, rates), 0, 0, 0, 0,
+                    overPlaces(at), cap);
+            String inCase = " — capacity " + cap;
+
+            int held = Math.min(cap, ticks.length);
+            List<TerminalReadout.Row> rows = readout.rows();
+            assertEquals("INV-SAT-40: the tail's bound" + inCase, held, rows.size());
+            for (int i = 0; i < held; i++) {
+                assertEquals("INV-SAT-40: the tail holds the newest rows" + inCase,
+                        ticks[ticks.length - held + i], rows.get(i).tick);
+            }
+            assertEquals("INV-SAT-40: rows past the bound are counted dropped" + inCase,
+                    ticks.length - held, readout.droppedRows());
+
+            HeldModel.Region firstPlace = HeldModel.regionOf(at[0]);
+            HeldModel.Tally early = readout.aggregateOf(firstPlace, false, TerminalReadout.Mode.MEASUREMENT);
+            assertEquals("INV-SAT-40: the first contact's reading still folds its region's aggregate" + inCase,
+                    1, early.n);
+            assertEquals("INV-SAT-40: the aggregate's sum never slides" + inCase, rates[0], early.sum, 0d);
+            assertEquals("INV-SAT-40: the aggregate's squares never slide" + inCase,
+                    rates[0] * rates[0], early.sumSq, 0d);
+            HeldModel.Region lastPlace = HeldModel.regionOf(at[5]);
+            HeldModel.Tally late = readout.aggregateOf(lastPlace, false, TerminalReadout.Mode.MEASUREMENT);
+            double lateSum = 0d;
+            double lateSquares = 0d;
+            for (int i = 5; i < ticks.length; i++) {
+                lateSum += rates[i];
+                lateSquares += rates[i] * rates[i];
+            }
+            assertEquals("INV-SAT-40: a region revisited folds every reading both contacts brought"
+                    + inCase, 31, late.n);
+            assertEquals("INV-SAT-40: the revisited region's sum" + inCase, lateSum, late.sum, 0d);
+            assertEquals("INV-SAT-40: the revisited region's squares" + inCase, lateSquares, late.sumSq, 0d);
+            HeldModel.Tally field = readout.totalOf(false, TerminalReadout.Mode.MEASUREMENT);
+            assertEquals("INV-SAT-40: the orbit-wide fold counts every reading" + inCase,
+                    ticks.length, field.n);
+            assertEquals("INV-SAT-40: the orbit-wide fold's sum" + inCase,
+                    lateSum + rates[0] + rates[1] + rates[2] + rates[3] + rates[4], field.sum, 0d);
+
+            if (cap == 0) {
+                zero++;
+            } else if (cap < ticks.length) {
+                overran++;
+            } else if (cap == ticks.length) {
+                exact++;
+            } else {
+                ample++;
             }
         }
-        // Each region the law turns on was visited, counted over the sweep: an empty table (one per page size),
-        // a last page cut short, a last page exactly full, a table spread over several pages. The minimums are
-        // what the sizes above produce when every case is reached.
-        assertTrue("the sweep must visit the empty table: " + empty, empty >= perPages.length);
-        assertTrue("the sweep must visit a last page cut short: " + partial, partial >= perPages.length);
-        assertTrue("the sweep must visit a last page exactly full: " + exact, exact >= perPages.length - 1);
-        assertTrue("the sweep must visit tables of several pages: " + multi, multi >= perPages.length - 1);
+        assertTrue("the sweep must visit zero capacity: " + zero, zero >= 1);
+        assertTrue("the sweep must visit capacities past the rows held: " + overran, overran >= 1);
+        assertTrue("the sweep must visit the capacity exactly: " + exact, exact >= 1);
+        assertTrue("the sweep must visit an ample capacity: " + ample, ample >= 1);
     }
 
-    /** A readout holding {@code n} rows whose ticks are their places in the table, oldest first. */
-    private static TerminalReadout readoutOf(int n) {
-        net.minecraft.nbt.NBTTagList list = new net.minecraft.nbt.NBTTagList();
-        for (int place = 0; place < n; place++) {
-            NBTTagCompound tag = new NBTTagCompound();
-            tag.setLong("tick", place);
-            tag.setDouble("phase", 0d);
-            tag.setByte("kind", (byte) TerminalReadout.Kind.DOSE_RATE.ordinal());
-            tag.setInteger("count", 0);
-            tag.setByte("slot", (byte) -1);
-            list.appendTag(tag);
-        }
-        NBTTagCompound nbt = new NBTTagCompound();
-        nbt.setTag("rows", list);
-        TerminalReadout readout = new TerminalReadout();
-        readout.readFromNBT(nbt);
-        return readout;
+    /** Places each tick of the two-contact sweep: readings 0..5 at their own place, the rest at the last. */
+    private static TerminalReadout.GroundTrack overPlaces(Downlink.GroundPoint[] at) {
+        return tick -> at[Math.min((int) ((tick - 100L) / 10L), at.length - 1)];
+    }
+
+    /**
+     * The centre of region cell {@code place} of a row of six: a whole multiple of the cell's side in
+     * latitude (regionOf rounds to the nearest cell, so this is mid-cell) and a half-cell offset in
+     * longitude, off the wrap at 180° west.
+     */
+    private static Downlink.GroundPoint placeOf(int place) {
+        return new Downlink.GroundPoint((place - 2d) * HeldModel.REGION_RAD,
+                (place * 3d + 0.5d) * HeldModel.REGION_RAD);
     }
 
     private static String countsOf(TerminalReadout.Contact c) {
@@ -1417,18 +1446,25 @@ public class SatelliteLawsTest {
      * failures among them, every reading's expectation is the mean of the OTHER readings of its region — or of
      * every other reading while its region holds none — with the standard error of that mean behind two or
      * more, and none when nothing else is held; a failure and an absent reading have none. The oracle is the
-     * clause's arithmetic over the values the test put in. Regions, counted at the reading judged: a region
+     * clause's arithmetic over the values the test put in — each basis's tally of count, sum and sum of
+     * squares, folded in arrival order with the reading judged unfolded again from it, exactly as the store
+     * holds it. Regions, counted at the reading judged: a region
      * holding two or more others; exactly one other; none (the whole orbit); nothing else held at all.
      */
     @Pins("INV-SAT-42")
-    @RedWitness(member = "TerminalReadout#expectationOf", at = "held != row && ", replacedBy = "",
+    @RedWitness(member = "HeldModel#expect",
+            at = "Optional<Expectation> here = meanOf(Basis.REGION, regionTally.minus(value));",
+            replacedBy = "Optional<Expectation> here = meanOf(Basis.REGION, regionTally);",
             fails = "INV-SAT-42", on = "2026-10-25")
-    @RedWitness(member = "HeldModel#expect", at = "return here.isPresent() ? here : meanOf(Basis.ORBIT, null, held);",
-            replacedBy = "return meanOf(Basis.ORBIT, null, held);", fails = "INV-SAT-42", on = "2026-10-25")
-    @RedWitness(member = "HeldModel#meanOf", at = "Math.sqrt(squares / (n - 1)) / Math.sqrt(n)",
-            replacedBy = "Math.sqrt(squares / n)", fails = "INV-SAT-42", on = "2026-10-25")
+    @RedWitness(member = "HeldModel#expect",
+            at = "return here.isPresent() ? here : meanOf(Basis.ORBIT, orbitTally.minus(value));",
+            replacedBy = "return meanOf(Basis.ORBIT, orbitTally.minus(value));", fails = "INV-SAT-42", on = "2026-10-25")
+    @RedWitness(member = "HeldModel#meanOf",
+            at = "double error = of.n < 2 ? 0d : Math.sqrt(squares / (of.n - 1) / of.n);",
+            replacedBy = "double error = of.n < 2 ? 0d : Math.sqrt(squares / of.n);", fails = "INV-SAT-42",
+            on = "2026-10-25")
     @RedWitness(member = "TerminalReadout#expectationOf", at = "|| !row.gyPerS().isPresent()", replacedBy = "",
-            fails = "INV-SAT-42", on = "2026-10-25")
+            fails = "No value present", on = "2026-10-25")
     @Test
     public void aReadingIsExpectedFromTheOtherReadingsOfItsRegion() {
         SplittableRandom draw = new SplittableRandom(0x42L);
@@ -1450,7 +1486,7 @@ public class SatelliteLawsTest {
             long[][] failure = {{105L, FailureJournal.Kind.PART_FAILED.ordinal(), 1, 3}};
             TerminalReadout readout = new TerminalReadout();
             readout.take(1L, journalOf(0L, failure), readingsOf(ticks, rates), 0, 0, 0, 0,
-                    tick -> tick == 105L ? at[0] : at[(int) ((tick - 100L) / 10L)]);
+                    tick -> tick == 105L ? at[0] : at[(int) ((tick - 100L) / 10L)], 256);
             String inCase = " — case " + c + ", rates " + Arrays.toString(rates);
 
             for (TerminalReadout.Row row : readout.rows()) {
@@ -1461,42 +1497,56 @@ public class SatelliteLawsTest {
                 }
                 int self = (int) ((row.tick - 100L) / 10L);
                 HeldModel.Region region = HeldModel.regionOf(at[self]);
-                List<Double> same = new ArrayList<>();
-                List<Double> all = new ArrayList<>();
+                // The clause's arithmetic as the store holds it: each basis's tally folds every present
+                // reading in arrival order, and the reading judged is unfolded again from that tally before
+                // its mean and error are taken — the terms are count, sum and sum of squares, nothing else.
+                double regionSum = 0d;
+                double regionSquares = 0d;
+                int regionN = 0;
+                double orbitSum = 0d;
+                double orbitSquares = 0d;
+                int orbitN = 0;
                 for (int j = 0; j < size; j++) {
-                    if (j != self && !Double.isNaN(rates[j])) {
-                        all.add(rates[j]);
-                        if (HeldModel.regionOf(at[j]).equals(region)) {
-                            same.add(rates[j]);
-                        }
+                    if (Double.isNaN(rates[j])) {
+                        continue;
+                    }
+                    orbitSum += rates[j];
+                    orbitSquares += rates[j] * rates[j];
+                    orbitN++;
+                    if (HeldModel.regionOf(at[j]).equals(region)) {
+                        regionSum += rates[j];
+                        regionSquares += rates[j] * rates[j];
+                        regionN++;
                     }
                 }
-                List<Double> behind = same.isEmpty() ? all : same;
-                visits[behind.isEmpty() ? 3 : same.size() >= 2 ? 0 : same.size() == 1 ? 1 : 2]++;
-                if (behind.isEmpty()) {
+                double otherSum = regionSum - rates[self];
+                double otherSquares = regionSquares - rates[self] * rates[self];
+                int others = regionN - 1;
+                HeldModel.Basis basis = HeldModel.Basis.REGION;
+                if (others == 0) {
+                    otherSum = orbitSum - rates[self];
+                    otherSquares = orbitSquares - rates[self] * rates[self];
+                    others = orbitN - 1;
+                    basis = HeldModel.Basis.ORBIT;
+                }
+                visits[others == 0 ? 3 : basis == HeldModel.Basis.ORBIT ? 2 : others >= 2 ? 0 : 1]++;
+                if (others == 0) {
                     assertFalse("INV-SAT-42: nothing else held, yet expected" + inCase, got.isPresent());
                     continue;
                 }
                 assertTrue("INV-SAT-42: other readings held, yet nothing expected" + inCase, got.isPresent());
                 HeldModel.Expectation e = got.get();
-                double mean = 0d;
-                for (double v : behind) {
-                    mean += v / behind.size();
-                }
-                assertEquals("INV-SAT-42: the basis" + inCase, same.isEmpty() ? HeldModel.Basis.ORBIT : HeldModel.Basis.REGION,
-                        e.basis);
-                assertEquals("INV-SAT-42: the readings behind it" + inCase, behind.size(), e.readings);
+                double mean = otherSum / others;
+                assertEquals("INV-SAT-42: the basis" + inCase, basis, e.basis);
+                assertEquals("INV-SAT-42: the readings behind it" + inCase, others, e.readings);
                 assertEquals("INV-SAT-42: the expectation" + inCase, mean, e.gyPerS, 1e-12d * Math.max(mean, 1e-12d));
                 assertEquals("INV-SAT-42: the residual" + inCase, row.gyPerS().getAsDouble() - mean,
                         e.residualOf(row.gyPerS().getAsDouble()), 1e-12d);
-                if (behind.size() < 2) {
+                if (others < 2) {
                     assertFalse("INV-SAT-42: a standard error behind one reading" + inCase, e.standardError().isPresent());
                 } else {
-                    double squares = 0d;
-                    for (double v : behind) {
-                        squares += (v - mean) * (v - mean);
-                    }
-                    double error = Math.sqrt(squares / (behind.size() - 1) / behind.size());
+                    double squares = Math.max(0d, otherSquares - otherSum * otherSum / others);
+                    double error = Math.sqrt(squares / (others - 1) / others);
                     assertEquals("INV-SAT-42: the standard error" + inCase, error, e.standardError().getAsDouble(),
                             1e-9d * Math.max(error, 1e-12d));
                 }
@@ -1536,7 +1586,7 @@ public class SatelliteLawsTest {
         observations.readFromNBT(instrumentRecord);
         TerminalReadout terminal = new TerminalReadout();
         terminal.take(5L, new FailureJournal(), observations, 0, 0, 0, 0,
-                tick -> new Downlink.GroundPoint(0d, 0d));
+                tick -> new Downlink.GroundPoint(0d, 0d), 256);
         List<TerminalReadout.Row> rows = terminal.rows();
         assertEquals("channels: all observations reached the terminal", 4, rows.size());
         for (int i = 0; i < 2; i++) {
@@ -1562,5 +1612,246 @@ public class SatelliteLawsTest {
             assertEquals("channels: the terminal format retains the electron observation", i == 0 ? 8d : 2d,
                     loadedTerminal.rows().get(i).electronGyPerS().getAsDouble(), 0d);
         }
+    }
+
+    /**
+     * Pins SEG-1: a contact folds into the aggregates the contacts before it built — the per-region fold
+     * is the terminal's accumulation, not each contact's own — and the fold is exact whatever order the
+     * readings arrived in, per region and over the orbit. Twelve readings over three regions, their
+     * places interleaved in time (a region's readings are never contiguous), taken as one contact and as
+     * two; the values are multiples of 2⁻²⁰ and every fold a sum of such multiples well inside a double's
+     * mantissa, so the expected tally is the test's own arithmetic, not a tolerance. Regions, counted:
+     * each region's readings held after one contact; the same after the split; the interleaving itself
+     * (every region's readings non-contiguous in tick).
+     */
+    @Pins("SEG-1")
+    @Regions(of = "SEG-1", value = {"one contact", "split over contacts", "regions interleaved in time"})
+    @RedWitness(verdict = "contacts accumulate", member = "TerminalReadout#fold",
+            at = "into.put(key, (tally == null ? HeldModel.Tally.EMPTY : tally).plus(row.gyPerS().getAsDouble()));",
+            replacedBy = "into.put(key, HeldModel.Tally.EMPTY.plus(row.gyPerS().getAsDouble()));",
+            fails = "SEG-1: one contact — count", on = "2026-12-21")
+    @Test
+    public void contactsAccumulateIntoTheSameAggregates() {
+        long[] ticks = new long[12];
+        double[] rates = new double[12];
+        for (int i = 0; i < ticks.length; i++) {
+            ticks[i] = 100L + 10L * i;
+            rates[i] = (i + 1) / 1048576.0d;
+        }
+        // Reading i stands at place i % 3, so each region's readings alternate with the others' in time.
+        TerminalReadout.GroundTrack track = tick -> placeOf((int) ((tick - 100L) / 10L) % 3);
+        TerminalReadout oneContact = new TerminalReadout();
+        oneContact.take(1L, journalOf(0L, new long[0][]), readingsOf(ticks, rates), 0, 0, 0, 0, track, 256);
+        TerminalReadout twoContacts = new TerminalReadout();
+        twoContacts.take(1L, journalOf(0L, new long[0][]),
+                readingsOf(Arrays.copyOf(ticks, 6), Arrays.copyOf(rates, 6)), 0, 0, 0, 0, track, 256);
+        twoContacts.take(1L, journalOf(0L, new long[0][]), readingsOf(ticks, rates), 0, 0, 0, 0, track, 256);
+
+        int afterOne = 0, afterSplit = 0, interleaved = 0;
+        for (int place = 0; place < 3; place++) {
+            HeldModel.Region region = HeldModel.regionOf(placeOf(place));
+            int n = 0;
+            double sum = 0d;
+            double squares = 0d;
+            long firstTick = Long.MAX_VALUE;
+            long lastTick = Long.MIN_VALUE;
+            for (int i = place; i < ticks.length; i += 3) {
+                n++;
+                sum += rates[i];
+                squares += rates[i] * rates[i];
+                firstTick = Math.min(firstTick, ticks[i]);
+                lastTick = Math.max(lastTick, ticks[i]);
+            }
+            // The interleaving is real: this region's readings span the whole sweep, not a stretch of it.
+            if (lastTick - firstTick >= 6L * 10L) {
+                interleaved++;
+            }
+            HeldModel.Tally fromOne = oneContact.aggregateOf(region, false, TerminalReadout.Mode.MEASUREMENT);
+            HeldModel.Tally fromTwo = twoContacts.aggregateOf(region, false, TerminalReadout.Mode.MEASUREMENT);
+            assertEquals("SEG-1: one contact — count, region " + place, n, fromOne.n);
+            assertEquals("SEG-1: one contact — sum, region " + place, sum, fromOne.sum, 0d);
+            assertEquals("SEG-1: one contact — squares, region " + place, squares, fromOne.sumSq, 0d);
+            assertEquals("SEG-1: split over contacts — the second contact folds into the first's aggregate, region "
+                    + place, fromOne.n, fromTwo.n);
+            assertEquals("SEG-1: split over contacts — sum, region " + place, fromOne.sum, fromTwo.sum, 0d);
+            assertEquals("SEG-1: split over contacts — squares, region " + place, fromOne.sumSq, fromTwo.sumSq, 0d);
+            if (fromOne.n == n) {
+                afterOne++;
+            }
+            if (fromTwo.n == fromOne.n && fromTwo.sum == fromOne.sum) {
+                afterSplit++;
+            }
+        }
+        double totalSum = 0d;
+        for (double rate : rates) {
+            totalSum += rate;
+        }
+        assertEquals("SEG-1: the orbit-wide fold — one contact", totalSum,
+                oneContact.totalOf(false, TerminalReadout.Mode.MEASUREMENT).sum, 0d);
+        assertEquals("SEG-1: the orbit-wide fold — split over contacts", totalSum,
+                twoContacts.totalOf(false, TerminalReadout.Mode.MEASUREMENT).sum, 0d);
+        assertTrue("the sweep must hold every region after one contact: " + afterOne, afterOne >= 3);
+        assertTrue("the sweep must hold every region after the split: " + afterSplit, afterSplit >= 3);
+        assertTrue("the sweep must interleave the regions in time: " + interleaved, interleaved >= 3);
+    }
+
+    /**
+     * Pins SEG-2: a reading's mode is part of its aggregate's key — calibration and transfer readings
+     * fold their own aggregates and are visible there — but only measurement readings enter an
+     * expectation: a calibration reading is not expected, and a measurement reading is not expected from
+     * calibration readings. No instrument states a mode other than measurement today, so the save format
+     * — the schema every held row and aggregate round-trips through — is the seam a held calibration
+     * reading reaches; the live fold's keying is SEG-1's and INV-SAT-42's, through measurement readings.
+     */
+    @Pins("SEG-2")
+    @RedWitness(verdict = "a calibration reading is not expected", member = "TerminalReadout#expectationOf",
+            at = "|| row.mode != Mode.MEASUREMENT", replacedBy = "",
+            fails = "SEG-2: a calibration reading is not expected", on = "2026-12-21")
+    @RedWitness(verdict = "a measurement reading is not expected from calibration readings",
+            member = "TerminalReadout#readAggregates", at = "int key = tag.getInteger(\"region\") * modes + mode;",
+            replacedBy = "int key = tag.getInteger(\"region\") * modes;",
+            fails = "SEG-2: the calibration reading is visible in its own aggregate", on = "2026-12-21")
+    @Test
+    public void calibrationReadingsFoldTheirOwnAggregateAndNeverJudge() {
+        HeldModel.Region region = HeldModel.regionOf(placeOf(0));
+        // One measurement reading and one calibration reading at the same region, and one more
+        // measurement reading the aggregates hold so the judged one has something to be expected from.
+        double measured = 4d / 1048576.0d;
+        double otherMeasured = 6d / 1048576.0d;
+        double calibration = 8d / 1048576.0d;
+        NBTTagCompound save = new NBTTagCompound();
+        NBTTagList rows = new NBTTagList();
+        rows.appendTag(rowOf(100L, TerminalReadout.Mode.MEASUREMENT, measured));
+        rows.appendTag(rowOf(200L, TerminalReadout.Mode.CALIBRATION, calibration));
+        save.setTag("rows", rows);
+        save.setTag("aggregates", aggregatesOf(region,
+                new Object[]{TerminalReadout.Mode.MEASUREMENT, 2, measured + otherMeasured,
+                        measured * measured + otherMeasured * otherMeasured},
+                new Object[]{TerminalReadout.Mode.CALIBRATION, 1, calibration, calibration * calibration}));
+        TerminalReadout readout = new TerminalReadout();
+        readout.readFromNBT(save);
+
+        assertEquals("SEG-2: the calibration reading is visible in its own aggregate", 1,
+                readout.aggregateOf(region, false, TerminalReadout.Mode.CALIBRATION).n);
+        assertEquals("SEG-2: the calibration aggregate's sum", calibration,
+                readout.aggregateOf(region, false, TerminalReadout.Mode.CALIBRATION).sum, 0d);
+        assertEquals("SEG-2: the measurement aggregate keeps its own readings", 2,
+                readout.aggregateOf(region, false, TerminalReadout.Mode.MEASUREMENT).n);
+
+        TerminalReadout.Row judged = readout.rows().get(0);
+        assertTrue("SEG-2: the judged row is the measurement reading",
+                judged.mode == TerminalReadout.Mode.MEASUREMENT && judged.gyPerS().getAsDouble() == measured);
+        Optional<HeldModel.Expectation> expected = readout.expectationOf(judged);
+        assertTrue("SEG-2: a measurement reading is expected from the other measurement reading", expected.isPresent());
+        assertEquals("SEG-2: the expectation is the other measurement reading alone, not the calibration reading",
+                otherMeasured, expected.get().gyPerS, 0d);
+        assertEquals("SEG-2: the basis is the region's own measurements", HeldModel.Basis.REGION, expected.get().basis);
+        TerminalReadout.Row calibrationRow = readout.rows().get(1);
+        assertFalse("SEG-2: a calibration reading is not expected", readout.expectationOf(calibrationRow).isPresent());
+    }
+
+    /** One saved row: a dose-rate reading of {@code rate} taken in {@code mode} at the tick given. */
+    private static NBTTagCompound rowOf(long tick, TerminalReadout.Mode mode, double rate) {
+        NBTTagCompound tag = new NBTTagCompound();
+        tag.setLong("tick", tick);
+        tag.setDouble("phase", 0d);
+        tag.setByte("kind", (byte) TerminalReadout.Kind.DOSE_RATE.ordinal());
+        tag.setByte("mode", (byte) mode.ordinal());
+        tag.setInteger("count", 0);
+        tag.setByte("slot", (byte) -1);
+        tag.setDouble("rate", rate);
+        tag.setDouble("north", placeOf(0).northRad);
+        tag.setDouble("east", placeOf(0).eastRad);
+        return tag;
+    }
+
+    /** Saved aggregate entries for {@code region}: each {mode, n, sum, squares} the caller states. */
+    private static NBTTagList aggregatesOf(HeldModel.Region region, Object[]... entries) {
+        NBTTagList list = new NBTTagList();
+        for (Object[] entry : entries) {
+            NBTTagCompound tag = new NBTTagCompound();
+            tag.setInteger("region", region.index());
+            tag.setByte("mode", (byte) ((TerminalReadout.Mode) entry[0]).ordinal());
+            tag.setInteger("n", (Integer) entry[1]);
+            tag.setDouble("sum", (Double) entry[2]);
+            tag.setDouble("squares", (Double) entry[3]);
+            list.appendTag(tag);
+        }
+        return list;
+    }
+
+    /**
+     * Pins SEG-3: the terminal's save keeps both ways of holding — the tail's rows with their modes, the
+     * aggregates, the orbit-wide folds, the dropped count and the last contact — exactly as they were;
+     * and the series window's save drops the first probe's rows and aggregates, keeping the satellite's
+     * own halves, so a saved window never carries another source's readings. The readout is taken live
+     * (two contacts past a small tail, so rows were dropped); the probe's halves are loaded through the
+     * save format, the only seam that writes them.
+     */
+    @Pins("SEG-3")
+    @RedWitness(verdict = "the aggregates ride the save", member = "TerminalReadout#writeToNBT",
+            at = "nbt.setTag(\"aggregates\", writeAggregates(satelliteAggregates));", replacedBy = "",
+            fails = "SEG-3: the aggregates ride the save", on = "2026-12-21")
+    @RedWitness(verdict = "the window keeps only the satellite's halves", member = "TerminalReadout#writeActiveToNBT",
+            at = "nbt.removeTag(\"probeAggregates\");", replacedBy = "",
+            fails = "SEG-3: the window's save drops the probe's aggregates", on = "2026-12-21")
+    @Test
+    public void theSaveKeepsBothHalvesAndTheWindowKeepsOnlyTheSatellites() {
+        long[] ticks = {100L, 110L, 120L, 130L};
+        double[] rates = {1d / 1048576.0d, 2d / 1048576.0d, 3d / 1048576.0d, 4d / 1048576.0d};
+        TerminalReadout.GroundTrack track = tick -> placeOf((int) ((tick - 100L) / 10L) % 3);
+        TerminalReadout live = new TerminalReadout();
+        live.take(1L, journalOf(0L, new long[0][]),
+                readingsOf(Arrays.copyOf(ticks, 2), Arrays.copyOf(rates, 2)), 0, 0, 0, 0, track, 3);
+        live.take(1L, journalOf(0L, new long[0][]), readingsOf(ticks, rates), 7, 0, 0, 0, track, 3);
+
+        NBTTagCompound saved = new NBTTagCompound();
+        live.writeToNBT(saved);
+        TerminalReadout loaded = new TerminalReadout();
+        loaded.readFromNBT(saved);
+        assertEquals("SEG-3: the tail's rows ride the save", 3, loaded.rows().size());
+        assertEquals("SEG-3: the row past the tail is gone, the rest kept oldest first", 110L,
+                loaded.rows().get(0).tick);
+        assertEquals("SEG-3: the newest row is kept", 130L, loaded.rows().get(2).tick);
+        assertEquals("SEG-3: the dropped count rides the save", 1L, loaded.droppedRows());
+        for (int i = 0; i < loaded.rows().size(); i++) {
+            assertEquals("SEG-3: a reading's mode rides the save", TerminalReadout.Mode.MEASUREMENT,
+                    loaded.rows().get(i).mode);
+        }
+        HeldModel.Region region = HeldModel.regionOf(placeOf(1));
+        HeldModel.Tally tally = live.aggregateOf(region, false, TerminalReadout.Mode.MEASUREMENT);
+        assertEquals("SEG-3: the aggregates ride the save — count", tally.n,
+                loaded.aggregateOf(region, false, TerminalReadout.Mode.MEASUREMENT).n);
+        assertEquals("SEG-3: the aggregates ride the save — sum", tally.sum,
+                loaded.aggregateOf(region, false, TerminalReadout.Mode.MEASUREMENT).sum, 0d);
+        assertEquals("SEG-3: the orbit-wide fold rides the save", live.totalOf(false,
+                TerminalReadout.Mode.MEASUREMENT).n, loaded.totalOf(false, TerminalReadout.Mode.MEASUREMENT).n);
+        assertEquals("SEG-3: the last contact rides the save", 7, loaded.last().received);
+
+        // The probe's halves, loaded through the same format: the window's save must drop them.
+        NBTTagCompound withProbe = new NBTTagCompound();
+        withProbe.setTag("rows", saved.getTagList("rows", 10));
+        withProbe.setTag("aggregates", saved.getTagList("aggregates", 10));
+        NBTTagList probeRows = new NBTTagList();
+        probeRows.appendTag(rowOf(900L, TerminalReadout.Mode.MEASUREMENT, 5d / 1048576.0d));
+        withProbe.setTag("probeRows", probeRows);
+        withProbe.setTag("probeAggregates", aggregatesOf(region,
+                new Object[]{TerminalReadout.Mode.MEASUREMENT, 1, 5d / 1048576.0d, 25d / 1048576.0d / 1048576.0d}));
+        TerminalReadout bothSources = new TerminalReadout();
+        bothSources.readFromNBT(withProbe);
+        assertEquals("SEG-3: the loaded probe reading is held", 1,
+                bothSources.aggregateOf(region, true, TerminalReadout.Mode.MEASUREMENT).n);
+        NBTTagCompound window = new NBTTagCompound();
+        bothSources.writeActiveToNBT(window);
+        assertFalse("SEG-3: the window's save drops the probe's rows", window.hasKey("probeRows"));
+        assertFalse("SEG-3: the window's save drops the probe's aggregates", window.hasKey("probeAggregates"));
+        assertTrue("SEG-3: the window's save keeps the satellite's rows", window.hasKey("rows"));
+        assertTrue("SEG-3: the window's save keeps the satellite's aggregates", window.hasKey("aggregates"));
+        TerminalReadout windowReadout = new TerminalReadout();
+        windowReadout.readFromNBT(window);
+        assertEquals("SEG-3: a window loaded back holds no probe aggregates", 0,
+                windowReadout.aggregateOf(region, true, TerminalReadout.Mode.MEASUREMENT).n);
+        assertEquals("SEG-3: a window loaded back keeps the satellite's aggregates", tally.n,
+                windowReadout.aggregateOf(region, false, TerminalReadout.Mode.MEASUREMENT).n);
     }
 }
