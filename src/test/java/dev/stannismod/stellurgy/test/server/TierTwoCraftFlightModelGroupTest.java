@@ -3714,6 +3714,154 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
     }
 
     /**
+     * The settle of a crossing into a cell or back into a planet, in SERVER ticks: the crossing
+     * re-assembles the ship asynchronously, and 600 bounded that wait in the descent scenario's own
+     * measurement (the descent e2e's settle budget — thirty seconds on an idle box).
+     */
+    private static final int ENTRY_SETTLE_TICKS = 600;
+
+    /**
+     * STAT-25: the readout SHOWS the bill, and the descent never reads it to decide. A craft poured
+     * half of what its climb to the line costs is told, in its own bill, that it could not climb
+     * back out after landing — and may descend anyway: nothing in the descent path reads the bill,
+     * so an unreasonable act stays possible and costs what it costs (maintainer ruling 2026-10-02).
+     *
+     * <p>Chain: the calibration craft's bill names the climb's propellant price (this cluster's own
+     * derivation, STAT-49's); the subject craft is poured HALF of it, and its bill answers
+     * {@code RUNS_DRY} with the warning the readout carries — {@code canClimbBackOut} false in the
+     * model the flight computer holds. Flown as a pilot flies it and teleported above the entry
+     * ceiling, the craft enters a space cell (its settle announced); the descent is then asked for
+     * through the same verb production's own e2e drives, with every refusal the controller owns live
+     * on the path — and the answer is the controller's own {@code started}, its
+     * {@code descent_requested} record granted, and the crossing's arrival back in the overworld.
+     * The bill is not among the refusals, which is the pin.</p>
+     *
+     * <p>Contract: this fails if production breaks the contract that a craft warned it cannot climb
+     * back out is still allowed to descend.</p>
+     */
+    @Pins("STAT-25")
+    @RedWitness(verdict = "told so", member = "FlightBill#canClimbBackOut",
+            at = "return climbBack != null && climbBack.outcome == Outcome.REACHES;", replacedBy = "return true;",
+            fails = "the warned craft's readout must carry the warning", on = "2026-12-21")
+    @RedWitness(verdict = "still descends", member = "DescentController#requestDescent",
+            at = "if (shipId == null || crossing.isCrossing(shipId)) {",
+            replacedBy = "if (shipId != null) {\n"
+                    + "    net.minecraft.tileentity.TileEntity witnessTile = net.minecraftforge.common.DimensionManager.getWorld(slotDim).getTileEntity(afcPos);\n"
+                    + "    dev.stannismod.stellurgy.ship.control.ShipReadout witnessReadout = witnessTile instanceof dev.stannismod.stellurgy.tile.TileAdvancedFlightComputer\n"
+                    + "            ? ((dev.stannismod.stellurgy.tile.TileAdvancedFlightComputer) witnessTile).readout() : null;\n"
+                    + "    if (witnessReadout == null || witnessReadout.bill() == null || !witnessReadout.bill().canClimbBackOut()) {\n"
+                    + "        return false;\n"
+                    + "    }\n"
+                    + "}\n"
+                    + "if (shipId == null || crossing.isCrossing(shipId)) {",
+            fails = "the descent of the craft it was told cannot climb back out", on = "2026-12-21")
+    @Test
+    public void aCraftToldItCannotClimbBackOutDescendsAnyway() throws Exception {
+        try (ConfigFlag metered = ConfigFlag.set(commands(), "rocketRequireFuel", true)) {
+            OrbitLine line = OrbitLine.state(c -> arrange(c).raw(), DIM, BILL_LINE);
+            try {
+                requireArranged("the overworld's takeoff must fire above the stated line: " + line,
+                        line.line() == BILL_LINE && line.entryCeiling() == BILL_LINE);
+                arrange("ar planet set " + DIM + " gravitationalMultiplier " + BILL_FIELD);
+                Reply planet = Reply.of(read("stellurgytest planet info " + DIM).raw());
+                requireArranged("the overworld must stand at a quarter field, in its own air: " + planet,
+                        planet.number("gravity") == BILL_FIELD && planet.number("atmosphereDensity") > 0);
+                String onRamp = arrange("stellurgytest space entry-setup 1").raw();
+                requireArranged("the server's entry on-ramp must be ready for this craft's one cell: "
+                        + onRamp, Reply.of(onRamp).ok());
+
+                // The climb's price, read off a craft that carries six tanks of it — the cluster's
+                // own calibration (STAT-49's derivation; the flight it feeds is not this scenario's).
+                AssembledCraft calibrating = pouredCraft(plot().siteAt(4, 20), 6 * PROPELLANT_MB,
+                        "the calibration craft, a cubic metre in each of its six tanks");
+                Reply calibration = billOf(calibrating, "the calibration craft");
+                requireArranged("the calibration craft's bill must reach the line, or it names no climb's"
+                        + " price: " + calibration,
+                        "REACHES".equals(Events.text(calibration.raw(), "billAscent")));
+                double spends = Events.number(calibration.raw(), "billAscentKg");
+                double perMb = Events.number(calibration.raw(), "reactionKg") / (6 * PROPELLANT_MB);
+                measured("bill", "calibration=" + calibration.raw());
+
+                // HALF the climb: comfortably inside RUNS_DRY (the bill's own tolerance edge is a
+                // tenth), and still a real load of propellant — a craft genuinely fuelled, whose
+                // warning is about something.
+                int halfMb = (int) Math.floor(spends / perMb / 2);
+                AssembledCraft warned = pouredCraft(plot().siteAt(24, 20), halfMb, "the warned craft");
+                Reply warnedBill = billOf(warned, "the warned craft");
+                measured("bill", "warned=" + warnedBill.raw());
+                assertEquals("STAT-25 told so: the warned craft's own bill must say its climb runs dry — "
+                        + warnedBill.raw(), "RUNS_DRY", Events.text(warnedBill.raw(), "billAscent"));
+                Reply warnedModel = readout(warned, "the warned craft");
+                assertTrue("STAT-25 told so: the warned craft's readout must carry the warning — it could"
+                                + " not climb back out after landing — in its own bill: "
+                                + warnedModel.object("bill"),
+                        !Reply.of(warnedModel.object("bill")).bool("canClimbBackOut"));
+
+                // Flown as a pilot flies it: the held input lives on the craft's own computer and
+                // survives the entry cut, which is what makes the entry fire on this craft.
+                climb(warned, "the warned craft");
+                ShipInfo atPad = ShipInfo.byId(c -> read(c).raw(), DIM, warned.physicsId);
+                String teleported = arrange("stellurgytest vs teleport-ship-by-id " + DIM + " "
+                        + warned.physicsId + " " + (int) atPad.x + " " + line.aboveEntryCeiling()
+                        + " " + (int) atPad.z).raw();
+                requireArranged("the warned craft must be put above the entry ceiling for its entry to"
+                        + " fire: " + teleported, Reply.of(teleported).ok());
+                // Marked before the unpark, which is what lets the entry start: the arrival is
+                // announced once, and a mark taken after it would wait for a second entry.
+                long entryMark = events.mark();
+                arrange("stellurgytest vs unpark-by-id " + DIM + " " + warned.physicsId);
+                WorldCommandFixtures.awaitEnteredSpace(events, entryMark, warned.durable,
+                        "precondition: the warned craft must enter space, or there is nothing to"
+                                + " descend from", ENTRY_SETTLE_TICKS);
+                EntryStatus entered = EntryStatus.forShip(c -> read(c).raw(), warned.durable).requireFound(
+                        "the arrival was announced, so the ledger must hold the warned craft's row");
+                int slotDim = entered.slotDim;
+                requireArranged("the settled slot dim must be reported: " + entered.raw(),
+                        slotDim > Integer.MIN_VALUE);
+                // CONTROL: the entry cut the craft out of the overworld, so its arrival back there
+                // below is the descent's and not a leavings of the entry.
+                String inOverworld = read("stellurgytest vs ship-uuid " + DIM + " " + warned.durable).raw();
+                requireArranged("witness sensitivity control — the warned craft must not be in the"
+                        + " overworld before the descent: " + inOverworld,
+                        !Reply.of(inOverworld).boolOr("found", false));
+
+                String slotVsId = ArrangementFailure.arranged(() -> ShipIdentity.awaitPhysicsIdOf(
+                        c -> read(c).raw(), events, slotDim, warned.durable, LINK_BUDGET_TICKS));
+                arrange("stellurgytest vs load-ship " + slotDim + " " + slotVsId).requireOk(
+                        "ask for the settled craft in its slot");
+                String afc = read("stellurgytest space find-afc " + slotDim + " " + warned.durable).raw();
+                requireArranged("the warned craft's flight computer must be located in its slot "
+                        + slotDim + ": " + afc, Reply.of(afc).boolOr("found", false));
+                int ax = Reply.of(afc).integer("x");
+                int ay = Reply.of(afc).integer("y");
+                int az = Reply.of(afc).integer("z");
+
+                // Marked BEFORE the command whose effect is awaited. The verb drives the
+                // controller's own entry — every refusal it owns is live on this path.
+                long descentMark = events.mark();
+                String begin = act("stellurgytest space descent-begin " + slotDim + " " + ax + " " + ay
+                        + " " + az + " " + warned.durable + " " + DIM).raw();
+                assertTrue("STAT-25 never refuses: the descent of the craft it was told cannot climb"
+                        + " back out must start — " + begin, Reply.of(begin).bool("started"));
+                String granted = events.awaitField(descentMark, "descent_requested", "ship",
+                        warned.durable,
+                        "STAT-25 never refuses: the controller's own record must name this craft's"
+                                + " request", ENTRY_SETTLE_TICKS);
+                assertTrue("STAT-25 never refuses: the controller's record must show the descent GRANTED"
+                                + " for the craft it was told could not climb back out: " + granted,
+                        "true".equals(Events.text(Events.lastRecord(granted), "granted")));
+                events.awaitField(descentMark, "ship_entered_planet", "ship", warned.durable,
+                        "STAT-25 still descends: the warned craft must cross back into the overworld"
+                                + " it came from", ENTRY_SETTLE_TICKS);
+                OwnShip.disposeOf(c -> read(c).raw(), c -> arrange(c).raw(), events, descentMark,
+                        warned.durable);
+            } finally {
+                OrbitLine.unstate(c -> arrange(c).raw(), DIM);
+            }
+        }
+    }
+
+    /**
      * A {@code with-pilot-seat} craft laid at {@code site} and built, released — Flight Assist off, so standing
      * on its pad it is not holding station at hover thrust — with {@code mb} of the propellant its motors wait
      * for poured across its rocket tanks, a tankful at most in each.
