@@ -63,8 +63,11 @@ through `DimensionManager.transferLineOf` (the station dimension answers its cle
 radius and no stated line has NO line — takeoff and launch refuse there and say so. Pinned by
 `DescentShellTest.theTakeoffLineIsTheDescentShellSeenFromInsideTheWorld`,
 `DescentShellTest.aStatedAtmosphereLineSetsTheShell`,
-`DescentControllerTest.eachBodyIsEnteredAtItsOwnShell` and
-`VSShipEntryTest.aWorldsTakeoffLineIsItsBodysAtmosphereUnlessItsFileStatesOne`.
+`DescentControllerTest.eachBodyIsEnteredAtItsOwnShell`,
+`VSShipEntryTest.aWorldsTakeoffLineIsItsBodysAtmosphereUnlessItsFileStatesOne` and, on the ascent's
+crossing of a stated line — the crossings rise with the stated lines, the body's own line beyond the
+tank's powered reach crossed on momentum —
+`RocketAscentPricingGroupTest.aHigherStatedLineCostsMorePropellantUpToTheTankFloor`.
 
 ## INV-MET-01 — a length carries its metric, and the two are never added `[V]`
 
