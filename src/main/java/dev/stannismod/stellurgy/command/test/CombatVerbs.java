@@ -700,7 +700,7 @@ final class CombatVerbs {
      *       state (powered / stored / radius / requested / tier / throughput / maintenance), a
      *       generator's stored/available energy, or an accumulator's stored/available/free reserve;</li>
      *   <li>{@code zone <dim> <x> <y> <z>} — report which active emitter owns the surface point
-     *       (x+0.5, y+0.5, z+0.5): the nearest-emitter Voronoi partition (D134-3 responsible area);</li>
+     *       (x+0.5, y+0.5, z+0.5): the nearest-emitter Voronoi partition (the responsible-area rule);</li>
      *   <li>{@code emitters <dim>} — list every loaded emitter with its subspace pos, world centre,
      *       shell velocity and frame state (the §4.3 ship-frame observability);</li>
      *   <li>{@code charge <dim> <x> <y> <z> <amount>} — TEST ONLY: set an emitter's coil energy directly
@@ -757,7 +757,7 @@ final class CombatVerbs {
                 info.put("declaredRadius", emitter.getDeclaredRadius());
                 info.put("cycleCost", emitter.getShieldCycleCost());
                 info.put("requested", emitter.getRequested());
-                // P2 (D134-3/4): the emitter's tier, its tier-scaled recharge throughput (the per-zone
+                // P2: the emitter's tier, its tier-scaled recharge throughput (the per-zone
                 // regen cap), the passive-maintenance draw this tick, and how much it actually received
                 // this tick — so a test can assert the throughput cap and the tier scaling.
                 info.put("tier", emitter.getTier());
@@ -774,7 +774,7 @@ final class CombatVerbs {
                 info.put("shipFramed", emitter.isShipFramed());
                 info.put("frameReady", emitter.isFrameReady());
                 info.put("priority", emitter.getPriority());
-                // P4 (D134-5/6): the emitter's domain, the priority group that lists it (if any), and its
+                // P4: the emitter's domain, the priority group that lists it (if any), and its
                 // carried access credential — so a test can assert group push-down and code rotation.
                 String domainId = dev.stannismod.stellurgy.affs.world.shield.ShieldDomains.forBlock(
                         world, new BlockPos(x, y, z));
@@ -840,7 +840,7 @@ final class CombatVerbs {
         }
         if (args.length >= 5 && "zone".equalsIgnoreCase(args[0])) {
             // zone <dim> <x> <y> <z> — which active emitter owns the surface point at the block centre.
-            // Exercises the D134-3 responsible-area partition (FieldZoneMath.nearestEmitter) end-to-end.
+            // Exercises the responsible-area partition (FieldZoneMath.nearestEmitter) end-to-end.
             int dim = ProbeShared.parseIntOr(args[1], Integer.MIN_VALUE);
             int x = ProbeShared.parseIntOr(args[2], 0);
             int y = ProbeShared.parseIntOr(args[3], 0);
@@ -962,7 +962,7 @@ final class CombatVerbs {
         }
         if (args.length >= 5 && "priority".equalsIgnoreCase(args[0])) {
             // priority <dim> <x> <y> <z> [value] — read (no value) or set an emitter's redistribution
-            // priority. Higher = fed first under a deficit (D134-5, "all power to the rear shields").
+            // priority. Higher = fed first under a deficit ("all power to the rear shields").
             int dim = ProbeShared.parseIntOr(args[1], Integer.MIN_VALUE);
             int x = ProbeShared.parseIntOr(args[2], 0);
             int y = ProbeShared.parseIntOr(args[3], 0);
@@ -1052,7 +1052,7 @@ final class CombatVerbs {
             return;
         }
         if (args.length >= 6 && "group".equalsIgnoreCase(args[0])) {
-            // group <dim> <x> <y> <z> <op> [...] — drive the D134-5 priority-group control surface from
+            // group <dim> <x> <y> <z> <op> [...] — drive the priority-group control surface from
             // the console position <x,y,z> (any console/block in the domain gives the same answer, which
             // is the point of the domain-level SSOT). Ops:
             //   list                          — the domain's groups (name/priority/memberCount)
@@ -1126,7 +1126,7 @@ final class CombatVerbs {
             return;
         }
         if (args.length >= 5 && "rotate-code".equalsIgnoreCase(args[0])) {
-            // rotate-code <dim> <x> <y> <z> — regenerate the domain's access credential (D134-6 Layer 3)
+            // rotate-code <dim> <x> <y> <z> — regenerate the domain's access credential
             // and push it to every emitter in the domain. The leak response: the old carried code stops
             // working at once, while identity and grouping are untouched.
             int dim = ProbeShared.parseIntOr(args[1], Integer.MIN_VALUE);
@@ -1145,7 +1145,7 @@ final class CombatVerbs {
         }
         if (args.length >= 11 && "strike".equalsIgnoreCase(args[0])) {
             // strike <dim> <ox> <oy> <oz> <dx> <dy> <dz> <maxDist> <impactEnergy> <kind> [bvx bvy bvz]
-            // — fire a cooperative D134-2 tier-1 strike at the field along a ray and report what the
+            // — fire a cooperative tier-1 strike at the field along a ray and report what the
             // ShieldStrikeService absorbed: intercepted / fullyAbsorbed / spent shield energy / residual
             // impact energy that passed / the shell hit point. This is the honest server-tier
             // verification of the strike seam Stellurgy turrets will implement.

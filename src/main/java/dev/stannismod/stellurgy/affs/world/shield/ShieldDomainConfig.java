@@ -7,7 +7,7 @@ import net.minecraft.util.math.BlockPos;
 import java.util.*;
 
 /**
- * The authoritative shield configuration of one domain (D134-6 Layer 4): the priority groups a player
+ * The authoritative shield configuration of one domain (the control layer): the priority groups a player
  * defined for a hull or base. <b>SSOT on the data, replicated access to it</b> — this object is the one
  * authoritative copy, and every console in the domain reads and edits <em>it</em>, so consoles are
  * stateless editors: destroying one loses nothing.
@@ -56,7 +56,7 @@ public final class ShieldDomainConfig {
 
     /**
      * Deletes a group. The members' own priority setting is left as it was — the setting is
-     * emitter-owned (D134-5), so removing the naming layer never silently re-tunes the shield.
+     * emitter-owned, so removing the naming layer never silently re-tunes the shield.
      */
     public boolean deleteGroup(String name) {
         return name != null && groups.remove(name) != null;

@@ -1,7 +1,7 @@
 package dev.stannismod.stellurgy.affs.world.shield;
 
 /**
- * The two impact families the shield bills differently (D134-2). A cooperative strike declares its kind;
+ * The two impact families the shield bills differently. A cooperative strike declares its kind;
  * the shield picks the resistance-bias multiplier from it (energy vs physical), exactly as the entity
  * scan already does for an energy projectile vs a kinetic body.
  */
@@ -24,7 +24,7 @@ public enum ShieldStrikeKind {
 
     /**
      * An energy bolt or an instantaneous hitscan beam. Always <em>absorbed</em>, never reflected, and
-     * billed at the energy-resistance multiplier — a beam hands the shield its energy directly (D134-2),
+     * billed at the energy-resistance multiplier — a beam hands the shield its energy directly,
      * there is no velocity to reflect.
      */
     RADIANT

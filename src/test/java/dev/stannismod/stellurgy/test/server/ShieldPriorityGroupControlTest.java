@@ -12,7 +12,7 @@ import java.util.List;
 import static org.junit.Assert.*;
 
 /**
- * P4 control layer (D134-5 / D134-6): priority groups are a domain-level SSOT and consoles are stateless
+ * P4 control layer: priority groups are a domain-level SSOT and consoles are stateless
  * editors onto it. The contracts pinned here are the player-visible promises of the design:
  *
  * <ul>
@@ -54,7 +54,7 @@ public class ShieldPriorityGroupControlTest extends AbstractSharedServerTest {
         assertEquals("group priority must be pushed into member emitter 2", 7, readPriority(e2, z));
         assertEquals("the emitter must report the group that lists it", "aft", read(e1, z).group());
 
-        // One edit retunes the whole group — the D134-5 point ("all power to the rear shields").
+        // One edit retunes the whole group — the point of priority groups ("all power to the rear shields").
         assertTrue(Reply.of(arrange(group(console, z, "priority aft 3")).raw()).ok());
         assertEquals("raising the group must retune member 1", 3, readPriority(e1, z));
         assertEquals("raising the group must retune member 2", 3, readPriority(e2, z));

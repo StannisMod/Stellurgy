@@ -13,7 +13,7 @@ import java.util.List;
 import static org.junit.Assert.*;
 
 /**
- * Pins the D134-3 "responsible area" contract of {@link FieldZoneMath}: every surface point belongs to
+ * Pins the "responsible area" contract of {@link FieldZoneMath}: every surface point belongs to
  * its nearest emitter (a Voronoi partition over emitter centres). This is the substrate the zoned
  * balancing (per-zone drop/regen, and later redistribution) stands on, so its ownership rule must be
  * stable regardless of how the physics or render layers evolve.

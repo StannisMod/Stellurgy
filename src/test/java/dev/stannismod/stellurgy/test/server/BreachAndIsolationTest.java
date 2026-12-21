@@ -13,7 +13,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 /**
- * What happens when a hull is opened, and what the ship can do about it (D127-9 / D127-6).
+ * What happens when a hull is opened, and what the ship can do about it.
  *
  * <p>The three scenarios are one mechanic seen from three sides. A breach must cost the ship its
  * air — <em>lose</em> it, not delete it, which is what happened before: the flood-fill dropped the
@@ -41,7 +41,7 @@ public class BreachAndIsolationTest extends AbstractSharedServerTest {
     }
 
     /**
-     * D127-9: the air leaves through the hole, over seconds, and it is really exchanged — the room's air
+     * The air leaves through the hole, over seconds, and it is really exchanged — the room's air
      * becomes the outdoors' air, gas by gas, rather than being deleted with the room's cells.
      *
      * <p>Arranged on the overworld, whose outdoors holds air, with a room mix unlike it in every gas:
@@ -114,7 +114,7 @@ public class BreachAndIsolationTest extends AbstractSharedServerTest {
     }
 
     /**
-     * D127-6, the automatic half, under the 2026-08-15 ruling that "the plant cuts a zone it cannot
+     * The automatic half of zone isolation, under the 2026-08-15 ruling that "the plant cuts a zone it cannot
      * keep safe" means disconnection from the network. A breached zone must stop asking, or the
      * plant spends the ship's reserves on a room that is open to space.
      *
@@ -178,7 +178,7 @@ public class BreachAndIsolationTest extends AbstractSharedServerTest {
     }
 
     /**
-     * D127-6, the manual half. This one asserts machinery that already existed rather than anything
+     * The manual half of zone isolation. This one asserts machinery that already existed rather than anything
      * added for life support: a closed airlock door counts as a sealing block, so it divides a hull
      * into separately-maintained volumes. Pinned because the whole isolation story rests on it, and
      * nothing said so.

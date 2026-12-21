@@ -5,7 +5,7 @@ import net.minecraft.util.math.Vec3d;
 import java.util.List;
 
 /**
- * The "responsible area" method (D134-3): partition the composite field surface into per-emitter
+ * The "responsible area" method: partition the composite field surface into per-emitter
  * <em>zones</em> so that <b>each surface point belongs to its nearest emitter</b> — a Voronoi partition
  * over the emitter centres. A zone's regeneration rate is its emitter's throughput and its reserve is
  * that emitter's coil, so knowing which emitter owns a point is the substrate the zoned balancing

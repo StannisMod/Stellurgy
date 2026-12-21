@@ -3,7 +3,7 @@ package dev.stannismod.stellurgy.affs.world.shield;
 import net.minecraft.util.math.Vec3d;
 
 /**
- * Outcome of {@link ShieldStrikeService#resolve} (D134-2). Either the strike never met a powered shell
+ * Outcome of {@link ShieldStrikeService#resolve}. Either the strike never met a powered shell
  * ({@link #passed()} — nothing absorbed, the weapon applies its full effect), or it was intercepted:
  *
  * <ul>
@@ -11,7 +11,7 @@ import net.minecraft.util.math.Vec3d;
  *       weapon's effect stops at {@link #getHitPoint()} (a flash at the crossing);</li>
  *   <li><b>partially</b> — the shield spent everything it had but could not cover the cost; the
  *       remainder passes downstream ({@code residualImpactEnergy > 0}) and the shield is drained toward
- *       zero. This is the graceful-penetration "shields fall" case (D134-2), the same degrade shape as
+ *       zero. This is the graceful-penetration "shields fall" case, the same degrade shape as
  *       the kinetic path where a downed shield lets a body through.</li>
  * </ul>
  *

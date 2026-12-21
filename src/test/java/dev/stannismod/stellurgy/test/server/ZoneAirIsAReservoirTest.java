@@ -22,7 +22,7 @@ import static org.junit.Assert.assertTrue;
  * several times the gas admitted into it, and the expected answer is computed from the two pressures
  * the probe reports rather than stated.</p>
  *
- * <p><b>What this does NOT cover, and why.</b> D266-4 speaks of zones EXCHANGING air, and there is no
+ * <p><b>What this does NOT cover, and why.</b> The mixing rule speaks of zones EXCHANGING air, and there is no
  * such path in the game yet: the recirculator serves one zone, a duct stores nothing, and the only
  * place gas actually arrives from elsewhere is a separator's tank. So the rule is pinned on the one
  * live route, and the seam for the future one is correct by construction — the temperature of

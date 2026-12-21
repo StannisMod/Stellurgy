@@ -133,7 +133,7 @@ public final class ContainmentDraw {
      * Whether the unit is on the WARNING rung: loading past {@code warningLoadingFraction} of the
      * wall's capacity, or the store below {@code warningStoreFraction} and falling. The control
      * system argues from this state; it never refuses — the pilot can keep pushing, and the wall
-     * answers (D487-12's rider).
+     * answers.
      */
     public static boolean isWarning(double loadingFraction, double warningLoadingFraction,
                                     double storeSe, double storeCapacitySe, double warningStoreFraction,

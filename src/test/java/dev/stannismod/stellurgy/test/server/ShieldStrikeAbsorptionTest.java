@@ -13,14 +13,14 @@ import java.util.List;
 import static org.junit.Assert.assertTrue;
 
 /**
- * P5 tier-1 (D134-2): the cooperative strike seam Stellurgy turrets will implement. A weapon declares a
+ * P5 tier-1: the cooperative strike seam Stellurgy turrets will implement. A weapon declares a
  * {@code ShieldStrike} (energy + kind + ray) and {@code ShieldStrikeService.resolve} absorbs it precisely
  * through the {@code FieldFrame} seam. This pins the two contractual outcomes the seam guarantees:
  *
  * <ul>
  *   <li>a charged shield <b>fully absorbs</b> a strike it can afford (stopped at the shell, no residual,
  *       coil paid the cost) — and a shield with no charge is <b>no impediment</b> (the strike passes,
- *       nothing spent), the D134-2 "shield is a barrier only while up" rule;</li>
+ *       nothing spent), the "shield is a barrier only while up" rule;</li>
  *   <li>a strike that <b>outmatches</b> the shield is <b>gracefully penetrated</b>: the shield spends
  *       everything it has, the remainder passes downstream, and the shield drops toward zero — the same
  *       "shields fall" degrade as the kinetic path;</li>
@@ -77,7 +77,7 @@ public class ShieldStrikeAbsorptionTest extends AbstractSharedServerTest {
         assertTrue("a cheap strike drained the whole reserve (drop=" + drop + " of " + storedBefore
                 + "): that is a penetration, not a full pay.", drop < storedBefore);
 
-        // No charge => no impediment (D134-2): drain the coil and the SAME strike now passes untouched.
+        // No charge => no impediment: drain the coil and the SAME strike now passes untouched.
         arrange("stellurgytest shield charge " + DIM + " " + ex + " " + Y + " " + gz + " 0").raw();
         String downResult = strike(ex, gz, impactEnergy, "RADIANT");
         assertTrue("a down shield still intercepted the strike — it must be a barrier only while charged:\n"

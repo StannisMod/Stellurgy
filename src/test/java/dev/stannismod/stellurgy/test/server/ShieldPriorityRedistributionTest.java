@@ -10,7 +10,7 @@ import java.util.List;
 import static org.junit.Assert.assertTrue;
 
 /**
- * P4 (D134-5): redistribution priority — under an energy deficit the network fills higher-priority
+ * P4: redistribution priority — under an energy deficit the network fills higher-priority
  * emitters first, so a player can pour a starved supply into the emitters that matter ("all power to the
  * rear shields"). One generator feeds two emitters through the middle; it produces enough for only one,
  * so the two are in genuine competition.
