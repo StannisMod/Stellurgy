@@ -14,7 +14,7 @@ import net.minecraft.world.World;
  * The two-channel duct: stale air one way, fresh the other, as one block.
  * <p>
  * It carries a RATE and never a gas content — there is no air inside a duct to simulate, only a
- * limit on how fast a plant can serve a zone through it (D127-5). That is why the whole thing is
+ * limit on how fast a plant can serve a zone through it. That is why the whole thing is
  * one number: run a second line, or a shorter one, and the ship supports more crew.
  */
 public class TileVentilationDuct extends TileEntity implements ISubsystemCable {

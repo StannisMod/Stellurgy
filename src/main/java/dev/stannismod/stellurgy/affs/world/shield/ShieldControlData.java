@@ -11,7 +11,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Persistence for the domain-level shield configuration (D134-6 Layer 4). Holding it in world storage —
+ * Persistence for the domain-level shield configuration (the control layer). Holding it in world storage —
  * not in a console tile — is what makes consoles genuinely stateless: the data outlives every console,
  * every chunk unload and the session itself.
  *

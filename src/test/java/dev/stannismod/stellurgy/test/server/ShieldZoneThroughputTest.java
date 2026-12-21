@@ -13,21 +13,21 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 /**
- * P2 (D134-3/D134-4): the emitter is the shield's per-zone regeneration organ, with a finite,
+ * P2: the emitter is the shield's per-zone regeneration organ, with a finite,
  * tier-scaled throughput, and zones drop/regenerate independently. These pin the player-visible
  * contracts on the vendored AFFS network:
  *
  * <ul>
  *   <li><b>Throughput is tier-scaled.</b> A higher-tier emitter recharges its zone faster than a
- *       lower-tier one — the progression hook of D134-3.</li>
+ *       lower-tier one — the emitter progression hook.</li>
  *   <li><b>Regeneration is throughput-capped.</b> With a bulk source holding far more than one tick's
  *       worth, a single emitter still refills its coil by no more than its throughput per solve — a big
  *       generator/accumulator behind a small emitter cannot over-regenerate.</li>
  *   <li><b>Zones drop independently.</b> A starved emitter collapses (its field powers off and drops
  *       out of the composite surface) while a separately-fed emitter holds — there is no cross-zone
- *       auto-rescue (D134-4).</li>
+ *       auto-rescue.</li>
  *   <li><b>Responsible area = nearest emitter.</b> A surface point is owned by its nearest active
- *       emitter (the D134-3 Voronoi partition), exposed through {@code /stellurgytest shield zone}.</li>
+ *       emitter (the Voronoi partition), exposed through {@code /stellurgytest shield zone}.</li>
  * </ul>
  *
  * <p>The network solve lives in a {@code WorldTickEvent} handler a command cannot advance from inside a
@@ -53,7 +53,7 @@ public class ShieldZoneThroughputTest extends AbstractSharedServerTest {
     @Test
     public void throughputIsTierScaled() throws Exception {
         // Two emitters, Tier 0 and Tier 1 (block meta = tier). Throughput is a pure function of tier, so
-        // no energy is needed to read it. A higher tier must recharge faster (D134-3 progression hook).
+        // no energy is needed to read it. A higher tier must recharge faster (the progression hook).
         int t0x = 1000, t1x = 1004, z = 800;
         placeMeta("affs:field_generator", t0x, z, 0);
         placeMeta("affs:field_generator", t1x, z, 1);
@@ -79,7 +79,7 @@ public class ShieldZoneThroughputTest extends AbstractSharedServerTest {
         // Generator + accumulator build a bulk reserve, then an emitter attaches to the accumulator (not
         // adjacent to the generator). The reserve holds vastly more than one tick's throughput — yet the
         // emitter still only asks the network for at most its throughput per tick, so the network can
-        // never route more than throughput/tick into the coil. That demand cap IS the D134-3 mechanism
+        // never route more than throughput/tick into the coil. That demand cap IS the mechanism
         // that stops a big generator/accumulator behind a small emitter from over-regenerating its zone.
         //
         // We assert the demand cap directly (not a per-tick inflow delta): the shared server ticks its
@@ -126,7 +126,7 @@ public class ShieldZoneThroughputTest extends AbstractSharedServerTest {
     public void starvedZoneCollapsesWhileFedZoneHolds() throws Exception {
         // Two INDEPENDENT single-emitter networks. Charge both to powered, then drain one emitter's coil
         // (passive maintenance, no refill) while the other keeps its charge. The starved one collapses;
-        // the other holds — per-emitter drop independence, no cross-zone auto-rescue (D134-4).
+        // the other holds — per-emitter drop independence, no cross-zone auto-rescue.
         int aGx = 1020, bGx = 1030, z = 800;
         int aEx = aGx + 1, bEx = bGx + 1;
         place("affs:shield_generator", aGx, z);
@@ -159,7 +159,7 @@ public class ShieldZoneThroughputTest extends AbstractSharedServerTest {
 
     @Test
     public void nearestActiveEmitterOwnsTheZone() throws Exception {
-        // Two powered emitters; a surface point is owned by its nearest one (D134-3 responsible area).
+        // Two powered emitters; a surface point is owned by its nearest one (the responsible-area rule).
         int aGx = 1041, aEx = 1040, bGx = 1051, bEx = 1050, z = 800;
         place("affs:field_generator", aEx, z);
         place("affs:shield_generator", aGx, z);

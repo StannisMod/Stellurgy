@@ -9,10 +9,10 @@ import net.minecraft.world.World;
 import java.util.List;
 
 /**
- * The cooperative strike seam (D134-2 tier-1). A cooperating weapon builds a {@link ShieldStrike} and
+ * The cooperative strike seam (tier 1). A cooperating weapon builds a {@link ShieldStrike} and
  * calls {@link #resolve}; the service finds the nearest active, powered shell the strike's ray crosses
  * and absorbs it precisely through the {@link dev.stannismod.stellurgy.affs.world.FieldFrame} seam — the
- * caller does not care whether the shield is world- or ship-framed. Absorption is graceful (D134-2): the
+ * caller does not care whether the shield is world- or ship-framed. Absorption is graceful: the
  * shield spends {@code min(stored, impactEnergy x rate x kindMult / tierEff)}; a full pay stops the
  * strike at the shell, a short pay lets the remainder through and drops the shield toward zero.
  *

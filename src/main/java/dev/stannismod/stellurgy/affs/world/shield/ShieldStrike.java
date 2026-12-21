@@ -4,7 +4,7 @@ import dev.stannismod.stellurgy.affs.config.ModConfig;
 import net.minecraft.util.math.Vec3d;
 
 /**
- * A single declared strike against the shield — the cooperative strike interface (D134-2 tier-1). A
+ * A single declared strike against the shield — the cooperative strike interface (tier 1). A
  * cooperating weapon (first implementer = a Stellurgy turret; the same seam serves future third-party
  * integrations) builds one of these and hands it to {@link ShieldStrikeService#resolve}, which absorbs
  * it precisely: the energy is <em>known</em>, not guessed from velocity.
@@ -12,7 +12,7 @@ import net.minecraft.util.math.Vec3d;
  * <p>The strike is modelled as a ray so the service can find where it meets the field. {@code impactEnergy}
  * is the strike's own declared energy in shield-energy-equivalent units, before the shield applies its
  * kind and tier multipliers. A source that reports weapon <em>damage</em> rather than energy can convert
- * via {@link #fromDamage} using the tunable {@code shieldStrikeDamageToEnergyFactor} (D134-2, axis G).</p>
+ * via {@link #fromDamage} using the tunable {@code shieldStrikeDamageToEnergyFactor}.</p>
  *
  * <p>A strike may additionally declare the <em>travelling body</em> it carries, as a velocity vector: its
  * presence IS the statement "there is a body here", and its absence the statement that there is not.
@@ -121,7 +121,7 @@ public final class ShieldStrike {
     }
 
     /**
-     * Bypasses the shield entirely (matches vanilla unblockable damage, D134-2 axis G).
+     * Bypasses the shield entirely (matches vanilla unblockable damage).
      */
     public boolean isUnblockable() {
         return unblockable;

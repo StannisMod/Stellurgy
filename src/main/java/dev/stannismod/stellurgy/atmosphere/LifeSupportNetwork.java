@@ -17,8 +17,7 @@ import java.util.List;
  * this tier exists: a partial pressure is a statement about one room, so a plant quoting one could
  * not say what it is worth to a ship of rooms, and a large cabin would be scrubbed as fast as a
  * cupboard on the same number. Multiplying by the zone's volume makes the quantity comparable
- * across rooms, which is what lets a duct's capacity mean "supports this much crew" the way D127-5
- * intends.
+ * across rooms, which is what lets a duct's capacity mean "supports this much crew".
  * <p>
  * Nothing here re-implements a network. The graph, the max-flow solve, the priority tiers and the
  * statistics are the shared primitive's; this class is an identity and a unit.

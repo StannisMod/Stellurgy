@@ -9,13 +9,13 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 
 /**
- * A <b>priority group</b> (D134-5): a player-named bucket of emitters that share a redistribution
+ * A <b>priority group</b>: a player-named bucket of emitters that share a redistribution
  * priority. Editing the group pushes its priority into every member emitter — the <em>setting</em> stays
  * emitter-owned (so it survives losing the console), the <em>group</em> is only the named selection that
  * writes it.
  *
- * <p><b>A group is not a zone.</b> The physics zone is the per-emitter Voronoi surface partition
- * (D134-3); a group is a control bucket whose members may be scattered anywhere on the hull. Grouping
+ * <p><b>A group is not a zone.</b> The physics zone is the per-emitter Voronoi surface partition;
+ * a group is a control bucket whose members may be scattered anywhere on the hull. Grouping
  * emitters does not make their shield coverage contiguous.</p>
  */
 public final class ShieldPriorityGroup {

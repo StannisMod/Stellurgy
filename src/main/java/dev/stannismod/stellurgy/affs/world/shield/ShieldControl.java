@@ -10,12 +10,12 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * The control surface every console (and the test probe) drives — D134-6 Layer 4. A console owns no
+ * The control surface every console (and the test probe) drives. A console owns no
  * state of its own: it calls these operations against the domain's authoritative
  * {@link ShieldDomainConfig}, so two consoles on one hull are interchangeable and destroying either
  * changes nothing. Server-side only.
  *
- * <p>Two distinct layers live here and must not be conflated (D134-6): <b>grouping</b> (which emitters
+ * <p>Two distinct layers live here and must not be conflated: <b>grouping</b> (which emitters
  * share a redistribution priority — Layer 2/4) and the <b>access credential</b> (the rotatable carried
  * code that decides who may pass the field — Layer 3). Rotating the code never touches grouping, and
  * regrouping never touches the code.</p>
@@ -71,7 +71,7 @@ public final class ShieldControl {
 
     /**
      * Sets a group's priority and pushes it into every member emitter — "all power to the rear shields"
-     * as one edit instead of one slider per emitter (D134-5).
+     * as one edit instead of one slider per emitter.
      */
     public static boolean setGroupPriority(World world, BlockPos pos, String name, int priority) {
         ShieldDomainConfig config = configFor(world, pos);
@@ -101,8 +101,8 @@ public final class ShieldControl {
     }
 
     /**
-     * Pushes every group's priority into its member emitters. The emitter keeps owning the setting
-     * (D134-5) — this only writes it, which is why losing the console leaves the shield tuned as it was.
+     * Pushes every group's priority into its member emitters. The emitter keeps owning the setting —
+     * this only writes it, which is why losing the console leaves the shield tuned as it was.
      */
     public static int applyGroups(World world, BlockPos pos) {
         ShieldDomainConfig config = configFor(world, pos);
@@ -125,7 +125,7 @@ public final class ShieldControl {
     }
 
     /**
-     * Regenerates the domain's access credential (D134-6 Layer 3) and writes it to every emitter in the
+     * Regenerates the domain's access credential and writes it to every emitter in the
      * domain. This is the leak response: the old code stops working immediately, while identity (the
      * ship) and grouping (the priority groups) are untouched. Returns the new code.
      */

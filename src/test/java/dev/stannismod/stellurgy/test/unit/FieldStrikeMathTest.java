@@ -12,7 +12,7 @@ import static org.junit.Assert.assertTrue;
 /**
  * Pins the ray/shell entry contract ({@link FieldSurfaceMath#raySphereEntry} /
  * {@link FieldSurfaceMath#rayShellEntry}) the cooperative strike service and the residual ray hook stand
- * on (D134-2). The load-bearing rule is that only a ray entering the shell <em>from outside</em> is
+ * on. The load-bearing rule is that only a ray entering the shell <em>from outside</em> is
  * intercepted — an outgoing or interior ray never is, so a shooter is not billed by its own shield and
  * interaction among blocks inside the shell is unaffected.
  */

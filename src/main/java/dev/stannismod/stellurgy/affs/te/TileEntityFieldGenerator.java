@@ -51,7 +51,7 @@ public class TileEntityFieldGenerator extends TileEntity implements ITickable, F
     // Coil capacity is read from config at construction (config is loaded in preInit, before any tile
     // is built). Small and fast: the field activates at shieldActivationThreshold of this capacity.
     // Both intake and extraction are UNTHROTTLED at the storage (maxReceive == maxExtract == capacity):
-    //   - the per-tick recharge-throughput cap (D134-3) is tier-dependent (getRechargeThroughput()) and
+    //   - the per-tick recharge-throughput cap is tier-dependent (getRechargeThroughput()) and
     //     read from the world block state at runtime, so it cannot live on this construction-time field;
     //     it is enforced instead as the coil's advertised network demand (getRequested),
     //     which is the single source of truth for the throttle;
@@ -71,7 +71,7 @@ public class TileEntityFieldGenerator extends TileEntity implements ITickable, F
     // each tick, so an emitter assembled into a ship after placement picks up its ship frame.
     private FieldFrame fieldFrame = WorldFieldFrame.INSTANCE;
     private String accessCode = "";
-    // Redistribution priority (D134-5): higher = fed first under a deficit. The setting is emitter-owned
+    // Redistribution priority: higher = fed first under a deficit. The setting is emitter-owned
     // (survives losing the console); a priority group is a domain-level named selection that pushes this
     // value down into its members. Default 0 = normal.
     private int priority = 0;
@@ -347,12 +347,12 @@ public class TileEntityFieldGenerator extends TileEntity implements ITickable, F
         // emitter's tier-scaled recharge throughput). The network solver uses this as the coil's
         // demand-edge capacity, so (a) a large source (e.g. an accumulator) can never have more energy
         // extracted from it than the coil actually receives — keeping the network energy-conserving —
-        // and (b) regeneration is capped at the emitter's throughput (D134-3), the per-zone bottleneck.
+        // and (b) regeneration is capped at the emitter's throughput, the per-zone bottleneck.
         return Math.min(getFreeCapacity(), getRechargeThroughput());
     }
 
     /**
-     * This emitter's per-tick shield-energy recharge throughput (D134-3), the per-zone regeneration
+     * This emitter's per-tick shield-energy recharge throughput, the per-zone regeneration
      * bottleneck. Tier-scaled from the config base: a higher-tier emitter pours energy into its zone
      * faster. This is the cap the network never exceeds when refilling the coil, so a big generator or
      * accumulator behind a small emitter cannot over-regenerate.
@@ -629,7 +629,7 @@ public class TileEntityFieldGenerator extends TileEntity implements ITickable, F
     }
 
     /**
-     * Graceful partial spend for a declared strike / residual ray (D134-2): extract up to {@code cost}
+     * Graceful partial spend for a declared strike / residual ray: extract up to {@code cost}
      * from the coil, returning what was actually spent ({@code min(stored, cost)}). Distinct from
      * {@link #consumeShieldEnergy} (all-or-nothing, the entity / explosion path): a beam the coil cannot
      * fully cover is partly absorbed and its remainder passes, draining the shield toward zero — the
@@ -650,7 +650,7 @@ public class TileEntityFieldGenerator extends TileEntity implements ITickable, F
     }
 
     /**
-     * Resistance-bias multiplier for a declared strike of the given kind (D134-2): RADIANT (energy)
+     * Resistance-bias multiplier for a declared strike of the given kind: RADIANT (energy)
      * strikes are billed at {@code 1.5 - bias}, KINETIC (physical) at {@code 0.5 + bias}, where the bias
      * is the network's energy/physical resistance balance. Same formula the entity scan uses per impact.
      */
@@ -665,7 +665,7 @@ public class TileEntityFieldGenerator extends TileEntity implements ITickable, F
     }
 
     private int estimateShieldCost(int r) {
-        // Passive-maintenance draw (D134-4, the small draw): proportional to the field's surface area
+        // Passive-maintenance draw (the small draw): proportional to the field's surface area
         // (~r^2), tunable via the config coefficient, and spread across a 20-tick cycle by the caller.
         return Math.max(1, (int) Math.round(ModConfig.emitterMaintenanceEnergyPerSurfaceArea * Math.PI * r * r)) * 20;
     }

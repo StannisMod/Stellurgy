@@ -61,7 +61,7 @@ public final class ModConfig {
     /** Effectively final, process lifetime: written only by ModConfig.sync. */
     public static double contourMaintenanceEnergyPerFieldBlock = 4.0D;
 
-    // D134-3: per-emitter recharge throughput. An emitter can only pour energy into its zone of the
+    // Per-emitter recharge throughput. An emitter can only pour energy into its zone of the
     // field at a bounded rate; this is the shield's per-zone regeneration bottleneck (the "interesting"
     // limiter). Base rate per tick, scaled up per emitter tier so larger/denser emitters regenerate
     // faster. The network never routes an emitter more than this per tick.
@@ -69,7 +69,7 @@ public final class ModConfig {
     public static int emitterRechargeThroughputBase = 4_000;
     /** Effectively final, process lifetime: written only by ModConfig.sync. */
     public static double emitterThroughputTierStep = 0.5D;
-    // D134-4: passive-maintenance coefficient. Holding a powered field at its current strength costs
+    // Passive-maintenance coefficient. Holding a powered field at its current strength costs
     // little (this coefficient x pi x r^2 per tick, spread over a 20-tick cycle) — the SMALL of the two
     // draws. Regeneration (the LARGE draw) is the throughput-capped refill above. Kept small relative to
     // the throughput so maintenance never dominates the regeneration budget.
@@ -93,7 +93,7 @@ public final class ModConfig {
     /** Effectively final, process lifetime: written only by ModConfig.sync. */
     public static double emitterRadiusDamagePenaltyMax = 0.5D;
 
-    // D134-2 tier-1 cooperative weapon interaction (axis-G tunable, never balance-pinned):
+    // Tier-1 cooperative weapon interaction (tunable, never balance-pinned):
     //  - shieldStrikeAbsorptionRate: shield energy spent per unit of a cooperative strike's declared
     //    impact energy. spent = min(stored, impactEnergy x rate x kindMult / tierEff).
     //  - shieldStrikeDamageToEnergyFactor: converts a cooperating source's *damage* value to declared

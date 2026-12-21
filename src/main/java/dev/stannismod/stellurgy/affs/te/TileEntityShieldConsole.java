@@ -276,7 +276,7 @@ public class TileEntityShieldConsole extends TileEntity implements ITickable, IS
         return shieldEnergyResistanceBias;
     }
 
-    // Priority-group editor (D134-5 / D134-6 Layer 4) ---------------------------------------------
+    // Priority-group editor -------------------------------------------------------------------------
     // The console is a STATELESS editor: it stores none of this. Every call resolves the domain from
     // the console's own position and edits the one authoritative ShieldDomainConfig, so two consoles on
     // one hull are interchangeable and destroying either loses nothing. No console at all is still a

@@ -459,7 +459,7 @@ public final class CrewTransfer {
      * computer in reach naming another craft, a computer no registered ship manages), and a retry
      * budget that runs out on any of them looks identical from the outside. The body stays where it
      * is meanwhile, pinned by the hold the capture installed: nothing is moved half-way and then
-     * abandoned, which is what {@code D207-9}'s "hold the body, do not race the client" costs and
+     * abandoned, which is what "hold the body, do not race the client" costs and
      * buys.</p>
      *
      * <p>The two questions this asks are both keyed by IDENTITY: which flight computer belongs to

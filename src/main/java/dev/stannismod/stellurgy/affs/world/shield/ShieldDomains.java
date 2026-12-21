@@ -5,7 +5,7 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 
 /**
- * Resolves a shield block's <b>domain</b> — D134-6 Layer 1 (identity). A domain <em>bounds</em> the
+ * Resolves a shield block's <b>domain</b> — the identity layer. A domain <em>bounds</em> the
  * shield configuration; it is never a credential and is never "entered". One hull = one shield domain,
  * so every console on a ship edits the same configuration and destroying one console loses nothing.
  *
